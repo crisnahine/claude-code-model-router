@@ -30,7 +30,7 @@ class Settings:
     mode: str = "auto"  # routing_mode, or this session's /model-router switch
     switched: bool = False  # the session's switch, not the saved option, sets `mode`
     session_check: str = "ask"  # session_check: "ask" or "off"
-    delegation: str = "on"  # delegation: "on", "strict" or "off"
+    delegation: str = "strict"  # delegation: "strict", "on" or "off"
     cap: str | None = None  # max_tier, when it names a registry model
     verify_gate: bool = True
     subagent_model: str | None = None  # CLAUDE_CODE_SUBAGENT_MODEL
@@ -98,7 +98,7 @@ def resolve(reg: Registry | None = None, session_id: str | None = None) -> Setti
         mode=mode or saved,
         switched=bool(mode) and mode != saved,
         session_check="off" if option("session_check") == "off" else "ask",
-        delegation=delegation if delegation in ("strict", "off") else "on",
+        delegation=delegation if delegation in ("on", "off") else "strict",
         cap=cap if reg and cap in reg.models else None,
         verify_gate=_on(option("verify_gate")),
         subagent_model=env("CLAUDE_CODE_SUBAGENT_MODEL"),

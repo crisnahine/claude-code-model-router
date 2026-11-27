@@ -1337,17 +1337,17 @@ class Options(Sandbox):
         self.assertEqual((s.subagent_model, s.force, s.provider, s.cap, s.verify_gate),
                          ("opus", True, "vertex", None, False))
 
-    def test_the_delegation_option_reads_on_strict_or_off_and_any_other_value_as_on(self):
-        self.assertEqual(settings.resolve().delegation, "on")
-        for value, want in (("on", "on"), ("strict", "strict"), (" STRICT ", "strict"), ("off", "off"),
-                            ("", "on"), ("sometimes", "on"), ("true", "on")):
+    def test_the_delegation_option_reads_strict_on_or_off_and_any_other_value_as_strict(self):
+        self.assertEqual(settings.resolve().delegation, "strict")
+        for value, want in (("on", "on"), (" ON ", "on"), ("strict", "strict"), ("off", "off"),
+                            ("", "strict"), ("sometimes", "strict"), ("true", "strict")):
             with self.subTest(value=value):
                 self.options(delegation=value)
                 self.assertEqual(settings.resolve().delegation, want)
 
     def test_policy_says_what_delegation_is_set_to(self):
-        self.assertIn("Delegation: **on**.", self.out("policy"))
-        self.assertIn("Delegation: **strict**.", self.out("policy", "--delegation=strict"))
+        self.assertIn("Delegation: **strict**.", self.out("policy"))
+        self.assertIn("Delegation: **on**.", self.out("policy", "--delegation=on"))
 
     def test_skill_commands_read_the_options_from_their_flags(self):
         self.options(max_tier="opus")

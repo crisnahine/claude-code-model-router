@@ -234,8 +234,8 @@ class Notes(Sandbox):
 
     def test_the_note_opens_with_the_delegation_paragraph_and_strict_adds_the_refusal(self):
         body = note(delegation="off")
-        on, strict = note(), note(delegation="strict")
-        self.assertEqual(on, note(delegation="on"))
+        on, strict = note(delegation="on"), note()
+        self.assertEqual(strict, note(delegation="strict"))
         self.assertEqual(on, DELEGATION + "\n" + body)
         self.assertEqual(strict, DELEGATION + REFUSAL + "\n" + body)
         self.assertTrue(body.startswith("Model Router keeps the `model` and `effort`"))
