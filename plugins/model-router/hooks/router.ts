@@ -26,13 +26,19 @@ const BUSY = 'Model Router is setting the effort of agents that are still runnin
 // An agent in any other state is working. A teammate can sit idle for the life of its team, so it holds nothing.
 const ENDED: readonly string[] = ['idle', 'completed', 'failed', 'killed']
 const NO_PYTHON = 'Model Router needs Python 3.9 or later on PATH.'
+// The calls that count as the main conversation doing the work itself, and the count the runtime's texts hold.
+const WORK: readonly string[] = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell', 'WebFetch', 'WebSearch']
+const COUNT = /\{n\}/g
 
 // What the runtime answers. A spawn's: `note` is for Claude after the Agent call's result; `rules` is the session note,
-// for the Agent tool's description. mod-status: `line`, `text`, `reply`, `routing`. mod-check: a Step's fields.
+// for the Agent tool's description. mod-start's `delegate` holds the delegation texts. mod-status: `line`, `text`,
+// `reply`, `routing`. mod-check: a Step's fields.
 type Answer = {
-  model?: string; effort?: ModelEffort; note?: unknown; rules?: unknown; workflow_rules?: unknown
+  model?: string; effort?: ModelEffort; note?: unknown; rules?: unknown; workflow_rules?: unknown; delegate?: unknown
   line?: unknown; text?: unknown; reply?: unknown; routing?: unknown; question?: unknown; header?: unknown; options?: unknown
 } | null
+// `after` work calls in a row get `note`; with `deny`, the next one is refused. Each text holds `{n}` for a count.
+type Delegate = { after: number; note: string; deny?: string }
 // One question of the session check; each choice may lead to the next (`then`) and says what picking it does.
 type Step = { question: string; header?: string; options: Choice[] }
 type Choice = { label: string; family?: string; model?: string; effort?: string; check?: string; done?: string; then?: Step }
@@ -379,6 +385,25 @@ async function checkSession($: EngineInterface, opts: Record<string, string>, li
   if (picks) await apply($, picks)
 }
 
+// The runtime's delegate key, or undefined when it is absent or of another shape.
+function delegation(raw: unknown): Delegate | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const { after, note, deny } = raw as Record<string, unknown>
+  if (typeof after !== 'number' || !Number.isInteger(after) || after < 1 || typeof note !== 'string') return undefined
+  return { after, note, ...(typeof deny === 'string' && deny ? { deny } : {}) }
+}
+
+// Whether the main conversation can start an agent now: the tool pool holds Agent and the permission check
+// doesn't deny it. A failed read counts as no, so nothing is refused on a guess. Never throws.
+async function canStartAgent($: EngineInterface): Promise<boolean> {
+  try {
+    if (!(await $.tool.list()).some(tool => tool.name === 'Agent')) return false
+    return (await $.tool.check({ tool: 'Agent', input: { description: 'check', prompt: 'check' } })).decision !== 'deny'
+  } catch {
+    return false
+  }
+}
+
 function remember<V>(map: Map<string, V>, key: string, value: V): void {
   map.set(key, value)
   if (map.size > KEPT) map.delete(map.keys().next().value as string)
@@ -421,10 +446,14 @@ export const register: Register = (on, options) => {
   // The cap alone, for a call no path routed, and only while routing.
   const cap = (model: string | undefined): string | undefined =>
     (live.routingOn ?? routing(opts)) ? capped(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER) : undefined
+  // The delegation the runtime asked for, and the work calls the main conversation made since it last started an agent.
+  let delegate: Delegate | undefined
+  let streak = 0
   const started = (reply: Answer | undefined): void => {
     const answer = heard(reply)
     if (typeof answer?.rules === 'string') rules.Agent = answer.rules
     if (typeof answer?.workflow_rules === 'string') rules.Workflow = answer.workflow_rules
+    if (answer) delegate = delegation(answer.delegate)
   }
 
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
@@ -436,6 +465,20 @@ export const register: Register = (on, options) => {
     notes.delete(id)
     if (!note || !done || done.deny !== undefined || done.isError) return done
     return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', async ($, e, next) => {
+    if (e.agentId !== undefined || !delegate || !WORK.includes(e.tool) || !(live.routingOn ?? routing(opts))) return next(e)
+    const { after, note, deny } = delegate
+    if (deny && streak >= after && await canStartAgent($)) {
+      void ask($, opts, 'mod-delegate', { kind: 'deny' })
+      return { deny: deny.replace(COUNT, String(streak)) }
+    }
+    const count = ++streak
+    const done = await next(e)
+    if (count % after !== 0 || !done || done.deny !== undefined) return done
+    void ask($, opts, 'mod-delegate', { kind: 'reminder' })
+    return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note.replace(COUNT, String(count))] }
   }).catch(($, e, next) => next(e))
 
   on('tool.describe', async ($, e, next) => {
@@ -500,6 +543,8 @@ export const register: Register = (on, options) => {
     .catch(($, e, next) => next(e))
 
   on('agent.spawn', async ($, e, next) => {
+    // A fork runs on the session's own model, so it is no delegation.
+    if (!e.fork) streak = 0
     if (e.fork || e.resume) return next(e)
     const unmarked = marked.get(e.tool_use_id) === false
     marked.delete(e.tool_use_id)
@@ -557,6 +602,7 @@ export const register: Register = (on, options) => {
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
+      streak = 0
       live.turned = live.working = true
       // session.start doesn't fire after /clear, so the new session's first turn sends the layers.
       const id = await sessionId($)
