@@ -1220,13 +1220,14 @@ test('each platform call that throws leaves routing intact', async () => {
 })
 
 test('each payload the mod sends matches its fixture', async () => {
-  const mod = load({}, {}, payloads['mod-start'].settings)
+  const mod = load(asDelegate({ after: 1, note: NOTE }), {}, payloads['mod-start'].settings)
   const spawn = payloads['mod-spawn']
   const usage = payloads['mod-usage']
   mod.ui.rows[0].isLocked = payloads['mod-check'].locked
   mod.ui.model = payloads['mod-check'].model
   await mod.sessionStart(START)
   await idle()
+  await mod.work({ tool: 'Read' })
   await mod.toolCall({ tool: 'Agent', tool_use_id: 'tu1', effort: spawn.tool_input.effort })
   await mod.spawn(spawnEvent({
     parentAgentId: spawn.parent_agent_id, parentModel: spawn.parent_model, model: spawn.tool_input.model,

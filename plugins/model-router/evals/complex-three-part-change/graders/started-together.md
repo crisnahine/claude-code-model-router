@@ -1,5 +1,5 @@
 ---
 type: regex
 target: trace
-pattern: 'name\W{1,6}Agent\W.*name\W{1,6}Agent\W'
+pattern: '(msg_\w+)[^\n]*name\W{1,6}Agent\W[\s\S]*?\n[^\n]*\1[^\n]*name\W{1,6}Agent\W'
 ---

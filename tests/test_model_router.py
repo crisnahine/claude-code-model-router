@@ -1540,7 +1540,7 @@ class RoutingEvals(Sandbox):
         self.assertEqual([n for n, g in graders.items() if not passes(g, alone)], ["redo-ran-above-haiku"])
 
     DELEGATION_CASES = {"delegate-trace-a-flow", "delegate-multi-file-change", "inline-one-line-fix",
-                        "complex-three-part-change"}
+                        "complex-three-part-change", "complex-release-train"}
 
     def eval_cases(self, tag: str) -> list[Path]:
         return [p for p in sorted((PLUGIN / "evals").glob("*/prompt.md")) if tag in frontmatter(p)["tags"].strip("[]").split(", ")]
@@ -1564,15 +1564,20 @@ class RoutingEvals(Sandbox):
         self.assertFalse(passes(split, {"calls": []}))
         self.assertFalse(passes(split, {"calls": [agent]}))
         self.assertTrue(passes(split, {"calls": [agent, agent]}))
+        train = graders("complex-release-train", "split-the-work")
+        self.assertFalse(passes(train, {"calls": [agent, agent]}))
+        self.assertTrue(passes(train, {"calls": [agent, agent, agent]}))
         for name in ("delegate-trace-a-flow", "delegate-multi-file-change"):
             used = graders(name, "used-a-subagent")
             self.assertFalse(passes(used, {"calls": []}), name)
             self.assertTrue(passes(used, {"calls": [agent]}), name)
         together = graders("complex-three-part-change", "started-together")
-        message = lambda n: json.dumps({"type": "assistant", "message": {"content": [  # noqa: E731
-            {"type": "tool_use", "name": "Agent", "input": {}}] * n}}) + "\n"
-        self.assertTrue(passes(together, {"trace": message(2)}))
-        self.assertFalse(passes(together, {"trace": message(1) + message(1)}))
+        # The trace has one line per tool call, and the calls of one message share its id.
+        call = lambda message: json.dumps({"type": "assistant", "message": {"id": message, "content": [  # noqa: E731
+            {"type": "tool_use", "name": "Agent", "input": {}}]}}) + "\n"
+        self.assertTrue(passes(together, {"trace": call("msg_a") + call("msg_a")}))
+        self.assertFalse(passes(together, {"trace": call("msg_a") + call("msg_b")}))
+        self.assertFalse(passes(together, {"trace": call("msg_a")}))
 
     def test_each_eval_case_routes_as_expected(self):
         cases = self.eval_cases("routing")
