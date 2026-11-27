@@ -172,7 +172,8 @@ DELEGATION = ("With Model Router this session coordinates and agents do the work
               "that is one chain of steps goes to one agent. A job in parts gets one agent per part, started in one "
               "message when the parts touch different files. Each brief gives the goal, the files, what done means and "
               "the check to run. A workflow stage or a teammate counts as an agent.")
-REFUSAL = " After 6 tool calls in a row here with no agent started, the next one is refused until an agent starts."
+REFUSAL = (" Once this session's own tool calls have moved 8,000 characters with no agent started, the next one is "
+           "refused until an agent starts.")
 
 
 def note(**options) -> str:
@@ -201,7 +202,7 @@ class Notes(Sandbox):
                       text)
         self.assertNotIn("fills in", text)
         self.assertNotIn(" at medium", text)
-        self.assertIn("- sonnet: hard or open work", text)
+        self.assertIn("- sonnet: a judgment call with no check to run", text)
         self.assertIn("runs on a stronger model than the run it redoes.", text)
         self.assertIsNone(self.decide("general-purpose", "list src", model="opus")["effort"])
         self.assertEqual(note(subagent_effort="low").count("fills in"), 0)
@@ -238,9 +239,9 @@ class Notes(Sandbox):
         self.assertEqual(on, DELEGATION + "\n" + body)
         self.assertEqual(strict, DELEGATION + REFUSAL + "\n" + body)
         self.assertTrue(body.startswith("Model Router keeps the `model` and `effort`"))
-        self.assertEqual(hooks.DELEGATE_AFTER, 6)
-        self.assertIn(f"After {hooks.DELEGATE_AFTER} tool calls in a row", strict)
-        self.assertNotIn("tool calls in a row", on)
+        self.assertEqual(hooks.DELEGATE_AFTER, 8000)
+        self.assertIn("moved 8,000 characters", strict)
+        self.assertNotIn("characters", on)
 
     def test_the_delegation_paragraph_is_absent_under_the_force_pin_and_keeps_the_table(self):
         forced = dict(force=True, subagent_model="opus")
@@ -263,13 +264,12 @@ class Notes(Sandbox):
         self.assertIsNone(hooks.session_start({"session_id": "s1"}))
         self.assertNotIn("delegate", hooks.HANDLERS["mod-start"]({"session_id": "s1"}))
 
-    def test_the_rows_name_hard_or_open_work_and_a_clear_brief(self):
+    def test_the_rows_keep_their_wording(self):
         text = note(delegation="off")
         self.assertIn("- haiku at medium: finding, reading and listing\n", text)
-        self.assertIn("- haiku at high: writing and fixing code, figures and documents to a clear brief\n", text)
-        self.assertIn("- sonnet at high: hard or open work (a change across modules, an unclear cause, a design, a review, "
-                      "a judgment call with no check to run)\n", text)
-        self.assertIn("- sonnet at high: hard or open work (", hooks._workflow_rules(settings.Settings(), cfg.shipped()))
+        self.assertIn("- haiku at high: writing and fixing code, figures and documents to a brief\n", text)
+        self.assertIn("- sonnet at high: a judgment call with no check to run (a design or a review)\n", text)
+        self.assertIn("- sonnet at high: a judgment call with no check to run (", hooks._workflow_rules(settings.Settings(), cfg.shipped()))
 
     def test_the_workflow_pin_notice_leaves_out_a_stage_whose_script_names_a_model(self):
         self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="haiku")

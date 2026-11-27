@@ -414,6 +414,10 @@ class Shipped(unittest.TestCase):
         self.assertLessEqual(description.count(". ") + 1, 2, description)
         self.assertLessEqual(len(description.split()), 50, description)
 
+    def test_the_delegation_description_names_the_number_the_mod_uses(self):
+        text = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["userConfig"]["delegation"]["description"]
+        self.assertEqual(re.findall(r"[\d,]{4,} characters", text), [f"{hooks.DELEGATE_AFTER:,} characters"])
+
     def test_agent_stopped_runs_before_the_next_step(self):
         data = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))
         stop = [h for g in data["hooks"]["SubagentStop"] for h in g["hooks"] if h["args"][1] == "agent-stopped"]
@@ -3444,8 +3448,8 @@ class Hooks(Sandbox):
         # The firm wording matters: a Haiku session named Opus in 2 of 6 live runs without it, 6 of 6 with it.
         self.assertIn("Here every Agent call names both, by the work:\n", text)
         for line in ("- haiku at medium: finding, reading and listing",
-                     "- haiku at high: writing and fixing code, figures and documents to a clear brief",
-                     "- sonnet at high: hard or open work (a change across modules, an unclear cause, a design, a review, a judgment call with no check to run)"):
+                     "- haiku at high: writing and fixing code, figures and documents to a brief",
+                     "- sonnet at high: a judgment call with no check to run (a design or a review)"):
             self.assertIn(line, text)
         # Opus and Fable are for the session itself: a row for either had Claude name it for everyday work.
         self.assertNotIn("- opus", text)
@@ -3463,8 +3467,8 @@ class Hooks(Sandbox):
         text = self.text(hooks.session_start({"session_id": "s1"}))
         self.assertIn("runs every subagent on opus, so a `model` on an Agent call has no effect", text)
         self.assertIn("keeps the `effort` a call names, by the work: medium for finding, reading and listing; high for "
-                      "writing and fixing code, figures and documents to a clear brief and hard or open work, such as "
-                      "a change across modules, an unclear cause, a design, a review, a judgment call with no check to run.", text)
+                      "writing and fixing code, figures and documents to a brief and a judgment call with no check to "
+                      "run, such as a design or a review.", text)
         self.assertNotIn("haiku at medium", text)  # Claude can't pass a model under FORCE (sub-agents.md)
         self.assertNotIn("names only a model", text)
         self.assertIn("in front and runs one effort step higher.", text)
@@ -3499,12 +3503,12 @@ class Hooks(Sandbox):
         self.override({"levels": {"complex": {"needs": 3, "effort": "xhigh"}, "standard": {"effort": "medium"}}}, user=True)
         text = self.text(hooks.session_start({"session_id": "s1", "model": "claude-sonnet-5-5"}))
         for line in ("- haiku at medium: finding, reading and listing", "- haiku at medium: writing and fixing code",
-                     "- opus at xhigh: hard or open work"):
+                     "- opus at xhigh: a judgment call with no check to run"):
             self.assertIn(line, text)
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
         forced = self.text(hooks.session_start({"session_id": "s1"}))
         self.assertIn("by the work: medium for finding, reading and listing and writing and fixing code, figures and "
-                      "documents to a clear brief; xhigh for hard or open work, such as a change across modules, an unclear cause, a design, a review, a judgment call with no check to run", forced)
+                      "documents to a brief; xhigh for a judgment call with no check to run", forced)
 
     def test_the_text_in_context_every_session_stays_within_budget(self):
         # The session-start note, the role agents' descriptions and the model-invoked skills' listings are in

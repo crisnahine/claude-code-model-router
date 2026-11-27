@@ -16,12 +16,12 @@ def _context(event: str, text: str) -> dict:
     return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}
 
 
-_HARD = "hard or open work"
+_HARD = "a judgment call with no check to run"
 _PICKED = "at the level its tools put it"
-_SUCH = "a change across modules, an unclear cause, a design, a review, a judgment call with no check to run"
+_SUCH = "a design or a review"
 
-# Tool calls in a row in the main conversation with no agent started, before the mod reminds (or, under strict, refuses).
-DELEGATE_AFTER = 6
+# Characters the main conversation's own tool calls may move with no agent started, before the mod reminds (or, under strict, refuses).
+DELEGATE_AFTER = 8000
 _DELEGATE = ("With Model Router this session coordinates and agents do the work. Agents run on the cheapest model that fits "
              "their work, and what they read stays out of this context. This replaces the Agent tool's own advice on when "
              "to spawn: hand to an agent whatever takes more than two tool calls (a search or a read across files, a "
@@ -29,11 +29,12 @@ _DELEGATE = ("With Model Router this session coordinates and agents do the work.
              "that is one chain of steps goes to one agent. A job in parts gets one agent per part, started in one message "
              "when the parts touch different files. Each brief gives the goal, the files, what done means and the check to "
              "run. A workflow stage or a teammate counts as an agent.")
-_REFUSES = f" After {DELEGATE_AFTER} tool calls in a row here with no agent started, the next one is refused until an agent starts."
+_REFUSES = (f" Once this session's own tool calls have moved {DELEGATE_AFTER:,} characters with no agent started, the next one "
+            "is refused until an agent starts.")
 
 
 _WORK = ((cfg.Level.lookup, "finding, reading and listing"),
-         (cfg.Level.standard, "writing and fixing code, figures and documents to a clear brief"),
+         (cfg.Level.standard, "writing and fixing code, figures and documents to a brief"),
          (cfg.Level.complex, f"{_HARD} ({_SUCH})"))
 
 
@@ -183,12 +184,12 @@ def mod_start(hook_input: dict) -> dict:
 
 
 def _delegate(options: settings.Settings) -> dict:
-    """What the mod needs to count tool calls with no agent started. The mod fills in `{n}`."""
+    """What the mod needs to total the characters of tool calls with no agent started. It uses the texts as given."""
+    moved = f"this session's own tool calls have moved more than {DELEGATE_AFTER:,} characters with no agent started"
     return {"after": DELEGATE_AFTER,
-            "note": "Model Router: {n} tool calls in a row ran in this session itself. Hand the rest of this work to an "
-                    "agent, naming the `model` and `effort` its work needs.",
-            **({"deny": "Model Router (delegation: strict): {n} tool calls in a row ran in this session itself, so this "
-                        "one is refused. Hand this work to an agent. Once one starts, tool calls run here again."}
+            "note": f"Model Router: {moved}. Hand the rest of this work to an agent, naming the `model` and `effort` its work needs.",
+            **({"deny": f"Model Router (delegation: strict): {moved}, so this one is refused. Hand this work to an agent. "
+                        "Once one starts, tool calls run here again."}
                if options.delegation == "strict" else {})}
 
 
