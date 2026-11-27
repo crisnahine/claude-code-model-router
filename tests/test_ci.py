@@ -94,6 +94,23 @@ class PluginVersion(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("already tagged v0.3.0", out)
 
+    def test_a_version_only_a_merged_branch_carried_passes(self):
+        # The base branch's own tip never held it, so no install made from the base branch has a copy under it.
+        main = self.git("rev-parse", "--abbrev-ref", "HEAD").strip()
+        self.git("checkout", "-q", "-b", "side")
+        for version in ("0.3.0", "0.1.4"):
+            self.set_version(version)
+            self.commit()
+        self.git("checkout", "-q", main)
+        self.git("merge", "-q", "--no-ff", "side", "-m", "merge")
+        self.base = self.git("rev-parse", "HEAD").strip()
+        self.set_version("0.3.0", extra="x")
+        self.commit()
+        self.assertEqual(self.run_check(), (0, "Version 0.3.0 is new.\n"))
+        self.set_version("0.1.4", extra="y")
+        self.commit()
+        self.assertIn("0.1.4 was already carried", self.run_check()[1])
+
     def test_a_new_version_passes(self):
         self.set_version("0.2.1")
         self.commit()
