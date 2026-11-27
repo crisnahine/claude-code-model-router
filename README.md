@@ -52,7 +52,7 @@ In `/config`:
 - `max_tier`: `none` (default), `haiku`, `sonnet`, `opus` or `fable`, the strongest model a subagent may run on.
 - `verify_gate`: `true` (default) or `false`, the check before a turn ends.
 - `session_check`: `ask` (default) or `off`, the question at session start.
-- `delegation`: `on` (default), `strict` or `off`, how hard the plugin pushes the main session to hand work to agents ([delegation](docs/GUIDE.md#delegation)).
+- `delegation`: `strict` (default), `on` or `off`, how hard the plugin pushes the main session to hand work to agents ([delegation](docs/GUIDE.md#delegation)).
 
 Per-agent rules go in `~/.claude/model-router.json`, or in a project's `.claude/model-router.json`, which can only raise ([rules files](docs/GUIDE.md#rules-files)).
 

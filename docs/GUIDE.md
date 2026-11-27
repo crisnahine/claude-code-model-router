@@ -33,7 +33,7 @@ Set in `/config`:
 - `max_tier`: `none` (default), `haiku`, `sonnet`, `opus` or `fable`, the strongest model a subagent may run on. A stronger one is lowered, except an environment pin or a fork. A Mythos ID counts as Fable; a model ID the registry can't place in a family is left as it is.
 - `verify_gate`: `true` (default) or `false`, the [check before a turn ends](#the-check-before-a-turn-ends).
 - `session_check`: `ask` (default) or `off`, the [session check](#the-session-check). `/model-router check off` and `check on` write it too, unless managed settings own it.
-- `delegation`: `on` (default), `strict` or `off`, how hard Model Router pushes the main session to [hand work to agents](#delegation). Only while `routing_mode` is `auto`.
+- `delegation`: `strict` (default), `on` or `off`, how hard Model Router pushes the main session to [hand work to agents](#delegation). Only while `routing_mode` is `auto`.
 
 Changing an option reloads Model Router, which drops the effort it set for agents still running, so where the mod runs, `/config` and `/model-router check` refuse a change while Claude is working or such an agent runs, and say why. An idle teammate holds nothing: after a change its later turns run at its own effort.
 
@@ -90,11 +90,11 @@ It asks at most once per session, a plugin reload included, and never once the c
 
 ## Delegation
 
-With `delegation` at `on` (the default), the session-start note opens with a paragraph that tells Claude this session coordinates and agents do the work: hand to an agent whatever takes more than two tool calls, and keep the plan, the briefs and the answer here. The mod puts the same text in the Agent tool's description.
+With `delegation` at `strict` (the default) or `on`, the session-start note opens with a paragraph that tells Claude this session coordinates and agents do the work: hand to an agent whatever takes more than two tool calls, and keep the plan, the briefs and the answer here. The mod puts the same text in the Agent tool's description.
 
 Where the mod runs, it also adds up the characters the main conversation's own work calls moved: what each call sent plus the text that came back, for Read, Grep, Glob, Edit, Write, NotebookEdit, Bash, PowerShell, WebFetch and WebSearch. When the total passes 8,000 characters, and again at each further 8,000, Claude gets a reminder with that call's result to hand the rest to an agent. A subagent's own calls never count. An agent starting (a subagent, a teammate or a workflow agent, not a fork) or a new turn of the main conversation sets the total back to 0. The 8,000 comes from the eval runs on an Opus session: a session that handed the work to agents moved at most 4,419 characters itself between agents, a one-line fix done in the main conversation moved 631 to 1,177, and a seven-change release done there moved 35,000 or more.
 
-`strict` adds one sentence to the note and turns the reminder into a refusal: once the total is 8,000 or more, the next work call is refused with a message until an agent starts. Pick it when `on` leaves Claude doing long stretches of work itself. Pick `off` when you want Claude to work in the main session, as it would without the plugin; it removes the paragraph, the reminder and the refusal.
+`strict` is the default. It adds one sentence to the note and turns the reminder into a refusal: once the total is 8,000 or more, the next work call is refused with a message until an agent starts. When your own prompt tells Claude to do the work in the main conversation, Claude stops at the refusal and tells you the option blocks it. Set `delegation` to `on` in `/config` to remove the refusal. `on` keeps the paragraph and the reminder and refuses nothing. Pick `off` when you want Claude to work in the main session, as it would without the plugin; it removes the paragraph, the reminder and the refusal.
 
 What it costs, from the eval runs on an Opus session ([testing](TESTING.md#latest-results)): on a job one session can do alone, handing the work to agents cost between 12% less and 67% more and took 1.4 to 2.1 times as long. On an audit of 90 modules it cost 42% less in the same time, since the agents ran on Sonnet where the session's own would run on Opus.
 

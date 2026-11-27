@@ -16,7 +16,7 @@ Claude does, from a table the plugin gives it at session start: Haiku at `medium
 
 ## Does it make Claude use subagents?
 
-It tells Claude to, and where the mod runs it checks. With `delegation` at `on` (the default), the session-start note opens with a paragraph that says this session coordinates and agents do the work, and the mod adds the same text to the Agent tool's description. The mod adds up the characters the main conversation's own Read, Grep, Glob, Edit, Write, NotebookEdit, Bash, PowerShell, WebFetch and WebSearch calls sent and got back. When the total passes 8,000, and again at each further 8,000, Claude gets a reminder with that call's result. An agent starting, or a new turn, sets the total back to 0. With `strict`, the next work call is refused once the total is 8,000 or more, until an agent starts. Nothing is reminded or refused while the session can't start an agent, with routing off, or without the mod, and `off` removes all of it ([guide](GUIDE.md#delegation)).
+It tells Claude to, and where the mod runs it checks. With `delegation` at `strict` (the default), the session-start note opens with a paragraph that says this session coordinates and agents do the work, and the mod adds the same text to the Agent tool's description. The mod adds up the characters the main conversation's own Read, Grep, Glob, Edit, Write, NotebookEdit, Bash, PowerShell, WebFetch and WebSearch calls sent and got back. When the total passes 8,000, and again at each further 8,000, Claude gets a reminder with that call's result. An agent starting, or a new turn, sets the total back to 0. Under `strict`, the next work call is refused once the total is 8,000 or more, until an agent starts. With `on`, Claude gets the paragraph and the reminder, and nothing is refused. Nothing is reminded or refused while the session can't start an agent, with routing off, or without the mod, and `off` removes all of it ([guide](GUIDE.md#delegation)).
 
 ## What happens when a subagent gets it wrong?
 
@@ -28,7 +28,7 @@ The plugin is free and makes no model call of its own; the models it runs bill t
 
 ## What does it add to the context?
 
-A session-start note of about 1,340 characters (about 630 with `delegation` off), holding a paragraph on delegation and the table above, which the mod also adds to the Agent tool's description, with a form of about 470 characters in the Workflow tool's, plus the descriptions of its `route` skill and five agents. Claude also gets one line when your prompt names a model, when a check is due before a turn ends, after a model error, a mid-run model swap or a redo with nothing stronger left, and, without the mod, on each call it rewrites. It adds nothing to a subagent's brief, and `claude plugin details model-router` shows what it adds to every session.
+A session-start note of about 1,470 characters (about 1,340 with `on`, about 630 with `delegation` off), holding a paragraph on delegation and the table above, which the mod also adds to the Agent tool's description, with a form of about 470 characters in the Workflow tool's, plus the descriptions of its `route` skill and five agents. Claude also gets one line when your prompt names a model, when a check is due before a turn ends, after a model error, a mid-run model swap or a redo with nothing stronger left, and, without the mod, on each call it rewrites. It adds nothing to a subagent's brief, and `claude plugin details model-router` shows what it adds to every session.
 
 ## Does anything leave my machine?
 

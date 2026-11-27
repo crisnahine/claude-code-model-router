@@ -162,7 +162,7 @@ A redo is left alone wherever a plain call is. It misses its record after a skip
 
 `hooks._rules` writes it while routing is `auto`, as facts, since the Agent tool sets `effort` only when instructions ask. It says the plugin keeps the `model` and `effort` a call names within the cap and fills in `effort` when a call names only a model, then "Here every Agent call names both, by the work": haiku at medium for finding, reading and listing; haiku at high for writing and fixing code, figures and documents to a brief; sonnet at high for a judgment call with no check to run (a design or a review). Opus and Fable have no row. It ends with where a call naming neither runs, and how to mark a redo.
 
-With `delegation` at `on` or `strict`, and no force pin, a paragraph (`hooks._DELEGATE`) comes first. It says this session coordinates and agents do the work, hands to an agent whatever takes more than two tool calls, and counts a workflow stage or a teammate as an agent. `strict` adds a sentence that the next call is refused once the session has moved a lot of text itself, until an agent starts.
+With `delegation` at `strict` (the default) or `on`, and no force pin, a paragraph (`hooks._DELEGATE`) comes first. It says this session coordinates and agents do the work, hands to an agent whatever takes more than two tool calls, and counts a workflow stage or a teammate as an agent. `strict` adds a sentence that the next call is refused once the session has moved a lot of text itself, until an agent starts.
 
 Each pairing is a level's model and effort from the registry (`ladder.model_for`, `ladder.effort`), so a rules file that moves a level moves the note. The force pin, either effort variable, `max_tier` and `CLAUDE_CODE_SUBAGENT_MODEL` each trim or reword it to what still applies.
 
@@ -238,6 +238,6 @@ An override file's `routing_mode` is dropped: only `/config` sets it. Bad types 
 - **Changing more than `model` and `effort`** of an agent call. The main conversation's model and effort change only through Claude Code's own `/model` and `/effort`, run for a setup the person picks in the session check.
 - **Writing settings**, but for `session_check`, through `$.config.set`, from `/model-router check on` or `off` or the session check's "Don't ask again". A plugin's own `$.config.set` skips its `config.set` hook, so `check on` and `off` run the same refusal themselves.
 - **Approving a call.** No hook returns `permissionDecision: "allow"`.
-- **Refusing a tool call**, but for one case: under `delegation: strict`, the mod refuses a work call of the main conversation once the total reaches the threshold with no agent started, and only while `canStartAgent` holds. It says why.
+- **Refusing a tool call**, but for one case: under `delegation: strict` (the default), the mod refuses a work call of the main conversation once the total reaches the threshold with no agent started, and only while `canStartAgent` holds. It says why.
 - **Blocking a spawn**, but for one case. A fallback rewrite waits in `pending.json`. If the same call comes back 5 seconds to 30 minutes later with no result, the rewrite didn't run, so it passes through untouched and can't loop; if that would run it above `max_tier`, it is denied, with the model to use (`fallback._guard`).
 - **Blocking a session.** Hooks never exit 2.

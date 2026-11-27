@@ -56,8 +56,8 @@ Characters of plugin text Claude gets, then tokens as measured once with Claude 
 
 | Text | When | Characters | Test budget |
 | :- | :- | -: | -: |
-| Session-start note (`hooks._rules`) | each start, resume, clear, compact and fork | 1,335 with no option set, 634 with `delegation` off, 1,468 with `strict`; over 32 option mixes, 206 to 653 off, up to 1,354 on and up to 1,487 strict | 720 for the table, plus 900 for the delegation paragraph, 1,000 with `strict` |
-| The same note, after two newlines, in the Agent tool's description (mod only) | all session | 1,337 with no option set, 636 with `delegation` off, 1,470 with `strict`, at most 1,489 | the note's |
+| Session-start note (`hooks._rules`) | each start, resume, clear, compact and fork | 1,468 with no option set (`strict`, the default), 1,335 with `on`, 634 with `delegation` off, 1,468 with `strict`; over 32 option mixes, 206 to 653 off, up to 1,354 on and up to 1,487 strict | 720 for the table, plus 900 for the delegation paragraph, 1,000 with `strict` |
+| The same note, after two newlines, in the Agent tool's description (mod only) | all session | 1,470 with no option set (`strict`, the default), 1,337 with `on`, 636 with `delegation` off, 1,470 with `strict`, at most 1,489 | the note's |
 | The table for a script's stages (`hooks._workflow_rules`), after two newlines, in the Workflow tool's description (mod only) | all session | 470 with no option set | 540 |
 | The fallback's note on a call it rewrites (`fallback._note`) | with that call's result, no mod | 84 to 181 | none |
 | A redo with no step left (`spawn.redo_note`) | after that call's result | 106 to 118 | none |

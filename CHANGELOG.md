@@ -8,7 +8,7 @@
 
 This release makes the main session hand work to agents.
 
-- A new option, `delegation`, in `/config`: `on` (default), `strict` or `off`. It applies only while `routing_mode` is `auto`, and not under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`.
+- A new option, `delegation`, in `/config`: `strict` (default), `on` or `off`. It applies only while `routing_mode` is `auto`, and not under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`.
 - With `on` or `strict`, the session-start note, and the same text in the Agent tool's description where the mod runs, opens with a paragraph that tells Claude this session coordinates and agents do the work.
 - Where the mod runs, it adds up the characters the main conversation's own Read, Grep, Glob, Edit, Write, NotebookEdit, Bash, PowerShell, WebFetch and WebSearch calls sent and got back. When the total passes 8,000, and again at each further 8,000, Claude gets a reminder with that call's result. Under `strict`, once the total is 8,000 or more, the next work call is refused until an agent starts.
 - An agent starting (a subagent, a teammate or a workflow agent, not a fork) or a new turn of the main conversation sets the total back to 0, and a subagent's own calls never count. Nothing is reminded or refused while the session can't start an agent, with routing off, or without the mod.
