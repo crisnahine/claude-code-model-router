@@ -16,12 +16,24 @@ def _context(event: str, text: str) -> dict:
     return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}
 
 
-_HARD = "a judgment call with no check to run"
+_HARD = "hard or open work"
 _PICKED = "at the level its tools put it"
-_SUCH = "a design or a review"
+_SUCH = "a change across modules, an unclear cause, a design, a review, a judgment call with no check to run"
+
+# Tool calls in a row in the main conversation with no agent started, before the mod reminds (or, under strict, refuses).
+DELEGATE_AFTER = 6
+_DELEGATE = ("With Model Router this session coordinates and agents do the work. Agents run on the cheapest model that fits "
+             "their work, and what they read stays out of this context. This replaces the Agent tool's own advice on when "
+             "to spawn: hand to an agent whatever takes more than two tool calls (a search or a read across files, a "
+             "change, a long check), and keep here the plan, the briefs, a look at what came back and the answer. A job "
+             "that is one chain of steps goes to one agent. A job in parts gets one agent per part, started in one message "
+             "when the parts touch different files. Each brief gives the goal, the files, what done means and the check to "
+             "run. A workflow stage or a teammate counts as an agent.")
+_REFUSES = f" After {DELEGATE_AFTER} tool calls in a row here with no agent started, the next one is refused until an agent starts."
 
 
-_WORK = ((cfg.Level.lookup, "finding, reading and listing"), (cfg.Level.standard, "writing and fixing code, figures and documents to a brief"),
+_WORK = ((cfg.Level.lookup, "finding, reading and listing"),
+         (cfg.Level.standard, "writing and fixing code, figures and documents to a clear brief"),
          (cfg.Level.complex, f"{_HARD} ({_SUCH})"))
 
 
@@ -47,7 +59,20 @@ def _workflow_rules(options: settings.Settings, reg: Registry) -> str | None:
             f"A stage that names {'neither' if efforts else 'no model'} runs on {runs_on}.")
 
 
+def _delegating(options: settings.Settings) -> bool:
+    """Whether the session is told to hand work to agents: not under the force pin, which fixes their models."""
+    return options.delegation != "off" and not options.force
+
+
 def _rules(options: settings.Settings, reg: Registry) -> str:
+    """The session note: the delegation paragraph when it applies, then the level rule."""
+    table = _table(options, reg)
+    if not _delegating(options):
+        return table
+    return _DELEGATE + (_REFUSES if options.delegation == "strict" else "") + "\n" + table
+
+
+def _table(options: settings.Settings, reg: Registry) -> str:
     """The level rule for Claude, written as facts: the Agent tool sets `effort` only when instructions ask.
     Each level's model and effort come from the registry, so a rules file that moves a level moves the note."""
     at = {level: (ladder.model_for(reg, level), ladder.effort(reg, level)) for level in cfg.Level}
@@ -153,7 +178,27 @@ def mod_start(hook_input: dict) -> dict:
     if snap.options.mode != "auto":
         return answer
     staged = _workflow_rules(snap.options, snap.registry)
-    return {**answer, "rules": _rules(snap.options, snap.registry), **({"workflow_rules": staged} if staged else {})}
+    return {**answer, "rules": _rules(snap.options, snap.registry), **({"workflow_rules": staged} if staged else {}),
+            **({"delegate": _delegate(snap.options)} if _delegating(snap.options) else {})}
+
+
+def _delegate(options: settings.Settings) -> dict:
+    """What the mod needs to count tool calls with no agent started. The mod fills in `{n}`."""
+    return {"after": DELEGATE_AFTER,
+            "note": "Model Router: {n} tool calls in a row ran in this session itself. Hand the rest of this work to an "
+                    "agent, naming the `model` and `effort` its work needs.",
+            **({"deny": "Model Router (delegation: strict): {n} tool calls in a row ran in this session itself, so this "
+                        "one is refused. Hand this work to an agent. Once one starts, tool calls run here again."}
+               if options.delegation == "strict" else {})}
+
+
+def mod_delegate(hook_input: dict) -> dict:
+    """The mod reminded Claude to delegate, or refused a call until it does: one ledger row."""
+    kind = hook_input.get("kind")
+    row = {"reminder": "delegate", "deny": "delegate-deny"}.get(kind) if isinstance(kind, str) else None
+    if row:
+        ledger.gate(hook_input.get("session_id"), row)
+    return mod.OK
 
 
 def pre_agent(hook_input: dict) -> dict | None:
@@ -278,7 +323,7 @@ def model_switch(hook_input: dict) -> dict | None:
 
 
 HANDLERS = {
-    "mod-start": mod_start, "mod-spawn": mod_spawn, "mod-usage": mod.usage,
+    "mod-start": mod_start, "mod-delegate": mod_delegate, "mod-spawn": mod_spawn, "mod-usage": mod.usage,
     "mod-status": mod.status, "mod-check": mod.check, "mod-end": mod.end,
     "session-start": session_start, "user-prompt": user_prompt, "pre-agent": pre_agent,
     "post-agent": post_agent, "agent-failed": agent_failed, "agent-stopped": agent_stopped,

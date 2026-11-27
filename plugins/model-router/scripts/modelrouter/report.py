@@ -26,7 +26,7 @@ def policy(snap: settings.Snapshot) -> str:
     reg, options, usable = snap.registry, snap.options, snap.usable
     limit = options.cap
     lines = [f"Routing: **{options.mode}**. Cap: **{limit or 'none'}**. "
-             f"Strongest model in use: **{_strongest(reg, usable) or 'none'}**.", "",
+             f"Strongest model in use: **{_strongest(reg, usable) or 'none'}**. Delegation: **{options.delegation}**.", "",
              "A model named on a call, by a rule or by the agent stands for the lowest level it runs, and runs at that "
              "level's effort when nobody chose one. A call that names none runs on its agent's own model (the parent's, for "
              "`inherit`), else on "

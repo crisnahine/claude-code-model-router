@@ -18,7 +18,7 @@ from .registry import Registry
 CLOUDS = ("bedrock", "vertex", "foundry")
 PROVIDERS = (*CLOUDS, "anthropic_aws", "anthropic_google_cloud", "mantle")
 # The userConfig keys in plugin.json.
-OPTIONS = ("routing_mode", "max_tier", "verify_gate", "session_check")
+OPTIONS = ("routing_mode", "max_tier", "verify_gate", "session_check", "delegation")
 # Per session: the /model-router switch, and what the session check found. Dropped at session end, or a day unwritten.
 SWITCHES = "switches"
 SWITCH_KEPT = 86400
@@ -30,6 +30,7 @@ class Settings:
     mode: str = "auto"  # routing_mode, or this session's /model-router switch
     switched: bool = False  # the session's switch, not the saved option, sets `mode`
     session_check: str = "ask"  # session_check: "ask" or "off"
+    delegation: str = "on"  # delegation: "on", "strict" or "off"
     cap: str | None = None  # max_tier, when it names a registry model
     verify_gate: bool = True
     subagent_model: str | None = None  # CLAUDE_CODE_SUBAGENT_MODEL
@@ -90,13 +91,14 @@ def resolve(reg: Registry | None = None, session_id: str | None = None) -> Setti
     def env(name: str) -> str | None:
         return os.environ.get(name) or None
 
-    cap = option("max_tier")
+    cap, delegation = option("max_tier"), option("delegation")
     saved = parse_mode(option("routing_mode")) or "auto"
     mode = parse_mode(store.load_entry(SWITCHES, session_id).get("routing")) if session_id else None
     return Settings(
         mode=mode or saved,
         switched=bool(mode) and mode != saved,
         session_check="off" if option("session_check") == "off" else "ask",
+        delegation=delegation if delegation in ("strict", "off") else "on",
         cap=cap if reg and cap in reg.models else None,
         verify_gate=_on(option("verify_gate")),
         subagent_model=env("CLAUDE_CODE_SUBAGENT_MODEL"),

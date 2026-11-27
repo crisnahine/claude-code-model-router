@@ -165,6 +165,16 @@ class StopCheck(Sandbox):
                                                  "transcript_path": self.transcript(self.bash("ls"))}))
 
 
+DELEGATION = ("With Model Router this session coordinates and agents do the work. Agents run on the cheapest model that "
+              "fits their work, and what they read stays out of this context. This replaces the Agent tool's own advice on "
+              "when to spawn: hand to an agent whatever takes more than two tool calls (a search or a read across files, a "
+              "change, a long check), and keep here the plan, the briefs, a look at what came back and the answer. A job "
+              "that is one chain of steps goes to one agent. A job in parts gets one agent per part, started in one "
+              "message when the parts touch different files. Each brief gives the goal, the files, what done means and "
+              "the check to run. A workflow stage or a teammate counts as an agent.")
+REFUSAL = " After 6 tool calls in a row here with no agent started, the next one is refused until an agent starts."
+
+
 def note(**options) -> str:
     return hooks._rules(dataclasses.replace(settings.Settings(), **options), cfg.shipped())
 
@@ -191,7 +201,7 @@ class Notes(Sandbox):
                       text)
         self.assertNotIn("fills in", text)
         self.assertNotIn(" at medium", text)
-        self.assertIn("- sonnet: a judgment call with no check to run", text)
+        self.assertIn("- sonnet: hard or open work", text)
         self.assertIn("runs on a stronger model than the run it redoes.", text)
         self.assertIsNone(self.decide("general-purpose", "list src", model="opus")["effort"])
         self.assertEqual(note(subagent_effort="low").count("fills in"), 0)
@@ -212,10 +222,54 @@ class Notes(Sandbox):
                       note(cap="haiku", subagent_model="opus"))
 
     def test_every_note_stays_within_budget(self):
+        # The table's part holds 720 characters, and the delegation paragraph adds up to 900 (1000 with strict).
         for model, force, level, sub, cap in itertools.product((None, "claude-sonnet-5-5[1m]"), (False, True),
                                                                (None, "low"), (None, "low"), (None, "sonnet")):
-            text = note(subagent_model=model, force=force, effort_level=level, subagent_effort=sub, cap=cap)
-            self.assertLessEqual(len(text), 720, text)
+            fixed = dict(subagent_model=model, force=force, effort_level=level, subagent_effort=sub, cap=cap)
+            self.assertLessEqual(len(note(delegation="off", **fixed)), 720, fixed)
+            for delegation, room in (("on", 900), ("strict", 1000)):
+                text = note(delegation=delegation, **fixed)
+                self.assertLessEqual(len(text), 720 + (0 if force else room), text)
+
+    def test_the_note_opens_with_the_delegation_paragraph_and_strict_adds_the_refusal(self):
+        body = note(delegation="off")
+        on, strict = note(), note(delegation="strict")
+        self.assertEqual(on, note(delegation="on"))
+        self.assertEqual(on, DELEGATION + "\n" + body)
+        self.assertEqual(strict, DELEGATION + REFUSAL + "\n" + body)
+        self.assertTrue(body.startswith("Model Router keeps the `model` and `effort`"))
+        self.assertEqual(hooks.DELEGATE_AFTER, 6)
+        self.assertIn(f"After {hooks.DELEGATE_AFTER} tool calls in a row", strict)
+        self.assertNotIn("tool calls in a row", on)
+
+    def test_the_delegation_paragraph_is_absent_under_the_force_pin_and_keeps_the_table(self):
+        forced = dict(force=True, subagent_model="opus")
+        for delegation in ("on", "strict", "off"):
+            self.assertEqual(note(delegation=delegation, **forced), note(delegation="off", **forced))
+        self.assertNotIn("coordinates", note(delegation="strict", **forced))
+
+    def test_both_places_the_note_goes_carry_the_paragraph_and_the_workflow_rules_do_not(self):
+        for delegation, has in (("on", True), ("strict", True), ("off", False)):
+            with self.subTest(delegation=delegation):
+                self.options(delegation=delegation)
+                started = self.context(hooks.session_start({"session_id": "s1"}))
+                answer = hooks.HANDLERS["mod-start"]({"session_id": "s1"})
+                self.assertEqual(answer["rules"], started)
+                self.assertEqual(started.startswith("With Model Router this session coordinates"), has)
+                self.assertNotIn("coordinates", answer["workflow_rules"])
+
+    def test_routing_off_gives_no_delegation_text_at_all(self):
+        self.options(routing_mode="off", delegation="strict")
+        self.assertIsNone(hooks.session_start({"session_id": "s1"}))
+        self.assertNotIn("delegate", hooks.HANDLERS["mod-start"]({"session_id": "s1"}))
+
+    def test_the_rows_name_hard_or_open_work_and_a_clear_brief(self):
+        text = note(delegation="off")
+        self.assertIn("- haiku at medium: finding, reading and listing\n", text)
+        self.assertIn("- haiku at high: writing and fixing code, figures and documents to a clear brief\n", text)
+        self.assertIn("- sonnet at high: hard or open work (a change across modules, an unclear cause, a design, a review, "
+                      "a judgment call with no check to run)\n", text)
+        self.assertIn("- sonnet at high: hard or open work (", hooks._workflow_rules(settings.Settings(), cfg.shipped()))
 
     def test_the_workflow_pin_notice_leaves_out_a_stage_whose_script_names_a_model(self):
         self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="haiku")
