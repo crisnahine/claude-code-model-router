@@ -84,5 +84,9 @@
   },
   "mod-end": {
     "session_id": "s1"
+  },
+  "mod-delegate": {
+    "session_id": "s1",
+    "kind": "reminder"
   }
 }

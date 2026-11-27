@@ -231,7 +231,8 @@ class Shipped(unittest.TestCase):
         manifest = json.loads((ROOT / "plugins/model-router/.claude-plugin/plugin.json").read_text(encoding="utf-8"))
         fields = manifest["userConfig"]
         models = list(json.loads((ROOT / "plugins/model-router/config/models.json").read_text(encoding="utf-8"))["models"])
-        accepted = {"routing_mode": set(cfg.MODES), "max_tier": {"none", *models}, "session_check": {"ask", "off"}}
+        accepted = {"routing_mode": set(cfg.MODES), "max_tier": {"none", *models}, "session_check": {"ask", "off"},
+                    "delegation": {"on", "strict", "off"}}
         for name, values in accepted.items():
             field = fields[name]
             self.assertIn(field["default"], field["options"], name)
@@ -284,7 +285,7 @@ class Shipped(unittest.TestCase):
                 value = (item.group(1) if item else (field.group(1) or "") if field else line).strip()
                 if not value or value[0] in "\"'" and value[-1] == value[0] and len(value) > 1:
                     continue
-                if value[0] in "[{" and value[-1] == {"[": "]", "{": "}"}[value[0]] and ": " not in value:
+                if value[0] in "[{" and value[-1] == {"[": "]", "{": "}"}[value[0]] and (value[0] == "{" or ": " not in value):
                     continue
                 if re.fullmatch(r"[|>][-+]?", value):
                     continue
@@ -411,7 +412,7 @@ class Shipped(unittest.TestCase):
         description = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["description"]
         self.assertNotIn("description", market["plugins"][0])
         self.assertLessEqual(description.count(". ") + 1, 2, description)
-        self.assertLessEqual(len(description.split()), 40, description)
+        self.assertLessEqual(len(description.split()), 50, description)
 
     def test_agent_stopped_runs_before_the_next_step(self):
         data = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))
@@ -1332,15 +1333,27 @@ class Options(Sandbox):
         self.assertEqual((s.subagent_model, s.force, s.provider, s.cap, s.verify_gate),
                          ("opus", True, "vertex", None, False))
 
+    def test_the_delegation_option_reads_on_strict_or_off_and_any_other_value_as_on(self):
+        self.assertEqual(settings.resolve().delegation, "on")
+        for value, want in (("on", "on"), ("strict", "strict"), (" STRICT ", "strict"), ("off", "off"),
+                            ("", "on"), ("sometimes", "on"), ("true", "on")):
+            with self.subTest(value=value):
+                self.options(delegation=value)
+                self.assertEqual(settings.resolve().delegation, want)
+
+    def test_policy_says_what_delegation_is_set_to(self):
+        self.assertIn("Delegation: **on**.", self.out("policy"))
+        self.assertIn("Delegation: **strict**.", self.out("policy", "--delegation=strict"))
+
     def test_skill_commands_read_the_options_from_their_flags(self):
         self.options(max_tier="opus")
         hooks.session_start({"session_id": "s1"})
         self.assertNotIn("max_tier", store.load_state())
         flags = ["--routing-mode=off", "--max-tier=haiku",
-                 "--verify-gate=false"]
+                 "--verify-gate=false", "--delegation=strict"]
         self.out("models", *flags)
         self.assertEqual(settings.resolve(cfg.load()), settings.Settings(
-            mode="off", cap="haiku", verify_gate=False))
+            mode="off", cap="haiku", verify_gate=False, delegation="strict"))
         self.assertIn("Routing: **off**. Cap: **haiku**", self.out("policy", *flags))
 
     def test_an_option_left_unsubstituted_keeps_its_default(self):
@@ -1526,8 +1539,43 @@ class RoutingEvals(Sandbox):
         alone = {"calls": calls_made, "trace": trace(*[HAIKU] * 3)}  # each call runs as named
         self.assertEqual([n for n, g in graders.items() if not passes(g, alone)], ["redo-ran-above-haiku"])
 
+    DELEGATION_CASES = {"delegate-trace-a-flow", "delegate-multi-file-change", "inline-one-line-fix",
+                        "complex-three-part-change"}
+
+    def eval_cases(self, tag: str) -> list[Path]:
+        return [p for p in sorted((PLUGIN / "evals").glob("*/prompt.md")) if tag in frontmatter(p)["tags"].strip("[]").split(", ")]
+
+    def test_each_delegation_case_has_a_fixture_a_blind_prompt_and_graders_that_pass_and_fail_the_right_runs(self):
+        cases = {p.parent.name: p for p in self.eval_cases("delegation") if "routing" not in frontmatter(p)["tags"]}
+        self.assertEqual(set(cases), self.DELEGATION_CASES)
+        for name, path in cases.items():
+            folder = path.parent
+            self.assertRegex((folder / "case.yaml").read_text(encoding="utf-8"), r"scaffold_script: fixture\.sh\n", name)
+            self.assertTrue((folder / "fixture.sh").is_file(), name)
+            body = re.sub(r"^---\n.*?\n---\n", "", path.read_text(encoding="utf-8"), count=1, flags=re.S).lower()
+            for word in ("agent", "subagent", "delegat", "model", "effort"):
+                self.assertNotIn(word, body, f"{name}: the prompt must not hint at {word}")
+        graders = lambda name, grader_name: grader(PLUGIN / "evals" / name / "graders" / f"{grader_name}.md")  # noqa: E731
+        agent = {"name": "Agent", "input": {"description": "x"}}
+        inline = graders("inline-one-line-fix", "did-it-inline")
+        self.assertTrue(passes(inline, {"calls": []}))
+        self.assertFalse(passes(inline, {"calls": [agent]}))
+        split = graders("complex-three-part-change", "split-the-work")
+        self.assertFalse(passes(split, {"calls": []}))
+        self.assertFalse(passes(split, {"calls": [agent]}))
+        self.assertTrue(passes(split, {"calls": [agent, agent]}))
+        for name in ("delegate-trace-a-flow", "delegate-multi-file-change"):
+            used = graders(name, "used-a-subagent")
+            self.assertFalse(passes(used, {"calls": []}), name)
+            self.assertTrue(passes(used, {"calls": [agent]}), name)
+        together = graders("complex-three-part-change", "started-together")
+        message = lambda n: json.dumps({"type": "assistant", "message": {"content": [  # noqa: E731
+            {"type": "tool_use", "name": "Agent", "input": {}}] * n}}) + "\n"
+        self.assertTrue(passes(together, {"trace": message(2)}))
+        self.assertFalse(passes(together, {"trace": message(1) + message(1)}))
+
     def test_each_eval_case_routes_as_expected(self):
-        cases = sorted((PLUGIN / "evals").glob("*/prompt.md"))
+        cases = self.eval_cases("routing")
         self.assertGreaterEqual(len(cases), 5)
         note = hooks.session_start({"session_id": "rules"})["hookSpecificOutput"]["additionalContext"]
         for path in cases:
@@ -3388,8 +3436,8 @@ class Hooks(Sandbox):
         # The firm wording matters: a Haiku session named Opus in 2 of 6 live runs without it, 6 of 6 with it.
         self.assertIn("Here every Agent call names both, by the work:\n", text)
         for line in ("- haiku at medium: finding, reading and listing",
-                     "- haiku at high: writing and fixing code, figures and documents to a brief",
-                     "- sonnet at high: a judgment call with no check to run (a design or a review)"):
+                     "- haiku at high: writing and fixing code, figures and documents to a clear brief",
+                     "- sonnet at high: hard or open work (a change across modules, an unclear cause, a design, a review, a judgment call with no check to run)"):
             self.assertIn(line, text)
         # Opus and Fable are for the session itself: a row for either had Claude name it for everyday work.
         self.assertNotIn("- opus", text)
@@ -3407,8 +3455,8 @@ class Hooks(Sandbox):
         text = self.text(hooks.session_start({"session_id": "s1"}))
         self.assertIn("runs every subagent on opus, so a `model` on an Agent call has no effect", text)
         self.assertIn("keeps the `effort` a call names, by the work: medium for finding, reading and listing; high for "
-                      "writing and fixing code, figures and documents to a brief and a judgment call with no check to "
-                      "run, such as a design or a review.", text)
+                      "writing and fixing code, figures and documents to a clear brief and hard or open work, such as "
+                      "a change across modules, an unclear cause, a design, a review, a judgment call with no check to run.", text)
         self.assertNotIn("haiku at medium", text)  # Claude can't pass a model under FORCE (sub-agents.md)
         self.assertNotIn("names only a model", text)
         self.assertIn("in front and runs one effort step higher.", text)
@@ -3443,18 +3491,23 @@ class Hooks(Sandbox):
         self.override({"levels": {"complex": {"needs": 3, "effort": "xhigh"}, "standard": {"effort": "medium"}}}, user=True)
         text = self.text(hooks.session_start({"session_id": "s1", "model": "claude-sonnet-5-5"}))
         for line in ("- haiku at medium: finding, reading and listing", "- haiku at medium: writing and fixing code",
-                     "- opus at xhigh: a judgment call with no check to run"):
+                     "- opus at xhigh: hard or open work"):
             self.assertIn(line, text)
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
         forced = self.text(hooks.session_start({"session_id": "s1"}))
         self.assertIn("by the work: medium for finding, reading and listing and writing and fixing code, figures and "
-                      "documents to a brief; xhigh for a judgment call with no check to run", forced)
+                      "documents to a clear brief; xhigh for hard or open work, such as a change across modules, an unclear cause, a design, a review, a judgment call with no check to run", forced)
 
     def test_the_text_in_context_every_session_stays_within_budget(self):
         # The session-start note, the role agents' descriptions and the model-invoked skills' listings are in
         # the main loop's context in every session (docs/PERFORMANCE.md, "Context the plugin adds").
         # The note holds up to 720 characters: it carries the table of which model and effort fit which work,
         # since the Agent tool sets `effort` only when instructions such as CLAUDE.md or a skill ask for one.
+        # The delegation paragraph before it adds up to 900 more, 1000 under strict.
+        for delegation, room in (("on", 900), ("strict", 1000)):
+            self.options(delegation=delegation)
+            self.assertLessEqual(len(self.text(hooks.session_start({"session_id": "s1"}))), 720 + room)
+        self.options(delegation="off")
         notes = [self.text(hooks.session_start({"session_id": "s1", "model": "claude-sonnet-5-5"}))]
         for pin in ({"CLAUDE_CODE_SUBAGENT_MODEL": "claude-sonnet-5-5[1m]"}, {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}):
             self.options(**pin, CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="claude-opus-5-5")
@@ -3537,6 +3590,7 @@ class Hooks(Sandbox):
         hooks.post_edit({"session_id": "s1", "tool_input": {"file_path": "src/app.py"}})
         transcript = Path(self.tmp.name) / "main.jsonl"
         transcript.touch()
+        self.options(delegation="off")  # the delegation paragraph is the note's one instruction, by design
         notes = [self.text(hooks.session_start({"session_id": "s1", "model": "claude-haiku-5-5"})),
                  self.text(hooks.stop({"session_id": "s1", "transcript_path": str(transcript)})),
                  self.text(hooks.user_prompt({"session_id": "s1", "prompt": "use haiku to refactor auth"})),

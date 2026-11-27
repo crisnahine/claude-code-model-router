@@ -7,7 +7,7 @@ import os
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
-from test_model_router import LOOKUP, Sandbox, cli, health, hooks, modpath, run_hook, spawn, store
+from test_model_router import LOOKUP, Sandbox, cli, health, hooks, ledger, modpath, run_hook, spawn, store
 
 BEDROCK_403 = ("Agent terminated early due to an API error: AWS authentication failed · enable the model for your "
                "account and region in the Amazon Bedrock console · API Error: 403 You don't have access to the "
@@ -244,13 +244,50 @@ class ModStartRules(Sandbox):
         self.options(routing_mode="off")
         self.assertEqual(hooks.HANDLERS["mod-start"]({"session_id": "s1"}), {"ok": True})
 
+    def test_mod_start_answers_the_delegation_the_mod_enforces(self):
+        note = ("Model Router: {n} tool calls in a row ran in this session itself. Hand the rest of this work to an agent, "
+                "naming the `model` and `effort` its work needs.")
+        deny = ("Model Router (delegation: strict): {n} tool calls in a row ran in this session itself, so this one is "
+                "refused. Hand this work to an agent. Once one starts, tool calls run here again.")
+        ask = lambda: hooks.HANDLERS["mod-start"]({"session_id": "s1"})  # noqa: E731
+        self.assertEqual(ask()["delegate"], {"after": 6, "note": note})
+        self.options(delegation="strict")
+        self.assertEqual(ask()["delegate"], {"after": 6, "note": note, "deny": deny})
+        self.options(delegation="nonsense")
+        self.assertEqual(ask()["delegate"], {"after": 6, "note": note})
+        self.options(delegation="off")
+        self.assertNotIn("delegate", ask())
+        self.options(delegation="strict", CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
+        self.assertNotIn("delegate", ask())
+        self.options(routing_mode="off")
+        self.assertEqual(ask(), {"ok": True})
+
+    def test_mod_delegate_writes_one_gate_row_for_a_reminder_or_a_refusal_and_nothing_else(self):
+        send = lambda **fields: hooks.HANDLERS["mod-delegate"]({"session_id": "s1", **fields})  # noqa: E731
+        for kind, row in (("reminder", "delegate"), ("deny", "delegate-deny")):
+            before = len(ledger.read())
+            self.assertEqual(send(kind=kind), {"ok": True})
+            rows = ledger.read()
+            self.assertEqual(len(rows), before + 1)
+            self.assertEqual({k: rows[-1][k] for k in ("event", "session", "kind")},
+                             {"event": "gate", "session": "s1", "kind": row})
+        written = len(ledger.read())
+        for junk in ("nonsense", "", None, ["reminder"], {"a": 1}, 7):
+            self.assertEqual(send(kind=junk), {"ok": True}, junk)
+        self.assertEqual(hooks.HANDLERS["mod-delegate"]({"session_id": "s1"}), {"ok": True})
+        self.assertEqual(len(ledger.read()), written)
+
+    def test_mod_delegate_runs_from_the_command_line(self):
+        self.assertEqual(json.loads(run_hook("mod-delegate", {"session_id": "s1", "kind": "deny"})), {"ok": True})
+        self.assertEqual(ledger.read()[-1]["kind"], "delegate-deny")
+
     def test_mod_start_answers_the_same_table_for_a_workflow_scripts_stages(self):
         # A stage gets its model and effort from the table or from its agent's tools, so the Workflow tool's text carries both.
         text = hooks.HANDLERS["mod-start"]({"session_id": "s1"})["workflow_rules"]
         self.assertTrue(text.startswith("Model Router keeps the `model` and `effort` a workflow script names on an "
                                         "`agent()` call, within the user's cap. Here every `agent()` call in a script "
                                         "names both, by the work:\n- haiku at medium: finding, reading and listing\n"))
-        self.assertIn("- sonnet at high: a judgment call with no check to run (a design or a review)\nA stage that names neither runs on its agent's own model, "
+        self.assertIn("- sonnet at high: hard or open work (a change across modules, an unclear cause, a design, a review, a judgment call with no check to run)\nA stage that names neither runs on its agent's own model, "
                       "else at the level its tools put it.", text)
         self.assertLessEqual(len(text), 540)  # it sits in the Workflow tool's description all session
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku")
