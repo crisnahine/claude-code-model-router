@@ -1,6 +1,6 @@
 ---
 name: models
-description: Shows which Claude models Model Router can route to here, what each last ran as, and which are capped, blocked or routed around.
+description: Shows which Claude models Model Router can route to here, what each last ran as, and which the cap, the floor, a block or a route-around leaves out.
 argument-hint: "[reset]"
 disable-model-invocation: true
 allowed-tools:
@@ -9,7 +9,7 @@ allowed-tools:
 
 # Models in use
 
-!`sh "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh" --data-dir "${CLAUDE_PLUGIN_DATA}" models --routing-mode='${user_config.routing_mode}' --max-tier='${user_config.max_tier}' --verify-gate='${user_config.verify_gate}' --session-check='${user_config.session_check}' --delegation='${user_config.delegation}' $ARGUMENTS`
+!`sh "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh" --data-dir "${CLAUDE_PLUGIN_DATA}" models --routing-mode='${user_config.routing_mode}' --max-tier='${user_config.max_tier}' --min-tier='${user_config.min_tier}' --verify-gate='${user_config.verify_gate}' --session-check='${user_config.session_check}' --delegation='${user_config.delegation}' $ARGUMENTS`
 
 Show the output above. "Last ran as" is the model Claude Code reported for the most recent agent on that model. With `reset` as the argument, the first line says what was cleared, or what was left and why. `reset` is for a model marked "routed around" that should be tried again now.
 

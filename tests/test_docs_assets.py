@@ -120,6 +120,12 @@ class DocsAssets(unittest.TestCase):
             self.assertEqual((root / "README.md").read_text(encoding="utf-8"), "new")
             self.assertEqual(docs_assets.sync({"README.md": "new"}, True, root), [])
 
+    def test_an_argument_it_does_not_know_writes_nothing(self):
+        with unittest.mock.patch.object(docs_assets, "sync") as sync, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(docs_assets.main(["--help"]), 2)
+        sync.assert_not_called()
+        self.assertIn("--check", err.getvalue())
+
     def test_the_claude_code_floor_comes_from_the_manifest(self):
         files = self.build(claude_code="3.0.0")
         for path in ("README.md", "site/index.html", "site/llms.txt", "docs/assets/badge-claude-code.svg"):

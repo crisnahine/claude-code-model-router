@@ -623,6 +623,38 @@ test('a call whose spawn round trip fails still runs within max_tier, and one th
   assert.equal(seen.at(-1), 'opus')
 })
 
+test('a call whose spawn round trip fails is raised to min_tier, and the cap wins when it is weaker', async () => {
+  const seen: unknown[] = []
+  const next = (x: any) => { seen.push(x.model); return { agentId: 'a1' } }
+  const run = async (opts: Record<string, string>, models: (string | undefined)[]) => {
+    seen.length = 0
+    const mod = load({ 'mod-spawn': { exitCode: 1, stdout: '' } }, opts)
+    for (const model of models) await mod.spawn(spawnEvent({ model }), next)
+    return [...seen]
+  }
+  const named = ['haiku', 'claude-haiku-5-5', 'sonnet', 'opus', 'claude-saga-1', undefined]
+  assert.deepEqual(await run({ min_tier: 'sonnet' }, named), ['sonnet', 'sonnet', 'sonnet', 'opus', 'claude-saga-1', undefined])
+  assert.deepEqual(await run({ min_tier: 'Opus ' }, ['sonnet', 'fable']), ['opus', 'fable'])
+  assert.deepEqual(await run({ min_tier: 'haiku' }, ['haiku']), ['haiku'])
+  assert.deepEqual(await run({ min_tier: 'none' }, ['haiku']), ['haiku'])
+  assert.deepEqual(await run({ min_tier: 'sonnet', max_tier: 'haiku' }, ['haiku', 'opus']), ['haiku', 'haiku'])
+  assert.deepEqual(await run({ min_tier: 'opus', max_tier: 'sonnet' }, ['haiku', 'opus']), ['haiku', 'sonnet'])
+  assert.deepEqual(await run({ min_tier: 'sonnet', max_tier: 'sonnet' }, ['haiku', 'opus']), ['sonnet', 'sonnet'])
+  assert.deepEqual(await run({ min_tier: 'sonnet', routing_mode: 'off' }, ['haiku']), ['haiku'])
+})
+
+test('with no Python an unmarked call is raised to min_tier too', async () => {
+  const none = { stdout: '' }
+  const seen: unknown[] = []
+  const mod = load({ 'mod-start': none, 'mod-spawn': none }, { min_tier: 'sonnet' })
+  await mod.sessionStart({ source: 'startup' })
+  for (const [id, model] of [['toolu_1', 'haiku'], ['toolu_2', 'opus']]) {
+    await mod.toolCall(agentCall(id))
+    await mod.spawn(spawnEvent({ tool_use_id: id, model }), (x: any) => { seen.push(x.model); return { agentId: 'a1' } })
+  }
+  assert.deepEqual(seen, ['sonnet', 'opus'])
+})
+
 test('every name the registry gives a family is held to the cap as that family when the round trip fails', async () => {
   const families = Object.entries(registry.models as Record<string, { strength: number; twins?: string[] }>)
     .sort(([, a], [, b]) => a.strength - b.strength)
@@ -951,7 +983,7 @@ test('with no Python, /model-router says what is missing and promises no questio
   await mod.sessionStart(START)
   await idle()
   const needs = 'Model Router needs Python 3.9 or later on PATH.'
-  assert.deepEqual(await mod.command(''), { text: `${needs} Without it, only max_tier is held.`, isTextDisplayOnly: true })
+  assert.deepEqual(await mod.command(''), { text: `${needs} Without it, only max_tier and min_tier are held.`, isTextDisplayOnly: true })
   assert.deepEqual(await mod.command('off'), { text: `Routing is unchanged: ${needs}`, isTextDisplayOnly: true })
   assert.deepEqual(await mod.command('check on'), { text: `Session check is on, but it can't ask: ${needs}`, isTextDisplayOnly: true })
 })
@@ -1348,6 +1380,23 @@ test('an agent that starts resets the total, and a fork does not', async () => {
   await runWork(mod, 5)
   await mod.spawn(spawnEvent({ fork: true }))
   assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
+})
+
+test("an agent that a subagent starts leaves the main conversation's total as it was", async () => {
+  const mod = await delegating({ after: 6 * UNIT, note: NOTE })
+  await runWork(mod, 5)
+  await mod.spawn(spawnEvent({ parentAgentId: 'a1' }))
+  assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
+})
+
+test("another mod's own tool call is not the conversation's work: never counted, never refused", async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  const theirs = Object.assign(() => PLAIN, { origin: { plugin: 'lab', tier: 'user' } })
+  for (let i = 0; i < 5; i++) assert.deepEqual(await mod.work(CALL, theirs), PLAIN)
+  const engine = Object.assign(() => PLAIN, { origin: { plugin: 'engine', tier: 'core' } })
+  assert.deepEqual(contexts([await mod.work(CALL, engine), await mod.work(CALL, engine)]), [undefined, [NOTE]])
+  assert.deepEqual(await mod.work(CALL, engine), { deny: DENY })
+  assert.deepEqual(await mod.work(CALL, theirs), PLAIN)
 })
 
 test("a new main turn resets the total, and a subagent's turn does not", async () => {

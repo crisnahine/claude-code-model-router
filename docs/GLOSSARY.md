@@ -28,7 +28,7 @@ The project's own words, and the code behind each.
 
 **Fallback path**: `PreToolUse` on `Agent`, which rewrites `model` and `effort` through `updatedInput` for a call the mod didn't mark (`fallback.route`).
 
-**Floor**: a rule's `level`, which raises a weaker model to that level's model (`Rule.level`, `Rule.floor`).
+**Floor**: the `min_tier` option, the mirror of the cap. Every model the router keeps or sets is raised to it, at the same level and effort (`Registry.available`), except one an environment variable pins and a fork's. A model ID the registry can't place in a family is left as it is. A cap weaker than the floor wins, and the floor is ignored (`Settings.floor_ignored`).
 
 **Held**: what a project's file asked for that wasn't applied, with why: the decision's `held`, and `/model-router:models`.
 
@@ -40,7 +40,9 @@ The project's own words, and the code behind each.
 
 **Ledger**: `ledger.jsonl`, one row per spawn, result, model error, Stop-check ask and subagent turn (`ledger.py`). It holds no brief or description.
 
-**Level**: lookup, standard, complex, hardest or frontier (`config.Level`). A call's level is the one its model stands for (`ladder.rung`), raised by a floor.
+**Level**: lookup, standard, complex, hardest or frontier (`config.Level`). A call's level is the one its model stands for (`ladder.rung`), raised by a level floor.
+
+**Level floor**: a rule's `level`, which raises a weaker model to that level's model (`Rule.level`, `Rule.floor`). Not the `min_tier` floor.
 
 **Mark**: the empty file `mod-calls/<tool_use_id>` that tells the fallback the mod routes this call (`mod.routes`). Not the redo mark.
 
@@ -58,7 +60,7 @@ The project's own words, and the code behind each.
 
 **Pick**: the cheapest usable model for a level and its effort there (`ladder.pick`), as `policy` lists it.
 
-**Pin**: a model an agent's own definition names (the decision's source `pin`), or its effort. The router keeps it within the cap; a redo climbs past it. The force and workflow pins are the environment variables that set every subagent's or workflow agent's model.
+**Pin**: a model an agent's own definition names (the decision's source `pin`), or its effort. The router keeps it within the cap and the floor; a redo climbs past it. The force and workflow pins are the environment variables that set every subagent's or workflow agent's model.
 
 **Read-only agent**: one whose `tools` hold none of Edit, Write, NotebookEdit, Bash, PowerShell and Monitor, or whose `disallowedTools` remove them all, and the built-in Explore and Plan (`agents.read_only`). A call that nothing names a model for runs at lookup on one, unless it is a teammate, and at standard on any other agent.
 
@@ -68,7 +70,7 @@ The project's own words, and the code behind each.
 
 **Registry**: the models, levels, aliases, rules and newest IDs a hook call reads (`registry.Registry`).
 
-**Repeat guard**: on the fallback path, a rewritten call that comes back unrun passes through unchanged, or is denied with the model to use when it would run above the cap (`fallback._guard`).
+**Repeat guard**: on the fallback path, a rewritten call that comes back unrun passes through unchanged, or is denied with the model to use when it would run above the cap or below the floor (`fallback._guard`).
 
 **Role agent**: one of the plugin's five agents, `model-router:scout`, `verifier`, `implementer`, `architect` and `reviewer`, each with its own model and effort (`agents/`).
 
@@ -94,9 +96,9 @@ The project's own words, and the code behind each.
 
 **Spawn**: a call starting its agent: `agent.spawn` on the mod path, `PreToolUse` on `Agent` on the fallback.
 
-**Status line**: the mod's one line under the prompt: mode, path, cap, this session's calls, and how many the router changed or ran as redos (`report.status`, `$.ui.status`).
+**Status line**: the mod's one line under the prompt: mode, path, cap, floor, this session's calls, and how many the router changed or ran as redos (`report.status`, `$.ui.status`).
 
-**Stop check**: the ask before a turn ends when a project file was edited and no check ran since (`gates.py`, `verify_gate`). Guidance, never a block.
+**Stop check**: the ask before a turn ends when a project file was edited and no check ran since (`gates.py`, `verify_gate`). For an agent's edits, which include a project file its shell changed, it asks for the work's own check, or for a review of work with no check to run. Guidance, never a block.
 
 **Strength**: a model's rank in the registry, Haiku 1 to Fable 4 (`Model.strength`). A level's `needs` is the weakest strength it runs on.
 
@@ -106,7 +108,7 @@ The project's own words, and the code behind each.
 
 **Upstream check**: the daily CI job, `tools/upstream_check.py`, that compares Claude Code releases, the docs pages the plugin is built on, model aliases and retirements with `compat/baseline.json`. The plugin reads none of them.
 
-**Usable**: the registry models inside the cap, permitted by the allowlist and not routed around, weakest first (`Registry.available`, `Snapshot.usable`).
+**Usable**: the registry models inside the cap and no weaker than the floor, permitted by the allowlist and not routed around, weakest first (`Registry.available`, `Snapshot.usable`).
 
 ## The benchmark
 

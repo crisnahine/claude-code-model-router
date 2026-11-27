@@ -171,7 +171,8 @@ DELEGATION = ("With Model Router this session coordinates and agents do the work
               "change, a long check), and keep here the plan, the briefs, a look at what came back and the answer. A job "
               "that is one chain of steps goes to one agent. A job in parts gets one agent per part, started in one "
               "message when the parts touch different files. Each brief gives the goal, the files, what done means and "
-              "the check to run. A workflow stage or a teammate counts as an agent.")
+              "the check to run. An agent's report is a claim: work no check ran on gets a review by a second agent before it "
+              "counts. A workflow stage or a teammate counts as an agent.")
 REFUSAL = (" Once this session's own tool calls have moved 8,000 characters with no agent started, the next one is "
            "refused until an agent starts.")
 
@@ -202,7 +203,7 @@ class Notes(Sandbox):
                       text)
         self.assertNotIn("fills in", text)
         self.assertNotIn(" at medium", text)
-        self.assertIn("- sonnet: a judgment call with no check to run", text)
+        self.assertIn("- sonnet: a judgment call with an open approach or no check to run", text)
         self.assertIn("runs on a stronger model than the run it redoes.", text)
         self.assertIsNone(self.decide("general-purpose", "list src", model="opus")["effort"])
         self.assertEqual(note(subagent_effort="low").count("fills in"), 0)
@@ -267,9 +268,9 @@ class Notes(Sandbox):
     def test_the_rows_keep_their_wording(self):
         text = note(delegation="off")
         self.assertIn("- haiku at medium: finding, reading and listing\n", text)
-        self.assertIn("- haiku at high: writing and fixing code, figures and documents to a brief\n", text)
-        self.assertIn("- sonnet at high: a judgment call with no check to run (a design or a review)\n", text)
-        self.assertIn("- sonnet at high: a judgment call with no check to run (", hooks._workflow_rules(settings.Settings(), cfg.shipped()))
+        self.assertIn("- haiku at high: writing and fixing code, figures and documents to a brief that settles the approach\n", text)
+        self.assertIn("- sonnet at high: a judgment call with an open approach or no check to run (a design, a review, a rewrite)\n", text)
+        self.assertIn("- sonnet at high: a judgment call with an open approach or no check to run (", hooks._workflow_rules(settings.Settings(), cfg.shipped()))
 
     def test_the_workflow_pin_notice_leaves_out_a_stage_whose_script_names_a_model(self):
         self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="haiku")

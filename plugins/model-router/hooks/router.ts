@@ -9,7 +9,7 @@ const SETTINGS_MS = 2000
 const SOURCES: readonly SettingsSource[] = ['policy', 'user', 'project', 'local', 'flag']
 const KEYS = ['availableModels', 'deniedModels', 'availableModelsMatch', 'modelOverrides', 'maxEffortLevel', 'modelSettings', 'effortLevel']
 const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
-// The max_tier ladder, weakest first, for a call the runtime didn't answer, and the other names a family answers to
+// The max_tier and min_tier ladder, weakest first, for a call the runtime didn't answer, and the other names a family answers to
 // (config/models.json `twins` and `aliases`).
 const TIERS: readonly string[] = ['haiku', 'sonnet', 'opus', 'fable']
 const NAMES: Readonly<Record<string, string>> = { mythos: 'fable', best: 'opus' }
@@ -213,11 +213,16 @@ async function agentUsage($: EngineInterface, id: string, usage?: { model?: stri
   }
 }
 
-// The user's cap on a model the call names, for a call that neither path routed. Only the family is known here,
-// so a model on no tier is left as it is.
-function capped(model: string | undefined, maxTier: string | undefined): string | undefined {
-  const cap = TIERS.indexOf(maxTier ?? '')
-  return cap >= 0 && TIERS.indexOf(family(model) ?? '') > cap ? TIERS[cap] : undefined
+// The user's cap and floor on a model the call names, for a call that neither path routed. Only the family is known
+// here, so a model on no tier is left as it is. A cap weaker than the floor wins, and haiku as a floor is none.
+function heldTo(model: string | undefined, maxTier: string | undefined, minTier: string | undefined): string | undefined {
+  const tier = (name: string | undefined): number => TIERS.indexOf((name ?? '').trim().toLowerCase())
+  const own = TIERS.indexOf(family(model) ?? '')
+  const cap = tier(maxTier)
+  const floor = tier(minTier)
+  if (own < 0) return undefined
+  if (cap >= 0 && own > cap) return TIERS[cap]
+  return floor > 0 && own < floor && (cap < 0 || floor <= cap) ? TIERS[floor] : undefined
 }
 
 // routing_mode as the runtime reads it (config.parse_mode): anything but off is auto.
@@ -411,7 +416,7 @@ function remember<V>(map: Map<string, V>, key: string, value: V): void {
 export const register: Register = (on, options) => {
   const opts = optionEnv(options)
   // Whether the runtime answers. Only an answer turns it on, and none, or a failed round trip, turns it off. While
-  // it's off, the fallback routes each Agent call. With no Python (`silent`) no hook routes it, so this mod holds the cap.
+  // it's off, the fallback routes each Agent call. With no Python (`silent`) no hook routes it, so this mod holds the cap and the floor.
   let answering = false
   let silent = false
   const heard = (reply: Answer | undefined): Answer | undefined => {
@@ -442,9 +447,9 @@ export const register: Register = (on, options) => {
   // The session id the settings layers last went to.
   let sentFor: string | undefined
   const live: Live = { interactive: false, refreshing: false, stale: false, turned: false, working: false }
-  // The cap alone, for a call no path routed, and only while routing.
+  // The cap and the floor alone, for a call no path routed, and only while routing.
   const cap = (model: string | undefined): string | undefined =>
-    (live.routingOn ?? routing(opts)) ? capped(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER) : undefined
+    (live.routingOn ?? routing(opts)) ? heldTo(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER, opts.CLAUDE_PLUGIN_OPTION_MIN_TIER) : undefined
   // The delegation the runtime asked for, and the characters the main conversation's own work calls moved (what
   // they sent and the text that came back) since it last started an agent.
   let delegate: Delegate | undefined
@@ -468,7 +473,9 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   on('tool.call', async ($, e, next) => {
-    if (e.agentId !== undefined || !delegate || !WORK.includes(e.tool) || !(live.routingOn ?? routing(opts))) return next(e)
+    // Another mod's `$.tool.call` runs through this hook with no agent id, and is not the conversation's own work.
+    const own = e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine'
+    if (!own || !delegate || !WORK.includes(e.tool) || !(live.routingOn ?? routing(opts))) return next(e)
     const { after, note, deny } = delegate
     if (deny && moved >= after && await canStartAgent($)) {
       void ask($, opts, 'mod-delegate', { kind: 'deny' })
@@ -537,7 +544,7 @@ export const register: Register = (on, options) => {
       const answer = await ask($, opts, 'mod-status', live.setup ? { setup: live.setup } : {})
       shown($, live, answer)
       text = typeof answer?.text === 'string' ? answer.text
-        : answer === null ? `${NO_PYTHON} Without it, only max_tier is held.` : 'The runtime did not answer, so the state is unknown.'
+        : answer === null ? `${NO_PYTHON} Without it, only max_tier and min_tier are held.` : 'The runtime did not answer, so the state is unknown.'
     }
     return { text, isTextDisplayOnly: true }
   }).catch(($, e, next) => next(e))
@@ -547,7 +554,7 @@ export const register: Register = (on, options) => {
 
   on('agent.spawn', async ($, e, next) => {
     // A fork runs on the session's own model, so it is no delegation.
-    if (!e.fork) moved = 0
+    if (!e.fork && e.parentAgentId === undefined) moved = 0
     if (e.fork || e.resume) return next(e)
     const unmarked = marked.get(e.tool_use_id) === false
     marked.delete(e.tool_use_id)
@@ -580,7 +587,7 @@ export const register: Register = (on, options) => {
     if (reply === undefined) reply = await ask($, opts, 'mod-spawn', facts)
     const pick = heard(reply)
     if (typeof pick?.note === 'string' && e.tool_use_id) remember(notes, e.tool_use_id, pick.note)
-    // Without an answer neither path routed this call, so only the cap can still be held, and only while routing.
+    // Without an answer neither path routed this call, so only the cap and the floor can still be held, and only while routing.
     const model = pick ? pick.model : cap(e.model)
     const mine: Want | null = pick?.effort ? { effort: pick.effort, raiseOnly: !!e.workflow } : null
     const efforts = inFlight.get(e.prompt) ?? []

@@ -174,8 +174,8 @@ def badge_assets(version: str, floor: str) -> dict:
 
 LADDER = [  # level, model, effort, needs, subtask
     ("lookup", "Haiku", "medium", 1, "Finding, reading and listing"),
-    ("standard", "Haiku", "high", 1, "Code, figures and documents to a brief"),
-    ("complex", "Sonnet", "high", 2, "A judgment call: a design or a review"),
+    ("standard", "Haiku", "high", 1, "Work to a brief that settles the approach"),
+    ("complex", "Sonnet", "high", 2, "An open approach or no check to run"),
     ("hardest", "Opus", "high", 3, "Reached by a redo, a rule or a call naming it"),
     ("frontier", "Fable", "high", 4, "Reached by a redo, a rule or a call naming it"),
 ]
@@ -224,16 +224,16 @@ def diagram_ladder() -> str:
                f'stroke-dasharray="4 4" fill="none" stroke-linecap="round"/>')
     out.append(text(32, 432, "A model named on a call stands for its lowest level, or the one its named effort "
                     "reaches. A redo adds effort first.", "mut", 13))
-    out.append(text(32, 452, "When the cap, availableModels, deniedModels or failures rule a model out, the pick "
-                    "moves to the nearest usable model", "mut", 13))
-    out.append(text(32, 472, "above it, or to the strongest one left. A pick weaker than its level needs gets one "
-                    "more effort step, up to xhigh.", "mut", 13))
+    out.append(text(32, 452, "When the cap, the floor, availableModels, deniedModels or failures rule a model out, the "
+                    "pick moves to the nearest usable", "mut", 13))
+    out.append(text(32, 472, "model above it, or to the strongest one left. A pick weaker than its level needs gets "
+                    "one more effort step, up to xhigh.", "mut", 13))
     title = "The ladder: five levels to a model and an effort"
     label = ("Lookup runs on Haiku at medium effort, standard on Haiku at high, complex on Sonnet at high, hardest "
              "on Opus at high, and frontier on Fable at high. A model named on a call stands for its lowest level, "
              "or the one its named effort reaches. "
              "A call Claude marks as a redo runs one effort step higher on its model while it ran below high, and "
-             "after that on the next stronger model: Haiku, Sonnet, Opus, then Fable. When the cap, the availableModels or "
+             "after that on the next stronger model: Haiku, Sonnet, Opus, then Fable. When the cap, the floor, the availableModels or "
              "deniedModels settings, or failures rule a model out, the pick moves to the nearest usable model above "
              "it, or to the strongest one left, and a pick weaker than its level needs gets one more effort step, up "
              "to xhigh.")
@@ -410,23 +410,25 @@ def diagram_stop_checks() -> str:
     out.append(text(460, 118, "Claude is about to end the turn", "ink b", 13.5, "middle"))
     out.append(f'<path d="M460 138V176M455 171L460 176L465 171" {ARROW}/>')
     x, name = 255, "verify_gate"
-    when = ["a file in the project was edited, and no", "check command ran after the last edit, and",
-            "the transcript can be read."]
-    then = ["Asks once for the work's own check: tests", "for code, a recompute for figures, a reread",
-            "for a document. Turn it off in /config."]
+    when = ["a project file was edited, or an agent's shell", "changed one, and no check command ran after",
+            "the last edit, and the transcript can be read."]
+    then = ["Asks once for the work's own check: tests", "for code, a recompute for figures. For an",
+            "agent's work with no check to run, a review", "by model-router:reviewer. Turn the check",
+            "off in /config."]
     out.append(card(x, 182, 410, 252, rx=12))
     out.append(text(x + 20, 212, name, "mono ink b", 14))
     out.append(pill(x + 26 + width_of(name, 14, True), 194, "on by default", cls="r1", tcls="tag", size=11.5))
     out.append(text(x + 20, 244, "Asks when", "mut b", 12))
     out.append(lines(x + 20, 266, when, "ink", 13, 20))
-    out.append(f'<path d="M{x + 20} 336H{x + 390}" class="ln" stroke-width="1"/>')
-    out.append(text(x + 20, 360, "Then", "mut b", 12))
-    out.append(lines(x + 62, 360, then, "ink", 13, 19))
+    out.append(f'<path d="M{x + 20} 322H{x + 390}" class="ln" stroke-width="1"/>')
+    out.append(text(x + 20, 346, "Then", "mut b", 12))
+    out.append(lines(x + 62, 346, then, "ink", 13, 19))
     out.append(text(32, 464, "Any background task still running, such as a subagent, shell or monitor, holds the "
                     "check, since the turn is paused, not done.", "mut", 13))
     title = "The check before a turn ends: verify_gate"
     label = ("When Claude is about to end a turn, the Stop hook runs one check. verify_gate, on by default, asks "
-             "once for the work's own check when project files changed and nothing checked them.")
+             "once for the work's own check when project files changed and nothing checked them, and for a review by "
+             "model-router:reviewer when an agent's work has no check to run.")
     return svg(w, h, title, label, "".join(out))
 
 
@@ -661,6 +663,10 @@ def sync(files: dict, check: bool, root: Path = ROOT) -> list:
 
 
 def main(argv: list) -> int:
+    if set(argv) - {"--check"}:
+        # Anything else, `--help` included, would otherwise write every file.
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
     check = "--check" in argv
     files = build(snapshot())
     problems = palette_problems() + LAYOUT + sync(files, check)

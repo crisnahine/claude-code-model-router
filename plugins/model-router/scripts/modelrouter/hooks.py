@@ -16,9 +16,9 @@ def _context(event: str, text: str) -> dict:
     return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}
 
 
-_HARD = "a judgment call with no check to run"
+_HARD = "a judgment call with an open approach or no check to run"
 _PICKED = "at the level its tools put it"
-_SUCH = "a design or a review"
+_SUCH = "a design, a review, a rewrite"
 
 # Characters the main conversation's own tool calls may move with no agent started, before the mod reminds (or, under strict, refuses).
 DELEGATE_AFTER = 8000
@@ -28,19 +28,32 @@ _DELEGATE = ("With Model Router this session coordinates and agents do the work.
              "change, a long check), and keep here the plan, the briefs, a look at what came back and the answer. A job "
              "that is one chain of steps goes to one agent. A job in parts gets one agent per part, started in one message "
              "when the parts touch different files. Each brief gives the goal, the files, what done means and the check to "
-             "run. A workflow stage or a teammate counts as an agent.")
+             "run. An agent's report is a claim: work no check ran on gets a review by a second agent before it counts. A "
+             "workflow stage or a teammate counts as an agent.")
 _REFUSES = (f" Once this session's own tool calls have moved {DELEGATE_AFTER:,} characters with no agent started, the next one "
             "is refused until an agent starts.")
 
 
 _WORK = ((cfg.Level.lookup, "finding, reading and listing"),
-         (cfg.Level.standard, "writing and fixing code, figures and documents to a brief"),
+         (cfg.Level.standard, "writing and fixing code, figures and documents to a brief that settles the approach"),
          (cfg.Level.complex, f"{_HARD} ({_SUCH})"))
 
 
-def _rows(reg: Registry, efforts: bool) -> str:
-    """One line per kind of work: the level's model, and its effort unless the environment sets every effort."""
-    at = {level: (ladder.model_for(reg, level), ladder.effort(reg, level)) for level, _ in _WORK}
+def _bound(options: settings.Settings) -> str:
+    """What the user limits, in a note's wording: the cap alone, or the cap and the floor."""
+    return "limits" if options.floor else "cap"
+
+
+def _rows(reg: Registry, efforts: bool, floor: str | None) -> str:
+    """One line per kind of work: the level's model as it runs under the floor, and its effort unless the environment
+    sets every effort."""
+    open_to = [n for n in reg.by_strength() if not floor or not reg.stronger(floor, n)]
+
+    def model(level: cfg.Level) -> str | None:
+        found = ladder.model_for(reg, level)
+        return reg.clamp(found, open_to) if found else None
+
+    at = {level: (model(level), ladder.effort(reg, level)) for level, _ in _WORK}
     return "".join(f"- {at[level][0]}{f' at {at[level][1]}' if efforts and at[level][1] else ''}: {what}\n"
                    for level, what in _WORK if at[level][0])
 
@@ -55,8 +68,8 @@ def _workflow_rules(options: settings.Settings, reg: Registry) -> str | None:
                else f"its agent's own model, else {_PICKED}")
     runs_on = cfg.plain(options.workflow_model, None) or neither
     return (f"Model Router keeps the {'`model` and `effort`' if efforts else '`model`'} a workflow script names on an "
-            f"`agent()` call, within the user's cap. Here every `agent()` call in a script names "
-            f"{'both' if efforts else 'a model'}, by the work:\n{_rows(reg, efforts)}"
+            f"`agent()` call, within the user's {_bound(options)}. Here every `agent()` call in a script names "
+            f"{'both' if efforts else 'a model'}, by the work:\n{_rows(reg, efforts, options.floor)}"
             f"A stage that names {'neither' if efforts else 'no model'} runs on {runs_on}.")
 
 
@@ -99,20 +112,21 @@ def _table(options: settings.Settings, reg: Registry) -> str:
         return (lead + f" Model Router keeps the `effort` a call names, by the work: {plain}."
                 + ("" if options.subagent_effort else " " + redo.format(above="one effort step higher")))
     if options.subagent_model:
-        # The cap doesn't lower CLAUDE_CODE_SUBAGENT_MODEL, only a model the agent names.
-        neither = f"its agent's own model{', capped,' if options.cap else ''} or CLAUDE_CODE_SUBAGENT_MODEL"
+        # The cap and the floor don't move CLAUDE_CODE_SUBAGENT_MODEL, only a model the agent names.
+        neither = (f"its agent's own model{', within the limits,' if options.floor else ', capped,' if options.cap else ''}"
+                   " or CLAUDE_CODE_SUBAGENT_MODEL")
     else:
-        neither = f"its agent's own model, else {_PICKED}{', within the cap' if options.cap else ''}"
+        neither = f"its agent's own model, else {_PICKED}{f', within the {_bound(options)}' if options.cap or options.floor else ''}"
     if fixed:
-        lead, efforts = (f"Model Router keeps the `model` an Agent call names, within the user's cap. {fixed} "
+        lead, efforts = (f"Model Router keeps the `model` an Agent call names, within the user's {_bound(options)}. {fixed} "
                          "Here every Agent call names a model, by the work:\n"), False
     else:
         fills = "" if options.subagent_effort else ", and fills in `effort` when a call names only a model"
         lead, efforts = (f"Model Router keeps the `model` and `effort` an Agent call names, within the user's "
-                         f"cap{fills}. Here every Agent call names both, by the work:\n"), True
+                         f"{_bound(options)}{fills}. Here every Agent call names both, by the work:\n"), True
     above = ("on a stronger model than the run it redoes" if fixed or options.subagent_effort
              else "above the run it redoes, effort before model")
-    return f"{lead}{_rows(reg, efforts)}A call that names neither runs on {neither}. " + redo.format(above=above)
+    return f"{lead}{_rows(reg, efforts, options.floor)}A call that names neither runs on {neither}. " + redo.format(above=above)
 
 
 def session_start(hook_input: dict) -> dict | None:
@@ -131,12 +145,12 @@ def session_start(hook_input: dict) -> dict | None:
             notices.append(
                 f"CLAUDE_CODE_SUBAGENT_MODEL_FORCE pins every subagent to {pin or 'one model'}, "
                 "so Model Router sets only their effort. Without it, an agent call would run on the model it names, "
-                "within your cap.")
+                f"within your {_bound(options)}.")
         elif options.subagent_model:
             notices.append(
                 f"CLAUDE_CODE_SUBAGENT_MODEL {f'is {pin}' if pin else 'is set'}, so an agent call that names no model "
                 f"runs on its agent's own model or {pin or 'the one it sets'}. Model Router keeps the model a call names, "
-                "within your cap.")
+                f"within your {_bound(options)}.")
         if options.workflow_model:
             notices.append(f"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on "
                            f"{cfg.plain(options.workflow_model, 'one model')} when its script names no model, so the "
@@ -165,6 +179,8 @@ def user_prompt(hook_input: dict) -> dict | None:
     elif options.cap and reg.stronger(wanted, options.cap):
         runs = (f"runs within the cap the user set, {options.cap}" if final == options.cap
                 else f"runs on {final}, within the cap the user set ({options.cap})")
+    elif options.floor and reg.stronger(options.floor, wanted):
+        runs = f"runs on {final}, since the user set {options.floor} as the weakest model allowed"
     else:
         runs = f"runs on {final}, since {wanted} isn't available here"
     return _context("UserPromptSubmit", f"The request mentions the {wanted} model. If it asks for that model, an "
@@ -248,11 +264,11 @@ def post_agent(hook_input: dict) -> dict | None:
                        models_used=() if launched else tuple(calls.models_used(response)))
     _settled(session_id, outcome.key)
     returned = calls.returned(session_id, outcome)
-    if returned.note != calls.SWAPPED:
-        return None
-    return _context("PostToolUse", (
-        f"Model Router: this agent switched models mid-run ({outcome.models_used[0]} to {outcome.models_used[-1]}), "
-        "so its result needs a check before it is relied on."))
+    notes = []
+    if returned.note == calls.SWAPPED:
+        notes.append(f"Model Router: this agent switched models mid-run ({outcome.models_used[0]} to "
+                     f"{outcome.models_used[-1]}), so its result needs a check before it is relied on.")
+    return _context("PostToolUse", " ".join(notes)) if notes else None
 
 
 def agent_failed(hook_input: dict) -> dict | None:
@@ -275,8 +291,8 @@ def agent_failed(hook_input: dict) -> dict | None:
         return None  # under FORCE neither a named model nor a route-around moves the call
     asked = returned.asked
     # snap.health may predate the strike just written, so the list reads the table again.
-    usable = [n for n in reg.available(snap.options.cap, allowed=snap.allowed, table=health.load(),
-                                       sendable=snap.sendable) if n != asked]
+    usable = [n for n in reg.available(snap.options.cap, floor=snap.options.floor, allowed=snap.allowed,
+                                       table=health.load(), sendable=snap.sendable) if n != asked]
     if not usable:
         return None
     return _context("PostToolUseFailure", (
@@ -300,7 +316,9 @@ def agent_stopped(hook_input: dict) -> dict | None:
     agent_id = hook_input.get("agent_id")
     calls.returned(hook_input.get("session_id"), calls.Outcome("stop", agent_id=agent_id if isinstance(agent_id, str) else None,
                                                                answered=answered))
-    gates.note_agent_checks(hook_input)
+    options = settings.Snapshot(hook_input).options
+    if options.mode == "auto" and options.verify_gate:
+        gates.note_agent_checks(hook_input)
     return None
 
 

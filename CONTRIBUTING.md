@@ -41,7 +41,7 @@ CI runs all of them, the version check on pull requests only. The unit tests inc
 ## Rules
 
 - The runtime is Python 3.9 or later on the standard library only. No dependencies.
-- The mod forwards events to the runtime, which picks the model and effort. With no answer from it, the mod only holds a named model to `max_tier`.
+- The mod forwards events to the runtime, which picks the model and effort. With no answer from it, the mod only holds a named model to `max_tier` and `min_tier`.
 - Every hook fails open: a bug may cost routing, never a tool call, a spawn or a session.
 - A claim about Claude Code or a model cites the newest official docs (`code.claude.com/docs`, `platform.claude.com/docs`) or the installed binary. Behavior with no primary source is marked as observed, with the Claude Code version it was seen on.
 - `tools/docs_assets.py` writes the diagrams, badges, page heads, the docs index cards, the Claude Code floor in the READMEs, FAQ and guide, and the site's generated parts, so hand edits there are lost. Change the script or `PAGES` in `tools/docs_pages.py` (a new docs page needs a row), run it, and keep `--check` passing.

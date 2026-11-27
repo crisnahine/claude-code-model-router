@@ -6,17 +6,22 @@
 
 ## 0.2.2 - 2026-11-27
 
-This release makes the main session hand work to agents.
+This release makes the main session hand work to agents, and checks what they hand back.
 
 - A new option, `delegation`, in `/config`: `strict` (default), `on` or `off`. It applies only while `routing_mode` is `auto`, and not under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`.
-- With `on` or `strict`, the session-start note, and the same text in the Agent tool's description where the mod runs, opens with a paragraph that tells Claude this session coordinates and agents do the work.
+- With `on` or `strict`, the session-start note, and the same text in the Agent tool's description where the mod runs, opens with a paragraph that tells Claude this session coordinates and agents do the work. The paragraph also says an agent's report is a claim: work no check ran on gets a review by a second agent before it counts.
 - Where the mod runs, it adds up the characters the main conversation's own Read, Grep, Glob, Edit, Write, NotebookEdit, Bash, PowerShell, WebFetch and WebSearch calls sent and got back. When the total passes 8,000, and again at each further 8,000, Claude gets a reminder with that call's result. Under `strict`, once the total is 8,000 or more, the next work call is refused until an agent starts.
-- An agent starting (a subagent, a teammate or a workflow agent, not a fork) or a new turn of the main conversation sets the total back to 0, and a subagent's own calls never count. Nothing is reminded or refused while the session can't start an agent, with routing off, or without the mod.
+- An agent the main conversation starts (a subagent, a teammate or a workflow agent, not a fork) or a new turn of the main conversation sets the total back to 0. A subagent's own calls and another mod's calls never count. Nothing is reminded or refused while the session can't start an agent, with routing off, or without the mod.
 - Each reminder and each refusal writes one `gate` row to the ledger, of kind `delegate` or `delegate-deny`, through the new runtime command `mod-delegate`.
 - `/model-router:route` and the `policy` output say what delegation is set to.
-- The live evals add cases for delegation, tagged `delegation`. They build a fixture folder, so run them with `claude plugin eval plugins/model-router --trust-plugin --scaffold --allow-tools Write Edit Bash`.
-- Measured on an Opus session ([docs/TESTING.md](docs/TESTING.md#latest-results)): of 13 runs of a job with more than one step, 12 started an agent with the plugin and 2 without, and every run did the work right. Handing the work to agents cost 12% less to 67% more on jobs one session can do alone, and 42% less on an audit of 90 modules.
-- [docs/PERFORMANCE.md](docs/PERFORMANCE.md) has the measured cost in tokens: with the plugin loaded, a one-word session on Opus 5.5 holds 19,592 tokens in its cached prompt, against 18,065 without it.
+- The session note's table sends work to Haiku at `high` only when its brief settles the approach. Work with an open approach or no check to run (a design, a review, a rewrite) goes to Sonnet at `high`.
+- A new option, `min_tier`, in `/config`: `none` (default), `sonnet`, `opus` or `fable`, the weakest model a subagent, teammate or workflow agent may run on. A weaker model from the call, a rule, the agent's definition, a redo or the level table is raised to it, at the same level and effort, with the exceptions `max_tier` has. A `max_tier` weaker than `min_tier` wins. Under `min_tier` the note's table names the models a call runs on, a redo climbs from the raised model, the status line shows `floor sonnet`, and `/model-router:models` lists a model below the floor. With no usable model at or above the floor, the call runs on the strongest one left.
+- The Stop check counts a project file an agent's shell changed as an edit: one a heredoc in its command writes, or one that changed on disk while it ran. A file that changed while the agent's check command ran is that check's own output. When an agent changed project files and nothing has checked them, the ask says its report is the only word on them, and for work with no check to run it asks for a review by `model-router:reviewer`. An agent whose name says it reviews counts as a check when it started after the edit and read files.
+- The `reviewer` agent reviews work no check can test (a document, an analysis, code no test covers) from the files its brief names, as well as a risky diff from a diff file.
+- The live evals add cases for delegation, tagged `delegation`, two cases for work with nothing to run, tagged `unchecked` (a page an agent writes in `unchecked-production-settings`, an answer from reading alone in `report-only-production-values`), and a routing case that sends a memo that advises to Sonnet at `high`. They build a fixture folder, so run them with `claude plugin eval plugins/model-router --trust-plugin --scaffold --allow-tools Write Edit Bash`.
+- Measured on an Opus session ([docs/TESTING.md](docs/TESTING.md#latest-results)): of 21 runs of a job with more than one step, 20 started an agent with the plugin and 2 without, and every run did the work right. Handing the work to agents cost 11% less to 51% more on jobs one session can do alone, and 36% less on an audit of 90 modules. On a feature written across a copy of this repository, a run cost $0.71 to $0.89 against $1.86 without the plugin, and 5 of 7 runs passed.
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md) has the measured cost in tokens: with the plugin loaded, a one-word session on Opus 5.5 holds 19,731 tokens in its cached prompt, against 18,067 without it.
+- `tools/docs_assets.py` takes only `--check`. Any other argument prints its usage and writes nothing.
 
 ## 0.2.1 - 2026-11-27
 

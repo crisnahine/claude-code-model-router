@@ -4,7 +4,7 @@
 
 # Architecture
 
-Model Router changes two fields of an agent call, `model` and `effort`, and tells the main session to hand work to agents. Claude names both fields from a table the plugin gives it; the plugin holds them to the user's cap, the allowlist and model health, fills in an effort nobody chose, gives a call that names no model a level from its agent's tools, raises a call to a rule's level, and runs a call marked "Redo:" one step higher. A Stop check asks for a check after unchecked edits. With a person at the prompt, the mod also shows a status line, answers `/model-router`, and offers a stronger main-session setup once.
+Model Router changes two fields of an agent call, `model` and `effort`, and tells the main session to hand work to agents. Claude names both fields from a table the plugin gives it; the plugin holds them to the user's cap and floor, the allowlist and model health, fills in an effort nobody chose, gives a call that names no model a level from its agent's tools, raises a call to a rule's level, and runs a call marked "Redo:" one step higher. A Stop check asks for a check after unchecked edits, and for a review of an agent's work that no check can test. With a person at the prompt, the mod also shows a status line, answers `/model-router`, and offers a stronger main-session setup once.
 
 ## Two paths, one router
 
@@ -36,8 +36,8 @@ The settings hooks:
 | `PreToolUse` (`Agent`) | `pre-agent` | The fallback (`fallback.route`): rewrites the call through `updatedInput`, with a line saying what it set |
 | `PostToolUse` (`Agent`) | `post-agent` | Records the result (done record, health, ledger); asks for a check of a run that switched models mid-run |
 | `PostToolUseFailure` (`Agent`) | `agent-failed` | Strikes a model error; says what a re-issued call runs on |
-| `SubagentStop` | `agent-stopped` | Finishes a background run that stopped with an answer; counts a check the subagent ran |
-| `PostToolUse` (`Edit`, `Write`, `NotebookEdit`) | `post-edit` | Notes an edit under the project |
+| `SubagentStop` | `agent-stopped` | Finishes a background run that stopped with an answer; counts a check the subagent ran, and a read by an agent whose name says it reviews; notes a project file the subagent's shell changed as an agent's edit |
+| `PostToolUse` (`Edit`, `Write`, `NotebookEdit`) | `post-edit` | Notes an edit under the project, and whether an agent made it |
 | `Stop` | `stop` | The Stop check |
 
 ### Which path routes a call
@@ -48,8 +48,8 @@ While the runtime answers (the latest `mod-start`, `mod-spawn` or `mod-usage` go
 | :- | :- |
 | `Agent` call, mark written | The mod, at spawn |
 | `Agent` call, no mark (no reply yet, a failed one, a failed write, no mod) | The fallback; the mod passes its spawn untouched |
-| `Agent` call, no mark, after an empty reply (no Python) | Neither. With routing on, the mod lowers a named model to `max_tier` by family (`capped`) |
-| A marked call whose `mod-spawn` fails twice | Neither; the mod holds the cap as above |
+| `Agent` call, no mark, after an empty reply (no Python) | Neither. With routing on, the mod holds a named model to `max_tier` and `min_tier` by family (`heldTo`) |
+| A marked call whose `mod-spawn` fails twice | Neither; the mod holds the cap and the floor as above |
 | A spawn with no `Agent` call, such as a workflow stage | The mod |
 | A fork or a resumed run | Neither |
 
@@ -59,7 +59,7 @@ A mod round trip times out after 8 seconds, a settings hook after 10 (`UserPromp
 
 None of this runs unless `session.start` reports `isInteractive`. The loader takes `$` only as calls, so each mods API call sits in a `try`, and a surface without one loses only that feature.
 
-- **Status line.** `report.status` builds it from the options, the switch and the session's spawn rows: `auto · mod · cap opus · 14 calls · 5 changed · 2 redos`, or `off`. The second field is `fallback` when the latest spawn went that way, `(this session)` marks a switched mode, and zero counts are left out. The mod pins it with `$.ui.status`, one refresh at a time, folding any asked for meanwhile into one more.
+- **Status line.** `report.status` builds it from the options, the switch and the session's spawn rows: `auto · mod · cap opus · 14 calls · 5 changed · 2 redos`, or `off`. A floor shows as `floor sonnet` after the cap. The second field is `fallback` when the latest spawn went that way, `(this session)` marks a switched mode, and zero counts are left out. The mod pins it with `$.ui.status`, one refresh at a time, folding any asked for meanwhile into one more.
 - **Switch.** `/model-router on` or `off` sends `routing` to `mod-status`. `settings.switch` keeps it in the session's `switches.json` entry (none when it matches `routing_mode`), and `settings.resolve` reads it for every snapshot with a session id, so both paths decide alike. The mod keeps the answer for a call whose round trip fails.
 - **Session check.** Runs after `session.start` returns, when `session_check` and routing are on and `$.session.turns()` is 0. `mod-check` sends `$.session.model()`, whether managed settings own `session_check` (`$.config.list()`), and a `--effort` flag read from the session's command line with `ps`. `session.check` marks the session checked first, so the reload a `$.config.set` causes asks nothing. It asks only when the session's model at its estimated effort matches no `session` setup in `config/models.json`, or is older than its family's `newest`, and offers each setup the allowlist and `maxEffortLevel` leave, then a way to stay. Each choice carries its label, its next question (`then`), what it does (`model`, `effort`, `check`) and the line to show after (`done`). The mod asks with `$.ui.ask` only before the first main-loop turn and acts only on a label it sent: `$.command.run` for `model`, `$.session.model()` to confirm the family, then `effort`; `$.config.set` for `check`.
 - **Effort estimate.** `session.effort_on`: `CLAUDE_CODE_EFFORT_LEVEL` (`auto` or `unset`: the API's default for the family, or Claude Code's default under a `maxEffortLevel` cap), the `--effort` flag (`ultracode` reads as `xhigh`), `Allowlist.saved_effort` over the layers in `allowlist.PRECEDENCE` order (a model's `modelSettings` level before its file's top-level `effortLevel`, the user file's top-level one skipped), then `config.DEFAULT_EFFORT`, held to `maxEffortLevel`. After each main-loop turn, `session.observe` records the model and effort its latest request carried.
@@ -73,7 +73,7 @@ In `scripts/modelrouter/`, standard library only:
 | `cli`, `hooks` | The command line; one handler per hook command; the session-start note (`hooks._rules`) |
 | `mod`, `fallback` | The mod's commands and mark; the fallback's rewrite, repeat guard and deny |
 | `spawn`, `router` | The shared procedure and the run a redo redoes; `decide`, from facts alone |
-| `ladder`, `registry`, `config` | Levels and rungs; the `Registry` (`select`, `clamp`, `family`); building it from the config files |
+| `ladder`, `registry`, `config` | Levels and rungs; the `Registry` (`select`, `available`, `clamp`, `family`); building it from the config files |
 | `settings` | Options, environment facts, the session's routing switch, and each hook's `Snapshot` |
 | `allowlist`, `health` | `availableModels`, `deniedModels`, `maxEffortLevel`; model errors and substitutions |
 | `calls` | Routes, outcomes, the redo mark, tasks, done records |
@@ -120,9 +120,9 @@ A decision is `keep`, `rewrite` or `deny` (the guard's), with a model, effort, l
 
 Then, for rows 3 to 6 and 8 (steps 4 to 6 on rows 1 and 2 too):
 
-1. **Floor.** A rule's `level` raises a call that stands below it to that level and its model. On row 8 either file's floor raises the tools' level. On an inherited parent's model the user's floor applies wherever the call stands below it, and a project's only when its model is stronger than the parent's, or, with the parent's unknown, when no registry model is stronger (`router._floor_lifts`).
+1. **Level floor.** A rule's `level` raises a call that stands below it to that level and its model. On row 8 either file's floor raises the tools' level. On an inherited parent's model the user's floor applies wherever the call stands below it, and a project's only when its model is stronger than the parent's, or, with the parent's unknown, when no registry model is stronger (`router._floor_lifts`).
 2. **Teammate.** A teammate naming nothing starts no lower than standard: its row 8 level is at least standard, and an inherited parent's model weaker than standard needs moves to standard's model.
-3. **Cap.** `Registry.clamp` keeps a usable model (inside `max_tier`, permitted, healthy), else takes the next stronger usable one, else the strongest. An exact ID the call or the agent names inside `max_tier`, which the lists let run though they don't open its family (a Mythos ID, say), makes that family usable for the call (`spawn._usable`). A parent's model it moves runs at the new model's level.
+3. **Cap and floor.** `Registry.clamp` keeps a usable model (inside `max_tier`, no weaker than `min_tier`, permitted, healthy), else takes the next stronger usable one, else the strongest. A model the floor raises keeps the level and effort it had, so a lookup raised from Haiku to Sonnet runs at `medium`. `Registry.available` drops the health filter before it leaves nothing usable. With no usable model at or above the floor, the strongest one left stands in, and the reason says the floor could not be held. The floor is ignored when `max_tier` is weaker (`Settings.floor_ignored`), and, as under a cap, only models whose strength the user vouches for count. `router._moved` words the reason, as in "raised to the floor the user set (sonnet)". An exact ID the call or the agent names inside `max_tier` and `min_tier`, which the lists let run though they don't open its family (a Mythos ID, say), makes that family usable for the call (`spawn._usable`). A parent's model it moves runs at the new model's level.
 4. **Effort.** If nobody chose it (the call, the agent, `CLAUDE_CODE_EFFORT_LEVEL`, or `CLAUDE_CODE_SUBAGENT_EFFORT`, which skips teammates), the level's effort.
 5. **Session floor.** On a main-conversation call on the session's own model, an effort the router sets is at least the session's (`router._session_floor`): `session_effort` from the mod, `effort.level` from the hook.
 6. **`maxEffortLevel`.** The lowest cap any settings source sets for that model, a `modelSettings` entry replacing its source's top-level cap (`router.capped`). None without the mod's layers.
@@ -160,15 +160,15 @@ A redo is left alone wherever a plain call is. It misses its record after a skip
 
 ## The session-start note
 
-`hooks._rules` writes it while routing is `auto`, as facts, since the Agent tool sets `effort` only when instructions ask. It says the plugin keeps the `model` and `effort` a call names within the cap and fills in `effort` when a call names only a model, then "Here every Agent call names both, by the work": haiku at medium for finding, reading and listing; haiku at high for writing and fixing code, figures and documents to a brief; sonnet at high for a judgment call with no check to run (a design or a review). Opus and Fable have no row. It ends with where a call naming neither runs, and how to mark a redo.
+`hooks._rules` writes it while routing is `auto`, as facts, since the Agent tool sets `effort` only when instructions ask. It says the plugin keeps the `model` and `effort` a call names within the cap (within the user's limits, under `min_tier`) and fills in `effort` when a call names only a model, then "Here every Agent call names both, by the work": haiku at medium for finding, reading and listing; haiku at high for writing and fixing code, figures and documents to a brief that settles the approach; sonnet at high for a judgment call with an open approach or no check to run (a design, a review, a rewrite). Opus and Fable have no row. Under `min_tier` each row names the model it runs on, so with `min_tier: sonnet` the rows read sonnet at medium, sonnet at high and sonnet at high. The note ends with where a call naming neither runs, and how to mark a redo.
 
-With `delegation` at `strict` (the default) or `on`, and no force pin, a paragraph (`hooks._DELEGATE`) comes first. It says this session coordinates and agents do the work, hands to an agent whatever takes more than two tool calls, and counts a workflow stage or a teammate as an agent. `strict` adds a sentence that the next call is refused once the session has moved a lot of text itself, until an agent starts.
+With `delegation` at `strict` (the default) or `on`, and no force pin, a paragraph (`hooks._DELEGATE`) comes first. It says this session coordinates and agents do the work, hands to an agent whatever takes more than two tool calls, says an agent's report is a claim, so work no check ran on gets a review by a second agent before it counts, and counts a workflow stage or a teammate as an agent. `strict` adds a sentence that the next call is refused once the session has moved a lot of text itself, until an agent starts.
 
-Each pairing is a level's model and effort from the registry (`ladder.model_for`, `ladder.effort`), so a rules file that moves a level moves the note. The force pin, either effort variable, `max_tier` and `CLAUDE_CODE_SUBAGENT_MODEL` each trim or reword it to what still applies.
+Each pairing is a level's model and effort from the registry (`ladder.model_for`, `ladder.effort`), so a rules file that moves a level moves the note. The force pin, either effort variable, `max_tier`, `min_tier` and `CLAUDE_CODE_SUBAGENT_MODEL` each trim or reword it to what still applies.
 
 `mod-start` answers the same text as `rules`, and `workflow_rules` (`hooks._workflow_rules`), the table worded for a workflow script's `agent()` calls; under the force pin, where a script can't set a model, there is none. Each tool's description keeps the latest text it got. The Workflow tool's text has no delegation paragraph.
 
-`mod-start` also answers `delegate` (`hooks._delegate`) with `after`, a `note` and, under `strict`, a `deny`, unless `delegation` is `off` or the force pin is set. The mod keeps the total in memory and the runtime holds none. `mod-delegate` (`hooks.mod_delegate`) takes `kind`, `reminder` or `deny`, and writes one `gate` ledger row of kind `delegate` or `delegate-deny`. The threshold is 8,000 characters: in the eval runs on an Opus session, a session that handed the work to agents moved at most 4,419 characters itself between agents, a one-line fix done in the main conversation moved 631 to 1,177, and a seven-change release done there moved 35,000 or more.
+`mod-start` also answers `delegate` (`hooks._delegate`) with `after`, a `note` and, under `strict`, a `deny`, unless `delegation` is `off` or the force pin is set. The mod keeps the total in memory and the runtime holds none. It counts a call only when the main conversation made it: a subagent's call carries an agent ID, and another mod's own `$.tool.call` carries that mod's name in `next.origin`. Only an agent the main conversation starts sets the total back to 0, so one a subagent starts doesn't. `mod-delegate` (`hooks.mod_delegate`) takes `kind`, `reminder` or `deny`, and writes one `gate` ledger row of kind `delegate` or `delegate-deny`. The threshold is 8,000 characters: in the eval runs on an Opus session, a session that handed the work to agents moved at most 4,419 characters itself between agents, a one-line fix done in the main conversation moved 631 to 1,177, and a seven-change release done there moved 35,000 or more.
 
 ## Model health and the allowlist
 
@@ -186,9 +186,11 @@ The allowlist (`allowlist.py`):
 
 ## The Stop check
 
-`gates.before_stop` asks once per batch of edits when `post-edit` noted an Edit, Write or NotebookEdit on a file under `cwd` or `CLAUDE_PROJECT_DIR`, and no later tool call in the transcript ran a check (`gates.is_check`); a subagent's transcript counts at `SubagentStop`. `is_check` splits a command as a shell does and looks past wrappers such as `npx` for a test, lint or type-check tool, task or script; a check whose result shows it never ran doesn't count.
+`gates.before_stop` asks once per batch of edits when `post-edit` noted an Edit, Write or NotebookEdit on a file under `cwd` or `CLAUDE_PROJECT_DIR` (`gates.note_edit`, which also records whether an agent made it), and no later tool call in the transcript ran a check (`gates.is_check`); a subagent's transcript counts at `SubagentStop` (`gates.note_agent_checks`). An agent whose name says it reviews (`gates._reviews`: a word in the last part of its name starts with "review", so `preview-builder` isn't one) counts as a check when it started after the edit and read files. A check an agent ran covers the edits made before that check started, so a file another agent wrote while it ran is still asked about. `is_check` splits a command as a shell does and looks past wrappers such as `npx` for a test, lint or type-check tool, task or script; a check whose result shows it never ran doesn't count.
 
-The ask is `additionalContext` on `Stop` naming the work's own check (tests, `model-router:verifier`, a recompute, a reread), plus a `gate` ledger row. It is silent when routing isn't `auto`, `verify_gate` is off, `stop_hook_active` is set, background tasks run, or the transcript can't be read.
+At `SubagentStop` an agent that ran a shell command can also add an edit: a heredoc in its commands that writes a project file (`gates._shell_wrote_unchecked`), or any project file that changed on disk while it ran (`gates._changed_on_disk`), which is how a file a script wrote is seen. A file that changed while one of the agent's check commands ran is that check's own output, such as a test log or a coverage report, and adds no edit (`gates._ran_until`). The scan covers the project folder, and the working directory too when that lies outside it, and runs only with `verify_gate` on and routing at `auto`. It skips dot files and dot folders and the folders `node_modules`, `__pycache__`, `venv`, `target`, `dist`, `build` and `vendor`, stops after 20,000 files, never scans a home folder or a drive root, and ignores a file dated in the future.
+
+The ask is `additionalContext` on `Stop` naming the work's own check (tests, `model-router:verifier`, a recompute, a reread), plus a `gate` ledger row. When an agent made the unchecked edits, it says the agent's report is the only word on them and, for work with no check to run, asks for a review by `model-router:reviewer`, briefed with the request and the files. That ask is 706 characters, and the one for the main conversation's own edits 516 (`gates.unverified_edit`). It is silent when routing isn't `auto`, `verify_gate` is off, `stop_hook_active` is set, background tasks run, or the transcript can't be read.
 
 ## State
 
@@ -198,7 +200,7 @@ The data folder is `${CLAUDE_PLUGIN_DATA}`, else `plugins/data/model-router-loca
 | :- | :- |
 | `state.json` | Model health |
 | `allowlist.json` | Per session: settings layers |
-| `sessions`, `routes`, `pending`, `launched`, `done`, `edits` (`.json`) | Per session: its model, routes, waiting fallback rewrites, waiting background runs, finished runs, edit and check times |
+| `sessions`, `routes`, `pending`, `launched`, `done`, `edits` (`.json`) | Per session: its model, routes, waiting fallback rewrites, waiting background runs, finished runs, edit and check times, and whether an agent made the unchecked edits |
 | `switches.json` | Per session: the `/model-router` switch, whether the session check ran, its estimate and the setup the latest main-loop request carried. Dropped at session end |
 | `locks.json` | Per file: lock waits, waits on another session, skipped writes |
 | `<file>.flock`, `mod-calls/` | OS lock files; the mod's marks |
@@ -222,8 +224,8 @@ Writes are atomic. Each read-modify-write and ledger append holds an OS lock (`f
 The user's `~/.claude/model-router.json` is trusted in full. A project's `.claude/model-router.json` only raises (`config.build`):
 
 - A level `needs` or `effort` below the shipped or user value is dropped, and a named model keeps the level it has without the file.
-- Its rule `level` is a floor, its rule `model` follows row 5, and `route: false` is ignored. A user rule setting an agent's level or model voids both of the project's.
-- A model it adds is never a pick, a clamp stand-in or a redo's next model, is ignored under a cap, and may not overlap a trusted name or a shipped twin.
+- Its rule `level` is a level floor, its rule `model` follows row 5, and `route: false` is ignored. A user rule setting an agent's level or model voids both of the project's.
+- A model it adds is never a pick, a clamp stand-in or a redo's next model, is ignored under a cap or a floor, and may not overlap a trusted name or a shipped twin.
 
 An override file's `routing_mode` is dropped: only `/config` sets it. Bad types and non-finite numbers are dropped, and `/model-router:models` lists what was dropped or held back. An override file that doesn't parse, nests past the parser's limit, is over 4 MiB or isn't a regular file says nothing (`store.load_dict`).
 
@@ -239,5 +241,5 @@ An override file's `routing_mode` is dropped: only `/config` sets it. Bad types 
 - **Writing settings**, but for `session_check`, through `$.config.set`, from `/model-router check on` or `off` or the session check's "Don't ask again". A plugin's own `$.config.set` skips its `config.set` hook, so `check on` and `off` run the same refusal themselves.
 - **Approving a call.** No hook returns `permissionDecision: "allow"`.
 - **Refusing a tool call**, but for one case: under `delegation: strict` (the default), the mod refuses a work call of the main conversation once the total reaches the threshold with no agent started, and only while `canStartAgent` holds. It says why.
-- **Blocking a spawn**, but for one case. A fallback rewrite waits in `pending.json`. If the same call comes back 5 seconds to 30 minutes later with no result, the rewrite didn't run, so it passes through untouched and can't loop; if that would run it above `max_tier`, it is denied, with the model to use (`fallback._guard`).
+- **Blocking a spawn**, but for one case. A fallback rewrite waits in `pending.json`. If the same call comes back 5 seconds to 30 minutes later with no result, the rewrite didn't run, so it passes through untouched and can't loop; if that would run it above `max_tier`, or below `min_tier` for a raise that didn't take, it is denied, with the model to use (`fallback._guard`).
 - **Blocking a session.** Hooks never exit 2.

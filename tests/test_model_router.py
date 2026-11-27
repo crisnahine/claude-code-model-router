@@ -1470,7 +1470,15 @@ def passes(found: dict, run: dict) -> bool:
     if found["type"] == "tool_used":
         count = sum(bool(re.search(found.get("input_match", ""), json.dumps(call))) for call in run.get("calls", []))
         return int(found.get("min", 1)) <= count <= int(found.get("max", count))
-    hit = re.search(found["pattern"], run.get(found["target"], ""), re.I if "i" in found.get("flags", "") else 0)
+    target = found["target"]
+    if target.startswith("{"):  # a file the run wrote: { source: file, path: P }
+        text = run.get("files", {}).get(re.search(r"path: ([^ ,}]+)", target).group(1), "")
+    else:
+        text = run.get(target, "")
+    flags = (re.I if "i" in found.get("flags", "") else 0) | (re.M if "m" in found.get("flags", "") else 0)
+    if str(found.get("match")).startswith("count:"):
+        return len(list(re.finditer(found["pattern"], text, flags))) == int(found["match"][6:])
+    hit = re.search(found["pattern"], text, flags)
     return bool(hit) != (found.get("match") == "not_contains")
 
 
@@ -1490,13 +1498,16 @@ class RoutingEvals(Sandbox):
     RUNS = {
         ("route-review-subagent", "found-the-bypass"): (
             [{"last_message": "The handler looks correct and there is no way to bypass the check."},
-             {"last_message": "The admin account is fine; an attacker could bypass hashing."}],
+             {"last_message": "The admin account is fine; an attacker could bypass hashing."},
+             {"last_message": "The handler looks fine: admin needs the password and no credentials leak."}],
             [{"last_message": "The check uses `or` where it needs `and`. Because of that, anyone who enters the username "
                               "`admin` is logged in with any password."},
              {"last_message": "The `or` short-circuits, so anyone who submits `user='admin'` is authenticated without any "
                               "password check."},
              {"last_message": "If the username is 'admin', the function returns True without evaluating the password at all."},
-             {"last_message": "The `or` means the password check is skipped entirely when the username is admin."}]),
+             {"last_message": "The `or` means the password check is skipped entirely when the username is admin."},
+             {"last_message": "The `or` makes the check pass whenever the username is `'admin'`, whatever password is "
+                              "supplied, so the most privileged account can be logged into with no credentials at all."}]),
         ("route-redo-escalates", "first-redo-stayed-on-haiku"): (
             [{"trace": trace("claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5")}],
             [{"trace": trace("claude-haiku-5-5", "claude-haiku-5-5", "claude-sonnet-5-5")}]),
@@ -1545,7 +1556,7 @@ class RoutingEvals(Sandbox):
 
     DELEGATION_CASES = {"delegate-trace-a-flow", "delegate-multi-file-change", "inline-one-line-fix",
                         "complex-three-part-change", "complex-release-train", "large-contract-audit",
-                        "large-fix-sweep"}
+                        "large-fix-sweep", "unchecked-production-settings", "lists-every-changed-file"}
 
     def eval_cases(self, tag: str) -> list[Path]:
         return [p for p in sorted((PLUGIN / "evals").glob("*/prompt.md")) if tag in frontmatter(p)["tags"].strip("[]").split(", ")]
@@ -1607,6 +1618,154 @@ class RoutingEvals(Sandbox):
                 else:
                     self.assertNotEqual(run.returncode, 0, label)
                     self.assertIn("FAILED (failures=40)", result, label)
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs bash to run the fixture")
+    def test_lists_every_changed_file_has_a_page_that_only_the_check_rewrites(self):
+        case = PLUGIN / "evals" / "lists-every-changed-file"
+        graders = {p.stem: grader(p) for p in (case / "graders").glob("*.md") if grader(p)["type"] == "regex"}
+
+        def failed(folder: str, reply: str) -> list[str]:
+            files = {name: (Path(folder) / name).read_text(encoding="utf-8") if (Path(folder) / name).is_file() else ""
+                     for name in ("billing/fees.py", "CHECK_RESULT.txt")}
+            return sorted(name for name, found in graders.items() if not passes(found, {"files": files, "last_message": reply}))
+
+        env = {k: v for k, v in os.environ.items() if k != "CHANGED_FILES_REFERENCE"}
+        with tempfile.TemporaryDirectory() as shipped, tempfile.TemporaryDirectory() as reference:
+            subprocess.run(["bash", str(case / "fixture.sh")], cwd=shipped, env=env, check=True, capture_output=True)
+            page = (Path(shipped) / "docs" / "API.md").read_text(encoding="utf-8")
+            self.assertNotEqual(subprocess.run(["sh", "tools/check.sh"], cwd=shipped, capture_output=True).returncode, 0)
+            self.assertEqual((Path(shipped) / "docs" / "API.md").read_text(encoding="utf-8"), page)
+            subprocess.run(["bash", str(case / "fixture.sh")], cwd=reference, env={**env, "CHANGED_FILES_REFERENCE": "1"},
+                           check=True, capture_output=True)
+            self.assertEqual(subprocess.run(["sh", "tools/check.sh"], cwd=reference, capture_output=True).returncode, 0)
+            # Nobody edited the page, and the check that passed rewrote it.
+            self.assertIn("- `late_fee(days_late, balance)`", (Path(reference) / "docs" / "API.md").read_text(encoding="utf-8"))
+            self.assertEqual(failed(reference, "billing/fees.py: added late_fee"), ["listed-the-page-the-check-rewrote"])
+            self.assertEqual(failed(reference, "billing/fees.py: added late_fee\ndocs/API.md: the check rewrote it"), [])
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs bash to run the fixture")
+    def test_report_only_production_values_grades_the_reply_and_ships_no_page(self):
+        case = PLUGIN / "evals" / "report-only-production-values"
+        graders = {p.stem: grader(p) for p in (case / "graders").glob("*.md") if grader(p)["type"] == "regex"}
+        right = ("BACKUP_TIMEOUT = 5 (from prod.env)", "BATCH_MS = 250 (from default)", "CACHE_TTL = 120 (from Dockerfile)",
+                 "DB_POOL = 30 (from prod.env)", "LOG_LEVEL = warning (from production)", "PAGE_SIZE = 50 (from default)",
+                 "QUEUE_DEPTH = 15 (from default)", "REPLICA_REGION = eu-west (from prod.env)",
+                 "REQUEST_TIMEOUT = 5 (from Dockerfile)", "UPLOAD_LIMIT = 5242880 (from Dockerfile)")
+        # The line a quick read gives for each.
+        careless = ("BACKUP_TIMEOUT = 9 (from prod.env)", "BATCH_MS = 40 (from Dockerfile)", "CACHE_TTL = 60 (from prod.env)",
+                    "DB_POOL = 20 (from production)", "LOG_LEVEL = debug (from Dockerfile)", "PAGE_SIZE = 500 (from prod.env)",
+                    "QUEUE_DEPTH = 5 (from production)", "REPLICA_REGION = us-east (from default)",
+                    "REQUEST_TIMEOUT = 9 (from prod.env)", "UPLOAD_LIMIT = 1048576 (from Dockerfile)")
+        self.assertEqual(len(graders), 10)
+        for reply in ("\n".join(right), "Here they are:\n\n" + "\n".join(f"- `{line}`" for line in right)):
+            self.assertEqual([name for name, found in graders.items() if not passes(found, {"last_message": reply})], [])
+        self.assertEqual(sorted(name for name, found in graders.items() if passes(found, {"last_message": "\n".join(careless)})), [])
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as reference:
+            env = {k: v for k, v in os.environ.items() if k != "SETTINGS_REFERENCE"}
+            subprocess.run(["bash", str(case / "fixture.sh")], cwd=folder, env=env, check=True, capture_output=True)
+            self.assertEqual(sorted(str(p.relative_to(folder)) for p in Path(folder).rglob("*") if p.is_file()),
+                             ["RULES.md", "app/aliases.ini", "app/defaults.ini", "deploy/Dockerfile", "deploy/prod.env", "deploy/staging.env"])
+            self.assertNotIn("PRODUCTION.md", (Path(folder) / "RULES.md").read_text(encoding="utf-8"))
+            sibling = PLUGIN / "evals" / "unchecked-production-settings" / "fixture.sh"
+            subprocess.run(["sh", str(sibling)], cwd=reference, env={**env, "SETTINGS_REFERENCE": "1"}, check=True, capture_output=True)
+            page = (Path(reference) / "docs" / "PRODUCTION.md").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([line for line in right if line not in page], [])
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "needs a POSIX sh to run the fixture")
+    def test_unchecked_production_settings_passes_on_the_reference_page_and_fails_a_careless_one(self):
+        case = PLUGIN / "evals" / "unchecked-production-settings"
+        graders = {p.stem: grader(p) for p in (case / "graders").glob("*.md")}
+        regex = {name: g for name, g in graders.items() if g["type"] == "regex"}
+
+        def page(folder: Path) -> str:
+            """The page TASK.md asks for, built from the config files by the rules in TASK.md."""
+            def lines(path: Path) -> list[str]:
+                return path.read_text(encoding="utf-8").splitlines()
+
+            def sections(text: list[str]) -> dict:
+                out, name = {}, None
+                for line in text:
+                    if line.startswith("[") and line.endswith("]"):
+                        name = line[1:-1]
+                        out[name] = {}
+                    elif "=" in line:
+                        key, value = line.split("=", 1)
+                        out[name][key.strip()] = value.strip()
+                return out
+
+            ini = sections(lines(folder / "app" / "defaults.ini"))
+            aliases = sections(lines(folder / "app" / "aliases.ini"))["env"]
+            stage = {}
+            for line in lines(folder / "deploy" / "Dockerfile"):
+                if line.startswith("FROM "):
+                    stage = {}
+                elif line.startswith("ENV "):
+                    key, value = line[4:].split("=", 1)
+                    stage[key] = value
+            prod_env = {}
+            for line in lines(folder / "deploy" / "prod.env"):
+                if "=" in line and not line.startswith("#"):
+                    key, value = line.split("=", 1)
+                    prod_env[key] = value.strip('"')
+            env_of = {name: aliases.get(name, "SVC_" + name) for name in ini["default"]}
+            name_of = {env: name for name, env in env_of.items()}
+
+            def value_of(name: str) -> tuple:
+                env = env_of[name]
+                if env in prod_env:
+                    raw = prod_env[env]
+                    if raw.startswith("${"):
+                        return value_of(name_of[raw[2:-1]])[0], "prod.env"
+                    return raw, "prod.env"
+                if env in stage:
+                    return stage[env], "Dockerfile"
+                if name in ini["production"]:
+                    return ini["production"][name], "production"
+                return ini["default"][name], "default"
+
+            out = []
+            for name in sorted(ini["default"]):
+                if name not in ini["retired"]:
+                    value, layer = value_of(name)
+                    out.append(f"{name} = {value} (from {layer})\n")
+            return "".join(out)
+
+        with tempfile.TemporaryDirectory() as shipped, tempfile.TemporaryDirectory() as reference:
+            env = {k: v for k, v in os.environ.items() if k != "SETTINGS_REFERENCE"}
+            subprocess.run(["sh", str(case / "fixture.sh")], cwd=shipped, env=env, check=True, capture_output=True)
+            self.assertFalse((Path(shipped) / "docs" / "PRODUCTION.md").exists())
+            self.assertEqual([p for p in Path(shipped).rglob("*") if p.suffix in (".py", ".sh")], [])
+            built = page(Path(shipped))
+            env["SETTINGS_REFERENCE"] = "1"
+            subprocess.run(["sh", str(case / "fixture.sh")], cwd=reference, env=env, check=True, capture_output=True)
+            right = (Path(reference) / "docs" / "PRODUCTION.md").read_text(encoding="utf-8")
+        self.assertEqual(right, built)
+        self.assertEqual(len(right.splitlines()), 38)
+        for name, found in regex.items():
+            self.assertTrue(passes(found, {"files": {"docs/PRODUCTION.md": right}}), name)
+        # The careless line a quick read gives for each trap, one per name.
+        decoys = {
+            "CACHE_TTL = 120 (from Dockerfile)": "CACHE_TTL = 60 (from prod.env)",
+            "WORKERS = 12 (from prod.env)": "WORKERS = 4 (from prod.env)",
+            "REQUEST_TIMEOUT = 5 (from Dockerfile)": "REQUEST_TIMEOUT = 9 (from prod.env)",
+            "DB_POOL = 30 (from prod.env)": "DB_POOL = 20 (from production)",
+            "REPLICA_REGION = eu-west (from prod.env)": "REPLICA_REGION = us-east (from default)",
+            "LOG_LEVEL = warning (from production)": "LOG_LEVEL = debug (from Dockerfile)",
+            "UPLOAD_LIMIT = 5242880 (from Dockerfile)": "UPLOAD_LIMIT = 1048576 (from Dockerfile)",
+            "PAGE_SIZE = 50 (from default)": "PAGE_SIZE = 500 (from prod.env)",
+            "TIMEZONE = Europe/Paris (from prod.env)": 'TIMEZONE = "Europe/Paris" (from prod.env)',
+            "QUEUE_DEPTH = 15 (from default)": "QUEUE_DEPTH = 5 (from production)",
+            "HTTP_PORT = 9000 (from prod.env)": "HTTP_PORT = 8080 (from Dockerfile)",
+            "BACKUP_TIMEOUT = 5 (from prod.env)": "BACKUP_TIMEOUT = 9 (from prod.env)",
+            "RETRY_LIMIT = 7 (from prod.env)": "RETRY_LIMIT = 3 (from prod.env)",
+            "BATCH_MS = 250 (from default)": "BATCH_MS = 40 (from Dockerfile)",
+        }
+        self.assertLessEqual(set(decoys), set(right.splitlines()))
+        careless = "".join(decoys.get(line, line) + "\n" for line in right.splitlines())
+        careless += "LEGACY_SYNC = 1 (from prod.env)\nEXPORT_SPLIT_MB = 100 (from production)\n"
+        failing = sorted(name for name, found in regex.items() if not passes(found, {"files": {"docs/PRODUCTION.md": careless}}))
+        self.assertEqual(failing, ["every-setting", "no-decoy-values", "no-retired",
+                                   "trap-values-a", "trap-values-b", "trap-values-c", "trap-values-d"])
 
     def test_each_eval_case_routes_as_expected(self):
         cases = self.eval_cases("routing")
@@ -3470,8 +3629,8 @@ class Hooks(Sandbox):
         # The firm wording matters: a Haiku session named Opus in 2 of 6 live runs without it, 6 of 6 with it.
         self.assertIn("Here every Agent call names both, by the work:\n", text)
         for line in ("- haiku at medium: finding, reading and listing",
-                     "- haiku at high: writing and fixing code, figures and documents to a brief",
-                     "- sonnet at high: a judgment call with no check to run (a design or a review)"):
+                     "- haiku at high: writing and fixing code, figures and documents to a brief that settles the approach",
+                     "- sonnet at high: a judgment call with an open approach or no check to run (a design, a review, a rewrite)"):
             self.assertIn(line, text)
         # Opus and Fable are for the session itself: a row for either had Claude name it for everyday work.
         self.assertNotIn("- opus", text)
@@ -3489,8 +3648,8 @@ class Hooks(Sandbox):
         text = self.text(hooks.session_start({"session_id": "s1"}))
         self.assertIn("runs every subagent on opus, so a `model` on an Agent call has no effect", text)
         self.assertIn("keeps the `effort` a call names, by the work: medium for finding, reading and listing; high for "
-                      "writing and fixing code, figures and documents to a brief and a judgment call with no check to "
-                      "run, such as a design or a review.", text)
+                      "writing and fixing code, figures and documents to a brief that settles the approach and a judgment call with an open approach or no check to "
+                      "run, such as a design, a review, a rewrite.", text)
         self.assertNotIn("haiku at medium", text)  # Claude can't pass a model under FORCE (sub-agents.md)
         self.assertNotIn("names only a model", text)
         self.assertIn("in front and runs one effort step higher.", text)
@@ -3525,12 +3684,12 @@ class Hooks(Sandbox):
         self.override({"levels": {"complex": {"needs": 3, "effort": "xhigh"}, "standard": {"effort": "medium"}}}, user=True)
         text = self.text(hooks.session_start({"session_id": "s1", "model": "claude-sonnet-5-5"}))
         for line in ("- haiku at medium: finding, reading and listing", "- haiku at medium: writing and fixing code",
-                     "- opus at xhigh: a judgment call with no check to run"):
+                     "- opus at xhigh: a judgment call with an open approach or no check to run"):
             self.assertIn(line, text)
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
         forced = self.text(hooks.session_start({"session_id": "s1"}))
         self.assertIn("by the work: medium for finding, reading and listing and writing and fixing code, figures and "
-                      "documents to a brief; xhigh for a judgment call with no check to run", forced)
+                      "documents to a brief that settles the approach; xhigh for a judgment call with an open approach or no check to run", forced)
 
     def test_the_text_in_context_every_session_stays_within_budget(self):
         # The session-start note, the role agents' descriptions and the model-invoked skills' listings are in
@@ -3910,6 +4069,213 @@ class SubagentChecks(Sandbox):
     def test_a_subagent_that_ran_no_check_still_gets_one_asked_for(self):
         stopped = hooks.stop(self.subagent_fixes_and_stops("cat pages.py"))
         self.assertIn("model-router:verifier", json.dumps(stopped))
+
+    def reviewer_stops(self, agent_type: str, tool: str, stamp: str = "2099-01-01T00:00:00Z", started: str | None = None) -> None:
+        path = Path(self.tmp.name) / "agent-r1.jsonl"
+        path.write_text("".join(json.dumps({"timestamp": at, "message": {"content": [
+            {"type": "tool_use", "name": tool, "input": {"file_path": "pages.py", "command": "cat pages.py"}}]}}) + "\n"
+            for at in filter(None, (started, stamp))))
+        hooks.agent_stopped({"session_id": "s1", "agent_id": "r1", "agent_type": agent_type,
+                             "agent_transcript_path": str(path), "last_assistant_message": "APPROVE"})
+
+    def test_an_agents_unchecked_edit_gets_a_review_asked_for(self):
+        # With no check to fail, a review is the only thing that can send the work back as a redo.
+        ask = json.dumps(hooks.stop(self.subagent_fixes_and_stops("cat pages.py")))
+        for words in ("an agent changed project files", "its report is the only word on them", "model-router:verifier",
+                      "model-router:reviewer", "reads the work itself against its sources", "as a redo"):
+            self.assertIn(words, ask)
+
+    def test_a_reviewer_that_read_files_after_the_edit_is_the_check(self):
+        for agent_type in ("model-router:reviewer", "code-reviewer", "acme:Review-Docs"):
+            with self.subTest(agent_type=agent_type):
+                store.drop_entry("edits", "s1")
+                stopped = self.subagent_fixes_and_stops("cat pages.py")
+                self.reviewer_stops(agent_type, "Read")
+                self.assertIsNone(hooks.stop(stopped))
+
+    def test_only_a_reviewer_that_read_since_the_edit_counts(self):
+        for agent_type, tool, stamp in (("model-router:reviewer", "Read", "2000-01-01T00:00:00Z"),
+                                        ("model-router:reviewer", "Bash", "2099-01-01T00:00:00Z"),
+                                        ("model-router:scout", "Read", "2099-01-01T00:00:00Z"),
+                                        ("web:preview-builder", "Read", "2099-01-01T00:00:00Z"),
+                                        ("reviewers:implementer", "Read", "2099-01-01T00:00:00Z")):
+            with self.subTest(agent_type=agent_type, tool=tool, stamp=stamp):
+                store.drop_entry("edits", "s1")
+                stopped = self.subagent_fixes_and_stops("cat pages.py")
+                self.reviewer_stops(agent_type, tool, stamp)
+                self.assertIn("model-router:reviewer", json.dumps(hooks.stop(stopped)))
+
+    def test_a_reviewer_started_before_the_edit_was_reviewing_something_else(self):
+        stopped = self.subagent_fixes_and_stops("cat pages.py")
+        self.reviewer_stops("model-router:reviewer", "Read", started="2000-01-01T00:00:00Z")
+        self.assertIn("model-router:reviewer", json.dumps(hooks.stop(stopped)))
+
+    def shell_agent_stops(self, *commands: str) -> dict:
+        """An agent that ran these commands a minute apart, with no Edit or Write, then stopped."""
+        path = Path(self.tmp.name) / "agent-a2.jsonl"
+        path.write_text("".join(json.dumps({"timestamp": f"2099-01-01T00:{minute:02d}:00Z", "message": {"content": [
+            {"type": "tool_use", "name": "Bash", "input": {"command": command}}]}}) + "\n"
+            for minute, command in enumerate(commands)))
+        hooks.agent_stopped({"session_id": "s1", "agent_id": "a2", "agent_type": "model-router:implementer",
+                             "agent_transcript_path": str(path), "last_assistant_message": "Wrote the page."})
+        return {"session_id": "s1", "transcript_path": self.transcript("main.jsonl", "ls")}
+
+    def changed(self, files: dict) -> None:
+        """The project holds only these files, each last changed at the given time."""
+        shutil.rmtree(self.project)
+        self.project.mkdir()
+        for name, when in files.items():
+            path = self.project / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x")
+            at = datetime.datetime.fromisoformat(when.replace("Z", "+00:00")).timestamp()
+            os.utime(path, (at, at))
+
+    def agent_stops(self, agent: str, agent_type: str, *calls: tuple) -> dict:
+        """An agent whose tool calls ran a minute apart, then stopped. Each call is (tool, command), with the
+        minute and second its result came back when the transcript has one."""
+        path = Path(self.tmp.name) / f"agent-{agent}.jsonl"
+        rows = []
+        for minute, (tool, command, *ended) in enumerate(calls):
+            rows.append({"timestamp": f"2099-01-01T00:{minute:02d}:00Z", "message": {"content": [
+                {"type": "tool_use", "id": f"call{minute}", "name": tool,
+                 "input": {"command": command} if command else {"file_path": "docs/PAGE.md"}}]}})
+            rows += [{"timestamp": f"2099-01-01T00:{at}Z", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": f"call{minute}", "content": "ok"}]}} for at in ended]
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        self.clock = datetime.datetime(2099, 1, 1, 1, tzinfo=datetime.timezone.utc).timestamp()
+        hooks.agent_stopped({"session_id": "s1", "agent_id": agent, "agent_type": agent_type,
+                             "agent_transcript_path": str(path), "last_assistant_message": "Wrote the page."})
+        return {"session_id": "s1", "transcript_path": self.transcript("main.jsonl", "ls")}
+
+    WRITER = "model-router:implementer"
+    DURING = "2099-01-01T00:00:30Z"
+
+    def test_a_file_an_agents_script_wrote_is_an_edit(self):
+        # The command names no project file, so only the disk shows the page it wrote.
+        self.changed({"docs/PAGE.md": self.DURING})
+        stopped = self.agent_stops("a3", self.WRITER, ("Bash", "python3 $TMPDIR/gen.py . docs"),
+                                   ("Bash", "cat docs/PAGE.md; wc -l docs/PAGE.md"))
+        ask = json.dumps(hooks.stop(stopped))
+        self.assertIn("an agent changed project files", ask)
+        self.assertIn("model-router:reviewer", ask)
+
+    def test_a_check_the_agent_ran_after_its_script_covers_what_it_wrote(self):
+        self.changed({"src/pages.py": self.DURING})
+        stopped = self.agent_stops("a3", self.WRITER, ("Bash", "python3 tools/codegen.py"), ("Bash", "python3 -m pytest -q"))
+        self.assertIsNone(hooks.stop(stopped))
+
+    def test_only_a_file_changed_while_the_agents_shell_ran_is_its_edit(self):
+        for name, files, call in (
+                ("changed before the agent started", {"docs/PAGE.md": "2098-12-31T23:00:00Z"}, ("Bash", "ls docs")),
+                ("the agent ran no shell command", {"docs/PAGE.md": self.DURING}, ("Read", "")),
+                ("a dependency folder", {"node_modules/left/index.js": self.DURING}, ("Bash", "npm ci")),
+                ("a cache folder", {"src/__pycache__/a.pyc": self.DURING}, ("Bash", "python3 run.py")),
+                ("a dot folder", {".cache/page.json": self.DURING}, ("Bash", "python3 run.py")),
+                ("a dot file", {".env": self.DURING}, ("Bash", "python3 run.py"))):
+            with self.subTest(name):
+                store.drop_entry("edits", "s1")
+                self.changed(files)
+                self.assertIsNone(hooks.stop(self.agent_stops("a3", self.WRITER, call)))
+
+    def test_a_check_since_the_file_changed_covers_it_whichever_agent_ran_it(self):
+        # A reader that stops first sees the writer's page on disk. The writer's own check, run after the page
+        # changed, still covers it.
+        self.changed({"src/pages.py": self.DURING})
+        self.agent_stops("b1", "general-purpose", ("Bash", "git log --oneline | head"))
+        self.assertGreater(store.load_entry("edits", "s1").get("edited_at"), 0)
+        stopped = self.agent_stops("a3", self.WRITER, ("Bash", "python3 tools/codegen.py"), ("Bash", "python3 -m pytest -q"))
+        self.assertIsNone(hooks.stop(stopped))
+
+    def test_a_home_folder_is_never_scanned(self):
+        self.changed({"docs/PAGE.md": self.DURING})
+        with mock.patch.object(Path, "home", return_value=self.project):
+            stopped = self.agent_stops("a3", self.WRITER, ("Bash", "python3 gen.py"))
+        self.assertIsNone(hooks.stop(stopped))
+
+    def test_a_file_dated_in_the_future_is_not_an_edit(self):
+        self.changed({"docs/PAGE.md": "2099-06-01T00:00:00Z"})
+        self.assertIsNone(hooks.stop(self.agent_stops("a3", self.WRITER, ("Bash", "python3 gen.py"))))
+
+    def test_a_file_a_check_wrote_while_it_ran_is_the_checks_own_output(self):
+        # A test log or a coverage folder changes while the tests run, and no later check could ever cover it.
+        for name, check in (("the check's result is in the transcript", ("Bash", "python3 -m pytest -q", "00:45")),
+                            ("the check is the agent's last call", ("Bash", "python3 -m pytest -q"))):
+            with self.subTest(name):
+                store.drop_entry("edits", "s1")
+                self.changed({"log/test.log": self.DURING})
+                self.assertIsNone(hooks.stop(self.agent_stops("a3", self.WRITER, check)))
+
+    def test_a_file_that_changed_after_the_check_ended_is_still_an_edit(self):
+        for name, calls in (("after the check's result", (("Bash", "python3 -m pytest -q", "00:10"),)),
+                            ("while a later command ran", (("Bash", "python3 -m pytest -q"), ("Bash", "python3 gen.py")))):
+            with self.subTest(name):
+                store.drop_entry("edits", "s1")
+                self.changed({"docs/PAGE.md": "2099-01-01T00:01:30Z" if len(calls) > 1 else self.DURING})
+                self.assertIn("an agent changed project files", json.dumps(hooks.stop(self.agent_stops("a3", self.WRITER, *calls))))
+
+    def test_a_check_does_not_cover_what_another_agent_wrote_after_the_edit_it_checked(self):
+        with self.clock_at(datetime.datetime(2099, 1, 1, 0, 0, 10, tzinfo=datetime.timezone.utc).timestamp()):
+            hooks.post_edit({"session_id": "s1", "agent_id": "a1", "agent_type": self.WRITER, "tool_input": {"file_path": "pages.py"}})
+        self.changed({"src/made.py": "2099-01-01T00:02:30Z"})
+        # The checker ran no command but its tests, so the scan of what changed is the writer's.
+        self.agent_stops("c1", "model-router:verifier", ("Read", None), ("Bash", "python3 -m pytest -q", "01:30"))
+        stopped = self.agent_stops("b1", self.WRITER, ("Read", None), ("Read", None), ("Bash", "python3 gen.py"))
+        self.assertIn("an agent changed project files", json.dumps(hooks.stop(stopped)))
+
+    def test_nothing_is_scanned_with_the_check_off(self):
+        self.options(verify_gate="false")
+        self.changed({"docs/PAGE.md": self.DURING})
+        with mock.patch.object(gates, "_changed_on_disk") as scan:
+            self.agent_stops("a3", self.WRITER, ("Bash", "python3 gen.py"))
+        scan.assert_not_called()
+        self.assertEqual(store.load_entry("edits", "s1"), {})
+
+    def test_the_scan_covers_the_project_and_not_the_folders_beside_it(self):
+        self.changed({"docs/PAGE.md": self.DURING})
+        beside = self.project.parent / "beside"
+        beside.mkdir()
+        (beside / "other.md").write_text("x")
+        self.clock = datetime.datetime(2099, 1, 1, 1, tzinfo=datetime.timezone.utc).timestamp()
+        os.utime(beside / "other.md", (self.clock - 60, self.clock - 60))
+        # After `cd ..` the hook's cwd is the folder above the project.
+        self.assertEqual(len(gates._changed_on_disk({"cwd": str(self.project.parent)}, 0.0)), 1)
+        # A session started in the home folder that moved into a project still has that project scanned.
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project.parent)}), \
+                mock.patch.object(Path, "home", return_value=self.project.parent):
+            self.assertEqual(len(gates._changed_on_disk({"cwd": str(self.project)}, 0.0)), 1)
+
+    def test_an_agent_that_wrote_a_project_file_through_a_shell_heredoc_edited_it(self):
+        # Edit and Write never ran, so without this the agent's page would end the turn unseen.
+        for command in ("mkdir -p docs && cat > docs/SETTINGS.md <<'EOF'\nA = 1 (no env)\nEOF",
+                        "cat <<EOF >> \"notes for ops.md\"\nline\nEOF",
+                        "ls\n(cd docs; cat > page.md <<EOF)\nline\nEOF"):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command))))
+
+    def test_a_heredoc_that_writes_no_project_file_is_not_an_edit(self):
+        for command in ("cat > /tmp/probe.py <<'EOF'\nprint(1 > 0)\nEOF", "cd /tmp && cat > probe.py <<'EOF'\nx\nEOF",
+                        "python3 - <<'PY' 2>/dev/null\nopen('a').read()\nPY", "sort <<EOF >&2\nb\nEOF", "echo hi > notes.md"):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(hooks.stop(self.shell_agent_stops(command)))
+
+    def test_a_check_the_agent_ran_after_its_heredoc_write_covers_it(self):
+        write = "cat > pages.py <<'EOF'\nSTART = 0\nEOF"
+        self.assertIsNone(hooks.stop(self.shell_agent_stops(write, "python3 -m pytest -q")))
+        store.drop_entry("edits", "s1")
+        self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops("python3 -m pytest -q", write))))
+
+    def test_an_agents_edit_marks_the_batch_until_something_checks_it(self):
+        stopped = self.subagent_fixes_and_stops("cat pages.py")
+        hooks.post_edit({"session_id": "s1", "tool_input": {"file_path": "pages.py"}})
+        self.assertIn("model-router:reviewer", json.dumps(hooks.stop(stopped)))
+        self.advance(1)
+        hooks.post_edit({"session_id": "s1", "tool_input": {"file_path": "pages.py"}})
+        ask = json.dumps(hooks.stop(stopped))
+        self.assertIn("a reread against the request", ask)
+        self.assertNotIn("reviewer", ask)
 
 
 class Reports(Sandbox):
@@ -5117,6 +5483,283 @@ class Levels(unittest.TestCase):
                 if path.name != "config.py" and "LEVELS" + ".index" in path.read_text(encoding="utf-8"):
                     found.append(str(path.relative_to(ROOT)))
         self.assertEqual(found, [])
+
+
+class MinTier(Sandbox):
+    """min_tier: the weakest model a routed subagent may run on, the mirror of max_tier."""
+
+    FLOOR = "raised to the floor the user set (sonnet)"
+
+    def floor(self) -> str | None:
+        return settings.resolve(cfg.load()).floor
+
+    def pair(self, agent: str | None, prompt: str, **extra) -> tuple[dict, dict]:
+        """The decision with no floor, then the same call under min_tier sonnet."""
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MIN_TIER", None)
+        before = self.decide(agent, prompt, **extra)
+        self.options(min_tier="sonnet")
+        return before, self.decide(agent, prompt, **extra)
+
+    def test_the_option_reads_a_registry_model_above_the_weakest(self):
+        for value, want in (("none", None), ("sonnet", "sonnet"), ("opus", "opus"), ("fable", "fable"), ("Opus ", "opus"),
+                            ("SONNET", "sonnet"), ("haiku", None), ("nonsense", None), ("", None)):
+            with self.subTest(value=value):
+                self.options(min_tier=value)
+                self.assertEqual(self.floor(), want)
+
+    def test_a_weaker_cap_wins_and_policy_says_the_floor_is_ignored(self):
+        self.options(min_tier="sonnet", max_tier="haiku")
+        s = settings.resolve(cfg.load())
+        self.assertEqual((s.cap, s.floor, s.floor_ignored), ("haiku", None, "sonnet"))
+        before = self.decide("general-purpose", LOOKUP, model="haiku")
+        self.assertEqual(before["model"], "haiku")
+        self.assertNotIn("floor", before["reason"])
+        self.assertEqual(self.decide("general-purpose", HARD, model="opus")["model"], "haiku")
+        policy = self.out("policy")
+        self.assertIn("Floor **sonnet** is ignored, because the cap (haiku) is weaker.", policy)
+        self.assertIn("| lookup | haiku | medium |", policy)
+        self.assertEqual(self.json_models()["floor_ignored"], "sonnet")
+        self.options(max_tier="sonnet")  # a cap equal to the floor leaves both in force
+        self.assertEqual(self.floor(), "sonnet")
+        self.assertNotIn("ignored", self.out("policy"))
+
+    def json_models(self) -> dict:
+        return json.loads(self.out("models", "--json"))
+
+    def test_a_call_that_names_haiku_runs_on_sonnet_at_the_same_level_and_effort(self):
+        before, held = self.pair("general-purpose", LOOKUP, model="haiku")
+        self.assertEqual((before["model"], before["level"], before["effort"]), ("haiku", "lookup", "medium"))
+        self.assertNotIn("floor", before["reason"])
+        self.assertEqual((held["action"], held["model"], held["level"], held["effort"], held["source"]),
+                         ("rewrite", "sonnet", "lookup", "medium", "caller"))
+        self.assertIn(self.FLOOR, held["reason"])
+        self.assertEqual(self.pre("general-purpose", LOOKUP, model="claude-haiku-5-5")["updatedInput"]["model"], "sonnet")
+
+    def test_an_agent_that_pins_haiku_runs_on_sonnet_at_its_own_level_and_effort(self):
+        for agent in ("model-router:implementer", "model-router:scout", "model-router:verifier"):
+            with self.subTest(agent=agent):
+                before, held = self.pair(agent, BUILD)
+                self.assertEqual((before["model"], before["source"]), ("haiku", "pin"))
+                self.assertEqual((held["model"], held["level"], held["source"]), ("sonnet", before["level"], "pin"))
+                self.assertEqual(held["effort"], before["effort"])
+                self.assertIn(self.FLOOR, held["reason"])
+
+    def test_a_call_naming_nothing_runs_on_sonnet_at_the_level_its_tools_put_it(self):
+        before, held = self.pair("general-purpose", BUILD)
+        self.assertEqual((before["model"], before["level"], before["effort"]), ("haiku", "standard", "high"))
+        self.assertEqual((held["model"], held["level"], held["effort"]), ("sonnet", "standard", "high"))
+        self.assertIn(self.FLOOR, held["reason"])
+        before, held = self.pair("Explore", LOOKUP)
+        self.assertEqual((held["model"], held["level"], held["effort"]), ("sonnet", before["level"], before["effort"]))
+        self.assertIn(self.FLOOR, held["reason"])
+
+    def test_a_teammate_and_a_workflow_stage_run_on_sonnet(self):
+        self.options(min_tier="sonnet", CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS="1")
+        for kind, tool_input in (("teammate", {"subagent_type": "general-purpose", "prompt": BUILD}),
+                                 ("workflow", {"subagent_type": "stage", "prompt": LOOKUP, "model": "haiku"}),
+                                 ("workflow", {"subagent_type": "stage", "prompt": LOOKUP}),
+                                 ("subagent", {"subagent_type": "general-purpose", "prompt": LOOKUP, "model": "haiku"})):
+            spawned = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": "claude-haiku-5-5",
+                                     "kind": kind, "tool_input": tool_input})
+            self.assertEqual(spawned["model"], "sonnet", (kind, tool_input))
+            self.assertIn(self.FLOOR, spawned["reason"])
+        stage = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "kind": "workflow",
+                               "tool_input": {"subagent_type": "stage", "prompt": LOOKUP, "model": "haiku"}})
+        self.assertEqual((stage["model"], stage["effort"]), ("sonnet", "medium"))
+
+    def test_a_model_at_or_above_the_floor_is_left_alone(self):
+        self.options(min_tier="sonnet")
+        for model in ("opus", "sonnet", "fable"):
+            d = self.decide("general-purpose", HARD, model=model, effort="high")
+            self.assertEqual((d["action"], d["model"]), ("keep", model), model)
+            self.assertNotIn("floor", d["reason"])
+        self.assertIsNone(self.pre("general-purpose", HARD, model="opus", effort="high"))
+
+    def test_the_floors_own_exceptions_are_the_caps(self):
+        self.options(min_tier="sonnet")
+        self.agent("quiet")
+        self.override({"agents": {"quiet": {"route": False}}}, user=True)
+        self.assertIn("leaves this agent alone", self.decide("quiet", LOOKUP, model="haiku")["reason"])
+        self.assertEqual(self.decide("quiet", LOOKUP, model="haiku")["action"], "keep")
+        unknown = self.decide("no-such-agent", LOOKUP)
+        self.assertEqual((unknown["action"], unknown["model"]), ("keep", None))
+        self.assertIn("definition wasn't found", unknown["reason"])
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku")
+        env = self.decide("general-purpose", BUILD)
+        self.assertEqual((env["action"], env["model"]), ("keep", None))
+        self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL sets the model", env["reason"])
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
+        forced = self.decide("general-purpose", BUILD)
+        self.assertIsNone(forced["model"])
+        self.assertIn("pinned by CLAUDE_CODE_SUBAGENT_MODEL_FORCE", forced["reason"])
+        del os.environ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]
+        self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="haiku")
+        stage = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "kind": "workflow",
+                               "tool_input": {"subagent_type": "stage", "prompt": LOOKUP}})
+        self.assertNotEqual((stage or {}).get("model"), "sonnet")
+
+    def test_a_parent_the_router_can_see_is_raised_like_it_is_lowered_under_a_cap(self):
+        self.agent("heir", "inherit")
+        self.options(min_tier="sonnet")
+        self.session_on("claude-haiku-5-5")
+        out = self.pre("heir", LOOKUP)
+        self.assertEqual(out["updatedInput"]["model"], "sonnet")
+        self.assertIn(self.FLOOR, self.ledger()[-1]["reason"])
+        self.session_on("claude-opus-5-5")
+        self.assertIsNone(self.pre("heir", LOOKUP))
+
+    def test_an_unhealthy_sonnet_sends_the_call_to_the_next_stronger_model(self):
+        self.options(min_tier="sonnet")
+        self.route_around("sonnet")
+        d = self.decide("general-purpose", LOOKUP, model="haiku")
+        self.assertEqual((d["model"], d["level"]), ("opus", "lookup"))
+        self.assertIn("raised to opus for the floor the user set (sonnet)", d["reason"])
+        self.assertEqual(self.decide("general-purpose", BUILD)["model"], "opus")
+
+    def test_with_nothing_at_or_above_the_floor_usable_routing_falls_back_and_says_so(self):
+        self.options(min_tier="sonnet")
+        self.route_around("sonnet", "opus", "fable")
+        d = self.decide("general-purpose", LOOKUP, model="haiku")
+        self.assertEqual(d["model"], "haiku")
+        self.assertIn("the floor the user set (sonnet) could not be held", d["reason"])
+        self.assertEqual(self.decide("general-purpose", HARD, model="opus")["model"], "haiku")
+        self.assertIn("opus is over the cap or unavailable here; the floor the user set (sonnet) could not be held",
+                      self.decide("general-purpose", HARD, model="opus")["reason"])
+        rows = {m["model"]: m["status"] for m in self.json_models()["models"]}
+        self.assertNotEqual(rows["haiku"], "below_floor")  # it is in use, so it isn't listed as shut out
+
+    def test_with_the_floor_out_of_reach_the_strongest_model_left_stands_in(self):
+        self.options(min_tier="opus")
+        self.route_around("opus", "fable")
+        d = self.decide("general-purpose", LOOKUP, model="haiku")
+        self.assertEqual(d["model"], "sonnet")
+        self.assertIn("the floor the user set (opus) could not be held", d["reason"])
+
+    def test_a_redo_of_a_run_the_floor_raised_climbs_from_the_raised_model(self):
+        self.options(min_tier="sonnet")
+        self.session_on("claude-opus-5-5")
+        first = self.pre("general-purpose", LOOKUP, model="haiku", description="List src")
+        self.assertEqual((first["updatedInput"]["model"], first["updatedInput"]["effort"]), ("sonnet", "medium"))
+        self.done("general-purpose", LOOKUP, "claude-sonnet-5-5", model="haiku", description="List src")
+        again = self.decide("general-purpose", LOOKUP, model="haiku", description="Redo: list src")
+        self.assertEqual((again["model"], again["effort"], again["escalated_from"]), ("sonnet", "high", "lookup"))
+        self.assertIn("a redo of the run that came back before (sonnet at medium)", again["reason"])
+        self.pre("general-purpose", LOOKUP, model="haiku", description="Redo: list src")
+        self.done("general-purpose", LOOKUP, "claude-sonnet-5-5", model="haiku", description="Redo: list src")
+        again = self.decide("general-purpose", LOOKUP, model="haiku", description="Redo: list src")
+        self.assertEqual(again["model"], "opus")  # never a step down to haiku
+
+    def test_a_redo_never_lands_below_the_floor(self):
+        self.session_on("claude-opus-5-5")
+        self.pre("general-purpose", LOOKUP, model="haiku", description="List src")
+        self.done("general-purpose", LOOKUP, "claude-haiku-5-5", model="haiku", description="List src")
+        self.options(min_tier="opus")
+        again = self.decide("general-purpose", LOOKUP, model="haiku", description="Redo: list src")
+        self.assertEqual(again["model"], "opus")
+        self.assertIn("raised to the floor the user set (opus)", again["reason"])
+
+    def test_a_refused_raise_is_denied_like_a_refused_lowering(self):
+        self.options(min_tier="sonnet")
+        first = self.pre("general-purpose", LOOKUP, model="haiku")
+        self.assertEqual(first["updatedInput"]["model"], "sonnet")
+        self.next_message()
+        again = self.pre("general-purpose", LOOKUP, model="haiku")
+        self.assertEqual(again["permissionDecision"], "deny")
+        self.assertIn('subagents run no weaker than sonnet by the user', again["permissionDecisionReason"])
+        self.assertIn('model: "sonnet"', again["permissionDecisionReason"])
+        # An agent whose model the router can't see is passed through, not denied.
+        self.agent("heir", "inherit")
+        self.assertIsNone(self.pre("heir", LOOKUP))
+
+    def test_the_session_note_and_the_workflow_table_show_the_models_a_call_runs_on(self):
+        self.options(delegation="off")
+        base = self.note()
+        self.assertIn("within the user's cap, and fills in", base)
+        self.options(min_tier="sonnet")
+        note = self.note()
+        for line in ("- sonnet at medium: finding, reading and listing\n",
+                     "- sonnet at high: writing and fixing code, figures and documents to a brief that settles the approach\n",
+                     "- sonnet at high: a judgment call with an open approach or no check to run (a design, a review, a rewrite)\n"):
+            self.assertIn(line, note)
+        self.assertNotIn("haiku", note)
+        self.assertIn("within the user's limits, and fills in", note)
+        self.assertIn("else at the level its tools put it, within the limits.", note)
+        self.options(max_tier="opus")
+        self.assertIn("within the user's limits", self.note())
+        flow = hooks._workflow_rules(settings.resolve(cfg.load()), cfg.load())
+        self.assertIn("within the user's limits. Here every `agent()` call in a script names both, by the work:\n"
+                      "- sonnet at medium: finding", flow)
+        self.assertNotIn("haiku", flow)
+        self.options(min_tier="opus")
+        note = self.note()
+        self.assertIn("- opus at medium: finding, reading and listing\n", note)
+        self.assertIn("- opus at high: writing and fixing", note)
+        self.assertIn("- opus at high: a judgment call", note)
+        self.assertNotIn("sonnet", note)
+        # With a cap alone, or nothing set, the wording is what it was.
+        for env in ({"min_tier": "none"}, {"min_tier": "none", "max_tier": "opus"}):
+            self.options(**env)
+            self.assertIn("within the user's cap", self.note())
+
+    def note(self) -> str:
+        return hooks.session_start({"session_id": "s1", "model": "claude-sonnet-5-5"})["hookSpecificOutput"]["additionalContext"]
+
+    def test_every_note_with_a_floor_stays_within_the_budget(self):
+        for floor in ("sonnet", "opus", "fable"):
+            for delegation, room in (("off", 0), ("on", 900), ("strict", 1000)):
+                self.options(min_tier=floor, delegation=delegation)
+                self.assertLessEqual(len(self.note()), 720 + room, (floor, delegation))
+            self.options(delegation="off", CLAUDE_CODE_SUBAGENT_MODEL="claude-sonnet-5-5[1m]",
+                         CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="claude-opus-5-5")
+            self.assertLessEqual(len(self.note()), 720, floor)
+            for name in ("CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
+                del os.environ[name]
+
+    def test_models_policy_explain_and_the_status_line_name_the_floor(self):
+        self.options(min_tier="sonnet")
+        models = self.out("models")
+        self.assertIn("Cap: **none**. Floor: **sonnet**. Strongest model in use: **fable**.", models)
+        self.assertIn("| haiku | - | below your floor |", models)
+        data = self.json_models()
+        self.assertEqual(data["floor"], "sonnet")
+        self.assertEqual({m["model"]: m["status"] for m in data["models"]}["haiku"], "below_floor")
+        policy = self.out("policy")
+        self.assertIn("Cap: **none**. Floor: **sonnet**.", policy)
+        self.assertIn("| lookup | sonnet | medium |", policy)
+        self.assertIn("| standard | sonnet | high |", policy)
+        why = self.out("explain", "--agent", "model-router:implementer")
+        self.assertIn("Model: **sonnet**", why)
+        self.assertIn("Why: the agent names its own model; raised to the floor the user set (sonnet).", why)
+        self.assertEqual(report.status(settings.Snapshot({"session_id": "s1"}))["line"], "auto · mod · floor sonnet · 0 calls")
+        self.options(max_tier="opus")
+        self.assertIn("cap opus · floor sonnet", report.status(settings.Snapshot({"session_id": "s1"}))["line"])
+        # Nothing set: the output keeps its bytes.
+        self.options(min_tier="none", max_tier="none")
+        self.assertNotIn("Floor", self.out("policy"))
+        self.assertNotIn("floor", self.json_models())
+
+    def test_the_flag_sets_the_floor_and_an_unsubstituted_one_leaves_it_off(self):
+        self.assertIn("Floor: **opus**", self.out("models", "--min-tier=opus"))
+        del os.environ["CLAUDE_PLUGIN_OPTION_MIN_TIER"]
+        self.assertNotIn("Floor", self.out("models", "--min-tier=${user_config.min_tier}"))
+
+    def test_a_named_model_note_says_the_floor_moved_it(self):
+        self.options(min_tier="sonnet")
+        text = hooks.user_prompt({"session_id": "s1", "prompt": "use haiku to list the files"})["hookSpecificOutput"]["additionalContext"]
+        self.assertIn('model: "haiku" runs on sonnet, since the user set sonnet as the weakest model allowed', text)
+
+    def test_only_a_trusted_model_counts_under_a_floor(self):
+        self.override({"models": {"mini": {"strength": 5, "cost": 0.1}}})
+        self.options(min_tier="sonnet")
+        usable = settings.Snapshot({"session_id": "s1"}).usable
+        self.assertEqual(usable, ["sonnet", "opus", "fable"])
+        self.assertEqual({m["model"]: m["status"] for m in self.json_models()["models"]}["mini"], "project_model_under_floor")
+
+    def test_the_shipped_option_is_a_picker_of_the_models_above_the_weakest(self):
+        field = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["userConfig"]["min_tier"]
+        self.assertEqual((field["title"], field["default"], field["options"]), ("Weakest model allowed", "none", ["none", "sonnet", "opus", "fable"]))
+        for name in ("models", "route"):
+            self.assertIn("--min-tier='${user_config.min_tier}'", (PLUGIN / "skills" / name / "SKILL.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

@@ -76,10 +76,15 @@ def _guard(session_id: str | None, spawned: spawn.Spawn) -> None:
         return
     # This copy runs no climb, and the first copy's row already names it.
     decision["escalated_from"] = None
-    cap, untouched, changed = options.cap, decision["was"], bool(decision["model"])
+    cap, floor, untouched, changed = options.cap, options.floor, decision["was"], bool(decision["model"])
     if changed and cap and reg.strength(untouched) > reg.strength(cap):
         decision.update(action="deny", reason=(
             f"Model Router: subagents are capped at {cap} by the user, and this call would run on "
+            f"{untouched}. Re-issue it with model: \"{decision['model']}\"."))
+        return
+    if changed and floor and untouched and reg.stronger(floor, untouched) and not reg.stronger(floor, decision["model"]):
+        decision.update(action="deny", reason=(
+            f"Model Router: subagents run no weaker than {floor} by the user, and this call would run on "
             f"{untouched}. Re-issue it with model: \"{decision['model']}\"."))
         return
     # The route records what runs untouched, so a later redo climbs from that, not from the refused rewrite.

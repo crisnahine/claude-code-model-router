@@ -18,7 +18,7 @@ from .registry import Registry
 CLOUDS = ("bedrock", "vertex", "foundry")
 PROVIDERS = (*CLOUDS, "anthropic_aws", "anthropic_google_cloud", "mantle")
 # The userConfig keys in plugin.json.
-OPTIONS = ("routing_mode", "max_tier", "verify_gate", "session_check", "delegation")
+OPTIONS = ("routing_mode", "max_tier", "min_tier", "verify_gate", "session_check", "delegation")
 # Per session: the /model-router switch, and what the session check found. Dropped at session end, or a day unwritten.
 SWITCHES = "switches"
 SWITCH_KEPT = 86400
@@ -32,6 +32,8 @@ class Settings:
     session_check: str = "ask"  # session_check: "ask" or "off"
     delegation: str = "strict"  # delegation: "strict", "on" or "off"
     cap: str | None = None  # max_tier, when it names a registry model
+    floor: str | None = None  # min_tier, when it names a registry model above the weakest and the cap is no weaker
+    floor_ignored: str | None = None  # a min_tier the cap overrides
     verify_gate: bool = True
     subagent_model: str | None = None  # CLAUDE_CODE_SUBAGENT_MODEL
     force: bool = False  # CLAUDE_CODE_SUBAGENT_MODEL_FORCE
@@ -82,7 +84,7 @@ def forget(session_id: str | None) -> None:
 
 
 def resolve(reg: Registry | None = None, session_id: str | None = None) -> Settings:
-    """`reg` validates the cap; `session_id` reads that session's routing switch."""
+    """`reg` validates the cap and the floor; `session_id` reads that session's routing switch."""
 
     def option(name: str) -> str | None:
         value = os.environ.get(f"CLAUDE_PLUGIN_OPTION_{name.upper()}")
@@ -92,6 +94,12 @@ def resolve(reg: Registry | None = None, session_id: str | None = None) -> Setti
         return os.environ.get(name) or None
 
     cap, delegation = option("max_tier"), option("delegation")
+    cap = cap if reg and cap in reg.models else None
+    floor = option("min_tier")
+    # The weakest model is no floor, and a cap weaker than the floor wins.
+    weakest = min((reg.strength(n) for n, m in reg.models.items() if m.trusted), default=0) if reg else 0
+    floor = floor if reg and floor in reg.models and reg.strength(floor) > weakest else None
+    held = bool(cap and floor and reg.stronger(floor, cap))
     saved = parse_mode(option("routing_mode")) or "auto"
     mode = parse_mode(store.load_entry(SWITCHES, session_id).get("routing")) if session_id else None
     return Settings(
@@ -99,7 +107,9 @@ def resolve(reg: Registry | None = None, session_id: str | None = None) -> Setti
         switched=bool(mode) and mode != saved,
         session_check="off" if option("session_check") == "off" else "ask",
         delegation=delegation if delegation in ("on", "off") else "strict",
-        cap=cap if reg and cap in reg.models else None,
+        cap=cap,
+        floor=None if held else floor,
+        floor_ignored=floor if held else None,
         verify_gate=_on(option("verify_gate")),
         subagent_model=env("CLAUDE_CODE_SUBAGENT_MODEL"),
         force=truthy(env("CLAUDE_CODE_SUBAGENT_MODEL_FORCE")),
@@ -162,4 +172,5 @@ class Snapshot:
 
     @cached_property
     def usable(self) -> list[str]:
-        return self.registry.available(self.options.cap, allowed=self.allowed, table=self.health, sendable=self.sendable)
+        return self.registry.available(self.options.cap, floor=self.options.floor, allowed=self.allowed, table=self.health,
+                                       sendable=self.sendable)

@@ -122,7 +122,7 @@ jobs:
         # fixture script and the edit and shell tools, and cost more than this job's ceiling, so they run by hand.
         run: |
           claude plugin eval plugins/model-router --trust-plugin --tag routing --json results.json \
-            --threshold 0.8 --max-cost-usd 2 --no-publish
+            --threshold 0.8 --max-cost-usd 3 --no-publish
       - name: Show the result
         if: always()
         run: cat results.json || true

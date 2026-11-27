@@ -111,22 +111,28 @@ class Registry:
             return None
         return model_id if allowed.permits_id(self, name, model_id) and table.healthy(model_id) else None
 
-    def available(self, cap: str | None = None, *, allowed: allowlist.Allowlist | None = None,
+    def available(self, cap: str | None = None, *, floor: str | None = None, allowed: allowlist.Allowlist | None = None,
                   table: health.Health | None = None, sendable: frozenset = frozenset()) -> list[str]:
         """Usable models, weakest first: inside the cap, permitted by `allowed` (none: no
-        allowlist filter; `sendable` as in `Allowlist.permitted`), and healthy. The health filter
-        is dropped rather than leave nothing to route to; the allowlist's is not."""
+        allowlist filter; `sendable` as in `Allowlist.permitted`), healthy, and no weaker than the floor. The
+        health filter is dropped rather than leave nothing to route to, and with nothing at the floor the
+        strongest model left stands in; the allowlist's filter is never dropped."""
         names = self.by_strength()
-        if cap:
-            # Under a cap, only models whose strength the user vouches for count: a model a
+        if cap or floor:
+            # Under a cap or a floor, only models whose strength the user vouches for count: a model a
             # repository added carries the repository's own claim about its rank.
             vouched = [n for n in names if self.models[n].trusted] or names
-            names = [n for n in names if n in vouched and self.strength(n) <= self.strength(cap)]
+            names = [n for n in names if n in vouched]
+        if cap:
+            names = [n for n in names if self.strength(n) <= self.strength(cap)]
         if allowed is not None:
             permitted = allowed.permitted(self, sendable)
             names = [n for n in names if n in permitted]
         table = table or health.load()
-        return [n for n in names if table.healthy(n)] or names
+        names = [n for n in names if table.healthy(n)] or names
+        if floor:
+            names = [n for n in names if self.strength(n) >= self.strength(floor)] or names[-1:]
+        return names
 
     def clamp(self, name: str, usable: list[str]) -> str:
         """`name` if usable, else the next stronger usable model, else the strongest usable one: a step down
