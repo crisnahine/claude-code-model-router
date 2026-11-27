@@ -476,7 +476,7 @@ export const register: Register = (on, options) => {
     }
     const count = ++streak
     const done = await next(e)
-    if (count % after !== 0 || !done || done.deny !== undefined) return done
+    if (count % after !== 0 || !done || done.deny !== undefined || !(await canStartAgent($))) return done
     void ask($, opts, 'mod-delegate', { kind: 'reminder' })
     return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note.replace(COUNT, String(count))] }
   }).catch(($, e, next) => next(e))

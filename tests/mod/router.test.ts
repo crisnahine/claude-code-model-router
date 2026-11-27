@@ -1354,7 +1354,7 @@ test('a refused call does not grow the count, and every refusal names the calls 
   assert.deepEqual(contexts(await runWork(mod, 3)), [undefined, undefined, [noteAt(3)]])
 })
 
-test('strict refuses nothing while the main conversation cannot start an agent', async () => {
+test('nothing is refused or reminded while the main conversation cannot start an agent', async () => {
   const cases: [string, (mod: ReturnType<typeof load>) => void][] = [
     ['no Agent tool in the pool', mod => { mod.engine.tools = ['Read', 'Bash'] }],
     ['a permission check that denies it', mod => { mod.engine.check = 'deny' }],
@@ -1372,7 +1372,7 @@ test('strict refuses nothing while the main conversation cannot start an agent',
     }
     assert.equal(ran, 10, name)
     await idle()
-    assert.equal(hints(mod).some(h => h.kind === 'deny'), false, name)
+    assert.deepEqual(hints(mod), [], name)
   }
   const asks = await delegating({ after: 2, note: NOTE, deny: DENY }) // an ask is an agent a person can approve
   asks.engine.check = 'ask'
