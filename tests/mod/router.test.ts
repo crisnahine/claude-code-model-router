@@ -1245,10 +1245,8 @@ test('each payload the mod sends matches its fixture', async () => {
   assert.deepEqual(Object.fromEntries(mod.calls.map(c => [c.command, c.stdin])), payloads)
 })
 
-const NOTE = 'That was {n} tool calls in a row. Give the next part to an agent.'
-const DENY = 'Stopped after {n} tool calls in a row. Start an agent.'
-const noteAt = (n: number) => NOTE.replace('{n}', String(n))
-const denyAt = (n: number) => DENY.replace('{n}', String(n))
+const NOTE = 'That was a lot of work in this conversation. Give the next part to an agent.'
+const DENY = 'Stopped after a lot of work in this conversation. Start an agent.'
 const asDelegate = (delegate: unknown) => ({ 'mod-start': { stdout: JSON.stringify({ ok: true, ...(delegate === undefined ? {} : { delegate }) }) } })
 
 async function delegating(delegate: unknown, options: PluginOptions = {}) {
@@ -1257,16 +1255,19 @@ async function delegating(delegate: unknown, options: PluginOptions = {}) {
   return mod
 }
 
+const CALL = { tool: 'Read' }
 // What the work hook returned for each of `times` calls in a row.
 async function runWork(mod: ReturnType<typeof load>, times: number, extra: object = {}, tool = 'Read') {
   const out: any[] = []
-  for (let i = 0; i < times; i++) out.push(await mod.work({ tool, tool_use_id: `w${i}`, ...extra }))
+  for (let i = 0; i < times; i++) out.push(await mod.work({ tool, ...extra }))
   return out
 }
 
 const hints = (mod: ReturnType<typeof load>) => mod.calls.filter(c => c.command === 'mod-delegate').map(c => c.stdin)
 const contexts = (out: any[]) => out.map(done => done.context)
 const PLAIN = { result: {}, text: 'ok' }
+// The characters one CALL moves with PLAIN as its result, counted as the mod counts them.
+const UNIT = JSON.stringify(CALL).length + PLAIN.text.length
 
 test('with no delegate key, 20 work calls in a row add nothing and refuse nothing', async () => {
   const mod = await delegating(undefined)
@@ -1275,84 +1276,116 @@ test('with no delegate key, 20 work calls in a row add nothing and refuse nothin
   assert.deepEqual(hints(mod), [])
 })
 
-test('the delegate note reaches Claude at each multiple of after, with the count filled in', async () => {
-  const mod = await delegating({ after: 6, note: NOTE })
+test('the delegate note reaches Claude on the call that crosses each multiple of after, as given', async () => {
+  const mod = await delegating({ after: 6 * UNIT, note: NOTE })
   assert.deepEqual(contexts(await runWork(mod, 12)),
-    [...Array(5).fill(undefined), [noteAt(6)], ...Array(5).fill(undefined), [noteAt(12)]])
+    [...Array(5).fill(undefined), [NOTE], ...Array(5).fill(undefined), [NOTE]])
   await idle()
   assert.deepEqual(hints(mod), [{ session_id: 's1', kind: 'reminder' }, { session_id: 's1', kind: 'reminder' }])
+  // UNIT is 17: the totals run 17, 34, 51, 68, 85, 102, 119, 136, 153, so 42 is crossed at 51, 84 at 85, 126 at 136.
+  assert.equal(UNIT, 17)
+  const between = await delegating({ after: 42, note: NOTE })
+  assert.deepEqual(contexts(await runWork(between, 9)),
+    [undefined, undefined, [NOTE], undefined, [NOTE], undefined, undefined, [NOTE], undefined])
 })
 
-test('a reminder keeps the context the result already had, and a denied result gets none', async () => {
-  const mod = await delegating({ after: 2, note: NOTE })
-  const ran = { ...PLAIN, context: ['from core'] }
-  await mod.work({ tool: 'Read' }, () => ran)
-  assert.deepEqual(await mod.work({ tool: 'Read' }, () => ran), { ...ran, context: ['from core', noteAt(2)] })
-  await mod.work({ tool: 'Read' })
-  const denied = { deny: 'no' }
-  assert.equal(await mod.work({ tool: 'Read' }, () => denied), denied)
+test('one call that crosses two multiples of after reminds once', async () => {
+  const mod = await delegating({ after: 40, note: NOTE })
+  const done = await mod.work(CALL, () => ({ ...PLAIN, text: 'x'.repeat(100) }))
+  assert.deepEqual(done.context, [NOTE])
   await idle()
-  assert.equal(hints(mod).length, 1)
+  assert.deepEqual(hints(mod).map(h => h.kind), ['reminder'])
 })
 
-test("a subagent's calls and a tool that is no work never count, and each work tool does", async () => {
-  const mod = await delegating({ after: 6, note: NOTE })
+test('a result with no text counts only what was sent', async () => {
+  const bare = () => ({ result: {} })
+  const mod = await delegating({ after: 100, note: NOTE })
+  const out: any[] = []
+  for (let i = 0; i < 7; i++) out.push(await mod.work(CALL, bare))
+  assert.deepEqual(contexts(out), [...Array(6).fill(undefined), [NOTE]])
+  const odd = await delegating({ after: 100, note: NOTE })
+  out.length = 0
+  for (let i = 0; i < 7; i++) out.push(await odd.work(CALL, () => ({ result: {}, text: 5 })))
+  assert.deepEqual(contexts(out), [...Array(6).fill(undefined), [NOTE]])
+})
+
+test('a reminder keeps the context the result already had, and a denied result adds nothing and gets none', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE })
+  const ran = { ...PLAIN, context: ['from core'] }
+  await mod.work(CALL, () => ran)
+  assert.deepEqual(await mod.work(CALL, () => ran), { ...ran, context: ['from core', NOTE] })
+  await mod.work(CALL)
+  const denied = { deny: 'no' }
+  // A denied call this big would move the total far past the next multiple if it counted.
+  for (let i = 0; i < 3; i++) assert.equal(await mod.work({ ...CALL, pad: 'x'.repeat(1000) }, () => denied), denied)
+  assert.deepEqual((await mod.work(CALL)).context, [NOTE])
+  await idle()
+  assert.equal(hints(mod).length, 2)
+})
+
+test("a subagent's calls and a tool that is no work add nothing, and each work tool does", async () => {
+  const mod = await delegating({ after: 6 * UNIT, note: NOTE })
   await runWork(mod, 5)
   assert.deepEqual(contexts(await runWork(mod, 10, { agentId: 'a1' })), Array(10).fill(undefined))
   for (const tool of ['TodoWrite', 'mcp__x__y', 'Agent', 'ToolSearch']) {
     assert.deepEqual(contexts(await runWork(mod, 3, {}, tool)), Array(3).fill(undefined), tool)
   }
-  assert.deepEqual(contexts(await runWork(mod, 1)), [[noteAt(6)]])
+  assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
   for (const tool of ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell', 'WebFetch', 'WebSearch']) {
-    assert.deepEqual(contexts(await runWork(await delegating({ after: 1, note: 'n{n}' }), 1, {}, tool)), [['n1']], tool)
+    assert.deepEqual(contexts(await runWork(await delegating({ after: 1, note: NOTE }), 1, {}, tool)), [[NOTE]], tool)
   }
 })
 
-test('an agent that starts resets the count, and a fork does not', async () => {
+test('an agent that starts resets the total, and a fork does not', async () => {
   for (const spawn of [{}, { isTeammate: true }, { workflow: { runId: 'w1' } }, { resume: { agentId: 'a9' } }]) {
-    const mod = await delegating({ after: 6, note: NOTE })
+    const mod = await delegating({ after: 6 * UNIT, note: NOTE })
     await runWork(mod, 5)
     await mod.spawn(spawnEvent(spawn))
     assert.deepEqual(contexts(await runWork(mod, 5)), Array(5).fill(undefined), JSON.stringify(spawn))
-    assert.deepEqual(contexts(await runWork(mod, 1)), [[noteAt(6)]], JSON.stringify(spawn))
+    assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]], JSON.stringify(spawn))
   }
-  const mod = await delegating({ after: 6, note: NOTE })
+  const mod = await delegating({ after: 6 * UNIT, note: NOTE })
   await runWork(mod, 5)
   await mod.spawn(spawnEvent({ fork: true }))
-  assert.deepEqual(contexts(await runWork(mod, 1)), [[noteAt(6)]])
+  assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
 })
 
-test("a new main turn resets the count, and a subagent's turn does not", async () => {
-  const mod = await delegating({ after: 6, note: NOTE })
+test("a new main turn resets the total, and a subagent's turn does not", async () => {
+  const mod = await delegating({ after: 6 * UNIT, note: NOTE })
   await runWork(mod, 5)
   await mod.start({ turnId: 'ta', agentId: 'a1', text: 'p' })
-  assert.deepEqual(contexts(await runWork(mod, 1)), [[noteAt(6)]])
+  assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
   await runWork(mod, 4)
   await mod.start(mainTurn)
   assert.deepEqual(contexts(await runWork(mod, 5)), Array(5).fill(undefined))
 })
 
-test('strict: the call after the reminder is refused without running, until an agent starts', async () => {
-  const mod = await delegating({ after: 6, note: NOTE, deny: DENY })
+test('strict: the first call after the total reaches after is refused without running, until an agent starts', async () => {
+  const mod = await delegating({ after: 6 * UNIT, note: NOTE, deny: DENY })
   let ran = 0
-  const go = () => mod.work({ tool: 'Bash', command: 'ls' }, () => { ran++; return PLAIN })
+  const go = () => mod.work(CALL, () => { ran++; return PLAIN })
   for (let i = 1; i <= 5; i++) assert.equal((await go()).context, undefined)
-  assert.deepEqual((await go()).context, [noteAt(6)])
-  assert.deepEqual(await go(), { deny: denyAt(6) })
+  assert.deepEqual((await go()).context, [NOTE])
+  assert.deepEqual(await go(), { deny: DENY })
   assert.equal(ran, 6)
   await mod.spawn(spawnEvent())
   assert.deepEqual(await go(), PLAIN)
   assert.equal(ran, 7)
   await idle()
   assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', 'deny'])
+  const between = await delegating({ after: 42, note: NOTE, deny: DENY })
+  assert.deepEqual(contexts(await runWork(between, 3)), [undefined, undefined, [NOTE]])
+  assert.deepEqual(await between.work(CALL), { deny: DENY })
 })
 
-test('a refused call does not grow the count, and every refusal names the calls that ran', async () => {
-  const mod = await delegating({ after: 3, note: NOTE, deny: DENY })
+test('a refused call adds nothing, so it never earns a reminder', async () => {
+  const mod = await delegating({ after: 3 * UNIT, note: NOTE, deny: DENY })
   await runWork(mod, 3)
-  for (let i = 0; i < 4; i++) assert.deepEqual(await mod.work({ tool: 'Read' }), { deny: denyAt(3) })
+  for (let i = 0; i < 4; i++) assert.deepEqual(await mod.work(CALL), { deny: DENY })
+  await idle()
+  assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', 'deny', 'deny', 'deny', 'deny'])
   await mod.start(mainTurn)
-  assert.deepEqual(contexts(await runWork(mod, 3)), [undefined, undefined, [noteAt(3)]])
+  assert.deepEqual(contexts(await runWork(mod, 3)), [undefined, undefined, [NOTE]])
 })
 
 test('nothing is refused or reminded while the main conversation cannot start an agent', async () => {
@@ -1364,29 +1397,30 @@ test('nothing is refused or reminded while the main conversation cannot start an
     ['a mod API without the tool calls', mod => { (mod.$ as any).tool = undefined }],
   ]
   for (const [name, setup] of cases) {
-    const mod = await delegating({ after: 6, note: NOTE, deny: DENY })
+    const mod = await delegating({ after: 6 * UNIT, note: NOTE, deny: DENY })
     setup(mod)
     let ran = 0
     for (let i = 0; i < 10; i++) {
-      const done = await mod.work({ tool: 'Read' }, () => { ran++; return PLAIN })
+      const done = await mod.work(CALL, () => { ran++; return PLAIN })
       assert.equal(done.deny, undefined, name)
+      assert.equal(done.context, undefined, name)
     }
     assert.equal(ran, 10, name)
     await idle()
     assert.deepEqual(hints(mod), [], name)
   }
-  const asks = await delegating({ after: 2, note: NOTE, deny: DENY }) // an ask is an agent a person can approve
+  const asks = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY }) // an ask is an agent a person can approve
   asks.engine.check = 'ask'
   await runWork(asks, 2)
-  assert.deepEqual(await asks.work({ tool: 'Read' }), { deny: denyAt(2) })
+  assert.deepEqual(await asks.work(CALL), { deny: DENY })
 })
 
 test('with routing off for the session, or in the options, there is no reminder and no refusal', async () => {
   const off = { stdout: JSON.stringify({ ok: true, line: 'off', text: 'off', routing: false }) }
-  const switched = load({ ...asDelegate({ after: 2, note: NOTE, deny: DENY }), 'mod-status': off, 'mod-check': { stdout: '' } })
+  const switched = load({ ...asDelegate({ after: 2 * UNIT, note: NOTE, deny: DENY }), 'mod-status': off, 'mod-check': { stdout: '' } })
   await switched.sessionStart(START)
   await idle()
-  const configured = await delegating({ after: 2, note: NOTE, deny: DENY }, { routing_mode: 'off' })
+  const configured = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY }, { routing_mode: 'off' })
   for (const mod of [switched, configured]) {
     assert.deepEqual(await runWork(mod, 8), Array(8).fill(PLAIN))
     await idle()
@@ -1395,10 +1429,10 @@ test('with routing off for the session, or in the options, there is no reminder 
 })
 
 test('a later mod-start answer without the key turns delegation off, and a key of another shape is no key', async () => {
-  const replies: Record<string, Reply> = asDelegate({ after: 2, note: NOTE })
+  const replies: Record<string, Reply> = asDelegate({ after: 2 * UNIT, note: NOTE })
   const mod = load(replies)
   await mod.sessionStart({ source: 'startup' })
-  assert.deepEqual(contexts(await runWork(mod, 2)), [undefined, [noteAt(2)]])
+  assert.deepEqual(contexts(await runWork(mod, 2)), [undefined, [NOTE]])
   replies['mod-start'] = RAN
   mod.engine.session = 's2'
   await mod.start(mainTurn)
@@ -1409,25 +1443,25 @@ test('a later mod-start answer without the key turns delegation off, and a key o
     const odd = await delegating(shape)
     assert.deepEqual(contexts(await runWork(odd, 6)), Array(6).fill(undefined), JSON.stringify(shape))
   }
-  const noDeny = await delegating({ after: 2, note: NOTE, deny: 5 }) // a deny that is no text means no refusal
+  const noDeny = await delegating({ after: 2 * UNIT, note: NOTE, deny: 5 }) // a deny that is no text means no refusal
   assert.deepEqual((await runWork(noDeny, 6)).map(done => done.deny), Array(6).fill(undefined))
 })
 
 test('a failed answer to mod-start keeps the delegation it had', async () => {
-  const replies: Record<string, Reply> = asDelegate({ after: 2, note: NOTE })
+  const replies: Record<string, Reply> = asDelegate({ after: 2 * UNIT, note: NOTE })
   const mod = load(replies)
   await mod.sessionStart({ source: 'startup' })
   replies['mod-start'] = { exitCode: 1, stdout: '' }
   mod.engine.session = 's2'
   await mod.start(mainTurn)
-  assert.deepEqual(contexts(await runWork(mod, 2)), [undefined, [noteAt(2)]])
+  assert.deepEqual(contexts(await runWork(mod, 2)), [undefined, [NOTE]])
 })
 
 test('a mod-delegate that throws holds up no call', async () => {
-  const mod = await delegating({ after: 2, note: NOTE, deny: DENY })
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
   mod.$.process.run = async () => { throw new Error('refused by another mod') }
-  assert.deepEqual(contexts(await runWork(mod, 2)), [undefined, [noteAt(2)]])
-  assert.deepEqual(await mod.work({ tool: 'Read' }), { deny: denyAt(2) })
+  assert.deepEqual(contexts(await runWork(mod, 2)), [undefined, [NOTE]])
+  assert.deepEqual(await mod.work(CALL), { deny: DENY })
 })
 
 test('a work hook that throws passes the call on once', async () => {
