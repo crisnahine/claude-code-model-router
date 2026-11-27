@@ -29,10 +29,11 @@ It needs Claude Code 2.1.329 or later, `sh`, and Python 3.9 or later as `python3
 
 Set in `/config`:
 
-- `routing_mode`: `auto` (default) or `off`. `off` changes no call and adds no session note, Stop check or session check, but still keeps records and tells Claude of a model error or a mid-run model swap.
+- `routing_mode`: `auto` (default) or `off`. `off` changes no call and adds no session note, delegation text, Stop check or session check, but still keeps records and tells Claude of a model error or a mid-run model swap.
 - `max_tier`: `none` (default), `haiku`, `sonnet`, `opus` or `fable`, the strongest model a subagent may run on. A stronger one is lowered, except an environment pin or a fork. A Mythos ID counts as Fable; a model ID the registry can't place in a family is left as it is.
 - `verify_gate`: `true` (default) or `false`, the [check before a turn ends](#the-check-before-a-turn-ends).
 - `session_check`: `ask` (default) or `off`, the [session check](#the-session-check). `/model-router check off` and `check on` write it too, unless managed settings own it.
+- `delegation`: `on` (default), `strict` or `off`, how hard Model Router pushes the main session to [hand work to agents](#delegation). Only while `routing_mode` is `auto`.
 
 Changing an option reloads Model Router, which drops the effort it set for agents still running, so where the mod runs, `/config` and `/model-router check` refuse a change while Claude is working or such an agent runs, and say why. An idle teammate holds nothing: after a change its later turns run at its own effort.
 
@@ -86,6 +87,16 @@ When a new interactive session starts below these, with `routing_mode` at `auto`
 Picking a setup runs Claude Code's own `/model` when the model differs, then `/effort` when the effort differs, and one line says where the session is now, as "This session is now on Opus at medium." If Claude Code doesn't switch the model, for example under an allowlist, the line says the session stayed and no effort is set, since Claude Code saves effort per model. If it switches the model but doesn't run `/effort`, the line says so. A dismissal, text typed under the dialog's own rows, or Stay changes nothing.
 
 It asks at most once per session, a plugin reload included, and never once the conversation has a prompt in it: a prompt given at launch, or typed before the question shows, keeps it away. Before the first request the session's effort is an estimate: `CLAUDE_CODE_EFFORT_LEVEL` (under `auto` or `unset`, the API's default for the model, `medium` on Opus and `high` on Sonnet and Fable, or `medium` lowered to `maxEffortLevel` where that sets a cap), then a `--effort` flag at launch (`ultracode` reads as `xhigh`), then the settings files as Claude Code reads them (a model's own level before a top-level `effortLevel`), then `medium`, held to `maxEffortLevel`. Where the session's command line can't be read, the estimate goes without the flag, and it never sees an organization's default effort. From the first request on, the main loop's own effort is read, and `/model-router` shows it, as `session: opus at medium` or `session: sonnet at medium (below the recommended setups)`.
+
+## Delegation
+
+With `delegation` at `on` (the default), the session-start note opens with a paragraph that tells Claude this session coordinates and agents do the work: hand to an agent whatever takes more than two tool calls, and keep the plan, the briefs and the answer here. The mod puts the same text in the Agent tool's description.
+
+Where the mod runs, it also adds up the characters the main conversation's own work calls moved: what each call sent plus the text that came back, for Read, Grep, Glob, Edit, Write, NotebookEdit, Bash, PowerShell, WebFetch and WebSearch. When the total passes 8,000 characters, and again at each further 8,000, Claude gets a reminder with that call's result to hand the rest to an agent. A subagent's own calls never count. An agent starting (a subagent, a teammate or a workflow agent, not a fork) or a new turn of the main conversation sets the total back to 0. The 8,000 comes from the eval runs on an Opus session: a session that handed the work to agents moved at most 4,419 characters itself between agents, a one-line fix done in the main conversation moved 631 to 1,177, and a seven-change release done there moved 35,000 or more.
+
+`strict` adds one sentence to the note and turns the reminder into a refusal: once the total is 8,000 or more, the next work call is refused with a message until an agent starts. Pick it when `on` leaves Claude doing long stretches of work itself. Pick `off` when you want Claude to work in the main session, as it would without the plugin; it removes the paragraph, the reminder and the refusal.
+
+Neither the reminder nor the refusal happens while the session can't start an agent (no Agent tool in its pool, or a permission rule denies it), with routing off, or without the mod, since the settings hooks have no counter. Under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` none of delegation applies. Each reminder and each refusal writes one ledger row.
 
 ## Who decides the model
 
@@ -164,7 +175,7 @@ Where a provider's alias runs an older model (the providers and families under `
 
 ## What it stores
 
-Its state is in `~/.claude/plugins/data/model-router-claude-code-model-router/`, readable only by you on macOS and Linux, and holds no prompt, brief or description. `ledger.jsonl` has a row per spawn, result, model error, Stop-check ask and subagent turn (agent, level, model, effort, reason, tokens, cost estimate), kept 30 days and at most 4 MiB. `state.json` holds model health until `reset`. The other files hold each session's routes, finished runs, edits, settings, switch and session check for the newest 200 sessions, routes, runs and switches for a day at most, and `locks.json` counts lock waits. Delete the folder to remove it all. On a Python that writes no bytecode under the launcher, as the macOS system Python does, compiled code is cached in `~/.cache/model-router/pycache`, which you can delete at any time and which uninstalling leaves behind.
+Its state is in `~/.claude/plugins/data/model-router-claude-code-model-router/`, readable only by you on macOS and Linux, and holds no prompt, brief or description. `ledger.jsonl` has a row per spawn, result, model error, Stop-check ask, delegation reminder or refusal and subagent turn (agent, level, model, effort, reason, tokens, cost estimate), kept 30 days and at most 4 MiB. `state.json` holds model health until `reset`. The other files hold each session's routes, finished runs, edits, settings, switch and session check for the newest 200 sessions, routes, runs and switches for a day at most, and `locks.json` counts lock waits. Delete the folder to remove it all. On a Python that writes no bytecode under the launcher, as the macOS system Python does, compiled code is cached in `~/.cache/model-router/pycache`, which you can delete at any time and which uninstalling leaves behind.
 
 ## What it can't do
 

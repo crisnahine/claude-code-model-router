@@ -1,16 +1,16 @@
 # Model Router
 
-A plugin for Claude Code that keeps each subagent's model and effort within the limits you set.
+A plugin for Claude Code that makes the main session hand work to agents and keeps each agent's model and effort within the limits you set.
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.2.1"></a>
+  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.3.0"></a>
   <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="28" alt="Claude Code 2.1.329 or later"></a>
   <a href="#requirements"><img src="docs/assets/badge-python.svg" height="28" alt="Python 3.9 or later"></a>
   <a href="CONTRIBUTING.md"><img src="docs/assets/badge-dependencies.svg" height="28" alt="dependencies: none, standard library only"></a>
   <a href="LICENSE"><img src="docs/assets/badge-license.svg" height="28" alt="license: Apache-2.0"></a>
 </p>
 
-Claude names a `model` and `effort` on each Agent call, from a short table Model Router adds at session start: Haiku at `medium` for finding and reading, Haiku at `high` for writing and fixing to a brief, and Sonnet at `high` for a design or a review. Model Router holds those choices to your limits, fills in what a call leaves out, routes around a model that fails, and runs a call marked "Redo:" one step higher.
+Model Router tells the main session that it coordinates and that agents do the work, and where its mod runs it reminds Claude to hand work over once the session has done a lot of it itself. Claude names a `model` and `effort` on each Agent call, from a short table Model Router adds at session start: Haiku at `medium` for finding and reading, Haiku at `high` for writing and fixing to a brief, and Sonnet at `high` for a design or a review. Model Router holds those choices to your limits, fills in what a call leaves out, routes around a model that fails, and runs a call marked "Redo:" one step higher.
 
 Model Router is an independent project, not made or endorsed by Anthropic.
 
@@ -52,6 +52,7 @@ In `/config`:
 - `max_tier`: `none` (default), `haiku`, `sonnet`, `opus` or `fable`, the strongest model a subagent may run on.
 - `verify_gate`: `true` (default) or `false`, the check before a turn ends.
 - `session_check`: `ask` (default) or `off`, the question at session start.
+- `delegation`: `on` (default), `strict` or `off`, how hard the plugin pushes the main session to hand work to agents ([delegation](docs/GUIDE.md#delegation)).
 
 Per-agent rules go in `~/.claude/model-router.json`, or in a project's `.claude/model-router.json`, which can only raise ([rules files](docs/GUIDE.md#rules-files)).
 

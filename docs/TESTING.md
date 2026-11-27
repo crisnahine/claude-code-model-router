@@ -15,7 +15,7 @@ Every change passes these gates before merging. CI (`.github/workflows/ci.yml`) 
 | Version | `python3 tools/plugin_version.py origin/main` | A plugin change sets a new version. |
 | Docs | `python3 tools/docs_assets.py --check` | Every file the script writes is current. |
 | Benchmarks page | `python3 bench/analyze.py "bench/results/*.jsonl" --out docs/BENCHMARKS.md --check` | `docs/BENCHMARKS.md` matches `bench/results/`. |
-| Live evals | `claude plugin eval plugins/model-router --trust-plugin` | Claude names the expected model and effort on real runs. Paid, so run after a routing change. |
+| Live evals | `claude plugin eval plugins/model-router --trust-plugin --scaffold --allow-tools Write Edit Bash` | Claude names the expected model and effort on real runs (the cases tagged `routing`), and hands work to agents or keeps a small job in the main conversation (the cases tagged `delegation`, which build a fixture folder with a script and need the edit and shell tools). Paid, so run after a routing or delegation change. |
 
 ## The interactive features by hand
 

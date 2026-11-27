@@ -18,6 +18,10 @@ The project's own words, and the code behind each.
 
 **Decision**: what `router.decide` returns for a call, keep or rewrite, with model, effort, level, source and reason. The repeat guard can turn a rewrite into a deny.
 
+**Delegation**: the `delegation` option, `on`, `strict` or `off`: whether the session-start note tells Claude that this session coordinates and agents do the work, and whether the mod reminds Claude or, under strict, refuses its work calls once the main conversation has moved a lot of text with no agent started (`settings.Settings.delegation`, `hooks._DELEGATE`). Only while routing is `auto`.
+
+**Delegation reminder**: the line the mod adds to a work call's result when the main conversation's own calls have moved 8,000 characters since an agent last started, and again at each further 8,000 (`hooks._delegate`, `hooks/router.ts`). Each one writes a `gate` ledger row of kind `delegate`.
+
 **Done record**: a task's latest finished run, in `done.json`, which a redo climbs from (`calls.last_run`).
 
 **Exact ID**: a full model ID or `[1m]` variant the call or agent names, kept while its family is (`spawn.exact`).
@@ -78,7 +82,7 @@ The project's own words, and the code behind each.
 
 **Session model**: the model the conversation runs on, which a call naming nothing inherits (`session.model`).
 
-**Session note**: the table of which model and effort fit which work that Claude gets at session start (`hooks._rules`). The mod also adds it to the Agent tool's description, and a form of it to the Workflow tool's (`hooks._workflow_rules`).
+**Session note**: the delegation paragraph, when `delegation` is on, and the table of which model and effort fit which work that Claude gets at session start (`hooks._rules`). The mod also adds it to the Agent tool's description, and a form of it to the Workflow tool's (`hooks._workflow_rules`).
 
 **Session switch**: `/model-router on` or `off`, which sets routing for one session in `switches.json`, read by every snapshot of that session (`settings.switch`, `Settings.switched`).
 
@@ -95,6 +99,8 @@ The project's own words, and the code behind each.
 **Stop check**: the ask before a turn ends when a project file was edited and no check ran since (`gates.py`, `verify_gate`). Guidance, never a block.
 
 **Strength**: a model's rank in the registry, Haiku 1 to Fable 4 (`Model.strength`). A level's `needs` is the weakest strength it runs on.
+
+**Strict**: `delegation` set to `strict`, which turns the reminder into a refusal: once the total is 8,000 characters or more, the next work call is refused until an agent starts. Each refusal writes a `gate` ledger row of kind `delegate-deny`.
 
 **Task**: a hash of a call's agent type and its description without the redo mark (`calls.task`), by which a redo finds its earlier run.
 

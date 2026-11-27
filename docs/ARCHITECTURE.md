@@ -4,7 +4,7 @@
 
 # Architecture
 
-Model Router changes two fields of an agent call, `model` and `effort`. Claude names both from a table the plugin gives it; the plugin holds them to the user's cap, the allowlist and model health, fills in an effort nobody chose, gives a call that names no model a level from its agent's tools, raises a call to a rule's level, and runs a call marked "Redo:" one step higher. A Stop check asks for a check after unchecked edits. With a person at the prompt, the mod also shows a status line, answers `/model-router`, and offers a stronger main-session setup once.
+Model Router changes two fields of an agent call, `model` and `effort`, and tells the main session to hand work to agents. Claude names both fields from a table the plugin gives it; the plugin holds them to the user's cap, the allowlist and model health, fills in an effort nobody chose, gives a call that names no model a level from its agent's tools, raises a call to a rule's level, and runs a call marked "Redo:" one step higher. A Stop check asks for a check after unchecked edits. With a person at the prompt, the mod also shows a status line, answers `/model-router`, and offers a stronger main-session setup once.
 
 ## Two paths, one router
 
@@ -15,13 +15,14 @@ Both paths run one launcher, `scripts/model-router.sh`, and one procedure, `spaw
 | Event | What the mod does |
 | :- | :- |
 | `tool.call` (`Agent`) | Keeps the call's `effort` (`agent.spawn` has none) and writes the mark; adds the spawn's `note` to the result's `context` |
+| `tool.call` (a work tool) | In the main conversation, adds up the characters Read, Grep, Glob, Edit, Write, NotebookEdit, Bash, PowerShell, WebFetch and WebSearch calls sent and got back. Each time the total passes a further multiple of the `after` the runtime sent, it adds the `delegate` note to the result's `context`; with a `deny` text, it refuses the call once the total is `after` or more. Both need `canStartAgent` (`Agent` in `$.tool.list()` and no `deny` from `$.tool.check`), and each sends `mod-delegate` |
 | `tool.describe` | Appends `rules` to the Agent tool's description and `workflow_rules` to the Workflow tool's, from the latest `mod-start` answer |
 | `session.start` | Sends the settings layers (`mod-start`), which the runtime stores; it clears day-old marks and answers the session-start note. If `isInteractive`, registers `/model-router`, refreshes the status line and runs the session check |
 | `session.end` | At `/clear`, forgets the session id the layers went to. If interactive, drops the session's switch and check (`mod-end`) |
 | `command.run` (`model-router`) | Answers `/model-router`, display only: the state or a switch (`mod-status`), or `check on` and `check off` (`$.config.set`) |
 | `config.set` (`model-router.*`) | Refuses an option change while a main-loop turn runs or an agent whose effort the mod set is running: the change reloads the module, which forgets those efforts |
-| `agent.spawn` | Sends the call, the layers, `parent_model`, `kind` and the session's effort (`mod-spawn`); passes the answer's `model` on. Marks a spawn a later mod moved to another family. Passes forks and resumed runs untouched |
-| `turn.start` | On the main loop, notes that a turn started, and sends the layers again when the session id changed, as at `/clear`. Gives an agent whose first request beats its spawn's return that spawn's effort, if its prompt's waiting spawns agree |
+| `agent.spawn` | Sends the call, the layers, `parent_model`, `kind` and the session's effort (`mod-spawn`); passes the answer's `model` on. Marks a spawn a later mod moved to another family. Passes forks and resumed runs untouched. Sets the work total back to 0 unless the spawn is a fork |
+| `turn.start` | On the main loop, sets the work total back to 0, notes that a turn started, and sends the layers again when the session id changed, as at `/clear`. Gives an agent whose first request beats its spawn's return that spawn's effort, if its prompt's waiting spawns agree |
 | `turn.step` | Sets a routed agent's effort on each request that carries one (a workflow agent's only when higher); records the main loop's |
 | `turn.complete` | Sends a subagent's tokens, cost estimate, and the model and effort its last request carried (`mod-usage`). On an interactive main loop, refreshes the status line |
 
@@ -161,9 +162,13 @@ A redo is left alone wherever a plain call is. It misses its record after a skip
 
 `hooks._rules` writes it while routing is `auto`, as facts, since the Agent tool sets `effort` only when instructions ask. It says the plugin keeps the `model` and `effort` a call names within the cap and fills in `effort` when a call names only a model, then "Here every Agent call names both, by the work": haiku at medium for finding, reading and listing; haiku at high for writing and fixing code, figures and documents to a brief; sonnet at high for a judgment call with no check to run (a design or a review). Opus and Fable have no row. It ends with where a call naming neither runs, and how to mark a redo.
 
+With `delegation` at `on` or `strict`, and no force pin, a paragraph (`hooks._DELEGATE`) comes first. It says this session coordinates and agents do the work, hands to an agent whatever takes more than two tool calls, and counts a workflow stage or a teammate as an agent. `strict` adds a sentence that the next call is refused once the session has moved a lot of text itself, until an agent starts.
+
 Each pairing is a level's model and effort from the registry (`ladder.model_for`, `ladder.effort`), so a rules file that moves a level moves the note. The force pin, either effort variable, `max_tier` and `CLAUDE_CODE_SUBAGENT_MODEL` each trim or reword it to what still applies.
 
-`mod-start` answers the same text as `rules`, and `workflow_rules` (`hooks._workflow_rules`), the table worded for a workflow script's `agent()` calls; under the force pin, where a script can't set a model, there is none. Each tool's description keeps the latest text it got.
+`mod-start` answers the same text as `rules`, and `workflow_rules` (`hooks._workflow_rules`), the table worded for a workflow script's `agent()` calls; under the force pin, where a script can't set a model, there is none. Each tool's description keeps the latest text it got. The Workflow tool's text has no delegation paragraph.
+
+`mod-start` also answers `delegate` (`hooks._delegate`) with `after`, a `note` and, under `strict`, a `deny`, unless `delegation` is `off` or the force pin is set. The mod keeps the total in memory and the runtime holds none. `mod-delegate` (`hooks.mod_delegate`) takes `kind`, `reminder` or `deny`, and writes one `gate` ledger row of kind `delegate` or `delegate-deny`. The threshold is 8,000 characters: in the eval runs on an Opus session, a session that handed the work to agents moved at most 4,419 characters itself between agents, a one-line fix done in the main conversation moved 631 to 1,177, and a seven-change release done there moved 35,000 or more.
 
 ## Model health and the allowlist
 
@@ -197,7 +202,7 @@ The data folder is `${CLAUDE_PLUGIN_DATA}`, else `plugins/data/model-router-loca
 | `switches.json` | Per session: the `/model-router` switch, whether the session check ran, its estimate and the setup the latest main-loop request carried. Dropped at session end |
 | `locks.json` | Per file: lock waits, waits on another session, skipped writes |
 | `<file>.flock`, `mod-calls/` | OS lock files; the mod's marks |
-| `ledger.jsonl` | One row per spawn, result, model error, Stop ask and subagent turn |
+| `ledger.jsonl` | One row per spawn, result, model error, Stop ask, delegation reminder or refusal and subagent turn |
 
 Per-session files keep 200 sessions and 100 records each, and `routes`, `launched`, `done` and `switches` drop a session after a day unwritten. The ledger drops rows past 30 days once its oldest is a day past that, so an age trim runs about once a day. Past 4 MiB it drops each running usage row a later one for the same agent replaces, then its older half if the rest still fills 2 MiB.
 
@@ -233,5 +238,6 @@ An override file's `routing_mode` is dropped: only `/config` sets it. Bad types 
 - **Changing more than `model` and `effort`** of an agent call. The main conversation's model and effort change only through Claude Code's own `/model` and `/effort`, run for a setup the person picks in the session check.
 - **Writing settings**, but for `session_check`, through `$.config.set`, from `/model-router check on` or `off` or the session check's "Don't ask again". A plugin's own `$.config.set` skips its `config.set` hook, so `check on` and `off` run the same refusal themselves.
 - **Approving a call.** No hook returns `permissionDecision: "allow"`.
+- **Refusing a tool call**, but for one case: under `delegation: strict`, the mod refuses a work call of the main conversation once the total reaches the threshold with no agent started, and only while `canStartAgent` holds. It says why.
 - **Blocking a spawn**, but for one case. A fallback rewrite waits in `pending.json`. If the same call comes back 5 seconds to 30 minutes later with no result, the rewrite didn't run, so it passes through untouched and can't loop; if that would run it above `max_tier`, it is denied, with the model to use (`fallback._guard`).
 - **Blocking a session.** Hooks never exit 2.
