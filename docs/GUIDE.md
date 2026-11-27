@@ -96,6 +96,8 @@ Where the mod runs, it also adds up the characters the main conversation's own w
 
 `strict` adds one sentence to the note and turns the reminder into a refusal: once the total is 8,000 or more, the next work call is refused with a message until an agent starts. Pick it when `on` leaves Claude doing long stretches of work itself. Pick `off` when you want Claude to work in the main session, as it would without the plugin; it removes the paragraph, the reminder and the refusal.
 
+What it costs, from the eval runs on an Opus session ([testing](TESTING.md#latest-results)): on a job one session can do alone, handing the work to agents cost between 12% less and 67% more and took 1.4 to 2.1 times as long. On an audit of 90 modules it cost 42% less in the same time, since the agents ran on Sonnet where the session's own would run on Opus.
+
 Neither the reminder nor the refusal happens while the session can't start an agent (no Agent tool in its pool, or a permission rule denies it), with routing off, or without the mod, since the settings hooks have no counter. Under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` none of delegation applies. Each reminder and each refusal writes one ledger row.
 
 ## Who decides the model

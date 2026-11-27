@@ -15,6 +15,7 @@ This release makes the main session hand work to agents.
 - Each reminder and each refusal writes one `gate` row to the ledger, of kind `delegate` or `delegate-deny`, through the new runtime command `mod-delegate`.
 - `/model-router:route` and the `policy` output say what delegation is set to.
 - The live evals add cases for delegation, tagged `delegation`. They build a fixture folder, so run them with `claude plugin eval plugins/model-router --trust-plugin --scaffold --allow-tools Write Edit Bash`.
+- Measured on an Opus session ([docs/TESTING.md](docs/TESTING.md#latest-results)): of 13 runs of a job with more than one step, 12 started an agent with the plugin and 2 without, and every run did the work right. Handing the work to agents cost 12% less to 67% more on jobs one session can do alone, and 42% less on an audit of 90 modules.
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md) has the measured cost in tokens: with the plugin loaded, a one-word session on Opus 5.5 holds 20,321 tokens in its cached prompt, against 18,807 without it.
 
 ## 0.2.1 - 2026-11-27

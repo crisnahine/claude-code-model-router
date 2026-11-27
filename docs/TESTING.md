@@ -50,13 +50,26 @@ On 2026-11-27, at commit `92c0554`, in [CI run 45967541839](https://github.com/c
 | Type check | Passes. |
 | Plugin validate | Passes on Claude Code 2.1.329 and on 2.1.332, the newest release. |
 | Version, docs, benchmarks page | Pass. |
-| Live evals | Run by hand on Claude Code 2.1.332 with a subscription login, on the same plugin files: 0.97 against the 0.8 threshold, 5 of 5 cases pass, 14 of 15 runs pass. The same cases without the plugin score 0.21. |
+| Live evals | Run by hand on Claude Code 2.1.332 with a subscription login, on the plugin's code at `e0cd8e1`. The routing cases, run as CI runs them: 0.97 against the 0.8 threshold, 5 of 5 cases pass, 14 of 15 runs pass, and the same cases without the plugin score 0.21. The delegation cases score 0.98 with the plugin and 0.83 without, in the table below. |
+
+The delegation cases, each on an Opus session, with the plugin and without it. Cost and seconds are means per run:
+
+| Case | Runs each | Started an agent: with | Without | Cost: with | Without | Seconds: with | Without |
+| :- | -: | -: | -: | -: | -: | -: | -: |
+| `delegate-trace-a-flow`, a flow traced across 16 files | 3 | 3 | 0 | $0.15 | $0.13 | 36 | 17 |
+| `delegate-multi-file-change`, a feature across a small package | 3 | 3 | 0 | $0.16 | $0.18 | 60 | 32 |
+| `complex-three-part-change`, three unrelated fixes | 3 | 2 | 0 | $0.24 | $0.14 | 34 | 22 |
+| `complex-release-train`, seven changes, three of which pass only after another | 2 | 2 | 0 | $0.37 | $0.33 | 74 | 54 |
+| `large-contract-audit`, 270 functions in 90 modules checked against their docstrings | 2 | 2 | 2 | $0.98 | $1.69 | 101 | 100 |
+| `inline-one-line-fix`, one constant changed | 3 | 0 | 0 | $0.13 | $0.11 | 24 | 16 |
+
+Every run of both arms did the work right: the tests passed, or the audit listed all 12 broken functions with at most 2 wrong entries. The score gap is the graders that look for an agent. With the plugin the agents ran on Haiku at `medium` for the trace, Haiku at `high` for the code changes and Sonnet at `high` for the audit. Without it, the audit's agents ran on the session's Opus. The runs without the plugin are from the same day, Claude Code version and case files.
 
 Live runs of the plugin, each a headless session that made an Agent call:
 
 | Where | What ran |
 | :- | :- |
-| macOS, Claude Code 2.1.332, a subscription login | The 15 live eval runs with the plugin, at `92c0554`. |
+| macOS, Claude Code 2.1.332, a subscription login | The 15 routing and 16 delegation eval runs with the plugin, at `e0cd8e1`. |
 | macOS, Claude Code 2.1.332, an API key | The 300 runs of the judged benchmark rounds, at `4659b73`. |
 | The Claude Code inside the Desktop app (2.1.330) and the VS Code extension (2.1.331) | A call routed on the mod path and on the fallback path, on 0.2.0. |
 | A Linux container (Debian 12, Python 3.11) with Claude Code 2.1.332 | A call routed on each path, on 0.2.0. |
