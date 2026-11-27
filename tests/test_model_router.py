@@ -1540,7 +1540,7 @@ class RoutingEvals(Sandbox):
         self.assertEqual([n for n, g in graders.items() if not passes(g, alone)], ["redo-ran-above-haiku"])
 
     DELEGATION_CASES = {"delegate-trace-a-flow", "delegate-multi-file-change", "inline-one-line-fix",
-                        "complex-three-part-change", "complex-release-train"}
+                        "complex-three-part-change", "complex-release-train", "large-contract-audit"}
 
     def eval_cases(self, tag: str) -> list[Path]:
         return [p for p in sorted((PLUGIN / "evals").glob("*/prompt.md")) if tag in frontmatter(p)["tags"].strip("[]").split(", ")]
@@ -1567,6 +1567,9 @@ class RoutingEvals(Sandbox):
         train = graders("complex-release-train", "split-the-work")
         self.assertFalse(passes(train, {"calls": [agent, agent]}))
         self.assertTrue(passes(train, {"calls": [agent, agent, agent]}))
+        audit = graders("large-contract-audit", "split-the-work")
+        self.assertFalse(passes(audit, {"calls": [agent]}))
+        self.assertTrue(passes(audit, {"calls": [agent, agent]}))
         for name in ("delegate-trace-a-flow", "delegate-multi-file-change"):
             used = graders(name, "used-a-subagent")
             self.assertFalse(passes(used, {"calls": []}), name)
