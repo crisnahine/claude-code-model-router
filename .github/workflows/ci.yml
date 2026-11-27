@@ -118,9 +118,10 @@ jobs:
       - name: Routing evals
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        # No --model: it would override the session model each case sets for itself.
+        # No --model: it would override the session model each case sets for itself. The delegation cases need a
+        # fixture script and the edit and shell tools, and cost more than this job's ceiling, so they run by hand.
         run: |
-          claude plugin eval plugins/model-router --trust-plugin --json results.json \
+          claude plugin eval plugins/model-router --trust-plugin --tag routing --json results.json \
             --threshold 0.8 --max-cost-usd 2 --no-publish
       - name: Show the result
         if: always()

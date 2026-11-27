@@ -4,7 +4,7 @@
 
 # Changelog
 
-## 0.3.0 - 2026-11-27
+## 0.4.0 - 2026-11-27
 
 This release makes the main session hand work to agents.
 

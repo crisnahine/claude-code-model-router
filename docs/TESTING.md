@@ -4,7 +4,7 @@
 
 # Testing
 
-Every change passes these gates before merging. CI (`.github/workflows/ci.yml`) runs them on each pull request and push to `main`. The version check runs on pull requests only, and the live evals by hand and weekly.
+Every change passes these gates before merging. CI (`.github/workflows/ci.yml`) runs them on each pull request and push to `main`. The version check runs on pull requests only. The live evals run by hand, and CI's `eval` job runs the cases tagged `routing` weekly.
 
 | Gate | Command | What it checks |
 | :- | :- | :- |
