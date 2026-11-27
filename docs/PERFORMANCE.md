@@ -51,7 +51,7 @@ The script also lowers the caps and runs past them twice. Every file stayed boun
 Characters of plugin text Claude gets, then tokens as measured once with Claude Code 2.1.332 on a subscription login, in an Opus 5.5 session through `claude -p` with a one-word reply, in folders never used before:
 
 - With no plugin, the first request reads 11,837 tokens from the prompt cache and writes 6,970 ($0.058).
-- With Model Router 0.4.0 loaded, the first request after the account's cache for it has gone cold reads 0 and writes 20,321 ($0.163). The next session, in another new folder, reads 12,463 and writes 7,858 ($0.065). So the plugin gives the session its own cached prompt prefix, and its first request after a cold cache costs about $0.10 more on Opus 5.5.
+- With Model Router 0.2.2 loaded, the first request after the account's cache for it has gone cold reads 0 and writes 20,321 ($0.163). The next session, in another new folder, reads 12,463 and writes 7,858 ($0.065). So the plugin gives the session its own cached prompt prefix, and its first request after a cold cache costs about $0.10 more on Opus 5.5.
 - The whole cached prompt of that one-word session is 20,321 tokens with the plugin and 18,807 without, 1,514 more.
 
 | Text | When | Characters | Test budget |

@@ -1,7 +1,7 @@
 {
   "name": "model-router",
   "displayName": "Model Router",
-  "version": "0.4.0",
+  "version": "0.2.2",
   "description": "Makes the main session hand work to subagents, teammates and workflow agents, and routes each one. Claude names each one's model and effort from a short table; the plugin holds them to your cap, fills in what is missing, and runs a redo one step higher.",
   "author": {
     "name": "Cris Nahine",
