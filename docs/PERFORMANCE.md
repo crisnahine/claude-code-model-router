@@ -6,7 +6,7 @@
 
 Times and sizes come from `python3 bench/overhead.py` (`--json` for JSON), which makes no paid call and works in throwaway folders.
 
-Measured on an Apple M3 Pro (11 cores), macOS 27.2.1, Node 22.22.3 and Claude Code 2.1.332, with other work running (load average about 7), once with Apple's Python 3.9.6 as `python3` and once with Homebrew's Python 3.13.14.
+Measured on an Apple M3 Pro (11 cores), macOS 27.2.1, Node 22.22.3 and Claude Code 2.1.332, with other work running (load average 5 to 8), once with Apple's Python 3.9.6 as `python3` and once with Homebrew's Python 3.13.14.
 
 ## Hook time
 
@@ -14,33 +14,33 @@ Warm p50 milliseconds per call over 30 runs, each through `sh scripts/model-rout
 
 | Command | 3.9.6 | 3.13 |
 | :- | -: | -: |
-| Each of the nine settings hooks in `hooks.json` | 78 to 99 | 79 to 117 |
-| `mod-start`, at the mod's `session.start` and the first main-loop turn after `/clear`, `/resume` or `/branch` | 82 | 102 |
-| `mod-spawn`, at `agent.spawn` | 105 | 97 |
-| `mod-usage`, at each subagent turn's `turn.complete` | 183 | 92 |
+| Each of the nine settings hooks in `hooks.json` | 70 to 86 | 54 to 70 |
+| `mod-start`, at the mod's `session.start` and the first main-loop turn after `/clear`, `/resume` or `/branch` | 72 | 54 |
+| `mod-spawn`, at `agent.spawn` | 73 | 55 |
+| `mod-usage`, at each subagent turn's `turn.complete` | 71 | 54 |
 
-p95 ran 97 to 353 ms on 3.9.6 and 101 to 291 ms on 3.13. The launcher's loop with no router code after it (`sh` and one `python3 -c pass`) takes 46 and 41 ms. Apple's 3.9.6 writes no bytecode under the launcher's `-I` and ships none for its standard library, so the launcher gives it a private cache in `~/.cache/model-router/pycache`. Without the cache, a hook took about twice as long in a side-by-side run (189 to 222 ms against 97 to 100 ms).
+p95 ran 76 to 120 ms on 3.9.6 and 57 to 88 ms on 3.13. The launcher's loop with no router code after it (`sh` and one `python3 -c pass`) takes 41 and 42 ms. Apple's 3.9.6 writes no bytecode under the launcher's `-I` and ships none for its standard library, so the launcher gives it a private cache in `~/.cache/model-router/pycache`. Without the cache, a hook took about twice as long in a side-by-side run (189 to 222 ms against 97 to 100 ms).
 
-The routing decision itself (`config.load`, `spawn.facts`, `router.decide`) takes about 2.1 ms in process on 3.9.6 and 1.0 ms on 3.13, and the mod's `agent.spawn` handler about 0.05 ms in Node. So nearly all of each figure is starting Python and loading the plugin. Not timed: the mod's settings reads, which wait at most 2 s (`SETTINGS_MS` in `hooks/router.ts`).
+The routing decision itself (`config.load`, `spawn.facts`, `router.decide`) takes about 1.3 ms in process on 3.9.6 and 1.0 ms on 3.13, and the mod's `agent.spawn` handler about 0.05 ms in Node. So nearly all of each figure is starting Python and loading the plugin. Not timed: the mod's settings reads, which wait at most 2 s (`SETTINGS_MS` in `hooks/router.ts`).
 
 No hook runs async, and the mod waits for each answer it routes by. In a session with a person at the prompt, the mod also runs `mod-status` (the status line) after each spawn and each main-loop turn, `ps` and `mod-check` once at the start, and `mod-end` at the end, and `/model-router` waits on one `mod-status`. Each starts a process like the commands above, and they weren't timed. A delegation reminder or refusal runs `mod-delegate` the same way, and it wasn't timed either. The status refresh and the session check run after the hook that asks for them has returned, so no spawn or turn waits on them, and a spawn during a refresh adds one more refresh, not one each. Summed at p50:
 
 | What | Commands | 3.9.6 | 3.13 |
 | :- | :- | -: | -: |
-| A prompt | `user-prompt`, `stop` | 173 | 199 |
-| An `Agent` call through the mod, one subagent turn | `pre-agent`, `mod-spawn`, `post-agent`, `agent-stopped`, `mod-usage` | 549 | 506 |
-| An `Agent` call with no mod | `pre-agent`, `post-agent`, `agent-stopped` | 261 | 317 |
-| An edit | `post-edit` | 87 | 82 |
+| A prompt | `user-prompt`, `stop` | 144 | 112 |
+| An `Agent` call through the mod, one subagent turn | `pre-agent`, `mod-spawn`, `post-agent`, `agent-stopped`, `mod-usage` | 374 | 283 |
+| An `Agent` call with no mod | `pre-agent`, `post-agent`, `agent-stopped` | 230 | 174 |
+| An edit | `post-edit` | 75 | 55 |
 
 ## State on disk
 
-After 1,000 routed calls through the real hook functions, half the sessions on each path (the 3.9.6 run; the 3.13 run is within 40 bytes per file):
+After 1,000 routed calls through the real hook functions, half the sessions on each path (the 3.9.6 run; the 3.13 run is within 12 bytes per file):
 
 | File | Bytes | Bounded by |
 | :- | -: | :- |
 | `ledger.jsonl` | 799,299 | 30 days, trimmed once a day; past 4 MiB, replaced usage rows go, then the older half (about 5,200 calls) |
-| `routes.json`, `done.json`, `launched.json` | 184,854, 96,287, 1,592 | 200 sessions, a day idle, 100 records each |
-| `allowlist.json`, `edits.json`, `sessions.json` | 5,506, 3,107, 2,901 | 200 sessions |
+| `routes.json`, `done.json`, `launched.json` | 184,863, 96,264, 1,604 | 200 sessions, a day idle, 100 records each |
+| `allowlist.json`, `edits.json`, `sessions.json` | 5,512, 3,101, 2,901 | 200 sessions |
 | `pending.json` | 800 | 200 sessions, 100 calls each |
 | `state.json` | 383 | one entry per model or failed full ID |
 
