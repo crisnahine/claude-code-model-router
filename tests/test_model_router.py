@@ -1544,7 +1544,8 @@ class RoutingEvals(Sandbox):
         self.assertEqual([n for n, g in graders.items() if not passes(g, alone)], ["redo-ran-above-haiku"])
 
     DELEGATION_CASES = {"delegate-trace-a-flow", "delegate-multi-file-change", "inline-one-line-fix",
-                        "complex-three-part-change", "complex-release-train", "large-contract-audit"}
+                        "complex-three-part-change", "complex-release-train", "large-contract-audit",
+                        "large-fix-sweep"}
 
     def eval_cases(self, tag: str) -> list[Path]:
         return [p for p in sorted((PLUGIN / "evals").glob("*/prompt.md")) if tag in frontmatter(p)["tags"].strip("[]").split(", ")]
@@ -1574,6 +1575,9 @@ class RoutingEvals(Sandbox):
         audit = graders("large-contract-audit", "split-the-work")
         self.assertFalse(passes(audit, {"calls": [agent]}))
         self.assertTrue(passes(audit, {"calls": [agent, agent]}))
+        sweep = graders("large-fix-sweep", "split-the-work")
+        self.assertFalse(passes(sweep, {"calls": [agent, agent]}))
+        self.assertTrue(passes(sweep, {"calls": [agent, agent, agent]}))
         for name in ("delegate-trace-a-flow", "delegate-multi-file-change"):
             used = graders(name, "used-a-subagent")
             self.assertFalse(passes(used, {"calls": []}), name)
@@ -1585,6 +1589,24 @@ class RoutingEvals(Sandbox):
         self.assertTrue(passes(together, {"trace": call("msg_a") + call("msg_a")}))
         self.assertFalse(passes(together, {"trace": call("msg_a") + call("msg_b")}))
         self.assertFalse(passes(together, {"trace": call("msg_a")}))
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "needs a POSIX sh to run the fixture")
+    def test_large_fix_sweep_fails_as_shipped_and_passes_with_the_reference_fixes(self):
+        fixture = PLUGIN / "evals" / "large-fix-sweep" / "fixture.sh"
+        for label, extra in (("shipped", {}), ("reference", {"FIX_SWEEP_REFERENCE": "1"})):
+            with self.subTest(label), tempfile.TemporaryDirectory() as folder:
+                env = {k: v for k, v in os.environ.items() if k != "FIX_SWEEP_REFERENCE"}
+                env.update(extra)
+                subprocess.run(["sh", str(fixture)], cwd=folder, env=env, check=True, capture_output=True)
+                run = subprocess.run(["sh", "run_checks.sh"], cwd=folder, capture_output=True, text=True)
+                result = (Path(folder) / "CHECK_RESULT.txt").read_text(encoding="utf-8")
+                self.assertIn("Ran 160 tests", result, label)
+                if extra:
+                    self.assertEqual(run.returncode, 0, label)
+                    self.assertRegex(result, r"(?m)^OK\b", label)
+                else:
+                    self.assertNotEqual(run.returncode, 0, label)
+                    self.assertIn("FAILED (failures=40)", result, label)
 
     def test_each_eval_case_routes_as_expected(self):
         cases = self.eval_cases("routing")
