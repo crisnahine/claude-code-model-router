@@ -48,11 +48,11 @@ The script also lowers the caps and runs past them twice. Every file stayed boun
 
 ## Context
 
-Characters of plugin text Claude gets, then tokens as measured once with Claude Code 2.1.332 on a subscription login, in an Opus 5.5 session through `claude -p` with a one-word reply, in folders never used before:
+Characters of plugin text Claude gets, then tokens as measured once with Claude Code 2.1.332 on a subscription login, in an Opus 5.5 session through `claude -p` with a one-word reply and no CLAUDE.md or memory files, in folders never used before:
 
-- With no plugin, the first request reads 11,837 tokens from the prompt cache and writes 6,970 ($0.058).
-- With Model Router 0.2.2 loaded, the first request after the account's cache for it has gone cold reads 0 and writes 20,321 ($0.163). The next session, in another new folder, reads 12,463 and writes 7,858 ($0.065). So the plugin gives the session its own cached prompt prefix, and its first request after a cold cache costs about $0.10 more on Opus 5.5.
-- The whole cached prompt of that one-word session is 20,321 tokens with the plugin and 18,807 without, 1,514 more.
+- With no plugin, the first request reads 11,837 tokens from the prompt cache and writes 6,226 ($0.052).
+- With Model Router 0.2.2 loaded, the first request after the account's cache for it has gone cold reads 0 and writes 19,590 ($0.157). The next session, in another new folder, reads 14,184 and writes 5,405 ($0.046). So the plugin gives the session its own cached prompt prefix, and its first request after a cold cache costs about $0.10 more on Opus 5.5. Each `delegation` setting has its own prefix, since the note is part of the Agent tool's description.
+- The whole cached prompt of that one-word session is 19,592 tokens with the plugin and 18,065 without, 1,527 more. It is 19,514 with `delegation` at `on` and 19,094 at `off`.
 
 | Text | When | Characters | Test budget |
 | :- | :- | -: | -: |
