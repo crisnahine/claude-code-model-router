@@ -245,16 +245,17 @@ class ModStartRules(Sandbox):
         self.assertEqual(hooks.HANDLERS["mod-start"]({"session_id": "s1"}), {"ok": True})
 
     def test_mod_start_answers_the_delegation_the_mod_enforces(self):
-        note = ("Model Router: {n} tool calls in a row ran in this session itself. Hand the rest of this work to an agent, "
-                "naming the `model` and `effort` its work needs.")
-        deny = ("Model Router (delegation: strict): {n} tool calls in a row ran in this session itself, so this one is "
-                "refused. Hand this work to an agent. Once one starts, tool calls run here again.")
+        note = ("Model Router: this session's own tool calls have moved more than 8,000 characters with no agent started. "
+                "Hand the rest of this work to an agent, naming the `model` and `effort` its work needs.")
+        deny = ("Model Router (delegation: strict): this session's own tool calls have moved more than 8,000 characters "
+                "with no agent started, so this one is refused. Hand this work to an agent. Once one starts, tool calls "
+                "run here again.")
         ask = lambda: hooks.HANDLERS["mod-start"]({"session_id": "s1"})  # noqa: E731
-        self.assertEqual(ask()["delegate"], {"after": 6, "note": note})
+        self.assertEqual(ask()["delegate"], {"after": 8000, "note": note})
         self.options(delegation="strict")
-        self.assertEqual(ask()["delegate"], {"after": 6, "note": note, "deny": deny})
+        self.assertEqual(ask()["delegate"], {"after": 8000, "note": note, "deny": deny})
         self.options(delegation="nonsense")
-        self.assertEqual(ask()["delegate"], {"after": 6, "note": note})
+        self.assertEqual(ask()["delegate"], {"after": 8000, "note": note})
         self.options(delegation="off")
         self.assertNotIn("delegate", ask())
         self.options(delegation="strict", CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
@@ -287,7 +288,7 @@ class ModStartRules(Sandbox):
         self.assertTrue(text.startswith("Model Router keeps the `model` and `effort` a workflow script names on an "
                                         "`agent()` call, within the user's cap. Here every `agent()` call in a script "
                                         "names both, by the work:\n- haiku at medium: finding, reading and listing\n"))
-        self.assertIn("- sonnet at high: hard or open work (a change across modules, an unclear cause, a design, a review, a judgment call with no check to run)\nA stage that names neither runs on its agent's own model, "
+        self.assertIn("- sonnet at high: a judgment call with no check to run (a design or a review)\nA stage that names neither runs on its agent's own model, "
                       "else at the level its tools put it.", text)
         self.assertLessEqual(len(text), 540)  # it sits in the Workflow tool's description all session
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku")

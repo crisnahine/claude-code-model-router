@@ -5,12 +5,12 @@
     "haiku": {
       "strength": 1,
       "cost": 1,
-      "use_for": "Finding, reading and listing at medium effort; writing and fixing code, figures and documents to a clear brief at high."
+      "use_for": "Finding, reading and listing at medium effort; writing and fixing code, figures and documents to a brief at high."
     },
     "sonnet": {
       "strength": 2,
       "cost": 2,
-      "use_for": "Hard or open work: a change across modules, an unclear cause, a design, a review, a judgment call with no check to run."
+      "use_for": "A judgment call with no check to run, such as a design or a review."
     },
     "opus": {
       "strength": 3,
