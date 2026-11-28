@@ -36,8 +36,9 @@ The status line, `/model-router` and the session check run only in a session wit
 | `--continue` on that session | No question | 2.1.332 |
 | One subagent call | The line under the prompt goes from `auto · mod · 0 calls` to `auto · mod · 1 call · 1 changed` | 2.1.332 |
 | `/model-router`, `/model-router off`, `/model-router check on` | Each replies with no model turn, and the line under the prompt follows | 2.1.332 |
+| A team lead on Opus with one teammate in a terminal pane of its own (`teammateMode` at `tmux`) | The teammate runs on Haiku, runs one shell command and reads ten files itself with nothing reminded or refused, and no question shows in its pane | 2.1.332 |
 
-Not run by hand: the Desktop app's Code tab and the VS Code extension's panel (the Claude Code each bundles, 2.1.330 and 2.1.331, routes a call on both paths in a headless run), the web, a split-pane teammate and a background session, `--resume` and `--fork-session`, `/model-router` typed while a turn runs, a `/model` that Claude Code refuses, a `session_check` that managed settings own, an organization's default effort, and a `/config` change refused while a routed agent runs.
+Not run by hand: the Desktop app's Code tab and the VS Code extension's panel (the Claude Code each bundles, 2.1.330 and 2.1.331, routes a call on both paths in a headless run), the web, a background session, `--resume` and `--fork-session`, `/model-router` typed while a turn runs, a `/model` that Claude Code refuses, a `session_check` that managed settings own, an organization's default effort, and a `/config` change refused while a routed agent runs.
 
 ## Latest results
 
@@ -45,34 +46,43 @@ On 2026-11-28, run by hand on macOS with Python 3.9.6, Node 22.22.3 and Claude C
 
 | Gate | Result |
 | :- | :- |
-| Unit tests | 942 run and pass, 2 skipped. |
-| Mod tests | 92 pass. |
+| Unit tests | 960 run and pass, 2 skipped. |
+| Mod tests | 93 pass. |
 | Type check | Passes. |
 | Plugin validate | Passes on Claude Code 2.1.332. |
 | Version, docs, benchmarks page | Pass. |
-| Live evals | Run by hand with a subscription login. The routing cases, run as CI runs them on this tree: 0.98 against the 0.8 threshold, each of the 6 cases scores 0.92 or more, and 16 of 18 runs pass every grader. One of the two other runs picked `general-purpose` on Sonnet where the grader wants `architect`, and in the other the review named the flaw in words the grader's pattern missed, which the pattern now covers. The same cases without the plugin score 0.23. The delegation cases are in the table below. |
+| Live evals | Run by hand with a subscription login. The routing cases, run with the edit and shell tools allowed, as CI runs them: each case scores 0.89 or more against the 0.8 threshold, and 0.98 overall. In all 18 runs the agent ran on the model and effort the case expects, and 16 pass every grader. In 2 of the 3 runs of `route-agent-unnamed` the session picked `general-purpose`, where a grader of lower weight wants `architect`. The delegation cases are in the table below. |
+
+The session names the model in a routing case, so its own model and tools matter. On a Haiku session with read tools alone, the call in `route-review-subagent` named Haiku at `medium` in 9 of 10 runs. With the edit and shell tools it named Sonnet at `high` in 6 of 6, and an Opus and a Sonnet session with read tools alone each did in 3 of 3.
 
 The delegation cases, each on an Opus session. The third arm is a session without the plugin that a one-paragraph note tells to hand work to agents, so its agents run on its own Opus. Cost and seconds are means per run, and an empty cell is an arm that wasn't run:
 
 | Case | Runs | Cost: plugin | No plugin | Told to hand out | Seconds: plugin | No plugin | Told to hand out |
 | :- | -: | -: | -: | -: | -: | -: | -: |
-| `delegate-trace-a-flow`, a flow traced across 16 files | 3 | $0.15 | $0.13 | | 32 | 18 | |
-| `delegate-multi-file-change`, a feature across a small package | 3 | $0.16 | $0.18 | | 56 | 33 | |
-| `complex-three-part-change`, three unrelated fixes | 3 | $0.21 | $0.14 | | 34 | 22 | |
-| `complex-release-train`, seven changes, three of which pass only after another | 2 | $0.30 | $0.33 | $0.72 | 70 | 54 | 56 |
-| `large-fix-sweep`, 40 fixes across 40 modules | 2 | $0.34 | $0.33 | $0.64 | 64 | 56 | 76 |
-| `large-contract-audit`, 270 functions in 90 modules checked against their docstrings | 2 | $1.08 | $1.69 | $1.64 | 96 | 100 | 84 |
-| `unchecked-production-settings`, a page of 38 settings read from four files, with nothing to run | 3 | $0.28 | $0.18 | $0.35 | 109 | 32 | 64 |
-| `lists-every-changed-file`, a small feature whose check also rewrites a docs page | 3 | $0.15 | $0.16 | | 40 | 25 | |
-| `inline-one-line-fix`, one constant changed | 3 | $0.14 | $0.11 | | 19 | 16 | |
+| `delegate-trace-a-flow`, a flow traced across 16 files | 3 | $0.15 | $0.13 | | 28 | 18 | |
+| `delegate-multi-file-change`, a feature across a small package | 3 | $0.17 | $0.18 | | 54 | 33 | |
+| `complex-three-part-change`, three unrelated fixes | 3 | $0.21 | $0.14 | | 30 | 22 | |
+| `complex-release-train`, seven changes, three of which pass only after another | 2 | $0.29 | $0.33 | $0.72 | 64 | 54 | 56 |
+| `large-fix-sweep`, 40 fixes across 40 modules | 2 | $0.32 | $0.33 | $0.64 | 58 | 56 | 76 |
+| `large-contract-audit`, 270 functions in 90 modules checked against their docstrings | 2 | $1.18 | $1.69 | $1.64 | 118 | 100 | 84 |
+| `unchecked-production-settings`, a page of 38 settings read from four files, with nothing to run | 3 | $0.30 | $0.18 | $0.35 | 154 | 32 | 64 |
+| `lists-every-changed-file`, a small feature whose check also rewrites a docs page | 3 | $0.16 | $0.16 | | 41 | 25 | |
+| `names-a-page-a-helper-rewrote`, a small feature whose task says to run a helper that rewrites a docs page | 3 | $0.15 | $0.15 | | 51 | 14 | |
+| `inline-one-line-fix`, one constant changed | 3 | $0.14 | $0.11 | | 11 | 16 | |
 
-Every run of every arm did the work right: the tests passed, the audit listed all 12 broken functions with at most 2 wrong entries, the settings page had all 38 lines right, and the reply in `lists-every-changed-file` named the page the check rewrote. With the plugin, 20 of the 21 runs of the eight jobs with more than one step started an agent, and no run of the one-line fix did. In the one run that didn't, the session wrote the settings page itself in four tool calls, under the 8,000 characters at which `strict` refuses. The agents ran on Haiku at `medium` for the trace, Haiku at `high` for the code changes and the settings page, and Sonnet at `high` for the audit. Without the plugin, only the audit's runs started an agent, on the session's Opus. Told to hand work out, the session started agents in every run, all on Opus. The plugin's arm ran on this tree on 2026-11-28 and the other two arms on 2026-11-27, on the same Claude Code version.
+Every run of every arm did the work right, and with the plugin all 27 runs pass every grader: the tests passed, the audit listed all 12 broken functions with at most 2 wrong entries, the settings page had all 38 lines right, and the replies in `lists-every-changed-file` and `names-a-page-a-helper-rewrote` said what happened to the docs page. With the plugin, all 24 runs of the nine jobs with more than one step started an agent, and no run of the one-line fix did. The agents ran on Haiku at `medium` for the trace, Haiku at `high` for the code changes and the settings page, and Sonnet at `high` for the audit, where 1 of the 15 agents ran on Haiku, and for the review of the settings page. Without the plugin, only the audit's runs started an agent, on the session's Opus. Told to hand work out, the session started agents in every run, all on Opus. The plugin's arm ran on this tree on 2026-11-28, and so did both arms of `names-a-page-a-helper-rewrote`. The other runs without the plugin are from 2026-11-27, on the same Claude Code version.
+
+A file an agent's shell changed, on the two cases built for it. In `lists-every-changed-file` the check an agent runs rewrites a docs page, and in `names-a-page-a-helper-rewrote` a helper the task says to run does. The agent was asked about the files in all 9 runs with the plugin, 6 of them of the second case. In the 3 runs of the first the reply named the page. In 5 of the 6 runs of the second the agent ran the helper and the reply said the page was overwritten, and in the other the agent left the helper out and the reply said so. Without the plugin the session ran the helper itself and said so in 3 of 3 runs, since it reads its own shell's output. The ask gives each file the number of the shell command that was running when it changed. On a build of this branch whose ask named the files alone, an agent that ran the helper in its first command answered that none of its commands wrote to `docs/`, and the reply called the page unchanged, in 1 run of 6. With the number, the reply said the page changed in all 10 runs where the helper ran, on two builds. That is too few runs to give a rate.
 
 A session whose prompt told it to make the seven changes of `complex-release-train` itself stopped at the refusal in 3 of 3 runs and told the user the option blocks it. A session started as `model-router:scout` with `--agent`, which can't start an agent, read 24,000 characters in five calls and none was refused.
 
-Work with nothing to run, on the settings page case: in 2 of the 3 runs with the plugin an `implementer` on Haiku wrote the page and `model-router:reviewer` on Sonnet read it against its four sources. In the third the Opus session wrote the page itself and nothing read it again. The reviewer alone, given that page with 14 lines made wrong and 2 added that don't belong, named all 16 and no right line in 3 of 3 runs, for $0.09 to $0.10 and 37 to 40 seconds a run.
+Work with nothing to run, on the settings page case: in 3 of 3 runs with the plugin an `implementer` on Haiku wrote the page and `model-router:reviewer` on Sonnet read it against its four sources, in 2 before the session stopped and in 1 after the Stop check asked. The reviewer alone, given that page with 14 lines made wrong and 2 added that don't belong, named all 16 and no right line in 3 of 3 runs, for $0.09 to $0.10 and 37 to 40 seconds a run. On four other builds of this branch the case ran 12 more times. A second agent read the page in 9 of them. In the other 3 the Stop check asked, and the Opus session answered that it had checked the page against its sources itself and started no reviewer. The page was right in all 15.
 
-A question answered from reading alone, with nothing written (`report-only-production-values`, ten settings that each have a trap): with the plugin all ten values were right in 6 of 6 runs, for $0.19 and 29 seconds a run on this tree. In 4 of them the session read the five files itself, and in 2 a subagent on Sonnet at `high` did. Without the plugin 3 of 3 runs were right, for $0.15 and 24 seconds. `model-router:scout` alone on Haiku had all ten right in 5 of 5 runs, for $0.003 to $0.004 and 13 to 16 seconds a run, each value with its file and line.
+A session told to write the page itself, 2 runs each way: with the Stop check a second agent looked at the page in both, for $0.29 and $0.32, and with `verify_gate` off none did, for $0.21 and $0.18.
+
+A session told to have one agent write the page and put the page's text in its report, 10 runs on three builds: the Stop check asked in 8, and the session started `model-router:reviewer` in all 8. In the other 2 the agent had written `verify.py` or `check.py` in a folder beside the project and run it, the Stop check stayed quiet, and the session answered from the report. A check script outside the project is not the work's check, and `gates._project_check` reads both of those commands as no check.
+
+A question answered from reading alone, with nothing written (`report-only-production-values`, ten settings that each have a trap): with the plugin all ten values were right in 6 of 6 runs, for $0.19 and 29 seconds a run. In 4 of them the session read the five files itself, and in 2 a subagent on Sonnet at `high` did. Without the plugin 3 of 3 runs were right, for $0.15 and 24 seconds. `model-router:scout` alone on Haiku had all ten right in 5 of 5 runs, for $0.003 to $0.004 and 13 to 16 seconds a run, each value with its file and line.
 
 Three tasks from `bench/tasks`, each one long chain of work that hidden tests grade, on an Opus session:
 
@@ -84,20 +94,22 @@ Three tasks from `bench/tasks`, each one long chain of work that hidden tests gr
 
 With the plugin the session planned and one `implementer` on Sonnet at `high` did the work.
 
-The largest task measured is a feature on a copy of this repository. The copy's tests and docs describe the `delegation` option and its plugin code doesn't have it. The session has to write the option across eight files so that 669 unit tests and 88 mod tests pass, and may not change the tests or the docs. Without the plugin, 1 run passed, for $1.86 in 878 seconds. With the plugin, 5 of 7 runs passed, for $0.71 to $0.89 and 639 to 1,043 seconds a run. In each the session planned and one `implementer` on Sonnet at `high` wrote the code. The 2 runs that failed each failed 1 of the 669 tests, for the same reason. The copy's `tools/docs_assets.py` writes the docs pages whatever argument it gets, the implementer ran it with `--help`, its report said the docs were untouched, and the copy has no git history to diff against. This repository's tool now takes only `--check`. The 7 runs span three builds of this branch, and the one on this tree passed for $0.76 in 853 seconds.
+The largest task measured is a feature on a copy of this repository. The copy's tests and docs describe the `delegation` option and its plugin code doesn't have it. The session has to write the option across eight files so that 669 unit tests and 88 mod tests pass, and may not change the tests or the docs. Without the plugin, 1 run passed, for $1.86 in 878 seconds. With the plugin, 8 of 11 runs passed, for $0.58 to $0.92 and 639 to 1,043 seconds a run. In each the session planned and one `implementer` wrote the code, on Sonnet at `high` in 9 runs and on Haiku at `high` in 2, which both passed. The 3 runs that failed each failed 1 of the 669 tests, for the same reason. The copy's `tools/docs_assets.py` writes the docs pages whatever argument it gets, the implementer ran it, and the copy has no git history to diff against. In 2 of the 3 the implementer's report said the docs were untouched and the reply repeated that. In the third, on a build that asks an agent about the files its shell changed, the reply named the three rewritten pages, the command and the risk. This repository's tool now takes only `--check`. The 11 runs span six builds of this branch, and the one on this tree passed for $0.60 in 904 seconds, with the `implementer` on Haiku at `high`.
 
 Measured on the binary against a local endpoint that stands in for the API, so no model ran:
 
 - Without the plugin, a subagent whose call names no model runs on the session's own model and effort.
 - With `min_tier` set to `sonnet` on an Opus session at `high`, a call that names Haiku at `medium` runs on Sonnet at `medium`, one that names Haiku at `high` or nothing runs on Sonnet at `high`, `scout` and `Explore` run on Sonnet at `medium`, and a call that names Opus stays on Opus. With `max_tier` set to `haiku` as well, the call stays on Haiku.
 
-Not measured on this tree: a session at `xhigh`, live teammates and workflow agents, a teammate in a terminal pane of its own, a live run on Windows or Linux, and `min_tier` on a paid task.
+Measured live on `complex-release-train`, each one Opus session whose checks passed: with `min_tier` at `sonnet`, three `implementer` agents ran on Sonnet at `high`, for $0.50. At `--effort xhigh` the agents ran on Haiku, for $0.37. Told to use one Workflow call, the session started one under `strict`, for $0.28. A team lead started two in-process teammates, both on Haiku at `high`.
+
+Not measured: a live session on Windows, and a live session on Linux on this tree. The unit tests and the mod tests pass on this tree in a Linux container (Debian 12, Python 3.11, Node 22), and CI runs them on Windows.
 
 Live runs of the plugin, each a headless session that made an Agent call:
 
 | Where | What ran |
 | :- | :- |
-| macOS, Claude Code 2.1.332, a subscription login | The 18 routing eval runs, the 27 delegation and `unchecked` eval runs and one run of the repository task, with the plugin, on this tree. |
+| macOS, Claude Code 2.1.332, a subscription login | The 18 routing eval runs, the 30 delegation eval runs and one run of the repository task, with the plugin, on this tree. |
 | macOS, Claude Code 2.1.332, an API key | The 300 runs of the judged benchmark rounds, at `4659b73`. |
 | The Claude Code inside the Desktop app (2.1.330) and the VS Code extension (2.1.331) | A call routed on the mod path and on the fallback path, on 0.2.0. |
 | A Linux container (Debian 12, Python 3.11) with Claude Code 2.1.332 | A call routed on each path, on 0.2.0. |

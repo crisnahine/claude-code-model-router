@@ -48,6 +48,20 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "SubagentHandback",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
+              "handing-back"
+            ],
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PostToolUse": [

@@ -36,7 +36,9 @@ Claude marks a redo by starting the call's `description` with "Redo:". It climbs
 
 ## The check before a turn ends
 
-When Claude or a subagent changed a project file with Edit, Write or NotebookEdit and no test runner, linter or type checker ran since, the `Stop` hook asks Claude once to run the work's own check. A project file an agent's shell changed counts as an edit too. When an agent made the change, the ask says its report is the only word on the work, and for work with no check to run (a document, an analysis, code no test covers) it asks for a review by `model-router:reviewer`. An agent whose name says it reviews, such as `model-router:reviewer`, counts as the check when it started after the edit and read files. It never asks while background work runs.
+When Claude or a subagent changed a project file with Edit, Write or NotebookEdit and no test runner, linter or type checker ran since, the `Stop` hook asks Claude once to run the work's own check. A project file an agent's shell changed counts as an edit too, and so does one Claude itself wrote through a shell heredoc. When an agent made the change, the ask says its report is the only word on the work, and for work with no check to run (a document, an analysis, code no test covers) it asks for a review by `model-router:reviewer`. An agent whose name says it reviews, such as `model-router:reviewer`, counts as the check when it started after the edit and read files. It never asks while background work runs.
+
+An agent whose shell command changed a project file is asked once, before its report goes back, to say which command changed each file and whether its brief asked for that. A helper that rewrites a page as a side effect then shows in the report the main session reads.
 
 ## In a session
 

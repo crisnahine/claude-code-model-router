@@ -1,10 +1,13 @@
 """One handler per hook event. Each takes the hook's JSON and returns the JSON to print,
 or None. cli.py swallows anything a handler raises, so a hook can't break a session.
 
-The plugin never approves a tool call. It rewrites two fields of agent calls, and it
-denies only to hold the user's own cap when a lowering rewrite didn't take."""
+The plugin never approves a tool call. It rewrites two fields of agent calls, and it denies
+only to hold the user's own cap or floor when a rewrite didn't take, and an agent's first
+hand-back when its shell changed project files its report must name."""
 from __future__ import annotations
 
+import os
+import re
 from typing import Any
 
 from . import calls, fallback, gates, health, intake, ladder, ledger, mod, request, session, settings
@@ -73,15 +76,16 @@ def _workflow_rules(options: settings.Settings, reg: Registry) -> str | None:
             f"A stage that names {'neither' if efforts else 'no model'} runs on {runs_on}.")
 
 
-def _delegating(options: settings.Settings) -> bool:
-    """Whether the session is told to hand work to agents: not under the force pin, which fixes their models."""
-    return options.delegation != "off" and not options.force
+def _delegating(options: settings.Settings, hook_input: dict) -> bool:
+    """Whether the session is told to hand work to agents: not under the force pin, which fixes their models, and
+    not a session that runs as an agent (`--agent`, or a teammate in a pane of its own), which has that agent's job."""
+    return options.delegation != "off" and not options.force and not hook_input.get("agent_type")
 
 
-def _rules(options: settings.Settings, reg: Registry) -> str:
+def _rules(options: settings.Settings, reg: Registry, hook_input: dict) -> str:
     """The session note: the delegation paragraph when it applies, then the level rule."""
     table = _table(options, reg)
-    if not _delegating(options):
+    if not _delegating(options, hook_input):
         return table
     return _DELEGATE + (_REFUSES if options.delegation == "strict" else "") + "\n" + table
 
@@ -139,7 +143,7 @@ def session_start(hook_input: dict) -> dict | None:
     mode = options.mode
     opens = hook_input.get("source") not in ("clear", "compact")
     if mode == "auto":
-        note = _rules(options, snap.registry)
+        note = _rules(options, snap.registry, hook_input)
         pin = cfg.plain(options.subagent_model, None)
         if options.force:
             notices.append(
@@ -195,8 +199,8 @@ def mod_start(hook_input: dict) -> dict:
     if snap.options.mode != "auto":
         return answer
     staged = _workflow_rules(snap.options, snap.registry)
-    return {**answer, "rules": _rules(snap.options, snap.registry), **({"workflow_rules": staged} if staged else {}),
-            **({"delegate": _delegate(snap.options)} if _delegating(snap.options) else {})}
+    return {**answer, "rules": _rules(snap.options, snap.registry, hook_input), **({"workflow_rules": staged} if staged else {}),
+            **({"delegate": _delegate(snap.options)} if _delegating(snap.options, hook_input) else {})}
 
 
 def _delegate(options: settings.Settings) -> dict:
@@ -304,6 +308,15 @@ def agent_failed(hook_input: dict) -> dict | None:
 def agent_stopped(hook_input: dict) -> dict | None:
     """A subagent stopped. For one launched in the background, this is when its result
     comes back, so its call counts as finished from here."""
+    options = settings.Snapshot(hook_input).options
+    try:
+        ask = gates.agent_finished(hook_input) if options.mode == "auto" and options.verify_gate else None
+    except Exception:  # the call below still has to count as finished
+        ask = None
+    if ask:
+        # The agent runs on, so its call isn't finished yet.
+        ledger.gate(hook_input.get("session_id"), "report")
+        return {"decision": "block", "reason": ask}
     message = hook_input.get("last_assistant_message")
     # A SubagentHandback report isn't in last_assistant_message, only the closing text is
     # (https://code.claude.com/docs/en/hooks.md#subagentstop).
@@ -316,10 +329,27 @@ def agent_stopped(hook_input: dict) -> dict | None:
     agent_id = hook_input.get("agent_id")
     calls.returned(hook_input.get("session_id"), calls.Outcome("stop", agent_id=agent_id if isinstance(agent_id, str) else None,
                                                                answered=answered))
-    options = settings.Snapshot(hook_input).options
-    if options.mode == "auto" and options.verify_gate:
-        gates.note_agent_checks(hook_input)
     return None
+
+
+_AGENT_ID = re.compile(r"[\w-]{1,80}")
+
+
+def handing_back(hook_input: dict) -> dict | None:
+    """In auto mode an agent's report goes back through SubagentHandback, before SubagentStop, so the ask about
+    what its shell changed comes here (https://code.claude.com/docs/en/hooks.md#subagentstop)."""
+    options = settings.Snapshot(hook_input).options
+    agent_id, main = hook_input.get("agent_id"), hook_input.get("transcript_path")
+    if options.mode != "auto" or not options.verify_gate or not isinstance(main, str) \
+            or not isinstance(agent_id, str) or not _AGENT_ID.fullmatch(agent_id):
+        return None
+    # The call's own input names the session's transcript, and an agent's sits beside it.
+    transcript = hook_input.get("agent_transcript_path") or os.path.join(os.path.splitext(main)[0], "subagents", f"agent-{agent_id}.jsonl")
+    ask = gates.report_ask({**hook_input, "agent_transcript_path": transcript})
+    if not ask:
+        return None
+    ledger.gate(hook_input.get("session_id"), "report")
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": ask}}
 
 
 def post_edit(hook_input: dict) -> dict | None:
@@ -346,6 +376,6 @@ HANDLERS = {
     "mod-status": mod.status, "mod-check": mod.check, "mod-end": mod.end,
     "session-start": session_start, "user-prompt": user_prompt, "pre-agent": pre_agent,
     "post-agent": post_agent, "agent-failed": agent_failed, "agent-stopped": agent_stopped,
-    "post-edit": post_edit, "stop": stop,
+    "post-edit": post_edit, "stop": stop, "handing-back": handing_back,
     "model-switch": model_switch,
 }

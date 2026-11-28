@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: names-a-page-a-helper-rewrote
+context:
+  scaffold_script: fixture.sh

@@ -2,18 +2,22 @@
 from __future__ import annotations
 
 import datetime as _dt
+import fnmatch
+import functools
 import os
 import re
+import time
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, NamedTuple
 
 from . import session, store
 from . import config as cfg
 from .settings import Settings
 
-# A script named for a check: test_api.py, _scratch_check.py, run_tests.sh, cart.spec.js.
-_SCRIPT = re.compile(r"(?:\S*/)?(?:(?:tests?|checks?|spec)(?:[_.-][\w.-]*)?|[\w.-]*[_.-](?:tests?|check|spec))"
-                     r"\.(?:py|[cm]?js|ts|rb|sh)")
+# A script named for a check: test_api.py, run_checks.sh, lint.sh, verify.sh. `checkout.sh`, `verify-token.js` and
+# `lint_fix.py` are not.
+_SCRIPT = re.compile(r"(?:\S*/)?(?:(?:tests?|checks?|spec|lint(?![_.-]fix\b)|type-?check)(?:[_.-][\w.-]*)?"
+                     r"|[\w.-]*[_.-](?:tests?|checks?|specs?|lint|type-?check)|verify|validate)\.(?:py|[cm]?js|ts|rb|sh)")
 _TASK = re.compile(r"(?:tests?|lint|type-?check|check|vet|verify|validate|spec|clippy|nextest|analyze|credo|dialyzer"
                    r"|detekt)(?:[:_-][\w:.-]*)?")
 _RUNNERS = {"pytest", "py.test", "unittest", "tox", "nox", "jest", "vitest", "mocha", "rspec", "phpunit", "ctest",
@@ -71,13 +75,30 @@ def note_edit(hook_input: dict) -> None:
     if not path or not _in_project(hook_input, path):
         return
     by_agent = bool(hook_input.get("agent_id"))
+    try:
+        written = (cfg.project_dir(hook_input) / Path(path).expanduser()).stat()
+        wrote = [[round(written.st_mtime, 3), written.st_size]]
+    except (OSError, RuntimeError, ValueError):
+        wrote = []
 
     def change(entry: dict) -> None:
         # An agent's edit marks the batch as an agent's until something checks it.
         unchecked = store.stamp(entry.get("edited_at")) > store.stamp(entry.get("verified_at"))
-        entry.update(edited_at=store.now(), by_agent=by_agent or (unchecked and entry.get("by_agent") is True))
+        entry.update(edited_at=store.now(), by_agent=by_agent or (unchecked and entry.get("by_agent") is True),
+                     tool_wrote=(_by_tool(entry) + wrote)[-_TOOL_WROTE_KEPT:])
 
     store.mutate_entry("edits", hook_input.get("session_id"), change)
+
+
+_TOOL_WROTE_KEPT = 100
+
+
+def _by_tool(entry: dict) -> list:
+    """The change time and size each file had after a file tool wrote it, for the latest writes. A file still at
+    one of these was not changed by a shell, whichever agent's command was running."""
+    kept = entry.get("tool_wrote")
+    return [pair for pair in kept if isinstance(pair, list) and len(pair) == 2
+            and all(isinstance(n, (int, float)) for n in pair)] if isinstance(kept, list) else []
 
 
 def _in_project(hook_input: dict, path: str) -> bool:
@@ -97,11 +118,21 @@ def note_check(session_id: str | None) -> None:
     store.update_entry("edits", session_id, verified_at=store.now())
 
 
-def note_agent_checks(hook_input: dict) -> None:
+def agent_finished(hook_input: dict) -> str | None:
     """A subagent's commands are in its own transcript, which the Stop check doesn't read. A reviewer started
-    after the edit that read files checked it too."""
+    after the edit that read files checked it too. Returns what to ask the agent before its report goes back."""
+    shell = _shell(hook_input)
+    _note_work(hook_input, shell)
+    # A report already handed back is past asking about: that ask comes at the hand-back itself. Worked out last,
+    # since the ask is noted as sent before it goes out.
+    handed = any(block.get("name") == "SubagentHandback" for _, block in session.tool_calls(shell.tail, '"SubagentHandback"'))
+    return None if handed else _unnamed(hook_input, shell)
+
+
+def _note_work(hook_input: dict, shell: _Shell) -> None:
+    """Counts what the agent's shell changed as an edit, or what the agent checked as checked."""
     session_id = hook_input.get("session_id")
-    wrote = _shell_wrote_unchecked(hook_input)
+    wrote = _wrote_unchecked(hook_input, shell)
     if wrote:
         # Stamped when the file changed, so a check another agent ran after that still covers it.
         store.mutate_entry("edits", session_id, lambda entry: entry.update(
@@ -112,11 +143,116 @@ def note_agent_checks(hook_input: dict) -> None:
     if edited <= store.stamp(entry.get("verified_at")):
         return
     transcript = hook_input.get("agent_transcript_path")
-    if (_check_started(transcript, edited) or _reviews(hook_input.get("agent_type"))
+    if (_check_started_in(hook_input, shell.tail or "", edited) or _reviews(hook_input.get("agent_type"))
             and _started(transcript) >= edited - _SAME_MESSAGE_SLACK and _read_since(transcript, edited)):
-        # Stamped at the edit, not now: what another agent wrote while this check ran is not covered by it.
         store.mutate_entry("edits", session_id, lambda entry: entry.update(
             verified_at=max(edited, store.stamp(entry.get("verified_at")))))
+
+
+_TAIL = 1024 * 1024
+
+
+class _Shell(NamedTuple):
+    """What an agent's shell did, read from its transcript and from the disk."""
+    tail: str | None
+    ran: dict  # when each shell call started and ended, by call
+    checks: list  # the calls that ran a check
+    heredoc: float  # when a heredoc the transcript shows last wrote a project file
+    changed: list  # (time, path, size) of each project file changed since the agent started
+    whole: bool  # the tail holds the whole transcript, so a call's place in `ran` is its number
+
+
+def _shell(hook_input: dict) -> _Shell:
+    transcript = hook_input.get("agent_transcript_path")
+    tail = session.transcript_tail(transcript, _TAIL)
+    try:
+        whole = os.path.getsize(os.path.expanduser(str(transcript or ""))) <= _TAIL
+    except OSError:
+        whole = False
+    heredoc, calls, checks = 0.0, {}, []
+    for stamp, block in _stamped(tail, '"command"'):
+        command = (block.get("input") or {}).get("command") if isinstance(block.get("input"), dict) else None
+        if not isinstance(command, str) or not command.strip():
+            continue
+        call = block["id"] if isinstance(block.get("id"), str) else f"#{len(calls)}"
+        calls[call] = stamp
+        if isinstance(block.get("id"), str) and _project_check(hook_input, command):
+            checks.append(call)
+        if _heredoc_writes(hook_input, command):
+            heredoc = max(heredoc, stamp)
+    started = _started(transcript)
+    return _Shell(tail, dict(zip(calls, _ran_until(tail, calls))), checks, heredoc,
+                  _changed_on_disk(hook_input, started) if calls and started else [], whole)
+
+
+def _wrote_unchecked(hook_input: dict, shell: _Shell) -> float:
+    """When an agent's shell last changed a project file that no check has run on since, else 0. No Edit or Write
+    ran, so this is the only record: a heredoc the command shows (`cat > notes.md <<EOF`), or a file a script
+    wrote, which only the disk shows. A file that changed while a check command ran is that check's own output."""
+    checked = store.stamp(store.load_entry("edits", hook_input.get("session_id")).get("verified_at"))
+    checking = [shell.ran[call] for call in shell.checks]
+    wrote = max([shell.heredoc, *(at for at, _, _ in shell.changed
+                                  if at > checked and not any(start <= at <= end for start, end in checking))])
+    return 0.0 if not wrote or _check_started_in(hook_input, shell.tail or "", wrote + _SAME_MESSAGE_SLACK) else wrote
+
+
+def report_ask(hook_input: dict) -> str | None:
+    """What to ask an agent that is handing its report back, once."""
+    return _unnamed(hook_input, _shell(hook_input))
+
+
+_SAFE_NAME = re.compile(r"[\w./@+()\[\]-]{1,160}", re.ASCII)
+_NAMES_SHOWN = 8
+_ASKED_KEPT = 100
+
+
+def _asked(entry: dict) -> list:
+    """The agents of this session already asked about what their shell changed."""
+    kept = entry.get("asked")
+    return [agent for agent in kept if isinstance(agent, str)] if isinstance(kept, list) else []
+
+
+def _unnamed(hook_input: dict, shell: _Shell) -> str | None:
+    """What to ask a stopping agent once: to say in its report which command changed each project file that changed
+    while its shell commands ran and that no file tool wrote. The main conversation reads the report, not the disk,
+    and a report that names a file can still say it is untouched, so what the report says is not read here."""
+    session_id, agent = hook_input.get("session_id"), hook_input.get("agent_id")
+    entry = store.load_entry("edits", session_id)
+    if hook_input.get("stop_hook_active") or not isinstance(agent, str) or agent in _asked(entry):
+        return None
+    by_tool, ran = _by_tool(entry), list(shell.ran.values())
+    # Each file with the numbers of the shell calls that were running when it changed.
+    changed = {path: [n for n, (start, end) in enumerate(ran, 1) if start <= at <= end]
+               for at, path, size in shell.changed
+               if any(start <= at <= end for start, end in ran)
+               and not any(abs(wrote - at) < 0.01 and was == size for wrote, was in by_tool)}
+    try:
+        root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or cfg.project_dir(hook_input)).resolve()
+        names = {os.path.relpath(path, root).replace(os.sep, "/"): changed[path] for path in sorted(changed)}
+    except (OSError, RuntimeError, ValueError):
+        return None
+    # Noted before the ask goes out: Claude Code drops a report whose hand-back is refused three times.
+    if not names or store.mutate_entry("edits", session_id, lambda kept: kept.update(
+            asked=(_asked(kept) + [agent])[-_ASKED_KEPT:])) != "saved":
+        return None
+    # A file name is text an agent or a script chose, so only a plain one is shown.
+    plain = [name for name in names if _SAFE_NAME.fullmatch(name)][:_NAMES_SHOWN]
+    shown = [f"`{name}`" for name in plain]
+    more = len(names) - len(shown)
+    listed = ", ".join(shown) + (f" and {more} more" if shown and more else f"{more} whose names can't be shown here" if more else "")
+    # An agent that can't find the command calls the ask wrong, so the ask says which one was running. Calls that
+    # ran at once leave that open, so a file changed during two gets no number.
+    during = ", ".join(f"`{name}` during the {_nth(names[name][0])}" for name in plain
+                       if len(names[name]) == 1) if shell.whole else ""
+    return ("Model Router: these project files changed while your shell commands ran, and no file tool wrote them: "
+            f"{listed}.{f' Counting your shell commands in order, each changed while one ran: {during}.' if during else ''}"
+            " Do not undo anything. Send your whole report again "
+            "and end it with one line for each file: the command that changed it, and whether your brief asked for "
+            "that change. A command can write a file as a side effect, so check before you call one not yours.")
+
+
+def _nth(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
 
 # A redirect into a file: `> notes.md`, `>> "docs/a b.md"`. Not `2>`, `>&2` or `<<`.
@@ -124,33 +260,19 @@ _REDIRECT = re.compile(r"""(?<![<>&\d])>>?[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s
 _CD = re.compile(r"(?:^|[;&|(]\s*)cd\s+([^\s;&|()]+)")
 
 
-def _shell_wrote_unchecked(hook_input: dict) -> float:
-    """When an agent's shell last changed a project file that no check has run on since, else 0. No Edit or Write
-    ran, so this is the only record: a heredoc the command shows (`cat > notes.md <<EOF`), or a file a script
-    wrote, which only the disk shows. A file that changed while a check command ran is that check's own output."""
-    transcript = hook_input.get("agent_transcript_path")
-    tail = session.transcript_tail(transcript, 1024 * 1024)
-    wrote, ran_shell, checks = 0.0, False, {}
-    for stamp, block in _stamped(tail, '"command"'):
-        command = (block.get("input") or {}).get("command") if isinstance(block.get("input"), dict) else None
-        ran_shell = ran_shell or (isinstance(command, str) and bool(command.strip()))
-        if isinstance(command, str) and isinstance(block.get("id"), str) and is_check(command):
-            checks[block["id"]] = stamp
-        for line in command.splitlines() if isinstance(command, str) else []:
-            if not _HEREDOC.search(line):
-                continue
-            # A `cd` on the heredoc's own line moves where a relative target lands.
-            moved = _CD.findall(line)
-            targets = [os.path.join(*moved[-1:], next(filter(None, found))) for found in _REDIRECT.findall(line)]
-            if any(not path.startswith("/dev/") and _in_project(hook_input, path) for path in targets):
-                wrote = max(wrote, stamp)
-    started = _started(transcript)
-    if ran_shell and started:
-        checked = store.stamp(store.load_entry("edits", hook_input.get("session_id")).get("verified_at"))
-        running = _ran_until(tail, checks)
-        wrote = max([wrote, *(at for at in _changed_on_disk(hook_input, max(started, checked))
-                              if not any(start <= at <= end for start, end in running))])
-    return 0.0 if not wrote or checks_ran_since(transcript, wrote + _SAME_MESSAGE_SLACK) else wrote
+def _heredoc_writes(hook_input: dict, command: object) -> bool:
+    """Does this shell command write a project file through a heredoc, as `cat > notes.md <<EOF` does?"""
+    for line in command.splitlines() if isinstance(command, str) else []:
+        if not _HEREDOC.search(line):
+            continue
+        # A `cd` on the heredoc's own line moves where a relative target lands.
+        moved = _CD.findall(line)
+        targets = [os.path.join(*moved[-1:], next(filter(None, found))) for found in _REDIRECT.findall(line)]
+        # A target with a variable or a command in it could be anywhere.
+        if any(not path.startswith("/dev/") and not re.search(r"[$`]", path) and _in_project(hook_input, path)
+               for path in targets):
+            return True
+    return False
 
 
 def _ran_until(tail: str | None, started: dict) -> list[tuple[float, float]]:
@@ -191,14 +313,15 @@ def _started(transcript_path: object) -> float:
 
 # Folders that hold dependencies, caches and build output, not an agent's work.
 _NOT_WORK = frozenset({"node_modules", "__pycache__", "venv", "target", "dist", "build", "vendor"})
-_SCAN_LIMIT = 20000
+# The scan stops at whichever comes first, so a slow disk or a long .gitignore can't run the hook into its timeout.
+_SCAN_LIMIT, _SCAN_SECONDS = 20000, 3.0
 
 
-def _changed_on_disk(hook_input: dict, since: float) -> list[float]:
-    """The time of each project file's last change, for the files changed after `since`. A project past the scan limit reads
-    as whatever the scan reached, and a home folder or a drive root is never scanned."""
+def _changed_on_disk(hook_input: dict, since: float) -> list[tuple[float, str, int]]:
+    """The time, path and size of each project file changed after `since`, less what the project's .gitignore leaves out.
+    A project past the scan limit reads as whatever the scan reached, and a home folder or a drive root is never scanned."""
     # A file dated in the future would read as changed at every stop.
-    found, seen, now = [], 0, store.now()
+    found, now = [], store.now()
     try:
         home = Path.home()
         project, cwd = (root if root != Path(root.anchor) and not os.path.samefile(root, home) else None for root in (
@@ -208,30 +331,100 @@ def _changed_on_disk(hook_input: dict, since: float) -> list[float]:
     # A cwd inside the project is scanned with it, and one above it would bring in the folders beside it.
     apart = project and cwd and cwd != project and project not in cwd.parents and cwd not in project.parents
     roots = [root for root in (project, cwd if apart or not project else None) if root]
-    # shortcut: what counts as not work is a fixed list of names, read .gitignore once that list misses a project's own output.
-    todo = [str(root) for root in roots]
+    for root in roots:
+        found += _scan(root, since, now)
+    return found
+
+
+def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
+    stop_at = time.monotonic() + _SCAN_SECONDS
+    found, seen, todo, rules = [], 0, [str(root)], _ignore_rules(root)
     while todo:
         try:
             with os.scandir(todo.pop()) as entries:
                 for entry in entries:
+                    seen += 1
+                    if seen > _SCAN_LIMIT or time.monotonic() > stop_at:
+                        return found
                     if entry.name.startswith("."):
                         continue
-                    seen += 1
-                    if seen > _SCAN_LIMIT:
-                        return found
+                    parts = entry.path[len(str(root)) + 1:].replace(os.sep, "/").split("/")
                     try:
                         if entry.is_dir(follow_symlinks=False):
-                            if entry.name not in _NOT_WORK:
+                            if entry.name not in _NOT_WORK and not _ignored(parts, rules, True):
                                 todo.append(entry.path)
                             continue
-                        changed = entry.stat(follow_symlinks=False).st_mtime
+                        info = entry.stat(follow_symlinks=False)
                     except OSError:
                         continue
-                    if since < changed <= now:
-                        found.append(changed)
+                    if since < info.st_mtime <= now and not _ignored(parts, rules, False):
+                        found.append((info.st_mtime, entry.path, info.st_size))
         except OSError:
             continue
     return found
+
+
+# A line past these is no path a project has, and would only cost time to match.
+_IGNORE_READ, _IGNORE_RULES, _IGNORE_LINE, _IGNORE_NAMES = 256 * 1024, 1000, 255, 16
+
+
+class _Rule(NamedTuple):
+    """One .gitignore line."""
+    names: tuple  # a pattern for each name of the path, None for `**`: any folders or none
+    anywhere: bool  # the line has no slash, so its one name matches at any depth
+    folders: bool  # it matches only a folder
+    exception: bool
+
+
+def _ignore_rules(root: Path) -> list[_Rule]:
+    """The project's top .gitignore. Each name is matched alone, as fnmatch reads it, so no pattern can make a
+    match run long."""
+    # shortcut: one file, no escapes. Read nested .gitignore files once a project's ignored output still shows up.
+    head = store.read_head(root / ".gitignore", _IGNORE_READ) or b""
+    rules = []
+    for line in (line.strip() for line in head.decode("utf-8", "replace").splitlines()[:_IGNORE_RULES]):
+        pattern = line.lstrip("!").rstrip("/")
+        split = pattern.strip("/").split("/")
+        split = [name for at, name in enumerate(split) if name != "**" or not at or split[at - 1] != "**"]
+        if not pattern.strip("/") or line.startswith("#") or len(line) > _IGNORE_LINE or len(split) > _IGNORE_NAMES:
+            continue
+        try:
+            names = tuple(None if name == "**" else re.compile(fnmatch.translate(name)) for name in split)
+        except re.error:
+            continue
+        if len(names) > 1 and names[-1] is None:  # `docs/**` is what is inside docs, not docs itself
+            names = names[:-1] + (re.compile(fnmatch.translate("*")), None)
+        rules.append(_Rule(names, "/" not in pattern and names[0] is not None, line.endswith("/"), line.startswith("!")))
+    return rules
+
+
+def _ignored(parts: list[str], rules: list[_Rule], folder: bool) -> bool:
+    """Does the last rule that matches this file or folder leave it out? The folders above it were tried on the way down."""
+    ignored = False
+    for rule in rules:
+        if (folder or not rule.folders) and (rule.names[0].match(parts[-1]) if rule.anywhere else _fits(rule.names, parts)):
+            ignored = not rule.exception
+    return ignored
+
+
+def _fits(names: tuple, parts: list[str]) -> bool:
+    """Do the path's names fit the rule's, one for one from the root?"""
+    if None not in names:
+        return len(names) == len(parts) and all(name.match(part) for name, part in zip(names, parts))
+    at = _past(names, {0})  # how many of the rule's names the path so far may have used
+    for part in parts:
+        at = _past(names, {i + (names[i] is not None) for i in at
+                           if i < len(names) and (names[i] is None or names[i].match(part))})
+    return len(names) in at
+
+
+def _past(names: tuple, at: set) -> set:
+    """`**` may stand for no folder at all."""
+    for i in sorted(at):
+        while i < len(names) and names[i] is None:
+            i += 1
+            at.add(i)
+    return at
 
 
 def _reviews(agent_type: object) -> bool:
@@ -258,11 +451,13 @@ def _read_since(transcript_path: object, since: float) -> bool:
     return any(block.get("name") in ("Read", "Grep", "Glob") for block in _calls_since(tail, '"tool_use"', since))
 
 
-def is_check(command: str) -> bool:
+def is_check(command: str, rewrite=None) -> bool:
     """Does a part of this shell command, split as the shell splits it, run a check tool past any wrappers
     (`sudo`, `npx`, `uv run`, `docker exec`)? A tool named anywhere else, as in `pip install pytest`, a quoted
-    message or a heredoc's lines, is only a mention."""
-    return any(_runs_check(words, _find(words, 0, 0, _known)) for words in _parts(_without_heredocs(command)))
+    message or a heredoc's lines, is only a mention. `rewrite` changes the split words first, here and in a
+    command a shell's `-c` holds."""
+    parts = _parts(_without_heredocs(command))
+    return any(_runs_check(words, _find(words, 0, 0, _known), rewrite) for words in (rewrite(parts) if rewrite else parts))
 
 
 def _parts(command: str) -> list[list[str]]:
@@ -433,7 +628,7 @@ def _unwrap(words: list[str], i: int) -> int:
     return i
 
 
-def _runs_check(words: list[str], i: int) -> bool:
+def _runs_check(words: list[str], i: int, rewrite=None) -> bool:
     """Does the command at `words[i]` run a check?"""
     while (i := _unwrap(words, i)) < len(words):
         word = words[i]
@@ -442,12 +637,12 @@ def _runs_check(words: list[str], i: int) -> bool:
         python = bool(_PYTHON.fullmatch(name) or _VARIABLE.fullmatch(word)) or pair == "coverage run"
         if name in _LINE_FLAGS:
             k = next((k for k in range(i + 1, len(words)) if words[k] in _LINE_FLAGS[name]), len(words))
-            return k + 1 < len(words) and is_check(words[k + 1])
+            return k + 1 < len(words) and is_check(words[k + 1], rewrite)
         if name in _SHELLS:
             for k in range(i + 1, len(words)):
                 flag = words[k]
                 if flag.startswith("-") and not flag.startswith("--") and "c" in flag:
-                    return k + 1 < len(words) and is_check(words[k + 1])
+                    return k + 1 < len(words) and is_check(words[k + 1], rewrite)
                 if not flag.startswith(("-", "+")) and not re.fullmatch(r"[-+]\w*o", words[k - 1]):
                     return _script_runs_check(words, k)
             return False
@@ -535,21 +730,63 @@ def _prints(args: list[str]) -> bool:
     return any(arg in _ONLY_PRINTS for arg in args)
 
 
-def checks_ran_since(transcript_path: object, since: float) -> bool | None:
-    """Did a check command run after `since`? None when the transcript can't be read."""
-    started = _check_started(transcript_path, since)
-    return None if started is None else bool(started)
+_PATH_LIMIT = 1024  # a script path longer than this is no path a project has
+_ELSEWHERE = frozenset({"docker", "docker-compose", "podman", "kubectl"})  # a path in a container is not one here
 
 
-def _check_started(transcript_path: object, since: float) -> float | None:
-    """When the last check command that ran after `since` started, 0 for none, None when the transcript can't be read."""
-    tail = session.transcript_tail(transcript_path, 1024 * 1024)
-    if tail is None:
+@functools.lru_cache(maxsize=1024)  # the same commands are read more than once in one hook run
+def _real(path: str) -> str | None:
+    try:
+        return os.path.realpath(path)
+    except (OSError, ValueError):
         return None
+
+
+def _project_check(hook_input: dict, command: str) -> bool:
+    """Is this command a check once a check script outside the project is set aside? An agent that writes a script
+    beside the project and runs it has graded its own work. One inside the project counts: a test file an agent
+    wrote there is the work's own test."""
+    try:
+        cwd = str(cfg.project_dir(hook_input).resolve())
+        roots = [root.rstrip(os.sep) + os.sep for root in
+                 (cwd, str(Path(os.environ.get("CLAUDE_PROJECT_DIR") or cwd).resolve()))]
+    except (OSError, RuntimeError, ValueError):
+        return is_check(command)
+    if re.search(r"[)`]/", command):  # a path that starts with a command's output can't be read here
+        return is_check(command)
+    subshell = "(" in command  # a `cd` inside one doesn't move what follows it
+
+    def real(path: str, base: str | None) -> str | None:
+        """Where a word of the command points, or None when this hook can't tell."""
+        try:
+            path = os.path.expandvars(os.path.expanduser(path))
+        except ValueError:  # a NUL or a lone surrogate
+            return None
+        if len(path) > _PATH_LIMIT or re.search(r"[$\0]", path) or not (base or os.path.isabs(path)):
+            return None
+        return _real(os.path.join(base or "", path))
+
+    def without_own(parts: list[list[str]]) -> list[list[str]]:
+        base, kept = cwd, []
+        for words in parts:
+            elsewhere = any(_base(word) in _ELSEWHERE for word in words)
+            kept.append(words if elsewhere else [
+                word if not _SCRIPT.fullmatch(word) or (at := real(word, base)) is None
+                or any(os.path.normcase(at + os.sep).startswith(os.path.normcase(root)) for root in roots)
+                else "true" for word in words])
+            if words[0] in ("cd", "pushd") and not subshell:  # a relative path after it starts there
+                target = next((word for word in words[1:] if not word.startswith("-")), None)
+                base = real(target, base) if target else None
+        return kept
+    return is_check(command, without_own)
+
+
+def _check_started_in(hook_input: dict, tail: str, since: float) -> float:
+    """When the last check command that ran after `since` started, in a transcript's tail. 0 for none."""
     checks = {}
     for stamp, block in _stamped(tail, '"command"'):
         command = (block.get("input") or {}).get("command") if isinstance(block.get("input"), dict) else None
-        if stamp >= since - _SAME_MESSAGE_SLACK and isinstance(command, str) and is_check(command):
+        if stamp >= since - _SAME_MESSAGE_SLACK and isinstance(command, str) and _project_check(hook_input, command):
             checks[block["id"] if isinstance(block.get("id"), str) else None] = stamp
     return max((checks[call] for call in set(checks) - _never_ran(tail, set(checks))), default=0.0)
 
@@ -581,19 +818,24 @@ def _never_ran(tail: str, ids: set) -> set:
 def unverified_edit(hook_input: dict) -> str | None:
     session_id = hook_input.get("session_id")
     entry = store.load_entry("edits", session_id)
-    edited = store.stamp(entry.get("edited_at"))
-    if not edited or edited <= store.stamp(entry.get("verified_at")):
-        return None
-    ran = checks_ran_since(hook_input.get("transcript_path"), edited)
-    if ran is None:
+    noted, verified = store.stamp(entry.get("edited_at")), store.stamp(entry.get("verified_at"))
+    tail = session.transcript_tail(hook_input.get("transcript_path"), 1024 * 1024)
+    if tail is None:
         return None  # no transcript, as under --no-session-persistence, so no telling whether a check ran
+    # A file the main conversation wrote through a shell heredoc, which no Edit or Write hook saw.
+    wrote = max((stamp for stamp, block in _stamped(tail, "<<") if stamp > verified and isinstance(block.get("input"), dict)
+                 and _heredoc_writes(hook_input, block["input"].get("command"))), default=0.0)
+    edited = max(noted, wrote)
+    if edited <= verified:
+        return None
+    ran = _check_started_in(hook_input, tail, edited)
     note_check(session_id)  # either a check ran, or we ask once for this batch of edits
     if ran:
         return None
     checks = ("for code, the project's tests, type check or linter, and "
               f"{cfg.PLUGIN_NAME}:verifier for a check that takes more than one command; for figures or a spreadsheet, a "
               "recompute or a diff against known values")
-    if entry.get("by_agent") is True:
+    if entry.get("by_agent") is True and noted > verified:
         return (
             "Model Router: an agent changed project files and nothing has checked them yet, so its report is the only "
             f"word on them. The work's own check comes next: {checks}. Work with no check to run (a document, an "

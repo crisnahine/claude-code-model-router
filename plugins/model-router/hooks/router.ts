@@ -167,7 +167,18 @@ async function modelSettings($: EngineInterface, reads: Reads): Promise<Layers |
 // The settings layers, as session.start and, after /clear, turn.start send them, and the runtime's answer. Never throws, like ask.
 async function sendLayers($: EngineInterface, opts: Record<string, string>, reads: Reads): Promise<Answer | undefined> {
   const layers = await modelSettings($, reads)
-  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}) })
+  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...await runsAs($) })
+}
+
+// The agent the session itself runs as (--agent, or a teammate in a pane of its own): the runtime tells no such
+// session to hand its work out, and asks it nothing about its model. Never throws.
+async function runsAs($: EngineInterface): Promise<{ agent_type?: string }> {
+  try {
+    const agent = (await $.session.info()).agentType
+    return typeof agent === 'string' && agent ? { agent_type: agent } : {}
+  } catch {
+    return {}
+  }
 }
 
 // The session's id, or undefined when it can't be read. Never throws.
@@ -383,7 +394,7 @@ async function checkSession($: EngineInterface, opts: Record<string, string>, li
   if (await $.session.turns() !== 0) return
   const launched = await launchEffort($)
   const step = await ask($, opts, 'mod-check', { model: await $.session.model(), locked: await locked($),
-    ...(launched ? { launch_effort: launched } : {}) })
+    ...(launched ? { launch_effort: launched } : {}), ...await runsAs($) })
   if (typeof step?.question !== 'string' || !Array.isArray(step.options) || live.turned) return
   const picks = await walk($, step as Step)
   if (picks) await apply($, picks)

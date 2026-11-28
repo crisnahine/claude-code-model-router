@@ -20,7 +20,7 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
   const calls: Call[] = []
   const writes: [string, string][] = []
   // What $.agent.list(), $.session.usage() and $.session.id() answer; a test sets them.
-  const engine = { agents: [] as object[], rateLimits: [] as object[], session: 's1', idFails: false,
+  const engine = { agents: [] as object[], rateLimits: [] as object[], session: 's1', idFails: false, agentType: undefined as string | undefined,
     tools: ['Agent', 'Read', 'Bash'] as string[], check: 'allow' as string }
   // The interactive surface: what was drawn, asked, run and written, and what the person answers.
   const ui = {
@@ -72,6 +72,7 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
       },
       model: async () => ui.model,
       turns: async () => ui.turns,
+      info: async () => ({ transcriptPath: '', ...(engine.agentType ? { agentType: engine.agentType } : {}) }),
     },
     ui: {
       status: (text: string | undefined) => { ui.lines.push(text) },
@@ -915,6 +916,15 @@ test('an interactive start registers the command, shows the status line and asks
   assert.deepEqual(mod.ui.asked[0], [QUESTION.question, { options: QUESTION.options.map(o => o.label), header: 'Model Router' }])
   assert.deepEqual(picks, QUESTION.options.map(o => o.label))
   assert.deepEqual(mod.calls.find(c => c.command === 'mod-check')!.stdin, { session_id: 's1', model: 'claude-sonnet-5-5', locked: false })
+})
+
+test('a session that runs as an agent says so to the runtime at its start and at the session check', async () => {
+  const mod = load({ 'mod-status': STATUS })
+  mod.engine.agentType = 'model-router:implementer'
+  await mod.sessionStart(START)
+  await idle()
+  for (const command of ['mod-start', 'mod-check'])
+    assert.equal(mod.calls.find(c => c.command === command)!.stdin.agent_type, 'model-router:implementer', command)
 })
 
 test('an effort flag at launch reaches the session check, and nothing else of the command line does', async () => {

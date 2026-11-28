@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import itertools
 import json
 import os
 from pathlib import Path
 from unittest import mock
 
-from test_model_router import BUILD, Sandbox, calls, cfg, gates, health, hooks, session, settings
+from test_model_router import BUILD, Sandbox, calls, cfg, gates, health, hooks, session, settings, store
 from modelrouter import mod as modpath
 
 COMMIT = ("git commit -m \"$(cat <<'EOF'\nAdd parser tests\n\npytest now covers the empty-input case.\nEOF\n)\"")
@@ -24,6 +25,11 @@ CHECKS = [
     "# don't skip this\npytest -q", "pytest -q > out.txt 2>&1", "rvm 3.4.11 do bundle exec rspec",
     "node --experimental-strip-types --test", "bash scripts/run.sh tests/test_api.py",
     "./scripts/with-env.sh spec/models/user_spec.rb:12",
+    # scripts named for a check
+    "sh run_checks.sh", "sh run_checks.sh 2>&1 | tail -3; echo exit=$?", "./run-checks.sh", "sh tools/check.sh",
+    "bash scripts/lint.sh", "sh tests/mod/typecheck.sh", "python3 tools/validate.py", "sh verify.sh", "bash run_lint.sh",
+    "python3 lint_fixtures.py",
+    "ruby script/run_specs.rb",
     # task runners and formatters with --check
     "cargo fmt --check", "rustfmt --check src/main.rs", "terraform fmt -check", "dotnet format --verify-no-changes",
     "isort --check-only .", "ruff format --check", "yarn workspace web test", "npx turbo run test", "nx test web",
@@ -68,6 +74,9 @@ MENTIONS = [
     "rustup component add clippy", "composer require phpunit/phpunit", "man pytest", "rm -rf node_modules/.cache/jest",
     "docker exec -it app pip install pytest", "yarn workspace web add jest", "npx playwright install",
     "ruby -i -pe 'sub(1)' spec/a_spec.rb", "bash gen.sh > tests/test_x.py", "bash install.sh pytest",
+    # scripts whose names only start like a check's
+    "sh checkout.sh", "bash testimonials.sh", "python3 linter_config.py", "sh validated_users.sh", "sh run_checks.sh --help",
+    "node verify-token.js", "python3 scripts/validate_input.py", "sh verify-deploy.sh", "python3 lint_fix.py", "sh lint-fix.sh",
     # only a version, help, the test list, a config or a dry run
     "pytest --version", "pytest --co -q", "pytest --help", "jest --listTests", "mypy --version",
     "npx playwright test --list", "cargo test -- --list", "pytest --fixtures", "pytest --markers", "jest --showConfig",
@@ -138,6 +147,36 @@ class StopCheck(Sandbox):
         self.assertIsNone(self.edit_then_stop(self.bash("pytest -q"), self.result(refused),
                                               self.bash("pytest -q", "toolu_2")))
 
+    def stop_after(self, *rows: dict):
+        return hooks.stop({"session_id": "s1", "cwd": str(self.project), "transcript_path": self.transcript(*rows)})
+
+    def at(self, row: dict, seconds: float) -> dict:
+        """The row, stamped `seconds` from the test clock."""
+        return {**row, "timestamp": datetime.datetime.fromtimestamp(self.clock + seconds, datetime.timezone.utc).isoformat()}
+
+    def test_a_file_the_main_conversation_wrote_through_a_heredoc_is_its_edit(self):
+        page = self.at(self.bash("cat > docs/SETTINGS.md <<'EOF'\n# Settings\nEOF"), -5)
+        ask = json.dumps(self.stop_after(page))
+        self.assertIn("project files changed since the last check", ask)
+        self.assertNotIn("an agent changed", ask)
+        self.assertIsNone(self.stop_after(page))  # asked once for this batch
+        self.advance(60)
+        later = self.at(self.bash("cat >> docs/SETTINGS.md <<'EOF'\nmore\nEOF", "toolu_2"), -5)
+        self.assertIn("project files changed", json.dumps(self.stop_after(page, later)))
+
+    def test_a_heredoc_that_writes_no_project_file_or_was_checked_gets_no_ask(self):
+        check = self.at(self.bash("pytest -q", "toolu_2"), -3)
+        for name, rows in (("a file outside the project", [self.bash("cat > /tmp/notes.md <<'EOF'\nx\nEOF")]),
+                           ("a commit message", [self.bash(COMMIT)]),
+                           ("a target only the shell knows", [self.bash('cat > "$TMPDIR/body.md" <<EOF\nx\nEOF')]),
+                           ("a target a command names", [self.bash("cat > `mktemp` <<EOF\nx\nEOF")]),
+                           ("a script fed to an interpreter", [self.bash("python3 - <<'PY'\nprint(1)\nPY")]),
+                           ("a check ran after it", [self.bash("cat > src/a.py <<'EOF'\nx = 1\nEOF"), check,
+                                                     self.at(self.result("1 passed", "toolu_2", error=False), -1)])):
+            with self.subTest(name):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(self.stop_after(*(self.at(row, -5) if row is rows[0] else row for row in rows)))
+
     def test_the_stop_check_reads_the_transcript_once(self):
         with mock.patch.object(session, "transcript_tail", wraps=session.transcript_tail) as read:
             self.assertIsNone(self.edit_then_stop(self.bash("pytest -q"), self.result("1 passed", error=False)))
@@ -178,7 +217,7 @@ REFUSAL = (" Once this session's own tool calls have moved 8,000 characters with
 
 
 def note(**options) -> str:
-    return hooks._rules(dataclasses.replace(settings.Settings(), **options), cfg.shipped())
+    return hooks._rules(dataclasses.replace(settings.Settings(), **options), cfg.shipped(), {})
 
 
 class Notes(Sandbox):
@@ -259,6 +298,20 @@ class Notes(Sandbox):
                 self.assertEqual(answer["rules"], started)
                 self.assertEqual(started.startswith("With Model Router this session coordinates"), has)
                 self.assertNotIn("coordinates", answer["workflow_rules"])
+
+    def test_a_session_that_runs_as_an_agent_is_not_told_to_hand_its_work_out(self):
+        # Started with --agent, or a teammate in a pane of its own: the main thread has that agent's job.
+        for delegation in ("on", "strict"):
+            with self.subTest(delegation=delegation):
+                self.options(delegation=delegation)
+                plain = self.context(hooks.session_start({"session_id": "s1"}))
+                for worker in ("model-router:implementer", "general-purpose"):
+                    started = self.context(hooks.session_start({"session_id": "s2", "agent_type": worker}))
+                    answer = hooks.HANDLERS["mod-start"]({"session_id": "s2", "agent_type": worker})
+                    self.assertEqual(answer["rules"], started)
+                    self.assertNotIn("coordinates", started)
+                    self.assertNotIn("delegate", answer)
+                    self.assertTrue(plain.endswith(started))  # the table is the same
 
     def test_routing_off_gives_no_delegation_text_at_all(self):
         self.options(routing_mode="off", delegation="strict")

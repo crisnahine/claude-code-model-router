@@ -390,6 +390,9 @@ class ModCommands(Sandbox):
         self.assertNotIn("reply", hooks.HANDLERS["mod-status"]({"session_id": "s1", "routing": "maybe"}))
 
     def test_check_answers_the_question_and_end_forgets_the_session(self):
+        # A session that runs as an agent is asked nothing: its model came from whoever started it.
+        as_agent = {**self.payloads["mod-check"], "agent_type": "model-router:implementer"}
+        self.assertEqual(hooks.HANDLERS["mod-check"](as_agent), {"ok": True})
         out = hooks.HANDLERS["mod-check"](self.payloads["mod-check"])
         self.assertEqual(out["ok"], True)
         self.assertEqual(out["options"][-1], {"label": "Stay on Sonnet at medium"})  # the fixture's option is locked
