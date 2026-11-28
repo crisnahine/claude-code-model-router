@@ -1813,6 +1813,15 @@ class RoutingEvals(Sandbox):
         self.assertEqual(failing, ["every-setting", "no-decoy-values", "no-retired",
                                    "trap-values-a", "trap-values-b", "trap-values-c", "trap-values-d"])
 
+    def test_each_eval_case_has_frontmatter_yaml_can_read(self):
+        # A plain value with ": " or " #" in it is a parse error or a cut value, and the case then never runs.
+        for path in sorted((PLUGIN / "evals").glob("*/prompt.md")):
+            head = re.match(r"^---\n(.*?)\n---\n", path.read_text(encoding="utf-8"), re.S).group(1)
+            for line in head.splitlines():
+                key, _, value = line.partition(":")
+                if not value.strip().startswith(('"', "[")):
+                    self.assertNotRegex(value.strip(), r": | #", f"{path.parent.name}: {key}")
+
     def test_each_eval_case_routes_as_expected(self):
         cases = self.eval_cases("routing")
         self.assertGreaterEqual(len(cases), 5)
