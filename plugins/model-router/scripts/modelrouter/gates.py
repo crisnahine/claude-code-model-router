@@ -7,7 +7,6 @@ import fnmatch
 import functools
 import os
 import re
-import stat
 import sys
 import time
 from pathlib import Path
@@ -582,7 +581,8 @@ def _junction(entry) -> bool:
     """A Windows junction, which `is_dir(follow_symlinks=False)` reads as a plain folder. One can point at a parent."""
     if hasattr(entry, "is_junction"):  # Python 3.12
         return entry.is_junction()
-    return bool(getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    # The tag of a junction, IO_REPARSE_TAG_MOUNT_POINT. A cloud folder such as OneDrive's has another and is scanned.
+    return getattr(entry.stat(follow_symlinks=False), "st_reparse_tag", 0) == 0xA0000003
 
 
 def _ignore_rules(root: Path) -> list[_Rule]:

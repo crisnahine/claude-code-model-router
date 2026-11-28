@@ -4800,10 +4800,12 @@ class SubagentChecks(Sandbox):
             self.agent_stops("a3", self.WRITER, self.HELPER)
         self.assertIn("docs/API.md", self.told)
         self.assertNotIn("link/x.md", self.told)
-        reparse = types.SimpleNamespace(st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
         self.assertTrue(gates._junction(types.SimpleNamespace(is_junction=lambda: True)))
         self.assertFalse(gates._junction(types.SimpleNamespace(is_junction=lambda: False)))
-        self.assertTrue(gates._junction(types.SimpleNamespace(stat=lambda follow_symlinks: reparse)))
+        # Before Python 3.12 the reparse tag tells. A OneDrive folder is a reparse point too, and it is scanned.
+        for tag, junction in ((0xA0000003, True), (0x9000001A, False), (0, False)):
+            info = types.SimpleNamespace(st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT if tag else 0, st_reparse_tag=tag)
+            self.assertEqual(gates._junction(types.SimpleNamespace(stat=lambda follow_symlinks, info=info: info)), junction, hex(tag))
         self.assertFalse(gates._junction(types.SimpleNamespace(stat=lambda follow_symlinks: os.stat(self.project))))
 
     def test_no_gitignore_line_makes_the_scan_run_long(self):
