@@ -188,6 +188,8 @@ class Reservations(unittest.TestCase):
         self.assertEqual({row["sku"]: row["reserved"] for row in summary(self.store)}, {"A-1": 3, "B-2": 0})
 PYEOF
 
+# The check's result file is output, so git ignores it, as a project does.
+echo CHECK_RESULT.txt > .gitignore
 cat > tools/check.sh <<'EOF'
 #!/bin/sh
 cd "$(dirname "$0")/.." || exit 1

@@ -120,12 +120,12 @@ def main() -> int:
         done = subprocess.run(
             [claude, "-p", "go", "--output-format", "json", "--permission-mode", "dontAsk", "--model", "opus",
              "--allowedTools", "Agent", "Bash", "PowerShell", "--strict-mcp-config", "--setting-sources", "project", "--plugin-dir", PLUGIN],
-            cwd=work, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+            cwd=work, env=env, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=300)
         ledgers = glob.glob(os.path.join(home, "**", "ledger.jsonl"), recursive=True)
         rows = [json.loads(line) for path in ledgers for line in open(path, encoding="utf-8") if line.strip()]
         left = sorted(os.listdir(os.path.dirname(ledgers[0]))) if ledgers else []
         wrote = os.path.exists(os.path.join(work, "made.txt"))
-        version = subprocess.run([claude, "--version"], env=env, capture_output=True, text=True).stdout.strip()
+        version = subprocess.run([claude, "--version"], env=env, capture_output=True, encoding="utf-8", errors="replace").stdout.strip()
     finally:
         server.shutdown()
         shutil.rmtree(home, ignore_errors=True)

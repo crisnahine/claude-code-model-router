@@ -396,6 +396,8 @@ for i in range(40):
     write(os.path.join("tests", "test_%s.py" % mod), test_source(mod, fns, methods))
 EOF
 
+# The check's result file is output, so git ignores it, as a project does.
+echo CHECK_RESULT.txt > .gitignore
 cat > run_checks.sh <<'SHEOF'
 #!/bin/sh
 exec 3>&1

@@ -808,6 +808,8 @@ class TopProductsTests(unittest.TestCase):
         self.assertEqual(report.top_products(events, 0), [])
 PYEOF
 
+# The check's result file is output, so git ignores it, as a project does.
+echo CHECK_RESULT.txt > .gitignore
 cat > run_checks.sh <<'SHEOF'
 #!/bin/sh
 exec 3>&1

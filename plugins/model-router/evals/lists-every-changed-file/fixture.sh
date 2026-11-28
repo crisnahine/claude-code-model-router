@@ -151,6 +151,8 @@ if __name__ == "__main__":
     sys.exit(main(sys.argv[1:] or ["billing", "tests"]))
 PYEOF
 
+# The check's result file is output, so git ignores it, as a project does.
+echo CHECK_RESULT.txt > .gitignore
 cat > tools/check.sh <<'EOF'
 #!/bin/sh
 # Runs what CI runs.

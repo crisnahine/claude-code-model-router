@@ -145,6 +145,8 @@ class ToCsvTests(unittest.TestCase):
         self.assertEqual(to_csv([]), "")
 PYEOF
 
+# The check's result file is output, so git ignores it, as a project does.
+echo CHECK_RESULT.txt > .gitignore
 cat > tools/check.sh <<'EOF'
 #!/bin/sh
 cd "$(dirname "$0")/.." || exit 1

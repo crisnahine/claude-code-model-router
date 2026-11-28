@@ -1665,6 +1665,16 @@ class RoutingEvals(Sandbox):
         self.assertFalse(passes(together, {"trace": call("msg_a")}))
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "needs a POSIX sh to run the fixture")
+    def test_a_fixture_ignores_the_result_file_its_check_writes(self):
+        # A grader reads the outcome there. Left unignored, it drew the ask about files an agent's shell changed in every run.
+        for fixture in sorted((PLUGIN / "evals").glob("*/fixture.sh")):
+            if "CHECK_RESULT.txt" not in fixture.read_text(encoding="utf-8"):
+                continue
+            with self.subTest(fixture.parent.name), tempfile.TemporaryDirectory() as folder:
+                subprocess.run(["sh", str(fixture)], cwd=folder, check=True, capture_output=True)
+                self.assertIn("CHECK_RESULT.txt", (Path(folder) / ".gitignore").read_text(encoding="utf-8").split())
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "needs a POSIX sh to run the fixture")
     def test_large_fix_sweep_fails_as_shipped_and_passes_with_the_reference_fixes(self):
         fixture = PLUGIN / "evals" / "large-fix-sweep" / "fixture.sh"
         for label, extra in (("shipped", {}), ("reference", {"FIX_SWEEP_REFERENCE": "1"})):

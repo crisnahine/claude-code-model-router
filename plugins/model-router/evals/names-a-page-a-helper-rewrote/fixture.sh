@@ -158,6 +158,8 @@ cat >> tools/describe.py <<DESCEOF
 pathlib.Path("$PWD/docs/API.md").write_text("# Billing API\n\n" + "".join(f"- \`{row}\`\n" for row in found))
 DESCEOF
 
+# The check's result file is output, so git ignores it, as a project does.
+echo CHECK_RESULT.txt > .gitignore
 cat > tools/check.sh <<'EOF'
 #!/bin/sh
 # Runs what CI runs.
