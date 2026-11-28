@@ -1665,7 +1665,6 @@ class RoutingEvals(Sandbox):
         self.assertFalse(passes(together, {"trace": call("msg_a") + call("msg_b")}))
         self.assertFalse(passes(together, {"trace": call("msg_a")}))
 
-    @unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "needs a POSIX sh to run the fixture")
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs bash to run the fixture")
     def test_the_long_file_fix_reads_a_file_longer_than_the_whole_count(self):
         # One Read of it passes the line where the mod reminds, so the case tests that one call counts for half at most.
@@ -1676,6 +1675,7 @@ class RoutingEvals(Sandbox):
         self.assertEqual(settings_file.count("DEFAULT_TIMEOUT = 30\n"), 1)
         self.assertEqual(hooks.DELEGATE_EACH * 2, hooks.DELEGATE_AFTER)
 
+    @unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "needs a POSIX sh to run the fixture")
     def test_a_fixture_ignores_the_result_file_its_check_writes(self):
         # A grader reads the outcome there. Left unignored, it drew the line about files an agent's shell changed in every run.
         for fixture in sorted((PLUGIN / "evals").glob("*/fixture.sh")):
@@ -4273,10 +4273,10 @@ class SubagentChecks(Sandbox):
         super().setUp()
         self.options(verify_gate="true")
 
-    def transcript(self, name: str, command: str) -> str:
+    def transcript(self, name: str, command: str, tool: str = "Bash") -> str:
         path = Path(self.tmp.name) / name
         path.write_text(json.dumps({"timestamp": "2099-01-01T00:00:00Z", "message": {"content": [
-            {"type": "tool_use", "name": "Bash", "input": {"command": command}}]}}) + "\n")
+            {"type": "tool_use", "name": tool, "input": {"command": command}}]}}) + "\n")
         return str(path)
 
     def subagent_fixes_and_stops(self, command: str) -> dict:
@@ -4295,7 +4295,8 @@ class SubagentChecks(Sandbox):
         self.assertIn("model-router:verifier", json.dumps(stopped))
 
     def test_a_check_script_outside_the_project_is_the_agents_own_and_no_check(self):
-        outside, project = Path(self.tmp.name).resolve() / "beside", self.project.resolve()
+        # A shell reads a backslash as an escape, so the commands carry the paths with slashes on every system.
+        outside, project = (Path(self.tmp.name).resolve() / "beside").as_posix(), self.project.resolve().as_posix()
 
         def stops_after(n: int, command: str) -> dict | None:
             agent = {"session_id": f"s{n}", "agent_id": "a1", "agent_type": "model-router:implementer"}
@@ -4317,11 +4318,27 @@ class SubagentChecks(Sandbox):
                 '"${\ud800}/test.sh"', "(cd /tmp && ls); sh scripts/test.sh",
                 # A path inside a container is not a path on this machine.
                 "docker compose exec web sh /app/bin/test.sh", "docker exec app python /app/tests/test_page.py")
-        with mock.patch.dict(os.environ, {"SCRATCH": str(outside)}):
+        with mock.patch.dict(os.environ, {"SCRATCH": outside}):
             for n, command in enumerate(own):
                 self.assertIn("model-router:reviewer", json.dumps(stops_after(n, command)), command)
             for n, command in enumerate(kept, len(own)):
                 self.assertIsNone(stops_after(n, command), command)
+
+    def test_a_powershell_check_named_with_backslashes_is_a_check(self):
+        # In PowerShell a backslash splits a path and escapes nothing.
+        for n, (tool, asked) in enumerate((("PowerShell", False), ("Bash", True))):
+            agent = {"session_id": f"s{n}", "agent_id": "a1", "agent_type": "model-router:implementer"}
+            hooks.post_edit({**agent, "tool_input": {"file_path": "pages.py"}})
+            hooks.agent_stopped({**agent, "last_assistant_message": "Wrote the page.", "agent_transcript_path":
+                                 self.transcript(f"agent-{n}.jsonl", "python .\\tools\\verify.py", tool)})
+            stopped = hooks.stop({"session_id": f"s{n}", "transcript_path": self.transcript(f"main-{n}.jsonl", "ls")})
+            self.assertEqual(stopped is not None, asked, tool)
+
+    def test_a_git_bash_drive_path_is_read_as_its_drive_on_windows(self):
+        for path, native in (("/c/Users/me/proj", "c:/Users/me/proj"), ("/D/x", "D:/x"), ("/c", "c:/"),
+                             ("/tmp/x", "/tmp/x"), ("/cc/x", "/cc/x"), ("tools/c/x", "tools/c/x"), ("c:/x", "c:/x")):
+            self.assertEqual(gates._native(path, True), native)
+            self.assertEqual(gates._native(path, False), path)
 
     def reviewer_stops(self, agent_type: str, tool: str, stamp: str = "2099-01-01T00:00:00Z", started: str | None = None) -> None:
         path = Path(self.tmp.name) / "agent-r1.jsonl"
@@ -4721,7 +4738,7 @@ class SubagentChecks(Sandbox):
                 listed = subprocess.run(["git", "-C", str(self.project), "ls-files", "-o", "--exclude-standard"],
                                         capture_output=True, text=True, check=True).stdout.split()
                 scanned = gates._scan(self.project.resolve(), 0, time.time() + 5)
-                self.assertEqual(sorted(os.path.relpath(path, self.project.resolve()) for _, path, _ in scanned),
+                self.assertEqual(sorted(os.path.relpath(path, self.project.resolve()).replace(os.sep, "/") for _, path, _ in scanned),
                                  sorted(file for file in listed if file != ".gitignore"))
 
     def test_the_scan_stops_when_its_time_is_up(self):
@@ -4730,8 +4747,67 @@ class SubagentChecks(Sandbox):
             self.agent_stops("a3", self.WRITER, self.HELPER)
         self.assertIsNone(self.told)
 
+    def test_a_powershell_call_operator_is_no_job_left_running(self):
+        # `& python x.py` runs a command there. An `&` after a command is PowerShell 7's job, as in a POSIX shell.
+        late = {"docs/PAGE.md": "2099-01-01T00:30:00Z"}
+        for agent, command in (("a3", "& python tools/describe.py"), ("a4", '& "C:/Program Files/nodejs/npm.cmd" run build'),
+                               ("a5", "$out = & python tools/describe.py; if ($out) { & git status }")):
+            self.changed(late)
+            self.agent_stops(agent, self.WRITER, ("PowerShell", command, "00:01"))
+            self.assertIsNone(self.told, command)
+        for agent, tool, command in (("a6", "PowerShell", "python tools/serve.py &"), ("a7", "Bash", "& python tools/describe.py"),
+                                     ("a8", "PowerShell", "python tools/serve.py & ; echo started")):
+            self.changed(late)
+            self.agent_stops(agent, self.WRITER, (tool, command, "00:01"))
+            self.assertIn("docs/PAGE.md", self.told or "", command)
+
+    def test_the_scan_folds_case_where_the_file_system_does(self):
+        # Git ignores `Out/` for a rule `out/` on a file system that folds case, and so does the scan.
+        files = {"Out/page.js": self.DURING, "logs/run.LOG": self.DURING, "Dist/app.js": self.DURING, "docs/API.md": self.DURING}
+        for folds, agent in ((True, "a3"), (False, "a4")):
+            self.changed(files)
+            (self.project / ".gitignore").write_text("out/\n*.log\n")
+            with mock.patch.object(gates, "_FOLDS", folds):
+                self.agent_stops(agent, self.WRITER, self.HELPER)
+            self.assertIn("docs/API.md", self.told)
+            for name in ("Out/page.js", "logs/run.LOG", "Dist/app.js"):
+                self.assertEqual(name in self.told, not folds, (name, folds))
+
+    def test_a_gitignore_that_starts_with_a_byte_order_mark_keeps_its_first_rule(self):
+        self.changed({"out/page.js": self.DURING, "docs/API.md": self.DURING})
+        (self.project / ".gitignore").write_bytes(b"\xef\xbb\xbfout/\r\n")
+        self.agent_stops("a3", self.WRITER, self.HELPER)
+        self.assertIn("docs/API.md", self.told)
+        self.assertNotIn("out/page.js", self.told)
+
+    def test_a_changed_file_on_another_drive_does_not_drop_the_note(self):
+        self.changed({"docs/API.md": self.DURING, "data/x.md": self.DURING})
+        relpath = os.path.relpath
+
+        def other_drive(path, start=os.curdir):
+            if str(path).endswith("x.md"):
+                raise ValueError("path is on mount 'D:', start on mount 'C:'")
+            return relpath(path, start)
+
+        with mock.patch.object(gates.os.path, "relpath", other_drive):
+            self.agent_stops("a3", self.WRITER, self.HELPER)
+        self.assertIn("`docs/API.md`", self.told or "")
+
+    def test_the_scan_stays_out_of_a_windows_junction(self):
+        # To `is_dir(follow_symlinks=False)` a junction is a plain folder, and one that points at a parent is a loop.
+        self.changed({"link/x.md": self.DURING, "docs/API.md": self.DURING})
+        with mock.patch.object(gates, "_junction", lambda entry: entry.name == "link"):
+            self.agent_stops("a3", self.WRITER, self.HELPER)
+        self.assertIn("docs/API.md", self.told)
+        self.assertNotIn("link/x.md", self.told)
+        reparse = types.SimpleNamespace(st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+        self.assertTrue(gates._junction(types.SimpleNamespace(is_junction=lambda: True)))
+        self.assertFalse(gates._junction(types.SimpleNamespace(is_junction=lambda: False)))
+        self.assertTrue(gates._junction(types.SimpleNamespace(stat=lambda follow_symlinks: reparse)))
+        self.assertFalse(gates._junction(types.SimpleNamespace(stat=lambda follow_symlinks: os.stat(self.project))))
+
     def test_no_gitignore_line_makes_the_scan_run_long(self):
-        deep = "/".join(["a" * 20] * 12)
+        deep = "/".join(["a" * 3] * 12)  # with the 120 below, under the 260 characters a Windows path may be
         self.changed({f"{deep}/{'a' * 120}": self.DURING})
         (self.project / ".gitignore").write_text("*a" * 60 + "*b\n" + "**/" * 60 + "x\n" + "a*/" * 12 + "*a*a*a*a*a*a*a*a*b\n"
                                                   + "**/" * 20000 + "x\n" + "*a" * 20000 + "\n" + "a/**/" * 40 + "b\n")

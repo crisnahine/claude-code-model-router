@@ -7,6 +7,8 @@ import fnmatch
 import functools
 import os
 import re
+import stat
+import sys
 import time
 from pathlib import Path
 from typing import Iterator, NamedTuple
@@ -15,10 +17,10 @@ from . import session, store
 from . import config as cfg
 from .settings import Settings
 
-# A script named for a check: test_api.py, run_checks.sh, lint.sh, verify.sh. `checkout.sh`, `verify-token.js` and
+# A script named for a check: test_api.py, run_checks.sh, run_checks.ps1, lint.sh, verify.sh. `checkout.sh`, `verify-token.js` and
 # `lint_fix.py` are not.
 _SCRIPT = re.compile(r"(?:\S*/)?(?:(?:tests?|checks?|spec|lint(?![_.-]fix\b)|type-?check)(?:[_.-][\w.-]*)?"
-                     r"|[\w.-]*[_.-](?:tests?|checks?|specs?|lint|type-?check)|verify|validate)\.(?:py|[cm]?js|ts|rb|sh)")
+                     r"|[\w.-]*[_.-](?:tests?|checks?|specs?|lint|type-?check)|verify|validate)\.(?:py|[cm]?js|ts|rb|sh|ps1|cmd|bat)")
 _TASK = re.compile(r"(?:tests?|lint|type-?check|check|vet|verify|validate|spec|clippy|nextest|analyze|credo|dialyzer"
                    r"|detekt)(?:[:_-][\w:.-]*)?")
 _RUNNERS = {"pytest", "py.test", "unittest", "tox", "nox", "jest", "vitest", "mocha", "rspec", "phpunit", "ctest",
@@ -102,6 +104,12 @@ def _by_tool(entry: dict) -> list:
     kept = entry.get("tool_wrote")
     return [pair for pair in kept if isinstance(pair, list) and len(pair) == 2
             and all(isinstance(n, (int, float)) for n in pair)] if isinstance(kept, list) else []
+
+
+def _native(path: str, windows: bool = os.name == "nt") -> str:
+    """Git Bash's `/c/Users/me` as the `c:/Users/me` Windows reads. Elsewhere, the path as it is."""
+    # shortcut: a one-letter folder at a drive's root, named this way in PowerShell, reads as a drive too.
+    return re.sub(r"^/([A-Za-z])(?:/|$)", r"\1:/", path) if windows else path
 
 
 def _in_project(hook_input: dict, path: str) -> bool:
@@ -195,15 +203,17 @@ def _keep_scan(hook_input: dict, shell: _Shell, wrote: float) -> None:
 
 # `serve &` and `(serve &)`, not `a && b`, `2>&1`, `&>log` or `|&`.
 _DETACHED = re.compile(r"(?<![&>|<\\])&(?=\s|\)|$)")
+# In PowerShell an `&` that opens a statement runs the command after it, and only one after a command is a job.
+_DETACHED_POWERSHELL = re.compile(r"[^\s;|({=&><][ \t]*&(?=\s|\)|$)")
 # A command that ends a job it started: `kill %1`, `kill $PID`, `wait $PID`. A `wait` alone ends them all.
 _REAPS = re.compile(r"(?<![\w./-])(wait|p?kill)\b[ \t]*([^;&|)\n]*)")
 
 
-def _detaches(command: str) -> bool:
+def _detaches(command: str, powershell: bool = False) -> bool:
     """Whether the command leaves something running behind it: an `&` outside quotes, arithmetic and text fed to
     a program, for a job the command doesn't end itself."""
     bare = _bare(_without_heredocs(command))
-    jobs = list(_DETACHED.finditer(bare))
+    jobs = list((_DETACHED_POWERSHELL if powershell else _DETACHED).finditer(bare))
     if not jobs or any(name == "wait" and not rest.strip() for name, rest in _REAPS.findall(bare, jobs[-1].end())):
         return False
     return len(jobs) > len(_REAPS.findall(bare, jobs[0].end()))
@@ -264,7 +274,7 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
         calls[call] = stamp
         if isinstance(block.get("id"), str) and _project_check(hook_input, command):
             checks.append(call)
-        elif given.get("run_in_background") is True or _detaches(command):
+        elif given.get("run_in_background") is True or _detaches(command, block.get("name") == "PowerShell"):
             background.add(call)
         if _heredoc_writes(hook_input, command):
             heredoc = max(heredoc, stamp)
@@ -376,6 +386,13 @@ def told(session_id: str | None) -> str | None:
     return " ".join(taken) if saved == "saved" and taken else None
 
 
+def _shown(path: str, root: Path) -> str:
+    try:
+        return os.path.relpath(path, root).replace(os.sep, "/")
+    except ValueError:  # on Windows, a file on another drive than the project
+        return Path(path).as_posix()
+
+
 def _unnamed(hook_input: dict, shell: _Shell) -> str | None:
     """Keeps a note for the main conversation, once for each agent: the project files that changed while the
     agent's shell commands ran and that no file tool wrote. The main conversation reads the report, not the disk,
@@ -388,7 +405,7 @@ def _unnamed(hook_input: dict, shell: _Shell) -> str | None:
     changed = {path: at for at, path, _ in _by_shell(entry, shell)}
     try:
         root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or cfg.project_dir(hook_input)).resolve()
-        names = {os.path.relpath(path, root).replace(os.sep, "/"): changed[path] for path in sorted(changed)}
+        names = {_shown(path, root): changed[path] for path in sorted(changed)}
     except (OSError, RuntimeError, ValueError):
         return None
     if not names:
@@ -429,7 +446,7 @@ def _heredoc_writes(hook_input: dict, command: object) -> bool:
             continue
         # A `cd` on the heredoc's own line moves where a relative target lands.
         moved = _CD.findall(line)
-        targets = [os.path.join(*moved[-1:], next(filter(None, found))) for found in _REDIRECT.findall(line)]
+        targets = [os.path.join(*map(_native, moved[-1:]), _native(next(filter(None, found)))) for found in _REDIRECT.findall(line)]
         # A target with a variable or a command in it could be anywhere.
         if any(not path.startswith("/dev/") and not re.search(r"[$`]", path) and _in_project(hook_input, path)
                for path in targets):
@@ -492,6 +509,9 @@ def _started(transcript_path: object) -> float:
 
 # Folders that hold dependencies, caches and build output, not an agent's work.
 _NOT_WORK = frozenset({"node_modules", "__pycache__", "venv", "target", "dist", "build", "vendor"})
+# Git matches ignore rules without case where the file system folds it, as on Windows and macOS.
+# shortcut: by system, not by volume. Read git's core.ignorecase once a case-sensitive macOS volume matters.
+_FOLDS = os.name == "nt" or sys.platform == "darwin"
 # The scan stops at whichever comes first, so a slow disk or a long .gitignore can't run the hook into its timeout.
 _SCAN_LIMIT, _SCAN_SECONDS = 20000, 3.0
 
@@ -532,7 +552,8 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                     parts = entry.path[len(str(root)) + 1:].replace(os.sep, "/").split("/")
                     try:
                         if entry.is_dir(follow_symlinks=False):
-                            if entry.name not in _NOT_WORK and not _ignored(parts, rules, True):
+                            name = entry.name.lower() if _FOLDS else entry.name
+                            if name not in _NOT_WORK and not _ignored(parts, rules, True) and not _junction(entry):
                                 todo.append(entry.path)
                             continue
                         info = entry.stat(follow_symlinks=False)
@@ -557,20 +578,28 @@ class _Rule(NamedTuple):
     exception: bool
 
 
+def _junction(entry) -> bool:
+    """A Windows junction, which `is_dir(follow_symlinks=False)` reads as a plain folder. One can point at a parent."""
+    if hasattr(entry, "is_junction"):  # Python 3.12
+        return entry.is_junction()
+    return bool(getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
 def _ignore_rules(root: Path) -> list[_Rule]:
     """The project's top .gitignore. Each name is matched alone, as fnmatch reads it, so no pattern can make a
     match run long."""
     # shortcut: one file, no escapes. Read nested .gitignore files once a project's ignored output still shows up.
     head = store.read_head(root / ".gitignore", _IGNORE_READ) or b""
     rules = []
-    for line in (line.strip() for line in head.decode("utf-8", "replace").splitlines()[:_IGNORE_RULES]):
+    for line in (line.strip() for line in head.decode("utf-8-sig", "replace").splitlines()[:_IGNORE_RULES]):
         pattern = line.lstrip("!").rstrip("/")
         split = pattern.strip("/").split("/")
         split = [name for at, name in enumerate(split) if name != "**" or not at or split[at - 1] != "**"]
         if not pattern.strip("/") or line.startswith("#") or len(line) > _IGNORE_LINE or len(split) > _IGNORE_NAMES:
             continue
         try:
-            names = tuple(None if name == "**" else re.compile(fnmatch.translate(name)) for name in split)
+            names = tuple(None if name == "**" else re.compile(fnmatch.translate(name), re.IGNORECASE if _FOLDS else 0)
+                          for name in split)
         except re.error:
             continue
         if len(names) > 1 and names[-1] is None:  # `docs/**` is what is inside docs, not docs itself
@@ -617,9 +646,17 @@ def _stamped(tail: str | None, marker: str) -> Iterator[tuple[float, dict]]:
     """Each tool_use block in a transcript's tail with the time of its row. Rows with no readable time are skipped."""
     for row, block in session.tool_calls(tail, marker):
         try:
-            yield _time(str(row.get("timestamp", ""))), block
+            yield _time(str(row.get("timestamp", ""))), _slashed(block)
         except ValueError:
             continue
+
+
+def _slashed(block: dict) -> dict:
+    """A PowerShell call with its backslashes as slashes: there a backslash splits a path and escapes nothing."""
+    given = block.get("input")
+    if block.get("name") != "PowerShell" or not isinstance(given, dict) or not isinstance(given.get("command"), str):
+        return block
+    return {**block, "input": {**given, "command": given["command"].replace("\\", "/")}}
 
 
 def _calls_since(tail: str | None, marker: str, since: float) -> Iterator[dict]:
@@ -939,7 +976,7 @@ def _project_check(hook_input: dict, command: str) -> bool:
     def real(path: str, base: str | None) -> str | None:
         """Where a word of the command points, or None when this hook can't tell."""
         try:
-            path = os.path.expandvars(os.path.expanduser(path))
+            path = _native(os.path.expandvars(os.path.expanduser(path)))
         except ValueError:  # a NUL or a lone surrogate
             return None
         if len(path) > _PATH_LIMIT or re.search(r"[$\0]", path) or not (base or os.path.isabs(path)):

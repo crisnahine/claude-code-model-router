@@ -132,6 +132,21 @@ class Workflows(unittest.TestCase):
         self.assertEqual(matrix[0], floor)
         self.assertIn("latest", matrix)
 
+    def test_a_test_that_runs_an_eval_fixture_skips_off_posix(self):
+        # CI runs these files on Windows, where the `python3` a fixture calls may not be there.
+        import ast
+        missing = []
+        for path in sorted((ROOT / "tests").glob("test_*.py")):
+            lines = path.read_text(encoding="utf-8").splitlines()
+            for node in ast.walk(ast.parse("\n".join(lines))):
+                if not isinstance(node, ast.FunctionDef) or not node.name.startswith("test_"):
+                    continue
+                marks = "\n".join(lines[min([node.lineno, *(mark.lineno for mark in node.decorator_list)]) - 1:node.lineno])
+                body = "\n".join(lines[node.lineno - 1:node.end_lineno])
+                if "fixture.sh" in body and re.search(r'subprocess\.run\(\["(?:sh|bash)"', body) and 'os.name == "posix"' not in marks:
+                    missing.append(f"{path.name}:{node.name}")
+        self.assertEqual(missing, [])
+
     def test_the_live_probe_runs_on_all_three_systems(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         job = ci[ci.index("\n  probe:"):ci.index("\n  eval:")]
