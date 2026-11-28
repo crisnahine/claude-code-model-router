@@ -25,6 +25,8 @@ _SUCH = "a design, a review, a rewrite"
 
 # Characters the main conversation's own tool calls may move with no agent started, before the mod reminds (or, under strict, refuses).
 DELEGATE_AFTER = 8000
+# One call counts for half of that at most, so the read and the edit of a one-line fix in a long file both run.
+DELEGATE_EACH = DELEGATE_AFTER // 2
 _DELEGATE = ("With Model Router this session coordinates and agents do the work. Agents run on the cheapest model that fits "
              "their work, and what they read stays out of this context. This replaces the Agent tool's own advice on when "
              "to spawn: hand to an agent whatever takes more than two tool calls (a search or a read across files, a "
@@ -232,7 +234,7 @@ def mod_start(hook_input: dict) -> dict:
 def _delegate(options: settings.Settings) -> dict:
     """What the mod needs to total the characters of tool calls with no agent started. It uses the texts as given."""
     moved = f"this session's own tool calls have moved more than {DELEGATE_AFTER:,} characters with no agent started"
-    return {"after": DELEGATE_AFTER,
+    return {"after": DELEGATE_AFTER, "each": DELEGATE_EACH,
             "note": f"Model Router: {moved}. Hand the rest of this work to an agent, naming the `model` and `effort` its work needs.",
             **({"deny": f"Model Router (delegation: strict): {moved}, so this one is refused. Hand this work to an agent. "
                         "Once one starts, tool calls run here again."}

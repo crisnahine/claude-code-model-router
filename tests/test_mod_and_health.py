@@ -251,11 +251,11 @@ class ModStartRules(Sandbox):
                 "with no agent started, so this one is refused. Hand this work to an agent. Once one starts, tool calls "
                 "run here again.")
         ask = lambda: hooks.HANDLERS["mod-start"]({"session_id": "s1"})  # noqa: E731
-        self.assertEqual(ask()["delegate"], {"after": 8000, "note": note, "deny": deny})
+        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note, "deny": deny})
         self.options(delegation="on")
-        self.assertEqual(ask()["delegate"], {"after": 8000, "note": note})
+        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note})
         self.options(delegation="nonsense")
-        self.assertEqual(ask()["delegate"], {"after": 8000, "note": note, "deny": deny})
+        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note, "deny": deny})
         self.options(delegation="off")
         self.assertNotIn("delegate", ask())
         self.options(delegation="strict", CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")

@@ -37,7 +37,8 @@ type Answer = {
   line?: unknown; text?: unknown; reply?: unknown; routing?: unknown; question?: unknown; header?: unknown; options?: unknown
 } | null
 // Each `after` characters the main conversation's own work calls move get `note`; with `deny`, the next call is refused.
-type Delegate = { after: number; note: string; deny?: string }
+// One call counts for `each` at most, so reading one long file alone reaches neither.
+type Delegate = { after: number; each?: number; note: string; deny?: string }
 // One question of the session check; each choice may lead to the next (`then`) and says what picking it does.
 type Step = { question: string; header?: string; options: Choice[] }
 type Choice = { label: string; family?: string; model?: string; effort?: string; check?: string; done?: string; then?: Step }
@@ -403,9 +404,10 @@ async function checkSession($: EngineInterface, opts: Record<string, string>, li
 // The runtime's delegate key, or undefined when it is absent or of another shape.
 function delegation(raw: unknown): Delegate | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const { after, note, deny } = raw as Record<string, unknown>
+  const { after, each, note, deny } = raw as Record<string, unknown>
   if (typeof after !== 'number' || !Number.isInteger(after) || after < 1 || typeof note !== 'string') return undefined
-  return { after, note, ...(typeof deny === 'string' && deny ? { deny } : {}) }
+  return { after, note, ...(typeof each === 'number' && Number.isInteger(each) && each >= 1 ? { each } : {}),
+    ...(typeof deny === 'string' && deny ? { deny } : {}) }
 }
 
 // Whether the main conversation can start an agent now: the tool pool holds Agent and the permission check
@@ -487,7 +489,7 @@ export const register: Register = (on, options) => {
     // Another mod's `$.tool.call` runs through this hook with no agent id, and is not the conversation's own work.
     const own = e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine'
     if (!own || !delegate || !WORK.includes(e.tool) || !(live.routingOn ?? routing(opts))) return next(e)
-    const { after, note, deny } = delegate
+    const { after, each = Infinity, note, deny } = delegate
     if (deny && moved >= after && await canStartAgent($)) {
       void ask($, opts, 'mod-delegate', { kind: 'deny' })
       return { deny }
@@ -496,7 +498,7 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     if (!done || done.deny !== undefined) return done
     const was = moved
-    moved += sent + (typeof done.text === 'string' ? done.text.length : 0)
+    moved += Math.min(sent + (typeof done.text === 'string' ? done.text.length : 0), each)
     if (Math.floor(moved / after) === Math.floor(was / after) || !(await canStartAgent($))) return done
     void ask($, opts, 'mod-delegate', { kind: 'reminder' })
     return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }

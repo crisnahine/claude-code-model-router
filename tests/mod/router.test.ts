@@ -1332,6 +1332,22 @@ test('the delegate note reaches Claude on the call that crosses each multiple of
     [undefined, undefined, [NOTE], undefined, [NOTE], undefined, undefined, [NOTE], undefined])
 })
 
+test('one call counts for at most `each`, so one large read reaches no reminder and no refusal', async () => {
+  const large = () => ({ ...PLAIN, text: 'x'.repeat(500) })
+  const mod = await delegating({ after: 100, each: 50, note: NOTE, deny: DENY })
+  assert.equal((await mod.work(CALL, large)).context, undefined) // 50 of 100
+  assert.deepEqual(await mod.work(CALL), PLAIN) // the second call is never refused: 67
+  assert.deepEqual((await mod.work(CALL, large)).context, [NOTE]) // 117
+  assert.deepEqual(await mod.work(CALL), { deny: DENY })
+  await idle()
+  assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', 'deny'])
+  // An `each` that is no whole number above 0 is left out, and the call counts in full.
+  for (const each of [0, -1, 2.5, '50', null]) {
+    const whole = await delegating({ after: 100, each, note: NOTE })
+    assert.deepEqual((await whole.work(CALL, large)).context, [NOTE], JSON.stringify(each))
+  }
+})
+
 test('one call that crosses two multiples of after reminds once', async () => {
   const mod = await delegating({ after: 40, note: NOTE })
   const done = await mod.work(CALL, () => ({ ...PLAIN, text: 'x'.repeat(100) }))

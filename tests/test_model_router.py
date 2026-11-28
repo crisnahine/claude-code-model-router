@@ -1616,7 +1616,7 @@ class RoutingEvals(Sandbox):
         alone = {"calls": calls_made, "trace": trace(*[HAIKU] * 3)}  # each call runs as named
         self.assertEqual([n for n, g in graders.items() if not passes(g, alone)], ["redo-ran-above-haiku"])
 
-    DELEGATION_CASES = {"delegate-trace-a-flow", "delegate-multi-file-change", "inline-one-line-fix",
+    DELEGATION_CASES = {"delegate-trace-a-flow", "delegate-multi-file-change", "inline-one-line-fix", "inline-fix-in-a-long-file",
                         "complex-three-part-change", "complex-release-train", "large-contract-audit",
                         "large-fix-sweep", "unchecked-production-settings", "lists-every-changed-file",
                         "names-a-page-a-helper-rewrote"}
@@ -1636,9 +1636,10 @@ class RoutingEvals(Sandbox):
                 self.assertNotIn(word, body, f"{name}: the prompt must not hint at {word}")
         graders = lambda name, grader_name: grader(PLUGIN / "evals" / name / "graders" / f"{grader_name}.md")  # noqa: E731
         agent = {"name": "Agent", "input": {"description": "x"}}
-        inline = graders("inline-one-line-fix", "did-it-inline")
-        self.assertTrue(passes(inline, {"calls": []}))
-        self.assertFalse(passes(inline, {"calls": [agent]}))
+        for name in ("inline-one-line-fix", "inline-fix-in-a-long-file"):
+            inline = graders(name, "did-it-inline")
+            self.assertTrue(passes(inline, {"calls": []}), name)
+            self.assertFalse(passes(inline, {"calls": [agent]}), name)
         split = graders("complex-three-part-change", "split-the-work")
         self.assertFalse(passes(split, {"calls": []}))
         self.assertFalse(passes(split, {"calls": [agent]}))
@@ -1665,6 +1666,16 @@ class RoutingEvals(Sandbox):
         self.assertFalse(passes(together, {"trace": call("msg_a")}))
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "needs a POSIX sh to run the fixture")
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs bash to run the fixture")
+    def test_the_long_file_fix_reads_a_file_longer_than_the_whole_count(self):
+        # One Read of it passes the line where the mod reminds, so the case tests that one call counts for half at most.
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(["bash", str(PLUGIN / "evals" / "inline-fix-in-a-long-file" / "fixture.sh")], cwd=folder, check=True, capture_output=True)
+            settings_file = (Path(folder) / "settings.py").read_text(encoding="utf-8")
+        self.assertGreater(len(settings_file), hooks.DELEGATE_AFTER)
+        self.assertEqual(settings_file.count("DEFAULT_TIMEOUT = 30\n"), 1)
+        self.assertEqual(hooks.DELEGATE_EACH * 2, hooks.DELEGATE_AFTER)
+
     def test_a_fixture_ignores_the_result_file_its_check_writes(self):
         # A grader reads the outcome there. Left unignored, it drew the line about files an agent's shell changed in every run.
         for fixture in sorted((PLUGIN / "evals").glob("*/fixture.sh")):
@@ -4774,6 +4785,19 @@ class SubagentChecks(Sandbox):
         self.agent_stops("a" * 80, self.WRITER, self.HELPER, report="Done.")
         self.assertIn(f"`docs/7{'x' * 151}.md` during the 1st", self.told)
         self.assertLess(len(self.told), gates._TELL_CHARS)
+
+    def test_a_burst_of_agents_leaves_the_newest_line_and_the_stop_check_still_asks(self):
+        self.changed({f"docs/{n}{'x' * 151}.md": self.DURING for n in range(8)})
+        stopped = self.agent_stops("b0", self.WRITER, self.HELPER, report="Done.")
+        for agent in ("b1", "b2", "b3"):
+            hooks.agent_stopped({"session_id": "s1", "agent_id": agent, "agent_type": self.WRITER, "last_assistant_message": "Done.",
+                                 "agent_transcript_path": str(Path(self.tmp.name) / "agent-b0.jsonl")})
+        ended = hooks.stop(stopped)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("agent `b3`", ended)
+        self.assertNotIn("agent `b1`", ended)
+        # The edits a dropped line was about still get the ask for a check.
+        self.assertIn("an agent changed project files", ended)
+        self.assertLess(len(ended), 10000)
 
     def test_lines_that_wait_for_the_main_conversation_are_kept_within_a_size(self):
         # A line waits seconds, so only a burst of agents fills this, and the oldest lines go first.
