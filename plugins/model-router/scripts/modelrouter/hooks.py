@@ -166,13 +166,39 @@ def session_start(hook_input: dict) -> dict | None:
     return out or None
 
 
+def _told(hook_input: dict, options: settings.Settings) -> str | None:
+    """What agents' shells changed that the main conversation hasn't been told yet, for one of its own hooks."""
+    if options.mode != "auto" or not options.verify_gate or hook_input.get("agent_id"):
+        return None
+    return gates.told(hook_input.get("session_id"))
+
+
+def _early(hook_input: dict, options: settings.Settings) -> str | None:
+    """With an agent's work back in the main conversation: the line that no check has run on what agents changed."""
+    if options.mode != "auto" or not options.verify_gate or hook_input.get("agent_id"):
+        return None
+    line = gates.unchecked_at_return(hook_input.get("session_id"))
+    if line:
+        ledger.gate(hook_input.get("session_id"), "verify-early")
+    return line
+
+
 def user_prompt(hook_input: dict) -> dict | None:
-    """Says something only when the person's request names a model."""
+    """An agent's report comes back as a prompt, so what its shell changed is told beside it. A person's own
+    request gets a line only when it names a model."""
     snap = settings.Snapshot(hook_input)
-    reg, options = snap.registry, snap.options
-    if options.mode == "off":
+    if snap.options.mode == "off":
         return None
     prompt = hook_input.get("prompt")
+    # A background agent's report comes back as this prompt.
+    early = _early(hook_input, snap.options) if isinstance(prompt, str) and prompt.lstrip().startswith("<task-notification>") else None
+    said = " ".join(part for part in (_told(hook_input, snap.options), early, _named(snap, prompt)) if part)
+    return _context("UserPromptSubmit", said) if said else None
+
+
+def _named(snap: settings.Snapshot, prompt: object) -> str | None:
+    """How a model the person's request names runs here."""
+    reg, options = snap.registry, snap.options
     if not intake.is_user_prompt(prompt):
         return None  # a task notification or a delivered message isn't the person asking for a model
     wanted = request.named_model(reg, prompt)
@@ -188,8 +214,7 @@ def user_prompt(hook_input: dict) -> dict | None:
         runs = f"runs on {final}, since the user set {options.floor} as the weakest model allowed"
     else:
         runs = f"runs on {final}, since {wanted} isn't available here"
-    return _context("UserPromptSubmit", f"The request mentions the {wanted} model. If it asks for that model, an "
-                                        f"Agent call with model: \"{wanted}\" {runs}.")
+    return f"The request mentions the {wanted} model. If it asks for that model, an Agent call with model: \"{wanted}\" {runs}."
 
 
 def mod_start(hook_input: dict) -> dict:
@@ -273,6 +298,9 @@ def post_agent(hook_input: dict) -> dict | None:
     if returned.note == calls.SWAPPED:
         notes.append(f"Model Router: this agent switched models mid-run ({outcome.models_used[0]} to "
                      f"{outcome.models_used[-1]}), so its result needs a check before it is relied on.")
+    if not launched:
+        # An agent that ran in the foreground: what its shell changed, and that nothing checked it, come beside its result.
+        notes += [part for part in (_told(hook_input, snap.options), _early(hook_input, snap.options)) if part]
     return _context("PostToolUse", " ".join(notes)) if notes else None
 
 
@@ -315,13 +343,10 @@ def agent_stopped(hook_input: dict) -> dict | None:
     # Read once, for the check and for the hand-back test below.
     tail = session.transcript_tail(hook_input.get("agent_transcript_path"), 1024 * 1024) if gate or blank else None
     try:
-        ask = gates.agent_finished(hook_input, tail) if gate else None
+        if gate and gates.agent_finished(hook_input, tail):
+            ledger.gate(hook_input.get("session_id"), "report")
     except Exception:  # the call below still has to count as finished
-        ask = None
-    if ask:
-        # The agent runs on, so its call isn't finished yet.
-        ledger.gate(hook_input.get("session_id"), "report")
-        return {"decision": "block", "reason": ask}
+        pass
     # A SubagentHandback report isn't in last_assistant_message, only the closing text is
     # (https://code.claude.com/docs/en/hooks.md#subagentstop).
     answered = not blank
@@ -340,8 +365,9 @@ _AGENT_ID = re.compile(r"[\w-]{1,80}")
 
 
 def handing_back(hook_input: dict) -> dict | None:
-    """In auto mode an agent's report goes back through SubagentHandback, before SubagentStop, so the ask about
-    what its shell changed comes here (https://code.claude.com/docs/en/hooks.md#subagentstop)."""
+    """In auto mode an agent's report goes back through SubagentHandback, before SubagentStop, so what its shell
+    changed is noted here, ahead of the prompt that carries the report
+    (https://code.claude.com/docs/en/hooks.md#subagentstop). The call goes through as sent."""
     options = settings.Snapshot(hook_input).options
     agent_id, main = hook_input.get("agent_id"), hook_input.get("transcript_path")
     if options.mode != "auto" or not options.verify_gate or not isinstance(main, str) \
@@ -349,11 +375,9 @@ def handing_back(hook_input: dict) -> dict | None:
         return None
     # The call's own input names the session's transcript, and an agent's sits beside it.
     transcript = hook_input.get("agent_transcript_path") or os.path.join(os.path.splitext(main)[0], "subagents", f"agent-{agent_id}.jsonl")
-    ask = gates.report_ask({**hook_input, "agent_transcript_path": transcript})
-    if not ask:
-        return None
-    ledger.gate(hook_input.get("session_id"), "report")
-    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": ask}}
+    if gates.handing_back({**hook_input, "agent_transcript_path": transcript}):
+        ledger.gate(hook_input.get("session_id"), "report")
+    return None
 
 
 def post_edit(hook_input: dict) -> dict | None:
@@ -363,11 +387,13 @@ def post_edit(hook_input: dict) -> dict | None:
 
 def stop(hook_input: dict) -> dict | None:
     snap = settings.Snapshot(hook_input)
+    # A note no prompt or result carried comes here, so the turn doesn't end without it.
+    told = _told(hook_input, snap.options)
     ask = gates.before_stop(hook_input, snap.options)
-    if not ask:
-        return None
-    ledger.gate(hook_input.get("session_id"), "verify")
-    return _context("Stop", ask)
+    if ask:
+        ledger.gate(hook_input.get("session_id"), "verify")
+    said = " ".join(part for part in (told, ask) if part)
+    return _context("Stop", said) if said else None
 
 
 def model_switch(hook_input: dict) -> dict | None:

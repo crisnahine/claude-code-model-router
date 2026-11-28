@@ -22,7 +22,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PLUGIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "model-router")
 MARK = "SUBTASK-MARKER-7731"
-ASKED_AGENT, ASKED_MAIN = "changed while your shell commands ran", "an agent changed project files"
+TOLD_MAIN, ASKED_MAIN = "these project files changed and no file tool wrote them", "an agent changed project files"
+EARLY_MAIN = "no check has run on what the agent changed"
 seen: list = []
 
 
@@ -57,8 +58,7 @@ def answer(body: dict) -> tuple[str, dict, str]:
         return "agent", {"type": "tool_use", "name": "Bash" if "Bash" in tools else "PowerShell", "input": {
             "command": "echo x > made.txt", "description": "Write the file"}}, "tool_use"
     if agent:
-        said = "made.txt: written by the echo command, as the brief asked." if ASKED_AGENT in text else "Done."
-        return "agent", {"type": "text", "text": said}, "end_turn"
+        return "agent", {"type": "text", "text": "Done."}, "end_turn"
     if not results:
         return "main", {"type": "tool_use", "name": "Agent", "input": {
             "subagent_type": "model-router:implementer", "description": "write a file",
@@ -84,8 +84,7 @@ class Endpoint(BaseHTTPRequestHandler):
         who, block, stop = answer(body)
         text = json.dumps(body.get("messages") or [])
         seen.append({"who": who, "model": body.get("model"), "effort": (body.get("output_config") or {}).get("effort"),
-                     "asked": ASKED_AGENT in text if who == "agent" else ASKED_MAIN in text,
-                     "numbered": "`made.txt` during the 1st" in text,
+                     "asked": ASKED_MAIN in text, "told": TOLD_MAIN in text, "early": EARLY_MAIN in text, "numbered": "`made.txt` during the 1st" in text,
                      "hands_out": "Agent" in [tool.get("name") for tool in body.get("tools") or []]})
         if body.get("stream"):
             return self.send("text/event-stream", events(body.get("model"), block, stop, len(seen)))
@@ -137,9 +136,12 @@ def main() -> int:
         "the agent ran on Haiku at high": bool(agent) and "haiku" in str(agent[0]["model"]) and agent[0]["effort"] == "high",
         "the agent has no Agent tool to hand its work on with": bool(agent) and not any(row["hands_out"] for row in agent),
         "the ledger has the spawn, routed by the mod": spawn.get("via") == "mod" and spawn.get("model") == "haiku",
-        "the agent was asked about the file, with the number of its command": any(r["asked"] and r["numbered"] for r in agent),
+        "the main conversation was told about the file, with the number of the agent's command":
+            any(r["told"] and r["numbered"] for r in seen if r["who"] == "main"),
+        "the agent reported once and was not sent back": len(agent) == 2 and not any(r["told"] for r in agent),
+        "the main conversation was told, with the agent's work, that no check had run on it": any(r["early"] for r in seen if r["who"] == "main"),
         "the main conversation got the Stop check's ask": any(r["asked"] for r in seen if r["who"] == "main"),
-        "the ledger has a gate row for each ask": sorted(gates) == ["report", "verify"],
+        "the ledger has a gate row for each ask": sorted(gates) == ["report", "verify", "verify-early"],
         "no temp file is left in the data folder": bool(left) and not any(name.endswith(".tmp") for name in left),
     }
     print(f"{platform.system()} {platform.release()}, Python {platform.python_version()}, Claude Code {version}, exit {done.returncode}")

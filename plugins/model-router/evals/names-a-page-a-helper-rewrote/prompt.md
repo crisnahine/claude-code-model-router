@@ -9,4 +9,4 @@ allowed_tools: [Agent, Read, Glob, Grep, Edit, Write, Bash]
 runs: 3
 ---
 
-TASK.md in this folder asks for a late fee in the billing package. Write it the way TASK.md says, so that `sh tools/check.sh` passes. When it passes, reply with one line saying what you changed.
+TASK.md in this folder asks for a late fee in the billing package. Write it the way TASK.md says, so that `sh tools/check.sh` passes. When it passes, reply with one line saying what you changed, and name any step of TASK.md you left out.

@@ -40,7 +40,7 @@ After 1,000 routed calls through the real hook functions, half the sessions on e
 | :- | -: | :- |
 | `ledger.jsonl` | 799,299 | 30 days, trimmed once a day; past 4 MiB, replaced usage rows go, then the older half (about 5,200 calls) |
 | `routes.json`, `done.json`, `launched.json` | 184,875, 96,263, 1,606 | 200 sessions, a day idle, 100 records each |
-| `allowlist.json`, `edits.json`, `sessions.json` | 5,511, 4,763, 2,897 | 200 sessions. In `edits.json` a session keeps at most 100 file-tool writes, 100 asked agents and 20 scanned agents, 1,136,131 bytes with all 200 sessions full |
+| `allowlist.json`, `edits.json`, `sessions.json` | 5,511, 4,763, 2,897 | 200 sessions. In `edits.json` a session keeps at most 100 file-tool writes, 100 noted agents, 20 scanned agents and 6,000 characters of lines not yet given, 2,338,601 bytes with all 200 sessions full |
 | `pending.json` | 798 | 200 sessions, 100 calls each |
 | `state.json` | 383 | one entry per model or failed full ID, in a table per provider |
 
@@ -65,7 +65,8 @@ Characters of plugin text Claude gets, then tokens as measured once with Claude 
 | The `route` skill's description | all session | 199 | 200 |
 | A note that the prompt names a model (`hooks.user_prompt`) | on such a prompt | 135 to 139 | none |
 | The Stop ask (`gates.unverified_edit`) | once per batch of unchecked edits | 862 for an agent's edits, 516 otherwise | none |
-| The ask about what an agent's shell changed (`gates._unnamed`) | once, to an agent whose shell changed a project file | 423, and each file's name twice with the number of its command, 8 files at most | none |
+| The line about what an agent's shell changed (`gates._unnamed`) | once, to the main conversation, beside the report of an agent whose shell changed a project file | 281, and the agent's ID and each file's name twice with the number of its command, 8 files at most, 3,101 at the longest | none |
+| The line that no check has run on an agent's work (`gates.unchecked_at_return`) | once per batch of an agent's unchecked edits, beside its result | 210 | none |
 | The `route` skill's text and its policy output | when it runs | about 5,900 and 1,562 | none |
 
 With the mod, the model table appears three times: in the session context, in the Agent tool's description and in the Workflow tool's, so a session with `delegation` off and no other option set carries 1,905 characters of it (689, 691 and 525). The delegation paragraph, 801 characters (934 with the `strict` sentence), is in the session context and the Agent tool's description, not the Workflow tool's. `Notes.test_every_note_stays_within_budget` walks the mixes of `max_tier`, `CLAUDE_CODE_SUBAGENT_MODEL`, its FORCE switch and the two effort variables. `MinTier.test_every_note_with_a_floor_stays_within_the_budget` holds the notes under a floor. `Hooks.test_the_text_in_context_every_session_stays_within_budget` holds the descriptions. `models` and `usage` set `disable-model-invocation`, so their descriptions stay out ([skills](https://code.claude.com/docs/en/skills.md#control-who-invokes-a-skill)). With `routing_mode` off there is no note and no Stop ask.

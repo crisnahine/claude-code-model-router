@@ -123,17 +123,16 @@ def note_check(session_id: str | None) -> None:
 
 def agent_finished(hook_input: dict, tail: str | None = None) -> str | None:
     """A subagent's commands are in its own transcript, which the Stop check doesn't read. A reviewer started
-    after the edit that read files checked it too. Returns what to ask the agent before its report goes back.
-    `tail` is the end of that transcript when the caller has read it."""
+    after the edit that read files checked it too. Returns the note kept for the main conversation about what the
+    agent's shell changed, if this stop made one. `tail` is the end of that transcript when the caller has read it."""
     shell = _shell(hook_input, tail)
     wrote = _note_work(hook_input, shell)
-    # A report already handed back is past asking about: that ask comes at the hand-back itself. Worked out last,
-    # since the ask is noted as sent before it goes out.
+    # A report handed back was noted at the hand-back itself, before the prompt that carries it.
     handed = any(block.get("name") == "SubagentHandback" for _, block in session.tool_calls(shell.tail, '"SubagentHandback"'))
-    ask = None if handed else _unnamed(hook_input, shell)
-    if ask:  # the agent runs on and stops again
+    note = None if handed else _unnamed(hook_input, shell)
+    if note:  # an agent that is sent a message stops again, and that stop scans nothing new
         _keep_scan(hook_input, shell, wrote)
-    return ask
+    return note
 
 
 def _note_work(hook_input: dict, shell: _Shell) -> float:
@@ -273,7 +272,7 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
     ran = {call: (start, finished.get(call) or (now if call in background else end))
            for call, (start, end) in zip(calls, _ran_until(tail, calls))}
     background -= set(finished)
-    # An agent can meet two or three hooks: a hand-back, a stop, a stop again after the ask. One scan covers its
+    # An agent can meet two or three hooks: a hand-back, a stop, a stop again after a message. One scan covers its
     # shell calls until it runs another, unless one runs in the background and can still change a file.
     agent, latest = hook_input.get("agent_id"), round(max(calls.values(), default=0.0), 3)
     found = None if background else next((mark[2] for mark in _scanned(store.load_entry("edits", hook_input.get("session_id")))
@@ -326,34 +325,65 @@ def _wrote_unchecked(hook_input: dict, shell: _Shell) -> float:
     return 0.0 if not wrote or _check_started_in(hook_input, shell.tail or "", wrote + _SAME_MESSAGE_SLACK) else wrote
 
 
-def report_ask(hook_input: dict) -> str | None:
-    """What to ask an agent that is handing its report back, once. Its shell's work is counted here as well, so
-    the stop that follows scans nothing."""
+def handing_back(hook_input: dict) -> str | None:
+    """The note kept for the main conversation about an agent that is handing its report back, if this made one.
+    Its shell's work is counted here as well, so the stop that follows scans nothing."""
     shell = _shell(hook_input)
     wrote = _note_work(hook_input, shell)
-    ask = _unnamed(hook_input, shell)
+    note = _unnamed(hook_input, shell)
     _keep_scan(hook_input, shell, wrote)
-    return ask
+    return note
 
 
 _SAFE_NAME = re.compile(r"[\w./@+()\[\]-]{1,160}", re.ASCII)
+_AGENT_NAME = re.compile(r"[\w-]{1,80}", re.ASCII)
 _NAMES_SHOWN = 8
 _ASKED_KEPT = 100
+# Claude Code cuts a hook's additionalContext at 10,000 characters, and the Stop ask can share it. The longest
+# line is 3,101 characters, and a line waits only seconds, for the hook that brings the agent's report.
+_TELL_CHARS = 6000
 
 
 def _asked(entry: dict) -> list:
-    """The agents of this session already asked about what their shell changed."""
+    """The agents of this session whose shell's changes were already noted."""
     kept = entry.get("asked")
     return [agent for agent in kept if isinstance(agent, str)] if isinstance(kept, list) else []
 
 
+def _waiting(entry: dict) -> list:
+    """The notes the main conversation has not been told yet."""
+    kept = entry.get("tell")
+    return [note for note in kept if isinstance(note, str)] if isinstance(kept, list) else []
+
+
+def _newest(lines: list) -> list:
+    """The newest of these lines that fit in `_TELL_CHARS` together."""
+    kept, room = [], _TELL_CHARS
+    for line in reversed(lines):
+        room -= len(line)
+        if room < 0:
+            break
+        kept.append(line)
+    return kept[::-1]
+
+
+def told(session_id: str | None) -> str | None:
+    """The notes waiting for the main conversation, taken out so each is told once."""
+    if not _waiting(store.load_entry("edits", session_id)):
+        return None
+    taken: list = []
+    saved = store.mutate_entry("edits", session_id, lambda kept: (taken.extend(_waiting(kept)), kept.pop("tell", None)))
+    return " ".join(taken) if saved == "saved" and taken else None
+
+
 def _unnamed(hook_input: dict, shell: _Shell) -> str | None:
-    """What to ask a stopping agent once: to say in its report which command changed each project file that changed
-    while its shell commands ran and that no file tool wrote. The main conversation reads the report, not the disk,
-    and a report that names a file can still say it is untouched, so what the report says is not read here."""
+    """Keeps a note for the main conversation, once for each agent: the project files that changed while the
+    agent's shell commands ran and that no file tool wrote. The main conversation reads the report, not the disk,
+    and a report that names a file can still say it is untouched, so the note comes from the disk and the agent is
+    not sent back to write its report again."""
     session_id, agent = hook_input.get("session_id"), hook_input.get("agent_id")
     entry = store.load_entry("edits", session_id)
-    if hook_input.get("stop_hook_active") or not isinstance(agent, str) or agent in _asked(entry):
+    if not isinstance(agent, str) or agent in _asked(entry):
         return None
     changed = {path: at for at, path, _ in _by_shell(entry, shell)}
     try:
@@ -361,25 +391,26 @@ def _unnamed(hook_input: dict, shell: _Shell) -> str | None:
         names = {os.path.relpath(path, root).replace(os.sep, "/"): changed[path] for path in sorted(changed)}
     except (OSError, RuntimeError, ValueError):
         return None
-    # Noted before the ask goes out: Claude Code drops a report whose hand-back is refused three times.
-    if not names or store.mutate_entry("edits", session_id, lambda kept: kept.update(
-            asked=(_asked(kept) + [agent])[-_ASKED_KEPT:])) != "saved":
+    if not names:
         return None
     # A file name is text an agent or a script chose, so only a plain one is shown.
     plain = [name for name in names if _SAFE_NAME.fullmatch(name)][:_NAMES_SHOWN]
     shown = [f"`{name}`" for name in plain]
     more = len(names) - len(shown)
     listed = ", ".join(shown) + (f" and {more} more" if shown and more else f"{more} whose names can't be shown here" if more else "")
-    # An agent that can't find the command calls the ask wrong, so the ask says which one was running. Calls that
-    # ran at once leave that open, so a file changed during two gets no number.
+    # The number lets the main conversation ask the agent about one command. Calls that ran at once leave that
+    # open, so a file changed during two gets no number.
     running = {name: [n for n, (start, end) in enumerate(shell.ran.values(), 1) if start <= names[name] <= end]
                for name in plain} if shell.whole else {}
     during = ", ".join(f"`{name}` during the {_nth(calls[0])}" for name, calls in running.items() if len(calls) == 1)
-    return ("Model Router: these project files changed while your shell commands ran, and no file tool wrote them: "
-            f"{listed}.{f' Counting your shell commands in order, each changed while one ran: {during}.' if during else ''}"
-            " Do not undo anything. Send your whole report again "
-            "and end it with one line for each file: the command that changed it, and whether your brief asked for "
-            "that change. A command can write a file as a side effect, so check before you call one not yours.")
+    who = f"agent `{agent}`" if _AGENT_NAME.fullmatch(agent) else "an agent"
+    note = (f"Model Router: while {who} ran shell commands, these project files changed and no file tool wrote them: "
+            f"{listed}.{f' Counting its shell commands in order, each changed while one ran: {during}.' if during else ''}"
+            " Its report may leave them out, so count them among what changed and look at any its brief didn't ask for.")
+    if store.mutate_entry("edits", session_id, lambda kept: kept.update(
+            asked=(_asked(kept) + [agent])[-_ASKED_KEPT:], tell=_newest(_waiting(kept) + [note]))) != "saved":
+        return None
+    return note
 
 
 def _nth(n: int) -> str:
@@ -1000,6 +1031,23 @@ def unverified_edit(hook_input: dict) -> str | None:
         "its sources. Work that isn't finished, that waits on the user, or that has no check to run ends the turn "
         "with one line saying so."
     )
+
+
+_EARLY = ("Model Router: no check has run on what the agent changed. Once the work is all in, and before the reply that "
+          f"ends the turn, run its check, or for work with no check to run get a review by {cfg.PLUGIN_NAME}:reviewer.")
+
+
+def unchecked_at_return(session_id: str | None) -> str | None:
+    """What to say when an agent's work comes back: no check has run on what agents changed. Not while a background
+    agent still runs, and once for a batch of edits. The Stop check still asks when the turn ends with them unchecked."""
+    entry = store.load_entry("edits", session_id)
+    edited = store.stamp(entry.get("edited_at"))
+    if entry.get("by_agent") is not True or edited <= max(store.stamp(entry.get("verified_at")), store.stamp(entry.get("early_at"))):
+        return None
+    if any(key != "_at" for key in store.load_entry("launched", session_id)):
+        return None
+    saved = store.mutate_entry("edits", session_id, lambda kept: kept.update(early_at=max(edited, store.now())))
+    return _EARLY if saved == "saved" else None
 
 
 def still_running(hook_input: dict) -> bool:
