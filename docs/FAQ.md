@@ -48,7 +48,7 @@ Without Python 3.9 or later on `PATH`, its hooks do nothing and its commands pri
 
 ## How do I turn it off?
 
-Set `routing_mode` to `off` in `/config`: it changes no call and adds no session note or check, but still keeps its records, and `/model-router off` leaves calls as they are for this session only, where the mod runs. Set `verify_gate` to `false` to drop only the check before a turn ends, `delegation` to `off` to drop only the delegation text, reminder and refusal, or give one agent `"route": false` in your own `~/.claude/model-router.json`. To unload it, run `claude plugin disable model-router@claude-code-model-router` ([guide](GUIDE.md#configuration)).
+Set `routing_mode` to `off` in `/config`: it changes no call and adds no session note or check, but still keeps its records, and `/model-router off` leaves calls as they are for this session only, where the mod runs. Set `verify_gate` to `false` to drop only the check before a turn ends and the ask to an agent about files its shell changed, `delegation` to `off` to drop only the delegation text, reminder and refusal, or give one agent `"route": false` in your own `~/.claude/model-router.json`. To unload it, run `claude plugin disable model-router@claude-code-model-router` ([guide](GUIDE.md#configuration)).
 
 ## How do I see what it did?
 

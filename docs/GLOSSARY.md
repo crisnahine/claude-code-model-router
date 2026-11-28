@@ -38,7 +38,7 @@ The project's own words, and the code behind each.
 
 **Ladder**: the five levels, each a `needs` strength and an effort (`ladder.py`, `config/models.json`).
 
-**Ledger**: `ledger.jsonl`, one row per spawn, result, model error, Stop-check ask and subagent turn (`ledger.py`). It holds no brief or description.
+**Ledger**: `ledger.jsonl`, one row per spawn, result, model error and subagent turn, and one per Stop-check ask, ask to an agent about its shell's files, delegation reminder and delegation refusal (`ledger.py`). It holds no brief or description.
 
 **Level**: lookup, standard, complex, hardest or frontier (`config.Level`). A call's level is the one its model stands for (`ladder.rung`), raised by a level floor.
 
@@ -86,7 +86,7 @@ The project's own words, and the code behind each.
 
 **Session model**: the model the conversation runs on, which a call naming nothing inherits (`session.model`).
 
-**Session note**: the delegation paragraph, when `delegation` is on, and the table of which model and effort fit which work that Claude gets at session start (`hooks._rules`). The mod also adds it to the Agent tool's description, and a form of it to the Workflow tool's (`hooks._workflow_rules`).
+**Session note**: the delegation paragraph, when `delegation` is `strict` or `on`, and the table of which model and effort fit which work that Claude gets at session start (`hooks._rules`). The mod also adds it to the Agent tool's description, and a form of it to the Workflow tool's (`hooks._workflow_rules`).
 
 **Session switch**: `/model-router on` or `off`, which sets routing for one session in `switches.json`, read by every snapshot of that session (`settings.switch`, `Settings.switched`).
 
