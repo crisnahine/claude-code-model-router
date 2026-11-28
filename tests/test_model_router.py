@@ -4429,7 +4429,8 @@ class SubagentChecks(Sandbox):
         return {"session_id": "s1", "transcript_path": self.transcript("main.jsonl", "ls")}
 
     EARLY = ("Model Router: no check has run on what the agent changed. Once the work is all in, and before the reply that "
-             "ends the turn, run its check, or for work with no check to run get a review by model-router:reviewer.")
+             "ends the turn, run the tests, type check or linter that cover it, or where none does, start "
+             "model-router:reviewer on it. Reading it over yourself counts as neither.")
 
     def next_prompt(self) -> str | None:
         """What the main conversation is told about files an agent's shell changed, with the next prompt it gets: an

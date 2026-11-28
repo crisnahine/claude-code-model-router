@@ -19,7 +19,7 @@ MANIFEST = f"{PLUGIN}/.claude-plugin/plugin.json"
 
 
 def git(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], capture_output=True, text=True, check=True)
+    return subprocess.run(["git", *args], capture_output=True, encoding="utf-8", errors="replace", check=True)
 
 
 def _versions(span: str) -> set:

@@ -147,6 +147,24 @@ class Workflows(unittest.TestCase):
                     missing.append(f"{path.name}:{node.name}")
         self.assertEqual(missing, [])
 
+    def test_text_read_by_the_plugin_and_the_tools_names_its_encoding(self):
+        # Without one, Python on Windows reads with the system's code page, and a UTF-8 file or git's output can fail to decode.
+        import ast
+        unnamed = []
+        for path in sorted([*(ROOT / "plugins/model-router").rglob("*.py"), *(ROOT / "tools").glob("*.py")]):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if not isinstance(node, ast.Call):
+                    continue
+                name = getattr(node.func, "attr", getattr(node.func, "id", ""))
+                given = {key.arg for key in node.keywords}
+                mode = next((arg.value for arg in node.args[1:2] if isinstance(arg, ast.Constant)), "r")
+                reads_text = (name in ("read_text", "write_text") and len(node.args) < (name == "write_text") + 1
+                              or name == "open" and isinstance(node.func, ast.Name) and "b" not in str(mode)
+                              or name in ("run", "Popen", "check_output") and given & {"text", "universal_newlines"})
+                if reads_text and "encoding" not in given:
+                    unnamed.append(f"{path.relative_to(ROOT).as_posix()}:{node.lineno}")
+        self.assertEqual(unnamed, [])
+
     def test_the_live_probe_runs_on_all_three_systems(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         job = ci[ci.index("\n  probe:"):ci.index("\n  eval:")]

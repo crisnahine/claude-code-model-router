@@ -1071,7 +1071,8 @@ def unverified_edit(hook_input: dict) -> str | None:
 
 
 _EARLY = ("Model Router: no check has run on what the agent changed. Once the work is all in, and before the reply that "
-          f"ends the turn, run its check, or for work with no check to run get a review by {cfg.PLUGIN_NAME}:reviewer.")
+          "ends the turn, run the tests, type check or linter that cover it, or where none does, start "
+          f"{cfg.PLUGIN_NAME}:reviewer on it. Reading it over yourself counts as neither.")
 
 
 def unchecked_at_return(session_id: str | None) -> str | None:
