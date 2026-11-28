@@ -450,11 +450,15 @@ SITE_URL = re.compile(r"<!-- SITE_URL: (\S+) -->")
 
 
 def faq_entries(text: str) -> list:
-    out = []
-    for block in text.split("\n## ")[1:]:
-        question, _, answer = block.partition("\n")
-        out.append((question.strip(), " ".join(answer.split())))
-    return out
+    blocks, fenced = [], False
+    for line in text.split("\n"):
+        if line.startswith("```"):
+            fenced = not fenced
+        if line.startswith("## ") and not fenced:
+            blocks.append([line[3:]])
+        elif blocks:
+            blocks[-1].append(line)
+    return [(lines[0].strip(), " ".join("\n".join(lines[1:]).split())) for lines in blocks]
 
 
 def md_link(target: str) -> str:
@@ -468,7 +472,7 @@ def md_link(target: str) -> str:
 def md_html(s: str) -> str:
     s = esc(s)
     s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
-    return re.sub(r"\[([^\]]+)\]\(([^)]+)\)", lambda m: f'<a href="{attr(md_link(m.group(2)))}">{m.group(1)}</a>', s)
+    return re.sub(r"\[([^\]]+)\]\(([^)]+)\)", lambda m: f'<a href="{attr(md_link(html.unescape(m.group(2))))}">{m.group(1)}</a>', s)
 
 
 def site_faq_html(faq: str) -> str:

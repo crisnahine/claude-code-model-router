@@ -218,6 +218,13 @@ class DocsAssets(unittest.TestCase):
         self.assertNotIn(old, moved_tail)
         self.assertIn(f"<loc>{url}</loc>", files["site/sitemap.xml"])
 
+    def test_a_link_url_with_an_ampersand_is_escaped_once(self):
+        self.assertIn('<a href="https://example.com/?a=1&amp;b=2">x</a>', docs_assets.md_html("[x](https://example.com/?a=1&b=2)"))
+
+    def test_a_heading_inside_a_code_fence_stays_in_its_answer(self):
+        faq = "# FAQ\n\n## First?\nSee below.\n\n```md\n## Not a question\n```\n\n## Second?\nYes.\n"
+        self.assertEqual(docs_assets.faq_entries(faq), [("First?", "See below. ```md ## Not a question ```"), ("Second?", "Yes.")])
+
     def test_a_low_contrast_ink_is_reported_and_the_palette_is_restored(self):
         self.assertEqual(docs_assets.palette_problems(), [])
         with unittest.mock.patch.dict(docs_assets.LIGHT, {"ink": docs_assets.LIGHT["card"]}):

@@ -105,6 +105,13 @@
     "cache_write": 3.75,
     "cache_write_1h": 6
   },
+  "claude-sonnet-4": {
+    "input": 3,
+    "output": 15,
+    "cache_read": 0.3,
+    "cache_write": 3.75,
+    "cache_write_1h": 6
+  },
   "claude-haiku-5-5": {
     "input": 0.1,
     "output": 0.5,

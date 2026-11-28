@@ -3,6 +3,7 @@ name: implementer
 description: Writes code and tests to a decided plan, for work of more than a few edits.
 model: haiku
 effort: high
+disallowedTools: Agent
 color: yellow
 ---
 

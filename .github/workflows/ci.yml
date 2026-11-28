@@ -101,6 +101,28 @@ jobs:
       - name: Validate plugin
         run: claude plugin validate --strict plugins/model-router
 
+  probe:
+    # The launcher, the mod and the hooks on the real binary, with a local endpoint in place of the model.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.332
+      - name: Live probe
+        run: python tools/live_probe.py
+
   eval:
     # Runs live models on the API key's bill, so only by hand and once a week.
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'

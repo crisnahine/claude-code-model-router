@@ -28,7 +28,7 @@ Haiku at `high` writes only work whose brief settles the approach, and Haiku at 
 
 ## Does it cost anything?
 
-The plugin is free and makes no model call of its own; the models it runs bill to your plan or API account as usual. The check before a turn ends costs one more turn when it asks. Each hook starts Python, 54 to 70 ms on Python 3.13 and 70 to 86 ms on Apple's Python 3.9.6 ([PERFORMANCE.md](PERFORMANCE.md)), and [BENCHMARKS.md](BENCHMARKS.md) holds the cost and quality results.
+The plugin is free and makes no model call of its own; the models it runs bill to your plan or API account as usual. The check before a turn ends costs one more turn when it asks. Each hook starts Python, 54 to 57 ms on Python 3.13 and 68 to 71 ms on Apple's Python 3.9.6 at the median ([PERFORMANCE.md](PERFORMANCE.md)), and [BENCHMARKS.md](BENCHMARKS.md) holds the cost and quality results.
 
 ## What does it add to the context?
 

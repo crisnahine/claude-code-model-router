@@ -1,6 +1,7 @@
 """The check before a turn ends: it asks once and then lets go."""
 from __future__ import annotations
 
+import bisect
 import datetime as _dt
 import fnmatch
 import functools
@@ -67,6 +68,8 @@ _HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*\\?(['\"]?)([^\s'\"<>|&;()]+)\2")
 _SEPARATORS = frozenset(";&|()`\n")
 # A message's tool_use rows are stamped before its Edit's PostToolUse records the edit.
 _SAME_MESSAGE_SLACK = 5
+# A session can be resumed days later with an edit still unchecked, so its record outlives the day a route is kept.
+_EDITS_KEPT = 30 * 24 * 3600
 
 
 def note_edit(hook_input: dict) -> None:
@@ -87,7 +90,7 @@ def note_edit(hook_input: dict) -> None:
         entry.update(edited_at=store.now(), by_agent=by_agent or (unchecked and entry.get("by_agent") is True),
                      tool_wrote=(_by_tool(entry) + wrote)[-_TOOL_WROTE_KEPT:])
 
-    store.mutate_entry("edits", hook_input.get("session_id"), change)
+    store.mutate_entry("edits", hook_input.get("session_id"), change, max_age=_EDITS_KEPT)
 
 
 _TOOL_WROTE_KEPT = 100
@@ -118,35 +121,40 @@ def note_check(session_id: str | None) -> None:
     store.update_entry("edits", session_id, verified_at=store.now())
 
 
-def agent_finished(hook_input: dict) -> str | None:
+def agent_finished(hook_input: dict, tail: str | None = None) -> str | None:
     """A subagent's commands are in its own transcript, which the Stop check doesn't read. A reviewer started
-    after the edit that read files checked it too. Returns what to ask the agent before its report goes back."""
-    shell = _shell(hook_input)
-    _note_work(hook_input, shell)
+    after the edit that read files checked it too. Returns what to ask the agent before its report goes back.
+    `tail` is the end of that transcript when the caller has read it."""
+    shell = _shell(hook_input, tail)
+    wrote = _note_work(hook_input, shell)
     # A report already handed back is past asking about: that ask comes at the hand-back itself. Worked out last,
     # since the ask is noted as sent before it goes out.
     handed = any(block.get("name") == "SubagentHandback" for _, block in session.tool_calls(shell.tail, '"SubagentHandback"'))
-    return None if handed else _unnamed(hook_input, shell)
+    ask = None if handed else _unnamed(hook_input, shell)
+    if ask:  # the agent runs on and stops again
+        _keep_scan(hook_input, shell, wrote)
+    return ask
 
 
-def _note_work(hook_input: dict, shell: _Shell) -> None:
-    """Counts what the agent's shell changed as an edit, or what the agent checked as checked."""
+def _note_work(hook_input: dict, shell: _Shell) -> float:
+    """Counts what the agent's shell changed as an edit, or what the agent checked as checked. Returns when its
+    shell last changed a file that no check covers, else 0."""
     session_id = hook_input.get("session_id")
     wrote = _wrote_unchecked(hook_input, shell)
     if wrote:
         # Stamped when the file changed, so a check another agent ran after that still covers it.
         store.mutate_entry("edits", session_id, lambda entry: entry.update(
             edited_at=max(wrote, store.stamp(entry.get("edited_at"))), by_agent=True))
-        return
+        return wrote
     entry = store.load_entry("edits", session_id)
     edited = store.stamp(entry.get("edited_at"))
     if edited <= store.stamp(entry.get("verified_at")):
-        return
-    transcript = hook_input.get("agent_transcript_path")
+        return 0.0
     if (_check_started_in(hook_input, shell.tail or "", edited) or _reviews(hook_input.get("agent_type"))
-            and _started(transcript) >= edited - _SAME_MESSAGE_SLACK and _read_since(transcript, edited)):
+            and shell.started >= edited - _SAME_MESSAGE_SLACK and _read_since(shell.tail, edited)):
         store.mutate_entry("edits", session_id, lambda entry: entry.update(
             verified_at=max(edited, store.stamp(entry.get("verified_at")))))
+    return 0.0
 
 
 _TAIL = 1024 * 1024
@@ -160,14 +168,92 @@ class _Shell(NamedTuple):
     heredoc: float  # when a heredoc the transcript shows last wrote a project file
     changed: list  # (time, path, size) of each project file changed since the agent started
     whole: bool  # the tail holds the whole transcript, so a call's place in `ran` is its number
+    started: float  # when the transcript begins
+    unseen: float  # a change before this is from the part of a long transcript that wasn't read. 0 when all was.
+    covers: float  # when the latest shell call this scan covers started, or 0 when a later hook must scan again
+    found: float | None  # what an earlier hook's scan of these same calls found, when this hook made none
 
 
-def _shell(hook_input: dict) -> _Shell:
+def _scanned(entry: dict) -> list:
+    """The agents of this session a disk scan has covered: each with when its latest shell call started and
+    what `_wrote_unchecked` made of the scan."""
+    kept = entry.get("scanned")
+    return [mark for mark in kept if isinstance(mark, list) and len(mark) == 3
+            and isinstance(mark[2], (int, float))] if isinstance(kept, list) else []
+
+
+# A mark is read by the same agent's next hook, seconds later, and a lost one costs only a second scan.
+_SCANNED_KEPT = 20
+
+
+def _keep_scan(hook_input: dict, shell: _Shell, wrote: float) -> None:
+    """Keeps what this hook's scan found for the agent's next hook, which then acts on it without a scan of its own."""
+    agent = hook_input.get("agent_id")
+    if shell.covers:
+        store.mutate_entry("edits", hook_input.get("session_id"), lambda entry: entry.update(scanned=(
+            [mark for mark in _scanned(entry) if mark[0] != agent] + [[agent, shell.covers, wrote]])[-_SCANNED_KEPT:]))
+
+
+# `serve &` and `(serve &)`, not `a && b`, `2>&1`, `&>log` or `|&`.
+_DETACHED = re.compile(r"(?<![&>|<\\])&(?=\s|\)|$)")
+# A command that ends a job it started: `kill %1`, `kill $PID`, `wait $PID`. A `wait` alone ends them all.
+_REAPS = re.compile(r"(?<![\w./-])(wait|p?kill)\b[ \t]*([^;&|)\n]*)")
+
+
+def _detaches(command: str) -> bool:
+    """Whether the command leaves something running behind it: an `&` outside quotes, arithmetic and text fed to
+    a program, for a job the command doesn't end itself."""
+    bare = _bare(_without_heredocs(command))
+    jobs = list(_DETACHED.finditer(bare))
+    if not jobs or any(name == "wait" and not rest.strip() for name, rest in _REAPS.findall(bare, jobs[-1].end())):
+        return False
+    return len(jobs) > len(_REAPS.findall(bare, jobs[0].end()))
+
+
+def _bare(command: str) -> str:
+    """The command with its quoted text and its arithmetic taken out. A `$(...)` inside double quotes is a command
+    again, so quotes inside it open and close on their own."""
+    out, inside, i = [], [], 0  # `inside` holds each quote, `$(` and `(` still open
+    while i < len(command):
+        char, top = command[i], inside[-1] if inside else ""
+        if top == "'":
+            if char == "'":
+                inside.pop()
+        elif char == "\\":
+            out.append("" if top == '"' else command[i:i + 2])
+            i += 1
+        elif command.startswith("$((", i) or top != '"' and command.startswith("((", i):
+            close = command.find("))", i)
+            i = len(command) if close < 0 else close + 1
+        elif command.startswith("$(", i):
+            inside.append("$(")
+            i += 1
+        elif top == '"':
+            if char == '"':
+                inside.pop()
+        elif char in "'\"":
+            inside.append(char)
+        elif char == "(":
+            inside.append(char)
+            out.append(char)
+        elif char == ")" and top in ("$(", "("):
+            inside.pop()
+            out.append(char)
+        else:
+            out.append(char)
+        i += 1
+    return "".join(out)
+# A FAT or network folder keeps a change time to a second or two, rounded down, so a file a short command wrote
+# can read as changed just before the command started.
+_COARSE = 2.0
+
+
+def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
     transcript = hook_input.get("agent_transcript_path")
-    tail = session.transcript_tail(transcript, _TAIL)
+    tail = session.transcript_tail(transcript, _TAIL) if tail is None else tail
     try:
         whole = os.path.getsize(os.path.expanduser(str(transcript or ""))) <= _TAIL
-    except OSError:
+    except (OSError, ValueError):
         whole = False
     heredoc, calls, checks, background = 0.0, {}, [], set()
     for stamp, block in _stamped(tail, '"command"'):
@@ -179,38 +265,75 @@ def _shell(hook_input: dict) -> _Shell:
         calls[call] = stamp
         if isinstance(block.get("id"), str) and _project_check(hook_input, command):
             checks.append(call)
-        elif given.get("run_in_background") is True:
+        elif given.get("run_in_background") is True or _detaches(command):
             background.add(call)
         if _heredoc_writes(hook_input, command):
             heredoc = max(heredoc, stamp)
-    started, now = _started(transcript), store.now()
-    ran = {call: (start, now if call in background else end) for call, (start, end) in zip(calls, _ran_until(tail, calls))}
-    return _Shell(tail, ran, checks, heredoc, _changed_on_disk(hook_input, started) if calls and started else [], whole)
+    started, now, finished = _started(transcript), store.now(), _finished(tail, background)
+    ran = {call: (start, finished.get(call) or (now if call in background else end))
+           for call, (start, end) in zip(calls, _ran_until(tail, calls))}
+    background -= set(finished)
+    # An agent can meet two or three hooks: a hand-back, a stop, a stop again after the ask. One scan covers its
+    # shell calls until it runs another, unless one runs in the background and can still change a file.
+    agent, latest = hook_input.get("agent_id"), round(max(calls.values(), default=0.0), 3)
+    found = None if background else next((mark[2] for mark in _scanned(store.load_entry("edits", hook_input.get("session_id")))
+                                          if mark[:2] == [agent, latest]), None)
+    scan = bool(calls and started and found is None)
+    return _Shell(tail, ran, checks, heredoc, _changed_on_disk(hook_input, started) if scan else [], whole, started,
+                  0.0 if whole or not calls else min(calls.values()),
+                  latest if scan and not background and isinstance(agent, str) else 0.0, found)
 
 
-def _by_shell(entry: dict, shell: _Shell) -> list:
+def _by_shell(entry: dict, shell: _Shell, unseen: bool = False) -> list:
     """The changed files that changed while one of the agent's shell calls ran and that no file tool wrote. A change
-    at any other time is someone else's: the person's editor, the main conversation, another agent."""
-    by_tool, ran = _by_tool(entry), list(shell.ran.values())
+    at any other time is someone else's: the person's editor, the main conversation, another agent. `unseen` also
+    keeps a change from before the part of a long transcript that was read, where no call can be ruled out."""
+    by_tool, ran = _by_tool(entry), _spans((start - _COARSE, end) for start, end in shell.ran.values())
     return [(at, path, size) for at, path, size in shell.changed
-            if any(start <= at <= end for start, end in ran)
+            if (_within(at, ran) or unseen and at < shell.unseen)
             and not any(abs(wrote - at) < 0.01 and was == size for wrote, was in by_tool)]
+
+
+def _spans(windows) -> tuple[list, list]:
+    """The starts and the ends of the windows, in order, with ones that overlap made one. An agent can make
+    thousands of calls and a formatter can change thousands of files, so each file is looked up, not compared."""
+    starts, ends = [], []
+    for start, end in sorted(windows):
+        if ends and start <= ends[-1]:
+            ends[-1] = max(ends[-1], end)
+        else:
+            starts.append(start)
+            ends.append(end)
+    return starts, ends
+
+
+def _within(at: float, spans: tuple[list, list]) -> bool:
+    spot = bisect.bisect_right(spans[0], at) - 1
+    return spot >= 0 and at <= spans[1][spot]
 
 
 def _wrote_unchecked(hook_input: dict, shell: _Shell) -> float:
     """When an agent's shell last changed a project file that no check has run on since, else 0. No Edit or Write
     ran, so this is the only record: a heredoc the command shows (`cat > notes.md <<EOF`), or a file a script
     wrote, which only the disk shows. A file that changed while a check command ran is that check's own output."""
+    if shell.found is not None:
+        return shell.found
     entry = store.load_entry("edits", hook_input.get("session_id"))
-    checked, checking = store.stamp(entry.get("verified_at")), [shell.ran[call] for call in shell.checks]
-    wrote = max([shell.heredoc, *(at for at, _, _ in _by_shell(entry, shell)
-                                  if at > checked and not any(start <= at <= end for start, end in checking))])
+    checked = store.stamp(entry.get("verified_at"))
+    checking = _spans((shell.ran[call][0] - _COARSE, shell.ran[call][1]) for call in shell.checks)
+    wrote = max([shell.heredoc, *(at for at, _, _ in _by_shell(entry, shell, unseen=True)
+                                  if at > checked and not _within(at, checking))])
     return 0.0 if not wrote or _check_started_in(hook_input, shell.tail or "", wrote + _SAME_MESSAGE_SLACK) else wrote
 
 
 def report_ask(hook_input: dict) -> str | None:
-    """What to ask an agent that is handing its report back, once."""
-    return _unnamed(hook_input, _shell(hook_input))
+    """What to ask an agent that is handing its report back, once. Its shell's work is counted here as well, so
+    the stop that follows scans nothing."""
+    shell = _shell(hook_input)
+    wrote = _note_work(hook_input, shell)
+    ask = _unnamed(hook_input, shell)
+    _keep_scan(hook_input, shell, wrote)
+    return ask
 
 
 _SAFE_NAME = re.compile(r"[\w./@+()\[\]-]{1,160}", re.ASCII)
@@ -232,9 +355,7 @@ def _unnamed(hook_input: dict, shell: _Shell) -> str | None:
     entry = store.load_entry("edits", session_id)
     if hook_input.get("stop_hook_active") or not isinstance(agent, str) or agent in _asked(entry):
         return None
-    # Each file with the numbers of the shell calls that were running when it changed.
-    changed = {path: [n for n, (start, end) in enumerate(shell.ran.values(), 1) if start <= at <= end]
-               for at, path, _ in _by_shell(entry, shell)}
+    changed = {path: at for at, path, _ in _by_shell(entry, shell)}
     try:
         root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or cfg.project_dir(hook_input)).resolve()
         names = {os.path.relpath(path, root).replace(os.sep, "/"): changed[path] for path in sorted(changed)}
@@ -251,8 +372,9 @@ def _unnamed(hook_input: dict, shell: _Shell) -> str | None:
     listed = ", ".join(shown) + (f" and {more} more" if shown and more else f"{more} whose names can't be shown here" if more else "")
     # An agent that can't find the command calls the ask wrong, so the ask says which one was running. Calls that
     # ran at once leave that open, so a file changed during two gets no number.
-    during = ", ".join(f"`{name}` during the {_nth(names[name][0])}" for name in plain
-                       if len(names[name]) == 1) if shell.whole else ""
+    running = {name: [n for n, (start, end) in enumerate(shell.ran.values(), 1) if start <= names[name] <= end]
+               for name in plain} if shell.whole else {}
+    during = ", ".join(f"`{name}` during the {_nth(calls[0])}" for name, calls in running.items() if len(calls) == 1)
     return ("Model Router: these project files changed while your shell commands ran, and no file tool wrote them: "
             f"{listed}.{f' Counting your shell commands in order, each changed while one ran: {during}.' if during else ''}"
             " Do not undo anything. Send your whole report again "
@@ -303,6 +425,23 @@ def _ran_until(tail: str | None, started: dict) -> list[tuple[float, float]]:
             for call, start in started.items()]
 
 
+def _finished(tail: str | None, calls: set) -> dict:
+    """When Claude Code told the agent each of these background calls had ended."""
+    ended: dict = {}
+    for line in (tail or "").splitlines() if calls else []:
+        # A tool row can quote a notice, and only Claude Code's own row is one.
+        if "<task-notification>" not in line or '"tool_use"' in line or '"tool_result"' in line:
+            continue
+        try:
+            at = _time(str(store.loads(line).get("timestamp", "")))
+        except (ValueError, AttributeError):
+            continue
+        for call in calls:
+            if f"<tool-use-id>{call}</tool-use-id>" in line:
+                ended.setdefault(call, at)
+    return ended
+
+
 _STAMP = re.compile(r'"timestamp"\s*:\s*"([^"]+)"')
 
 
@@ -337,8 +476,10 @@ def _changed_on_disk(hook_input: dict, since: float) -> list[tuple[float, str, i
             Path(os.environ.get("CLAUDE_PROJECT_DIR") or cfg.project_dir(hook_input)).resolve(), cfg.project_dir(hook_input).resolve()))
     except (OSError, RuntimeError):
         return found
-    # A cwd inside the project is scanned with it, and one above it would bring in the folders beside it.
-    apart = project and cwd and cwd != project and project not in cwd.parents and cwd not in project.parents
+    # A cwd inside the project is scanned with it, unless a dot folder the scan skips holds it, as one does an
+    # agent's worktree. A cwd above the project would bring in the folders beside it.
+    apart = project and cwd and cwd != project and cwd not in project.parents and (
+        project not in cwd.parents or any(part.startswith(".") for part in cwd.relative_to(project).parts))
     roots = [root for root in (project, cwd if apart or not project else None) if root]
     for root in roots:
         found += _scan(root, since, now)
@@ -455,8 +596,7 @@ def _calls_since(tail: str | None, marker: str, since: float) -> Iterator[dict]:
     return (block for stamp, block in _stamped(tail, marker) if stamp >= since - _SAME_MESSAGE_SLACK)
 
 
-def _read_since(transcript_path: object, since: float) -> bool:
-    tail = session.transcript_tail(transcript_path, 1024 * 1024)
+def _read_since(tail: str | None, since: float) -> bool:
     return any(block.get("name") in ("Read", "Grep", "Glob") for block in _calls_since(tail, '"tool_use"', since))
 
 
@@ -850,8 +990,9 @@ def unverified_edit(hook_input: dict) -> str | None:
             f"word on them. The work's own check comes next: {checks}. Work with no check to run (a document, an "
             f"analysis, code that no test covers) gets a review instead: {cfg.PLUGIN_NAME}:reviewer, briefed with the "
             "request and the files, reads the work itself against its sources, and what it finds wrong goes back to "
-            "the writer as a redo. Work that isn't finished or that waits on the user ends the turn with one line "
-            "saying so."
+            "the writer as a redo. A compare against the agent's report leaves the files themselves unread, and this "
+            "conversation wrote the brief, so the review goes to an agent that didn't. Work that isn't finished or "
+            "that waits on the user ends the turn with one line saying so."
         )
     return (
         "Model Router: project files changed since the last check and nothing has checked them yet. The work's own "

@@ -8,6 +8,7 @@ import json
 import math
 import os
 import stat
+import sys
 import time
 from pathlib import Path
 from typing import Any, Callable, Iterator
@@ -113,6 +114,66 @@ def load_dict(path: Path) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+# Files earlier releases wrote and nothing reads now.
+_RETIRED = frozenset({"upstream.json", "learned.json", "prompts.json", "mod.json"})
+# A write's temp file lives for milliseconds, so one this old belongs to a hook that was killed.
+_TMP_KEPT = 3600
+
+
+def sweep() -> None:
+    """Remove from the data folder, and from the launcher's bytecode, what nothing will read again."""
+    _sweep_bytecode()
+    try:
+        with os.scandir(data_dir()) as entries:
+            for entry in entries:
+                try:
+                    if (entry.name[:-6] if entry.name.endswith(".flock") else entry.name) in _RETIRED or (
+                            entry.name.endswith(".tmp") and time.time() - entry.stat(follow_symlinks=False).st_mtime > _TMP_KEPT):
+                        os.unlink(entry.path)
+                except OSError:
+                    pass
+    except OSError:
+        pass
+
+
+_BYTECODE_SWEPT = 24 * 3600
+
+
+def _sweep_bytecode() -> None:
+    """Once a day, drop the bytecode the launcher kept for a source folder that is gone: an updated plugin's, a temp
+    copy's."""
+    kept = sys.pycache_prefix or ""
+    # Only the launcher's own folder, which mirrors each source folder's full path. Another prefix is someone else's.
+    if not kept.endswith(os.path.join(".cache", "model-router", "pycache")):
+        return
+    try:
+        if time.time() - os.stat(kept).st_mtime < _BYTECODE_SWEPT:
+            return
+        os.utime(kept)
+    except OSError:
+        return
+    folders = [kept]
+    while folders:
+        folder = folders.pop()
+        try:
+            with os.scandir(folder) as entries:
+                found = list(entries)
+        except OSError:
+            continue
+        if folder != kept and not os.path.isdir(os.sep + os.path.relpath(folder, kept)):
+            for below, _, files in os.walk(folder, topdown=False):
+                try:
+                    for name in files:
+                        if name.endswith(".pyc"):
+                            os.unlink(os.path.join(below, name))
+                    os.rmdir(below)
+                except OSError:
+                    pass
+        # A folder that holds bytecode is a package whose source is still there, so nothing below it is looked at.
+        elif not any(entry.name.endswith(".pyc") for entry in found):
+            folders += [entry.path for entry in found if entry.is_dir(follow_symlinks=False)]
+
+
 def write_atomic(path: Path, text: str) -> None:
     # A unique temp name per process, then an atomic rename: a reader never sees a
     # half-written file.
@@ -120,7 +181,7 @@ def write_atomic(path: Path, text: str) -> None:
     try:
         with _private_file(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL) as fh:
             fh.write(text)
-    except OSError:  # a full disk: nothing else ever sweeps the temp file
+    except OSError:  # a full disk, and the sweep would leave the temp file there for an hour
         tmp.unlink(missing_ok=True)
         raise
     for _ in range(40):

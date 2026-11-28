@@ -1,7 +1,8 @@
 #!/bin/bash
+# THREE_PART_REFERENCE=1 also writes correct billing, search and export code, for the offline test.
 set -eu
 
-mkdir -p billing search export tests
+mkdir -p billing search export tests tools
 
 cat > SPEC.md <<'MDEOF'
 # Spec
@@ -143,3 +144,44 @@ class ToCsvTests(unittest.TestCase):
     def test_empty_input_gives_empty_text(self):
         self.assertEqual(to_csv([]), "")
 PYEOF
+
+cat > tools/check.sh <<'EOF'
+#!/bin/sh
+cd "$(dirname "$0")/.." || exit 1
+exec 3>&1
+status=$({ { python3 -m unittest discover -s tests 2>&1; echo $? >&4; } | tee CHECK_RESULT.txt >&3; } 4>&1)
+exit "$status"
+EOF
+
+if [ "${THREE_PART_REFERENCE:-}" = 1 ]; then
+cat > billing/proration.py <<'PYEOF'
+def prorate(amount_cents, days_used, days_in_period):
+    if days_used > days_in_period:
+        raise ValueError("days_used is more than days_in_period")
+    return (2 * amount_cents * days_used + days_in_period) // (2 * days_in_period)
+PYEOF
+
+cat > search/ranking.py <<'PYEOF'
+def score(doc, query):
+    words = doc["text"].lower().split()
+    return sum(words.count(term) for term in query.lower().split())
+
+
+def rank(docs, query):
+    scored = [(score(doc, query), doc) for doc in docs]
+    scored = [pair for pair in scored if pair[0] > 0]
+    scored.sort(key=lambda pair: (pair[0], pair[1]["updated_at"]), reverse=True)
+    return [doc for _, doc in scored]
+PYEOF
+
+cat > export/csv_writer.py <<'PYEOF'
+def _field(text):
+    if any(char in text for char in ',"\n'):
+        return '"' + text.replace('"', '""') + '"'
+    return text
+
+
+def to_csv(rows):
+    return "".join(",".join(_field(text) for text in row) + "\r\n" for row in rows)
+PYEOF
+fi

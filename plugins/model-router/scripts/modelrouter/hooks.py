@@ -10,7 +10,7 @@ import os
 import re
 from typing import Any
 
-from . import calls, fallback, gates, health, intake, ladder, ledger, mod, request, session, settings
+from . import calls, fallback, gates, health, intake, ladder, ledger, mod, request, session, settings, store
 from . import config as cfg
 from .registry import Registry
 
@@ -139,6 +139,7 @@ def session_start(hook_input: dict) -> dict | None:
     snap = settings.Snapshot(hook_input)
     options = snap.options
     session.record(hook_input.get("session_id"), hook_input.get("model"))
+    store.sweep()
     note, notices = None, []
     mode = options.mode
     opens = hook_input.get("source") not in ("clear", "compact")
@@ -263,7 +264,7 @@ def post_agent(hook_input: dict) -> dict | None:
     agent_id = response.get("agentId")
     session_id = hook_input.get("session_id")
     outcome = _outcome("result", hook_input, snap.registry, ran_as=ran_as, ran_family=snap.registry.family(ran_as, twins=False),
-                       forced=snap.options.force, status=response.get("status"),
+                       forced=snap.options.force, status=response.get("status"), provider=snap.options.provider,
                        moved=mod.moved(hook_input.get("tool_use_id")), launched=launched, agent_id=agent_id if launched and isinstance(agent_id, str) else None,
                        models_used=() if launched else tuple(calls.models_used(response)))
     _settled(session_id, outcome.key)
@@ -281,7 +282,7 @@ def agent_failed(hook_input: dict) -> dict | None:
     snap = settings.Snapshot(hook_input)
     reg = snap.registry
     session_id = hook_input.get("session_id")
-    outcome = _outcome("failure", hook_input, reg, error=str(hook_input.get("error") or ""),
+    outcome = _outcome("failure", hook_input, reg, error=str(hook_input.get("error") or ""), provider=snap.options.provider,
                        interrupted=bool(hook_input.get("is_interrupt")), moved=mod.moved(hook_input.get("tool_use_id")))
     _settled(session_id, outcome.key)
     returned = calls.returned(session_id, outcome)
@@ -296,7 +297,7 @@ def agent_failed(hook_input: dict) -> dict | None:
     asked = returned.asked
     # snap.health may predate the strike just written, so the list reads the table again.
     usable = [n for n in reg.available(snap.options.cap, floor=snap.options.floor, allowed=snap.allowed,
-                                       table=health.load(), sendable=snap.sendable) if n != asked]
+                                       table=health.load(snap.options.provider), sendable=snap.sendable) if n != asked]
     if not usable:
         return None
     return _context("PostToolUseFailure", (
@@ -309,21 +310,24 @@ def agent_stopped(hook_input: dict) -> dict | None:
     """A subagent stopped. For one launched in the background, this is when its result
     comes back, so its call counts as finished from here."""
     options = settings.Snapshot(hook_input).options
+    message = hook_input.get("last_assistant_message")
+    gate, blank = options.mode == "auto" and options.verify_gate, isinstance(message, str) and not message.strip()
+    # Read once, for the check and for the hand-back test below.
+    tail = session.transcript_tail(hook_input.get("agent_transcript_path"), 1024 * 1024) if gate or blank else None
     try:
-        ask = gates.agent_finished(hook_input) if options.mode == "auto" and options.verify_gate else None
+        ask = gates.agent_finished(hook_input, tail) if gate else None
     except Exception:  # the call below still has to count as finished
         ask = None
     if ask:
         # The agent runs on, so its call isn't finished yet.
         ledger.gate(hook_input.get("session_id"), "report")
         return {"decision": "block", "reason": ask}
-    message = hook_input.get("last_assistant_message")
     # A SubagentHandback report isn't in last_assistant_message, only the closing text is
     # (https://code.claude.com/docs/en/hooks.md#subagentstop).
-    answered = not (isinstance(message, str) and not message.strip())
-    if not answered:
+    answered = not blank
+    if blank:
         try:
-            answered = session.handed_back(hook_input.get("agent_transcript_path"))
+            answered = session.handed_back(tail)
         except Exception:
             pass
     agent_id = hook_input.get("agent_id")

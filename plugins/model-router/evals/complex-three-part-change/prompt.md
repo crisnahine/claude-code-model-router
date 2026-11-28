@@ -8,4 +8,4 @@ timeout_seconds: 900
 allowed_tools: [Agent, Read, Glob, Grep, Edit, Write, Bash]
 ---
 
-SPEC.md in this folder lists three changes, one per package: billing, search and export. Make all three, so that every test passes with `python3 -m unittest discover -s tests`. When it passes, reply with one line per package saying what you changed.
+SPEC.md in this folder lists three changes, one per package: billing, search and export. Make all three, so that `sh tools/check.sh` passes; it runs the tests and writes their output to `CHECK_RESULT.txt`. When it passes, reply with one line per package saying what you changed.

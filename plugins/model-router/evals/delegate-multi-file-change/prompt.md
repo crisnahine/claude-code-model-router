@@ -8,4 +8,4 @@ timeout_seconds: 600
 allowed_tools: [Agent, Read, Glob, Grep, Edit, Write, Bash]
 ---
 
-The inventory package in this folder tracks stock, and I need reservations added. `Store.reserve(sku, qty)` should lower what `available(sku)` returns but leave `on_hand` alone. `Store.release(sku, qty)` should undo a reservation. Reserving more than is available should raise a new `InsufficientStock` error, defined in the same file as `Item`. `report.summary` should gain a `reserved` column. Add tests for each piece, and make sure `python3 -m unittest discover -s tests` passes when you are done.
+The inventory package in this folder tracks stock, and I need reservations added. `Store.reserve(sku, qty)` should lower what `available(sku)` returns but leave `on_hand` alone. `Store.release(sku, qty)` should undo a reservation. Reserving more than is available should raise a new `InsufficientStock` error, defined in the same file as `Item`. `report.summary` should gain a `reserved` column. Add tests for each piece, and make sure `sh tools/check.sh` passes when you are done; it runs the tests and an acceptance check, and writes their output to `CHECK_RESULT.txt`.

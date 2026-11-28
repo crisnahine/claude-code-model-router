@@ -138,7 +138,7 @@ class Snapshot:
 
     @cached_property
     def health(self) -> health.Health:
-        return health.load()
+        return health.load(self.options.provider)
 
     @cached_property
     def allowed(self) -> allowlist.Allowlist:

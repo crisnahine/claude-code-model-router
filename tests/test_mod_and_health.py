@@ -27,9 +27,9 @@ class RefusedNewestId(Sandbox):
     def test_a_provider_403_on_the_newest_id_moves_the_next_call_to_the_alias(self):
         self.options(CLAUDE_CODE_USE_BEDROCK="1")
         self.assertEqual(self.spawn_and_fail("toolu_1", BEDROCK_403)["model"], "claude-sonnet-5-5")
-        self.assertFalse(health.load().healthy("claude-sonnet-5-5"))
+        self.assertFalse(health.load("bedrock").healthy("claude-sonnet-5-5"))
         self.assertIsNone(self.spawn_and_fail("toolu_2", BEDROCK_403))  # the alias, as the call named it
-        self.assertTrue(health.load().healthy("sonnet"))  # a 403 never strikes the alias
+        self.assertTrue(health.load("bedrock").healthy("sonnet"))  # a 403 never strikes the alias
 
     def test_a_403_on_an_alias_strikes_nothing(self):
         self.spawn_and_fail("toolu_1", BEDROCK_403)
@@ -82,7 +82,7 @@ class ExactModelKept(Sandbox):
         self.agent("designer", "claude-sonnet-5-5")
         denied = {"policy": {"deniedModels": ["claude-sonnet-5-5"]}}
         self.assertEqual(self.spawn("designer", "s2", settings=denied)["model"], "sonnet")
-        health.failed("claude-sonnet-5-5", "API Error: 404 not_found_error", newest=True)
+        health.failed("claude-sonnet-5-5", "API Error: 404 not_found_error", newest=True, provider="bedrock")
         self.assertEqual(self.spawn("designer")["model"], "sonnet")
         self.assertEqual(self.pre("designer", "design the store")["updatedInput"]["model"], "sonnet")
 

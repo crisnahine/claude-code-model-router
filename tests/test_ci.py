@@ -132,6 +132,13 @@ class Workflows(unittest.TestCase):
         self.assertEqual(matrix[0], floor)
         self.assertIn("latest", matrix)
 
+    def test_the_live_probe_runs_on_all_three_systems(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = ci[ci.index("\n  probe:"):ci.index("\n  eval:")]
+        self.assertIn("os: [ubuntu-latest, macos-latest, windows-latest]", job)
+        self.assertIn("run: python tools/live_probe.py", job)
+        self.assertNotIn("secrets.", job)  # it plays the model itself, so it needs no key
+
     def test_the_version_job_runs_the_version_check(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertIn('python3 tools/plugin_version.py "origin/$BASE"', ci)

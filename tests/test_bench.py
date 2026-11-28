@@ -1185,6 +1185,7 @@ class Prices(unittest.TestCase):
         for opus_4 in ("claude-opus-4-0", "claude-opus-4-20250514"):  # Opus 4 lists at the same price as 4.1
             self.assertEqual(run.price(opus_4), run.price("claude-opus-4-1"), opus_4)
         self.assertEqual(run.price("claude-haiku-4-5-20251001")["input"], 1)
+        self.assertEqual(run.price("claude-sonnet-4-20250514"), run.price("claude-sonnet-4-5"))  # the first of its family
         self.assertEqual(run.price("claude-opus-5-5[1m]")["input"], 4)
         self.assertIsNone(run.price("claude-opus-5-6"))  # a new version is never priced as its neighbour
 

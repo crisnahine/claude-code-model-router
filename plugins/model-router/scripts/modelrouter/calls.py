@@ -75,6 +75,7 @@ class Outcome:
     interrupted: bool = False
     answered: bool = True
     moved: bool = False  # a mod later in the chain moved the spawn to another family (mod.moved)
+    provider: str | None = None  # the session's provider, which the model health record is kept by
 
 
 @dataclass(frozen=True)
@@ -203,7 +204,7 @@ def returned(session_id: str | None, outcome: Outcome) -> Returned:
     try:
         if not outcome.moved and (not guessed or outcome.ran_family == asked):
             health.ran(asked, ran_as, outcome.ran_family, outcome.forced, swapped=swapped,
-                       untouched=route.was if route and route.path == "mod" else None)
+                       untouched=route.was if route and route.path == "mod" else None, provider=outcome.provider)
     except OSError:
         pass
     ledger.result(session_id, outcome.agent, asked, ran_as, outcome.status, models_used=list(outcome.models_used) or None)
@@ -249,7 +250,7 @@ def _failed(session_id: str | None, outcome: Outcome, route: Route | None, asked
     if sent and sent.lower() != asked and health.is_refusal(outcome.error):
         # The path sent a full ID in place of the alias and the provider refused it: the ID is routed around,
         # and the alias runs until it is tried again.
-        health.failed(sent, outcome.error, newest=True)
+        health.failed(sent, outcome.error, newest=True, provider=outcome.provider)
         ledger.model_error(session_id, outcome.agent, sent)
         return Returned(asked, route, ID_FAILED)
     if not health.is_model_error(outcome.error):
@@ -258,7 +259,7 @@ def _failed(session_id: str | None, outcome: Outcome, route: Route | None, asked
         # The caller or the agent chose this exact model, so its failure says nothing of the family.
         ledger.model_error(session_id, outcome.agent, route.version)
         return Returned(asked, route)
-    fails = health.failed(asked, outcome.error)
+    fails = health.failed(asked, outcome.error, provider=outcome.provider)
     ledger.model_error(session_id, outcome.agent, asked)
     return Returned(asked, route, ROUTED_AROUND if fails >= 2 else MODEL_FAILED)
 
