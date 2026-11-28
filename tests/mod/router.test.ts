@@ -490,6 +490,7 @@ test('a spawn a later mod moved to another family is marked for the result, and 
   await mod.spawn(spawnEvent({ tool_use_id: 'tu6' })) // no trace at all
   await mod.spawn(spawnEvent({ tool_use_id: 'tu7', workflow: { runId: 'w1' } }), traced(spawnEvent({ model: 'opus' })))
   await mod.spawn(spawnEvent({ tool_use_id: '../x' }), traced(spawnEvent({ model: 'opus' })))
+  await mod.spawn(spawnEvent({ tool_use_id: undefined }), traced(spawnEvent({ model: 'opus' })))
   const kept = load() // the runtime left the call's own sonnet
   await kept.spawn(spawnEvent({ tool_use_id: 'tu8', model: 'sonnet' }), traced(spawnEvent({ model: 'fable' })))
   // A call that names no model and that the runtime leaves alone: the engine's entry holds what it was handed, which

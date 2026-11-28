@@ -989,6 +989,15 @@ class Registry(Sandbox):
         self.assertEqual((reg.family("best"), reg.family("top")), ("opus", None))
         self.assertEqual(reg.problems, ("aliases.top names no model, dropped",))
 
+    def test_started_in_the_home_folder_the_users_own_file_is_not_read_again_as_the_projects(self):
+        home = Path(self.tmp.name) / "me"
+        (home / ".claude").mkdir(parents=True)
+        (home / ".claude" / "model-router.json").write_text(json.dumps({"agents": {"scout": {"level": "complex"}}}))
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": "", "CLAUDE_PROJECT_DIR": str(home)}), \
+                mock.patch.object(Path, "home", return_value=home):
+            reg = cfg.load()
+        self.assertEqual((reg.held, reg.rules["scout"].level), ((), Level.complex))
+
     def test_a_rule_a_project_file_cannot_apply_is_held_back_and_listed(self):
         self.override({"agents": {"quiet": {"route": False, "level": "complex"}}, "models": {"opus-x": {"strength": 9}}})
         reg = cfg.load()
@@ -4216,14 +4225,16 @@ class SubagentChecks(Sandbox):
             os.utime(path, (at, at))
 
     def agent_stops(self, agent: str, agent_type: str, *calls: tuple, report: str = "Wrote the page.", **extra) -> dict:
-        """An agent whose tool calls ran a minute apart, then stopped. Each call is (tool, command), with the
-        minute and second its result came back when the transcript has one."""
+        """An agent whose tool calls ran a minute apart, then stopped. Each call is (tool, command), or (tool, input)
+        for a shell call with more than a command, with the minute and second its result came back when the
+        transcript has one."""
         path = Path(self.tmp.name) / f"agent-{agent}.jsonl"
         rows = []
         for minute, (tool, command, *ended) in enumerate(calls):
             rows.append({"timestamp": f"2099-01-01T00:{minute:02d}:00Z", "message": {"content": [
                 {"type": "tool_use", "id": f"call{minute}", "name": tool,
-                 "input": {"command": command} if command else {"file_path": "docs/PAGE.md"}}]}})
+                 "input": command if isinstance(command, dict) else {"command": command} if command
+                 else {"file_path": "docs/PAGE.md"}}]}})
             rows += [{"timestamp": f"2099-01-01T00:{at}Z", "message": {"content": [
                 {"type": "tool_result", "tool_use_id": f"call{minute}", "content": "ok"}]}} for at in ended]
         path.write_text("".join(json.dumps(row) + "\n" for row in rows))
@@ -4444,6 +4455,9 @@ class SubagentChecks(Sandbox):
     def test_only_a_file_changed_while_the_agents_shell_ran_is_its_edit(self):
         for name, files, call in (
                 ("changed before the agent started", {"docs/PAGE.md": "2098-12-31T23:00:00Z"}, ("Bash", "ls docs")),
+                ("changed after the agent's command ended", {"docs/PAGE.md": self.DURING}, ("Bash", "ls docs", "00:10")),
+                ("changed after a check in the background returned", {"docs/PAGE.md": self.DURING},
+                 ("Bash", {"command": "python3 -m pytest -q", "run_in_background": True}, "00:01")),
                 ("the agent ran no shell command", {"docs/PAGE.md": self.DURING}, ("Read", "")),
                 ("a dependency folder", {"node_modules/left/index.js": self.DURING}, ("Bash", "npm ci")),
                 ("a cache folder", {"src/__pycache__/a.pyc": self.DURING}, ("Bash", "python3 run.py")),
@@ -4453,6 +4467,18 @@ class SubagentChecks(Sandbox):
                 store.drop_entry("edits", "s1")
                 self.changed(files)
                 self.assertIsNone(hooks.stop(self.agent_stops("a3", self.WRITER, call)))
+
+    def test_a_command_left_running_in_the_background_can_change_a_file_after_its_result(self):
+        self.changed({"docs/PAGE.md": self.DURING})
+        build = ("Bash", {"command": "python3 tools/build.py", "run_in_background": True}, "00:01")
+        self.assertIn("an agent changed project files", hooks.stop(self.agent_stops("a3", self.WRITER, build))["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("`docs/PAGE.md` during the 1st", self.asked["reason"])
+
+    def test_a_file_tools_write_while_an_agents_command_ran_is_not_that_agents_edit(self):
+        self.changed({"src/pages.py": self.DURING})
+        hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "tool_input": {"file_path": str(self.project / "src/pages.py")}})
+        self.agent_stops("a3", "Explore", ("Bash", "git log --oneline | head"))
+        self.assertIs(store.load_entry("edits", "s1").get("by_agent"), False)
 
     def test_a_check_since_the_file_changed_covers_it_whichever_agent_ran_it(self):
         # A reader that stops first sees the writer's page on disk. The writer's own check, run after the page
@@ -4483,11 +4509,12 @@ class SubagentChecks(Sandbox):
                 self.assertIsNone(hooks.stop(self.agent_stops("a3", self.WRITER, check)))
 
     def test_a_file_that_changed_after_the_check_ended_is_still_an_edit(self):
-        for name, calls in (("after the check's result", (("Bash", "python3 -m pytest -q", "00:10"),)),
-                            ("while a later command ran", (("Bash", "python3 -m pytest -q"), ("Bash", "python3 gen.py")))):
+        for name, check in (("the check's result is in the transcript", ("Bash", "python3 -m pytest -q", "00:10")),
+                            ("the check has no result", ("Bash", "python3 -m pytest -q"))):
             with self.subTest(name):
                 store.drop_entry("edits", "s1")
-                self.changed({"docs/PAGE.md": "2099-01-01T00:01:30Z" if len(calls) > 1 else self.DURING})
+                self.changed({"docs/PAGE.md": "2099-01-01T00:01:30Z"})
+                calls = (check, ("Bash", "python3 gen.py"))
                 self.assertIn("an agent changed project files", json.dumps(hooks.stop(self.agent_stops("a3", self.WRITER, *calls))))
 
     def test_a_check_does_not_cover_what_another_agent_wrote_after_the_edit_it_checked(self):

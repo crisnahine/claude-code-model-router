@@ -455,7 +455,9 @@ def load(hook_input: dict | None = None) -> Registry:
     found = [f / ".claude" / OVERRIDE_FILE for f in project_folders(start)]
     project_file = next((p for p in found if _is_file(p)), found[0])
     paths = (store.claude_home() / OVERRIDE_FILE, project_file)
-    user, project = (store.load_dict(path) for path in paths)
+    # Started in the home folder, the project's file is the user's own, and read twice it lists their rules as held back.
+    user, project = (store.load_dict(path) if n == 0 or os.path.realpath(path) != os.path.realpath(paths[0]) else {}
+                     for n, path in enumerate(paths))
     newer = tuple(path for path, file in zip(paths, (user, project)) if _newer(file))
     return replace(build(base_config(), user, project), newer=newer)
 

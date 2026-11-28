@@ -155,7 +155,7 @@ _TAIL = 1024 * 1024
 class _Shell(NamedTuple):
     """What an agent's shell did, read from its transcript and from the disk."""
     tail: str | None
-    ran: dict  # when each shell call started and ended, by call
+    ran: dict  # when each shell call started and ended, by call. One left in the background runs until now.
     checks: list  # the calls that ran a check
     heredoc: float  # when a heredoc the transcript shows last wrote a project file
     changed: list  # (time, path, size) of each project file changed since the agent started
@@ -169,29 +169,41 @@ def _shell(hook_input: dict) -> _Shell:
         whole = os.path.getsize(os.path.expanduser(str(transcript or ""))) <= _TAIL
     except OSError:
         whole = False
-    heredoc, calls, checks = 0.0, {}, []
+    heredoc, calls, checks, background = 0.0, {}, [], set()
     for stamp, block in _stamped(tail, '"command"'):
-        command = (block.get("input") or {}).get("command") if isinstance(block.get("input"), dict) else None
+        given = block.get("input") if isinstance(block.get("input"), dict) else {}
+        command = given.get("command")
         if not isinstance(command, str) or not command.strip():
             continue
         call = block["id"] if isinstance(block.get("id"), str) else f"#{len(calls)}"
         calls[call] = stamp
         if isinstance(block.get("id"), str) and _project_check(hook_input, command):
             checks.append(call)
+        elif given.get("run_in_background") is True:
+            background.add(call)
         if _heredoc_writes(hook_input, command):
             heredoc = max(heredoc, stamp)
-    started = _started(transcript)
-    return _Shell(tail, dict(zip(calls, _ran_until(tail, calls))), checks, heredoc,
-                  _changed_on_disk(hook_input, started) if calls and started else [], whole)
+    started, now = _started(transcript), store.now()
+    ran = {call: (start, now if call in background else end) for call, (start, end) in zip(calls, _ran_until(tail, calls))}
+    return _Shell(tail, ran, checks, heredoc, _changed_on_disk(hook_input, started) if calls and started else [], whole)
+
+
+def _by_shell(entry: dict, shell: _Shell) -> list:
+    """The changed files that changed while one of the agent's shell calls ran and that no file tool wrote. A change
+    at any other time is someone else's: the person's editor, the main conversation, another agent."""
+    by_tool, ran = _by_tool(entry), list(shell.ran.values())
+    return [(at, path, size) for at, path, size in shell.changed
+            if any(start <= at <= end for start, end in ran)
+            and not any(abs(wrote - at) < 0.01 and was == size for wrote, was in by_tool)]
 
 
 def _wrote_unchecked(hook_input: dict, shell: _Shell) -> float:
     """When an agent's shell last changed a project file that no check has run on since, else 0. No Edit or Write
     ran, so this is the only record: a heredoc the command shows (`cat > notes.md <<EOF`), or a file a script
     wrote, which only the disk shows. A file that changed while a check command ran is that check's own output."""
-    checked = store.stamp(store.load_entry("edits", hook_input.get("session_id")).get("verified_at"))
-    checking = [shell.ran[call] for call in shell.checks]
-    wrote = max([shell.heredoc, *(at for at, _, _ in shell.changed
+    entry = store.load_entry("edits", hook_input.get("session_id"))
+    checked, checking = store.stamp(entry.get("verified_at")), [shell.ran[call] for call in shell.checks]
+    wrote = max([shell.heredoc, *(at for at, _, _ in _by_shell(entry, shell)
                                   if at > checked and not any(start <= at <= end for start, end in checking))])
     return 0.0 if not wrote or _check_started_in(hook_input, shell.tail or "", wrote + _SAME_MESSAGE_SLACK) else wrote
 
@@ -220,12 +232,9 @@ def _unnamed(hook_input: dict, shell: _Shell) -> str | None:
     entry = store.load_entry("edits", session_id)
     if hook_input.get("stop_hook_active") or not isinstance(agent, str) or agent in _asked(entry):
         return None
-    by_tool, ran = _by_tool(entry), list(shell.ran.values())
     # Each file with the numbers of the shell calls that were running when it changed.
-    changed = {path: [n for n, (start, end) in enumerate(ran, 1) if start <= at <= end]
-               for at, path, size in shell.changed
-               if any(start <= at <= end for start, end in ran)
-               and not any(abs(wrote - at) < 0.01 and was == size for wrote, was in by_tool)}
+    changed = {path: [n for n, (start, end) in enumerate(shell.ran.values(), 1) if start <= at <= end]
+               for at, path, _ in _by_shell(entry, shell)}
     try:
         root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or cfg.project_dir(hook_input)).resolve()
         names = {os.path.relpath(path, root).replace(os.sep, "/"): changed[path] for path in sorted(changed)}

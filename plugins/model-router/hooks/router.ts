@@ -608,10 +608,12 @@ export const register: Register = (on, options) => {
       const spawned = await next(model ? { ...e, model } : e)
       if (mine && spawned.agentId) remember(agentEffort, spawned.agentId, mine)
       if (spawned.agentId && e.workflow && e.subagentType) remember(agentType, spawned.agentId, e.subagentType)
-      if (spawned.agentId && !e.workflow && PLAIN_ID.test(e.tool_use_id)) remember(agentCall, spawned.agentId, e.tool_use_id)
+      // A call with no id would test as the text "undefined", which is a plain id.
+      const call = typeof e.tool_use_id === 'string' && !e.workflow && PLAIN_ID.test(e.tool_use_id) ? e.tool_use_id : undefined
+      if (spawned.agentId && call) remember(agentCall, spawned.agentId, call)
       // A run on the model another mod moved it to is no substitution for the one this mod sent.
-      if (!e.workflow && PLAIN_ID.test(e.tool_use_id) && movedOn(next.trace, model || e.model)) {
-        await mark($, `${e.tool_use_id}.moved`)
+      if (call && movedOn(next.trace, model || e.model)) {
+        await mark($, `${call}.moved`)
       }
       refresh($, opts, live)
       return spawned
