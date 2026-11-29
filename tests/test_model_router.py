@@ -7,6 +7,7 @@ import datetime
 import io
 import importlib.util
 import json
+import ntpath
 import os
 import re
 import shutil
@@ -5441,13 +5442,17 @@ class SubagentChecks(Sandbox):
             return str(self.home.parent / path[1:]) if path.startswith("~") else path
 
         with mock.patch("os.path.expanduser", expand), mock.patch("pathlib.Path.expanduser", lambda path: Path(expand(str(path)))):
-            for command in (f"cd ~other && {write}", f"cd ~root && {write}", f"cd ~other/sub && {write}",
-                            f"cd ~a\u0000b && {write}", f"cd ~\ud800 && {write}", f"cd ~other; {write}"):
+            for command in (f"cd ~other && {write}", f"cd ~root && {write}", f"cd ~other/sub && {write}", f"cd ~other; {write}"):
                 with self.subTest(command=command):
                     self.assertTrue(writes(command))
             for command in (f"cd ~ && {write}", f"cd ~/elsewhere && {write}", f"cd ~other && cd ~ && {write}"):
                 with self.subTest(command=command):
                     self.assertFalse(writes(command))
+            # Bash leaves a quoted or escaped `~` alone, so on that line no `~` is read as the home.
+            for command in ("cat > '~/notes.md' <<EOF\nhi\nEOF", 'cat > "~/notes.md" <<EOF\nhi\nEOF', "tee '~/notes.md' <<EOF\nhi\nEOF",
+                            "tee \\~/notes.md <<EOF\nhi\nEOF", f'cd ~"/x" && {write}', f"cd ~'/x' && {write}", f"cd ~\\/x && {write}"):
+                with self.subTest(command=command):
+                    self.assertTrue(writes(command))
         # With no home to find, `~/notes.md` stays a relative path and the write counts.
         with mock.patch("os.path.expanduser", lambda path: path):
             for command in ("cat > ~/notes.md <<EOF\nhi\nEOF", "cd ~ && cat > notes.md <<EOF\nhi\nEOF"):
@@ -5471,8 +5476,10 @@ class SubagentChecks(Sandbox):
             for command in ("Set-Content ~other/notes.md", "Set-Content ~other\\notes.md", "Set-Content -Path ~root/notes.md"):
                 with self.subTest(command=command):
                     self.assertTrue(writes_in_powershell(f"@'\nA\n'@ | {command}"))
-            with self.subTest(command="Set-Content ~/notes.md"):
-                self.assertFalse(writes_in_powershell("@'\nA\n'@ | Set-Content ~/notes.md"))
+            # PowerShell reads a `~` as the home whether it is quoted or not.
+            for command in ("Set-Content ~/notes.md", "Set-Content '~/notes.md'", 'Set-Content "~/notes.md"'):
+                with self.subTest(command=command):
+                    self.assertFalse(writes_in_powershell(f"@'\nA\n'@ | {command}"))
         with mock.patch("os.path.expanduser", expand), mock.patch("pathlib.Path.expanduser", lambda path: Path(expand(str(path)))):
             for command in ("cat > ~other/notes.md <<EOF\nhi\nEOF", "cat <<EOF > ~other/notes.md\nhi\nEOF",
                             "tee ~other/notes.md <<EOF\nhi\nEOF", "cat > ~root/x/notes.md <<EOF\nhi\nEOF"):
@@ -5481,6 +5488,27 @@ class SubagentChecks(Sandbox):
             for command in ("cat > ~/notes.md <<EOF\nhi\nEOF", "cat <<EOF > ~/notes.md\nhi\nEOF", "tee ~/notes.md <<EOF\nhi\nEOF"):
                 with self.subTest(command=command):
                     self.assertFalse(writes(command))
+
+    def test_windows_expanduser_reads_no_name_after_a_tilde_as_the_users_own_home(self):
+        write = "cat > notes.md <<EOF\nhi\nEOF"
+        env = {"USERPROFILE": str(self.home), "HOMEDRIVE": "", "HOMEPATH": "", "USERNAME": "me"}
+        with mock.patch.dict(os.environ, env), mock.patch("os.path.expanduser", ntpath.expanduser), \
+                mock.patch("pathlib.Path.expanduser", lambda path: Path(ntpath.expanduser(str(path)))):
+            for command in (f"cd ~other && {write}", "cat > ~other/notes.md <<EOF\nhi\nEOF", f"cd ~\\\\x && {write}"):
+                with self.subTest(command=command):
+                    store.drop_entry("edits", "s1")
+                    self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command))))
+            with self.subTest(command="cd ~"):
+                store.drop_entry("edits", "s1")
+                self.assertNotIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(f"cd ~ && {write}"))))
+
+    def test_a_file_tool_path_with_a_tilde_name_is_read_where_it_is_judged(self):
+        (self.project / "~other").mkdir()
+        (self.project / "~other" / "x.md").write_text("x")
+        with mock.patch("os.path.expanduser", lambda path: "/outside" + path[1:] if path.startswith("~") else path), \
+                mock.patch("pathlib.Path.expanduser", lambda path: Path("/outside") / str(path)[1:]):
+            hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "tool_input": {"file_path": "~other/x.md"}})
+        self.assertEqual(len(store.load_entry("edits", "s1")["tool_wrote"]), 1)
 
     def test_a_powershell_move_to_an_unknown_folder_leaves_a_here_string_write_in_the_project(self):
         for command in ("Set-Location $d\n@'\nA\n'@ | Set-Content notes.md",

@@ -100,7 +100,7 @@ def note_edit(hook_input: dict) -> None:
         return
     by_agent = bool(hook_input.get("agent_id"))
     try:
-        written = (cfg.project_dir(hook_input) / Path(path).expanduser()).stat()
+        written = (cfg.project_dir(hook_input) / _own_home(path)).stat()
         wrote = [[round(written.st_mtime, 3), written.st_size]]
     except (OSError, RuntimeError, ValueError):
         wrote = []
@@ -573,8 +573,8 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
                 base = _moved_to(statement, base, pushed)
         elif _HEREDOC.search(line):
             # A `cd` on this line moves a relative target, unless the line holds a subshell or a quoted `~`, or the folder is unknown.
-            here = ""
-            for words in [] if re.search(r"[()`]", _bare(line)) or re.search(r"""["'\\]~""", line) else _parts(line):
+            here, quoted_tilde = "", re.search(r"""["'\\]~|~["'\\]""", line)
+            for words in [] if re.search(r"[()`]", _bare(line)) or quoted_tilde else _parts(line):
                 if words[0] == "cd":
                     target = words[1] if len(words) > 1 else "$"
                     try:
@@ -583,6 +583,8 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
                         here = ""
             files = [next(filter(None, found)) for found in _REDIRECT.findall(line)]
             files += [word for words in _parts(line) if words[0] == "tee" for word in words[1:] if not word.startswith("-")]
+            if quoted_tilde and any(path.startswith("~") for path in files):  # bash leaves that `~` alone, so it can't be read as the home
+                return True
             targets = [os.path.join(here, _native(path)) for path in files]
         else:
             continue
