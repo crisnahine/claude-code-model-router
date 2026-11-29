@@ -162,7 +162,8 @@ def python_floor(runs: int) -> dict:
     samples = []
     for _ in range(runs + 1):
         started = time.perf_counter()
-        subprocess.run(["sh", "-c", FLOOR], check=True, timeout=60)
+        # With a timeout and no pipe, subprocess polls with a growing sleep, which adds up to 20 ms to a reading.
+        subprocess.run(["sh", "-c", FLOOR], check=True, timeout=60, capture_output=True)
         samples.append((time.perf_counter() - started) * 1000)
     return summary(samples[1:], command="launcher with no router code (floor)", phase="warm")
 
