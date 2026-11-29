@@ -140,6 +140,8 @@ def _in_project(hook_input: dict, path: str) -> bool:
     """Under the hook's cwd or the session's starting project root, since cwd can move into
     a subfolder. Hook input doesn't list --add-dir directories, so files there count only
     while cwd is inside one."""
+    if "\0" in path:  # Python 3.13 on Windows resolves it no further, so it can't be compared with the project
+        return True
     cwd = cfg.project_dir(hook_input)
     roots = [cwd, *([Path(os.environ["CLAUDE_PROJECT_DIR"])] if os.environ.get("CLAUDE_PROJECT_DIR") else [])]
     try:

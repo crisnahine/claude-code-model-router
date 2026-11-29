@@ -5502,6 +5502,27 @@ class SubagentChecks(Sandbox):
                 store.drop_entry("edits", "s1")
                 self.assertNotIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(f"cd ~ && {write}"))))
 
+    def test_a_path_with_a_nul_is_a_project_write_even_when_resolve_leaves_it_unresolved(self):
+        write = "cat > notes.md <<EOF\nhi\nEOF"
+        # The project reached through a path that is not its resolved form, as a Windows 8.3 short name is.
+        unresolved = self.project.parent / "elsewhere" / ".." / self.project.name
+        real_resolve = Path.resolve
+
+        def resolve(path, strict=False):  # Python 3.13 on Windows returns a path with a NUL as it is
+            return path if "\x00" in str(path) else real_resolve(path, strict)
+
+        def writes(command: str) -> bool:
+            store.drop_entry("edits", "s1")
+            return "model-router:reviewer" in json.dumps(hooks.stop(self.shell_agent_stops(command)))
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(unresolved)}), mock.patch.object(Path, "resolve", resolve):
+            for command in (f"cd ~a\x00b && {write}", "cat > a\x00b/notes.md <<EOF\nhi\nEOF", f"cd a\x00b && {write}"):
+                with self.subTest(command=command):
+                    self.assertTrue(writes(command))
+            for command in (f"cd /tmp && {write}", "cat > /tmp/notes.md <<EOF\nhi\nEOF"):
+                with self.subTest(command=command):
+                    self.assertFalse(writes(command))
+            self.assertTrue(writes(write))
+
     def test_a_file_tool_path_with_a_tilde_name_is_read_where_it_is_judged(self):
         (self.project / "~other").mkdir()
         (self.project / "~other" / "x.md").write_text("x")
