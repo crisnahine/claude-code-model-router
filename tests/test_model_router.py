@@ -4337,14 +4337,30 @@ class SubagentChecks(Sandbox):
         own = (f"cd /tmp && python3 -I {outside}/verify.py {project}", f"python3 {outside}/check.py",
                "sh ../beside/run_checks.sh", f"python3 {outside}/test_page.py && echo ok",
                f"cd {outside} && python3 -I verify.py .", "sh ./../beside/check.sh", f'python3 "{outside}/verify.py"',
-               f"bash -c 'python3 {outside}/check.py'", 'python3 "$SCRATCH/verify.py"', "python3 ~/verify.py")
+               f"bash -c 'python3 {outside}/check.py'", 'python3 "$SCRATCH/verify.py"', "python3 ~/verify.py",
+               f"cd {outside} && python3 verify.py 'a (b)'", f'cd {outside} && python3 verify.py "a (b)"',
+               f"cd {outside} && python3 verify.py # (note)", f"cd {outside} && python3 verify.py \"$(date)\"",
+               # A `(` or a backtick anywhere, in quotes, a comment or a heredoc body too, may hide a real subshell or a command's
+               # output, so after a `cd` a script named by a relative path can't be placed.
+               "cd web && python3 verify.py 'a (b)'", "cd web && sh scripts/test.sh 'a (b)'", 'cd "`mktemp -d`" && python3 verify.py',
+               "bash -c '(cd sub && true); sh ../beside/check.sh'", "sh -c '(cd sub && true); sh ../beside/check.sh'",
+               "eval '(cd sub && true); sh ../beside/check.sh'", "cat > a.md <<'EOF'\ndon't\nEOF\n(cd sub && make); sh ../beside/check.sh",
+               "((cd sub; true); true); sh ../beside/check.sh",
+               f"(cd {outside} && python3 verify.py)", "(cd tools && python3 verify.py)", "cd tools && python3 verify.py $(date)",
+               "cd tools && python3 verify.py `date`", "(cd /tmp && ls); sh scripts/test.sh")
         kept = (f"python3 {project}/tools/check.py", "python3 tools/verify.py", "sh ./run_checks.sh",
                 f"python3 {outside}/verify.py && python3 -m pytest -q", f"python3 -m pytest {outside}/test_page.py",
                 # A path through a variable or a command this hook can't read, or one that is no path, stays a check.
                 'sh "${CLAUDE_PROJECT_DIR}/scripts/test.sh"', 'sh "$ROOT"/check.sh', "sh `pwd`/check.sh", "python3 /tmp/\x00/verify.py", "python3 /" + "a/" * 600 + "verify.py",
                 "cd packages/app && sh ../../scripts/test.sh", f"cd {outside} && cd {project} && sh run_checks.sh",
                 "cd -P packages && sh ../scripts/test.sh", 'cd "$D" && sh run_checks.sh', "sh ~\x00x/test.sh",
-                '"${\ud800}/test.sh"', "(cd /tmp && ls); sh scripts/test.sh",
+                '"${\ud800}/test.sh"',
+                # A tool named in a subshell with a `cd` is still a check, and a script with no `cd` in the command stays where it was.
+                "(cd web && npm test)", "(cd web && pytest -q)", 'python3 verify.py "(x)"', "python3 verify.py 'a (b)'",
+                "python3 verify.py $(date)", "python3 verify.py `date`", f"cd {project} && python3 verify.py",
+                "python3 verify.py # (note)", f"python3 {project}/tools/verify.py && (cd {outside} && ls)",
+                # An absolute path is read as it is, with a `cd` the hook can't follow before it or not.
+                f"(cd {outside} && python3 {project}/tools/verify.py)",
                 # A path inside a container is not a path on this machine.
                 "docker compose exec web sh /app/bin/test.sh", "docker exec app python /app/tests/test_page.py")
         with mock.patch.dict(os.environ, {"SCRATCH": outside}):
@@ -4390,8 +4406,21 @@ class SubagentChecks(Sandbox):
         outside = (Path(self.tmp.name).resolve() / "beside").as_posix()
         own = tuple(f"{move} {outside}; python verify.py" for move in (
             "Set-Location", "set-location", "SL", "chdir", "Push-Location", "Set-Location -Path", "Set-Location -LiteralPath"))
+        # The path may follow the parameter after a colon, as the here-string reader has it. A group after a move leaves the folder unknown.
+        own += tuple(f"{move}:{outside}; python verify.py" for move in ("Set-Location -Path", "Set-Location -LiteralPath", "sl -path",
+                                                                       "Push-Location -Path", "cd -LiteralPath"))
+        own += (f"Set-Location {outside}; python verify.py (Get-Date)", f"Set-Location -Path:{outside}; python verify.py (Get-Date)",
+                f"Set-Location {outside}; python verify.py '(x)'", f"Set-Location {outside}; python verify.py # (x)",
+                "Set-Location tools; python verify.py (Get-Date)", "Set-Location tools; python verify.py $(Get-Date)")
         for n, command in enumerate(own):
             self.assertIn("model-router:reviewer", json.dumps(self.powershell_stops_after(n, command)), command)
+        project = self.project.resolve().as_posix()
+        kept = ("python verify.py (Get-Date)", "python verify.py '(x)'", f"Set-Location -Path:{project}; python verify.py",
+                f"Set-Location -LiteralPath:{project}; python verify.py", "Set-Location -Path:tools; python verify.py",
+                f"Set-Location -Path:{outside}; Set-Location -Path:{project}; python verify.py", "Set-Location -Path:tools; pytest -q",
+                f"Set-Location {outside}; (Get-Date); python {project}/tools/verify.py")
+        for n, command in enumerate(kept, 100):
+            self.assertIsNone(self.powershell_stops_after(n, command), command)
         # Bash has no such command, so the script stays where the session is, in the project.
         for n, command in enumerate(own[:2], len(own)):
             self.assertIsNone(self.powershell_stops_after(n, command, "Bash"), command)
@@ -4890,7 +4919,22 @@ class SubagentChecks(Sandbox):
                 ("b38", "PowerShell", "start notepad", True),
                 ("b39", "PowerShell", "start -FilePath python -ArgumentList x", True),
                 ("b40", "PowerShell", "start python -Wait", False),
-                ("b41", "PowerShell", "$procs = @(Start-Process python -PassThru); $procs[0].WaitForExit()", False)):
+                ("b41", "PowerShell", "$procs = @(Start-Process python -PassThru); $procs[0].WaitForExit()", False),
+                # A job ends with a command that names the end, not with a word of another command.
+                ("b42", "PowerShell", "Start-Job { python tools/serve.py }; Write-Host Wait-Job", True),
+                ("b43", "PowerShell", "Start-Job { python tools/serve.py }; Write-Output Stop-Job", True),
+                ("b44", "PowerShell", "Start-Job { python tools/serve.py }; Get-Help Wait-Job", True),
+                ("b45", "PowerShell", "Start-Job { python tools/serve.py }; echo wjb spjb", True),
+                ("b46", "PowerShell", "Start-Job { python tools/serve.py }; Get-Item Stop-Job.txt", True),
+                ("b47", "PowerShell", "Start-Job { python tools/serve.py }; Wait-Job", False),
+                ("b48", "PowerShell", "Start-Job { python tools/serve.py }; Stop-Job", False),
+                ("b49", "PowerShell", "Start-Job { python tools/serve.py }\nWait-Job", False),
+                ("b50", "PowerShell", "Start-Job { python tools/serve.py } | Wait-Job | Receive-Job", False),
+                ("b51", "PowerShell", "Start-Job { python tools/serve.py }; Get-Job | ForEach-Object { Stop-Job $_ }", False),
+                ("b52", "PowerShell", "$j = Start-Job { python tools/serve.py }; $null = Wait-Job $j", False),
+                ("b53", "PowerShell", "Start-Job { python tools/serve.py }; if ($?) { Wait-Job }", False),
+                ("b54", "PowerShell", "Start-Job { python tools/serve.py }; Stop-Process -Name python", False),
+                ("b55", "PowerShell", "Start-Job { python tools/serve.py }; Write-Host (Get-Date); Wait-Job", False)):
             self.changed(late)
             self.agent_stops(agent, self.WRITER, (tool, command, "00:01"))
             self.assertEqual("docs/PAGE.md" in (self.told or ""), left, command)
@@ -4940,6 +4984,38 @@ class SubagentChecks(Sandbox):
         self.agent_stops("c1", self.WRITER, ("Bash", "echo '${'" + " #x" * 120000, "00:01"))
         self.assertLess(time.monotonic() - started, 5)
         self.assertNotIn("docs/PAGE.md", self.told or "")
+
+    def test_a_long_run_of_receive_job_after_a_job_is_read_in_linear_time(self):
+        self.changed({"docs/PAGE.md": "2099-01-01T00:30:00Z"})
+        started = time.monotonic()
+        self.agent_stops("c1", self.WRITER, ("PowerShell", "Start-Job;" + "x=receive-job" * 7700, "00:01"))
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertIn("docs/PAGE.md", self.told or "")
+
+    def test_a_long_run_of_invoke_command_is_read_in_linear_time(self):
+        for n, (command, left) in enumerate((("x=icm " * 16600, False), ("Start-Job;" + "x=icm -asjob " * 7690, True),
+                                             ("x=icm `" * 14200, False))):
+            self.changed({"docs/PAGE.md": "2099-01-01T00:30:00Z"})
+            started = time.monotonic()
+            self.agent_stops(f"c{n}", self.WRITER, ("PowerShell", command, "00:01"))
+            self.assertLess(time.monotonic() - started, 5, command[:20])
+            self.assertEqual("docs/PAGE.md" in (self.told or ""), left, command[:20])
+
+    def test_a_long_run_of_start_process_is_read_in_linear_time(self):
+        self.changed({"docs/PAGE.md": "2099-01-01T00:30:00Z"})
+        started = time.monotonic()
+        self.agent_stops("c1", self.WRITER, ("PowerShell", "x=saps a " * 11100, "00:01"))
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertIn("docs/PAGE.md", self.told or "")
+
+    def test_a_far_wait_is_no_wait_but_a_far_asjob_still_starts_a_job(self):
+        far = " " * 400
+        for n, (command, left) in enumerate((
+                (f"Start-Process python{far}-Wait", True), (f"Start-Process python{far[:200]}-Wait", False),
+                (f"Invoke-Command {{ a }}{far * 50}-AsJob", True), (f"icm {{ a }}{far * 50}-AsJob; Wait-Job", False))):
+            self.changed({"docs/PAGE.md": "2099-01-01T00:30:00Z"})
+            self.agent_stops(f"c{n}", self.WRITER, ("PowerShell", command, "00:01"))
+            self.assertEqual("docs/PAGE.md" in (self.told or ""), left, command[:30])
 
     def test_a_row_with_a_line_separator_in_it_is_not_cut_in_two(self):
         # Claude Code leaves U+2028 and U+0085 raw inside a JSON string, and str.splitlines() splits on both.
@@ -5150,7 +5226,30 @@ class SubagentChecks(Sandbox):
                                       ("quotes inside a quoted substitution", 'echo "$(echo "Docs & tests")"', False),
                                       ("a server it kills itself", "python3 -m http.server & sleep 1; curl -s localhost:8000; kill %1", False),
                                       ("a server it kills by its id", "python3 tools/serve.py & PID=$!; sleep 1; kill $PID", False),
-                                      ("jobs it waits for", "make docs & make site & wait", False)):
+                                      ("jobs it waits for", "make docs & make site & wait", False),
+                                      # `wait` and `kill` end a job as a command, not as a word of another command or a longer name.
+                                      ("a word echoed", "python3 tools/serve.py & echo wait", True),
+                                      ("a file named kill", "python3 tools/serve.py & ls kill.txt", True),
+                                      ("a subcommand starting with kill", "python3 tools/serve.py & git kill-all", True),
+                                      ("a word searched for", "python3 tools/serve.py & grep wait log", True),
+                                      ("a tool that starts with wait", "python3 tools/serve.py & wait-on http://localhost:8000", True),
+                                      ("a script named kill", "python3 tools/serve.py & ./kill.sh", True),
+                                      ("a quoted word", "python3 tools/serve.py & echo 'wait'", True),
+                                      ("a wait for a kill", "python3 tools/serve.py & echo kill %1", True),
+                                      ("a wait inside a substitution's text", "python3 tools/serve.py & echo $(date) wait", True),
+                                      ("a wait after the job", "python3 tools/serve.py & sleep 1\nwait", False),
+                                      ("a wait after an and", "python3 tools/serve.py & true && wait", False),
+                                      ("a wait after a pipe", "python3 tools/serve.py & ls | wait", False),
+                                      ("a wait in a group", "python3 tools/serve.py & { wait; }", False),
+                                      ("a wait after then", "python3 tools/serve.py & if true; then wait; fi", False),
+                                      ("a kill after do", "python3 tools/serve.py & for i in 1 2; do kill %1; done", False),
+                                      ("an echo after then", "python3 tools/serve.py & if true; then echo wait; fi", True),
+                                      ("a wait with a job id", "python3 tools/serve.py & wait %1", False),
+                                      ("a kill by a job id", "python3 tools/serve.py & kill %1", False),
+                                      ("a kill with a signal", "python3 tools/serve.py & kill -9 $!", False),
+                                      ("a pkill", "python3 tools/serve.py & pkill -f serve.py", False),
+                                      ("a kill after a wait of its own word", "python3 tools/serve.py & echo wait; kill %1", False),
+                                      ("one job of two killed after an echo of the word", "python3 tools/serve.py & python3 tools/watch.py & echo kill; kill %1", True)):
             with self.subTest(name):
                 store.drop_entry("edits", "s1")
                 self.changed({"docs/PAGE.md": self.DURING})
@@ -5292,14 +5391,30 @@ class SubagentChecks(Sandbox):
         # Edit and Write never ran, so without this the agent's page would end the turn unseen.
         for command in ("mkdir -p docs && cat > docs/SETTINGS.md <<'EOF'\nA = 1 (no env)\nEOF",
                         "cat <<EOF >> \"notes for ops.md\"\nline\nEOF",
-                        "ls\n(cd docs; cat > page.md <<EOF)\nline\nEOF"):
+                        "ls\n(cd docs; cat > page.md <<EOF)\nline\nEOF",
+                        # A file descriptor or a clobber mark in front of the redirect is still a write to the file.
+                        "cat 1> notes.md <<EOF\nhi\nEOF", "cat 1>> notes.md <<EOF\nhi\nEOF", "cat 1>notes.md <<EOF\nhi\nEOF",
+                        "cat &> notes.md <<EOF\nhi\nEOF", "cat &>> notes.md <<EOF\nhi\nEOF", "cat &>notes.md <<EOF\nhi\nEOF",
+                        "cat >| notes.md <<EOF\nhi\nEOF", "cat >|notes.md <<EOF\nhi\nEOF", "cat <<EOF 1> notes.md\nhi\nEOF",
+                        "cat <<EOF &> notes.md\nhi\nEOF", "cat <<EOF >| notes.md\nhi\nEOF", 'cat 1> "notes for ops.md" <<EOF\nhi\nEOF',
+                        "ls&> notes.md <<EOF\nhi\nEOF",
+                        # `>&file` sends both streams to the file; with a space before a digit it is a file named for the digit.
+                        "cat >& notes.md <<EOF\nhi\nEOF", "cat >&notes.md <<EOF\nhi\nEOF", "cat <<EOF >& notes.md\nhi\nEOF",
+                        "cat >& 2 <<EOF\nhi\nEOF"):
             with self.subTest(command=command):
                 store.drop_entry("edits", "s1")
                 self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command))))
 
     def test_a_heredoc_that_writes_no_project_file_is_not_an_edit(self):
         for command in ("cat > /tmp/probe.py <<'EOF'\nprint(1 > 0)\nEOF", "cd /tmp && cat > probe.py <<'EOF'\nx\nEOF",
-                        "python3 - <<'PY' 2>/dev/null\nopen('a').read()\nPY", "sort <<EOF >&2\nb\nEOF", "echo hi > notes.md"):
+                        "python3 - <<'PY' 2>/dev/null\nopen('a').read()\nPY", "sort <<EOF >&2\nb\nEOF", "echo hi > notes.md",
+                        "cat > /tmp/notes.md <<EOF\nhi\nEOF", "cat 1> /tmp/notes.md <<EOF\nhi\nEOF", "cat 1>> /tmp/notes.md <<EOF\nhi\nEOF",
+                        "cat &> /tmp/notes.md <<EOF\nhi\nEOF", "cat &>> /tmp/notes.md <<EOF\nhi\nEOF", "cat >| /tmp/notes.md <<EOF\nhi\nEOF",
+                        # Only the output stream is a write: standard error, a copied stream and the text between are not.
+                        "cat 2> notes.md <<EOF\nhi\nEOF", "cat 1>&2 <<EOF\nhi\nEOF", "cat 2>&1 <<EOF\nhi\nEOF", "cat >&2 <<EOF\nhi\nEOF",
+                        "cat <<EOF\na 1> notes.md\nEOF", "cat <<EOF\na &> notes.md\nEOF", "cat <<EOF\na >| notes.md\nEOF",
+                        "cat 1> /dev/null <<EOF\nhi\nEOF", "cat >& /tmp/notes.md <<EOF\nhi\nEOF", "cat >&2 <<EOF\nhi\nEOF",
+                        "cat 1>&2 <<EOF\nhi\nEOF", "cat >&- <<EOF\nhi\nEOF", "cat 2>&- <<EOF\nhi\nEOF", "cat 2>&1 <<EOF\nhi\nEOF"):
             with self.subTest(command=command):
                 store.drop_entry("edits", "s1")
                 self.assertIsNone(hooks.stop(self.shell_agent_stops(command)))
@@ -5323,6 +5438,15 @@ class SubagentChecks(Sandbox):
                         "$c = @(\n'a'\n)\n@'\nA\n'@ | Set-Content notes.md",
                         # Only the writer's own statement can hide its path.
                         "@'\nA = 1\n'@ | Set-Content notes.md; if ($?) { echo ok }",
+                        # A statement with a group or a backtick can't be read, so its file may be one in the project.
+                        "@'\nA = 1\n'@ | Set-Content -Path notes.md -Encoding ([System.Text.Encoding]::UTF8)",
+                        "@'\nA = 1\n'@ | Set-Content -Path ./notes.md `\n -Encoding utf8", "@'\nA = 1\n'@ | Set-Content notes.md -Value (Get-Date)",
+                        "@'\nA = 1\n'@ | Set-Content notes.md # (x)", "@'\nA = 1\n'@ | Set-Content -Encoding utf8 -Path notes.md",
+                        "@'\nA = 1\n'@ | Out-File -FilePath notes.md -Width (1 + 2)", "@'\nA = 1\n'@ | Add-Content ($p) -Value x",
+                        "@'\nA = 1\n'@ | Tee-Object -FilePath notes.md -Variable (Get-Date)", "@'\nA = 1\n'@ | tee -FilePath notes.md `\n -Append",
+                        "$c = @'\nA = 1\n'@\n$c | Set-Content -Path (Join-Path $env:TEMP 'x.md')",
+                        "$c = @'\nA = 1\n'@\nSet-Content (Join-Path $d 'x') $c", "$c = @'\nA = 1\n'@\n$c | Set-Content -Path `\nnotes.md",
+                        "Set-Location /tmp\n@'\nA = 1\n'@ | Set-Content -Path notes.md -Encoding ([System.Text.Encoding]::UTF8)",
                         # A parameter written with its value after a colon, and the switches that take no value.
                         "@'\nA = 1\n'@ | Set-Content -Path:notes.md", "@'\nA = 1\n'@ | Set-Content -LiteralPath:notes.md",
                         "@'\nA = 1\n'@ | Out-File -FilePath:'docs/a b.md'", "@'\nA = 1\n'@ | Set-Content -AsByteStream notes.md",
@@ -5345,10 +5469,12 @@ class SubagentChecks(Sandbox):
         for tool, command in (("PowerShell", "@'\nA = 1\n'@ | Set-Content /tmp/probe.md"),
                               ("PowerShell", "@'\nA = 1\n'@ | Set-Content $path"),
                               ("PowerShell", "@'\nA = 1\n'@ | Set-Content -Encoding utf8 /tmp/probe.md"),
-                              # A path a command builds, or one cut off by a backtick, could be anywhere.
-                              ("PowerShell", "$c = @'\nA = 1\n'@\n$c | Set-Content -Path (Join-Path $env:TEMP 'x.md')"),
-                              ("PowerShell", "$c = @'\nA = 1\n'@\nSet-Content (Join-Path $d 'x') $c"),
-                              ("PowerShell", "$c = @'\nA = 1\n'@\n$c | Set-Content -Path `\nnotes.md"),
+                              # A statement that holds no group or backtick is read, so a file outside the project stays one.
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content -Path /tmp/notes.md"),
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content -Path /tmp/notes.md -Encoding utf8"),
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content -Path:/tmp/notes.md; Get-Date"),
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content /tmp/notes.md\nWrite-Host (Get-Date)"),
+                              ("PowerShell", "@'\nA = 1\n'@ | python -c 'import sys'; Write-Host (Get-Date)"),
                               # A quote that ends in an at sign opens no here-string.
                               ("PowerShell", "$sep = '@'\nSet-Content notes.md -Value $sep"),
                               ("PowerShell", 'echo "bob@"\nSet-Content notes.md -Value x'),

@@ -233,26 +233,45 @@ _DETACHED = re.compile(r"(?<![&>|<\\])&(?=\s|\)|$)")
 # So is a `Start-Job` or a `Start-Process` with no `-Wait`, as a statement or as what a variable is set to.
 _DETACHED_POWERSHELL = re.compile(r"[^\s;|({=&><][ \t]*&(?=\s|\)|$)"
                                   r"|(?:^|[;|({&=])[ \t]*(?:start-job|sajb|start-threadjob"
-                                  # `-AsJob` runs the command as a job, unless it is switched off.
-                                  r"|(?:invoke-command|icm)(?=(?:[^;|&\n`]|`[ \t]*\n|`)*\s-asjob\b(?!:[ \t]*\$false))"
+                                  # Only an `Invoke-Command` with `-AsJob` is a job; `_without_idle_invoke_command` blanks the rest.
+                                  r"|invoke-command|icm"
                                   # A bare `start` with no command after it is a hashtable key or a switch label.
                                   r"|(?:start-process|saps|start(?=[ \t]+[^\s={]))"
-                                  r"(?!(?:[^;|&\n`]|`[ \t]*\n|`)*\s-wait\b(?!:[ \t]*\$false)))(?![\w-])",
+                                  # A `-Wait` more than 300 away reads as no wait: a job too many, never one too few.
+                                  r"(?!(?:[^;|&\n`]|`[ \t]*\n|`){0,300}\s-wait\b(?!:[ \t]*\$false)))(?![\w-])",
                                   re.IGNORECASE | re.MULTILINE)
+# A statement runs to a `;`, `|`, `&` or line break, and a backtick before a line break joins the next line.
+_ASJOB = re.compile(r"\s-asjob\b(?!:[ \t]*\$false)", re.IGNORECASE)
+_STATEMENT_RUN = re.compile(r"(?:[^;|&\n`]|`[ \t]*\n|`)+")
+_INVOKE_COMMAND = re.compile(r"((?:^|[;|({&=])[ \t]*)(invoke-command|icm)(?![\w-])", re.IGNORECASE | re.MULTILINE)
 # A command that ends a job it started: `kill %1`, `kill $PID`, `wait $PID`. A `wait` alone ends them all.
-_REAPS = re.compile(r"(?<![\w./-])(wait|p?kill)\b[ \t]*([^;&|)\n]*)")
+_REAPS = re.compile(r"(?<![^;&|({\n])[ \t]*(?:(?:then|do|else)[ \t]+)?(wait|p?kill)(?![\w.-])[ \t]*([^;&|)\n]*)")
 # `$p.WaitForExit()` waits for the process `$p` holds; with a timeout it may return with the process still running.
-_REAPS_POWERSHELL = re.compile(r"(?:(?<![\w./-])|(?<=[\w)\]])\.(?=waitforexit\(\s*\)))"
+_REAPS_POWERSHELL = re.compile(r"(?:(?<![^;&|({=\n])[ \t]*|(?<=[\w)\]])\.(?=waitforexit\(\s*\)))"
                                r"(wait-job|wjb|(?:stop|wait)-process|spps|stop-job|spjb|p?kill|waitforexit"
-                               r"|(?:receive-job|rcjb)(?=[^;&|)\n]*\s-wait\b))"
+                               r"|(?:receive-job|rcjb)(?=[^;&|)\n]{0,300}\s-wait\b))"
                                r"(?![\w-])[ \t]*([^;&|)\n]*)", re.IGNORECASE)
+
+
+def _without_idle_invoke_command(text: str) -> str:
+    """The text with each `Invoke-Command` that has no `-AsJob` after it in its statement blanked to `x`s. Done
+    once per statement: a lookahead from every command name to the statement's end is quadratic."""
+    asjobs = [found.start() for found in _ASJOB.finditer(text)]
+    ends = [found.end() for found in _STATEMENT_RUN.finditer(text)]
+
+    def blank(found: re.Match) -> str:
+        after = bisect.bisect_left(asjobs, found.end(2))
+        started = after < len(asjobs) and asjobs[after] <= ends[bisect.bisect_left(ends, found.end(2))]
+        return found.group() if started else found.group(1) + "x" * len(found.group(2))
+    return _INVOKE_COMMAND.sub(blank, text)
 
 
 def _detaches(command: str, powershell: bool = False) -> bool:
     """Whether the command leaves something running behind it: an `&` outside quotes, arithmetic and text fed to
     a program, for a job the command doesn't end itself."""
     bare = _bare(_without_here_strings(command) if powershell else _without_heredocs(command), powershell)
-    jobs = list((_DETACHED_POWERSHELL if powershell else _DETACHED).finditer(bare))
+    jobs = list(_DETACHED_POWERSHELL.finditer(_without_idle_invoke_command(bare)) if powershell
+                else _DETACHED.finditer(bare))
     reaps = _REAPS_POWERSHELL if powershell else _REAPS
     if not jobs or any(name.lower() in ("wait", "wait-job", "wjb") and not rest.strip()
                        for name, rest in reaps.findall(bare, jobs[-1].end())):
@@ -446,8 +465,7 @@ def _shown(path: str, root: Path) -> str:
 def _unnamed(hook_input: dict, shell: _Shell) -> str | None:
     """Keeps a note for the main conversation, once for each agent: the project files that changed while the
     agent's shell commands ran and that no file tool wrote. The main conversation reads the report, not the disk,
-    and a report that names a file can still say it is untouched, so the note comes from the disk and the agent is
-    not sent back to write its report again."""
+    and a report that names a file can still say it is untouched, so the note comes from the disk, not from the report."""
     session_id, agent = hook_input.get("session_id"), hook_input.get("agent_id")
     entry = store.load_entry("edits", session_id)
     if not isinstance(agent, str) or agent in _asked(entry):
@@ -484,8 +502,8 @@ def _nth(n: int) -> str:
     return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
 
-# A redirect into a file: `> notes.md`, `>> "docs/a b.md"`. Not `2>`, `>&2` or `<<`.
-_REDIRECT = re.compile(r"""(?<![<>&\d])>>?[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s'"<>|&;()]+))""")
+# A redirect into a file: `> notes.md`, `>> "docs/a b.md"`, `1>`, `&>`, `>|`. Not `2>`, `>&2` or `<<`.
+_REDIRECT = re.compile(r"""(?:(?<![<>&\d])|(?<![\w<>&])1|(?<![<>&])&)>>?(?:\||&(?![\d-]))?[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s'"<>|&;()]+))""")
 # A PowerShell here-string opens on a line ending in `@'` or `@"` and closes on a line starting with `'@` or `"@`.
 _HERE_STRING_OPEN = re.compile(r"""(?:^|[ \t=(,])@(['"])[ \t]*$""")
 # `tee` is Tee-Object's alias, so it counts only as the first word of a statement.
@@ -522,7 +540,8 @@ def _without_here_strings(command: str) -> str:
 def _here_string_targets(line: str) -> list[str]:
     """The files a line writes: `$text | Set-Content notes.md`, `Out-File -Append -FilePath notes.md`, `> notes.md`."""
     targets = [next(filter(None, found.groups())) for found in _QUOTED_OR_REDIRECT.finditer(line) if any(found.groups())]
-    if (found := _POWERSHELL_WRITER.search(line)) and not re.search(r"[(`]", _STATEMENT.match(found.group(1)).group()):
+    found = _POWERSHELL_WRITER.search(line)
+    if found and not re.search(r"[(`]", _STATEMENT.match(found.group(1)).group()):
         words = iter(next(iter(_parts(found.group(1))), []))
         for word in words:
             flag, _, value = word.partition(":")  # `-Path:notes.md`
@@ -535,7 +554,15 @@ def _here_string_targets(line: str) -> list[str]:
             if word:
                 targets.append(word)
             break
+    elif found:  # a group or a backtick hides the path; a NUL counts as a path in the project
+        targets.append("\0")
     return targets
+
+
+def _move_target(words: list[str]) -> str | None:
+    """The folder a PowerShell move names: its first word that is no flag, or the value of `-Path:` or `-LiteralPath:`."""
+    return next((word.partition(":")[2] if word.startswith("-") else word for word in words[1:]
+                 if not word.startswith("-") or word.lower().startswith(("-path:", "-literalpath:"))), None)
 
 
 def _moved_to(line: str, base: str | None, pushed: list) -> str | None:
@@ -548,8 +575,7 @@ def _moved_to(line: str, base: str | None, pushed: list) -> str | None:
         elif name in _POWERSHELL_MOVES:
             if name in ("push-location", "pushd"):
                 pushed.append(base)
-            target = next((word.partition(":")[2] if word.startswith("-") else word for word in words[1:]
-                           if not word.startswith("-") or word.lower().startswith(("-path:", "-literalpath:"))), None)
+            target = _move_target(words)
             if re.search(r"[$`]", target or ""):  # a variable or a command's output may be the project
                 base = None
             elif target or name not in ("push-location", "pushd"):  # a push with no path stays where it is
@@ -815,8 +841,8 @@ def _read_since(tail: str | None, since: float) -> bool:
 def is_check(command: str, rewrite=None) -> bool:
     """Does a part of this shell command, split as the shell splits it, run a check tool past any wrappers
     (`sudo`, `npx`, `uv run`, `docker exec`)? A tool named anywhere else, as in `pip install pytest`, a quoted
-    message or a heredoc's lines, is only a mention. `rewrite` changes the split words first, here and in a
-    command a shell's `-c` holds."""
+    message or a heredoc's lines, is only a mention, unless it follows a `--`. `rewrite` changes the split words
+    first, here and in a command a shell's `-c` holds."""
     try:
         parts = _parts(_without_heredocs(command))
         return any(_runs_check(words, _find(words, 0, 0, _known), rewrite) for words in (rewrite(parts) if rewrite else parts))
@@ -1155,7 +1181,9 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
         return is_check(command)
     if re.search(r"[)`]/", command):  # a path that starts with a command's output can't be read here
         return is_check(command)
-    subshell = "(" in command  # a `cd` inside one doesn't move what follows it
+    # A `cd` inside a group or a command's output doesn't move what follows it. A quote, a comment or a heredoc body can
+    # hide the real `(`, so any one anywhere turns the following off.
+    subshell = bool(re.search(r"[()]" if powershell else r"[()`]", command))
 
     def real(path: str, base: str | None) -> str | None:
         """Where a word of the command points, or None when this hook can't tell."""
@@ -1165,8 +1193,10 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
             path = _native(os.path.expandvars(os.path.expanduser(path)))
         except ValueError:  # a NUL or a lone surrogate
             return None
-        if len(path) > _PATH_LIMIT or re.search(r"[$\0]", path) or not (base or os.path.isabs(path)):
+        if len(path) > _PATH_LIMIT or re.search(r"[$\0]", path):
             return None
+        if not (base or os.path.isabs(path)):
+            return None if base is None else ""  # "": a move was left unfollowed, so a relative path is somewhere else
         return _real(os.path.join(base or "", path))
 
     def without_own(parts: list[list[str]]) -> list[list[str]]:
@@ -1179,8 +1209,10 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
                 else "true" for word in words])
             moves = _POWERSHELL_MOVES if powershell else _MOVES
             name = words[0].lower() if powershell else words[0]
-            if name in moves and not subshell:  # a relative path after it starts there
-                target = next((word for word in words[1:] if not word.startswith("-")), None)
+            if name in moves and subshell:
+                base = ""
+            elif name in moves:  # a relative path after it starts there
+                target = _move_target(words) if powershell else next((word for word in words[1:] if not word.startswith("-")), None)
                 if target or not (powershell and name in ("push-location", "pushd")):  # a push with no path stays put
                     base = real(target, base) if target else None
         return kept
