@@ -24,9 +24,10 @@ python3 tools/plugin_version.py origin/main
 python3 tools/docs_assets.py --check
 python3 bench/analyze.py "bench/results/*.jsonl" --out docs/BENCHMARKS.md --check
 python3 tools/live_probe.py
+python3 tools/live_check.py --scripted
 ```
 
-CI runs all of them, the version check on pull requests only. The unit tests include the docs and benchmarks-page checks. The last one runs one session against a local endpoint that plays the model, so it needs `claude` on `PATH` and spends nothing. [docs/TESTING.md](docs/TESTING.md) says what each checks.
+CI runs all of them, the version check on pull requests only. The unit tests include the docs and benchmarks-page checks. The last two each run one session against a local endpoint that plays the model, so they need `claude` on `PATH` and spend nothing. [docs/TESTING.md](docs/TESTING.md) says what each checks.
 
 - A change to routing also runs the paid live evals: `claude plugin eval plugins/model-router --trust-plugin --scaffold --allow-tools Write Edit Bash`. Run them by hand before a release. CI's `eval` job runs the cases tagged `routing` when started by hand and once a week, and only where the repository has an `ANTHROPIC_API_KEY` secret. The delegation cases run by hand only.
 - The unit tests check each eval case offline (`RoutingEvals`): the session note pairs the model and effort its `expected_outcome` names, a call naming them runs on them, a grader checks each, and each grader that reads an answer or the order of runs fails a known wrong one. A change to the note's table updates the cases and their graders in the same commit.

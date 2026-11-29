@@ -172,6 +172,36 @@ class Workflows(unittest.TestCase):
         self.assertIn("run: python tools/live_probe.py", job)
         self.assertNotIn("secrets.", job)  # it plays the model itself, so it needs no key
 
+    def test_the_probe_job_runs_the_live_check_scripted(self):
+        # The live check's own code runs on all three systems before a live run spends anything.
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = ci[ci.index("\n  probe:"):ci.index("\n  eval:")]
+        self.assertLess(job.index("run: python tools/live_probe.py"), job.index("run: python tools/live_check.py --scripted"))
+
+    def test_the_live_job_runs_only_when_dispatched_with_live_and_approved(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        trigger = ci[ci.index("  workflow_dispatch:"):ci.index("  schedule:")]
+        self.assertIn("live:", trigger)
+        self.assertIn("type: boolean", trigger)
+        self.assertIn("default: false", trigger)
+        job = ci[ci.index("\n  live:"):]
+        self.assertIn("if: github.event_name == 'workflow_dispatch' && inputs.live\n", job)
+        self.assertIn("needs: probe\n", job)
+        self.assertIn("runs-on: windows-latest\n", job)
+        self.assertIn("environment: model-eval\n", job)  # its reviewer approves each run
+        self.assertIn("run: python tools/live_check.py --shell powershell", job)
+        self.assertIn("run: python tools/live_check.py --shell bash", job)
+        self.assertNotIn("upload-artifact", job)
+
+    def test_only_the_live_checks_get_the_subscription_token(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        start = ci.index("\n  live:")
+        self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", ci[:start])
+        steps = ci[start:].split("\n      - ")
+        given = [step for step in steps if "CLAUDE_CODE_OAUTH_TOKEN" in step]
+        self.assertEqual(len(given), 2)
+        self.assertTrue(all("run: python tools/live_check.py --shell" in step for step in given))
+
     def test_the_weekly_run_probes_the_newest_claude_code(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         install = "claude-code@${{ github.event_name == 'schedule' && 'latest' || '2.1.332' }}"
