@@ -9,7 +9,6 @@ What isn't done yet.
 ## Next
 
 - Add benchmark tasks that the cheapest model fails. In the judged rounds every subagent forced onto Haiku solved 98 of 100 runs, so [BENCHMARKS.md](BENCHMARKS.md) shows what the plugin costs and not yet what its stronger levels and its redo step are worth.
-- Run a live session on Windows. CI runs the unit and mod tests there.
 
 ## Later
 
