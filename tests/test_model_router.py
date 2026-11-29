@@ -4809,6 +4809,18 @@ class SubagentChecks(Sandbox):
             self.assertEqual(gates._junction(types.SimpleNamespace(stat=lambda follow_symlinks, info=info: info)), junction, hex(tag))
         self.assertFalse(gates._junction(types.SimpleNamespace(stat=lambda follow_symlinks: os.stat(self.project))))
 
+    @unittest.skipUnless(os.name == "nt", "only Windows has junctions")
+    def test_the_scan_stays_out_of_a_real_junction_to_its_parent(self):
+        self.changed({"docs/API.md": self.DURING})
+        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(self.project / "loop"), str(self.project)],
+                              capture_output=True, encoding="utf-8", errors="replace")
+        self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+        with os.scandir(self.project) as entries:
+            self.assertEqual({entry.name: gates._junction(entry) for entry in entries}, {"docs": False, "loop": True})
+        self.agent_stops("a3", self.WRITER, self.HELPER)
+        self.assertIn("docs/API.md", self.told)
+        self.assertNotIn("loop/", self.told)
+
     def test_no_gitignore_line_makes_the_scan_run_long(self):
         deep = "/".join(["a" * 3] * 12)  # with the 120 below, under the 260 characters a Windows path may be
         self.changed({f"{deep}/{'a' * 120}": self.DURING})
