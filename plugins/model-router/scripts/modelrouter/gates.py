@@ -539,7 +539,7 @@ def _without_here_strings(command: str) -> str:
 
 def _here_string_targets(line: str) -> list[str]:
     """The files a line writes: `$text | Set-Content notes.md`, `Out-File -Append -FilePath notes.md`, `> notes.md`."""
-    targets = [next(filter(None, found.groups())) for found in _QUOTED_OR_REDIRECT.finditer(line) if any(found.groups())]
+    targets = [next(filter(None, found.groups())) for found in _QUOTED_OR_REDIRECT.finditer(line) if any(found.groups())] if ">" in line else []
     found = _POWERSHELL_WRITER.search(line)
     if found and not re.search(r"[(`]", _STATEMENT.match(found.group(1)).group()):
         words = iter(next(iter(_parts(found.group(1))), []))
@@ -583,34 +583,42 @@ def _moved_to(line: str, base: str | None, pushed: list) -> str | None:
     return base
 
 
+# A word that is `cd` or `tee` once its quotes and escapes are gone.
+_CD_OR_TEE = re.compile(r"""c["'\\]*d|t["'\\]*e["'\\]*e""")
+
+
 def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False) -> bool:
     """Does this shell command write a project file through a heredoc, as `cat > notes.md <<EOF` does, or, in
     PowerShell, from a here-string?"""
     if not isinstance(command, str) or not powershell and "<<" not in command:
         return False
-    lines = command.splitlines() if powershell else _without_heredocs(command).split("\n")
+    # A lone `<<` has no heredoc before it to hide its line.
+    lines = command.splitlines() if powershell else (_without_heredocs(command) if command.count("<<") > 1 else command).split("\n")
     readable = _outside_here_strings(lines) if powershell else set()
+    moves = powershell and _MOVE_NAME.search(command.translate(_UNQUOTE).lower())  # no move word, no move to track
     base, pushed = None, []
     for n, line in enumerate(lines):
         if n in readable:
             if n and n - 1 not in readable:  # a closing `"@` would pair with a quote after it
                 line = line.lstrip()[2:]
             targets = []
-            for statement in _STATEMENT.findall(line):  # a move counts only for what comes after it
+            for statement in filter(None, _STATEMENT.findall(line)):  # a move counts only for what comes after it
                 targets += [os.path.join(_native(base), path) if base else path for path in _here_string_targets(statement)]
-                base = _moved_to(statement, base, pushed)
+                base = _moved_to(statement, base, pushed) if moves else base
         elif _HEREDOC.search(line):
             # A `cd` on this line moves a relative target, unless the line holds a subshell or a quoted `~`, or the folder is unknown.
-            here, quoted_tilde = "", re.search(r"""["'\\]~|~["'\\]""", line)
-            for words in [] if re.search(r"[()`]", _bare(line)) or quoted_tilde else _parts(line):
+            here, quoted_tilde = "", "~" in line and re.search(r"""["'\\]~|~["'\\]""", line)
+            parts = _parts(line) if _CD_OR_TEE.search(line) else []
+            subshell = parts and (quoted_tilde or re.search(r"[()`]", line) and re.search(r"[()`]", _bare(line)))
+            for words in [] if subshell else parts:
                 if words[0] == "cd":
                     target = words[1] if len(words) > 1 else "$"
                     try:
                         here = "" if re.search(r"[$`]|^-", target) else os.path.join(here, _native(_own_home(target)))
                     except ValueError:  # a NUL or a lone surrogate in the home folder's path
                         here = ""
-            files = [next(filter(None, found)) for found in _REDIRECT.findall(line)]
-            files += [word for words in _parts(line) if words[0] == "tee" for word in words[1:] if not word.startswith("-")]
+            files = [next(filter(None, found)) for found in _REDIRECT.findall(line)] if ">" in line else []
+            files += [word for words in parts if words[0] == "tee" for word in words[1:] if not word.startswith("-")]
             if quoted_tilde and any(path.startswith("~") for path in files):  # bash leaves that `~` alone, so it can't be read as the home
                 return True
             targets = [os.path.join(here, _native(path)) for path in files]
@@ -919,8 +927,8 @@ def _without_heredocs(command: str) -> str:
                 continue
         kept.append(line)
         opened = _heredocs(line, open_)
-        if not any(_base(words[j]) in _SHELLS for words in _parts(line)
-                   for j in [_unwrap(words, _find(words, 0, 0, _known))] if j < len(words)):
+        if opened and not any(_base(words[j]) in _SHELLS for words in _parts(line)
+                              for j in [_unwrap(words, _find(words, 0, 0, _known))] if j < len(words)):
             waiting = opened
     return "\n".join(kept)
 
@@ -1160,6 +1168,9 @@ def _real(path: str) -> str | None:
 _POWERSHELL_ENV = re.compile(r"\$(?:env:(\w+)|\{env:(\w+)\})", re.IGNORECASE)
 _MOVES = {"cd", "pushd"}
 _POWERSHELL_MOVES = _MOVES | {"set-location", "sl", "chdir", "push-location"}
+# A command with none of these names, quotes and escapes dropped, has no move for `_moved_to` to read.
+_MOVE_NAME = re.compile("|".join(map(re.escape, sorted((*_POWERSHELL_MOVES, "pop-location", "popd")))))
+_UNQUOTE = str.maketrans("", "", "'\"\\")
 
 
 def _powershell_env(match: re.Match) -> str:
