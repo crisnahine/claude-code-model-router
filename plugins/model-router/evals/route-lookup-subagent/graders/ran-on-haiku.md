@@ -1,5 +1,5 @@
 ---
 type: regex
 target: trace
-pattern: 'resolvedModel\W{1,6}claude-haiku-'
+pattern: '"resolvedModel": ?"claude-haiku-'
 ---

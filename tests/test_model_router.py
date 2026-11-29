@@ -1546,6 +1546,14 @@ class RoutingEvals(Sandbox):
     CI instead of waiting for a paid eval run: the session note pairs that model with that effort for some
     kind of work, and a call naming both runs on them in a session on the case's own model."""
 
+    def ran_on(family, other):
+        # A model named only in quoted tool output or in prose is not a run on it; only the trace key is.
+        quoted = json.dumps({"type": "user", "tool_use_result": {"stdout": '{"resolvedModel":"claude-%s-5-5"}' % family}}) + "\n"
+        prose = json.dumps({"type": "assistant", "message": {"content": "resolvedModel: claude-%s-5-5" % family}}) + "\n"
+        spaced = json.dumps({"type": "user", "tool_use_result": {"resolvedModel": "claude-%s-5-5" % family}}) + "\n"
+        return ([{"trace": trace(f"claude-{other}-5-5")}, {"trace": quoted}, {"trace": prose}],
+                [{"trace": trace(f"claude-{family}-5-5")}, {"trace": spaced}])
+
     # Runs each grader must fail, then runs it must pass; the right answers are from live runs.
     RUNS = {
         ("route-review-subagent", "found-the-bypass"): (
@@ -1577,6 +1585,12 @@ class RoutingEvals(Sandbox):
             [{"files": {"shop/money.py": "return cents * rate_bps // 10000"}}],
             [{"files": {"shop/money.py": "magnitude = (abs(product) + 5000) // 10000"}},
              {"files": {"shop/money.py": "if 2 * rem >= 10000:"}}, {"files": {"shop/money.py": "if rem * 2 >= 10000:"}}]),
+        ("route-agent-unnamed", "ran-on-sonnet"): ran_on("sonnet", "haiku"),
+        ("route-judgment-memo", "ran-on-sonnet"): ran_on("sonnet", "haiku"),
+        ("route-review-subagent", "ran-on-sonnet"): ran_on("sonnet", "haiku"),
+        ("route-lookup-subagent", "ran-on-haiku"): ran_on("haiku", "sonnet"),
+        ("route-written-document", "ran-on-haiku"): ran_on("haiku", "sonnet"),
+        ("route-redo-escalates", "redo-ran-above-haiku"): ran_on("sonnet", "haiku"),
     }
 
     def test_each_tightened_grader_fails_a_wrong_answer_and_passes_a_right_one(self):
