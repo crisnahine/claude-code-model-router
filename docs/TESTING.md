@@ -4,7 +4,7 @@
 
 # Testing
 
-Every change passes these gates before merging. CI (`.github/workflows/ci.yml`) runs them on each pull request and push to `main`. The version check runs on pull requests only. The live evals run by hand, and CI's `eval` job runs the cases tagged `routing` weekly and when started by hand, paid by the repository's `ANTHROPIC_API_KEY` secret. With no such secret the job says so in a notice and runs no case.
+Every change passes these gates before merging. CI (`.github/workflows/ci.yml`) runs them on each pull request and push to `main`. The version check runs on pull requests only. The live evals are paid, so they run by hand before each release that changes routing or delegation, and their results are below. CI's `eval` job is a switch: with an `ANTHROPIC_API_KEY` secret in the repository it runs the cases tagged `routing` weekly and when started by hand, and with none it says so in a notice and runs no case.
 
 | Gate | Command | What it checks |
 | :- | :- | :- |
@@ -15,7 +15,7 @@ Every change passes these gates before merging. CI (`.github/workflows/ci.yml`) 
 | Version | `python3 tools/plugin_version.py origin/main` | A plugin change sets a new version. |
 | Docs | `python3 tools/docs_assets.py --check` | Every file the script writes is current. |
 | Benchmarks page | `python3 bench/analyze.py "bench/results/*.jsonl" --out docs/BENCHMARKS.md --check` | `docs/BENCHMARKS.md` matches `bench/results/`. |
-| Live probe | `python3 tools/live_probe.py` | One headless session with the plugin loaded, against a local endpoint that plays the model: the launcher, the mod and the hooks on the real binary, on Linux, macOS and Windows with Claude Code 2.1.332. No model is called. |
+| Live probe | `python3 tools/live_probe.py` | One headless session with the plugin loaded, against a local endpoint that plays the model: the launcher, the mod and the hooks on the real binary, on Linux, macOS and Windows with Claude Code 2.1.332. A second pass makes the PowerShell tool the agent's shell, on Windows and wherever `pwsh` is installed. No model is called. |
 | Live evals | `claude plugin eval plugins/model-router --trust-plugin --scaffold --allow-tools Write Edit Bash` | Claude names the expected model and effort on real runs (the cases tagged `routing`), and hands work to agents or keeps a small job in the main conversation (the cases tagged `delegation`, ten of which build a fixture folder with a script and need the edit and shell tools). Paid, so run after a routing or delegation change. |
 
 ## The interactive features by hand

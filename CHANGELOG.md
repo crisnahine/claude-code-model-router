@@ -4,6 +4,20 @@
 
 # Changelog
 
+## 0.2.3 - 2026-11-29
+
+This release makes the Stop check read PowerShell commands the way it reads their Bash twins, and makes the live evals and the live probe more exact.
+
+- A check script named through `$env:NAME` or `${env:NAME}` (`python $env:TEMP\verify.py`) is read from the environment, with the name matched without case. One outside the project is no check, as with `$TMPDIR` in Bash.
+- `Set-Location`, `sl`, `chdir` and `Push-Location` move where a relative check script is read from, as `cd` and `pushd` do.
+- `Invoke-Pester` counts as a check.
+- `Start-Job`, and `Start-Process` without `-Wait`, leave a job running until the agent stops. `Wait-Job`, `Stop-Job`, `Receive-Job -Wait`, `Stop-Process` and `Wait-Process` end one, as `wait` and `kill` do in Bash.
+- A project file written from a PowerShell here-string with `Set-Content`, `Add-Content`, `Out-File` or a redirect counts as an edit, as a Bash heredoc does. The here-string can sit in a variable that a later line of the same command writes.
+- The seven live-eval graders that read which model an agent ran on (the five named `ran-on-haiku` or `ran-on-sonnet`, and `redo-ran-above-haiku` and `first-redo-stayed-on-haiku`) match the trace's `"resolvedModel"` key itself. The same text quoted in a tool's output or in a reply no longer counts. On the 213 saved traces of real runs, each old pattern and its new one give the same answer.
+- `tools/live_probe.py` has a second pass in which the agent's shell is the PowerShell tool. It runs on Windows and wherever `pwsh` is installed, and prints one line and skips it elsewhere.
+- In CI, the `probe` job installs the newest Claude Code release on the weekly schedule, and Claude Code 2.1.332 otherwise.
+- The docs say where the live evals run: by hand before each release that changes routing or delegation. CI's `eval` job runs only where the repository has an `ANTHROPIC_API_KEY` secret.
+
 ## 0.2.2 - 2026-11-29
 
 This release makes the main session hand work to agents, and checks what they hand back.
