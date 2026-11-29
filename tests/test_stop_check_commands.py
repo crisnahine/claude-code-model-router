@@ -29,6 +29,7 @@ CHECKS = [
     "sh run_checks.sh", "sh run_checks.sh 2>&1 | tail -3; echo exit=$?", "./run-checks.sh", "sh tools/check.sh",
     # A check script as Windows names it, run from PowerShell or cmd.
     "./run_checks.ps1", "./scripts/test.ps1 -Verbose", "./run_tests.cmd", "tools/lint.bat",
+    "Invoke-Pester", "invoke-pester -Path tests", "Invoke-Pester -Path tests -Output Detailed",
     "bash scripts/lint.sh", "sh tests/mod/typecheck.sh", "python3 tools/validate.py", "sh verify.sh", "bash run_lint.sh",
     "python3 lint_fixtures.py",
     "ruby script/run_specs.rb",
@@ -79,6 +80,7 @@ MENTIONS = [
     # scripts whose names only start like a check's
     "sh checkout.sh", "bash testimonials.sh", "python3 linter_config.py", "sh validated_users.sh", "sh run_checks.sh --help",
     "./checkout.ps1", "./deploy.cmd", "./lint_fix.bat",
+    "Get-Help Invoke-Pester", "Install-Module Pester",
     "node verify-token.js", "python3 scripts/validate_input.py", "sh verify-deploy.sh", "python3 lint_fix.py", "sh lint-fix.sh",
     # only a version, help, the test list, a config or a dry run
     "pytest --version", "pytest --co -q", "pytest --help", "jest --listTests", "mypy --version",

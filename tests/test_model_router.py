@@ -4353,6 +4353,39 @@ class SubagentChecks(Sandbox):
             stopped = hooks.stop({"session_id": f"s{n}", "transcript_path": self.transcript(f"main-{n}.jsonl", "ls")})
             self.assertEqual(stopped is not None, asked, tool)
 
+    def powershell_stops_after(self, n: int, command: str, tool: str = "PowerShell") -> dict | None:
+        agent = {"session_id": f"s{n}", "agent_id": "a1", "agent_type": "model-router:implementer"}
+        hooks.post_edit({**agent, "tool_input": {"file_path": "pages.py"}})
+        hooks.agent_stopped({**agent, "last_assistant_message": "Wrote the page.", "agent_transcript_path":
+                             self.transcript(f"agent-{n}.jsonl", command, tool)})
+        return hooks.stop({"session_id": f"s{n}", "transcript_path": self.transcript(f"main-{n}.jsonl", "ls")})
+
+    def test_a_powershell_script_named_through_an_env_variable_outside_the_project_is_no_check(self):
+        outside = (Path(self.tmp.name).resolve() / "beside").as_posix()
+        inside = self.project.resolve().as_posix()
+        with mock.patch.dict(os.environ, {"MR_OUTSIDE": outside, "MR_INSIDE": inside, "Mr_Mixed": outside}):
+            own = ("python $env:MR_OUTSIDE\\verify.py", 'python "$env:MR_OUTSIDE\\verify.py"',
+                   "python ${env:MR_OUTSIDE}\\verify.py", "python $ENV:mr_outside\\verify.py",
+                   "python $env:MR_MIXED\\verify.py")
+            kept = ("python $env:MR_INSIDE\\verify.py", "python $env:MR_NOT_SET\\verify.py",
+                    "python ${env:MR_NOT_SET}\\verify.py")
+            for n, command in enumerate(own):
+                self.assertIn("model-router:reviewer", json.dumps(self.powershell_stops_after(n, command)), command)
+            for n, command in enumerate(kept, len(own)):
+                self.assertIsNone(self.powershell_stops_after(n, command), command)
+            # Bash has no `$env:NAME`: the word stays unreadable and is a check.
+            self.assertIsNone(self.powershell_stops_after(len(own) + len(kept), "python $env:MR_OUTSIDE/verify.py", "Bash"))
+
+    def test_a_powershell_location_change_moves_where_a_script_is_read(self):
+        outside = (Path(self.tmp.name).resolve() / "beside").as_posix()
+        own = tuple(f"{move} {outside}; python verify.py" for move in (
+            "Set-Location", "set-location", "SL", "chdir", "Push-Location", "Set-Location -Path", "Set-Location -LiteralPath"))
+        for n, command in enumerate(own):
+            self.assertIn("model-router:reviewer", json.dumps(self.powershell_stops_after(n, command)), command)
+        # Bash has no such command, so the script stays where the session is, in the project.
+        for n, command in enumerate(own[:2], len(own)):
+            self.assertIsNone(self.powershell_stops_after(n, command, "Bash"), command)
+
     def test_a_git_bash_drive_path_is_read_as_its_drive_on_windows(self):
         for path, native in (("/c/Users/me/proj", "c:/Users/me/proj"), ("/D/x", "D:/x"), ("/c", "c:/"),
                              ("/tmp/x", "/tmp/x"), ("/cc/x", "/cc/x"), ("tools/c/x", "tools/c/x"), ("c:/x", "c:/x")):
@@ -4402,11 +4435,11 @@ class SubagentChecks(Sandbox):
         self.reviewer_stops("model-router:reviewer", "Read", started="2000-01-01T00:00:00Z")
         self.assertIn("model-router:reviewer", json.dumps(hooks.stop(stopped)))
 
-    def shell_agent_stops(self, *commands: str) -> dict:
+    def shell_agent_stops(self, *commands: str, tool: str = "Bash") -> dict:
         """An agent that ran these commands a minute apart, with no Edit or Write, then stopped."""
         path = Path(self.tmp.name) / "agent-a2.jsonl"
         path.write_text("".join(json.dumps({"timestamp": f"2099-01-01T00:{minute:02d}:00Z", "message": {"content": [
-            {"type": "tool_use", "name": "Bash", "input": {"command": command}}]}}) + "\n"
+            {"type": "tool_use", "name": tool, "input": {"command": command}}]}}) + "\n"
             for minute, command in enumerate(commands)))
         hooks.agent_stopped({"session_id": "s1", "agent_id": "a2", "agent_type": "model-router:implementer",
                              "agent_transcript_path": str(path), "last_assistant_message": "Wrote the page."})
@@ -4781,6 +4814,28 @@ class SubagentChecks(Sandbox):
             self.agent_stops(agent, self.WRITER, (tool, command, "00:01"))
             self.assertIn("docs/PAGE.md", self.told or "", command)
 
+    def test_a_powershell_job_left_running_is_a_job_until_it_is_waited_for_or_stopped(self):
+        late = {"docs/PAGE.md": "2099-01-01T00:30:00Z"}
+        for agent, tool, command, left in (
+                ("b1", "PowerShell", "Start-Job { python tools/serve.py }", True),
+                ("b2", "PowerShell", "$job = Start-Job -ScriptBlock { python tools/serve.py }", True),
+                ("b3", "PowerShell", "start-process python -ArgumentList tools/serve.py", True),
+                ("b4", "PowerShell", "Start-Process python tools/serve.py -NoNewWindow; echo started", True),
+                ("b5", "PowerShell", "Start-Job { a }; Start-Job { b }; Wait-Job -Id 1", True),
+                ("b6", "Bash", "Start-Job { python tools/serve.py }", False),
+                ("b7", "PowerShell", "Start-Process python tools/serve.py -Wait", False),
+                ("b8", "PowerShell", "Start-Process -Wait python tools/serve.py", False),
+                ("b9", "PowerShell", "$job = Start-Job { python tools/serve.py }; Wait-Job $job", False),
+                ("b10", "PowerShell", "Start-Job { python tools/serve.py } | Wait-Job", False),
+                ("b11", "PowerShell", "Start-Job { a }; Start-Job { b }; Get-Job | Wait-Job", False),
+                ("b12", "PowerShell", "$j = Start-Job { python tools/serve.py }; Receive-Job -Job $j -Wait", False),
+                ("b13", "PowerShell", "$j = Start-Job { python tools/serve.py }; Stop-Job $j", False),
+                ("b14", "PowerShell", "Get-Help Start-Job", False),
+                ("b15", "PowerShell", 'Write-Output "Start-Job and Start-Process"', False)):
+            self.changed(late)
+            self.agent_stops(agent, self.WRITER, (tool, command, "00:01"))
+            self.assertEqual("docs/PAGE.md" in (self.told or ""), left, command)
+
     def test_the_scan_folds_case_where_the_file_system_does(self):
         # Git ignores `Out/` for a rule `out/` on a file system that folds case, and so does the scan.
         files = {"Out/page.js": self.DURING, "logs/run.LOG": self.DURING, "Dist/app.js": self.DURING, "docs/API.md": self.DURING}
@@ -5122,6 +5177,38 @@ class SubagentChecks(Sandbox):
             with self.subTest(command=command):
                 store.drop_entry("edits", "s1")
                 self.assertIsNone(hooks.stop(self.shell_agent_stops(command)))
+
+    def test_an_agent_that_wrote_a_project_file_through_a_powershell_here_string_edited_it(self):
+        for command in ("@'\nA = 1\n'@ | Set-Content notes.md", '@"\nA = 1\n"@ | Out-File -FilePath docs/page.md -Encoding utf8',
+                        "@'\nA = 1\n'@ | Add-Content -Path 'docs/a b.md'", "Set-Content -Path notes.md -Value @'\nA = 1\n'@",
+                        "@'\nA = 1\n'@ > notes.md", "@'\nA = 1\n'@ | Out-File -Encoding utf8 notes.md",
+                        "@'\nA = 1\n'@ | set-content -LiteralPath notes.md",
+                        # A here-string kept in a variable and written on a later line.
+                        '$content = @"\nA = 1\n"@\nSet-Content -Path notes.md -Value $content',
+                        "$content = @'\nA = 1\n'@\n$content | Out-File notes.md",
+                        "Write-Output hi\n$c = @'\nA = 1\n'@\nWrite-Output $c\n$c | Add-Content -LiteralPath docs/page.md",
+                        # A switch takes no value, so the path after it is still the path.
+                        "@'\nA = 1\n'@ | Set-Content -NoNewline notes.md", "@'\nA = 1\n'@ | Out-File -Append notes.md",
+                        "@'\nA = 1\n'@ | Set-Content -Force notes.md", "@'\nA = 1\n'@ | Out-File -NOCLOBBER -Append -Encoding utf8 notes.md",
+                        "@'\nA = 1\n'@ | Set-Content -PassThru -Confirm:$false -WhatIf notes.md"):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command, tool="PowerShell"))))
+
+    def test_a_powershell_here_string_that_writes_no_project_file_is_not_an_edit(self):
+        for tool, command in (("PowerShell", "@'\nA = 1\n'@ | Set-Content /tmp/probe.md"),
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content $path"),
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content -Encoding utf8 /tmp/probe.md"),
+                              ("PowerShell", "$c = @'\nA = 1\n'@\n$c | Set-Content -Force /tmp/probe.md"),
+                              ("PowerShell", "$c = @'\nSet-Content notes.md -Value x\nOut-File notes.md\n'@\nWrite-Output $c"),
+                              ("PowerShell", "$c = @\"\nuse Add-Content -Path notes.md\n\"@\nWrite-Output $c"),
+                              ("PowerShell", "@'\nprint(1)\n'@ | python -"),
+                              ("PowerShell", "@'\nSet-Content notes.md\n'@ | python -"),
+                              ("PowerShell", "Set-Content notes.md 'hi'"),
+                              ("Bash", "@'\nA = 1\n'@ | Set-Content notes.md")):
+            with self.subTest(command=command, tool=tool):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(hooks.stop(self.shell_agent_stops(command, tool=tool)))
 
     def test_a_check_the_agent_ran_after_its_heredoc_write_covers_it(self):
         write = "cat > pages.py <<'EOF'\nSTART = 0\nEOF"
