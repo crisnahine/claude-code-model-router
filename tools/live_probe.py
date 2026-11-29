@@ -118,7 +118,8 @@ def main() -> int:
         return 2
     server = ThreadingHTTPServer(("127.0.0.1", 0), Endpoint)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    home = tempfile.mkdtemp()
+    # A runner's temp folder has an 8.3 short name (RUNNER~1), and Claude Code denies a shell that writes under one.
+    home = os.path.realpath(tempfile.mkdtemp())
     work = os.path.join(home, "work")
     os.makedirs(work)
     # A login or a key of the person's own must never reach the session, and none of their settings may steer it.
