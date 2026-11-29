@@ -4,7 +4,7 @@
 
 # Changelog
 
-## 0.2.3 - 2026-11-29
+## 0.2.3 - 2026-11-30
 
 This release makes the Stop check read PowerShell commands the way it reads their Bash twins, and makes the live evals and the live probe more exact.
 
