@@ -56,7 +56,12 @@ def set_clock(clock: Callable[[], float] | None) -> None:
 
 
 def claude_home() -> Path:
-    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    # The scrub removes CLAUDE_CONFIG_DIR from hooks but keeps CLAUDE_PLUGIN_DATA, so read the folder from there.
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    data = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or ".")
+    if not config and data.is_absolute() and data.parent.name == "data" and data.parent.parent.name == "plugins":
+        return data.parent.parent.parent
+    return Path(config or Path.home() / ".claude")
 
 
 _private: set[Path] = set()
@@ -65,7 +70,10 @@ _private: set[Path] = set()
 def data_dir() -> Path:
     env = os.environ.get("CLAUDE_PLUGIN_DATA")
     path = Path(env) if env else claude_home() / "plugins" / "data" / "model-router-local"
-    path.mkdir(parents=True, exist_ok=True)
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return path
     if path not in _private:
         # Claude Code creates the folder itself, so a mode on mkdir would not apply.
         with contextlib.suppress(OSError):
@@ -102,10 +110,12 @@ def _short_int(digits: str) -> float:
     return int(digits) if len(digits) <= 64 else math.inf
 
 
-def load_dict(path: Path) -> dict:
-    """A JSON object file, or {} when it is missing, unreadable, malformed, nested too deeply or over FILE_MAX_BYTES."""
-    raw = read_head(path, FILE_MAX_BYTES + 1)
-    if raw is None or len(raw) > FILE_MAX_BYTES:
+def load_dict(path: Path, limit: int | None = None) -> dict:
+    """A JSON object file, or {} when it is missing, unreadable, malformed, nested too deeply or over FILE_MAX_BYTES
+    (or the smaller `limit`)."""
+    size = min(limit or FILE_MAX_BYTES, FILE_MAX_BYTES)
+    raw = read_head(path, size + 1)
+    if raw is None or len(raw) > size:
         return {}
     try:
         value = loads(raw, parse_int=_short_int)
@@ -386,21 +396,32 @@ def try_update(path: Path, change: Callable[[dict], Any], durable: bool = True) 
     A shared (`durable`) file is saved with its version; one that fails to parse is moved aside
     first, and one from a newer release, or one that can't be read or moved, is never written.
     A per-session file that fails to parse is replaced. Returns the data and "saved", or why it
-    wasn't: newer, unreadable, corrupt, or busy (the lock stayed held, so `change` edited a copy
-    and nothing was written)."""
+    wasn't: newer, unreadable (also a write that failed), corrupt, or busy (the lock stayed held, so
+    `change` edited a copy and nothing was written)."""
+    entered = False
     try:
         with locked(path):
+            entered = True
             data, status = _read_state(path, durable)
             writable = status == "ok" or (status == "corrupt" and (not durable or _set_aside(path)))
             change(data)
             if writable:
                 saved = {**data, "schema": SCHEMA} if durable else data
-                write_atomic(path, json.dumps(saved, separators=(",", ":"), sort_keys=True))
+                try:
+                    write_atomic(path, json.dumps(saved, separators=(",", ":"), sort_keys=True))
+                except OSError:  # a full disk or an I/O error: nothing was saved, and the hook still has its job
+                    return data, "unreadable"
             return data, "saved" if writable else status
     except Busy:
         data = _read_state(path, durable)[0]
         change(data)
         return data, "busy"
+    except (FileNotFoundError, NotADirectoryError):
+        if entered:
+            raise
+        data = _read_state(path, durable)[0]  # no folder to hold the lock file in
+        change(data)
+        return data, "unreadable"
 
 
 def state_path() -> Path:

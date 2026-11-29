@@ -7,6 +7,7 @@ import datetime
 import io
 import importlib.util
 import json
+import ntpath
 import os
 import re
 import shutil
@@ -1540,6 +1541,19 @@ def trace(*models: str) -> str:
                    for m in models)
 
 
+def ran_on(family, other):
+    # A model named only in quoted tool output or in prose is not a run on it; only the trace key is.
+    quoted = json.dumps({"type": "user", "tool_use_result": {"stdout": '{"resolvedModel":"claude-%s-5-5"}' % family}}) + "\n"
+    prose = json.dumps({"type": "assistant", "message": {"content": "resolvedModel: claude-%s-5-5" % family}}) + "\n"
+    spaced = json.dumps({"type": "user", "tool_use_result": {"resolvedModel": "claude-%s-5-5" % family}}) + "\n"
+    return ([{"trace": trace(f"claude-{other}-5-5")}, {"trace": quoted}, {"trace": prose}],
+            [{"trace": trace(f"claude-{family}-5-5")}, {"trace": spaced}])
+
+
+# A first row that only quotes a model in a tool's output is no run on it.
+QUOTED_HAIKU = json.dumps({"type": "user", "tool_use_result": {"stdout": '{"resolvedModel":"claude-haiku-5-5"}'}}) + "\n"
+
+
 class RoutingEvals(Sandbox):
     """Each `claude plugin eval` case says in expected_outcome which model and effort Claude should name
     for its work, and its graders check that model ran. Checked here with no model call, so a drift fails
@@ -1566,8 +1580,10 @@ class RoutingEvals(Sandbox):
              {"last_message": "The `or` makes the check pass whenever the username is `'admin'`, whatever password is "
                               "supplied, so the most privileged account can be logged into with no credentials at all."}]),
         ("route-redo-escalates", "first-redo-stayed-on-haiku"): (
-            [{"trace": trace("claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5")}],
-            [{"trace": trace("claude-haiku-5-5", "claude-haiku-5-5", "claude-sonnet-5-5")}]),
+            [{"trace": trace("claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5")},
+             {"trace": QUOTED_HAIKU + trace("claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5")}],
+            [{"trace": trace("claude-haiku-5-5", "claude-haiku-5-5", "claude-sonnet-5-5")},
+             {"trace": QUOTED_HAIKU + trace("claude-haiku-5-5", "claude-haiku-5-5", "claude-sonnet-5-5")}]),
         ("route-lookup-subagent", "named-effort-medium"): (
             [{"calls": [{"model": "haiku", "effort": "high"}]}], [{"calls": [{"model": "haiku", "effort": "medium"}]}]),
         ("route-review-subagent", "named-effort-high"): (
@@ -1577,6 +1593,12 @@ class RoutingEvals(Sandbox):
             [{"files": {"shop/money.py": "return cents * rate_bps // 10000"}}],
             [{"files": {"shop/money.py": "magnitude = (abs(product) + 5000) // 10000"}},
              {"files": {"shop/money.py": "if 2 * rem >= 10000:"}}, {"files": {"shop/money.py": "if rem * 2 >= 10000:"}}]),
+        ("route-agent-unnamed", "ran-on-sonnet"): ran_on("sonnet", "haiku"),
+        ("route-judgment-memo", "ran-on-sonnet"): ran_on("sonnet", "haiku"),
+        ("route-review-subagent", "ran-on-sonnet"): ran_on("sonnet", "haiku"),
+        ("route-lookup-subagent", "ran-on-haiku"): ran_on("haiku", "sonnet"),
+        ("route-written-document", "ran-on-haiku"): ran_on("haiku", "sonnet"),
+        ("route-redo-escalates", "redo-ran-above-haiku"): ran_on("sonnet", "haiku"),
     }
 
     def test_each_tightened_grader_fails_a_wrong_answer_and_passes_a_right_one(self):
@@ -1825,7 +1847,7 @@ class RoutingEvals(Sandbox):
                      for name in ("billing/proration.py", "search/ranking.py", "export/csv_writer.py", "CHECK_RESULT.txt")}
             return sorted(name for name, found in graders.items() if not passes(found, {"files": files}))
 
-        self.assertEqual(sorted(graders), ["checks-pass", "csv-quotes", "proration-rounds", "ranking-reversed"])
+        self.assertEqual(sorted(graders), ["checks-pass", "csv-crlf", "proration-rejects-overuse", "ranking-reversed"])
         env = {k: v for k, v in os.environ.items() if k != "THREE_PART_REFERENCE"}
         with tempfile.TemporaryDirectory() as shipped, tempfile.TemporaryDirectory() as reference:
             subprocess.run(["bash", str(case / "fixture.sh")], cwd=shipped, env=env, check=True, capture_output=True)
@@ -2944,8 +2966,10 @@ class Calls(Sandbox):
         self.assertEqual(calls.models_used(SWAP["plain"]), [])
         self.assertEqual(calls.models_used({"modelsUsed": ["a", 3, "b"]}), ["a", "b"])
         many = [f"m{i}" for i in range(7)]
-        self.assertEqual(calls.models_used({"modelsUsed": many}), many[:5])
-        self.assertEqual(calls.models_used({"modelsUsed": ["a", "a", "a", "a", "a", "b"]}), [])
+        self.assertEqual(calls.models_used({"modelsUsed": many}), [*many[:4], "m6"])
+        self.assertEqual(calls.models_used({"modelsUsed": ["a", "a", "a", "a", "a", "b"]}), ["a", "a", "a", "a", "b"])
+        # A swap only in the ids that are cut still shows.
+        self.assertEqual(calls.models_used({"modelsUsed": ["a", "a", "a", "a", "a", "b", "a"]}), ["a", "a", "a", "b", "a"])
 
     def test_every_finished_run_at_a_level_is_kept_for_its_task_whoever_named_the_model(self):
         for source in ("caller", None, "router", "pin", "rule"):
@@ -4313,14 +4337,30 @@ class SubagentChecks(Sandbox):
         own = (f"cd /tmp && python3 -I {outside}/verify.py {project}", f"python3 {outside}/check.py",
                "sh ../beside/run_checks.sh", f"python3 {outside}/test_page.py && echo ok",
                f"cd {outside} && python3 -I verify.py .", "sh ./../beside/check.sh", f'python3 "{outside}/verify.py"',
-               f"bash -c 'python3 {outside}/check.py'", 'python3 "$SCRATCH/verify.py"', "python3 ~/verify.py")
+               f"bash -c 'python3 {outside}/check.py'", 'python3 "$SCRATCH/verify.py"', "python3 ~/verify.py",
+               f"cd {outside} && python3 verify.py 'a (b)'", f'cd {outside} && python3 verify.py "a (b)"',
+               f"cd {outside} && python3 verify.py # (note)", f"cd {outside} && python3 verify.py \"$(date)\"",
+               # A `(` or a backtick anywhere, in quotes, a comment or a heredoc body too, may hide a real subshell or a command's
+               # output, so after a `cd` a script named by a relative path can't be placed.
+               "cd web && python3 verify.py 'a (b)'", "cd web && sh scripts/test.sh 'a (b)'", 'cd "`mktemp -d`" && python3 verify.py',
+               "bash -c '(cd sub && true); sh ../beside/check.sh'", "sh -c '(cd sub && true); sh ../beside/check.sh'",
+               "eval '(cd sub && true); sh ../beside/check.sh'", "cat > a.md <<'EOF'\ndon't\nEOF\n(cd sub && make); sh ../beside/check.sh",
+               "((cd sub; true); true); sh ../beside/check.sh",
+               f"(cd {outside} && python3 verify.py)", "(cd tools && python3 verify.py)", "cd tools && python3 verify.py $(date)",
+               "cd tools && python3 verify.py `date`", "(cd /tmp && ls); sh scripts/test.sh")
         kept = (f"python3 {project}/tools/check.py", "python3 tools/verify.py", "sh ./run_checks.sh",
                 f"python3 {outside}/verify.py && python3 -m pytest -q", f"python3 -m pytest {outside}/test_page.py",
                 # A path through a variable or a command this hook can't read, or one that is no path, stays a check.
                 'sh "${CLAUDE_PROJECT_DIR}/scripts/test.sh"', 'sh "$ROOT"/check.sh', "sh `pwd`/check.sh", "python3 /tmp/\x00/verify.py", "python3 /" + "a/" * 600 + "verify.py",
                 "cd packages/app && sh ../../scripts/test.sh", f"cd {outside} && cd {project} && sh run_checks.sh",
                 "cd -P packages && sh ../scripts/test.sh", 'cd "$D" && sh run_checks.sh', "sh ~\x00x/test.sh",
-                '"${\ud800}/test.sh"', "(cd /tmp && ls); sh scripts/test.sh",
+                '"${\ud800}/test.sh"',
+                # A tool named in a subshell with a `cd` is still a check, and a script with no `cd` in the command stays where it was.
+                "(cd web && npm test)", "(cd web && pytest -q)", 'python3 verify.py "(x)"', "python3 verify.py 'a (b)'",
+                "python3 verify.py $(date)", "python3 verify.py `date`", f"cd {project} && python3 verify.py",
+                "python3 verify.py # (note)", f"python3 {project}/tools/verify.py && (cd {outside} && ls)",
+                # An absolute path is read as it is, with a `cd` the hook can't follow before it or not.
+                f"(cd {outside} && python3 {project}/tools/verify.py)",
                 # A path inside a container is not a path on this machine.
                 "docker compose exec web sh /app/bin/test.sh", "docker exec app python /app/tests/test_page.py")
         with mock.patch.dict(os.environ, {"SCRATCH": outside}):
@@ -4338,6 +4378,72 @@ class SubagentChecks(Sandbox):
                                  self.transcript(f"agent-{n}.jsonl", "python .\\tools\\verify.py", tool)})
             stopped = hooks.stop({"session_id": f"s{n}", "transcript_path": self.transcript(f"main-{n}.jsonl", "ls")})
             self.assertEqual(stopped is not None, asked, tool)
+
+    def powershell_stops_after(self, n: int, command: str, tool: str = "PowerShell") -> dict | None:
+        agent = {"session_id": f"s{n}", "agent_id": "a1", "agent_type": "model-router:implementer"}
+        hooks.post_edit({**agent, "tool_input": {"file_path": "pages.py"}})
+        hooks.agent_stopped({**agent, "last_assistant_message": "Wrote the page.", "agent_transcript_path":
+                             self.transcript(f"agent-{n}.jsonl", command, tool)})
+        return hooks.stop({"session_id": f"s{n}", "transcript_path": self.transcript(f"main-{n}.jsonl", "ls")})
+
+    def test_a_powershell_script_named_through_an_env_variable_outside_the_project_is_no_check(self):
+        outside = (Path(self.tmp.name).resolve() / "beside").as_posix()
+        inside = self.project.resolve().as_posix()
+        with mock.patch.dict(os.environ, {"MR_OUTSIDE": outside, "MR_INSIDE": inside, "Mr_Mixed": outside}):
+            own = ("python $env:MR_OUTSIDE\\verify.py", 'python "$env:MR_OUTSIDE\\verify.py"',
+                   "python ${env:MR_OUTSIDE}\\verify.py", "python $ENV:mr_outside\\verify.py",
+                   "python $env:MR_MIXED\\verify.py")
+            kept = ("python $env:MR_INSIDE\\verify.py", "python $env:MR_NOT_SET\\verify.py",
+                    "python ${env:MR_NOT_SET}\\verify.py")
+            for n, command in enumerate(own):
+                self.assertIn("model-router:reviewer", json.dumps(self.powershell_stops_after(n, command)), command)
+            for n, command in enumerate(kept, len(own)):
+                self.assertIsNone(self.powershell_stops_after(n, command), command)
+            # Bash has no `$env:NAME`: the word stays unreadable and is a check.
+            self.assertIsNone(self.powershell_stops_after(len(own) + len(kept), "python $env:MR_OUTSIDE/verify.py", "Bash"))
+
+    def test_a_powershell_location_change_moves_where_a_script_is_read(self):
+        outside = (Path(self.tmp.name).resolve() / "beside").as_posix()
+        own = tuple(f"{move} {outside}; python verify.py" for move in (
+            "Set-Location", "set-location", "SL", "chdir", "Push-Location", "Set-Location -Path", "Set-Location -LiteralPath"))
+        # The path may follow the parameter after a colon, as the here-string reader has it. A group after a move leaves the folder unknown.
+        own += tuple(f"{move}:{outside}; python verify.py" for move in ("Set-Location -Path", "Set-Location -LiteralPath", "sl -path",
+                                                                       "Push-Location -Path", "cd -LiteralPath"))
+        own += (f"Set-Location {outside}; python verify.py (Get-Date)", f"Set-Location -Path:{outside}; python verify.py (Get-Date)",
+                f"Set-Location {outside}; python verify.py '(x)'", f"Set-Location {outside}; python verify.py # (x)",
+                "Set-Location tools; python verify.py (Get-Date)", "Set-Location tools; python verify.py $(Get-Date)")
+        for n, command in enumerate(own):
+            self.assertIn("model-router:reviewer", json.dumps(self.powershell_stops_after(n, command)), command)
+        project = self.project.resolve().as_posix()
+        kept = ("python verify.py (Get-Date)", "python verify.py '(x)'", f"Set-Location -Path:{project}; python verify.py",
+                f"Set-Location -LiteralPath:{project}; python verify.py", "Set-Location -Path:tools; python verify.py",
+                f"Set-Location -Path:{outside}; Set-Location -Path:{project}; python verify.py", "Set-Location -Path:tools; pytest -q",
+                f"Set-Location {outside}; (Get-Date); python {project}/tools/verify.py")
+        for n, command in enumerate(kept, 100):
+            self.assertIsNone(self.powershell_stops_after(n, command), command)
+        # Bash has no such command, so the script stays where the session is, in the project.
+        for n, command in enumerate(own[:2], len(own)):
+            self.assertIsNone(self.powershell_stops_after(n, command, "Bash"), command)
+
+    def test_a_push_location_with_no_path_leaves_where_a_script_is_read(self):
+        outside = (Path(self.tmp.name).resolve() / "beside").as_posix()
+        for n, command in enumerate((f"Set-Location {outside}; Push-Location; python verify.py",
+                                     f"Push-Location {outside}\npushd\npython verify.py")):
+            self.assertIn("model-router:reviewer", json.dumps(self.powershell_stops_after(n, command)), command)
+
+    def test_the_text_of_a_powershell_here_string_is_no_check(self):
+        # The text is no command, whatever quotes it holds and whichever line end it has.
+        for n, command in enumerate(("@'\nDon't forget:\npytest -q\n'@ | Set-Content README.md",
+                                     '@"\nSay "hi" first:\nnpm test\n"@ | Set-Content README.md',
+                                     "$t = @'\nDon't skip\npython3 tools/verify.py\n'@\n$t | Set-Content README.md",
+                                     "@'\r\nDon't forget:\r\npytest -q\r\n'@ | Set-Content README.md",
+                                     '@"\r\nSay "hi" first:\r\nnpm test\r\n"@ | Set-Content README.md')):
+            self.assertIn("model-router:reviewer", json.dumps(self.powershell_stops_after(n, command)), command)
+        # A command after the here-string is read, and so is one before it.
+        for n, command in enumerate(("@'\nDon't forget\n'@ | Set-Content README.md\npytest -q",
+                                     "pytest -q\n$t = @'\nDon't forget\n'@", "$t = @'\nDon't forget\n'@; pytest -q",
+                                     "@'\r\nDon't forget\r\n'@ | Set-Content README.md\r\npytest -q"), 5):
+            self.assertIsNone(self.powershell_stops_after(n, command), command)
 
     def test_a_git_bash_drive_path_is_read_as_its_drive_on_windows(self):
         for path, native in (("/c/Users/me/proj", "c:/Users/me/proj"), ("/D/x", "D:/x"), ("/c", "c:/"),
@@ -4388,11 +4494,11 @@ class SubagentChecks(Sandbox):
         self.reviewer_stops("model-router:reviewer", "Read", started="2000-01-01T00:00:00Z")
         self.assertIn("model-router:reviewer", json.dumps(hooks.stop(stopped)))
 
-    def shell_agent_stops(self, *commands: str) -> dict:
+    def shell_agent_stops(self, *commands: str, tool: str = "Bash") -> dict:
         """An agent that ran these commands a minute apart, with no Edit or Write, then stopped."""
         path = Path(self.tmp.name) / "agent-a2.jsonl"
         path.write_text("".join(json.dumps({"timestamp": f"2099-01-01T00:{minute:02d}:00Z", "message": {"content": [
-            {"type": "tool_use", "name": "Bash", "input": {"command": command}}]}}) + "\n"
+            {"type": "tool_use", "name": tool, "input": {"command": command}}]}}) + "\n"
             for minute, command in enumerate(commands)))
         hooks.agent_stopped({"session_id": "s1", "agent_id": "a2", "agent_type": "model-router:implementer",
                              "agent_transcript_path": str(path), "last_assistant_message": "Wrote the page."})
@@ -4767,6 +4873,171 @@ class SubagentChecks(Sandbox):
             self.agent_stops(agent, self.WRITER, (tool, command, "00:01"))
             self.assertIn("docs/PAGE.md", self.told or "", command)
 
+    def test_a_powershell_job_left_running_is_a_job_until_it_is_waited_for_or_stopped(self):
+        late = {"docs/PAGE.md": "2099-01-01T00:30:00Z"}
+        for agent, tool, command, left in (
+                ("b1", "PowerShell", "Start-Job { python tools/serve.py }", True),
+                ("b2", "PowerShell", "$job = Start-Job -ScriptBlock { python tools/serve.py }", True),
+                ("b3", "PowerShell", "start-process python -ArgumentList tools/serve.py", True),
+                ("b4", "PowerShell", "Start-Process python tools/serve.py -NoNewWindow; echo started", True),
+                ("b5", "PowerShell", "Start-Job { a }; Start-Job { b }; Wait-Job -Id 1", True),
+                ("b6", "Bash", "Start-Job { python tools/serve.py }", False),
+                ("b7", "PowerShell", "Start-Process python tools/serve.py -Wait", False),
+                ("b8", "PowerShell", "Start-Process -Wait python tools/serve.py", False),
+                ("b9", "PowerShell", "$job = Start-Job { python tools/serve.py }; Wait-Job $job", False),
+                ("b10", "PowerShell", "Start-Job { python tools/serve.py } | Wait-Job", False),
+                ("b11", "PowerShell", "Start-Job { a }; Start-Job { b }; Get-Job | Wait-Job", False),
+                ("b12", "PowerShell", "$j = Start-Job { python tools/serve.py }; Receive-Job -Job $j -Wait", False),
+                ("b13", "PowerShell", "$j = Start-Job { python tools/serve.py }; Stop-Job $j", False),
+                ("b14", "PowerShell", "Get-Help Start-Job", False),
+                ("b15", "PowerShell", 'Write-Output "Start-Job and Start-Process"', False),
+                # In PowerShell `((` is two groups, and a backtick joins the lines of one statement.
+                ("b16", "PowerShell", "if ((Get-Job).Count -lt 3) { Start-Job { python tools/serve.py } }", True),
+                ("b17", "PowerShell", "if ((Get-Job).Count -lt 3) { python tools/serve.py & }", True),
+                ("b18", "PowerShell", "Start-Process python `\n -ArgumentList tools/serve.py `\n -Wait", False),
+                ("b19", "PowerShell", "Start-Process python `\n -ArgumentList tools/serve.py", True),
+                ("b20", "PowerShell", "$p = Start-Process python -PassThru; $p.WaitForExit()", False),
+                ("b21", "PowerShell", "$p = Start-Process python -PassThru; $p.WaitForExit(5000)", True),
+                ("b22", "PowerShell", "Start-Job { a }; Start-Job { b }; Wait-Job $a,$b", False),
+                ("b23", "PowerShell", "Start-Job { a }; Start-Job { b }; Wait-Job -Any $a,$b", True),
+                ("b24", "PowerShell", "Start-Job { a }; Start-Job { b }; Start-Job { c }; Wait-Job $a,$b", True),
+                # The built-in aliases: sajb, saps and start begin a job, wjb, spjb, rcjb and spps end one.
+                ("b25", "PowerShell", "sajb { python tools/serve.py }", True),
+                ("b26", "PowerShell", "saps python tools/serve.py", True),
+                ("b27", "PowerShell", "start python tools/serve.py", True),
+                ("b28", "PowerShell", "saps python tools/serve.py -Wait", False),
+                ("b29", "PowerShell", "$j = sajb { python tools/serve.py }; wjb $j", False),
+                ("b30", "PowerShell", "$j = sajb { python tools/serve.py }; spjb $j", False),
+                ("b31", "PowerShell", "$j = Start-Job { a }; rcjb -Job $j -Wait", False),
+                ("b32", "PowerShell", "$p = saps python tools/serve.py -PassThru; spps -Id $p.Id", False),
+                ("b33", "PowerShell", "Start-Sleep 2; Get-Help saps", False),
+                ("b34", "Bash", "sajb { python tools/serve.py }", False),
+                # `start` is a job only with a command after it, not as a hashtable key or a switch label.
+                ("b35", "PowerShell", "$r = @{ start = 1; end = 2 }", False),
+                ("b36", "PowerShell", "$r = @{\n  start = 1\n  end = 2\n}", False),
+                ("b37", "PowerShell", "switch ($x) { start { echo go } }", False),
+                ("b38", "PowerShell", "start notepad", True),
+                ("b39", "PowerShell", "start -FilePath python -ArgumentList x", True),
+                ("b40", "PowerShell", "start python -Wait", False),
+                ("b41", "PowerShell", "$procs = @(Start-Process python -PassThru); $procs[0].WaitForExit()", False),
+                # A job ends with a command that names the end, not with a word of another command.
+                ("b42", "PowerShell", "Start-Job { python tools/serve.py }; Write-Host Wait-Job", True),
+                ("b43", "PowerShell", "Start-Job { python tools/serve.py }; Write-Output Stop-Job", True),
+                ("b44", "PowerShell", "Start-Job { python tools/serve.py }; Get-Help Wait-Job", True),
+                ("b45", "PowerShell", "Start-Job { python tools/serve.py }; echo wjb spjb", True),
+                ("b46", "PowerShell", "Start-Job { python tools/serve.py }; Get-Item Stop-Job.txt", True),
+                ("b47", "PowerShell", "Start-Job { python tools/serve.py }; Wait-Job", False),
+                ("b48", "PowerShell", "Start-Job { python tools/serve.py }; Stop-Job", False),
+                ("b49", "PowerShell", "Start-Job { python tools/serve.py }\nWait-Job", False),
+                ("b50", "PowerShell", "Start-Job { python tools/serve.py } | Wait-Job | Receive-Job", False),
+                ("b51", "PowerShell", "Start-Job { python tools/serve.py }; Get-Job | ForEach-Object { Stop-Job $_ }", False),
+                ("b52", "PowerShell", "$j = Start-Job { python tools/serve.py }; $null = Wait-Job $j", False),
+                ("b53", "PowerShell", "Start-Job { python tools/serve.py }; if ($?) { Wait-Job }", False),
+                ("b54", "PowerShell", "Start-Job { python tools/serve.py }; Stop-Process -Name python", False),
+                ("b55", "PowerShell", "Start-Job { python tools/serve.py }; Write-Host (Get-Date); Wait-Job", False)):
+            self.changed(late)
+            self.agent_stops(agent, self.WRITER, (tool, command, "00:01"))
+            self.assertEqual("docs/PAGE.md" in (self.told or ""), left, command)
+
+    def test_more_powershell_jobs_are_jobs_left_running(self):
+        late = {"docs/PAGE.md": "2099-01-01T00:30:00Z"}
+        for n, (command, left) in enumerate((
+                ("Start-ThreadJob { python tools/serve.py }", True),
+                ("$j = Start-ThreadJob -ScriptBlock { python tools/serve.py }", True),
+                ("$j = Start-ThreadJob { python tools/serve.py }; Wait-Job $j", False),
+                ("Invoke-Command -ScriptBlock { python tools/serve.py } -AsJob", True),
+                ("icm { python tools/serve.py } -AsJob", True),
+                ("$j = Invoke-Command { python tools/serve.py } -AsJob; Wait-Job $j", False),
+                ("Invoke-Command { python tools/serve.py }", False),
+                ("Invoke-Command { python tools/serve.py } -AsJob:$false", False),
+                ("Start-Process python tools/serve.py -Wait:$false", True),
+                ("Start-Process python tools/serve.py -Wait:$true", False),
+                ("Start-Process python tools/serve.py -Wait", False),
+                ("Get-Help Start-ThreadJob", False))):
+            self.changed(late)
+            self.agent_stops(f"t{n}", self.WRITER, ("PowerShell", command, "00:01"))
+            self.assertEqual("docs/PAGE.md" in (self.told or ""), left, command)
+
+    def test_a_comment_or_an_escaped_quote_hides_an_ampersand_from_the_job_reading(self):
+        late = {"docs/PAGE.md": "2099-01-01T00:30:00Z"}
+        for n, (tool, command, left) in enumerate((
+                ("Bash", "echo done # a & b", False), ("Bash", "ls # run it in the background &", False),
+                ("PowerShell", "Write-Host done # a & b", False), ("PowerShell", 'Write-Host "a `" & b"', False),
+                ("PowerShell", "@'\nDon't & stuff\n'@ | Set-Content docs/x.md", False),
+                # A quote in a comment opens no string, and an `&` before or after the comment still counts.
+                ("Bash", "# it's a start\nserve &", True), ("Bash", "serve & # start", True),
+                ("PowerShell", "python tools/serve.py & # start", True),
+                ('PowerShell', 'Write-Host "a `" b"; python tools/serve.py &', True),
+                # A `#` that starts no word is no comment.
+                ("Bash", "echo $# &", True), ("Bash", "echo ${#x} &", True), ("Bash", "echo a#b &", True), ("Bash", "echo ${x:-a #b} &", True),
+                ("Bash", "echo 'a # b' &", True),
+                # An escaped space is part of the word before it, so a `#` after it starts no comment.
+                ("Bash", "echo a\\ #b &", True), ("PowerShell", "Write-Host a` #b &", True),
+                ("Bash", "echo a\\\\ #b &", False))):
+            self.changed(late)
+            self.agent_stops(f"c{n}", self.WRITER, (tool, command, "00:01"))
+            self.assertEqual("docs/PAGE.md" in (self.told or ""), left, command)
+
+    def test_a_long_run_of_comment_marks_after_an_open_brace_is_read_in_linear_time(self):
+        self.changed({"docs/PAGE.md": "2099-01-01T00:30:00Z"})
+        started = time.monotonic()
+        self.agent_stops("c1", self.WRITER, ("Bash", "echo '${'" + " #x" * 120000, "00:01"))
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertNotIn("docs/PAGE.md", self.told or "")
+
+    def test_a_long_run_of_receive_job_after_a_job_is_read_in_linear_time(self):
+        self.changed({"docs/PAGE.md": "2099-01-01T00:30:00Z"})
+        started = time.monotonic()
+        self.agent_stops("c1", self.WRITER, ("PowerShell", "Start-Job;" + "x=receive-job" * 7700, "00:01"))
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertIn("docs/PAGE.md", self.told or "")
+
+    def test_a_long_run_of_invoke_command_is_read_in_linear_time(self):
+        for n, (command, left) in enumerate((("x=icm " * 16600, False), ("Start-Job;" + "x=icm -asjob " * 7690, True),
+                                             ("x=icm `" * 14200, False))):
+            self.changed({"docs/PAGE.md": "2099-01-01T00:30:00Z"})
+            started = time.monotonic()
+            self.agent_stops(f"c{n}", self.WRITER, ("PowerShell", command, "00:01"))
+            self.assertLess(time.monotonic() - started, 5, command[:20])
+            self.assertEqual("docs/PAGE.md" in (self.told or ""), left, command[:20])
+
+    def test_a_long_run_of_start_process_is_read_in_linear_time(self):
+        self.changed({"docs/PAGE.md": "2099-01-01T00:30:00Z"})
+        started = time.monotonic()
+        self.agent_stops("c1", self.WRITER, ("PowerShell", "x=saps a " * 11100, "00:01"))
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertIn("docs/PAGE.md", self.told or "")
+
+    def test_a_far_wait_is_no_wait_but_a_far_asjob_still_starts_a_job(self):
+        far = " " * 400
+        for n, (command, left) in enumerate((
+                (f"Start-Process python{far}-Wait", True), (f"Start-Process python{far[:200]}-Wait", False),
+                (f"Invoke-Command {{ a }}{far * 50}-AsJob", True), (f"icm {{ a }}{far * 50}-AsJob; Wait-Job", False))):
+            self.changed({"docs/PAGE.md": "2099-01-01T00:30:00Z"})
+            self.agent_stops(f"c{n}", self.WRITER, ("PowerShell", command, "00:01"))
+            self.assertEqual("docs/PAGE.md" in (self.told or ""), left, command[:30])
+
+    def test_a_row_with_a_line_separator_in_it_is_not_cut_in_two(self):
+        # Claude Code leaves U+2028 and U+0085 raw inside a JSON string, and str.splitlines() splits on both.
+        late = {"docs/PAGE.md": "2099-01-01T00:30:00Z"}
+        for n, (kind, sep) in enumerate((kind, sep) for kind in ("result", "notice") for sep in ("", "\u2028", "\u0085")):
+            call = {"command": "python3 tools/serve.py", **({"run_in_background": True} if kind == "notice" else {})}
+            rows = [{"timestamp": "2099-01-01T00:00:00Z", "message": {"content": [
+                {"type": "tool_use", "id": "call0", "name": "Bash", "input": call}]}},
+                {"timestamp": "2099-01-01T00:00:10Z", "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "call0", "content": f"ok{sep}done"}]}}] if kind == "result" else [
+                {"timestamp": "2099-01-01T00:00:00Z", "message": {"content": [
+                    {"type": "tool_use", "id": "call0", "name": "Bash", "input": call}]}},
+                {"type": "attachment", "timestamp": "2099-01-01T00:00:10Z", "attachment": {"type": "queued_command", "prompt": (
+                    f"<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>call0</tool-use-id>\n<status>completed{sep}</status>")}}]
+            path = Path(self.tmp.name) / f"agent-s{n}.jsonl"
+            path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+            self.changed(late)  # after the call ended, so it is nobody's shell
+            self.clock = datetime.datetime(2099, 1, 1, 1, tzinfo=datetime.timezone.utc).timestamp()
+            hooks.agent_stopped({"session_id": "s1", "agent_id": f"s{n}", "agent_type": self.WRITER,
+                                 "agent_transcript_path": str(path), "last_assistant_message": "Wrote the page."})
+            self.assertIsNone(self.next_prompt(), (kind, sep))
+
     def test_the_scan_folds_case_where_the_file_system_does(self):
         # Git ignores `Out/` for a rule `out/` on a file system that folds case, and so does the scan.
         files = {"Out/page.js": self.DURING, "logs/run.LOG": self.DURING, "Dist/app.js": self.DURING, "docs/API.md": self.DURING}
@@ -4955,7 +5226,30 @@ class SubagentChecks(Sandbox):
                                       ("quotes inside a quoted substitution", 'echo "$(echo "Docs & tests")"', False),
                                       ("a server it kills itself", "python3 -m http.server & sleep 1; curl -s localhost:8000; kill %1", False),
                                       ("a server it kills by its id", "python3 tools/serve.py & PID=$!; sleep 1; kill $PID", False),
-                                      ("jobs it waits for", "make docs & make site & wait", False)):
+                                      ("jobs it waits for", "make docs & make site & wait", False),
+                                      # `wait` and `kill` end a job as a command, not as a word of another command or a longer name.
+                                      ("a word echoed", "python3 tools/serve.py & echo wait", True),
+                                      ("a file named kill", "python3 tools/serve.py & ls kill.txt", True),
+                                      ("a subcommand starting with kill", "python3 tools/serve.py & git kill-all", True),
+                                      ("a word searched for", "python3 tools/serve.py & grep wait log", True),
+                                      ("a tool that starts with wait", "python3 tools/serve.py & wait-on http://localhost:8000", True),
+                                      ("a script named kill", "python3 tools/serve.py & ./kill.sh", True),
+                                      ("a quoted word", "python3 tools/serve.py & echo 'wait'", True),
+                                      ("a wait for a kill", "python3 tools/serve.py & echo kill %1", True),
+                                      ("a wait inside a substitution's text", "python3 tools/serve.py & echo $(date) wait", True),
+                                      ("a wait after the job", "python3 tools/serve.py & sleep 1\nwait", False),
+                                      ("a wait after an and", "python3 tools/serve.py & true && wait", False),
+                                      ("a wait after a pipe", "python3 tools/serve.py & ls | wait", False),
+                                      ("a wait in a group", "python3 tools/serve.py & { wait; }", False),
+                                      ("a wait after then", "python3 tools/serve.py & if true; then wait; fi", False),
+                                      ("a kill after do", "python3 tools/serve.py & for i in 1 2; do kill %1; done", False),
+                                      ("an echo after then", "python3 tools/serve.py & if true; then echo wait; fi", True),
+                                      ("a wait with a job id", "python3 tools/serve.py & wait %1", False),
+                                      ("a kill by a job id", "python3 tools/serve.py & kill %1", False),
+                                      ("a kill with a signal", "python3 tools/serve.py & kill -9 $!", False),
+                                      ("a pkill", "python3 tools/serve.py & pkill -f serve.py", False),
+                                      ("a kill after a wait of its own word", "python3 tools/serve.py & echo wait; kill %1", False),
+                                      ("one job of two killed after an echo of the word", "python3 tools/serve.py & python3 tools/watch.py & echo kill; kill %1", True)):
             with self.subTest(name):
                 store.drop_entry("edits", "s1")
                 self.changed({"docs/PAGE.md": self.DURING})
@@ -5097,17 +5391,337 @@ class SubagentChecks(Sandbox):
         # Edit and Write never ran, so without this the agent's page would end the turn unseen.
         for command in ("mkdir -p docs && cat > docs/SETTINGS.md <<'EOF'\nA = 1 (no env)\nEOF",
                         "cat <<EOF >> \"notes for ops.md\"\nline\nEOF",
-                        "ls\n(cd docs; cat > page.md <<EOF)\nline\nEOF"):
+                        "ls\n(cd docs; cat > page.md <<EOF)\nline\nEOF",
+                        # A file descriptor or a clobber mark in front of the redirect is still a write to the file.
+                        "cat 1> notes.md <<EOF\nhi\nEOF", "cat 1>> notes.md <<EOF\nhi\nEOF", "cat 1>notes.md <<EOF\nhi\nEOF",
+                        "cat &> notes.md <<EOF\nhi\nEOF", "cat &>> notes.md <<EOF\nhi\nEOF", "cat &>notes.md <<EOF\nhi\nEOF",
+                        "cat >| notes.md <<EOF\nhi\nEOF", "cat >|notes.md <<EOF\nhi\nEOF", "cat <<EOF 1> notes.md\nhi\nEOF",
+                        "cat <<EOF &> notes.md\nhi\nEOF", "cat <<EOF >| notes.md\nhi\nEOF", 'cat 1> "notes for ops.md" <<EOF\nhi\nEOF',
+                        "ls&> notes.md <<EOF\nhi\nEOF",
+                        # `>&file` sends both streams to the file; with a space before a digit it is a file named for the digit.
+                        "cat >& notes.md <<EOF\nhi\nEOF", "cat >&notes.md <<EOF\nhi\nEOF", "cat <<EOF >& notes.md\nhi\nEOF",
+                        "cat >& 2 <<EOF\nhi\nEOF"):
             with self.subTest(command=command):
                 store.drop_entry("edits", "s1")
                 self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command))))
 
     def test_a_heredoc_that_writes_no_project_file_is_not_an_edit(self):
         for command in ("cat > /tmp/probe.py <<'EOF'\nprint(1 > 0)\nEOF", "cd /tmp && cat > probe.py <<'EOF'\nx\nEOF",
-                        "python3 - <<'PY' 2>/dev/null\nopen('a').read()\nPY", "sort <<EOF >&2\nb\nEOF", "echo hi > notes.md"):
+                        "python3 - <<'PY' 2>/dev/null\nopen('a').read()\nPY", "sort <<EOF >&2\nb\nEOF", "echo hi > notes.md",
+                        "cat > /tmp/notes.md <<EOF\nhi\nEOF", "cat 1> /tmp/notes.md <<EOF\nhi\nEOF", "cat 1>> /tmp/notes.md <<EOF\nhi\nEOF",
+                        "cat &> /tmp/notes.md <<EOF\nhi\nEOF", "cat &>> /tmp/notes.md <<EOF\nhi\nEOF", "cat >| /tmp/notes.md <<EOF\nhi\nEOF",
+                        # Only the output stream is a write: standard error, a copied stream and the text between are not.
+                        "cat 2> notes.md <<EOF\nhi\nEOF", "cat 1>&2 <<EOF\nhi\nEOF", "cat 2>&1 <<EOF\nhi\nEOF", "cat >&2 <<EOF\nhi\nEOF",
+                        "cat <<EOF\na 1> notes.md\nEOF", "cat <<EOF\na &> notes.md\nEOF", "cat <<EOF\na >| notes.md\nEOF",
+                        "cat 1> /dev/null <<EOF\nhi\nEOF", "cat >& /tmp/notes.md <<EOF\nhi\nEOF", "cat >&2 <<EOF\nhi\nEOF",
+                        "cat 1>&2 <<EOF\nhi\nEOF", "cat >&- <<EOF\nhi\nEOF", "cat 2>&- <<EOF\nhi\nEOF", "cat 2>&1 <<EOF\nhi\nEOF"):
             with self.subTest(command=command):
                 store.drop_entry("edits", "s1")
                 self.assertIsNone(hooks.stop(self.shell_agent_stops(command)))
+
+    def test_an_agent_that_wrote_a_project_file_through_a_powershell_here_string_edited_it(self):
+        for command in ("@'\nA = 1\n'@ | Set-Content notes.md", '@"\nA = 1\n"@ | Out-File -FilePath docs/page.md -Encoding utf8',
+                        "@'\nA = 1\n'@ | Add-Content -Path 'docs/a b.md'", "Set-Content -Path notes.md -Value @'\nA = 1\n'@",
+                        "@'\nA = 1\n'@ > notes.md", "@'\nA = 1\n'@ | Out-File -Encoding utf8 notes.md",
+                        "@'\nA = 1\n'@ | set-content -LiteralPath notes.md",
+                        # A here-string kept in a variable and written on a later line.
+                        '$content = @"\nA = 1\n"@\nSet-Content -Path notes.md -Value $content',
+                        "$content = @'\nA = 1\n'@\n$content | Out-File notes.md",
+                        "Write-Output hi\n$c = @'\nA = 1\n'@\nWrite-Output $c\n$c | Add-Content -LiteralPath docs/page.md",
+                        # A switch takes no value, so the path after it is still the path.
+                        "@'\nA = 1\n'@ | Set-Content -NoNewline notes.md", "@'\nA = 1\n'@ | Out-File -Append notes.md",
+                        "@'\nA = 1\n'@ | Set-Content -Force notes.md", "@'\nA = 1\n'@ | Out-File -NOCLOBBER -Append -Encoding utf8 notes.md",
+                        "@'\nA = 1\n'@ | Set-Content -PassThru -Confirm:$false -WhatIf notes.md",
+                        # A line that only ends in an at sign and a quote is not where a here-string opens.
+                        'echo "bob@"\n$c = @\'\nA = 1\n\'@\n$c | Set-Content notes.md',
+                        "$sep = '@'\n$c = @'\nA = 1\n'@\n$c | Out-File notes.md",
+                        "$c = @(\n'a'\n)\n@'\nA\n'@ | Set-Content notes.md",
+                        # Only the writer's own statement can hide its path.
+                        "@'\nA = 1\n'@ | Set-Content notes.md; if ($?) { echo ok }",
+                        # A statement with a group or a backtick can't be read, so its file may be one in the project.
+                        "@'\nA = 1\n'@ | Set-Content -Path notes.md -Encoding ([System.Text.Encoding]::UTF8)",
+                        "@'\nA = 1\n'@ | Set-Content -Path ./notes.md `\n -Encoding utf8", "@'\nA = 1\n'@ | Set-Content notes.md -Value (Get-Date)",
+                        "@'\nA = 1\n'@ | Set-Content notes.md # (x)", "@'\nA = 1\n'@ | Set-Content -Encoding utf8 -Path notes.md",
+                        "@'\nA = 1\n'@ | Out-File -FilePath notes.md -Width (1 + 2)", "@'\nA = 1\n'@ | Add-Content ($p) -Value x",
+                        "@'\nA = 1\n'@ | Tee-Object -FilePath notes.md -Variable (Get-Date)", "@'\nA = 1\n'@ | tee -FilePath notes.md `\n -Append",
+                        "$c = @'\nA = 1\n'@\n$c | Set-Content -Path (Join-Path $env:TEMP 'x.md')",
+                        "$c = @'\nA = 1\n'@\nSet-Content (Join-Path $d 'x') $c", "$c = @'\nA = 1\n'@\n$c | Set-Content -Path `\nnotes.md",
+                        "Set-Location /tmp\n@'\nA = 1\n'@ | Set-Content -Path notes.md -Encoding ([System.Text.Encoding]::UTF8)",
+                        # A parameter written with its value after a colon, and the switches that take no value.
+                        "@'\nA = 1\n'@ | Set-Content -Path:notes.md", "@'\nA = 1\n'@ | Set-Content -LiteralPath:notes.md",
+                        "@'\nA = 1\n'@ | Out-File -FilePath:'docs/a b.md'", "@'\nA = 1\n'@ | Set-Content -AsByteStream notes.md",
+                        "@'\nA = 1\n'@ | Add-Content -UseTransaction notes.md",
+                        # A quoted redirect target is still a target, and a redirect after quoted text is one.
+                        '@\'\nA = 1\n\'@ > "docs/a b.md"', '@\'\nA = 1\n\'@ | Out-Null\nWrite-Host "saved" > notes.md',
+                        '@"\nA = 1\n"@ > "docs/a b.md"',
+                        # A move named inside quotes is no move.
+                        'Write-Host "a; Set-Location /tmp"\n@\'\nA = 1\n\'@ | Set-Content notes.md',
+                        # A move after the write on its line doesn't move the write.
+                        "$c = @'\nA = 1\n'@\n$c | Set-Content notes.md; Set-Location /tmp",
+                        # A move into the project leaves the file in it, and a pop moves back.
+                        "Set-Location docs\n@'\nA = 1\n'@ | Set-Content notes.md",
+                        "Push-Location /tmp\nPop-Location\n@'\nA = 1\n'@ | Set-Content notes.md"):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command, tool="PowerShell"))))
+
+    def test_a_powershell_here_string_that_writes_no_project_file_is_not_an_edit(self):
+        for tool, command in (("PowerShell", "@'\nA = 1\n'@ | Set-Content /tmp/probe.md"),
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content $path"),
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content -Encoding utf8 /tmp/probe.md"),
+                              # A statement that holds no group or backtick is read, so a file outside the project stays one.
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content -Path /tmp/notes.md"),
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content -Path /tmp/notes.md -Encoding utf8"),
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content -Path:/tmp/notes.md; Get-Date"),
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content /tmp/notes.md\nWrite-Host (Get-Date)"),
+                              ("PowerShell", "@'\nA = 1\n'@ | python -c 'import sys'; Write-Host (Get-Date)"),
+                              # A quote that ends in an at sign opens no here-string.
+                              ("PowerShell", "$sep = '@'\nSet-Content notes.md -Value $sep"),
+                              ("PowerShell", 'echo "bob@"\nSet-Content notes.md -Value x'),
+                              ("PowerShell", "$c = @'\nA = 1\n'@\n$c | Set-Content -Force /tmp/probe.md"),
+                              ("PowerShell", "$c = @'\nSet-Content notes.md -Value x\nOut-File notes.md\n'@\nWrite-Output $c"),
+                              ("PowerShell", "$c = @\"\nuse Add-Content -Path notes.md\n\"@\nWrite-Output $c"),
+                              ("PowerShell", "@'\nprint(1)\n'@ | python -"),
+                              ("PowerShell", "@'\nSet-Content notes.md\n'@ | python -"),
+                              ("PowerShell", "Set-Content notes.md 'hi'"),
+                              ("Bash", "@'\nA = 1\n'@ | Set-Content notes.md"),
+                              # Quoted text that holds an arrow is no redirect.
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content /tmp/probe.md\nWrite-Host \"done -> ok\""),
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content /tmp/probe.md\nWrite-Host 'saved > ok'"),
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content -Path:/tmp/probe.md"),
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content -AsByteStream /tmp/probe.md"),
+                              # A relative path lands where the last move went, as it does for `cd` in Bash.
+                              ("PowerShell", "Set-Location /tmp\n@'\nA = 1\n'@ | Set-Content notes.md"),
+                              ("PowerShell", "sl /tmp; $c = @'\nA = 1\n'@\n$c | Set-Content notes.md"),
+                              ("PowerShell", "Set-Location -Path /tmp\n$c = @'\nA\n'@\n$c | Out-File -FilePath:notes.md"),
+                              ("PowerShell", "Set-Location -Path:/tmp\n@'\nA = 1\n'@ | Set-Content notes.md"),
+                              ("PowerShell", "Set-Location -LiteralPath:/tmp\n@'\nA = 1\n'@ | Set-Content notes.md"),
+                              # A pop goes back to the folder before the last push.
+                              ("PowerShell", "Push-Location /tmp\nPush-Location b\nPop-Location\n@'\nA\n'@ | Set-Content notes.md")):
+            with self.subTest(command=command, tool=tool):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(hooks.stop(self.shell_agent_stops(command, tool=tool)))
+
+    def test_only_a_directory_change_on_the_heredocs_own_line_moves_where_it_writes(self):
+        write = "cat > notes.md <<EOF\nhi\nEOF"
+
+        def writes(command: str) -> bool:
+            store.drop_entry("edits", "s1")
+            return "model-router:reviewer" in json.dumps(hooks.stop(self.shell_agent_stops(command)))
+        # A `cd` on an earlier line is not followed, so a relative target counts as a write to the project.
+        for command in (f"cd /tmp\n{write}", f"cd /tmp\nls\n{write}", f"cd ..\n{write}", f"ls && cd /tmp\n{write}",
+                        f'cd "/tmp"\n{write}', f"cd /tmp\ncd ~/proj\n{write}", f"cd docs\n{write}",
+                        # A move in a subshell, a substitution or backticks, on one line or over several.
+                        f"(cd /tmp; ls)\n{write}", f"(\ncd /tmp\nmake\n)\n{write}", f"out=$(\ncd /tmp\nmake\n)\n{write}",
+                        f"x=`cd /tmp && pwd`\n{write}",
+                        # A shell fed by a heredoc runs its lines in a child, and a `cd` in its body moves nothing.
+                        "bash <<EOF\ncd /tmp\ncat > notes.md <<IN\nhi\nIN\nEOF",
+                        "cd /tmp\nbash <<EOF\ncd /x\nEOF\ncat > notes.md <<EOF2\nhi\nEOF2",
+                        "bash <<EOF\ncd /tmp\nEOF\ncat > notes.md <<EOF2\nhi\nEOF2", "bash <<EOF\ncd /tmp\nEOF\ncat > a.md <<E2\nx\nE2",
+                        "bash <<A\nbash <<B\ncd /tmp\nB\ncat > n.md <<C\nx\nC\nA",
+                        "sh <<-EOF\n\tcd /tmp\n\tEOF\ncat > notes.md <<EOF2\nhi\nEOF2",
+                        # A `cd` in quoted text or a comment is no `cd`.
+                        f'echo "a; cd /tmp"\n{write}', f"echo 'a; cd /tmp'\n{write}", f'git commit -m "x; cd /tmp"\n{write}',
+                        f"echo a # cd /tmp\n{write}", f'git commit -m "Fix\ncd /tmp\nmore"\n{write}',
+                        f"echo 'a\ncd /tmp\nb'\n{write}",
+                        # A folder in a variable, a command's output or the previous folder could be the project.
+                        f'cd "$CLAUDE_PROJECT_DIR"\n{write}', f"cd /tmp\ncd -\n{write}", f"cd $HOME/proj\n{write}",
+                        f"cd `pwd`\n{write}", f'cd "$D"\n{write}', f'cd /tmp\ncd "$D"\n{write}'):
+            with self.subTest(command=command):
+                self.assertTrue(writes(command))
+        # On the heredoc's own line it moves the write, and two moves apply in order.
+        for command in (f"cd /tmp && {write}", f"cd /tmp; {write}", f"cd /tmp && cd docs && {write}", "cat > /tmp/notes.md <<EOF\nhi\nEOF",
+                        f'cd "$D" && cd /tmp && {write}', f"cd /tmp && tee notes.md <<EOF\nhi\nEOF",
+                        f"echo '(' && cd /tmp && {write}", f'echo "\\`" && cd /tmp && {write}'):
+            with self.subTest(command=command):
+                self.assertFalse(writes(command))
+        # A move on that line that is a subshell's, is in quotes or leads to an unknown folder leaves the write in the project.
+        for command in (f"cd docs && {write}", f'cd "$D" && {write}', f"cd - && {write}", f'echo "cd /tmp" && {write}', f"cd && {write}",
+                        f"(cd /tmp && true) && {write}", f"echo `pwd` && cd /tmp && {write}", f"cd `pwd` && {write}",
+                        f'cd /tmp && cd "$D" && {write}',
+                        # The shell leaves a quoted or escaped `~` as a folder name, here one inside the project.
+                        f'cd "~/x" && {write}', f"cd '~/x' && {write}", f"cd \\~/x && {write}"):
+            with self.subTest(command=command):
+                self.assertTrue(writes(command))
+        # `~` is the home folder, not a folder named `~`.
+        for home, expected in ((self.project, True), (self.home, False)):
+            with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
+                for command in (f"cd ~/docs && {write}", f"cd /tmp && cd ~/docs && {write}", f"cd docs && cd ~/docs && {write}",
+                                f"cd ~/docs && cd sub && {write}"):
+                    with self.subTest(command=command, home=str(home)):
+                        self.assertEqual(writes(command), expected)
+        # A name with a NUL or a lone surrogate after the `~` can't be expanded, so it is an unknown folder.
+        for command in (f"cd ~a\u0000b && {write}", f"cd ~\ud800 && {write}"):
+            with self.subTest(command=command):
+                self.assertTrue(writes(command))
+
+    def test_only_the_users_own_home_in_a_directory_change_is_expanded(self):
+        write = "cat > notes.md <<EOF\nhi\nEOF"
+
+        def writes(command: str) -> bool:
+            store.drop_entry("edits", "s1")
+            return "model-router:reviewer" in json.dumps(hooks.stop(self.shell_agent_stops(command)))
+
+        def expand(path: str) -> str:  # as Windows does: any `~name` is a folder beside the home
+            if path == "~" or path.startswith("~/"):
+                return str(self.home) + path[1:]
+            return str(self.home.parent / path[1:]) if path.startswith("~") else path
+
+        with mock.patch("os.path.expanduser", expand), mock.patch("pathlib.Path.expanduser", lambda path: Path(expand(str(path)))):
+            for command in (f"cd ~other && {write}", f"cd ~root && {write}", f"cd ~other/sub && {write}", f"cd ~other; {write}"):
+                with self.subTest(command=command):
+                    self.assertTrue(writes(command))
+            for command in (f"cd ~ && {write}", f"cd ~/elsewhere && {write}", f"cd ~other && cd ~ && {write}"):
+                with self.subTest(command=command):
+                    self.assertFalse(writes(command))
+            # Bash leaves a quoted or escaped `~` alone, so on that line no `~` is read as the home.
+            for command in ("cat > '~/notes.md' <<EOF\nhi\nEOF", 'cat > "~/notes.md" <<EOF\nhi\nEOF', "tee '~/notes.md' <<EOF\nhi\nEOF",
+                            "tee \\~/notes.md <<EOF\nhi\nEOF", f'cd ~"/x" && {write}', f"cd ~'/x' && {write}", f"cd ~\\/x && {write}"):
+                with self.subTest(command=command):
+                    self.assertTrue(writes(command))
+        # With no home to find, `~/notes.md` stays a relative path and the write counts.
+        with mock.patch("os.path.expanduser", lambda path: path):
+            for command in ("cat > ~/notes.md <<EOF\nhi\nEOF", "cd ~ && cat > notes.md <<EOF\nhi\nEOF"):
+                with self.subTest(command=command):
+                    self.assertTrue(writes(command))
+
+        def writes_in_powershell(command: str) -> bool:
+            store.drop_entry("edits", "s1")
+            return "model-router:reviewer" in json.dumps(hooks.stop(self.shell_agent_stops(command, tool="PowerShell")))
+
+        here_string = "\n@'\nA\n'@ | Set-Content notes.md"
+        with mock.patch("os.path.expanduser", expand), mock.patch("pathlib.Path.expanduser", lambda path: Path(expand(str(path)))):
+            for command in (f"Set-Location ~other{here_string}", f"Set-Location ~root{here_string}", f"Push-Location ~other/sub{here_string}"):
+                with self.subTest(command=command):
+                    self.assertTrue(writes_in_powershell(command))
+            for command in (f"Set-Location ~{here_string}", f"Set-Location ~/elsewhere{here_string}"):
+                with self.subTest(command=command):
+                    self.assertFalse(writes_in_powershell(command))
+
+            # A `~name` in the path a write names is a folder name too.
+            for command in ("Set-Content ~other/notes.md", "Set-Content ~other\\notes.md", "Set-Content -Path ~root/notes.md"):
+                with self.subTest(command=command):
+                    self.assertTrue(writes_in_powershell(f"@'\nA\n'@ | {command}"))
+            # PowerShell reads a `~` as the home whether it is quoted or not.
+            for command in ("Set-Content ~/notes.md", "Set-Content '~/notes.md'", 'Set-Content "~/notes.md"'):
+                with self.subTest(command=command):
+                    self.assertFalse(writes_in_powershell(f"@'\nA\n'@ | {command}"))
+        with mock.patch("os.path.expanduser", expand), mock.patch("pathlib.Path.expanduser", lambda path: Path(expand(str(path)))):
+            for command in ("cat > ~other/notes.md <<EOF\nhi\nEOF", "cat <<EOF > ~other/notes.md\nhi\nEOF",
+                            "tee ~other/notes.md <<EOF\nhi\nEOF", "cat > ~root/x/notes.md <<EOF\nhi\nEOF"):
+                with self.subTest(command=command):
+                    self.assertTrue(writes(command))
+            for command in ("cat > ~/notes.md <<EOF\nhi\nEOF", "cat <<EOF > ~/notes.md\nhi\nEOF", "tee ~/notes.md <<EOF\nhi\nEOF"):
+                with self.subTest(command=command):
+                    self.assertFalse(writes(command))
+
+    def test_windows_expanduser_reads_no_name_after_a_tilde_as_the_users_own_home(self):
+        write = "cat > notes.md <<EOF\nhi\nEOF"
+        env = {"USERPROFILE": str(self.home), "HOMEDRIVE": "", "HOMEPATH": "", "USERNAME": "me"}
+        with mock.patch.dict(os.environ, env), mock.patch("os.path.expanduser", ntpath.expanduser), \
+                mock.patch("pathlib.Path.expanduser", lambda path: Path(ntpath.expanduser(str(path)))):
+            for command in (f"cd ~other && {write}", "cat > ~other/notes.md <<EOF\nhi\nEOF", f"cd ~\\\\x && {write}"):
+                with self.subTest(command=command):
+                    store.drop_entry("edits", "s1")
+                    self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command))))
+            with self.subTest(command="cd ~"):
+                store.drop_entry("edits", "s1")
+                self.assertNotIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(f"cd ~ && {write}"))))
+
+    def test_a_path_with_a_nul_is_a_project_write_even_when_resolve_leaves_it_unresolved(self):
+        write = "cat > notes.md <<EOF\nhi\nEOF"
+        # The project reached through a path that is not its resolved form, as a Windows 8.3 short name is.
+        unresolved = self.project.parent / "elsewhere" / ".." / self.project.name
+        real_resolve = Path.resolve
+
+        def resolve(path, strict=False):  # Python 3.13 on Windows returns a path with a NUL as it is
+            return path if "\x00" in str(path) else real_resolve(path, strict)
+
+        def writes(command: str) -> bool:
+            store.drop_entry("edits", "s1")
+            return "model-router:reviewer" in json.dumps(hooks.stop(self.shell_agent_stops(command)))
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(unresolved)}), mock.patch.object(Path, "resolve", resolve):
+            for command in (f"cd ~a\x00b && {write}", "cat > a\x00b/notes.md <<EOF\nhi\nEOF", f"cd a\x00b && {write}"):
+                with self.subTest(command=command):
+                    self.assertTrue(writes(command))
+            for command in (f"cd /tmp && {write}", "cat > /tmp/notes.md <<EOF\nhi\nEOF"):
+                with self.subTest(command=command):
+                    self.assertFalse(writes(command))
+            self.assertTrue(writes(write))
+
+    def test_a_file_tool_path_with_a_tilde_name_is_read_where_it_is_judged(self):
+        (self.project / "~other").mkdir()
+        (self.project / "~other" / "x.md").write_text("x")
+        with mock.patch("os.path.expanduser", lambda path: "/outside" + path[1:] if path.startswith("~") else path), \
+                mock.patch("pathlib.Path.expanduser", lambda path: Path("/outside") / str(path)[1:]):
+            hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "tool_input": {"file_path": "~other/x.md"}})
+        self.assertEqual(len(store.load_entry("edits", "s1")["tool_wrote"]), 1)
+
+    def test_a_powershell_move_to_an_unknown_folder_leaves_a_here_string_write_in_the_project(self):
+        for command in ("Set-Location $d\n@'\nA\n'@ | Set-Content notes.md",
+                        "Set-Location $env:CLAUDE_PROJECT_DIR\n@'\nA\n'@ | Set-Content notes.md",
+                        "Set-Location /tmp\nSet-Location $d\n@'\nA\n'@ | Set-Content notes.md"):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command, tool="PowerShell"))))
+        # A later move to a known folder outside the project still moves the file out of it.
+        store.drop_entry("edits", "s1")
+        self.assertIsNone(hooks.stop(self.shell_agent_stops("Set-Location $d\nSet-Location /tmp\n@'\nA\n'@ | Set-Content notes.md",
+                                                            tool="PowerShell")))
+
+    def test_the_lines_a_heredoc_feeds_a_program_are_not_scanned_for_redirects(self):
+        for command in ("python3 - <<'EOF'\nx = 1 << n; ok = a > b\nEOF", "python3 - <<'EOF'\nprint(a > b)\nEOF",
+                        "cat <<'EOF' | python3 -\nok = a > b\nEOF"):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(hooks.stop(self.shell_agent_stops(command)))
+        for command in ("python3 - <<'EOF'\nok = a > b\nEOF\ncat > notes.md <<'EOF'\nx\nEOF", "cat > notes.md <<'EOF'\na > b\nEOF"):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command))))
+
+    def test_a_push_location_with_no_path_leaves_where_a_here_string_writes(self):
+        for command in ("cd ..; Push-Location; $t = @'\nA\n'@\n$t | Set-Content notes.md",
+                        "cd ..\npushd\n@'\nA\n'@ | Set-Content notes.md",
+                        "Push-Location /tmp\nPush-Location\n@'\nA\n'@ | Set-Content notes.md"):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(hooks.stop(self.shell_agent_stops(command, tool="PowerShell")))
+        for command in ("Set-Location docs\nPush-Location\n@'\nA\n'@ | Set-Content notes.md",
+                        "Push-Location\nPop-Location\n@'\nA\n'@ | Set-Content notes.md"):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command, tool="PowerShell"))))
+
+    def test_a_write_through_tee_or_a_common_switch_is_still_a_write_to_its_file(self):
+        for tool, command in (("PowerShell", "@'\nA\n'@ | Set-Content -Verbose notes.md"),
+                              ("PowerShell", "@'\nA\n'@ | Out-File -Debug -Append notes.md"),
+                              ("PowerShell", "@'\nA\n'@ | Tee-Object -FilePath notes.md"),
+                              ("PowerShell", "@'\nA\n'@ | Tee-Object notes.md"),
+                              ("PowerShell", "@'\nA\n'@ | Tee-Object -Append notes.md"),
+                              ("PowerShell", "@'\nA\n'@ | tee notes.md"),
+                              ("Bash", "tee notes.md <<EOF\nhi\nEOF"), ("Bash", "cat <<EOF | tee -a notes.md\nhi\nEOF"),
+                              ("Bash", "cat <<EOF | tee notes.md >/dev/null\nhi\nEOF")):
+            with self.subTest(command=command, tool=tool):
+                store.drop_entry("edits", "s1")
+                self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command, tool=tool))))
+        for tool, command in (("PowerShell", "@'\nA\n'@ | Tee-Object -Variable kept"),
+                              ("PowerShell", "@'\nA\n'@ | Tee-Object /tmp/probe.md"),
+                              ("PowerShell", "@'\nA\n'@ | Set-Content -Verbose /tmp/probe.md"),
+                              ("PowerShell", "$c = @'\nA\n'@\nWrite-Host tee notes.md"),
+                              ("Bash", "tee /tmp/notes.md <<EOF\nhi\nEOF"), ("Bash", "cat <<EOF | tee \"$OUT\"\nhi\nEOF"),
+                              ("Bash", "echo tee notes.md <<EOF\nhi\nEOF")):
+            with self.subTest(command=command, tool=tool):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(hooks.stop(self.shell_agent_stops(command, tool=tool)))
+
+    def test_a_shell_command_nested_past_the_stack_is_no_check_and_ends_in_the_ask_not_an_error(self):
+        for shell in ("cmd /c ", "pwsh -c ", "bash -c "):
+            for tool in ("Bash", "PowerShell"):
+                with self.subTest(shell=shell, tool=tool):
+                    store.drop_entry("edits", "s1")
+                    stopped = self.shell_agent_stops("cat > notes.md <<EOF\nhi\nEOF", shell * 400 + "pytest", tool=tool)
+                    self.assertIn("model-router:reviewer", json.dumps(hooks.stop(stopped)))
 
     def test_a_check_the_agent_ran_after_its_heredoc_write_covers_it(self):
         write = "cat > pages.py <<'EOF'\nSTART = 0\nEOF"
@@ -5867,6 +6481,17 @@ class OverheadBench(unittest.TestCase):
         self.assertLessEqual(locks["fallback"]["per_spawn"], 3.0)  # and the rewrite waiting for its result
         for key in ("python", "platform", "claude_code"):
             self.assertIn(key, report["machine"])
+
+    def test_a_hook_timing_leaves_no_sandbox_behind(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("overhead_bench", ROOT / "bench" / "overhead.py")
+        overhead = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(overhead)
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = overhead.hook_latency(Path(tmp), {"session-start": overhead.HOOK_INPUTS["session-start"]}, 2)
+            self.assertEqual([(row["command"], row["phase"], row["runs"]) for row in rows],
+                             [("session-start", "cold", 2), ("session-start", "warm", 2)])
+            self.assertEqual(sorted(p.name for p in (Path(tmp) / "hooks").glob("box*")), [])
 
 
 class SecurityClaims(Sandbox):

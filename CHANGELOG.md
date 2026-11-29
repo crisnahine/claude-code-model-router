@@ -4,6 +4,54 @@
 
 # Changelog
 
+## 0.2.3 - 2026-11-30
+
+This release makes the Stop check read PowerShell commands the way it reads their Bash twins, and makes the live evals and the live probe more exact.
+
+- A check script named through `$env:NAME` or `${env:NAME}` (`python $env:TEMP\verify.py`) is read from the hook's own environment, with the name matched without case. One outside the project is no check, as with `$TMPDIR` in Bash.
+- `Set-Location`, `sl`, `chdir` and `Push-Location` move where a relative check script is read from, as `cd` and `pushd` do. The folder can be given as `-Path:dir` or `-LiteralPath:dir`.
+- `Invoke-Pester` counts as a check.
+- `Start-Job`, and `Start-Process` without `-Wait`, leave a job running until the agent stops. `Wait-Job`, `Stop-Job`, `Receive-Job -Wait`, `Stop-Process` and `Wait-Process` end one, as `wait` and `kill` do in Bash.
+- A project file written from a PowerShell here-string with `Set-Content`, `Add-Content`, `Out-File` or a redirect counts as an edit, as a Bash heredoc does. The here-string can sit in a variable that a later line of the same command writes.
+- The seven live-eval graders that read which model an agent ran on (the five named `ran-on-haiku` or `ran-on-sonnet`, and `redo-ran-above-haiku` and `first-redo-stayed-on-haiku`) match the trace's `"resolvedModel"` key itself. The same text quoted in a tool's output or in a reply no longer counts. On the 213 saved traces of real runs, each old pattern and its new one give the same answer.
+- `tools/live_probe.py` has a second pass in which the agent's shell is the PowerShell tool. It runs on Windows and wherever `pwsh` is installed, and prints one line and skips it elsewhere.
+- In CI, the `probe` job installs the newest Claude Code release on the weekly schedule, and Claude Code 2.1.332 otherwise.
+- `tools/live_check.py` runs one session on a real model and checks that the main session hands a job to an agent, the agent runs on Haiku and writes a file through its shell, and the plugin reads that write. `--scripted` runs the same session against the live probe's endpoint, and CI's `probe` job runs it on all three systems. CI's `live` job runs it on a real model on Windows, only when started by hand with `live` set and approved in the `model-eval` environment.
+- `bench/overhead.py` times the launcher's floor through a pipe. Without one the reading jumped between 24 and 42 ms from run to run. [docs/PERFORMANCE.md](docs/PERFORMANCE.md) has the times measured again on this release, and what the Stop check takes on a transcript whose last 1 MiB is all shell calls.
+- The docs say where the live evals run: by hand before each release that changes routing or delegation. CI's `eval` job runs only where the repository has an `ANTHROPIC_API_KEY` secret.
+- The Stop check reads more PowerShell jobs. `sajb`, `saps` and `start` start one, and `wjb`, `spjb`, `rcjb` and `spps` end one, as their full names do. `$p.WaitForExit()` with no argument ends one, `Wait-Job $a,$b` ends one per item, and a `-Wait` on a backtick-continued line counts. A bare `((` in a PowerShell call is grouping, not arithmetic.
+- A PowerShell here-string write is read more exactly. A path given as `-Path:notes.md` counts, a relative target follows an earlier `Set-Location` or `Push-Location`, and a `>` inside quotes is no redirect. A writer whose statement has a `(` or a backtick hides its path, so the write counts as a project write.
+- `py -m pytest`, `python.exe -m pytest`, `pytest.exe` and `ruff.exe check` count as checks, as their plain names do.
+- A transcript row that holds U+2028, U+2029 or U+0085 is read whole. It was cut in two, and the check or write in it went unseen.
+- `needs: 0` in a rules file is a value. It sent the level back to its default strength. A level never needs less than the level under it, and a project file can't lower a level through `needs`.
+- An agent file whose frontmatter ends within its first 24,000 bytes is read, and its model is held to `max_tier`. A file whose frontmatter ran past 6,000 characters was skipped, so the agent ran on its own model.
+- A project's rules file over 64 KiB is not read. Your own file keeps the 4 MiB limit.
+- `model: null` and `model: ~` in an agent file mean the agent names no model.
+- The swap note names the last model when a run switched more than 5 times. The ledger keeps at most 5 ids, the first and the last among them.
+- A data folder that can't be made no longer makes every hook fail.
+- The benchmark run drops `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_*`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_BETAS`, `ANTHROPIC_CUSTOM_HEADERS`, `ANTHROPIC_CUSTOM_MODEL_OPTION*`, `DISABLE_PROMPT_CACHING*` and `MAX_THINKING_TOKENS` from the shell, unless a provider switch such as `CLAUDE_CODE_USE_BEDROCK` is on. `ANTHROPIC_BASE_URL` is kept, so a run through a gateway still goes to it. A run that fails before it starts leaves no scratch folder, and `bench/overhead.py` removes each sandbox after timing it.
+- `tools/live_probe.py` fails a pass when `claude` exits non-zero.
+- The `one-per-line` eval grader fails on any line of `FINDINGS.md` that is not a bare name. The `complex-three-part-change` graders `csv-quotes` and `proration-rounds` are renamed `csv-crlf` and `proration-rejects-overuse`.
+- `npm.cmd test`, `npx.cmd vitest` and `.\gradlew.bat test` count as checks: a `.cmd` or `.bat` name counts as its plain name, as `.exe` does.
+- `cmd /c npm test`, `powershell -Command pytest` and `pwsh -c 'pytest -q'` count as checks when the command line after `/c`, `/k`, `-c` or `-Command` does. The `pwsh` flag scan stops at `-File` and `-EncodedCommand`.
+- `npm run -w web test`, `pnpm run --filter web test`, `npm exec -- vitest` and `npm run -- test` count as checks. A flag after `run` or `exec` takes the next word only when it is in that package manager's list of flags that take a value, and so does a flag after `npx`, `pnpx` or `bunx`.
+- A command nested past Python's recursion limit, such as `cmd /c` repeated hundreds of times, reads as no check.
+- The text inside a PowerShell here-string is no command: it is neither a check nor a job.
+- A Bash heredoc write reads a `cd` on the heredoc's line only as a command word, not inside quotes or a comment. A `cd` on an earlier line is not followed. A bare `cd`, `cd -`, a `cd` to a variable or a command's output, and a line with a subshell or a backtick outside quotes leave a relative target counted as a project write. A write after a `cd` to a variable or a command's output, or on a line with a subshell, was left out. `~` and `~/path` are read as the home folder, and a `~name` in a `cd` leaves a relative target counted as a project write, as does a `~name` as the target when no `cd` comes before it. A `~` right beside a quote or a backslash on the line stops the reader following the line's `cd`s, so a relative path or one that starts with `~` is counted, and an absolute path stays where it is. Two `cd`s on the line apply in order. In PowerShell a bare `cd` or a `cd` or `Set-Location` to a path held in a variable or a command's output, or to a `~name`, leaves a relative target counted as a project write, and `~`, `~/path` and `~\path` are the home folder there. `Push-Location` with no path stays where it is. `Tee-Object` and `tee` write, `-Verbose` and `-Debug` take no value, and the lines a heredoc feeds to a program are not read for redirects, unless the program is a shell.
+- A Bash heredoc write through `1>`, `1>>`, `&>`, `&>>`, `>|`, `>&file` or `>& file` counts as one through `>` does. It was no write. `2>` is not a write, and neither are `>&2`, `1>&2`, `2>&1` and `>&-`.
+- A `(` or `)` anywhere in a command, or in Bash a backtick, also inside quotes, a comment or a heredoc body, stops the reader following its `cd`. In a command that has a `cd`, a check script named by a relative path is then no check, as in `(cd web; sh run_checks.sh)`, `cd web && sh scripts/test.sh 'a (b)'` and `cd web && python verify.py $(date)`, and a tool it names still is, as in `(cd web && npm test)`. Each was counted as a check, since a `(` made the reader drop every `cd` and read the script from the project folder.
+- `wait`, `kill` and `pkill` end a background job only as a command of their own, as do the PowerShell stop and wait commands. In `serve & echo wait`, `serve & wait-on http://x` and `serve & sudo kill %1` the job stays running. Each was counted as ended, since the word could be any word of the command.
+- A PowerShell command of 100,000 characters is read for jobs in under a second. A long run of `Invoke-Command`, `Start-Process` or `Receive-Job` took up to 30 seconds, since each one scanned to the end of its statement. `Start-Process -Wait` and `Receive-Job -Wait` now count the `-Wait` only within 300 characters, and a `-Wait` further on leaves the job counted as left running.
+- An `&` inside a comment, a string or a here-string is no job. `Start-ThreadJob`, `Invoke-Command -AsJob` and `Start-Process -Wait:$false` leave a job running.
+- An agent file with CRLF line ends reads the same as one with LF. A 24,000-byte head of digits, blanks or blank lines is read in milliseconds. It took seconds.
+- A `[1m]` suffix is dropped from an `availableModels` entry and from the requested ID before matching, on every provider. A `deniedModels` entry catches a request with and without the suffix, and one written with the suffix blocks that variant only.
+- A state write that fails, as on a full disk, is skipped, and the hook goes on and gives its normal answer. A routing switch that could not be saved says so, and `/model-router:models reset` says the file was left as is.
+- With `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` a hook has no `CLAUDE_CONFIG_DIR`. The plugin then reads the config folder from `CLAUDE_PLUGIN_DATA` when that path ends in `plugins/data/<name>`, so your override file and user agents are found.
+- A `routing` value that is not text asks `/model-router` for no switch.
+- `tools/live_check.py` gives a session 300 seconds and the version call 30. A session that hangs has its whole process tree ended and prints a `FAIL` line. The five checks are one function with unit tests. CI's `live` job has a limit of 20 minutes and each of its two steps 6.
+- The benchmark run holds more variables back from the model's sandboxed shell and from the grading check. These names count as secrets: names with `PASSPHRASE`, `PASSWD`, `WEBHOOK` or `COOKIE`, the whole words `PASS`, `JWT` and `DSN`, a name ending in `DATABASE_URL` or `PWD` (never the shell's own `PWD` and `OLDPWD`), and any variable whose value is a URL with a password in it.
+- The benchmark page is written with LF line ends on every system.
+
 ## 0.2.2 - 2026-11-29
 
 This release makes the main session hand work to agents, and checks what they hand back.

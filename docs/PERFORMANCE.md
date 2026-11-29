@@ -6,7 +6,7 @@
 
 Times and sizes come from `python3 bench/overhead.py` (`--json` for JSON), which makes no paid call and works in throwaway folders.
 
-Measured on an Apple M3 Pro (11 cores), macOS 27.2.1, Node 22.22.3 and Claude Code 2.1.332, with other work running (load average 2 to 3), once with Apple's Python 3.9.6 as `python3` and once with Homebrew's Python 3.13.14.
+Measured on 2026-11-29 with Model Router 0.2.3, on an Apple M3 Pro (11 cores), macOS 27.2.1, Node 22.22.3 and Claude Code 2.1.332, with other work running (load average 2 to 3), once with Apple's Python 3.9.6 as `python3` and once with Homebrew's Python 3.13.14. The token and dollar figures under Context were measured with Model Router 0.2.2. The Stop check's in-process time was measured on 2026-11-30 at `0b8c30c1`.
 
 ## Hook time
 
@@ -14,34 +14,34 @@ Warm p50 milliseconds per call over 30 runs, each through `sh scripts/model-rout
 
 | Command | 3.9.6 | 3.13 |
 | :- | -: | -: |
-| Each of the ten settings hooks in `hooks.json` | 68 to 71 | 54 to 57 |
-| `mod-start`, at the mod's `session.start` and the first main-loop turn after `/clear`, `/resume` or `/branch` | 68 | 54 |
-| `mod-spawn`, at `agent.spawn` | 71 | 56 |
-| `mod-usage`, at each subagent turn's `turn.complete` | 68 | 54 |
+| Each of the ten settings hooks in `hooks.json` | 69 to 74 | 54 to 58 |
+| `mod-start`, at the mod's `session.start` and the first main-loop turn after `/clear`, `/resume` or `/branch` | 72 | 56 |
+| `mod-spawn`, at `agent.spawn` | 72 | 56 |
+| `mod-usage`, at each subagent turn's `turn.complete` | 71 | 57 |
 
-p95 ran 71 to 84 ms on 3.9.6 and 55 to 118 ms on 3.13. The launcher's loop with no router code after it (`sh` and one `python3 -c pass`) takes 24 and 25 ms. Apple's 3.9.6 writes no bytecode under the launcher's `-I` and ships none for its standard library, so the launcher gives it a private cache in `~/.cache/model-router/pycache`. Once a day a session start drops the bytecode kept for a plugin folder that is gone, so the cache holds one tree for each copy of the plugin still on disk. Without the cache, a hook took about twice as long in a side-by-side run (189 to 222 ms against 97 to 100 ms).
+p95 ran 73 to 104 ms on 3.9.6 and 57 to 75 ms on 3.13. The launcher's loop with no router code after it (`sh` and one `python3 -c pass`) takes 21.5 and 21.7 ms. Apple's 3.9.6 writes no bytecode under the launcher's `-I` and ships none for its standard library, so the launcher gives it a private cache in `~/.cache/model-router/pycache`. Once a day a session start drops the bytecode kept for a plugin folder that is gone, so the cache holds one tree for each copy of the plugin still on disk. Without the cache, a hook took about twice as long in a side-by-side run (189 to 222 ms against 97 to 100 ms).
 
-The routing decision itself (`config.load`, `spawn.facts`, `router.decide`) takes about 1.1 ms in process on 3.9.6 and 0.9 ms on 3.13, and the mod's `agent.spawn` handler about 0.05 ms in Node. So nearly all of each figure is starting Python and loading the plugin. After an agent ran a shell command, `agent-stopped` also scans the project's files for ones the shell changed (`gates._changed_on_disk`), and where the report goes back through `SubagentHandback`, `handing-back` makes that scan in its place. An agent is scanned once: a later hook for it scans again only after another shell command, or while one runs in the background. The scan took 31 ms on this repository's 1,587 files with its 10 `.gitignore` rules (macOS, Python 3.9). It tests each folder, and each file that changed, against every rule, and it stops after 20,000 files and folders or 3 seconds. Not timed: the mod's settings reads, which wait at most 2 s (`SETTINGS_MS` in `hooks/router.ts`).
+The routing decision itself (`config.load`, `spawn.facts`, `router.decide`) takes about 1.1 ms in process on 3.9.6 and 1.0 ms on 3.13, and the mod's `agent.spawn` handler about 0.05 ms in Node. So nearly all of each figure is starting Python and loading the plugin. After an agent ran a shell command, `agent-stopped` also scans the project's files for ones the shell changed (`gates._changed_on_disk`), and where the report goes back through `SubagentHandback`, `handing-back` makes that scan in its place. An agent is scanned once: a later hook for it scans again only after another shell command, or while one runs in the background. The scan took 31 ms on this repository's 1,587 files with its 10 `.gitignore` rules (macOS, Python 3.9). It tests each folder, and each file that changed, against every rule, and it stops after 20,000 files and folders or 3 seconds. The Stop check (`gates.unverified_edit`) reads the last 1 MiB of the transcript, and with that full of Bash and PowerShell calls of 100 to 600 characters, about 2,700 of them, it takes about 75 ms in process on Python 3.9.6, once per turn and only while an edit has no check after it. Not timed: the mod's settings reads, which wait at most 2 s (`SETTINGS_MS` in `hooks/router.ts`).
 
 No hook runs async, and the mod waits for each answer it routes by. In a session with a person at the prompt, the mod also runs `mod-status` (the status line) after each spawn and each main-loop turn, `ps` and `mod-check` once at the start, and `mod-end` at the end, and `/model-router` waits on one `mod-status`. Each starts a process like the commands above, and they weren't timed. A delegation reminder or refusal runs `mod-delegate` the same way, and it wasn't timed either. The status refresh and the session check run after the hook that asks for them has returned, so no spawn or turn waits on them, and a spawn during a refresh adds one more refresh, not one each. An agent whose report goes back through `SubagentHandback` adds one `handing-back` to its call. Summed at p50:
 
 | What | Commands | 3.9.6 | 3.13 |
 | :- | :- | -: | -: |
-| A prompt | `user-prompt`, `stop` | 138 | 109 |
-| An `Agent` call through the mod, one subagent turn | `pre-agent`, `mod-spawn`, `post-agent`, `agent-stopped`, `mod-usage` | 347 | 274 |
-| An `Agent` call with no mod | `pre-agent`, `post-agent`, `agent-stopped` | 208 | 165 |
-| An edit | `post-edit` | 68 | 54 |
+| A prompt | `user-prompt`, `stop` | 142 | 114 |
+| An `Agent` call through the mod, one subagent turn | `pre-agent`, `mod-spawn`, `post-agent`, `agent-stopped`, `mod-usage` | 361 | 280 |
+| An `Agent` call with no mod | `pre-agent`, `post-agent`, `agent-stopped` | 218 | 167 |
+| An edit | `post-edit` | 70 | 55 |
 
 ## State on disk
 
-After 1,000 routed calls through the real hook functions, half the sessions on each path (the 3.9.6 run; the 3.13 run is within 22 bytes per file):
+After 1,000 routed calls through the real hook functions, half the sessions on each path (the 3.9.6 run; the 3.13 run is within 26 bytes per file):
 
 | File | Bytes | Bounded by |
 | :- | -: | :- |
 | `ledger.jsonl` | 799,299 | 30 days, trimmed once a day; past 4 MiB, replaced usage rows go, then the older half (about 5,200 calls) |
-| `routes.json`, `done.json`, `launched.json` | 184,875, 96,263, 1,606 | 200 sessions, a day idle, 100 records each |
-| `allowlist.json`, `edits.json`, `sessions.json` | 5,511, 4,763, 2,897 | 200 sessions. In `edits.json` a session keeps at most 100 file-tool writes, 100 noted agents, 20 scanned agents and 6,000 characters of lines not yet given, 2,338,601 bytes with all 200 sessions full |
-| `pending.json` | 798 | 200 sessions, 100 calls each |
+| `routes.json`, `done.json`, `launched.json` | 184,889, 96,263, 1,597 | 200 sessions, a day idle, 100 records each |
+| `allowlist.json`, `edits.json`, `sessions.json` | 5,508, 4,763, 2,904 | 200 sessions. In `edits.json` a session keeps at most 100 file-tool writes, 100 noted agents, 20 scanned agents and 6,000 characters of lines not yet given, 2,338,601 bytes with all 200 sessions full |
+| `pending.json` | 802 | 200 sessions, 100 calls each |
 | `state.json` | 383 | one entry per model or failed full ID, in a table per provider |
 
 The script also lowers the caps and runs past them twice. Every file stayed bounded, and `OverheadBench.test_the_overhead_bench_reports_every_hook_and_state_file` holds `ledger.jsonl` and `state.json` to it. A spawn takes one lock per file it writes: 2 through the mod, 3 without it (`SpawnPaths.test_a_spawn_takes_one_lock_per_state_file_it_writes`).

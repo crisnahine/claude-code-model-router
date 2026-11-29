@@ -1,6 +1,7 @@
 ---
 type: regex
 target: { source: file, path: FINDINGS.md }
-pattern: '^\w+\.\w+$'
+pattern: '^(?![ \t\r]*\w+\.\w+[ \t\r]*$)[ \t\r]*\S.*$'
 flags: m
+match: not_contains
 ---

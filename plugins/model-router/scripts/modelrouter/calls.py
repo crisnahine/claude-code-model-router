@@ -124,8 +124,16 @@ def models_used(response: object) -> list[str]:
     used = response.get("modelsUsed") if isinstance(response, dict) else None
     if not isinstance(used, list):
         return []
-    ids = [m for m in used if plain(m, None)][:MAX_SWAPPED]
-    return ids if len(set(ids)) >= 2 else []
+    ids = [m for m in used if plain(m, None)]
+    if len(set(ids)) < 2:
+        return []
+    if len(ids) <= MAX_SWAPPED:
+        return ids
+    # Cut to the first ids and the last, so the swap note still names where the run ended.
+    kept = [*ids[:MAX_SWAPPED - 1], ids[-1]]
+    if len(set(kept)) < 2:  # the swap was in the ids cut out; it comes after the kept head, so order holds
+        kept[-2] = next(m for m in ids if m != kept[-1])
+    return kept
 
 
 def _text(value: object) -> str | None:

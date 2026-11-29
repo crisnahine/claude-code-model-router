@@ -99,6 +99,21 @@ class ProjectNeedsKeepANamedModelsRung(Sandbox):
         self.assertEqual(answer["model"], "opus")
 
 
+class ANeedsOfZeroIsAValue(Sandbox):
+    def needs(self) -> list[float]:
+        return [cfg.load().levels[level].needs for level in LEVELS]
+
+    def test_a_users_needs_of_zero_asks_for_any_model_and_never_falls_back_to_the_rank(self):
+        self.override({"levels": {"complex": {"needs": 0}}}, user=True)
+        self.assertEqual(self.needs(), [1, 1, 1, 3, 4])  # complex can't need less than standard
+
+    def test_a_project_needs_below_a_users_zero_cannot_lower_the_level(self):
+        self.override({"levels": {"hardest": {"needs": 0}}}, user=True)
+        self.override({"levels": {"hardest": {"needs": 0.5}}})
+        self.assertEqual(self.needs(), [1, 1, 2, 2, 4])
+        self.assertEqual([cfg.load().trusted_levels[level].needs for level in LEVELS], self.needs())
+
+
 class ProjectRuleOnTheSameModel(Sandbox):
     def test_a_project_model_the_call_runs_on_anyway_changes_nothing(self):
         alone = modpath.spawn(mod_input(self.project, "general-purpose", nested=True))

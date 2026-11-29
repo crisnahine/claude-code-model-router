@@ -50,7 +50,7 @@ The project's own words, and the code behind each.
 
 **Model health**: model errors and substitutions seen here (`health.py`, `state.json`). Two of either route a model around for a day, and one refusal routes around a newest ID the mod sent.
 
-**Model swap**: a run whose model changed mid-run (`modelsUsed`). It finishes no call and isn't health evidence.
+**Model swap**: a run whose model changed mid-run (`modelsUsed`). It finishes no call and isn't health evidence. The ledger keeps at most 5 model ids for it, the first and the last among them, so its note names the first model and the last.
 
 **Order of authority**: where the model comes from, strongest first: the force pin, the workflow pin, the call, the user's rule, a project's rule, the agent, `CLAUDE_CODE_SUBAGENT_MODEL`, then the agent's tools (`router.decide`). An agent's `model: inherit` is its own choice of the parent's model.
 
@@ -100,7 +100,7 @@ The project's own words, and the code behind each.
 
 **Status line**: the mod's one line under the prompt: mode, path, cap, floor, this session's calls, and how many the router changed or ran as redos (`report.status`, `$.ui.status`).
 
-**Stop check**: the ask before a turn ends when a project file was edited and no check ran since (`gates.py`, `verify_gate`). For an agent's edits, which include a project file its shell changed, it asks for the work's own check, or for a review of work with no check to run. A file the main conversation wrote through a shell heredoc is its edit too. When an agent's work comes back unchecked, one line says so beside the result, ahead of the ask (`gates.unchecked_at_return`). Guidance, never a block.
+**Stop check**: the ask before a turn ends when a project file was edited and no check ran since (`gates.py`, `verify_gate`). For an agent's edits, which include a project file its shell changed, it asks for the work's own check, or for a review of work with no check to run. A file the main conversation wrote through a shell heredoc or a PowerShell here-string is its edit too. When an agent's work comes back unchecked, one line says so beside the result, ahead of the ask (`gates.unchecked_at_return`). Guidance, never a block.
 
 **Strength**: a model's rank in the registry, Haiku 1 to Fable 4 (`Model.strength`). A level's `needs` is the weakest strength it runs on.
 

@@ -182,7 +182,7 @@ def transcript_tail(transcript_path: object, size: int) -> str | None:
 def tool_calls(tail: str | None, marker: str) -> Iterator[tuple[dict, dict]]:
     """`(row, block)` for each tool_use block in a transcript's tail. Only lines holding `marker` are parsed,
     and unreadable rows are skipped."""
-    for line in (tail or "").splitlines():
+    for line in (tail or "").split("\n"):
         if '"tool_use"' not in line or marker not in line:
             continue
         try:
@@ -210,7 +210,7 @@ def from_transcript(transcript_path: object) -> tuple[str | None, float | None]:
     tail = transcript_tail(transcript_path, 512 * 1024)
     if tail is None:
         return None, None
-    for line in reversed(tail.splitlines()):
+    for line in reversed(tail.split("\n")):
         if '"assistant"' not in line or '"model"' not in line:
             continue
         try:

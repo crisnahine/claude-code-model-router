@@ -4,7 +4,7 @@ fails unless the plugin's hooks did their work. No model is called and nothing i
 The endpoint has the main conversation start one `model-router:implementer` agent, has that agent write a file
 through its shell and report without naming it, and then answers whatever the hooks send back. So the checks cover
 what a unit test cannot: the launcher, the mod and the hooks on the real binary, on the system the probe runs on.
-Run from the repository root, with `claude` on PATH:
+A second pass offers PowerShell in place of Bash, where PowerShell is installed. Run from the repository root, with `claude` on PATH:
 python3 tools/live_probe.py
 """
 from __future__ import annotations
@@ -24,6 +24,7 @@ PLUGIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 MARK = "SUBTASK-MARKER-7731"
 TOLD_MAIN, ASKED_MAIN = "these project files changed and no file tool wrote them", "an agent changed project files"
 EARLY_MAIN = "no check has run on what the agent changed"
+COMMANDS = {"Bash": "echo x > made.txt", "PowerShell": "Set-Content -Path made.txt -Value made"}
 seen: list = []
 
 
@@ -54,9 +55,9 @@ def answer(body: dict) -> tuple[str, dict, str]:
     if not body.get("stream") or not {"Agent", "Bash", "PowerShell"} & set(tools):
         return "side", {"type": "text", "text": "ok"}, "end_turn"
     if agent and not results:
-        # The same line writes the file in either shell Claude Code offers.
-        return "agent", {"type": "tool_use", "name": "Bash" if "Bash" in tools else "PowerShell", "input": {
-            "command": "echo x > made.txt", "description": "Write the file"}}, "tool_use"
+        shell = "Bash" if "Bash" in tools else "PowerShell"
+        return "agent", {"type": "tool_use", "name": shell, "input": {
+            "command": COMMANDS[shell], "description": "Write the file"}}, "tool_use"
     if agent:
         return "agent", {"type": "text", "text": "Done."}, "end_turn"
     if not results:
@@ -111,13 +112,9 @@ class Endpoint(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def main() -> int:
-    claude = shutil.which("claude")
-    if not claude:
-        print("claude is not on PATH")
-        return 2
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Endpoint)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+def run_pass(claude: str, port: int, shell: str) -> int:
+    """One session with `shell` as the agent's shell; prints the header and a line per check, and returns the exit code."""
+    seen.clear()
     # A runner's temp folder has an 8.3 short name (RUNNER~1), and Claude Code denies a shell that writes under one.
     home = os.path.realpath(tempfile.mkdtemp())
     work = os.path.join(home, "work")
@@ -125,13 +122,18 @@ def main() -> int:
     # A login or a key of the person's own must never reach the session, and none of their settings may steer it.
     env = {name: value for name, value in os.environ.items() if not name.upper().startswith(("ANTHROPIC_", "CLAUDE"))}
     env.update(HOME=home, USERPROFILE=home, CLAUDE_CONFIG_DIR=os.path.join(home, "config"),
-               ANTHROPIC_BASE_URL=f"http://127.0.0.1:{server.server_address[1]}", ANTHROPIC_API_KEY="a-local-endpoint-takes-any-key",
+               ANTHROPIC_BASE_URL=f"http://127.0.0.1:{port}", ANTHROPIC_API_KEY="a-local-endpoint-takes-any-key",
                CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_TELEMETRY="1", DISABLE_AUTOUPDATER="1",
                CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
+    allowed, denied = ["Bash", "PowerShell"], []
+    if shell == "PowerShell":
+        # Denying Bash turns the PowerShell tool off unless it is asked for by name.
+        env["CLAUDE_CODE_USE_POWERSHELL_TOOL"] = "1"
+        allowed, denied = ["PowerShell"], ["--disallowedTools", "Bash"]
     try:
         done = subprocess.run(
             [claude, "-p", "go", "--output-format", "json", "--permission-mode", "dontAsk", "--model", "opus",
-             "--allowedTools", "Agent", "Bash", "PowerShell", "--strict-mcp-config", "--setting-sources", "project", "--plugin-dir", PLUGIN],
+             "--allowedTools", "Agent", *allowed, *denied, "--strict-mcp-config", "--setting-sources", "project", "--plugin-dir", PLUGIN],
             cwd=work, env=env, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=300)
         ledgers = glob.glob(os.path.join(home, "**", "ledger.jsonl"), recursive=True)
         rows = [json.loads(line) for path in ledgers for line in open(path, encoding="utf-8") if line.strip()]
@@ -140,13 +142,12 @@ def main() -> int:
         found = glob.glob(os.path.join(home, "**", "made.txt"), recursive=True)
         version = subprocess.run([claude, "--version"], env=env, capture_output=True, encoding="utf-8", errors="replace").stdout.strip()
     finally:
-        server.shutdown()
         shutil.rmtree(home, ignore_errors=True)
     agent = [row for row in seen if row["who"] == "agent"]
     spawn = next((row for row in rows if row.get("event") == "spawn"), {})
     gates = [row.get("kind") for row in rows if row.get("event") == "gate"]
     checks = {
-        "the agent's shell wrote the file": wrote,
+        f"the agent's {shell} wrote the file": wrote,
         "the agent ran on Haiku at high": bool(agent) and "haiku" in str(agent[0]["model"]) and agent[0]["effort"] == "high",
         "the agent has no Agent tool to hand its work on with": bool(agent) and not any(row["hands_out"] for row in agent),
         "the ledger has the spawn, routed by the mod": spawn.get("via") == "mod" and spawn.get("model") == "haiku",
@@ -158,16 +159,38 @@ def main() -> int:
         "the ledger has a gate row for each ask": sorted(gates) == ["report", "verify", "verify-early"],
         "no temp file is left in the data folder": bool(left) and not any(name.endswith(".tmp") for name in left),
     }
-    print(f"{platform.system()} {platform.release()}, Python {platform.python_version()}, Claude Code {version}, exit {done.returncode}")
+    print(f"{'PowerShell pass: ' if shell == 'PowerShell' else ''}{platform.system()} {platform.release()}, "
+          f"Python {platform.python_version()}, Claude Code {version}, exit {done.returncode}")
     for name, passed in checks.items():
         print("PASS" if passed else "FAIL", name)
-    if not all(checks.values()):
+    crashed = done.returncode != 0
+    if crashed:
+        print(f"FAIL claude exited with code {done.returncode}")
+    if crashed or not all(checks.values()):
         print("requests:", json.dumps([row for row in seen if row["who"] != "side"]))
         print("work folder:", work, "| resolved:", os.path.realpath(work), "| made.txt at:", found)
         print("ledger:", json.dumps(rows)[:2000])
         print("stderr:", done.stderr[-2000:])
         print("stdout:", done.stdout[-2000:])
-    return 0 if all(checks.values()) else 1
+    return 1 if crashed or not all(checks.values()) else 0
+
+
+def main() -> int:
+    claude = shutil.which("claude")
+    if not claude:
+        print("claude is not on PATH")
+        return 2
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Endpoint)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        codes = [run_pass(claude, server.server_address[1], "Bash")]
+        if os.name == "nt" or shutil.which("pwsh"):
+            codes.append(run_pass(claude, server.server_address[1], "PowerShell"))
+        else:
+            print("PowerShell pass skipped: this is not Windows and pwsh (PowerShell 7) is not on PATH")
+    finally:
+        server.shutdown()
+    return 1 if any(codes) else 0
 
 
 if __name__ == "__main__":

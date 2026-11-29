@@ -969,6 +969,28 @@ class Runner(unittest.TestCase):
             self.assertNotIn("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", env)
         self.assertEqual(cmd[1:3], ["-p", "do it"])
 
+    def test_a_shell_s_model_pins_betas_headers_and_endpoint_do_not_reach_a_run(self):
+        steering = {"ANTHROPIC_MODEL": "opus", "ANTHROPIC_DEFAULT_HAIKU_MODEL": "h", "ANTHROPIC_DEFAULT_SONNET_MODEL": "s",
+                    "ANTHROPIC_DEFAULT_OPUS_MODEL": "o", "ANTHROPIC_SMALL_FAST_MODEL": "f", "ANTHROPIC_BETAS": "b",
+                    "ANTHROPIC_CUSTOM_HEADERS": "x: y", "ANTHROPIC_CUSTOM_MODEL_OPTION": "m",
+                    "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME": "n", "DISABLE_PROMPT_CACHING": "1",
+                    "DISABLE_PROMPT_CACHING_HAIKU": "1", "MAX_THINKING_TOKENS": "1024"}
+        config = {"id": "defaults", "env": {}}
+        options = {"model": "sonnet", "budget": 0.5, "claude": ["claude"]}
+        # A gateway's base URL stays, so its token goes only to it.
+        shell = {"PATH": "/bin", "ANTHROPIC_API_KEY": "k", "ANTHROPIC_BASE_URL": "http://gateway", **steering}
+        for switches in ({}, {"CLAUDE_CODE_USE_BEDROCK": "0"}, {"CLAUDE_CODE_USE_VERTEX": "false"},
+                         {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"}):
+            _, env = run.command("do it", config, options, {**shell, **switches})
+            self.assertEqual(sorted(set(steering) & set(env)), [], switches)
+            self.assertEqual((env["PATH"], env["ANTHROPIC_API_KEY"], env["ANTHROPIC_BASE_URL"]),
+                             ("/bin", "k", "http://gateway"))
+        # A provider takes its model IDs from the pins, so a provider switch keeps them.
+        for switch in ({"CLAUDE_CODE_USE_BEDROCK": "1"}, {"CLAUDE_CODE_USE_MANTLE": "True"},
+                       {"CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD": " yes "}):
+            _, env = run.command("do it", config, options, {**switch, **steering})
+            self.assertEqual(sorted(steering), sorted(set(steering) & set(env)), switch)
+
     def test_token_auth_and_test_pipes_still_work(self):
         configs = {c["id"]: c for c in run.load_configs()}
         options = {"model": "sonnet", "budget": 0.5, "claude": ["claude"], "plugin_dir": "/p/model-router"}
@@ -2193,6 +2215,28 @@ print(" ".join(blocked) or "nothing")
         env = {"api_key": "1", "Github_Pat": "2", "my_auth": "3", "Db_Credential": "4", "keep": "5", "Path": "6"}
         self.assertEqual(run.grading_env(env), {"keep": "5", "Path": "6"})
 
+    def test_is_secret_catches_credential_names_and_leaves_the_shells_own_variables(self):
+        for name in ("MYSQL_PWD", "pgpwd", "DB_PWD", "SSH_PASSPHRASE", "SENTRY_DSN", "SLACK_WEBHOOK_URL", "DATABASE_URL",
+                     "SESSION_COOKIE", "GH_PAT", "ANTHROPIC_BASE_URL", "AWS_SECRET_ACCESS_KEY", "DB_PASS", "SMTP_PASS",
+                     "MYSQL_PASSWD", "PASSWD", "JWT_ISSUER", "jwt"):
+            self.assertTrue(run.is_secret(name), name)
+        for name in ("PWD", "OLDPWD", "pwd", "PATH", "PATHEXT", "HOME", "DSNAME", "SHELL", "MRBENCH_PATCHES",
+                     "PASSENGER_APP_ENV", "COMPASS_HOME", "BYPASS_CACHE", "PGPASSFILE"):  # PGPASSFILE holds a path
+            self.assertFalse(run.is_secret(name), name)
+        self.assertEqual(run.grading_env({"PWD": "/a", "OLDPWD": "/b", "MYSQL_PWD": "x"}), {"PWD": "/a", "OLDPWD": "/b"})
+
+    def test_a_url_with_a_password_in_it_is_a_secret_whatever_its_name(self):
+        for name, value in (("REDIS_URL", "redis://:pw@cache:6379/0"), ("MONGODB_URI", "mongodb+srv://u:p@h/db"),
+                            ("AMQP_URL", "amqp://guest:guest@mq")):
+            self.assertTrue(run.is_secret(name, value), name)
+        for name, value in (("REDIS_URL", "redis://cache:6379/0"), ("API_URL", "https://example.com:443/a@b"),
+                            ("REMOTE", "ssh://git@github.com/x.git"), ("NOTE", "a:b@c")):
+            self.assertFalse(run.is_secret(name, value), name)
+        env = {"REDIS_URL": "redis://:pw@cache", "CACHE_URL": "redis://cache", "KEEP": "1"}
+        self.assertEqual(run.grading_env(env), {"CACHE_URL": "redis://cache", "KEEP": "1"})
+        denied = run.settings(env, hidden=[])["sandbox"]["credentials"]["envVars"]
+        self.assertEqual(denied, [{"name": "REDIS_URL", "mode": "deny"}])
+
     def test_no_work_module_name_resolves_without_the_work_dir(self):
         names = set()
         for task in run.load_tasks():
@@ -2328,6 +2372,22 @@ class Grading(unittest.TestCase):
         self.assertIn("1 run(s) ($0.50) are set aside, though they stay in the results files: the bench itself stopped "
                       "them before their check finished", page)
         self.assertNotIn("`design-event-partitions` broke", page)
+
+    def test_the_page_is_written_with_lf_line_endings_whatever_the_system(self):
+        def windows_write_text(self, data, encoding=None, errors=None, newline=None):
+            with open(self, "w", encoding=encoding, newline="\r\n") as handle:  # what text mode does on Windows
+                return handle.write(data)
+        good = full_row(config="defaults", task="design-rate-limiter", task_revision=1, passed=True, **{"class": "design"})
+        with tempfile.TemporaryDirectory() as tmp:
+            results = Path(tmp) / "a.jsonl"
+            results.write_text(json.dumps(graded_today(good)) + "\n")
+            out = Path(tmp) / "page.md"
+            with unittest.mock.patch.object(Path, "write_text", windows_write_text):
+                analyze.main([str(results), "--out", str(out)])
+            self.assertNotIn(b"\r", out.read_bytes())
+            self.assertEqual(analyze.main([str(results), "--out", str(out), "--check"]), 0)
+            out.write_bytes(out.read_bytes().replace(b"\n", b"\r\n"))  # a checkout that turned the page to CRLF
+            self.assertEqual(analyze.main([str(results), "--out", str(out), "--check"]), 0)
 
 
 class Pilot(unittest.TestCase):
@@ -3064,6 +3124,17 @@ class Harness(unittest.TestCase):
         with unittest.mock.patch.dict("os.environ", {"STUB_SEEN": str(self.seen), **(env or {})}):
             row = run.run_one(self.task, self.configs[config], self.options(**options))
         return row, json.loads(self.seen.read_text())
+
+    def test_a_run_that_fails_before_claude_starts_leaves_no_folder_under_the_runs_folder(self):
+        runs = self.dir / "runs"
+        broken = dict(self.task, dir=self.dir / "no-such-task")
+        with unittest.mock.patch.object(run, "RUNS", runs):
+            with self.assertRaises(FileNotFoundError):
+                run.run_one(broken, self.configs["defaults"], self.options())
+            with unittest.mock.patch.object(run, "command", side_effect=RuntimeError("git failed")), \
+                    self.assertRaises(RuntimeError):
+                run.run_one(self.task, self.configs["defaults"], self.options())
+        self.assertEqual(list(runs.iterdir()), [])
 
     def main(self, *argv, env=None):
         self.calls = getattr(self, "calls", 0) + 1

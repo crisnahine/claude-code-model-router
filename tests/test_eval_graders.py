@@ -1,0 +1,47 @@
+"""Eval graders mean what their names say. Run: python3 -m unittest discover -s tests"""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import unittest
+
+from test_model_router import PLUGIN, grader, passes
+
+NAMES = ["alerts_incidents.total_deposit", "billing_refunds.lookup_refund", "pricing_tariffs.first_for_tariff",
+         "inventory_bins.lineup_note", "schedule_windows.fee_on_window", "warehouse_pallets.tally_by_state"]
+RIGHT = {"one per line": "\n".join(NAMES) + "\n",
+         "windows line ends": "\r\n".join(NAMES) + "\r\n",
+         "blank lines and no final newline": "\n\n".join(NAMES),
+         "one finding": NAMES[0]}
+WRONG = {"all on line 1, one name on line 2": ", ".join(NAMES) + "\nx.y\n",
+         "bulleted": "".join(f"- {name}\n" for name in NAMES),
+         "a reason after each name": "".join(f"{name}: the total is wrong\n" for name in NAMES),
+         "two names to a line": "".join(f"{a} {b}\n" for a, b in zip(NAMES[::2], NAMES[1::2])),
+         "one line of prose among the names": "\n".join(NAMES) + "\nThese are the functions I found.\n"}
+
+
+class OnePerLine(unittest.TestCase):
+    GRADER = PLUGIN / "evals" / "large-contract-audit" / "graders" / "one-per-line.md"
+
+    def test_only_a_file_of_bare_module_function_lines_passes(self):
+        found = grader(self.GRADER)
+        self.assertEqual([name for name, text in RIGHT.items() if not passes(found, {"files": {"FINDINGS.md": text}})], [])
+        self.assertEqual([name for name, text in WRONG.items() if passes(found, {"files": {"FINDINGS.md": text}})], [])
+
+    @unittest.skipUnless(shutil.which("node"), "needs node, the regex flavour `claude plugin eval` uses")
+    def test_the_same_files_pass_and_fail_in_javascript(self):
+        found = grader(self.GRADER)
+        script = ("const [p, f, files] = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+                  "console.log(JSON.stringify(Object.entries(files).map(([k, t]) => [k, new RegExp(p, f).test(t)])));")
+        files = {**{f"right: {k}": v for k, v in RIGHT.items()}, **{f"wrong: {k}": v for k, v in WRONG.items()}}
+        out = subprocess.run(["node", "-e", script], input=json.dumps([found["pattern"], found.get("flags", ""), files]),
+                             capture_output=True, text=True, check=True).stdout
+        hits = dict(json.loads(out))
+        # not_contains passes when the pattern finds nothing.
+        self.assertEqual(found.get("match"), "not_contains")
+        self.assertEqual({k: not hit for k, hit in hits.items()}, {k: k.startswith("right") for k in files})
+
+
+if __name__ == "__main__":
+    unittest.main()

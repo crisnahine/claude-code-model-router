@@ -18,6 +18,9 @@ PR_BODY = ("gh pr create --title 'Fix parser' --body \"$(cat <<'EOF'\n## Summary
 
 CHECKS = [
     # runners, past wrappers
+    # Windows names: the launcher, and a program with its extension
+    "py -m pytest", "py -3.12 -m pytest", "python.exe -m pytest", ".venv/Scripts/python.exe -m pytest", "pytest.exe",
+    "ruff.exe check .",
     "pytest -q", "cd api && pytest", "CI=1 npm test", "sudo -E make check", "timeout 600 pytest -x",
     "docker compose run --rm web pytest", "docker exec -it app rspec", "bash -lc \"cd api && pytest\"",
     "if pytest -q; then echo ok; fi", "coverage run -m pytest", "conda run -n dev pytest", "poetry run pytest",
@@ -29,6 +32,7 @@ CHECKS = [
     "sh run_checks.sh", "sh run_checks.sh 2>&1 | tail -3; echo exit=$?", "./run-checks.sh", "sh tools/check.sh",
     # A check script as Windows names it, run from PowerShell or cmd.
     "./run_checks.ps1", "./scripts/test.ps1 -Verbose", "./run_tests.cmd", "tools/lint.bat",
+    "Invoke-Pester", "invoke-pester -Path tests", "Invoke-Pester -Path tests -Output Detailed",
     "bash scripts/lint.sh", "sh tests/mod/typecheck.sh", "python3 tools/validate.py", "sh verify.sh", "bash run_lint.sh",
     "python3 lint_fixtures.py",
     "ruby script/run_specs.rb",
@@ -60,8 +64,23 @@ CHECKS = [
     "tflint", "hadolint Dockerfile", "actionlint", "yamllint .", "markdownlint '**/*.md'", "pre-commit run --all-files",
     "uvx pre-commit run", "meson test -C build", "ninja -C build test", "mix credo --strict", "mix dialyzer",
     "npm run validate",
-    # known misses: a flag value that reads as a task, and a tool named after `--` to a command that reads
-    "pnpm --filter test build", "grep -rn -- pytest .",
+    # a flag between the verb and the task or tool, and a flag that takes a value
+    "npm run -w web test", "npm run --silent test", "pnpm run -r test", "pnpm run --filter web test",
+    "npm exec -- vitest", "npm exec -- tsc --noEmit", "yarn run -s test", "npm run -- test", "yarn run -- test",
+    "npm exec --yes vitest", "npm exec -p vitest", "npm run --loglevel silent test", "npm run --workspace=web test",
+    "npm --prefix web test", "pnpm -C web test", "pnpm --dir web test", "pnpm -w test", "yarn --cwd web test",
+    "yarn dlx -p typescript tsc", "bun run --cwd web test",
+    # a package runner: a switch before the tool, and a flag that takes a value
+    "npx vitest", "npx --yes vitest run", "npx -y vitest", "npx -p typescript tsc --noEmit", "npx --package=typescript tsc",
+    "npx -w web vitest", "npx --no-install -- jest", "bunx tsc", "bunx --bun vitest", "bunx -p typescript tsc", "pnpx vitest",
+    "pnpx --yes vitest", "pnpm dlx --package typescript tsc", "pnpm dlx -y vitest", "yarn dlx -q vitest", "bun x --bun vitest",
+    # Windows launchers named with their extension, and a check inside a shell's command line
+    "npm.cmd test", "npx.cmd vitest", "./gradlew.bat test", "./mvnw.cmd -q test", "cmd /c npm test", "cmd.exe /C npm test",
+    'cmd /c "cd api && npm test"', 'cmd /c "npm test"', 'cmd /c "echo a & pytest"', "powershell -Command pytest",
+    "pwsh -c 'pytest -q'", 'pwsh -NoProfile -ExecutionPolicy Bypass -Command "pytest -q"', "powershell.exe -command pytest -q",
+    "pwsh -ep Bypass -c pytest", "pwsh -com pytest", "pwsh -wd /tmp -nop -c pytest",
+    # a tool named after `--` to a command that reads is a known miss
+    "grep -rn -- pytest .",
 ]
 MENTIONS = [
     # heredoc lines and quoted text
@@ -71,6 +90,7 @@ MENTIONS = [
     "git commit -m \"$(cat <<EOF\npytest passes\nEOF)\"", "nix-shell --run 'echo pytest'", "op run -- echo pytest",
     "git checkout -- tests/test_api.py", "command -v pytest",
     # installs, reads, prints and removals
+    "python.exe -m pip install pytest", "py -m pip install pytest", "ruff.exe format .", "py script.py",
     "python -m pip install pytest", "python3 -m pip install -U mypy ruff", "/usr/bin/python3.12 -m pip install pytest",
     "poetry add --group dev pytest", "pipenv install pytest", "conda install pytest", "gem install rubocop",
     "rustup component add clippy", "composer require phpunit/phpunit", "man pytest", "rm -rf node_modules/.cache/jest",
@@ -79,6 +99,7 @@ MENTIONS = [
     # scripts whose names only start like a check's
     "sh checkout.sh", "bash testimonials.sh", "python3 linter_config.py", "sh validated_users.sh", "sh run_checks.sh --help",
     "./checkout.ps1", "./deploy.cmd", "./lint_fix.bat",
+    "Get-Help Invoke-Pester", "Install-Module Pester",
     "node verify-token.js", "python3 scripts/validate_input.py", "sh verify-deploy.sh", "python3 lint_fix.py", "sh lint-fix.sh",
     # only a version, help, the test list, a config or a dry run
     "pytest --version", "pytest --co -q", "pytest --help", "jest --listTests", "mypy --version",
@@ -91,6 +112,19 @@ MENTIONS = [
     "pre-commit install", "pre-commit autoupdate", "xcodebuild build -scheme App", "xcodebuild -scheme App build-for-testing",
     "hatch build", "stack build", "cabal build", "terraform plan", "terraform apply", "ninja -C build", "srb init",
     "phpstan --version", "npm ci", "go build ./...", "cargo build --release",
+    "npm run -w web build", "npm run --silent build", "npm.cmd install jest", "./mvnw.cmd -q package",
+    # a flag's value that reads as a task, and a switch before a command that is no check
+    "npm run -w test build", "pnpm run --filter tests build", "npm run --prefix test build", "pnpm --filter test build",
+    "pnpm -C test build", "yarn run --silent echo jest", "npm run --silent echo pytest", "npm exec --yes echo vitest",
+    "cmd /c echo pytest", "powershell -Command Write-Host pytest", "pwsh -c 'echo pytest'",
+    "pwsh -NoProfile -ExecutionPolicy Bypass -File deploy.ps1", "pwsh -File x.ps1 -c pytest",
+    "powershell -File build.ps1 -Command pytest", "pwsh x.ps1 -c pytest", "pwsh -EncodedCommand abc -c pytest",
+    "pwsh -ec abc -c pytest", "pwsh -e abc -c pytest", "pwsh -h -c pytest", "cmd /c echo \"a & pytest\"",
+    "cmd /c echo 'a & pytest'",
+    # a package runner's switch before a command that is no check
+    "npx --yes echo vitest", "npx -y echo vitest", "npx --no-install echo vitest", "npx -q echo vitest", "npx -y -- echo vitest",
+    "bunx --bun echo vitest", "bunx --silent echo vitest", "pnpx --yes echo vitest", "pnpm dlx --yes echo vitest",
+    "pnpm dlx -y echo vitest", "yarn dlx -q echo vitest", "bun x --bun echo vitest",
     # a known miss: the tool's name comes from a command substitution
     "$(which pytest) -q",
 ]
@@ -106,6 +140,16 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
 
+    def test_a_command_nested_past_the_stack_is_no_check(self):
+        for shell in ("cmd /c ", "cmd.exe /c ", "pwsh -c ", "powershell -Command ", "bash -c "):
+            command = shell * 400 + "pytest"
+            with self.subTest(shell=shell):
+                self.assertFalse(gates.is_check(command))
+                for powershell in (False, True):
+                    self.assertFalse(gates._project_check({"cwd": str(self.project)}, command, powershell))
+        # Only the nested part is lost: a check beside it still counts.
+        self.assertTrue(gates.is_check("cmd /c " * 400 + "pytest && pytest -q"))
+
 
 class StopCheck(Sandbox):
     def setUp(self):
@@ -115,7 +159,8 @@ class StopCheck(Sandbox):
     def transcript(self, *rows: dict) -> str:
         self.n += 1
         path = Path(self.tmp.name) / f"main-{self.n}.jsonl"
-        path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        # Claude Code leaves U+2028 and U+0085 raw inside a string.
+        path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
         return str(path)
 
     def bash(self, command: str, tool_id: str = "toolu_1") -> dict:
@@ -150,6 +195,15 @@ class StopCheck(Sandbox):
         self.assertIsNone(self.edit_then_stop(self.bash("pytest -q"), self.result(refused),
                                               self.bash("pytest -q", "toolu_2")))
 
+    def test_a_check_nested_past_the_stack_is_no_check_and_the_stop_still_asks(self):
+        for shell in ("cmd /c ", "pwsh -c ", "bash -c "):
+            for tool in ("Bash", "PowerShell"):
+                with self.subTest(shell=shell, tool=tool):
+                    store.drop_entry("edits", "s1")
+                    row = self.bash(shell * 400 + "pytest")
+                    row["message"]["content"][0]["name"] = tool
+                    self.assertIsNotNone(self.edit_then_stop(row))
+
     def stop_after(self, *rows: dict):
         return hooks.stop({"session_id": "s1", "cwd": str(self.project), "transcript_path": self.transcript(*rows)})
 
@@ -166,6 +220,44 @@ class StopCheck(Sandbox):
         self.advance(60)
         later = self.at(self.bash("cat >> docs/SETTINGS.md <<'EOF'\nmore\nEOF", "toolu_2"), -5)
         self.assertIn("project files changed", json.dumps(self.stop_after(page, later)))
+
+    def test_a_file_the_main_conversation_wrote_through_a_powershell_here_string_is_its_edit(self):
+        for command in ("@'\nA = 1\n'@ | Set-Content docs/SETTINGS.md", '@"\nA = 1\n"@ | Out-File -FilePath docs/SETTINGS.md'):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                row = self.bash(command)
+                row["message"]["content"][0]["name"] = "PowerShell"
+                ask = json.dumps(self.stop_after(self.at(row, -5)))
+                self.assertIn("project files changed since the last check", ask)
+
+    def test_a_row_holding_a_line_separator_is_read_whole(self):
+        for sep in ("\u2028", "\u2029", "\u0085"):
+            with self.subTest(sep=repr(sep)):
+                store.drop_entry("edits", "s1")
+                check = self.bash("pytest -q")
+                check["message"]["content"].insert(0, {"type": "text", "text": f"a{sep}b"})
+                self.assertIsNone(self.edit_then_stop(check, self.result("1 passed", error=False)))
+                # A refused check's result is cut in two just the same, and then the check would count as run.
+                store.drop_entry("edits", "s1")
+                refused = f"The user doesn't want to proceed{sep} with this tool use. The tool use was rejected."
+                self.assertIsNotNone(self.edit_then_stop(self.bash("pytest -q"), self.result(refused)))
+                store.drop_entry("edits", "s1")
+                page = self.at(self.bash(f"cat > docs/SETTINGS.md <<'EOF'\n# a{sep}b\nEOF"), -5)
+                self.assertIn("project files changed since the last check", json.dumps(self.stop_after(page)))
+
+    def test_a_reply_or_a_handback_with_a_line_separator_in_it_is_still_read(self):
+        reply = {"type": "assistant", "timestamp": "2099-01-01T00:00:00Z", "message": {
+            "role": "assistant", "model": "claude-opus-5-5", "content": [{"type": "text", "text": "a\u2028b"}]}}
+        handback = {"type": "assistant", "timestamp": "2099-01-01T00:00:00Z", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "toolu_1", "name": "SubagentHandback", "input": {"message": "done\u2029ok"}}]}}
+        for crlf in (False, True):
+            with self.subTest(crlf=crlf):
+                paths = [Path(self.transcript(reply)), Path(self.transcript(handback))]
+                if crlf:
+                    for path in paths:
+                        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+                self.assertEqual(session.from_transcript(str(paths[0]))[0], "claude-opus-5-5")
+                self.assertTrue(session.handed_back(session.transcript_tail(str(paths[1]), 1 << 20)))
 
     def test_a_heredoc_that_writes_no_project_file_or_was_checked_gets_no_ask(self):
         check = self.at(self.bash("pytest -q", "toolu_2"), -3)

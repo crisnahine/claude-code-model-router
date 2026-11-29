@@ -1,8 +1,10 @@
 """The state-file lock."""
 from __future__ import annotations
 
+import contextlib
 import errno
 import importlib
+import io
 import json
 import os
 import subprocess
@@ -11,10 +13,120 @@ import threading
 import time
 import types
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from test_model_router import SCRIPTS, Sandbox, store
+from test_model_router import SCRIPTS, Sandbox, cli, held, hooks, store
+
+
+def run_cli(hook_input: dict, name: str) -> tuple[int, str]:
+    """A hook as the launcher runs it: its exit code and what it printed."""
+    stdin = io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode()), encoding="utf-8")
+    with mock.patch.object(sys, "stdin", stdin), redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
+        return cli.main([name]), out.getvalue()
+
+
+class DataFolderThatCannotBeMade(Sandbox):
+    def test_a_data_path_under_a_file_still_routes_and_no_hook_fails(self):
+        blocker = Path(self.tmp.name) / "a-file"
+        blocker.write_text("")
+        os.environ["CLAUDE_PLUGIN_DATA"] = str(blocker / "sub")
+        hook_input = self.call("general-purpose", "Find where X is defined")
+        code, out = run_cli(hook_input, "pre-agent")
+        self.assertEqual((code, json.loads(out)["hookSpecificOutput"]["updatedInput"]["model"]), (0, "haiku"))
+        for name in ("session-start", "mod-end", "post-agent", "stop"):
+            self.assertEqual(run_cli(hook_input, name)[0], 0, name)
+
+    def test_only_a_folder_that_cannot_be_made_lets_a_change_go_unsaved(self):
+        blocker = Path(self.tmp.name) / "a-file"
+        blocker.write_text("")
+        changes = []
+        data, status = store.try_update(blocker / "sub" / "state.json", lambda data: changes.append(data.update(a=1)))
+        self.assertEqual((data, status, len(changes)), ({"a": 1}, "unreadable", 1))
+        with mock.patch.object(store, "locked", side_effect=PermissionError(errno.EACCES, "denied")), \
+                self.assertRaises(PermissionError):
+            store.try_update(self.data / "state.json", lambda data: data.update(a=1))
+
+
+class WhenTheDiskIsFull(Sandbox):
+    """A hook that saves state on the side still does its job; a command whose job is the save says it didn't."""
+
+    def full(self):
+        return mock.patch.object(store, "write_atomic", side_effect=OSError(errno.ENOSPC, "No space left on device"))
+
+    def test_hooks_that_save_on_the_side_still_answer(self):
+        for name, hook_input, answer in (
+                ("session-start", {"session_id": "s1", "model": "claude-sonnet-5-5", "source": "startup"}, "hookSpecificOutput"),
+                ("model-switch", {"session_id": "s1", "to_model": "claude-opus-5-5"}, None),
+                ("mod-check", {"session_id": "s1", "model": "claude-haiku-5-5"}, "question"),
+                ("mod-status", {"session_id": "s1", "setup": {"model": "claude-sonnet-5-5", "effort": "low"}}, "line"),
+                ("mod-end", {"session_id": "s1"}, "ok")):
+            with self.subTest(hook=name), self.full():
+                code, out = run_cli(hook_input, name)
+                self.assertEqual(code, 0)
+                self.assertTrue(answer is None and not out or answer in json.loads(out))
+
+    def transcript(self, name: str, command: str) -> str:
+        path = Path(self.tmp.name) / name
+        path.write_text(json.dumps({"timestamp": "2099-01-01T00:00:00Z", "message": {"content": [
+            {"type": "tool_use", "name": "Bash", "input": {"command": command}}]}}) + "\n")
+        return str(path)
+
+    def edit_checks(self, session: str, disk_full: bool) -> list:
+        """The edit note, the hand-back note, the agent's stop and the Stop check, each as (name, exit code, output)."""
+        agent = {"session_id": session + "a", "agent_id": "a1", "agent_type": "model-router:implementer"}
+        self.options(verify_gate="true")
+        for hook_input in (agent, {"session_id": session + "b"}):  # the edits that landed before the disk filled
+            hooks.post_edit({**hook_input, "tool_input": {"file_path": "pages.py"}})
+        shell = {"agent_transcript_path": self.transcript(f"{session}-agent.jsonl", "cat pages.py")}
+        main = {"transcript_path": self.transcript(f"{session}-main.jsonl", "ls")}
+        calls = (("post-edit", {**agent, "tool_input": {"file_path": "pages.py"}}),
+                 ("handing-back", {**agent, **shell, **main}),
+                 ("agent-stopped", {**agent, **shell, "last_assistant_message": "Fixed."}),
+                 ("stop", {"session_id": session + "a", **main}), ("stop", {"session_id": session + "b", **main}))
+        with self.full() if disk_full else contextlib.nullcontext():
+            return [(name, *run_cli(hook_input, name)) for name, hook_input in calls]
+
+    def test_the_edit_note_the_hand_back_the_agents_stop_and_the_stop_check_still_answer(self):
+        normal = self.edit_checks("n", disk_full=False)
+        self.assertIn("model-router:", normal[-1][2])
+        found = self.edit_checks("f", disk_full=True)
+        self.assertEqual([(name, code) for name, code, _ in found], [(name, 0) for name, _, _ in normal])
+        self.assertEqual([out for _, _, out in found], [out for _, _, out in normal])
+
+    def test_a_routing_switch_that_cannot_be_saved_says_so(self):
+        with self.full():
+            code, out = run_cli({"session_id": "s1", "routing": "off"}, "mod-status")
+        answer = json.loads(out)
+        self.assertEqual((code, answer["routing"], answer["reply"]), (0, True, "Routing stays on: the switch could not be saved."))
+
+    def test_forgetting_the_learned_availability_says_it_was_left_as_is(self):
+        store.update_state(lambda state: state.update(health={"haiku": {"fail": 1}}))
+        with self.full():
+            self.assertIn("left as is", self.out("models", "--reset"))
+
+
+class WhoHoldsTheLock(Sandbox):
+    def test_a_hook_names_its_session_as_the_owner_of_the_locks_it_takes(self):
+        run_cli({"session_id": "s1", "cwd": str(self.project)}, "stop")
+        self.assertEqual(store.owner, "s1")
+
+    def test_waiting_on_the_sessions_own_lock_is_not_another_sessions(self):
+        path = store.data_dir() / "sample.json"
+        store.owner = "s1"
+        with held(path, "s1"), mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.05):
+            self.assertEqual(store.try_update(path, lambda data: data.update(b=2))[1], "busy")
+        counts = store.lock_counts()["sample.json"]
+        self.assertEqual((counts["skipped"], counts.get("other_session")), (1, None))
+
+
+class LedgerAge(Sandbox):
+    def test_a_row_whose_time_has_no_zone_is_read_as_utc_and_trimmed_when_old(self):
+        store.ledger_path().write_text(json.dumps({"ts": "2020-01-01T00:00:00", "event": "old"}) + "\n")
+        store.append_ledger({"event": "new"})
+        self.assertEqual([row["event"] for row in (json.loads(line) for line in store.ledger_path().read_text().splitlines())],
+                         ["new"])
 
 
 class StoreLock(Sandbox):
@@ -158,6 +270,40 @@ class StoreLock(Sandbox):
         finally:
             importlib.reload(store)
             store.set_clock(lambda: self.clock)
+
+
+class ClaudeHomeWhenHooksLoseTheConfigFolder(Sandbox):
+    """With CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 a hook has no CLAUDE_CONFIG_DIR but keeps CLAUDE_PLUGIN_DATA."""
+
+    def home_for(self, config, data):
+        with mock.patch.dict(os.environ):
+            for name, value in (("CLAUDE_CONFIG_DIR", config), ("CLAUDE_PLUGIN_DATA", data)):
+                os.environ.pop(name, None)
+                if value is not None:
+                    os.environ[name] = value
+            return store.claude_home()
+
+    def test_the_config_folder_wins_over_the_data_path(self):
+        cfg = Path(self.tmp.name) / "cfg"
+        self.assertEqual(self.home_for(str(cfg), str(cfg / "plugins" / "data" / "model-router")), cfg)
+
+    def test_the_folder_above_plugins_is_read_from_the_data_path(self):
+        cfg = Path(self.tmp.name) / "cfg"
+        self.assertEqual(self.home_for(None, str(cfg / "plugins" / "data" / "model-router")), cfg)
+
+    def test_another_data_path_shape_falls_back_to_the_default(self):
+        base = Path(self.tmp.name)
+        for data in (base / "elsewhere" / "model-router", base / "cfg" / "x" / "data" / "model-router"):
+            with self.subTest(data=str(data)):
+                self.assertEqual(self.home_for(None, str(data)), Path.home() / ".claude")
+
+    def test_no_folder_set_falls_back_to_the_default(self):
+        self.assertEqual(self.home_for(None, None), Path.home() / ".claude")
+
+    def test_an_empty_config_folder_counts_as_unset(self):
+        cfg = Path(self.tmp.name) / "cfg"
+        self.assertEqual(self.home_for("", str(cfg / "plugins" / "data" / "model-router")), cfg)
+        self.assertEqual(self.home_for("", None), Path.home() / ".claude")
 
 
 if __name__ == "__main__":

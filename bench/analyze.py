@@ -801,7 +801,12 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "`CLAUDE_CODE_*`, `CLAUDECODE` and `CLAUDE_PLUGIN_*` variable is dropped except the provider switches "
         "(`CLAUDE_CODE_USE_*`) and `CLAUDE_CODE_OAUTH_TOKEN`, so `CLAUDE_CODE_SUBAGENT_MODEL`, "
         "`CLAUDE_CODE_SUBAGENT_MODEL_FORCE` and the effort variables are set only by a configuration; so are "
-        "`PWD` and `OLDPWD`. Managed settings still load from the machine. Each raw line lists the managed "
+        "`PWD` and `OLDPWD`. Unless a provider switch is on, `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_*`, "
+        "`ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_BETAS`, `ANTHROPIC_CUSTOM_HEADERS`, "
+        "`ANTHROPIC_CUSTOM_MODEL_OPTION*`, `DISABLE_PROMPT_CACHING*` and `MAX_THINKING_TOKENS` are dropped as well, "
+        "so a model pin, beta, header, caching or thinking setting in the shell steers no run. `ANTHROPIC_BASE_URL` "
+        "is kept, so a run through a gateway still goes to it. "
+        "Managed settings still load from the machine. Each raw line lists the managed "
         "settings files and the macOS plist it found in `managed_settings`, but server-managed settings, which "
         "claude.ai sends to an eligible login, and the Windows registry policy can't be seen that way, so an "
         "empty list doesn't prove no policy applied (https://code.claude.com/docs/en/managed-settings.md). Only a "
@@ -937,7 +942,8 @@ def main(argv: list[str] | None = None) -> int:
     pilot, notes = pilot_rows()
     results = replace(results, pilot=pilot, pilot_notes=notes)
     if not args.check:
-        args.out.write_text(build_page(results, args.router, current), encoding="utf-8")
+        # Bytes, so Windows text mode doesn't turn the page's line endings to CRLF.
+        args.out.write_bytes(build_page(results, args.router, current).encode("utf-8"))
         return 0
     problems = check(results, args.out, current, args.router)
     for problem in problems:

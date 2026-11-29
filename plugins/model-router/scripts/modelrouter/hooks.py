@@ -2,8 +2,8 @@
 or None. cli.py swallows anything a handler raises, so a hook can't break a session.
 
 The plugin never approves a tool call. It rewrites two fields of agent calls, and it denies
-only to hold the user's own cap or floor when a rewrite didn't take, and an agent's first
-hand-back when its shell changed project files its report must name."""
+only to hold the user's own cap or floor when a rewrite didn't take. An agent's hand-back goes
+through as sent; what its shell changed is kept as a note for the main conversation."""
 from __future__ import annotations
 
 import os

@@ -4,7 +4,7 @@
 
 # Model Router FAQ: questions about the Claude Code model router
 
-Short answers about Model Router 0.2.2, the Claude Code plugin with the id `model-router`.
+Short answers about Model Router 0.2.3, the Claude Code plugin with the id `model-router`.
 
 ## What is Model Router?
 
@@ -28,7 +28,7 @@ Haiku at `high` writes only work whose brief settles the approach, and Haiku at 
 
 ## Does it cost anything?
 
-The plugin is free and makes no model call of its own; the models it runs bill to your plan or API account as usual. The check before a turn ends costs one more turn when it asks. Each hook starts Python, 54 to 57 ms on Python 3.13 and 68 to 71 ms on Apple's Python 3.9.6 at the median ([PERFORMANCE.md](PERFORMANCE.md)), and [BENCHMARKS.md](BENCHMARKS.md) holds the cost and quality results.
+The plugin is free and makes no model call of its own; the models it runs bill to your plan or API account as usual. The check before a turn ends costs one more turn when it asks. Each hook starts Python, 54 to 58 ms on Python 3.13 and 69 to 74 ms on Apple's Python 3.9.6 at the median ([PERFORMANCE.md](PERFORMANCE.md)), and [BENCHMARKS.md](BENCHMARKS.md) holds the cost and quality results.
 
 ## What does it add to the context?
 
@@ -48,7 +48,7 @@ Without Python 3.9 or later on `PATH`, its hooks do nothing and its commands pri
 
 ## How do I turn it off?
 
-Set `routing_mode` to `off` in `/config`: it changes no call and adds no session note or check, but still keeps its records, and `/model-router off` leaves calls as they are for this session only, where the mod runs. Set `verify_gate` to `false` to drop only the check before a turn ends and the ask to an agent about files its shell changed, `delegation` to `off` to drop only the delegation text, reminder and refusal, or give one agent `"route": false` in your own `~/.claude/model-router.json`. To unload it, run `claude plugin disable model-router@claude-code-model-router` ([guide](GUIDE.md#configuration)).
+Set `routing_mode` to `off` in `/config`: it changes no call and adds no session note or check, but still keeps its records, and `/model-router off` leaves calls as they are for this session only, where the mod runs. Set `verify_gate` to `false` to drop only the check before a turn ends and the lines about unchecked work and files an agent's shell changed, `delegation` to `off` to drop only the delegation text, reminder and refusal, or give one agent `"route": false` in your own `~/.claude/model-router.json`. To unload it, run `claude plugin disable model-router@claude-code-model-router` ([guide](GUIDE.md#configuration)).
 
 ## How do I see what it did?
 

@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      live:
+        description: Run one live session on a model on Windows, billed to the credential in the model-eval environment
+        type: boolean
+        default: false
   schedule:
     - cron: "41 15 * * 1"
 
@@ -119,9 +124,13 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code@2.1.332
+        run: npm install -g @anthropic-ai/claude-code@${{ github.event_name == 'schedule' && 'latest' || '2.1.332' }}
       - name: Live probe
         run: python tools/live_probe.py
+      - name: Live check, scripted
+        run: python tools/live_check.py --scripted
+      - name: Live check with scripted replies, Bash
+        run: python tools/live_check.py --scripted --shell bash
 
   eval:
     # Runs live models on the API key's bill, so only by hand and once a week.
@@ -158,3 +167,37 @@ jobs:
       - name: Show the result
         if: always()
         run: cat results.json || true
+
+  live:
+    # One real session on Windows per shell, billed to the credential in model-eval once its reviewer approves.
+    if: github.event_name == 'workflow_dispatch' && inputs.live
+    needs: probe
+    runs-on: windows-latest
+    environment: model-eval
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.332
+      - name: Live check, PowerShell
+        timeout-minutes: 6
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python tools/live_check.py --shell powershell
+      - name: Live check, Bash
+        timeout-minutes: 6
+        # One approval buys both shells' results.
+        if: success() || failure()
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python tools/live_check.py --shell bash
