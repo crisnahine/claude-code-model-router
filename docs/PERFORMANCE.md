@@ -6,7 +6,7 @@
 
 Times and sizes come from `python3 bench/overhead.py` (`--json` for JSON), which makes no paid call and works in throwaway folders.
 
-Measured on 2026-11-29 with Model Router 0.2.3, on an Apple M3 Pro (11 cores), macOS 27.2.1, Node 22.22.3 and Claude Code 2.1.332, with other work running (load average 2 to 3), once with Apple's Python 3.9.6 as `python3` and once with Homebrew's Python 3.13.14.
+Measured on 2026-11-29 with Model Router 0.2.3, on an Apple M3 Pro (11 cores), macOS 27.2.1, Node 22.22.3 and Claude Code 2.1.332, with other work running (load average 2 to 3), once with Apple's Python 3.9.6 as `python3` and once with Homebrew's Python 3.13.14. The token and dollar figures under Context were measured with Model Router 0.2.2.
 
 ## Hook time
 
