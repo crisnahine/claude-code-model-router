@@ -157,9 +157,7 @@ def run(claude: str, args: argparse.Namespace, given: dict) -> int:
     env = {name: value for name, value in os.environ.items() if not name.upper().startswith(("ANTHROPIC_", "CLAUDE"))}
     env.update(given, HOME=home, USERPROFILE=home, CLAUDE_CONFIG_DIR=config,
                CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_TELEMETRY="1", DISABLE_AUTOUPDATER="1",
-               CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1",
-               # Keeps the credential out of the model's shell. The hooks lose CLAUDE_CONFIG_DIR too and keep CLAUDE_PLUGIN_DATA.
-               CLAUDE_CODE_SUBPROCESS_ENV_SCRUB="1")
+               CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
     denied = ["Write", "Edit", "NotebookEdit"]
     if powershell:
         # Denying Bash turns the PowerShell tool off unless it is asked for by name.

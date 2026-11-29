@@ -200,11 +200,12 @@ class LiveCheckLimits(unittest.TestCase):
         _, _, calls, _ = self.go({"session"})
         self.assertEqual(calls[0].timeouts, [live_check.SESSION_TIMEOUT, 10])
 
-    def test_every_claude_call_runs_with_the_subprocess_scrub_on_and_the_credential_still_given(self):
-        _, _, calls, _ = self.go(set())
+    def test_no_claude_call_sets_the_subprocess_scrub_even_when_the_runner_has_it_and_the_credential_is_still_given(self):
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"}):
+            _, _, calls, _ = self.go(set())
         self.assertEqual(len(calls), 2)
         for call in calls:
-            self.assertEqual(call.kwargs["env"].get("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"), "1", call.argv)
+            self.assertNotIn("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", call.kwargs["env"], call.argv)
             self.assertEqual(call.kwargs["env"].get("ANTHROPIC_API_KEY"), "k", call.argv)
 
     def test_a_call_that_is_not_claudes_reaches_the_real_function(self):
