@@ -15,7 +15,7 @@ Every change passes these gates before merging. CI (`.github/workflows/ci.yml`) 
 | Version | `python3 tools/plugin_version.py origin/main` | A plugin change sets a new version. |
 | Docs | `python3 tools/docs_assets.py --check` | Every file the script writes is current. |
 | Benchmarks page | `python3 bench/analyze.py "bench/results/*.jsonl" --out docs/BENCHMARKS.md --check` | `docs/BENCHMARKS.md` matches `bench/results/`. |
-| Live probe | `python3 tools/live_probe.py` | One headless session with the plugin loaded, against a local endpoint that plays the model: the launcher, the mod and the hooks on the real binary, on Linux, macOS and Windows with Claude Code 2.1.332. A second pass makes the PowerShell tool the agent's shell, on Windows and wherever `pwsh` is installed. No model is called. |
+| Live probe | `python3 tools/live_probe.py` | One headless session with the plugin loaded, against a local endpoint that plays the model: the launcher, the mod and the hooks on the real binary, on Linux, macOS and Windows with Claude Code 2.1.332, and CI's weekly run with the newest release. A second pass makes the PowerShell tool the agent's shell, on Windows and wherever `pwsh` is installed. No model is called. |
 | Live evals | `claude plugin eval plugins/model-router --trust-plugin --scaffold --allow-tools Write Edit Bash` | Claude names the expected model and effort on real runs (the cases tagged `routing`), and hands work to agents or keeps a small job in the main conversation (the cases tagged `delegation`, ten of which build a fixture folder with a script and need the edit and shell tools). Paid, so run after a routing or delegation change. |
 
 ## The interactive features by hand
@@ -47,12 +47,12 @@ On 2026-11-29, on the tree this commit records, with Claude Code 2.1.332. CI, st
 
 | Gate | Result |
 | :- | :- |
-| Unit tests | 1,005 run and pass in CI on Ubuntu, macOS and Windows, each with Python 3.9 and 3.13. 3 are skipped on Ubuntu and macOS, and 31 on Windows. |
+| Unit tests | 1,012 run and pass in CI on Ubuntu, macOS and Windows, each with Python 3.9 and 3.13. 3 are skipped on Ubuntu and macOS, and 31 on Windows. |
 | Mod tests | 95 pass on macOS by hand and in CI on all three systems. |
 | Type check | Passes on macOS by hand and in CI. |
 | Plugin validate | Passes on Claude Code 2.1.332 on macOS by hand, and in CI on 2.1.329, 2.1.332 and the newest release. |
 | Version, docs, benchmarks page | Pass. |
-| Live probe | All 10 checks pass on macOS by hand and in CI on all three systems. |
+| Live probe | In CI both passes pass all 10 checks on all three systems, the second with the PowerShell tool as the agent's shell. By hand on macOS the first pass passes all 10, and the second is skipped, since `pwsh` is not installed there. |
 | Live evals | Run with a subscription login in the Linux container, where the eval's own sandbox runs each shell command. The routing cases, run with the edit and shell tools allowed, as CI runs them: every case scores 1.00 against the 0.8 threshold. In all 18 runs the agent ran on the model and effort the case expects, and all 18 pass every grader. The delegation cases are in the table below. |
 
 The session names the model in a routing case, so its own model and tools matter. On a Haiku session with read tools alone, the call in `route-review-subagent` named Sonnet at `high` in 3 of 10 runs and Haiku at `medium` in the other 7. With the edit and shell tools it named Sonnet at `high` in 6 of 6, and an Opus and a Sonnet session with read tools alone each did in 3 of 3. In 50 more runs of the Haiku session on macOS, with five tool lists, it named Sonnet at `high` in all 19 where it thought before the call, and Haiku in 19 of the 31 where it didn't. Starting it at `--effort high` didn't help: 4 of 10 named Sonnet. With `min_tier` at `sonnet` the agent ran on Sonnet in 10 of 10 runs of that session, at `high` in 3 and at `medium` in 7, and a call that names Haiku runs on Sonnet on any session. Which agent the session picks is its own call too: in `route-agent-unnamed` it picked `general-purpose` in 3 of 3 runs and named Sonnet at `high` in each.
@@ -105,7 +105,7 @@ Measured on the binary against a local endpoint that stands in for the API, so n
 
 Measured live on `complex-release-train`, each one Opus session whose checks passed: with `min_tier` at `sonnet`, two `implementer` agents ran on Sonnet at `high`, for $0.31. At `--effort xhigh` four ran on Haiku at `high`, for $0.37. Told to use one Workflow call, the session started one under `strict`, for $0.23. A team lead started two in-process teammates, both on Haiku at `high`.
 
-On Windows the unit tests, the mod tests and the live probe run in CI, on a pull request and on each push to `main`. Started by hand on this branch, they passed on `windows-latest` (Windows Server 2025): 1,005 unit tests on Python 3.9 and on 3.13, 31 of them skipped, the 95 mod tests on Node 22, and the 10 checks of the live probe on Claude Code 2.1.332. No live session with a model was measured on Windows. What the runtime does with Windows input (a Git Bash drive path, a PowerShell call operator and its backslash paths, a junction, a changed file on another drive) is tested on every system with input in that shape. On Windows one test also makes a real junction to the project folder, and the scan stays out of it on Python 3.9, where the check reads the reparse tag, and on 3.13, which has `DirEntry.is_junction`.
+On Windows the unit tests, the mod tests and the live probe run in CI, on a pull request and on each push to `main`. Started by hand on this branch, they passed on `windows-latest` (Windows Server 2025): 1,012 unit tests on Python 3.9 and on 3.13, 31 of them skipped, the 95 mod tests on Node 22, and both passes of the live probe on Claude Code 2.1.332, 10 checks each. In the second pass the agent's shell is the PowerShell tool, so the plugin reads a PowerShell row the real binary wrote. No live session with a model was measured on Windows. What the runtime does with Windows input (a Git Bash drive path, a PowerShell call operator and its backslash paths, a junction, a changed file on another drive) is tested on every system with input in that shape. On Windows one test also makes a real junction to the project folder, and the scan stays out of it on Python 3.9, where the check reads the reparse tag, and on 3.13, which has `DirEntry.is_junction`.
 
 Live runs of the plugin, each a session that made an Agent call:
 
