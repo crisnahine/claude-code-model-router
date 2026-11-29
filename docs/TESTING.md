@@ -48,7 +48,7 @@ On 2026-11-29, on the tree this commit records, with Claude Code 2.1.332. The ga
 | Gate | Result |
 | :- | :- |
 | Unit tests | 1,003 run and pass on macOS and in the Linux container, 2 skipped. |
-| Mod tests | 94 pass on both. |
+| Mod tests | 95 pass on both. |
 | Type check | Passes on both. |
 | Plugin validate | Passes on Claude Code 2.1.332 on both. |
 | Version, docs, benchmarks page | Pass. |

@@ -25,7 +25,7 @@ def route(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     same = spawn.redo_note(decision)
     if decision["action"] == "rewrite":
         # A rewrite auto mode denies after review gets no result, so it stays pending and
-        # the next copy counts as refused (https://code.claude.com/docs/en/hooks.md#pretooluse-decision-control).
+        # the next copy counts as refused (https://code.claude.com/docs/en/hooks.md#pretooluse-updatedinput-in-auto-mode).
         try:
             remember(session_id, spawned.key, decision)
         except OSError:

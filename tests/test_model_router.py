@@ -2129,6 +2129,11 @@ class Router(Sandbox):
         self.assertIsNone(self.pre("general-purpose", BUILD, model="sonnet"))
         self.assertEqual(self.ledger()[-1]["action"], "keep")
 
+    def test_the_built_in_web_fetch_agent_is_left_on_claude_codes_own_model(self):
+        # It reads a page on Haiku, or on the session's model where an allowlist leaves Haiku out.
+        left = self.decide("web-fetch", LOOKUP)
+        self.assertEqual((left["action"], left["model"], left["effort"]), ("keep", None, None))
+
     def test_builtin_explore_runs_at_lookup_unless_a_model_is_named(self):
         # Its default model has differed between Claude Code versions, so what it would run on isn't assumed.
         self.session_on("claude-sonnet-5-5")

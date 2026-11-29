@@ -28,6 +28,8 @@ const ENDED: readonly string[] = ['idle', 'completed', 'failed', 'killed']
 const NO_PYTHON = 'Model Router needs Python 3.9 or later on PATH.'
 // The calls that count as the main conversation doing the work itself.
 const WORK: readonly string[] = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell', 'WebFetch', 'WebSearch']
+// The built-in agent that reads a page for a conversation with no WebFetch tool of its own: that read is the conversation's work too.
+const FETCHER = 'web-fetch'
 
 // What the runtime answers. A spawn's: `note` is for Claude after the Agent call's result; `rules` is the session note,
 // for the Agent tool's description. mod-start's `delegate` holds the delegation texts. mod-status: `line`, `text`,
@@ -38,7 +40,7 @@ type Answer = {
 } | null
 // Each `after` characters the main conversation's own work calls move get `note`; with `deny`, the next call is refused.
 // One call counts for `each` at most, so reading one long file alone reaches neither.
-type Delegate = { after: number; each?: number; note: string; deny?: string }
+type Delegate = { after: number; each?: number; note: string; deny?: string; fetch?: string }
 // One question of the session check; each choice may lead to the next (`then`) and says what picking it does.
 type Step = { question: string; header?: string; options: Choice[] }
 type Choice = { label: string; family?: string; model?: string; effort?: string; check?: string; done?: string; then?: Step }
@@ -404,10 +406,10 @@ async function checkSession($: EngineInterface, opts: Record<string, string>, li
 // The runtime's delegate key, or undefined when it is absent or of another shape.
 function delegation(raw: unknown): Delegate | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const { after, each, note, deny } = raw as Record<string, unknown>
+  const { after, each, note, deny, fetch } = raw as Record<string, unknown>
   if (typeof after !== 'number' || !Number.isInteger(after) || after < 1 || typeof note !== 'string') return undefined
   return { after, note, ...(typeof each === 'number' && Number.isInteger(each) && each >= 1 ? { each } : {}),
-    ...(typeof deny === 'string' && deny ? { deny } : {}) }
+    ...(typeof deny === 'string' && deny ? { deny } : {}), ...(typeof fetch === 'string' && fetch ? { fetch } : {}) }
 }
 
 // Whether the main conversation can start an agent now: the tool pool holds Agent and the permission check
@@ -488,11 +490,12 @@ export const register: Register = (on, options) => {
   on('tool.call', async ($, e, next) => {
     // Another mod's `$.tool.call` runs through this hook with no agent id, and is not the conversation's own work.
     const own = e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine'
-    if (!own || !delegate || !WORK.includes(e.tool) || !(live.routingOn ?? routing(opts))) return next(e)
-    const { after, each = Infinity, note, deny } = delegate
+    const fetches = e.tool === 'Agent' && e.subagent_type === FETCHER
+    if (!own || !delegate || !(fetches || WORK.includes(e.tool)) || !(live.routingOn ?? routing(opts))) return next(e)
+    const { after, each = Infinity, note, deny, fetch } = delegate
     if (deny && moved >= after && await canStartAgent($)) {
       void ask($, opts, 'mod-delegate', { kind: 'deny' })
-      return { deny }
+      return { deny: fetches && fetch ? `${deny} ${fetch}` : deny }
     }
     const sent = JSON.stringify(e).length
     const done = await next(e)
@@ -566,8 +569,8 @@ export const register: Register = (on, options) => {
     .catch(($, e, next) => next(e))
 
   on('agent.spawn', async ($, e, next) => {
-    // A fork runs on the session's own model, so it is no delegation.
-    if (!e.fork && e.parentAgentId === undefined) moved = 0
+    // A fork runs on the session's own model, so it is no delegation, and neither is a page read.
+    if (!e.fork && e.parentAgentId === undefined && e.subagentType !== FETCHER) moved = 0
     if (e.fork || e.resume) return next(e)
     const unmarked = marked.get(e.tool_use_id) === false
     marked.delete(e.tool_use_id)

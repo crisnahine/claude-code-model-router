@@ -250,12 +250,14 @@ class ModStartRules(Sandbox):
         deny = ("Model Router (delegation: strict): this session's own tool calls have moved more than 8,000 characters "
                 "with no agent started, so this one is refused. Hand this work to an agent. Once one starts, tool calls "
                 "run here again.")
+        fetch = ("A page the web-fetch agent reads counts as this session's own read. Give the page to another agent, "
+                 "which can fetch it itself.")
         ask = lambda: hooks.HANDLERS["mod-start"]({"session_id": "s1"})  # noqa: E731
-        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note, "deny": deny})
+        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note, "deny": deny, "fetch": fetch})
         self.options(delegation="on")
         self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note})
         self.options(delegation="nonsense")
-        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note, "deny": deny})
+        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note, "deny": deny, "fetch": fetch})
         self.options(delegation="off")
         self.assertNotIn("delegate", ask())
         self.options(delegation="strict", CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")

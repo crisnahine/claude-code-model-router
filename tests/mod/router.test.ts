@@ -1416,6 +1416,28 @@ test("an agent that a subagent starts leaves the main conversation's total as it
   assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
 })
 
+test("the built-in web-fetch agent reads a page for the conversation: its call is work, and its start resets nothing", async () => {
+  const FETCH = { tool: 'Agent', subagent_type: 'web-fetch' }
+  const unit = JSON.stringify(FETCH).length + PLAIN.text.length
+  const TOLD = 'Give the page to another agent.'
+  const mod = await delegating({ after: 3 * unit, note: NOTE, deny: DENY, fetch: TOLD })
+  assert.deepEqual(contexts(await runWork(mod, 2, { subagent_type: 'web-fetch' }, 'Agent')), [undefined, undefined])
+  await mod.spawn(spawnEvent({ subagentType: 'web-fetch' }))
+  assert.deepEqual((await mod.work(FETCH)).context, [NOTE])
+  assert.deepEqual(await mod.work(FETCH), { deny: `${DENY} ${TOLD}` })
+  assert.deepEqual(await mod.work(CALL), { deny: DENY })
+  // Any other agent is a hand-off: its call is no work, and its start resets the total.
+  assert.deepEqual(await mod.work({ tool: 'Agent', subagent_type: 'general-purpose' }), PLAIN)
+  await mod.spawn(spawnEvent())
+  assert.deepEqual(await mod.work(FETCH), PLAIN)
+  // With no text for it, or one of another shape, a refused page read gets the refusal as given.
+  for (const fetch of [undefined, 5, '']) {
+    const bare = await delegating({ after: unit, note: NOTE, deny: DENY, fetch })
+    await bare.work(FETCH)
+    assert.deepEqual(await bare.work(FETCH), { deny: DENY }, JSON.stringify(fetch))
+  }
+})
+
 test("another mod's own tool call is not the conversation's work: never counted, never refused", async () => {
   const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
   const theirs = Object.assign(() => PLAIN, { origin: { plugin: 'lab', tier: 'user' } })

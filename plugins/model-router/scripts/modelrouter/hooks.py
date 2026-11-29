@@ -237,7 +237,10 @@ def _delegate(options: settings.Settings) -> dict:
     return {"after": DELEGATE_AFTER, "each": DELEGATE_EACH,
             "note": f"Model Router: {moved}. Hand the rest of this work to an agent, naming the `model` and `effort` its work needs.",
             **({"deny": f"Model Router (delegation: strict): {moved}, so this one is refused. Hand this work to an agent. "
-                        "Once one starts, tool calls run here again."}
+                        "Once one starts, tool calls run here again.",
+                # Added to the refusal of a page read through the built-in web-fetch agent, which is no hand-off.
+                "fetch": "A page the web-fetch agent reads counts as this session's own read. Give the page to another agent, "
+                         "which can fetch it itself."}
                if options.delegation == "strict" else {})}
 
 
