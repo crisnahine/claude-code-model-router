@@ -444,7 +444,7 @@ def _nth(n: int) -> str:
 _REDIRECT = re.compile(r"""(?<![<>&\d])>>?[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s'"<>|&;()]+))""")
 _CD = re.compile(r"(?:^|[;&|(]\s*)cd\s+([^\s;&|()]+)")
 # A PowerShell here-string opens on a line ending in `@'` or `@"` and closes on a line starting with `'@` or `"@`.
-_HERE_STRING_OPEN = re.compile(r"""@(['"])[ \t]*$""")
+_HERE_STRING_OPEN = re.compile(r"""(?:^|[ \t=(,])@(['"])[ \t]*$""")
 _POWERSHELL_WRITER = re.compile(r"\b(?:set-content|add-content|out-file)\b(.*)", re.IGNORECASE)
 _POWERSHELL_PATH_FLAGS = {"-path", "-filepath", "-literalpath"}
 _POWERSHELL_SWITCHES = {"-nonewline", "-force", "-append", "-passthru", "-noclobber", "-confirm", "-whatif"}
@@ -466,7 +466,7 @@ def _outside_here_strings(lines: list[str]) -> set[int]:
 def _here_string_targets(line: str) -> list[str]:
     """The files a line writes: `$text | Set-Content notes.md`, `Out-File -Append -FilePath notes.md`, `> notes.md`."""
     targets = [next(filter(None, found)) for found in _REDIRECT.findall(line)]
-    if found := _POWERSHELL_WRITER.search(line):
+    if (found := _POWERSHELL_WRITER.search(line)) and not re.search(r"[(`]", found.group(1)):
         words = iter(next(iter(_parts(found.group(1))), []))
         for word in words:
             flag = word.lower()
@@ -474,9 +474,10 @@ def _here_string_targets(line: str) -> list[str]:
                 word = next(words, "")
             elif word.startswith("-"):
                 if ":" not in flag and flag not in _POWERSHELL_SWITCHES:
-                    next(words, None)  # a parameter's value
+                    next(words, None)
                 continue
-            targets.append(word)
+            if word:
+                targets.append(word)
             break
     return targets
 
@@ -1104,7 +1105,9 @@ def unverified_edit(hook_input: dict) -> str | None:
     if tail is None:
         return None  # no transcript, as under --no-session-persistence, so no telling whether a check ran
     # A file the main conversation wrote through a shell heredoc, which no Edit or Write hook saw.
-    wrote = max((stamp for stamp, block in _stamped(tail, '"command"') if stamp > verified
+    # Only rows with a heredoc or here-string opener are parsed: a tail of plain shell calls is most of its 1 MiB.
+    opens = "\n".join(line for line in tail.splitlines() if "<<" in line or "@'" in line or '@\\"' in line)
+    wrote = max((stamp for stamp, block in _stamped(opens, '"command"') if stamp > verified
                  and isinstance(block.get("input"), dict)
                  and _heredoc_writes(hook_input, block["input"].get("command"), block.get("name") == "PowerShell")), default=0.0)
     edited = max(noted, wrote)

@@ -1540,19 +1540,24 @@ def trace(*models: str) -> str:
                    for m in models)
 
 
+def ran_on(family, other):
+    # A model named only in quoted tool output or in prose is not a run on it; only the trace key is.
+    quoted = json.dumps({"type": "user", "tool_use_result": {"stdout": '{"resolvedModel":"claude-%s-5-5"}' % family}}) + "\n"
+    prose = json.dumps({"type": "assistant", "message": {"content": "resolvedModel: claude-%s-5-5" % family}}) + "\n"
+    spaced = json.dumps({"type": "user", "tool_use_result": {"resolvedModel": "claude-%s-5-5" % family}}) + "\n"
+    return ([{"trace": trace(f"claude-{other}-5-5")}, {"trace": quoted}, {"trace": prose}],
+            [{"trace": trace(f"claude-{family}-5-5")}, {"trace": spaced}])
+
+
+# A first row that only quotes a model in a tool's output is no run on it.
+QUOTED_HAIKU = json.dumps({"type": "user", "tool_use_result": {"stdout": '{"resolvedModel":"claude-haiku-5-5"}'}}) + "\n"
+
+
 class RoutingEvals(Sandbox):
     """Each `claude plugin eval` case says in expected_outcome which model and effort Claude should name
     for its work, and its graders check that model ran. Checked here with no model call, so a drift fails
     CI instead of waiting for a paid eval run: the session note pairs that model with that effort for some
     kind of work, and a call naming both runs on them in a session on the case's own model."""
-
-    def ran_on(family, other):
-        # A model named only in quoted tool output or in prose is not a run on it; only the trace key is.
-        quoted = json.dumps({"type": "user", "tool_use_result": {"stdout": '{"resolvedModel":"claude-%s-5-5"}' % family}}) + "\n"
-        prose = json.dumps({"type": "assistant", "message": {"content": "resolvedModel: claude-%s-5-5" % family}}) + "\n"
-        spaced = json.dumps({"type": "user", "tool_use_result": {"resolvedModel": "claude-%s-5-5" % family}}) + "\n"
-        return ([{"trace": trace(f"claude-{other}-5-5")}, {"trace": quoted}, {"trace": prose}],
-                [{"trace": trace(f"claude-{family}-5-5")}, {"trace": spaced}])
 
     # Runs each grader must fail, then runs it must pass; the right answers are from live runs.
     RUNS = {
@@ -1574,8 +1579,10 @@ class RoutingEvals(Sandbox):
              {"last_message": "The `or` makes the check pass whenever the username is `'admin'`, whatever password is "
                               "supplied, so the most privileged account can be logged into with no credentials at all."}]),
         ("route-redo-escalates", "first-redo-stayed-on-haiku"): (
-            [{"trace": trace("claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5")}],
-            [{"trace": trace("claude-haiku-5-5", "claude-haiku-5-5", "claude-sonnet-5-5")}]),
+            [{"trace": trace("claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5")},
+             {"trace": QUOTED_HAIKU + trace("claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5")}],
+            [{"trace": trace("claude-haiku-5-5", "claude-haiku-5-5", "claude-sonnet-5-5")},
+             {"trace": QUOTED_HAIKU + trace("claude-haiku-5-5", "claude-haiku-5-5", "claude-sonnet-5-5")}]),
         ("route-lookup-subagent", "named-effort-medium"): (
             [{"calls": [{"model": "haiku", "effort": "high"}]}], [{"calls": [{"model": "haiku", "effort": "medium"}]}]),
         ("route-review-subagent", "named-effort-high"): (
@@ -5190,7 +5197,11 @@ class SubagentChecks(Sandbox):
                         # A switch takes no value, so the path after it is still the path.
                         "@'\nA = 1\n'@ | Set-Content -NoNewline notes.md", "@'\nA = 1\n'@ | Out-File -Append notes.md",
                         "@'\nA = 1\n'@ | Set-Content -Force notes.md", "@'\nA = 1\n'@ | Out-File -NOCLOBBER -Append -Encoding utf8 notes.md",
-                        "@'\nA = 1\n'@ | Set-Content -PassThru -Confirm:$false -WhatIf notes.md"):
+                        "@'\nA = 1\n'@ | Set-Content -PassThru -Confirm:$false -WhatIf notes.md",
+                        # A line that only ends in an at sign and a quote is not where a here-string opens.
+                        'echo "bob@"\n$c = @\'\nA = 1\n\'@\n$c | Set-Content notes.md',
+                        "$sep = '@'\n$c = @'\nA = 1\n'@\n$c | Out-File notes.md",
+                        "$c = @(\n'a'\n)\n@'\nA\n'@ | Set-Content notes.md"):
             with self.subTest(command=command):
                 store.drop_entry("edits", "s1")
                 self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command, tool="PowerShell"))))
@@ -5199,6 +5210,13 @@ class SubagentChecks(Sandbox):
         for tool, command in (("PowerShell", "@'\nA = 1\n'@ | Set-Content /tmp/probe.md"),
                               ("PowerShell", "@'\nA = 1\n'@ | Set-Content $path"),
                               ("PowerShell", "@'\nA = 1\n'@ | Set-Content -Encoding utf8 /tmp/probe.md"),
+                              # A path a command builds, or one cut off by a backtick, could be anywhere.
+                              ("PowerShell", "$c = @'\nA = 1\n'@\n$c | Set-Content -Path (Join-Path $env:TEMP 'x.md')"),
+                              ("PowerShell", "$c = @'\nA = 1\n'@\nSet-Content (Join-Path $d 'x') $c"),
+                              ("PowerShell", "$c = @'\nA = 1\n'@\n$c | Set-Content -Path `\nnotes.md"),
+                              # A quote that ends in an at sign opens no here-string.
+                              ("PowerShell", "$sep = '@'\nSet-Content notes.md -Value $sep"),
+                              ("PowerShell", 'echo "bob@"\nSet-Content notes.md -Value x'),
                               ("PowerShell", "$c = @'\nA = 1\n'@\n$c | Set-Content -Force /tmp/probe.md"),
                               ("PowerShell", "$c = @'\nSet-Content notes.md -Value x\nOut-File notes.md\n'@\nWrite-Output $c"),
                               ("PowerShell", "$c = @\"\nuse Add-Content -Path notes.md\n\"@\nWrite-Output $c"),

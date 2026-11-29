@@ -169,6 +169,15 @@ class StopCheck(Sandbox):
         later = self.at(self.bash("cat >> docs/SETTINGS.md <<'EOF'\nmore\nEOF", "toolu_2"), -5)
         self.assertIn("project files changed", json.dumps(self.stop_after(page, later)))
 
+    def test_a_file_the_main_conversation_wrote_through_a_powershell_here_string_is_its_edit(self):
+        for command in ("@'\nA = 1\n'@ | Set-Content docs/SETTINGS.md", '@"\nA = 1\n"@ | Out-File -FilePath docs/SETTINGS.md'):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                row = self.bash(command)
+                row["message"]["content"][0]["name"] = "PowerShell"
+                ask = json.dumps(self.stop_after(self.at(row, -5)))
+                self.assertIn("project files changed since the last check", ask)
+
     def test_a_heredoc_that_writes_no_project_file_or_was_checked_gets_no_ask(self):
         check = self.at(self.bash("pytest -q", "toolu_2"), -3)
         for name, rows in (("a file outside the project", [self.bash("cat > /tmp/notes.md <<'EOF'\nx\nEOF")]),
