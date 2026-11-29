@@ -66,6 +66,16 @@ def answer(body: dict) -> tuple[str, dict, str]:
     return "main", {"type": "text", "text": "Checked." if ASKED_MAIN in text else "All done."}, "end_turn"
 
 
+def returned(body: dict) -> str | None:
+    """What the last tool call gave back, so a failed check shows why the shell wrote nothing."""
+    for message in reversed(body.get("messages") or []):
+        parts = message.get("content") if isinstance(message, dict) else None
+        for part in reversed(parts if isinstance(parts, list) else []):
+            if isinstance(part, dict) and part.get("type") == "tool_result":
+                return json.dumps(part.get("content"))[:400]
+    return None
+
+
 class Endpoint(BaseHTTPRequestHandler):
     def log_message(self, *args: object) -> None:
         pass
@@ -83,9 +93,11 @@ class Endpoint(BaseHTTPRequestHandler):
             return self.send("application/json", b'{"input_tokens": 1}')
         who, block, stop = answer(body)
         text = json.dumps(body.get("messages") or [])
+        tools = [tool.get("name") for tool in body.get("tools") or []]
         seen.append({"who": who, "model": body.get("model"), "effort": (body.get("output_config") or {}).get("effort"),
                      "asked": ASKED_MAIN in text, "told": TOLD_MAIN in text, "early": EARLY_MAIN in text, "numbered": "`made.txt` during the 1st" in text,
-                     "hands_out": "Agent" in [tool.get("name") for tool in body.get("tools") or []]})
+                     "hands_out": "Agent" in tools, "shells": [name for name in tools if name in ("Bash", "PowerShell")],
+                     "result": returned(body)})
         if body.get("stream"):
             return self.send("text/event-stream", events(body.get("model"), block, stop, len(seen)))
         self.send("application/json", json.dumps({
@@ -124,6 +136,7 @@ def main() -> int:
         rows = [json.loads(line) for path in ledgers for line in open(path, encoding="utf-8") if line.strip()]
         left = sorted(os.listdir(os.path.dirname(ledgers[0]))) if ledgers else []
         wrote = os.path.exists(os.path.join(work, "made.txt"))
+        found = glob.glob(os.path.join(home, "**", "made.txt"), recursive=True)
         version = subprocess.run([claude, "--version"], env=env, capture_output=True, encoding="utf-8", errors="replace").stdout.strip()
     finally:
         server.shutdown()
@@ -149,6 +162,7 @@ def main() -> int:
         print("PASS" if passed else "FAIL", name)
     if not all(checks.values()):
         print("requests:", json.dumps([row for row in seen if row["who"] != "side"]))
+        print("work folder:", work, "| resolved:", os.path.realpath(work), "| made.txt at:", found)
         print("ledger:", json.dumps(rows)[:2000])
         print("stderr:", done.stderr[-2000:])
         print("stdout:", done.stdout[-2000:])

@@ -4,7 +4,7 @@
 
 # Testing
 
-Every change passes these gates before merging. CI (`.github/workflows/ci.yml`) runs them on each pull request and push to `main`. The version check runs on pull requests only. The live evals run by hand, and CI's `eval` job runs the cases tagged `routing` weekly and when started by hand.
+Every change passes these gates before merging. CI (`.github/workflows/ci.yml`) runs them on each pull request and push to `main`. The version check runs on pull requests only. The live evals run by hand, and CI's `eval` job runs the cases tagged `routing` weekly and when started by hand, paid by the repository's `ANTHROPIC_API_KEY` secret. With no such secret the job says so in a notice and runs no case.
 
 | Gate | Command | What it checks |
 | :- | :- | :- |
@@ -47,7 +47,7 @@ On 2026-11-29, on the tree this commit records, with Claude Code 2.1.332. The ga
 
 | Gate | Result |
 | :- | :- |
-| Unit tests | 1,002 run and pass on macOS and in the Linux container, 2 skipped. |
+| Unit tests | 1,003 run and pass on macOS and in the Linux container, 2 skipped. |
 | Mod tests | 94 pass on both. |
 | Type check | Passes on both. |
 | Plugin validate | Passes on Claude Code 2.1.332 on both. |

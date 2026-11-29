@@ -137,6 +137,11 @@ jobs:
       - name: Install Claude Code
         # The weekly run takes the newest release, so a change upstream shows end to end.
         run: npm install -g @anthropic-ai/claude-code@${{ github.event_name == 'schedule' && 'latest' || '2.1.332' }}
+      - name: Install the shell sandbox
+        # A granted shell runs confined or the run is refused. Ubuntu's AppArmor blocks the user namespace it needs.
+        run: |
+          sudo apt-get install -y bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Routing evals
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -144,6 +149,10 @@ jobs:
         # the session the one a user has: a Haiku session with read tools alone names Haiku for the review case.
         # The delegation cases need a fixture script and cost more than this job's ceiling, so they run by hand.
         run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::notice::No ANTHROPIC_API_KEY secret is set, so the routing evals did not run."
+            exit 0
+          fi
           claude plugin eval plugins/model-router --trust-plugin --tag routing --allow-tools Write Edit Bash \
             --json results.json --threshold 0.8 --max-cost-usd 3 --no-publish
       - name: Show the result

@@ -172,6 +172,13 @@ class Workflows(unittest.TestCase):
         self.assertIn("run: python tools/live_probe.py", job)
         self.assertNotIn("secrets.", job)  # it plays the model itself, so it needs no key
 
+    def test_the_eval_job_installs_the_sandbox_its_shell_grant_needs(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = ci[ci.index("\n  eval:"):]
+        self.assertIn("--allow-tools Write Edit Bash", job)  # a granted shell with no sandbox refuses every case
+        self.assertLess(job.index("apt-get install -y bubblewrap socat"), job.index("claude plugin eval"))
+        self.assertLess(job.index('if [ -z "$ANTHROPIC_API_KEY" ]'), job.index("claude plugin eval"))  # a fork has no key
+
     def test_the_version_job_runs_the_version_check(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertIn('python3 tools/plugin_version.py "origin/$BASE"', ci)
