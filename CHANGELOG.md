@@ -4,7 +4,7 @@
 
 # Changelog
 
-## 0.2.2 - 2026-11-28
+## 0.2.2 - 2026-11-29
 
 This release makes the main session hand work to agents, and checks what they hand back.
 
