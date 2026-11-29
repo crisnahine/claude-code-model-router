@@ -17,7 +17,7 @@ READ_ONLY_BUILTINS = ("Explore", "Plan")
 # The tools that change files or run commands: an agent with none of them can only read.
 CHANGES = frozenset(("Edit", "Write", "NotebookEdit", "Bash", "PowerShell", "Monitor"))
 _FRONTMATTER = re.compile(r"^---\s*\n(.*?)\n---", re.S)
-HEAD_CHARS = 6000  # the frontmatter is read from this much of a file
+HEAD_CHARS = 6000  # a file is read to 4 times this many bytes
 
 
 def _field(block: str, name: str) -> str | None:
@@ -26,6 +26,7 @@ def _field(block: str, name: str) -> str | None:
     return match.group(1).strip() if match else None
 
 
+_NULL_MODEL = re.compile(r"^model:[ \t]*(?:null|~)[ \t]*(?:#.*)?$", re.M | re.I)  # YAML null, unquoted: no model
 # A tool entry as sub-agents.md writes them: Read, Bash(git status), mcp__github__*, Agent(worker, researcher).
 _TOOL = re.compile(r"[A-Za-z_*][\w*.-]*(?:\(.*\))?")
 _NOT_TEXT = re.compile(r"(?i)null|~|true|false|yes|no|on|off|[-+.\d]+")  # scalars YAML reads as no string
@@ -137,7 +138,7 @@ def parse(path: Path, source: str) -> dict | None:
     raw = store.read_head(path, 4 * HEAD_CHARS)  # however large the file, and never a FIFO in its place
     if raw is None:
         return None
-    block = _FRONTMATTER.match(raw.decode("utf-8-sig", "replace")[:HEAD_CHARS])  # -sig drops a leading BOM
+    block = _FRONTMATTER.match(raw.decode("utf-8-sig", "replace"))  # -sig drops a leading BOM
     if not block:
         return None
     text = block.group(1)
@@ -146,7 +147,7 @@ def parse(path: Path, source: str) -> dict | None:
     if source != "plugin" and (not name or name.startswith("-") or ":" in name or len(name) > 256
                                or not (_is_text(text, "name") and _is_text(text, "description"))):
         return None
-    model = _field(text, "model")
+    model = None if _NULL_MODEL.search(text) else _field(text, "model")
     return {
         "source": source,
         "name": name or path.stem,

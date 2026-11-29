@@ -1846,7 +1846,7 @@ class RoutingEvals(Sandbox):
                      for name in ("billing/proration.py", "search/ranking.py", "export/csv_writer.py", "CHECK_RESULT.txt")}
             return sorted(name for name, found in graders.items() if not passes(found, {"files": files}))
 
-        self.assertEqual(sorted(graders), ["checks-pass", "csv-quotes", "proration-rounds", "ranking-reversed"])
+        self.assertEqual(sorted(graders), ["checks-pass", "csv-crlf", "proration-rejects-overuse", "ranking-reversed"])
         env = {k: v for k, v in os.environ.items() if k != "THREE_PART_REFERENCE"}
         with tempfile.TemporaryDirectory() as shipped, tempfile.TemporaryDirectory() as reference:
             subprocess.run(["bash", str(case / "fixture.sh")], cwd=shipped, env=env, check=True, capture_output=True)
@@ -2965,8 +2965,10 @@ class Calls(Sandbox):
         self.assertEqual(calls.models_used(SWAP["plain"]), [])
         self.assertEqual(calls.models_used({"modelsUsed": ["a", 3, "b"]}), ["a", "b"])
         many = [f"m{i}" for i in range(7)]
-        self.assertEqual(calls.models_used({"modelsUsed": many}), many[:5])
-        self.assertEqual(calls.models_used({"modelsUsed": ["a", "a", "a", "a", "a", "b"]}), [])
+        self.assertEqual(calls.models_used({"modelsUsed": many}), [*many[:4], "m6"])
+        self.assertEqual(calls.models_used({"modelsUsed": ["a", "a", "a", "a", "a", "b"]}), ["a", "a", "a", "a", "b"])
+        # A swap only in the ids that are cut still shows.
+        self.assertEqual(calls.models_used({"modelsUsed": ["a", "a", "a", "a", "a", "b", "a"]}), ["a", "a", "a", "b", "a"])
 
     def test_every_finished_run_at_a_level_is_kept_for_its_task_whoever_named_the_model(self):
         for source in ("caller", None, "router", "pin", "rule"):
@@ -4838,10 +4840,60 @@ class SubagentChecks(Sandbox):
                 ("b12", "PowerShell", "$j = Start-Job { python tools/serve.py }; Receive-Job -Job $j -Wait", False),
                 ("b13", "PowerShell", "$j = Start-Job { python tools/serve.py }; Stop-Job $j", False),
                 ("b14", "PowerShell", "Get-Help Start-Job", False),
-                ("b15", "PowerShell", 'Write-Output "Start-Job and Start-Process"', False)):
+                ("b15", "PowerShell", 'Write-Output "Start-Job and Start-Process"', False),
+                # In PowerShell `((` is two groups, and a backtick joins the lines of one statement.
+                ("b16", "PowerShell", "if ((Get-Job).Count -lt 3) { Start-Job { python tools/serve.py } }", True),
+                ("b17", "PowerShell", "if ((Get-Job).Count -lt 3) { python tools/serve.py & }", True),
+                ("b18", "PowerShell", "Start-Process python `\n -ArgumentList tools/serve.py `\n -Wait", False),
+                ("b19", "PowerShell", "Start-Process python `\n -ArgumentList tools/serve.py", True),
+                ("b20", "PowerShell", "$p = Start-Process python -PassThru; $p.WaitForExit()", False),
+                ("b21", "PowerShell", "$p = Start-Process python -PassThru; $p.WaitForExit(5000)", True),
+                ("b22", "PowerShell", "Start-Job { a }; Start-Job { b }; Wait-Job $a,$b", False),
+                ("b23", "PowerShell", "Start-Job { a }; Start-Job { b }; Wait-Job -Any $a,$b", True),
+                ("b24", "PowerShell", "Start-Job { a }; Start-Job { b }; Start-Job { c }; Wait-Job $a,$b", True),
+                # The built-in aliases: sajb, saps and start begin a job, wjb, spjb, rcjb and spps end one.
+                ("b25", "PowerShell", "sajb { python tools/serve.py }", True),
+                ("b26", "PowerShell", "saps python tools/serve.py", True),
+                ("b27", "PowerShell", "start python tools/serve.py", True),
+                ("b28", "PowerShell", "saps python tools/serve.py -Wait", False),
+                ("b29", "PowerShell", "$j = sajb { python tools/serve.py }; wjb $j", False),
+                ("b30", "PowerShell", "$j = sajb { python tools/serve.py }; spjb $j", False),
+                ("b31", "PowerShell", "$j = Start-Job { a }; rcjb -Job $j -Wait", False),
+                ("b32", "PowerShell", "$p = saps python tools/serve.py -PassThru; spps -Id $p.Id", False),
+                ("b33", "PowerShell", "Start-Sleep 2; Get-Help saps", False),
+                ("b34", "Bash", "sajb { python tools/serve.py }", False),
+                # `start` is a job only with a command after it, not as a hashtable key or a switch label.
+                ("b35", "PowerShell", "$r = @{ start = 1; end = 2 }", False),
+                ("b36", "PowerShell", "$r = @{\n  start = 1\n  end = 2\n}", False),
+                ("b37", "PowerShell", "switch ($x) { start { echo go } }", False),
+                ("b38", "PowerShell", "start notepad", True),
+                ("b39", "PowerShell", "start -FilePath python -ArgumentList x", True),
+                ("b40", "PowerShell", "start python -Wait", False),
+                ("b41", "PowerShell", "$procs = @(Start-Process python -PassThru); $procs[0].WaitForExit()", False)):
             self.changed(late)
             self.agent_stops(agent, self.WRITER, (tool, command, "00:01"))
             self.assertEqual("docs/PAGE.md" in (self.told or ""), left, command)
+
+    def test_a_row_with_a_line_separator_in_it_is_not_cut_in_two(self):
+        # Claude Code leaves U+2028 and U+0085 raw inside a JSON string, and str.splitlines() splits on both.
+        late = {"docs/PAGE.md": "2099-01-01T00:30:00Z"}
+        for n, (kind, sep) in enumerate((kind, sep) for kind in ("result", "notice") for sep in ("", "\u2028", "\u0085")):
+            call = {"command": "python3 tools/serve.py", **({"run_in_background": True} if kind == "notice" else {})}
+            rows = [{"timestamp": "2099-01-01T00:00:00Z", "message": {"content": [
+                {"type": "tool_use", "id": "call0", "name": "Bash", "input": call}]}},
+                {"timestamp": "2099-01-01T00:00:10Z", "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "call0", "content": f"ok{sep}done"}]}}] if kind == "result" else [
+                {"timestamp": "2099-01-01T00:00:00Z", "message": {"content": [
+                    {"type": "tool_use", "id": "call0", "name": "Bash", "input": call}]}},
+                {"type": "attachment", "timestamp": "2099-01-01T00:00:10Z", "attachment": {"type": "queued_command", "prompt": (
+                    f"<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>call0</tool-use-id>\n<status>completed{sep}</status>")}}]
+            path = Path(self.tmp.name) / f"agent-s{n}.jsonl"
+            path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+            self.changed(late)  # after the call ended, so it is nobody's shell
+            self.clock = datetime.datetime(2099, 1, 1, 1, tzinfo=datetime.timezone.utc).timestamp()
+            hooks.agent_stopped({"session_id": "s1", "agent_id": f"s{n}", "agent_type": self.WRITER,
+                                 "agent_transcript_path": str(path), "last_assistant_message": "Wrote the page."})
+            self.assertIsNone(self.next_prompt(), (kind, sep))
 
     def test_the_scan_folds_case_where_the_file_system_does(self):
         # Git ignores `Out/` for a rule `out/` on a file system that folds case, and so does the scan.
@@ -5201,7 +5253,21 @@ class SubagentChecks(Sandbox):
                         # A line that only ends in an at sign and a quote is not where a here-string opens.
                         'echo "bob@"\n$c = @\'\nA = 1\n\'@\n$c | Set-Content notes.md',
                         "$sep = '@'\n$c = @'\nA = 1\n'@\n$c | Out-File notes.md",
-                        "$c = @(\n'a'\n)\n@'\nA\n'@ | Set-Content notes.md"):
+                        "$c = @(\n'a'\n)\n@'\nA\n'@ | Set-Content notes.md",
+                        # Only the writer's own statement can hide its path.
+                        "@'\nA = 1\n'@ | Set-Content notes.md; if ($?) { echo ok }",
+                        # A parameter written with its value after a colon, and the switches that take no value.
+                        "@'\nA = 1\n'@ | Set-Content -Path:notes.md", "@'\nA = 1\n'@ | Set-Content -LiteralPath:notes.md",
+                        "@'\nA = 1\n'@ | Out-File -FilePath:'docs/a b.md'", "@'\nA = 1\n'@ | Set-Content -AsByteStream notes.md",
+                        "@'\nA = 1\n'@ | Add-Content -UseTransaction notes.md",
+                        # A quoted redirect target is still a target, and a redirect after quoted text is one.
+                        '@\'\nA = 1\n\'@ > "docs/a b.md"', '@\'\nA = 1\n\'@ | Out-Null\nWrite-Host "saved" > notes.md',
+                        '@"\nA = 1\n"@ > "docs/a b.md"',
+                        # A move after the write on its line doesn't move the write.
+                        "$c = @'\nA = 1\n'@\n$c | Set-Content notes.md; Set-Location /tmp",
+                        # A move into the project leaves the file in it, and a pop moves back.
+                        "Set-Location docs\n@'\nA = 1\n'@ | Set-Content notes.md",
+                        "Push-Location /tmp\nPop-Location\n@'\nA = 1\n'@ | Set-Content notes.md"):
             with self.subTest(command=command):
                 store.drop_entry("edits", "s1")
                 self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command, tool="PowerShell"))))
@@ -5223,7 +5289,20 @@ class SubagentChecks(Sandbox):
                               ("PowerShell", "@'\nprint(1)\n'@ | python -"),
                               ("PowerShell", "@'\nSet-Content notes.md\n'@ | python -"),
                               ("PowerShell", "Set-Content notes.md 'hi'"),
-                              ("Bash", "@'\nA = 1\n'@ | Set-Content notes.md")):
+                              ("Bash", "@'\nA = 1\n'@ | Set-Content notes.md"),
+                              # Quoted text that holds an arrow is no redirect.
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content /tmp/probe.md\nWrite-Host \"done -> ok\""),
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content /tmp/probe.md\nWrite-Host 'saved > ok'"),
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content -Path:/tmp/probe.md"),
+                              ("PowerShell", "@'\nA = 1\n'@ | Set-Content -AsByteStream /tmp/probe.md"),
+                              # A relative path lands where the last move went, as it does for `cd` in Bash.
+                              ("PowerShell", "Set-Location /tmp\n@'\nA = 1\n'@ | Set-Content notes.md"),
+                              ("PowerShell", "sl /tmp; $c = @'\nA = 1\n'@\n$c | Set-Content notes.md"),
+                              ("PowerShell", "Set-Location -Path /tmp\n$c = @'\nA\n'@\n$c | Out-File -FilePath:notes.md"),
+                              ("PowerShell", "Set-Location -Path:/tmp\n@'\nA = 1\n'@ | Set-Content notes.md"),
+                              ("PowerShell", "Set-Location -LiteralPath:/tmp\n@'\nA = 1\n'@ | Set-Content notes.md"),
+                              # A pop goes back to the folder before the last push.
+                              ("PowerShell", "Push-Location /tmp\nPush-Location b\nPop-Location\n@'\nA\n'@ | Set-Content notes.md")):
             with self.subTest(command=command, tool=tool):
                 store.drop_entry("edits", "s1")
                 self.assertIsNone(hooks.stop(self.shell_agent_stops(command, tool=tool)))
@@ -5986,6 +6065,17 @@ class OverheadBench(unittest.TestCase):
         self.assertLessEqual(locks["fallback"]["per_spawn"], 3.0)  # and the rewrite waiting for its result
         for key in ("python", "platform", "claude_code"):
             self.assertIn(key, report["machine"])
+
+    def test_a_hook_timing_leaves_no_sandbox_behind(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("overhead_bench", ROOT / "bench" / "overhead.py")
+        overhead = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(overhead)
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = overhead.hook_latency(Path(tmp), {"session-start": overhead.HOOK_INPUTS["session-start"]}, 2)
+            self.assertEqual([(row["command"], row["phase"], row["runs"]) for row in rows],
+                             [("session-start", "cold", 2), ("session-start", "warm", 2)])
+            self.assertEqual(sorted(p.name for p in (Path(tmp) / "hooks").glob("box*")), [])
 
 
 class SecurityClaims(Sandbox):

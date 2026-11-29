@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import errno
 import importlib
+import io
 import json
 import os
 import subprocess
@@ -11,10 +12,62 @@ import threading
 import time
 import types
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from test_model_router import SCRIPTS, Sandbox, store
+from test_model_router import SCRIPTS, Sandbox, cli, held, store
+
+
+def run_cli(hook_input: dict, name: str) -> tuple[int, str]:
+    """A hook as the launcher runs it: its exit code and what it printed."""
+    stdin = io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode()), encoding="utf-8")
+    with mock.patch.object(sys, "stdin", stdin), redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
+        return cli.main([name]), out.getvalue()
+
+
+class DataFolderThatCannotBeMade(Sandbox):
+    def test_a_data_path_under_a_file_still_routes_and_no_hook_fails(self):
+        blocker = Path(self.tmp.name) / "a-file"
+        blocker.write_text("")
+        os.environ["CLAUDE_PLUGIN_DATA"] = str(blocker / "sub")
+        hook_input = self.call("general-purpose", "Find where X is defined")
+        code, out = run_cli(hook_input, "pre-agent")
+        self.assertEqual((code, json.loads(out)["hookSpecificOutput"]["updatedInput"]["model"]), (0, "haiku"))
+        for name in ("session-start", "mod-end", "post-agent", "stop"):
+            self.assertEqual(run_cli(hook_input, name)[0], 0, name)
+
+    def test_only_a_folder_that_cannot_be_made_lets_a_change_go_unsaved(self):
+        blocker = Path(self.tmp.name) / "a-file"
+        blocker.write_text("")
+        changes = []
+        data, status = store.try_update(blocker / "sub" / "state.json", lambda data: changes.append(data.update(a=1)))
+        self.assertEqual((data, status, len(changes)), ({"a": 1}, "unreadable", 1))
+        with mock.patch.object(store, "locked", side_effect=PermissionError(errno.EACCES, "denied")), \
+                self.assertRaises(PermissionError):
+            store.try_update(self.data / "state.json", lambda data: data.update(a=1))
+
+
+class WhoHoldsTheLock(Sandbox):
+    def test_a_hook_names_its_session_as_the_owner_of_the_locks_it_takes(self):
+        run_cli({"session_id": "s1", "cwd": str(self.project)}, "stop")
+        self.assertEqual(store.owner, "s1")
+
+    def test_waiting_on_the_sessions_own_lock_is_not_another_sessions(self):
+        path = store.data_dir() / "sample.json"
+        store.owner = "s1"
+        with held(path, "s1"), mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.05):
+            self.assertEqual(store.try_update(path, lambda data: data.update(b=2))[1], "busy")
+        counts = store.lock_counts()["sample.json"]
+        self.assertEqual((counts["skipped"], counts.get("other_session")), (1, None))
+
+
+class LedgerAge(Sandbox):
+    def test_a_row_whose_time_has_no_zone_is_read_as_utc_and_trimmed_when_old(self):
+        store.ledger_path().write_text(json.dumps({"ts": "2020-01-01T00:00:00", "event": "old"}) + "\n")
+        store.append_ledger({"event": "new"})
+        self.assertEqual([row["event"] for row in (json.loads(line) for line in store.ledger_path().read_text().splitlines())],
+                         ["new"])
 
 
 class StoreLock(Sandbox):

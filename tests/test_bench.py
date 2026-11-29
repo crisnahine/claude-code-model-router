@@ -969,6 +969,28 @@ class Runner(unittest.TestCase):
             self.assertNotIn("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", env)
         self.assertEqual(cmd[1:3], ["-p", "do it"])
 
+    def test_a_shell_s_model_pins_betas_headers_and_endpoint_do_not_reach_a_run(self):
+        steering = {"ANTHROPIC_MODEL": "opus", "ANTHROPIC_DEFAULT_HAIKU_MODEL": "h", "ANTHROPIC_DEFAULT_SONNET_MODEL": "s",
+                    "ANTHROPIC_DEFAULT_OPUS_MODEL": "o", "ANTHROPIC_SMALL_FAST_MODEL": "f", "ANTHROPIC_BETAS": "b",
+                    "ANTHROPIC_CUSTOM_HEADERS": "x: y", "ANTHROPIC_CUSTOM_MODEL_OPTION": "m",
+                    "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME": "n", "DISABLE_PROMPT_CACHING": "1",
+                    "DISABLE_PROMPT_CACHING_HAIKU": "1", "MAX_THINKING_TOKENS": "1024"}
+        config = {"id": "defaults", "env": {}}
+        options = {"model": "sonnet", "budget": 0.5, "claude": ["claude"]}
+        # A gateway's base URL stays, so its token goes only to it.
+        shell = {"PATH": "/bin", "ANTHROPIC_API_KEY": "k", "ANTHROPIC_BASE_URL": "http://gateway", **steering}
+        for switches in ({}, {"CLAUDE_CODE_USE_BEDROCK": "0"}, {"CLAUDE_CODE_USE_VERTEX": "false"},
+                         {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"}):
+            _, env = run.command("do it", config, options, {**shell, **switches})
+            self.assertEqual(sorted(set(steering) & set(env)), [], switches)
+            self.assertEqual((env["PATH"], env["ANTHROPIC_API_KEY"], env["ANTHROPIC_BASE_URL"]),
+                             ("/bin", "k", "http://gateway"))
+        # A provider takes its model IDs from the pins, so a provider switch keeps them.
+        for switch in ({"CLAUDE_CODE_USE_BEDROCK": "1"}, {"CLAUDE_CODE_USE_MANTLE": "True"},
+                       {"CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD": " yes "}):
+            _, env = run.command("do it", config, options, {**switch, **steering})
+            self.assertEqual(sorted(steering), sorted(set(steering) & set(env)), switch)
+
     def test_token_auth_and_test_pipes_still_work(self):
         configs = {c["id"]: c for c in run.load_configs()}
         options = {"model": "sonnet", "budget": 0.5, "claude": ["claude"], "plugin_dir": "/p/model-router"}
@@ -3064,6 +3086,17 @@ class Harness(unittest.TestCase):
         with unittest.mock.patch.dict("os.environ", {"STUB_SEEN": str(self.seen), **(env or {})}):
             row = run.run_one(self.task, self.configs[config], self.options(**options))
         return row, json.loads(self.seen.read_text())
+
+    def test_a_run_that_fails_before_claude_starts_leaves_no_folder_under_the_runs_folder(self):
+        runs = self.dir / "runs"
+        broken = dict(self.task, dir=self.dir / "no-such-task")
+        with unittest.mock.patch.object(run, "RUNS", runs):
+            with self.assertRaises(FileNotFoundError):
+                run.run_one(broken, self.configs["defaults"], self.options())
+            with unittest.mock.patch.object(run, "command", side_effect=RuntimeError("git failed")), \
+                    self.assertRaises(RuntimeError):
+                run.run_one(self.task, self.configs["defaults"], self.options())
+        self.assertEqual(list(runs.iterdir()), [])
 
     def main(self, *argv, env=None):
         self.calls = getattr(self, "calls", 0) + 1

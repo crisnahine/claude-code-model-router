@@ -65,7 +65,10 @@ _private: set[Path] = set()
 def data_dir() -> Path:
     env = os.environ.get("CLAUDE_PLUGIN_DATA")
     path = Path(env) if env else claude_home() / "plugins" / "data" / "model-router-local"
-    path.mkdir(parents=True, exist_ok=True)
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return path
     if path not in _private:
         # Claude Code creates the folder itself, so a mode on mkdir would not apply.
         with contextlib.suppress(OSError):
@@ -102,10 +105,12 @@ def _short_int(digits: str) -> float:
     return int(digits) if len(digits) <= 64 else math.inf
 
 
-def load_dict(path: Path) -> dict:
-    """A JSON object file, or {} when it is missing, unreadable, malformed, nested too deeply or over FILE_MAX_BYTES."""
-    raw = read_head(path, FILE_MAX_BYTES + 1)
-    if raw is None or len(raw) > FILE_MAX_BYTES:
+def load_dict(path: Path, limit: int | None = None) -> dict:
+    """A JSON object file, or {} when it is missing, unreadable, malformed, nested too deeply or over FILE_MAX_BYTES
+    (or the smaller `limit`)."""
+    size = min(limit or FILE_MAX_BYTES, FILE_MAX_BYTES)
+    raw = read_head(path, size + 1)
+    if raw is None or len(raw) > size:
         return {}
     try:
         value = loads(raw, parse_int=_short_int)
@@ -388,8 +393,10 @@ def try_update(path: Path, change: Callable[[dict], Any], durable: bool = True) 
     A per-session file that fails to parse is replaced. Returns the data and "saved", or why it
     wasn't: newer, unreadable, corrupt, or busy (the lock stayed held, so `change` edited a copy
     and nothing was written)."""
+    entered = False
     try:
         with locked(path):
+            entered = True
             data, status = _read_state(path, durable)
             writable = status == "ok" or (status == "corrupt" and (not durable or _set_aside(path)))
             change(data)
@@ -401,6 +408,12 @@ def try_update(path: Path, change: Callable[[dict], Any], durable: bool = True) 
         data = _read_state(path, durable)[0]
         change(data)
         return data, "busy"
+    except (FileNotFoundError, NotADirectoryError):
+        if entered:
+            raise
+        data = _read_state(path, durable)[0]  # no folder to hold the lock file in
+        change(data)
+        return data, "unreadable"
 
 
 def state_path() -> Path:

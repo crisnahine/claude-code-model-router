@@ -28,6 +28,8 @@ DEFAULT_EFFORT = "medium"
 # so an older Opus or Haiku is estimated one level low; upgrade when the session check estimates older models closely.
 API_MEDIUM = ("opus", "haiku")
 
+# A project's file is a few rules, and a repository chooses it: a bigger one is not read, so it can't slow every hook.
+PROJECT_MAX_BYTES = 64 * 1024
 USER_FILE = "your model-router.json"
 PROJECT_FILE = "the project's model-router.json"
 # What a repository or the environment can set reaches notes, the ledger and skill output only as a short plain name:
@@ -364,7 +366,7 @@ def _levels(raw: dict, problems: list[str]) -> dict[Level, LevelSpec]:
     for level in LEVELS:
         spec = raw.get(level.value)
         spec = spec if isinstance(spec, dict) else {}
-        needs = float(spec["needs"]) if store.is_number(spec.get("needs")) and spec["needs"] else float(level.rank + 1)
+        needs = float(spec["needs"]) if store.is_number(spec.get("needs")) else float(level.rank + 1)
         effort = spec.get("effort")
         if effort is not None and effort not in EFFORTS:
             problems.append(f"levels.{level}.effort is not one of {', '.join(EFFORTS)}, dropped")
@@ -456,7 +458,8 @@ def load(hook_input: dict | None = None) -> Registry:
     project_file = next((p for p in found if _is_file(p)), found[0])
     paths = (store.claude_home() / OVERRIDE_FILE, project_file)
     # Started in the home folder, the project's file is the user's own, and read twice it lists their rules as held back.
-    user, project = (store.load_dict(path) if n == 0 or os.path.realpath(path) != os.path.realpath(paths[0]) else {}
+    user, project = (store.load_dict(path, PROJECT_MAX_BYTES if n else None)
+                     if n == 0 or os.path.realpath(path) != os.path.realpath(paths[0]) else {}
                      for n, path in enumerate(paths))
     newer = tuple(path for path, file in zip(paths, (user, project)) if _newer(file))
     return replace(build(base_config(), user, project), newer=newer)

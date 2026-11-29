@@ -45,6 +45,20 @@ class ManifestAgents(Sandbox):
 
 
 class SkippedAgentFiles(Sandbox):
+    def test_a_null_model_is_no_model_and_a_quoted_one_is_a_name(self):
+        folder = self.project / ".claude" / "agents"
+        folder.mkdir(parents=True)
+        for value, model in (("null", None), ("~", None), ("Null  # none", None), ('"null"', "null"), ("opus", "opus")):
+            (folder / "probe.md").write_text(f"---\nname: probe\ndescription: does a job\nmodel: {value}\n---\nbody\n")
+            found = agents.parse(folder / "probe.md", "project")
+            self.assertEqual((found["model"], found["inherits"]), (model, False), value)
+
+    def test_a_long_description_does_not_hide_the_agents_own_model_from_the_cap(self):
+        self.agent("wordy", "opus", description="x" * 6400)
+        self.assertEqual(agents.find("wordy", self.project)["model"], "opus")
+        self.options(max_tier="sonnet")
+        self.assertEqual(self.pre("wordy", "Fix the typo in README.")["updatedInput"]["model"], "sonnet")
+
     def test_a_project_file_with_no_name_is_skipped_so_a_user_agent_of_its_stem_is_found(self):
         folder = self.project / ".claude" / "agents"
         folder.mkdir(parents=True)

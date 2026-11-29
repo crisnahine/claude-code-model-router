@@ -195,6 +195,21 @@ class UnreadableProjectFiles(Sandbox):
         self.assertLess(time.monotonic() - started, 1)  # a million digits as an int would take seconds
         self.assertEqual(reg.levels, cfg.shipped().levels)
 
+    def test_a_project_file_over_its_size_limit_says_nothing_but_the_users_is_still_read(self):
+        mine = self.home / "model-router.json"
+        base = {"levels": {"complex": {"effort": "max"}}, "pad": ""}
+
+        def sized(size: int) -> str:
+            return json.dumps({**base, "pad": "x" * (size - len(json.dumps(base)))})
+
+        for path, size, applies in ((self.rules, cfg.PROJECT_MAX_BYTES, True), (self.rules, cfg.PROJECT_MAX_BYTES + 1, False),
+                                    (mine, cfg.PROJECT_MAX_BYTES + 1, True)):
+            with self.subTest(path=path.parent.name, size=size):
+                mine.unlink(missing_ok=True)
+                self.rules.unlink(missing_ok=True)
+                path.write_text(sized(size))
+                self.assertEqual(cfg.load().levels[Level.complex].effort == "max", applies)
+
     @unittest.skipUnless(hasattr(os, "mkfifo"), "needs FIFOs")
     def test_a_file_that_is_a_fifo_or_a_device_says_nothing_and_never_blocks(self):
         fifo = Path(self.tmp.name) / "fifo"

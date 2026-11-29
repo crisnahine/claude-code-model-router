@@ -163,13 +163,16 @@ def run_pass(claude: str, port: int, shell: str) -> int:
           f"Python {platform.python_version()}, Claude Code {version}, exit {done.returncode}")
     for name, passed in checks.items():
         print("PASS" if passed else "FAIL", name)
-    if not all(checks.values()):
+    crashed = done.returncode != 0
+    if crashed:
+        print(f"FAIL claude exited with code {done.returncode}")
+    if crashed or not all(checks.values()):
         print("requests:", json.dumps([row for row in seen if row["who"] != "side"]))
         print("work folder:", work, "| resolved:", os.path.realpath(work), "| made.txt at:", found)
         print("ledger:", json.dumps(rows)[:2000])
         print("stderr:", done.stderr[-2000:])
         print("stdout:", done.stdout[-2000:])
-    return 0 if all(checks.values()) else 1
+    return 1 if crashed or not all(checks.values()) else 0
 
 
 def main() -> int:

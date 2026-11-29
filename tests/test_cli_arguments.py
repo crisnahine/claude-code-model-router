@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import os
 import shutil
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -71,6 +72,14 @@ class TypedWords(Sandbox):
 
     def test_reset_typed_after_usage_is_named_as_ignored(self):
         self.assertIn("Ignored 'reset'", self.run_line("usage", "reset").stdout)
+
+
+class DataDirPlaceholder(Sandbox):
+    def test_a_data_dir_that_is_still_a_placeholder_leaves_the_plugin_data_folder_alone(self):
+        self.out("--data-dir", "${CLAUDE_PLUGIN_DATA}", "policy")
+        self.assertEqual(os.environ["CLAUDE_PLUGIN_DATA"], str(self.data))
+        self.out("--data-dir", str(self.data / "other"), "policy")
+        self.assertEqual(os.environ["CLAUDE_PLUGIN_DATA"], str(self.data / "other"))
 
 
 class DayCount(Sandbox):

@@ -18,6 +18,9 @@ PR_BODY = ("gh pr create --title 'Fix parser' --body \"$(cat <<'EOF'\n## Summary
 
 CHECKS = [
     # runners, past wrappers
+    # Windows names: the launcher, and a program with its extension
+    "py -m pytest", "py -3.12 -m pytest", "python.exe -m pytest", ".venv/Scripts/python.exe -m pytest", "pytest.exe",
+    "ruff.exe check .",
     "pytest -q", "cd api && pytest", "CI=1 npm test", "sudo -E make check", "timeout 600 pytest -x",
     "docker compose run --rm web pytest", "docker exec -it app rspec", "bash -lc \"cd api && pytest\"",
     "if pytest -q; then echo ok; fi", "coverage run -m pytest", "conda run -n dev pytest", "poetry run pytest",
@@ -72,6 +75,7 @@ MENTIONS = [
     "git commit -m \"$(cat <<EOF\npytest passes\nEOF)\"", "nix-shell --run 'echo pytest'", "op run -- echo pytest",
     "git checkout -- tests/test_api.py", "command -v pytest",
     # installs, reads, prints and removals
+    "python.exe -m pip install pytest", "py -m pip install pytest", "ruff.exe format .", "py script.py",
     "python -m pip install pytest", "python3 -m pip install -U mypy ruff", "/usr/bin/python3.12 -m pip install pytest",
     "poetry add --group dev pytest", "pipenv install pytest", "conda install pytest", "gem install rubocop",
     "rustup component add clippy", "composer require phpunit/phpunit", "man pytest", "rm -rf node_modules/.cache/jest",
@@ -117,7 +121,8 @@ class StopCheck(Sandbox):
     def transcript(self, *rows: dict) -> str:
         self.n += 1
         path = Path(self.tmp.name) / f"main-{self.n}.jsonl"
-        path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        # Claude Code leaves U+2028 and U+0085 raw inside a string.
+        path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
         return str(path)
 
     def bash(self, command: str, tool_id: str = "toolu_1") -> dict:
@@ -177,6 +182,35 @@ class StopCheck(Sandbox):
                 row["message"]["content"][0]["name"] = "PowerShell"
                 ask = json.dumps(self.stop_after(self.at(row, -5)))
                 self.assertIn("project files changed since the last check", ask)
+
+    def test_a_row_holding_a_line_separator_is_read_whole(self):
+        for sep in ("\u2028", "\u2029", "\u0085"):
+            with self.subTest(sep=repr(sep)):
+                store.drop_entry("edits", "s1")
+                check = self.bash("pytest -q")
+                check["message"]["content"].insert(0, {"type": "text", "text": f"a{sep}b"})
+                self.assertIsNone(self.edit_then_stop(check, self.result("1 passed", error=False)))
+                # A refused check's result is cut in two just the same, and then the check would count as run.
+                store.drop_entry("edits", "s1")
+                refused = f"The user doesn't want to proceed{sep} with this tool use. The tool use was rejected."
+                self.assertIsNotNone(self.edit_then_stop(self.bash("pytest -q"), self.result(refused)))
+                store.drop_entry("edits", "s1")
+                page = self.at(self.bash(f"cat > docs/SETTINGS.md <<'EOF'\n# a{sep}b\nEOF"), -5)
+                self.assertIn("project files changed since the last check", json.dumps(self.stop_after(page)))
+
+    def test_a_reply_or_a_handback_with_a_line_separator_in_it_is_still_read(self):
+        reply = {"type": "assistant", "timestamp": "2099-01-01T00:00:00Z", "message": {
+            "role": "assistant", "model": "claude-opus-5-5", "content": [{"type": "text", "text": "a\u2028b"}]}}
+        handback = {"type": "assistant", "timestamp": "2099-01-01T00:00:00Z", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "toolu_1", "name": "SubagentHandback", "input": {"message": "done\u2029ok"}}]}}
+        for crlf in (False, True):
+            with self.subTest(crlf=crlf):
+                paths = [Path(self.transcript(reply)), Path(self.transcript(handback))]
+                if crlf:
+                    for path in paths:
+                        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+                self.assertEqual(session.from_transcript(str(paths[0]))[0], "claude-opus-5-5")
+                self.assertTrue(session.handed_back(session.transcript_tail(str(paths[1]), 1 << 20)))
 
     def test_a_heredoc_that_writes_no_project_file_or_was_checked_gets_no_ask(self):
         check = self.at(self.bash("pytest -q", "toolu_2"), -3)

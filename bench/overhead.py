@@ -145,9 +145,11 @@ def hook_latency(base: Path, inputs: dict, runs: int) -> list[dict]:
         for i in range(runs):
             box = Sandbox(base / "hooks")
             cold.append(run_command(box, command, vary(payload, i)))
+            shutil.rmtree(box.root, ignore_errors=True)
         box = Sandbox(base / "hooks")
         seed(box)
         warm = [run_command(box, command, vary(payload, i)) for i in range(runs)]
+        shutil.rmtree(box.root, ignore_errors=True)
         rows += [summary(cold, command=command, phase="cold"), summary(warm, command=command, phase="warm")]
     return rows
 

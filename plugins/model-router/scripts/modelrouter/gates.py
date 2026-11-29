@@ -62,7 +62,7 @@ _WRAPPERS = {**dict.fromkeys(("sudo", "env", "time", "nice", "nohup", "stdbuf", 
 _LINE_FLAGS = {"nix-shell": ("--run", "--command"), "env": ("-S", "--split-string")}
 _COMMANDS = (_RUNNERS | set(_SUBCOMMAND) | _TASK_FIRST | _TASK_ANY | _PACKAGE_MANAGERS | _SHELLS | set(_INLINE)
              | set(_LINE_FLAGS) | {key.split()[0] for key in (*_WRAPPERS, *_FORMATTERS)} | {"coverage"})
-_PYTHON = re.compile(r"python[\d.]*")
+_PYTHON = re.compile(r"py(?:thon[\d.]*)?")  # `py` is the Windows launcher
 _VARIABLE = re.compile(r"\$\{?\w+\}?")  # "$PY -m pytest": a variable that holds the interpreter
 _ASSIGN = re.compile(r"[A-Za-z_]\w*\+?=")
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*\\?(['\"]?)([^\s'\"<>|&;()]+)\2")
@@ -205,29 +205,37 @@ _DETACHED = re.compile(r"(?<![&>|<\\])&(?=\s|\)|$)")
 # In PowerShell an `&` that opens a statement runs the command after it, and only one after a command is a job.
 # So is a `Start-Job` or a `Start-Process` with no `-Wait`, as a statement or as what a variable is set to.
 _DETACHED_POWERSHELL = re.compile(r"[^\s;|({=&><][ \t]*&(?=\s|\)|$)"
-                                  r"|(?:^|[;|({&=])[ \t]*(?:start-job|start-process(?![^;|&\n]*\s-wait\b))(?![\w-])",
+                                  r"|(?:^|[;|({&=])[ \t]*(?:start-job|sajb"
+                                  # A bare `start` with no command after it is a hashtable key or a switch label.
+                                  r"|(?:start-process|saps|start(?=[ \t]+[^\s={]))"
+                                  r"(?!(?:[^;|&\n`]|`[ \t]*\n|`)*\s-wait\b))(?![\w-])",
                                   re.IGNORECASE | re.MULTILINE)
 # A command that ends a job it started: `kill %1`, `kill $PID`, `wait $PID`. A `wait` alone ends them all.
 _REAPS = re.compile(r"(?<![\w./-])(wait|p?kill)\b[ \t]*([^;&|)\n]*)")
-_REAPS_POWERSHELL = re.compile(r"(?<![\w./-])(wait-job|(?:stop|wait)-process|stop-job|p?kill|receive-job(?=[^;&|)\n]*\s-wait\b))"
+# `$p.WaitForExit()` waits for the process `$p` holds; with a timeout it may return with the process still running.
+_REAPS_POWERSHELL = re.compile(r"(?:(?<![\w./-])|(?<=[\w)\]])\.(?=waitforexit\(\s*\)))"
+                               r"(wait-job|wjb|(?:stop|wait)-process|spps|stop-job|spjb|p?kill|waitforexit"
+                               r"|(?:receive-job|rcjb)(?=[^;&|)\n]*\s-wait\b))"
                                r"(?![\w-])[ \t]*([^;&|)\n]*)", re.IGNORECASE)
 
 
 def _detaches(command: str, powershell: bool = False) -> bool:
     """Whether the command leaves something running behind it: an `&` outside quotes, arithmetic and text fed to
     a program, for a job the command doesn't end itself."""
-    bare = _bare(_without_heredocs(command))
+    bare = _bare(_without_heredocs(command), powershell)
     jobs = list((_DETACHED_POWERSHELL if powershell else _DETACHED).finditer(bare))
     reaps = _REAPS_POWERSHELL if powershell else _REAPS
-    if not jobs or any(name.lower() in ("wait", "wait-job") and not rest.strip()
+    if not jobs or any(name.lower() in ("wait", "wait-job", "wjb") and not rest.strip()
                        for name, rest in reaps.findall(bare, jobs[-1].end())):
         return False
-    return len(jobs) > len(reaps.findall(bare, jobs[0].end()))
+    # In PowerShell `Wait-Job $a,$b` ends two jobs, unless `-Any` comes back at the first.
+    return len(jobs) > sum(1 + (powershell and "-any" not in rest.lower()) * rest.count(",")
+                           for _, rest in reaps.findall(bare, jobs[0].end()))
 
 
-def _bare(command: str) -> str:
+def _bare(command: str, powershell: bool = False) -> str:
     """The command with its quoted text and its arithmetic taken out. A `$(...)` inside double quotes is a command
-    again, so quotes inside it open and close on their own."""
+    again, so quotes inside it open and close on their own. In PowerShell a bare `((` is two groups, not arithmetic."""
     out, inside, i = [], [], 0  # `inside` holds each quote, `$(` and `(` still open
     while i < len(command):
         char, top = command[i], inside[-1] if inside else ""
@@ -237,7 +245,7 @@ def _bare(command: str) -> str:
         elif char == "\\":
             out.append("" if top == '"' else command[i:i + 2])
             i += 1
-        elif command.startswith("$((", i) or top != '"' and command.startswith("((", i):
+        elif command.startswith("$((", i) or top != '"' and not powershell and command.startswith("((", i):
             close = command.find("))", i)
             i = len(command) if close < 0 else close + 1
         elif command.startswith("$(", i):
@@ -447,7 +455,12 @@ _CD = re.compile(r"(?:^|[;&|(]\s*)cd\s+([^\s;&|()]+)")
 _HERE_STRING_OPEN = re.compile(r"""(?:^|[ \t=(,])@(['"])[ \t]*$""")
 _POWERSHELL_WRITER = re.compile(r"\b(?:set-content|add-content|out-file)\b(.*)", re.IGNORECASE)
 _POWERSHELL_PATH_FLAGS = {"-path", "-filepath", "-literalpath"}
-_POWERSHELL_SWITCHES = {"-nonewline", "-force", "-append", "-passthru", "-noclobber", "-confirm", "-whatif"}
+_POWERSHELL_SWITCHES = {"-nonewline", "-force", "-append", "-passthru", "-noclobber", "-confirm", "-whatif",
+                        "-asbytestream", "-usetransaction"}
+# Quoted text is matched first, so a `>` inside it is not read as a redirect.
+_QUOTED_OR_REDIRECT = re.compile(r"""'[^']*'|"(?:`.|[^"`])*"|""" + _REDIRECT.pattern)
+# The writer's own statement: up to the first `;`, `|` or `&` outside quotes.
+_STATEMENT = re.compile(r"""(?:'[^']*'|"[^"]*"|[^;|&'"])*""")
 
 
 def _outside_here_strings(lines: list[str]) -> set[int]:
@@ -465,15 +478,15 @@ def _outside_here_strings(lines: list[str]) -> set[int]:
 
 def _here_string_targets(line: str) -> list[str]:
     """The files a line writes: `$text | Set-Content notes.md`, `Out-File -Append -FilePath notes.md`, `> notes.md`."""
-    targets = [next(filter(None, found)) for found in _REDIRECT.findall(line)]
-    if (found := _POWERSHELL_WRITER.search(line)) and not re.search(r"[(`]", found.group(1)):
+    targets = [next(filter(None, found.groups())) for found in _QUOTED_OR_REDIRECT.finditer(line) if any(found.groups())]
+    if (found := _POWERSHELL_WRITER.search(line)) and not re.search(r"[(`]", _STATEMENT.match(found.group(1)).group()):
         words = iter(next(iter(_parts(found.group(1))), []))
         for word in words:
-            flag = word.lower()
-            if flag in _POWERSHELL_PATH_FLAGS:
-                word = next(words, "")
+            flag, _, value = word.partition(":")  # `-Path:notes.md`
+            if flag.lower() in _POWERSHELL_PATH_FLAGS:
+                word = value or next(words, "")
             elif word.startswith("-"):
-                if ":" not in flag and flag not in _POWERSHELL_SWITCHES:
+                if ":" not in word and word.lower() not in _POWERSHELL_SWITCHES:
                     next(words, None)
                 continue
             if word:
@@ -482,14 +495,36 @@ def _here_string_targets(line: str) -> list[str]:
     return targets
 
 
+def _moved_to(line: str, base: str | None, pushed: list) -> str | None:
+    """Where a PowerShell line leaves the working directory, relative to the project, given where it was.
+    `pushed` holds the folder each push left, for a pop to go back to."""
+    for words in _parts(line):
+        name = words[0].lower()
+        if name in ("pop-location", "popd"):
+            base = pushed.pop() if pushed else None
+        elif name in _POWERSHELL_MOVES:
+            if name in ("push-location", "pushd"):
+                pushed.append(base)
+            target = next((word.partition(":")[2] if word.startswith("-") else word for word in words[1:]
+                           if not word.startswith("-") or word.lower().startswith(("-path:", "-literalpath:"))), None)
+            base = os.path.join(base, target) if base and target else target
+    return base
+
+
 def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False) -> bool:
     """Does this shell command write a project file through a heredoc, as `cat > notes.md <<EOF` does, or, in
     PowerShell, from a here-string?"""
     lines = command.splitlines() if isinstance(command, str) else []
     readable = _outside_here_strings(lines) if powershell else set()
+    base, pushed = None, []
     for n, line in enumerate(lines):
         if n in readable:
-            targets = _here_string_targets(line)
+            if n and n - 1 not in readable:  # a closing `"@` would pair with a quote after it
+                line = line.lstrip()[2:]
+            targets = []
+            for statement in _STATEMENT.findall(line):  # a move counts only for what comes after it
+                targets += [os.path.join(_native(base), path) if base else path for path in _here_string_targets(statement)]
+                base = _moved_to(statement, base, pushed)
         elif _HEREDOC.search(line):
             # A `cd` on the heredoc's own line moves where a relative target lands.
             moved = _CD.findall(line)
@@ -507,7 +542,7 @@ def _ran_until(tail: str | None, started: dict) -> list[tuple[float, float]]:
     """When each of these tool calls started and ended. One with no result in the transcript yet ended when
     the next call started, or is still running."""
     ended, later = {}, sorted(stamp for stamp, _ in _stamped(tail, '"tool_use"'))
-    for line in (tail or "").splitlines() if started else []:
+    for line in (tail or "").split("\n") if started else []:
         if '"tool_result"' not in line:
             continue
         try:
@@ -525,7 +560,7 @@ def _ran_until(tail: str | None, started: dict) -> list[tuple[float, float]]:
 def _finished(tail: str | None, calls: set) -> dict:
     """When Claude Code told the agent each of these background calls had ended."""
     ended: dict = {}
-    for line in (tail or "").splitlines() if calls else []:
+    for line in (tail or "").split("\n") if calls else []:
         # A tool row can quote a notice, and only Claude Code's own row is one.
         if "<task-notification>" not in line or '"tool_use"' in line or '"tool_result"' in line:
             continue
@@ -843,7 +878,8 @@ def _heredocs(line: str, open_: list[str]) -> list[tuple[str, str]]:
 
 
 def _base(word: str) -> str:
-    return word.rsplit("/", 1)[-1]
+    name = word.rsplit("/", 1)[-1]
+    return name[:-4] if name.lower().endswith(".exe") else name
 
 
 def _named(word: str) -> bool:
@@ -1077,7 +1113,7 @@ def _never_ran(tail: str, ids: set) -> set:
     """The calls among `ids` whose result is an error other than a non-zero exit: refused, denied by a
     hook or auto mode, or never started."""
     found = set()
-    for line in tail.splitlines() if ids - {None} else []:
+    for line in tail.split("\n") if ids - {None} else []:
         if '"tool_result"' not in line:
             continue
         try:
@@ -1106,7 +1142,7 @@ def unverified_edit(hook_input: dict) -> str | None:
         return None  # no transcript, as under --no-session-persistence, so no telling whether a check ran
     # A file the main conversation wrote through a shell heredoc, which no Edit or Write hook saw.
     # Only rows with a heredoc or here-string opener are parsed: a tail of plain shell calls is most of its 1 MiB.
-    opens = "\n".join(line for line in tail.splitlines() if "<<" in line or "@'" in line or '@\\"' in line)
+    opens = "\n".join(line for line in tail.split("\n") if "<<" in line or "@'" in line or '@\\"' in line)
     wrote = max((stamp for stamp, block in _stamped(opens, '"command"') if stamp > verified
                  and isinstance(block.get("input"), dict)
                  and _heredoc_writes(hook_input, block["input"].get("command"), block.get("name") == "PowerShell")), default=0.0)

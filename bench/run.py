@@ -40,6 +40,13 @@ CLASSES = ("lookup", "implementation", "bugfix", "cross-module", "security-revie
 CLEARED = ("CLAUDE_CODE_", "CLAUDECODE", "CLAUDE_PLUGIN_", "CLAUDE_PROJECT_DIR")
 KEPT = ("CLAUDE_CODE_USE_",)
 KEPT_EXACT = ("CLAUDE_CODE_OAUTH_TOKEN",)
+# The plugin's settings.PROVIDERS as switch names; other CLAUDE_CODE_USE_* switches pick no provider.
+PROVIDERS = tuple(f"CLAUDE_CODE_USE_{p}" for p in ("BEDROCK", "VERTEX", "FOUNDRY", "ANTHROPIC_AWS",
+                                                    "ANTHROPIC_GOOGLE_CLOUD", "MANTLE"))
+# What an arm runs on or sends. A provider switch keeps them: Bedrock and Vertex take model IDs from the pins.
+# ANTHROPIC_BASE_URL stays, so a gateway's token goes nowhere else.
+STEERING = ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_", "ANTHROPIC_SMALL_FAST_MODEL", "ANTHROPIC_BETAS",
+            "ANTHROPIC_CUSTOM_HEADERS", "ANTHROPIC_CUSTOM_MODEL_OPTION", "DISABLE_PROMPT_CACHING", "MAX_THINKING_TOKENS")
 ISOLATION = {"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 # dontAsk lets the file tools read the work dir without a rule and denies the rest; Edit rules cover Write too
 # (https://code.claude.com/docs/en/permissions). A bare Read or Edit would approve them anywhere on the machine.
@@ -184,8 +191,10 @@ def settings(env: dict, hidden: list[str] | None = None, own: str | None = None)
 
 
 def command(prompt: str, config: dict, options: dict, base_env: dict, shape: str = "single") -> tuple[list[str], dict]:
+    provider = any(base_env.get(k, "").strip().lower() in ("1", "true", "yes", "on") for k in PROVIDERS)
     env = {k: v for k, v in base_env.items()
-           if k not in DROPPED and (k in KEPT_EXACT or k.startswith(KEPT) or not k.startswith(CLEARED))}
+           if k not in DROPPED and (k in KEPT_EXACT or k.startswith(KEPT) or not k.startswith(CLEARED))
+           and (provider or not k.startswith(STEERING))}
     env.update(ISOLATION)
     if options.get("config_dir"):
         # The run's own config folder: ~/.claude.json, settings, plugins and transcripts all live under it.
@@ -675,10 +684,14 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
     # No task or configuration name: a brief that quotes its working directory would tell the model what it is graded on.
     scratch = Path(tempfile.mkdtemp(dir=runs_folder()))
     work = scratch / "work"
-    shutil.copytree(task["dir"] / "repo", work)
-    cmd, env = command(prompt(task), config,
-                       {**options, "config_dir": str(scratch / "config"), "scratch": str(scratch)}, dict(os.environ),
-                       task.get("shape", "single"))
+    try:
+        shutil.copytree(task["dir"] / "repo", work)
+        cmd, env = command(prompt(task), config,
+                           {**options, "config_dir": str(scratch / "config"), "scratch": str(scratch)}, dict(os.environ),
+                           task.get("shape", "single"))
+    except BaseException:
+        shutil.rmtree(scratch, ignore_errors=True)
+        raise
     started = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     clock = time.monotonic()
     stdout, stderr, code, wall_ms, result, init, started_agents, calls = "", "interrupted", None, None, {}, {}, {}, []

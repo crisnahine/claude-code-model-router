@@ -37,6 +37,32 @@ class RefusedNewestId(Sandbox):
         self.assertTrue(health.load().healthy("sonnet"))
 
 
+class OutageFromAClockThatMovedBack(Sandbox):
+    def test_an_outage_stored_ten_days_long_lasts_a_day_and_settle_shortens_the_record(self):
+        start = self.clock
+        store.update_state(lambda state: state.update(health={"opus": {"unavailable_until": start + 10 * 86400}}))
+        table = health.load()
+        self.assertFalse(table.healthy("opus"))
+        self.advance(health.OUTAGE + 1)
+        self.assertTrue(table.healthy("opus"))  # the clamp read first is the one that holds
+        table.settle()
+        self.assertEqual(store.load_state()["health"]["opus"]["unavailable_until"], start + health.OUTAGE)
+        self.assertTrue(health.load().healthy("opus"))
+
+
+class SwapNoteNamesTheFirstAndLastModel(Sandbox):
+    def note(self, used: list[str]) -> str | None:
+        out = self.done("general-purpose", LOOKUP, "claude-haiku-5-5", models_used=used)
+        return out["hookSpecificOutput"]["additionalContext"] if out else None
+
+    def test_a_run_that_switched_seven_times_names_the_last_of_them(self):
+        self.assertIn("(m0 to m6)", self.note([f"m{i}" for i in range(7)]))
+
+    def test_a_swap_after_five_runs_on_one_model_still_notes_it(self):
+        self.assertIn("(m0 to m1)", self.note(["m0"] * 5 + ["m1"]))
+        self.assertEqual(ledger.read()[-1]["models_used"], ["m0"] * 4 + ["m1"])
+
+
 class UnknownAgentType(Sandbox):
     TYPED = "Agent type 'not_found_error' not found. Available agents: general-purpose, Explore"
     LISTED = "Agent type 'model-router:archtect' not found. Available agents: general-purpose, Explore, model_not_found"
