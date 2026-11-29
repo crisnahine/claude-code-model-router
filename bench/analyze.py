@@ -942,7 +942,8 @@ def main(argv: list[str] | None = None) -> int:
     pilot, notes = pilot_rows()
     results = replace(results, pilot=pilot, pilot_notes=notes)
     if not args.check:
-        args.out.write_text(build_page(results, args.router, current), encoding="utf-8")
+        # Bytes, so Windows text mode doesn't turn the page's line endings to CRLF.
+        args.out.write_bytes(build_page(results, args.router, current).encode("utf-8"))
         return 0
     problems = check(results, args.out, current, args.router)
     for problem in problems:

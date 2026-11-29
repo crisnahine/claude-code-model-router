@@ -16,22 +16,23 @@ BUILTIN = ("general-purpose", "Explore", "Plan", "claude")
 READ_ONLY_BUILTINS = ("Explore", "Plan")
 # The tools that change files or run commands: an agent with none of them can only read.
 CHANGES = frozenset(("Edit", "Write", "NotebookEdit", "Bash", "PowerShell", "Monitor"))
-_FRONTMATTER = re.compile(r"^---\s*\n(.*?)\n---", re.S)
+_FRONTMATTER = re.compile(r"^---[^\S\n]*\n(.*?)\n---", re.S)  # not \s*\n, which rescans the head per blank line
 HEAD_CHARS = 6000  # a file is read to 4 times this many bytes
 
 
 def _field(block: str, name: str) -> str | None:
-    # A plain or quoted scalar, with an optional trailing YAML comment.
-    match = re.search(r"^%s:[ \t]*['\"]?([^'\"\n#]+?)['\"]?[ \t]*(?:#.*)?$" % re.escape(name), block, re.M)
+    # A plain or quoted scalar, then an optional YAML comment. Its edges are never blanks, so a run of blanks parses one way.
+    edge = "[^'\"\n#\t \r]"
+    match = re.search(r"^%s:[ \t]*(?:['\"][ \t]*)?(%s(?:[^'\"\n#]*%s)?)(?:[ \t]*['\"])?[ \t\r]*(?:#.*)?$" % (re.escape(name), edge, edge), block, re.M)
     return match.group(1).strip() if match else None
 
 
-_NULL_MODEL = re.compile(r"^model:[ \t]*(?:null|~)[ \t]*(?:#.*)?$", re.M | re.I)  # YAML null, unquoted: no model
+_NULL_MODEL = re.compile(r"^model:[ \t]*(?:(?i:null)|~)[ \t\r]*(?:#.*)?$", re.M)  # YAML null, unquoted: no model
 # A tool entry as sub-agents.md writes them: Read, Bash(git status), mcp__github__*, Agent(worker, researcher).
 _TOOL = re.compile(r"[A-Za-z_*][\w*.-]*(?:\(.*\))?")
 _NOT_TEXT = re.compile(r"(?i)null|~|true|false|yes|no|on|off|[-+.\d]+")  # scalars YAML reads as no string
 # A name or description Claude Code reads as no text: empty, null, a boolean or a number.
-_NO_STRING = re.compile(r"(?i)|''|\"\"|null|~|true|false|[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?")
+_NO_STRING = re.compile(r"(?i)|''|\"\"|null|~|true|false|[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?")
 
 
 def _is_text(block: str, key: str) -> bool:

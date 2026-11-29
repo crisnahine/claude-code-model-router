@@ -100,7 +100,7 @@ def _newest(snap: settings.Snapshot, decision: dict) -> str | None:
 def status(hook_input: dict) -> dict:
     """The status line and the /model-router reply, after the switch `routing` asks for (on or off) and the setup the
     main loop's latest request carried (`setup`), when given."""
-    session_id, asked = hook_input.get("session_id"), {"on": "auto", "off": "off"}.get(hook_input.get("routing"))
+    session_id, asked = hook_input.get("session_id"), {"on": "auto", "off": "off"}.get(str(hook_input.get("routing")))
     if asked:
         settings.switch(session_id, asked)
     setup = hook_input.get("setup")

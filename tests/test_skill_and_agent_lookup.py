@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 from test_model_router import Sandbox
 from modelrouter import agents
@@ -88,3 +89,54 @@ class SkippedAgentFiles(Sandbox):
             kept = folder / f"kept{i}.md"
             kept.write_text(f"---\nname: {'p' * 256}\n{described}---\nbody\n")
             self.assertEqual(agents.parse(kept, "user")["name"], "p" * 256, described)
+
+
+class AgentFilesThatAreRead(Sandbox):
+    LIMIT = 3.0  # seconds: far over a linear read on a slow runner, far under a backtracking one
+
+    def written(self, head: str, eol: str = "\n"):
+        folder = self.project / ".claude" / "agents"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / "probe.md"
+        path.write_bytes(f"---\n{head}---\nbody\n".replace("\n", eol).encode())
+        return path
+
+    def parsed(self, head: str, source: str = "project", eol: str = "\n") -> dict | None:
+        return agents.parse(self.written(head, eol), source)
+
+    def within_the_limit(self, call):
+        start = time.perf_counter()
+        found = call()
+        self.assertLess(time.perf_counter() - start, self.LIMIT)
+        return found
+
+    def test_a_description_of_one_long_number_is_read_at_once(self):
+        path = self.written("name: probe\ndescription: " + "1" * 23500 + "a\n")  # about 10 s before
+        self.assertEqual(self.within_the_limit(lambda: agents.parse(path, "project"))["name"], "probe")
+
+    def test_a_field_padded_with_blanks_before_a_stray_quote_is_read_at_once(self):
+        path = self.written("name: probe\ndescription: does a job\nmodel:" + " " * 1500 + "x'y\n")  # about 15 s before
+        found = self.within_the_limit(lambda: agents.parse(path, "project"))
+        self.assertEqual((found["name"], found["model"]), ("probe", None))
+
+    def test_a_head_of_blank_lines_with_no_closing_fence_is_read_at_once(self):
+        head = "---" + "\n" * 60000  # more than a file's head, so the old pattern takes about 15 s
+        self.assertIsNone(self.within_the_limit(lambda: agents._FRONTMATTER.match(head)))
+
+    def test_the_numbers_that_are_no_text_are_the_same_with_the_faster_pattern(self):
+        for number in ("5", "-5", "+5", "1.5", "5.", ".5", "-.5", "1e5", "1.5e-3", "-.5E+3", "5.e5", "0", "00", "1" * 50):
+            self.assertTrue(agents._NO_STRING.fullmatch(number), number)
+        for text in ("e5", ".", "-", "+", "1e", "1e+", "1.5.2", "1-2", "1 2", "5a", "a5", ".e5", "1..5", "--1", "1e5e5"):
+            self.assertFalse(agents._NO_STRING.fullmatch(text), text)
+
+    def test_the_line_ends_of_a_file_make_no_difference_to_its_model(self):
+        for value, model in (("null", None), ("~", None), ("Null  # none", None), ('"null"', "null"), ("haiku", "haiku"),
+                             ("haiku  # cheap", "haiku"), ("inherit", None)):
+            for eol in ("\n", "\r\n"):
+                with self.subTest(value=value, eol=repr(eol)):
+                    found = self.parsed(f"name: probe\ndescription: does a job\nmodel: {value}\n", eol=eol)
+                    self.assertEqual(found["model"], model)
+
+    def test_a_key_that_is_not_model_does_not_null_the_model(self):
+        found = self.parsed("name: probe\ndescription: does a job\nModel: null\nmodel: haiku\n")
+        self.assertEqual(found["model"], "haiku")

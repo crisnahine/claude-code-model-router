@@ -326,3 +326,11 @@ class ModStartRules(Sandbox):
         self.assertIn("A stage that names neither runs on haiku.", hooks.HANDLERS["mod-start"]({"session_id": "s1"})["workflow_rules"])
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
         self.assertNotIn("workflow_rules", hooks.HANDLERS["mod-start"]({"session_id": "s1"}))  # a script can't set a model
+
+
+class StatusRouting(Sandbox):
+    def test_a_routing_value_that_is_not_text_asks_for_no_switch(self):
+        for routing in (["on"], {"on": True}, 1, None):
+            with self.subTest(routing=routing):
+                answer = modpath.status({"session_id": "s1", "routing": routing})
+                self.assertEqual((answer["ok"], answer["routing"], "reply" in answer), (True, True, False))

@@ -193,6 +193,19 @@ class Workflows(unittest.TestCase):
         self.assertIn("run: python tools/live_check.py --shell bash", job)
         self.assertNotIn("upload-artifact", job)
 
+    def test_the_live_job_has_room_for_both_sessions_and_each_step_for_its_own(self):
+        if str(ROOT / "tools") not in sys.path:
+            sys.path.insert(0, str(ROOT / "tools"))
+        import live_check
+        job = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = job[job.index("\n  live:"):]
+        limits = [int(n) * 60 for n in re.findall(r"^ +timeout-minutes: (\d+)$", job, re.M)]
+        one = live_check.SESSION_TIMEOUT + live_check.VERSION_TIMEOUT
+        # The job's own limit comes first, then one per live step; the rest of the job gets 5 minutes.
+        self.assertEqual(len(limits), 3, limits)
+        self.assertGreaterEqual(limits[0], 2 * one + 300)
+        self.assertTrue(all(step >= one for step in limits[1:]) and sum(limits[1:]) + 300 <= limits[0], limits)
+
     def test_only_the_live_checks_get_the_subscription_token(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         start = ci.index("\n  live:")

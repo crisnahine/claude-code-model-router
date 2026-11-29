@@ -8,6 +8,7 @@ here, in `from_layers`."""
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from . import store
@@ -144,15 +145,17 @@ class Allowlist:
         """Whether availableModels and deniedModels let the full ID `model_id` of family `name` run."""
         own = reg.family(model_id, twins=False) == name  # a twin's ID isn't in its family's name to Claude Code
 
-        def names(entries: tuple[str, ...], prefix: bool) -> bool:
+        def names(entries: Iterable[str], prefix: bool, asked: str) -> bool:
             # Past an entry and a hyphen, prefix mode takes any ID and exact mode only the entry's dated one.
-            return any(e == model_id or own and e == name
-                       or model_id.startswith(e + "-") and (prefix or re.fullmatch(r"\d{8}", model_id[len(e) + 1:]))
-                       for e in map(str.lower, entries))
+            return any(e == asked or own and e == name
+                       or asked.startswith(e + "-") and (prefix or re.fullmatch(r"\d{8}", asked[len(e) + 1:]))
+                       for e in entries)
 
-        if self.allow is not None and not names(_effective(reg, self.allow), not self.exact):
+        bare = model_id.split("[")[0]  # availableModels drops a [1m] suffix from the entry and the request
+        if self.allow is not None and not names((e.lower().split("[")[0] for e in _effective(reg, self.allow)), not self.exact, bare):
             return False
-        return self.deny is None or not names(self.deny, True)
+        # A deny entry catches the request with and without the suffix; one written with it blocks that variant only.
+        return self.deny is None or not any(names(map(str.lower, self.deny), True, asked) for asked in (model_id, bare))
 
     def permits_id(self, reg: Registry, name: str, model_id: str) -> bool:
         """Whether the full ID of family `name` may run: not ruled out by the lists or by

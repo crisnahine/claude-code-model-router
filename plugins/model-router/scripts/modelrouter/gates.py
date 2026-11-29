@@ -7,6 +7,7 @@ import fnmatch
 import functools
 import os
 import re
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -40,6 +41,24 @@ _TASK_ANY = {"make", "gmake", "just", "mvn", "mvnw", "gradle", "gradlew", "rake"
              "xcodebuild", "ninja"}
 _PACKAGE_MANAGERS = {"npm", "pnpm", "yarn", "bun"}
 _SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
+_WINDOWS_SHELLS = {"cmd", "powershell", "pwsh"}
+# Each package manager's flags that take a value; any other flag is a switch (`-w` is a workspace in npm, the root in pnpm).
+_VALUE_FLAGS = {
+    "npm": {"-w", "--workspace", "-C", "--prefix", "-c", "--call", "--package", "--script-shell", "--loglevel"},
+    "pnpm": {"-F", "--filter", "--filter-prod", "-C", "--dir", "--workspace-concurrency", "--resume-from", "--package",
+             "--reporter", "--loglevel", "--env-file"},
+    "yarn": {"--cwd", "--require", "-p", "--package"},
+    "bun": {"-F", "--filter", "--cwd", "--env-file", "--shell", "--elide-lines", "-c", "--config", "-r", "--preload",
+            "--require", "--import", "-p", "--package"},
+}
+# The runners that fetch a package and run it take the flags of the manager they come from.
+_VALUE_FLAGS |= {"npx": _VALUE_FLAGS["npm"] | {"-p", "--shell", "--cache", "--userconfig", "--registry"},
+                 "pnpx": _VALUE_FLAGS["pnpm"], "bunx": _VALUE_FLAGS["bun"]}
+# pwsh's flags that take a value, and the ones after which no command line follows, by their documented names.
+_POWERSHELL_VALUES = {"executionpolicy", "ex", "ep", "inputformat", "inp", "if", "outputformat", "o", "of", "windowstyle",
+                      "w", "workingdirectory", "wd", "wo", "configurationname", "config", "configurationfile",
+                      "custompipename", "settingsfile", "settings", "psconsolefile"}
+_POWERSHELL_STOPS = {"ec", "cwa", "commandwithargs", "ea", "encodedarguments", "v", "version", "h", "help", "?"}
 # The short flag that takes inline code, last in a cluster as in `ruby -pe`, and its long forms.
 _INLINE = {"python": ("c", ()), "node": ("ep", ("--eval", "--print")), "ruby": ("e", ()), "php": ("r", ())}
 _ONLY_PRINTS = {"--version", "--help", "-h", "--collect-only", "--co", "--list", "--listTests", "--list-tests",
@@ -61,6 +80,7 @@ _WRAPPERS = {**dict.fromkeys(("sudo", "env", "time", "nice", "nohup", "stdbuf", 
 # The flag whose value is a whole command line, read as `sh -c` reads one.
 _LINE_FLAGS = {"nix-shell": ("--run", "--command"), "env": ("-S", "--split-string")}
 _COMMANDS = (_RUNNERS | set(_SUBCOMMAND) | _TASK_FIRST | _TASK_ANY | _PACKAGE_MANAGERS | _SHELLS | set(_INLINE)
+             | set(_WINDOWS_SHELLS)
              | set(_LINE_FLAGS) | {key.split()[0] for key in (*_WRAPPERS, *_FORMATTERS)} | {"coverage"})
 _PYTHON = re.compile(r"py(?:thon[\d.]*)?")  # `py` is the Windows launcher
 _VARIABLE = re.compile(r"\$\{?\w+\}?")  # "$PY -m pytest": a variable that holds the interpreter
@@ -205,10 +225,12 @@ _DETACHED = re.compile(r"(?<![&>|<\\])&(?=\s|\)|$)")
 # In PowerShell an `&` that opens a statement runs the command after it, and only one after a command is a job.
 # So is a `Start-Job` or a `Start-Process` with no `-Wait`, as a statement or as what a variable is set to.
 _DETACHED_POWERSHELL = re.compile(r"[^\s;|({=&><][ \t]*&(?=\s|\)|$)"
-                                  r"|(?:^|[;|({&=])[ \t]*(?:start-job|sajb"
+                                  r"|(?:^|[;|({&=])[ \t]*(?:start-job|sajb|start-threadjob"
+                                  # `-AsJob` runs the command as a job, unless it is switched off.
+                                  r"|(?:invoke-command|icm)(?=(?:[^;|&\n`]|`[ \t]*\n|`)*\s-asjob\b(?!:[ \t]*\$false))"
                                   # A bare `start` with no command after it is a hashtable key or a switch label.
                                   r"|(?:start-process|saps|start(?=[ \t]+[^\s={]))"
-                                  r"(?!(?:[^;|&\n`]|`[ \t]*\n|`)*\s-wait\b))(?![\w-])",
+                                  r"(?!(?:[^;|&\n`]|`[ \t]*\n|`)*\s-wait\b(?!:[ \t]*\$false)))(?![\w-])",
                                   re.IGNORECASE | re.MULTILINE)
 # A command that ends a job it started: `kill %1`, `kill $PID`, `wait $PID`. A `wait` alone ends them all.
 _REAPS = re.compile(r"(?<![\w./-])(wait|p?kill)\b[ \t]*([^;&|)\n]*)")
@@ -222,7 +244,7 @@ _REAPS_POWERSHELL = re.compile(r"(?:(?<![\w./-])|(?<=[\w)\]])\.(?=waitforexit\(\
 def _detaches(command: str, powershell: bool = False) -> bool:
     """Whether the command leaves something running behind it: an `&` outside quotes, arithmetic and text fed to
     a program, for a job the command doesn't end itself."""
-    bare = _bare(_without_heredocs(command), powershell)
+    bare = _bare(_without_here_strings(command) if powershell else _without_heredocs(command), powershell)
     jobs = list((_DETACHED_POWERSHELL if powershell else _DETACHED).finditer(bare))
     reaps = _REAPS_POWERSHELL if powershell else _REAPS
     if not jobs or any(name.lower() in ("wait", "wait-job", "wjb") and not rest.strip()
@@ -236,15 +258,22 @@ def _detaches(command: str, powershell: bool = False) -> bool:
 def _bare(command: str, powershell: bool = False) -> str:
     """The command with its quoted text and its arithmetic taken out. A `$(...)` inside double quotes is a command
     again, so quotes inside it open and close on their own. In PowerShell a bare `((` is two groups, not arithmetic."""
-    out, inside, i = [], [], 0  # `inside` holds each quote, `$(` and `(` still open
+    out, inside, i, escaped = [], [], 0, -1  # `inside` holds each quote, `$(` and `(` still open
+    # A `#` inside `${...}` is no comment: the nearest of `${` and `}` before it tells whether one is open.
+    braces = [(m.start(), m.group() == "${") for m in re.finditer(r"\$\{|\}", command)] if "#" in command else []
     while i < len(command):
         char, top = command[i], inside[-1] if inside else ""
         if top == "'":
             if char == "'":
                 inside.pop()
-        elif char == "\\":
+        elif char == "\\" or (char == "`" and powershell):
             out.append("" if top == '"' else command[i:i + 2])
-            i += 1
+            escaped, i = i + 2, i + 1
+        elif (char == "#" and top != '"' and i != escaped and (not i or command[i - 1] in " \t\n;&|()")
+              and (not (at := bisect.bisect_left(braces, (i,))) or not braces[at - 1][1])):
+            end = command.find("\n", i)
+            i = len(command) if end < 0 else end
+            continue
         elif command.startswith("$((", i) or top != '"' and not powershell and command.startswith("((", i):
             close = command.find("))", i)
             i = len(command) if close < 0 else close + 1
@@ -450,13 +479,13 @@ def _nth(n: int) -> str:
 
 # A redirect into a file: `> notes.md`, `>> "docs/a b.md"`. Not `2>`, `>&2` or `<<`.
 _REDIRECT = re.compile(r"""(?<![<>&\d])>>?[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s'"<>|&;()]+))""")
-_CD = re.compile(r"(?:^|[;&|(]\s*)cd\s+([^\s;&|()]+)")
 # A PowerShell here-string opens on a line ending in `@'` or `@"` and closes on a line starting with `'@` or `"@`.
 _HERE_STRING_OPEN = re.compile(r"""(?:^|[ \t=(,])@(['"])[ \t]*$""")
-_POWERSHELL_WRITER = re.compile(r"\b(?:set-content|add-content|out-file)\b(.*)", re.IGNORECASE)
+# `tee` is Tee-Object's alias, so it counts only as the first word of a statement.
+_POWERSHELL_WRITER = re.compile(r"(?:\b(?:set-content|add-content|out-file|tee-object)\b|^\s*tee(?![\w-]))(.*)", re.IGNORECASE)
 _POWERSHELL_PATH_FLAGS = {"-path", "-filepath", "-literalpath"}
 _POWERSHELL_SWITCHES = {"-nonewline", "-force", "-append", "-passthru", "-noclobber", "-confirm", "-whatif",
-                        "-asbytestream", "-usetransaction"}
+                        "-asbytestream", "-usetransaction", "-verbose", "-debug"}
 # Quoted text is matched first, so a `>` inside it is not read as a redirect.
 _QUOTED_OR_REDIRECT = re.compile(r"""'[^']*'|"(?:`.|[^"`])*"|""" + _REDIRECT.pattern)
 # The writer's own statement: up to the first `;`, `|` or `&` outside quotes.
@@ -474,6 +503,13 @@ def _outside_here_strings(lines: list[str]) -> set[int]:
         opened = None if closer else _HERE_STRING_OPEN.search(line)
         closer, held = (opened.group(1) + "@" if opened else None), held or bool(opened)
     return outside if held else set()
+
+
+def _without_here_strings(command: str) -> str:
+    """A PowerShell command without the text inside its here-strings."""
+    lines = command.splitlines()
+    outside = _outside_here_strings(lines)
+    return "\n".join(line for n, line in enumerate(lines) if n in outside) if outside else command
 
 
 def _here_string_targets(line: str) -> list[str]:
@@ -507,14 +543,19 @@ def _moved_to(line: str, base: str | None, pushed: list) -> str | None:
                 pushed.append(base)
             target = next((word.partition(":")[2] if word.startswith("-") else word for word in words[1:]
                            if not word.startswith("-") or word.lower().startswith(("-path:", "-literalpath:"))), None)
-            base = os.path.join(base, target) if base and target else target
+            if re.search(r"[$`]", target or ""):  # a variable or a command's output may be the project
+                base = None
+            elif target or name not in ("push-location", "pushd"):  # a push with no path stays where it is
+                base = os.path.join(base, target) if base and target else target
     return base
 
 
 def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False) -> bool:
     """Does this shell command write a project file through a heredoc, as `cat > notes.md <<EOF` does, or, in
     PowerShell, from a here-string?"""
-    lines = command.splitlines() if isinstance(command, str) else []
+    if not isinstance(command, str) or not powershell and "<<" not in command:
+        return False
+    lines = command.splitlines() if powershell else _without_heredocs(command).split("\n")
     readable = _outside_here_strings(lines) if powershell else set()
     base, pushed = None, []
     for n, line in enumerate(lines):
@@ -526,9 +567,18 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
                 targets += [os.path.join(_native(base), path) if base else path for path in _here_string_targets(statement)]
                 base = _moved_to(statement, base, pushed)
         elif _HEREDOC.search(line):
-            # A `cd` on the heredoc's own line moves where a relative target lands.
-            moved = _CD.findall(line)
-            targets = [os.path.join(*map(_native, moved[-1:]), _native(next(filter(None, found)))) for found in _REDIRECT.findall(line)]
+            # A `cd` on this line moves a relative target, unless the line holds a subshell or a quoted `~`, or the folder is unknown.
+            here = ""
+            for words in [] if re.search(r"[()`]", _bare(line)) or re.search(r"""["'\\]~""", line) else _parts(line):
+                if words[0] == "cd":
+                    target = words[1] if len(words) > 1 else "$"
+                    try:
+                        here = "" if re.search(r"[$`]|^-", target) else os.path.join(here, _native(os.path.expanduser(target)))
+                    except ValueError:  # a NUL or a lone surrogate in a `~name`
+                        here = ""
+            files = [next(filter(None, found)) for found in _REDIRECT.findall(line)]
+            files += [word for words in _parts(line) if words[0] == "tee" for word in words[1:] if not word.startswith("-")]
+            targets = [os.path.join(here, _native(path)) for path in files]
         else:
             continue
         # A target with a variable or a command in it could be anywhere.
@@ -758,8 +808,11 @@ def is_check(command: str, rewrite=None) -> bool:
     (`sudo`, `npx`, `uv run`, `docker exec`)? A tool named anywhere else, as in `pip install pytest`, a quoted
     message or a heredoc's lines, is only a mention. `rewrite` changes the split words first, here and in a
     command a shell's `-c` holds."""
-    parts = _parts(_without_heredocs(command))
-    return any(_runs_check(words, _find(words, 0, 0, _known), rewrite) for words in (rewrite(parts) if rewrite else parts))
+    try:
+        parts = _parts(_without_heredocs(command))
+        return any(_runs_check(words, _find(words, 0, 0, _known), rewrite) for words in (rewrite(parts) if rewrite else parts))
+    except RecursionError:  # a command nested past the stack, as `cmd /c ` repeated 400 times, is read as no check
+        return False
 
 
 def _parts(command: str) -> list[list[str]]:
@@ -879,7 +932,7 @@ def _heredocs(line: str, open_: list[str]) -> list[tuple[str, str]]:
 
 def _base(word: str) -> str:
     name = word.rsplit("/", 1)[-1]
-    return name[:-4] if name.lower().endswith(".exe") else name
+    return name[:-4] if name.lower().endswith((".exe", ".cmd", ".bat")) else name
 
 
 def _named(word: str) -> bool:
@@ -892,14 +945,15 @@ def _known(word: str) -> bool:
     return _named(word) or bool(_VARIABLE.fullmatch(word) or _SCRIPT.fullmatch(word))
 
 
-def _find(words: list[str], i: int, positionals: int, wanted) -> int:
-    """The index of the next command word from `i`: past assignments, flags and `positionals` other words. A flag's
-    next word is taken as its value unless it is `wanted`."""
+def _find(words: list[str], i: int, positionals: int, wanted, values: set | None = None) -> int:
+    """The index of the next command word from `i`, past assignments, `positionals` other words and flags with the value
+    each takes: the next word unless it is `wanted`, or, when `values` is given, only for a flag in it."""
     while i < len(words):
         word = words[i]
         if word.startswith(("-", "+")) and len(word) > 1:
             i += 1
-            if "=" not in word and i < len(words) and not words[i].startswith(("-", "+")) and not wanted(words[i]):
+            if "=" not in word and i < len(words) and (word in values if values is not None else (
+                    not words[i].startswith(("-", "+")) and not wanted(words[i]))):
                 i += 1
         elif _ASSIGN.match(word):
             i += 1
@@ -924,7 +978,7 @@ def _unwrap(words: list[str], i: int) -> int:
             return i
         if _WRAPPERS[key] is None:
             return len(words)
-        command = _find(words, i + key.count(" ") + 1, _WRAPPERS[key], _known)
+        command = _find(words, i + key.count(" ") + 1, _WRAPPERS[key], _known, _VALUE_FLAGS.get(key))
         if any(w in _LINE_FLAGS.get(key, ()) for w in words[i + 1:command]):
             return i
         i = command
@@ -941,6 +995,11 @@ def _runs_check(words: list[str], i: int, rewrite=None) -> bool:
         if name in _LINE_FLAGS:
             k = next((k for k in range(i + 1, len(words)) if words[k] in _LINE_FLAGS[name]), len(words))
             return k + 1 < len(words) and is_check(words[k + 1], rewrite)
+        if name in _WINDOWS_SHELLS:
+            k = (1 + next((n for n in range(i + 1, len(words)) if words[n].lower() in ("/c", "/k", "/r")), len(words))
+                 if name == "cmd" else _powershell_line(words, i + 1))
+            # The first word is the command, or a whole command line; a later word that holds a space or an `&` was quoted.
+            return k < len(words) and is_check(" ".join([words[k], *map(shlex.quote, words[k + 1:])]), rewrite)
         if name in _SHELLS:
             for k in range(i + 1, len(words)):
                 flag = words[k]
@@ -1006,6 +1065,27 @@ def _script_runs_check(words: list[str], i: int) -> bool:
     return bool(named) and not _prints(args)
 
 
+def _powershell_line(words: list[str], k: int) -> int:
+    """The index where the command text of `pwsh` or `powershell` starts, or the end when it runs a file or nothing."""
+    while k < len(words) and words[k].startswith("-"):
+        flag = words[k][1:].lower()
+        if flag and "command".startswith(flag):
+            return k + 1
+        if flag in _POWERSHELL_STOPS or flag and ("file".startswith(flag) or "encodedcommand".startswith(flag)):
+            return len(words)
+        k += 1 + (flag in _POWERSHELL_VALUES)
+    return len(words)
+
+
+def _after_flags(words: list[str], k: int, name: str) -> int:
+    """The index of the task or tool after the flags that follow `run` or `exec`, where `--` ends them."""
+    while k < len(words) and words[k].startswith("-") and len(words[k]) > 1:
+        if words[k] == "--":
+            return k + 1
+        k += 1 + (words[k] in _VALUE_FLAGS[name])
+    return k
+
+
 def _package_task(words: list[str], i: int, name: str) -> int | None:
     """The index of the task or command an npm, pnpm, yarn or bun command runs, or None when it runs neither."""
     runs = {"run", "run-script", "exec", "dlx", "x", "workspace", "t"}
@@ -1013,14 +1093,11 @@ def _package_task(words: list[str], i: int, name: str) -> int | None:
     while k < len(words):
         word = words[k]
         if word.startswith("-") and len(word) > 1:
-            k += 1
-            if ("=" not in word and k < len(words) and not words[k].startswith("-") and words[k] not in runs
-                    and not _TASK.fullmatch(words[k]) and not (name != "npm" and _known(words[k]))):
-                k += 1
+            k += 1 + (word in _VALUE_FLAGS[name])
         elif word == "workspace":
             k += 2
         elif word in ("run", "run-script", "exec", "dlx", "x"):
-            return k + 1
+            return _after_flags(words, k + 1, name)
         elif _TASK.fullmatch(word) or word == "t" or name != "npm":
             return k  # yarn, pnpm and bun also run a tool by its name
         else:
@@ -1060,6 +1137,7 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
     """Is this command a check once a check script outside the project is set aside? An agent that writes a script
     beside the project and runs it has graded its own work. One inside the project counts: a test file an agent
     wrote there is the work's own test."""
+    command = _without_here_strings(command) if powershell else command
     try:
         cwd = str(cfg.project_dir(hook_input).resolve())
         roots = [root.rstrip(os.sep) + os.sep for root in
@@ -1091,9 +1169,11 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
                 or any(os.path.normcase(at + os.sep).startswith(os.path.normcase(root)) for root in roots)
                 else "true" for word in words])
             moves = _POWERSHELL_MOVES if powershell else _MOVES
-            if (words[0].lower() if powershell else words[0]) in moves and not subshell:  # a relative path after it starts there
+            name = words[0].lower() if powershell else words[0]
+            if name in moves and not subshell:  # a relative path after it starts there
                 target = next((word for word in words[1:] if not word.startswith("-")), None)
-                base = real(target, base) if target else None
+                if target or not (powershell and name in ("push-location", "pushd")):  # a push with no path stays put
+                    base = real(target, base) if target else None
         return kept
     return is_check(command, without_own)
 

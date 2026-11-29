@@ -2215,6 +2215,28 @@ print(" ".join(blocked) or "nothing")
         env = {"api_key": "1", "Github_Pat": "2", "my_auth": "3", "Db_Credential": "4", "keep": "5", "Path": "6"}
         self.assertEqual(run.grading_env(env), {"keep": "5", "Path": "6"})
 
+    def test_is_secret_catches_credential_names_and_leaves_the_shells_own_variables(self):
+        for name in ("MYSQL_PWD", "pgpwd", "DB_PWD", "SSH_PASSPHRASE", "SENTRY_DSN", "SLACK_WEBHOOK_URL", "DATABASE_URL",
+                     "SESSION_COOKIE", "GH_PAT", "ANTHROPIC_BASE_URL", "AWS_SECRET_ACCESS_KEY", "DB_PASS", "SMTP_PASS",
+                     "MYSQL_PASSWD", "PASSWD", "JWT_ISSUER", "jwt"):
+            self.assertTrue(run.is_secret(name), name)
+        for name in ("PWD", "OLDPWD", "pwd", "PATH", "PATHEXT", "HOME", "DSNAME", "SHELL", "MRBENCH_PATCHES",
+                     "PASSENGER_APP_ENV", "COMPASS_HOME", "BYPASS_CACHE", "PGPASSFILE"):  # PGPASSFILE holds a path
+            self.assertFalse(run.is_secret(name), name)
+        self.assertEqual(run.grading_env({"PWD": "/a", "OLDPWD": "/b", "MYSQL_PWD": "x"}), {"PWD": "/a", "OLDPWD": "/b"})
+
+    def test_a_url_with_a_password_in_it_is_a_secret_whatever_its_name(self):
+        for name, value in (("REDIS_URL", "redis://:pw@cache:6379/0"), ("MONGODB_URI", "mongodb+srv://u:p@h/db"),
+                            ("AMQP_URL", "amqp://guest:guest@mq")):
+            self.assertTrue(run.is_secret(name, value), name)
+        for name, value in (("REDIS_URL", "redis://cache:6379/0"), ("API_URL", "https://example.com:443/a@b"),
+                            ("REMOTE", "ssh://git@github.com/x.git"), ("NOTE", "a:b@c")):
+            self.assertFalse(run.is_secret(name, value), name)
+        env = {"REDIS_URL": "redis://:pw@cache", "CACHE_URL": "redis://cache", "KEEP": "1"}
+        self.assertEqual(run.grading_env(env), {"CACHE_URL": "redis://cache", "KEEP": "1"})
+        denied = run.settings(env, hidden=[])["sandbox"]["credentials"]["envVars"]
+        self.assertEqual(denied, [{"name": "REDIS_URL", "mode": "deny"}])
+
     def test_no_work_module_name_resolves_without_the_work_dir(self):
         names = set()
         for task in run.load_tasks():
@@ -2350,6 +2372,22 @@ class Grading(unittest.TestCase):
         self.assertIn("1 run(s) ($0.50) are set aside, though they stay in the results files: the bench itself stopped "
                       "them before their check finished", page)
         self.assertNotIn("`design-event-partitions` broke", page)
+
+    def test_the_page_is_written_with_lf_line_endings_whatever_the_system(self):
+        def windows_write_text(self, data, encoding=None, errors=None, newline=None):
+            with open(self, "w", encoding=encoding, newline="\r\n") as handle:  # what text mode does on Windows
+                return handle.write(data)
+        good = full_row(config="defaults", task="design-rate-limiter", task_revision=1, passed=True, **{"class": "design"})
+        with tempfile.TemporaryDirectory() as tmp:
+            results = Path(tmp) / "a.jsonl"
+            results.write_text(json.dumps(graded_today(good)) + "\n")
+            out = Path(tmp) / "page.md"
+            with unittest.mock.patch.object(Path, "write_text", windows_write_text):
+                analyze.main([str(results), "--out", str(out)])
+            self.assertNotIn(b"\r", out.read_bytes())
+            self.assertEqual(analyze.main([str(results), "--out", str(out), "--check"]), 0)
+            out.write_bytes(out.read_bytes().replace(b"\n", b"\r\n"))  # a checkout that turned the page to CRLF
+            self.assertEqual(analyze.main([str(results), "--out", str(out), "--check"]), 0)
 
 
 class Pilot(unittest.TestCase):

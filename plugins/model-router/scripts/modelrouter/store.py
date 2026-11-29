@@ -56,7 +56,12 @@ def set_clock(clock: Callable[[], float] | None) -> None:
 
 
 def claude_home() -> Path:
-    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    # The scrub removes CLAUDE_CONFIG_DIR from hooks but keeps CLAUDE_PLUGIN_DATA, so read the folder from there.
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    data = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or ".")
+    if not config and data.is_absolute() and data.parent.name == "data" and data.parent.parent.name == "plugins":
+        return data.parent.parent.parent
+    return Path(config or Path.home() / ".claude")
 
 
 _private: set[Path] = set()
@@ -391,8 +396,8 @@ def try_update(path: Path, change: Callable[[dict], Any], durable: bool = True) 
     A shared (`durable`) file is saved with its version; one that fails to parse is moved aside
     first, and one from a newer release, or one that can't be read or moved, is never written.
     A per-session file that fails to parse is replaced. Returns the data and "saved", or why it
-    wasn't: newer, unreadable, corrupt, or busy (the lock stayed held, so `change` edited a copy
-    and nothing was written)."""
+    wasn't: newer, unreadable (also a write that failed), corrupt, or busy (the lock stayed held, so
+    `change` edited a copy and nothing was written)."""
     entered = False
     try:
         with locked(path):
@@ -402,7 +407,10 @@ def try_update(path: Path, change: Callable[[dict], Any], durable: bool = True) 
             change(data)
             if writable:
                 saved = {**data, "schema": SCHEMA} if durable else data
-                write_atomic(path, json.dumps(saved, separators=(",", ":"), sort_keys=True))
+                try:
+                    write_atomic(path, json.dumps(saved, separators=(",", ":"), sort_keys=True))
+                except OSError:  # a full disk or an I/O error: nothing was saved, and the hook still has its job
+                    return data, "unreadable"
             return data, "saved" if writable else status
     except Busy:
         data = _read_state(path, durable)[0]

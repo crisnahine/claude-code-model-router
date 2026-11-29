@@ -174,7 +174,7 @@ jobs:
     needs: probe
     runs-on: windows-latest
     environment: model-eval
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -188,11 +188,13 @@ jobs:
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code@2.1.332
       - name: Live check, PowerShell
+        timeout-minutes: 6
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: python tools/live_check.py --shell powershell
       - name: Live check, Bash
+        timeout-minutes: 6
         # One approval buys both shells' results.
         if: success() || failure()
         env:

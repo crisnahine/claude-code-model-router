@@ -182,7 +182,7 @@ def settings(env: dict, hidden: list[str] | None = None, own: str | None = None)
                "credentials": {
                    "files": [{"path": path, "mode": "deny"} for path in CREDENTIAL_FILES],
                    "envVars": [{"name": name, "mode": "deny"} for name in sorted(env)
-                               if is_secret(name) and VAR_NAME.fullmatch(name)]}}
+                               if is_secret(name, env[name]) and VAR_NAME.fullmatch(name)]}}
     # The sandbox doesn't cover the file tools; deny rules do, except over the run's own folder, since no rule
     # re-opens a denied path (https://code.claude.com/docs/en/permissions).
     rules = [f"{tool}(//{path.lstrip('/')}/**)" for path in hidden if not (own and _under(own, path))
@@ -260,20 +260,26 @@ def refusal(row: dict) -> str | None:
     return None
 
 
-SECRET_NAMES = ("TOKEN", "KEY", "SECRET", "PASSWORD", "AUTH", "CREDENTIAL")
+SECRET_NAMES = ("TOKEN", "KEY", "SECRET", "PASSWORD", "PASSWD", "PASSPHRASE", "AUTH", "CREDENTIAL", "WEBHOOK", "COOKIE")
+SECRET_WORDS = {"PAT", "PASS", "DSN", "JWT"}
+PASSWORD_IN_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^/\s:@]*:[^/\s@]+@")  # scheme://user:password@host
 
 
-def is_secret(name: str) -> bool:
-    """Whether an environment variable's name marks a credential. PAT counts only as a whole word, so PATH stays."""
+def is_secret(name: str, value: str = "") -> bool:
+    """Whether an environment variable marks a credential, by its name or by a password inside its URL value. PAT,
+    PASS, DSN and JWT count only as whole words, so PATH and PASSENGER_* stay, and a _PWD ending counts except for the
+    shell's own PWD and OLDPWD."""
     upper = name.upper()
-    return (any(w in upper for w in SECRET_NAMES) or "PAT" in re.split(r"[^A-Z0-9]+", upper)
-            or upper.startswith(("ANTHROPIC_", "CLAUDE_CODE_OAUTH")))
+    return (any(w in upper for w in SECRET_NAMES) or upper.endswith("DATABASE_URL")
+            or bool(SECRET_WORDS & set(re.split(r"[^A-Z0-9]+", upper)))
+            or upper.endswith("PWD") and upper not in ("PWD", "OLDPWD")
+            or upper.startswith(("ANTHROPIC_", "CLAUDE_CODE_OAUTH")) or bool(PASSWORD_IN_URL.search(value)))
 
 
 def grading_env(env: dict) -> dict:
     """The environment a check runs in: the harness's own, minus credentials, since the check's process also runs
     the code a run left in the work dir."""
-    return {k: v for k, v in env.items() if not is_secret(k)}
+    return {k: v for k, v in env.items() if not is_secret(k, v)}
 
 
 # A check exits 0 when the task was solved, 1 when it wasn't and 2 when the check itself broke. The launcher turns
