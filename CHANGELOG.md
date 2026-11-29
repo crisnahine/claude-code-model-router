@@ -19,6 +19,19 @@ This release makes the Stop check read PowerShell commands the way it reads thei
 - `tools/live_check.py` runs one session on a real model and checks that the main session hands a job to an agent, the agent runs on Haiku and writes a file through its shell, and the plugin reads that write. `--scripted` runs the same session against the live probe's endpoint, and CI's `probe` job runs it on all three systems. CI's `live` job runs it on a real model on Windows, only when started by hand with `live` set and approved in the `model-eval` environment.
 - `bench/overhead.py` times the launcher's floor through a pipe. Without one the reading jumped between 24 and 42 ms from run to run. [docs/PERFORMANCE.md](docs/PERFORMANCE.md) has the times measured again on this release, and what the Stop check takes on a transcript whose last 1 MiB is all shell calls.
 - The docs say where the live evals run: by hand before each release that changes routing or delegation. CI's `eval` job runs only where the repository has an `ANTHROPIC_API_KEY` secret.
+- The Stop check reads more PowerShell jobs. `sajb`, `saps` and `start` start one, and `wjb`, `spjb`, `rcjb` and `spps` end one, as their full names do. `$p.WaitForExit()` with no argument ends one, `Wait-Job $a,$b` ends one per item, and a `-Wait` on a backtick-continued line counts. A bare `((` in a PowerShell call is grouping, not arithmetic.
+- A PowerShell here-string write is read more exactly. A path given as `-Path:notes.md` counts, a relative target follows an earlier `Set-Location` or `Push-Location`, a move to a path held in a variable leaves the write out, as in the Bash form, and a `>` inside quotes is no redirect.
+- `py -m pytest`, `python.exe -m pytest`, `pytest.exe` and `ruff.exe check` count as checks, as their plain names do.
+- A transcript row that holds U+2028, U+2029 or U+0085 is read whole. It was cut in two, and the check or write in it went unseen.
+- `needs: 0` in a rules file is a value. It sent the level back to its default strength. A level never needs less than the level under it, and a project file can't lower a level through `needs`.
+- An agent file whose frontmatter is longer than 6,000 characters is read, and its model is held to `max_tier`. It was skipped, so the agent ran on its own model.
+- A project's rules file over 64 KiB is not read. Your own file keeps the 4 MiB limit.
+- `model: null` and `model: ~` in an agent file mean the agent names no model.
+- The swap note names the last model when a run switched more than 5 times. The ledger keeps at most 5 ids, the first and the last among them.
+- A data folder that can't be made no longer makes every hook fail.
+- The benchmark run drops `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_*`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_BETAS`, `ANTHROPIC_CUSTOM_HEADERS`, `ANTHROPIC_CUSTOM_MODEL_OPTION*`, `DISABLE_PROMPT_CACHING*` and `MAX_THINKING_TOKENS` from the shell, unless a provider switch such as `CLAUDE_CODE_USE_BEDROCK` is on. `ANTHROPIC_BASE_URL` is kept, so a run through a gateway still goes to it. A run that fails before it starts leaves no scratch folder, and `bench/overhead.py` removes each sandbox after timing it.
+- `tools/live_probe.py` fails a pass when `claude` exits non-zero.
+- The `one-per-line` eval grader fails on any line of `FINDINGS.md` that is not a bare name. The `complex-three-part-change` graders `csv-quotes` and `proration-rounds` are renamed `csv-crlf` and `proration-rejects-overuse`.
 
 ## 0.2.2 - 2026-11-29
 
