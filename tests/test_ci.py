@@ -172,6 +172,11 @@ class Workflows(unittest.TestCase):
         self.assertIn("run: python tools/live_probe.py", job)
         self.assertNotIn("secrets.", job)  # it plays the model itself, so it needs no key
 
+    def test_the_weekly_run_probes_the_newest_claude_code(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        install = "claude-code@${{ github.event_name == 'schedule' && 'latest' || '2.1.332' }}"
+        self.assertIn(install, ci[ci.index("\n  probe:"):ci.index("\n  eval:")])
+
     def test_the_eval_job_installs_the_sandbox_its_shell_grant_needs(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         job = ci[ci.index("\n  eval:"):]
