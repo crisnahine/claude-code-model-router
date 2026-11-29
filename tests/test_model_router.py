@@ -5428,6 +5428,60 @@ class SubagentChecks(Sandbox):
             with self.subTest(command=command):
                 self.assertTrue(writes(command))
 
+    def test_only_the_users_own_home_in_a_directory_change_is_expanded(self):
+        write = "cat > notes.md <<EOF\nhi\nEOF"
+
+        def writes(command: str) -> bool:
+            store.drop_entry("edits", "s1")
+            return "model-router:reviewer" in json.dumps(hooks.stop(self.shell_agent_stops(command)))
+
+        def expand(path: str) -> str:  # as Windows does: any `~name` is a folder beside the home
+            if path == "~" or path.startswith("~/"):
+                return str(self.home) + path[1:]
+            return str(self.home.parent / path[1:]) if path.startswith("~") else path
+
+        with mock.patch("os.path.expanduser", expand), mock.patch("pathlib.Path.expanduser", lambda path: Path(expand(str(path)))):
+            for command in (f"cd ~other && {write}", f"cd ~root && {write}", f"cd ~other/sub && {write}",
+                            f"cd ~a\u0000b && {write}", f"cd ~\ud800 && {write}", f"cd ~other; {write}"):
+                with self.subTest(command=command):
+                    self.assertTrue(writes(command))
+            for command in (f"cd ~ && {write}", f"cd ~/elsewhere && {write}", f"cd ~other && cd ~ && {write}"):
+                with self.subTest(command=command):
+                    self.assertFalse(writes(command))
+        # With no home to find, `~/notes.md` stays a relative path and the write counts.
+        with mock.patch("os.path.expanduser", lambda path: path):
+            for command in ("cat > ~/notes.md <<EOF\nhi\nEOF", "cd ~ && cat > notes.md <<EOF\nhi\nEOF"):
+                with self.subTest(command=command):
+                    self.assertTrue(writes(command))
+
+        def writes_in_powershell(command: str) -> bool:
+            store.drop_entry("edits", "s1")
+            return "model-router:reviewer" in json.dumps(hooks.stop(self.shell_agent_stops(command, tool="PowerShell")))
+
+        here_string = "\n@'\nA\n'@ | Set-Content notes.md"
+        with mock.patch("os.path.expanduser", expand), mock.patch("pathlib.Path.expanduser", lambda path: Path(expand(str(path)))):
+            for command in (f"Set-Location ~other{here_string}", f"Set-Location ~root{here_string}", f"Push-Location ~other/sub{here_string}"):
+                with self.subTest(command=command):
+                    self.assertTrue(writes_in_powershell(command))
+            for command in (f"Set-Location ~{here_string}", f"Set-Location ~/elsewhere{here_string}"):
+                with self.subTest(command=command):
+                    self.assertFalse(writes_in_powershell(command))
+
+            # A `~name` in the path a write names is a folder name too.
+            for command in ("Set-Content ~other/notes.md", "Set-Content ~other\\notes.md", "Set-Content -Path ~root/notes.md"):
+                with self.subTest(command=command):
+                    self.assertTrue(writes_in_powershell(f"@'\nA\n'@ | {command}"))
+            with self.subTest(command="Set-Content ~/notes.md"):
+                self.assertFalse(writes_in_powershell("@'\nA\n'@ | Set-Content ~/notes.md"))
+        with mock.patch("os.path.expanduser", expand), mock.patch("pathlib.Path.expanduser", lambda path: Path(expand(str(path)))):
+            for command in ("cat > ~other/notes.md <<EOF\nhi\nEOF", "cat <<EOF > ~other/notes.md\nhi\nEOF",
+                            "tee ~other/notes.md <<EOF\nhi\nEOF", "cat > ~root/x/notes.md <<EOF\nhi\nEOF"):
+                with self.subTest(command=command):
+                    self.assertTrue(writes(command))
+            for command in ("cat > ~/notes.md <<EOF\nhi\nEOF", "cat <<EOF > ~/notes.md\nhi\nEOF", "tee ~/notes.md <<EOF\nhi\nEOF"):
+                with self.subTest(command=command):
+                    self.assertFalse(writes(command))
+
     def test_a_powershell_move_to_an_unknown_folder_leaves_a_here_string_write_in_the_project(self):
         for command in ("Set-Location $d\n@'\nA\n'@ | Set-Content notes.md",
                         "Set-Location $env:CLAUDE_PROJECT_DIR\n@'\nA\n'@ | Set-Content notes.md",

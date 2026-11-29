@@ -131,6 +131,11 @@ def _native(path: str, windows: bool = os.name == "nt") -> str:
     return re.sub(r"^/([A-Za-z])(?:/|$)", r"\1:/", path) if windows else path
 
 
+def _own_home(path: str) -> str:
+    r"""`~`, `~/path` and `~\path` as the user's home. A `~name` stays as written, since ntpath guesses a folder for any name."""
+    return os.path.expanduser(path) if path == "~" or path.startswith(("~/", "~\\")) else path
+
+
 def _in_project(hook_input: dict, path: str) -> bool:
     """Under the hook's cwd or the session's starting project root, since cwd can move into
     a subfolder. Hook input doesn't list --add-dir directories, so files there count only
@@ -138,7 +143,7 @@ def _in_project(hook_input: dict, path: str) -> bool:
     cwd = cfg.project_dir(hook_input)
     roots = [cwd, *([Path(os.environ["CLAUDE_PROJECT_DIR"])] if os.environ.get("CLAUDE_PROJECT_DIR") else [])]
     try:
-        target = (cwd / Path(path).expanduser()).resolve()
+        target = (cwd / _own_home(path)).resolve()
         return any(target.is_relative_to(root.resolve()) for root in roots)
     except (OSError, RuntimeError, ValueError):
         return True
@@ -573,8 +578,8 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
                 if words[0] == "cd":
                     target = words[1] if len(words) > 1 else "$"
                     try:
-                        here = "" if re.search(r"[$`]|^-", target) else os.path.join(here, _native(os.path.expanduser(target)))
-                    except ValueError:  # a NUL or a lone surrogate in a `~name`
+                        here = "" if re.search(r"[$`]|^-", target) else os.path.join(here, _native(_own_home(target)))
+                    except ValueError:  # a NUL or a lone surrogate in the home folder's path
                         here = ""
             files = [next(filter(None, found)) for found in _REDIRECT.findall(line)]
             files += [word for words in _parts(line) if words[0] == "tee" for word in words[1:] if not word.startswith("-")]
