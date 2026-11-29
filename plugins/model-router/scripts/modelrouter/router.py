@@ -171,7 +171,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         out.update(level=level, reason=why + held)
         return out
     if redo:
-        return _redo(out, facts, reg, done, done_level, free, keeps, held)
+        return _redo(out, facts, reg, settings, done, done_level, free, keeps, held)
     if target is None and pick:
         level, source, chosen = pick, "router", True
         why = f"no model is named, and this agent {'only reads' if reads else 'can change files'}: {pick}"
@@ -215,8 +215,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     clamped = reg.clamp(target, usable)
     final = reg.past_lag(clamped, usable, facts.lagging) if chosen else clamped
     out["version"] = _version(reg, named, final)
-    if clamped != target:
-        why += f"; {target} is over the cap or unavailable here"
+    why += _moved(reg, settings.floor, target, clamped)
     if final != clamped:
         why += f"; {clamped}'s alias runs an older model here"
     # Effort is set whenever nobody chose it: on current models it is the cheaper lever for quality.
@@ -230,8 +229,8 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     return out
 
 
-def _redo(out: Decision, facts: Facts, reg: Registry, done: dict, done_level: Level, free: bool, keeps: bool,
-          held: str) -> Decision:
+def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: dict, done_level: Level, free: bool,
+          keeps: bool, held: str) -> Decision:
     """A marked redo climbs from the run it redoes: one effort step up on the same model while that run's
     effort was below high, else the next stronger usable model at its own rung's effort, else one more effort
     step, at most max. A model or effort the call names that asks for no more than that run, the agent's own,
@@ -252,7 +251,7 @@ def _redo(out: Decision, facts: Facts, reg: Registry, done: dict, done_level: Le
                                                else f", and {ran} gets no more effort" if free else "")
     final = reg.clamp(model, facts.usable)
     out["no_step"] = not stronger and not gains and final == ran
-    clamp_note = f"; {model} is over the cap or unavailable here" if final != model else ""
+    clamp_note = _moved(reg, settings.floor, model, final)
     if model != ran and reg.past_lag(final, facts.usable, facts.lagging) != final:
         # The next model is the router's own pick, so it passes over a family whose alias runs an older model.
         clamp_note += f"; {final}'s alias runs an older model here"
@@ -272,6 +271,15 @@ def _redo(out: Decision, facts: Facts, reg: Registry, done: dict, done_level: Le
         return out
     out.update(action="rewrite", effort=effort)
     return out
+
+
+def _moved(reg: Registry, floor: str | None, target: str, final: str) -> str:
+    """Why `final` isn't `target`, and whether the user's floor was held, as a clause for the reason."""
+    short = bool(floor) and reg.stronger(floor, final)
+    if floor and not short and reg.stronger(floor, target):
+        return f"; raised to the floor the user set ({floor})" if final == floor else f"; raised to {final} for the floor the user set ({floor})"
+    return ("" if final == target else f"; {target} is over the cap or unavailable here"
+            ) + (f"; the floor the user set ({floor}) could not be held" if short else "")
 
 
 def _floor_lifts(reg: Registry, rule: Rule, floor: Level, level: Level | None, runs_on: str | None, usable: list) -> bool:

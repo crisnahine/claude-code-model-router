@@ -1,6 +1,6 @@
 # Model Router
 
-A plugin for Claude Code that keeps each subagent's model and effort within the limits you set. It is an independent project, not made or endorsed by Anthropic.
+A plugin for Claude Code that makes the main session hand work to agents and keeps each agent's model and effort within the limits you set. It is an independent project, not made or endorsed by Anthropic.
 
 ```text
 /plugin install model-router --marketplace crisnahine/claude-code-model-router
@@ -8,7 +8,7 @@ A plugin for Claude Code that keeps each subagent's model and effort within the 
 
 Requirements: Claude Code 2.1.329 or later, `sh`, and Python 3.9 or later as `python3` or `python` on your `PATH`.
 
-Options, in `/config`: `routing_mode` (`auto`), `max_tier` (`none`), `verify_gate` (`true`) and `session_check` (`ask`). Commands: `/model-router`, `/model-router:route`, `/model-router:models` and `/model-router:usage`.
+Options, in `/config`: `routing_mode` (`auto`), `max_tier` (`none`), `min_tier` (`none`), `verify_gate` (`true`), `session_check` (`ask`) and `delegation` (`strict`). Commands: `/model-router`, `/model-router:route`, `/model-router:models` and `/model-router:usage`.
 
 What it runs: the hooks in `hooks/hooks.json` and the mod `hooks/router.ts`, which start `sh` and Python on your machine. The mod also runs `ps` to read a `--effort` flag the session started with, and, for a setup you pick when a session starts below the recommended ones, Claude Code's `/model` and `/effort`. It writes one option, `session_check`, when you ask it to. What it keeps: a ledger and state files in the plugin's data folder, private to your user on macOS and Linux, never a prompt, brief or description. On a Python that writes no bytecode, such as the macOS system Python, it caches compiled code in `~/.cache/model-router/pycache`. It makes no network call of its own.
 

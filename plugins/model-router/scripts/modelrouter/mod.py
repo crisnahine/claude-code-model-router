@@ -113,6 +113,9 @@ def status(hook_input: dict) -> dict:
 
 def check(hook_input: dict) -> dict:
     """The session check's question for the model the session started on, or OK alone to ask nothing."""
+    # A session that runs as an agent got its model from whoever started it, a team's lead for one.
+    if hook_input.get("agent_type"):
+        return OK
     return {**OK, **session.check(settings.Snapshot(hook_input), hook_input.get("model"), hook_input.get("locked") is True,
                                    hook_input.get("launch_effort"))}
 

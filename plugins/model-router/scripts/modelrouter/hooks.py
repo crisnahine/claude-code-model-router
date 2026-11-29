@@ -1,13 +1,16 @@
 """One handler per hook event. Each takes the hook's JSON and returns the JSON to print,
 or None. cli.py swallows anything a handler raises, so a hook can't break a session.
 
-The plugin never approves a tool call. It rewrites two fields of agent calls, and it
-denies only to hold the user's own cap when a lowering rewrite didn't take."""
+The plugin never approves a tool call. It rewrites two fields of agent calls, and it denies
+only to hold the user's own cap or floor when a rewrite didn't take, and an agent's first
+hand-back when its shell changed project files its report must name."""
 from __future__ import annotations
 
+import os
+import re
 from typing import Any
 
-from . import calls, fallback, gates, health, intake, ladder, ledger, mod, request, session, settings
+from . import calls, fallback, gates, health, intake, ladder, ledger, mod, request, session, settings, store
 from . import config as cfg
 from .registry import Registry
 
@@ -16,18 +19,46 @@ def _context(event: str, text: str) -> dict:
     return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}
 
 
-_HARD = "a judgment call with no check to run"
+_HARD = "a judgment call with an open approach or no check to run"
 _PICKED = "at the level its tools put it"
-_SUCH = "a design or a review"
+_SUCH = "a design, a review, a rewrite"
+
+# Characters the main conversation's own tool calls may move with no agent started, before the mod reminds (or, under strict, refuses).
+DELEGATE_AFTER = 8000
+# One call counts for half of that at most, so the read and the edit of a one-line fix in a long file both run.
+DELEGATE_EACH = DELEGATE_AFTER // 2
+_DELEGATE = ("With Model Router this session coordinates and agents do the work. Agents run on the cheapest model that fits "
+             "their work, and what they read stays out of this context. This replaces the Agent tool's own advice on when "
+             "to spawn: hand to an agent whatever takes more than two tool calls (a search or a read across files, a "
+             "change, a long check), and keep here the plan, the briefs, a look at what came back and the answer. A job "
+             "that is one chain of steps goes to one agent. A job in parts gets one agent per part, started in one message "
+             "when the parts touch different files. Each brief gives the goal, the files, what done means and the check to "
+             "run. An agent's report is a claim: work no check ran on gets a review by a second agent before it counts. A "
+             "workflow stage or a teammate counts as an agent.")
+_REFUSES = (f" Once this session's own tool calls have moved {DELEGATE_AFTER:,} characters with no agent started, the next one "
+            "is refused until an agent starts.")
 
 
-_WORK = ((cfg.Level.lookup, "finding, reading and listing"), (cfg.Level.standard, "writing and fixing code, figures and documents to a brief"),
+_WORK = ((cfg.Level.lookup, "finding, reading and listing"),
+         (cfg.Level.standard, "writing and fixing code, figures and documents to a brief that settles the approach"),
          (cfg.Level.complex, f"{_HARD} ({_SUCH})"))
 
 
-def _rows(reg: Registry, efforts: bool) -> str:
-    """One line per kind of work: the level's model, and its effort unless the environment sets every effort."""
-    at = {level: (ladder.model_for(reg, level), ladder.effort(reg, level)) for level, _ in _WORK}
+def _bound(options: settings.Settings) -> str:
+    """What the user limits, in a note's wording: the cap alone, or the cap and the floor."""
+    return "limits" if options.floor else "cap"
+
+
+def _rows(reg: Registry, efforts: bool, floor: str | None) -> str:
+    """One line per kind of work: the level's model as it runs under the floor, and its effort unless the environment
+    sets every effort."""
+    open_to = [n for n in reg.by_strength() if not floor or not reg.stronger(floor, n)]
+
+    def model(level: cfg.Level) -> str | None:
+        found = ladder.model_for(reg, level)
+        return reg.clamp(found, open_to) if found else None
+
+    at = {level: (model(level), ladder.effort(reg, level)) for level, _ in _WORK}
     return "".join(f"- {at[level][0]}{f' at {at[level][1]}' if efforts and at[level][1] else ''}: {what}\n"
                    for level, what in _WORK if at[level][0])
 
@@ -42,12 +73,26 @@ def _workflow_rules(options: settings.Settings, reg: Registry) -> str | None:
                else f"its agent's own model, else {_PICKED}")
     runs_on = cfg.plain(options.workflow_model, None) or neither
     return (f"Model Router keeps the {'`model` and `effort`' if efforts else '`model`'} a workflow script names on an "
-            f"`agent()` call, within the user's cap. Here every `agent()` call in a script names "
-            f"{'both' if efforts else 'a model'}, by the work:\n{_rows(reg, efforts)}"
+            f"`agent()` call, within the user's {_bound(options)}. Here every `agent()` call in a script names "
+            f"{'both' if efforts else 'a model'}, by the work:\n{_rows(reg, efforts, options.floor)}"
             f"A stage that names {'neither' if efforts else 'no model'} runs on {runs_on}.")
 
 
-def _rules(options: settings.Settings, reg: Registry) -> str:
+def _delegating(options: settings.Settings, hook_input: dict) -> bool:
+    """Whether the session is told to hand work to agents: not under the force pin, which fixes their models, and
+    not a session that runs as an agent (`--agent`, or a teammate in a pane of its own), which has that agent's job."""
+    return options.delegation != "off" and not options.force and not hook_input.get("agent_type")
+
+
+def _rules(options: settings.Settings, reg: Registry, hook_input: dict) -> str:
+    """The session note: the delegation paragraph when it applies, then the level rule."""
+    table = _table(options, reg)
+    if not _delegating(options, hook_input):
+        return table
+    return _DELEGATE + (_REFUSES if options.delegation == "strict" else "") + "\n" + table
+
+
+def _table(options: settings.Settings, reg: Registry) -> str:
     """The level rule for Claude, written as facts: the Agent tool sets `effort` only when instructions ask.
     Each level's model and effort come from the registry, so a rules file that moves a level moves the note."""
     at = {level: (ladder.model_for(reg, level), ladder.effort(reg, level)) for level in cfg.Level}
@@ -73,20 +118,21 @@ def _rules(options: settings.Settings, reg: Registry) -> str:
         return (lead + f" Model Router keeps the `effort` a call names, by the work: {plain}."
                 + ("" if options.subagent_effort else " " + redo.format(above="one effort step higher")))
     if options.subagent_model:
-        # The cap doesn't lower CLAUDE_CODE_SUBAGENT_MODEL, only a model the agent names.
-        neither = f"its agent's own model{', capped,' if options.cap else ''} or CLAUDE_CODE_SUBAGENT_MODEL"
+        # The cap and the floor don't move CLAUDE_CODE_SUBAGENT_MODEL, only a model the agent names.
+        neither = (f"its agent's own model{', within the limits,' if options.floor else ', capped,' if options.cap else ''}"
+                   " or CLAUDE_CODE_SUBAGENT_MODEL")
     else:
-        neither = f"its agent's own model, else {_PICKED}{', within the cap' if options.cap else ''}"
+        neither = f"its agent's own model, else {_PICKED}{f', within the {_bound(options)}' if options.cap or options.floor else ''}"
     if fixed:
-        lead, efforts = (f"Model Router keeps the `model` an Agent call names, within the user's cap. {fixed} "
+        lead, efforts = (f"Model Router keeps the `model` an Agent call names, within the user's {_bound(options)}. {fixed} "
                          "Here every Agent call names a model, by the work:\n"), False
     else:
         fills = "" if options.subagent_effort else ", and fills in `effort` when a call names only a model"
         lead, efforts = (f"Model Router keeps the `model` and `effort` an Agent call names, within the user's "
-                         f"cap{fills}. Here every Agent call names both, by the work:\n"), True
+                         f"{_bound(options)}{fills}. Here every Agent call names both, by the work:\n"), True
     above = ("on a stronger model than the run it redoes" if fixed or options.subagent_effort
              else "above the run it redoes, effort before model")
-    return f"{lead}{_rows(reg, efforts)}A call that names neither runs on {neither}. " + redo.format(above=above)
+    return f"{lead}{_rows(reg, efforts, options.floor)}A call that names neither runs on {neither}. " + redo.format(above=above)
 
 
 def session_start(hook_input: dict) -> dict | None:
@@ -95,22 +141,23 @@ def session_start(hook_input: dict) -> dict | None:
     snap = settings.Snapshot(hook_input)
     options = snap.options
     session.record(hook_input.get("session_id"), hook_input.get("model"))
+    store.sweep()
     note, notices = None, []
     mode = options.mode
     opens = hook_input.get("source") not in ("clear", "compact")
     if mode == "auto":
-        note = _rules(options, snap.registry)
+        note = _rules(options, snap.registry, hook_input)
         pin = cfg.plain(options.subagent_model, None)
         if options.force:
             notices.append(
                 f"CLAUDE_CODE_SUBAGENT_MODEL_FORCE pins every subagent to {pin or 'one model'}, "
                 "so Model Router sets only their effort. Without it, an agent call would run on the model it names, "
-                "within your cap.")
+                f"within your {_bound(options)}.")
         elif options.subagent_model:
             notices.append(
                 f"CLAUDE_CODE_SUBAGENT_MODEL {f'is {pin}' if pin else 'is set'}, so an agent call that names no model "
                 f"runs on its agent's own model or {pin or 'the one it sets'}. Model Router keeps the model a call names, "
-                "within your cap.")
+                f"within your {_bound(options)}.")
         if options.workflow_model:
             notices.append(f"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on "
                            f"{cfg.plain(options.workflow_model, 'one model')} when its script names no model, so the "
@@ -121,13 +168,39 @@ def session_start(hook_input: dict) -> dict | None:
     return out or None
 
 
+def _told(hook_input: dict, options: settings.Settings) -> str | None:
+    """What agents' shells changed that the main conversation hasn't been told yet, for one of its own hooks."""
+    if options.mode != "auto" or not options.verify_gate or hook_input.get("agent_id"):
+        return None
+    return gates.told(hook_input.get("session_id"))
+
+
+def _early(hook_input: dict, options: settings.Settings) -> str | None:
+    """With an agent's work back in the main conversation: the line that no check has run on what agents changed."""
+    if options.mode != "auto" or not options.verify_gate or hook_input.get("agent_id"):
+        return None
+    line = gates.unchecked_at_return(hook_input.get("session_id"))
+    if line:
+        ledger.gate(hook_input.get("session_id"), "verify-early")
+    return line
+
+
 def user_prompt(hook_input: dict) -> dict | None:
-    """Says something only when the person's request names a model."""
+    """An agent's report comes back as a prompt, so what its shell changed is told beside it. A person's own
+    request gets a line only when it names a model."""
     snap = settings.Snapshot(hook_input)
-    reg, options = snap.registry, snap.options
-    if options.mode == "off":
+    if snap.options.mode == "off":
         return None
     prompt = hook_input.get("prompt")
+    # A background agent's report comes back as this prompt.
+    early = _early(hook_input, snap.options) if isinstance(prompt, str) and prompt.lstrip().startswith("<task-notification>") else None
+    said = " ".join(part for part in (_told(hook_input, snap.options), early, _named(snap, prompt)) if part)
+    return _context("UserPromptSubmit", said) if said else None
+
+
+def _named(snap: settings.Snapshot, prompt: object) -> str | None:
+    """How a model the person's request names runs here."""
+    reg, options = snap.registry, snap.options
     if not intake.is_user_prompt(prompt):
         return None  # a task notification or a delivered message isn't the person asking for a model
     wanted = request.named_model(reg, prompt)
@@ -139,10 +212,11 @@ def user_prompt(hook_input: dict) -> dict | None:
     elif options.cap and reg.stronger(wanted, options.cap):
         runs = (f"runs within the cap the user set, {options.cap}" if final == options.cap
                 else f"runs on {final}, within the cap the user set ({options.cap})")
+    elif options.floor and reg.stronger(options.floor, wanted):
+        runs = f"runs on {final}, since the user set {options.floor} as the weakest model allowed"
     else:
         runs = f"runs on {final}, since {wanted} isn't available here"
-    return _context("UserPromptSubmit", f"The request mentions the {wanted} model. If it asks for that model, an "
-                                        f"Agent call with model: \"{wanted}\" {runs}.")
+    return f"The request mentions the {wanted} model. If it asks for that model, an Agent call with model: \"{wanted}\" {runs}."
 
 
 def mod_start(hook_input: dict) -> dict:
@@ -153,7 +227,30 @@ def mod_start(hook_input: dict) -> dict:
     if snap.options.mode != "auto":
         return answer
     staged = _workflow_rules(snap.options, snap.registry)
-    return {**answer, "rules": _rules(snap.options, snap.registry), **({"workflow_rules": staged} if staged else {})}
+    return {**answer, "rules": _rules(snap.options, snap.registry, hook_input), **({"workflow_rules": staged} if staged else {}),
+            **({"delegate": _delegate(snap.options)} if _delegating(snap.options, hook_input) else {})}
+
+
+def _delegate(options: settings.Settings) -> dict:
+    """What the mod needs to total the characters of tool calls with no agent started. It uses the texts as given."""
+    moved = f"this session's own tool calls have moved more than {DELEGATE_AFTER:,} characters with no agent started"
+    return {"after": DELEGATE_AFTER, "each": DELEGATE_EACH,
+            "note": f"Model Router: {moved}. Hand the rest of this work to an agent, naming the `model` and `effort` its work needs.",
+            **({"deny": f"Model Router (delegation: strict): {moved}, so this one is refused. Hand this work to an agent. "
+                        "Once one starts, tool calls run here again.",
+                # Added to the refusal of a page read through the built-in web-fetch agent, which is no hand-off.
+                "fetch": "A page the web-fetch agent reads counts as this session's own read. Give the page to another agent, "
+                         "which can fetch it itself."}
+               if options.delegation == "strict" else {})}
+
+
+def mod_delegate(hook_input: dict) -> dict:
+    """The mod reminded Claude to delegate, or refused a call until it does: one ledger row."""
+    kind = hook_input.get("kind")
+    row = {"reminder": "delegate", "deny": "delegate-deny"}.get(kind) if isinstance(kind, str) else None
+    if row:
+        ledger.gate(hook_input.get("session_id"), row)
+    return mod.OK
 
 
 def pre_agent(hook_input: dict) -> dict | None:
@@ -197,16 +294,19 @@ def post_agent(hook_input: dict) -> dict | None:
     agent_id = response.get("agentId")
     session_id = hook_input.get("session_id")
     outcome = _outcome("result", hook_input, snap.registry, ran_as=ran_as, ran_family=snap.registry.family(ran_as, twins=False),
-                       forced=snap.options.force, status=response.get("status"),
+                       forced=snap.options.force, status=response.get("status"), provider=snap.options.provider,
                        moved=mod.moved(hook_input.get("tool_use_id")), launched=launched, agent_id=agent_id if launched and isinstance(agent_id, str) else None,
                        models_used=() if launched else tuple(calls.models_used(response)))
     _settled(session_id, outcome.key)
     returned = calls.returned(session_id, outcome)
-    if returned.note != calls.SWAPPED:
-        return None
-    return _context("PostToolUse", (
-        f"Model Router: this agent switched models mid-run ({outcome.models_used[0]} to {outcome.models_used[-1]}), "
-        "so its result needs a check before it is relied on."))
+    notes = []
+    if returned.note == calls.SWAPPED:
+        notes.append(f"Model Router: this agent switched models mid-run ({outcome.models_used[0]} to "
+                     f"{outcome.models_used[-1]}), so its result needs a check before it is relied on.")
+    if not launched:
+        # An agent that ran in the foreground: what its shell changed, and that nothing checked it, come beside its result.
+        notes += [part for part in (_told(hook_input, snap.options), _early(hook_input, snap.options)) if part]
+    return _context("PostToolUse", " ".join(notes)) if notes else None
 
 
 def agent_failed(hook_input: dict) -> dict | None:
@@ -215,7 +315,7 @@ def agent_failed(hook_input: dict) -> dict | None:
     snap = settings.Snapshot(hook_input)
     reg = snap.registry
     session_id = hook_input.get("session_id")
-    outcome = _outcome("failure", hook_input, reg, error=str(hook_input.get("error") or ""),
+    outcome = _outcome("failure", hook_input, reg, error=str(hook_input.get("error") or ""), provider=snap.options.provider,
                        interrupted=bool(hook_input.get("is_interrupt")), moved=mod.moved(hook_input.get("tool_use_id")))
     _settled(session_id, outcome.key)
     returned = calls.returned(session_id, outcome)
@@ -229,8 +329,8 @@ def agent_failed(hook_input: dict) -> dict | None:
         return None  # under FORCE neither a named model nor a route-around moves the call
     asked = returned.asked
     # snap.health may predate the strike just written, so the list reads the table again.
-    usable = [n for n in reg.available(snap.options.cap, allowed=snap.allowed, table=health.load(),
-                                       sendable=snap.sendable) if n != asked]
+    usable = [n for n in reg.available(snap.options.cap, floor=snap.options.floor, allowed=snap.allowed,
+                                       table=health.load(snap.options.provider), sendable=snap.sendable) if n != asked]
     if not usable:
         return None
     return _context("PostToolUseFailure", (
@@ -242,19 +342,46 @@ def agent_failed(hook_input: dict) -> dict | None:
 def agent_stopped(hook_input: dict) -> dict | None:
     """A subagent stopped. For one launched in the background, this is when its result
     comes back, so its call counts as finished from here."""
+    options = settings.Snapshot(hook_input).options
     message = hook_input.get("last_assistant_message")
+    gate, blank = options.mode == "auto" and options.verify_gate, isinstance(message, str) and not message.strip()
+    # Read once, for the check and for the hand-back test below.
+    tail = session.transcript_tail(hook_input.get("agent_transcript_path"), 1024 * 1024) if gate or blank else None
+    try:
+        if gate and gates.agent_finished(hook_input, tail):
+            ledger.gate(hook_input.get("session_id"), "report")
+    except Exception:  # the call below still has to count as finished
+        pass
     # A SubagentHandback report isn't in last_assistant_message, only the closing text is
     # (https://code.claude.com/docs/en/hooks.md#subagentstop).
-    answered = not (isinstance(message, str) and not message.strip())
-    if not answered:
+    answered = not blank
+    if blank:
         try:
-            answered = session.handed_back(hook_input.get("agent_transcript_path"))
+            answered = session.handed_back(tail)
         except Exception:
             pass
     agent_id = hook_input.get("agent_id")
     calls.returned(hook_input.get("session_id"), calls.Outcome("stop", agent_id=agent_id if isinstance(agent_id, str) else None,
                                                                answered=answered))
-    gates.note_agent_checks(hook_input)
+    return None
+
+
+_AGENT_ID = re.compile(r"[\w-]{1,80}")
+
+
+def handing_back(hook_input: dict) -> dict | None:
+    """In auto mode an agent's report goes back through SubagentHandback, before SubagentStop, so what its shell
+    changed is noted here, ahead of the prompt that carries the report
+    (https://code.claude.com/docs/en/hooks.md#subagentstop). The call goes through as sent."""
+    options = settings.Snapshot(hook_input).options
+    agent_id, main = hook_input.get("agent_id"), hook_input.get("transcript_path")
+    if options.mode != "auto" or not options.verify_gate or not isinstance(main, str) \
+            or not isinstance(agent_id, str) or not _AGENT_ID.fullmatch(agent_id):
+        return None
+    # The call's own input names the session's transcript, and an agent's sits beside it.
+    transcript = hook_input.get("agent_transcript_path") or os.path.join(os.path.splitext(main)[0], "subagents", f"agent-{agent_id}.jsonl")
+    if gates.handing_back({**hook_input, "agent_transcript_path": transcript}):
+        ledger.gate(hook_input.get("session_id"), "report")
     return None
 
 
@@ -265,11 +392,13 @@ def post_edit(hook_input: dict) -> dict | None:
 
 def stop(hook_input: dict) -> dict | None:
     snap = settings.Snapshot(hook_input)
+    # A note no prompt or result carried comes here, so the turn doesn't end without it.
+    told = _told(hook_input, snap.options)
     ask = gates.before_stop(hook_input, snap.options)
-    if not ask:
-        return None
-    ledger.gate(hook_input.get("session_id"), "verify")
-    return _context("Stop", ask)
+    if ask:
+        ledger.gate(hook_input.get("session_id"), "verify")
+    said = " ".join(part for part in (told, ask) if part)
+    return _context("Stop", said) if said else None
 
 
 def model_switch(hook_input: dict) -> dict | None:
@@ -278,10 +407,10 @@ def model_switch(hook_input: dict) -> dict | None:
 
 
 HANDLERS = {
-    "mod-start": mod_start, "mod-spawn": mod_spawn, "mod-usage": mod.usage,
+    "mod-start": mod_start, "mod-delegate": mod_delegate, "mod-spawn": mod_spawn, "mod-usage": mod.usage,
     "mod-status": mod.status, "mod-check": mod.check, "mod-end": mod.end,
     "session-start": session_start, "user-prompt": user_prompt, "pre-agent": pre_agent,
     "post-agent": post_agent, "agent-failed": agent_failed, "agent-stopped": agent_stopped,
-    "post-edit": post_edit, "stop": stop,
+    "post-edit": post_edit, "stop": stop, "handing-back": handing_back,
     "model-switch": model_switch,
 }

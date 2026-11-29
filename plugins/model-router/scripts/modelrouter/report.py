@@ -22,11 +22,18 @@ def _effort(snap: settings.Snapshot, pick: ladder.Pick) -> str | None:
     return f"{effort} ({held.lstrip('; ')})" if held else effort
 
 
+def _floor(options: settings.Settings) -> str:
+    """The floor beside the cap, when one is set, and a line when the cap overrides one."""
+    if options.floor_ignored:
+        return f" Floor **{options.floor_ignored}** is ignored, because the cap ({options.cap}) is weaker."
+    return f" Floor: **{options.floor}**." if options.floor else ""
+
+
 def policy(snap: settings.Snapshot) -> str:
     reg, options, usable = snap.registry, snap.options, snap.usable
     limit = options.cap
-    lines = [f"Routing: **{options.mode}**. Cap: **{limit or 'none'}**. "
-             f"Strongest model in use: **{_strongest(reg, usable) or 'none'}**.", "",
+    lines = [f"Routing: **{options.mode}**. Cap: **{limit or 'none'}**.{_floor(options)} "
+             f"Strongest model in use: **{_strongest(reg, usable) or 'none'}**. Delegation: **{options.delegation}**.", "",
              "A model named on a call, by a rule or by the agent stands for the lowest level it runs, and runs at that "
              "level's effort when nobody chose one. A call that names none runs on its agent's own model (the parent's, for "
              "`inherit`), else on "
@@ -60,7 +67,8 @@ def status(snap: settings.Snapshot) -> dict:
     # Every call counts, kept as named or not: a subagent that ran beside "0 routed" read as a plugin that slept.
     line = mode if options.mode == "off" else " · ".join(
         [mode, rows[-1].get("via") if rows and rows[-1].get("via") == "fallback" else "mod",
-         *([f"cap {options.cap}"] if options.cap else []), f"{len(rows)} call{'' if len(rows) == 1 else 's'}",
+         *([f"cap {options.cap}"] if options.cap else []), *([f"floor {options.floor}"] if options.floor else []),
+         f"{len(rows)} call{'' if len(rows) == 1 else 's'}",
          *([f"{changed} changed"] if changed else []), *([f"{redos} redo{'' if redos == 1 else 's'}"] if redos else [])])
     entry = store.load_entry(settings.SWITCHES, session_id) if isinstance(session_id, str) else {}
     found = entry.get("setup") or entry.get("estimate")
@@ -94,8 +102,12 @@ def models_data(snap: settings.Snapshot) -> dict:
     for name in reg.by_strength():
         if limit and reg.strength(name) > reg.strength(limit):
             status, detail = "above_cap", "above your cap"
+        elif options.floor and reg.stronger(options.floor, name) and name not in usable:
+            status, detail = "below_floor", "below your floor"
         elif limit and reg.models[name].project:
             status, detail = "project_model_under_cap", "added by this project, so not used while a cap is set"
+        elif options.floor and reg.models[name].project:
+            status, detail = "project_model_under_floor", "added by this project, so not used while a floor is set"
         elif name not in allowed:
             status, detail = "not_permitted", "not permitted by the availableModels or deniedModels setting"
         elif not table.healthy(name):
@@ -116,6 +128,10 @@ def models_data(snap: settings.Snapshot) -> dict:
         "workflow_model": None if options.workflow_model is None else cfg.plain(options.workflow_model, "one model"),
     }
     # New keys appear only when they have something to say, so a clean setup's output keeps its bytes.
+    if options.floor or options.floor_ignored:
+        data["floor"] = options.floor
+    if options.floor_ignored:
+        data["floor_ignored"] = options.floor_ignored
     if reg.problems:
         data["config_problems"] = list(reg.problems)
     held_back = _held_back(reg)
@@ -137,7 +153,8 @@ def _held_back(reg: registry.Registry) -> list[dict]:
 
 def models(snap: settings.Snapshot) -> str:
     data = models_data(snap)
-    lines = [f"Cap: **{data['cap'] or 'none'}**. Strongest model in use: **{data['strongest_in_use'] or 'none'}**.",
+    lines = [f"Cap: **{data['cap'] or 'none'}**.{_floor(snap.options)} "
+             f"Strongest model in use: **{data['strongest_in_use'] or 'none'}**.",
              "", "| Model | Last ran as | Status |", "| :- | :- | :- |"]
     lines += [f"| {m['model']} | {m['last_ran_as'] or '-'} | {m['detail']} |" for m in data["models"]]
     if data.get("config_problems"):

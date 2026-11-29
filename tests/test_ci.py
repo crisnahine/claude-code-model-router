@@ -94,6 +94,23 @@ class PluginVersion(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("already tagged v0.3.0", out)
 
+    def test_a_version_only_a_merged_branch_carried_passes(self):
+        # The base branch's own tip never held it, so no install made from the base branch has a copy under it.
+        main = self.git("rev-parse", "--abbrev-ref", "HEAD").strip()
+        self.git("checkout", "-q", "-b", "side")
+        for version in ("0.3.0", "0.1.4"):
+            self.set_version(version)
+            self.commit()
+        self.git("checkout", "-q", main)
+        self.git("merge", "-q", "--no-ff", "side", "-m", "merge")
+        self.base = self.git("rev-parse", "HEAD").strip()
+        self.set_version("0.3.0", extra="x")
+        self.commit()
+        self.assertEqual(self.run_check(), (0, "Version 0.3.0 is new.\n"))
+        self.set_version("0.1.4", extra="y")
+        self.commit()
+        self.assertIn("0.1.4 was already carried", self.run_check()[1])
+
     def test_a_new_version_passes(self):
         self.set_version("0.2.1")
         self.commit()
@@ -114,6 +131,53 @@ class Workflows(unittest.TestCase):
         matrix = re.findall(r'"([^"]+)"', re.search(r"claude-code: \[([^\]]*)\]", ci).group(1))
         self.assertEqual(matrix[0], floor)
         self.assertIn("latest", matrix)
+
+    def test_a_test_that_runs_an_eval_fixture_skips_off_posix(self):
+        # CI runs these files on Windows, where the `python3` a fixture calls may not be there.
+        import ast
+        missing = []
+        for path in sorted((ROOT / "tests").glob("test_*.py")):
+            lines = path.read_text(encoding="utf-8").splitlines()
+            for node in ast.walk(ast.parse("\n".join(lines))):
+                if not isinstance(node, ast.FunctionDef) or not node.name.startswith("test_"):
+                    continue
+                marks = "\n".join(lines[min([node.lineno, *(mark.lineno for mark in node.decorator_list)]) - 1:node.lineno])
+                body = "\n".join(lines[node.lineno - 1:node.end_lineno])
+                if "fixture.sh" in body and re.search(r'subprocess\.run\(\["(?:sh|bash)"', body) and 'os.name == "posix"' not in marks:
+                    missing.append(f"{path.name}:{node.name}")
+        self.assertEqual(missing, [])
+
+    def test_text_read_by_the_plugin_and_the_tools_names_its_encoding(self):
+        # Without one, Python on Windows reads with the system's code page, and a UTF-8 file or git's output can fail to decode.
+        import ast
+        unnamed = []
+        for path in sorted([*(ROOT / "plugins/model-router").rglob("*.py"), *(ROOT / "tools").glob("*.py")]):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if not isinstance(node, ast.Call):
+                    continue
+                name = getattr(node.func, "attr", getattr(node.func, "id", ""))
+                given = {key.arg for key in node.keywords}
+                mode = next((arg.value for arg in node.args[1:2] if isinstance(arg, ast.Constant)), "r")
+                reads_text = (name in ("read_text", "write_text") and len(node.args) < (name == "write_text") + 1
+                              or name == "open" and isinstance(node.func, ast.Name) and "b" not in str(mode)
+                              or name in ("run", "Popen", "check_output") and given & {"text", "universal_newlines"})
+                if reads_text and "encoding" not in given:
+                    unnamed.append(f"{path.relative_to(ROOT).as_posix()}:{node.lineno}")
+        self.assertEqual(unnamed, [])
+
+    def test_the_live_probe_runs_on_all_three_systems(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = ci[ci.index("\n  probe:"):ci.index("\n  eval:")]
+        self.assertIn("os: [ubuntu-latest, macos-latest, windows-latest]", job)
+        self.assertIn("run: python tools/live_probe.py", job)
+        self.assertNotIn("secrets.", job)  # it plays the model itself, so it needs no key
+
+    def test_the_eval_job_installs_the_sandbox_its_shell_grant_needs(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = ci[ci.index("\n  eval:"):]
+        self.assertIn("--allow-tools Write Edit Bash", job)  # a granted shell with no sandbox refuses every case
+        self.assertLess(job.index("apt-get install -y bubblewrap socat"), job.index("claude plugin eval"))
+        self.assertLess(job.index('if [ -z "$ANTHROPIC_API_KEY" ]'), job.index("claude plugin eval"))  # a fork has no key
 
     def test_the_version_job_runs_the_version_check(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

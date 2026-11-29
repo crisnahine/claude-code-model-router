@@ -175,7 +175,7 @@ def transcript_tail(transcript_path: object, size: int) -> str | None:
             fh.seek(0, os.SEEK_END)
             fh.seek(max(0, fh.tell() - size))
             return fh.read().decode("utf-8", "replace")
-    except OSError:
+    except (OSError, ValueError):  # a NUL in the path is a ValueError
         return None
 
 
@@ -195,9 +195,9 @@ def tool_calls(tail: str | None, marker: str) -> Iterator[tuple[dict, dict]]:
                 yield row, block
 
 
-def handed_back(transcript_path: object) -> bool:
-    """Did the agent deliver a report through SubagentHandback?"""
-    for _, block in tool_calls(transcript_tail(transcript_path, 1024 * 1024), '"SubagentHandback"'):
+def handed_back(tail: str | None) -> bool:
+    """Did the agent deliver a report through SubagentHandback? `tail` is the end of its transcript."""
+    for _, block in tool_calls(tail, '"SubagentHandback"'):
         message = (block.get("input") or {}).get("message") if isinstance(block.get("input"), dict) else None
         if block.get("name") == "SubagentHandback" and isinstance(message, str) and message.strip():
             return True

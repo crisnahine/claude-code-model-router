@@ -52,6 +52,8 @@ HOOK_INPUTS = {
                      "tool_input": {"subagent_type": "general-purpose", "prompt": BRIEFS[0]}, "error": MODEL_ERROR},
     "agent-stopped": {"hook_event_name": "SubagentStop", "agent_id": "a1", "agent_type": "general-purpose",
                       "last_assistant_message": "done"},
+    "handing-back": {"hook_event_name": "PreToolUse", "tool_name": "SubagentHandback", "agent_id": "a1",
+                     "tool_input": {"message": "done"}},
     "stop": {"hook_event_name": "Stop", "stop_hook_active": False},
     "model-switch": {"hook_event_name": "PostModelSwitch", "to_model": "claude-sonnet-5-5"},
 }

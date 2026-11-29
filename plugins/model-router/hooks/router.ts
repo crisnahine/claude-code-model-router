@@ -9,7 +9,7 @@ const SETTINGS_MS = 2000
 const SOURCES: readonly SettingsSource[] = ['policy', 'user', 'project', 'local', 'flag']
 const KEYS = ['availableModels', 'deniedModels', 'availableModelsMatch', 'modelOverrides', 'maxEffortLevel', 'modelSettings', 'effortLevel']
 const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
-// The max_tier ladder, weakest first, for a call the runtime didn't answer, and the other names a family answers to
+// The max_tier and min_tier ladder, weakest first, for a call the runtime didn't answer, and the other names a family answers to
 // (config/models.json `twins` and `aliases`).
 const TIERS: readonly string[] = ['haiku', 'sonnet', 'opus', 'fable']
 const NAMES: Readonly<Record<string, string>> = { mythos: 'fable', best: 'opus' }
@@ -26,13 +26,21 @@ const BUSY = 'Model Router is setting the effort of agents that are still runnin
 // An agent in any other state is working. A teammate can sit idle for the life of its team, so it holds nothing.
 const ENDED: readonly string[] = ['idle', 'completed', 'failed', 'killed']
 const NO_PYTHON = 'Model Router needs Python 3.9 or later on PATH.'
+// The calls that count as the main conversation doing the work itself.
+const WORK: readonly string[] = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell', 'WebFetch', 'WebSearch']
+// The built-in agent that reads a page for a conversation with no WebFetch tool of its own: that read is the conversation's work too.
+const FETCHER = 'web-fetch'
 
 // What the runtime answers. A spawn's: `note` is for Claude after the Agent call's result; `rules` is the session note,
-// for the Agent tool's description. mod-status: `line`, `text`, `reply`, `routing`. mod-check: a Step's fields.
+// for the Agent tool's description. mod-start's `delegate` holds the delegation texts. mod-status: `line`, `text`,
+// `reply`, `routing`. mod-check: a Step's fields.
 type Answer = {
-  model?: string; effort?: ModelEffort; note?: unknown; rules?: unknown; workflow_rules?: unknown
+  model?: string; effort?: ModelEffort; note?: unknown; rules?: unknown; workflow_rules?: unknown; delegate?: unknown
   line?: unknown; text?: unknown; reply?: unknown; routing?: unknown; question?: unknown; header?: unknown; options?: unknown
 } | null
+// Each `after` characters the main conversation's own work calls move get `note`; with `deny`, the next call is refused.
+// One call counts for `each` at most, so reading one long file alone reaches neither.
+type Delegate = { after: number; each?: number; note: string; deny?: string; fetch?: string }
 // One question of the session check; each choice may lead to the next (`then`) and says what picking it does.
 type Step = { question: string; header?: string; options: Choice[] }
 type Choice = { label: string; family?: string; model?: string; effort?: string; check?: string; done?: string; then?: Step }
@@ -162,7 +170,18 @@ async function modelSettings($: EngineInterface, reads: Reads): Promise<Layers |
 // The settings layers, as session.start and, after /clear, turn.start send them, and the runtime's answer. Never throws, like ask.
 async function sendLayers($: EngineInterface, opts: Record<string, string>, reads: Reads): Promise<Answer | undefined> {
   const layers = await modelSettings($, reads)
-  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}) })
+  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...await runsAs($) })
+}
+
+// The agent the session itself runs as (--agent, or a teammate in a pane of its own): the runtime tells no such
+// session to hand its work out, and asks it nothing about its model. Never throws.
+async function runsAs($: EngineInterface): Promise<{ agent_type?: string }> {
+  try {
+    const agent = (await $.session.info()).agentType
+    return typeof agent === 'string' && agent ? { agent_type: agent } : {}
+  } catch {
+    return {}
+  }
 }
 
 // The session's id, or undefined when it can't be read. Never throws.
@@ -208,11 +227,16 @@ async function agentUsage($: EngineInterface, id: string, usage?: { model?: stri
   }
 }
 
-// The user's cap on a model the call names, for a call that neither path routed. Only the family is known here,
-// so a model on no tier is left as it is.
-function capped(model: string | undefined, maxTier: string | undefined): string | undefined {
-  const cap = TIERS.indexOf(maxTier ?? '')
-  return cap >= 0 && TIERS.indexOf(family(model) ?? '') > cap ? TIERS[cap] : undefined
+// The user's cap and floor on a model the call names, for a call that neither path routed. Only the family is known
+// here, so a model on no tier is left as it is. A cap weaker than the floor wins, and haiku as a floor is none.
+function heldTo(model: string | undefined, maxTier: string | undefined, minTier: string | undefined): string | undefined {
+  const tier = (name: string | undefined): number => TIERS.indexOf((name ?? '').trim().toLowerCase())
+  const own = TIERS.indexOf(family(model) ?? '')
+  const cap = tier(maxTier)
+  const floor = tier(minTier)
+  if (own < 0) return undefined
+  if (cap >= 0 && own > cap) return TIERS[cap]
+  return floor > 0 && own < floor && (cap < 0 || floor <= cap) ? TIERS[floor] : undefined
 }
 
 // routing_mode as the runtime reads it (config.parse_mode): anything but off is auto.
@@ -373,10 +397,30 @@ async function checkSession($: EngineInterface, opts: Record<string, string>, li
   if (await $.session.turns() !== 0) return
   const launched = await launchEffort($)
   const step = await ask($, opts, 'mod-check', { model: await $.session.model(), locked: await locked($),
-    ...(launched ? { launch_effort: launched } : {}) })
+    ...(launched ? { launch_effort: launched } : {}), ...await runsAs($) })
   if (typeof step?.question !== 'string' || !Array.isArray(step.options) || live.turned) return
   const picks = await walk($, step as Step)
   if (picks) await apply($, picks)
+}
+
+// The runtime's delegate key, or undefined when it is absent or of another shape.
+function delegation(raw: unknown): Delegate | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const { after, each, note, deny, fetch } = raw as Record<string, unknown>
+  if (typeof after !== 'number' || !Number.isInteger(after) || after < 1 || typeof note !== 'string') return undefined
+  return { after, note, ...(typeof each === 'number' && Number.isInteger(each) && each >= 1 ? { each } : {}),
+    ...(typeof deny === 'string' && deny ? { deny } : {}), ...(typeof fetch === 'string' && fetch ? { fetch } : {}) }
+}
+
+// Whether the main conversation can start an agent now: the tool pool holds Agent and the permission check
+// doesn't deny it. A failed read counts as no, so nothing is refused on a guess. Never throws.
+async function canStartAgent($: EngineInterface): Promise<boolean> {
+  try {
+    if (!(await $.tool.list()).some(tool => tool.name === 'Agent')) return false
+    return (await $.tool.check({ tool: 'Agent', input: { description: 'check', prompt: 'check' } })).decision !== 'deny'
+  } catch {
+    return false
+  }
 }
 
 function remember<V>(map: Map<string, V>, key: string, value: V): void {
@@ -387,7 +431,7 @@ function remember<V>(map: Map<string, V>, key: string, value: V): void {
 export const register: Register = (on, options) => {
   const opts = optionEnv(options)
   // Whether the runtime answers. Only an answer turns it on, and none, or a failed round trip, turns it off. While
-  // it's off, the fallback routes each Agent call. With no Python (`silent`) no hook routes it, so this mod holds the cap.
+  // it's off, the fallback routes each Agent call. With no Python (`silent`) no hook routes it, so this mod holds the cap and the floor.
   let answering = false
   let silent = false
   const heard = (reply: Answer | undefined): Answer | undefined => {
@@ -418,13 +462,18 @@ export const register: Register = (on, options) => {
   // The session id the settings layers last went to.
   let sentFor: string | undefined
   const live: Live = { interactive: false, refreshing: false, stale: false, turned: false, working: false }
-  // The cap alone, for a call no path routed, and only while routing.
+  // The cap and the floor alone, for a call no path routed, and only while routing.
   const cap = (model: string | undefined): string | undefined =>
-    (live.routingOn ?? routing(opts)) ? capped(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER) : undefined
+    (live.routingOn ?? routing(opts)) ? heldTo(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER, opts.CLAUDE_PLUGIN_OPTION_MIN_TIER) : undefined
+  // The delegation the runtime asked for, and the characters the main conversation's own work calls moved (what
+  // they sent and the text that came back) since it last started an agent.
+  let delegate: Delegate | undefined
+  let moved = 0
   const started = (reply: Answer | undefined): void => {
     const answer = heard(reply)
     if (typeof answer?.rules === 'string') rules.Agent = answer.rules
     if (typeof answer?.workflow_rules === 'string') rules.Workflow = answer.workflow_rules
+    if (answer) delegate = delegation(answer.delegate)
   }
 
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
@@ -435,6 +484,26 @@ export const register: Register = (on, options) => {
     const note = notes.get(id)
     notes.delete(id)
     if (!note || !done || done.deny !== undefined || done.isError) return done
+    return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', async ($, e, next) => {
+    // Another mod's `$.tool.call` runs through this hook with no agent id, and is not the conversation's own work.
+    const own = e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine'
+    const fetches = e.tool === 'Agent' && e.subagent_type === FETCHER
+    if (!own || !delegate || !(fetches || WORK.includes(e.tool)) || !(live.routingOn ?? routing(opts))) return next(e)
+    const { after, each = Infinity, note, deny, fetch } = delegate
+    if (deny && moved >= after && await canStartAgent($)) {
+      void ask($, opts, 'mod-delegate', { kind: 'deny' })
+      return { deny: fetches && fetch ? `${deny} ${fetch}` : deny }
+    }
+    const sent = JSON.stringify(e).length
+    const done = await next(e)
+    if (!done || done.deny !== undefined) return done
+    const was = moved
+    moved += Math.min(sent + (typeof done.text === 'string' ? done.text.length : 0), each)
+    if (Math.floor(moved / after) === Math.floor(was / after) || !(await canStartAgent($))) return done
+    void ask($, opts, 'mod-delegate', { kind: 'reminder' })
     return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }
   }).catch(($, e, next) => next(e))
 
@@ -491,7 +560,7 @@ export const register: Register = (on, options) => {
       const answer = await ask($, opts, 'mod-status', live.setup ? { setup: live.setup } : {})
       shown($, live, answer)
       text = typeof answer?.text === 'string' ? answer.text
-        : answer === null ? `${NO_PYTHON} Without it, only max_tier is held.` : 'The runtime did not answer, so the state is unknown.'
+        : answer === null ? `${NO_PYTHON} Without it, only max_tier and min_tier are held.` : 'The runtime did not answer, so the state is unknown.'
     }
     return { text, isTextDisplayOnly: true }
   }).catch(($, e, next) => next(e))
@@ -500,6 +569,8 @@ export const register: Register = (on, options) => {
     .catch(($, e, next) => next(e))
 
   on('agent.spawn', async ($, e, next) => {
+    // A fork runs on the session's own model, so it is no delegation, and neither is a page read.
+    if (!e.fork && e.parentAgentId === undefined && e.subagentType !== FETCHER) moved = 0
     if (e.fork || e.resume) return next(e)
     const unmarked = marked.get(e.tool_use_id) === false
     marked.delete(e.tool_use_id)
@@ -532,7 +603,7 @@ export const register: Register = (on, options) => {
     if (reply === undefined) reply = await ask($, opts, 'mod-spawn', facts)
     const pick = heard(reply)
     if (typeof pick?.note === 'string' && e.tool_use_id) remember(notes, e.tool_use_id, pick.note)
-    // Without an answer neither path routed this call, so only the cap can still be held, and only while routing.
+    // Without an answer neither path routed this call, so only the cap and the floor can still be held, and only while routing.
     const model = pick ? pick.model : cap(e.model)
     const mine: Want | null = pick?.effort ? { effort: pick.effort, raiseOnly: !!e.workflow } : null
     const efforts = inFlight.get(e.prompt) ?? []
@@ -542,10 +613,12 @@ export const register: Register = (on, options) => {
       const spawned = await next(model ? { ...e, model } : e)
       if (mine && spawned.agentId) remember(agentEffort, spawned.agentId, mine)
       if (spawned.agentId && e.workflow && e.subagentType) remember(agentType, spawned.agentId, e.subagentType)
-      if (spawned.agentId && !e.workflow && PLAIN_ID.test(e.tool_use_id)) remember(agentCall, spawned.agentId, e.tool_use_id)
+      // A call with no id would test as the text "undefined", which is a plain id.
+      const call = typeof e.tool_use_id === 'string' && !e.workflow && PLAIN_ID.test(e.tool_use_id) ? e.tool_use_id : undefined
+      if (spawned.agentId && call) remember(agentCall, spawned.agentId, call)
       // A run on the model another mod moved it to is no substitution for the one this mod sent.
-      if (!e.workflow && PLAIN_ID.test(e.tool_use_id) && movedOn(next.trace, model || e.model)) {
-        await mark($, `${e.tool_use_id}.moved`)
+      if (call && movedOn(next.trace, model || e.model)) {
+        await mark($, `${call}.moved`)
       }
       refresh($, opts, live)
       return spawned
@@ -557,6 +630,7 @@ export const register: Register = (on, options) => {
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
+      moved = 0
       live.turned = live.working = true
       // session.start doesn't fire after /clear, so the new session's first turn sends the layers.
       const id = await sessionId($)

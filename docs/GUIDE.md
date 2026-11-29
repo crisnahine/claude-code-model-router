@@ -4,7 +4,7 @@
 
 # Guide
 
-How to install, use and configure Model Router 0.2.1.
+How to install, use and configure Model Router 0.2.2.
 
 ## Install, update and uninstall
 
@@ -17,8 +17,8 @@ It needs Claude Code 2.1.329 or later, `sh`, and Python 3.9 or later as `python3
 ## Commands
 
 - `/model-router` prints the [status line](#the-status-line), the session's model and effort once known (an estimate before its first request), and how to switch. `/model-router off` and `on` [switch routing for this session](#switch-routing-for-this-session), and `/model-router check off` and `on` set `session_check`. It answers with no model turn, and its reply is for you only.
-- `/model-router:route [task]` shows the mode, cap, ladder and role agents, and Claude uses them to say which model and effort fit the task, or to delegate it.
-- `/model-router:models [reset]` shows, per model, what it last ran as and whether it is working, unused, above your cap, not permitted or routed around, and what your rules files had wrong or a project's file didn't get. `reset` clears the model health record first.
+- `/model-router:route [task]` shows the mode, cap, floor, ladder and role agents, and Claude uses them to say which model and effort fit the task, or to delegate it.
+- `/model-router:models [reset]` shows, per model, what it last ran as and whether it is working, unused, above your cap, below your floor, not permitted or routed around, and what your rules files had wrong or a project's file didn't get. `reset` clears the model health record first.
 - `/model-router:usage [days]` shows, over `days` (default 7), calls per agent with how many the router changed, their levels and models, redos and model errors, and, where the mod runs, tokens per model and Claude Code's cost estimate, which isn't your bill.
 
 `models` and `usage` take `--json`.
@@ -29,10 +29,12 @@ It needs Claude Code 2.1.329 or later, `sh`, and Python 3.9 or later as `python3
 
 Set in `/config`:
 
-- `routing_mode`: `auto` (default) or `off`. `off` changes no call and adds no session note, Stop check or session check, but still keeps records and tells Claude of a model error or a mid-run model swap.
+- `routing_mode`: `auto` (default) or `off`. `off` changes no call and adds no session note, delegation text, Stop check or session check, but still keeps records and tells Claude of a model error or a mid-run model swap.
 - `max_tier`: `none` (default), `haiku`, `sonnet`, `opus` or `fable`, the strongest model a subagent may run on. A stronger one is lowered, except an environment pin or a fork. A Mythos ID counts as Fable; a model ID the registry can't place in a family is left as it is.
+- `min_tier`: `none` (default), `sonnet`, `opus` or `fable`, the weakest model a subagent may run on. A weaker one from the call, a rule, the agent's definition, a redo or the level table is raised to it, at the same level and effort (a lookup raised from Haiku to Sonnet still runs at `medium`), except an environment pin or a fork. Only while `routing_mode` is `auto`. A `max_tier` weaker than `min_tier` wins and the floor is ignored, and `/model-router:route` and `/model-router:models` say so. Set it to `sonnet` where the main session itself runs on Haiku: a Haiku session with read tools alone named Haiku for a review in 7 of 10 runs, and with the floor the review ran on Sonnet in 10 of 10 ([TESTING.md](TESTING.md#latest-results)).
 - `verify_gate`: `true` (default) or `false`, the [check before a turn ends](#the-check-before-a-turn-ends).
 - `session_check`: `ask` (default) or `off`, the [session check](#the-session-check). `/model-router check off` and `check on` write it too, unless managed settings own it.
+- `delegation`: `strict` (default), `on` or `off`, how hard Model Router pushes the main session to [hand work to agents](#delegation). Only while `routing_mode` is `auto`.
 
 Changing an option reloads Model Router, which drops the effort it set for agents still running, so where the mod runs, `/config` and `/model-router check` refuse a change while Claude is working or such an agent runs, and say why. An idle teammate holds nothing: after a change its later turns run at its own effort.
 
@@ -43,12 +45,12 @@ Your `~/.claude/model-router.json` (in `$CLAUDE_CONFIG_DIR` when set) applies ev
 Agents are keyed by the name a call uses, such as `model-router:scout`. Levels are in [the ladder](#the-ladder); efforts are `low`, `medium`, `high`, `xhigh` and `max`.
 
 - `agents.<name>.model`: yours sets it. A project's applies only when it isn't weaker than what the call would run on without it.
-- `agents.<name>.level`: a floor, in either file. A call below it runs on the level's model unless the environment pins the model, and it raises the level a call that names no model gets from its agent's tools. Yours also raises an agent with `model: inherit`; a project's raises one only to a model stronger than the parent's.
+- `agents.<name>.level`: a level floor, in either file. A call below it runs on the level's model unless the environment pins the model, and it raises the level a call that names no model gets from its agent's tools. Yours also raises an agent with `model: inherit`; a project's raises one only to a model stronger than the parent's.
 - `agents.<name>.route`: `false` in yours leaves the agent alone, with no level from its tools either. A project's is ignored.
 - `levels.<level>.needs` (the weakest model's strength) and `.effort`: yours sets them; a project's only raises them.
-- `models.<name>.strength` and `.cost`: yours adds or re-ranks a model, named by an alias the Agent tool accepts. A project's adds only new names, used only when a call, your rule or an agent's file names them, and never under `max_tier`.
+- `models.<name>.strength` and `.cost`: yours adds or re-ranks a model, named by an alias the Agent tool accepts. A project's adds only new names, used only when a call, your rule or an agent's file names them, and never under `max_tier` or `min_tier`.
 
-Where your rule sets an agent's `level` or `model`, a project's rule for it is ignored. `routing_mode` and values of the wrong type are dropped, and `/model-router:models` lists them with what a project's file asked for and didn't get; other keys are ignored. `max_tier` caps only the model; where the mod runs, `maxEffortLevel` in your settings caps effort.
+Where your rule sets an agent's `level` or `model`, a project's rule for it is ignored. `routing_mode` and values of the wrong type are dropped, and `/model-router:models` lists them with what a project's file asked for and didn't get; other keys are ignored. `max_tier` caps only the model and `min_tier` raises only the model; where the mod runs, `maxEffortLevel` in your settings caps effort.
 
 ## In a session
 
@@ -63,6 +65,7 @@ One line under the prompt, after the plugin's name:
 | `auto` or `off` | `routing_mode`, or this session's switch, marked `(this session)` while it overrides the saved option. With routing off the line is that alone |
 | `mod` or `fallback` | The path that routed this session's latest call |
 | `cap opus` | `max_tier`, when set |
+| `floor sonnet` | `min_tier`, when set |
 | `14 calls` | This session's subagent, teammate and workflow agent calls, from the ledger |
 | `5 changed` | The ones whose model or effort the router set; shown once there is one |
 | `2 redos` | The ones that ran as redos; shown once there is one |
@@ -77,7 +80,7 @@ It refreshes when the session starts, after each spawn, after each main-loop tur
 
 The recommended setups for the session that plans and delegates are in `config/models.json` under `session`, as each model's lowest effort: Opus at `medium`, Fable at `medium` and Sonnet at `xhigh`, each up to `max`. A model left out, such as Haiku, is never recommended, and neither is an older version of a family: an older full ID, or an alias the provider runs an older model under, as `sonnet` on Bedrock. Picking that family again moves to its newest model.
 
-When a new interactive session starts below these, with `routing_mode` at `auto` and `session_check` at `ask`, Model Router asks once, after the session has started:
+When a new interactive session starts below these, with `routing_mode` at `auto` and `session_check` at `ask`, Model Router asks once, after the session has started. A session that runs as an agent is not asked, since whoever started it chose its model:
 
 1. "Model Router works best with a strong session to plan and delegate. This session is on Sonnet at medium. Which model should it run on?" The options are each recommended model usable here, in the order Opus, Fable, Sonnet, then `Stay on Sonnet at medium`. The first carries `(Recommended)`, the strongest, when it isn't first, `(the strongest model)`, and Sonnet `(at xhigh effort or higher)`. A model that `availableModels` or `deniedModels` blocks is left out, and so is one that `maxEffortLevel` or `CLAUDE_CODE_EFFORT_LEVEL` holds below its lowest recommended effort. `max_tier` caps subagents, not the session, so it leaves none out.
 2. After a model: "Which effort for Opus? Claude Code keeps this model and effort as your default for new sessions." The efforts run from the lowest recommended one, marked `(Recommended)`, up to `max (this session only)`, held to `maxEffortLevel`, and `medium` says `Claude Code's default`. A model with one effort left, as under `CLAUDE_CODE_EFFORT_LEVEL`, which `/effort` can't override, is offered at that effort with no second step.
@@ -86,6 +89,20 @@ When a new interactive session starts below these, with `routing_mode` at `auto`
 Picking a setup runs Claude Code's own `/model` when the model differs, then `/effort` when the effort differs, and one line says where the session is now, as "This session is now on Opus at medium." If Claude Code doesn't switch the model, for example under an allowlist, the line says the session stayed and no effort is set, since Claude Code saves effort per model. If it switches the model but doesn't run `/effort`, the line says so. A dismissal, text typed under the dialog's own rows, or Stay changes nothing.
 
 It asks at most once per session, a plugin reload included, and never once the conversation has a prompt in it: a prompt given at launch, or typed before the question shows, keeps it away. Before the first request the session's effort is an estimate: `CLAUDE_CODE_EFFORT_LEVEL` (under `auto` or `unset`, the API's default for the model, `medium` on Opus and `high` on Sonnet and Fable, or `medium` lowered to `maxEffortLevel` where that sets a cap), then a `--effort` flag at launch (`ultracode` reads as `xhigh`), then the settings files as Claude Code reads them (a model's own level before a top-level `effortLevel`), then `medium`, held to `maxEffortLevel`. Where the session's command line can't be read, the estimate goes without the flag, and it never sees an organization's default effort. From the first request on, the main loop's own effort is read, and `/model-router` shows it, as `session: opus at medium` or `session: sonnet at medium (below the recommended setups)`.
+
+## Delegation
+
+With `delegation` at `strict` (the default) or `on`, the session-start note opens with a paragraph that tells Claude this session coordinates and agents do the work: hand to an agent whatever takes more than two tool calls, and keep the plan, the briefs and the answer here. It also says an agent's report is a claim: work no check ran on gets a review by a second agent before it counts ([the check before a turn ends](#the-check-before-a-turn-ends) asks for it). The mod puts the same text in the Agent tool's description.
+
+Where the mod runs, it also adds up the characters the main conversation's own work calls moved: what each call sent plus the text that came back, for Read, Grep, Glob, Edit, Write, NotebookEdit, Bash, PowerShell, WebFetch and WebSearch. Where Claude reads a web page through Claude Code's built-in `web-fetch` agent, that call counts as one of them. One call counts for 4,000 at most, so reading one long file never reaches the line alone and the first two calls always run. When the total passes 8,000 characters, and again at each further 8,000, Claude gets a reminder with that call's result to hand the rest to an agent. A subagent's own calls never count, and neither does a call another mod makes. An agent the main conversation starts (a subagent, a teammate or a workflow agent, not a fork and not the `web-fetch` agent) or a new turn of the main conversation sets the total back to 0. The 8,000 comes from the eval runs on an Opus session: a session that handed the work to agents moved at most 4,419 characters itself between agents, a one-line fix done in the main conversation moved 631 to 1,177, the same fix in a file of 344 lines counted for about 4,900, and a seven-change release done there moved 35,000 or more.
+
+`strict` is the default. It adds one sentence to the note and turns the reminder into a refusal: once the total is 8,000 or more, the next work call is refused with a message until an agent starts. When your own prompt tells Claude to do the work in the main conversation, Claude stopped at the refusal and said the option blocks it, in 3 of 3 eval runs. Set `delegation` to `on` in `/config` to remove the refusal. `on` keeps the paragraph and the reminder and refuses nothing. Pick `off` when you want Claude to work in the main session, as it would without the plugin; it removes the paragraph, the reminder and the refusal.
+
+What it costs, from the eval runs on an Opus session ([testing](TESTING.md#latest-results)): on a job one session can do alone, handing the work to agents cost between 15% less and 59% more and took from 0.7 to 2.8 times as long. A page with nothing to test, which also got a review by a second agent, cost 42% more and took 5 to 6 times as long. On an audit of 90 modules it cost 38% less, since the agents ran on Sonnet where the session's own would run on Opus, and took 1.1 times as long. A session without the plugin that is told to hand the work out runs its agents on its own Opus, and against that the same work cost 13% to 60% less. On the largest task measured, a feature written across a copy of this repository that 757 tests grade, a run with the plugin cost $0.64 to $1.16 against $1.50 without it and took 1.3 to 1.6 times as long, and 4 of 4 runs passed.
+
+A session that runs as an agent does that agent's job itself: one started with `--agent` or the `agent` setting, or a teammate in a terminal pane of its own, which is a Claude Code session of its own that loads the plugin again. Its note has the table and no delegation paragraph, nothing is reminded or refused, and the [session check](#the-session-check) asks it nothing. Its own Agent calls are routed as any other. The check before a turn ends runs there as in any session, so it covers that teammate's edits, and nothing asks it about files its own shell changed.
+
+Neither the reminder nor the refusal happens while the session can't start an agent (no Agent tool in its pool, or a permission rule denies it), with routing off, or without the mod, since the settings hooks have no counter. Under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` none of delegation applies. Each reminder and each refusal writes one ledger row.
 
 ## Who decides the model
 
@@ -98,7 +115,9 @@ It asks at most once per session, a plugin reload included, and never once the c
 5. `CLAUDE_CODE_SUBAGENT_MODEL`. The router leaves the call alone unless it is a redo. Unforced, the variable doesn't move the built-in Explore and Plan, so they go on to 6.
 6. The agent's tools. An agent whose `tools` hold none of Edit, Write, NotebookEdit, Bash, PowerShell and Monitor, or whose `disallowedTools` remove them all, as the built-in Explore and Plan, runs at `lookup`; any other at `standard`. A tool list Model Router can't read with confidence counts as every tool. Only the agent's definition counts here, never the brief. A [teammate](#agent-teams) starts no lower than `standard`.
 
-For a workflow agent whose script names no model, `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` ranks between 1 and 2, with only effort set. `max_tier` doesn't lower these environment pins, and a notice at session start names any that is set. Under 2, 3, 4 and 6, a rule's `level` first raises a weaker model. The model must then be inside `max_tier`, allowed by `availableModels` and `deniedModels`, and not routed around, else the next stronger usable model runs, or the strongest usable one.
+For a workflow agent whose script names no model, `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` ranks between 1 and 2, with only effort set. `max_tier` and `min_tier` don't move these environment pins, and a notice at session start names any that is set. Under 2, 3, 4 and 6, a rule's `level` first raises a weaker model. The model must then be inside `max_tier`, no weaker than `min_tier`, allowed by `availableModels` and `deniedModels`, and not routed around, else the next stronger usable model runs, or the strongest usable one.
+
+Under `min_tier: sonnet`, a call that names Haiku runs on Sonnet, and so does one whose agent, rule or level names Haiku. The effort stays the one that call had. Where Sonnet and every stronger model are unusable (unhealthy, or closed by `availableModels` or `deniedModels`), the call runs on the strongest model left, and the decision's reason says the floor could not be held. When the floor moves a call, the reason says "raised to the floor the user set (sonnet)", which `/model-router:route` and the ledger show. The session note's table and the Workflow tool's show the models a call will run on: with `min_tier: sonnet` the rows read `sonnet at medium`, `sonnet at high` and `sonnet at high`, and the note says "within the user's limits" where it otherwise says "within the user's cap". Only models whose strength you vouch for count under a floor, as under a cap, so a model a project's file added isn't used.
 
 Effort set by the call, the agent, `CLAUDE_CODE_EFFORT_LEVEL` or `CLAUDE_CODE_SUBAGENT_EFFORT` stays. Otherwise a model from 2, 3, 4 or 6 gets its level's effort, one step more on a model weaker than the level needs (at most `xhigh`). An `inherit` agent left on its parent's model gets none. On the session's own model, a call from the main conversation gets at least the session's effort.
 
@@ -114,17 +133,19 @@ Each model stands for its lowest level; Haiku named at `high` or above stands fo
 | `hardest` | Opus | `high` |
 | `frontier` | Fable | `high` |
 
-To run a level on a stronger model, raise its `needs` to that model's strength (Haiku 1, Sonnet 2, Opus 3, Fable 4) in your `~/.claude/model-router.json`. This puts `complex`, and with it the session note's row for a design or a review, on Opus:
+To run a level on a stronger model, raise its `needs` to that model's strength (Haiku 1, Sonnet 2, Opus 3, Fable 4) in your `~/.claude/model-router.json`. This puts `complex`, and with it the session note's row for work with an open approach or no check to run, on Opus:
 
 ```json
 {"levels": {"complex": {"needs": 3}}}
 ```
 
+`needs` moves the model a level picks, not one a call or an agent names, so a call that names Haiku stays on Haiku. For "never use a model weaker than X", set `min_tier` in `/config`.
+
 ## Redo
 
 Claude marks a redo by starting the `description` with "Redo:" after a failed check or a gap in a report. It climbs from the latest run of the same agent and description (case and spacing aside) that finished in this session in the last 30 minutes, else from what the call would run at unmarked: one effort step while that run was below `high`, else the next stronger usable model at its level's effort, else one more effort step. From Haiku at `medium`: Haiku `high`, Sonnet `high`, Opus `high`, Fable `high`, `xhigh`, `max`. With no step left, it runs as that run did, and Claude reads that nothing stronger is usable.
 
-A redo that names more than that run runs as named; one that names the same or less climbs anyway. It climbs past a rule's model, the agent's model and effort, and `CLAUDE_CODE_SUBAGENT_MODEL`, inside `max_tier`. When `CLAUDE_CODE_EFFORT_LEVEL`, `CLAUDE_CODE_SUBAGENT_EFFORT` or `maxEffortLevel` holds the effort, it moves to the next model; under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` it gets only the effort step, up to `max`. Where the mod runs, it climbs from the model and effort the run's requests carried, after any cap.
+A redo that names more than that run runs as named; one that names the same or less climbs anyway. It climbs past a rule's model, the agent's model and effort, and `CLAUDE_CODE_SUBAGENT_MODEL`, inside `max_tier` and never below `min_tier`. When `CLAUDE_CODE_EFFORT_LEVEL`, `CLAUDE_CODE_SUBAGENT_EFFORT` or `maxEffortLevel` holds the effort, it moves to the next model; under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` it gets only the effort step, up to `max`. Where the mod runs, it climbs from the model and effort the run's requests carried, after any cap or floor. A redo climbs from the model a floor raised the run to: under `min_tier: sonnet`, a redo of a Haiku call at `high` runs on Opus at `high`.
 
 No redo applies to a workflow stage, an agent whose definition isn't found, a model outside the registry, or `route: false`. A redo changes only its own call.
 
@@ -132,13 +153,21 @@ No redo applies to a workflow stage, an agent whose definition isn't found, a mo
 
 ![The check before a turn ends.](assets/stop-checks.svg)
 
-When Claude or a subagent changed a project file with Edit, Write or NotebookEdit and no check ran since, the `Stop` hook asks Claude once for the work's own check: tests, type check or linter for code, a recompute for figures, a reread for a document. Each ask costs a turn.
+When Claude or a subagent changed a project file with Edit, Write or NotebookEdit, or Claude wrote one through a shell heredoc (`cat > notes.md <<EOF`), and no check ran since, the `Stop` hook asks Claude once for the work's own check: tests, type check or linter for code, a recompute for figures, a reread for a document Claude wrote itself, a review for one an agent wrote. Each ask costs a turn.
 
-A check is a test runner, linter or type checker run through Bash (`pytest`, `npm test`, `make check`), in the session or a subagent. A build that only compiles, a tool only named (`pip install pytest`) and a refused command don't count, and a shell command's file change isn't an edit. It asks once per batch of edits, and never while a background task runs or when the transcript can't be read.
+For an agent that ran shell commands, an edit is also a project file its shell changed: one a heredoc in the command writes (`cat > notes.md <<EOF`), or a project file that changed on disk while one of the agent's shell commands ran and that no file tool wrote, which is how a file written by a script the agent ran is seen. A command the agent left running in the background counts too: one started with `run_in_background` until Claude Code tells the agent it finished, and one the command itself sends to the background with `&` until the agent stops, unless the same command ends it with `kill` or `wait`. For an agent whose transcript is longer than the megabyte the plugin reads, a file that changed before the first command in that part counts too. A file that changed while none of its commands ran is not its edit, such as one you saved in your editor. A file that changed while one of the agent's check commands ran is that check's own output, such as a test log or a coverage report, and adds no edit. The disk scan runs only when the agent ran a shell command, and covers the project folder and, for an agent working in its own worktree, that worktree. It skips dot files and dot folders, the folders `node_modules`, `__pycache__`, `venv`, `target`, `dist`, `build` and `vendor`, and what the `.gitignore` at the top of the project leaves out (its first 1,000 lines, and no `.gitignore` in a folder below). On Windows and macOS it matches those folder names and rules without case, as git does there, and on Windows it stays out of a junction. It stops after 20,000 files and folders or 3 seconds, whichever comes first, never scans a home folder or a drive root, and ignores a file dated in the future. On this repository's 1,587 files it took 31 ms (macOS, Python 3.9).
+
+The main session is told about those files as well, when the agent's report comes back. When a project file changed while one of the agent's shell commands ran, a check command included, and no Edit, Write or NotebookEdit wrote that change, the plugin adds a line beside the report: which files changed, and that the report may leave them out. The line names the agent by its ID and gives each file the number of the agent's shell command that was running when it changed, such as "during the 1st". A file gets no number when two commands were running at once, or when the agent's transcript is over a megabyte. The line comes whatever the report says, because a report can name a file and still call it untouched. It shows up to 8 file names, and only names made of ASCII letters, digits and `. / _ @ + - ( ) [ ]`. Each agent gets one line. A file a background job changes after the agent stopped isn't seen. The agent isn't kept running or asked anything, so the line costs no turn. It comes with whichever happens next: the prompt that carries a background agent's report, a foreground agent's result, or the end of the turn. Each line writes a `gate` row of kind `report`.
+
+When an agent changed project files and nothing has checked them, the ask says so: the agent's report is the only word on them. It names the work's own check first (tests, a type check or linter, `model-router:verifier` for a check of more than one command, a recompute for figures). For work with no check to run (a document, an analysis, code no test covers) it asks for a review: `model-router:reviewer`, briefed with the request and the files, reads the work itself against its sources, and what it finds wrong goes back to the writer as a redo. The ask also says that a compare against the agent's report leaves the files unread, and that the review goes to an agent because the main conversation wrote the brief. When the main conversation itself made the edits, the ask is shorter and names no reviewer.
+
+Claude hears it early as well. When an agent's work comes back, with a foreground agent's result or with the prompt that carries a background agent's report, and no check has run on what agents changed, one line tells Claude to run the tests, type check or linter that cover the work, or to start a review where none does, before the reply that ends the turn. It also says that Claude's own read of the work counts as neither. The line waits while another background agent still runs, and it comes once for a batch of edits. An agent that ran the check itself draws none. It costs no turn and writes a `gate` row of kind `verify-early`. If the turn still ends with the edits unchecked, the `Stop` hook asks as above.
+
+A check is a test runner, linter or type checker run through Bash or PowerShell (`pytest`, `npm test`, `make check`, or a script named for a check such as `sh run_checks.sh` or `./run_checks.ps1`), in the session or in a subagent, whose own transcript is read when it stops. A check script outside the project doesn't count: an agent that writes `verify.py` beside the project and runs it, by its path or after a `cd` there, has graded its own work. A test file an agent writes inside the project is the work's own test and counts, and so does a script run inside a container with `docker`, `podman` or `kubectl`. An agent whose own name says it reviews (a word in the last part of its name starts with "review", such as `model-router:reviewer` or `code-reviewer`) counts too, when it started after the edit and read files. A build that only compiles, a tool only named (`pip install pytest`) and a refused command don't count. Of the files the main conversation's own shell changed, only one a heredoc in the command writes is an edit, and not when its target has a variable or a command in it (`"$TMPDIR/body.md"`). It asks once per batch of edits, and never while a background task runs or when the transcript can't be read.
 
 ## Workflows
 
-Workflow agents are routed only where the mod runs. The Workflow tool's description carries the session note's table, which asks a script to name a model and effort for each stage. A model the script names is capped, and a stage that names none, as in a saved script written without them, runs on its agent's own model, else on `CLAUDE_CODE_SUBAGENT_MODEL` when that is set, else at the level its tools put it. The router raises a stage's effort to its level's and never lowers it, since it can't see the one the script set, and never redoes a stage.
+Workflow agents are routed only where the mod runs. The Workflow tool's description carries the session note's table, which asks a script to name a model and effort for each stage. A model the script names is held to `max_tier` and `min_tier`, and a stage that names none, as in a saved script written without them, runs on its agent's own model, else on `CLAUDE_CODE_SUBAGENT_MODEL` when that is set, else at the level its tools put it. The router raises a stage's effort to its level's and never lowers it, since it can't see the one the script set, and never redoes a stage.
 
 ## Agent teams
 
@@ -146,13 +175,13 @@ A teammate keeps one model for all its tasks, so one that nothing names a model 
 
 ## Role agents
 
-Five agents carry their own models, which hold with routing off: `model-router:scout` (search) and `verifier` (checks) on Haiku at `medium`, `implementer` (code to a plan) on Haiku at `high`, and `architect` (plans) and `reviewer` (risky diffs) on Sonnet at `high`. Only the implementer has Edit and Write.
+Five agents carry their own models, which hold with routing off: `model-router:scout` (search) and `verifier` (checks) on Haiku at `medium`, `implementer` (code to a plan) on Haiku at `high`, and `architect` (plans) and `reviewer` (work no check can test, and risky diffs) on Sonnet at `high`. Only the implementer has Edit and Write. None of the five can start an agent, so the work one of them is given stays with it.
 
 ## Compatibility
 
 Agents from any plugin, the project or `~/.claude/agents` are routed, and Claude Code's built-ins. The router never changes which agent runs and never approves a tool call, so other plugins' hooks, your permission rules and auto mode still apply.
 
-Without the mod, the router rewrites the Agent call's `model` and `effort` and tells Claude. If a rewritten call comes back unrun, its repeat passes through unchanged, or is refused with the model to use if it would run above `max_tier`. Where an organization sets `allowManagedModsOnly`, Claude Code refuses a mod a user installed, so the router runs on its settings hooks alone, as without the mod. Where it sets `allowManagedHooksOnly`, or `disableAllHooks` is on, the router's hooks stop too unless managed settings force-enable the plugin (its mod then runs only if it counts as your organization's), and a managed `disableAllHooks` stops them even then.
+Without the mod, the router rewrites the Agent call's `model` and `effort` and tells Claude. If a rewritten call comes back unrun, its repeat passes through unchanged, or is refused with the model to use if it would run above `max_tier` or below `min_tier`. Where an organization sets `allowManagedModsOnly`, Claude Code refuses a mod a user installed, so the router runs on its settings hooks alone, as without the mod. Where it sets `allowManagedHooksOnly`, or `disableAllHooks` is on, the router's hooks stop too unless managed settings force-enable the plugin (its mod then runs only if it counts as your organization's), and a managed `disableAllHooks` stops them even then.
 
 ### Organization allowlists
 
@@ -164,7 +193,7 @@ Where a provider's alias runs an older model (the providers and families under `
 
 ## What it stores
 
-Its state is in `~/.claude/plugins/data/model-router-claude-code-model-router/`, readable only by you on macOS and Linux, and holds no prompt, brief or description. `ledger.jsonl` has a row per spawn, result, model error, Stop-check ask and subagent turn (agent, level, model, effort, reason, tokens, cost estimate), kept 30 days and at most 4 MiB. `state.json` holds model health until `reset`. The other files hold each session's routes, finished runs, edits, settings, switch and session check for the newest 200 sessions, routes, runs and switches for a day at most, and `locks.json` counts lock waits. Delete the folder to remove it all. On a Python that writes no bytecode under the launcher, as the macOS system Python does, compiled code is cached in `~/.cache/model-router/pycache`, which you can delete at any time and which uninstalling leaves behind.
+Its state is in `~/.claude/plugins/data/model-router-claude-code-model-router/`, readable only by you on macOS and Linux, and holds no prompt, brief or description. `ledger.jsonl` has a row per spawn, result, model error, Stop-check ask, line that an agent's work is unchecked, line about what an agent's shell changed, delegation reminder or refusal and subagent turn (agent, level, model, effort, reason, tokens, cost estimate), kept 30 days and at most 4 MiB. `state.json` holds model health until `reset`. The other files hold each session's routes, finished runs, edits, settings, switch and session check for the newest 200 sessions, routes, runs and switches for a day at most, and `locks.json` counts lock waits. Delete the folder to remove it all. On a Python that writes no bytecode under the launcher, as the macOS system Python does, compiled code is cached in `~/.cache/model-router/pycache`, which you can delete at any time and which uninstalling leaves behind.
 
 ## What it can't do
 

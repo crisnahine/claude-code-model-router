@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import itertools
 import json
 import os
 from pathlib import Path
 from unittest import mock
 
-from test_model_router import BUILD, Sandbox, calls, cfg, gates, health, hooks, session, settings
+from test_model_router import BUILD, Sandbox, calls, cfg, gates, health, hooks, session, settings, store
 from modelrouter import mod as modpath
 
 COMMIT = ("git commit -m \"$(cat <<'EOF'\nAdd parser tests\n\npytest now covers the empty-input case.\nEOF\n)\"")
@@ -24,6 +25,13 @@ CHECKS = [
     "# don't skip this\npytest -q", "pytest -q > out.txt 2>&1", "rvm 3.4.11 do bundle exec rspec",
     "node --experimental-strip-types --test", "bash scripts/run.sh tests/test_api.py",
     "./scripts/with-env.sh spec/models/user_spec.rb:12",
+    # scripts named for a check
+    "sh run_checks.sh", "sh run_checks.sh 2>&1 | tail -3; echo exit=$?", "./run-checks.sh", "sh tools/check.sh",
+    # A check script as Windows names it, run from PowerShell or cmd.
+    "./run_checks.ps1", "./scripts/test.ps1 -Verbose", "./run_tests.cmd", "tools/lint.bat",
+    "bash scripts/lint.sh", "sh tests/mod/typecheck.sh", "python3 tools/validate.py", "sh verify.sh", "bash run_lint.sh",
+    "python3 lint_fixtures.py",
+    "ruby script/run_specs.rb",
     # task runners and formatters with --check
     "cargo fmt --check", "rustfmt --check src/main.rs", "terraform fmt -check", "dotnet format --verify-no-changes",
     "isort --check-only .", "ruff format --check", "yarn workspace web test", "npx turbo run test", "nx test web",
@@ -68,6 +76,10 @@ MENTIONS = [
     "rustup component add clippy", "composer require phpunit/phpunit", "man pytest", "rm -rf node_modules/.cache/jest",
     "docker exec -it app pip install pytest", "yarn workspace web add jest", "npx playwright install",
     "ruby -i -pe 'sub(1)' spec/a_spec.rb", "bash gen.sh > tests/test_x.py", "bash install.sh pytest",
+    # scripts whose names only start like a check's
+    "sh checkout.sh", "bash testimonials.sh", "python3 linter_config.py", "sh validated_users.sh", "sh run_checks.sh --help",
+    "./checkout.ps1", "./deploy.cmd", "./lint_fix.bat",
+    "node verify-token.js", "python3 scripts/validate_input.py", "sh verify-deploy.sh", "python3 lint_fix.py", "sh lint-fix.sh",
     # only a version, help, the test list, a config or a dry run
     "pytest --version", "pytest --co -q", "pytest --help", "jest --listTests", "mypy --version",
     "npx playwright test --list", "cargo test -- --list", "pytest --fixtures", "pytest --markers", "jest --showConfig",
@@ -138,6 +150,36 @@ class StopCheck(Sandbox):
         self.assertIsNone(self.edit_then_stop(self.bash("pytest -q"), self.result(refused),
                                               self.bash("pytest -q", "toolu_2")))
 
+    def stop_after(self, *rows: dict):
+        return hooks.stop({"session_id": "s1", "cwd": str(self.project), "transcript_path": self.transcript(*rows)})
+
+    def at(self, row: dict, seconds: float) -> dict:
+        """The row, stamped `seconds` from the test clock."""
+        return {**row, "timestamp": datetime.datetime.fromtimestamp(self.clock + seconds, datetime.timezone.utc).isoformat()}
+
+    def test_a_file_the_main_conversation_wrote_through_a_heredoc_is_its_edit(self):
+        page = self.at(self.bash("cat > docs/SETTINGS.md <<'EOF'\n# Settings\nEOF"), -5)
+        ask = json.dumps(self.stop_after(page))
+        self.assertIn("project files changed since the last check", ask)
+        self.assertNotIn("an agent changed", ask)
+        self.assertIsNone(self.stop_after(page))  # asked once for this batch
+        self.advance(60)
+        later = self.at(self.bash("cat >> docs/SETTINGS.md <<'EOF'\nmore\nEOF", "toolu_2"), -5)
+        self.assertIn("project files changed", json.dumps(self.stop_after(page, later)))
+
+    def test_a_heredoc_that_writes_no_project_file_or_was_checked_gets_no_ask(self):
+        check = self.at(self.bash("pytest -q", "toolu_2"), -3)
+        for name, rows in (("a file outside the project", [self.bash("cat > /tmp/notes.md <<'EOF'\nx\nEOF")]),
+                           ("a commit message", [self.bash(COMMIT)]),
+                           ("a target only the shell knows", [self.bash('cat > "$TMPDIR/body.md" <<EOF\nx\nEOF')]),
+                           ("a target a command names", [self.bash("cat > `mktemp` <<EOF\nx\nEOF")]),
+                           ("a script fed to an interpreter", [self.bash("python3 - <<'PY'\nprint(1)\nPY")]),
+                           ("a check ran after it", [self.bash("cat > src/a.py <<'EOF'\nx = 1\nEOF"), check,
+                                                     self.at(self.result("1 passed", "toolu_2", error=False), -1)])):
+            with self.subTest(name):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(self.stop_after(*(self.at(row, -5) if row is rows[0] else row for row in rows)))
+
     def test_the_stop_check_reads_the_transcript_once(self):
         with mock.patch.object(session, "transcript_tail", wraps=session.transcript_tail) as read:
             self.assertIsNone(self.edit_then_stop(self.bash("pytest -q"), self.result("1 passed", error=False)))
@@ -165,8 +207,20 @@ class StopCheck(Sandbox):
                                                  "transcript_path": self.transcript(self.bash("ls"))}))
 
 
+DELEGATION = ("With Model Router this session coordinates and agents do the work. Agents run on the cheapest model that "
+              "fits their work, and what they read stays out of this context. This replaces the Agent tool's own advice on "
+              "when to spawn: hand to an agent whatever takes more than two tool calls (a search or a read across files, a "
+              "change, a long check), and keep here the plan, the briefs, a look at what came back and the answer. A job "
+              "that is one chain of steps goes to one agent. A job in parts gets one agent per part, started in one "
+              "message when the parts touch different files. Each brief gives the goal, the files, what done means and "
+              "the check to run. An agent's report is a claim: work no check ran on gets a review by a second agent before it "
+              "counts. A workflow stage or a teammate counts as an agent.")
+REFUSAL = (" Once this session's own tool calls have moved 8,000 characters with no agent started, the next one is "
+           "refused until an agent starts.")
+
+
 def note(**options) -> str:
-    return hooks._rules(dataclasses.replace(settings.Settings(), **options), cfg.shipped())
+    return hooks._rules(dataclasses.replace(settings.Settings(), **options), cfg.shipped(), {})
 
 
 class Notes(Sandbox):
@@ -191,7 +245,7 @@ class Notes(Sandbox):
                       text)
         self.assertNotIn("fills in", text)
         self.assertNotIn(" at medium", text)
-        self.assertIn("- sonnet: a judgment call with no check to run", text)
+        self.assertIn("- sonnet: a judgment call with an open approach or no check to run", text)
         self.assertIn("runs on a stronger model than the run it redoes.", text)
         self.assertIsNone(self.decide("general-purpose", "list src", model="opus")["effort"])
         self.assertEqual(note(subagent_effort="low").count("fills in"), 0)
@@ -212,10 +266,67 @@ class Notes(Sandbox):
                       note(cap="haiku", subagent_model="opus"))
 
     def test_every_note_stays_within_budget(self):
+        # The table's part holds 720 characters, and the delegation paragraph adds up to 900 (1000 with strict).
         for model, force, level, sub, cap in itertools.product((None, "claude-sonnet-5-5[1m]"), (False, True),
                                                                (None, "low"), (None, "low"), (None, "sonnet")):
-            text = note(subagent_model=model, force=force, effort_level=level, subagent_effort=sub, cap=cap)
-            self.assertLessEqual(len(text), 720, text)
+            fixed = dict(subagent_model=model, force=force, effort_level=level, subagent_effort=sub, cap=cap)
+            self.assertLessEqual(len(note(delegation="off", **fixed)), 720, fixed)
+            for delegation, room in (("on", 900), ("strict", 1000)):
+                text = note(delegation=delegation, **fixed)
+                self.assertLessEqual(len(text), 720 + (0 if force else room), text)
+
+    def test_the_note_opens_with_the_delegation_paragraph_and_strict_adds_the_refusal(self):
+        body = note(delegation="off")
+        on, strict = note(delegation="on"), note()
+        self.assertEqual(strict, note(delegation="strict"))
+        self.assertEqual(on, DELEGATION + "\n" + body)
+        self.assertEqual(strict, DELEGATION + REFUSAL + "\n" + body)
+        self.assertTrue(body.startswith("Model Router keeps the `model` and `effort`"))
+        self.assertEqual(hooks.DELEGATE_AFTER, 8000)
+        self.assertIn("moved 8,000 characters", strict)
+        self.assertNotIn("characters", on)
+
+    def test_the_delegation_paragraph_is_absent_under_the_force_pin_and_keeps_the_table(self):
+        forced = dict(force=True, subagent_model="opus")
+        for delegation in ("on", "strict", "off"):
+            self.assertEqual(note(delegation=delegation, **forced), note(delegation="off", **forced))
+        self.assertNotIn("coordinates", note(delegation="strict", **forced))
+
+    def test_both_places_the_note_goes_carry_the_paragraph_and_the_workflow_rules_do_not(self):
+        for delegation, has in (("on", True), ("strict", True), ("off", False)):
+            with self.subTest(delegation=delegation):
+                self.options(delegation=delegation)
+                started = self.context(hooks.session_start({"session_id": "s1"}))
+                answer = hooks.HANDLERS["mod-start"]({"session_id": "s1"})
+                self.assertEqual(answer["rules"], started)
+                self.assertEqual(started.startswith("With Model Router this session coordinates"), has)
+                self.assertNotIn("coordinates", answer["workflow_rules"])
+
+    def test_a_session_that_runs_as_an_agent_is_not_told_to_hand_its_work_out(self):
+        # Started with --agent, or a teammate in a pane of its own: the main thread has that agent's job.
+        for delegation in ("on", "strict"):
+            with self.subTest(delegation=delegation):
+                self.options(delegation=delegation)
+                plain = self.context(hooks.session_start({"session_id": "s1"}))
+                for worker in ("model-router:implementer", "general-purpose"):
+                    started = self.context(hooks.session_start({"session_id": "s2", "agent_type": worker}))
+                    answer = hooks.HANDLERS["mod-start"]({"session_id": "s2", "agent_type": worker})
+                    self.assertEqual(answer["rules"], started)
+                    self.assertNotIn("coordinates", started)
+                    self.assertNotIn("delegate", answer)
+                    self.assertTrue(plain.endswith(started))  # the table is the same
+
+    def test_routing_off_gives_no_delegation_text_at_all(self):
+        self.options(routing_mode="off", delegation="strict")
+        self.assertIsNone(hooks.session_start({"session_id": "s1"}))
+        self.assertNotIn("delegate", hooks.HANDLERS["mod-start"]({"session_id": "s1"}))
+
+    def test_the_rows_keep_their_wording(self):
+        text = note(delegation="off")
+        self.assertIn("- haiku at medium: finding, reading and listing\n", text)
+        self.assertIn("- haiku at high: writing and fixing code, figures and documents to a brief that settles the approach\n", text)
+        self.assertIn("- sonnet at high: a judgment call with an open approach or no check to run (a design, a review, a rewrite)\n", text)
+        self.assertIn("- sonnet at high: a judgment call with an open approach or no check to run (", hooks._workflow_rules(settings.Settings(), cfg.shipped()))
 
     def test_the_workflow_pin_notice_leaves_out_a_stage_whose_script_names_a_model(self):
         self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="haiku")

@@ -1,0 +1,174 @@
+"""Runs one headless Claude Code session with the plugin loaded against a local endpoint that plays the model, and
+fails unless the plugin's hooks did their work. No model is called and nothing is spent.
+
+The endpoint has the main conversation start one `model-router:implementer` agent, has that agent write a file
+through its shell and report without naming it, and then answers whatever the hooks send back. So the checks cover
+what a unit test cannot: the launcher, the mod and the hooks on the real binary, on the system the probe runs on.
+Run from the repository root, with `claude` on PATH:
+python3 tools/live_probe.py
+"""
+from __future__ import annotations
+
+import glob
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+PLUGIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "model-router")
+MARK = "SUBTASK-MARKER-7731"
+TOLD_MAIN, ASKED_MAIN = "these project files changed and no file tool wrote them", "an agent changed project files"
+EARLY_MAIN = "no check has run on what the agent changed"
+seen: list = []
+
+
+def events(model: object, block: dict, stop: str, number: int) -> bytes:
+    """One assistant message as the Messages API streams it."""
+    if block["type"] == "text":
+        body = [{"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+                {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": block["text"]}}]
+    else:
+        body = [{"type": "content_block_start", "index": 0, "content_block": {
+                    "type": "tool_use", "id": f"toolu_{number:02d}", "name": block["name"], "input": {}}},
+                {"type": "content_block_delta", "index": 0,
+                 "delta": {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}}]
+    rows = [{"type": "message_start", "message": {
+                "id": f"msg_{number}", "type": "message", "role": "assistant", "model": model, "content": [],
+                "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}},
+            *body, {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 3}},
+            {"type": "message_stop"}]
+    return "".join(f"event: {row['type']}\ndata: {json.dumps(row)}\n\n" for row in rows).encode()
+
+
+def answer(body: dict) -> tuple[str, dict, str]:
+    """Who is asking, and the model's next message for it."""
+    messages = body.get("messages") or [{}]
+    text, tools = json.dumps(messages), [tool.get("name") for tool in body.get("tools") or []]
+    agent, results = MARK in json.dumps(messages[0]), text.count('"tool_result"')
+    if not body.get("stream") or not {"Agent", "Bash", "PowerShell"} & set(tools):
+        return "side", {"type": "text", "text": "ok"}, "end_turn"
+    if agent and not results:
+        # The same line writes the file in either shell Claude Code offers.
+        return "agent", {"type": "tool_use", "name": "Bash" if "Bash" in tools else "PowerShell", "input": {
+            "command": "echo x > made.txt", "description": "Write the file"}}, "tool_use"
+    if agent:
+        return "agent", {"type": "text", "text": "Done."}, "end_turn"
+    if not results:
+        return "main", {"type": "tool_use", "name": "Agent", "input": {
+            "subagent_type": "model-router:implementer", "description": "write a file",
+            "prompt": f"{MARK} Write made.txt with a shell command, then report."}}, "tool_use"
+    return "main", {"type": "text", "text": "Checked." if ASKED_MAIN in text else "All done."}, "end_turn"
+
+
+def returned(body: dict) -> str | None:
+    """What the last tool call gave back, so a failed check shows why the shell wrote nothing."""
+    for message in reversed(body.get("messages") or []):
+        parts = message.get("content") if isinstance(message, dict) else None
+        for part in reversed(parts if isinstance(parts, list) else []):
+            if isinstance(part, dict) and part.get("type") == "tool_result":
+                return json.dumps(part.get("content"))[:400]
+    return None
+
+
+class Endpoint(BaseHTTPRequestHandler):
+    def log_message(self, *args: object) -> None:
+        pass
+
+    def do_GET(self) -> None:
+        self.send_response(404)
+        self.end_headers()
+
+    def do_POST(self) -> None:
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)))
+        except ValueError:
+            body = {}
+        if "/messages" not in self.path or "count_tokens" in self.path:
+            return self.send("application/json", b'{"input_tokens": 1}')
+        who, block, stop = answer(body)
+        text = json.dumps(body.get("messages") or [])
+        tools = [tool.get("name") for tool in body.get("tools") or []]
+        seen.append({"who": who, "model": body.get("model"), "effort": (body.get("output_config") or {}).get("effort"),
+                     "asked": ASKED_MAIN in text, "told": TOLD_MAIN in text, "early": EARLY_MAIN in text, "numbered": "`made.txt` during the 1st" in text,
+                     "hands_out": "Agent" in tools, "shells": [name for name in tools if name in ("Bash", "PowerShell")],
+                     "result": returned(body)})
+        if body.get("stream"):
+            return self.send("text/event-stream", events(body.get("model"), block, stop, len(seen)))
+        self.send("application/json", json.dumps({
+            "id": "msg_1", "type": "message", "role": "assistant", "model": body.get("model"), "content": [block],
+            "stop_reason": stop, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}).encode())
+
+    def send(self, kind: str, data: bytes) -> None:
+        self.send_response(200)
+        self.send_header("content-type", kind)
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def main() -> int:
+    claude = shutil.which("claude")
+    if not claude:
+        print("claude is not on PATH")
+        return 2
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Endpoint)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    # A runner's temp folder has an 8.3 short name (RUNNER~1), and Claude Code denies a shell that writes under one.
+    home = os.path.realpath(tempfile.mkdtemp())
+    work = os.path.join(home, "work")
+    os.makedirs(work)
+    # A login or a key of the person's own must never reach the session, and none of their settings may steer it.
+    env = {name: value for name, value in os.environ.items() if not name.upper().startswith(("ANTHROPIC_", "CLAUDE"))}
+    env.update(HOME=home, USERPROFILE=home, CLAUDE_CONFIG_DIR=os.path.join(home, "config"),
+               ANTHROPIC_BASE_URL=f"http://127.0.0.1:{server.server_address[1]}", ANTHROPIC_API_KEY="a-local-endpoint-takes-any-key",
+               CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_TELEMETRY="1", DISABLE_AUTOUPDATER="1",
+               CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
+    try:
+        done = subprocess.run(
+            [claude, "-p", "go", "--output-format", "json", "--permission-mode", "dontAsk", "--model", "opus",
+             "--allowedTools", "Agent", "Bash", "PowerShell", "--strict-mcp-config", "--setting-sources", "project", "--plugin-dir", PLUGIN],
+            cwd=work, env=env, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=300)
+        ledgers = glob.glob(os.path.join(home, "**", "ledger.jsonl"), recursive=True)
+        rows = [json.loads(line) for path in ledgers for line in open(path, encoding="utf-8") if line.strip()]
+        left = sorted(os.listdir(os.path.dirname(ledgers[0]))) if ledgers else []
+        wrote = os.path.exists(os.path.join(work, "made.txt"))
+        found = glob.glob(os.path.join(home, "**", "made.txt"), recursive=True)
+        version = subprocess.run([claude, "--version"], env=env, capture_output=True, encoding="utf-8", errors="replace").stdout.strip()
+    finally:
+        server.shutdown()
+        shutil.rmtree(home, ignore_errors=True)
+    agent = [row for row in seen if row["who"] == "agent"]
+    spawn = next((row for row in rows if row.get("event") == "spawn"), {})
+    gates = [row.get("kind") for row in rows if row.get("event") == "gate"]
+    checks = {
+        "the agent's shell wrote the file": wrote,
+        "the agent ran on Haiku at high": bool(agent) and "haiku" in str(agent[0]["model"]) and agent[0]["effort"] == "high",
+        "the agent has no Agent tool to hand its work on with": bool(agent) and not any(row["hands_out"] for row in agent),
+        "the ledger has the spawn, routed by the mod": spawn.get("via") == "mod" and spawn.get("model") == "haiku",
+        "the main conversation was told about the file, with the number of the agent's command":
+            any(r["told"] and r["numbered"] for r in seen if r["who"] == "main"),
+        "the agent reported once and was not sent back": len(agent) == 2 and not any(r["told"] for r in agent),
+        "the main conversation was told, with the agent's work, that no check had run on it": any(r["early"] for r in seen if r["who"] == "main"),
+        "the main conversation got the Stop check's ask": any(r["asked"] for r in seen if r["who"] == "main"),
+        "the ledger has a gate row for each ask": sorted(gates) == ["report", "verify", "verify-early"],
+        "no temp file is left in the data folder": bool(left) and not any(name.endswith(".tmp") for name in left),
+    }
+    print(f"{platform.system()} {platform.release()}, Python {platform.python_version()}, Claude Code {version}, exit {done.returncode}")
+    for name, passed in checks.items():
+        print("PASS" if passed else "FAIL", name)
+    if not all(checks.values()):
+        print("requests:", json.dumps([row for row in seen if row["who"] != "side"]))
+        print("work folder:", work, "| resolved:", os.path.realpath(work), "| made.txt at:", found)
+        print("ledger:", json.dumps(rows)[:2000])
+        print("stderr:", done.stderr[-2000:])
+        print("stdout:", done.stdout[-2000:])
+    return 0 if all(checks.values()) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

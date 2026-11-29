@@ -120,6 +120,12 @@ class DocsAssets(unittest.TestCase):
             self.assertEqual((root / "README.md").read_text(encoding="utf-8"), "new")
             self.assertEqual(docs_assets.sync({"README.md": "new"}, True, root), [])
 
+    def test_an_argument_it_does_not_know_writes_nothing(self):
+        with unittest.mock.patch.object(docs_assets, "sync") as sync, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(docs_assets.main(["--help"]), 2)
+        sync.assert_not_called()
+        self.assertIn("--check", err.getvalue())
+
     def test_the_claude_code_floor_comes_from_the_manifest(self):
         files = self.build(claude_code="3.0.0")
         for path in ("README.md", "site/index.html", "site/llms.txt", "docs/assets/badge-claude-code.svg"):
@@ -211,6 +217,13 @@ class DocsAssets(unittest.TestCase):
         self.assertIn(url, moved_tail)
         self.assertNotIn(old, moved_tail)
         self.assertIn(f"<loc>{url}</loc>", files["site/sitemap.xml"])
+
+    def test_a_link_url_with_an_ampersand_is_escaped_once(self):
+        self.assertIn('<a href="https://example.com/?a=1&amp;b=2">x</a>', docs_assets.md_html("[x](https://example.com/?a=1&b=2)"))
+
+    def test_a_heading_inside_a_code_fence_stays_in_its_answer(self):
+        faq = "# FAQ\n\n## First?\nSee below.\n\n```md\n## Not a question\n```\n\n## Second?\nYes.\n"
+        self.assertEqual(docs_assets.faq_entries(faq), [("First?", "See below. ```md ## Not a question ```"), ("Second?", "Yes.")])
 
     def test_a_low_contrast_ink_is_reported_and_the_palette_is_restored(self):
         self.assertEqual(docs_assets.palette_problems(), [])

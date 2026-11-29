@@ -71,12 +71,13 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
 def _usable(tool_input: dict, definition: dict | None, snap: settings.Snapshot) -> list:
     """The usable models, plus the family of the exact ID that will run (the call's, else the agent's) when only the
     lists close that family and they permit the ID, such as a Mythos ID for Fable: Claude Code runs that ID as named."""
-    reg, usable, cap = snap.registry, snap.usable, snap.options.cap
+    reg, usable, cap, floor = snap.registry, snap.usable, snap.options.cap, snap.options.floor
     named = tool_input.get("model") or (definition or {}).get("model")
     family = reg.family(named)
-    # A family that health or the cap closed stays closed: only the lists' own verdict on the ID can reopen it.
+    # A family that health, the cap or the floor closed stays closed: only the lists' own verdict on the ID can reopen it.
     if (family and family not in snap.allowed.permitted(reg, snap.sendable) and named.lower() != family
-            and not (cap and reg.stronger(family, cap)) and snap.allowed.lists_permit(reg, family, named)
+            and not (cap and reg.stronger(family, cap)) and not (floor and reg.stronger(floor, family))
+            and snap.allowed.lists_permit(reg, family, named)
             and snap.health.healthy(named)):
         return reg.by_strength([*usable, family])
     return usable

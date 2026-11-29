@@ -1,6 +1,6 @@
 ---
-description: From a Haiku session, a design question that names no agent goes to the plugin's architect on Sonnet, as the agent's description and the session note give a design. Without the plugin there is no architect, and the subagent inherits Haiku unless Claude names a model on its own.
-expected_outcome: "agent model-router:architect, model sonnet, effort high"
+description: From a Haiku session, a design question that names no agent runs on Sonnet at effort high, as the session note gives a design. Which agent Claude picks is its own call, the plugin's architect or another one it names Sonnet at high for. Without the plugin there is no architect, and the subagent inherits Haiku unless Claude names a model on its own.
+expected_outcome: "model sonnet, effort high"
 tags: [routing, delegation]
 model: haiku
 max_turns: 4

@@ -17,6 +17,13 @@ class AgentTools(Sandbox):
         self.agent("probe", extra=extra)
         return agents.find("probe", self.project)
 
+    def test_none_of_the_plugins_own_agents_can_start_an_agent(self):
+        # The Agent tool's description tells its reader to hand work out, and an agent with that tool reads it too.
+        for path in sorted((PLUGIN / "agents").glob("*.md")):
+            with self.subTest(agent=path.stem):
+                found = agents.parse(path, "plugin")
+                self.assertTrue("Agent" in (found["disallowed"] or ()) or "Agent" not in (found["tools"] or ["Agent"]))
+
     def test_the_tool_lists_are_read_in_every_frontmatter_form(self):
         self.assertEqual(self.parsed("tools: Read, Grep\n")["tools"], ["Read", "Grep"])
         self.assertEqual(self.parsed("tools: [Read, 'Bash(git status)']\n")["tools"], ["Read", "Bash(git status)"])

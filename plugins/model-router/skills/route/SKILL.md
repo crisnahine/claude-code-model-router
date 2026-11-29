@@ -15,15 +15,15 @@ $ARGUMENTS
 
 ## Current policy
 
-!`sh "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh" --data-dir "${CLAUDE_PLUGIN_DATA}" policy --routing-mode='${user_config.routing_mode}' --max-tier='${user_config.max_tier}' --verify-gate='${user_config.verify_gate}' --session-check='${user_config.session_check}'`
+!`sh "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh" --data-dir "${CLAUDE_PLUGIN_DATA}" policy --routing-mode='${user_config.routing_mode}' --max-tier='${user_config.max_tier}' --min-tier='${user_config.min_tier}' --verify-gate='${user_config.verify_gate}' --session-check='${user_config.session_check}' --delegation='${user_config.delegation}'`
 
 ## What the router does
 
-Model Router keeps the `model` and `effort` an Agent call names, within the user's cap, and fills in the effort when a call names only a model. A call that names no model runs on its agent's own model (the parent's, for `model: inherit`), else on `CLAUDE_CODE_SUBAGENT_MODEL` when it is set, else at the level its tools put it: `lookup` for an agent that can't edit, write or run commands, `standard` for any other. A rule in `model-router.json` can set the model or raise the level. The router never reads the brief. So name both on each call, from the table below. The Agent tool sets `effort` only when instructions ask for it, and this skill asks for it.
+Model Router keeps the `model` and `effort` an Agent call names, within the user's cap and, with `min_tier` set, floor, and fills in the effort when a call names only a model. A call that names no model runs on its agent's own model (the parent's, for `model: inherit`), else on `CLAUDE_CODE_SUBAGENT_MODEL` when it is set, else at the level its tools put it: `lookup` for an agent that can't edit, write or run commands, `standard` for any other. A rule in `model-router.json` can set the model or raise the level. The router never reads the brief. So name both on each call, from the table below. The Agent tool sets `effort` only when instructions ask for it, and this skill asks for it.
 
 To see what a call would run on, run:
 
-`sh "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh" --data-dir "${CLAUDE_PLUGIN_DATA}" explain --routing-mode='${user_config.routing_mode}' --max-tier='${user_config.max_tier}' --verify-gate='${user_config.verify_gate}' --session-check='${user_config.session_check}'`
+`sh "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh" --data-dir "${CLAUDE_PLUGIN_DATA}" explain --routing-mode='${user_config.routing_mode}' --max-tier='${user_config.max_tier}' --min-tier='${user_config.min_tier}' --verify-gate='${user_config.verify_gate}' --session-check='${user_config.session_check}' --delegation='${user_config.delegation}'`
 
 Add `--agent <name>`, `--model <model>` or `--effort <effort>` for a call that names them.
 
@@ -34,8 +34,8 @@ Judge the work by whether it has a check to run (tests, a recompute, a reread ag
 | Work | `model` | `effort` | For example |
 | :- | :- | :- | :- |
 | Finding, reading and listing, where a wrong answer is easy to spot | `haiku` | `medium` | the files that import a module, the open invoices in a sheet, the dates in a letter |
-| Writing and fixing code, figures and documents to a brief | `haiku` | `high` | a function to its spec, a bug fixed against a failing test, a refactor inside one module, a contract summarized, an email drafted from an outline |
-| A judgment call with no check to run: a design or a review | `sonnet` | `high` | two designs compared, a diff reviewed for security, a bug's cause with no reproduction |
+| Writing and fixing code, figures and documents to a brief that settles the approach | `haiku` | `high` | a function to its spec, a bug fixed against a failing test, a refactor inside one module, a contract summarized, an email drafted from an outline |
+| A judgment call with an open approach or no check to run: a design, a review, a rewrite | `sonnet` | `high` | two designs compared, a diff reviewed for security, a bug's cause with no reproduction, a slow report rewritten for speed |
 
 `opus` and `fable` have no row: they are for the session itself. A subagent runs on one when a redo climbs there, a rule sets its level, or the call names it.
 
@@ -43,8 +43,10 @@ The policy above lists the role agents' own models. Leave `model` off a call to 
 
 ## How to split the work
 
-- Don't delegate what takes you one or two tool calls.
+- Hand off whatever takes more than two tool calls (a search or a read across files, a change, a long check), and keep the plan, the briefs and the answer. One agent takes a job that is one chain of steps. A job in parts gets one agent per part.
 - Split into independent pieces and start them in one message so they run in parallel, when they don't touch the same files.
+- Where no check can show a wrong result, start on `sonnet` at `high`: a wrong result from a cheaper run can pass unseen.
+- On long work, have each agent write its result to a file and reply with the path and a short summary, so the result survives a long conversation. The next agent or the reviewer reads it from that path.
 - Use the agent that fits the work, from any plugin or the project. When none fits, the role agents in the policy above cover search, build, verify, plan and review.
 - The agent starts without your context, so its brief carries the objective and what done looks like, the output to report and its shape, the files, documents, pages or commands to use, the boundaries (what is out of scope, what not to change, any rule to keep), and how to verify the result, with the check it ran and its output in the report.
 - Have code changes verified, and reviewed when they are risky or cross-module. `model-router:reviewer` can't run git, so it reads the change from a diff file the brief names, such as one `git diff > review.diff` wrote. Other work gets a check that fits it, such as figures recomputed or a document read against the request.

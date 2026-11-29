@@ -605,7 +605,7 @@ def _notes(results: Results) -> list[str]:
     for task in results.tasks:
         old = [r for r in results.stale if r["task"] == task["id"]]
         if old:
-            changes = "; ".join(f"revision {n}: {why}" for n, why in sorted(task.get("revisions", {}).items()))
+            changes = "; ".join(f"revision {n}: {why}" for n, why in sorted(task.get("revisions", {}).items(), key=lambda item: (len(item[0]), item[0])))
             lines.append(f"- `{task['id']}` is at revision {task['revision']}; {len(old)} of its runs "
                          f"(${sum(r['total_cost_usd'] for r in old):.2f}) ran on an earlier revision ({changes}), so "
                          "they are left out of every table.")
@@ -669,7 +669,7 @@ def _page(results: Results, summary: list[dict]) -> dict:
         f"baseline's is below plus {MARGIN_TEXT}, the mirror of the WIN rule. A cost bound that is n/a decides "
         "nothing: it comes from resamples in which one side solved none of the runs drawn, so it has no cost per "
         "solved task, and a row where a side solved nothing, or nearly nothing, gets its verdict from the pass rate "
-        "alone. Anything else is \"no difference shown\", which is not parity. There is no verdict when the two "
+        "alone, which can show a LOSE and never a WIN. Anything else is \"no difference shown\", which is not parity. There is no verdict when the two "
         "didn't run each task the same number of times in each batch, since each side's cost is pooled over its runs and pass "
         f"rates drift between batches, when more than {DENIAL_SHARE:.0%} of either's runs had a Bash call denied, "
         "when the router's runs loaded more than one plugin build (`plugin_hash`), when the two ran a task at "

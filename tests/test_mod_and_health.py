@@ -7,7 +7,7 @@ import os
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
-from test_model_router import LOOKUP, Sandbox, cli, health, hooks, modpath, run_hook, spawn, store
+from test_model_router import LOOKUP, Sandbox, cli, health, hooks, ledger, modpath, run_hook, spawn, store
 
 BEDROCK_403 = ("Agent terminated early due to an API error: AWS authentication failed · enable the model for your "
                "account and region in the Amazon Bedrock console · API Error: 403 You don't have access to the "
@@ -27,9 +27,9 @@ class RefusedNewestId(Sandbox):
     def test_a_provider_403_on_the_newest_id_moves_the_next_call_to_the_alias(self):
         self.options(CLAUDE_CODE_USE_BEDROCK="1")
         self.assertEqual(self.spawn_and_fail("toolu_1", BEDROCK_403)["model"], "claude-sonnet-5-5")
-        self.assertFalse(health.load().healthy("claude-sonnet-5-5"))
+        self.assertFalse(health.load("bedrock").healthy("claude-sonnet-5-5"))
         self.assertIsNone(self.spawn_and_fail("toolu_2", BEDROCK_403))  # the alias, as the call named it
-        self.assertTrue(health.load().healthy("sonnet"))  # a 403 never strikes the alias
+        self.assertTrue(health.load("bedrock").healthy("sonnet"))  # a 403 never strikes the alias
 
     def test_a_403_on_an_alias_strikes_nothing(self):
         self.spawn_and_fail("toolu_1", BEDROCK_403)
@@ -82,7 +82,7 @@ class ExactModelKept(Sandbox):
         self.agent("designer", "claude-sonnet-5-5")
         denied = {"policy": {"deniedModels": ["claude-sonnet-5-5"]}}
         self.assertEqual(self.spawn("designer", "s2", settings=denied)["model"], "sonnet")
-        health.failed("claude-sonnet-5-5", "API Error: 404 not_found_error", newest=True)
+        health.failed("claude-sonnet-5-5", "API Error: 404 not_found_error", newest=True, provider="bedrock")
         self.assertEqual(self.spawn("designer")["model"], "sonnet")
         self.assertEqual(self.pre("designer", "design the store")["updatedInput"]["model"], "sonnet")
 
@@ -244,13 +244,53 @@ class ModStartRules(Sandbox):
         self.options(routing_mode="off")
         self.assertEqual(hooks.HANDLERS["mod-start"]({"session_id": "s1"}), {"ok": True})
 
+    def test_mod_start_answers_the_delegation_the_mod_enforces(self):
+        note = ("Model Router: this session's own tool calls have moved more than 8,000 characters with no agent started. "
+                "Hand the rest of this work to an agent, naming the `model` and `effort` its work needs.")
+        deny = ("Model Router (delegation: strict): this session's own tool calls have moved more than 8,000 characters "
+                "with no agent started, so this one is refused. Hand this work to an agent. Once one starts, tool calls "
+                "run here again.")
+        fetch = ("A page the web-fetch agent reads counts as this session's own read. Give the page to another agent, "
+                 "which can fetch it itself.")
+        ask = lambda: hooks.HANDLERS["mod-start"]({"session_id": "s1"})  # noqa: E731
+        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note, "deny": deny, "fetch": fetch})
+        self.options(delegation="on")
+        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note})
+        self.options(delegation="nonsense")
+        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note, "deny": deny, "fetch": fetch})
+        self.options(delegation="off")
+        self.assertNotIn("delegate", ask())
+        self.options(delegation="strict", CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
+        self.assertNotIn("delegate", ask())
+        self.options(routing_mode="off")
+        self.assertEqual(ask(), {"ok": True})
+
+    def test_mod_delegate_writes_one_gate_row_for_a_reminder_or_a_refusal_and_nothing_else(self):
+        send = lambda **fields: hooks.HANDLERS["mod-delegate"]({"session_id": "s1", **fields})  # noqa: E731
+        for kind, row in (("reminder", "delegate"), ("deny", "delegate-deny")):
+            before = len(ledger.read())
+            self.assertEqual(send(kind=kind), {"ok": True})
+            rows = ledger.read()
+            self.assertEqual(len(rows), before + 1)
+            self.assertEqual({k: rows[-1][k] for k in ("event", "session", "kind")},
+                             {"event": "gate", "session": "s1", "kind": row})
+        written = len(ledger.read())
+        for junk in ("nonsense", "", None, ["reminder"], {"a": 1}, 7):
+            self.assertEqual(send(kind=junk), {"ok": True}, junk)
+        self.assertEqual(hooks.HANDLERS["mod-delegate"]({"session_id": "s1"}), {"ok": True})
+        self.assertEqual(len(ledger.read()), written)
+
+    def test_mod_delegate_runs_from_the_command_line(self):
+        self.assertEqual(json.loads(run_hook("mod-delegate", {"session_id": "s1", "kind": "deny"})), {"ok": True})
+        self.assertEqual(ledger.read()[-1]["kind"], "delegate-deny")
+
     def test_mod_start_answers_the_same_table_for_a_workflow_scripts_stages(self):
         # A stage gets its model and effort from the table or from its agent's tools, so the Workflow tool's text carries both.
         text = hooks.HANDLERS["mod-start"]({"session_id": "s1"})["workflow_rules"]
         self.assertTrue(text.startswith("Model Router keeps the `model` and `effort` a workflow script names on an "
                                         "`agent()` call, within the user's cap. Here every `agent()` call in a script "
                                         "names both, by the work:\n- haiku at medium: finding, reading and listing\n"))
-        self.assertIn("- sonnet at high: a judgment call with no check to run (a design or a review)\nA stage that names neither runs on its agent's own model, "
+        self.assertIn("- sonnet at high: a judgment call with an open approach or no check to run (a design, a review, a rewrite)\nA stage that names neither runs on its agent's own model, "
                       "else at the level its tools put it.", text)
         self.assertLessEqual(len(text), 540)  # it sits in the Workflow tool's description all session
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku")

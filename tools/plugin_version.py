@@ -3,6 +3,7 @@ v* tag holds.
 
 Installs keep their cached copy until the version string changes. A version the branch carried only before its
 first v* tag is free: nothing was released then, and only an install made from the branch itself holds a copy.
+So is one that only a commit of a merged branch held: the base branch's own tip never carried it.
 Run from the repository root:
 python3 tools/plugin_version.py <base ref>
 """
@@ -18,12 +19,12 @@ MANIFEST = f"{PLUGIN}/.claude-plugin/plugin.json"
 
 
 def git(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], capture_output=True, text=True, check=True)
+    return subprocess.run(["git", *args], capture_output=True, encoding="utf-8", errors="replace", check=True)
 
 
 def _versions(span: str) -> set:
-    """Every version the manifest held over `span`. -m shows a merge's own diff too, so one set while resolving a merge counts."""
-    history = git("log", "-p", "-m", "--full-history", "--format=", span, "--", MANIFEST).stdout
+    """Every version the branch's own tip held over `span`: first parents only, each merge diffed against its first."""
+    history = git("log", "-p", "-m", "--first-parent", "--full-history", "--format=", span, "--", MANIFEST).stdout
     return set(re.findall(r'^[+-]\s*"version"\s*:\s*"([^"]+)"', history, re.M))
 
 
