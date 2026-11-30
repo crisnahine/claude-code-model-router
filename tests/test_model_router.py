@@ -9,6 +9,7 @@ import importlib.util
 import json
 import ntpath
 import os
+import random
 import re
 import shutil
 import stat
@@ -5760,6 +5761,79 @@ class SubagentChecks(Sandbox):
         ask = json.dumps(hooks.stop(stopped))
         self.assertIn("a reread against the request", ask)
         self.assertNotIn("reviewer", ask)
+
+
+class RealBelow(unittest.TestCase):
+    """`_real_below` answers what `_real` of the joined path does, on this system's own path rules."""
+    MISSING = ("m1", "m2", "m3")
+    ODD = ("nul", "con", "aux", "com1", "nul.txt", "COM1.log", "trail.", "trail ", "D:x", "a:b", "star*", "q?", 'quote"', "lt<", "gt>",
+           "pipe|", "dot.", "...", "a\x00b", "lone\ud800", "back\\slash", "~tilde")
+    PLAIN = ("a", "b", "c", "d", "Twin", "twin", "TWIN", "\xdcn\xef", "with space", "dots.in.name", "f", "g", "Long-Folder_Name", "sub",
+             "link_in", "link_out", "link_dead", "loop1", "loop2", "junc", "jroot")
+    ROOTED = ("/", "\\\\srv\\share", "\\\\?\\C:\\x", "C:")
+
+    def make(self, root: Path, outside: Path) -> list:
+        for folder in ("a/b/c", "d", "\xdcn\xef", "with space", "dots.in.name", "Twin", "Long-Folder_Name/sub"):
+            (root / folder).mkdir(parents=True)
+        for file in ("f", "a/g", "d/Twin.txt"):
+            (root / file).write_text("x")
+        names = list(self.PLAIN)
+        for odd in () if os.name == "nt" else self.ODD:  # the ones this system takes as a name on disk join the tree
+            with contextlib.suppress(OSError, ValueError):
+                (root / odd).mkdir()
+        if os.name == "nt":
+            import ctypes
+            buffer = ctypes.create_unicode_buffer(300)
+            if ctypes.windll.kernel32.GetShortPathNameW(str(root / "Long-Folder_Name"), buffer, 300):
+                names.append(Path(buffer.value).name)  # an 8.3 name when the volume makes them
+            for link, target in (("junc", root / "a" / "b"), ("jroot", root)):
+                made = subprocess.run(["cmd", "/c", "mklink", "/J", str(root / link), str(target)], capture_output=True, encoding="utf-8", errors="replace")
+                self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+        else:
+            for link, target in (("link_in", "a"), ("link_out", str(outside)), ("link_dead", "nowhere"), ("loop1", "loop2"), ("loop2", "loop1"),
+                                 ("junc", "a/b"), ("jroot", ".")):
+                os.symlink(target, root / link)
+        return names
+
+    def test_below_a_resolved_folder_it_answers_what_a_resolve_of_the_whole_path_does(self):
+        temp = tempfile.mkdtemp()
+        try:
+            root = Path(gates._real(temp))
+            (root / "out").mkdir()
+            names = self.make(root, root / "out") + list(self.MISSING) + list(self.ODD)
+            plain = [name for name in names if name not in self.ODD] + [".."] * 4 + ["."] + [""]
+            rng = random.Random(20261201)
+            checked, below_missing, loops, wrong = 0, 0, 0, []
+            for n in range(2400):
+                steps = names + [".."] * 8 + ["."] * 2 + [""] * 2 if n % 3 == 0 else plain  # two of three read only names `_real` leaves as written
+                base = str(root)
+                for _ in range(rng.randint(0, 6)):
+                    base = gates._real(os.path.join(base, "/".join(rng.choices(steps, k=rng.randint(1, 2))))) or base
+                if n % 2:
+                    base = gates._real(os.path.join(base, rng.choice(self.MISSING))) or base
+                pieces = rng.choices(steps, k=rng.randint(1, 5))
+                if n % 50 == 0:
+                    pieces[0] = rng.choice(self.ROOTED)
+                path = rng.choice(("/", "\\")).join(pieces) if os.name == "nt" else "/".join(pieces)
+                if len(base) + len(path) > 240 or (os.path.isabs(path) and os.name != "nt"):
+                    continue
+                if gates._real(base) != base:  # a link loop leaves the rest of its path unresolved, so a base through one is no answer to rely on
+                    loops += 1
+                    continue
+                checked += 1
+                below_missing += gates._absent(base) is True
+                got, want = gates._real_below(base, path), gates._real(os.path.join(base, path))
+                if got != want:
+                    wrong.append(f"{base!r} + {path!r}: below {got!r}, whole {want!r}")
+            self.assertEqual(wrong[:100], [], f"{len(wrong)} of {checked}")
+            self.assertGreater(checked, 1800)
+            self.assertGreater(below_missing, 600)
+            self.assertEqual(loops if os.name == "nt" else 0, 0)
+        finally:
+            for junction in ("junc", "jroot") if os.name == "nt" else ():
+                with contextlib.suppress(OSError):
+                    os.rmdir(Path(temp) / junction)
+            shutil.rmtree(temp, ignore_errors=True)
 
 
 class Reports(Sandbox):

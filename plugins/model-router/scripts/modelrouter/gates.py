@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import bisect
 import datetime as _dt
+import errno
 import fnmatch
 import functools
 import os
@@ -1173,20 +1174,69 @@ except (OSError, ValueError):
     _UNLINKED = (OSError,)
 
 
+def _absent(path: str) -> bool | None:
+    """True when nothing is at `path`, False when something is, None when the system won't say."""
+    if len(path) > 32767:  # no system holds a longer one
+        return True
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError as err:
+        return True if err.errno == errno.ENAMETOOLONG or getattr(err, "winerror", 0) == 206 else None
+    except ValueError:
+        return None
+    return False
+
+
+# A name `_real` leaves as written below a missing folder on Windows: no device name, `:`, or trailing dot or space.
+_PLAIN_NAME = re.compile(r"(?!(?:con|prn|aux|nul|com[0-9\xb9\xb2\xb3]|lpt[0-9\xb9\xb2\xb3]) *(?:\.|\Z))[\w.~ -]*[\w~-]\Z", re.I)
+
+
 def _real_below(base: str, path: str) -> str | None:
-    """`_real(os.path.join(base, path))` for a `base` that `_real` gave: it holds no link, so only the names of `path` need a look."""
-    if base.startswith("//") or os.path.join(base, "x") != base.rstrip("/") + "/x":  # where a join is no slash, resolve it whole
+    """`_real(os.path.join(base, path))` for a `base` that `_real` gave: it holds no link, so only the names of `path`
+    need a look, and none below a folder that is missing."""
+    nt = os.name == "nt"
+    if nt:
+        odd = not re.match(r"[A-Za-z]:\\", base)
+    else:
+        odd = base.startswith("//") or os.path.join(base, "x") != base.rstrip("/") + "/x"
+    if odd or path[:1] in ("/", os.sep):  # where a join is no slash, or the path is rooted, resolve it whole
         return _real(os.path.join(base, path))
-    names = path.split("/")
+    names = re.split(r"[\\/]", path) if nt else path.split("/")
+    if nt and not all(name in ("", ".", "..") or _PLAIN_NAME.match(name) for name in names):  # ntpath joins a `:` or a device name its own way
+        return _real(os.path.join(base, path))
+    absent = _absent(base)
+    if absent is None:
+        return _real(os.path.join(base, path))
+    depth = int(absent)  # how many names at the end of `base` are missing; a missing start counts as one
     for i, name in enumerate(names):
+        if name in ("", "."):
+            continue
         if name == "..":
-            base = os.path.dirname(base)
-        elif name not in ("", "."):
+            if depth == 0 and nt:
+                return _real(os.path.join(base, *names[i:]))
+            base = os.path.dirname(base)  # out of the missing part, what is left is still a `_real` answer
+            if depth > 1:
+                depth -= 1
+            elif depth == 1:
+                absent = _absent(base)
+                if absent is None:
+                    return _real(os.path.join(base, *names[i + 1:]))
+                depth = int(absent)
+        elif depth:
+            if not nt and re.search(r"[\x00\ud800-\udfff]", name):
+                return _real(os.path.join(base, *names[i:]))
+            base = os.path.join(base, name)
+            depth += 1
+        elif nt:
+            return _real(os.path.join(base, *names[i:]))
+        else:
             below = os.path.join(base, name)
             try:
-                link = stat.S_ISLNK(os.lstat(below).st_mode)
+                link, depth = stat.S_ISLNK(os.lstat(below).st_mode), 0
             except _UNLINKED:
-                link = False
+                link, depth = False, 1
             except ValueError:
                 return None
             if link:
