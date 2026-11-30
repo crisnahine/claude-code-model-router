@@ -38,7 +38,7 @@ The project's own words, and the code behind each.
 
 **Ladder**: the five levels, each a `needs` strength and an effort (`ladder.py`, `config/models.json`).
 
-**Ledger**: `ledger.jsonl`, one row per spawn, result, model error and subagent turn, and one per Stop-check ask, line that an agent's work is unchecked, line about what an agent's shell changed, delegation reminder and delegation refusal (`ledger.py`). It holds no brief or description.
+**Ledger**: `ledger.jsonl`, one row per spawn, result, model error and subagent turn, and one per Stop-check ask, line that an agent's work is unchecked, line about what an agent's shell changed, delegation reminder, delegation refusal and end of the refusals (`ledger.py`). It holds no brief or description.
 
 **Level**: lookup, standard, complex, hardest or frontier (`config.Level`). A call's level is the one its model stands for (`ladder.rung`), raised by a level floor.
 
@@ -104,7 +104,7 @@ The project's own words, and the code behind each.
 
 **Strength**: a model's rank in the registry, Haiku 1 to Fable 4 (`Model.strength`). A level's `needs` is the weakest strength it runs on.
 
-**Strict**: the default `delegation` setting, which turns the reminder into a refusal: once the total is 8,000 characters or more, the next work call is refused until an agent starts. Each refusal writes a `gate` ledger row of kind `delegate-deny`.
+**Strict**: the default `delegation` setting, which turns the reminder into a refusal: once the total is 8,000 characters or more, the next work call is refused until an agent starts, an Agent call fails or 5 rounds of refusals pass. Each refusal writes a `gate` ledger row of kind `delegate-deny`, and the end of the refusals one of kind `delegate-lifted`.
 
 **Task**: a hash of a call's agent type and its description without the redo mark (`calls.task`), by which a redo finds its earlier run.
 

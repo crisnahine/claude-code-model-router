@@ -370,8 +370,8 @@ def grade_sandbox(scratch: Path) -> tuple[list[str], str | None]:
     return [], None
 
 
-# Only stops a check that hangs. The slowest right answer takes about 20 s on an idle machine and over 200 s on one
-# slowed 9 times, and a guard that fires on a right answer fails it for the machine.
+# Only stops a check that hangs. On an idle machine a grade takes about 22 s for a fast right answer and about 40 s for
+# one near the task's limit, so 300 s stops a right answer only on a machine about 7 or more times slower.
 GRADE_TIMEOUT = 300
 
 
