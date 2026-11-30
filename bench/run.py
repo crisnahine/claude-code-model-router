@@ -173,10 +173,14 @@ def apply_patch(folder: Path, patch: list[dict]) -> None:
         if root not in path.parents or not path.is_file():
             raise ValueError(f"patch names {item['file']}, which is not a file of the plugin")
         text = path.read_bytes().decode("utf-8")
-        found = text.count(item["old"])
+        old, new = item["old"], item["new"]
+        found = text.count(old)
+        if found == 0 and "\r\n" in text:  # a plugin checked out with CRLF line endings keeps them
+            old, new = (t.replace("\r\n", "\n").replace("\n", "\r\n") for t in (old, new))
+            found = text.count(old)
         if found != 1:
             raise ValueError(f"patch of {item['file']}: the old text is there {found} times, not once")
-        path.write_bytes(text.replace(item["old"], item["new"]).encode("utf-8"))
+        path.write_bytes(text.replace(old, new).encode("utf-8"))
 
 
 def freeze_plugin(source: Path = PLUGIN, patch: list[dict] | tuple = ()) -> tuple[str, str]:

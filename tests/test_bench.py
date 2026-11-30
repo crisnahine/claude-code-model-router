@@ -1240,7 +1240,7 @@ class RoundArms(unittest.TestCase):
         folder = self.dir / "source"
         for name, text in files.items():
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
-            (folder / name).write_text(text, encoding="utf-8")
+            (folder / name).write_bytes(text.encode("utf-8"))
         return folder
 
     def freeze(self, source, patch):
@@ -1271,6 +1271,19 @@ class RoundArms(unittest.TestCase):
         self.addCleanup(shutil.rmtree, Path(again).parent)
         self.assertNotEqual(chained, base)
         self.assertEqual((Path(again) / "config" / "models.json").read_text(), '{"effort": "medium"}')
+
+    def test_a_patch_spanning_lines_applies_to_a_file_with_crlf_line_endings_and_keeps_them(self):
+        source = self.source(**{"a.md": "x\n"})
+        (source / "a.md").write_bytes(b"model: haiku\r\nmodel: haiku\r\nend\r\n")
+        (source / "b.md").write_bytes(b"model: haiku\nmodel: haiku\n")
+        patch = [{"file": f, "old": "model: haiku\nmodel: haiku", "new": "model: sonnet\nmodel: sonnet"} for f in ("a.md", "b.md")]
+        patched, digest = self.freeze(source, patch)
+        self.addCleanup(shutil.rmtree, Path(patched).parent)
+        self.assertEqual((Path(patched) / "a.md").read_bytes(), b"model: sonnet\r\nmodel: sonnet\r\nend\r\n")
+        self.assertEqual((Path(patched) / "b.md").read_bytes(), b"model: sonnet\nmodel: sonnet\n")
+        self.assertEqual(digest, run.plugin_hash(Path(patched)))
+        with self.assertRaisesRegex(ValueError, "0 times"):
+            self.freeze(source, [{"file": "a.md", "old": "model: haiku\n\nmodel", "new": "x"}])
 
     def test_a_patch_that_matches_no_time_or_twice_raises_and_leaves_no_copy(self):
         source = self.source(**{"a.md": "model: haiku\nmodel: haiku\n"})

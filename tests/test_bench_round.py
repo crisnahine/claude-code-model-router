@@ -325,10 +325,12 @@ class Report(unittest.TestCase):
         self.assertIn("no rows for the control `missing`", err)
 
     def test_a_missing_file_is_an_error_not_a_crash(self):
-        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as caught:
-            bench_round.main(["/nonexistent/round.jsonl", "--control", "ctrl"])
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "nonexistent" / "round.jsonl"
+            with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as caught:
+                bench_round.main([str(missing), "--control", "ctrl"])
         self.assertEqual(caught.exception.code, 2)
-        self.assertIn("/nonexistent/round.jsonl", err.getvalue())
+        self.assertIn(repr(str(missing)), err.getvalue())  # the OSError text quotes the path with repr, as escaped on Windows
 
     def test_a_control_that_cost_nothing_is_reported_not_a_crash(self):
         code, out, _ = self.run_main(arm("ctrl", 10, 10, 0.0) + arm("cand", 10, 10, 1.0), "--control", "ctrl")
