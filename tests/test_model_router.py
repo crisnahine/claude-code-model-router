@@ -5093,8 +5093,10 @@ class SubagentChecks(Sandbox):
         self.assertTrue(self.moves_then_redirects("PowerShell", "@'\nA\n'@ | Set-Content /" + "abcd/" * 19000 + "a.md\n"))
 
     def test_a_run_of_scripts_under_other_users_homes_is_read_in_bounded_time(self):
-        self.moves_then_a_check_script("Bash", (("".join(f"sh ~nosuch{n}/check.sh; " for n in range(4000)), True),))
-        self.moves_then_a_check_script("PowerShell", (("".join(f"~nosuch{n}/check.ps1; " for n in range(4000)), True),))
+        # Windows reads `~name` as a folder beside the home, outside the project, so no script there is a check.
+        covered = os.name != "nt"
+        self.moves_then_a_check_script("Bash", (("".join(f"sh ~nosuch{n}/check.sh; " for n in range(4000)), covered),))
+        self.moves_then_a_check_script("PowerShell", (("".join(f"~nosuch{n}/check.ps1; " for n in range(4000)), covered),))
 
     def test_a_run_of_moves_to_other_users_homes_is_read_in_bounded_time(self):
         self.moves_then_a_check_script("Bash", (("".join(f"cd ~nosuch{n}; " for n in range(5000)) + "sh run_checks.sh", False),))
@@ -5155,24 +5157,25 @@ class SubagentChecks(Sandbox):
 
     def test_a_lookup_of_another_users_home_is_charged_to_the_budget(self):
         hook = {"cwd": str(self.project)}
-        # A few `~name` words are read as they always were: a script under the project is a check, one outside it is not.
-        self.assertTrue(gates._project_check(hook, "sh ~nosuchuser/run_checks.sh"))
+        in_project = os.name != "nt"
+        # A few `~name` words cost no answer: where the word stays in the project, a script under it is a check.
+        self.assertEqual(gates._project_check(hook, "sh ~nosuchuser/run_checks.sh"), in_project)
         self.assertFalse(gates._project_check(hook, "cd /; sh ~nosuchuser/run_checks.sh"))
-        self.assertTrue(gates._project_check(hook, "cd ~nosuchuser; sh run_checks.sh"))
-        self.assertTrue(gates._project_check(hook, "cd ~nosuch; cd ..; " * 20 + "sh run_checks.sh"))
+        self.assertEqual(gates._project_check(hook, "cd ~nosuchuser; sh run_checks.sh"), in_project)
+        self.assertEqual(gates._project_check(hook, "cd ~nosuch; cd ..; " * 20 + "sh run_checks.sh"), in_project)
         # Past the lookups the budget allows the folder is unknown: a script is no check and a named tool still is one.
         pairs = "cd ~nosuch; cd ..; "
-        self.assertTrue(gates._project_check(hook, pairs * 100 + "sh run_checks.sh"))
+        self.assertEqual(gates._project_check(hook, pairs * 100 + "sh run_checks.sh"), in_project)
         self.assertFalse(gates._project_check(hook, pairs * 250 + "sh run_checks.sh"))
         self.assertFalse(gates._project_check(hook, pairs * 250 + "sh ~nosuch/run_checks.sh"))
         self.assertTrue(gates._project_check(hook, pairs * 250 + "pytest"))
         # The last lookup the budget allows is made, and the next one is not.
         command, names, real = "cd ~nosuch; cd ..; sh run_checks.sh", [], gates._real
         with mock.patch.object(gates, "_real", lambda path: names.append(gates._names(path)) or real(path)):
-            self.assertTrue(gates._project_check(hook, command))
+            self.assertEqual(gates._project_check(hook, command), in_project)
         for budget, covered in ((sum(names) + gates._LOOKUP_COST, True), (sum(names) + gates._LOOKUP_COST - 1, False)):
             with mock.patch.object(gates, "_RESOLVE_BUDGET", budget):
-                self.assertEqual(gates._project_check(hook, command), covered, budget)
+                self.assertEqual(gates._project_check(hook, command), covered and in_project, budget)
 
     def test_a_far_wait_is_no_wait_but_a_far_asjob_still_starts_a_job(self):
         far = " " * 400
