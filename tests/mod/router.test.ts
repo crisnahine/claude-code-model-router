@@ -812,6 +812,30 @@ test("a routed subagent's turn end says what its last request carried, for the A
   assert.deepEqual(await sent(undefined), [plain])
 })
 
+test("a subagent's figures and the setup it ran at still reach the runtime when the plan windows can't be read", async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  await mod.spawn(spawnEvent({ tool_use_id: 'tu7' }), (x: object) => ({ ...x, agentId: 'a7' }))
+  const [opus] = payloads['mod-usage'].models
+  mod.engine.agents = [{ id: 'a7', type: 'general-purpose', usage: [opus], cost: { usd: 1 }, lastRequest: { at: 1, model: 'claude-opus-5-5', effort: 'high' } }]
+  mod.$.session.usage = async () => { throw new Error('no session figures') }
+  mod.calls.length = 0
+  await mod.complete(completeEvent({ agentId: 'a7', usage: TURN }))
+  assert.deepEqual(mod.calls.map(c => c.stdin), [{ session_id: 's1', agent_id: 'a7', subagent_type: 'general-purpose', models: [opus], cost: { usd: 1 },
+    tool_use_id: 'tu7', ran: { model: 'claude-opus-5-5', effort: 'high' } }])
+})
+
+test("a subagent's figures still reach the runtime when the usage read comes back with no plan windows", async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  await mod.spawn(spawnEvent({ tool_use_id: 'tu7' }), (x: object) => ({ ...x, agentId: 'a7' }))
+  const [opus] = payloads['mod-usage'].models
+  mod.engine.agents = [{ id: 'a7', type: 'general-purpose', usage: [opus], cost: { usd: 1 }, lastRequest: { at: 1, model: 'claude-opus-5-5', effort: 'high' } }]
+  mod.$.session.usage = (async () => ({})) as any
+  mod.calls.length = 0
+  await mod.complete(completeEvent({ agentId: 'a7', usage: TURN }))
+  assert.deepEqual(mod.calls.map(c => c.stdin), [{ session_id: 's1', agent_id: 'a7', subagent_type: 'general-purpose', models: [opus], cost: { usd: 1 },
+    tool_use_id: 'tu7', ran: { model: 'claude-opus-5-5', effort: 'high' } }])
+})
+
 test('plugin options reach the CLI env', async () => {
   const mod = load({}, { max_tier: 'sonnet', verify_gate: false, tiers: ['haiku', 'sonnet'], budget: 3 })
   await mod.sessionStart({ source: 'startup' })
@@ -1014,6 +1038,40 @@ test('/model-router off and on switch routing for this session and redraw the li
   assert.equal((await failing.command('on')).text, 'Routing is unchanged: the runtime did not answer.')
 })
 
+test('a clear after /model-router off redraws the status line for the session it starts, and no other end does', async () => {
+  const off = { stdout: JSON.stringify({ ok: true, line: 'off (this session)', text: 'off', routing: false, reply: 'off' }) }
+  const mod = load({ 'mod-status': [STATUS, off, STATUS], 'mod-check': { stdout: '' } })
+  await mod.sessionStart(START)
+  await idle()
+  await mod.command('off')
+  await mod.end({ reason: 'other', sessionId: 's1', resume: {} })
+  await idle()
+  assert.equal(mod.ui.lines.at(-1), 'off (this session)')
+  await mod.end({ reason: 'clear', sessionId: 's1', resume: {} })
+  await idle()
+  assert.equal(mod.ui.lines.at(-1), 'auto · mod · 0 calls')
+  assert.deepEqual(commands(mod).slice(-2), ['mod-end', 'mod-status'])
+})
+
+test('/model-router on over a saved off starts the delegation the session would have had, and one over a session already routing asks nothing more', async () => {
+  const on = { stdout: JSON.stringify({ ok: true, line: 'auto', text: 'auto', routing: true, reply: 'on' }) }
+  const savedOff = { stdout: JSON.stringify({ ok: true, line: 'off (setting)', text: 'off', routing: false }) }
+  const replies: Record<string, Reply | Reply[]> = { 'mod-start': RAN, 'mod-status': [savedOff, on], 'mod-check': { stdout: '' } }
+  const saved = load(replies, { routing_mode: 'off' })
+  await saved.sessionStart(START)
+  await idle()
+  assert.deepEqual(contexts(await runWork(saved, 4)), Array(4).fill(undefined)) // saved off: no delegate key came
+  replies['mod-start'] = asDelegate({ after: 2 * UNIT, note: NOTE })['mod-start']!
+  await saved.command('on')
+  assert.deepEqual(contexts(await runWork(saved, 2)), [undefined, [NOTE]])
+  const routing = load({ ...asDelegate({ after: 2 * UNIT, note: NOTE }), 'mod-status': on, 'mod-check': { stdout: '' } })
+  await routing.sessionStart(START)
+  await idle()
+  const asked = routing.calls.filter(c => c.command === 'mod-start').length
+  await routing.command('on')
+  assert.equal(routing.calls.filter(c => c.command === 'mod-start').length, asked)
+})
+
 test('a session switched off leaves a call whose round trip fails as named, and a clear forgets the switch', async () => {
   const off = { stdout: JSON.stringify({ ok: true, line: 'off (this session)', text: 'off', routing: false, reply: 'off' }) }
   const mod = load({ 'mod-status': off, 'mod-check': { stdout: '' }, 'mod-spawn': { exitCode: 1, stdout: '' } }, { max_tier: 'sonnet' })
@@ -1193,6 +1251,83 @@ test('a switch that fails says so and stops, and one Claude Code did not take sa
   assert.deepEqual(planted.ui.toasts, ['This session stays on its model: Claude Code did not switch it.'])
 })
 
+test('a session on an older model of the picked family is switched only when /model changes the model it is on', async () => {
+  for (const [after, ran, toasts] of [
+    ['claude-opus-5-5', [{ command: 'model', args: 'opus' }, { command: 'effort', args: 'xhigh' }], ['This session is now on Opus at xhigh.']],
+    ['claude-opus-4-1', [{ command: 'model', args: 'opus' }], ['This session stays on claude-opus-4-1: Claude Code did not switch it.']],
+  ] as const) {
+    const mod = load({ 'mod-status': STATUS, 'mod-check': CHECK })
+    const answers = ['Opus (Recommended)', 'xhigh']
+    mod.ui.answer = async () => answers.shift()!
+    mod.ui.model = 'claude-opus-4-1'
+    mod.ui.switches = { opus: after }
+    await mod.sessionStart(START)
+    await idle()
+    assert.deepEqual([mod.ui.ran, mod.ui.toasts], [ran, toasts], after)
+  }
+})
+
+const NO_EFFORT = "Model Router could not read this session's model, so it did not set the effort. Check /model and /effort."
+const NO_CONFIRM = "Model Router could not read this session's model, so it could not confirm the change. Check /model and /effort."
+
+// A session check whose model reads (the check's own, the pick's, then one after each command) fail when `failing` says so.
+async function pickWithFailedReads(failing: number[], answers: string[], reply: object = QUESTION) {
+  const mod = load({ 'mod-status': STATUS, 'mod-check': { stdout: JSON.stringify({ ok: true, ...reply }) } })
+  mod.ui.answer = async () => answers.shift()!
+  const read = mod.$.session.model
+  let reads = 0
+  mod.$.session.model = async () => {
+    if (failing.includes(++reads)) throw new Error('no model here')
+    return read()
+  }
+  await mod.sessionStart(START)
+  await idle()
+  return mod
+}
+
+test('a model read that fails before the switch still runs /model, and the effort is not set after a switch that cannot be confirmed', async () => {
+  const mod = await pickWithFailedReads([2], ['Opus (Recommended)', 'xhigh'])
+  assert.deepEqual(mod.ui.ran, [{ command: 'model', args: 'opus' }])
+  assert.deepEqual(mod.ui.toasts, [NO_EFFORT])
+})
+
+test('a model read that fails after /model leaves the effort unset and says so once', async () => {
+  const mod = await pickWithFailedReads([3], ['Opus (Recommended)', 'xhigh'])
+  assert.deepEqual(mod.ui.ran, [{ command: 'model', args: 'opus' }])
+  assert.deepEqual(mod.ui.toasts, [NO_EFFORT])
+})
+
+test('a model read that fails after the last command leaves one line saying the change could not be confirmed', async () => {
+  const both = await pickWithFailedReads([4], ['Opus (Recommended)', 'xhigh'])
+  assert.deepEqual(both.ui.ran, [{ command: 'model', args: 'opus' }, { command: 'effort', args: 'xhigh' }])
+  assert.deepEqual(both.ui.toasts, [NO_CONFIRM])
+  const only = { question: 'Which model?', header: 'Model Router', options: [{ label: 'Opus', family: 'opus', model: 'opus', done: 'This session is now on Opus.' }] }
+  const model = await pickWithFailedReads([3], ['Opus'], only)
+  assert.deepEqual(model.ui.ran, [{ command: 'model', args: 'opus' }])
+  assert.deepEqual(model.ui.toasts, [NO_CONFIRM])
+})
+
+test('a pick with no model command is not held back by a failed read: /effort runs, and a failed read after it says it could not confirm', async () => {
+  const answers = () => ['Sonnet (at xhigh effort or higher)', 'xhigh (Recommended)']
+  const before = await pickWithFailedReads([2], answers())
+  assert.deepEqual(before.ui.ran, [{ command: 'effort', args: 'xhigh' }])
+  assert.deepEqual(before.ui.toasts, ['This session is now on Sonnet at xhigh.'])
+  const after = await pickWithFailedReads([3], answers())
+  assert.deepEqual(after.ui.ran, [{ command: 'effort', args: 'xhigh' }])
+  assert.deepEqual(after.ui.toasts, [NO_CONFIRM])
+})
+
+test('a session already on the exact model picked still gets the effort, and no toast says the switch was refused', async () => {
+  const sonnet = { question: 'Which model?', header: 'Model Router', options: [{ label: 'Sonnet', family: 'sonnet', model: 'claude-sonnet-5-5',
+    effort: 'xhigh', done: 'This session is now on Sonnet at xhigh.' }] }
+  const mod = load({ 'mod-status': STATUS, 'mod-check': { stdout: JSON.stringify({ ok: true, ...sonnet }) } })
+  mod.ui.answer = async () => 'Sonnet'
+  await mod.sessionStart(START)
+  await idle()
+  assert.deepEqual(mod.ui.ran, [{ command: 'model', args: 'claude-sonnet-5-5' }, { command: 'effort', args: 'xhigh' }])
+  assert.deepEqual(mod.ui.toasts, ['This session is now on Sonnet at xhigh.'])
+})
+
 test('a first turn that starts before the question is on screen keeps it away for the session', async () => {
   const mod = load({ 'mod-status': STATUS, 'mod-check': CHECK })
   await mod.sessionStart(START)
@@ -1299,7 +1434,6 @@ async function delegating(delegate: unknown, options: PluginOptions = {}) {
 }
 
 const CALL = { tool: 'Read' }
-// What the work hook returned for each of `times` calls in a row.
 async function runWork(mod: ReturnType<typeof load>, times: number, extra: object = {}, tool = 'Read') {
   const out: any[] = []
   for (let i = 0; i < times; i++) out.push(await mod.work({ tool, ...extra }))
@@ -1917,6 +2051,386 @@ test('a failed Agent call changes nothing before the refusal, from a subagent or
   assert.deepEqual(contexts(await runWork(bare, 2)), [undefined, [NOTE]]) // no refusal text: the reminder goes on
 })
 
+// A spawn's `next` that starts agent a1, raised by the plugin `plugin`.
+const startedBy = (plugin: string) => Object.assign((x: object) => ({ ...x, agentId: 'a1' }), { origin: { plugin, tier: 'user' } })
+
+test("an agent another mod starts leaves the total and the refusals as they were, and the conversation's own agent resets them", async () => {
+  for (const extra of [{}, { isTeammate: true }, { workflow: { runId: 'w1' } }, { resume: { agentId: 'a9' } }]) {
+    const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+    await runWork(mod, 2)
+    assert.deepEqual(await mod.work(CALL), { deny: DENY })
+    await mod.spawn(spawnEvent(extra), startedBy('lab'))
+    assert.deepEqual(await mod.work(CALL), { deny: DENY }, JSON.stringify(extra))
+    await mod.spawn(spawnEvent(extra), startedBy('engine'))
+    assert.deepEqual(await mod.work(CALL), PLAIN, JSON.stringify(extra))
+  }
+})
+
+test('a spawn that a lower hook or the engine refuses, or that fails, leaves the refusal standing', async () => {
+  const refused = () => ({ deny: 'no more agents' })
+  const failed = () => { throw new Error('the engine failed') }
+  const paths: [string, object, string][] = [['a routed call', {}, 'toolu_1'], ['a call the fallback routed', {}, '../x'], ['a resumed run', { resume: { agentId: 'a9' } }, 'toolu_1']]
+  for (const [name, extra, id] of paths) {
+    for (const next of [refused, failed]) {
+      const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+      await runWork(mod, 2)
+      await mod.toolCall(agentCall(id))
+      await Promise.resolve(mod.spawn(spawnEvent({ ...extra, tool_use_id: id }), next)).catch(() => {})
+      assert.deepEqual(await mod.work(CALL), { deny: DENY }, `${name}, ${next.name}`)
+    }
+  }
+})
+
+// A routed spawn that stays in flight until `finish` is called, and what it came back with.
+function slowSpawn(mod: ReturnType<typeof load>, result: (x: any) => object | never, extra: object = {}) {
+  let finish!: () => void
+  const gate = new Promise<void>(resolve => { finish = resolve })
+  const done = Promise.resolve(mod.spawn(spawnEvent(extra), async (x: any) => { await gate; return result(x) })).catch(() => undefined)
+  return { finish, done }
+}
+
+test('strict: a work call sent with an Agent call runs while a routed spawn is in flight, and the count follows how the spawn ends', async () => {
+  const outcomes: [string, (x: any) => object, object, number][] = [
+    ['it starts', x => ({ ...x, agentId: 'a1' }), PLAIN, 0],
+    ['it is refused', () => ({ deny: 'no more agents' }), { deny: DENY }, 1],
+    ['it fails', () => { throw new Error('the engine failed') }, { deny: DENY }, 1],
+  ]
+  for (const [name, result, after, kept] of outcomes) {
+    const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+    await runWork(mod, 2)
+    assert.deepEqual(await mod.work(CALL), { deny: DENY }, name)
+    const { finish, done } = slowSpawn(mod, result)
+    await idle()
+    assert.deepEqual(await mod.work(CALL), PLAIN, name)
+    finish()
+    await done
+    assert.deepEqual(await mod.work(CALL), after, name)
+    if (!kept) assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]], name)
+  }
+})
+
+// An Agent call that stays under way until `finish` is called; its spawn has not begun.
+function slowAgentCall(mod: ReturnType<typeof load>, result: () => object | never, extra: object = {}, next: object = {}) {
+  let finish!: () => void
+  const gate = new Promise<void>(resolve => { finish = resolve })
+  const done = Promise.resolve(mod.hooks['tool.call']!(mod.$, { ...agentCall('toolu_9'), ...extra }, Object.assign(async () => { await gate; return result() }, next)))
+    .catch(() => undefined)
+  return { finish, done }
+}
+
+test('strict: a work call checked after the Agent call began and before its spawn did runs, and the count follows how the Agent call ends', async () => {
+  const outcomes: [string, () => object][] = [
+    ['it runs', () => PLAIN],
+    ['it is refused', () => ({ deny: 'no more agents' })],
+    ['it errors', () => ({ isError: true, result: {}, text: 'blocked' })],
+    ['it throws', () => { throw new Error('the engine failed') }],
+  ]
+  for (const [name, result] of outcomes) {
+    const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+    await runWork(mod, 2)
+    assert.deepEqual(await mod.work(CALL), { deny: DENY }, name)
+    const { finish, done } = slowAgentCall(mod, result)
+    await idle()
+    assert.deepEqual(await mod.work(CALL), PLAIN, name)
+    finish()
+    await done
+    // A refused or failed call ends the refusal for the turn; one that ran and started nothing leaves it standing.
+    assert.deepEqual(await mod.work(CALL), name === 'it runs' || name === 'it throws' ? { deny: DENY } : PLAIN, name)
+  }
+})
+
+test('strict: an Agent call that never settles holds nothing once its spawn has begun and ended', async () => {
+  const ends: [string, (x: any) => object | never][] = [['it is refused', () => ({ deny: 'no more agents' })],
+    ['it fails', () => { throw new Error('the engine failed') }], ['it starts', x => ({ ...x, agentId: 'a1' })]]
+  for (const [name, result] of ends) {
+    const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+    await runWork(mod, 2)
+    slowAgentCall(mod, () => PLAIN) // never finished
+    await idle()
+    assert.equal((await mod.work(CALL)).deny, undefined, name) // a call that runs adds to the total, so it may carry the reminder
+    const { finish, done } = slowSpawn(mod, result, { tool_use_id: 'toolu_9' })
+    await idle()
+    assert.equal((await mod.work(CALL)).deny, undefined, `${name}, while the spawn is under way`)
+    finish()
+    await done
+    if (name === 'it starts') await runWork(mod, 2)
+    assert.deepEqual(await mod.work(CALL), { deny: DENY }, name)
+  }
+})
+
+test('strict: two Agent calls of one message each release their hold once, as their spawns begin or they settle', async () => {
+  const refused = () => ({ deny: 'no more agents' })
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(mod, 2)
+  const first = slowAgentCall(mod, () => PLAIN, { tool_use_id: 'toolu_a' })
+  const second = slowAgentCall(mod, () => PLAIN, { tool_use_id: 'toolu_b' })
+  await idle()
+  await mod.spawn(spawnEvent({ tool_use_id: 'toolu_a' }), refused)
+  assert.deepEqual(await mod.work(CALL), PLAIN) // the second call still holds
+  await mod.spawn(spawnEvent({ tool_use_id: 'toolu_b' }), refused)
+  assert.deepEqual(await mod.work(CALL), { deny: DENY })
+  // Settling after the spawn released the hold releases nothing more, so the count never goes below 0.
+  first.finish()
+  second.finish()
+  await Promise.all([first.done, second.done])
+  assert.deepEqual(await mod.work(CALL), { deny: DENY })
+  const other = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(other, 2)
+  const one = slowAgentCall(other, () => PLAIN, { tool_use_id: 'toolu_a' })
+  const two = slowAgentCall(other, () => { throw new Error('the engine failed') }, { tool_use_id: 'toolu_b' })
+  await idle()
+  one.finish()
+  await one.done
+  assert.deepEqual(await other.work(CALL), PLAIN) // the other call still holds
+  two.finish()
+  await two.done
+  assert.deepEqual(await other.work(CALL), { deny: DENY })
+})
+
+test("strict: a spawn releases the hold of its own Agent call and no other", async () => {
+  const refused = () => ({ deny: 'no more agents' })
+  // The other call of the message settles with a throw, and the one that spawned never settles.
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(mod, 2)
+  const a = slowAgentCall(mod, () => { throw new Error('the engine failed') }, { tool_use_id: 'toolu_a' })
+  slowAgentCall(mod, () => PLAIN, { tool_use_id: 'toolu_b' }) // never finished
+  await idle()
+  await mod.spawn(spawnEvent({ tool_use_id: 'toolu_b' }), refused)
+  assert.equal((await mod.work(CALL)).deny, undefined) // toolu_a still holds
+  a.finish()
+  await a.done
+  assert.deepEqual(await mod.work(CALL), { deny: DENY })
+})
+
+test('strict: a workflow agent\'s spawn, or one with an id no call holds, releases no hold', async () => {
+  const refused = () => ({ deny: 'no more agents' })
+  const gap = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(gap, 2)
+  const held = slowAgentCall(gap, () => PLAIN, { tool_use_id: 'toolu_a' })
+  await idle()
+  const failing = () => { throw new Error('the engine failed') }
+  await Promise.resolve(gap.spawn(spawnEvent({ tool_use_id: 'wf_1', workflow: { runId: 'w1' } }), failing)).catch(() => {})
+  await Promise.resolve(gap.spawn(spawnEvent({ tool_use_id: 'toolu_zzz' }), refused)).catch(() => {})
+  assert.equal((await gap.work(CALL)).deny, undefined)
+  held.finish()
+  await held.done
+  assert.deepEqual(await gap.work(CALL), { deny: DENY })
+})
+
+test('strict: a workflow run\'s spawn with an empty id never releases the oldest hold', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(mod, 2)
+  const held = slowAgentCall(mod, () => PLAIN, { tool_use_id: 'toolu_a' })
+  await idle()
+  const failing = () => { throw new Error('the engine failed') }
+  await Promise.resolve(mod.spawn(spawnEvent({ tool_use_id: '', workflow: { runId: 'w1' } }), failing)).catch(() => {})
+  assert.equal((await mod.work(CALL)).deny, undefined)
+  held.finish()
+  await held.done
+  assert.deepEqual(await mod.work(CALL), { deny: DENY })
+})
+
+test('strict: the spawn hook\'s fallback releases no hold of a spawn with no id, so two holds lose one', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(mod, 2)
+  slowAgentCall(mod, () => PLAIN, { tool_use_id: 'toolu_a' }) // never finished
+  const second = slowAgentCall(mod, () => PLAIN, { tool_use_id: 'toolu_b' })
+  await idle()
+  const failing = () => { throw new Error('the engine failed') }
+  const bare = spawnEvent({ tool_use_id: '' })
+  await Promise.resolve(mod.spawn(bare, failing)).catch(() => {})
+  await mod.catches['agent.spawn']!(mod.$, bare, () => ({ deny: 'no more agents' }))
+  assert.equal((await mod.work(CALL)).deny, undefined) // toolu_b has not spawned or settled
+  second.finish()
+  await second.done
+  assert.deepEqual(await mod.work(CALL), { deny: DENY })
+  // A spawn that carries an id still releases that call's hold there.
+  const named = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(named, 2)
+  slowAgentCall(named, () => PLAIN, { tool_use_id: 'toolu_a' }) // never finished
+  await idle()
+  await named.catches['agent.spawn']!(named.$, spawnEvent({ tool_use_id: 'toolu_a' }), () => ({ deny: 'no more agents' }))
+  assert.deepEqual(await named.work(CALL), { deny: DENY })
+})
+
+test('strict: a fork that carries the id of a held call releases that hold, and raises nothing itself', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(mod, 2)
+  slowAgentCall(mod, () => PLAIN, { tool_use_id: 'toolu_a' }) // never finished
+  await idle()
+  assert.equal((await mod.work(CALL)).deny, undefined)
+  const { finish, done } = slowSpawn(mod, x => ({ ...x, agentId: 'a1' }), { fork: true, tool_use_id: 'toolu_a' })
+  await idle()
+  assert.deepEqual(await mod.work(CALL), { deny: DENY }) // the hold is gone and the fork is no start under way
+  finish()
+  await done
+  assert.deepEqual(await mod.work(CALL), { deny: DENY }) // a fork resets nothing
+})
+
+test('strict: a spawn with no id releases the oldest hold, and a call with no id is released by one or by settling', async () => {
+  const refused = () => ({ deny: 'no more agents' })
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(mod, 2)
+  const bare = { tool: 'Agent', prompt: 'p' }
+  const call = (e: object) => mod.hooks['tool.call']!(mod.$, e, () => new Promise(() => {})) // never settles
+  void call(bare)
+  void call(agentCall('toolu_b'))
+  await idle()
+  await mod.spawn(spawnEvent({ tool_use_id: '' }), refused)
+  assert.equal((await mod.work(CALL)).deny, undefined) // the call with an id still holds
+  await mod.spawn(spawnEvent({ tool_use_id: '' }), refused)
+  assert.deepEqual(await mod.work(CALL), { deny: DENY })
+  const settling = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(settling, 2)
+  const { finish, done } = slowAgentCall(settling, () => PLAIN, { tool_use_id: undefined })
+  await idle()
+  assert.equal((await settling.work(CALL)).deny, undefined)
+  finish()
+  await done
+  assert.deepEqual(await settling.work(CALL), { deny: DENY })
+})
+
+test('strict: a work call is refused before the Agent call of the same message begins, and an Agent call that is no delegation holds nothing', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(mod, 2)
+  assert.deepEqual(await mod.work(CALL), { deny: DENY })
+  const none: [string, object, object][] = [['a subagent\'s', { agentId: 'a1' }, {}], ['a page read', { subagent_type: 'web-fetch' }, {}],
+    ['a fork', { subagent_type: 'fork' }, {}], ['another mod\'s', {}, { origin: { plugin: 'lab', tier: 'user' } }]]
+  for (const [name, extra, next] of none) {
+    const { finish, done } = slowAgentCall(mod, () => PLAIN, extra, next)
+    await idle()
+    assert.deepEqual(await mod.work(CALL), { deny: DENY }, name)
+    finish()
+    await done
+  }
+})
+
+test('strict: a spawn that comes back with no result starts nothing, and the refusal stands', async () => {
+  for (const extra of [{ fork: false, resume: { agentId: 'a9' } }, {}]) {
+    const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+    await runWork(mod, 2)
+    assert.deepEqual(await mod.work(CALL), { deny: DENY })
+    assert.equal(await mod.catches['agent.spawn']!(mod.$, spawnEvent(extra), () => undefined), undefined)
+    assert.deepEqual(await mod.work(CALL), { deny: DENY }, JSON.stringify(extra))
+  }
+  const resumed = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(resumed, 2)
+  assert.equal(await resumed.spawn(spawnEvent({ resume: { agentId: 'a9' } }), () => undefined), undefined)
+  assert.deepEqual(await resumed.work(CALL), { deny: DENY })
+})
+
+test('strict: the fallback of the spawn hook and of the Agent call hook hold the count while their own call runs, and let it go when it ends', async () => {
+  const failed = () => { throw new Error('the engine failed') }
+  // A call that ends with no agent started, so the refusal stands after it.
+  for (const [name, event, ends] of [['agent.spawn', spawnEvent(), [() => ({ deny: 'no more agents' }), failed]], ['tool.call', agentCall('toolu_9'), [() => PLAIN, failed]]] as const) {
+    for (const result of ends) {
+      const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+      await runWork(mod, 2)
+      let finish!: () => void
+      const gate = new Promise<void>(resolve => { finish = resolve })
+      const done = Promise.resolve(mod.catches[name]!(mod.$, event, async () => { await gate; return result() })).catch(() => undefined)
+      await idle()
+      assert.deepEqual(await mod.work(CALL), PLAIN, name)
+      finish()
+      await done
+      assert.deepEqual(await mod.work(CALL), { deny: DENY }, name)
+    }
+  }
+})
+
+test('strict: a work call waiting to learn if an agent can start runs when a routed spawn begins meanwhile, and still runs while it is in flight', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(mod, 2)
+  const release = held(mod)
+  const waiting = mod.work(CALL)
+  await idle()
+  const { finish, done } = slowSpawn(mod, x => ({ ...x, agentId: 'a1' }))
+  await idle()
+  release()
+  assert.deepEqual(await waiting, PLAIN)
+  finish()
+  await done
+})
+
+test('strict: a spawn answering an empty deny is a refusal like any other deny, and starts nothing', async () => {
+  for (const extra of [{}, { resume: { agentId: 'a9' } }]) {
+    const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+    await runWork(mod, 2)
+    await mod.spawn(spawnEvent(extra), (x: object) => ({ ...x, deny: '' }))
+    assert.deepEqual(await mod.work(CALL), { deny: DENY }, JSON.stringify(extra))
+  }
+})
+
+test("the spawn hook's fallback resets the total when it starts the agent, and leaves it when the spawn is refused", async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(mod, 2)
+  const e = spawnEvent()
+  await mod.catches['agent.spawn']!(mod.$, e, () => ({ deny: 'no more agents' }))
+  assert.deepEqual(await mod.work(CALL), { deny: DENY })
+  await mod.catches['agent.spawn']!(mod.$, spawnEvent({ fork: true }), (x: object) => ({ ...x, agentId: 'a2' }))
+  assert.deepEqual(await mod.work(CALL), { deny: DENY })
+  await mod.catches['agent.spawn']!(mod.$, e, (x: object) => ({ ...x, agentId: 'a1' }))
+  assert.deepEqual(await mod.work(CALL), PLAIN)
+})
+
+test('an Agent call whose spawn is refused ends the refusals and tells Claude, though the spawn hook ran inside it', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+  await runWork(mod, 2)
+  assert.deepEqual(await mod.work(CALL), { deny: DENY })
+  const refused = { deny: 'no more agents' }
+  const inside = async () => { await mod.spawn(spawnEvent(), () => refused); return refused }
+  assert.deepEqual(await mod.hooks['tool.call']!(mod.$, agentCall('toolu_9'), inside), { deny: `no more agents\n${LIFTED}` })
+  assert.deepEqual(await runWork(mod, 3), Array(3).fill(PLAIN))
+  await idle()
+  assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', 'deny', 'lifted'])
+})
+
+test('strict: a new main turn while the call that ended the refusals is still running leaves its result bare, for a work call and for a failed Agent call', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+  await runWork(mod, 2)
+  await refuseRequests(mod, ROUNDS)
+  await request(mod)
+  let finish!: () => void
+  const slow = new Promise<void>(resolve => { finish = resolve })
+  const running = mod.work(CALL, async () => { await slow; return PLAIN })
+  await idle()
+  await mod.start(mainTurn)
+  finish()
+  assert.deepEqual(await running, PLAIN)
+  const again = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+  await runWork(again, 2)
+  const refused = { deny: 'no agents here' }
+  const inside = async () => { await again.start(mainTurn); return refused }
+  assert.deepEqual(await again.hooks['tool.call']!(again.$, agentCall('toolu_9'), inside), refused)
+  assert.deepEqual(contexts(await runWork(again, 2)), [undefined, [NOTE]])
+  await idle()
+  assert.deepEqual(hints(again).map(h => h.kind), ['reminder', 'reminder'])
+})
+
+test('strict: an Agent call that fails while the text is owed carries it, and writes no second row', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+  await runWork(mod, 2)
+  await refuseRequests(mod, ROUNDS)
+  await request(mod)
+  assert.equal(await mod.work(CALL, () => undefined), undefined)
+  assert.deepEqual(await failedAgent(mod, { deny: 'no agents here' }), { deny: `no agents here\n${LIFTED}` })
+  assert.deepEqual(await mod.work(CALL), PLAIN)
+  await idle()
+  assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', ...Array(ROUNDS).fill('deny'), 'lifted'])
+})
+
+test("strict: a subagent's failed Agent call and another mod's leave the text owed, and the next own call carries it", async () => {
+  const bad = { isError: true, result: {}, text: 'blocked' }
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+  await runWork(mod, 2)
+  await refuseRequests(mod, ROUNDS)
+  await request(mod)
+  assert.equal(await mod.work(CALL, () => undefined), undefined)
+  assert.deepEqual(await failedAgent(mod, bad, { agentId: 'a1' }), bad)
+  assert.deepEqual(await failedAgent(mod, bad, {}, { origin: { plugin: 'lab', tier: 'user' } }), bad)
+  assert.deepEqual(await mod.work(CALL), { ...PLAIN, context: [LIFTED] })
+})
+
 test('with routing off for the session, or in the options, there is no reminder and no refusal', async () => {
   const off = { stdout: JSON.stringify({ ok: true, line: 'off', text: 'off', routing: false }) }
   const switched = load({ ...asDelegate({ after: 2 * UNIT, note: NOTE, deny: DENY }), 'mod-status': off, 'mod-check': { stdout: '' } })
@@ -1974,4 +2488,100 @@ test('a work hook that throws passes the call on once', async () => {
   const result = await Promise.resolve(mod.hooks['tool.call#2']!(mod.$, e, () => { throw new Error('boom') })).catch(() => mod.catches['tool.call#2']!(mod.$, e, next))
   assert.equal(result, e)
   assert.equal(runs, 1)
+})
+
+test("a subagent's request leaves the main loop's effort as the session effort a spawn sends", async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  await mod.step(stepEvent({ effort: 'high' }))
+  await mod.step(stepEvent({ turnId: 'ta1', agentId: 'a1', effort: 'low' }))
+  await mod.spawn(spawnEvent())
+  assert.equal(mod.calls.find(c => c.command === 'mod-spawn')!.stdin.session_effort, 'high')
+})
+
+test('a spawn that ends leaves the efforts of the others of its brief that are still starting', async () => {
+  const LEFT = { stdout: JSON.stringify({ model: 'sonnet', reason: 'the call named its own effort' }) }
+  const mod = load({ 'mod-spawn': [PICK, LEFT] })
+  let releaseA!: () => void
+  let releaseB!: () => void
+  const gateA = new Promise<void>(resolve => { releaseA = resolve })
+  const gateB = new Promise<void>(resolve => { releaseB = resolve })
+  const a = mod.spawn(spawnEvent({ tool_use_id: 'tuA' }), async () => { await gateA; return { agentId: 'a1' } })
+  await idle()
+  const b = mod.spawn(spawnEvent({ tool_use_id: 'tuB' }), async () => { await gateB; return { agentId: 'a2' } })
+  await idle()
+  releaseA()
+  await a
+  await mod.start({ turnId: 'ta3', agentId: 'a3', text: spawnEvent().prompt })
+  assert.equal((await mod.step(stepEvent({ turnId: 'ta3', agentId: 'a3', effort: 'max' }))).effort, 'max')
+  releaseB()
+  await b
+})
+
+test("a workflow agent's raise and a subagent's pick of one brief in flight together are never given to an agent that starts", async () => {
+  const HIGH = { stdout: JSON.stringify({ model: 'sonnet', effort: 'high', reason: 'standard subtask' }) }
+  const mod = load({ 'mod-spawn': HIGH })
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const held = async () => { await gate; return { agentId: 'a1' } }
+  const flows = [mod.spawn(spawnEvent({ tool_use_id: 'tuA', workflow: { runId: 'w1' } }), held), mod.spawn(spawnEvent({ tool_use_id: 'tuB' }), held)]
+  await idle()
+  await mod.start({ turnId: 'ta3', agentId: 'a3', text: spawnEvent().prompt })
+  assert.equal((await mod.step(stepEvent({ turnId: 'ta3', agentId: 'a3', effort: 'low' }))).effort, 'low')
+  release()
+  await Promise.all(flows)
+})
+
+test('only the newest 500 agents of each kind keep what the mod set for them', async () => {
+  for (const [spawns, oldest] of [[500, 'low'], [501, 'high']] as const) {
+    const mod = load({ 'mod-spawn': PICK })
+    for (let i = 0; i < spawns; i++) await mod.spawn(spawnEvent({ tool_use_id: `tu${i}` }), (x: object) => ({ ...x, agentId: `a${i}` }))
+    assert.equal((await mod.step(stepEvent({ turnId: 'ta', agentId: 'a0', effort: 'high' }))).effort, oldest, String(spawns))
+    assert.equal((await mod.step(stepEvent({ turnId: 'ta', agentId: `a${spawns - 1}`, effort: 'high' }))).effort, 'low', String(spawns))
+  }
+})
+
+test('a refresh asked for while one runs runs once more, with what arrived meanwhile', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': STATUS, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
+  await mod.sessionStart(START)
+  await idle()
+  const run = mod.$.process.run
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  mod.$.process.run = async (argv: readonly string[], init: any) => { if (argv[2] === 'mod-status') await gate; return run(argv, init) }
+  await mod.spawn(spawnEvent())
+  await idle()
+  await mod.step(stepEvent({ effort: 'xhigh' }))
+  await mod.complete(completeEvent({ usage: TURN }))
+  release()
+  await idle()
+  const status = mod.calls.filter(c => c.command === 'mod-status').map(c => c.stdin)
+  assert.deepEqual(status, [{ session_id: 's1' }, { session_id: 's1' }, { session_id: 's1', setup: { model: 'claude-sonnet-5-5', effort: 'xhigh' } }])
+})
+
+test('the setup the last request carried goes with every status ask, and a clear forgets it', async () => {
+  const mod = load({ 'mod-status': STATUS, 'mod-check': { stdout: '' } })
+  await mod.sessionStart(START)
+  await idle()
+  await mod.step(stepEvent({ effort: 'xhigh' }))
+  await mod.complete(completeEvent({ usage: TURN }))
+  await idle()
+  await mod.command('')
+  await mod.command('off')
+  const setup = { model: 'claude-sonnet-5-5', effort: 'xhigh' }
+  assert.deepEqual(mod.calls.filter(c => c.command === 'mod-status').slice(-2).map(c => c.stdin),
+    [{ session_id: 's1', setup }, { session_id: 's1', routing: 'off', setup }])
+  await mod.end({ reason: 'clear', sessionId: 's1', resume: {} })
+  await idle()
+  assert.deepEqual(mod.calls.filter(c => c.command === 'mod-status').at(-1)!.stdin, { session_id: 's1' })
+})
+
+test('a session whose info cannot be read still starts as a main session, and a subagent whose figures cannot be listed still reports its turn', async () => {
+  const mod = load()
+  mod.$.session.info = async () => { throw new Error('no info') }
+  mod.$.agent.list = async () => { throw new Error('no list') }
+  await mod.sessionStart({ source: 'startup' })
+  await mod.complete(completeEvent({ agentId: 'a1', usage: TURN }))
+  assert.equal(mod.calls[0]!.stdin.agent_type, undefined)
+  assert.deepEqual(mod.calls.map(c => c.command), ['mod-start', 'mod-usage'])
+  assert.deepEqual(mod.calls[1]!.stdin, { session_id: 's1', agent_id: 'a1', usage: TURN })
 })
