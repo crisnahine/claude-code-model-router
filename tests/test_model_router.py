@@ -9,7 +9,6 @@ import importlib.util
 import json
 import ntpath
 import os
-import random
 import re
 import shutil
 import stat
@@ -5009,27 +5008,112 @@ class SubagentChecks(Sandbox):
         self.assertLess(time.monotonic() - started, 5)
         self.assertIn("docs/PAGE.md", self.told or "")
 
-    def moves_then_a_check_script(self, tool: str, cases: tuple) -> None:
+    def moves_then_a_check_script(self, tool: str, cases: tuple, before=None) -> None:
+        """Each case is (command, covered): whether a check counted, or None to time it only."""
         for n, (command, covered) in enumerate(cases):
             store.drop_entry("edits", "s1")
             self.changed({"docs/PAGE.md": self.DURING})
+            if before:
+                before()
             started = time.monotonic()
             stopped = hooks.stop(self.agent_stops(f"c{n}", self.WRITER, (tool, "python3 tools/codegen.py"), (tool, command)))
             self.assertLess(time.monotonic() - started, 5, command[:30])
-            self.assertEqual(stopped is None, covered, command[:30])
+            if covered is not None:
+                self.assertEqual(stopped is None, covered, command[:30])
 
-    def test_a_long_run_of_moves_before_a_check_script_is_read_in_linear_time(self):
-        # A script inside the project is a check, and one the moves left outside it is the agent's own.
+    def test_a_long_run_of_moves_before_a_check_script_is_read_in_bounded_time(self):
+        # Past the work budget a relative script is no check, and a script read before it still is one.
         self.moves_then_a_check_script("Bash", (
-            ("cd x; " * 16600 + "sh run_checks.sh", True), ("pushd x;" * 12400 + "sh run_checks.sh", True),
-            ("cd x && " * 12400 + "sh run_checks.sh", True), ("cd x; " * 8000 + "cd ..; " * 7000 + "sh run_checks.sh", True),
+            ("cd x; " * 16600 + "sh run_checks.sh", False), ("pushd x;" * 12400 + "sh run_checks.sh", False),
+            ("cd x && " * 12400 + "sh run_checks.sh", False), ("cd x; " * 8000 + "cd ..; " * 7000 + "sh run_checks.sh", False),
             ("cd /; " + "cd x; " * 16600 + "sh run_checks.sh", False), ("cd x; sh run_checks.sh; " * 4000 + "sh run_checks.sh", True)))
 
-    def test_a_long_run_of_powershell_moves_before_a_check_script_is_read_in_linear_time(self):
+    def test_a_long_run_of_powershell_moves_before_a_check_script_is_read_in_bounded_time(self):
         self.moves_then_a_check_script("PowerShell", (
-            ("Set-Location x; " * 6200 + "./run_checks.ps1", True), ("sl x; " * 14200 + "./run_checks.ps1", True),
-            ("Push-Location x; " * 5800 + "./run_checks.ps1", True), ("Set-Location x; " * 3000 + "Set-Location ..; " * 3000 + "./run_checks.ps1", True),
-            ("Set-Location /; " + "Set-Location x; " * 6200 + "./run_checks.ps1", False)))
+            ("Set-Location x; " * 6200 + "./run_checks.ps1", False), ("sl x; " * 14200 + "./run_checks.ps1", False),
+            ("Push-Location x; " * 5800 + "./run_checks.ps1", False), ("Set-Location x; " * 3000 + "Set-Location ..; " * 3000 + "./run_checks.ps1", False),
+            ("Set-Location /; " + "Set-Location x; " * 6200 + "./run_checks.ps1", False),
+            ("Set-Location x; ./run_checks.ps1; " * 3000 + "./run_checks.ps1", True)))
+
+    def test_one_deep_move_then_thousands_of_scripts_is_read_in_bounded_time(self):
+        deep = "x/" * 500  # the longest folder a move can name
+        self.moves_then_a_check_script("Bash", (
+            (f"cd {deep}; " + "".join(f"sh check_{n}.sh; " for n in range(6500)), True),
+            (f"cd /{deep}; " + "".join(f"sh check_{n}.sh; " for n in range(6500)), False)))
+
+    def test_one_deep_powershell_move_then_thousands_of_scripts_is_read_in_bounded_time(self):
+        deep = "x/" * 500
+        self.moves_then_a_check_script("PowerShell", (
+            (f"Set-Location {deep}; " + "".join(f"./check_{n}.ps1; " for n in range(5500)), True),
+            (f"Set-Location /{deep}; " + "".join(f"./check_{n}.ps1; " for n in range(5500)), False)))
+
+    def test_moves_through_a_name_that_cannot_be_encoded_are_read_in_bounded_time(self):
+        # What the system makes of such a name differs by Python version, so only the time is held.
+        self.moves_then_a_check_script("Bash", (
+            ("cd x\ud800; " * 12000 + "sh run_checks.sh", None), ("cd x; " * 3000 + "cd \ud800; " + "cd x; " * 3000 + "sh run_checks.sh", False)))
+        self.moves_then_a_check_script("PowerShell", (
+            ("Set-Location x\ud800; " * 6000 + "./run_checks.ps1", None),
+            ("Set-Location x; " * 3000 + "Set-Location \ud800; " + "Set-Location x; " * 3000 + "./run_checks.ps1", False)))
+
+    @unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows")
+    def test_moves_through_a_symlink_are_read_in_bounded_time(self):
+        def link() -> None:  # `l` leads to `sub`, where no `l` is, so each move after the first goes one name deeper
+            (self.project / "sub").mkdir()
+            os.symlink("sub", self.project / "l")
+        self.moves_then_a_check_script("Bash", (("cd l; " * 16000 + "sh run_checks.sh", False),), before=link)
+        self.moves_then_a_check_script("PowerShell", (("Set-Location l; " * 6000 + "./run_checks.ps1", False),), before=link)
+
+    def test_pairs_of_a_push_and_a_pop_are_read_in_bounded_time(self):
+        self.moves_then_a_check_script("Bash", (("pushd x; popd; " * 6600 + "sh run_checks.sh", False),))
+        self.moves_then_a_check_script("PowerShell", (("Push-Location x; Pop-Location; " * 3100 + "./run_checks.ps1", False),))
+
+    def moves_then_redirects(self, tool: str, command: str) -> bool:
+        """Does the stop treat what one command writes as an edit? It must also answer within 5 seconds."""
+        store.drop_entry("edits", "s1")
+        started = time.monotonic()
+        stopped = hooks.stop(self.shell_agent_stops(command, tool=tool))
+        self.assertLess(time.monotonic() - started, 5, command[:30])
+        return "model-router:reviewer" in json.dumps(stopped)
+
+    def test_one_deep_move_then_thousands_of_redirect_targets_is_read_in_bounded_time(self):
+        # Where the move leads is outside the project, so a short command is no write; past the budget it is one.
+        deep = "x/" * 3000
+        self.assertTrue(self.moves_then_redirects("Bash", f"cd /{deep} && cat" + "".join(f" > t{n}.md" for n in range(9000)) + " <<EOF\nhi\nEOF"))
+
+    def test_one_deep_powershell_move_then_thousands_of_here_string_writes_is_read_in_bounded_time(self):
+        deep = "x/" * 3000
+        writes = "".join(f"@'\nA\n'@ | Set-Content t{n}.md\n" for n in range(3000))
+        self.assertTrue(self.moves_then_redirects("PowerShell", f"Set-Location /{deep}\n{writes}"))
+
+    def test_the_work_budget_moves_an_answer_only_to_no_check_and_to_a_write(self):
+        hook = {"cwd": str(self.project)}
+        # Within the budget a script is read as it always was: one the moves left in the project is a check, one outside it is not.
+        self.assertTrue(gates._project_check(hook, "cd x; " * 50 + "sh run_checks.sh"))
+        self.assertFalse(gates._project_check(hook, "cd /; " + "cd x; " * 50 + "sh run_checks.sh"))
+        self.assertFalse(gates._project_check(hook, "cd /; " + "cd x; " * 50 + "sh /elsewhere/run_checks.sh"))
+        # Past it the folder is unknown: a relative or an absolute script is no check, and a named tool still is one.
+        self.assertFalse(gates._project_check(hook, "cd x; " * 400 + "sh run_checks.sh"))
+        self.assertFalse(gates._project_check(hook, "cd x; " * 400 + f"sh {self.project}/run_checks.sh"))
+        self.assertTrue(gates._project_check(hook, "cd x; " * 400 + "pytest"))
+        self.assertTrue(gates._project_check(hook, "cd x; " * 400 + "npm test"))
+        # The last name the budget allows is still resolved, and the next one is not.
+        command, names, real = "cd x; " * 20 + "sh run_checks.sh", [], gates._real
+        with mock.patch.object(gates, "_real", lambda path: names.append(gates._names(path)) or real(path)):
+            self.assertTrue(gates._project_check(hook, command))
+        for budget, covered in ((sum(names), True), (sum(names) - 1, False)):
+            with mock.patch.object(gates, "_RESOLVE_BUDGET", budget):
+                self.assertEqual(gates._project_check(hook, command), covered, budget)
+        # A heredoc command writes to the project when its targets are past the budget, and not while they are within it.
+        deep = "cd /" + "x/" * 3000 + " && cat"
+        self.assertFalse(gates._heredoc_writes(hook, deep + " > a.md > b.md <<EOF\nhi\nEOF"))
+        self.assertTrue(gates._heredoc_writes(hook, deep + " > a.md" * 20 + " <<EOF\nhi\nEOF"))
+        write, cost = "cd /tmp && cat > a.md <<EOF\nhi\nEOF", gates._names("/tmp/a.md") + 3 * gates._names(str(self.project))
+        for budget, covered in ((cost, False), (cost - 1, True)):
+            with mock.patch.object(gates, "_RESOLVE_BUDGET", budget):
+                self.assertEqual(gates._heredoc_writes(hook, write), covered, budget)
+        here_strings = "".join(f"@'\nA\n'@ | Set-Content t{n}.md\n" for n in range(20))
+        self.assertFalse(gates._heredoc_writes(hook, "Set-Location /tmp\n" + here_strings[:27], True))
+        self.assertTrue(gates._heredoc_writes(hook, "Set-Location /" + "x/" * 3000 + "\n" + here_strings, True))
 
     def test_a_far_wait_is_no_wait_but_a_far_asjob_still_starts_a_job(self):
         far = " " * 400
@@ -5761,79 +5845,6 @@ class SubagentChecks(Sandbox):
         ask = json.dumps(hooks.stop(stopped))
         self.assertIn("a reread against the request", ask)
         self.assertNotIn("reviewer", ask)
-
-
-class RealBelow(unittest.TestCase):
-    """`_real_below` answers what `_real` of the joined path does, on this system's own path rules."""
-    MISSING = ("m1", "m2", "m3")
-    ODD = ("nul", "con", "aux", "com1", "nul.txt", "COM1.log", "trail.", "trail ", "D:x", "a:b", "star*", "q?", 'quote"', "lt<", "gt>",
-           "pipe|", "dot.", "...", "a\x00b", "lone\ud800", "back\\slash", "~tilde")
-    PLAIN = ("a", "b", "c", "d", "Twin", "twin", "TWIN", "\xdcn\xef", "with space", "dots.in.name", "f", "g", "Long-Folder_Name", "sub",
-             "link_in", "link_out", "link_dead", "loop1", "loop2", "junc", "jroot")
-    ROOTED = ("/", "\\\\srv\\share", "\\\\?\\C:\\x", "C:")
-
-    def make(self, root: Path, outside: Path) -> list:
-        for folder in ("a/b/c", "d", "\xdcn\xef", "with space", "dots.in.name", "Twin", "Long-Folder_Name/sub"):
-            (root / folder).mkdir(parents=True)
-        for file in ("f", "a/g", "d/Twin.txt"):
-            (root / file).write_text("x")
-        names = list(self.PLAIN)
-        for odd in () if os.name == "nt" else self.ODD:  # the ones this system takes as a name on disk join the tree
-            with contextlib.suppress(OSError, ValueError):
-                (root / odd).mkdir()
-        if os.name == "nt":
-            import ctypes
-            buffer = ctypes.create_unicode_buffer(300)
-            if ctypes.windll.kernel32.GetShortPathNameW(str(root / "Long-Folder_Name"), buffer, 300):
-                names.append(Path(buffer.value).name)  # an 8.3 name when the volume makes them
-            for link, target in (("junc", root / "a" / "b"), ("jroot", root)):
-                made = subprocess.run(["cmd", "/c", "mklink", "/J", str(root / link), str(target)], capture_output=True, encoding="utf-8", errors="replace")
-                self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
-        else:
-            for link, target in (("link_in", "a"), ("link_out", str(outside)), ("link_dead", "nowhere"), ("loop1", "loop2"), ("loop2", "loop1"),
-                                 ("junc", "a/b"), ("jroot", ".")):
-                os.symlink(target, root / link)
-        return names
-
-    def test_below_a_resolved_folder_it_answers_what_a_resolve_of_the_whole_path_does(self):
-        temp = tempfile.mkdtemp()
-        try:
-            root = Path(gates._real(temp))
-            (root / "out").mkdir()
-            names = self.make(root, root / "out") + list(self.MISSING) + list(self.ODD)
-            plain = [name for name in names if name not in self.ODD] + [".."] * 4 + ["."] + [""]
-            rng = random.Random(20261201)
-            checked, below_missing, loops, wrong = 0, 0, 0, []
-            for n in range(2400):
-                steps = names + [".."] * 8 + ["."] * 2 + [""] * 2 if n % 3 == 0 else plain  # two of three read only names `_real` leaves as written
-                base = str(root)
-                for _ in range(rng.randint(0, 6)):
-                    base = gates._real(os.path.join(base, "/".join(rng.choices(steps, k=rng.randint(1, 2))))) or base
-                if n % 2:
-                    base = gates._real(os.path.join(base, rng.choice(self.MISSING))) or base
-                pieces = rng.choices(steps, k=rng.randint(1, 5))
-                if n % 50 == 0:
-                    pieces[0] = rng.choice(self.ROOTED)
-                path = rng.choice(("/", "\\")).join(pieces) if os.name == "nt" else "/".join(pieces)
-                if len(base) + len(path) > 240 or (os.path.isabs(path) and os.name != "nt"):
-                    continue
-                if gates._real(base) != base:  # a link loop leaves the rest of its path unresolved, so a base through one is no answer to rely on
-                    loops += 1
-                    continue
-                checked += 1
-                below_missing += gates._absent(base) is True
-                got, want = gates._real_below(base, path), gates._real(os.path.join(base, path))
-                if got != want:
-                    wrong.append(f"{base!r} + {path!r}: below {got!r}, whole {want!r}")
-            self.assertEqual(wrong[:100], [], f"{len(wrong)} of {checked}")
-            self.assertGreater(checked, 1800)
-            self.assertGreater(below_missing, 600)
-            self.assertEqual(loops if os.name == "nt" else 0, 0)
-        finally:
-            for junction in ("junc", "jroot") if os.name == "nt" else ():
-                with contextlib.suppress(OSError):
-                    os.rmdir(Path(temp) / junction)
-            shutil.rmtree(temp, ignore_errors=True)
 
 
 class Reports(Sandbox):

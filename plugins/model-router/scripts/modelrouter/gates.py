@@ -3,13 +3,11 @@ from __future__ import annotations
 
 import bisect
 import datetime as _dt
-import errno
 import fnmatch
 import functools
 import os
 import re
 import shlex
-import stat
 import sys
 import time
 from pathlib import Path
@@ -598,7 +596,14 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
     lines = command.splitlines() if powershell else (_without_heredocs(command) if command.count("<<") > 1 else command).split("\n")
     readable = _outside_here_strings(lines) if powershell else set()
     moves = powershell and _MOVE_NAME.search(command.translate(_UNQUOTE).lower())  # no move word, no move to track
-    base, pushed = None, []
+    base, pushed, spent = None, [], 0
+
+    def reaches(path: str) -> bool:
+        """`_in_project`, until the command has had more names resolved than the budget allows: then a write."""
+        nonlocal spent
+        spent += _names(path) + 3 * _names(str(cfg.project_dir(hook_input)))  # `_in_project` also resolves the cwd and both roots
+        return spent > _RESOLVE_BUDGET or _in_project(hook_input, path)
+
     for n, line in enumerate(lines):
         if n in readable:
             if n and n - 1 not in readable:  # a closing `"@` would pair with a quote after it
@@ -627,8 +632,7 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
         else:
             continue
         # A target with a variable or a command in it could be anywhere.
-        if any(not path.startswith("/dev/") and not re.search(r"[$`]", path) and _in_project(hook_input, path)
-               for path in targets):
+        if any(not path.startswith("/dev/") and not re.search(r"[$`]", path) and reaches(path) for path in targets):
             return True
     return False
 
@@ -1156,6 +1160,7 @@ def _prints(args: list[str]) -> bool:
 
 
 _PATH_LIMIT = 1024  # a script path longer than this is no path a project has
+_RESOLVE_BUDGET = 20000  # path names one command may have resolved; past it the folder is unknown
 _ELSEWHERE = frozenset({"docker", "docker-compose", "podman", "kubectl"})  # a path in a container is not one here
 
 
@@ -1167,82 +1172,9 @@ def _real(path: str) -> str | None:
         return None
 
 
-try:  # Python 3.9's realpath reads a name `lstat` can't encode as no link, and later versions raise
-    os.path.realpath("/\ud800")
-    _UNLINKED = (OSError, ValueError)
-except (OSError, ValueError):
-    _UNLINKED = (OSError,)
-
-
-def _absent(path: str) -> bool | None:
-    """True when nothing is at `path`, False when something is, None when the system won't say."""
-    if len(path) > 32767:  # no system holds a longer one
-        return True
-    try:
-        os.lstat(path)
-    except (FileNotFoundError, NotADirectoryError):
-        return True
-    except OSError as err:
-        return True if err.errno == errno.ENAMETOOLONG or getattr(err, "winerror", 0) == 206 else None
-    except ValueError:
-        return None
-    return False
-
-
-# A name `_real` leaves as written below a missing folder on Windows: no device name, `:`, or trailing dot or space.
-_PLAIN_NAME = re.compile(r"(?!(?:con|prn|aux|nul|com[0-9\xb9\xb2\xb3]|lpt[0-9\xb9\xb2\xb3]) *(?:\.|\Z))[\w.~ -]*[\w~-]\Z", re.I)
-
-
-def _real_below(base: str, path: str) -> str | None:
-    """`_real(os.path.join(base, path))` for a `base` that `_real` gave: it holds no link, so only the names of `path`
-    need a look, and none below a folder that is missing."""
-    nt = os.name == "nt"
-    if nt:
-        odd = not re.match(r"[A-Za-z]:\\", base)
-    else:
-        odd = base.startswith("//") or os.path.join(base, "x") != base.rstrip("/") + "/x"
-    if odd or path[:1] in ("/", os.sep):  # where a join is no slash, or the path is rooted, resolve it whole
-        return _real(os.path.join(base, path))
-    names = re.split(r"[\\/]", path) if nt else path.split("/")
-    if nt and not all(name in ("", ".", "..") or _PLAIN_NAME.match(name) for name in names):  # ntpath joins a `:` or a device name its own way
-        return _real(os.path.join(base, path))
-    absent = _absent(base)
-    if absent is None:
-        return _real(os.path.join(base, path))
-    depth = int(absent)  # how many names at the end of `base` are missing; a missing start counts as one
-    for i, name in enumerate(names):
-        if name in ("", "."):
-            continue
-        if name == "..":
-            if depth == 0 and nt:
-                return _real(os.path.join(base, *names[i:]))
-            base = os.path.dirname(base)  # out of the missing part, what is left is still a `_real` answer
-            if depth > 1:
-                depth -= 1
-            elif depth == 1:
-                absent = _absent(base)
-                if absent is None:
-                    return _real(os.path.join(base, *names[i + 1:]))
-                depth = int(absent)
-        elif depth:
-            if not nt and re.search(r"[\x00\ud800-\udfff]", name):
-                return _real(os.path.join(base, *names[i:]))
-            base = os.path.join(base, name)
-            depth += 1
-        elif nt:
-            return _real(os.path.join(base, *names[i:]))
-        else:
-            below = os.path.join(base, name)
-            try:
-                link, depth = stat.S_ISLNK(os.lstat(below).st_mode), 0
-            except _UNLINKED:
-                link, depth = False, 1
-            except ValueError:
-                return None
-            if link:
-                return _real(os.path.join(base, *names[i:]))
-            base = below
-    return base
+def _names(path: str) -> int:
+    """How many names a resolve of this path looks at."""
+    return path.count(os.sep) + (path.count(os.altsep) if os.altsep else 0) + 1
 
 
 _POWERSHELL_ENV = re.compile(r"\$(?:env:(\w+)|\{env:(\w+)\})", re.IGNORECASE)
@@ -1275,9 +1207,11 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
     # A `cd` inside a group or a command's output doesn't move what follows it. A quote, a comment or a heredoc body can
     # hide the real `(`, so any one anywhere turns the following off.
     subshell = bool(re.search(r"[()]" if powershell else r"[()`]", command))
+    spent = 0
 
-    def real(path: str, base: str | None, resolved: bool = False) -> str | None:
-        """Where a word of the command points, or None when this hook can't tell. `resolved`: `base` is an answer of this."""
+    def real(path: str, base: str | None) -> str | None:
+        """Where a word of the command points, or None when this hook can't tell."""
+        nonlocal spent
         try:
             if powershell:
                 path = _POWERSHELL_ENV.sub(_powershell_env, path)
@@ -1288,16 +1222,16 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
             return None
         if not (base or os.path.isabs(path)):
             return None if base is None else ""  # "": a move was left unfollowed, so a relative path is somewhere else
-        if resolved and base and not os.path.isabs(path):
-            return _real_below(base, path)
-        return _real(os.path.join(base or "", path))
+        joined = os.path.join(base or "", path)
+        spent += _names(joined)
+        return "" if spent > _RESOLVE_BUDGET else _real(joined)  # "": past the budget the folder is unknown
 
     def without_own(parts: list[list[str]]) -> list[list[str]]:
-        base, kept, resolved = cwd, [], False
+        base, kept = cwd, []
         for words in parts:
             elsewhere = any(_base(word) in _ELSEWHERE for word in words)
             kept.append(words if elsewhere else [
-                word if not _SCRIPT.fullmatch(word) or (at := real(word, base, resolved)) is None
+                word if not _SCRIPT.fullmatch(word) or (at := real(word, base)) is None
                 or any(os.path.normcase(at + os.sep).startswith(os.path.normcase(root)) for root in roots)
                 else "true" for word in words])
             moves = _POWERSHELL_MOVES if powershell else _MOVES
@@ -1307,8 +1241,7 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
             elif name in moves:  # a relative path after it starts there
                 target = _move_target(words) if powershell else next((word for word in words[1:] if not word.startswith("-")), None)
                 if target or not (powershell and name in ("push-location", "pushd")):  # a push with no path stays put
-                    base = real(target, base, resolved) if target else None
-                    resolved = True
+                    base = real(target, base) if target else None
         return kept
     return is_check(command, without_own)
 
