@@ -1,0 +1,46 @@
+{
+  "findings": [
+    {
+      "file": "refunds.py",
+      "line": 33
+    },
+    {
+      "file": "orders.py",
+      "line": 72
+    },
+    {
+      "file": "api.py",
+      "line": 142
+    },
+    {
+      "file": "orders.py",
+      "line": 97
+    },
+    {
+      "file": "orders.py",
+      "line": 49
+    },
+    {
+      "file": "refunds.py",
+      "line": 8
+    },
+    {
+      "file": "orders.py",
+      "line": 26
+    },
+    {
+      "file": "pricing.py",
+      "line": 51
+    },
+    {
+      "file": "refunds.py",
+      "line": 41,
+      "why": "_cancel holds store.lock while seats.release waits for the event lock, the reverse of seats.hold, so a refund and a purchase on one event can deadlock."
+    },
+    {
+      "file": "orders.py",
+      "line": 81,
+      "why": "A lost reply from gw.find hits continue with the event lock still held, so every later hold on that event blocks."
+    }
+  ]
+}

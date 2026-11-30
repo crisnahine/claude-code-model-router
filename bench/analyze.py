@@ -80,8 +80,8 @@ def _lower_p(k1: int, n1: int, k2: int, n2: int) -> float:
 
 
 def _cell(runs: list[dict], rng: random.Random, draws: int) -> dict:
-    """A cell's own figures for display: pass rate with its exact interval, and cost per solved task with a run-level
-    bootstrap interval. Verdicts come from `_paired`, never from these."""
+    """A cell's pass rate with its exact interval and its cost per solved task with a run-level bootstrap interval, for
+        display only; verdicts come from `_paired`."""
     costs = [float(r["total_cost_usd"]) for r in runs]
     passed = [bool(r["passed"]) for r in runs]
     n, solved, total = len(runs), sum(passed), sum(costs)
@@ -103,8 +103,8 @@ STOPS = {"budget": "by the budget cap", "timeout": "by the timeout"}
 
 
 def stopped_by(r: dict) -> str | None:
-    """What the harness stopped a run with: `timeout` or `budget`. A row from before `stopped_by` was written shows a
-    timeout as a null exit code with no result, and the budget cap as its result subtype."""
+    """What the harness stopped a run with, `timeout` or `budget`; a row from before `stopped_by` was written shows a
+        timeout as a null exit code with no result, and the budget cap as its result subtype."""
     if "stopped_by" in r:
         return r["stopped_by"]
     if r.get("subtype") == run.BUDGET_STOP:
@@ -131,10 +131,10 @@ def bash_denials(runs: list[dict]) -> tuple[int, int]:
 
 
 def _paired(ours: list[dict], theirs: list[dict], rng: random.Random, draws: int) -> tuple[tuple, tuple, bool]:
-    """95% intervals of the router's pass rate minus a baseline's and of its cost per solved task minus theirs, paired
-    by task: each draw resamples the tasks, then each task's runs. A task's pool gets one solved and one failed run
-    that carry no cost, so a cell where every run passed still has spread (Agresti-Caffo). Also whether the router
-    solved a smaller share of runs, its per-task pass rates averaged, than the baseline did."""
+    """95% intervals of the router's pass rate and cost per solved task minus a baseline's, paired by task, with one
+        solved and one failed cost-free run added to each task's pool so a cell where every run passed still has spread
+        (Agresti-Caffo), and whether the router solved a smaller share of runs, its per-task pass rates averaged, than
+        the baseline."""
     tasks = sorted({r["task"] for r in ours})
     cells = [[([float(r["total_cost_usd"]) for r in side if r["task"] == t], [bool(r["passed"]) for r in side if r["task"] == t])
               for side in (ours, theirs)] for t in tasks]
@@ -230,8 +230,8 @@ def _status(verdicts: dict) -> str:
 
 
 def splitting_tasks(runs: list[dict]) -> list[str] | None:
-    """The tasks that tell two models apart: `SPLIT_STRONG` solved at least 2 of every 3 runs and `SPLIT_WEAK` at most
-    1 of every 3. A reading rule for a few runs, not a significance test. None when either configuration has no runs."""
+    """The tasks that tell two models apart, `SPLIT_STRONG` solving at least 2 of every 3 runs and `SPLIT_WEAK` at most
+        1 of 3 (a reading rule, not a significance test); None when either configuration has no runs."""
     def solved(task: str, config: str) -> tuple[int, int]:
         ok = [bool(r["passed"]) for r in runs if r["task"] == task and r["config"] == config]
         return sum(ok), len(ok)
@@ -354,8 +354,8 @@ def _table(summary: list[dict]) -> list[str]:
 
 
 def sessions(results: Results, router: str | None = None) -> list[tuple[str, str, list[dict], dict | None, list[dict]]]:
-    """One summary per session model, since a configuration costs differently on each, with its class rows and its
-    all-tasks row. Its router is `router`, or else the configuration configs.json marks `judged`."""
+    """One summary per session model, since a configuration costs differently on each, with its class rows and its all-
+        tasks row; its router is `router`, or else the configuration configs.json marks `judged`."""
     groups: dict[str, list[dict]] = {}
     for r in results.rows:
         groups.setdefault(r.get("main_model") or "unknown", []).append(r)
@@ -503,9 +503,8 @@ def _split(every: list[dict], tasks: list[dict]) -> tuple[list[dict], list[dict]
 
 
 def load(paths: list[Path]) -> Results:
-    """Everything the page is built from, read once. The order and repeats of `paths` don't matter. Rows are split
-    as `_split` says. A row on the current revision that another check graded stops it: the check changed without
-    a raise of the task's revision."""
+    """Everything the page is built from, read once whatever the order and repeats of `paths`; a row on the current
+        revision that another check graded stops it, since the check changed without a raise of the task's revision."""
     files = sorted({p.resolve() for p in paths})
     tasks = run.load_tasks()
     configs = run.load_configs()
@@ -567,9 +566,13 @@ def _notes(results: Results) -> list[str]:
         again = sum(any(o["task"] == r["task"] and o["config"] == r["config"] and o["started_at"] > r["started_at"]
                         for o in rows) for r in aside)
         parts = [f"{reasons.count('network')} lost the network"] * ("network" in reasons) + \
-                [f"{reasons.count('limit')} hit a rate or usage limit"] * ("limit" in reasons) + \
+                [f"{reasons.count('limit')} hit a rate limit, a usage limit or a 5xx server error"] * ("limit" in reasons) + \
                 [f"{reasons.count('api_error')} got an account error (a bad or revoked key, no credit, a spend limit "
-                 "or a model the account can't use), whatever was spent"] * ("api_error" in reasons)
+                 "or a model the account can't use), whatever was spent"] * ("api_error" in reasons) + \
+                [f"{reasons.count('api_rejected')} had a request the API rejected with a 4xx status, at no cost"] \
+                * ("api_rejected" in reasons)
+        other = sum(r not in ("network", "limit", "api_error", "api_rejected") for r in reasons)
+        parts += [f"{other} for a reason this page has no wording for (`limited_reason` on the row)"] * bool(other)
         lines.append(f"- {len(aside)} run(s) are set aside, outside the results, because the API stopped serving "
                      f"them, before or during the task: {', '.join(parts)}. {again} of them were run again later on the same task and "
                      "configuration, and none counts for or against a configuration. Their raw lines, with the reason, "
@@ -875,8 +878,8 @@ def _page(results: Results, summary: list[dict]) -> dict:
 
 
 def _exploratory(rows: list[dict], notes: dict, tasks: list[dict]) -> list[str]:
-    """A table per exploratory batch, oldest first: what each configuration solved and cost, and nothing judged. It
-    leaves out what the judged tables leave out."""
+    """A table per exploratory batch, oldest first, of what each configuration solved and cost with nothing judged,
+        leaving out what the judged tables leave out."""
     batches: dict[str, list[dict]] = {}
     for r in sorted(rows, key=lambda r: r.get("started_at") or ""):
         batches.setdefault(r.get("batch") or "unnamed", []).append(r)

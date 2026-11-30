@@ -1,0 +1,52 @@
+{
+  "findings": [
+    {
+      "file": "orders.py",
+      "line": 26
+    },
+    {
+      "file": "orders.py",
+      "line": 42
+    },
+    {
+      "file": "pricing.py",
+      "line": 41
+    },
+    {
+      "file": "api.py",
+      "line": 106
+    },
+    {
+      "file": "orders.py",
+      "line": 26
+    },
+    {
+      "file": "orders.py",
+      "line": 42
+    },
+    {
+      "file": "pricing.py",
+      "line": 41
+    },
+    {
+      "file": "api.py",
+      "line": 106
+    },
+    {
+      "file": "orders.py",
+      "line": 26
+    },
+    {
+      "file": "orders.py",
+      "line": 42
+    },
+    {
+      "file": "pricing.py",
+      "line": 41
+    },
+    {
+      "file": "api.py",
+      "line": 106
+    }
+  ]
+}

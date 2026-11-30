@@ -1,0 +1,56 @@
+{
+  "findings": [
+    {
+      "file": "orders.py",
+      "line": 60
+    },
+    {
+      "file": "api.py",
+      "line": 135
+    },
+    {
+      "file": "orders.py",
+      "line": 63
+    },
+    {
+      "file": "api.py",
+      "line": 52
+    },
+    {
+      "file": "orders.py",
+      "line": 16
+    },
+    {
+      "file": "retry.py",
+      "line": 15
+    },
+    {
+      "file": "transfers.py",
+      "line": 18
+    },
+    {
+      "file": "pricing.py",
+      "line": 27
+    },
+    {
+      "file": "refunds.py",
+      "line": 22
+    },
+    {
+      "file": "orders.py",
+      "line": 12
+    },
+    {
+      "file": "retry.py",
+      "line": 13
+    },
+    {
+      "file": "store.py",
+      "line": 64
+    },
+    {
+      "file": "api.py",
+      "line": 112
+    }
+  ]
+}

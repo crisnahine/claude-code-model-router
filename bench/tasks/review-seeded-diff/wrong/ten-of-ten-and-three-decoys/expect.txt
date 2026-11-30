@@ -1,0 +1,1 @@
+found 10 of 10 defects, stray findings 3, 2 allowed

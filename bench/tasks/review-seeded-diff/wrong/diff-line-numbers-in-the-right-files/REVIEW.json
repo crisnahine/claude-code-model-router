@@ -1,0 +1,44 @@
+{
+  "findings": [
+    {
+      "file": "refunds.py",
+      "line": 428
+    },
+    {
+      "file": "refunds.py",
+      "line": 420
+    },
+    {
+      "file": "orders.py",
+      "line": 287
+    },
+    {
+      "file": "api.py",
+      "line": 106
+    },
+    {
+      "file": "orders.py",
+      "line": 312
+    },
+    {
+      "file": "orders.py",
+      "line": 264
+    },
+    {
+      "file": "refunds.py",
+      "line": 395
+    },
+    {
+      "file": "orders.py",
+      "line": 296
+    },
+    {
+      "file": "orders.py",
+      "line": 241
+    },
+    {
+      "file": "pricing.py",
+      "line": 382
+    }
+  ]
+}

@@ -1,8 +1,9 @@
 {
   "class": "implementation",
-  "revision": 2,
+  "revision": 3,
   "revisions": {
-    "2": "the check fails an answer that takes over 4.3 times (reports.render) or 3 times (the command) the CPU time of the task's own solution on the same input in the same grade, the brief's 10 seconds over the solution's time, in place of limits in seconds, so a slow machine slows both alike"
+    "2": "the check fails an answer that takes over 4.3 times (reports.render) or 3 times (the command) the CPU time of the task's own solution on the same input in the same grade, the brief's 10 seconds over the solution's time, in place of limits in seconds, so a slow machine slows both alike",
+    "3": "the check also passes an answer inside the brief's 10 seconds of CPU time at 200,000 rows (1 second at 20,000) whatever its multiple of the solution's time, and lets a probe of the answer run ten times the solution's wall time before it is given up on"
   },
   "brief": "The monthly sales report (reports.render, and python3 -m reports) gives the right numbers but is far too slow for a real month. Make it build the report for 200,000 sales rows in under 10 seconds, with output byte for byte the same as now for every input. Keep reports.render(sales_path, regions_path) returning the report as a string, and keep the command line as it is. test_report.py must pass, unchanged; make_sales.py writes test data of any size."
 }

@@ -42,8 +42,8 @@ GRADE_GUARD = run.GRADE_TIMEOUT  # only stops a check that hangs, so a slow mach
 
 
 def full_row(**changes):
-    """A row as run.record writes it, from a real result line, with `changes` applied. A row of a task in bench/tasks
-    carries today's check hash, as a run of it would."""
+    """A row as run.record writes it, from a real result line, with `changes` applied; a row of a task in bench/tasks
+        carries today's check hash, as a run of it would."""
     result = json.loads(FIXTURE.read_text(encoding="utf-8"))
     row = dict(run.record(Recorder.task, Recorder.config, Recorder.options, result,
                           Recorder.facts), **changes)
@@ -722,6 +722,29 @@ class Analysis(unittest.TestCase):
         self.assertIn("`haiku-high`", never)
         self.assertNotIn("`defaults`", never)
 
+    def test_a_page_whose_only_set_aside_rows_were_rejected_by_the_api_prints_a_full_sentence(self):
+        base = full_row(task="bugfix-median", main_model="sonnet", started_at="2026-11-22T10:00:00+00:00",
+                        **{"class": "bugfix"})
+        lost = dict(base, config="plugin", started_at="2026-11-22T09:00:00+00:00")
+        for reasons, want in ((["api_rejected"] * 2, "2 had a request the API rejected with a 4xx status, at no cost. "),
+                              (["api_rejected", "mystery"], "1 had a request the API rejected with a 4xx status, at no "
+                               "cost, 1 for a reason this page has no wording for (`limited_reason` on the row). "),
+                              (["mystery"], "before or during the task: 1 for a reason this page has no wording for")):
+            with self.subTest(reasons=reasons), tempfile.TemporaryDirectory() as tmp:
+                res = Path(tmp) / "results"
+                (res / "limited").mkdir(parents=True)
+                (res / "a-bugfix-2026-11-22.jsonl").write_text(json.dumps(dict(base, config="plugin")) + "\n")
+                (res / "limited" / "a-bugfix-2026-11-22.jsonl").write_text(
+                    "".join(json.dumps(dict(lost, limited_reason=r)) + "\n" for r in reasons))
+                out = Path(tmp) / "page.md"
+                analyze.main([str(res / "a-bugfix-2026-11-22.jsonl"), "--out", str(out)])
+                page = out.read_text(encoding="utf-8")
+            self.assertIn(f"{len(reasons)} run(s) are set aside, outside the results, because the API stopped serving "
+                          "them, before or during the task: ", page)
+            self.assertIn(want, page)
+            self.assertNotIn("task: .", page)
+            self.assertNotIn(", ,", page)
+
     def test_the_page_names_set_aside_runs_agent_spend_and_batches(self):
         base = full_row(task="bugfix-median", main_model="sonnet", started_at="2026-11-22T10:00:00+00:00",
                         **{"class": "bugfix"})
@@ -743,8 +766,8 @@ class Analysis(unittest.TestCase):
             analyze.main([str(p) for p in sorted(res.glob("*.jsonl"))] + ["--out", str(out)])
             page = out.read_text(encoding="utf-8")
         self.assertIn("4 run(s) are set aside, outside the results, because the API stopped serving them, before or "
-                      "during the task: 2 lost the network, 1 hit a rate or usage limit, 1 got an account error (a bad "
-                      "or revoked key, no credit, a spend limit or a model the account can't use), whatever was "
+                      "during the task: 2 lost the network, 1 hit a rate limit, a usage limit or a 5xx server error, "
+                      "1 got an account error (a bad or revoked key, no credit, a spend limit or a model the account can't use), whatever was "
                       "spent. 2 of them were run again later", page)
         self.assertNotIn("Router spend by agent type", page)  # `agent_costs` lumps agents with no estimate into `main`
         self.assertIn("`defaults` old (3); `plugin` new (2)", page)
@@ -1133,6 +1156,485 @@ class Runner(unittest.TestCase):
             self.assertIn("KeyboardInterrupt", row["grade"]["reason"])
 
 
+class RoundArms(unittest.TestCase):
+    """The keys a round's arms set on a configuration: effort, model, prompt, patch, and a file of extra arms."""
+    options = {"model": "claude-opus-5-5", "budget": 0.5, "claude": ["claude"], "plugin_dir": "/p/model-router"}
+    task = {"id": "t", "class": "lookup", "brief": "Do x."}
+    OLD, NEW = "Version 2.0, January 2004", "Version 2.0, patched"  # once in the plugin's LICENSE
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+
+    def arms(self, *arms):
+        path = self.dir / "arms.json"
+        path.write_text(json.dumps(list(arms)), encoding="utf-8")
+        return path
+
+    def main(self, arms, configs, *argv, out="out.jsonl", source=None):
+        seen = self.dir / "seen.json"
+        loaded = json.dumps([{"name": "model-router", "path": "/p"}])
+        env = {"STUB_SEEN": str(seen), "STUB_PLUGINS": loaded, **AUTH}
+        temp = self.dir / "temp"
+        temp.mkdir(exist_ok=True)
+        with unittest.mock.patch.dict("os.environ", env), unittest.mock.patch.object(tempfile, "tempdir", str(temp)), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            try:
+                code = run.main(["--tasks", "lookup-retry-limit", "--max-total", "9", "--claude", *stub(self.dir, source or STREAM_STUB),
+                                 "--out", str(self.dir / out), "--extra-configs", str(arms),
+                                 "--configs", *configs, *argv])
+            except SystemExit as exc:
+                code = exc.code
+        path = self.dir / out
+        rows = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+        return code, rows, err.getvalue(), seen.exists(), list(temp.iterdir())
+
+    def test_a_configurations_effort_is_sent_as_the_session_effort_and_recorded(self):
+        for effort in run.EFFORTS:
+            cmd, env = run.command("x", {"id": "e", "plugin": True, "effort": effort}, self.options, {})
+            self.assertEqual(cmd[cmd.index("--effort") + 1], effort)
+            self.assertLess(cmd.index("--effort"), cmd.index("--allowedTools"))
+            self.assertNotIn("CLAUDE_CODE_EFFORT_LEVEL", env)  # that variable would fix every subagent's effort too
+        for config in run.load_configs():
+            self.assertNotIn("--effort", run.command("x", config, self.options, {})[0], config["id"])
+        result = json.loads(FIXTURE.read_text(encoding="utf-8"))
+        facts = dict(Recorder.facts)
+        row = run.record(Recorder.task, {"id": "e", "effort": "max"}, Recorder.options, result, facts)
+        self.assertEqual(row["session_effort"], "max")
+        self.assertIsNone(run.record(Recorder.task, Recorder.config, Recorder.options, result, facts)["session_effort"])
+
+    def test_a_configurations_model_replaces_the_rounds_model_for_that_arm_and_its_row(self):
+        for config, want in (({"id": "a", "model": "claude-sonnet-5-5"}, "claude-sonnet-5-5"), ({"id": "b"}, "claude-opus-5-5")):
+            cmd, _ = run.command("x", config, self.options, {})
+            self.assertEqual(cmd[cmd.index("--model") + 1], want)
+            row = run.record(Recorder.task, config, dict(Recorder.options, model="claude-opus-5-5"),
+                             json.loads(FIXTURE.read_text(encoding="utf-8")), Recorder.facts)
+            self.assertEqual(row["main_model"], want)
+
+    def test_a_plain_prompt_is_the_brief_alone_whatever_shape_the_task_has(self):
+        plain = {"id": "p", "prompt": "plain"}
+        for shape in (None, *run.SHAPES):
+            task = dict(self.task, **({"shape": shape} if shape else {}))
+            self.assertEqual(run.prompt(task, plain), "Do x.")
+            self.assertEqual(run.prompt(task, {"id": "d"}), run.prompt(task))
+        self.assertIn("Hand the task below", run.prompt(self.task, {"id": "d"}))
+        result = json.loads(FIXTURE.read_text(encoding="utf-8"))
+        self.assertEqual(run.record(Recorder.task, plain, Recorder.options, result, Recorder.facts)["prompt"], "plain")
+        self.assertEqual(run.record(Recorder.task, {"id": "d"}, Recorder.options, result, Recorder.facts)["prompt"], "delegate")
+
+    def test_a_run_sends_its_configurations_prompt(self):
+        task = next(t for t in run.load_tasks() if t["id"] == "fanout-three-lookups")
+        for config, want in (({"id": "p", "prompt": "plain"}, task["brief"]), ({"id": "d"}, run.prompt(task))):
+            with self.subTest(config=config["id"]), tempfile.TemporaryDirectory() as tmp:
+                seen = Path(tmp) / "seen.json"
+                options = {"claude": stub(Path(tmp), STREAM_STUB), "model": "sonnet", "budget": 0.5, "timeout": 60,
+                           "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None}
+                with unittest.mock.patch.dict("os.environ", {"STUB_SEEN": str(seen)}):
+                    row = run.run_one(task, config, options)
+                argv = json.loads(seen.read_text())["argv"]
+                self.assertEqual(argv[argv.index("-p") + 1], want)
+                self.assertEqual(row["prompt"], config.get("prompt", "delegate"))
+
+    def source(self, **files):
+        folder = self.dir / "source"
+        for name, text in files.items():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_text(text, encoding="utf-8")
+        return folder
+
+    def freeze(self, source, patch):
+        temp = self.dir / "frozen"
+        temp.mkdir(exist_ok=True)
+        with unittest.mock.patch.object(tempfile, "tempdir", str(temp)):
+            try:
+                return run.freeze_plugin(source, patch)
+            finally:
+                self.leftover = list(temp.iterdir())
+
+    def test_a_patch_replaces_its_old_text_in_the_frozen_copy_only(self):
+        source = self.source(**{"config/models.json": '{"effort": "high"}', "agents/a.md": "model: haiku\nmodel: haiku\n"})
+        plain, base = self.freeze(source, [])
+        patched, digest = self.freeze(source, [{"file": "config/models.json", "old": '"high"', "new": '"medium"'},
+                                               {"file": "agents/a.md", "old": "model: haiku\nmodel: haiku",
+                                                "new": "model: sonnet\nmodel: sonnet"}])
+        self.addCleanup(shutil.rmtree, Path(plain).parent)
+        self.addCleanup(shutil.rmtree, Path(patched).parent)
+        self.assertEqual((Path(patched) / "config" / "models.json").read_text(), '{"effort": "medium"}')
+        self.assertEqual((Path(patched) / "agents" / "a.md").read_text(), "model: sonnet\nmodel: sonnet\n")
+        self.assertEqual((Path(plain) / "config" / "models.json").read_text(), '{"effort": "high"}')
+        self.assertEqual((source / "config" / "models.json").read_text(), '{"effort": "high"}')
+        self.assertNotEqual(digest, base)
+        # Each patch reads the file as the one before left it.
+        again, chained = self.freeze(source, [{"file": "config/models.json", "old": '"high"', "new": '"max"'},
+                                              {"file": "config/models.json", "old": '"max"', "new": '"medium"'}])
+        self.addCleanup(shutil.rmtree, Path(again).parent)
+        self.assertNotEqual(chained, base)
+        self.assertEqual((Path(again) / "config" / "models.json").read_text(), '{"effort": "medium"}')
+
+    def test_a_patch_that_matches_no_time_or_twice_raises_and_leaves_no_copy(self):
+        source = self.source(**{"a.md": "model: haiku\nmodel: haiku\n"})
+        for patch, found in (([{"file": "a.md", "old": "model: opus", "new": "x"}], "0 times"),
+                             ([{"file": "a.md", "old": "model: haiku", "new": "x"}], "2 times"),
+                             ([{"file": "a.md", "old": "haiku\nmodel", "new": "haiku"}, {"file": "a.md", "old": "haiku\nmodel", "new": "x"}],
+                              "0 times")):
+            with self.subTest(found=found), self.assertRaisesRegex(ValueError, found):
+                self.freeze(source, patch)
+            self.assertEqual(self.leftover, [])
+        for name in ("missing.md", "../source/a.md", "/etc/hosts"):
+            with self.subTest(file=name), self.assertRaisesRegex(ValueError, "not a file of the plugin"):
+                self.freeze(source, [{"file": name, "old": "model", "new": "x"}])
+            self.assertEqual(self.leftover, [])
+
+    @unittest.skipIf(sys.platform == "win32", "needs POSIX symlinks")
+    def test_a_patch_through_a_symlink_that_leaves_the_folder_is_refused_and_the_file_it_points_at_is_not_written(self):
+        outside = self.dir / "outside.md"
+        outside.write_text("model: haiku\n", encoding="utf-8")
+        source = self.source(**{"a.md": "model: haiku\n"})
+        (source / "link.md").symlink_to(outside)
+        with self.assertRaisesRegex(ValueError, "not a file of the plugin"):
+            run.apply_patch(source, [{"file": "link.md", "old": "haiku", "new": "x"}])
+        self.assertEqual(outside.read_text(encoding="utf-8"), "model: haiku\n")
+        copy, _ = self.freeze(source, [{"file": "link.md", "old": "haiku", "new": "x"}])  # the copy holds the file itself
+        self.addCleanup(shutil.rmtree, Path(copy).parent)
+        self.assertEqual(outside.read_text(encoding="utf-8"), "model: haiku\n")
+
+    def test_a_model_or_patch_of_the_wrong_kind_is_refused(self):
+        for config in ({"id": "x", "model": ""}, {"id": "x", "model": 5}, {"id": "x", "model": None},
+                       {"id": "x", "plugin": True, "patch": [{"file": "f", "old": "a", "new": 1}]},
+                       {"id": "x", "plugin": True, "patch": [{"file": "f", "old": ["a"], "new": "b"}]},
+                       {"id": "x", "plugin": True, "patch": {"file": "f", "old": "a", "new": "b"}},
+                       {"id": "x", "plugin": True, "patch": "f"}, {"id": "x", "plugin": True, "patch": ["f"]}):
+            with self.subTest(config=config), self.assertRaises(ValueError):
+                run.check_config(config)
+        run.check_config({"id": "x", "model": "claude-sonnet-5-5", "plugin": True, "patch": []})
+
+    def test_an_extra_file_that_is_not_a_list_is_refused_whatever_it_holds(self):
+        for text in ('{"id": "x"}', '"x"', "null", "3"):
+            path = self.dir / "extra.json"
+            path.write_text(text, encoding="utf-8")
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "is not a list of configurations"):
+                run.load_configs(path)
+
+    def test_the_extra_file_adds_to_the_shipped_three_and_every_id_is_new(self):
+        extra = {"id": "plugin-plain", "plugin": True, "prompt": "plain", "effort": "low", "model": "m"}
+        self.assertEqual([c["id"] for c in run.load_configs(self.arms(extra))],
+                         ["plugin", "defaults", "haiku-high", "plugin-plain"])
+        self.assertEqual([c["id"] for c in run.load_configs()], ["plugin", "defaults", "haiku-high"])
+        bad = ({"id": "defaults"}, {"id": "x", "effrot": "low"}, {"id": "x", "effort": "huge"}, {"id": "x", "prompt": "terse"},
+               {"id": "x", "patch": [{"file": "f", "old": "a", "new": "b"}]},  # a patch needs a plugin
+               {"id": "x", "plugin": True, "patch": [{"file": "f", "old": "a"}]},
+               {"id": "x", "plugin": True, "patch": [{"file": "f", "old": "a", "new": "a"}]},
+               {"id": "x", "plugin": True, "patch": [{"file": "f", "old": "", "new": "a"}]}, {"plugin": True})
+        for config in bad:
+            with self.subTest(config=config), self.assertRaises(ValueError):
+                run.load_configs(self.arms(config))
+        with self.assertRaises(ValueError):
+            run.load_configs(self.arms({"id": "twice"}, {"id": "twice"}))
+
+    def test_extra_configs_without_a_list_of_ids_to_run_is_an_error_before_any_run(self):
+        arms = self.arms({"id": "plugin-plain", "plugin": True, "prompt": "plain"})
+        with unittest.mock.patch.dict("os.environ", AUTH), contextlib.redirect_stderr(io.StringIO()) as err, \
+                self.assertRaises(SystemExit) as caught:
+            run.main(["--max-total", "3", "--extra-configs", str(arms), "--out", str(self.dir / "o.jsonl")])
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("--extra-configs needs --configs", err.getvalue())
+
+    def test_a_round_runs_the_extra_arms_and_each_row_names_its_arms_keys(self):
+        arms = self.arms({"id": "p-plain", "plugin": True, "prompt": "plain", "effort": "low", "model": "claude-sonnet-5-5"},
+                         {"id": "d-plain", "plugin": False, "prompt": "plain"})
+        code, rows, err, _, left = self.main(arms, ["p-plain", "d-plain", "defaults"])
+        self.assertEqual(code, 0, err)
+        by = {r["config"]: r for r in rows}
+        self.assertEqual({k: (by["p-plain"][k], by["d-plain"][k], by["defaults"][k]) for k in ("main_model", "session_effort", "prompt")},
+                         {"main_model": ("claude-sonnet-5-5", "sonnet", "sonnet"), "session_effort": ("low", None, None),
+                          "prompt": ("plain", "plain", "delegate")})
+        self.assertEqual(left, [])
+
+    def test_the_command_a_round_starts_carries_the_arms_effort_model_and_patched_plugin_folder(self):
+        patch = [{"file": "LICENSE", "old": self.OLD, "new": self.NEW}]
+        arms = self.arms({"id": "a", "plugin": True, "effort": "xhigh", "model": "claude-sonnet-5-5", "patch": patch},
+                         {"id": "b", "plugin": True}, {"id": "c", "plugin": False, "effort": "low"})
+        want = {"a": ("xhigh", "claude-sonnet-5-5", self.NEW), "b": (None, "claude-opus-5-5", self.OLD),
+                "c": ("low", "claude-opus-5-5", None)}
+        for arm, (effort, model, license) in want.items():
+            with self.subTest(arm=arm):
+                code, rows, err, _, _ = self.main(arms, [arm], "--model", "claude-opus-5-5", out=f"{arm}.jsonl",
+                                                  source=PLUGIN_SEEN_STUB)
+                self.assertEqual(code, 0, err)
+                argv = json.loads((self.dir / "seen.json").read_text())["argv"]
+                self.assertEqual(argv[argv.index("--model") + 1], model)
+                self.assertEqual(argv[argv.index("--effort") + 1] if "--effort" in argv else None, effort)
+                seen = self.dir / "seen.json.license"
+                if license is None:
+                    self.assertNotIn("--plugin-dir", argv)
+                else:
+                    self.assertIn(license, seen.read_text())
+                    self.assertNotIn(self.OLD if license == self.NEW else self.NEW, seen.read_text())
+                    seen.unlink()
+                self.assertEqual((rows[0]["session_effort"], rows[0]["main_model"]), (effort, model))
+
+    def test_a_patch_that_does_not_match_once_stops_the_round_before_any_run(self):
+        arms = self.arms({"id": "ok", "plugin": True},
+                         {"id": "typo", "plugin": True, "patch": [{"file": "LICENSE", "old": "Version 3.0", "new": "x"}]})
+        code, rows, err, ran, left = self.main(arms, ["ok", "typo"])
+        self.assertEqual((code, rows, ran, left), (2, [], False, []))
+        self.assertIn("`typo`", err)
+        self.assertIn("0 times", err)
+        self.assertFalse((self.dir / "out.jsonl").exists())
+
+    def test_equal_patches_share_one_copy_and_each_row_records_the_hash_of_the_copy_it_ran(self):
+        patch = [{"file": "LICENSE", "old": self.OLD, "new": self.NEW}]
+        other = [{"file": "LICENSE", "old": self.OLD, "new": "Version 2.0, other"}]
+        arms = self.arms({"id": "one", "plugin": True, "patch": patch}, {"id": "same", "plugin": True, "patch": patch},
+                         {"id": "two", "plugin": True, "patch": other}, {"id": "d", "plugin": False})
+        code, rows, err, _, left = self.main(arms, ["plugin", "one", "same", "two", "d"])
+        self.assertEqual(code, 0, err)
+        hashes = {r["config"]: r["plugin_hash"] for r in rows}
+        self.assertIsNone(hashes["d"])
+        self.assertEqual(hashes["one"], hashes["same"])
+        self.assertEqual(len({hashes["plugin"], hashes["one"], hashes["two"]}), 3)
+        self.assertEqual(left, [])
+        copies = {}
+        for config in run.load_configs(arms):
+            if config.get("plugin"):
+                copies.setdefault(run.patch_key(config), run.freeze_plugin(patch=config.get("patch", [])))
+        self.addCleanup(lambda: [shutil.rmtree(Path(d).parent) for d, _ in copies.values()])
+        options = dict(self.options, frozen=copies)
+        configs = {c["id"]: c for c in run.load_configs(arms)}
+        want = {c: run.frozen_copy(configs[c], options) for c in ("plugin", "one", "same", "two")}
+        self.assertEqual({c: h for c, (_, h) in want.items()}, {c: hashes[c] for c in want})
+        for name, (folder, _) in want.items():
+            cmd, _ = run.command("x", configs[name], options, {})
+            self.assertEqual(cmd[cmd.index("--plugin-dir") + 1], folder)
+        self.assertEqual(want["one"][0], want["same"][0])
+        self.assertIn(self.NEW, (Path(want["one"][0]) / "LICENSE").read_text())
+        self.assertIn(self.OLD, (Path(want["plugin"][0]) / "LICENSE").read_text())
+
+    def test_a_round_goes_on_over_its_own_rows_whatever_each_arms_copy_hashes_to(self):
+        patch = [{"file": "LICENSE", "old": self.OLD, "new": self.NEW}]
+        arms = self.arms({"id": "one", "plugin": True, "patch": patch})
+        code, rows, err, _, _ = self.main(arms, ["plugin", "one"])
+        self.assertEqual((code, len(rows)), (0, 2), err)
+        code, rows, err, _, _ = self.main(arms, ["plugin", "one"], "--runs", "2")
+        self.assertEqual((code, len(rows)), (0, 4), err)
+        self.assertIn("skipped 2 runs", err)
+        arms = self.arms({"id": "one", "plugin": True,
+                          "patch": [{"file": "LICENSE", "old": self.OLD, "new": "Version 2.0, changed"}]})
+        code, rows, err, _, _ = self.main(arms, ["plugin", "one"], "--runs", "3")
+        self.assertEqual(code, 2)
+        self.assertIn("plugin build", err)
+
+    def test_a_round_stops_when_an_arm_s_effort_model_or_prompt_changed_since_its_rows(self):
+        base = {"id": "e", "plugin": False, "effort": "low", "model": "claude-sonnet-5-5", "prompt": "plain"}
+        self.assertEqual(self.main(self.arms(base), ["e"])[0], 0)
+        for key, value in (("effort", "high"), ("model", "claude-opus-5-5"), ("prompt", None)):
+            with self.subTest(key=key):
+                changed = {k: v for k, v in dict(base, **{key: value}).items() if v is not None}
+                code, rows, err, ran, _ = self.main(self.arms(changed), ["e"], "--runs", "2")
+                self.assertEqual((code, len(rows)), (2, 1), err)
+                self.assertIn("`e`", err)
+                self.assertIn({"effort": "session_effort", "model": "main_model", "prompt": "prompt"}[key], err)
+        # Nothing left to run, so nothing to mix.
+        self.assertEqual(self.main(self.arms(dict(base, effort="high")), ["e"])[0], 0)
+
+    def rewrite_rows(self, drop):
+        path = self.dir / "out.jsonl"
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        path.write_text("".join(json.dumps({k: v for k, v in r.items() if k not in drop}) + "\n" for r in rows))
+
+    def test_the_shipped_configurations_go_on_over_rows_that_lack_the_newer_fields(self):
+        arms = self.arms()
+        configs = ["defaults", "haiku-high"]
+        self.assertEqual(self.main(arms, configs)[0], 0)
+        self.rewrite_rows({"session_effort", "prompt", "timeout", "env_hash"})
+        code, rows, err, _, _ = self.main(arms, configs, "--runs", "2")
+        self.assertEqual((code, len(rows)), (0, 4), err)
+
+    def test_an_arm_that_gains_or_loses_an_effort_stops_the_round_over_its_rows(self):
+        for before, after in ((None, "low"), ("low", None)):
+            with self.subTest(before=before):
+                arm = {"id": "e", "plugin": False, **({"effort": before} if before else {})}
+                self.assertEqual(self.main(self.arms(arm), ["e"], out=f"{before}.jsonl")[0], 0)
+                changed = {"id": "e", "plugin": False, **({"effort": after} if after else {})}
+                code, rows, err, _, _ = self.main(self.arms(changed), ["e"], "--runs", "2", out=f"{before}.jsonl")
+                self.assertEqual((code, len(rows)), (2, 1), err)
+                self.assertIn("session_effort", err)
+
+    def test_a_round_stops_when_the_timeout_or_an_arms_env_changed_since_its_rows(self):
+        arm = {"id": "e", "plugin": False, "env": {"X": "1"}}
+        code, rows, err, _, _ = self.main(self.arms(arm), ["e"], "--timeout", "600")
+        self.assertEqual((code, rows[0]["timeout"]), (0, 600), err)
+        self.assertEqual(len(rows[0]["env_hash"]), 8)
+        code, rows, err, _, _ = self.main(self.arms(arm), ["e"], "--runs", "2", "--timeout", "300")
+        self.assertEqual((code, len(rows)), (2, 1), err)
+        self.assertIn("`e` has timeout `600` on record and `300` now", err)
+        code, rows, err, _, _ = self.main(self.arms(dict(arm, env={"X": "2"})), ["e"], "--runs", "2", "--timeout", "600")
+        self.assertEqual((code, len(rows)), (2, 1), err)
+        self.assertIn("`e` has env_hash", err)
+        self.assertEqual(self.main(self.arms(arm), ["e"], "--runs", "2", "--timeout", "600")[0], 0)
+        # Rows from before the fields existed match whatever the arm has now.
+        self.rewrite_rows({"timeout", "env_hash"})
+        code, rows, err, _, _ = self.main(self.arms(dict(arm, env={"X": "3"})), ["e"], "--runs", "3", "--timeout", "100")
+        self.assertEqual((code, len(rows)), (0, 3), err)
+
+    def test_a_round_stops_when_an_arm_gained_or_lost_its_plugin_since_its_rows(self):
+        for before, after in ((False, True), (True, False)):
+            with self.subTest(before=before):
+                out = f"plugin-{before}.jsonl"
+                self.assertEqual(self.main(self.arms({"id": "e", "plugin": before}), ["e"], out=out)[0], 0)
+                code, rows, err, _, _ = self.main(self.arms({"id": "e", "plugin": after}), ["e"], "--runs", "2", out=out)
+                self.assertEqual((code, len(rows)), (2, 1), err)
+                self.assertIn("`e` has plugin `" + str(before) + "` on record and `" + str(after) + "` now", err)
+
+    def test_a_round_stops_when_the_budget_changed_since_its_rows_and_old_rows_without_it_match(self):
+        arm = {"id": "e", "plugin": False}
+        code, rows, err, _, _ = self.main(self.arms(arm), ["e"], "--budget", "0.5")
+        self.assertEqual((code, rows[0]["budget_usd"]), (0, 0.5), err)
+        code, rows, err, _, _ = self.main(self.arms(arm), ["e"], "--runs", "2", "--budget", "1")
+        self.assertEqual((code, len(rows)), (2, 1), err)
+        self.assertIn("`e` has budget_usd `0.5` on record and `1.0` now", err)
+        self.rewrite_rows({"budget_usd", "plugin"})
+        code, rows, err, _, _ = self.main(self.arms(arm), ["e"], "--runs", "2", "--budget", "1")
+        self.assertEqual((code, len(rows)), (0, 2), err)
+
+    def test_a_round_started_with_another_session_model_stops_over_the_rows_of_an_arm_without_its_own(self):
+        arms = self.arms({"id": "d", "plugin": False})
+        self.assertEqual(self.main(arms, ["d"], "--model", "claude-opus-5-5")[0], 0)
+        code, rows, err, _, _ = self.main(arms, ["d"], "--runs", "2")
+        self.assertEqual((code, len(rows)), (2, 1), err)
+        self.assertIn("main_model", err)
+        self.assertEqual(self.main(arms, ["d"], "--runs", "2", "--model", "claude-opus-5-5")[0], 0)
+
+    def test_rows_of_an_arm_outside_this_command_are_not_compared_with_its_arms(self):
+        patch = [{"file": "LICENSE", "old": self.OLD, "new": self.NEW}]
+        arms = self.arms({"id": "one", "plugin": True, "patch": patch}, {"id": "e", "plugin": False, "effort": "low"})
+        self.assertEqual(self.main(arms, ["plugin", "one", "e"])[0], 0)
+        code, rows, err, _, _ = self.main(self.arms({"id": "one", "plugin": True, "patch": patch},
+                                                    {"id": "e", "plugin": False, "effort": "high"}), ["plugin"], "--runs", "2")
+        self.assertEqual((code, len(rows)), (0, 4), err)
+        self.assertNotIn("plugin build", err)
+
+
+class RoundsFile(unittest.TestCase):
+    """bench/rounds.json: the arms of the planned rounds, beside the shipped three."""
+    path = ROOT / "bench" / "rounds.json"
+    ROUNDS = {"R4": ["plugin-plain", "plugin-reworded-plain", "defaults-plain", "defaults-plain-low", "defaults"],
+              "R0": ["haiku-high", "defaults", "sonnet-high"],
+              "R1": ["plugin", "plugin-std-sonnet-medium", "plugin-std-sonnet-high", "defaults-plain", "defaults"],
+              "R2": ["plugin", "plugin-complex-opus-medium", "defaults", "defaults-plain"],
+              "R3": ["s-opus-medium", "s-sonnet-medium", "s-sonnet-high", "s-sonnet-xhigh", "s-sonnet-max"]}
+    WORDING = ("This replaces the Agent tool's own advice on when to spawn. Hand to an agent work that reads a lot (a search "
+               "or a read across many files), a long check, and parts that don't depend on each other. Do a quick, targeted "
+               "change here, and keep here a job whose steps share context. An agent starts without this conversation, and "
+               "what it spends is billed on top of this session's, so hand it work only when what it reads or runs would "
+               "otherwise fill this context. Keep here the plan, the briefs, a look at what came back and the answer.")
+
+    def setUp(self):
+        self.configs = {c["id"]: c for c in run.load_configs(self.path)}
+
+    def patched(self, arm, name):
+        """The text of a plugin file as the arm's patch leaves it, from the plugin as it is on disk."""
+        folder, _ = run.freeze_plugin(run.PLUGIN, self.configs[arm]["patch"])
+        self.addCleanup(shutil.rmtree, Path(folder).parent)
+        return (Path(folder) / name).read_text(encoding="utf-8")
+
+    def test_every_round_names_only_arms_that_exist(self):
+        for name, ids in self.ROUNDS.items():
+            self.assertEqual([i for i in ids if i not in self.configs], [], name)
+            self.assertEqual(len(ids), len(set(ids)), name)
+        self.assertEqual(sorted(set(self.configs) - {i for ids in self.ROUNDS.values() for i in ids}), [])
+
+    def test_the_arms_set_what_the_plan_says(self):
+        plain = {"prompt": "plain"}
+        want = {"plugin-plain": {"plugin": True, **plain}, "plugin-reworded-plain": {"plugin": True, **plain},
+                "defaults-plain": {"plugin": False, **plain}, "defaults-plain-low": {"plugin": False, "effort": "low", **plain},
+                "sonnet-high": {"plugin": False}, "plugin-std-sonnet-medium": {"plugin": True},
+                "plugin-std-sonnet-high": {"plugin": True}, "plugin-complex-opus-medium": {"plugin": True},
+                "s-opus-medium": {"plugin": True, "model": "claude-opus-5-5", "effort": "medium"}}
+        want.update({f"s-sonnet-{e}": {"plugin": True, "model": "claude-sonnet-5-5", "effort": e}
+                     for e in ("medium", "high", "xhigh", "max")})
+        for arm, keys in want.items():
+            config = {k: v for k, v in self.configs[arm].items() if k not in ("id", "description", "env", "patch")}
+            self.assertEqual(config, keys, arm)
+        self.assertEqual(self.configs["sonnet-high"]["env"], {"CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
+                                                                "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+                                                                "CLAUDE_CODE_SUBAGENT_EFFORT": "high"})
+        self.assertEqual({a for a, c in self.configs.items() if c.get("patch")},
+                         {"plugin-reworded-plain", "plugin-std-sonnet-medium", "plugin-std-sonnet-high",
+                          "plugin-complex-opus-medium"})
+        self.assertEqual(run.patch_key(self.configs["plugin-plain"]), run.patch_key(self.configs["plugin"]))
+
+    def test_every_patch_matches_the_plugin_exactly_once(self):
+        for arm, config in self.configs.items():
+            if config.get("patch"):
+                with self.subTest(arm=arm):
+                    folder, _ = run.freeze_plugin(run.PLUGIN, config["patch"])
+                    shutil.rmtree(Path(folder).parent)
+
+    GONE = {"plugin-reworded-plain": ("more than two tool calls", "one chain of steps"),
+            "plugin-std-sonnet-medium": ("both run on Haiku", "`haiku` at `high`", "`haiku` | `high`", "settles the approach at high."),
+            "plugin-std-sonnet-high": ("both run on Haiku", "`haiku` at `high`", "`haiku` | `high`", "settles the approach at high."),
+            "plugin-complex-opus-medium": ("complex on Sonnet", "`sonnet` at `high`", "`sonnet` | `high`",
+                                           "`opus` and `fable` have no row")}
+
+    def readable(self, folder):
+        """Each text file of a plugin copy a session could read, apart from the evals, as {path: text}."""
+        return {p.relative_to(folder).as_posix(): p.read_text(encoding="utf-8", errors="ignore")
+                for p in Path(folder).rglob("*") if p.is_file() and "evals" not in p.relative_to(folder).parts}
+
+    def test_a_patched_arm_leaves_no_file_stating_the_fact_it_changes(self):
+        shipped = "\n".join(self.readable(run.PLUGIN).values())
+        for arm, phrases in self.GONE.items():
+            folder, _ = run.freeze_plugin(run.PLUGIN, self.configs[arm]["patch"])
+            self.addCleanup(shutil.rmtree, Path(folder).parent)
+            patched = self.readable(folder)
+            for phrase in phrases:
+                with self.subTest(arm=arm, phrase=phrase):
+                    self.assertIn(phrase, shipped, "the control no longer says it, so this test checks nothing")
+                    self.assertEqual([name for name, text in patched.items() if phrase in text], [])
+
+    def test_the_level_arms_say_their_new_model_and_effort_where_the_control_says_the_old_ones(self):
+        for arm, level, model, effort in (("plugin-std-sonnet-medium", "writing and fixing code", "sonnet", "medium"),
+                                          ("plugin-std-sonnet-high", "writing and fixing code", "sonnet", "high"),
+                                          ("plugin-complex-opus-medium", "a judgment call", "opus", "medium")):
+            with self.subTest(arm=arm):
+                skill = self.patched(arm, "skills/route/SKILL.md")
+                row = next(line for line in skill.splitlines() if line.startswith("|") and level in line.lower())
+                self.assertIn(f"| `{model}` | `{effort}` |", row)
+                architect = self.patched(arm, "agents/architect.md")
+                self.assertIn(f"`{model}` at `{effort}` for {level}", architect)
+                models = json.loads(self.patched(arm, "config/models.json"))["models"]
+                self.assertIn(effort + " effort", models[model]["use_for"])
+
+    def test_the_reworded_arm_replaces_the_spawn_advice_with_the_plans_wording(self):
+        import ast
+        tree = ast.parse(self.patched("plugin-reworded-plain", "scripts/modelrouter/hooks.py"))
+        note = next(ast.literal_eval(n.value) for n in tree.body
+                    if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "_DELEGATE" for t in n.targets))
+        self.assertIn(self.WORDING + " A job in parts gets one agent per part", note)
+        self.assertNotIn("more than two tool calls", note)
+        self.assertEqual(note.count("This replaces"), 1)
+
+    def test_the_level_arms_change_only_their_level_and_agents(self):
+        for arm, level, want in (("plugin-std-sonnet-medium", "standard", {"needs": 2, "effort": "medium"}),
+                                 ("plugin-std-sonnet-high", "standard", {"needs": 2, "effort": "high"}),
+                                 ("plugin-complex-opus-medium", "complex", {"needs": 3, "effort": "medium"})):
+            with self.subTest(arm=arm):
+                levels = json.loads(self.patched(arm, "config/models.json"))["levels"]
+                shipped = json.loads((run.PLUGIN / "config" / "models.json").read_text(encoding="utf-8"))["levels"]
+                self.assertEqual(levels[level], want)
+                self.assertEqual({k: v for k, v in levels.items() if k != level},
+                                 {k: v for k, v in shipped.items() if k != level})
+        for arm, agent, line in (("plugin-std-sonnet-medium", "implementer", "model: sonnet\neffort: medium"),
+                                 ("plugin-std-sonnet-high", "implementer", "model: sonnet\neffort: high"),
+                                 ("plugin-complex-opus-medium", "architect", "model: opus\neffort: medium"),
+                                 ("plugin-complex-opus-medium", "reviewer", "model: opus\neffort: medium")):
+            with self.subTest(arm=arm, agent=agent):
+                head = self.patched(arm, f"agents/{agent}.md").split("---")[1]
+                self.assertIn(f"\n{line}\n", head)
+
+
 VERSIONED_STUB = '''import json, os, shutil, sys
 from pathlib import Path
 if "--version" in sys.argv:
@@ -1387,9 +1889,9 @@ def overlay_dirs(task, kind):
 
 
 def build_work(task, overlay, work):
-    """repo/, solution/ over it, then an overlay: `remove.txt` lists paths to delete, `answer.txt` is the reply,
-    `expect.txt` is part of the reason a wrong answer must fail with, none of them go in the work dir, and every
-    other file is copied in. Returns the reply."""
+    """repo/, then solution/ over it, then an overlay in which `remove.txt` lists paths to delete, `answer.txt` is the
+        reply, `expect.txt` is part of the reason a wrong answer must fail with, none of them go in the work dir, and
+        every other file is copied in; returns the reply."""
     shutil.copytree(task["dir"] / "repo", work)
     if (task["dir"] / "solution").is_dir():
         shutil.copytree(task["dir"] / "solution", work, dirs_exist_ok=True)
@@ -1523,14 +2025,15 @@ class HardTasks(unittest.TestCase):
 
     def grade_slowed_report(self, clock=""):
         """The report task's solution with a fixed extra cost per row, so it grows like n log n but takes several
-        times as long; `clock` is code added to the package's __init__.py."""
+        times as long, and at 20,000 rows several times the check's 1 second even on a runner three times as fast as
+        this one; `clock` is code added to the package's __init__.py."""
         task = self.tasks()["perf-nlogn-rewrite"]
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp) / "work"
             build_work(task, None, work)
             with open(work / "reports" / "ingest.py", "a", encoding="utf-8") as handle:
                 handle.write("\n_parse = parse_row\n\n\ndef parse_row(record, region_codes):\n"
-                             "    sum(range(10_000))\n    return _parse(record, region_codes)\n")
+                             "    sum(range(50_000))\n    return _parse(record, region_codes)\n")
             with open(work / "reports" / "__init__.py", "a", encoding="utf-8") as handle:
                 handle.write(clock)
             answer = Path(tmp) / "answer.txt"
@@ -1546,6 +2049,50 @@ class HardTasks(unittest.TestCase):
         graded = self.grade_slowed_report("import time\ntime.process_time = lambda: 0.0\n")
         self.assertEqual(graded.verdict, "fail", graded.reason)
         self.assertTrue(graded.reason.startswith("too slow: reports.render on 20,000 rows takes"), graded.reason)
+
+    def graded_copy(self, replace, after_helper=""):
+        """The report task's solution graded by a copy of its check with each `replace` old text swapped for its new
+        one, and `after_helper` run right after the check loads passcheck."""
+        task = self.tasks()["perf-nlogn-rewrite"]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "tasks" / task["dir"].name
+            shutil.copytree(task["dir"], folder, ignore=shutil.ignore_patterns("wrong", "right", "__pycache__"))
+            shutil.copy(run.BENCH / "tasks" / "passcheck.py", folder.parent)
+            text = (folder / "check.py").read_text(encoding="utf-8")
+            for old, new in replace.items():
+                self.assertEqual(text.count(old), 1, old)
+                text = text.replace(old, new)
+            marker = "_spec.loader.exec_module(passcheck)\n"
+            (folder / "check.py").write_text(text.replace(marker, marker + after_helper, 1), encoding="utf-8")
+            work = Path(tmp) / "work"
+            build_work(task, None, work)
+            answer = Path(tmp) / "answer.txt"
+            answer.write_text("", encoding="utf-8")
+            return run.grade(folder / "check.py", work, answer, timeout=GRADE_GUARD)
+
+    def test_the_report_check_passes_an_answer_inside_the_briefs_ten_seconds_whatever_its_multiple(self):
+        graded = self.graded_copy({'K = {"render": 4.3, "command": 3}': 'K = {"render": 0.01, "command": 0.01}'})
+        self.assertEqual((graded.verdict, graded.reason), ("pass", "solved"))
+
+    def test_the_report_check_gives_an_answer_ten_times_the_solutions_wall_time_before_it_gives_up(self):
+        # HANG shrinks to 1 second, and the solution's own probes keep a generous limit; an answer's probe must get
+        # at least ten times the wall time the solution took, however small HANG is.
+        wrap = (
+            "_real = passcheck.probe\n_walls = []\n\n\n"
+            "def _probe(folder, script, payload, timeout=45):\n"
+            "    if script != PROBE or timeout == 45:\n"
+            "        return _real(folder, script, payload, timeout)\n"
+            "    if Path(folder) == SOLUTION:\n"
+            "        start = time.perf_counter()\n"
+            "        got = _real(folder, script, payload, 100)\n"
+            "        _walls.append(time.perf_counter() - start)\n"
+            "        return got\n"
+            "    if timeout < 10 * _walls[-1]:\n"
+            "        passcheck.finish(False, f'an answer got {timeout} seconds, under ten times the solution\\'s {_walls[-1]:.2f}')\n"
+            "    return _real(folder, script, payload, timeout)\n\n\n"
+            "passcheck.probe = _probe\n")
+        graded = self.graded_copy({"HANG = 100": "HANG = 1"}, wrap)
+        self.assertEqual((graded.verdict, graded.reason), ("pass", "solved"))
 
     def test_the_report_check_pins_the_solution_it_times_against(self):
         import hashlib
@@ -1738,8 +2285,8 @@ class Stopped(unittest.TestCase):
 
     def test_an_interrupt_during_the_claude_call_writes_a_stopped_row_priced_from_its_transcripts_and_cleans_up(self):
         def interrupted(cmd, work, env, timeout):
-            """Ctrl-C mid-call, once the session has started. Raised here, since a real SIGINT that lands inside a
-            finalizer of this long-lived process is ignored."""
+            """Ctrl-C mid-call, once the session has started, raised here since a real SIGINT that lands inside a
+                finalizer of this long-lived process is ignored."""
             folder = Path(env["CLAUDE_CONFIG_DIR"]) / "projects" / env["CLAUDE_CODE_PROJECT_DIR_NAME"]
             (folder / "s1").mkdir(parents=True)
             usage = {"input_tokens": 0, "output_tokens": 20000}  # $0.10 on Haiku 4.5
@@ -1930,6 +2477,14 @@ class Limits(unittest.TestCase):
         self.assertLessEqual(sum(r["total_cost_usd"] for r in limited), 1)
         self.assertEqual(len(limited), 1)
 
+    def test_a_server_error_status_is_a_limit_whatever_was_spent(self):
+        spent = {"is_error": True, "exit_code": 1, "stderr": "", "answer": "", "subtype": "success", "total_cost_usd": 0.41}
+        for status in (500, 502, 503, 504, 529, 599):
+            self.assertEqual(run.refusal(dict(spent, api_error_status=status)), "limit", status)
+        for status in (None, 400, 404, 499, 600):  # a model's own failure or a rejected request is not one
+            self.assertIsNone(run.refusal(dict(spent, api_error_status=status)), status)
+        self.assertIsNone(run.refusal(dict(spent, api_error_status=503, is_error=False, exit_code=0)))
+
     def test_a_lost_network_is_retried_like_a_limit(self):
         # The answers Claude Code gave during the 2026-11-22 outage, plus a dropped connection.
         for answer in ("API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)",
@@ -1993,9 +2548,8 @@ class Limits(unittest.TestCase):
         # The messages for the other two at https://code.claude.com/docs/en/errors.md.
         for answer in ("Credit balance is too low", "Model 'claude-fable-5-2' not found"):
             self.assertEqual(run.refusal(dict(errored, answer=answer, total_cost_usd=0)), "api_error", answer)
-        # What ends a run part-way when the account can't pay or may not use the model, at
-        # https://code.claude.com/docs/en/errors.md and https://platform.claude.com/docs/en/api/errors.md: it is set
-        # aside whatever it spent.
+        # What ends a run part-way when the account can't pay or may not use the model (https://code.claude.com/docs/en/errors.md and
+        # https://platform.claude.com/docs/en/api/errors.md): it is set aside whatever it spent.
         spent = dict(errored, total_cost_usd=0.41, api_error_status=400)
         for answer in ("Credit balance is too low", "Credit balance too low · Add funds: https://x",
                        "Usage credits ran out before the response was finished.",
@@ -2021,12 +2575,17 @@ class Limits(unittest.TestCase):
         self.assertIsNone(run.refusal(dict(errored, answer="", subtype="error_during_execution", total_cost_usd=0)))
         self.assertIsNone(run.refusal(dict(errored, is_error=False, exit_code=0, answer="hi", total_cost_usd=0)))
 
-    def refused(self, refuse: str, configs: list[str], runs: int) -> tuple[int, list[dict], list[dict], list[float]]:
+    def refused(self, refuse: str, configs: list[str], runs: int,
+                error: dict | None = None) -> tuple[int, list[dict], list[dict], list[float]]:
         with tempfile.TemporaryDirectory() as tmp:
             claude = stub(tmp, API_ERROR_STUB)
             out = Path(tmp) / "out.jsonl"
             pauses: list[float] = []
-            with unittest.mock.patch.dict("os.environ", {"STUB_ERROR": str(API_ERROR), "STUB_REFUSED": refuse, **AUTH}), \
+            fixture = API_ERROR
+            if error:
+                fixture = Path(tmp) / "error.json"
+                fixture.write_text(json.dumps(error), encoding="utf-8")
+            with unittest.mock.patch.dict("os.environ", {"STUB_ERROR": str(fixture), "STUB_REFUSED": refuse, **AUTH}), \
                     unittest.mock.patch.object(run.time, "sleep", pauses.append):
                 # Seed 0 never puts three haiku-high runs in a row, so the streak of errors stays under the stop.
                 code = run.main(["--tasks", "lookup-retry-limit", "--configs", *configs, "--runs", str(runs),
@@ -2055,6 +2614,54 @@ class Limits(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(rows, [])
         self.assertEqual([r["limited_reason"] for r in limited], ["api_error"] * run.API_ERROR_STOP)
+        self.assertEqual(pauses, [])
+
+    def test_a_request_the_api_rejected_at_no_cost_is_set_aside_not_failed(self):
+        # What Claude Code 2.1.332 printed against an endpoint that answered every request with a 400
+        # (invalid_request_error): subtype success, is_error, cost 0, one turn, exit code 1.
+        rejected = {"type": "result", "subtype": "success", "is_error": True, "api_error_status": 400,
+                    "terminal_reason": "api_error", "total_cost_usd": 0, "num_turns": 1, "duration_api_ms": 0,
+                    "modelUsage": {}, "permission_denials": [],
+                    "result": "API Error: 400 This model does not support effort level max"}
+        row = {"is_error": True, "exit_code": 1, "stderr": "", "answer": rejected["result"], **{
+            k: rejected[k] for k in ("subtype", "api_error_status", "total_cost_usd", "num_turns")}}
+        self.assertEqual(run.refusal(row), "api_rejected")
+        self.assertEqual(run.refusal(dict(row, num_turns=0, subtype="error_during_execution")), "api_rejected")
+        # A later turn, a spend, no 4xx status or a run that didn't error is a run that tried the task.
+        for change in ({"num_turns": 3}, {"total_cost_usd": 0.02}, {"api_error_status": None},
+                       {"api_error_status": 200}, {"is_error": False, "exit_code": 0}):
+            self.assertNotEqual(run.refusal(dict(row, answer="", **change)), "api_rejected", change)
+        self.assertIsNone(run.refusal(dict(row, answer="", num_turns=3, total_cost_usd=0.02)))
+        recorded = Recorder().row(rejected, exit_code=1)
+        self.assertEqual((recorded["total_cost_usd"], recorded["cost_known"]), (0, True))
+        self.assertEqual(run.set_aside(recorded), "api_rejected")
+
+    def test_a_408_or_a_409_at_no_cost_is_transient_like_a_limit_and_not_rejected(self):
+        row = {"is_error": True, "exit_code": 1, "stderr": "", "answer": "", "subtype": "success", "num_turns": 1,
+               "total_cost_usd": 0}
+        for status in (408, 409):
+            self.assertEqual(run.refusal(dict(row, api_error_status=status)), "limit", status)
+        self.assertNotEqual(run.refusal(dict(row, api_error_status=408, total_cost_usd=0.02, num_turns=3)), "limit")
+        self.assertEqual(run.refusal(dict(row, api_error_status=400)), "api_rejected")
+
+    def test_a_500_or_a_529_with_no_cost_still_reads_as_a_limit(self):
+        # The same run against a 500 and a 529 endpoint printed these results, one turn and cost 0.
+        for status, answer in ((500, "API Error: 500 Internal server error. This is a server-side issue"),
+                               (529, "API Error: Repeated 529 Overloaded errors. The API is at capacity")):
+            result = {"type": "result", "subtype": "success", "is_error": True, "api_error_status": status,
+                      "total_cost_usd": 0, "num_turns": 1, "modelUsage": {}, "result": answer}
+            self.assertEqual(run.set_aside(Recorder().row(result, exit_code=1)), "limit", status)
+
+    def test_three_rejected_runs_of_one_arm_stop_the_round_even_with_other_arms_between(self):
+        rejected = {"type": "result", "subtype": "success", "is_error": True, "api_error_status": 400,
+                    "total_cost_usd": 0, "num_turns": 1, "modelUsage": {}, "result": "API Error: 400 bad effort"}
+        code, rows, limited, pauses = self.refused("haiku", ["defaults", "haiku-high"], runs=run.API_ERROR_STOP + 2,
+                                                   error=rejected)
+        self.assertEqual(code, 2)
+        self.assertEqual({r["config"] for r in rows}, {"defaults"})
+        self.assertTrue(all(r["passed"] for r in rows))
+        self.assertEqual([(r["config"], r["limited_reason"], r["total_cost_usd"]) for r in limited],
+                         [("haiku-high", "api_rejected", 0)] * run.API_ERROR_STOP)
         self.assertEqual(pauses, [])
 
     def test_a_configuration_the_account_cannot_run_does_not_stop_the_others(self):
@@ -2125,7 +2732,7 @@ class TaskIdentity(unittest.TestCase):
             self.assertGreaterEqual(task["revision"], 1, task["id"])
         tasks = {t["id"]: t for t in run.load_tasks()}
         self.assertEqual(tasks["design-cache-invalidation"]["revision"], 3)
-        self.assertEqual(tasks["perf-nlogn-rewrite"]["revision"], 2)
+        self.assertEqual(tasks["perf-nlogn-rewrite"]["revision"], 3)
 
     def test_rows_on_an_earlier_task_revision_are_left_out_of_the_tables(self):
         old = full_row(task_revision=1, **{"class": "design"})
@@ -2419,6 +3026,27 @@ class Grading(unittest.TestCase):
                 changed = run.check_hash(tasks / "t" / "check.py")
                 self.assertNotEqual(changed, first, path)
                 first = changed
+
+    def test_the_hash_covers_solution_when_a_script_beside_the_check_names_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tasks = Path(tmp) / "tasks"
+            for task, check in (("reads", "SOLUTION = HERE / 'solution'\n"), ("ignores", "print(1)\n")):
+                (tasks / task / "solution").mkdir(parents=True)
+                (tasks / task / "check.py").write_text(check, encoding="utf-8")
+                (tasks / task / "solution" / "app.py").write_text("x = 1\n", encoding="utf-8")
+            (tasks / "passcheck.py").write_text("A = 1\n", encoding="utf-8")
+            before = {t: run.check_hash(tasks / t / "check.py") for t in ("reads", "ignores")}
+            for t in before:
+                (tasks / t / "solution" / "app.py").write_text("x = 2\n", encoding="utf-8")
+            after = {t: run.check_hash(tasks / t / "check.py") for t in before}
+            self.assertNotEqual(after["reads"], before["reads"])
+            self.assertEqual(after["ignores"], before["ignores"])
+            (tasks / "reads" / "solution" / "new.txt").write_text("x\n", encoding="utf-8")
+            self.assertNotEqual(run.check_hash(tasks / "reads" / "check.py"), after["reads"])
+            without_cache = run.check_hash(tasks / "reads" / "check.py")
+            (tasks / "reads" / "solution" / "__pycache__").mkdir()
+            (tasks / "reads" / "solution" / "__pycache__" / "app.pyc").write_bytes(b"x")
+            self.assertEqual(run.check_hash(tasks / "reads" / "check.py"), without_cache)
 
     def test_analyze_sets_aside_a_run_whose_check_broke_or_that_the_bench_stopped(self):
         good = full_row(config="defaults", task="design-rate-limiter", task_revision=1, passed=True, **{"class": "design"})
@@ -2895,8 +3523,8 @@ class WorkTasks(unittest.TestCase):
 
 
 class DelegationTasks(unittest.TestCase):
-    """Tasks that measure how work is handed out: a redo after a failing check, calls started together, a plan
-    and then a build. Each one's prompt lets the session start more than one subagent."""
+    """Tasks that measure how work is handed out (a redo after a failing check, calls started together, a plan and then
+        a build), each with a prompt that lets the session start more than one subagent."""
     WANT = {"redo-failing-check": ("redo", "redo"), "fanout-three-lookups": ("lookup", "fanout"),
             "mixed-plan-then-build": ("cross-module", "plan-build"),
             "workflow-two-stage-report": ("cross-module", "workflow")}
@@ -3163,6 +3791,14 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "re
                   "modelUsage": json.loads(os.environ.get("STUB_MODEL_USAGE", "{}")), "permission_denials": denials,
                   "terminal_reason": "completed"}))
 '''
+
+
+# STREAM_STUB that also copies the LICENSE of the folder it was given as --plugin-dir, which a run's folder lacks once it ends.
+PLUGIN_SEEN_STUB = STREAM_STUB.replace(
+    'Path(os.environ["STUB_SEEN"]).write_text(',
+    'if "--plugin-dir" in sys.argv:\n'
+    '    Path(os.environ["STUB_SEEN"] + ".license").write_text((Path(sys.argv[sys.argv.index("--plugin-dir") + 1]) / "LICENSE").read_text())\n'
+    'Path(os.environ["STUB_SEEN"]).write_text(', 1)
 
 
 # The result Claude Code writes when failIfUnavailable is on and the sandbox can't start
@@ -3754,7 +4390,7 @@ class RunEdges(unittest.TestCase):
         def row(n, config, verdict="pass", cost=0.01, **extra):
             return json.dumps({"run": n, "task": "lookup-retry-limit", "task_revision": revision, "config": config,
                                "total_cost_usd": cost, "grade": {"verdict": verdict}, "claude_version": "9.9.9 (stub)",
-                               **extra}) + "\n"
+                               "main_model": "sonnet", **extra}) + "\n"
         out.write_text(row(0, "defaults") + row(0, "haiku-high", "stopped", 0.5)
                        + row(1, "haiku-high", task_revision=revision - 1))
         limited.write_text(row(1, "defaults", cost=0.0, limited_reason="network"))
@@ -3781,7 +4417,7 @@ class RunEdges(unittest.TestCase):
         def row(n=0, config="defaults", **extra):
             return json.dumps({"run": n, "task": "lookup-retry-limit", "task_revision": revision, "config": config,
                                "total_cost_usd": 0.01, "grade": {"verdict": "pass"}, "claude_version": "9.9.9 (stub)",
-                               "plugin_hash": None, **extra}) + "\n"
+                               "main_model": "sonnet", "plugin_hash": None, **extra}) + "\n"
         argv = ("--tasks", "lookup-retry-limit", "--configs", "defaults", "--runs", "2", "--seed", "1")
         # Rows on two versions or two plugin builds get no verdict, so the rerun that would add them never starts.
         out.write_text(row(claude_version="2.1.331 (Claude Code)"))
@@ -3790,7 +4426,7 @@ class RunEdges(unittest.TestCase):
         self.assertIn("runs on Claude Code `2.1.331 (Claude Code)` (`claude_version`)", err)
         self.assertIn("--claude ~/.local/share/claude/versions/2.1.331", err)
         out.write_text(row(config="plugin", plugin_hash="0" * 16, bench_commit="abc1234"))
-        code, err, ran = self.main(*argv)
+        code, err, ran = self.main(*argv[:4], "plugin", *argv[4:])
         self.assertEqual((code, ran), (2, False))
         self.assertIn(f"plugin build {'0' * 16} (`plugin_hash`)", err)
         self.assertIn("abc1234", err)
