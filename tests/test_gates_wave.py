@@ -1,0 +1,222 @@
+"""Commands the Stop check reads: tools that list or fix, tools it does not count, and the bounds on a hook run."""
+from __future__ import annotations
+
+import json
+import shlex
+import time
+from pathlib import Path
+from unittest import mock
+
+from test_model_router import Sandbox, gates, hooks, store
+
+NO_CHECK = [
+    "ruff clean", "ruff rule E501", "ruff linter", "ruff config", "ruff version", "bash -n scripts/test.sh", "bash -n",
+    "sh -n run_checks.sh", "npm run lint:fix", "yarn lint:fix", "pnpm run lint-fix", "make lint-fix", "make lint_fix",
+    "tox -l", "tox --listenvs", "nox -l", "nox --list-sessions", "ctest -N", "ctest --show-only",
+    "go test -list .", "go test -list=. ./...", "jest --clearCache", "jest --clear-cache", "pylint --list-msgs",
+    "eslint --print-config .", "eslint --print-config=x.js", "pytest --setup-plan", "make test-data", "make test_data",
+    "npm run test:data", "sudo ruff clean", "uv run ruff clean", "cd api && ruff clean", "cmd /c ruff clean",
+    "bash -c 'make lint-fix'",
+]
+STILL_CHECKS = [
+    "ruff check .", "ruff format --check", "ruff .", "make lint", "make test-database", "npm run lint",
+    "npm run lint:ci", "yarn lint", "tox", "tox -e py311", "nox", "nox -s tests", "ctest", "ctest --output-on-failure",
+    "go test ./...", "go test -run X ./...", "jest", "jest --ci", "pylint src", "eslint .", "pytest --setup-show",
+    "bash scripts/test.sh", "bash -lc 'pytest -q'", "make test-unit", "set -- -n; pytest",
+    "npm run check-format", "yarn check:format", "pnpm check_format", "make check-format", "npm run check:format:ci",
+    "npm run check-format:ci", "tox -e c", "tox -e list", "tox -e py -- --notest", "tox -e notest", "tox -c tox.ini -e py", "cargo -Z unstable-options test",
+    "cargo --color never test", "cargo --manifest-path Cargo.toml test", "make -I inc test", "make -o old.mk test",
+    "make -W src.c test", "bash -O extglob <<EOF\npytest\nEOF", "bash -O extglob x -n <<EOF\npytest\nEOF",
+]
+# Task names that hold a check word and check nothing.
+NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",
+                   "test-install", "test-server", "check-updates", "lint-staged", "lint-install", "verify-install", "spec-gen",
+                   "analyze-bundle", "lint:fixall", "lint-fixtures", "test:watch", "lint:autofix", "lint:format", "lint-format",
+                   "format:write", "lint-fix", "lint:fix", "test:server", "test:db", "check:env", "validate:data",
+                   "check:format:write", "check-format-write", "check:format:fix"]
+# Tools the reader does not count, in their plain runs and every other form, so adding one needs a reason.
+NOT_COUNTED = [
+    "ng test", "ng lint", "ng lint --watch", "next lint", "next lint --strict", "composer test", "composer run-script test",
+    "composer run lint", "deno task test", "pdm test", "task test", "task test:unit", "poe test", "invoke test", "inv test",
+    "django-admin test", "python -m doctest README.md", "dbt test", "forge test", "npx hardhat test", "hardhat test",
+    "cargo-nextest run", "ansible-lint", "helm lint", "helm lint chart/", "python -m helm lint", "uv run poe test",
+    "sudo task test", "cd web && ng test", "rm -- sudo task test", "git checkout -- python -m doctest x.py",
+    "ng build", "ng serve", "next build", "next dev", "composer install", "composer require test-pkg",
+    "composer run-script post-install", "deno task build", "deno run test-server.ts", "task build", "pdm install",
+    "poe format", "invoke build", "invoke --list", "django-admin migrate", "dbt run", "forge build", "forge fmt",
+    "npx hardhat compile", "cargo-nextest list", "helm install x y", "ansible-playbook site.yml", "python -m http.server",
+    "echo ng test", "git commit -m 'run ng test'", "false && task test",
+    "ansible-lint -L", "ansible-lint --list-rules", "ansible-lint -T", "ansible-lint --list-tags", "ansible-lint -P",
+    "ansible-lint --list-profiles", "ansible-lint --generate-ignore", "ansible-lint --fix", "ansible-lint --write",
+    "deno task --cwd tests build", "deno task -c tests build", "task -d tests build", "task --dir tests build",
+    "task -t lint build", "poe -C tests build", "invoke -r tests build", "invoke -c tests build", "pdm -p tests install",
+    "composer -d tests install", "composer --working-dir tests install", "django-admin --settings test shell",
+    "task --dry test", "task test --dry", "task -n test", "task --summary test", "task --status test", "poe -d test",
+    "invoke --dry test", "invoke -l test", "inv -l test", "invoke --complete test", "composer run-script -l test",
+    "composer validate", "composer check-platform-reqs", "python -m doctest", "python -m doctest -v", "doctest README.md",
+    "cargo-nextest run --no-run", "hardhat --verbose help test", "dbt test -- --fix", "git checkout -- task test",
+    "git diff -- helm lint", "ls -- ng test", "sudo task --dry test", "uv run poe test_fixtures", "bash -c 'composer validate'",
+    *(f"{runner} {task}" for runner in ("poe", "composer", "task", "deno task", "pdm", "invoke") for task in NOT_CHECK_TASKS),
+]
+LISTS_OR_SETS_UP = [
+    "make -C tests build", "cargo -C test build", "ruff --isolated clean", "ruff --config x clean", "ruff -q rule E501",
+    "ruff check --show-settings", "tox list", "tox l", "tox config", "tox quickstart", "tox depends", "tox --showconfig",
+    "tox -lv", "tox -vl", "nox -lv", "ctest -show-only", "ctest -print-labels", "ctest -help", "ctest -NV",
+    "ctest --list-presets", "go test -n", "go test -c", "go test -run=^$", "go test -run '^$' ./...", "go test -help",
+    "pylint --list-groups", "pylint --generate-rcfile", "pylint --help-msg", "jest -v", "eslint --env-info", "eslint -v",
+    "pytest --collectonly", "pytest --fixtures-per-test", "pytest -V", "bash -n <<EOF\npytest\nEOF",
+    "bash -o noexec -c pytest", "set -n; pytest", "bash -c 'set -o noexec; pytest'", "just -f tests build",
+    "just --justfile tests build", "just -d test build", "just --working-directory test build", "go -C test build",
+    "pylint --list-msgs-enabled", "tox --listenvs-all", "ctest --print-labels", "ruff check --show-files",
+    "pylint --list-conf-levels", "pylint --list-extensions", "pylint --generate-toml-config", "pylint --full-documentation",
+    "pylint --long-help", "cargo -Z test build", "cargo --color test build", "cargo --manifest-path test build",
+    "tox -e py --notest", "tox --notest", "tox -e py --notest -- -x", "make -I test build", "make -o test build", "make -W test build", "tox -c tox.ini list", "tox --conf tox.ini list",
+    "bash -O extglob -n <<EOF\npytest\nEOF", "bash +O extglob -n <<EOF\npytest\nEOF",
+    *(f"{runner} {task}" for runner in ("make", "npm run", "yarn", "pnpm", "bun run") for task in NOT_CHECK_TASKS),
+]
+PLAIN_RUNS = [
+    "ruff check .", "tox -e py", "ctest --output-on-failure", "go test ./...", "jest --ci", "pylint src", "eslint .",
+    "pytest -q", "make test", "npm test", "npm run test:unit", "make lint", "npm run lint:css", "make test-e2e",
+    "npm run check-types", "cargo +nightly test", "go test -count=1 ./...", "tox -e lint",
+]
+
+
+def nested(shell: str, depth: int, inner: str = "pytest") -> str:
+    """`inner` run through `depth` shells, each holding the next as one quoted word."""
+    for _ in range(depth):
+        inner = shell + shlex.quote(inner)
+    return inner
+
+
+class CheckReading(Sandbox):
+    def test_a_command_that_lists_cleans_fixes_or_prints_is_no_check(self):
+        for command in NO_CHECK:
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
+                self.assertFalse(gates._project_check({"cwd": str(self.project)}, command))
+
+    def test_the_checks_beside_those_commands_still_count(self):
+        for command in STILL_CHECKS:
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command))
+        self.assertTrue(gates.is_check("ruff clean && pytest -q"))
+        self.assertTrue(gates.is_check("make lint-fix && make lint"))
+
+    def test_no_form_of_a_tool_the_reader_does_not_count_is_a_check(self):
+        hook = {"cwd": str(self.project)}
+        for command in NOT_COUNTED:
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
+                self.assertFalse(gates._project_check(hook, command))
+
+    def test_a_known_tool_that_lists_prints_or_runs_a_setup_task_is_no_check(self):
+        for command in LISTS_OR_SETS_UP:
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
+
+    def test_a_list_flag_after_the_separator_goes_to_the_program_tox_or_nox_starts(self):
+        for command in ("tox -e py -- -l", "nox -s tests -- -l", "tox -- -l"):
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command))
+        self.assertFalse(gates.is_check("tox -e py -l"))
+
+    def test_a_long_run_of_separators_reads_in_linear_time(self):
+        command = "yarn foo -- " * 83_333 + "true"  # 1 MB: the square of its length is minutes
+        start = time.process_time()
+        self.assertFalse(gates.is_check(command))
+        self.assertLess(time.process_time() - start, 5)
+
+    def test_the_plain_runs_of_the_tools_still_count(self):
+        hook = {"cwd": str(self.project)}
+        for command in PLAIN_RUNS:
+            for wrapped in (command, f"sudo {command}", f"bash -c {shlex.quote(command)}", f"cmd /c {command}"):
+                with self.subTest(command=wrapped):
+                    self.assertTrue(gates.is_check(wrapped))
+                    self.assertTrue(gates._project_check(hook, wrapped))
+
+    def test_shells_inside_shells_are_read_down_to_three_and_no_further(self):
+        hook = {"cwd": str(self.project)}
+        for shell in ("cmd /c ", "cmd.exe /c ", "pwsh -c ", "powershell -Command "):
+            with self.subTest(shell=shell):
+                self.assertTrue(gates.is_check(shell * 3 + "pytest"))
+                self.assertFalse(gates.is_check(shell * 4 + "pytest"))
+                self.assertTrue(gates._project_check(hook, shell * 3 + "pytest"))
+                self.assertFalse(gates._project_check(hook, shell * 4 + "pytest"))
+        for shell in ("bash -c ", "sh -c "):
+            with self.subTest(shell=shell):
+                self.assertTrue(gates.is_check(nested(shell, 3)))
+                self.assertFalse(gates.is_check(nested(shell, 4)))
+        # Only the nested part is lost: a check beside it still counts.
+        self.assertTrue(gates.is_check("cmd /c " * 4 + "pytest && pytest -q"))
+        self.assertTrue(gates.is_check(nested("bash -c ", 4) + "; pytest -q"))
+
+    def test_a_script_past_the_depth_is_no_check(self):
+        hook = {"cwd": str(self.project)}
+        self.assertTrue(gates._project_check(hook, "cmd /c " * 3 + "sh run_checks.sh"))
+        self.assertFalse(gates._project_check(hook, "cmd /c " * 4 + "sh run_checks.sh"))
+
+
+class HookRunBudget(Sandbox):
+    def setUp(self):
+        super().setUp()
+        self.n = 0
+
+    def transcript(self, *rows: dict) -> str:
+        self.n += 1
+        path = Path(self.tmp.name) / f"main-{self.n}.jsonl"
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        return str(path)
+
+    def bash(self, command: str, tool_id: str) -> dict:
+        return {"type": "assistant", "timestamp": "2099-01-01T00:00:00Z", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": tool_id, "name": "Bash", "input": {"command": command}}]}}
+
+    def stop_after_edit(self, *rows: dict):
+        store.drop_entry("edits", "s1")
+        self.advance(10)
+        hooks.post_edit({"session_id": "s1", "cwd": str(self.project),
+                         "tool_input": {"file_path": str(self.project / "src" / "parser.py")}})
+        return hooks.stop({"session_id": "s1", "cwd": str(self.project), "transcript_path": self.transcript(*rows)})
+
+    def test_the_commands_of_one_hook_run_share_one_budget_of_path_names(self):
+        walk = self.bash("cd a/b/c/d/e/f/g/h; " * 20 + "echo hi", "t1")
+        check = self.bash("sh run_checks.sh", "t2")
+        self.assertIsNone(self.stop_after_edit(check))
+        self.assertIsNone(self.stop_after_edit(walk, check))
+        # The walk spends the run's names, so the script after it has an unknown folder and is no check.
+        with mock.patch.object(gates, "_RUN_BUDGET", 200, create=True):
+            self.assertIsNone(self.stop_after_edit(check))
+            self.assertIsNotNone(self.stop_after_edit(walk, check))
+
+    def test_a_write_target_past_the_budget_of_the_hook_run_is_a_write(self):
+        hook = {"cwd": str(self.project)}
+        write = "cat > /outside/a.md <<EOF\nhi\nEOF"
+        cost = gates._names("/outside/a.md") + 3 * gates._names(str(self.project))
+        with mock.patch.object(gates, "_RUN_BUDGET", cost, create=True):
+            self.assertEqual(gates._one_run(lambda: [gates._heredoc_writes(hook, write) for _ in range(3)])(), [False, True, True])
+        self.assertEqual([gates._heredoc_writes(hook, write) for _ in range(3)], [False] * 3)
+
+    def test_a_check_script_past_the_budget_of_the_hook_run_is_no_check(self):
+        hook = {"cwd": str(self.project)}
+        cost = gates._names(str((self.project / "run_checks.sh").resolve()))
+        with mock.patch.object(gates, "_RUN_BUDGET", 2 * cost, create=True):
+            run = gates._one_run(lambda: [gates._project_check(hook, command) for command in ["sh run_checks.sh"] * 3 + ["pytest"]])
+            # A named tool needs no folder, so it is still a check.
+            self.assertEqual(run(), [True, True, False, True])
+        self.assertEqual([gates._project_check(hook, "sh run_checks.sh") for _ in range(3)], [True] * 3)
+
+    def test_a_hook_that_reads_a_transcript_starts_a_budget_and_ends_it(self):
+        seen = []
+
+        def spy(*args, **kwargs):
+            seen.append(gates._run_left)
+            raise KeyError
+
+        with mock.patch.object(gates, "_shell", spy):
+            for entry in (gates.agent_finished, gates.handing_back):
+                with self.assertRaises(KeyError):
+                    entry({"session_id": "s1"})
+        with mock.patch.object(gates, "unverified_edit", lambda hook_input: seen.append(gates._run_left)):
+            gates.before_stop({}, mock.Mock(mode="auto", verify_gate=True))
+        self.assertEqual(seen, [gates._RUN_BUDGET] * 3)
+        self.assertIsNone(gates._run_left)
