@@ -1,6 +1,5 @@
-"""The Agent call path's own pieces when no mod routes the spawn: the rewrite to `updatedInput`,
-the rewrite waiting for its result, the refused-rewrite guard and the one deny. What a result means
-for the call is `calls.py`'s, the same on both paths."""
+"""The Agent call path when no mod routes the spawn: the `updatedInput` rewrite, its pending record, the refused-rewrite
+guard and the one deny."""
 from __future__ import annotations
 
 from . import ladder, settings, spawn, store
@@ -14,8 +13,7 @@ REFUSED_WITHIN = 30 * 60
 
 
 def route(hook_input: dict, snap: settings.Snapshot) -> dict | None:
-    """The PreToolUse answer: the decision as the call's rewritten input and a note, or the
-    one deny that holds the user's cap."""
+    """The PreToolUse answer: the decision as the rewritten input and a note, or the one deny that holds the user's cap."""
     spawned = spawn.decide(hook_input, snap)
     session_id, decision = hook_input.get("session_id"), spawned.decision
     _guard(session_id, spawned)
@@ -24,8 +22,7 @@ def route(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     spawn.record(spawned, "fallback", kept)
     same = spawn.redo_note(decision)
     if decision["action"] == "rewrite":
-        # A rewrite auto mode denies after review gets no result, so it stays pending and
-        # the next copy counts as refused (https://code.claude.com/docs/en/hooks.md#pretooluse-updatedinput-in-auto-mode).
+        # A rewrite auto mode denies gets no result, so it stays pending and the next copy counts as refused.
         try:
             remember(session_id, spawned.key, decision)
         except OSError:
@@ -54,20 +51,19 @@ def forget(session_id: str | None, key: str) -> None:
 
 
 def refused(session_id: str | None, key: str) -> dict | None:
-    """This call's fallback rewrite, when the call shows up again before its result, within REFUSED_WITHIN: the
-    rewrite didn't run. A rewrite only seconds from now, either way, is a copy issued alongside
-    it: a clock stepped back a little mustn't pass a fan-out's copies through unrouted, and one
-    stamped far ahead still counts as refused, so a big jump back can't loop a rewrite."""
+    """This call's pending rewrite when the call shows up again within REFUSED_WITHIN, so the rewrite didn't run."""
     rewrite = store.load_entry("pending", session_id).get(key)
     age = store.now() - store.stamp(rewrite.get("at")) if isinstance(rewrite, dict) else 0
+    # A copy within seconds either side is a fan-out sibling, so a clock stepped back can't pass it unrouted.
+    # A far-ahead stamp still counts as refused, so a big jump back can't loop a rewrite.
     if not isinstance(rewrite, dict) or abs(age) < REFUSED_AFTER or age > REFUSED_WITHIN:
         return None
     return rewrite
 
 
 def _guard(session_id: str | None, spawned: spawn.Spawn) -> None:
-    """We rewrote this very call before and no result came back: the rewrite wasn't
-    accepted, or something else stopped the call. Rewriting it again could loop."""
+    """If this very call was rewritten before and came back with no result, pass it through unchanged (or deny it to hold
+    the cap or floor), since rewriting again could loop."""
     decision, reg, options = spawned.decision, spawned.snap.registry, spawned.snap.options
     if decision["action"] != "rewrite":
         return

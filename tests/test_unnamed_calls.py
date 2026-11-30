@@ -227,7 +227,7 @@ class UnnamedCalls(Sandbox):
         self.assertEqual((again["model"], again["effort"], again["escalated_from"]), ("haiku", "high", "lookup"))
         self.assertIn("(haiku at medium): one effort step up on haiku", again["reason"])
         unmarked = self.decide("writer", BRIEF, description="Redo: parser fix")  # nothing on record
-        self.assertEqual((unmarked["model"], unmarked["effort"], unmarked["escalated_from"]), ("sonnet", "high", "standard"))
+        self.assertEqual((unmarked["model"], unmarked["effort"], unmarked["escalated_from"]), ("sonnet", "medium", "standard"))
         self.assertIn("the run it would get unmarked (haiku at high)", unmarked["reason"])
 
     def test_explain_shows_the_pick(self):
@@ -262,8 +262,8 @@ class UnnamedCallNotes(Sandbox):
 
 
 class InheritingAgents(Sandbox):
-    """`model: inherit` is the agent's own choice, the parent's model, which beats CLAUDE_CODE_SUBAGENT_MODEL
-    (sub-agents.md, "Choose a model"). Only a definition with no model field gets the pick."""
+    """`model: inherit` is the agent's own choice, the parent's model, which beats CLAUDE_CODE_SUBAGENT_MODEL (sub-
+        agents.md, "Choose a model"); only a definition with no model field gets the pick."""
 
     def setUp(self):
         super().setUp()

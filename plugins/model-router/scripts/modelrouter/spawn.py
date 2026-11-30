@@ -1,6 +1,5 @@
-"""One procedure for every spawn, whichever path it came by, in two steps: decide (the facts
-and the router's decision, writing nothing), then record (the ledger row and the route).
-A path may adjust the decision between them."""
+"""One procedure for every spawn, whichever path it came by: decide (facts and decision, writing nothing), then record
+(ledger row and route), with the path free to adjust between."""
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -69,8 +68,8 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
 
 
 def _usable(tool_input: dict, definition: dict | None, snap: settings.Snapshot) -> list:
-    """The usable models, plus the family of the exact ID that will run (the call's, else the agent's) when only the
-    lists close that family and they permit the ID, such as a Mythos ID for Fable: Claude Code runs that ID as named."""
+    """The usable models, plus the family of the exact ID that will run when only the lists close it and they permit the
+    ID (a Mythos ID for Fable, which Claude Code runs as named)."""
     reg, usable, cap, floor = snap.registry, snap.usable, snap.options.cap, snap.options.floor
     named = tool_input.get("model") or (definition or {}).get("model")
     family = reg.family(named)
@@ -84,8 +83,8 @@ def _usable(tool_input: dict, definition: dict | None, snap: settings.Snapshot) 
 
 
 def _inherited(run: dict, hook_input: dict) -> dict:
-    """A nested run with no effort on record ran at its parent's, which no hook input carries, so a redo
-    can't climb one effort step from it: it moves to the next stronger model instead."""
+    """A nested run with no effort on record ran at its parent's, which no hook input carries, so a redo moves to the
+    next stronger model, not an effort step."""
     return {**run, "inherited": True} if hook_input.get("agent_id") and run.get("effort") not in EFFORTS else run
 
 
@@ -109,16 +108,16 @@ def effort_at(effort: str | None, model: str | None, found: router.Facts, snap: 
 
 
 def _unmarked_run(found: router.Facts, snap: settings.Snapshot) -> dict:
-    """What the call would run at without its mark. A marked redo with no finished run on record redoes that
-    run, so a cap, a pin or the session's floor can't leave it on the same model and effort."""
+    """What the call would run at without its mark; a marked redo with no finished run on record redoes that run, so a
+    cap, pin or floor can't leave it on the same model and effort."""
     plain = router.decide(found, snap.registry, snap.options)
     model = plain["model"] or plain["was"]
     return {"level": plain["level"], "model": model, "effort": effort_at(plain["effort"], model, found, snap)}
 
 
 def exact(snap: settings.Snapshot, decision: dict) -> str | None:
-    """The exact model the caller or the agent named, which a rewrite keeps in place of its family's alias:
-    on some providers the alias runs an older model, and an alias drops a [1m] variant."""
+    """The exact model the caller or the agent named, which a rewrite keeps in place of its family's alias, since an
+    alias can run an older model and drops a [1m] variant."""
     version = decision["version"]
     if decision["action"] != "rewrite" or not version:
         return None
@@ -145,8 +144,8 @@ def decide(hook_input: dict, snap: settings.Snapshot) -> Spawn:
 
 
 def record(spawned: Spawn, via: str, newest: str | None = None) -> None:
-    """Write the spawn's ledger row and, unless it is denied or a workflow stage, its route. `via` is "mod" or
-    "fallback"; `newest` is the full ID the mod sends in place of the decided alias."""
+    """Write the spawn's ledger row and, unless it is denied or a workflow stage, its route; `via` is "mod" or "fallback"
+    and `newest` the full ID the mod sends in place of the alias."""
     hook_input, decision = spawned.hook_input, spawned.decision
     session_id = hook_input.get("session_id")
     spawned.snap.settle()

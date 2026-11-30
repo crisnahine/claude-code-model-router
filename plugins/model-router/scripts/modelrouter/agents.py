@@ -96,9 +96,8 @@ def _tools(entries: list[str] | None) -> list[str] | None:
 
 
 def _list(block: str, name: str) -> list[str] | None:
-    """A comma list, a [flow] list (over several lines too) or `- item` lines, as YAML reads them. None when the field
-    is absent, null or empty, and when its value can't be read with confidence: read_only then takes the safe side,
-    every tool for `tools` and none removed for `disallowedTools`."""
+    """A comma list, a [flow] list or `- item` lines as YAML reads them; None when absent, empty or unsure, so read_only
+    takes the safe side: every tool for `tools`, none removed for `disallowedTools`."""
     lines = [line.rstrip("\r") for line in block.split("\n")]
     at = next((i for i, line in enumerate(lines) if re.match(r"%s:(?:[ \t]|$)" % re.escape(name), line)), None)
     if at is None:
@@ -125,8 +124,8 @@ def _list(block: str, name: str) -> list[str] | None:
 
 
 def read_only(definition: dict) -> bool:
-    """Whether the agent can change nothing: its tools hold none of CHANGES, or its disallowedTools remove them.
-    A scoped entry such as Bash(git status) counts as the whole tool in either list (sub-agents.md, frontmatter)."""
+    """Whether the agent can change nothing: its tools hold none of CHANGES, or its disallowedTools remove them; a scoped
+    entry counts as the whole tool."""
     if definition.get("source") == "builtin":
         return definition.get("name") in READ_ONLY_BUILTINS
     tools = definition.get("tools")
@@ -139,7 +138,7 @@ def parse(path: Path, source: str) -> dict | None:
     raw = store.read_head(path, 4 * HEAD_CHARS)  # however large the file, and never a FIFO in its place
     if raw is None:
         return None
-    block = _FRONTMATTER.match(raw.decode("utf-8-sig", "replace"))  # -sig drops a leading BOM
+    block = _FRONTMATTER.match(raw.decode("utf-8-sig", "replace"))
     if not block:
         return None
     text = block.group(1)
@@ -202,9 +201,8 @@ def _markdown_files(root: Path):
 
 
 def installed_roots(plugin: str) -> list[Path]:
-    """Install folders of a plugin from Claude Code's own install record alone. It reads one small file and
-    walks nothing, so a hot path can use it; a plugin the record doesn't list, such as one loaded with
-    --plugin-dir, isn't found."""
+    """Install folders of a plugin from Claude Code's install record alone, one file read and no folder walk, so a plugin
+    it doesn't list (`--plugin-dir`) isn't found."""
     roots: list[Path] = []
     record = store.load_dict(store.claude_home() / "plugins" / "installed_plugins.json").get("plugins")
     for key, installs in record.items() if isinstance(record, dict) else []:
@@ -217,8 +215,8 @@ def installed_roots(plugin: str) -> list[Path]:
 
 
 def _listed(plugin: str, root: Path) -> list[Path]:
-    """The agent files the plugin's manifest and its marketplace entry name. Naming any replaces the agents/
-    scan; the entry's are appended to the manifest's, or are the manifest when the plugin has none."""
+    """The agent files the plugin's manifest and marketplace entry name, which replace the agents/ scan when any are
+    named."""
     plugins = store.claude_home() / "plugins"
     sources = [store.load_dict(root / ".claude-plugin" / "plugin.json")]
     record = store.load_dict(plugins / "installed_plugins.json").get("plugins")
@@ -252,8 +250,7 @@ def _inside(path: Path, root: Path) -> bool:
 
 
 def find(agent_type: str, project: Path) -> dict | None:
-    """The agent's definition, or None when it can't be found. An agent we can't see is
-    left alone: it may have a model of its own that we would be overriding blind."""
+    """The agent's definition, or None when it can't be found, so an agent we can't see keeps any model of its own."""
     if ":" in agent_type:
         plugin, name = agent_type.split(":", 1)
         leaf = name.split(":")[-1]

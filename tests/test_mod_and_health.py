@@ -272,10 +272,10 @@ class ModStartRules(Sandbox):
         self.assertEqual(hooks.HANDLERS["mod-start"]({"session_id": "s1"}), {"ok": True})
 
     def test_mod_start_answers_the_delegation_the_mod_enforces(self):
-        note = ("Model Router: this session's own tool calls have moved more than 8,000 characters with no agent started. "
+        note = ("Model Router: this session's own tool calls have moved 8,000 characters or more with no agent started. "
                 "Hand the rest of this work to an agent, naming the `model` and `effort` its work needs.")
-        deny = ("Model Router (delegation: strict): this session's own tool calls have moved more than 8,000 characters "
-                "with no agent started (a fork or the web-fetch agent does not count), so this one is refused. Hand this "
+        deny = ("Model Router (delegation: strict): this session's own tool calls have moved 8,000 characters or more "
+                "with no agent started (a fork or the web-fetch agent does not count as one), so this one is refused. Hand this "
                 "work to an agent now: once one starts, tool calls run here again.")
         lifted = "Model Router (delegation: strict): the refusals are off now, so tool calls run here."
         fetch = ("A page the web-fetch agent reads counts as this session's own read. Give the page to another agent, "
@@ -339,13 +339,17 @@ class StatusRouting(Sandbox):
 
 
 def handed_the_engine_to_a_nested_function(text: str) -> list[str]:
-    """Names called with `$` as any argument that the file does not declare at its top level or import."""
+    """Names called with `$` as an argument that the file does not declare at its top level or import, and the
+    shapes that carry `$` as a value (an object, an array, a ternary, an alias)."""
     top = {name for pair in re.findall(r"^(?:export )?(?:async )?function (\w+)|^(?:export )?const (\w+)\b", text, re.M)
            for name in pair if name}
     for line in re.findall(r"^import .*? from ", text, re.M):
         top.update(re.findall(r"\w+", line.replace("import type", "import")))
+    # Strings, then comments, so a paren or a quote inside one can't end an argument list early.
+    text = re.sub(r"'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"|`[^`$\n]*`", "''", text)
+    text = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
     named = set()
-    for call in re.finditer(r"(?<![\w.$])(?<!function )(\w+)(?:<[^<>()]*>)?\(", text):
+    for call in re.finditer(r"(?<![\w$.])(?<!function )(\w+(?:\??\.\w+)*)(?:<[^<>()]*>)?(?:\?\.)?\(", text):
         depth, start, args = 1, call.end(), []
         for at in range(call.end(), len(text)):
             if text[at] in "([{":
@@ -357,8 +361,13 @@ def handed_the_engine_to_a_nested_function(text: str) -> list[str]:
             elif text[at] == "," and depth == 1:
                 args.append(text[start:at])
                 start = at + 1
-        if any(arg.strip() == "$" for arg in [*args, text[start:at]]):
+        if any(arg.strip() == "$" for arg in [*args, text[start:at]]) and call[1].split(".")[0].rstrip("?") not in top:
             named.add(call[1])
+    value = r"(?<![\w$.])\$(?![\w$.{])"  # `$` alone: not `$.ui`, not `${` of a template
+    for shape, found in {"{ $ } or [$]": rf"[{{\[,]\s*{value}\s*[,}}\]]", "ternary": rf"\?\s*{value}\s*:|:\s*{value}\s*[,;)}}\]\n]",
+                         "alias": rf"=\s*{value}\s*(?:[;,)\n]|$)"}.items():
+        if re.search(found, text):
+            named.add(shape)
     return sorted(named - top)
 
 
@@ -369,3 +378,14 @@ class ModLoaderRules(Sandbox):
         self.assertEqual(handed_the_engine_to_a_nested_function(text), [])
         self.assertEqual(handed_the_engine_to_a_nested_function(text + "\nfunction a(){ lift($) }\nconst b = () => inner(1, $)\n"),
                          ["inner", "lift"])
+
+    def test_the_check_reads_more_shapes_than_a_plain_call(self):
+        text = (PLUGIN / "hooks" / "router.ts").read_text(encoding="utf-8")
+        for shape in ("x.fn($)", "fn?.($)", "go({ $ })", "go({ engine: $ })", "go([$])", "go(ok ? $ : null)", "go(ok ? null : $)",
+                      "const e = $", "go('a)', $)", 'go("a)", $)', "go(`a)`, $)", "go(a /* ) */, $)", "go(a, // )\n $)"):
+            with self.subTest(shape=shape):
+                self.assertNotEqual(handed_the_engine_to_a_nested_function(f"{text}\n{shape}\n"), [])
+        for shape in ("refresh($, opts, live)", "later($, () => ok('a)'))", "$.ui.toast('a)')", "const a = '$'", "const t = `${$.x}`",
+                      "const r = /(?=\\s|$)/", "x.fn($.ui)", "// go($)"):
+            with self.subTest(shape=shape):
+                self.assertEqual(handed_the_engine_to_a_nested_function(f"{text}\n{shape}\n"), [])

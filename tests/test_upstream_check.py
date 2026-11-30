@@ -64,6 +64,8 @@ class Parsers(unittest.TestCase):
         for slug in ("env-vars", "prompt-caching", "fast-mode", "advisor", "headless", "best-practices", "workflows",
                      "hooks", "plugins/manifest-reference", "plugins/mods/api"):
             self.assertTrue(up.watched(DOCS + slug + ".md"), slug)
+        for slug in ("errors", "amazon-bedrock"):  # the error texts the fallback reads, and the provider the aliases resolve on
+            self.assertTrue(up.watched(DOCS + slug + ".md"), slug)
         self.assertFalse(up.watched(DOCS + "voice.md"))
         for url in up.PLATFORM_PAGES:
             self.assertTrue(up.watched(url), url)
@@ -103,6 +105,32 @@ class Diff(unittest.TestCase):
         self.assertEqual(up.diff({}, new)["newly_deprecated"], [])
         self.assertFalse(up.has_pending(up.diff(new, new)))
         self.assertIn("Nothing to review.", up.report(up.diff(new, new)))
+
+
+    def test_a_moved_retirement_date_and_a_vanished_row_are_flagged(self):
+        row = {"state": "Deprecated", "deprecated": "September 30, 2026", "retires": "To be announced"}
+        old = {"lifecycle": {"claude-sonnet-4-5-20250929": row, "claude-opus-5-5": {"state": "Active", "retires": "Not before X"}}}
+        moved = {"lifecycle": {"claude-sonnet-4-5-20250929": {**row, "retires": "November 30, 2026"},
+                               "claude-opus-5-5": {"state": "Active", "retires": "Not before X"}}}
+        changes = up.diff(old, moved)
+        self.assertEqual(changes["retirement_changed"],
+                         [{"model": "claude-sonnet-4-5-20250929", "was": "To be announced", "now": "November 30, 2026"}])
+        self.assertEqual(changes["newly_deprecated"], [])
+        self.assertTrue(up.has_pending(changes))
+        self.assertIn("claude-sonnet-4-5-20250929: retirement moved from To be announced to November 30, 2026", up.report(changes))
+        gone = up.diff(old, {"lifecycle": {"claude-opus-5-5": {"state": "Active", "retires": "Not before X"}}})
+        self.assertEqual(gone["models_dropped"], ["claude-sonnet-4-5-20250929"])
+        self.assertTrue(up.has_pending(gone))
+        self.assertIn("Models the status table no longer lists: claude-sonnet-4-5-20250929", up.report(gone))
+        self.assertEqual(up.diff({}, moved)["retirement_changed"], [])
+        self.assertEqual(up.diff({}, moved)["models_dropped"], [])
+        self.assertFalse(up.has_pending(up.diff(moved, moved)))
+
+    def test_a_state_change_alone_is_not_also_a_moved_date(self):
+        old = {"lifecycle": {"claude-opus-4-1": {"state": "Active", "retires": "Not before X"}}}
+        new = {"lifecycle": {"claude-opus-4-1": {"state": "Deprecated", "retires": "August 5, 2026"}}}
+        changes = up.diff(old, new)
+        self.assertEqual((len(changes["newly_deprecated"]), changes["retirement_changed"]), (1, []))
 
 
 class Command(unittest.TestCase):

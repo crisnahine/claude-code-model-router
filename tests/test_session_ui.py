@@ -342,6 +342,19 @@ class SessionCheck(Sandbox):
         self.assertEqual(self.choice(answer, "Sonnet").get("model"), "sonnet")
         self.assertEqual(session.check(snapshot("api-alias"), "sonnet", launched="xhigh"), {})
 
+    def test_on_mantle_a_bare_alias_is_the_newest_model_so_a_recommended_effort_asks_nothing(self):
+        self.options(CLAUDE_CODE_USE_MANTLE="1")
+        self.assertEqual(session.check(snapshot("xhigh"), "sonnet", launched="xhigh"), {})
+        session.observe(snapshot("seen"), "sonnet", "xhigh")
+        self.assertTrue(store.load_entry(settings.SWITCHES, "seen")["setup"]["recommended"])
+        medium = session.check(snapshot("medium"), "sonnet", launched="medium")
+        self.assertEqual([(o["label"], o.get("model")) for o in medium["options"]],
+                         [("Opus (Recommended)", "opus"), ("Fable (the strongest model)", "fable"),
+                          ("Sonnet (at xhigh effort or higher)", None), ("Stay on Sonnet at medium", None)])
+        haiku = session.check(snapshot("haiku"), "haiku", launched="xhigh")
+        self.assertEqual([o["label"] for o in haiku["options"]], ["Opus (Recommended)", "Fable (the strongest model)", "Stay on Haiku at xhigh"])
+        self.assertTrue(session.check(snapshot("id"), "claude-sonnet-4-5", launched="xhigh"))  # an older full ID still counts as older
+
     def test_routing_off_the_option_off_or_an_unknown_model_asks_nothing(self):
         self.assertEqual(self.check("gpt-5", "a"), {})
         settings.switch("b", "off")

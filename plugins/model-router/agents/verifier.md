@@ -3,6 +3,7 @@ name: verifier
 description: Runs the project's tests, type checks, linters and builds after an unchecked change and reports what passed and failed. Doesn't fix code.
 model: haiku
 effort: medium
+autoCompactWindow: 100000
 tools: Read, Grep, Glob, Bash
 color: green
 ---

@@ -1,8 +1,5 @@
-"""The plugin's options and the environment facts routing depends on, read once per hook
-call or command and passed to whatever needs them.
-
-Hooks get the options as CLAUDE_PLUGIN_OPTION_<KEY> variables. Skill commands run through
-the Bash tool, which doesn't carry them, so each skill passes them to cli.py as flags."""
+"""The plugin's options and the environment facts routing depends on, read once per hook call or command; hooks get
+options as CLAUDE_PLUGIN_OPTION_<KEY> variables, skills pass them to cli.py as flags."""
 from __future__ import annotations
 
 import os
@@ -13,7 +10,7 @@ from pathlib import Path
 from . import allowlist, health, ladder, store
 from . import config as cfg
 from .config import Level, parse_mode
-from .registry import Registry
+from .registry import ALIAS_ONLY, Registry
 
 CLOUDS = ("bedrock", "vertex", "foundry")
 PROVIDERS = (*CLOUDS, "anthropic_aws", "anthropic_google_cloud", "mantle")
@@ -53,13 +50,10 @@ def _on(value: str | None) -> bool:
 
 
 def _provider(on: set) -> str | None:
-    """Bedrock and Foundry win over Claude Platform on AWS, and Claude Models on Google Cloud
-    over Agent Platform (claude-platform-on-aws.md, claude-models-on-google-cloud-anthropic-managed.md).
-    Mantle, or any other mix, has no documented alias table, so it is UNKNOWN."""
+    """Bedrock and Foundry win over Claude Platform on AWS, and Claude Models on Google Cloud over Agent Platform; Mantle
+    alone has its own alias row, and any other mix is UNKNOWN."""
     if not on:
         return None
-    if "mantle" in on:
-        return UNKNOWN
     if on & {"bedrock", "foundry"}:
         on = on - {"anthropic_aws"}
     if "anthropic_google_cloud" in on:
@@ -124,9 +118,8 @@ def resolve(reg: Registry | None = None, session_id: str | None = None) -> Setti
 
 
 class Snapshot:
-    """What one hook call or command knows about this setup, built once at its entry. The
-    registry and options are read at once; the rest on first use, so a hook that never asks
-    for the allowlist or the health table never reads them."""
+    """What one hook call or command knows about this setup, built once at its entry; the registry and options are read
+    at once, the rest on first use."""
 
     def __init__(self, hook_input: dict | None = None, sends_ids: bool = True) -> None:
         self.hook_input = hook_input
@@ -153,8 +146,10 @@ class Snapshot:
 
     @cached_property
     def lagging(self) -> frozenset[str]:
-        """Families whose alias runs an older model here with no newest ID sent in its place, unless the
-        user pinned the family's model. The router's own pick moves one family up from them."""
+        """Families whose alias runs an older model here with no newest ID sent in its place, unless the user pinned the
+        family's model; the router's own pick moves one family up from them, and an alias-only provider has none."""
+        if self.options.provider in ALIAS_ONLY:
+            return frozenset()
         return frozenset(n for n in self.registry.older_aliases.get(self.options.provider or "", {})
                          if n not in self.sendable and not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL"))
 

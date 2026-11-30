@@ -1,8 +1,5 @@
-"""What the router has seen of each model: model errors and substitutions in; whether a model is
-healthy, what it last ran as and why it is routed around out.
-
-The record lives in state.json under "health", keyed by model name, and under "health.<provider>" for a session
-on another provider: a model one provider can't serve says nothing of the next."""
+"""What the router has seen of each model, kept in state.json under "health" (and "health.<provider>" per provider, since
+a model one provider can't serve says nothing of the next)."""
 from __future__ import annotations
 
 import re
@@ -111,8 +108,8 @@ def _route_around(info: dict, why: str) -> None:
 
 
 def _cause(error: str) -> str:
-    """The error type identifier or provider refusal in an error's text. The rest is display text, which can quote a
-    model ID a repository's settings chose, and `models` prints the cause."""
+    """The error type identifier or provider refusal in an error's text; the rest is display text, which can quote a
+    model ID a repository's settings chose."""
     found = MODEL_ERROR.search(error) or REFUSED.search(error)
     return found.group(0) if found else "a model error"
 
@@ -125,18 +122,15 @@ def _strike(info: dict, strikes: int, error: str) -> None:
 
 
 def failed(name: str, error: str, newest: bool = False, provider: str | None = None) -> int:
-    """A call on this model failed in a way that points at the model itself. The second
-    time, it is routed around; a newest ID gets one strike. After an outage, one more is enough."""
+    """A call on this model failed in a way that points at the model itself: the second time it is routed around, a
+    newest ID gets one strike, and after an outage one more is enough."""
     return int(store.stamp(_edit(name, lambda info: _strike(info, 1 if newest else 2, error), provider).get("fail")))
 
 
 def ran(name: str | None, ran_as: object, ran_family: str | None, forced: bool, swapped: bool = False,
         untouched: str | None = None, provider: str | None = None) -> None:
-    """We asked for `name`; Claude Code reports the model that really ran. Under the force
-    setting every agent runs on the forced model, which isn't a substitution, and a run that
-    swapped models mid-run says nothing about either model. A run on the model the call would
-    have had untouched is a pick that never arrived (a mod answer that timed out or lost to a
-    later mod), not a substitution."""
+    """We asked for `name`; Claude Code reports the model that really ran."""
+    # Force runs every agent on the forced model, and a swapped run says nothing about either model.
     if forced or swapped or not name or not ran_family:
         return
     if ran_family == name:
@@ -145,7 +139,7 @@ def ran(name: str | None, ran_as: object, ran_family: str | None, forced: bool, 
                 or info.get("unavailable_until")):
             _edit(name, lambda i: i.update(last_model=ran_as, fail=0, substituted=0, unavailable_until=0), provider)
         return
-    if ran_family == untouched:
+    if ran_family == untouched:  # a pick that never arrived (a mod answer that timed out or lost to a later mod)
         return
 
     def change(info: dict) -> None:
@@ -157,7 +151,7 @@ def ran(name: str | None, ran_as: object, ran_family: str | None, forced: bool, 
 
 
 def forget() -> tuple[bool, str]:
-    """Drop the whole record, every provider's. Returns whether one was removed and the state file's status."""
+    """Drop the whole record, every provider's; returns whether one was removed and the state file's status."""
     removed: list = []
     status = store.try_update(store.state_path(), lambda state: removed.extend(
         state.pop(key) for key in [k for k in state if k == "health" or k.startswith("health.")]))[1]

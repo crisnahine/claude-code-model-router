@@ -31,8 +31,8 @@ _clock: Callable[[], float] | None = None
 
 
 def now() -> float:
-    """The wall-clock time stamped into state and compared with it. Lock waits read the
-    real clock, so a frozen clock never stalls a lock."""
+    """The wall-clock time stamped into state and compared with it; lock waits read the real clock, so a frozen clock
+    never stalls a lock."""
     return (_clock or time.time)()
 
 
@@ -91,8 +91,8 @@ def loads(raw: str | bytes, **options: Any) -> Any:
 
 
 def read_head(path: Path, size: int) -> bytes | None:
-    """At most `size` bytes from the start of a regular file, else None. The open doesn't block, so a FIFO a
-    repository's symlink points at can't hang a hook."""
+    """At most `size` bytes from the start of a regular file, else None; the open doesn't block, so a FIFO a repository's
+    symlink points at can't hang a hook."""
     try:
         fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
     except (OSError, ValueError):
@@ -248,13 +248,9 @@ def _count(path: Path, *events: str) -> None:
 
 @contextlib.contextmanager
 def locked(path: Path) -> Iterator[None]:
-    """Serialize read-modify-write cycles on one file across processes. Agent calls
-    issued together run their hooks at the same moment, and each would otherwise
-    overwrite what the other just recorded. A lock still held after LOCK_WAIT_SECONDS
-    raises Busy, so the caller skips its write: a hook must never hang a session, and
-    a write without the lock could drop another hook's update. The lock is the OS's, on a
-    file that stays on disk, so a process that dies lets go of it at once. On a filesystem
-    that can't lock at all, the write goes ahead without one."""
+    """Serialize read-modify-write cycles on one file across processes; a lock still held after LOCK_WAIT_SECONDS raises
+    Busy, so the caller skips its write and a hook never hangs a session."""
+    # An OS lock on a file that stays on disk, so a process that dies lets go of it at once.
     lock = path.with_name(path.name + ".flock")
     deadline = time.monotonic() + LOCK_WAIT_SECONDS
     delay = 0.001
@@ -332,8 +328,8 @@ else:
 
 
 def _read_state(path: Path, durable: bool = True) -> tuple[dict, str]:
-    """One state file without its version key, and how it read: ok, corrupt, newer (a shared
-    file written by a later release) or unreadable. A per-session file has no version to check."""
+    """One state file without its version key, and how it read: ok, corrupt, newer (a shared file from a later release)
+    or unreadable; a per-session file has no version to check."""
     try:
         raw = path.read_bytes()
     except FileNotFoundError:
@@ -392,12 +388,10 @@ def newer_files() -> list[Path]:
 
 
 def try_update(path: Path, change: Callable[[dict], Any], durable: bool = True) -> tuple[dict, str]:
-    """Load one state file, let `change` edit it in place, and save it, under its lock, compact.
-    A shared (`durable`) file is saved with its version; one that fails to parse is moved aside
-    first, and one from a newer release, or one that can't be read or moved, is never written.
-    A per-session file that fails to parse is replaced. Returns the data and "saved", or why it
-    wasn't: newer, unreadable (also a write that failed), corrupt, or busy (the lock stayed held, so
-    `change` edited a copy and nothing was written)."""
+    """Load one state file, let `change` edit it in place and save it under its lock; returns the data and "saved", or
+    why not: newer, unreadable, corrupt or busy (`change` then edited a copy)."""
+    # A shared (`durable`) file keeps its version; one that fails to parse is moved aside first, and a newer or unmovable one is never written.
+    # A per-session file that fails to parse is replaced.
     entered = False
     try:
         with locked(path):
@@ -446,10 +440,8 @@ def load_entry(name: str, key: str | None) -> dict:
 
 
 def mutate_entry(name: str, key: str | None, change: Callable[[dict], Any], max_age: float | None = None) -> str:
-    """Edit one record of a keyed file in place, under the file's lock. Each file keeps
-    its KEEP_ENTRIES most recently written records, and with `max_age` drops those not
-    written for longer than that. Returns "saved", or why nothing was written (see
-    try_update; "unkeyed" with no key)."""
+    """Edit one record of a keyed file in place under its lock, keeping the KEEP_ENTRIES newest records and, with
+    `max_age`, dropping older ones; returns "saved" or why not (see try_update; "unkeyed" with no key)."""
     if not key:
         return "unkeyed"
 
@@ -502,8 +494,8 @@ def ledger_path() -> Path:
 
 
 def _older(line: str, cutoff: _dt.datetime) -> bool | None:
-    """Whether a ledger line's row is older than `cutoff`, or None when it has no readable time.
-    A time with no zone is read as UTC."""
+    """Whether a ledger line's row is older than `cutoff` (a time with no zone is UTC), or None when it has no readable
+    time."""
     try:
         ts = _dt.datetime.fromisoformat(loads(line)["ts"])
         return (ts if ts.tzinfo else ts.replace(tzinfo=_dt.timezone.utc)) < cutoff
@@ -527,9 +519,8 @@ def _replaced(lines: list[str]) -> list[str]:
 
 
 def append_ledger(entry: dict) -> None:
-    """Append one row. Rows older than LEDGER_MAX_DAYS go once the oldest one is a day older, so an age trim runs about
-    once a day. Past LEDGER_MAX_BYTES the usage rows a later one replaces go, then the older half if the rest still
-    fills half the cap, so trims stay rare."""
+    """Append one row, trimming rows older than LEDGER_MAX_DAYS about once a day and, past LEDGER_MAX_BYTES, the usage
+    rows a later one replaces, then the older half if the rest still fills half the cap."""
     at = _dt.datetime.now(_dt.timezone.utc)
     entry = {"ts": at.isoformat(timespec="seconds"), **entry}
     cutoff = at - _dt.timedelta(days=LEDGER_MAX_DAYS)

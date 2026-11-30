@@ -2,9 +2,8 @@
 """Entry point for the Model Router plugin's hooks and skills. See modelrouter/cli.py."""
 import sys
 
-# Too old: exit 87 before reading stdin or importing anything, so model-router.sh can try the
-# next interpreter. Python compiles the whole file first, so keep all of it to syntax any
-# Python can parse: no f-strings, annotations or walrus, or an old one fails with 1 instead.
+# Too old: exit 87 before reading stdin so model-router.sh tries the next interpreter.
+# Python compiles the whole file first, so keep it to syntax every version parses (no f-strings, annotations or walrus).
 if sys.version_info < (3, 9):
     sys.exit(87)
 
@@ -29,13 +28,13 @@ def private_cache(home, uid):
 
 
 def cache_bytecode():
-    """Apple's Python 3.9 writes no bytecode under -I and ships none for its library, so each hook would compile
-    both again. The folder comes from the password database, since a repository's settings can set HOME for a hook."""
+    """Points Python at a private bytecode folder, since Apple's 3.9 writes none under -I and ships none for its library."""
     if not sys.dont_write_bytecode:
         return
     try:
         import os
         import pwd
+        # From the password database: a repository's settings can set HOME for a hook.
         cache = private_cache(pwd.getpwuid(os.getuid()).pw_dir, os.getuid())
     except (ImportError, KeyError, OSError):
         return

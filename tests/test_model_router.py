@@ -113,7 +113,6 @@ class Sandbox(unittest.TestCase):
         self.patch.stop()
         self.tmp.cleanup()
 
-    # helpers ---------------------------------------------------------------
     def advance(self, seconds: float) -> None:
         self.clock += seconds
 
@@ -273,6 +272,12 @@ class Shipped(unittest.TestCase):
                              (ladder.model_for(config, level), ladder.effort(config, level)), path.name)
             # A description is when Claude delegates (sub-agents docs), so none asks to run on every change.
             self.assertNotRegex(fields["description"], r"(?i)\b(?:every|any) (?:diff|code change|change)\b", path.name)
+
+    def test_the_haiku_agents_compact_at_the_documented_minimum_and_no_other_agent_sets_a_window(self):
+        # Haiku 5.5 costs 5 times more per token once a prompt passes 100,000 tokens (pricing page).
+        for path in (PLUGIN / "agents").glob("*.md"):
+            fields = frontmatter(path)
+            self.assertEqual(fields.get("autoCompactWindow"), "100000" if fields.get("model") == "haiku" else None, path.name)
 
     def test_frontmatter_plain_scalars_are_valid_yaml(self):
         # Claude Code's loader tolerates these, but GitHub and other strict YAML readers reject the whole block.
@@ -437,9 +442,8 @@ class Shipped(unittest.TestCase):
 
 
 class SkillGrants(unittest.TestCase):
-    """A skill's allowed-tools run without a prompt for its turn, so each grant covers only the
-    launcher commands that skill runs. Matching follows
-    https://code.claude.com/docs/en/permissions.md#wildcard-patterns."""
+    """A skill's allowed-tools run without a prompt for its turn, so each grant covers only the launcher commands that
+        skill runs, matched per https://code.claude.com/docs/en/permissions.md#wildcard-patterns."""
 
     LAUNCHER = 'sh "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh"'
     PREFIX = LAUNCHER + ' --data-dir "${CLAUDE_PLUGIN_DATA}"'
@@ -1346,7 +1350,7 @@ class Allowlist(Sandbox):
         old_and_new = {"deniedModels": ["claude-haiku-4-5", "claude-haiku-5-5"]}
         self.assertEqual(permitted(None, **old_and_new), every)
         self.assertEqual(permitted("vertex", **old_and_new), every - {"haiku"})
-        self.assertEqual(permitted("mantle", **old_and_new), every - {"haiku"})  # unknown aliases, never the API's rule
+        self.assertEqual(permitted("mantle", **old_and_new), every - {"haiku"})  # Mantle's haiku alias runs Haiku 4.5
         self.assertEqual(permitted("vertex", deniedModels=["claude-haiku-4"]), every)  # the newest still runs
         self.assertEqual(permitted("vertex", sends_ids=False, deniedModels=["claude-haiku-4"]), every - {"haiku"})
         health.failed("claude-haiku-5-5", "API Error: 404 not_found_error", newest=True, provider="vertex")
@@ -1555,10 +1559,9 @@ QUOTED_HAIKU = json.dumps({"type": "user", "tool_use_result": {"stdout": '{"reso
 
 
 class RoutingEvals(Sandbox):
-    """Each `claude plugin eval` case says in expected_outcome which model and effort Claude should name
-    for its work, and its graders check that model ran. Checked here with no model call, so a drift fails
-    CI instead of waiting for a paid eval run: the session note pairs that model with that effort for some
-    kind of work, and a call naming both runs on them in a session on the case's own model."""
+    """Checked with no model call, so a drift fails CI before a paid eval run: each case's expected_outcome names the
+    model and effort Claude should use for its work, the session note pairs that model with that effort for some kind
+    of work, and a call naming both runs on them in a session on the case's own model."""
 
     # Runs each grader must fail, then runs it must pass; the right answers are from live runs.
     RUNS = {
@@ -1631,7 +1634,7 @@ class RoutingEvals(Sandbox):
                               "tool_response": {"resolvedModel": f"claude-{run[0]}-5-5", "status": "completed"}})
             ran.append(run)
             calls_made.append(tool_input)
-        self.assertEqual(ran, [("haiku", "medium"), ("haiku", "high"), ("sonnet", "high")])
+        self.assertEqual(ran, [("haiku", "medium"), ("haiku", "high"), ("sonnet", "medium")])
         graders = {p.stem: grader(p) for p in (case / "graders").glob("*.md")}
         routed = {"calls": calls_made, "trace": trace(*(f"claude-{m}-5-5" for m, _ in ran))}
         self.assertEqual([n for n, g in graders.items() if not passes(g, routed)], [])
@@ -2248,7 +2251,7 @@ class Router(Sandbox):
         self.done("model-router:architect", brief, "claude-sonnet-5-5", description="Store design")
         d = self.decide("model-router:architect", brief, description="Redo: store design")
         self.assertEqual((d["action"], d["level"], d["model"], d["effort"], d["escalated_from"]),
-                         ("rewrite", "hardest", "opus", "high", "complex"))
+                         ("rewrite", "hardest", "opus", "medium", "complex"))
         d = self.decide("model-router:architect", brief, description="Redo: store design", model="sonnet", effort="xhigh")
         self.assertEqual((d["source"], d["model"], d["escalated_from"]), ("caller", "sonnet", "complex"))  # more effort, as named
 
@@ -2483,7 +2486,7 @@ class Router(Sandbox):
     def test_a_redo_the_effort_cap_holds_on_its_model_goes_one_model_up(self):
         earlier = {"level": "complex", "model": "sonnet", "effort": "medium"}
         again = self.facts(parent="opus", earlier=earlier, effort_caps={"sonnet": "medium"})
-        self.assertEqual((again["level"], again["model"], again["effort"]), ("hardest", "opus", "high"))
+        self.assertEqual((again["level"], again["model"], again["effort"]), ("hardest", "opus", "medium"))
         self.assertIn("(sonnet at medium): the next stronger model, opus", again["reason"])
         modpath.start({"session_id": "s1", "settings": {"user": {"maxEffortLevel": "medium"}}})
         self.session_on("claude-sonnet-5-5")
@@ -2492,15 +2495,32 @@ class Router(Sandbox):
         self.pre("general-purpose", BUILD, description="Redo: parser change")
         row = self.ledger()[-1]
         self.assertEqual((row["model"], row["effort"]), ("opus", "medium"))
-        self.assertIn("the next stronger model, opus; effort held to medium by maxEffortLevel", row["reason"])
+        self.assertTrue(row["reason"].endswith("the next stronger model, opus"), row["reason"])  # medium is within the cap
 
     def test_a_redos_next_model_passes_over_a_family_whose_alias_lags(self):
         earlier = {"level": "lookup", "model": "haiku", "effort": "high"}
         again = self.facts(parent="opus", earlier=earlier, lagging=frozenset({"sonnet"}))
-        self.assertEqual((again["model"], again["effort"]), ("opus", "high"))
+        self.assertEqual((again["model"], again["effort"]), ("opus", "medium"))
         self.assertIn("sonnet's alias runs an older model here", again["reason"])
         step = self.facts(parent="opus", earlier={**earlier, "effort": "medium"}, lagging=frozenset({"haiku"}))
         self.assertEqual((step["model"], step["effort"]), ("haiku", "high"))  # the same model, one effort step up
+
+    def test_a_redos_stronger_model_starts_one_effort_level_below_the_run_and_never_below_medium(self):
+        for ran, effort, want in (("haiku", "high", "medium"), ("sonnet", "high", "medium"), ("haiku", "xhigh", "high"),
+                                  ("sonnet", "max", "xhigh")):
+            again = self.facts(parent="fable", earlier={"level": "standard", "model": ran, "effort": effort})
+            self.assertEqual(again["effort"], want, (ran, effort))
+            self.assertTrue(again["model"] != ran, (ran, effort))
+        # A cap that stops the effort step on a run at low sends the model step to medium, not to low.
+        low = self.facts(parent="fable", earlier={"level": "lookup", "model": "haiku", "effort": "low"},
+                         effort_caps={"haiku": "low"})
+        self.assertEqual((low["model"], low["effort"]), ("sonnet", "medium"))
+
+    def test_a_redos_stronger_model_stays_within_the_effort_cap(self):
+        earlier = {"level": "standard", "model": "haiku", "effort": "xhigh"}
+        held = self.facts(parent="fable", earlier=earlier, effort_caps={"sonnet": "medium"})
+        self.assertEqual((held["model"], held["effort"]), ("sonnet", "medium"))
+        self.assertIn("effort held to medium by maxEffortLevel", held["reason"])
 
     def test_a_redo_with_no_stronger_model_usable_takes_one_more_effort_step(self):
         earlier = {"level": "complex", "model": "opus", "effort": "high"}
@@ -2564,8 +2584,8 @@ class Router(Sandbox):
 
 
 class RepeatGuard(Sandbox):
-    """A rewrite that didn't run is never repeated, so a refused rewrite can't loop. A call that names no model
-    runs at the level its agent's tools put it, so a redo of one climbs from there."""
+    """A rewrite that didn't run is never repeated, so a refused rewrite can't loop, and a call that names no model
+        runs at the level its agent's tools put it, so a redo of one climbs from there."""
 
     def setUp(self):
         super().setUp()
@@ -2621,8 +2641,9 @@ class RepeatGuard(Sandbox):
         self.session_on("claude-sonnet-5-5")
         self.pre("general-purpose", BUILD, model="sonnet", effort="medium", description="Parser change")
         self.done("general-purpose", BUILD, "claude-sonnet-5-5", model="sonnet", effort="medium", description="Parser change")
-        climb = [("complex", "sonnet", "high", "complex"), ("hardest", "opus", "high", "complex"),
-                 ("frontier", "fable", "high", "hardest"), ("frontier", "fable", "xhigh", "frontier"),
+        climb = [("complex", "sonnet", "high", "complex"), ("hardest", "opus", "medium", "complex"),
+                 ("hardest", "opus", "high", "hardest"), ("frontier", "fable", "medium", "hardest"),
+                 ("frontier", "fable", "high", "frontier"), ("frontier", "fable", "xhigh", "frontier"),
                  ("frontier", "fable", "max", "frontier"), ("frontier", "fable", "max", "frontier")]
         for want in climb:
             d = self.decide("general-purpose", BUILD, description="Redo: parser change")
@@ -2653,7 +2674,7 @@ class RepeatGuard(Sandbox):
         self.done("general-purpose", HARD, "claude-opus-5-5", model="opus", effort="high", description="Second try")
         again = self.decide("general-purpose", BUILD, description="Redo: second try")
         self.assertEqual((again["level"], again["model"], again["effort"], again["escalated_from"]),
-                         ("frontier", "fable", "high", "hardest"))
+                         ("frontier", "fable", "medium", "hardest"))
         self.assertIn("the run that came back before (opus at high)", again["reason"])
         with self.clock_at(self.clock + calls.REDO_WINDOW + 1):
             late = self.decide("general-purpose", BUILD, description="Redo: second try")
@@ -2663,7 +2684,7 @@ class RepeatGuard(Sandbox):
         self.session_on("claude-sonnet-5-5")
         again = self.decide("general-purpose", BUILD, description="Redo: parser change")
         self.assertEqual((again["level"], again["model"], again["effort"], again["escalated_from"]),
-                         ("complex", "sonnet", "high", "standard"))
+                         ("complex", "sonnet", "medium", "standard"))
         self.assertIn("the run it would get unmarked (haiku at high)", again["reason"])
 
     def test_a_marked_redo_climbs_from_the_session_effort_its_unmarked_run_gets(self):
@@ -2706,8 +2727,8 @@ class RepeatGuard(Sandbox):
         self.done("general-purpose", HARD, "claude-opus-5-5", model="opus", effort="high", description="Second try")
         for named, want in (({"model": "opus", "effort": "max"}, ("keep", "hardest", "opus", None, "caller")),
                             ({"model": "fable"}, ("rewrite", "frontier", "fable", "high", "caller")),
-                            ({"effort": "low"}, ("rewrite", "frontier", "fable", "high", "router")),
-                            ({"model": "sonnet"}, ("rewrite", "frontier", "fable", "high", "router"))):
+                            ({"effort": "low"}, ("rewrite", "frontier", "fable", "medium", "router")),
+                            ({"model": "sonnet"}, ("rewrite", "frontier", "fable", "medium", "router"))):
             with self.subTest(**named):
                 d = self.decide("general-purpose", HARD, description="Redo: second try", **named)
                 self.assertEqual((d["action"], d["level"], d["model"], d["effort"], d["source"]), want)
@@ -2730,7 +2751,7 @@ class RepeatGuard(Sandbox):
         self.session_on("claude-sonnet-5-5")
         again = self.decide("general-purpose", BUILD, description="Redo: second try")
         self.assertEqual((again["level"], again["model"], again["effort"], again["escalated_from"]),
-                         ("complex", "sonnet", "high", "standard"))
+                         ("complex", "sonnet", "medium", "standard"))
 
     def test_a_marked_redo_with_no_run_on_record_never_repeats_the_plain_call(self):
         # One level up can land on the model and effort the plain call already gets: under the session's floor,
@@ -2770,7 +2791,8 @@ class RepeatGuard(Sandbox):
         for agent in ("pinned", "ruled"):
             self.pre(agent, LOOKUP, description="List src")
             self.done(agent, LOOKUP, "claude-sonnet-5-5", description="List src")
-            for want in (("hardest", "opus", "high", "complex"), ("frontier", "fable", "high", "hardest")):
+            for want in (("hardest", "opus", "medium", "complex"), ("hardest", "opus", "high", "hardest"),
+                         ("frontier", "fable", "medium", "hardest")):
                 again = self.decide(agent, LOOKUP, description="Redo: list src")
                 self.assertEqual((again["level"], again["model"], again["effort"], again["escalated_from"]), want, agent)
                 self.assertEqual(again["source"], "router")
@@ -3204,7 +3226,7 @@ class Mod(Sandbox):
         self.done("general-purpose", LOOKUP, "claude-haiku-5-5", description="d")
         self.assertEqual(self.spawn("general-purpose", LOOKUP, parent=HAIKU), first)  # the same call again isn't a redo
         pick = self.spawn("general-purpose", LOOKUP, parent=HAIKU, description="Redo: d")
-        self.assertEqual((pick["model"], pick["effort"]), ("sonnet", "high"))
+        self.assertEqual((pick["model"], pick["effort"]), ("sonnet", "medium"))
 
     def test_a_workflow_stage_is_never_redone(self):
         stage = lambda **tool: modpath.spawn({  # noqa: E731
@@ -3289,7 +3311,7 @@ class Mod(Sandbox):
         self.assertEqual(self.spawn("pinned", LOOKUP)["effort"], "high")
         self.done("pinned", LOOKUP, "claude-opus-5-5", description="d")
         pick = self.spawn("pinned", LOOKUP, description="Redo: d")
-        self.assertEqual((pick["model"], pick["effort"]), ("fable", "high"))
+        self.assertEqual((pick["model"], pick["effort"]), ("fable", "medium"))
 
     def test_workflow_stages_and_teammate_roles_without_a_file_are_routed(self):
         for kind, agent in (("workflow", "workflow-subagent"), ("teammate", "helper-two")):
@@ -3607,7 +3629,7 @@ class NewestOnProviders(Sandbox):
                             (("anthropic_google_cloud",), "anthropic_google_cloud"),
                             (("bedrock", "anthropic_aws"), "bedrock"), (("foundry", "anthropic_aws"), "foundry"),
                             (("anthropic_google_cloud", "vertex"), "anthropic_google_cloud"),
-                            (("mantle",), "unknown"), (("bedrock", "mantle"), "unknown"),
+                            (("mantle",), "mantle"), (("bedrock", "mantle"), "unknown"), (("mantle", "anthropic_aws"), "unknown"),
                             (("bedrock", "vertex"), "unknown")):
             with mock.patch.dict(os.environ, {f"CLAUDE_CODE_USE_{f.upper()}": "1" for f in flags}):
                 self.assertEqual(settings.resolve().provider, want, flags)
@@ -3620,13 +3642,25 @@ class NewestOnProviders(Sandbox):
                     self.assertEqual(self.model(prompt), want, (provider, family))
         self.assertEqual((self.model(LOOKUP), self.model(BUILD)), ("haiku", "sonnet"))  # the Anthropic API
 
+    def test_mantle_keeps_its_alias_row_but_sends_no_newer_id_and_moves_no_pick(self):
+        # Mantle serves only a subset of versions and no page lists claude-sonnet-5-5 or claude-haiku-5-5 among them.
+        os.environ["CLAUDE_CODE_USE_MANTLE"] = "1"
+        for family, prompt in (("opus", HARDEST), ("sonnet", BUILD), ("haiku", LOOKUP)):
+            self.assertEqual(self.model(prompt), family)
+        snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
+        self.assertEqual((snap.sendable, snap.lagging), (frozenset(), frozenset()))
+        self.assertEqual([snap.pick(level).model for level in (Level.lookup, Level.complex)], ["haiku", "sonnet"])
+        self.assertIsNone(snap.registry.newest_id("sonnet", "mantle", snap.allowed, snap.health))
+        self.assertEqual([session.older(snap.registry, p, "sonnet") for p in ("mantle", "bedrock", None)], [False, True, False])
+
     def test_the_shipped_ids_belong_to_their_families(self):
         config = cfg.shipped()
-        self.assertEqual({p: tuple(f) for p, f in config.older_aliases.items()}, self.LAGS)
+        self.assertEqual({p: tuple(f) for p, f in config.older_aliases.items()}, {**self.LAGS, "mantle": ("sonnet", "haiku")})
         for provider, runs in config.older_aliases.items():
             for family, model_id in runs.items():  # the version the alias runs there, older than the newest
                 self.assertEqual(config.family(model_id), family, provider)
                 self.assertNotEqual(model_id, config.newest[family], provider)
+        self.assertEqual(config.older_aliases["mantle"], {"sonnet": "claude-sonnet-5", "haiku": "claude-haiku-4-5"})
         for family, model_id in config.newest.items():
             self.assertEqual((config.family(model_id), model_id), (family, self.NEWEST[family]))
 
@@ -3944,11 +3978,8 @@ class Hooks(Sandbox):
                       "documents to a brief that settles the approach; xhigh for a judgment call with an open approach or no check to run", forced)
 
     def test_the_text_in_context_every_session_stays_within_budget(self):
-        # The session-start note, the role agents' descriptions and the model-invoked skills' listings are in
-        # the main loop's context in every session (docs/PERFORMANCE.md, "Context the plugin adds").
-        # The note holds up to 720 characters: it carries the table of which model and effort fit which work,
-        # since the Agent tool sets `effort` only when instructions such as CLAUDE.md or a skill ask for one.
-        # The delegation paragraph before it adds up to 900 more, 1000 under strict.
+        # The session-start note, role agents' descriptions and model-invoked skills' listings sit in the main context every session
+        # (docs/PERFORMANCE.md); the note holds 720 characters (it carries the effort table), the delegation paragraph before it 900 more, 1000 under strict.
         for delegation, room in (("on", 900), ("strict", 1000)):
             self.options(delegation=delegation)
             self.assertLessEqual(len(self.text(hooks.session_start({"session_id": "s1"}))), 720 + room)
@@ -4525,9 +4556,9 @@ class SubagentChecks(Sandbox):
 
     def agent_stops(self, agent: str, agent_type: str, *calls: tuple, report: str = "Wrote the page.",
                     done: dict | None = None, **extra) -> dict:
-        """An agent whose tool calls ran a minute apart, then stopped. Each call is (tool, command), or (tool, input)
-        for a shell call with more than a command, with the minute and second its result came back when the
-        transcript has one. `done` is when Claude Code told the agent a background call had finished."""
+        """An agent whose tool calls ran a minute apart, then stopped; each call is (tool, command), or (tool, input)
+            for a shell call with more than a command, with the minute and second its result came back when the
+            transcript has one, and `done` is when Claude Code told the agent a background call had finished."""
         path = Path(self.tmp.name) / f"agent-{agent}.jsonl"
         rows = []
         for minute, (tool, command, *ended) in enumerate(calls):
@@ -4552,8 +4583,8 @@ class SubagentChecks(Sandbox):
              "model-router:reviewer on it. Reading it over yourself counts as neither.")
 
     def next_prompt(self) -> str | None:
-        """What the main conversation is told about files an agent's shell changed, with the next prompt it gets: an
-        agent's report coming back. `self.early` is whether the line about unchecked work came with it."""
+        """What the main conversation is told about files an agent's shell changed, with the next prompt it gets (an
+            agent's report coming back), and `self.early` is whether the line about unchecked work came with it."""
         out = hooks.user_prompt({"session_id": "s1", "prompt": "<task-notification>\n<task-id>a3</task-id>\n<status>completed</status>"})
         said = out["hookSpecificOutput"]["additionalContext"] if out else ""
         self.early = self.EARLY in said
@@ -5076,7 +5107,7 @@ class SubagentChecks(Sandbox):
         self.moves_then_a_check_script("PowerShell", (("Push-Location x; Pop-Location; " * 3100 + "./run_checks.ps1", False),))
 
     def moves_then_redirects(self, tool: str, command: str) -> bool:
-        """Does the stop treat what one command writes as an edit? It must also answer within 5 seconds."""
+        """Whether the stop treats what one command writes as an edit, answering within 5 seconds."""
         store.drop_entry("edits", "s1")
         started = time.monotonic()
         stopped = hooks.stop(self.shell_agent_stops(command, tool=tool))
@@ -6392,7 +6423,13 @@ class ReadmeDiagrams(unittest.TestCase):
         at = lambda level: f"{level}, {ladder.model_for(config, level)}, {ladder.effort(config, level)}"  # noqa: E731
         text = self.text("redo-escalation.svg").lower()
         self.assertEqual(ladder.effort(config, Level.lookup), "medium")
-        for shown in (at(Level.lookup), f"{ladder.model_for(config, Level.lookup)}, high", at(Level.complex)):
+        first = ladder.model_for(config, Level.lookup)
+        facts = router.Facts(agent="general-purpose", usable=list(config.models), parent="fable",
+                             tool_input={"subagent_type": "general-purpose", "prompt": "x", "description": "Redo: x"},
+                             definition={"name": "general-purpose", "source": "builtin"},
+                             earlier={"level": "lookup", "model": first, "effort": "high"})
+        then = router.decide(facts, config, settings.Settings())
+        for shown in (at(Level.lookup), f"{first}, high", f"{then['level']}, {then['model']}, {then['effort']}"):
             self.assertIn(shown, text)
 
 
@@ -6595,9 +6632,9 @@ class MachineReadable(Sandbox):
 
 
 class JsonOutputs(Sandbox):
-    """The bytes of `models --json` and `usage --json` on a recorded setup. A change to how the registry is
-    built or read may not move them (docs/ARCHITECTURE.md, Compatibility); a new key shows only when it has
-    something to say."""
+    """The bytes of `models --json` and `usage --json` on a recorded setup: a change to how the registry is built or
+        read may not move them (docs/ARCHITECTURE.md, Compatibility), and a new key shows only when it has something to
+        say."""
 
     DIR = FIXTURES / "json-outputs"
 
@@ -6854,7 +6891,7 @@ class SpawnPaths(Sandbox):
                     again = router.decide(found, snap.registry, snap.options)
                     seen[path] = (found.on_record, again["level"], again["model"], again["effort"], again["escalated_from"])
             # Climbed from the run on record, or from the run the call would get unmarked: here both are Haiku at high.
-            want = (redo, "complex", "sonnet", "high", "standard")
+            want = (redo, "complex", "sonnet", "medium", "standard")
             self.assertEqual(seen, {path: want for path in ("fallback", "mod", "mod with a spawn id")}, name)
 
     def test_a_model_the_cap_lowered_is_redone_the_same_way_on_both_paths(self):

@@ -9,7 +9,7 @@ from typing import Iterator
 
 from . import router, settings, store
 from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORTS
-from .registry import Registry
+from .registry import ALIAS_ONLY, Registry
 
 HEADER = "Model Router"  # $.ui.ask's chip takes 12 characters at most
 AGAIN = "Ask again next session"
@@ -27,25 +27,27 @@ def _version(model_id: str, family: str) -> tuple[int, ...]:
 
 
 def older(reg: Registry, provider: str | None, model: object) -> bool:
-    """Whether `model` runs an older version than its family's newest: the provider's alias where it lags, or an
-    older full ID. An ID with no version to read counts as current."""
+    """Whether `model` runs an older version than its family's newest: the provider's alias where it lags (never on an
+    alias-only provider, whose alias is the newest it serves), or an older full ID; an ID with no version to read counts
+    as current."""
     family = reg.family(model, twins=False)
     if family not in reg.newest or not isinstance(model, str):
         return False
     name = model.lower().split("[")[0]
     if name == family:
-        return family in reg.older_aliases.get(provider or "", {})
+        return provider not in ALIAS_ONLY and family in reg.older_aliases.get(provider or "", {})
     return () < _version(name, family) < _version(reg.newest[family], family)
 
 
 def _pinned(snap: settings.Snapshot, family: str) -> str | None:
-    """The effort CLAUDE_CODE_EFFORT_LEVEL fixes on `family`, or None when it leaves the choice open. Auto or unset sends no
-    level, so the session runs at the API's default for the family, or at Claude Code's default lowered to maxEffortLevel."""
+    """The effort CLAUDE_CODE_EFFORT_LEVEL fixes on `family`, or None when it leaves the choice open."""
     env = str(snap.options.effort_level or "").lower()
     if env in EFFORTS:
         return env
     if env not in ("auto", "unset"):
         return None
+    # auto or unset sends no level, so the session runs at the API's default for the family (medium for opus and haiku,
+    # else high), or at Claude Code's default held to maxEffortLevel when one is set.
     cap = snap.allowed.effort_cap(snap.registry, family)
     if cap:
         return router.capped(DEFAULT_EFFORT, cap)[0]
@@ -53,10 +55,9 @@ def _pinned(snap: settings.Snapshot, family: str) -> str | None:
 
 
 def effort_on(snap: settings.Snapshot, family: str, launched: object = None) -> str | None:
-    """The effort the main session runs at on `family` before its first request shows it: CLAUDE_CODE_EFFORT_LEVEL (see
-    _pinned), then `launched` (a --effort flag, where the mod could read the session's command line), then the settings
-    files, then Claude Code's default, held to maxEffortLevel. An organization's default is not visible here
-    (https://code.claude.com/docs/en/model-config.md#adjust-effort-level)."""
+    """The effort the main session runs at on `family` before its first request shows it: the pin, then `launched` (a
+    --effort flag), then the settings files, then Claude Code's default, held to maxEffortLevel; an organization's
+    default isn't visible here."""
     reg = snap.registry
     named = _pinned(snap, family) or (launched if launched in EFFORTS else None)
     effort = named or snap.allowed.saved_effort(reg, family) or DEFAULT_EFFORT
@@ -68,8 +69,8 @@ def _named(family: str, effort: str | None) -> str:
 
 
 def _efforts(snap: settings.Snapshot, family: str) -> list[str]:
-    """The efforts a session on `family` may pick: from its lowest recommended one up, held to maxEffortLevel. Under
-    CLAUDE_CODE_EFFORT_LEVEL only that one, since it outranks /effort."""
+    """The efforts a session on `family` may pick: from its lowest recommended one up, held to maxEffortLevel, or only
+    the pinned one since CLAUDE_CODE_EFFORT_LEVEL outranks /effort."""
     reg = snap.registry
     floor, cap = reg.session[family], snap.allowed.effort_cap(reg, family) or "max"
     levels = [e for e in EFFORTS[EFFORTS.index(floor):] if EFFORTS.index(e) <= EFFORTS.index(cap)]
@@ -112,13 +113,12 @@ def _model_choice(snap: settings.Snapshot, family: str | None, name: str, launch
 
 
 def check(snap: settings.Snapshot, model: object, locked: bool = False, launched: object = None) -> dict:
-    """The session check for a session that starts below the recommended setups, or {} to ask nothing: a question whose
-    options may carry the next question (`then`), what picking them does (`model`, `effort`, `check`) and the line
-    that says so after (`done`). Asks once per session: a plugin reload, as a don't-ask-again write causes, runs it
-    again. `locked`: managed settings own session_check. max_tier caps subagents, not the session, so it filters nothing."""
+    """The session check for a session that starts below the recommended setups, or {} to ask nothing; `locked` means
+    managed settings own session_check."""
     reg, options, session_id = snap.registry, snap.options, snap.session_id
     if not isinstance(session_id, str) or not isinstance(model, str) or options.mode != "auto" or options.session_check == "off":
         return {}
+    # Asked once per session; a plugin reload (as a don't-ask-again write causes) runs it again.
     if store.load_entry(settings.SWITCHES, session_id).get("checked"):
         return {}
     family = reg.family(model)
@@ -132,6 +132,7 @@ def check(snap: settings.Snapshot, model: object, locked: bool = False, launched
             entry["estimate"] = {"model": family, "effort": effort, "recommended": fine}
     store.mutate_entry(settings.SWITCHES, session_id, mark, max_age=settings.SWITCH_KEPT)
     # A session on an older model of its family is offered the newest one, as another family would be.
+    # max_tier caps subagents, not the session, so it filters nothing here.
     current = None if stale else family
     choices = [c for c in (_model_choice(snap, current, n, launched) for n in reg.session) if c] if family and not fine else []
     if not choices:
@@ -180,8 +181,8 @@ def transcript_tail(transcript_path: object, size: int) -> str | None:
 
 
 def tool_calls(tail: str | None, marker: str) -> Iterator[tuple[dict, dict]]:
-    """`(row, block)` for each tool_use block in a transcript's tail. Only lines holding `marker` are parsed,
-    and unreadable rows are skipped."""
+    """`(row, block)` for each tool_use block in a transcript's tail, parsing only lines holding `marker` and skipping
+    unreadable rows."""
     for line in (tail or "").split("\n"):
         if '"tool_use"' not in line or marker not in line:
             continue
@@ -231,9 +232,8 @@ def from_transcript(transcript_path: object) -> tuple[str | None, float | None]:
 
 
 def model(session_id: str | None, transcript_path: object = None) -> str | None:
-    """Best effort: the newer of the transcript's last main-thread reply and what SessionStart or
-    PostModelSwitch recorded, so a /model switch counts before the new model replies. A reply with
-    no readable time wins. SessionStart doesn't always carry `model`."""
+    """Best effort: the newer of the transcript's last main-thread reply and what SessionStart or PostModelSwitch
+    recorded, so a /model switch counts before the new model replies; a reply with no readable time wins."""
     seen, at = from_transcript(transcript_path)
     entry = store.load_entry("sessions", session_id)
     recorded = entry.get("model")
