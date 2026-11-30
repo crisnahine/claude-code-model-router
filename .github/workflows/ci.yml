@@ -21,6 +21,7 @@ jobs:
     # Installs keep their cached copy until the version string changes.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,6 +46,7 @@ jobs:
           - os: ubuntu-24.04
             python: "3.9"
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,6 +63,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,6 +77,7 @@ jobs:
 
   typecheck:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -92,6 +96,7 @@ jobs:
         # The plugin's floor, the version it was last tested on, and the newest release.
         claude-code: ["2.1.329", "2.1.332", "latest"]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,6 +118,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    # Five sessions at most, each held to 330 s by the tools themselves, and the setup.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -131,42 +138,6 @@ jobs:
         run: python tools/live_check.py --scripted
       - name: Live check with scripted replies, Bash
         run: python tools/live_check.py --scripted --shell bash
-
-  eval:
-    # Runs live models on the API key's bill, so only by hand and once a week.
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "22"
-      - name: Install Claude Code
-        # The weekly run takes the newest release, so a change upstream shows end to end.
-        run: npm install -g @anthropic-ai/claude-code@${{ github.event_name == 'schedule' && 'latest' || '2.1.332' }}
-      - name: Install the shell sandbox
-        # A granted shell runs confined or the run is refused. Ubuntu's AppArmor blocks the user namespace it needs.
-        run: |
-          sudo apt-get install -y bubblewrap socat
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Routing evals
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        # No --model: it would override the session model each case sets for itself. The edit and shell tools make
-        # the session the one a user has: a Haiku session with read tools alone names Haiku for the review case.
-        # The delegation cases need a fixture script and cost more than this job's ceiling, so they run by hand.
-        run: |
-          if [ -z "$ANTHROPIC_API_KEY" ]; then
-            echo "::notice::No ANTHROPIC_API_KEY secret is set, so the routing evals did not run."
-            exit 0
-          fi
-          claude plugin eval plugins/model-router --trust-plugin --tag routing --allow-tools Write Edit Bash \
-            --json results.json --threshold 0.8 --max-cost-usd 3 --no-publish
-      - name: Show the result
-        if: always()
-        run: cat results.json || true
 
   live:
     # One real session on Windows per shell, billed to the credential in model-eval once its reviewer approves.

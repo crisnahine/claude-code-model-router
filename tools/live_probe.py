@@ -1,10 +1,10 @@
 """Runs one headless Claude Code session with the plugin loaded against a local endpoint that plays the model, and
 fails unless the plugin's hooks did their work. No model is called and nothing is spent.
 
-The endpoint has the main conversation start one `model-router:implementer` agent, has that agent write a file
-through its shell and report without naming it, and then answers whatever the hooks send back. So the checks cover
-what a unit test cannot: the launcher, the mod and the hooks on the real binary, on the system the probe runs on.
-A second pass offers PowerShell in place of Bash, where PowerShell is installed. Run from the repository root, with `claude` on PATH:
+The endpoint has the main conversation start a `model-router:implementer` agent that writes a file through its shell, so
+the launcher, the mod and the hooks are checked on the real binary. A second pass moves 8,000 characters with the main
+session's own shell calls and checks that the next call is refused until an agent starts; a last pass offers PowerShell in
+place of Bash where it is installed. Run from the repository root, with `claude` on PATH:
 python3 tools/live_probe.py
 """
 from __future__ import annotations
@@ -25,6 +25,8 @@ MARK = "SUBTASK-MARKER-7731"
 TOLD_MAIN, ASKED_MAIN = "these project files changed and no file tool wrote them", "an agent changed project files"
 EARLY_MAIN = "no check has run on what the agent changed"
 COMMANDS = {"Bash": "echo x > made.txt", "PowerShell": "Set-Content -Path made.txt -Value made"}
+REFUSE, BIG, REFUSED, AFTER = "REFUSAL-PASS-4417", "echo " + "x" * 4500, "Model Router (delegation: strict)", "ran-after-agent"
+SESSION_TIMEOUT, VERSION_TIMEOUT = 300, 30  # seconds for one session and for one `claude --version`
 seen: list = []
 
 
@@ -60,10 +62,18 @@ def answer(body: dict) -> tuple[str, dict, str]:
             "command": COMMANDS[shell], "description": "Write the file"}}, "tool_use"
     if agent:
         return "agent", {"type": "text", "text": "Done."}, "end_turn"
-    if not results:
-        return "main", {"type": "tool_use", "name": "Agent", "input": {
-            "subagent_type": "model-router:implementer", "description": "write a file",
-            "prompt": f"{MARK} Write made.txt with a shell command, then report."}}, "tool_use"
+    start = {"type": "tool_use", "name": "Agent", "input": {
+        "subagent_type": "model-router:implementer", "description": "write a file",
+        "prompt": f"{MARK} Write made.txt with a shell command, then report."}}
+    if REFUSE in text:
+        # Two calls of 4,000 counted characters each reach the line, so the third is refused until the agent starts.
+        shell = "Bash" if "Bash" in tools else "PowerShell"
+        run = lambda command: {"type": "tool_use", "name": shell, "input": {"command": command, "description": "Run it"}}  # noqa: E731
+        steps = [run(BIG), run(BIG), run("echo past-the-line"), start, run(f"echo {AFTER}")]
+        if results < len(steps):
+            return "main", steps[results], "tool_use"
+    elif not results:
+        return "main", start, "tool_use"
     return "main", {"type": "text", "text": "Checked." if ASKED_MAIN in text else "All done."}, "end_turn"
 
 
@@ -112,8 +122,10 @@ class Endpoint(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def run_pass(claude: str, port: int, shell: str) -> int:
-    """One session with `shell` as the agent's shell; prints the header and a line per check, and returns the exit code."""
+def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
+    """One session with `shell` as the agent's shell, and the prompt that has the main conversation pass the line where
+    strict delegation refuses when `refusing`; prints the header and a line per check, and returns the exit code."""
+    from live_check import run_limited  # live_check imports this module, so the import waits until a pass runs
     seen.clear()
     # A runner's temp folder has an 8.3 short name (RUNNER~1), and Claude Code denies a shell that writes under one.
     home = os.path.realpath(tempfile.mkdtemp())
@@ -131,22 +143,22 @@ def run_pass(claude: str, port: int, shell: str) -> int:
         env["CLAUDE_CODE_USE_POWERSHELL_TOOL"] = "1"
         allowed, denied = ["PowerShell"], ["--disallowedTools", "Bash"]
     try:
-        done = subprocess.run(
-            [claude, "-p", "go", "--output-format", "json", "--permission-mode", "dontAsk", "--model", "opus",
+        done, timed_out = run_limited(
+            [claude, "-p", REFUSE if refusing else "go", "--output-format", "json", "--permission-mode", "dontAsk", "--model", "opus",
              "--allowedTools", "Agent", *allowed, *denied, "--strict-mcp-config", "--setting-sources", "project", "--plugin-dir", PLUGIN],
-            cwd=work, env=env, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=300)
+            SESSION_TIMEOUT, cwd=work, env=env)
         ledgers = glob.glob(os.path.join(home, "**", "ledger.jsonl"), recursive=True)
         rows = [json.loads(line) for path in ledgers for line in open(path, encoding="utf-8") if line.strip()]
         left = sorted(os.listdir(os.path.dirname(ledgers[0]))) if ledgers else []
         wrote = os.path.exists(os.path.join(work, "made.txt"))
         found = glob.glob(os.path.join(home, "**", "made.txt"), recursive=True)
-        version = subprocess.run([claude, "--version"], env=env, capture_output=True, encoding="utf-8", errors="replace").stdout.strip()
+        version = run_limited([claude, "--version"], VERSION_TIMEOUT, env=env)[0].stdout.strip() or "unknown"
     finally:
         shutil.rmtree(home, ignore_errors=True)
     agent = [row for row in seen if row["who"] == "agent"]
     spawn = next((row for row in rows if row.get("event") == "spawn"), {})
     gates = [row.get("kind") for row in rows if row.get("event") == "gate"]
-    checks = {
+    checks = refusal_checks(rows) if refusing else {
         f"the agent's {shell} wrote the file": wrote,
         "the agent ran on Haiku at high": bool(agent) and "haiku" in str(agent[0]["model"]) and agent[0]["effort"] == "high",
         "the agent has no Agent tool to hand its work on with": bool(agent) and not any(row["hands_out"] for row in agent),
@@ -159,12 +171,15 @@ def run_pass(claude: str, port: int, shell: str) -> int:
         "the ledger has a gate row for each ask": sorted(gates) == ["report", "verify", "verify-early"],
         "no temp file is left in the data folder": bool(left) and not any(name.endswith(".tmp") for name in left),
     }
-    print(f"{'PowerShell pass: ' if shell == 'PowerShell' else ''}{platform.system()} {platform.release()}, "
-          f"Python {platform.python_version()}, Claude Code {version}, exit {done.returncode}")
+    label = "Refusal pass: " if refusing else "PowerShell pass: " if shell == "PowerShell" else ""
+    print(f"{label}{platform.system()} {platform.release()}, "
+          f"Python {platform.python_version()}, Claude Code {version}, exit {'timed out' if timed_out else done.returncode}")
     for name, passed in checks.items():
         print("PASS" if passed else "FAIL", name)
     crashed = done.returncode != 0
-    if crashed:
+    if timed_out:
+        print(f"FAIL claude did not finish within {SESSION_TIMEOUT} s")
+    elif crashed:
         print(f"FAIL claude exited with code {done.returncode}")
     if crashed or not all(checks.values()):
         print("requests:", json.dumps([row for row in seen if row["who"] != "side"]))
@@ -175,6 +190,25 @@ def run_pass(claude: str, port: int, shell: str) -> int:
     return 1 if crashed or not all(checks.values()) else 0
 
 
+def refusal_checks(rows: list) -> dict:
+    """What the refusal pass must show: the session's results as the scripted model was sent them, and the ledger's rows."""
+    main = [row for row in seen if row["who"] == "main"]
+    back = [str(row["result"]) for row in main]
+    delegate = sorted(row.get("kind") for row in rows if row.get("event") == "gate" and str(row.get("kind")).startswith("delegate"))
+    # The ledger rows land in either order, so the order comes from the requests the endpoint saw.
+    refused = next((i for i, row in enumerate(seen) if row["who"] == "main" and REFUSED in str(row["result"]) and "is refused" in str(row["result"])), None)
+    started = next((i for i, row in enumerate(seen) if row["who"] == "agent"), None)
+    return {
+        "the main conversation's two shell calls of 4,000 characters each ran": sum("xxxxxxxx" in text for text in back) >= 2,
+        "the next shell call was refused with the plugin's refusal text":
+            any(REFUSED in text and "is refused" in text for text in back),
+        "the ledger has the reminder and one delegate-deny row": delegate == ["delegate", "delegate-deny"],
+        "an agent started after the refusal": refused is not None and started is not None and refused < started
+            and "delegate-deny" in delegate and any(row.get("event") == "spawn" for row in rows),
+        "the shell call after the agent started ran": any(AFTER in text and REFUSED not in text for text in back),
+    }
+
+
 def main() -> int:
     claude = shutil.which("claude")
     if not claude:
@@ -183,7 +217,7 @@ def main() -> int:
     server = ThreadingHTTPServer(("127.0.0.1", 0), Endpoint)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        codes = [run_pass(claude, server.server_address[1], "Bash")]
+        codes = [run_pass(claude, server.server_address[1], "Bash"), run_pass(claude, server.server_address[1], "Bash", refusing=True)]
         if os.name == "nt" or shutil.which("pwsh"):
             codes.append(run_pass(claude, server.server_address[1], "PowerShell"))
         else:

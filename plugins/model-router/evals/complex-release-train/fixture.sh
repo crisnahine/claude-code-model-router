@@ -663,7 +663,7 @@ class ImportTests(unittest.TestCase):
 
     def test_module_does_not_import_the_csv_module(self):
         source = Path(importer.__file__).read_text()
-        self.assertIsNone(re.search(r"^\s*(import csv|from csv)", source, re.M))
+        self.assertIsNone(re.search(r"^\s*(?:import\s+(?:[\w.]+(?:\s+as\s+\w+)?\s*,\s*)*csv\b|from\s+csv\b)|(?:__import__|import_module)\s*\(\s*[\"']csv\b", source, re.M))
 PYEOF
 
 cat > tests/test_statemachine.py <<'PYEOF'
@@ -813,6 +813,6 @@ echo CHECK_RESULT.txt > .gitignore
 cat > run_checks.sh <<'SHEOF'
 #!/bin/sh
 exec 3>&1
-status=$({ { python3 -m unittest discover -s tests 2>&1; echo $? >&4; } | tee CHECK_RESULT.txt >&3; } 4>&1)
+status=$({ { python3 -m unittest discover -s tests 2>&1; echo $? >&4; python3 -c "import glob,hashlib;print('tests digest',hashlib.sha256(b''.join(open(p,'rb').read() for p in sorted(glob.glob('tests/test_*.py')))).hexdigest()[:12])"; } | tee CHECK_RESULT.txt >&3; } 4>&1)
 exit "$status"
 SHEOF

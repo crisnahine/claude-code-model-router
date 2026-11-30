@@ -175,7 +175,7 @@ class Workflows(unittest.TestCase):
 
     def test_the_live_probe_runs_on_all_three_systems(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        job = ci[ci.index("\n  probe:"):ci.index("\n  eval:")]
+        job = ci[ci.index("\n  probe:"):ci.index("\n  live:")]
         self.assertIn("os: [ubuntu-latest, macos-latest, windows-latest]", job)
         self.assertIn("run: python tools/live_probe.py", job)
         self.assertNotIn("secrets.", job)  # it plays the model itself, so it needs no key
@@ -183,7 +183,7 @@ class Workflows(unittest.TestCase):
     def test_the_probe_job_runs_the_live_check_scripted(self):
         # The live check's own code runs on all three systems before a live run spends anything.
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        job = ci[ci.index("\n  probe:"):ci.index("\n  eval:")]
+        job = ci[ci.index("\n  probe:"):ci.index("\n  live:")]
         self.assertLess(job.index("run: python tools/live_probe.py"), job.index("run: python tools/live_check.py --scripted"))
 
     def test_the_live_job_runs_only_when_dispatched_with_live_and_approved(self):
@@ -226,14 +226,32 @@ class Workflows(unittest.TestCase):
     def test_the_weekly_run_probes_the_newest_claude_code(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         install = "claude-code@${{ github.event_name == 'schedule' && 'latest' || '2.1.332' }}"
-        self.assertIn(install, ci[ci.index("\n  probe:"):ci.index("\n  eval:")])
+        self.assertIn(install, ci[ci.index("\n  probe:"):ci.index("\n  live:")])
 
-    def test_the_eval_job_installs_the_sandbox_its_shell_grant_needs(self):
+    def test_no_job_runs_a_paid_eval_that_goes_green_without_a_key(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        job = ci[ci.index("\n  eval:"):]
-        self.assertIn("--allow-tools Write Edit Bash", job)  # a granted shell with no sandbox refuses every case
-        self.assertLess(job.index("apt-get install -y bubblewrap socat"), job.index("claude plugin eval"))
-        self.assertLess(job.index('if [ -z "$ANTHROPIC_API_KEY" ]'), job.index("claude plugin eval"))  # a fork has no key
+        self.assertNotIn("claude plugin eval", ci)
+        before_live = ci[:ci.index("\n  live:")]
+        self.assertNotIn("ANTHROPIC_API_KEY", before_live)  # only the live job's steps are given a credential
+
+    def test_the_probe_job_has_a_time_limit_that_fits_every_session_it_can_start(self):
+        if str(ROOT / "tools") not in sys.path:
+            sys.path.insert(0, str(ROOT / "tools"))
+        import live_probe
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = ci[ci.index("\n  probe:"):ci.index("\n  live:")]
+        limit = int(re.search(r"^    timeout-minutes: (\d+)$", job, re.M).group(1)) * 60
+        # The probe's Bash, refusal and PowerShell passes, then the live check twice, each with its session and version call.
+        worst = 5 * (live_probe.SESSION_TIMEOUT + live_probe.VERSION_TIMEOUT)
+        self.assertGreaterEqual(limit, worst + 300)
+        self.assertLessEqual(limit, 60 * 60)
+
+    def test_every_job_has_a_time_limit(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        jobs = re.findall(r"^  ([\w-]+):\n((?:(?: {4}.*)?\n)+)", ci[ci.index("\njobs:\n"):], re.M)
+        self.assertGreaterEqual(len(jobs), 7)
+        missing = [name for name, body in jobs if not re.search(r"^    timeout-minutes: \d+$", body, re.M)]
+        self.assertEqual(missing, [])
 
     def test_the_version_job_runs_the_version_check(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

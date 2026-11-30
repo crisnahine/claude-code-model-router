@@ -28,7 +28,7 @@ import live_probe
 PLUGIN = live_probe.PLUGIN
 CREDENTIALS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_FEDERATION_RULE_ID",
                "ANTHROPIC_ORGANIZATION_ID", "ANTHROPIC_IDENTITY_TOKEN_FILE")
-SESSION_TIMEOUT, VERSION_TIMEOUT = 300, 30  # seconds; CI's live job fits two of each, with its setup, in 20 minutes
+SESSION_TIMEOUT, VERSION_TIMEOUT = live_probe.SESSION_TIMEOUT, live_probe.VERSION_TIMEOUT  # seconds; CI's live job fits two of each, with its setup, in 20 minutes
 NOTES = {"alpha.txt": "one\ntwo\nthree\n", "beta.txt": "four\nfive\n"}
 OUTPUT = "made.txt"  # the file live_probe.py's scripted agent writes, so --scripted needs no command of its own
 PROMPT = ("Hand the job below to one agent with the Agent tool and wait for its report; don't do the job yourself.\n\n"
@@ -86,8 +86,7 @@ def kill_tree(proc, windows: bool) -> None:
 
 
 def run_limited(argv: list[str], timeout: int, input: str | None = None, windows: bool = os.name == "nt", **kwargs):
-    """subprocess.run with a limit that ends the whole process tree. Returns the result and whether it timed out; the
-    output is what was read, and a tree that still holds the pipes 10 s after the kill costs the rest of it."""
+    """subprocess.run with a limit that ends the whole process tree, returning the result and whether it timed out; a tree that still holds the pipes 10 s after the kill costs the rest of the output."""
     proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
                             errors="replace", start_new_session=not windows, **kwargs)
     try:
