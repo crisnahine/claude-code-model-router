@@ -8,6 +8,7 @@ import functools
 import os
 import re
 import shlex
+import stat
 import sys
 import time
 from pathlib import Path
@@ -1165,6 +1166,35 @@ def _real(path: str) -> str | None:
         return None
 
 
+try:  # Python 3.9's realpath reads a name `lstat` can't encode as no link, and later versions raise
+    os.path.realpath("/\ud800")
+    _UNLINKED = (OSError, ValueError)
+except (OSError, ValueError):
+    _UNLINKED = (OSError,)
+
+
+def _real_below(base: str, path: str) -> str | None:
+    """`_real(os.path.join(base, path))` for a `base` that `_real` gave: it holds no link, so only the names of `path` need a look."""
+    if base.startswith("//") or os.path.join(base, "x") != base.rstrip("/") + "/x":  # where a join is no slash, resolve it whole
+        return _real(os.path.join(base, path))
+    names = path.split("/")
+    for i, name in enumerate(names):
+        if name == "..":
+            base = os.path.dirname(base)
+        elif name not in ("", "."):
+            below = os.path.join(base, name)
+            try:
+                link = stat.S_ISLNK(os.lstat(below).st_mode)
+            except _UNLINKED:
+                link = False
+            except ValueError:
+                return None
+            if link:
+                return _real(os.path.join(base, *names[i:]))
+            base = below
+    return base
+
+
 _POWERSHELL_ENV = re.compile(r"\$(?:env:(\w+)|\{env:(\w+)\})", re.IGNORECASE)
 _MOVES = {"cd", "pushd"}
 _POWERSHELL_MOVES = _MOVES | {"set-location", "sl", "chdir", "push-location"}
@@ -1196,8 +1226,8 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
     # hide the real `(`, so any one anywhere turns the following off.
     subshell = bool(re.search(r"[()]" if powershell else r"[()`]", command))
 
-    def real(path: str, base: str | None) -> str | None:
-        """Where a word of the command points, or None when this hook can't tell."""
+    def real(path: str, base: str | None, resolved: bool = False) -> str | None:
+        """Where a word of the command points, or None when this hook can't tell. `resolved`: `base` is an answer of this."""
         try:
             if powershell:
                 path = _POWERSHELL_ENV.sub(_powershell_env, path)
@@ -1208,14 +1238,16 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
             return None
         if not (base or os.path.isabs(path)):
             return None if base is None else ""  # "": a move was left unfollowed, so a relative path is somewhere else
+        if resolved and base and not os.path.isabs(path):
+            return _real_below(base, path)
         return _real(os.path.join(base or "", path))
 
     def without_own(parts: list[list[str]]) -> list[list[str]]:
-        base, kept = cwd, []
+        base, kept, resolved = cwd, [], False
         for words in parts:
             elsewhere = any(_base(word) in _ELSEWHERE for word in words)
             kept.append(words if elsewhere else [
-                word if not _SCRIPT.fullmatch(word) or (at := real(word, base)) is None
+                word if not _SCRIPT.fullmatch(word) or (at := real(word, base, resolved)) is None
                 or any(os.path.normcase(at + os.sep).startswith(os.path.normcase(root)) for root in roots)
                 else "true" for word in words])
             moves = _POWERSHELL_MOVES if powershell else _MOVES
@@ -1225,7 +1257,8 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
             elif name in moves:  # a relative path after it starts there
                 target = _move_target(words) if powershell else next((word for word in words[1:] if not word.startswith("-")), None)
                 if target or not (powershell and name in ("push-location", "pushd")):  # a push with no path stays put
-                    base = real(target, base) if target else None
+                    base = real(target, base, resolved) if target else None
+                    resolved = True
         return kept
     return is_check(command, without_own)
 

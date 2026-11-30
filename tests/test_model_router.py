@@ -5008,6 +5008,28 @@ class SubagentChecks(Sandbox):
         self.assertLess(time.monotonic() - started, 5)
         self.assertIn("docs/PAGE.md", self.told or "")
 
+    def moves_then_a_check_script(self, tool: str, cases: tuple) -> None:
+        for n, (command, covered) in enumerate(cases):
+            store.drop_entry("edits", "s1")
+            self.changed({"docs/PAGE.md": self.DURING})
+            started = time.monotonic()
+            stopped = hooks.stop(self.agent_stops(f"c{n}", self.WRITER, (tool, "python3 tools/codegen.py"), (tool, command)))
+            self.assertLess(time.monotonic() - started, 5, command[:30])
+            self.assertEqual(stopped is None, covered, command[:30])
+
+    def test_a_long_run_of_moves_before_a_check_script_is_read_in_linear_time(self):
+        # A script inside the project is a check, and one the moves left outside it is the agent's own.
+        self.moves_then_a_check_script("Bash", (
+            ("cd x; " * 16600 + "sh run_checks.sh", True), ("pushd x;" * 12400 + "sh run_checks.sh", True),
+            ("cd x && " * 12400 + "sh run_checks.sh", True), ("cd x; " * 8000 + "cd ..; " * 7000 + "sh run_checks.sh", True),
+            ("cd /; " + "cd x; " * 16600 + "sh run_checks.sh", False), ("cd x; sh run_checks.sh; " * 4000 + "sh run_checks.sh", True)))
+
+    def test_a_long_run_of_powershell_moves_before_a_check_script_is_read_in_linear_time(self):
+        self.moves_then_a_check_script("PowerShell", (
+            ("Set-Location x; " * 6200 + "./run_checks.ps1", True), ("sl x; " * 14200 + "./run_checks.ps1", True),
+            ("Push-Location x; " * 5800 + "./run_checks.ps1", True), ("Set-Location x; " * 3000 + "Set-Location ..; " * 3000 + "./run_checks.ps1", True),
+            ("Set-Location /; " + "Set-Location x; " * 6200 + "./run_checks.ps1", False)))
+
     def test_a_far_wait_is_no_wait_but_a_far_asjob_still_starts_a_job(self):
         far = " " * 400
         for n, (command, left) in enumerate((
