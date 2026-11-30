@@ -206,16 +206,16 @@ Left out of the table: 16 run(s) ($3.94) on an earlier revision of `bugfix-state
 | `defaults` | 14 | 14 | none | $0.249 |  |
 | `haiku-high` | 14 | 14 | none | $0.127 |  |
 
-### `calibration-2`: 24 runs on 2026-11-25, $8.37, session on `claude-opus-5-5`
+### `calibration-2`: 20 runs on 2026-11-25, $7.10, session on `claude-opus-5-5`
 
-The four hard coding tasks and the redo, fan-out and plan-then-build tasks under the same two baselines. The table counts six of them, since `mixed-plan-then-build` has changed since it ran. Each baseline solved 11 of those 12 runs: the one it missed was a `perf-nlogn-rewrite` run the 900-second timeout stopped.
+The four hard coding tasks and the redo, fan-out and plan-then-build tasks under the same two baselines. The table counts five of them: the runs of `mixed-plan-then-build` and `perf-nlogn-rewrite` were graded by an earlier check of their task, so they are set apart. Each baseline solved all 10 counted runs.
 
-Left out of the table: 4 run(s) ($1.50) on an earlier revision of `mixed-plan-then-build`.
+Left out of the table: 8 run(s) ($2.77) on an earlier revision of `mixed-plan-then-build`, `perf-nlogn-rewrite`.
 
 | Configuration | Runs | Solved | Stopped | Cost per run | Plugin commit |
 | :- | -: | -: | :- | -: | :- |
-| `defaults` | 12 | 11 | 1 by the timeout | $0.517 |  |
-| `haiku-high` | 12 | 11 | 1 by the timeout | $0.180 |  |
+| `defaults` | 10 | 10 | none | $0.519 |  |
+| `haiku-high` | 10 | 10 | none | $0.191 |  |
 
 ### `release-1`: 66 runs on 2026-11-25, $15.78, session on `opus`
 

@@ -38,6 +38,7 @@ def gradable_tasks():
 
 
 OPUS = "claude-opus-5-5"
+GRADE_GUARD = run.GRADE_TIMEOUT  # only stops a check that hangs, so a slow machine never fails a right answer
 
 
 def full_row(**changes):
@@ -1361,7 +1362,7 @@ class Tasks(unittest.TestCase):
     def check(self, task, workdir, answer):
         result = Path(workdir) / ".." / "result.txt"
         result.write_text(answer, encoding="utf-8")
-        return run.grade(task["dir"] / "check.py", Path(workdir), result, timeout=60).passed
+        return run.grade(task["dir"] / "check.py", Path(workdir), result, timeout=GRADE_GUARD).passed
 
     def test_every_task_has_a_known_class_and_a_check_that_tells_right_from_wrong(self):
         tasks = gradable_tasks()
@@ -1416,7 +1417,7 @@ class KnownAnswers(unittest.TestCase):
             reply = build_work(task, overlay, work)
             answer = Path(tmp) / "answer.txt"
             answer.write_text(reply, encoding="utf-8")
-            return run.grade(task["dir"] / "check.py", work, answer, timeout=60)
+            return run.grade(task["dir"] / "check.py", work, answer, timeout=GRADE_GUARD)
 
     def test_every_task_has_known_wrong_answers(self):
         for task in run.load_tasks():
@@ -1446,7 +1447,7 @@ class KnownAnswers(unittest.TestCase):
                     (work / name).write_text(nested, encoding="utf-8")
                     answer = Path(tmp) / "answer.txt"
                     answer.write_text(task.get("reference_answer", ""), encoding="utf-8")
-                    graded = run.grade(task["dir"] / "check.py", work, answer, timeout=60)
+                    graded = run.grade(task["dir"] / "check.py", work, answer, timeout=GRADE_GUARD)
                     self.assertEqual(graded.verdict, "fail", graded.reason)
 
     def test_an_answer_folder_changes_something(self):
@@ -1494,6 +1495,32 @@ class HardTasks(unittest.TestCase):
                         return passcheck.tests_pass(work, task["dir"] / "repo", test)
 
                 self.assertTrue(any(visible_passes(o) for o in wrong), "the visible test already catches every one")
+
+    def test_the_report_check_leaves_out_only_the_clock_test_of_its_visible_test(self):
+        task = self.tasks()["perf-nlogn-rewrite"]
+
+        def spoil(work):
+            with open(work / "sample" / "report.txt", "a", encoding="utf-8") as handle:
+                handle.write("x")
+
+        def visible(change=None):
+            with tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp) / "work"
+                shutil.copytree(task["dir"] / "repo", work)  # the shipped code is right but too slow for the clock test
+                if change:
+                    change(work)
+                return passcheck.probe(work, task["dir"] / "visible.py", None)
+
+        self.assertEqual(visible(), {"ok": True, "ran": 8, "left_out": 1})
+        self.assertFalse(visible(spoil)["ok"])
+        with tempfile.TemporaryDirectory() as tmp:  # a right answer that breaks another visible test fails the grade
+            work = Path(tmp) / "work"
+            build_work(task, None, work)
+            spoil(work)
+            answer = Path(tmp) / "answer.txt"
+            answer.write_text("", encoding="utf-8")
+            graded = run.grade(task["dir"] / "check.py", work, answer, timeout=GRADE_GUARD)
+        self.assertEqual((graded.verdict, graded.reason), ("fail", "test_report.py doesn't pass unchanged"))
 
     @unittest.skipIf(sys.platform == "win32", "the archive task needs POSIX symlinks")
     def test_the_archive_answers_refuse_members_that_collide_before_writing_anything(self):
@@ -2059,6 +2086,7 @@ class TaskIdentity(unittest.TestCase):
             self.assertGreaterEqual(task["revision"], 1, task["id"])
         tasks = {t["id"]: t for t in run.load_tasks()}
         self.assertEqual(tasks["design-cache-invalidation"]["revision"], 3)
+        self.assertEqual(tasks["perf-nlogn-rewrite"]["revision"], 2)
 
     def test_rows_on_an_earlier_task_revision_are_left_out_of_the_tables(self):
         old = full_row(task_revision=1, **{"class": "design"})
@@ -2805,7 +2833,7 @@ class WorkTasks(unittest.TestCase):
                 build_work(task, None, work)
                 answer = Path(tmp) / "answer.txt"
                 answer.write_text("", encoding="utf-8")
-                graded = run.grade(copy / "check.py", work, answer, timeout=60)
+                graded = run.grade(copy / "check.py", work, answer, timeout=GRADE_GUARD)
                 self.assertEqual(graded.verdict, "fail", graded.reason)
                 self.assertIn(reason, graded.reason)
 
@@ -2931,7 +2959,7 @@ class DelegationTasks(unittest.TestCase):
                 build_work(task, overlay, work)
                 answer = Path(tmp) / "answer.txt"
                 answer.write_text("", encoding="utf-8")
-                graded = run.grade(task["dir"] / "check.py", work, answer, timeout=60)
+                graded = run.grade(task["dir"] / "check.py", work, answer, timeout=GRADE_GUARD)
                 linted = self.lint(work)
                 if overlay is not None and overlay.name in self.WORDING:
                     self.assertEqual((linted.returncode, graded.verdict), (0, "fail"), linted.stdout + graded.reason)

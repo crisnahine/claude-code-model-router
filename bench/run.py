@@ -370,7 +370,12 @@ def grade_sandbox(scratch: Path) -> tuple[list[str], str | None]:
     return [], None
 
 
-def grade(check: Path, work: Path, answer: Path, timeout: int = 120) -> Grade:
+# Only stops a check that hangs. The slowest right answer takes about 20 s on an idle machine and over 200 s on one
+# slowed 9 times, and a guard that fires on a right answer fails it for the machine.
+GRADE_TIMEOUT = 300
+
+
+def grade(check: Path, work: Path, answer: Path, timeout: int = GRADE_TIMEOUT) -> Grade:
     """The task's check run on a throwaway copy of a work dir, from a scratch folder, and an answer file, so code a
     run left behind can't write into the work dir, the checkout or the results. -I keeps the check's folder and the
     work dir off sys.path and ignores PYTHON* variables, so that code can't shadow what the check imports. The
