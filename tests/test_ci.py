@@ -116,6 +116,14 @@ class PluginVersion(unittest.TestCase):
         self.commit()
         self.assertEqual(self.run_check(), (0, "Version 0.2.1 is new.\n"))
 
+    def test_a_version_bump_that_is_not_committed_is_not_read(self):
+        self.set_version("0.1.2", extra="x")
+        self.commit()
+        self.set_version("0.2.1")
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("0.1.2 was already carried", out)
+
 
 class Workflows(unittest.TestCase):
     def test_the_type_check_also_runs_the_mod_field_check_on_the_types_it_downloads(self):
