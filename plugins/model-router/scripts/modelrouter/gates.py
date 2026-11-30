@@ -601,6 +601,8 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
     def reaches(path: str) -> bool:
         """`_in_project`, until the command has had more names resolved than the budget allows: then a write."""
         nonlocal spent
+        if len(path) > _PATH_LIMIT:  # too long to resolve: counted, as a move this long is not followed
+            return True
         spent += _names(path) + 3 * _names(str(cfg.project_dir(hook_input)))  # `_in_project` also resolves the cwd and both roots
         return spent > _RESOLVE_BUDGET or _in_project(hook_input, path)
 
@@ -1161,6 +1163,7 @@ def _prints(args: list[str]) -> bool:
 
 _PATH_LIMIT = 1024  # a script path longer than this is no path a project has
 _RESOLVE_BUDGET = 20000  # path names one command may have resolved; past it the folder is unknown
+_LOOKUP_COST = 100  # names one lookup of another user's home counts for: it asks the system, which is slower than a name
 _ELSEWHERE = frozenset({"docker", "docker-compose", "podman", "kubectl"})  # a path in a container is not one here
 
 
@@ -1215,6 +1218,10 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
         try:
             if powershell:
                 path = _POWERSHELL_ENV.sub(_powershell_env, path)
+            if path.startswith("~") and path != "~" and not path.startswith("~/"):  # `~name` is looked up
+                spent += _LOOKUP_COST
+                if spent > _RESOLVE_BUDGET:
+                    return ""
             path = _native(os.path.expandvars(os.path.expanduser(path)))
         except ValueError:  # a NUL or a lone surrogate
             return None

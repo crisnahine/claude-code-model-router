@@ -5077,13 +5077,51 @@ class SubagentChecks(Sandbox):
 
     def test_one_deep_move_then_thousands_of_redirect_targets_is_read_in_bounded_time(self):
         # Where the move leads is outside the project, so a short command is no write; past the budget it is one.
-        deep = "x/" * 3000
+        deep = "x/" * 500  # the longest folder a target can have
         self.assertTrue(self.moves_then_redirects("Bash", f"cd /{deep} && cat" + "".join(f" > t{n}.md" for n in range(9000)) + " <<EOF\nhi\nEOF"))
 
     def test_one_deep_powershell_move_then_thousands_of_here_string_writes_is_read_in_bounded_time(self):
-        deep = "x/" * 3000
+        deep = "x/" * 500  # the longest folder a target can have
         writes = "".join(f"@'\nA\n'@ | Set-Content t{n}.md\n" for n in range(3000))
         self.assertTrue(self.moves_then_redirects("PowerShell", f"Set-Location /{deep}\n{writes}"))
+
+    def test_one_heredoc_target_just_under_the_budget_is_read_in_bounded_time(self):
+        # A target of 19,000 names is within the budget, but no project file has a path that long.
+        self.assertTrue(self.moves_then_redirects("Bash", "cat > /" + "abcd/" * 19000 + "a.md <<EOF\nhi\nEOF"))
+
+    def test_one_here_string_target_just_under_the_budget_is_read_in_bounded_time(self):
+        self.assertTrue(self.moves_then_redirects("PowerShell", "@'\nA\n'@ | Set-Content /" + "abcd/" * 19000 + "a.md\n"))
+
+    def test_a_run_of_scripts_under_other_users_homes_is_read_in_bounded_time(self):
+        self.moves_then_a_check_script("Bash", (("".join(f"sh ~nosuch{n}/check.sh; " for n in range(4000)), True),))
+        self.moves_then_a_check_script("PowerShell", (("".join(f"~nosuch{n}/check.ps1; " for n in range(4000)), True),))
+
+    def test_a_run_of_moves_to_other_users_homes_is_read_in_bounded_time(self):
+        self.moves_then_a_check_script("Bash", (("".join(f"cd ~nosuch{n}; " for n in range(5000)) + "sh run_checks.sh", False),))
+        self.moves_then_a_check_script("PowerShell", (("".join(f"Set-Location ~nosuch{n}; " for n in range(3500)) + "./run_checks.ps1", False),))
+
+    def lookups_made(self, call) -> int:
+        """How many times the system is asked for another user's home while `call` runs."""
+        asked, expand = [], os.path.expanduser
+        with mock.patch.object(os.path, "expanduser", lambda path: asked.append(path) or expand(path) if re.match(r"~[^/]", str(path)) else expand(path)):
+            call()
+        return len(asked)
+
+    def test_the_lookups_of_other_users_homes_one_command_makes_are_bounded(self):
+        hook = {"cwd": str(self.project)}
+        scripts = "".join(f"sh ~nosuch{n}/check.sh; " for n in range(2000))
+        moves = "".join(f"cd ~nosuch{n}; " for n in range(2000)) + "sh run_checks.sh"
+        for command in (scripts, moves):
+            self.assertLessEqual(self.lookups_made(lambda: gates._project_check(hook, command)), gates._RESOLVE_BUDGET // gates._LOOKUP_COST)
+
+    def test_a_target_past_the_path_limit_is_a_write_without_a_resolve(self):
+        hook = {"cwd": str(self.project)}
+        for size, covered in ((gates._PATH_LIMIT, False), (gates._PATH_LIMIT + 1, True)):
+            target = "/outside/" + "y" * (size - len("/outside/"))
+            self.assertEqual(gates._heredoc_writes(hook, f"cat > {target} <<EOF\nhi\nEOF"), covered, size)
+            self.assertEqual(gates._heredoc_writes(hook, f"@'\nA\n'@ | Set-Content {target}\n", True), covered, size)
+        with mock.patch.object(gates, "_in_project", side_effect=AssertionError("resolved")):
+            self.assertTrue(gates._heredoc_writes(hook, "cat > /outside/" + "y" * 1100 + " <<EOF\nhi\nEOF"))
 
     def test_the_work_budget_moves_an_answer_only_to_no_check_and_to_a_write(self):
         hook = {"cwd": str(self.project)}
@@ -5104,16 +5142,37 @@ class SubagentChecks(Sandbox):
             with mock.patch.object(gates, "_RESOLVE_BUDGET", budget):
                 self.assertEqual(gates._project_check(hook, command), covered, budget)
         # A heredoc command writes to the project when its targets are past the budget, and not while they are within it.
-        deep = "cd /" + "x/" * 3000 + " && cat"
+        deep = "cd /" + "x/" * 500 + " && cat"
         self.assertFalse(gates._heredoc_writes(hook, deep + " > a.md > b.md <<EOF\nhi\nEOF"))
-        self.assertTrue(gates._heredoc_writes(hook, deep + " > a.md" * 20 + " <<EOF\nhi\nEOF"))
+        self.assertTrue(gates._heredoc_writes(hook, deep + " > a.md" * 60 + " <<EOF\nhi\nEOF"))
         write, cost = "cd /tmp && cat > a.md <<EOF\nhi\nEOF", gates._names("/tmp/a.md") + 3 * gates._names(str(self.project))
         for budget, covered in ((cost, False), (cost - 1, True)):
             with mock.patch.object(gates, "_RESOLVE_BUDGET", budget):
                 self.assertEqual(gates._heredoc_writes(hook, write), covered, budget)
-        here_strings = "".join(f"@'\nA\n'@ | Set-Content t{n}.md\n" for n in range(20))
+        here_strings = "".join(f"@'\nA\n'@ | Set-Content t{n}.md\n" for n in range(60))
         self.assertFalse(gates._heredoc_writes(hook, "Set-Location /tmp\n" + here_strings[:27], True))
-        self.assertTrue(gates._heredoc_writes(hook, "Set-Location /" + "x/" * 3000 + "\n" + here_strings, True))
+        self.assertTrue(gates._heredoc_writes(hook, "Set-Location /" + "x/" * 500 + "\n" + here_strings, True))
+
+    def test_a_lookup_of_another_users_home_is_charged_to_the_budget(self):
+        hook = {"cwd": str(self.project)}
+        # A few `~name` words are read as they always were: a script under the project is a check, one outside it is not.
+        self.assertTrue(gates._project_check(hook, "sh ~nosuchuser/run_checks.sh"))
+        self.assertFalse(gates._project_check(hook, "cd /; sh ~nosuchuser/run_checks.sh"))
+        self.assertTrue(gates._project_check(hook, "cd ~nosuchuser; sh run_checks.sh"))
+        self.assertTrue(gates._project_check(hook, "cd ~nosuch; cd ..; " * 20 + "sh run_checks.sh"))
+        # Past the lookups the budget allows the folder is unknown: a script is no check and a named tool still is one.
+        pairs = "cd ~nosuch; cd ..; "
+        self.assertTrue(gates._project_check(hook, pairs * 100 + "sh run_checks.sh"))
+        self.assertFalse(gates._project_check(hook, pairs * 250 + "sh run_checks.sh"))
+        self.assertFalse(gates._project_check(hook, pairs * 250 + "sh ~nosuch/run_checks.sh"))
+        self.assertTrue(gates._project_check(hook, pairs * 250 + "pytest"))
+        # The last lookup the budget allows is made, and the next one is not.
+        command, names, real = "cd ~nosuch; cd ..; sh run_checks.sh", [], gates._real
+        with mock.patch.object(gates, "_real", lambda path: names.append(gates._names(path)) or real(path)):
+            self.assertTrue(gates._project_check(hook, command))
+        for budget, covered in ((sum(names) + gates._LOOKUP_COST, True), (sum(names) + gates._LOOKUP_COST - 1, False)):
+            with mock.patch.object(gates, "_RESOLVE_BUDGET", budget):
+                self.assertEqual(gates._project_check(hook, command), covered, budget)
 
     def test_a_far_wait_is_no_wait_but_a_far_asjob_still_starts_a_job(self):
         far = " " * 400
