@@ -16,6 +16,8 @@ The project's own words, and the code behind each.
 
 **Cap**: the `max_tier` option. Every model the router keeps or sets is lowered to fit it (`Registry.clamp`), except one an environment variable pins and a fork's. A model ID the registry can't place in a family is left as it is.
 
+**CLI**: `cli.main`, the one command line every hook and skill runs through. Hook commands read the hook's JSON on stdin; `policy`, `models`, `explain` and `usage` serve the skills, and the first three take the plugin's options as flags (`cli.py`).
+
 **Decision**: what `router.decide` returns for a call, keep or rewrite, with model, effort, level, source and reason. The repeat guard can turn a rewrite into a deny.
 
 **Delegation**: the `delegation` option, `strict` (the default), `on` or `off`: whether the session-start note tells Claude that this session coordinates and agents do the work, and whether the mod reminds Claude or, under strict, refuses its work calls once the main conversation has moved a lot of text with no agent started (`settings.Settings.delegation`, `hooks._DELEGATE`). Only while routing is `auto`, and not in a session that runs as an agent (`--agent`, or a teammate in a pane of its own).
@@ -73,6 +75,8 @@ The project's own words, and the code behind each.
 **Repeat guard**: on the fallback path, a rewritten call that comes back unrun passes through unchanged, or is denied with the model to use when it would run above the cap or below the floor (`fallback._guard`).
 
 **Report note**: the line the main conversation gets beside an agent's report, when a project file changed while that agent's shell commands ran and no file tool wrote it (`gates._unnamed`). It names the files and says the report may leave them out. It comes with the prompt that carries the report, a foreground agent's result, or the end of the turn.
+
+**Request**: the person's own prompt, read for a model it names, as in "use opus". The session-start note then says how a call for that model runs; nothing is forced (`request.named_model`).
 
 **Role agent**: one of the plugin's five agents, `model-router:scout`, `verifier`, `implementer`, `architect` and `reviewer`, each with its own model and effort (`agents/`).
 

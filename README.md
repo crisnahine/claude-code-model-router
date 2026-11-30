@@ -33,7 +33,7 @@ A model named on the call comes first, unless `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`
 
 ## Redo
 
-Claude marks a redo by starting the call's `description` with "Redo:". It climbs from the latest run of the same agent and description that finished in this session in the last 30 minutes, else from what the call would run at unmarked: one effort step up while that run was below `high`, else the next stronger usable model, else one more effort step. A redo that names more than that run runs as named. Workflow stages are never redone.
+Claude marks a redo by starting the call's `description` with "Redo:". It climbs from the latest run of the same agent and description that finished in this session in the last 30 minutes, else from what the call would run at unmarked: one effort step up while that run was below `high`, else the next stronger usable model, started one effort level below that run and never below `medium`, else one more effort step. A redo that names more than that run runs as named. Workflow stages are never redone.
 
 ## The check before a turn ends
 
