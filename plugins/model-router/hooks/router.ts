@@ -30,6 +30,10 @@ const NO_PYTHON = 'Model Router needs Python 3.9 or later on PATH.'
 const WORK: readonly string[] = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell', 'WebFetch', 'WebSearch']
 // The built-in agent that reads a page for a conversation with no WebFetch tool of its own: that read is the conversation's work too.
 const FETCHER = 'web-fetch'
+// Rounds of refusals with no agent started before they stop, so a setup that hides the Agent call's failure can't hold a turn shut.
+const ROUNDS = 5
+// Most refusals one round holds, so the refusals end even if no request is ever seen.
+const BATCH = 8
 
 // What the runtime answers. A spawn's: `note` is for Claude after the Agent call's result; `rules` is the session note,
 // for the Agent tool's description. mod-start's `delegate` holds the delegation texts. mod-status: `line`, `text`,
@@ -39,8 +43,8 @@ type Answer = {
   line?: unknown; text?: unknown; reply?: unknown; routing?: unknown; question?: unknown; header?: unknown; options?: unknown
 } | null
 // Each `after` characters the main conversation's own work calls move get `note`; with `deny`, the next call is refused.
-// One call counts for `each` at most, so reading one long file alone reaches neither.
-type Delegate = { after: number; each?: number; note: string; deny?: string; fetch?: string }
+// One call counts for `each` at most, so reading one long file alone reaches neither. `lifted` tells Claude the refusals have ended.
+type Delegate = { after: number; each?: number; note: string; deny?: string; fetch?: string; lifted?: string }
 // One question of the session check; each choice may lead to the next (`then`) and says what picking it does.
 type Step = { question: string; header?: string; options: Choice[] }
 type Choice = { label: string; family?: string; model?: string; effort?: string; check?: string; done?: string; then?: Step }
@@ -406,10 +410,17 @@ async function checkSession($: EngineInterface, opts: Record<string, string>, li
 // The runtime's delegate key, or undefined when it is absent or of another shape.
 function delegation(raw: unknown): Delegate | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const { after, each, note, deny, fetch } = raw as Record<string, unknown>
+  const { after, each, note, deny, fetch, lifted } = raw as Record<string, unknown>
   if (typeof after !== 'number' || !Number.isInteger(after) || after < 1 || typeof note !== 'string') return undefined
   return { after, note, ...(typeof each === 'number' && Number.isInteger(each) && each >= 1 ? { each } : {}),
-    ...(typeof deny === 'string' && deny ? { deny } : {}), ...(typeof fetch === 'string' && fetch ? { fetch } : {}) }
+    ...(typeof deny === 'string' && deny ? { deny } : {}), ...(typeof fetch === 'string' && fetch ? { fetch } : {}),
+    ...(typeof lifted === 'string' && lifted ? { lifted } : {}) }
+}
+
+// `text` for Claude on a result: on a new line after a refusal's own text, or in the context of an answer or an error.
+function told<T extends { deny?: string; context?: readonly string[] }>(done: T, text: string): T {
+  return done.deny !== undefined ? { ...done, deny: `${done.deny}\n${text}` }
+    : { ...done, context: [...(Array.isArray(done.context) ? done.context : []), text] }
 }
 
 // Whether the main conversation can start an agent now: the tool pool holds Agent and the permission check
@@ -469,8 +480,30 @@ export const register: Register = (on, options) => {
   // they sent and the text that came back) since it last started an agent.
   let delegate: Delegate | undefined
   let moved = 0
-  // An Agent call failed with no agent started while the refusal stood: none can start, so it stays off until one does or the turn ends.
+  // The refusal is off until an agent starts or the turn ends: an Agent call failed with none started, or ROUNDS rounds of refusals brought none.
   let stranded = false
+  // A round is the refusals one request of the main conversation brings. In order: the requests seen, the rounds begun
+  // (`rounds`), the request the last round began in, and the refusals that round holds.
+  let step = 0
+  let rounds = 0
+  let struckStep = -1
+  let struck = 0
+  // Claude is owed the `lifted` text: the refusals ended and no result of its own call has carried it yet.
+  let owed = false
+  // The one place the refusals end. True when Claude is now owed the text and the ledger its row.
+  const lift = (): boolean => {
+    if (stranded) return false
+    stranded = true
+    if (!delegate?.lifted) return false
+    owed = true
+    return true
+  }
+  // The result with the text Claude is owed, once.
+  const paid = <T extends { deny?: string; context?: readonly string[] }>(done: T): T => {
+    if (!owed) return done
+    owed = false
+    return delegate?.lifted ? told(done, delegate.lifted) : done
+  }
   const started = (reply: Answer | undefined): void => {
     const answer = heard(reply)
     if (typeof answer?.rules === 'string') rules.Agent = answer.rules
@@ -483,10 +516,13 @@ export const register: Register = (on, options) => {
     if (id && typeof e.effort === 'string') remember(callerEffort, id, e.effort)
     if (id) remember(marked, id, answering && PLAIN_ID.test(id) && await mark($, id))
     const done = await next(e)
-    if (e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine' && e.subagent_type !== FETCHER
-      && delegate?.deny && moved >= delegate.after && (done?.deny !== undefined || done?.isError)) stranded = true
     const note = notes.get(id)
     notes.delete(id)
+    if (e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine' && e.subagent_type !== FETCHER
+      && delegate?.deny && moved >= delegate.after && (done?.deny !== undefined || done?.isError)) {
+      if (lift()) void ask($, opts, 'mod-delegate', { kind: 'lifted' })
+      return paid(done)
+    }
     if (!note || !done || done.deny !== undefined || done.isError) return done
     return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }
   }).catch(($, e, next) => next(e))
@@ -497,12 +533,23 @@ export const register: Register = (on, options) => {
     const fetches = e.tool === 'Agent' && e.subagent_type === FETCHER
     if (!own || !delegate || !(fetches || WORK.includes(e.tool)) || !(live.routingOn ?? routing(opts))) return next(e)
     const { after, each = Infinity, note, deny, fetch } = delegate
-    if (deny && moved >= after && !stranded && await canStartAgent($)) {
-      void ask($, opts, 'mod-delegate', { kind: 'deny' })
-      return { deny: fetches && fetch ? `${deny} ${fetch}` : deny }
+    if (deny && moved >= after && !stranded && await canStartAgent($) && !stranded && moved >= after) {
+      if (step !== struckStep || struck >= BATCH) {
+        rounds++
+        struckStep = step
+        struck = 0
+      }
+      struck++
+      if (rounds > ROUNDS) {
+        if (lift()) void ask($, opts, 'mod-delegate', { kind: 'lifted' })
+      } else {
+        void ask($, opts, 'mod-delegate', { kind: 'deny' })
+        return { deny: fetches && fetch ? `${deny} ${fetch}` : deny }
+      }
     }
     const sent = JSON.stringify(e).length
-    const done = await next(e)
+    const result = await next(e)
+    const done = result && paid(result)
     if (!done || done.deny !== undefined) return done
     const was = moved
     moved += Math.min(sent + (typeof done.text === 'string' ? done.text.length : 0), each)
@@ -577,6 +624,9 @@ export const register: Register = (on, options) => {
     if (!e.fork && e.parentAgentId === undefined && e.subagentType !== FETCHER) {
       moved = 0
       stranded = false
+      owed = false
+      rounds = struck = 0
+      struckStep = -1
     }
     if (e.fork || e.resume) return next(e)
     const unmarked = marked.get(e.tool_use_id) === false
@@ -639,6 +689,9 @@ export const register: Register = (on, options) => {
     if (e.agentId === undefined) {
       moved = 0
       stranded = false
+      owed = false
+      rounds = struck = 0
+      struckStep = -1
       live.turned = live.working = true
       // session.start doesn't fire after /clear, so the new session's first turn sends the layers.
       const id = await sessionId($)
@@ -657,6 +710,7 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   on('turn.step', async function* ($, e, next) {
+    if (e.agentId === undefined) step++
     const current = typeof e.effort === 'string' ? e.effort : undefined
     if (e.agentId === undefined) sessionEffort = current
     // A subagent runs at the effort its subtask was given.

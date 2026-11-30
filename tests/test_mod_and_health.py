@@ -4,10 +4,11 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
-from test_model_router import LOOKUP, Sandbox, cli, health, hooks, ledger, modpath, run_hook, spawn, store
+from test_model_router import LOOKUP, PLUGIN, Sandbox, cli, health, hooks, ledger, modpath, run_hook, spawn, store
 
 BEDROCK_403 = ("Agent terminated early due to an API error: AWS authentication failed · enable the model for your "
                "account and region in the Amazon Bedrock console · API Error: 403 You don't have access to the "
@@ -274,16 +275,17 @@ class ModStartRules(Sandbox):
         note = ("Model Router: this session's own tool calls have moved more than 8,000 characters with no agent started. "
                 "Hand the rest of this work to an agent, naming the `model` and `effort` its work needs.")
         deny = ("Model Router (delegation: strict): this session's own tool calls have moved more than 8,000 characters "
-                "with no agent started, so this one is refused. Hand this work to an agent. Once one starts, tool calls "
-                "run here again. To stop this refusal, set Delegation to on in /config.")
+                "with no agent started (a fork or the web-fetch agent does not count), so this one is refused. Hand this "
+                "work to an agent now: once one starts, tool calls run here again.")
+        lifted = "Model Router (delegation: strict): the refusals are off now, so tool calls run here."
         fetch = ("A page the web-fetch agent reads counts as this session's own read. Give the page to another agent, "
                  "which can fetch it itself.")
         ask = lambda: hooks.HANDLERS["mod-start"]({"session_id": "s1"})  # noqa: E731
-        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note, "deny": deny, "fetch": fetch})
+        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch})
         self.options(delegation="on")
         self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note})
         self.options(delegation="nonsense")
-        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note, "deny": deny, "fetch": fetch})
+        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch})
         self.options(delegation="off")
         self.assertNotIn("delegate", ask())
         self.options(delegation="strict", CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
@@ -291,9 +293,9 @@ class ModStartRules(Sandbox):
         self.options(routing_mode="off")
         self.assertEqual(ask(), {"ok": True})
 
-    def test_mod_delegate_writes_one_gate_row_for_a_reminder_or_a_refusal_and_nothing_else(self):
+    def test_mod_delegate_writes_one_gate_row_for_a_reminder_a_refusal_or_its_end_and_nothing_else(self):
         send = lambda **fields: hooks.HANDLERS["mod-delegate"]({"session_id": "s1", **fields})  # noqa: E731
-        for kind, row in (("reminder", "delegate"), ("deny", "delegate-deny")):
+        for kind, row in (("reminder", "delegate"), ("deny", "delegate-deny"), ("lifted", "delegate-lifted")):
             before = len(ledger.read())
             self.assertEqual(send(kind=kind), {"ok": True})
             rows = ledger.read()
@@ -334,3 +336,36 @@ class StatusRouting(Sandbox):
             with self.subTest(routing=routing):
                 answer = modpath.status({"session_id": "s1", "routing": routing})
                 self.assertEqual((answer["ok"], answer["routing"], "reply" in answer), (True, True, False))
+
+
+def handed_the_engine_to_a_nested_function(text: str) -> list[str]:
+    """Names called with `$` as any argument that the file does not declare at its top level or import."""
+    top = {name for pair in re.findall(r"^(?:export )?(?:async )?function (\w+)|^(?:export )?const (\w+)\b", text, re.M)
+           for name in pair if name}
+    for line in re.findall(r"^import .*? from ", text, re.M):
+        top.update(re.findall(r"\w+", line.replace("import type", "import")))
+    named = set()
+    for call in re.finditer(r"(?<![\w.$])(?<!function )(\w+)(?:<[^<>()]*>)?\(", text):
+        depth, start, args = 1, call.end(), []
+        for at in range(call.end(), len(text)):
+            if text[at] in "([{":
+                depth += 1
+            elif text[at] in ")]}":
+                depth -= 1
+                if depth == 0:
+                    break
+            elif text[at] == "," and depth == 1:
+                args.append(text[start:at])
+                start = at + 1
+        if any(arg.strip() == "$" for arg in [*args, text[start:at]]):
+            named.add(call[1])
+    return sorted(named - top)
+
+
+class ModLoaderRules(Sandbox):
+    def test_the_engine_handle_goes_only_to_functions_declared_at_the_top_of_the_file(self):
+        # Claude Code's loader refuses a module that passes `$` to a function declared inside another one.
+        text = (PLUGIN / "hooks" / "router.ts").read_text(encoding="utf-8")
+        self.assertEqual(handed_the_engine_to_a_nested_function(text), [])
+        self.assertEqual(handed_the_engine_to_a_nested_function(text + "\nfunction a(){ lift($) }\nconst b = () => inner(1, $)\n"),
+                         ["inner", "lift"])

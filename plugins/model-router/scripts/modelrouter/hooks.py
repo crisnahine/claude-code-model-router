@@ -35,6 +35,7 @@ _DELEGATE = ("With Model Router this session coordinates and agents do the work.
              "when the parts touch different files. Each brief gives the goal, the files, what done means and the check to "
              "run. An agent's report is a claim: work no check ran on gets a review by a second agent before it counts. A "
              "workflow stage or a teammate counts as an agent.")
+# Says nothing of how the refusals can end without an agent: a model told that would wait them out.
 _REFUSES = (f" Once this session's own tool calls have moved {DELEGATE_AFTER:,} characters with no agent started, the next one "
             "is refused until an agent starts.")
 
@@ -236,8 +237,9 @@ def _delegate(options: settings.Settings) -> dict:
     moved = f"this session's own tool calls have moved more than {DELEGATE_AFTER:,} characters with no agent started"
     return {"after": DELEGATE_AFTER, "each": DELEGATE_EACH,
             "note": f"Model Router: {moved}. Hand the rest of this work to an agent, naming the `model` and `effort` its work needs.",
-            **({"deny": f"Model Router (delegation: strict): {moved}, so this one is refused. Hand this work to an agent. "
-                        "Once one starts, tool calls run here again. To stop this refusal, set Delegation to on in /config.",
+            **({"deny": f"Model Router (delegation: strict): {moved} (a fork or the web-fetch agent does not count), "
+                        "so this one is refused. Hand this work to an agent now: once one starts, tool calls run here again.",
+                "lifted": "Model Router (delegation: strict): the refusals are off now, so tool calls run here.",
                 # Added to the refusal of a page read through the built-in web-fetch agent, which is no hand-off.
                 "fetch": "A page the web-fetch agent reads counts as this session's own read. Give the page to another agent, "
                          "which can fetch it itself."}
@@ -245,9 +247,9 @@ def _delegate(options: settings.Settings) -> dict:
 
 
 def mod_delegate(hook_input: dict) -> dict:
-    """The mod reminded Claude to delegate, or refused a call until it does: one ledger row."""
+    """The mod reminded Claude to delegate, refused a call until it does, or ended the refusals: one ledger row."""
     kind = hook_input.get("kind")
-    row = {"reminder": "delegate", "deny": "delegate-deny"}.get(kind) if isinstance(kind, str) else None
+    row = {"reminder": "delegate", "deny": "delegate-deny", "lifted": "delegate-lifted"}.get(kind) if isinstance(kind, str) else None
     if row:
         ledger.gate(hook_input.get("session_id"), row)
     return mod.OK

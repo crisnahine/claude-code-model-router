@@ -1486,6 +1486,369 @@ test('a refused call adds nothing, so it never earns a reminder', async () => {
   assert.deepEqual(contexts(await runWork(mod, 3)), [undefined, undefined, [NOTE]])
 })
 
+// One model request of a loop: the main conversation's, or a subagent's with `agentId`.
+const request = (mod: ReturnType<typeof load>, extra: object = {}) => mod.step(stepEvent(extra))
+
+const ROUNDS = 5
+const BATCH = 8
+const LIFTED = 'Model Router (delegation: strict): the refusals are off now, so tool calls run here.'
+
+// One refused call in each of `times` requests of the main conversation.
+async function refuseRequests(mod: ReturnType<typeof load>, times: number) {
+  for (let i = 0; i < times; i++) {
+    await request(mod)
+    assert.deepEqual(await mod.work(CALL), { deny: DENY }, `request ${i + 1}`)
+  }
+}
+
+test('strict: several refusals inside one request are one round, whatever a subagent does between them', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(mod, 2)
+  await request(mod)
+  for (let i = 0; i < 3; i++) assert.deepEqual(await mod.work(CALL), { deny: DENY })
+  await request(mod, { agentId: 'a1' })
+  for (let i = 0; i < 2; i++) assert.deepEqual(await mod.work(CALL), { deny: DENY })
+  await refuseRequests(mod, ROUNDS - 1)
+  await request(mod)
+  assert.deepEqual(await mod.work(CALL), PLAIN)
+})
+
+test('strict: the 9th refused call of one request starts a second round', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(mod, 2)
+  await request(mod)
+  for (let i = 0; i < BATCH + 1; i++) assert.deepEqual(await mod.work(CALL), { deny: DENY }, `call ${i + 1}`)
+  await refuseRequests(mod, ROUNDS - 2)
+  await request(mod)
+  assert.deepEqual(await mod.work(CALL), PLAIN)
+})
+
+test('strict: a refused web-fetch Agent call counts toward the rounds', async () => {
+  const FETCH = { tool: 'Agent', subagent_type: 'web-fetch' }
+  const unit = JSON.stringify(FETCH).length + PLAIN.text.length
+  const TOLD = 'Give the page to another agent.'
+  const mod = await delegating({ after: 2 * unit, note: NOTE, deny: DENY, fetch: TOLD })
+  await runWork(mod, 2, { subagent_type: 'web-fetch' }, 'Agent')
+  for (let i = 0; i < ROUNDS; i++) {
+    await request(mod)
+    assert.deepEqual(await mod.work(FETCH), { deny: `${DENY} ${TOLD}` }, `request ${i + 1}`)
+  }
+  await request(mod)
+  assert.deepEqual(await mod.work(FETCH), PLAIN)
+})
+
+test('strict: after a refusal in each of 5 requests the next request runs, with no reminder, for the rest of the turn', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(mod, 2)
+  await refuseRequests(mod, ROUNDS)
+  let ran = 0
+  for (let i = 0; i < 7; i++) {
+    if (i < 2) await request(mod)
+    assert.deepEqual(await mod.work(CALL, () => { ran++; return PLAIN }), PLAIN)
+  }
+  assert.equal(ran, 7)
+  await idle()
+  assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', ...Array(ROUNDS).fill('deny')])
+})
+
+test('strict: with no request ever seen, the 41st refused call in a row runs', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(mod, 2)
+  let refused = 0
+  while (refused < 60 && (await mod.work(CALL)).deny !== undefined) refused++
+  assert.equal(refused, ROUNDS * BATCH)
+  assert.deepEqual(await mod.work(CALL), PLAIN)
+})
+
+test('strict: only an ordinary agent or a new main turn starts the rounds again', async () => {
+  const keeps = [
+    ['a fork', { fork: true }],
+    ['the web fetch agent', { subagentType: 'web-fetch' }],
+    ['an agent with a parent', { parentAgentId: 'p1' }],
+  ] as const
+  for (const [name, extra] of keeps) {
+    const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+    await runWork(mod, 2)
+    await refuseRequests(mod, ROUNDS - 1)
+    // The total is still over the limit and the refusals have not ended: a reset of either shows as a call that runs, or as a round too many.
+    await mod.spawn(spawnEvent(extra))
+    await refuseRequests(mod, 1)
+    await request(mod)
+    assert.deepEqual(await mod.work(CALL), { ...PLAIN, context: [LIFTED] }, name)
+    // The refusals have ended: a reset shows as a reminder or a new refusal while the total crosses a multiple of the limit.
+    await mod.spawn(spawnEvent(extra))
+    assert.deepEqual(await runWork(mod, 6), Array(6).fill(PLAIN), name)
+    await idle()
+    assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', ...Array(ROUNDS).fill('deny'), 'lifted'], name)
+  }
+  const resets: [string, (mod: ReturnType<typeof load>) => Promise<unknown>][] = [
+    ['an ordinary agent', mod => mod.spawn(spawnEvent())],
+    ['a new main turn', mod => mod.start(mainTurn)],
+  ]
+  for (const [name, reset] of resets) {
+    const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+    await runWork(mod, 2)
+    await refuseRequests(mod, ROUNDS - 1)
+    await reset(mod)
+    await runWork(mod, 2)
+    await refuseRequests(mod, ROUNDS)
+    await request(mod)
+    assert.deepEqual(await mod.work(CALL), PLAIN, name)
+  }
+})
+
+test('strict: when the refusals end by rounds, the call that runs tells Claude once and the ledger gets one row', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+  await runWork(mod, 2)
+  await refuseRequests(mod, ROUNDS)
+  await request(mod)
+  assert.deepEqual(await mod.work(CALL), { ...PLAIN, context: [LIFTED] })
+  assert.deepEqual(await runWork(mod, 4), Array(4).fill(PLAIN))
+  await idle()
+  assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', ...Array(ROUNDS).fill('deny'), 'lifted'])
+})
+
+test('strict: when an Agent call fails while the refusal stands, its result tells Claude once, whether refused or errored', async () => {
+  const errored = { isError: true, result: {}, text: 'Claude requested permissions to use Agent' }
+  const cases: [object, object][] = [
+    [{ deny: 'no agents here' }, { deny: `no agents here\n${LIFTED}` }],
+    [errored, { ...errored, context: [LIFTED] }],
+  ]
+  for (const [answer, told] of cases) {
+    const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+    await runWork(mod, 2)
+    assert.deepEqual(await mod.work(CALL), { deny: DENY })
+    assert.deepEqual(await failedAgent(mod, answer), told)
+    assert.deepEqual(await failedAgent(mod, answer), answer)
+    assert.deepEqual(await runWork(mod, 3), Array(3).fill(PLAIN))
+    await idle()
+    assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', 'deny', 'lifted'], JSON.stringify(answer))
+  }
+})
+
+test('strict: three calls at once when the rounds are used up all run, and one result carries the text and one row is written', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+  await runWork(mod, 2)
+  await refuseRequests(mod, ROUNDS)
+  await request(mod)
+  const out = await Promise.all([mod.work(CALL), mod.work(CALL), mod.work(CALL)])
+  assert.deepEqual(out.map(done => done.deny), [undefined, undefined, undefined])
+  assert.deepEqual(contexts(out).filter(Boolean), [[LIFTED]])
+  await idle()
+  assert.deepEqual(hints(mod).filter(h => h.kind === 'lifted').length, 1)
+})
+
+test('strict: the call that runs when the rounds are used up carries the text even if another hook refuses it, and the next carries nothing', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+  await runWork(mod, 2)
+  await refuseRequests(mod, ROUNDS)
+  await request(mod)
+  assert.deepEqual(await mod.work(CALL, () => ({ deny: 'blocked' })), { deny: `blocked\n${LIFTED}` })
+  assert.deepEqual(await mod.work(CALL), PLAIN)
+})
+
+test('strict: the text waits for the next result when the call that ran came back with none', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+  await runWork(mod, 2)
+  await refuseRequests(mod, ROUNDS)
+  await request(mod)
+  assert.equal(await mod.work(CALL, () => undefined), undefined)
+  assert.deepEqual(await mod.work(CALL), { ...PLAIN, context: [LIFTED] })
+  assert.deepEqual(await mod.work(CALL), PLAIN)
+})
+
+test('strict: an agent that starts before the text went out makes it stale', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+  await runWork(mod, 2)
+  await refuseRequests(mod, ROUNDS)
+  await request(mod)
+  assert.equal(await mod.work(CALL, () => undefined), undefined)
+  await mod.spawn(spawnEvent())
+  assert.deepEqual(await mod.work(CALL), PLAIN)
+})
+
+test('strict: a failed Agent call tells nothing when it is a subagent\'s, another mod\'s, the web fetch agent\'s, or the total is under the limit', async () => {
+  const bad = { isError: true, result: {}, text: 'blocked' }
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+  await failedAgent(mod, bad)
+  assert.deepEqual(await failedAgent(mod, bad), bad) // the total is 0
+  await runWork(mod, 2)
+  assert.deepEqual(await failedAgent(mod, bad, { agentId: 'a1' }), bad)
+  assert.deepEqual(await failedAgent(mod, bad, { subagent_type: 'web-fetch' }), bad)
+  assert.deepEqual(await failedAgent(mod, bad, {}, { origin: { plugin: 'lab', tier: 'user' } }), bad)
+  assert.deepEqual(await mod.work(CALL), { deny: DENY })
+  await idle()
+  assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', 'deny'])
+})
+
+test('strict: with no lifted text in the payload the refusals end as before, with nothing added and no row', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(mod, 2)
+  await refuseRequests(mod, ROUNDS)
+  await request(mod)
+  assert.deepEqual(await mod.work(CALL), PLAIN)
+  const failing = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(failing, 2)
+  assert.deepEqual(await failedAgent(failing, { deny: 'no agents here' }), { deny: 'no agents here' })
+  await idle()
+  assert.ok(![...hints(mod), ...hints(failing)].some(h => h.kind === 'lifted'))
+})
+
+// A work call that is still asking whether an agent can start, until `release` is called.
+function held(mod: ReturnType<typeof load>) {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  mod.$.tool.check = async () => { await gate; return { decision: 'allow' } }
+  return release
+}
+
+test('strict: a work call waiting to learn if an agent can start runs when an Agent call fails meanwhile, and the text rides on one result', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+  await runWork(mod, 2)
+  const release = held(mod)
+  const waiting = mod.work(CALL)
+  await idle()
+  const failed = await failedAgent(mod, { deny: 'no agents here' })
+  release()
+  const ran = await waiting
+  assert.deepEqual(ran, PLAIN)
+  assert.deepEqual(failed, { deny: `no agents here\n${LIFTED}` })
+})
+
+test('strict: a work call waiting to learn if an agent can start runs when an ordinary agent starts meanwhile, and is no round', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(mod, 2)
+  const release = held(mod)
+  const waiting = mod.work(CALL)
+  await idle()
+  await mod.spawn(spawnEvent())
+  release()
+  assert.deepEqual(await waiting, PLAIN)
+  mod.$.tool.check = async () => ({ decision: 'allow' })
+  assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
+  await refuseRequests(mod, ROUNDS)
+  await request(mod)
+  assert.deepEqual(await mod.work(CALL), PLAIN)
+})
+
+test('strict: a new main turn before the text went out drops it', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+  await runWork(mod, 2)
+  await refuseRequests(mod, ROUNDS)
+  await request(mod)
+  assert.equal(await mod.work(CALL, () => undefined), undefined)
+  await mod.start(mainTurn)
+  assert.deepEqual(await mod.work(CALL), PLAIN)
+})
+
+test('strict: while the text is owed, a subagent\'s work call and another mod\'s come back as they are, and the next own call carries it', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+  await runWork(mod, 2)
+  await refuseRequests(mod, ROUNDS)
+  await request(mod)
+  assert.equal(await mod.work(CALL, () => undefined), undefined)
+  assert.deepEqual(await mod.work({ ...CALL, agentId: 'a1' }), PLAIN)
+  assert.deepEqual(await mod.work(CALL, Object.assign(() => PLAIN, { origin: { plugin: 'lab', tier: 'user' } })), PLAIN)
+  assert.deepEqual(await mod.work(CALL), { ...PLAIN, context: [LIFTED] })
+  assert.deepEqual(await mod.work(CALL), PLAIN)
+})
+
+test('strict: a lifted that is no text counts as absent, so the refusals end with nothing added and no row', async () => {
+  for (const lifted of [5, '']) {
+    const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted })
+    await runWork(mod, 2)
+    await refuseRequests(mod, ROUNDS)
+    await request(mod)
+    assert.deepEqual(await mod.work(CALL), PLAIN, JSON.stringify(lifted))
+    await mod.spawn(spawnEvent())
+    await runWork(mod, 2)
+    assert.deepEqual(await failedAgent(mod, { deny: 'no agents here' }), { deny: 'no agents here' })
+    await idle()
+    assert.ok(!hints(mod).some(h => h.kind === 'lifted'), JSON.stringify(lifted))
+  }
+})
+
+test('strict: when an ordinary agent starts after the refusals ended and they end again, Claude gets a second text and the ledger a second row', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+  await runWork(mod, 2)
+  await refuseRequests(mod, ROUNDS)
+  await request(mod)
+  assert.deepEqual(await mod.work(CALL), { ...PLAIN, context: [LIFTED] })
+  await mod.spawn(spawnEvent())
+  assert.deepEqual(contexts(await runWork(mod, 2)), [undefined, [NOTE]])
+  await refuseRequests(mod, ROUNDS)
+  await request(mod)
+  assert.deepEqual(await mod.work(CALL), { ...PLAIN, context: [LIFTED] })
+  await idle()
+  assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', ...Array(ROUNDS).fill('deny'), 'lifted',
+    'reminder', ...Array(ROUNDS).fill('deny'), 'lifted'])
+})
+
+test('strict: after a reset with no request seen since, the 9th refused call still opens round 2 and the 41st runs', async () => {
+  const resets: [string, (mod: ReturnType<typeof load>) => Promise<unknown>][] = [
+    ['an ordinary agent', mod => mod.spawn(spawnEvent())],
+    ['a new main turn', mod => mod.start(mainTurn)],
+  ]
+  for (const [name, reset] of resets) {
+    const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+    await runWork(mod, 2)
+    for (let i = 0; i < 3; i++) assert.deepEqual(await mod.work(CALL), { deny: DENY }, name)
+    await reset(mod)
+    await runWork(mod, 2)
+    let refused = 0
+    while (refused < 60 && (await mod.work(CALL)).deny !== undefined) refused++
+    assert.equal(refused, ROUNDS * BATCH, name)
+  }
+})
+
+test('strict: an Agent call that fails as the first call after the total crosses the limit carries the text and writes one row, with no refusal sent before', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+  await runWork(mod, 2)
+  assert.deepEqual(await failedAgent(mod, { deny: 'no agents here' }), { deny: `no agents here\n${LIFTED}` })
+  assert.deepEqual(await runWork(mod, 3), Array(3).fill(PLAIN))
+  await idle()
+  assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', 'lifted'])
+})
+
+test('strict: an ordinary agent that starts while the call that ran when the rounds were used up is still running leaves that call\'s result bare', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY, lifted: LIFTED })
+  await runWork(mod, 2)
+  await refuseRequests(mod, ROUNDS)
+  await request(mod)
+  let finish!: () => void
+  const slow = new Promise<void>(resolve => { finish = resolve })
+  const running = mod.work(CALL, async () => { await slow; return PLAIN })
+  await idle()
+  await mod.spawn(spawnEvent())
+  finish()
+  assert.deepEqual(await running, PLAIN)
+  assert.deepEqual(await mod.work(CALL), { ...PLAIN, context: [NOTE] })
+})
+
+test('strict: work calls over the limit that run because no agent can start move no round, so 5 full rounds follow once one can', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await runWork(mod, 2)
+  mod.engine.tools = ['Read', 'Bash']
+  for (let i = 0; i < 2 * ROUNDS; i++) {
+    await request(mod)
+    assert.deepEqual((await mod.work(CALL)).deny, undefined, `call ${i + 1}`)
+  }
+  mod.engine.tools = ['Agent', 'Read', 'Bash']
+  await refuseRequests(mod, ROUNDS)
+  await request(mod)
+  assert.deepEqual(await mod.work(CALL), PLAIN)
+})
+
+test('delegation on: nothing is refused, however many requests pass', async () => {
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE })
+  for (let i = 0; i < 8; i++) {
+    await request(mod)
+    assert.equal((await mod.work(CALL)).deny, undefined)
+  }
+  await idle()
+  assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', 'reminder', 'reminder', 'reminder'])
+})
+
 test('nothing is refused or reminded while the main conversation cannot start an agent', async () => {
   const cases: [string, (mod: ReturnType<typeof load>) => void][] = [
     ['no Agent tool in the pool', mod => { mod.engine.tools = ['Read', 'Bash'] }],
