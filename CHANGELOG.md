@@ -4,6 +4,18 @@
 
 # Changelog
 
+## 0.2.4 - 2026-11-30
+
+This release makes the Stop check read a shell command in bounded time and a little faster, and grades the benchmark's report task by how its time grows.
+
+- The Stop check parses a heredoc line only when it can hold a move, a `tee` or a redirect. On the transcript [docs/PERFORMANCE.md](docs/PERFORMANCE.md) describes it takes about 52 ms. 0.2.3 took about 75 ms, and the build before its audit work about 50 ms.
+- One command may have 20,000 path names resolved (`_RESOLVE_BUDGET` in `gates.py`), and a resolve of a path costs its separators plus one. Past that the reader treats the folder as unknown: a script named by a path is no check, a named tool such as `pytest` or `npm test` still is one, and a heredoc command counts as a write, at worst one extra question. A command of 5,000 `cd x;` took 21 seconds to read in 0.2.3, longer than the Stop hook is given, and takes under a second. Real commands stay far from the budget: 60 heredoc writes outside a project 35 folders deep spend 33% of it, and a 40-line script with 30 `cd` and `python` lines spends 10%.
+- A write target longer than 1,024 characters (`_PATH_LIMIT`, the limit a move already has) counts as a write without a resolve. Each word that starts with `~` and is not `~` or `~/path` costs 100 of the 20,000 names (`_LOOKUP_COST`) on every system, since on macOS and Linux it asks the system for a user's home.
+- Two limits remain, measured on Python 3.9.6 on macOS. The budget is for one command, so a transcript whose last 1 MiB holds hundreds of long commands built for it can still take longer than the hook's time (300 commands of 150 moves each, 567 KB: 12.4 s of CPU). The budget counts the names in the command's text, so a folder that is a symlink to a path hundreds of folders deep costs more than is counted (a link to a 380-name target: 5 to 7 s for a command of 100,000 characters). That needs the link to be on disk already.
+- The benchmark task `perf-nlogn-rewrite` is graded against its own solution's speed: in the same grade the check times the task's solution and then the answer on the same 20,000 and 200,000 rows, as CPU time read from outside the answer's process, and fails an answer that takes over 3 times as long. A right answer failed on a slow runner under the limits in seconds. The task's revision is 2, so runs graded before it are set apart in [docs/BENCHMARKS.md](docs/BENCHMARKS.md). A grade is stopped after 300 seconds (`GRADE_TIMEOUT` in `bench/run.py`), up from 120.
+- Strict delegation stops looping where an agent can't start. An Agent call that comes back refused or errored with no agent started (a `PreToolUse` hook that blocks `Agent`, a permission ask nobody answers under `claude -p`, a denied agent type) ends the refusals and reminders until an agent starts or a new turn begins. The refusal text names the Delegation option in `/config`.
+- A stopped agent's return is recorded before the check on what its shell did runs. When a long transcript cuts the hook off at its 10 second limit, the agent is out of `launched.json` and its finished run is kept, so a redo still finds the run to climb from. Only the check is lost.
+
 ## 0.2.3 - 2026-11-30
 
 This release makes the Stop check read PowerShell commands the way it reads their Bash twins, and makes the live evals and the live probe more exact.

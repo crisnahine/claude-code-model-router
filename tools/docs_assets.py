@@ -145,6 +145,7 @@ BADGES = [
     ("python", "python", "3.9 or later"),
     ("dependencies", "dependencies", "none"),
     ("license", "license", "Apache-2.0"),
+    ("discord", "discord", "join the chat"),
 ]
 
 
