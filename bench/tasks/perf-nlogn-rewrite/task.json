@@ -2,7 +2,7 @@
   "class": "implementation",
   "revision": 2,
   "revisions": {
-    "2": "the check grades how the time grows from 5,000 to 20,000 rows, not a limit in seconds, so a slow but linear answer passes and a right answer on a slow machine does not fail"
+    "2": "the check fails an answer that takes over 3 times the CPU time of the task's own solution on the same input in the same grade, in place of limits in seconds, so a slow machine slows both alike"
   },
   "brief": "The monthly sales report (reports.render, and python3 -m reports) gives the right numbers but is far too slow for a real month. Make it build the report for 200,000 sales rows in under 10 seconds, with output byte for byte the same as now for every input. Keep reports.render(sales_path, regions_path) returning the report as a string, and keep the command line as it is. test_report.py must pass, unchanged; make_sales.py writes test data of any size."
 }

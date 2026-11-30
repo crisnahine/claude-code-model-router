@@ -1522,6 +1522,32 @@ class HardTasks(unittest.TestCase):
             graded = run.grade(task["dir"] / "check.py", work, answer, timeout=GRADE_GUARD)
         self.assertEqual((graded.verdict, graded.reason), ("fail", "test_report.py doesn't pass unchanged"))
 
+    def grade_slowed_report(self, clock=""):
+        """The report task's solution with a fixed extra cost per row, so it grows like n log n but takes several
+        times as long; `clock` is code added to the package's __init__.py."""
+        task = self.tasks()["perf-nlogn-rewrite"]
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "work"
+            build_work(task, None, work)
+            with open(work / "reports" / "ingest.py", "a", encoding="utf-8") as handle:
+                handle.write("\n_parse = parse_row\n\n\ndef parse_row(record, region_codes):\n"
+                             "    sum(range(10_000))\n    return _parse(record, region_codes)\n")
+            with open(work / "reports" / "__init__.py", "a", encoding="utf-8") as handle:
+                handle.write(clock)
+            answer = Path(tmp) / "answer.txt"
+            answer.write_text("", encoding="utf-8")
+            return run.grade(task["dir"] / "check.py", work, answer, timeout=GRADE_GUARD)
+
+    def test_the_report_check_fails_an_answer_several_times_slower_than_the_solution(self):
+        graded = self.grade_slowed_report()
+        self.assertEqual(graded.verdict, "fail", graded.reason)
+        self.assertTrue(graded.reason.startswith("too slow: reports.render on 20,000 rows takes"), graded.reason)
+
+    def test_the_report_check_times_an_answer_from_outside_its_process(self):
+        graded = self.grade_slowed_report("import time\ntime.process_time = lambda: 0.0\n")
+        self.assertEqual(graded.verdict, "fail", graded.reason)
+        self.assertTrue(graded.reason.startswith("too slow: reports.render on 20,000 rows takes"), graded.reason)
+
     @unittest.skipIf(sys.platform == "win32", "the archive task needs POSIX symlinks")
     def test_the_archive_answers_refuse_members_that_collide_before_writing_anything(self):
         """Not an escape, so the check doesn't grade it, but a right answer must not fail halfway through either."""

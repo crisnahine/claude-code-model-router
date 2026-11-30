@@ -7,7 +7,6 @@ import os
 import shutil
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # the check also runs this on the task's own repo/, which must stay clean
@@ -94,9 +93,7 @@ try:
             out.append(refusal(sales, regions))
             continue
         try:
-            start = time.process_time()  # CPU time, so a busy machine doesn't fail a fast answer
             text = render(sales, regions)
-            seconds = time.process_time() - start
         except Exception as e:
             out.append({"error": f"{type(e).__name__}: {e}"[:300]})
             continue
@@ -104,7 +101,7 @@ try:
             out.append({"error": f"render returned {type(text).__name__}, not str"})
         elif payload.get("digest"):
             out.append({"error": None, "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
-                        "lines": text.count("\n"), "seconds": seconds})
+                        "lines": text.count("\n")})
         else:
             out.append({"error": None, "text": text})
 except BaseException as e:
