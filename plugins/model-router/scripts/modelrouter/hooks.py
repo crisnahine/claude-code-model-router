@@ -237,7 +237,7 @@ def _delegate(options: settings.Settings) -> dict:
     return {"after": DELEGATE_AFTER, "each": DELEGATE_EACH,
             "note": f"Model Router: {moved}. Hand the rest of this work to an agent, naming the `model` and `effort` its work needs.",
             **({"deny": f"Model Router (delegation: strict): {moved}, so this one is refused. Hand this work to an agent. "
-                        "Once one starts, tool calls run here again.",
+                        "Once one starts, tool calls run here again. To stop this refusal, set Delegation to on in /config.",
                 # Added to the refusal of a page read through the built-in web-fetch agent, which is no hand-off.
                 "fetch": "A page the web-fetch agent reads counts as this session's own read. Give the page to another agent, "
                          "which can fetch it itself."}
@@ -347,11 +347,6 @@ def agent_stopped(hook_input: dict) -> dict | None:
     gate, blank = options.mode == "auto" and options.verify_gate, isinstance(message, str) and not message.strip()
     # Read once, for the check and for the hand-back test below.
     tail = session.transcript_tail(hook_input.get("agent_transcript_path"), 1024 * 1024) if gate or blank else None
-    try:
-        if gate and gates.agent_finished(hook_input, tail):
-            ledger.gate(hook_input.get("session_id"), "report")
-    except Exception:  # the call below still has to count as finished
-        pass
     # A SubagentHandback report isn't in last_assistant_message, only the closing text is
     # (https://code.claude.com/docs/en/hooks.md#subagentstop).
     answered = not blank
@@ -363,6 +358,12 @@ def agent_stopped(hook_input: dict) -> dict | None:
     agent_id = hook_input.get("agent_id")
     calls.returned(hook_input.get("session_id"), calls.Outcome("stop", agent_id=agent_id if isinstance(agent_id, str) else None,
                                                                answered=answered))
+    # The check can outlast the hook's time limit, so the return is recorded first and a hook cut off loses only the check.
+    try:
+        if gate and gates.agent_finished(hook_input, tail):
+            ledger.gate(hook_input.get("session_id"), "report")
+    except Exception:
+        pass
     return None
 
 

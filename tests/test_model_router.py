@@ -3276,6 +3276,14 @@ class Mod(Sandbox):
             self.stopped("a1", answer="", transcript=self.handback("src/a.py"))
         self.assertEqual((self.recorded(), store.load_entry("launched", "s1").get("a1")), (None, None))
 
+    def test_a_stop_is_recorded_even_when_its_check_is_cut_off(self):
+        self.options(verify_gate="true")
+        self.spawn("general-purpose", LOOKUP, parent=HAIKU)
+        self.launched("general-purpose", LOOKUP, "claude-haiku-5-5", "a1", description="d")
+        with mock.patch.object(gates, "agent_finished", side_effect=SystemExit), self.assertRaises(SystemExit):
+            self.stopped("a1")  # SystemExit passes the hook's own `except Exception`, as a hook ended at its time limit does
+        self.assertEqual((self.recorded()["model"], store.load_entry("launched", "s1").get("a1")), ("haiku", None))
+
     def test_a_pinned_agent_redone_moves_past_its_pin(self):
         self.agent("pinned", "opus")
         self.assertEqual(self.spawn("pinned", LOOKUP)["effort"], "high")

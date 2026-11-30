@@ -1513,6 +1513,47 @@ test('nothing is refused or reminded while the main conversation cannot start an
   assert.deepEqual(await asks.work(CALL), { deny: DENY })
 })
 
+// An Agent call of the main conversation that came back with `answer` and started nothing.
+const failedAgent = (mod: ReturnType<typeof load>, answer: object, extra: object = {}, next: object = {}) =>
+  mod.hooks['tool.call']!(mod.$, { ...agentCall('toolu_9'), ...extra }, Object.assign(() => answer, next))
+
+test('an Agent call that comes back refused or errored with no agent started ends the refusal for the turn', async () => {
+  // What a PreToolUse block, a permission ask nobody can answer, or a denied agent type gives the model.
+  for (const answer of [{ isError: true, result: {}, text: 'Claude requested permissions to use Agent' }, { deny: 'no agents here' }]) {
+    const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+    await runWork(mod, 2)
+    assert.deepEqual(await mod.work(CALL), { deny: DENY })
+    assert.deepEqual(await failedAgent(mod, answer), answer)
+    assert.deepEqual(await runWork(mod, 6), Array(6).fill(PLAIN), JSON.stringify(answer))
+    // The refusal is back once an agent starts, or the turn ends, and the total counts again from 0.
+    await mod.spawn(spawnEvent())
+    assert.deepEqual(contexts(await runWork(mod, 2)), [undefined, [NOTE]])
+    assert.deepEqual(await mod.work(CALL), { deny: DENY })
+    await failedAgent(mod, answer)
+    assert.deepEqual(await mod.work(CALL), PLAIN)
+    await mod.start(mainTurn)
+    assert.deepEqual(contexts(await runWork(mod, 2)), [undefined, [NOTE]])
+    assert.deepEqual(await mod.work(CALL), { deny: DENY })
+  }
+})
+
+test('a failed Agent call changes nothing before the refusal, from a subagent or another mod, or for a page read', async () => {
+  const bad = { isError: true, result: {}, text: 'blocked' }
+  const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
+  await failedAgent(mod, bad) // the total is 0: nothing is refused yet
+  await runWork(mod, 2)
+  assert.deepEqual(await mod.work(CALL), { deny: DENY })
+  await failedAgent(mod, bad, { agentId: 'a1' })
+  await failedAgent(mod, bad, { subagent_type: 'web-fetch' })
+  await failedAgent(mod, bad, {}, { origin: { plugin: 'lab', tier: 'user' } })
+  await failedAgent(mod, PLAIN) // an Agent call that ran
+  assert.deepEqual(await mod.work(CALL), { deny: DENY })
+  const bare = await delegating({ after: 2 * UNIT, note: NOTE })
+  await runWork(bare, 2)
+  await failedAgent(bare, bad)
+  assert.deepEqual(contexts(await runWork(bare, 2)), [undefined, [NOTE]]) // no refusal text: the reminder goes on
+})
+
 test('with routing off for the session, or in the options, there is no reminder and no refusal', async () => {
   const off = { stdout: JSON.stringify({ ok: true, line: 'off', text: 'off', routing: false }) }
   const switched = load({ ...asDelegate({ after: 2 * UNIT, note: NOTE, deny: DENY }), 'mod-status': off, 'mod-check': { stdout: '' } })

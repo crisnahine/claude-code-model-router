@@ -469,6 +469,8 @@ export const register: Register = (on, options) => {
   // they sent and the text that came back) since it last started an agent.
   let delegate: Delegate | undefined
   let moved = 0
+  // An Agent call failed with no agent started while the refusal stood: none can start, so it stays off until one does or the turn ends.
+  let stranded = false
   const started = (reply: Answer | undefined): void => {
     const answer = heard(reply)
     if (typeof answer?.rules === 'string') rules.Agent = answer.rules
@@ -481,6 +483,8 @@ export const register: Register = (on, options) => {
     if (id && typeof e.effort === 'string') remember(callerEffort, id, e.effort)
     if (id) remember(marked, id, answering && PLAIN_ID.test(id) && await mark($, id))
     const done = await next(e)
+    if (e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine' && e.subagent_type !== FETCHER
+      && delegate?.deny && moved >= delegate.after && (done?.deny !== undefined || done?.isError)) stranded = true
     const note = notes.get(id)
     notes.delete(id)
     if (!note || !done || done.deny !== undefined || done.isError) return done
@@ -493,7 +497,7 @@ export const register: Register = (on, options) => {
     const fetches = e.tool === 'Agent' && e.subagent_type === FETCHER
     if (!own || !delegate || !(fetches || WORK.includes(e.tool)) || !(live.routingOn ?? routing(opts))) return next(e)
     const { after, each = Infinity, note, deny, fetch } = delegate
-    if (deny && moved >= after && await canStartAgent($)) {
+    if (deny && moved >= after && !stranded && await canStartAgent($)) {
       void ask($, opts, 'mod-delegate', { kind: 'deny' })
       return { deny: fetches && fetch ? `${deny} ${fetch}` : deny }
     }
@@ -502,7 +506,7 @@ export const register: Register = (on, options) => {
     if (!done || done.deny !== undefined) return done
     const was = moved
     moved += Math.min(sent + (typeof done.text === 'string' ? done.text.length : 0), each)
-    if (Math.floor(moved / after) === Math.floor(was / after) || !(await canStartAgent($))) return done
+    if (Math.floor(moved / after) === Math.floor(was / after) || stranded || !(await canStartAgent($))) return done
     void ask($, opts, 'mod-delegate', { kind: 'reminder' })
     return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }
   }).catch(($, e, next) => next(e))
@@ -570,7 +574,10 @@ export const register: Register = (on, options) => {
 
   on('agent.spawn', async ($, e, next) => {
     // A fork runs on the session's own model, so it is no delegation, and neither is a page read.
-    if (!e.fork && e.parentAgentId === undefined && e.subagentType !== FETCHER) moved = 0
+    if (!e.fork && e.parentAgentId === undefined && e.subagentType !== FETCHER) {
+      moved = 0
+      stranded = false
+    }
     if (e.fork || e.resume) return next(e)
     const unmarked = marked.get(e.tool_use_id) === false
     marked.delete(e.tool_use_id)
@@ -631,6 +638,7 @@ export const register: Register = (on, options) => {
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       moved = 0
+      stranded = false
       live.turned = live.working = true
       // session.start doesn't fire after /clear, so the new session's first turn sends the layers.
       const id = await sessionId($)

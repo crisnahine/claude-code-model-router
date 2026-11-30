@@ -275,7 +275,7 @@ class ModStartRules(Sandbox):
                 "Hand the rest of this work to an agent, naming the `model` and `effort` its work needs.")
         deny = ("Model Router (delegation: strict): this session's own tool calls have moved more than 8,000 characters "
                 "with no agent started, so this one is refused. Hand this work to an agent. Once one starts, tool calls "
-                "run here again.")
+                "run here again. To stop this refusal, set Delegation to on in /config.")
         fetch = ("A page the web-fetch agent reads counts as this session's own read. Give the page to another agent, "
                  "which can fetch it itself.")
         ask = lambda: hooks.HANDLERS["mod-start"]({"session_id": "s1"})  # noqa: E731
