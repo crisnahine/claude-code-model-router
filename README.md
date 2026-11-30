@@ -84,7 +84,7 @@ Its state is in the plugin's data folder, readable only by you on macOS and Linu
 
 ## Benchmark
 
-A judged round ran 16 fixed tasks headless from `bench/`, 5 times each, under three setups. Each task's own check grades a run. Cost is Claude Code's list-price estimate per solved task.
+A judged round on 2026-11-25 ran 16 fixed tasks headless from `bench/`, 5 times each, under three setups, with Model Router at version 0.2.0 (tag `v0.2.0`). Each task's own check grades a run. Cost is Claude Code's list-price estimate per solved task. Every prompt tells the session to delegate, so the defaults were told to delegate too.
 
 | Session on Opus, 80 runs per setup | Solved | Cost per solved task |
 | :- | :- | :- |
@@ -92,11 +92,11 @@ A judged round ran 16 fixed tasks headless from `bench/`, 5 times each, under th
 | Claude Code's defaults (subagents on the session model) | 80 of 80 | $0.361 |
 | Every subagent forced onto Haiku at `high` | 78 of 80 | $0.139 |
 
-Against the defaults that is a win by the benchmark's rule, fixed before the runs: cheaper per solved task beyond noise, at an equal pass rate. It is a cost result. These tasks can't tell a cheap model from a strong one, so it says nothing about quality.
+Against the defaults that is a win by the benchmark's rule, fixed before the runs: cheaper per solved task beyond noise, at an equal pass rate. It is a cost result. These tasks can't tell a cheap model from a strong one, so it says nothing about quality. Model Router was slower: on Opus a run took 129 s of wall time on average, against 81 s for the defaults.
 
-Against all-Haiku no difference is shown, so there is no claim either way. As measured, all-Haiku cost less per solved task and solved two fewer runs. What the plugin's Sonnet level and its redo step add over all-Haiku is still unmeasured.
+Against all-Haiku the plugin costs more beyond noise: $0.020 to $0.079 more per solved task (95% interval), and more per run on 15 of the 16 tasks. Its pass-rate interval, 8 points behind to 12 ahead, is too wide for the rule to call that a loss, so the rule gives no verdict. As measured, all-Haiku cost less per solved task and solved two fewer runs. What the plugin's Sonnet level and its redo step add over all-Haiku is still unmeasured.
 
-A smaller batch on a Fable session (4 tasks, 20 runs per setup) shows no difference against either baseline. Its figures are reported as measured, with no claim: Model Router solved 19 of 20 at $0.319 per solved task, the defaults 18 of 20 at $0.857, and all-Haiku 20 of 20 at $0.292.
+A smaller batch on a Fable session (4 tasks, 20 runs per setup) shows no difference against either baseline. In its defaults setup the `Explore` agent ran on Opus, not the session model, for 13% of that setup's cost. Its figures are reported as measured, with no claim: Model Router solved 19 of 20 at $0.319 per solved task, the defaults 18 of 20 at $0.857, and all-Haiku 20 of 20 at $0.292.
 
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md) has every table, the method and the limits, and the raw rows are in [`bench/results/`](bench/results/). The 300 runs were paid with an API key.
 

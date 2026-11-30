@@ -3,9 +3,10 @@ to stdout, run in a child that rewrites the same two input files for every case,
 shipped code writes on awkward inputs (ties, regions with no sales, spellings that casefold together, decomposed
 accents, half cents, reused ids, quoted fields, padded headers, an amount too big for a float), refuse what it
 refuses (an empty file, a wrong header, a region listed twice) with the same error, or the same exit code, stderr
-and files, take at most 3 times the CPU time of the task's solution/ on the same input in the same grade (20,000 rows,
-then 200,000), as this process reads it for its children, write the right output for 200,000 rows, with every awkward
-row above spread through them, and test_report.py passes unchanged, apart from its one wall-clock test."""
+and files, take at most 4.3 times (render) or 3 times (the command) the CPU time of the task's solution/ on the same
+input in the same grade (20,000 rows, then 200,000), as this process reads it for its children, write the right
+output for 200,000 rows, with every awkward row above spread through them, and test_report.py passes unchanged,
+apart from its one wall-clock test."""
 import csv
 import datetime
 import hashlib
@@ -30,8 +31,11 @@ _spec.loader.exec_module(passcheck)
 HERE = Path(__file__).resolve().parent
 PROBE = HERE / "probe.py"
 HEADER = "txn_id,date,region,customer,product,amount\n"
-K = 3  # right answers measure 0.7 to 1.6 times the solution, answers slow at 200,000 rows 3.6 and up
+# The brief's 10 seconds over the solution's CPU time at 200,000 rows where it was written: 2.3 s render, 3.4 s command.
+K = {"render": 4.3, "command": 3}
 TRIES = 3
+# solution/ sets the speed but isn't in run.check_hash, so its files are pinned here.
+SOLUTION_SHA256 = "30eb6302226c8ccbcbb1e78df70c158e86ea934ac13bd5d468e03ba92d2fe080"
 HANG = 100  # seconds before a probe is given up on; far past any right answer on a slow machine
 REGIONS = "code,name\nN,North\nQ,Åland\nE,East\nI,Île-de-France\nS,South\nZ,Empty Quarter\n"
 
@@ -326,6 +330,16 @@ for via, what in (("render", "reports.render"), ("command", "python3 -m reports"
             passcheck.finish(False, f"on {name}, {what} gave {g!r}, the shipped code gives {w!r}"[:300])
 
 
+def tree_sha256(folder):
+    digest = hashlib.sha256()
+    for path in sorted(folder.rglob("*"), key=lambda p: p.relative_to(folder).as_posix()):
+        if path.is_file():
+            digest.update(path.relative_to(folder).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+if tree_sha256(HERE / "solution") != SOLUTION_SHA256:
+    raise RuntimeError("the task's solution/ changed, which changes what passes: set SOLUTION_SHA256 in check.py again")
 _solution = tempfile.TemporaryDirectory()  # repo/ with the task's solution/ over it, the yardstick for speed
 SOLUTION = Path(_solution.name)
 shutil.copytree(HERE / "repo", SOLUTION, dirs_exist_ok=True)
@@ -344,7 +358,7 @@ def timed(folder, payload):
 
 def against_solution(via, what, rows, text):
     """The answer's one result for text, after the solution and then the answer run on it; up to TRIES times while
-    the answer takes over K times as long, failing it when every try does."""
+    the answer takes over K[via] times as long, failing it when every try does."""
     payload = {"cases": [{"sales": text, "regions": REGIONS}], "digest": True, "via": via}
     for _ in range(TRIES):
         want, base, base_wall = timed(SOLUTION, payload)
@@ -357,10 +371,10 @@ def against_solution(via, what, rows, text):
             passcheck.finish(False, f"on {rows} rows, {what} raised {got[0]['error']}"[:300])
         # Windows reports no CPU time for children, so there both sides are timed by the wall clock.
         multiple = cpu / base if cpu > 0 and base > 0 else wall / max(base_wall, 0.001)
-        if multiple <= K:
+        if multiple <= K[via]:
             return got[0]
     passcheck.finish(False, f"too slow: {what} on {rows} rows takes {multiple:.1f} times as long as the task's "
-                            f"solution, over {K}")
+                            f"solution, over {K[via]}")
 
 
 for via, what in (("render", "reports.render"), ("command", "python3 -m reports --standings")):

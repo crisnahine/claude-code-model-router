@@ -590,7 +590,7 @@ class Analysis(unittest.TestCase):
         self.assertEqual(pages[0], pages[1])
         self.assertIn("No round has been recorded yet.", page.split("\n\n")[1])
         for text in ("## How to read it", "WIN: the 95% interval", "LOSE: the router's pass rate", "## Configurations",
-                     "- `plugin`: Model Router with today's defaults", "- `defaults`: No plugin",
+                     "- `plugin`: Model Router with its default options", "- `defaults`: No plugin",
                      "python3 bench/run.py --tasks <ids>"):
             self.assertIn(text, page)
         for gone in ("## Results", "## Setup", "## Task set", "runs, $", "schema", "sandbox"):
@@ -746,8 +746,7 @@ class Analysis(unittest.TestCase):
                       "during the task: 2 lost the network, 1 hit a rate or usage limit, 1 got an account error (a bad "
                       "or revoked key, no credit, a spend limit or a model the account can't use), whatever was "
                       "spent. 2 of them were run again later", page)
-        self.assertIn("`plugin` on `sonnet` (2 runs): main loop $0.0600 (75%), `model-router:implementer` $0.0200 "
-                      "(25%)", page)
+        self.assertNotIn("Router spend by agent type", page)  # `agent_costs` lumps agents with no estimate into `main`
         self.assertIn("`defaults` old (3); `plugin` new (2)", page)
         self.assertIn("1 router run(s) are set aside, outside the results, because the plugin did not load", page)
         self.assertIn("1 router run(s) are set aside, outside the results, because a subagent ran but the router's "
@@ -779,7 +778,7 @@ class Analysis(unittest.TestCase):
         self.assertIn("`haiku-high` 80% (1 of 2 runs)", line)
         self.assertIn("`plugin` not recorded", line)
         self.assertNotIn("`plugin` 0%", line)
-        self.assertIn("every run starts cold", line)
+        self.assertIn("the account's prompt cache is warm across runs", line)
         self.assertNotIn("may read what earlier ones wrote", page)
         self.assertIn("Not covered yet: the fan-out, plan-then-build, redo and workflow shapes", page)
         self.assertIn("An agent-team shape can't run", page)
@@ -1547,6 +1546,20 @@ class HardTasks(unittest.TestCase):
         graded = self.grade_slowed_report("import time\ntime.process_time = lambda: 0.0\n")
         self.assertEqual(graded.verdict, "fail", graded.reason)
         self.assertTrue(graded.reason.startswith("too slow: reports.render on 20,000 rows takes"), graded.reason)
+
+    def test_the_report_check_pins_the_solution_it_times_against(self):
+        import hashlib
+
+        task = self.tasks()["perf-nlogn-rewrite"]
+        folder = task["dir"] / "solution"
+        digest = hashlib.sha256()
+        for path in sorted(folder.rglob("*"), key=lambda p: p.relative_to(folder).as_posix()):
+            if path.is_file():
+                digest.update(path.relative_to(folder).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+        pinned = re.search(r'^SOLUTION_SHA256 = "([0-9a-f]{64})"', (task["dir"] / "check.py").read_text(encoding="utf-8"),
+                           re.MULTILINE)
+        self.assertIsNotNone(pinned, "check.py pins no SOLUTION_SHA256")
+        self.assertEqual(pinned.group(1), digest.hexdigest(), "solution/ changed: set SOLUTION_SHA256 in check.py again")
 
     @unittest.skipIf(sys.platform == "win32", "the archive task needs POSIX symlinks")
     def test_the_archive_answers_refuse_members_that_collide_before_writing_anything(self):
@@ -2452,13 +2465,30 @@ class Pilot(unittest.TestCase):
             code = analyze.main([*map(str, raw), "--out", str(ROOT / "docs" / "BENCHMARKS.md"), "--check"])
         self.assertEqual(code, 0, err.getvalue())
 
+    def test_the_page_names_the_plugin_version_and_the_cache_it_ran_in(self):
+        page = (ROOT / "docs" / "BENCHMARKS.md").read_text(encoding="utf-8")
+        self.assertIn("loaded version 0.2.0 at tag `v0.2.0` (`plugin_hash` `681fdbd5003be897`)", page)
+        self.assertIn("the account's prompt cache is warm across runs", page)
+        self.assertIn("by batch: judged-fable (18), judged-opus (7)", page)
+        self.assertIn("4 run(s) ($2.63) have no result and are priced from their saved transcripts", page)
+        self.assertIn("13% of that configuration's cost ran on `claude-opus-5-5` (`Explore`)", page)
+        self.assertIn("`defaults` is told to delegate too", page)
+        for gone in ("starts cold", "Router spend by agent type", "today's defaults"):
+            self.assertNotIn(gone, page)
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _ = Analysis.page_args(tmp)
+            path.write_text("".join(json.dumps(dict(json.loads(line), plugin_hash="ab12")) + "\n"
+                                    for line in path.read_text(encoding="utf-8").splitlines()), encoding="utf-8")
+            page = analyze.build_page(analyze.load([path]))
+        self.assertIn("loaded an unnamed build (`plugin_hash` `ab12`)", page)
+
     def test_the_page_keeps_its_cost_and_isolation_notes(self):
         with tempfile.TemporaryDirectory() as tmp:
             page = analyze.build_page(analyze.load([Analysis.page_args(tmp)[0]]))
         self.assertIn("plus anything that subagents still running", page)
         self.assertIn("margin, not a bound", page)
         self.assertIn("`sandbox.autoAllowBashIfSandboxed`", page)
-        self.assertIn("`plugin` (Model Router with today's defaults", page)
+        self.assertIn("`plugin` (Model Router with its default options", page)
         self.assertIn("server-managed settings", page)
         self.assertNotIn("Bash(tail *)", page)
         self.assertNotIn("`--no-session-persistence`, `--permission-mode", page)
