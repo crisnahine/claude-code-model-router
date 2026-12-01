@@ -42,7 +42,7 @@ This release turns `delegation` off by default and runs the `complex` level on O
 - The upstream check flags a retirement date that moved and a model the status table no longer lists, and watches the docs pages `errors` and `amazon-bedrock`.
 - The README has a Discord badge.
 - CI's version check reads the plugin's version from the commit it compares, so a version bump left out of the commit fails it (`tools/plugin_version.py`).
-- Reviewed against Claude Code 2.1.333, whose docs pages `compat/baseline.json` records. The CI pins (the `mod` matrix and the `probe` and `live` installs) moved to it.
+- Reviewed against Claude Code 2.1.333, whose docs pages `compat/baseline.json` records. The CI pins (the `validate` matrix and the `probe` and `live` installs) moved to it.
 - The plugin's description in `plugin.json` says it routes each subagent, teammate and workflow agent the main session starts, where 0.2.3's said it makes the main session hand work to them.
 
 ## 0.2.3 - 2026-11-30
