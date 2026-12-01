@@ -1,18 +1,18 @@
 ## Decision rounds
 
-Four small rounds ran on 2026-12-01. The first three each settled one default, with a rule written before it ran, and all three changed a shipped default. They ran at commit `fc7e46e3` on Claude Code 2.1.333: 104 of 104 planned runs, none stopped by a budget or a time limit. The fourth, `default-check`, is no decision round: it checks the default the first one set, with 20 runs at commit `f21fba74` on the same Claude Code version. A login token paid for all four (`auth` is `none`), and cost is Claude Code's list-price estimate.
+Four small rounds ran on 2026-12-01. The first three each tested one default, with a rule written before it ran. The rule of the first, `quick-tasks`, fired, and the default stays as it is by the owner's decision; the other two changed a shipped default. They ran at commit `fc7e46e3` on Claude Code 2.1.333: 104 of 104 planned runs, none stopped by a budget or a time limit. The fourth, `default-check`, is no decision round: it measures the plugin with `delegation` off against a stock session, with 20 runs at commit `f21fba74` on the same Claude Code version. It is no check of the default. A login token paid for all four (`auth` is `none`), and cost is Claude Code's list-price estimate.
 
 `bench/round.py` reads each round and compares every arm with one control, with a verdict on pass rate (exact one-sided Fisher test at 5%) and one on cost (cost per solved task, and a one-sided Mann-Whitney test at 5% on per-run cost). The rule of each decision round names its control. Each arm has 6 to 10 runs, so a round shows only a large gap, and none of these lines is a judged verdict. This page claims no saving for the router from them. The raw rows of these rounds are in `bench/results/rounds/` (`r4.jsonl`, `r2.jsonl`, `r3.jsonl` and `v1.jsonl`), with their transcript paths removed, and the tables below are `round.py`'s output as it printed.
 
-The rows name each arm as the commit that ran them did. Where today's name differs, the round says so. Each round ends with the commands to run it again under today's names, and the command that reads its published rows under the names they carry. Those arms load the plugin as it is now, so `delegation` is `off` in them, as it ships, where the rounds ran it at `strict`.
+The rows name each arm as the commit that ran them did. Where today's name differs, the round says so. Each round ends with the commands to run it again under today's names, and the command that reads its published rows under the names they carry. Those arms load the plugin as it is now, with `delegation` at `strict`, the default, as the rounds ran it. The one arm that sets `delegation` to `off` is `plugin-off-plain`.
 
 ### `quick-tasks`: 50 runs on 2026-12-01, $10.00, session on `claude-opus-5-5`
 
-On quick tasks, the stock arm beat the plugin's strict arm: both solved 10 of 10, and stock cost 34.1% less per solved task. That is why `delegation` is off by default.
+On quick tasks, the stock arm beat the plugin's strict arm: both solved 10 of 10, and stock cost 34.1% less per solved task. The rule fired, and the default stays `strict` by the owner's decision. The round measured cost on quick tasks, and it could see neither correctness, since every arm solved 10 of 10, nor a long coordinating session, which is what `strict` is for.
 
 The question: does handing quick work to agents pay, when the session could do it in a few calls? Five tasks (`bugfix-median`, `bugfix-pagination`, `impl-merge-customers`, `research-latency`, `fanout-three-lookups`), 2 runs each, so 10 runs an arm, on an Opus session. Every arm but `defaults` got the brief as it is, with no instruction to delegate.
 
-- `plugin-plain`: the plugin under `delegation: strict`, the default then. Today's name for it is `plugin-strict-plain`. This is the control.
+- `plugin-plain`: the plugin under `delegation: strict`, the default. This is the control.
 - `plugin-reworded-plain`: the same, with the spawn advice in the delegation note reworded to hand over reading, long checks and independent parts, and to do a quick change in the session.
 - `defaults-plain`: stock Claude Code, told nothing about delegating.
 - `defaults-plain-low`: stock at low effort. For information only; no rule reads it.
@@ -45,22 +45,22 @@ plugin-reworded-plain against plugin-plain
   cost: no difference shown - per solved task -14.6%, per run -5.2% (median), one-sided Mann-Whitney on per-run cost p 0.137 for lower, 0.879 for higher
 ```
 
-The outcome: `defaults-plain` solved 10 of 10 like the control and its cost was shown lower (per solved task -34.1%, per run -26.5% at the median). The reworded note was not shown to cost less (-14.6%, p 0.137). The change: `delegation` defaults to `off`, so the session does a quick task itself unless it chooses to hand it out or you ask. `defaults`, stock told to delegate, cost more than the control (+39.7% per solved task). That is a line of this round and no judged verdict, and this page makes no saving claim from it.
+The outcome: `defaults-plain` solved 10 of 10 like the control and its cost was shown lower (per solved task -34.1%, per run -26.5% at the median). The reworded note was not shown to cost less (-14.6%, p 0.137). The rule pointed to `off`. The default stays `strict` by the owner's decision, and `off` is a setting for small jobs the session does itself unless it chooses to hand them out or you ask. `defaults`, stock told to delegate, cost more than the control (+39.7% per solved task). That is a line of this round and no judged verdict, and this page makes no saving claim from it.
 
 What it cannot show: quality, since every arm solved every run; a Fable session; a long session whose context fills; or any split by kind of task.
 
 To run it again:
 
 ```bash
-python3 bench/run.py --extra-configs bench/rounds.json --configs plugin-strict-plain plugin-reworded-plain defaults-plain defaults-plain-low defaults \
+python3 bench/run.py --extra-configs bench/rounds.json --configs plugin-plain plugin-reworded-plain defaults-plain defaults-plain-low defaults \
     --tasks bugfix-median bugfix-pagination impl-merge-customers research-latency fanout-three-lookups \
     --runs 2 --seed 4 --batch r4 --model claude-opus-5-5 --budget 1.5 --timeout 900 --max-total 30 \
     --out ~/.config/model-router-bench/results/rounds/r4.jsonl
-python3 bench/round.py ~/.config/model-router-bench/results/rounds/r4.jsonl --control plugin-strict-plain
+python3 bench/round.py ~/.config/model-router-bench/results/rounds/r4.jsonl --control plugin-plain
 python3 bench/round.py bench/results/rounds/r4.jsonl --control plugin-plain
 ```
 
-Add `plugin-plain` to `--configs` to see the plugin as it ships, with `delegation` off, beside the others.
+Add `plugin-off-plain` to `--configs` to see the plugin with `delegation` off beside the others.
 
 ### `review-level`: 24 runs on 2026-12-01, $10.47, session on `claude-opus-5-5`
 
@@ -95,7 +95,7 @@ plugin-complex-opus-high against plugin
 
 The outcome: both candidates were shown higher, 4 of 6 against 0 of 6 (p 0.030 each). `defaults`, told to delegate, solved 2 of 6, which was not shown higher (p 0.227). The control found 9 of the 10 defects in 5 runs and 8 in one, and missed the lock order deadlock in `refunds._cancel` in all 6 runs. The Opus level missed it in 2 of 6 runs, `defaults-plain` in 2 of 6 and `defaults` in 3 of 6. No cost verdict is possible, since the control solved none. The Opus level spent $3.91 over its 6 runs and the control $1.69.
 
-The changes: the `complex` level, `architect` and `reviewer` run on Opus at `high`. With `delegation` off by default, the session does such a review itself unless asked to hand it out.
+The changes: the `complex` level, `architect` and `reviewer` run on Opus at `high`.
 
 What it cannot show: review quality in general, since this is one task graded on recall with a limit on false alarms; the agent definitions as such, since the round measures the level; or a difference between the Opus level and the session reviewing alone, which both solved 4 of 6.
 
@@ -191,9 +191,9 @@ The `s-*` arms load the plugin as it ships. The round ran a plugin with the `com
 
 With `delegation` off, the plugin started no agent and cost 13.0% more per run at the median than a stock session on the same quick tasks. Both arms solved 10 of 10.
 
-The question: what does the plugin as it ships cost on small jobs? This is no decision round and has no rule. It checks the default the `quick-tasks` round set, at commit `f21fba74`. The same five quick tasks (`bugfix-median`, `bugfix-pagination`, `impl-merge-customers`, `research-latency`, `fanout-three-lookups`), 2 runs each, so 10 runs an arm, on an Opus session. Both arms got the brief as it is.
+The question: what does the plugin with `delegation` off cost on small jobs, against a stock session? This is no decision round and has no rule. It measures that setting, not the default, at commit `f21fba74`, the commit that ran the round. The same five quick tasks (`bugfix-median`, `bugfix-pagination`, `impl-merge-customers`, `research-latency`, `fanout-three-lookups`), 2 runs each, so 10 runs an arm, on an Opus session. Both arms got the brief as it is.
 
-- `plugin-plain`: the plugin as it ships, with `delegation` off.
+- `plugin-plain`: the plugin with `delegation` off, as the commit ran it. Today's name for it is `plugin-off-plain`; the published rows keep `plugin-plain`.
 - `defaults-plain`: stock Claude Code, told nothing about delegating. This is the control.
 
 ```
@@ -220,7 +220,7 @@ What it cannot show: more than a large gap, with 10 runs an arm; a harder or lon
 To run it again:
 
 ```bash
-python3 bench/run.py --extra-configs bench/rounds.json --configs plugin-plain defaults-plain \
+python3 bench/run.py --extra-configs bench/rounds.json --configs plugin-off-plain defaults-plain \
     --tasks bugfix-median bugfix-pagination impl-merge-customers research-latency fanout-three-lookups \
     --runs 2 --seed 5 --batch v1 --model claude-opus-5-5 --budget 1.5 --timeout 900 --max-total 12 \
     --out ~/.config/model-router-bench/results/rounds/v1.jsonl

@@ -312,7 +312,7 @@ REFUSAL = (" Once this session's own tool calls have moved 8,000 characters with
 
 
 def note(**options) -> str:
-    return hooks._rules(dataclasses.replace(settings.Settings(delegation="strict"), **options), cfg.shipped(), {})
+    return hooks._rules(dataclasses.replace(settings.Settings(), **options), cfg.shipped(), {})
 
 
 class Notes(Sandbox):
@@ -369,8 +369,9 @@ class Notes(Sandbox):
 
     def test_the_note_opens_with_the_delegation_paragraph_and_strict_adds_the_refusal(self):
         body = note(delegation="off")
-        on, strict = note(delegation="on"), note(delegation="strict")
-        self.assertEqual(self.context(hooks.session_start({"session_id": "s1"})), body)
+        on, strict = note(delegation="on"), note()
+        self.assertEqual(strict, note(delegation="strict"))
+        self.assertEqual(self.context(hooks.session_start({"session_id": "s1"})), strict)
         self.assertEqual(on, DELEGATION + "\n" + body)
         self.assertEqual(strict, DELEGATION + REFUSAL + "\n" + body)
         self.assertTrue(body.startswith("Model Router keeps the `model` and `effort`"))
@@ -385,8 +386,8 @@ class Notes(Sandbox):
         self.assertNotIn("coordinates", note(delegation="strict", **forced))
 
     def test_both_places_the_note_goes_carry_the_paragraph_and_the_workflow_rules_do_not(self):
-        self.assertNotIn("coordinates", self.context(hooks.session_start({"session_id": "s1"})))  # nothing set: off
-        self.assertNotIn("delegate", hooks.HANDLERS["mod-start"]({"session_id": "s1"}))
+        self.assertIn("coordinates", self.context(hooks.session_start({"session_id": "s1"})))  # nothing set: strict
+        self.assertIn("delegate", hooks.HANDLERS["mod-start"]({"session_id": "s1"}))
         for delegation, has in (("on", True), ("strict", True), ("off", False)):
             with self.subTest(delegation=delegation):
                 self.options(delegation=delegation)

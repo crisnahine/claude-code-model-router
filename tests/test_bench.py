@@ -1544,7 +1544,7 @@ class RoundArms(unittest.TestCase):
 class RoundsFile(unittest.TestCase):
     """bench/rounds.json: the arms of the planned rounds, beside the shipped three."""
     path = ROOT / "bench" / "rounds.json"
-    ROUNDS = {"R4": ["plugin-plain", "plugin-strict-plain", "plugin-reworded-plain", "defaults-plain", "defaults-plain-low", "defaults"],
+    ROUNDS = {"R4": ["plugin-plain", "plugin-off-plain", "plugin-reworded-plain", "defaults-plain", "defaults-plain-low", "defaults"],
               "R0": ["haiku-high", "defaults", "sonnet-high"],
               "R1": ["plugin", "plugin-std-sonnet-medium", "plugin-std-sonnet-high", "defaults-plain", "defaults"],
               "R2": ["plugin", "plugin-complex-sonnet-high", "defaults", "defaults-plain"],
@@ -1572,7 +1572,7 @@ class RoundsFile(unittest.TestCase):
 
     def test_the_arms_set_what_the_plan_says(self):
         plain = {"prompt": "plain"}
-        want = {"plugin-plain": {"plugin": True, **plain}, "plugin-strict-plain": {"plugin": True, **plain},
+        want = {"plugin-plain": {"plugin": True, **plain}, "plugin-off-plain": {"plugin": True, **plain},
                 "plugin-reworded-plain": {"plugin": True, **plain},
                 "defaults-plain": {"plugin": False, **plain}, "defaults-plain-low": {"plugin": False, "effort": "low", **plain},
                 "sonnet-high": {"plugin": False}, "plugin-std-sonnet-medium": {"plugin": True},
@@ -1587,7 +1587,7 @@ class RoundsFile(unittest.TestCase):
                                                                 "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
                                                                 "CLAUDE_CODE_SUBAGENT_EFFORT": "high"})
         self.assertEqual({a for a, c in self.configs.items() if c.get("patch")},
-                         {"plugin-strict-plain", "plugin-reworded-plain", "plugin-std-sonnet-medium",
+                         {"plugin-off-plain", "plugin-reworded-plain", "plugin-std-sonnet-medium",
                           "plugin-std-sonnet-high", "plugin-complex-sonnet-high"})
         self.assertEqual(run.patch_key(self.configs["plugin-plain"]), run.patch_key(self.configs["plugin"]))
 
@@ -1648,14 +1648,17 @@ class RoundsFile(unittest.TestCase):
         self.assertNotIn("more than two tool calls", note)
         self.assertEqual(note.count("This replaces"), 1)
 
-    def test_the_strict_arms_freeze_delegation_at_strict_in_the_manifest_and_settings(self):
-        for arm in ("plugin-strict-plain", "plugin-reworded-plain"):
-            with self.subTest(arm=arm):
-                manifest = json.loads(self.patched(arm, ".claude-plugin/plugin.json"))
-                self.assertEqual(manifest["userConfig"]["delegation"]["default"], "strict")
-                settings_text = self.patched(arm, "scripts/modelrouter/settings.py")
-                self.assertIn('    delegation: str = "strict"', settings_text)
-                self.assertIn('delegation=delegation if delegation in ("on", "off") else "strict",', settings_text)
+    def test_the_off_arm_sets_delegation_to_off_in_the_manifest_and_settings(self):
+        manifest = json.loads(self.patched("plugin-off-plain", ".claude-plugin/plugin.json"))
+        self.assertEqual(manifest["userConfig"]["delegation"]["default"], "off")
+        settings_text = self.patched("plugin-off-plain", "scripts/modelrouter/settings.py")
+        self.assertIn('    delegation: str = "off"', settings_text)
+        self.assertIn('delegation=delegation if delegation in ("on", "strict") else "off",', settings_text)
+
+    def test_the_reworded_arm_leaves_delegation_at_the_shipped_strict(self):
+        manifest = json.loads(self.patched("plugin-reworded-plain", ".claude-plugin/plugin.json"))
+        self.assertEqual(manifest["userConfig"]["delegation"]["default"], "strict")
+        self.assertIn('    delegation: str = "strict"', self.patched("plugin-reworded-plain", "scripts/modelrouter/settings.py"))
 
     def test_the_level_arms_change_only_their_level_and_agents(self):
         for arm, level, want in (("plugin-std-sonnet-medium", "standard", {"needs": 2, "effort": "medium"}),

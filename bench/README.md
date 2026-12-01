@@ -35,9 +35,9 @@ It runs `claude -p <prompt> --output-format stream-json --verbose --model <model
 
 `rounds.json` holds the arms of the small rounds, beside `plugin` and `defaults` from `configs.json`:
 
-- `plugin-plain`: the plugin as shipped, with `delegation` off, and the brief alone.
-- `plugin-strict-plain`: the same with `delegation` at `strict`.
-- `plugin-reworded-plain`: `strict`, with the spawn advice in the delegation note reworded to hand over reading, long checks and independent parts and to do a quick change in the session.
+- `plugin-plain`: the plugin as shipped, with `delegation` at `strict`, and the brief alone.
+- `plugin-off-plain`: the same with `delegation` off.
+- `plugin-reworded-plain`: the plugin as shipped, with the spawn advice in the delegation note reworded to hand over reading, long checks and independent parts and to do a quick change in the session.
 - `defaults-plain`: no plugin, the brief alone. `defaults-plain-low`: the same at low effort.
 - `sonnet-high`: no plugin, every subagent on Sonnet at high effort (`CLAUDE_CODE_SUBAGENT_MODEL=sonnet`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, `CLAUDE_CODE_SUBAGENT_EFFORT=high`).
 - `plugin-std-sonnet-medium`, `plugin-std-sonnet-high`: the `standard` level and the `implementer` agent on Sonnet at that effort.

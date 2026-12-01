@@ -1,6 +1,6 @@
 # Model Router
 
-A plugin for Claude Code that sets the model and effort of each agent the main session starts, and keeps them within the limits you set.
+A plugin for Claude Code that makes the main session hand work to agents and keeps each agent's model and effort within the limits you set.
 
 <p align="center">
   <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.2.4"></a>
@@ -11,9 +11,9 @@ A plugin for Claude Code that sets the model and effort of each agent the main s
   <a href="https://discord.gg/6rmDEdFKr"><img src="docs/assets/badge-discord.svg" height="28" alt="Discord: join the chat"></a>
 </p>
 
-Claude names a `model` and `effort` on each Agent call, from a short table Model Router adds at session start: Haiku at `medium` for finding and reading, Haiku at `high` for writing and fixing to a brief that settles the approach, and Opus at `high` for work with an open approach or no check to run, such as a design, a review or a rewrite. The session hands work to an agent when it chooses to or you ask, and Model Router routes that agent. It holds the model and effort to your limits, fills in what a call leaves out, routes around a model that fails, and runs a call marked "Redo:" one step higher.
+Model Router tells the main session that it coordinates and that agents do the work, and where its mod runs it reminds Claude to hand work over once the session has done a lot of it itself, then refuses the next work call until an agent starts. Claude names a `model` and `effort` on each Agent call, from a short table Model Router adds at session start: Haiku at `medium` for finding and reading, Haiku at `high` for writing and fixing to a brief that settles the approach, and Opus at `high` for work with an open approach or no check to run, such as a design, a review or a rewrite. The note also says an agent's report is a claim: work no check ran on gets a review by a second agent before it counts. Model Router holds those choices to your limits, fills in what a call leaves out, routes around a model that fails, and runs a call marked "Redo:" one step higher.
 
-With `delegation` at `on` or `strict`, the note also tells the session that it coordinates and that agents do the work, and says an agent's report is a claim: work no check ran on gets a review by a second agent before it counts. Where its mod runs, `on` reminds Claude to hand work over once the session has done a lot of it itself, and `strict` then refuses the next work call until an agent starts, an Agent call fails or 5 rounds of refusals pass.
+That is `delegation` at `strict`, the default. It keeps the session's own context small and puts a second look on work no check ran, and it costs more on small jobs: on five quick tasks with an Opus session and a brief sent as it is, a stock session cost 34% less per solved task than the plugin at `strict` (26% less per run at the median), and every setup solved 10 of 10 ([the rounds](docs/BENCHMARKS.md#decision-rounds)). No round here measured a long coordinating session or the correctness of its output. Set `delegation` to `off` for small jobs done in the main session, which keeps the routing table and drops the rest, or to `on` for the paragraph and a reminder without the refusal.
 
 Model Router is an independent project, not made or endorsed by Anthropic.
 
@@ -58,7 +58,7 @@ In `/config`:
 - `min_tier`: `none` (default), `sonnet`, `opus` or `fable`, the weakest model a subagent may run on. A weaker one is raised to it, at the same level and effort. A `max_tier` weaker than `min_tier` wins.
 - `verify_gate`: `true` (default) or `false`, the check before a turn ends.
 - `session_check`: `ask` (default) or `off`, the question at session start.
-- `delegation`: `off` (default), `on` or `strict`, how hard the plugin pushes the main session to hand work to agents ([delegation](docs/GUIDE.md#delegation)).
+- `delegation`: `strict` (default), `on` or `off`, how hard the plugin pushes the main session to hand work to agents ([delegation](docs/GUIDE.md#delegation)).
 
 Per-agent rules go in `~/.claude/model-router.json`, or in a project's `.claude/model-router.json`, which can only raise ([rules files](docs/GUIDE.md#rules-files)).
 
@@ -86,7 +86,7 @@ Its state is in the plugin's data folder, readable only by you on macOS and Linu
 
 ## Benchmark
 
-A judged round on 2026-11-25 ran 16 fixed tasks headless from `bench/`, 5 times each, under three setups, with Model Router at version 0.2.0 (tag `v0.2.0`). Each task's own check grades a run. Cost is Claude Code's list-price estimate per solved task. Every prompt tells the session to delegate, so the defaults were told to delegate too. This build ran its `complex` level on Sonnet at `high`, and the shipped build runs it on Opus, so the costs below are for 0.2.0 and the shipped build costs more where that level runs. With `delegation` off, as it ships, the plugin started no agent in 10 runs on five quick tasks with an Opus session and cost 13% more per run at the median than a stock session ([the rounds](docs/BENCHMARKS.md#decision-rounds)).
+A judged round on 2026-11-25 ran 16 fixed tasks headless from `bench/`, 5 times each, under three setups, with Model Router at version 0.2.0 (tag `v0.2.0`). Each task's own check grades a run. Cost is Claude Code's list-price estimate per solved task. Every prompt tells the session to delegate, so the defaults were told to delegate too. This build ran its `complex` level on Sonnet at `high`, and the shipped build runs it on Opus, so the costs below are for 0.2.0 and the shipped build costs more where that level runs. With `delegation` off, the plugin started no agent in 10 runs on five quick tasks with an Opus session and cost 13% more per run at the median than a stock session on the same tasks (20 runs, [the rounds](docs/BENCHMARKS.md#decision-rounds)).
 
 | Session on Opus, 80 runs per setup | Solved | Cost per solved task |
 | :- | :- | :- |

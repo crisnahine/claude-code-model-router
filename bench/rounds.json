@@ -1,31 +1,31 @@
 [
   {
     "id": "plugin-plain",
-    "description": "Model Router as shipped, with its default options (delegation off) and the brief sent as it is, with no instruction to delegate",
+    "description": "Model Router as shipped, with its default options (delegation strict) and the brief sent as it is, with no instruction to delegate",
     "plugin": true,
     "prompt": "plain",
     "env": {}
   },
   {
-    "id": "plugin-strict-plain",
-    "description": "Model Router with delegation at strict and the brief sent as it is, with no instruction to delegate",
+    "id": "plugin-off-plain",
+    "description": "Model Router with `delegation` off and the brief sent as it is, with no instruction to delegate",
     "plugin": true,
     "prompt": "plain",
     "patch": [
       {
         "file": ".claude-plugin/plugin.json",
-        "old": "\"default\": \"off\",\n      \"options\": [\n        \"off\",\n        \"on\",\n        \"strict\"\n      ]",
-        "new": "\"default\": \"strict\",\n      \"options\": [\n        \"off\",\n        \"on\",\n        \"strict\"\n      ]"
+        "old": "\"default\": \"strict\",",
+        "new": "\"default\": \"off\","
       },
       {
         "file": "scripts/modelrouter/settings.py",
-        "old": "    delegation: str = \"off\"  # delegation: \"off\", \"on\" or \"strict\"",
-        "new": "    delegation: str = \"strict\"  # delegation: \"off\", \"on\" or \"strict\""
+        "old": "    delegation: str = \"strict\"  # delegation: \"strict\", \"on\" or \"off\"",
+        "new": "    delegation: str = \"off\"  # delegation: \"strict\", \"on\" or \"off\""
       },
       {
         "file": "scripts/modelrouter/settings.py",
-        "old": "        delegation=delegation if delegation in (\"on\", \"strict\") else \"off\",",
-        "new": "        delegation=delegation if delegation in (\"on\", \"off\") else \"strict\","
+        "old": "        delegation=delegation if delegation in (\"on\", \"off\") else \"strict\",",
+        "new": "        delegation=delegation if delegation in (\"on\", \"strict\") else \"off\","
       }
     ],
     "env": {}
@@ -36,21 +36,6 @@
     "plugin": true,
     "prompt": "plain",
     "patch": [
-      {
-        "file": ".claude-plugin/plugin.json",
-        "old": "\"default\": \"off\",\n      \"options\": [\n        \"off\",\n        \"on\",\n        \"strict\"\n      ]",
-        "new": "\"default\": \"strict\",\n      \"options\": [\n        \"off\",\n        \"on\",\n        \"strict\"\n      ]"
-      },
-      {
-        "file": "scripts/modelrouter/settings.py",
-        "old": "    delegation: str = \"off\"  # delegation: \"off\", \"on\" or \"strict\"",
-        "new": "    delegation: str = \"strict\"  # delegation: \"off\", \"on\" or \"strict\""
-      },
-      {
-        "file": "scripts/modelrouter/settings.py",
-        "old": "        delegation=delegation if delegation in (\"on\", \"strict\") else \"off\",",
-        "new": "        delegation=delegation if delegation in (\"on\", \"off\") else \"strict\","
-      },
       {
         "file": "scripts/modelrouter/hooks.py",
         "old": "This replaces the Agent tool's own advice on when \"\n             \"to spawn: hand to an agent whatever takes more than two tool calls (a search or a read across files, a \"\n             \"change, a long check), and keep here the plan, the briefs, a look at what came back and the answer. A job \"\n             \"that is one chain of steps goes to one agent.",

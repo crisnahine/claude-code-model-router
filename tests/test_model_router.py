@@ -446,7 +446,7 @@ class Shipped(unittest.TestCase):
 
     def test_the_delegation_description_names_the_number_the_mod_uses(self):
         text = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["userConfig"]["delegation"]["description"]
-        self.assertEqual(re.findall(r"[\d,]{4,} characters", text), [f"{hooks.DELEGATE_AFTER:,} characters"] * 2)
+        self.assertEqual(re.findall(r"[\d,]{4,} characters", text), [f"{hooks.DELEGATE_AFTER:,} characters"])
 
     def test_agent_stopped_runs_before_the_next_step(self):
         data = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))
@@ -1418,10 +1418,10 @@ class Options(Sandbox):
         self.assertEqual((s.subagent_model, s.force, s.provider, s.cap, s.verify_gate),
                          ("opus", True, "vertex", None, False))
 
-    def test_the_delegation_option_reads_off_on_or_strict_and_any_other_value_as_off(self):
-        self.assertEqual(settings.resolve().delegation, "off")
+    def test_the_delegation_option_reads_strict_on_or_off_and_any_other_value_as_strict(self):
+        self.assertEqual(settings.resolve().delegation, "strict")
         for value, want in (("on", "on"), (" ON ", "on"), ("strict", "strict"), ("off", "off"),
-                            ("", "off"), ("sometimes", "off"), ("true", "off")):
+                            ("", "strict"), ("sometimes", "strict"), ("true", "strict")):
             with self.subTest(value=value):
                 self.options(delegation=value)
                 self.assertEqual(settings.resolve().delegation, want)
@@ -1453,13 +1453,13 @@ class Options(Sandbox):
                 self.assertIs(settings.in_plugin_cache(path), want)
 
     def test_an_installed_plugin_ignores_the_eval_variable(self):
-        os.environ["EVAL_MODEL_ROUTER_DELEGATION"] = "strict"
+        os.environ["EVAL_MODEL_ROUTER_DELEGATION"] = "off"
         with mock.patch.object(settings, "INSTALLED", True):
-            self.assertEqual(settings.resolve().delegation, "off")
+            self.assertEqual(settings.resolve().delegation, "strict")
             self.options(delegation="on")
             self.assertEqual(settings.resolve().delegation, "on")
         with mock.patch.object(settings, "INSTALLED", False):
-            self.assertEqual(settings.resolve().delegation, "strict")
+            self.assertEqual(settings.resolve().delegation, "off")
 
     def test_the_eval_variable_cannot_start_delegation_in_an_installed_copy(self):
         installed = Path(self.tmp.name) / "plugins" / "cache" / "mp" / "model-router" / "1"
@@ -1485,7 +1485,7 @@ class Options(Sandbox):
         self.assertEqual(settings.resolve(cfg.load()), before)
 
     def test_policy_says_what_delegation_is_set_to(self):
-        self.assertIn("Delegation: **off**.", self.out("policy"))
+        self.assertIn("Delegation: **strict**.", self.out("policy"))
         self.assertIn("Delegation: **on**.", self.out("policy", "--delegation=on"))
 
     def test_skill_commands_read_the_options_from_their_flags(self):
@@ -2077,7 +2077,7 @@ class RoutingEvals(Sandbox):
                     self.assertNotRegex(value.strip(), r": | #", f"{path.parent.name}: {key}")
 
     def test_exactly_the_delegation_eval_cases_set_strict_delegation(self):
-        # Delegation defaults to off, and a plugin eval can pass options only as EVAL_* variables.
+        # A plugin eval can pass options only as EVAL_* variables, so these cases pin strict whatever the default is.
         strict = {path.parent.name for path in (PLUGIN / "evals").glob("*/prompt.md")
                   if "\nenv:\n  EVAL_MODEL_ROUTER_DELEGATION: strict\n" in path.read_text(encoding="utf-8").split("\n---\n")[0] + "\n"}
         self.assertEqual(strict, {

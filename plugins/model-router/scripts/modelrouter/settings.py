@@ -28,7 +28,7 @@ class Settings:
     mode: str = "auto"  # routing_mode, or this session's /model-router switch
     switched: bool = False  # the session's switch, not the saved option, sets `mode`
     session_check: str = "ask"  # session_check: "ask" or "off"
-    delegation: str = "off"  # delegation: "off", "on" or "strict"
+    delegation: str = "strict"  # delegation: "strict", "on" or "off"
     cap: str | None = None  # max_tier, when it names a registry model
     floor: str | None = None  # min_tier, when it names a registry model above the weakest and the cap is no weaker
     floor_ignored: str | None = None  # a min_tier the cap overrides
@@ -116,7 +116,7 @@ def resolve(reg: Registry | None = None, session_id: str | None = None) -> Setti
         mode=mode or saved,
         switched=bool(mode) and mode != saved,
         session_check="off" if option("session_check") == "off" else "ask",
-        delegation=delegation if delegation in ("on", "strict") else "off",
+        delegation=delegation if delegation in ("on", "off") else "strict",
         cap=cap,
         floor=None if held else floor,
         floor_ignored=floor if held else None,

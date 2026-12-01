@@ -281,13 +281,11 @@ class ModStartRules(Sandbox):
         fetch = ("A page the web-fetch agent reads counts as this session's own read. Give the page to another agent, "
                  "which can fetch it itself.")
         ask = lambda: hooks.HANDLERS["mod-start"]({"session_id": "s1"})  # noqa: E731
-        self.assertNotIn("delegate", ask())
-        self.options(delegation="strict")
         self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch})
         self.options(delegation="on")
         self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note})
         self.options(delegation="nonsense")
-        self.assertNotIn("delegate", ask())
+        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch})
         self.options(delegation="off")
         self.assertNotIn("delegate", ask())
         self.options(delegation="strict", CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
