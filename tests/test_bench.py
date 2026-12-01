@@ -1535,7 +1535,7 @@ class RoundsFile(unittest.TestCase):
     ROUNDS = {"R4": ["plugin-plain", "plugin-reworded-plain", "defaults-plain", "defaults-plain-low", "defaults"],
               "R0": ["haiku-high", "defaults", "sonnet-high"],
               "R1": ["plugin", "plugin-std-sonnet-medium", "plugin-std-sonnet-high", "defaults-plain", "defaults"],
-              "R2": ["plugin", "plugin-complex-opus-medium", "defaults", "defaults-plain"],
+              "R2": ["plugin", "plugin-complex-opus-medium", "plugin-complex-opus-high", "defaults", "defaults-plain"],
               "R3": ["s-opus-medium", "s-sonnet-medium", "s-sonnet-high", "s-sonnet-xhigh", "s-sonnet-max"]}
     WORDING = ("This replaces the Agent tool's own advice on when to spawn. Hand to an agent work that reads a lot (a search "
                "or a read across many files), a long check, and parts that don't depend on each other. Do a quick, targeted "
@@ -1564,6 +1564,7 @@ class RoundsFile(unittest.TestCase):
                 "defaults-plain": {"plugin": False, **plain}, "defaults-plain-low": {"plugin": False, "effort": "low", **plain},
                 "sonnet-high": {"plugin": False}, "plugin-std-sonnet-medium": {"plugin": True},
                 "plugin-std-sonnet-high": {"plugin": True}, "plugin-complex-opus-medium": {"plugin": True},
+                "plugin-complex-opus-high": {"plugin": True},
                 "s-opus-medium": {"plugin": True, "model": "claude-opus-5-5", "effort": "medium"}}
         want.update({f"s-sonnet-{e}": {"plugin": True, "model": "claude-sonnet-5-5", "effort": e}
                      for e in ("medium", "high", "xhigh", "max")})
@@ -1575,7 +1576,7 @@ class RoundsFile(unittest.TestCase):
                                                                 "CLAUDE_CODE_SUBAGENT_EFFORT": "high"})
         self.assertEqual({a for a, c in self.configs.items() if c.get("patch")},
                          {"plugin-reworded-plain", "plugin-std-sonnet-medium", "plugin-std-sonnet-high",
-                          "plugin-complex-opus-medium"})
+                          "plugin-complex-opus-medium", "plugin-complex-opus-high"})
         self.assertEqual(run.patch_key(self.configs["plugin-plain"]), run.patch_key(self.configs["plugin"]))
 
     def test_every_patch_matches_the_plugin_exactly_once(self):
@@ -1589,7 +1590,9 @@ class RoundsFile(unittest.TestCase):
             "plugin-std-sonnet-medium": ("both run on Haiku", "`haiku` at `high`", "`haiku` | `high`", "settles the approach at high."),
             "plugin-std-sonnet-high": ("both run on Haiku", "`haiku` at `high`", "`haiku` | `high`", "settles the approach at high."),
             "plugin-complex-opus-medium": ("complex on Sonnet", "`sonnet` at `high`", "`sonnet` | `high`",
-                                           "`opus` and `fable` have no row")}
+                                           "`opus` and `fable` have no row"),
+            "plugin-complex-opus-high": ("complex on Sonnet", "`sonnet` at `high`", "`sonnet` | `high`",
+                                         "`opus` and `fable` have no row")}
 
     def readable(self, folder):
         """Each text file of a plugin copy a session could read, apart from the evals, as {path: text}."""
@@ -1610,7 +1613,8 @@ class RoundsFile(unittest.TestCase):
     def test_the_level_arms_say_their_new_model_and_effort_where_the_control_says_the_old_ones(self):
         for arm, level, model, effort in (("plugin-std-sonnet-medium", "writing and fixing code", "sonnet", "medium"),
                                           ("plugin-std-sonnet-high", "writing and fixing code", "sonnet", "high"),
-                                          ("plugin-complex-opus-medium", "a judgment call", "opus", "medium")):
+                                          ("plugin-complex-opus-medium", "a judgment call", "opus", "medium"),
+                                          ("plugin-complex-opus-high", "a judgment call", "opus", "high")):
             with self.subTest(arm=arm):
                 skill = self.patched(arm, "skills/route/SKILL.md")
                 row = next(line for line in skill.splitlines() if line.startswith("|") and level in line.lower())
@@ -1632,7 +1636,8 @@ class RoundsFile(unittest.TestCase):
     def test_the_level_arms_change_only_their_level_and_agents(self):
         for arm, level, want in (("plugin-std-sonnet-medium", "standard", {"needs": 2, "effort": "medium"}),
                                  ("plugin-std-sonnet-high", "standard", {"needs": 2, "effort": "high"}),
-                                 ("plugin-complex-opus-medium", "complex", {"needs": 3, "effort": "medium"})):
+                                 ("plugin-complex-opus-medium", "complex", {"needs": 3, "effort": "medium"}),
+                                 ("plugin-complex-opus-high", "complex", {"needs": 3, "effort": "high"})):
             with self.subTest(arm=arm):
                 levels = json.loads(self.patched(arm, "config/models.json"))["levels"]
                 shipped = json.loads((run.PLUGIN / "config" / "models.json").read_text(encoding="utf-8"))["levels"]
@@ -1642,7 +1647,9 @@ class RoundsFile(unittest.TestCase):
         for arm, agent, line in (("plugin-std-sonnet-medium", "implementer", "model: sonnet\neffort: medium"),
                                  ("plugin-std-sonnet-high", "implementer", "model: sonnet\neffort: high"),
                                  ("plugin-complex-opus-medium", "architect", "model: opus\neffort: medium"),
-                                 ("plugin-complex-opus-medium", "reviewer", "model: opus\neffort: medium")):
+                                 ("plugin-complex-opus-medium", "reviewer", "model: opus\neffort: medium"),
+                                 ("plugin-complex-opus-high", "architect", "model: opus\neffort: high"),
+                                 ("plugin-complex-opus-high", "reviewer", "model: opus\neffort: high")):
             with self.subTest(arm=arm, agent=agent):
                 head = self.patched(arm, f"agents/{agent}.md").split("---")[1]
                 self.assertIn(f"\n{line}\n", head)

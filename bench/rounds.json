@@ -195,6 +195,64 @@
     "env": {}
   },
   {
+    "id": "plugin-complex-opus-high",
+    "description": "Model Router with its complex level on opus at high effort and the architect and reviewer agents on opus at high",
+    "plugin": true,
+    "patch": [
+      {
+        "file": "config/models.json",
+        "old": "\"complex\": {\n      \"needs\": 2,\n      \"effort\": \"high\"\n    }",
+        "new": "\"complex\": {\n      \"needs\": 3,\n      \"effort\": \"high\"\n    }"
+      },
+      {
+        "file": "agents/architect.md",
+        "old": "model: sonnet\neffort: high",
+        "new": "model: opus\neffort: high"
+      },
+      {
+        "file": "agents/reviewer.md",
+        "old": "model: sonnet\neffort: high",
+        "new": "model: opus\neffort: high"
+      },
+      {
+        "file": "config/models.json",
+        "old": "complex on Sonnet at high, hardest on Opus at high and",
+        "new": "complex and hardest on Opus at high and"
+      },
+      {
+        "file": "config/models.json",
+        "old": "A judgment call with an open approach or no check to run, such as a design, a review, a rewrite.",
+        "new": "Named on a call only: no level runs on it."
+      },
+      {
+        "file": "config/models.json",
+        "old": "The hardest level: a redo of work Sonnet fell short on, or a level a rule raises to it.",
+        "new": "Complex and hardest work, at high effort. Complex: a judgment call with an open approach or no check to run, such as a design, a review, a rewrite. Hardest: a redo of work that fell short, or a level a rule raises to it."
+      },
+      {
+        "file": "agents/architect.md",
+        "old": "`sonnet` at `high` for a judgment call",
+        "new": "`opus` at `high` for a judgment call"
+      },
+      {
+        "file": "skills/route/SKILL.md",
+        "old": "a rewrite | `sonnet` | `high` |",
+        "new": "a rewrite | `opus` | `high` |"
+      },
+      {
+        "file": "skills/route/SKILL.md",
+        "old": "`opus` and `fable` have no row: they are for the session itself. A subagent runs on one when a redo climbs there",
+        "new": "`fable` has no row: it is for the session itself. A subagent runs on it when a redo climbs there"
+      },
+      {
+        "file": "skills/route/SKILL.md",
+        "old": "start on `sonnet` at `high`: a wrong result",
+        "new": "start on `opus` at `high`: a wrong result"
+      }
+    ],
+    "env": {}
+  },
+  {
     "id": "s-opus-medium",
     "description": "Model Router with the session on claude-opus-5-5 at medium effort",
     "plugin": true,
