@@ -153,7 +153,7 @@ def run(claude: str, args: argparse.Namespace, given: dict) -> int:
         with open(os.path.join(work, "notes", name), "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
     config = os.path.join(home, "config")
-    env = {name: value for name, value in os.environ.items() if not name.upper().startswith(("ANTHROPIC_", "CLAUDE"))}
+    env = {name: value for name, value in os.environ.items() if not name.upper().startswith(("ANTHROPIC_", "CLAUDE", "EVAL_"))}
     env.update(given, HOME=home, USERPROFILE=home, CLAUDE_CONFIG_DIR=config,
                CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_TELEMETRY="1", DISABLE_AUTOUPDATER="1",
                CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")

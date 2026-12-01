@@ -1,12 +1,12 @@
 """The plugin's options and the environment facts routing depends on, read once per hook call or command; hooks get
-options as CLAUDE_PLUGIN_OPTION_<KEY> variables (an eval case's EVAL_MODEL_ROUTER_DELEGATION wins for delegation),
-skills pass them to cli.py as flags."""
+options as CLAUDE_PLUGIN_OPTION_<KEY> variables (outside an installed plugin, an eval case's
+EVAL_MODEL_ROUTER_DELEGATION wins for delegation), skills pass them to cli.py as flags."""
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
 from functools import cached_property
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from . import allowlist, health, ladder, store
 from . import config as cfg
@@ -17,7 +17,7 @@ CLOUDS = ("bedrock", "vertex", "foundry")
 PROVIDERS = (*CLOUDS, "anthropic_aws", "anthropic_google_cloud", "mantle")
 # The userConfig keys in plugin.json.
 OPTIONS = ("routing_mode", "max_tier", "min_tier", "verify_gate", "session_check", "delegation")
-# Per session: the /model-router switch, and what the session check found. Dropped at session end, or a day unwritten.
+# Per session: the /model-router switch, and what the session check found. Dropped at /clear, or by a write after a day unwritten.
 SWITCHES = "switches"
 SWITCH_KEPT = 86400
 UNKNOWN = "unknown"  # a provider whose aliases aren't documented: only aliases are sent, and none counts as moving
@@ -40,6 +40,14 @@ class Settings:
     effort_level: str | None = None  # CLAUDE_CODE_EFFORT_LEVEL
     agent_teams: bool = False  # CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS
     provider: str | None = None  # the provider the CLAUDE_CODE_USE_<NAME> switches select: None is the Anthropic API
+
+
+def in_plugin_cache(path: PurePath) -> bool:
+    return any(part.lower() == "cache" for part in path.parts)
+
+
+# A project's settings can set EVAL_MODEL_ROUTER_DELEGATION, and only an installed plugin needs protecting from that.
+INSTALLED = in_plugin_cache(Path(__file__).resolve())
 
 
 def truthy(value: str | None) -> bool:
@@ -84,7 +92,7 @@ def resolve(reg: Registry | None = None, session_id: str | None = None) -> Setti
     def option(name: str) -> str | None:
         # An eval case sets delegation with EVAL_MODEL_ROUTER_DELEGATION; no other option takes an eval variable.
         variables = [f"CLAUDE_PLUGIN_OPTION_{name.upper()}"]
-        if name == "delegation":
+        if name == "delegation" and not INSTALLED:
             variables.insert(0, "EVAL_MODEL_ROUTER_DELEGATION")
         for var in variables:
             value = os.environ.get(var)

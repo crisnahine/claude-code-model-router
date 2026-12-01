@@ -19,7 +19,7 @@ import types
 import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1434,6 +1434,47 @@ class Options(Sandbox):
         self.assertEqual(settings.resolve().delegation, "off")
         self.options(delegation="on")
         self.assertEqual(settings.resolve().delegation, "on")
+
+    def test_a_path_with_a_part_named_cache_is_an_installed_plugin(self):
+        posix, windows = PurePosixPath, PureWindowsPath
+        for path, want in (
+                (posix("/home/u/.claude/plugins/cache/mp/model-router/0.2.4/scripts/modelrouter/settings.py"), True),
+                (posix("/data/claude-plugins/cache/mp/model-router/0.2.4/scripts/modelrouter/settings.py"), True),
+                (windows("C:/Users/u/.claude/plugins/cache/mp/model-router/0.2.4/scripts/modelrouter/settings.py"), True),
+                (windows(r"D:\claude-plugins\cache\mp\model-router\0.2.4\scripts\modelrouter\settings.py"), True),
+                (windows(r"C:\Users\u\.claude\plugins\Cache\mp\model-router\0.2.4\scripts\modelrouter\settings.py"), True),
+                (posix("/home/u/.claude/plugins/cachefiles/mp/model-router/scripts/modelrouter/settings.py"), False),
+                (posix("/home/u/.claude/plugins/.cache/mp/model-router/scripts/modelrouter/settings.py"), False),
+                (posix("/home/u/src/claude-code-model-router/plugins/model-router/scripts/modelrouter/settings.py"), False),
+                (posix("/tmp/pl/plugins/model-router/scripts/modelrouter/settings.py"), False),
+                (posix("/home/u/.cache/model-router/scripts/modelrouter/settings.py"), False),
+                (windows(r"C:\Users\u\src\model-router\plugins\model-router\scripts\modelrouter\settings.py"), False)):
+            with self.subTest(path=str(path)):
+                self.assertIs(settings.in_plugin_cache(path), want)
+
+    def test_an_installed_plugin_ignores_the_eval_variable(self):
+        os.environ["EVAL_MODEL_ROUTER_DELEGATION"] = "strict"
+        with mock.patch.object(settings, "INSTALLED", True):
+            self.assertEqual(settings.resolve().delegation, "off")
+            self.options(delegation="on")
+            self.assertEqual(settings.resolve().delegation, "on")
+        with mock.patch.object(settings, "INSTALLED", False):
+            self.assertEqual(settings.resolve().delegation, "strict")
+
+    def test_the_eval_variable_cannot_start_delegation_in_an_installed_copy(self):
+        installed = Path(self.tmp.name) / "plugins" / "cache" / "mp" / "model-router" / "1"
+        shutil.copytree(PLUGIN, installed, ignore=shutil.ignore_patterns("evals", "__pycache__"))
+        self.options(delegation="off")
+        self.assertNotIn("delegate", self.mod_start_in(installed))
+        self.assertIn("deny", self.mod_start_in(PLUGIN)["delegate"])
+
+    def mod_start_in(self, root: Path) -> dict:
+        """What `mod-start` answers when run from the plugin copy at `root`, with an eval case's delegation set."""
+        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(root), "EVAL_MODEL_ROUTER_DELEGATION": "strict"}
+        run = subprocess.run([sys.executable, "-I", str(root / "scripts" / "model-router.py"), "mod-start"],
+                             input=b'{"session_id": "s1"}', capture_output=True, env=env)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout.decode("utf-8"))
 
     def test_an_eval_variable_changes_no_option_but_delegation(self):
         self.options(max_tier="opus", verify_gate="true")

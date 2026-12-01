@@ -1055,7 +1055,7 @@ test('a clear after /model-router off redraws the status line for the session it
 
 test('an end that is not a clear, a reason the plugin does not know included, sends no mod-end and keeps a /model-router off switch for the same session', async () => {
   const off = { stdout: JSON.stringify({ ok: true, line: 'off (this session)', text: 'off', routing: false, reply: 'off' }) }
-  for (const reason of ['unload', 'restart', 'other', 'prompt_input_exit', 'resume', 'logout']) {
+  for (const reason of ['unload', 'restart', 'other', 'prompt_input_exit', 'resume', 'logout', 'bypass_permissions_disabled']) {
     const mod = load({ 'mod-status': [STATUS, off, off], 'mod-check': { stdout: '' } })
     await mod.sessionStart(START)
     await idle()

@@ -86,7 +86,7 @@ Its state is in the plugin's data folder, readable only by you on macOS and Linu
 
 ## Benchmark
 
-A judged round on 2026-11-25 ran 16 fixed tasks headless from `bench/`, 5 times each, under three setups, with Model Router at version 0.2.0 (tag `v0.2.0`). Each task's own check grades a run. Cost is Claude Code's list-price estimate per solved task. Every prompt tells the session to delegate, so the defaults were told to delegate too.
+A judged round on 2026-11-25 ran 16 fixed tasks headless from `bench/`, 5 times each, under three setups, with Model Router at version 0.2.0 (tag `v0.2.0`). Each task's own check grades a run. Cost is Claude Code's list-price estimate per solved task. Every prompt tells the session to delegate, so the defaults were told to delegate too. This build ran its `complex` level on Sonnet at `high`, and the shipped build runs it on Opus, so the costs below are for 0.2.0 and the shipped build costs more where that level runs. With `delegation` off, as it ships, the plugin started no agent in 10 runs on five quick tasks with an Opus session and cost 13% more per run at the median than a stock session ([the rounds](docs/BENCHMARKS.md#decision-rounds)).
 
 | Session on Opus, 80 runs per setup | Solved | Cost per solved task |
 | :- | :- | :- |

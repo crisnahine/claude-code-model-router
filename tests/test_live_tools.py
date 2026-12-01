@@ -263,8 +263,15 @@ class LiveCheckLimits(unittest.TestCase):
             _, _, calls, _ = self.go(set())
         self.assertEqual(len(calls), 2)
         for call in calls:
-            self.assertNotIn("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", call.kwargs["env"], call.argv)
-            self.assertEqual(call.kwargs["env"].get("ANTHROPIC_API_KEY"), "k", call.argv)
+            self.assertFalse("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB" in call.kwargs["env"], "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB")
+            self.assertTrue(call.kwargs["env"].get("ANTHROPIC_API_KEY") == "k", "ANTHROPIC_API_KEY")
+
+    def test_no_call_inherits_an_eval_variable_of_the_developers(self):
+        with unittest.mock.patch.dict(os.environ, {"EVAL_MODEL_ROUTER_DELEGATION": "strict"}):
+            _, _, calls, _ = self.go(set())
+        self.assertTrue(calls)
+        for call in calls:
+            self.assertEqual(sorted(name for name in call.kwargs["env"] if name.startswith("EVAL_")), [])
 
     def test_a_call_that_is_not_claudes_reaches_the_real_function(self):
         # The shapes platform makes: a string run by a shell with no env, and a plain list.
@@ -314,7 +321,7 @@ class LiveProbeLimits(unittest.TestCase):
             _, _, calls, _ = self.go(set())
         self.assertTrue(calls)
         for call in calls:
-            self.assertNotIn("EVAL_MODEL_ROUTER_DELEGATION", call.kwargs["env"], call.argv)
+            self.assertEqual(sorted(name for name in call.kwargs["env"] if name.startswith("EVAL_")), [])
 
     def test_the_live_check_keeps_the_probes_limits(self):
         self.assertEqual((live_check.SESSION_TIMEOUT, live_check.VERSION_TIMEOUT), (live_probe.SESSION_TIMEOUT, live_probe.VERSION_TIMEOUT))
