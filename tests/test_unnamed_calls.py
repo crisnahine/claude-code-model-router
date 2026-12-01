@@ -278,7 +278,7 @@ class InheritingAgents(Sandbox):
 
     def test_an_agent_that_inherits_runs_on_the_parents_model_and_gets_no_pick(self):
         d = self.decide("heir", BRIEF)
-        self.assertEqual((d["action"], d["model"], d["was"], d["level"]), ("keep", None, "opus", "hardest"))
+        self.assertEqual((d["action"], d["model"], d["was"], d["level"]), ("keep", None, "opus", "complex"))
         self.assertIn("the agent's definition says inherit, so it runs on the parent's model, opus", d["reason"])
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")  # step 2 beats the variable
         d = self.decide("heir", BRIEF)
@@ -292,13 +292,13 @@ class InheritingAgents(Sandbox):
         self.session_on(HAIKU)
         self.override({"agents": {"heir": {"level": "complex"}}}, user=True)
         d = self.decide("heir", BRIEF)
-        self.assertEqual((d["model"], d["source"], d["level"]), ("sonnet", "rule", "complex"))
+        self.assertEqual((d["model"], d["source"], d["level"]), ("opus", "rule", "complex"))
 
     def test_a_redo_of_an_agent_that_inherits_climbs_from_the_parents_model(self):
         self.pre("heir", BRIEF, description="Find quoting")
         self.done("heir", BRIEF, OPUS, description="Find quoting")
         again = self.decide("heir", BRIEF, description="Redo: find quoting")
-        self.assertEqual((again["model"], again["effort"], again["escalated_from"]), ("opus", "high", "hardest"))
+        self.assertEqual((again["model"], again["effort"], again["escalated_from"]), ("opus", "high", "complex"))
 
 
 class RuleLevelsOnThePick(Sandbox):
@@ -308,9 +308,10 @@ class RuleLevelsOnThePick(Sandbox):
         self.agent("reader", extra=READER)
 
     def test_a_users_level_rule_raises_the_pick_and_never_moves_it_to_the_parents_model(self):
+        self.session_on("claude-fable-5-2")  # a parent that isn't opus, so the complex pick can't match it by chance
         for level, model, effort, source in (("lookup", "haiku", "medium", "router"),
                                              ("standard", "haiku", "high", "rule"),
-                                             ("complex", "sonnet", "high", "rule")):
+                                             ("complex", "opus", "high", "rule")):
             with self.subTest(level):
                 self.override({"agents": {"reader": {"level": level}}}, user=True)
                 d = self.decide("reader", BRIEF)

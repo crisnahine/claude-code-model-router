@@ -281,11 +281,13 @@ class ModStartRules(Sandbox):
         fetch = ("A page the web-fetch agent reads counts as this session's own read. Give the page to another agent, "
                  "which can fetch it itself.")
         ask = lambda: hooks.HANDLERS["mod-start"]({"session_id": "s1"})  # noqa: E731
+        self.assertNotIn("delegate", ask())
+        self.options(delegation="strict")
         self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch})
         self.options(delegation="on")
         self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note})
         self.options(delegation="nonsense")
-        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch})
+        self.assertNotIn("delegate", ask())
         self.options(delegation="off")
         self.assertNotIn("delegate", ask())
         self.options(delegation="strict", CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
@@ -318,7 +320,7 @@ class ModStartRules(Sandbox):
         self.assertTrue(text.startswith("Model Router keeps the `model` and `effort` a workflow script names on an "
                                         "`agent()` call, within the user's cap. Here every `agent()` call in a script "
                                         "names both, by the work:\n- haiku at medium: finding, reading and listing\n"))
-        self.assertIn("- sonnet at high: a judgment call with an open approach or no check to run (a design, a review, a rewrite)\nA stage that names neither runs on its agent's own model, "
+        self.assertIn("- opus at high: a judgment call with an open approach or no check to run (a design, a review, a rewrite)\nA stage that names neither runs on its agent's own model, "
                       "else at the level its tools put it.", text)
         self.assertLessEqual(len(text), 540)  # it sits in the Workflow tool's description all session
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku")

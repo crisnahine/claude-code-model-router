@@ -1,6 +1,6 @@
 ---
-description: From a Sonnet session, Claude names Sonnet at effort high for a memo that advises on a contract, work with no check to run, as the session note gives a judgment call. Without the plugin the subagent inherits the session's model and effort with neither named.
-expected_outcome: "model sonnet, effort high"
+description: From a Sonnet session, Claude names Opus at effort high for a memo that advises on a contract, work with no check to run, as the session note gives a judgment call. Without the plugin the subagent inherits the session's model and effort with neither named.
+expected_outcome: "model opus, effort high"
 tags: [routing, quality, any-work]
 model: sonnet
 max_turns: 4

@@ -60,7 +60,7 @@ All of it goes to the model provider with the conversation:
 
 - the session-start note, which names `CLAUDE_CODE_SUBAGENT_MODEL` under FORCE only when it is a short plain name (`Notes.test_an_environment_model_reaches_claude_only_as_a_plain_name`), and, where the mod runs, the same note in the Agent tool's description and its form for a workflow script in the Workflow tool's (`tool.describe` in `hooks/router.ts`);
 - a note when the user's prompt names a shipped or user model (`hooks.user_prompt`);
-- where the mod runs, the delegation reminder after a work call's result and, under `strict`, the refusal's message and the line that says the refusals are off (`hooks._delegate`);
+- where the mod runs and `delegation` is `on` or `strict`, the delegation reminder after a work call's result and, under `strict`, the refusal's message and the line that says the refusals are off (`hooks._delegate`);
 - the fallback's note on each call it rewrites, and its deny reason (`fallback.route`);
 - a sentence after a redo that had no step left, naming only a registry model and an effort (`spawn.redo_note`);
 - the line the main conversation gets beside an agent's report, which names up to 8 project files the agent's shell changed, each in backticks, and only names made of ASCII letters, digits and `. / _ @ + - ( ) [ ]`. It names the agent by its ID only when that is letters, digits, `_` and `-`, and, where one command alone was running when a file changed, gives the number of that shell command, never the command's text (`gates._unnamed`, `SubagentChecks.test_only_a_plain_file_name_and_a_plain_agent_id_are_shown_to_the_main_conversation`);

@@ -25,6 +25,7 @@ MARK = "SUBTASK-MARKER-7731"
 TOLD_MAIN, ASKED_MAIN = "these project files changed and no file tool wrote them", "an agent changed project files"
 EARLY_MAIN = "no check has run on what the agent changed"
 COMMANDS = {"Bash": "echo x > made.txt", "PowerShell": "Set-Content -Path made.txt -Value made"}
+STRICT = json.dumps({"pluginConfigs": {"model-router@inline": {"options": {"delegation": "strict"}}}})
 REFUSE, BIG, REFUSED, AFTER = "REFUSAL-PASS-4417", "echo " + "x" * 4500, "Model Router (delegation: strict)", "ran-after-agent"
 SESSION_TIMEOUT, VERSION_TIMEOUT = 300, 30  # seconds for one session and for one `claude --version`
 seen: list = []
@@ -132,7 +133,7 @@ def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
     work = os.path.join(home, "work")
     os.makedirs(work)
     # A login or a key of the person's own must never reach the session, and none of their settings may steer it.
-    env = {name: value for name, value in os.environ.items() if not name.upper().startswith(("ANTHROPIC_", "CLAUDE"))}
+    env = {name: value for name, value in os.environ.items() if not name.upper().startswith(("ANTHROPIC_", "CLAUDE", "EVAL_"))}
     env.update(HOME=home, USERPROFILE=home, CLAUDE_CONFIG_DIR=os.path.join(home, "config"),
                ANTHROPIC_BASE_URL=f"http://127.0.0.1:{port}", ANTHROPIC_API_KEY="a-local-endpoint-takes-any-key",
                CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_TELEMETRY="1", DISABLE_AUTOUPDATER="1",
@@ -145,7 +146,8 @@ def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
     try:
         done, timed_out = run_limited(
             [claude, "-p", REFUSE if refusing else "go", "--output-format", "json", "--permission-mode", "dontAsk", "--model", "opus",
-             "--allowedTools", "Agent", *allowed, *denied, "--strict-mcp-config", "--setting-sources", "project", "--plugin-dir", PLUGIN],
+             "--allowedTools", "Agent", *allowed, *denied, "--strict-mcp-config", "--setting-sources", "project", "--plugin-dir", PLUGIN,
+             *(["--settings", STRICT] if refusing else [])],
             SESSION_TIMEOUT, cwd=work, env=env)
         ledgers = glob.glob(os.path.join(home, "**", "ledger.jsonl"), recursive=True)
         rows = [json.loads(line) for path in ledgers for line in open(path, encoding="utf-8") if line.strip()]

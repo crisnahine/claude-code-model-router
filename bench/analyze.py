@@ -31,6 +31,7 @@ from overhead import percentile  # noqa: E402
 
 RESULTS = BENCH / "results"
 PILOT = RESULTS / "pilot"  # exploratory rounds: shown on the page, never judged
+ROUNDS = BENCH / "decision-rounds.md"  # hand-written write-up of the small rounds, added to the page as it is
 MIN_RUNS = 10  # fewer runs of either of the split pair than this and a class isn't read as saturated
 ALPHA = 0.05  # the 95% intervals, and the one-sided level of the exact comparisons
 MARGIN = 0.10  # the non-inferiority margin on pass rate, fixed before any judged run
@@ -485,6 +486,7 @@ class Results:
     routers: frozenset[str]
     pilot: list = field(default_factory=list)
     pilot_notes: dict = field(default_factory=dict)
+    rounds: str = ""
 
 
 def router_ids(configs: list[dict]) -> frozenset[str]:
@@ -936,9 +938,11 @@ def build_page(results: Results, router: str | None = None, current: str | None 
     kept = bool(current and current.startswith(HEAD_START) and HEAD_END in current)
     head = current.split(HEAD_END, 1)[0] + HEAD_END if kept else ""
     page = head + render_sessions(parts, _page(results, summary), results.routers)
-    if not results.pilot:
-        return page
-    return page.rstrip("\n") + "\n\n" + "\n".join(_exploratory(results.pilot, results.pilot_notes, results.tasks)).rstrip("\n") + "\n"
+    if results.pilot:
+        page = page.rstrip("\n") + "\n\n" + "\n".join(_exploratory(results.pilot, results.pilot_notes, results.tasks)).rstrip("\n") + "\n"
+    if results.rounds.strip():
+        page = page.rstrip("\n") + "\n\n" + results.rounds.strip("\n") + "\n"
+    return page
 
 
 def check(results: Results, out: Path, current: str | None, router: str | None = None) -> list[str]:
@@ -963,7 +967,11 @@ def main(argv: list[str] | None = None) -> int:
     # A shell passes a pattern that matched no file as it is.
     results = load([Path(p) for arg in args.results for p in (glob.glob(arg) or ([] if re.search(r"[*?[]", arg) else [arg]))])
     pilot, notes = pilot_rows()
-    results = replace(results, pilot=pilot, pilot_notes=notes)
+    try:
+        rounds = ROUNDS.read_text(encoding="utf-8").replace("\r\n", "\n")
+    except OSError:
+        rounds = ""
+    results = replace(results, pilot=pilot, pilot_notes=notes, rounds=rounds)
     if not args.check:
         # Bytes, so Windows text mode doesn't turn the page's line endings to CRLF.
         args.out.write_bytes(build_page(results, args.router, current).encode("utf-8"))

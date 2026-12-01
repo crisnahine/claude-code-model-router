@@ -309,6 +309,13 @@ class LiveProbeLimits(unittest.TestCase):
         self.assertIn("Claude Code unknown", out)
         self.assertEqual(killed, [calls[1]])
 
+    def test_no_session_inherits_an_eval_variable_of_the_developers(self):
+        with unittest.mock.patch.dict(os.environ, {"EVAL_MODEL_ROUTER_DELEGATION": "strict"}):
+            _, _, calls, _ = self.go(set())
+        self.assertTrue(calls)
+        for call in calls:
+            self.assertNotIn("EVAL_MODEL_ROUTER_DELEGATION", call.kwargs["env"], call.argv)
+
     def test_the_live_check_keeps_the_probes_limits(self):
         self.assertEqual((live_check.SESSION_TIMEOUT, live_check.VERSION_TIMEOUT), (live_probe.SESSION_TIMEOUT, live_probe.VERSION_TIMEOUT))
 

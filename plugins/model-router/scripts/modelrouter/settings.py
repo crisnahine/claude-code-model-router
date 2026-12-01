@@ -1,5 +1,6 @@
 """The plugin's options and the environment facts routing depends on, read once per hook call or command; hooks get
-options as CLAUDE_PLUGIN_OPTION_<KEY> variables, skills pass them to cli.py as flags."""
+options as CLAUDE_PLUGIN_OPTION_<KEY> variables (an eval case's EVAL_MODEL_ROUTER_DELEGATION wins for delegation),
+skills pass them to cli.py as flags."""
 from __future__ import annotations
 
 import os
@@ -27,7 +28,7 @@ class Settings:
     mode: str = "auto"  # routing_mode, or this session's /model-router switch
     switched: bool = False  # the session's switch, not the saved option, sets `mode`
     session_check: str = "ask"  # session_check: "ask" or "off"
-    delegation: str = "strict"  # delegation: "strict", "on" or "off"
+    delegation: str = "off"  # delegation: "off", "on" or "strict"
     cap: str | None = None  # max_tier, when it names a registry model
     floor: str | None = None  # min_tier, when it names a registry model above the weakest and the cap is no weaker
     floor_ignored: str | None = None  # a min_tier the cap overrides
@@ -81,8 +82,15 @@ def resolve(reg: Registry | None = None, session_id: str | None = None) -> Setti
     """`reg` validates the cap and the floor; `session_id` reads that session's routing switch."""
 
     def option(name: str) -> str | None:
-        value = os.environ.get(f"CLAUDE_PLUGIN_OPTION_{name.upper()}")
-        return value.strip().lower() if isinstance(value, str) and value.strip() else None
+        # An eval case sets delegation with EVAL_MODEL_ROUTER_DELEGATION; no other option takes an eval variable.
+        variables = [f"CLAUDE_PLUGIN_OPTION_{name.upper()}"]
+        if name == "delegation":
+            variables.insert(0, "EVAL_MODEL_ROUTER_DELEGATION")
+        for var in variables:
+            value = os.environ.get(var)
+            if isinstance(value, str) and value.strip():
+                return value.strip().lower()
+        return None
 
     def env(name: str) -> str | None:
         return os.environ.get(name) or None
@@ -100,7 +108,7 @@ def resolve(reg: Registry | None = None, session_id: str | None = None) -> Setti
         mode=mode or saved,
         switched=bool(mode) and mode != saved,
         session_check="off" if option("session_check") == "off" else "ask",
-        delegation=delegation if delegation in ("on", "off") else "strict",
+        delegation=delegation if delegation in ("on", "strict") else "off",
         cap=cap,
         floor=None if held else floor,
         floor_ignored=floor if held else None,

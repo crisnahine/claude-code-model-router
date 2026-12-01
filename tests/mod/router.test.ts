@@ -917,7 +917,7 @@ const QUESTION = {
   question: 'Model Router works best when ... Which model should this session use?', header: 'Model Router',
   options: [
     { label: 'Opus (Recommended)', family: 'opus', model: 'opus', then: effortStep('Opus', ['medium', 'high', 'xhigh', 'max']) },
-    { label: 'Sonnet (at xhigh effort or higher)', family: 'sonnet', then: effortStep('Sonnet', ['xhigh', 'max']) },
+    { label: 'Sonnet (at high effort or higher)', family: 'sonnet', then: effortStep('Sonnet', ['high', 'xhigh', 'max']) },
     { label: 'Stay on Sonnet at medium', then: { question: 'Ask about this again?', header: 'Model Router',
       options: [{ label: 'Ask again next session' }, { label: NEVER, check: 'off' }] } },
   ],
@@ -1161,18 +1161,18 @@ test('a model and an effort picked run /model then /effort, and the session it i
 
 test('a session on a recommended family at too low an effort gets no /model, and an effort it runs at gets no /effort', async () => {
   const sonnet = load({ 'mod-status': STATUS, 'mod-check': CHECK })
-  const picks = ['Sonnet (at xhigh effort or higher)', 'xhigh (Recommended)']
+  const picks = ['Sonnet (at high effort or higher)', 'high (Recommended)']
   sonnet.ui.answer = async () => picks.shift()!
   await sonnet.sessionStart(START)
   await idle()
-  assert.deepEqual(sonnet.ui.ran, [{ command: 'effort', args: 'xhigh' }])
+  assert.deepEqual(sonnet.ui.ran, [{ command: 'effort', args: 'high' }])
   const opus = load({ 'mod-status': STATUS, 'mod-check': CHECK })
   const more = ['Opus (Recommended)', 'medium (Recommended)']
   opus.ui.answer = async () => more.shift()!
   await opus.sessionStart(START)
   await idle()
   assert.deepEqual(opus.ui.ran, [{ command: 'model', args: 'opus' }])
-  assert.deepEqual([sonnet.ui.toasts, opus.ui.toasts], [['This session is now on Sonnet at xhigh.'],
+  assert.deepEqual([sonnet.ui.toasts, opus.ui.toasts], [['This session is now on Sonnet at high.'],
     ['This session is now on Opus at medium.']])
 })
 
@@ -1308,12 +1308,12 @@ test('a model read that fails after the last command leaves one line saying the 
 })
 
 test('a pick with no model command is not held back by a failed read: /effort runs, and a failed read after it says it could not confirm', async () => {
-  const answers = () => ['Sonnet (at xhigh effort or higher)', 'xhigh (Recommended)']
+  const answers = () => ['Sonnet (at high effort or higher)', 'high (Recommended)']
   const before = await pickWithFailedReads([2], answers())
-  assert.deepEqual(before.ui.ran, [{ command: 'effort', args: 'xhigh' }])
-  assert.deepEqual(before.ui.toasts, ['This session is now on Sonnet at xhigh.'])
+  assert.deepEqual(before.ui.ran, [{ command: 'effort', args: 'high' }])
+  assert.deepEqual(before.ui.toasts, ['This session is now on Sonnet at high.'])
   const after = await pickWithFailedReads([3], answers())
-  assert.deepEqual(after.ui.ran, [{ command: 'effort', args: 'xhigh' }])
+  assert.deepEqual(after.ui.ran, [{ command: 'effort', args: 'high' }])
   assert.deepEqual(after.ui.toasts, [NO_CONFIRM])
 })
 

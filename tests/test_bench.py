@@ -1532,10 +1532,10 @@ class RoundArms(unittest.TestCase):
 class RoundsFile(unittest.TestCase):
     """bench/rounds.json: the arms of the planned rounds, beside the shipped three."""
     path = ROOT / "bench" / "rounds.json"
-    ROUNDS = {"R4": ["plugin-plain", "plugin-reworded-plain", "defaults-plain", "defaults-plain-low", "defaults"],
+    ROUNDS = {"R4": ["plugin-plain", "plugin-strict-plain", "plugin-reworded-plain", "defaults-plain", "defaults-plain-low", "defaults"],
               "R0": ["haiku-high", "defaults", "sonnet-high"],
               "R1": ["plugin", "plugin-std-sonnet-medium", "plugin-std-sonnet-high", "defaults-plain", "defaults"],
-              "R2": ["plugin", "plugin-complex-opus-medium", "plugin-complex-opus-high", "defaults", "defaults-plain"],
+              "R2": ["plugin", "plugin-complex-sonnet-high", "defaults", "defaults-plain"],
               "R3": ["s-opus-medium", "s-sonnet-medium", "s-sonnet-high", "s-sonnet-xhigh", "s-sonnet-max"]}
     WORDING = ("This replaces the Agent tool's own advice on when to spawn. Hand to an agent work that reads a lot (a search "
                "or a read across many files), a long check, and parts that don't depend on each other. Do a quick, targeted "
@@ -1560,11 +1560,11 @@ class RoundsFile(unittest.TestCase):
 
     def test_the_arms_set_what_the_plan_says(self):
         plain = {"prompt": "plain"}
-        want = {"plugin-plain": {"plugin": True, **plain}, "plugin-reworded-plain": {"plugin": True, **plain},
+        want = {"plugin-plain": {"plugin": True, **plain}, "plugin-strict-plain": {"plugin": True, **plain},
+                "plugin-reworded-plain": {"plugin": True, **plain},
                 "defaults-plain": {"plugin": False, **plain}, "defaults-plain-low": {"plugin": False, "effort": "low", **plain},
                 "sonnet-high": {"plugin": False}, "plugin-std-sonnet-medium": {"plugin": True},
-                "plugin-std-sonnet-high": {"plugin": True}, "plugin-complex-opus-medium": {"plugin": True},
-                "plugin-complex-opus-high": {"plugin": True},
+                "plugin-std-sonnet-high": {"plugin": True}, "plugin-complex-sonnet-high": {"plugin": True},
                 "s-opus-medium": {"plugin": True, "model": "claude-opus-5-5", "effort": "medium"}}
         want.update({f"s-sonnet-{e}": {"plugin": True, "model": "claude-sonnet-5-5", "effort": e}
                      for e in ("medium", "high", "xhigh", "max")})
@@ -1575,8 +1575,8 @@ class RoundsFile(unittest.TestCase):
                                                                 "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
                                                                 "CLAUDE_CODE_SUBAGENT_EFFORT": "high"})
         self.assertEqual({a for a, c in self.configs.items() if c.get("patch")},
-                         {"plugin-reworded-plain", "plugin-std-sonnet-medium", "plugin-std-sonnet-high",
-                          "plugin-complex-opus-medium", "plugin-complex-opus-high"})
+                         {"plugin-strict-plain", "plugin-reworded-plain", "plugin-std-sonnet-medium",
+                          "plugin-std-sonnet-high", "plugin-complex-sonnet-high"})
         self.assertEqual(run.patch_key(self.configs["plugin-plain"]), run.patch_key(self.configs["plugin"]))
 
     def test_every_patch_matches_the_plugin_exactly_once(self):
@@ -1589,10 +1589,10 @@ class RoundsFile(unittest.TestCase):
     GONE = {"plugin-reworded-plain": ("more than two tool calls", "one chain of steps"),
             "plugin-std-sonnet-medium": ("both run on Haiku", "`haiku` at `high`", "`haiku` | `high`", "settles the approach at high."),
             "plugin-std-sonnet-high": ("both run on Haiku", "`haiku` at `high`", "`haiku` | `high`", "settles the approach at high."),
-            "plugin-complex-opus-medium": ("complex on Sonnet", "`sonnet` at `high`", "`sonnet` | `high`",
-                                           "`opus` and `fable` have no row"),
-            "plugin-complex-opus-high": ("complex on Sonnet", "`sonnet` at `high`", "`sonnet` | `high`",
-                                         "`opus` and `fable` have no row")}
+            "plugin-complex-sonnet-high": ("complex and hardest on Opus at high", "`opus` at `high` for a judgment call",
+                                           "a rewrite | `opus` | `high` |", "`fable` has no row",
+                                           "start on `opus` at `high`", "Complex and hardest work, at high effort.",
+                                           "Named on a call, or where a redo of a Haiku run lands: no shipped level runs on it.")}
 
     def readable(self, folder):
         """Each text file of a plugin copy a session could read, apart from the evals, as {path: text}."""
@@ -1613,16 +1613,19 @@ class RoundsFile(unittest.TestCase):
     def test_the_level_arms_say_their_new_model_and_effort_where_the_control_says_the_old_ones(self):
         for arm, level, model, effort in (("plugin-std-sonnet-medium", "writing and fixing code", "sonnet", "medium"),
                                           ("plugin-std-sonnet-high", "writing and fixing code", "sonnet", "high"),
-                                          ("plugin-complex-opus-medium", "a judgment call", "opus", "medium"),
-                                          ("plugin-complex-opus-high", "a judgment call", "opus", "high")):
+                                          ("plugin-complex-sonnet-high", "a judgment call", "sonnet", "high")):
             with self.subTest(arm=arm):
                 skill = self.patched(arm, "skills/route/SKILL.md")
                 row = next(line for line in skill.splitlines() if line.startswith("|") and level in line.lower())
                 self.assertIn(f"| `{model}` | `{effort}` |", row)
                 architect = self.patched(arm, "agents/architect.md")
                 self.assertIn(f"`{model}` at `{effort}` for {level}", architect)
-                models = json.loads(self.patched(arm, "config/models.json"))["models"]
-                self.assertIn(effort + " effort", models[model]["use_for"])
+                config = json.loads(self.patched(arm, "config/models.json"))
+                if arm.startswith("plugin-std"):
+                    self.assertIn(effort + " effort", config["models"][model]["use_for"])
+                else:
+                    self.assertIn(f"complex on Sonnet at {effort}", config["$comment"])
+                    self.assertTrue(config["models"][model]["use_for"].startswith("A judgment call"))
 
     def test_the_reworded_arm_replaces_the_spawn_advice_with_the_plans_wording(self):
         import ast
@@ -1633,11 +1636,19 @@ class RoundsFile(unittest.TestCase):
         self.assertNotIn("more than two tool calls", note)
         self.assertEqual(note.count("This replaces"), 1)
 
+    def test_the_strict_arms_freeze_delegation_at_strict_in_the_manifest_and_settings(self):
+        for arm in ("plugin-strict-plain", "plugin-reworded-plain"):
+            with self.subTest(arm=arm):
+                manifest = json.loads(self.patched(arm, ".claude-plugin/plugin.json"))
+                self.assertEqual(manifest["userConfig"]["delegation"]["default"], "strict")
+                settings_text = self.patched(arm, "scripts/modelrouter/settings.py")
+                self.assertIn('    delegation: str = "strict"', settings_text)
+                self.assertIn('delegation=delegation if delegation in ("on", "off") else "strict",', settings_text)
+
     def test_the_level_arms_change_only_their_level_and_agents(self):
         for arm, level, want in (("plugin-std-sonnet-medium", "standard", {"needs": 2, "effort": "medium"}),
                                  ("plugin-std-sonnet-high", "standard", {"needs": 2, "effort": "high"}),
-                                 ("plugin-complex-opus-medium", "complex", {"needs": 3, "effort": "medium"}),
-                                 ("plugin-complex-opus-high", "complex", {"needs": 3, "effort": "high"})):
+                                 ("plugin-complex-sonnet-high", "complex", {"needs": 2, "effort": "high"})):
             with self.subTest(arm=arm):
                 levels = json.loads(self.patched(arm, "config/models.json"))["levels"]
                 shipped = json.loads((run.PLUGIN / "config" / "models.json").read_text(encoding="utf-8"))["levels"]
@@ -1646,10 +1657,8 @@ class RoundsFile(unittest.TestCase):
                                  {k: v for k, v in shipped.items() if k != level})
         for arm, agent, line in (("plugin-std-sonnet-medium", "implementer", "model: sonnet\neffort: medium"),
                                  ("plugin-std-sonnet-high", "implementer", "model: sonnet\neffort: high"),
-                                 ("plugin-complex-opus-medium", "architect", "model: opus\neffort: medium"),
-                                 ("plugin-complex-opus-medium", "reviewer", "model: opus\neffort: medium"),
-                                 ("plugin-complex-opus-high", "architect", "model: opus\neffort: high"),
-                                 ("plugin-complex-opus-high", "reviewer", "model: opus\neffort: high")):
+                                 ("plugin-complex-sonnet-high", "architect", "model: sonnet\neffort: high"),
+                                 ("plugin-complex-sonnet-high", "reviewer", "model: sonnet\neffort: high")):
             with self.subTest(arm=arm, agent=agent):
                 head = self.patched(arm, f"agents/{agent}.md").split("---")[1]
                 self.assertIn(f"\n{line}\n", head)
@@ -2095,13 +2104,13 @@ class HardTasks(unittest.TestCase):
         self.assertEqual((graded.verdict, graded.reason), ("pass", "solved"))
 
     def test_the_report_check_gives_an_answer_ten_times_the_solutions_wall_time_before_it_gives_up(self):
-        # HANG shrinks to 1 second, and the solution's own probes keep a generous limit; an answer's probe must get
-        # at least ten times the wall time the solution took, however small HANG is.
+        # HANG shrinks to 1 second and every probe really runs with a generous limit, so a slow machine can't fail
+        # this: only the limit the check asks for an answer is tested, ten times the solution's wall time.
         wrap = (
             "_real = passcheck.probe\n_walls = []\n\n\n"
             "def _probe(folder, script, payload, timeout=45):\n"
             "    if script != PROBE or timeout == 45:\n"
-            "        return _real(folder, script, payload, timeout)\n"
+            "        return _real(folder, script, payload, max(timeout, 100))\n"
             "    if Path(folder) == SOLUTION:\n"
             "        start = time.perf_counter()\n"
             "        got = _real(folder, script, payload, 100)\n"
@@ -2109,7 +2118,7 @@ class HardTasks(unittest.TestCase):
             "        return got\n"
             "    if timeout < 10 * _walls[-1]:\n"
             "        passcheck.finish(False, f'an answer got {timeout} seconds, under ten times the solution\\'s {_walls[-1]:.2f}')\n"
-            "    return _real(folder, script, payload, timeout)\n\n\n"
+            "    return _real(folder, script, payload, max(timeout, 100))\n\n\n"
             "passcheck.probe = _probe\n")
         graded = self.graded_copy({"HANG = 100": "HANG = 1"}, wrap)
         self.assertEqual((graded.verdict, graded.reason), ("pass", "solved"))
@@ -3136,7 +3145,7 @@ class Pilot(unittest.TestCase):
         self.assertIn("plus anything that subagents still running", page)
         self.assertIn("margin, not a bound", page)
         self.assertIn("`sandbox.autoAllowBashIfSandboxed`", page)
-        self.assertIn("`plugin` (Model Router with its default options", page)
+        self.assertIn("`plugin` (Model Router as shipped, with its default options", page)
         self.assertIn("server-managed settings", page)
         self.assertNotIn("Bash(tail *)", page)
         self.assertNotIn("`--no-session-persistence`, `--permission-mode", page)

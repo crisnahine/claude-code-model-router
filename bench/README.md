@@ -4,7 +4,7 @@ Measures Model Router's cost per solved task and pass rate against Claude Code w
 
 - `tasks/<id>/`: one task each ([Adding a task](#adding-a-task)). `configs.json`: the configurations. `rounds.json`: more configurations, for small rounds ([Configurations](#configurations)). `prices.json`: list prices by model.
 - `run.py`: runs tasks under configurations with `claude -p`, grades each run and appends one JSON row per run to `--out`. `--help` lists its options.
-- `analyze.py`: writes `docs/BENCHMARKS.md` from the rows. A row below `run.ROW_SCHEMA` (3) stops it, naming the file and line.
+- `analyze.py`: writes `docs/BENCHMARKS.md` from the rows, and ends it with `decision-rounds.md`, the hand-written section on the small rounds. A row below `run.ROW_SCHEMA` (3) stops it, naming the file and line.
 - `round.py`: reads the rows of one small round and compares each arm with a control arm ([Configurations](#configurations)).
 - `overhead.py`: hook time, mod path and state growth, with no paid call: `python3 bench/overhead.py [--runs 30] [--calls 1000] [--json]`.
 - `results/`: the `*.jsonl` rows the page judges, `pilot/` for exploratory rounds with a note per batch in `pilot/notes.json`, `limited/` for runs set aside, and `transcripts/`, which git ignores.
@@ -33,7 +33,18 @@ It runs `claude -p <prompt> --output-format stream-json --verbose --model <model
 - `"prompt": "plain"`: sends the task's brief alone, with no instruction to delegate, even for a task with a [shape](#task-shapes). The row's `prompt` says `plain`, or `delegate` for every other prompt, a task's shape included.
 - `patch`: a list of `{"file", "old", "new"}` replacements applied to this arm's frozen copy of the plugin, with `file` relative to `plugins/model-router`. Each `old` must be in its file exactly once, as the one before left it, or the round stops before any run. A file with CRLF line endings is matched as well and keeps them. Arms with equal patches share one copy; the others each get their own, and a row's `plugin_hash` is the hash of the copy it ran. A patch needs `"plugin": true`. It can change the level table (`config/models.json`), an agent's `model` and `effort`, or the wording in `scripts/modelrouter/hooks.py`.
 
-`rounds.json` holds the arms of the planned rounds. A patch applies to `plugins/model-router` as it is on disk when the round starts, uncommitted edits included, so an arm whose file has changed since its `old` text was written stops the round; `tests/test_bench.py` checks that each patch still matches. The session note follows the level table by itself, but other text names a level's model and effort, so an arm that moves a level patches each of them too: the table, the `$comment` and the models' `use_for` in `config/models.json`, the agent files, step 6 of `agents/architect.md` and the route skill's table. Otherwise a session reading the old text would name the control's model. Rows of a round go outside `results/`, such as `~/.config/model-router-bench/results/rounds/<round>.jsonl`, since `analyze.py` doesn't know these ids.
+`rounds.json` holds the arms of the small rounds, beside `plugin` and `defaults` from `configs.json`:
+
+- `plugin-plain`: the plugin as shipped, with `delegation` off, and the brief alone.
+- `plugin-strict-plain`: the same with `delegation` at `strict`.
+- `plugin-reworded-plain`: `strict`, with the spawn advice in the delegation note reworded to hand over reading, long checks and independent parts and to do a quick change in the session.
+- `defaults-plain`: no plugin, the brief alone. `defaults-plain-low`: the same at low effort.
+- `sonnet-high`: no plugin, every subagent on Sonnet at high effort (`CLAUDE_CODE_SUBAGENT_MODEL=sonnet`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, `CLAUDE_CODE_SUBAGENT_EFFORT=high`).
+- `plugin-std-sonnet-medium`, `plugin-std-sonnet-high`: the `standard` level and the `implementer` agent on Sonnet at that effort.
+- `plugin-complex-sonnet-high`: the `complex` level and the `architect` and `reviewer` agents on Sonnet at `high`.
+- `s-opus-medium`, `s-sonnet-medium`, `s-sonnet-high`, `s-sonnet-xhigh`, `s-sonnet-max`: the plugin, with the session on that model at that effort.
+
+Three rounds have run on arms from this file, and [docs/BENCHMARKS.md](../docs/BENCHMARKS.md#decision-rounds) has their tables, rules and commands. A patch applies to `plugins/model-router` as it is on disk when the round starts, uncommitted edits included, so an arm whose file has changed since its `old` text was written stops the round; `tests/test_bench.py` checks that each patch still matches. The session note follows the level table by itself, but other text names a level's model and effort, so an arm that moves a level patches each of them too: the table, the `$comment` and the models' `use_for` in `config/models.json`, the agent files, step 6 of `agents/architect.md` and the route skill's table. Otherwise a session reading the old text would name the control's model. Rows of a round go outside `results/`, such as `~/.config/model-router-bench/results/rounds/<round>.jsonl`, since `analyze.py` doesn't know these ids.
 
 `round.py` reads those rows and compares each arm with the control named by `--control`:
 

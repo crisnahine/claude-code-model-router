@@ -128,7 +128,7 @@ Every run here had `claude-opus-5-5` as its session model; router: `plugin`.
 
 - Claude Code: 2.1.332 (Claude Code). Session models: claude-fable-5-2, claude-opus-5-5 (`--model`), one results table each. Inside a table every configuration ran on that session model.
 - How the runs were paid for, by session model (`auth`, the `apiKeySource` of the run's `system/init` event): `claude-fable-5-2`: an API key (`ANTHROPIC_API_KEY`) in 60 runs; `claude-opus-5-5`: an API key (`ANTHROPIC_API_KEY`) in 240 runs.
-- Configurations run: `defaults` (No plugin: subagents inherit the session model at its default effort); `haiku-high` (No plugin: every subagent on haiku at high effort (CLAUDE_CODE_SUBAGENT_MODEL=haiku, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1, CLAUDE_CODE_SUBAGENT_EFFORT=high)); `plugin` (Model Router with its default options, loaded with --plugin-dir from a copy frozen at the start of the batch).
+- Configurations run: `defaults` (No plugin: subagents inherit the session model at its default effort); `haiku-high` (No plugin: every subagent on haiku at high effort (CLAUDE_CODE_SUBAGENT_MODEL=haiku, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1, CLAUDE_CODE_SUBAGENT_EFFORT=high)); `plugin` (Model Router as shipped, with its default options, loaded with --plugin-dir from a copy frozen at the start of the batch).
 - Models that ran, with Claude Code's list-price cost across all runs: `claude-fable-5-2` $22.0037 over 57 runs; `claude-haiku-5-5` $4.0984 over 167 runs; `claude-opus-5-5` $48.5924 over 244 runs; `claude-sonnet-5-5` $4.3309 over 37 runs. Each run's raw line also carries the list prices of those models in `bench/prices.json`.
 - Agents started, by configuration, counted from the Agent calls in the run's stream (`agents_started`): `defaults` Explore x30, general-purpose x90; `haiku-high` Explore x30, general-purpose x90; `plugin` claude x10, general-purpose x51, model-router:implementer x34, model-router:scout x30.
 - Budget cap of a run (`--budget`, recorded as `budget_usd`): $2.00 in 300 runs.
@@ -230,3 +230,192 @@ Left out of the table: 30 run(s) ($6.83) on an earlier revision of `bugfix-state
 | `defaults` | 22 | 19 | 3 by the budget cap | $0.347 |  |
 | `plugin` | 22 | 21 | 1 by the budget cap | $0.225 | `99467a2` |
 | `haiku-high` | 22 | 22 | none | $0.146 |  |
+
+## Decision rounds
+
+Three small rounds ran on 2026-12-01, each to settle one default, each with a rule written before it ran. All three changed a shipped default. They ran at commit `fc7e46e3` on Claude Code 2.1.333: 104 of 104 planned runs, none stopped by a budget or a time limit. A login token paid for them (`auth` is `none`), and cost is Claude Code's list-price estimate.
+
+`bench/round.py` reads each round and compares every arm with one control, with a verdict on pass rate (exact one-sided Fisher test at 5%) and one on cost (cost per solved task, and a one-sided Mann-Whitney test at 5% on per-run cost). The rule of each round names its control. Each arm has 6 to 10 runs, so a round shows only a large gap, and none of these lines is a judged verdict. This page claims no saving for the router from them. The raw rows of these rounds are in `bench/results/rounds/` (`r4.jsonl`, `r2.jsonl` and `r3.jsonl`), with their transcript paths removed, and the tables below are `round.py`'s output as it printed.
+
+The rows name each arm as the commit that ran them did. Where today's name differs, the round says so. Each round ends with the commands to run it again under today's names, and the command that reads its published rows under the names they carry. Those arms load the plugin as it is now, so `delegation` is `off` in them, as it ships, where the rounds ran it at `strict`.
+
+### `quick-tasks`: 50 runs on 2026-12-01, $10.00, session on `claude-opus-5-5`
+
+On quick tasks, the stock arm beat the plugin's strict arm: both solved 10 of 10, and stock cost 34.1% less per solved task. That is why `delegation` is off by default.
+
+The question: does handing quick work to agents pay, when the session could do it in a few calls? Five tasks (`bugfix-median`, `bugfix-pagination`, `impl-merge-customers`, `research-latency`, `fanout-three-lookups`), 2 runs each, so 10 runs an arm, on an Opus session. Every arm but `defaults` got the brief as it is, with no instruction to delegate.
+
+- `plugin-plain`: the plugin under `delegation: strict`, the default then. Today's name for it is `plugin-strict-plain`. This is the control.
+- `plugin-reworded-plain`: the same, with the spawn advice in the delegation note reworded to hand over reading, long checks and independent parts, and to do a quick change in the session.
+- `defaults-plain`: stock Claude Code, told nothing about delegating.
+- `defaults-plain-low`: stock at low effort. For information only; no rule reads it.
+- `defaults`: stock, told to delegate.
+
+The rule: change to a candidate if its solved count is at least the control's and its cost is shown lower; keep the control if no candidate is shown to cost less.
+
+```
+arm                          runs solved stopped      cost per solved median wall
+defaults                       10     10       0   $3.1144    $0.3114         31s
+defaults-plain                 10     10       0   $1.4687    $0.1469         14s
+defaults-plain-low             10     10       0   $1.2787    $0.1279         14s
+plugin-plain                   10     10       0   $2.2299    $0.2230         44s
+plugin-reworded-plain          10     10       0   $1.9033    $0.1903         20s
+
+defaults against plugin-plain
+  pass rate: no difference shown - solved 10 of 10 against 10 of 10, one-sided Fisher p 1.000 for higher, 1.000 for lower; by task, higher 0, lower 0, same 5
+  cost: higher shown - per solved task +39.7%, per run +51.6% (median), one-sided Mann-Whitney on per-run cost p 0.993 for lower, 0.009 for higher
+
+defaults-plain against plugin-plain
+  pass rate: no difference shown - solved 10 of 10 against 10 of 10, one-sided Fisher p 1.000 for higher, 1.000 for lower; by task, higher 0, lower 0, same 5
+  cost: lower shown - per solved task -34.1%, per run -26.5% (median), one-sided Mann-Whitney on per-run cost p 0.000 for lower, 1.000 for higher
+
+defaults-plain-low against plugin-plain
+  pass rate: no difference shown - solved 10 of 10 against 10 of 10, one-sided Fisher p 1.000 for higher, 1.000 for lower; by task, higher 0, lower 0, same 5
+  cost: lower shown - per solved task -42.7%, per run -29.1% (median), one-sided Mann-Whitney on per-run cost p 0.000 for lower, 1.000 for higher
+
+plugin-reworded-plain against plugin-plain
+  pass rate: no difference shown - solved 10 of 10 against 10 of 10, one-sided Fisher p 1.000 for higher, 1.000 for lower; by task, higher 0, lower 0, same 5
+  cost: no difference shown - per solved task -14.6%, per run -5.2% (median), one-sided Mann-Whitney on per-run cost p 0.137 for lower, 0.879 for higher
+```
+
+The outcome: `defaults-plain` solved 10 of 10 like the control and its cost was shown lower (per solved task -34.1%, per run -26.5% at the median). The reworded note was not shown to cost less (-14.6%, p 0.137). The change: `delegation` defaults to `off`, so the session does a quick task itself unless it chooses to hand it out or you ask. `defaults`, stock told to delegate, cost more than the control (+39.7% per solved task). That is a line of this round and no judged verdict, and this page makes no saving claim from it.
+
+What it cannot show: quality, since every arm solved every run; a Fable session; a long session whose context fills; or any split by kind of task.
+
+To run it again:
+
+```bash
+python3 bench/run.py --extra-configs bench/rounds.json --configs plugin-strict-plain plugin-reworded-plain defaults-plain defaults-plain-low defaults \
+    --tasks bugfix-median bugfix-pagination impl-merge-customers research-latency fanout-three-lookups \
+    --runs 2 --seed 4 --batch r4 --model claude-opus-5-5 --budget 1.5 --timeout 900 --max-total 30 \
+    --out ~/.config/model-router-bench/results/rounds/r4.jsonl
+python3 bench/round.py ~/.config/model-router-bench/results/rounds/r4.jsonl --control plugin-strict-plain
+python3 bench/round.py bench/results/rounds/r4.jsonl --control plugin-plain
+```
+
+Add `plugin-plain` to `--configs` to see the plugin as it ships, with `delegation` off, beside the others.
+
+### `review-level`: 24 runs on 2026-12-01, $10.47, session on `claude-opus-5-5`
+
+The question: does the `complex` level need Opus, and does handing a review to an agent help at all? One task, `review-seeded-diff`, a diff with 10 seeded defects. A run passes when it finds all 10 with at most 2 stray findings. 6 runs an arm, on an Opus session.
+
+- `plugin`, the control: the plugin with the `complex` level on Sonnet at `high`, as 0.2.3 shipped it. Today's name for it is `plugin-complex-sonnet-high`.
+- `plugin-complex-opus-high`: the plugin with the `complex` level on Opus at `high`, which ships now. Today it is the `plugin` arm.
+- `defaults`: stock, told to delegate.
+- `defaults-plain`: stock, with the brief as it is, so the session does the review itself.
+
+The rule: change to the Opus level, or to the main session, if that arm's pass rate is shown higher than the control's.
+
+```
+arm                          runs solved stopped      cost per solved median wall
+defaults                        6      2       0   $2.7147    $1.3574         73s
+defaults-plain                  6      4       0   $2.1544    $0.5386         43s
+plugin                          6      0       0   $1.6875        n/a         58s
+plugin-complex-opus-high        6      4       0   $3.9096    $0.9774        102s
+
+defaults against plugin
+  pass rate: no difference shown - solved 2 of 6 against 0 of 6, one-sided Fisher p 0.227 for higher, 1.000 for lower; by task, higher 1, lower 0, same 0
+  cost: no difference shown - per solved task is n/a, an arm solved nothing
+
+defaults-plain against plugin
+  pass rate: gain shown - solved 4 of 6 against 0 of 6, one-sided Fisher p 0.030 for higher, 1.000 for lower; by task, higher 1, lower 0, same 0
+  cost: no difference shown - per solved task is n/a, an arm solved nothing
+
+plugin-complex-opus-high against plugin
+  pass rate: gain shown - solved 4 of 6 against 0 of 6, one-sided Fisher p 0.030 for higher, 1.000 for lower; by task, higher 1, lower 0, same 0
+  cost: no difference shown - per solved task is n/a, an arm solved nothing
+```
+
+The outcome: both candidates were shown higher, 4 of 6 against 0 of 6 (p 0.030 each). `defaults`, told to delegate, solved 2 of 6, which was not shown higher (p 0.227). The control found 9 of the 10 defects in 5 runs and 8 in one, and missed the lock order deadlock in `refunds._cancel` in all 6 runs. The Opus level missed it in 2 of 6 runs, `defaults-plain` in 2 of 6 and `defaults` in 3 of 6. No cost verdict is possible, since the control solved none. The Opus level spent $3.91 over its 6 runs and the control $1.69.
+
+The changes: the `complex` level, `architect` and `reviewer` run on Opus at `high`. With `delegation` off by default, the session does such a review itself unless asked to hand it out.
+
+What it cannot show: review quality in general, since this is one task graded on recall with a limit on false alarms; the agent definitions as such, since the round measures the level; or a difference between the Opus level and the session reviewing alone, which both solved 4 of 6.
+
+To run it again:
+
+```bash
+python3 bench/run.py --extra-configs bench/rounds.json --configs plugin-complex-sonnet-high plugin defaults defaults-plain \
+    --tasks review-seeded-diff --runs 6 --seed 2 --batch r2 --model claude-opus-5-5 --budget 4 --timeout 1800 --max-total 80 \
+    --out ~/.config/model-router-bench/results/rounds/r2.jsonl
+python3 bench/round.py ~/.config/model-router-bench/results/rounds/r2.jsonl --control plugin-complex-sonnet-high
+python3 bench/round.py bench/results/rounds/r2.jsonl --control plugin
+```
+
+### `review-session-effort`: 30 runs on 2026-12-01, $12.36, sessions on `claude-opus-5-5` and `claude-sonnet-5-5`
+
+The question: at what effort should a Sonnet session be recommended, and does an Opus session at `medium` do better? The same task, 6 runs an arm, five session settings, each the plugin as it was at that commit:
+
+- `s-opus-medium`: Opus at `medium`.
+- `s-sonnet-medium`, `s-sonnet-high`, `s-sonnet-xhigh`, `s-sonnet-max`: Sonnet at that effort.
+
+In every arm the session handed the review to Sonnet agents, so the round measures the coordinating session's effort with the reviewing agent the same.
+
+The rules: change the Sonnet recommendation to `high` if `s-sonnet-xhigh`'s pass rate is not shown higher than `s-sonnet-high`'s and its cost is shown at least 15% higher. Drop Sonnet from the recommended setups if `s-opus-medium` is shown higher, or equal at a shown lower cost.
+
+`round.py` printed the comparisons once with `s-sonnet-high` as the control and once with `s-sonnet-xhigh`. Both prints have the same table:
+
+```
+arm                          runs solved stopped      cost per solved median wall
+s-opus-medium                   6      1       0   $1.7589    $1.7589         65s
+s-sonnet-high                   6      2       0   $1.3206    $0.6603         65s
+s-sonnet-max                    6      1       0   $5.9653    $5.9653        425s
+s-sonnet-medium                 6      2       0   $1.4407    $0.7203         57s
+s-sonnet-xhigh                  6      1       0   $1.8729    $1.8729         85s
+
+s-opus-medium against s-sonnet-high
+  pass rate: no difference shown - solved 1 of 6 against 2 of 6, one-sided Fisher p 0.909 for higher, 0.500 for lower; by task, higher 0, lower 1, same 0
+  cost: higher shown - per solved task +166.4%, per run +31.3% (median), one-sided Mann-Whitney on per-run cost p 0.998 for lower, 0.003 for higher
+
+s-sonnet-max against s-sonnet-high
+  pass rate: no difference shown - solved 1 of 6 against 2 of 6, one-sided Fisher p 0.909 for higher, 0.500 for lower; by task, higher 0, lower 1, same 0
+  cost: higher shown - per solved task +803.4%, per run +372.1% (median), one-sided Mann-Whitney on per-run cost p 0.998 for lower, 0.003 for higher
+
+s-sonnet-medium against s-sonnet-high
+  pass rate: no difference shown - solved 2 of 6 against 2 of 6, one-sided Fisher p 0.727 for higher, 0.727 for lower; by task, higher 0, lower 0, same 1
+  cost: no difference shown - per solved task +9.1%, per run +1.1% (median), one-sided Mann-Whitney on per-run cost p 0.595 for lower, 0.468 for higher
+
+s-sonnet-xhigh against s-sonnet-high
+  pass rate: no difference shown - solved 1 of 6 against 2 of 6, one-sided Fisher p 0.909 for higher, 0.500 for lower; by task, higher 0, lower 1, same 0
+  cost: higher shown - per solved task +183.7%, per run +42.7% (median), one-sided Mann-Whitney on per-run cost p 0.998 for lower, 0.003 for higher
+```
+
+With `s-sonnet-xhigh` as the control:
+
+```
+s-opus-medium against s-sonnet-xhigh
+  pass rate: no difference shown - solved 1 of 6 against 1 of 6, one-sided Fisher p 0.773 for higher, 0.773 for lower; by task, higher 0, lower 0, same 1
+  cost: no difference shown - per solved task -6.1%, per run -8.0% (median), one-sided Mann-Whitney on per-run cost p 0.532 for lower, 0.532 for higher
+
+s-sonnet-high against s-sonnet-xhigh
+  pass rate: no difference shown - solved 2 of 6 against 1 of 6, one-sided Fisher p 0.500 for higher, 0.909 for lower; by task, higher 1, lower 0, same 0
+  cost: lower shown - per solved task -64.7%, per run -29.9% (median), one-sided Mann-Whitney on per-run cost p 0.003 for lower, 0.998 for higher
+
+s-sonnet-max against s-sonnet-xhigh
+  pass rate: no difference shown - solved 1 of 6 against 1 of 6, one-sided Fisher p 0.773 for higher, 0.773 for lower; by task, higher 0, lower 0, same 1
+  cost: higher shown - per solved task +218.5%, per run +230.9% (median), one-sided Mann-Whitney on per-run cost p 0.998 for lower, 0.003 for higher
+
+s-sonnet-medium against s-sonnet-xhigh
+  pass rate: no difference shown - solved 2 of 6 against 1 of 6, one-sided Fisher p 0.500 for higher, 0.909 for lower; by task, higher 1, lower 0, same 0
+  cost: lower shown - per solved task -61.5%, per run -29.1% (median), one-sided Mann-Whitney on per-run cost p 0.015 for lower, 0.990 for higher
+```
+
+The outcome: `s-sonnet-xhigh` solved 1 of 6 against `s-sonnet-high`'s 2 of 6, which is not shown higher (p 0.909), and its cost per solved task was shown 183.7% higher (42.7% per run at the median). The first rule is met. `s-opus-medium` solved 1 of 6, no more than any Sonnet arm, and its cost was shown higher than `s-sonnet-high`'s (+166.4%) and not shown lower than `s-sonnet-xhigh`'s (-6.1%). The second rule is not met. No arm's pass rate was shown different from another's: every arm solved 1 or 2 of 6. The round does not tell `s-sonnet-medium` from `s-sonnet-high` (2 of 6 each, cost per solved task +9.1%, no difference shown). `s-sonnet-max` cost most, with a median wall time of 425 seconds.
+
+The change: the recommended effort for a Sonnet session is `high`, where it was `xhigh`.
+
+What it cannot show: a gap smaller than about 4 runs of 6, or anything about a session that does the review itself, since here every session handed it to Sonnet agents.
+
+To run it again:
+
+```bash
+python3 bench/run.py --extra-configs bench/rounds.json --configs s-opus-medium s-sonnet-medium s-sonnet-high s-sonnet-xhigh s-sonnet-max \
+    --tasks review-seeded-diff --runs 6 --seed 3 --batch r3 --budget 4 --timeout 1800 --max-total 80 \
+    --out ~/.config/model-router-bench/results/rounds/r3.jsonl
+python3 bench/round.py ~/.config/model-router-bench/results/rounds/r3.jsonl --control s-sonnet-high
+python3 bench/round.py ~/.config/model-router-bench/results/rounds/r3.jsonl --control s-sonnet-xhigh
+python3 bench/round.py bench/results/rounds/r3.jsonl --control s-sonnet-high
+python3 bench/round.py bench/results/rounds/r3.jsonl --control s-sonnet-xhigh
+```
+
+The `s-*` arms load the plugin as it ships. The round ran a plugin with the `complex` level and the reviewer on Sonnet and `delegation` at `strict`. Today those arms put the review on Opus, so they no longer measure the session's effort over a Sonnet reviewer. To repeat the round as it ran, check out `fc7e46e3` and run the same commands there.

@@ -1,6 +1,6 @@
 # Model Router
 
-A plugin for Claude Code that makes the main session hand work to agents and keeps each agent's model and effort within the limits you set.
+A plugin for Claude Code that sets the model and effort of each agent the main session starts, and keeps them within the limits you set.
 
 <p align="center">
   <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.2.4"></a>
@@ -11,7 +11,9 @@ A plugin for Claude Code that makes the main session hand work to agents and kee
   <a href="https://discord.gg/6rmDEdFKr"><img src="docs/assets/badge-discord.svg" height="28" alt="Discord: join the chat"></a>
 </p>
 
-Model Router tells the main session that it coordinates and that agents do the work, and where its mod runs it reminds Claude to hand work over once the session has done a lot of it itself, then refuses the next work call until an agent starts, an Agent call fails or 5 rounds of refusals pass. Claude names a `model` and `effort` on each Agent call, from a short table Model Router adds at session start: Haiku at `medium` for finding and reading, Haiku at `high` for writing and fixing to a brief that settles the approach, and Sonnet at `high` for work with an open approach or no check to run, such as a design, a review or a rewrite. The note also says an agent's report is a claim: work no check ran on gets a review by a second agent before it counts. Model Router holds those choices to your limits, fills in what a call leaves out, routes around a model that fails, and runs a call marked "Redo:" one step higher.
+Claude names a `model` and `effort` on each Agent call, from a short table Model Router adds at session start: Haiku at `medium` for finding and reading, Haiku at `high` for writing and fixing to a brief that settles the approach, and Opus at `high` for work with an open approach or no check to run, such as a design, a review or a rewrite. The session hands work to an agent when it chooses to or you ask, and Model Router routes that agent. It holds the model and effort to your limits, fills in what a call leaves out, routes around a model that fails, and runs a call marked "Redo:" one step higher.
+
+With `delegation` at `on` or `strict`, the note also tells the session that it coordinates and that agents do the work, and says an agent's report is a claim: work no check ran on gets a review by a second agent before it counts. Where its mod runs, `on` reminds Claude to hand work over once the session has done a lot of it itself, and `strict` then refuses the next work call until an agent starts, an Agent call fails or 5 rounds of refusals pass.
 
 Model Router is an independent project, not made or endorsed by Anthropic.
 
@@ -45,7 +47,7 @@ When an agent's shell command changed a project file, the plugin tells the main 
 
 Where its mod runs and a person is at the prompt, a line under the prompt shows the state, such as `auto · mod · cap opus · 14 calls · 5 changed · 2 redos`: the routing mode, the path that routed the latest call, the cap, the floor (`floor sonnet`, when set), and this session's subagent calls, changes and redos.
 
-When such a session starts below the setups Model Router recommends for the main session (Opus or Fable at `medium` effort or higher, Sonnet at `xhigh` or higher), it asks once, before your first prompt, which model and then which effort to run on, or to stay. A pick runs Claude Code's `/model` and `/effort`, which Claude Code keeps as your default for new sessions (`max` lasts this session only). It never asks once the conversation has a prompt in it.
+When such a session starts below the setups Model Router recommends for the main session (Opus or Fable at `medium` effort or higher, Sonnet at `high` or higher), it asks once, before your first prompt, which model and then which effort to run on, or to stay. A pick runs Claude Code's `/model` and `/effort`, which Claude Code keeps as your default for new sessions (`max` lasts this session only). It never asks once the conversation has a prompt in it.
 
 ## Options
 
@@ -56,7 +58,7 @@ In `/config`:
 - `min_tier`: `none` (default), `sonnet`, `opus` or `fable`, the weakest model a subagent may run on. A weaker one is raised to it, at the same level and effort. A `max_tier` weaker than `min_tier` wins.
 - `verify_gate`: `true` (default) or `false`, the check before a turn ends.
 - `session_check`: `ask` (default) or `off`, the question at session start.
-- `delegation`: `strict` (default), `on` or `off`, how hard the plugin pushes the main session to hand work to agents ([delegation](docs/GUIDE.md#delegation)).
+- `delegation`: `off` (default), `on` or `strict`, how hard the plugin pushes the main session to hand work to agents ([delegation](docs/GUIDE.md#delegation)).
 
 Per-agent rules go in `~/.claude/model-router.json`, or in a project's `.claude/model-router.json`, which can only raise ([rules files](docs/GUIDE.md#rules-files)).
 
@@ -67,7 +69,7 @@ Per-agent rules go in `~/.claude/model-router.json`, or in a project's `.claude/
 - `/model-router:models [reset]`: which models are in use, capped, below your floor, blocked or routed around. `reset` clears what it learned about them.
 - `/model-router:usage [days]`: calls per agent with levels and models, redos, tokens per model and Claude Code's cost estimate per subagent (default 7 days).
 
-Its five agents are `model-router:scout` and `verifier` on Haiku at `medium`, `implementer` on Haiku at `high`, and `architect` and `reviewer` on Sonnet at `high`.
+Its five agents are `model-router:scout` and `verifier` on Haiku at `medium`, `implementer` on Haiku at `high`, and `architect` and `reviewer` on Opus at `high`.
 
 ## What it stores
 
@@ -94,7 +96,7 @@ A judged round on 2026-11-25 ran 16 fixed tasks headless from `bench/`, 5 times 
 
 Against the defaults that is a win by the benchmark's rule, fixed before the runs: cheaper per solved task beyond noise, at an equal pass rate. It is a cost result. These tasks can't tell a cheap model from a strong one, so it says nothing about quality. Model Router was slower: on Opus a run took 129 s of wall time on average, against 81 s for the defaults.
 
-Against all-Haiku the plugin costs more beyond noise: $0.020 to $0.079 more per solved task (95% interval), and more per run on 15 of the 16 tasks. Its pass-rate interval, 8 points behind to 12 ahead, is too wide for the rule to call that a loss, so the rule's label for this comparison is "no difference shown". As measured, all-Haiku cost less per solved task and solved two fewer runs. What the plugin's Sonnet level and its redo step add over all-Haiku is still unmeasured.
+Against all-Haiku the plugin costs more beyond noise: $0.020 to $0.079 more per solved task (95% interval), and more per run on 15 of the 16 tasks. Its pass-rate interval, 8 points behind to 12 ahead, is too wide for the rule to call that a loss, so the rule's label for this comparison is "no difference shown". As measured, all-Haiku cost less per solved task and solved two fewer runs. What the plugin's complex level and its redo step add over all-Haiku is still unmeasured.
 
 A smaller batch on a Fable session (4 tasks, 20 runs per setup) shows no difference against either baseline. In its defaults setup the `Explore` agent ran on Opus, not the session model, for 13% of that setup's cost. Its figures are reported as measured, with no claim: Model Router solved 19 of 20 at $0.319 per solved task, the defaults 18 of 20 at $0.857, and all-Haiku 20 of 20 at $0.292.
 

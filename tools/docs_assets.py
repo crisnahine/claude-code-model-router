@@ -170,8 +170,8 @@ def badge_assets(version: str, floor: str) -> dict:
 LADDER = [  # level, model, effort, needs, subtask
     ("lookup", "Haiku", "medium", 1, "Finding, reading and listing"),
     ("standard", "Haiku", "high", 1, "Work to a brief that settles the approach"),
-    ("complex", "Sonnet", "high", 2, "An open approach or no check to run"),
-    ("hardest", "Opus", "high", 3, "Reached by a redo, a rule or a call naming it"),
+    ("complex", "Opus", "high", 3, "An open approach or no check to run"),
+    ("hardest", "Opus", "high", 3, "A rule, or Opus named above high"),
     ("frontier", "Fable", "high", 4, "Reached by a redo, a rule or a call naming it"),
 ]
 
@@ -185,7 +185,7 @@ def check_ladder_against_registry(config: dict):
 
 
 def diagram_ladder() -> str:
-    w, h = 920, 492
+    w, h = 920, 512
     out = [frame(w, h), text(32, 42, "The ladder", "ink b", 17),
            text(32, 66, "Each level runs on the cheapest usable model strong enough for it.", "mut", 13.5)]
     for x, label in ((180, "Level"), (300, "Model"), (392, "Effort"), (482, "Model strength"), (590, "Typical subtask")):
@@ -193,7 +193,7 @@ def diagram_ladder() -> str:
     out.append('<path d="M24 114H896" class="ln" stroke-width="1"/>')
     row = 56
     ys = {lv: 142 + (4 - i) * row for i, (lv, *_r) in enumerate(LADDER)}
-    out.append(f'<rect x="24" y="{ys["complex"] - 22}" width="872" height="44" rx="10" class="rtsoft"/>')
+    out.append(f'<rect x="24" y="{ys["standard"] - 22}" width="872" height="44" rx="10" class="rtsoft"/>')
     out.append(f'<path d="M96 122V{ys["lookup"] + 24}M152 122V{ys["lookup"] + 24}" class="lnm" stroke-width="5" '
                f'stroke-linecap="round" opacity="0.4"/>')
     for i, (lv, model, effort, needs, sub) in enumerate(LADDER, 1):
@@ -208,22 +208,24 @@ def diagram_ladder() -> str:
         room("ladder.svg: subtask", 590 + width_of(sub, 12.5), 900)
         room("ladder.svg: level", 180 + width_of(lv, 15, bold=True), 290 - 5 - 6)
         room("ladder.svg: model", 300 + width_of(model, 15), 392 - 8)
-    # a call redone from lookup, more effort on Haiku first, now on complex
-    cy = ys["complex"]
+    # a call redone from lookup, more effort on Haiku first, which is the standard row
+    cy = ys["standard"]
     out.append(f'<circle cx="124" cy="{cy}" r="13" class="halo" fill="none" stroke-width="5"/>'
                f'<circle cx="124" cy="{cy}" r="11" class="rt"/>'
                + pill(30, cy - 12, "redo", cls="rt", tcls="tag", size=12))
     out.append(f'<path class="rts" d="M124 {ys["lookup"] - 4}V{cy + 18}" stroke-width="2.5" '
                f'stroke-dasharray="4 4" fill="none" stroke-linecap="round"/>')
     out.append(text(32, 432, "A model named on a call stands for its lowest level, or the one its named effort "
-                    "reaches. A redo adds effort first.", "mut", 13))
-    out.append(text(32, 452, "When the cap, the floor, availableModels, deniedModels or failures rule a model out, the "
+                    "reaches.", "mut", 13))
+    out.append(text(32, 452, "A redo adds effort first, then the next model: Sonnet after Haiku, which no level picks.",
+                    "mut", 13))
+    out.append(text(32, 472, "When the cap, the floor, availableModels, deniedModels or failures rule a model out, the "
                     "pick moves to the nearest usable", "mut", 13))
-    out.append(text(32, 472, "model above it, or to the strongest one left. A pick weaker than its level needs gets "
+    out.append(text(32, 492, "model above it, or to the strongest one left. A pick weaker than its level needs gets "
                     "one more effort step, up to xhigh.", "mut", 13))
     title = "The ladder: five levels to a model and an effort"
-    label = ("Lookup runs on Haiku at medium effort, standard on Haiku at high, complex on Sonnet at high, hardest "
-             "on Opus at high, and frontier on Fable at high. A model named on a call stands for its lowest level, "
+    label = ("Lookup runs on Haiku at medium effort, standard on Haiku at high, complex and hardest on Opus at high, "
+             "and frontier on Fable at high. A model named on a call stands for its lowest level, "
              "or the one its named effort reaches. "
              "A call Claude marks as a redo runs one effort step higher on its model while it ran below high, and "
              "after that on the next stronger model: Haiku, Sonnet, Opus, then Fable. When the cap, the floor, the availableModels or "
@@ -241,7 +243,7 @@ def diagram_redo() -> str:
         ("1. Agent call", ["Runs at its level:"], "lookup, Haiku, medium", 1),
         ("2. Claude marks it", ["The result fell short:", 'its description gets "Redo:"'], None, -1),
         ("3. Effort first", ["Below high, the same", "model, one step up:"], "Haiku, high", 2),
-        ("4. Then the model", ["From high, the next model,", "one effort level lower:"], "complex, Sonnet, medium", 3),
+        ("4. Then the model", ["From high, the next model,", "one effort level lower:"], "standard, Sonnet, medium", 3),
     ]
     cw, gap, top = 196, 28, 92
     for k, (head, body, code, accent) in enumerate(steps):
@@ -274,7 +276,7 @@ def diagram_redo() -> str:
     label = ("A call runs at its level, for example lookup on Haiku at medium effort. When its result falls short, "
              "Claude marks a redo by starting the call's description with Redo. Below high effort, the redo runs the "
              "same model one effort step up, Haiku at high. From high, the next redo runs the next stronger model one "
-             "effort level below the run it redoes, never below medium, complex on Sonnet at medium.")
+             "effort level below the run it redoes, never below medium, standard on Sonnet at medium.")
     return svg(w, h, title, label, "".join(out))
 
 
