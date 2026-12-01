@@ -6,53 +6,54 @@
 
 Times and sizes come from `python3 bench/overhead.py` (`--json` for JSON), which makes no paid call and works in throwaway folders.
 
-Measured on 2026-11-29 with Model Router 0.2.3, on an Apple M3 Pro (11 cores), macOS 27.2.1, Node 22.22.3 and Claude Code 2.1.332, with other work running (load average 2 to 3), once with Apple's Python 3.9.6 as `python3` and once with Homebrew's Python 3.13.14. Version 0.2.4 at `60b3c2ab`, run in turn with 0.2.3 on 2026-11-30 on a busy machine (load 7 to 13), shows no difference beyond that machine's noise: its medians are 0.72 to 1.02 times those of 0.2.3, lowest on the Stop hook, and the bare launcher, which runs no plugin code, differs by 0.75 to 1.09 between the same runs. The token and dollar figures under Context were measured with Model Router 0.2.2. The Stop check's in-process time was measured on 2026-11-30 at `a0f4fb38`, with Python 3.9.6.
+Measured on 2026-12-01 with Model Router 0.2.4 at `4e73f385`, on an Apple M3 Pro (11 cores), macOS 27.2.1, Node 22.22.3 and Claude Code 2.1.333, with `delegation` at its default, `off`, and other work light (load average 1.2 to 3.1, read between passes of the first two runs). Each figure in the tables is the mean of the medians of 3 runs of the script, made in turn with Apple's Python 3.9.6 as `python3` and again with Homebrew's Python 3.13.14. Over the 3 runs a row's median moved by at most 1.10 times, and the bare launcher's by at most 1.13 times. Version 0.2.3, run twice in turn with 0.2.4 the same day, at `off` and at `strict` (0.2.3's default), shows no difference beyond that noise: on 3.9.6 the medians of 0.2.4 are 0.99 to 1.03 times those of 0.2.3 (2 runs each; single runs 0.94 to 1.04) and on 3.13 1.00 to 1.01. The token and dollar figures under Context were measured with Model Router 0.2.2 and `delegation` at `strict`, its default then. The Stop check's and the scan's in-process times were measured the same day at the same commit, with 3.9.6 and 3.13.
 
 ## Hook time
 
-Warm p50 milliseconds per call over 30 runs, each through `sh scripts/model-router.sh`:
+Warm p50 milliseconds per call (30 calls a run, mean of 3 runs), each through `sh scripts/model-router.sh`:
 
 | Command | 3.9.6 | 3.13 |
 | :- | -: | -: |
-| Each of the ten settings hooks in `hooks.json` | 69 to 74 | 54 to 58 |
-| `mod-start`, at the mod's `session.start` and the first main-loop turn after `/clear`, `/resume` or `/branch` | 72 | 56 |
-| `mod-spawn`, at `agent.spawn` | 72 | 56 |
-| `mod-usage`, at each subagent turn's `turn.complete` | 71 | 57 |
+| Each of the ten settings hooks in `hooks.json` | 69 to 72 | 53 to 56 |
+| `mod-start`, at the mod's `session.start` and the first main-loop turn after `/clear`, `/resume` or `/branch` | 69 | 54 |
+| `mod-spawn`, at `agent.spawn` | 71 | 55 |
+| `mod-usage`, at each subagent turn's `turn.complete` | 69 | 54 |
+| `mod-delegate`, at a delegation reminder or refusal (only with `delegation` at `on` or `strict`; timed at `strict`, 2 runs) | 70 to 71 | 54 |
 
-p95 ran 73 to 104 ms on 3.9.6 and 57 to 75 ms on 3.13. The launcher's loop with no router code after it (`sh` and one `python3 -c pass`) takes 21.5 and 21.7 ms. Apple's 3.9.6 writes no bytecode under the launcher's `-I` and ships none for its standard library, so the launcher gives it a private cache in `~/.cache/model-router/pycache`. Once a day a session start drops the bytecode kept for a plugin folder that is gone, so the cache holds one tree for each copy of the plugin still on disk. Without the cache, a hook took about twice as long in a side-by-side run (189 to 222 ms against 97 to 100 ms).
+In single runs, p95 ran 68 to 79 ms on 3.9.6 and 53 to 86 ms on 3.13. The launcher's loop with no router code after it (`sh` and one `python3 -c pass`) takes 20.1 and 20.9 ms. With `delegation` at `strict`, the ten hooks, `mod-start`, `mod-spawn` and `mod-usage` take the same time as at `off` (0.97 to 1.02 times on 3.9.6, 1.00 on 3.13; 2 runs): `strict` adds the delegation text to the session note and the `delegate` fields to the mod's start answer, which adds less than the run-to-run noise. Apple's 3.9.6 writes no bytecode under the launcher's `-I` and ships none for its standard library, so the launcher gives it a private cache in `~/.cache/model-router/pycache`. Once a day a session start drops the bytecode kept for a plugin folder that is gone, so the cache holds one tree for each copy of the plugin still on disk. Without the cache, a hook took about 2.6 times as long in a side-by-side run (162 to 168 ms against 62 to 65 ms, calling `python3 -I model-router.py` directly).
 
-The routing decision itself (`config.load`, `spawn.facts`, `router.decide`) takes about 1.1 ms in process on 3.9.6 and 1.0 ms on 3.13, and the mod's `agent.spawn` handler about 0.05 ms in Node. So nearly all of each figure is starting Python and loading the plugin. After an agent ran a shell command, `agent-stopped` also scans the project's files for ones the shell changed (`gates._changed_on_disk`), and where the report goes back through `SubagentHandback`, `handing-back` makes that scan in its place. An agent is scanned once: a later hook for it scans again only after another shell command, or while one runs in the background. The scan took 31 ms on this repository's 1,587 files with its 10 `.gitignore` rules (macOS, Python 3.9). It tests each folder, and each file that changed, against every rule, and it stops after 20,000 files and folders or 3 seconds. The Stop check (`gates.unverified_edit`) reads the last 1 MiB of the transcript, and with that full of Bash and PowerShell calls of 100 to 600 characters, about 2,700 of them, it takes about 52 ms in process on Python 3.9.6, once per turn and only while an edit has no check after it. Not timed: the mod's settings reads, which wait at most 2 s (`SETTINGS_MS` in `hooks/router.ts`).
+The routing decision itself (`config.load`, `spawn.facts`, `router.decide`) takes about 1.1 ms in process on 3.9.6 and 1.0 ms on 3.13, and the mod's `agent.spawn` handler about 0.05 ms in Node. So nearly all of each figure is starting Python and loading the plugin. After an agent ran a shell command, `agent-stopped` also scans the project's files for ones the shell changed (`gates._changed_on_disk`), and where the report goes back through `SubagentHandback`, `handing-back` makes that scan in its place. An agent is scanned once: a later hook for it scans again only after another shell command, or while one runs in the background. The scan took 30 ms on this repository's 1,702 tracked files with its 10 `.gitignore` rules (macOS, Python 3.9; 24 ms on 3.13). It tests each folder, and each file that changed, against every rule, and it stops after 20,000 files and folders or 3 seconds. The Stop check (`gates.unverified_edit`) reads the last 1 MiB of the transcript. It runs once per turn and only while an edit has no check after it, and it asks once for each batch of edits. Its in-process time depends on how many calls in that 1 MiB came after the edit and how many paths each holds. On Python 3.9.6, with 3.13 after the slash: about 47 ms / 39 ms for 2,655 Bash and PowerShell calls of 100 to 600 characters (`cd` chains, git, heredoc writes, background jobs), 2,011 of them after the edit and none a check; about 11 ms (3.9.6 only) when every call is older than the edit; and about 254 ms / 177 ms for 2,804 calls of 100 to 250 characters with several paths each, every one after the edit and none a check. The last is a stress case, not a usual turn: it needs about 2,800 shell calls after one edit with no test among them, and each path in a command adds work. Not timed: the mod's settings reads, which wait at most 2 s (`SETTINGS_MS` in `hooks/router.ts`).
 
-No hook runs async, and the mod waits for each answer it routes by. In a session with a person at the prompt, the mod also runs `mod-status` (the status line) after each spawn and each main-loop turn, `ps` and `mod-check` once at the start, and `mod-end` at the end, and `/model-router` waits on one `mod-status`. Each starts a process like the commands above, and they weren't timed. A delegation reminder, a refusal or the end of the refusals runs `mod-delegate` the same way, and it wasn't timed either. The status refresh and the session check run after the hook that asks for them has returned, so no spawn or turn waits on them, and a spawn during a refresh adds one more refresh, not one each. An agent whose report goes back through `SubagentHandback` adds one `handing-back` to its call. Summed at p50:
+No hook runs async, and the mod waits for each answer it routes by. In a session with a person at the prompt, the mod also runs `mod-status` (the status line) after each spawn and each main-loop turn, `ps` and `mod-check` once at the start, and `mod-end` at the end, and `/model-router` waits on one `mod-status`. Each starts a process like the commands above, and they weren't timed. With `delegation` at `on` or `strict`, a reminder, a refusal or the end of the refusals runs `mod-delegate` the same way, and no tool call waits on it. At the default, `off`, none of that runs: the session gets the routing table only. The status refresh and the session check run after the hook that asks for them has returned, so no spawn or turn waits on them, and a spawn during a refresh adds one more refresh, not one each. An agent whose report goes back through `SubagentHandback` adds one `handing-back` to its call. Summed at p50:
 
 | What | Commands | 3.9.6 | 3.13 |
 | :- | :- | -: | -: |
-| A prompt | `user-prompt`, `stop` | 142 | 114 |
-| An `Agent` call through the mod, one subagent turn | `pre-agent`, `mod-spawn`, `post-agent`, `agent-stopped`, `mod-usage` | 361 | 280 |
-| An `Agent` call with no mod | `pre-agent`, `post-agent`, `agent-stopped` | 218 | 167 |
-| An edit | `post-edit` | 70 | 55 |
+| A prompt | `user-prompt`, `stop` | 143 | 110 |
+| An `Agent` call through the mod, one subagent turn | `pre-agent`, `mod-spawn`, `post-agent`, `agent-stopped`, `mod-usage` | 350 | 274 |
+| An `Agent` call with no mod | `pre-agent`, `post-agent`, `agent-stopped` | 209 | 164 |
+| An edit | `post-edit` | 69 | 53 |
 
 ## State on disk
 
-After 1,000 routed calls through the real hook functions, half the sessions on each path (the 3.9.6 run; the 3.13 run is within 26 bytes per file):
+After 1,000 routed calls through the real hook functions, half the sessions on each path (the first 3.9.6 run; the other runs, on either Python, are within 50 bytes per file, and `ledger.jsonl` is identical):
 
 | File | Bytes | Bounded by |
 | :- | -: | :- |
-| `ledger.jsonl` | 799,299 | 30 days, trimmed once a day; past 4 MiB, replaced usage rows go, then the older half (about 5,200 calls) |
-| `routes.json`, `done.json`, `launched.json` | 184,889, 96,263, 1,597 | 200 sessions, a day idle, 100 records each |
-| `allowlist.json`, `edits.json`, `sessions.json` | 5,508, 4,763, 2,904 | 200 sessions. In `edits.json` a session keeps at most 100 file-tool writes, 100 noted agents, 20 scanned agents and 6,000 characters of lines not yet given, 2,338,601 bytes with all 200 sessions full |
-| `pending.json` | 802 | 200 sessions, 100 calls each |
+| `ledger.jsonl` | 799,632 | 30 days, trimmed once a day; past 4 MiB, replaced usage rows go, then the older half (about 5,200 calls) |
+| `routes.json`, `done.json`, `launched.json` | 185,188, 96,612, 1,600 | 200 sessions, a day idle, 100 records each |
+| `allowlist.json`, `edits.json`, `sessions.json` | 5,510, 4,757, 2,902 | 200 sessions. In `edits.json` a session keeps at most 100 file-tool writes, 100 noted agents, 20 scanned agents and 6,000 characters of lines not yet given, 2,338,601 bytes with all 200 sessions full |
+| `pending.json` | 800 | 200 sessions, 100 calls each |
 | `state.json` | 383 | one entry per model or failed full ID, in a table per provider |
 
 The script also lowers the caps and runs past them twice. Every file stayed bounded, and `OverheadBench.test_the_overhead_bench_reports_every_hook_and_state_file` holds `ledger.jsonl` and `state.json` to it. A spawn takes one lock per file it writes: 2 through the mod, 3 without it (`SpawnPaths.test_a_spawn_takes_one_lock_per_state_file_it_writes`).
 
 ## Context
 
-Characters of plugin text Claude gets, then tokens as measured once with Claude Code 2.1.332 on a subscription login, in an Opus 5.5 session through `claude -p` with a one-word reply and no CLAUDE.md or memory files, in folders never used before:
+Characters of plugin text Claude gets, then tokens as measured once with Claude Code 2.1.332 on a subscription login, in an Opus 5.5 session through `claude -p` with a one-word reply and no CLAUDE.md or memory files, in folders never used before. The token and dollar figures are for Model Router 0.2.2. Its default then was `delegation` at `strict`, and the figures say where another setting was measured:
 
 - With no plugin, the first request reads 11,837 tokens from the prompt cache and writes 6,226 ($0.052).
-- With Model Router 0.2.2 loaded, the first request after the account's cache for it has gone cold reads 0 and writes 19,731 ($0.158). The next session, in another new folder, reads 14,248 and writes 5,483 ($0.047). So the plugin gives the session its own cached prompt prefix, and its first request after a cold cache costs about $0.10 more on Opus 5.5. Each `delegation` setting has its own prefix, since the note is part of the Agent tool's description.
-- The whole cached prompt of that one-word session is 19,731 tokens with the plugin and 18,063 without, 1,668 more. It is 19,654 with `delegation` at `on` and 19,175 at `off`.
+- With Model Router 0.2.2 loaded at `strict`, the first request after the account's cache for it has gone cold reads 0 and writes 19,731 ($0.158). The next session, in another new folder, reads 14,248 and writes 5,483 ($0.047). So the plugin gives the session its own cached prompt prefix, and at `strict` its first request after a cold cache costs about $0.10 more on Opus 5.5. Each `delegation` setting has its own prefix, since the note is part of the Agent tool's description, so the cold-cache cost at the default, `off`, is not measured here.
+- The whole cached prompt of that one-word session is 19,731 tokens with the plugin at `strict` and 18,063 without, 1,668 more. It was 19,654 with `delegation` at `on` and 19,175 at `off`, both with 0.2.2. The default is `off` now, but its token cost is not measured with this version: the session note and the model tables have changed since 0.2.2 (the note is 687 characters at `off` today, 689 then).
 
 | Text | When | Characters | Test budget |
 | :- | :- | -: | -: |
