@@ -581,7 +581,8 @@ class Analysis(unittest.TestCase):
             pages = []
             # A shell passes a pattern that matched nothing as it is, or with nullglob drops it.
             for argv in ([str(Path(tmp) / "results" / "*.jsonl")], []):
-                with self.subTest(argv=argv), unittest.mock.patch.object(analyze, "PILOT", Path(tmp) / "pilot"):
+                with self.subTest(argv=argv), unittest.mock.patch.object(analyze, "PILOT", Path(tmp) / "pilot"), \
+                        unittest.mock.patch.object(analyze, "ROUNDS", Path(tmp) / "no-rounds.md"):
                     self.assertEqual(analyze.main([*argv, "--out", str(out)]), 0)
                     self.assertEqual(self.check(*argv, "--out", out), (0, ""))
                     pages.append(out.read_text(encoding="utf-8"))
@@ -590,7 +591,7 @@ class Analysis(unittest.TestCase):
         self.assertEqual(pages[0], pages[1])
         self.assertIn("No round has been recorded yet.", page.split("\n\n")[1])
         for text in ("## How to read it", "WIN: the 95% interval", "LOSE: the router's pass rate", "## Configurations",
-                     "- `plugin`: Model Router with its default options", "- `defaults`: No plugin",
+                     "- `plugin`: Model Router as shipped, with its default options, loaded with --plugin-dir", "- `defaults`: No plugin",
                      "python3 bench/run.py --tasks <ids>"):
             self.assertIn(text, page)
         for gone in ("## Results", "## Setup", "## Task set", "runs, $", "schema", "sandbox"):
@@ -623,7 +624,8 @@ class Analysis(unittest.TestCase):
             (pilot / "limited").mkdir()
             (pilot / "limited" / "rows.jsonl").write_text(json.dumps(full_row(config="defaults", batch="ladder-1")) + "\n")
             out = Path(tmp) / "page.md"
-            with unittest.mock.patch.object(analyze, "PILOT", pilot):
+            with unittest.mock.patch.object(analyze, "PILOT", pilot), \
+                    unittest.mock.patch.object(analyze, "ROUNDS", Path(tmp) / "no-rounds.md"):
                 self.assertEqual(analyze.main(["--out", str(out)]), 0)
                 self.assertEqual(self.check("--out", out), (0, ""))
             page = out.read_text(encoding="utf-8")
@@ -641,6 +643,16 @@ class Analysis(unittest.TestCase):
         self.assertIn("### `calibration-1`: 1 runs", section)
         self.assertNotRegex(section, r"WIN|LOSE|no difference shown")
         self.assertNotIn("## Results", page)  # a pilot row is never a judged row
+
+    def test_the_decision_rounds_text_is_added_after_the_exploratory_section_once(self):
+        pilot = [full_row(config="defaults", batch="ladder-1", main_model="claude-opus-5-5")]
+        base = dataclasses.replace(analyze.load([]), pilot=pilot)
+        plain = analyze.build_page(base)
+        page = analyze.build_page(dataclasses.replace(base, rounds="## Decision rounds\n\nno difference shown\n"))
+        self.assertEqual(page, plain.rstrip("\n") + "\n\n## Decision rounds\n\nno difference shown\n")
+        self.assertEqual(page.count("## Decision rounds"), 1)
+        self.assertLess(page.index("## Exploratory rounds"), page.index("## Decision rounds"))
+        self.assertNotIn("## Decision rounds", plain)
 
     def test_main_reads_configurations_and_tasks_once(self):
         with tempfile.TemporaryDirectory() as tmp:

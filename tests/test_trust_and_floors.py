@@ -79,7 +79,7 @@ class ProjectFloorsOnAnUnknownModel(Sandbox):
         self.assertEqual(self.spawn("Plan")["model"], "fable")
         self.override({"agents": {"Plan": {"level": "complex"}}}, user=True)
         self.override({})
-        self.assertEqual(self.spawn("Plan")["model"], "sonnet")  # the user's own floor is trusted
+        self.assertEqual(self.spawn("Plan")["model"], "opus")  # the user's own floor is trusted
 
 
 class ProjectNeedsKeepANamedModelsRung(Sandbox):
@@ -108,9 +108,9 @@ class ANeedsOfZeroIsAValue(Sandbox):
         self.assertEqual(self.needs(), [1, 1, 1, 3, 4])  # complex can't need less than standard
 
     def test_a_project_needs_below_a_users_zero_cannot_lower_the_level(self):
-        self.override({"levels": {"hardest": {"needs": 0}}}, user=True)
-        self.override({"levels": {"hardest": {"needs": 0.5}}})
-        self.assertEqual(self.needs(), [1, 1, 2, 2, 4])
+        self.override({"levels": {"frontier": {"needs": 0}}}, user=True)
+        self.override({"levels": {"frontier": {"needs": 0.5}}})
+        self.assertEqual(self.needs(), [1, 1, 3, 3, 3])
         self.assertEqual([cfg.load().trusted_levels[level].needs for level in LEVELS], self.needs())
 
 
@@ -195,7 +195,7 @@ class ProjectFloorsSayWhyTheyDidNothing(Sandbox):
     def test_a_project_floor_raises_a_call_naming_no_model_so_nothing_is_held(self):
         # Such a call runs at its agent's own level, which the router knows, so a project's floor always applies.
         self.override({"agents": {"Plan": {"level": "complex"}}})
-        self.assertEqual(modpath.spawn(mod_input(self.project, "Plan"))["model"], "sonnet")
+        self.assertEqual(modpath.spawn(mod_input(self.project, "Plan"))["model"], "opus")
         self.assertEqual((self.ledger()[-1]["source"], "held" in self.ledger()[-1]), ("rule", False))
         self.options(max_tier="sonnet")
         self.override({"agents": {"general-purpose": {"level": "hardest"}}})
