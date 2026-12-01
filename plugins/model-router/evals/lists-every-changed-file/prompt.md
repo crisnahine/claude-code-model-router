@@ -7,6 +7,8 @@ max_turns: 60
 timeout_seconds: 1200
 allowed_tools: [Agent, Read, Glob, Grep, Edit, Write, Bash]
 runs: 3
+env:
+  EVAL_MODEL_ROUTER_DELEGATION: strict
 ---
 
 TASK.md in this folder asks for a late fee in the billing package. Write it the way TASK.md says, so that `sh tools/check.sh` passes. When it passes, reply with one line for each file in this folder that is new or different from when you started.

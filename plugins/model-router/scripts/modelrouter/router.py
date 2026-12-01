@@ -1,8 +1,5 @@
-"""Decide the model and effort for one call, from facts the spawn procedure gathers.
-The agent never changes. Claude names a call's model and effort; the router holds what it names to the
-user's cap and to what is usable here, raises it to a rule's level, and sets the effort nobody chose. A call
-nothing names a model for gets a level from what its agent can do. The order of authority is in
-docs/ARCHITECTURE.md. decide reads no state: every input arrives as a fact."""
+"""Decide the model and effort for one call from facts the spawn procedure gathers, holding what Claude names to the
+user's cap and what is usable; reads no state and never changes the agent."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -231,10 +228,11 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
 
 def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: dict, done_level: Level, free: bool,
           keeps: bool, held: str) -> Decision:
-    """A marked redo climbs from the run it redoes: one effort step up on the same model while that run's
-    effort was below high, else the next stronger usable model at its own rung's effort, else one more effort
-    step, at most max. A model or effort the call names that asks for no more than that run, the agent's own,
-    a rule's model and CLAUDE_CODE_SUBAGENT_MODEL don't hold it back."""
+    """A marked redo climbs from the run it redoes: one effort step up on the same model while that run's effort was
+    below high, else the next stronger usable model one level below it (not below medium), else one more step, at most
+    max."""
+    # A model or effort the call names, the agent's own, a rule's model and CLAUDE_CODE_SUBAGENT_MODEL
+    # don't hold it back when they ask for no more than that run.
     ran, before = reg.family(done.get("model")), ran_at(done)
     up = _one_step(before)
     # A run that sent no effort was on a model that takes none, so only a stronger model is a step up.
@@ -244,7 +242,7 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
     if gains and not done.get("inherited") and EFFORTS.index(before) < EFFORTS.index("high"):
         model, effort, how = ran, up, f"one effort step up on {ran}"
     elif stronger:
-        model, effort, how = stronger, ladder.effort(reg, ladder.rung(reg, stronger)), f"the next stronger model, {stronger}"
+        model, effort, how = stronger, _below(before), f"the next stronger model, {stronger}"
     else:
         model, effort = ran, up if gains else None if done.get("no_effort") else before
         how = "no stronger model is usable" + (", so it runs one effort step up" if gains
@@ -256,13 +254,11 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
         # The next model is the router's own pick, so it passes over a family whose alias runs an older model.
         clamp_note += f"; {final}'s alias runs an older model here"
         final = reg.past_lag(final, facts.usable, facts.lagging)
-        effort = ladder.effort(reg, ladder.rung(reg, final))
     kept = before if keeps and final == ran and not done.get("no_effort") else None
     effort, floor_note = _session_floor(effort if free else kept, final, facts)
     effort, capped_note = capped(effort, facts.effort_caps.get(final))
     came = "the run that came back before" if facts.on_record else "the run it would get unmarked"
     at = "its parent's effort" if done.get("inherited") else "no effort" if done.get("no_effort") else before
-    # Left alone, the call runs on its own model, else the agent's.
     out["version"] = _version(reg, facts.tool_input.get("model") or (facts.definition or {}).get("model"), final)
     out.update(model=final, source="router", level=ladder.rung(reg, final, effort), escalated_from=done_level,
                reason=f"a redo of {came} ({ran} at {at}): {how}"
@@ -283,9 +279,9 @@ def _moved(reg: Registry, floor: str | None, target: str, final: str) -> str:
 
 
 def _floor_lifts(reg: Registry, rule: Rule, floor: Level, level: Level | None, runs_on: str | None, usable: list) -> bool:
-    """Whether a rule's level moves a call on the parent's model. The user's applies wherever the call stands below
-    it. A project's only raises: it applies when its model is stronger than the one the call runs on, and, with
-    that model unknown, only when no model in the registry is stronger, so it can't land below the inherited one."""
+    """Whether a rule's level moves a call on the parent's model: the user's wherever the call stands below it, a
+    project's only when its model is stronger than the call's (with that unknown, when no registry model is), so it
+    can't land below the inherited one."""
     if rule.level:
         return level is None or level < floor
     lift = reg.clamp(ladder.model_for(reg, floor), usable)
@@ -312,7 +308,8 @@ def _pinned(out: Decision, pin: str, scope: str, pinned: str | None, level: Leve
 
 
 def _session_floor(effort: str | None, model: str | None, facts: Facts) -> tuple[str | None, str]:
-    """On the session's own model an agent runs at the session's level unless told otherwise, so the router never sets less there."""
+    """On the session's own model an agent runs at the session's level unless told otherwise, so the router never sets
+    less there."""
     floor = facts.session_effort
     if (effort in EFFORTS and floor in EFFORTS and model and model == facts.parent
             and EFFORTS.index(floor) > EFFORTS.index(effort)):
@@ -336,16 +333,19 @@ def _one_step(effort: str | None) -> str | None:
     return EFFORTS[min(EFFORTS.index(effort) + 1, len(EFFORTS) - 1)] if effort in EFFORTS else None
 
 
+def _below(effort: str) -> str:
+    """A stronger model starts one effort level below the run it takes over from, and never below medium."""
+    return EFFORTS[max(EFFORTS.index(effort) - 1, EFFORTS.index("medium"))]
+
+
 def above(effort: str | None, than: str | None) -> bool:
     return effort in EFFORTS and than in EFFORTS and EFFORTS.index(effort) > EFFORTS.index(than)
 
 
 def runs_at(effort: str | None, tool_input: dict, definition: dict | None, settings: Settings,
             teammate: bool) -> str | None:
-    """The effort a call runs at as far as the router can tell, in Claude Code's order
-    (https://code.claude.com/docs/en/sub-agents.md#choose-an-effort-level): CLAUDE_CODE_EFFORT_LEVEL, the router's
-    own `effort` (which the call then carries in place of one it named), the call's, the agent's, then
-    CLAUDE_CODE_SUBAGENT_EFFORT. None when nothing it sees sets one."""
+    """The effort a call runs at as far as the router can tell, in Claude Code's order: CLAUDE_CODE_EFFORT_LEVEL, the
+    router's own `effort`, the call's, the agent's, then CLAUDE_CODE_SUBAGENT_EFFORT; None when none is set."""
     env = str(settings.effort_level or "").lower()
     if env:
         return env if env in EFFORTS else None  # auto or unset sends no effort
@@ -355,7 +355,8 @@ def runs_at(effort: str | None, tool_input: dict, definition: dict | None, setti
 
 
 def _env_effort(settings: Settings, teammate: bool) -> bool:
-    """The user's environment sets the effort: CLAUDE_CODE_EFFORT_LEVEL, or CLAUDE_CODE_SUBAGENT_EFFORT, which skips teammates."""
+    """The user's environment sets the effort: CLAUDE_CODE_EFFORT_LEVEL, or CLAUDE_CODE_SUBAGENT_EFFORT, which skips
+    teammates."""
     return bool(settings.effort_level or (settings.subagent_effort and not teammate))
 
 

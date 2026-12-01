@@ -21,7 +21,12 @@ from .settings import Settings
 # `lint_fix.py` are not.
 _SCRIPT = re.compile(r"(?:\S*/)?(?:(?:tests?|checks?|spec|lint(?![_.-]fix\b)|type-?check)(?:[_.-][\w.-]*)?"
                      r"|[\w.-]*[_.-](?:tests?|checks?|specs?|lint|type-?check)|verify|validate)\.(?:py|[cm]?js|ts|rb|sh|ps1|cmd|bat)")
-_TASK = re.compile(r"(?:tests?|lint|type-?check|check|vet|verify|validate|spec|clippy|nextest|analyze|credo|dialyzer"
+# A task named for setting up, cleaning, fixing or watching checks nothing: `lint:fix`, `test-setup`, `test:watch`.
+# `format` alone is one of those, but a task that starts with `check` and names it, `check-format`, runs `prettier --check`.
+_TASK = re.compile(r"(?![\w:.-]*[:_-](?:fix|data|setup|clean|seed|env|db|reset|fixtures|install|server|watch|updates|gen"
+                   r"|bundle|autofix|fixall|write|staged)(?![^\W_]))"
+                   r"(?!(?!check[:_-])[\w:.-]*[:_-]format(?![^\W_]))"
+                   r"(?:tests?|lint|type-?check|check|vet|verify|validate|spec|clippy|nextest|analyze|credo|dialyzer"
                    r"|detekt)(?:[:_-][\w:.-]*)?")
 _RUNNERS = {"pytest", "py.test", "unittest", "tox", "nox", "jest", "vitest", "mocha", "rspec", "phpunit", "ctest",
             "tsc", "mypy", "pyright", "ruff", "eslint", "flake8", "pylint", "clippy", "golangci-lint", "rubocop",
@@ -32,6 +37,14 @@ _RUNNERS = {"pytest", "py.test", "unittest", "tox", "nox", "jest", "vitest", "mo
 # The subcommands that check: `playwright install`, `cypress open`, `pre-commit install` and `biome format` don't.
 _SUBCOMMAND = {"playwright": ("test",), "cypress": ("run",), "pre-commit": ("run",), "biome": ("check", "lint", "ci"),
                "ty": ("check",), "srb": ("tc", "typecheck"), "pyre": ("check",)}
+# Subcommands of a check tool that check nothing, and the tool's own flags before them that take a value.
+_NOT_CHECKS = {"ruff": ({"clean", "rule", "linter", "config", "version", "server", "analyze", "help",
+                         "generate-shell-completion"}, {"--config"}),
+               "tox": ({"list", "l", "config", "c", "quickstart", "q", "depends", "de", "devenv", "d"},
+                       {"-c", "--conf", "--root", "--workdir", "-x", "--override", "-e"})}
+# Flags that list, print or only install instead of running, for tools where the same flag elsewhere runs: `tox -lv`, `go test -c`.
+_ONLY_LISTS = {"tox": r"-[vqr]*[la]\w*|--notest", "nox": r"-[vrR]*l\w*", "ctest": r"-V*N\w*", "go": r"--?(?:n|c|run[= ]\^\$)",
+               "jest": "-v", "eslint": "-v", "pytest": "-V", "py.test": "-V"}
 _FORMATTERS = {"black", "prettier", "isort", "rustfmt", "cargo fmt", "ruff format", "terraform fmt", "dotnet format",
                "mix format", "deno fmt"}
 _FORMAT_CHECKS = {"--check", "-check", "--check-only", "--check-formatted", "--verify-no-changes"}
@@ -42,8 +55,14 @@ _TASK_ANY = {"make", "gmake", "just", "mvn", "mvnw", "gradle", "gradlew", "rake"
 _PACKAGE_MANAGERS = {"npm", "pnpm", "yarn", "bun"}
 _SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 _WINDOWS_SHELLS = {"cmd", "powershell", "pwsh"}
-# Each package manager's flags that take a value; any other flag is a switch (`-w` is a workspace in npm, the root in pnpm).
+# The flags that take a value, for tools whose task follows; any other is a switch (`-w`: npm's workspace, pnpm's root).
 _VALUE_FLAGS = {
+    **dict.fromkeys(("make", "gmake"), {"-C", "-f", "-I", "-o", "-W", "--directory", "--file", "--makefile",
+                                        "--include-dir", "--old-file", "--assume-old", "--what-if", "--new-file",
+                                        "--assume-new"}),
+    "just": {"-f", "--justfile", "-d", "--working-directory"},
+    "cargo": {"-C", "--config", "-Z", "--color", "--manifest-path"},
+    "go": {"-C"},
     "npm": {"-w", "--workspace", "-C", "--prefix", "-c", "--call", "--package", "--script-shell", "--loglevel"},
     "pnpm": {"-F", "--filter", "--filter-prod", "-C", "--dir", "--workspace-concurrency", "--resume-from", "--package",
              "--reporter", "--loglevel", "--env-file"},
@@ -63,7 +82,12 @@ _POWERSHELL_STOPS = {"ec", "cwa", "commandwithargs", "ea", "encodedarguments", "
 _INLINE = {"python": ("c", ()), "node": ("ep", ("--eval", "--print")), "ruby": ("e", ()), "php": ("r", ())}
 _ONLY_PRINTS = {"--version", "--help", "-h", "--collect-only", "--co", "--list", "--listTests", "--list-tests",
                 "--fixtures", "--markers", "--showConfig", "--init", "--install-types", "--auto-gen-config",
-                "--dry-run", "--just-print", "--recon"}
+                "--dry-run", "--just-print", "--recon", "-list", "--clearCache", "--clear-cache", "--list-msgs",
+                "--list-msgs-enabled", "--print-config", "--setup-plan", "--show-only", "--listenvs", "--listenvs-all",
+                "--list-sessions", "-show-only", "-print-labels", "--print-labels", "-help", "--list-presets",
+                "--show-settings", "--show-files", "--showconfig", "--list-groups", "--list-conf-levels",
+                "--list-extensions", "--generate-rcfile", "--generate-toml-config", "--help-msg", "--full-documentation",
+                "--long-help", "--env-info", "--collectonly", "--fixtures-per-test"}
 # Each wrapper's own arguments before the command it runs: a container or service, a time limit.
 _WRAPPERS = {**dict.fromkeys(("sudo", "env", "time", "nice", "nohup", "stdbuf", "xargs", "npx", "pnpx", "bunx",
                               "uvx", "nyc", "c8", "if", "then", "else", "elif", "do", "while", "until", "!", "{",
@@ -91,6 +115,30 @@ _SEPARATORS = frozenset(";&|()`\n")
 _SAME_MESSAGE_SLACK = 5
 # A session can be resumed days later with an edit still unchecked, so its record outlives the day a route is kept.
 _EDITS_KEPT = 30 * 24 * 3600
+_RUN_BUDGET = 100000  # path names one hook run may have resolved, over all the commands it reads
+_run_left: int | None = None  # what is left of it while a hook runs; None outside one, where only a command's own budget counts
+
+
+def _charge(names: int) -> bool:
+    """Takes `names` off the hook run's budget. False once it is spent."""
+    global _run_left
+    if _run_left is None:
+        return True
+    _run_left -= names
+    return _run_left >= 0
+
+
+def _one_run(hook):
+    """`hook` with one path budget for everything it reads."""
+    @functools.wraps(hook)
+    def run(*args, **kwargs):
+        global _run_left
+        _run_left = _RUN_BUDGET
+        try:
+            return hook(*args, **kwargs)
+        finally:
+            _run_left = None
+    return run
 
 
 def note_edit(hook_input: dict) -> None:
@@ -118,8 +166,8 @@ _TOOL_WROTE_KEPT = 100
 
 
 def _by_tool(entry: dict) -> list:
-    """The change time and size each file had after a file tool wrote it, for the latest writes. A file still at
-    one of these was not changed by a shell, whichever agent's command was running."""
+    """The change time and size each file had after a file tool wrote it, for the latest writes; a file still at one of
+    these was not changed by a shell."""
     kept = entry.get("tool_wrote")
     return [pair for pair in kept if isinstance(pair, list) and len(pair) == 2
             and all(isinstance(n, (int, float)) for n in pair)] if isinstance(kept, list) else []
@@ -132,14 +180,14 @@ def _native(path: str, windows: bool = os.name == "nt") -> str:
 
 
 def _own_home(path: str) -> str:
-    r"""`~`, `~/path` and `~\path` as the user's home. A `~name` stays as written, since ntpath guesses a folder for any name."""
+    r"""`~`, `~/path` and `~\path` as the user's home. A `~name` stays as written, since ntpath guesses a folder for any
+    name."""
     return os.path.expanduser(path) if path == "~" or path.startswith(("~/", "~\\")) else path
 
 
 def _in_project(hook_input: dict, path: str) -> bool:
-    """Under the hook's cwd or the session's starting project root, since cwd can move into
-    a subfolder. Hook input doesn't list --add-dir directories, so files there count only
-    while cwd is inside one."""
+    """Whether `path` is under the hook's cwd or the session's starting project root, since cwd can move into a
+    subfolder; --add-dir directories aren't in hook input, so files there count only while cwd is inside one."""
     if "\0" in path:  # Python 3.13 on Windows resolves it no further, so it can't be compared with the project
         return True
     cwd = cfg.project_dir(hook_input)
@@ -155,10 +203,10 @@ def note_check(session_id: str | None) -> None:
     store.update_entry("edits", session_id, verified_at=store.now())
 
 
+@_one_run
 def agent_finished(hook_input: dict, tail: str | None = None) -> str | None:
-    """A subagent's commands are in its own transcript, which the Stop check doesn't read. A reviewer started
-    after the edit that read files checked it too. Returns the note kept for the main conversation about what the
-    agent's shell changed, if this stop made one. `tail` is the end of that transcript when the caller has read it."""
+    """The note kept for the main conversation about what a subagent's shell changed, if this stop made one; its commands
+    are in its own transcript, whose end is `tail` when the caller has read it."""
     shell = _shell(hook_input, tail)
     wrote = _note_work(hook_input, shell)
     # A report handed back was noted at the hand-back itself, before the prompt that carries it.
@@ -170,8 +218,8 @@ def agent_finished(hook_input: dict, tail: str | None = None) -> str | None:
 
 
 def _note_work(hook_input: dict, shell: _Shell) -> float:
-    """Counts what the agent's shell changed as an edit, or what the agent checked as checked. Returns when its
-    shell last changed a file that no check covers, else 0."""
+    """Counts what the agent's shell changed as an edit and what it checked as checked; returns when its shell last
+    changed a file no check covers, else 0."""
     session_id = hook_input.get("session_id")
     wrote = _wrote_unchecked(hook_input, shell)
     if wrote:
@@ -183,6 +231,7 @@ def _note_work(hook_input: dict, shell: _Shell) -> float:
     edited = store.stamp(entry.get("edited_at"))
     if edited <= store.stamp(entry.get("verified_at")):
         return 0.0
+    # A reviewer that read the files after the edit counts as a check on it.
     if (_check_started_in(hook_input, shell.tail or "", edited) or _reviews(hook_input.get("agent_type"))
             and shell.started >= edited - _SAME_MESSAGE_SLACK and _read_since(shell.tail, edited)):
         store.mutate_entry("edits", session_id, lambda entry: entry.update(
@@ -254,8 +303,8 @@ _REAPS_POWERSHELL = re.compile(r"(?:(?<![^;&|({=\n])[ \t]*|(?<=[\w)\]])\.(?=wait
 
 
 def _without_idle_invoke_command(text: str) -> str:
-    """The text with each `Invoke-Command` that has no `-AsJob` after it in its statement blanked to `x`s. Done
-    once per statement: a lookahead from every command name to the statement's end is quadratic."""
+    """The text with each `Invoke-Command` that has no `-AsJob` after it in its statement blanked to `x`s, done once per
+    statement since a lookahead from every command name is quadratic."""
     asjobs = [found.start() for found in _ASJOB.finditer(text)]
     ends = [found.end() for found in _STATEMENT_RUN.finditer(text)]
 
@@ -282,8 +331,8 @@ def _detaches(command: str, powershell: bool = False) -> bool:
 
 
 def _bare(command: str, powershell: bool = False) -> str:
-    """The command with its quoted text and its arithmetic taken out. A `$(...)` inside double quotes is a command
-    again, so quotes inside it open and close on their own. In PowerShell a bare `((` is two groups, not arithmetic."""
+    """The command with its quoted text and arithmetic taken out; a `$(...)` inside double quotes is a command again, and
+    in PowerShell a bare `((` is two groups."""
     out, inside, i, escaped = [], [], 0, -1  # `inside` holds each quote, `$(` and `(` still open
     # A `#` inside `${...}` is no comment: the nearest of `${` and `}` before it tells whether one is open.
     braces = [(m.start(), m.group() == "${") for m in re.finditer(r"\$\{|\}", command)] if "#" in command else []
@@ -363,9 +412,8 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
 
 
 def _by_shell(entry: dict, shell: _Shell, unseen: bool = False) -> list:
-    """The changed files that changed while one of the agent's shell calls ran and that no file tool wrote. A change
-    at any other time is someone else's: the person's editor, the main conversation, another agent. `unseen` also
-    keeps a change from before the part of a long transcript that was read, where no call can be ruled out."""
+    """The changed files that changed while one of the agent's shell calls ran and no file tool wrote; a change at any
+    other time is someone else's, and `unseen` keeps one from before the part of a long transcript that was read."""
     by_tool, ran = _by_tool(entry), _spans((start - _COARSE, end) for start, end in shell.ran.values())
     return [(at, path, size) for at, path, size in shell.changed
             if (_within(at, ran) or unseen and at < shell.unseen)
@@ -373,8 +421,8 @@ def _by_shell(entry: dict, shell: _Shell, unseen: bool = False) -> list:
 
 
 def _spans(windows) -> tuple[list, list]:
-    """The starts and the ends of the windows, in order, with ones that overlap made one. An agent can make
-    thousands of calls and a formatter can change thousands of files, so each file is looked up, not compared."""
+    """The starts and ends of the windows, in order, with overlaps made one, so each of thousands of files is looked up,
+    not compared with thousands of calls."""
     starts, ends = [], []
     for start, end in sorted(windows):
         if ends and start <= ends[-1]:
@@ -391,9 +439,9 @@ def _within(at: float, spans: tuple[list, list]) -> bool:
 
 
 def _wrote_unchecked(hook_input: dict, shell: _Shell) -> float:
-    """When an agent's shell last changed a project file that no check has run on since, else 0. No Edit or Write
-    ran, so this is the only record: a heredoc the command shows (`cat > notes.md <<EOF`), or a file a script
-    wrote, which only the disk shows. A file that changed while a check command ran is that check's own output."""
+    """When an agent's shell last changed a project file that no check has run on since, else 0: a heredoc the command
+    shows or a file a script wrote, which only the disk shows; a file changed while a check ran is that check's own
+    output."""
     if shell.found is not None:
         return shell.found
     entry = store.load_entry("edits", hook_input.get("session_id"))
@@ -404,9 +452,10 @@ def _wrote_unchecked(hook_input: dict, shell: _Shell) -> float:
     return 0.0 if not wrote or _check_started_in(hook_input, shell.tail or "", wrote + _SAME_MESSAGE_SLACK) else wrote
 
 
+@_one_run
 def handing_back(hook_input: dict) -> str | None:
-    """The note kept for the main conversation about an agent that is handing its report back, if this made one.
-    Its shell's work is counted here as well, so the stop that follows scans nothing."""
+    """The note kept for the main conversation about an agent handing its report back, if this made one; its shell's work
+    is counted here too, so the stop that follows scans nothing."""
     shell = _shell(hook_input)
     wrote = _note_work(hook_input, shell)
     note = _unnamed(hook_input, shell)
@@ -463,9 +512,8 @@ def _shown(path: str, root: Path) -> str:
 
 
 def _unnamed(hook_input: dict, shell: _Shell) -> str | None:
-    """Keeps a note for the main conversation, once for each agent: the project files that changed while the
-    agent's shell commands ran and that no file tool wrote. The main conversation reads the report, not the disk,
-    and a report that names a file can still say it is untouched, so the note comes from the disk, not from the report."""
+    """Keeps a note for the main conversation, once per agent, of the project files changed while its shell ran and no
+    file tool wrote; it comes from the disk because a report that names a file can still say it is untouched."""
     session_id, agent = hook_input.get("session_id"), hook_input.get("agent_id")
     entry = store.load_entry("edits", session_id)
     if not isinstance(agent, str) or agent in _asked(entry):
@@ -518,8 +566,8 @@ _STATEMENT = re.compile(r"""(?:'[^']*'|"[^"]*"|[^;|&'"])*""")
 
 
 def _outside_here_strings(lines: list[str]) -> set[int]:
-    """The lines of a PowerShell command that are not the text inside a here-string, the ones that open and close
-    one included. Empty when the command holds no here-string."""
+    """The lines of a PowerShell command that are not the text inside a here-string (the lines that open and close one
+    included); empty when it holds none."""
     outside, closer, held = set(), None, False
     for n, line in enumerate(lines):
         if closer and not line.lstrip().startswith(closer):
@@ -539,7 +587,7 @@ def _without_here_strings(command: str) -> str:
 
 def _here_string_targets(line: str) -> list[str]:
     """The files a line writes: `$text | Set-Content notes.md`, `Out-File -Append -FilePath notes.md`, `> notes.md`."""
-    targets = [next(filter(None, found.groups())) for found in _QUOTED_OR_REDIRECT.finditer(line) if any(found.groups())]
+    targets = [next(filter(None, found.groups())) for found in _QUOTED_OR_REDIRECT.finditer(line) if any(found.groups())] if ">" in line else []
     found = _POWERSHELL_WRITER.search(line)
     if found and not re.search(r"[(`]", _STATEMENT.match(found.group(1)).group()):
         words = iter(next(iter(_parts(found.group(1))), []))
@@ -566,8 +614,8 @@ def _move_target(words: list[str]) -> str | None:
 
 
 def _moved_to(line: str, base: str | None, pushed: list) -> str | None:
-    """Where a PowerShell line leaves the working directory, relative to the project, given where it was.
-    `pushed` holds the folder each push left, for a pop to go back to."""
+    """Where a PowerShell line leaves the working directory, relative to the project, given where it was; `pushed` holds
+    the folder each push left, for a pop to go back to."""
     for words in _parts(line):
         name = words[0].lower()
         if name in ("pop-location", "popd"):
@@ -583,49 +631,66 @@ def _moved_to(line: str, base: str | None, pushed: list) -> str | None:
     return base
 
 
+# A word that is `cd` or `tee` once its quotes and escapes are gone.
+_CD_OR_TEE = re.compile(r"""c["'\\]*d|t["'\\]*e["'\\]*e""")
+
+
 def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False) -> bool:
     """Does this shell command write a project file through a heredoc, as `cat > notes.md <<EOF` does, or, in
     PowerShell, from a here-string?"""
     if not isinstance(command, str) or not powershell and "<<" not in command:
         return False
-    lines = command.splitlines() if powershell else _without_heredocs(command).split("\n")
+    # A lone `<<` has no heredoc before it to hide its line.
+    lines = command.splitlines() if powershell else (_without_heredocs(command) if command.count("<<") > 1 else command).split("\n")
     readable = _outside_here_strings(lines) if powershell else set()
-    base, pushed = None, []
+    moves = powershell and _MOVE_NAME.search(command.translate(_UNQUOTE).lower())  # no move word, no move to track
+    base, pushed, spent = None, [], 0
+
+    def reaches(path: str) -> bool:
+        """`_in_project`, until the command has had more names resolved than the budget allows: then a write."""
+        nonlocal spent
+        if len(path) > _PATH_LIMIT:  # too long to resolve: counted, as a move this long is not followed
+            return True
+        cost = _names(path) + 3 * _names(str(cfg.project_dir(hook_input)))  # `_in_project` also resolves the cwd and both roots
+        spent += cost
+        return spent > _RESOLVE_BUDGET or not _charge(cost) or _in_project(hook_input, path)
+
     for n, line in enumerate(lines):
         if n in readable:
             if n and n - 1 not in readable:  # a closing `"@` would pair with a quote after it
                 line = line.lstrip()[2:]
             targets = []
-            for statement in _STATEMENT.findall(line):  # a move counts only for what comes after it
+            for statement in filter(None, _STATEMENT.findall(line)):  # a move counts only for what comes after it
                 targets += [os.path.join(_native(base), path) if base else path for path in _here_string_targets(statement)]
-                base = _moved_to(statement, base, pushed)
+                base = _moved_to(statement, base, pushed) if moves else base
         elif _HEREDOC.search(line):
             # A `cd` on this line moves a relative target, unless the line holds a subshell or a quoted `~`, or the folder is unknown.
-            here, quoted_tilde = "", re.search(r"""["'\\]~|~["'\\]""", line)
-            for words in [] if re.search(r"[()`]", _bare(line)) or quoted_tilde else _parts(line):
+            here, quoted_tilde = "", "~" in line and re.search(r"""["'\\]~|~["'\\]""", line)
+            parts = _parts(line) if _CD_OR_TEE.search(line) else []
+            subshell = parts and (quoted_tilde or re.search(r"[()`]", line) and re.search(r"[()`]", _bare(line)))
+            for words in [] if subshell else parts:
                 if words[0] == "cd":
                     target = words[1] if len(words) > 1 else "$"
                     try:
                         here = "" if re.search(r"[$`]|^-", target) else os.path.join(here, _native(_own_home(target)))
                     except ValueError:  # a NUL or a lone surrogate in the home folder's path
                         here = ""
-            files = [next(filter(None, found)) for found in _REDIRECT.findall(line)]
-            files += [word for words in _parts(line) if words[0] == "tee" for word in words[1:] if not word.startswith("-")]
+            files = [next(filter(None, found)) for found in _REDIRECT.findall(line)] if ">" in line else []
+            files += [word for words in parts if words[0] == "tee" for word in words[1:] if not word.startswith("-")]
             if quoted_tilde and any(path.startswith("~") for path in files):  # bash leaves that `~` alone, so it can't be read as the home
                 return True
             targets = [os.path.join(here, _native(path)) for path in files]
         else:
             continue
         # A target with a variable or a command in it could be anywhere.
-        if any(not path.startswith("/dev/") and not re.search(r"[$`]", path) and _in_project(hook_input, path)
-               for path in targets):
+        if any(not path.startswith("/dev/") and not re.search(r"[$`]", path) and reaches(path) for path in targets):
             return True
     return False
 
 
 def _ran_until(tail: str | None, started: dict) -> list[tuple[float, float]]:
-    """When each of these tool calls started and ended. One with no result in the transcript yet ended when
-    the next call started, or is still running."""
+    """When each of these tool calls started and ended; one with no result in the transcript yet ended when the next call
+    started, or is still running."""
     ended, later = {}, sorted(stamp for stamp, _ in _stamped(tail, '"tool_use"'))
     for line in (tail or "").split("\n") if started else []:
         if '"tool_result"' not in line:
@@ -686,8 +751,8 @@ _SCAN_LIMIT, _SCAN_SECONDS = 20000, 3.0
 
 
 def _changed_on_disk(hook_input: dict, since: float) -> list[tuple[float, str, int]]:
-    """The time, path and size of each project file changed after `since`, less what the project's .gitignore leaves out.
-    A project past the scan limit reads as whatever the scan reached, and a home folder or a drive root is never scanned."""
+    """The time, path and size of each project file changed after `since`, less what .gitignore leaves out; a project
+    past the scan limit reads as what the scan reached, and a home folder or drive root is never scanned."""
     # A file dated in the future would read as changed at every stop.
     found, now = [], store.now()
     try:
@@ -748,7 +813,7 @@ class _Rule(NamedTuple):
 
 
 def _junction(entry) -> bool:
-    """A Windows junction, which `is_dir(follow_symlinks=False)` reads as a plain folder. One can point at a parent."""
+    """A Windows junction, which `is_dir(follow_symlinks=False)` reads as a plain folder and which can point at a parent."""
     if hasattr(entry, "is_junction"):  # Python 3.12
         return entry.is_junction()
     # The tag of a junction, IO_REPARSE_TAG_MOUNT_POINT. A cloud folder such as OneDrive's has another and is scanned.
@@ -756,8 +821,7 @@ def _junction(entry) -> bool:
 
 
 def _ignore_rules(root: Path) -> list[_Rule]:
-    """The project's top .gitignore. Each name is matched alone, as fnmatch reads it, so no pattern can make a
-    match run long."""
+    """The project's top .gitignore, each name matched alone as fnmatch reads it, so no pattern can make a match run long."""
     # shortcut: one file, no escapes. Read nested .gitignore files once a project's ignored output still shows up.
     head = store.read_head(root / ".gitignore", _IGNORE_READ) or b""
     rules = []
@@ -813,7 +877,7 @@ def _reviews(agent_type: object) -> bool:
 
 
 def _stamped(tail: str | None, marker: str) -> Iterator[tuple[float, dict]]:
-    """Each tool_use block in a transcript's tail with the time of its row. Rows with no readable time are skipped."""
+    """Each tool_use block in a transcript's tail with the time of its row, skipping rows with no readable time."""
     for row, block in session.tool_calls(tail, marker):
         try:
             yield _time(str(row.get("timestamp", ""))), _slashed(block)
@@ -838,16 +902,19 @@ def _read_since(tail: str | None, since: float) -> bool:
     return any(block.get("name") in ("Read", "Grep", "Glob") for block in _calls_since(tail, '"tool_use"', since))
 
 
-def is_check(command: str, rewrite=None) -> bool:
-    """Does a part of this shell command, split as the shell splits it, run a check tool past any wrappers
-    (`sudo`, `npx`, `uv run`, `docker exec`)? A tool named anywhere else, as in `pip install pytest`, a quoted
-    message or a heredoc's lines, is only a mention, unless it follows a `--`. `rewrite` changes the split words
-    first, here and in a command a shell's `-c` holds."""
-    try:
-        parts = _parts(_without_heredocs(command))
-        return any(_runs_check(words, _find(words, 0, 0, _known), rewrite) for words in (rewrite(parts) if rewrite else parts))
-    except RecursionError:  # a command nested past the stack, as `cmd /c ` repeated 400 times, is read as no check
+def is_check(command: str, rewrite=None, depth: int = 0) -> bool:
+    """Whether a part of this shell command runs a check tool past any wrappers (`sudo`, `npx`, `uv run`, `docker exec`);
+    a tool named elsewhere (`pip install pytest`, a quoted message, a heredoc line) is only a mention unless it
+    follows `--`, and `rewrite` changes the split words first, down to `_NESTING` shells deep."""
+    if depth > _NESTING:
         return False
+    parts = _parts(_without_heredocs(command, True))
+    for words in rewrite(parts) if rewrite else parts:
+        if words[0] == "set" and _noexec(words, 0):  # the shell reads what follows and runs none of it
+            return False
+        if _runs_check(words, _find(words, 0, 0, _known), rewrite, depth):
+            return True
+    return False
 
 
 def _parts(command: str) -> list[list[str]]:
@@ -899,8 +966,9 @@ def _parts(command: str) -> list[list[str]]:
     return parts
 
 
-def _without_heredocs(command: str) -> str:
-    """The command without the lines a heredoc feeds to a program, unless that program is a shell."""
+def _without_heredocs(command: str, runs: bool = False) -> str:
+    """The command without the lines a heredoc feeds to a program, unless that program is a shell; with `runs`, a shell
+    that runs them."""
     if "<<" not in command:
         return command
     kept: list[str] = []
@@ -919,8 +987,8 @@ def _without_heredocs(command: str) -> str:
                 continue
         kept.append(line)
         opened = _heredocs(line, open_)
-        if not any(_base(words[j]) in _SHELLS for words in _parts(line)
-                   for j in [_unwrap(words, _find(words, 0, 0, _known))] if j < len(words)):
+        if opened and not any(_base(words[j]) in _SHELLS and not (runs and _noexec(words, j)) for words in _parts(line)
+                              for j in [_unwrap(words, _find(words, 0, 0, _known))] if j < len(words)):
             waiting = opened
     return "\n".join(kept)
 
@@ -1006,7 +1074,10 @@ def _unwrap(words: list[str], i: int) -> int:
         key = next((k for k in (" ".join([name, *rest]), " ".join([name, *rest[:1]]), name) if k in _WRAPPERS), None)
         if key is None:
             # `op run -- pytest`: a command this module doesn't know runs the one named after its `--`.
-            k = words.index("--", i + 1) if not _known(words[i]) and "--" in words[i + 1:] else len(words)
+            try:
+                k = len(words) if _known(words[i]) else words.index("--", i + 1)
+            except ValueError:
+                k = len(words)
             if k + 1 < len(words) and _named(words[k + 1]):
                 i = k + 1
                 continue
@@ -1020,7 +1091,7 @@ def _unwrap(words: list[str], i: int) -> int:
     return i
 
 
-def _runs_check(words: list[str], i: int, rewrite=None) -> bool:
+def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
     """Does the command at `words[i]` run a check?"""
     while (i := _unwrap(words, i)) < len(words):
         word = words[i]
@@ -1029,17 +1100,19 @@ def _runs_check(words: list[str], i: int, rewrite=None) -> bool:
         python = bool(_PYTHON.fullmatch(name) or _VARIABLE.fullmatch(word)) or pair == "coverage run"
         if name in _LINE_FLAGS:
             k = next((k for k in range(i + 1, len(words)) if words[k] in _LINE_FLAGS[name]), len(words))
-            return k + 1 < len(words) and is_check(words[k + 1], rewrite)
+            return k + 1 < len(words) and is_check(words[k + 1], rewrite, depth + 1)
         if name in _WINDOWS_SHELLS:
             k = (1 + next((n for n in range(i + 1, len(words)) if words[n].lower() in ("/c", "/k", "/r")), len(words))
                  if name == "cmd" else _powershell_line(words, i + 1))
             # The first word is the command, or a whole command line; a later word that holds a space or an `&` was quoted.
-            return k < len(words) and is_check(" ".join([words[k], *map(shlex.quote, words[k + 1:])]), rewrite)
+            return k < len(words) and is_check(" ".join([words[k], *map(shlex.quote, words[k + 1:])]), rewrite, depth + 1)
         if name in _SHELLS:
+            if _noexec(words, i):
+                return False
             for k in range(i + 1, len(words)):
                 flag = words[k]
                 if flag.startswith("-") and not flag.startswith("--") and "c" in flag:
-                    return k + 1 < len(words) and is_check(words[k + 1], rewrite)
+                    return k + 1 < len(words) and is_check(words[k + 1], rewrite, depth + 1)
                 if not flag.startswith(("-", "+")) and not re.fullmatch(r"[-+]\w*o", words[k - 1]):
                     return _script_runs_check(words, k)
             return False
@@ -1068,7 +1141,7 @@ def _runs_check(words: list[str], i: int, rewrite=None) -> bool:
                 return not _prints(words[i + 1:])
             continue
         rest = words[i + 1:]
-        if _prints(rest):
+        if _prints(rest) or _lists(words, i, name):
             return False
         if pair in _FORMATTERS or name in _FORMATTERS:
             return any(w in _FORMAT_CHECKS for w in rest)
@@ -1078,15 +1151,17 @@ def _runs_check(words: list[str], i: int, rewrite=None) -> bool:
             k = _find(words, i + 1, 0, _known)
             return k < len(words) and words[k] in _SUBCOMMAND[name]
         if name in _TASK_FIRST:
-            k = _find(words, i + 1, 0, _TASK.fullmatch)
+            k = _find(words, i + 1, 0, _TASK.fullmatch, _VALUE_FLAGS.get(name))
             return k < len(words) and bool(_TASK.fullmatch(words[k]))
         if name in _TASK_ANY:
             if name.endswith("make") and "-n" in rest:  # make's dry run
                 return False
+            values = _VALUE_FLAGS.get(name, ())
             # A task may carry its project, as in `gradle :app:test` or `nx run web:lint`. Gradle's build task runs
             # its check task; any other bare build only compiles.
             return any(_TASK.fullmatch(w) or _TASK.fullmatch(task := w.rsplit(":", 1)[-1])
-                       or (task == "build" and name.startswith("gradle")) for w in rest)
+                       or (task == "build" and name.startswith("gradle"))
+                       for n, w in enumerate(rest) if not (n and rest[n - 1] in values))
         return _script_runs_check(words, i)
     return False
 
@@ -1142,10 +1217,41 @@ def _package_task(words: list[str], i: int, name: str) -> int | None:
 
 def _prints(args: list[str]) -> bool:
     """Only a version, help or the list of tests: `--version`, `--help`, `--collect-only`."""
-    return any(arg in _ONLY_PRINTS for arg in args)
+    return any(arg.partition("=")[0] in _ONLY_PRINTS for arg in args)
 
 
+def _lists(words: list[str], i: int, name: str) -> bool:
+    """Does the check tool at `words[i]` only list, print or tidy, by a subcommand or one of its own flags?"""
+    if name in _NOT_CHECKS:
+        subs, values = _NOT_CHECKS[name]
+        k = _find(words, i + 1, 0, _known, values)
+        if k < len(words) and words[k] in subs:
+            return True
+    args = words[i + 1:]
+    if name in ("tox", "nox") and "--" in args:  # what follows `--` goes to the program they start
+        args = args[:args.index("--")]
+    flags = _ONLY_LISTS.get(name)
+    return bool(flags) and any(re.fullmatch(flags, w) or re.fullmatch(flags, f"{w} {after}")
+                               for w, after in zip(args, [*args[1:], ""]))
+
+
+def _noexec(words: list[str], i: int) -> bool:
+    """Do the shell flags after `words[i]` read commands without running them: `-n`, `-o noexec`?"""
+    for k in range(i + 1, len(words)):
+        flag, short = words[k], words[k].startswith("-") and not words[k].startswith("--")
+        if flag == "--":  # what follows is the script's arguments, or with `set` the positional ones
+            return False
+        if short and "n" in flag or flag == "noexec" and re.fullmatch(r"-\w*o", words[k - 1]):
+            return True
+        if short and "c" in flag or not flag.startswith(("-", "+")) and not re.fullmatch(r"[-+]\w*[oO]", words[k - 1]):
+            return False
+    return False
+
+
+_NESTING = 3  # shells inside shells, as `bash -c "cmd /c ..."`, that are read
 _PATH_LIMIT = 1024  # a script path longer than this is no path a project has
+_RESOLVE_BUDGET = 20000  # path names one command may have resolved; past it the folder is unknown
+_LOOKUP_COST = 100  # names one lookup of another user's home counts for: it asks the system, which is slower than a name
 _ELSEWHERE = frozenset({"docker", "docker-compose", "podman", "kubectl"})  # a path in a container is not one here
 
 
@@ -1157,9 +1263,17 @@ def _real(path: str) -> str | None:
         return None
 
 
+def _names(path: str) -> int:
+    """How many names a resolve of this path looks at."""
+    return path.count(os.sep) + (path.count(os.altsep) if os.altsep else 0) + 1
+
+
 _POWERSHELL_ENV = re.compile(r"\$(?:env:(\w+)|\{env:(\w+)\})", re.IGNORECASE)
 _MOVES = {"cd", "pushd"}
 _POWERSHELL_MOVES = _MOVES | {"set-location", "sl", "chdir", "push-location"}
+# A command with none of these names, quotes and escapes dropped, has no move for `_moved_to` to read.
+_MOVE_NAME = re.compile("|".join(map(re.escape, sorted((*_POWERSHELL_MOVES, "pop-location", "popd")))))
+_UNQUOTE = str.maketrans("", "", "'\"\\")
 
 
 def _powershell_env(match: re.Match) -> str:
@@ -1169,9 +1283,8 @@ def _powershell_env(match: re.Match) -> str:
 
 
 def _project_check(hook_input: dict, command: str, powershell: bool = False) -> bool:
-    """Is this command a check once a check script outside the project is set aside? An agent that writes a script
-    beside the project and runs it has graded its own work. One inside the project counts: a test file an agent
-    wrote there is the work's own test."""
+    """Whether this command is a check once a check script outside the project is set aside, since an agent that writes a
+    script beside the project and runs it has graded its own work; one inside counts as the work's own test."""
     command = _without_here_strings(command) if powershell else command
     try:
         cwd = str(cfg.project_dir(hook_input).resolve())
@@ -1184,12 +1297,18 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
     # A `cd` inside a group or a command's output doesn't move what follows it. A quote, a comment or a heredoc body can
     # hide the real `(`, so any one anywhere turns the following off.
     subshell = bool(re.search(r"[()]" if powershell else r"[()`]", command))
+    spent = 0
 
     def real(path: str, base: str | None) -> str | None:
         """Where a word of the command points, or None when this hook can't tell."""
+        nonlocal spent
         try:
             if powershell:
                 path = _POWERSHELL_ENV.sub(_powershell_env, path)
+            if path.startswith("~") and path != "~" and not path.startswith("~/"):  # `~name` is looked up
+                spent += _LOOKUP_COST
+                if spent > _RESOLVE_BUDGET or not _charge(_LOOKUP_COST):
+                    return ""
             path = _native(os.path.expandvars(os.path.expanduser(path)))
         except ValueError:  # a NUL or a lone surrogate
             return None
@@ -1197,7 +1316,10 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
             return None
         if not (base or os.path.isabs(path)):
             return None if base is None else ""  # "": a move was left unfollowed, so a relative path is somewhere else
-        return _real(os.path.join(base or "", path))
+        joined = os.path.join(base or "", path)
+        cost = _names(joined)
+        spent += cost
+        return "" if spent > _RESOLVE_BUDGET or not _charge(cost) else _real(joined)  # "": past a budget the folder is unknown
 
     def without_own(parts: list[list[str]]) -> list[list[str]]:
         base, kept = cwd, []
@@ -1301,8 +1423,8 @@ _EARLY = ("Model Router: no check has run on what the agent changed. Once the wo
 
 
 def unchecked_at_return(session_id: str | None) -> str | None:
-    """What to say when an agent's work comes back: no check has run on what agents changed. Not while a background
-    agent still runs, and once for a batch of edits. The Stop check still asks when the turn ends with them unchecked."""
+    """What to say when an agent's work comes back with no check run on what agents changed; not while a background agent
+    still runs, and once per batch of edits (the Stop check still asks at the turn's end)."""
     entry = store.load_entry("edits", session_id)
     edited = store.stamp(entry.get("edited_at"))
     if entry.get("by_agent") is not True or edited <= max(store.stamp(entry.get("verified_at")), store.stamp(entry.get("early_at"))):
@@ -1314,11 +1436,12 @@ def unchecked_at_return(session_id: str | None) -> str | None:
 
 
 def still_running(hook_input: dict) -> bool:
-    """Background work still in flight (hooks.md#stop-input) means the turn is paused, not done. Every entry
-    counts, since Claude Code adds task types and passes an unknown one through as it is."""
+    """Background work still in flight (hooks.md#stop-input) means the turn is paused, not done; every entry counts,
+    since Claude Code passes an unknown task type through."""
     return any(isinstance(task, dict) for task in hook_input.get("background_tasks") or [])
 
 
+@_one_run
 def before_stop(hook_input: dict, settings: Settings) -> str | None:
     if hook_input.get("stop_hook_active") or settings.mode != "auto" or not settings.verify_gate \
             or still_running(hook_input):

@@ -19,7 +19,7 @@ import types
 import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -102,7 +102,7 @@ class Sandbox(unittest.TestCase):
         self.patch = mock.patch.dict(os.environ, self.env)
         self.patch.start()
         for name in list(os.environ):
-            if name.startswith(("CLAUDE_PLUGIN_OPTION_", "CLAUDE_CODE_SUBAGENT_", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS", "CLAUDE_CODE_USE_", "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS", "DISABLE_PROMPT_CACHING", "ANTHROPIC_")):
+            if name.startswith(("CLAUDE_PLUGIN_OPTION_", "EVAL_MODEL_ROUTER_", "CLAUDE_CODE_SUBAGENT_", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS", "CLAUDE_CODE_USE_", "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS", "DISABLE_PROMPT_CACHING", "ANTHROPIC_")):
                 del os.environ[name]
         self.clock = time.time()
         store.set_clock(lambda: self.clock)
@@ -113,7 +113,6 @@ class Sandbox(unittest.TestCase):
         self.patch.stop()
         self.tmp.cleanup()
 
-    # helpers ---------------------------------------------------------------
     def advance(self, seconds: float) -> None:
         self.clock += seconds
 
@@ -213,6 +212,10 @@ class Shipped(unittest.TestCase):
         fields = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["userConfig"]
         self.assertEqual(fields["verify_gate"]["default"], settings.Settings().verify_gate)
 
+    def test_the_delegation_default_in_plugin_json_matches_settings(self):
+        fields = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["userConfig"]
+        self.assertEqual(fields["delegation"]["default"], settings.Settings().delegation)
+
     def test_the_cli_takes_every_option_plugin_json_declares(self):
         fields = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["userConfig"]
         self.assertEqual(set(settings.OPTIONS), set(fields))
@@ -274,25 +277,51 @@ class Shipped(unittest.TestCase):
             # A description is when Claude delegates (sub-agents docs), so none asks to run on every change.
             self.assertNotRegex(fields["description"], r"(?i)\b(?:every|any) (?:diff|code change|change)\b", path.name)
 
+    def test_the_haiku_agents_compact_at_the_documented_minimum_and_no_other_agent_sets_a_window(self):
+        # Haiku 5.5 costs 5 times more per token once a prompt passes 100,000 tokens (pricing page).
+        for path in (PLUGIN / "agents").glob("*.md"):
+            fields = frontmatter(path)
+            self.assertEqual(fields.get("autoCompactWindow"), "100000" if fields.get("model") == "haiku" else None, path.name)
+
+    @staticmethod
+    def plain_scalar_problems(block: str) -> list[str]:
+        indicators = tuple("-?:,[]{}#&*!|>'\"%@`")
+        bad, under_empty = [], False
+        for line in block.splitlines():
+            item = re.match(r"^\s+- (.*)$", line)
+            field = re.match(r"^[A-Za-z_][\w-]*:(?: (.*))?$", line)
+            nested = re.match(r"^\s+[A-Za-z_][\w-]*:(?: (.*))?$", line) if under_empty else None
+            if field:
+                under_empty = not (field.group(1) or "").strip()
+            elif line.strip() and not line[0].isspace():
+                under_empty = False
+            if nested:
+                value = (nested.group(1) or "").strip()
+            else:
+                value = (item.group(1) if item else (field.group(1) or "") if field else line).strip()
+            if not value or value[0] in "\"'" and value[-1] == value[0] and len(value) > 1:
+                continue
+            if value[0] in "[{" and value[-1] == {"[": "]", "{": "}"}[value[0]] and (value[0] == "{" or ": " not in value):
+                continue
+            if re.fullmatch(r"[|>][-+]?", value):
+                continue
+            if ": " in value or " #" in value or value.endswith(":") or value.startswith(indicators):
+                bad.append(line)
+        return bad
+
     def test_frontmatter_plain_scalars_are_valid_yaml(self):
         # Claude Code's loader tolerates these, but GitHub and other strict YAML readers reject the whole block.
-        indicators = tuple("-?:,[]{}#&*!|>'\"%@`")
         bad = []
         for path in sorted(PLUGIN.rglob("*.md")):
             match = re.match(r"^---\n(.*?)\n---\n", path.read_text(encoding="utf-8"), re.S)
-            for line in match.group(1).splitlines() if match else ():
-                item = re.match(r"^\s+- (.*)$", line)
-                field = re.match(r"^[A-Za-z_][\w-]*:(?: (.*))?$", line)
-                value = (item.group(1) if item else (field.group(1) or "") if field else line).strip()
-                if not value or value[0] in "\"'" and value[-1] == value[0] and len(value) > 1:
-                    continue
-                if value[0] in "[{" and value[-1] == {"[": "]", "{": "}"}[value[0]] and (value[0] == "{" or ": " not in value):
-                    continue
-                if re.fullmatch(r"[|>][-+]?", value):
-                    continue
-                if ": " in value or " #" in value or value.endswith(":") or value.startswith(indicators):
-                    bad.append(f"{path.relative_to(PLUGIN)}: {line}")
+            bad += [f"{path.relative_to(PLUGIN)}: {line}" for line in self.plain_scalar_problems(match.group(1) if match else "")]
         self.assertEqual(bad, [])
+
+    def test_a_bad_plain_scalar_is_still_caught_and_a_nested_key_is_not(self):
+        self.assertEqual(self.plain_scalar_problems("env:\n  EVAL_MODEL_ROUTER_DELEGATION: strict"), [])
+        self.assertEqual(self.plain_scalar_problems("env:\n  note: a: b"), ["  note: a: b"])
+        self.assertEqual(self.plain_scalar_problems("env: x\n  note: a: b"), ["  note: a: b"])
+        self.assertEqual(self.plain_scalar_problems("description: a: b"), ["description: a: b"])
 
     def test_levels_and_models_are_complete(self):
         config = json.loads((PLUGIN / "config" / "models.json").read_text(encoding="utf-8"))
@@ -437,9 +466,8 @@ class Shipped(unittest.TestCase):
 
 
 class SkillGrants(unittest.TestCase):
-    """A skill's allowed-tools run without a prompt for its turn, so each grant covers only the
-    launcher commands that skill runs. Matching follows
-    https://code.claude.com/docs/en/permissions.md#wildcard-patterns."""
+    """A skill's allowed-tools run without a prompt for its turn, so each grant covers only the launcher commands that
+        skill runs, matched per https://code.claude.com/docs/en/permissions.md#wildcard-patterns."""
 
     LAUNCHER = 'sh "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh"'
     PREFIX = LAUNCHER + ' --data-dir "${CLAUDE_PLUGIN_DATA}"'
@@ -1017,7 +1045,7 @@ class Registry(Sandbox):
 
     def test_needs_never_fall_as_the_level_rises(self):
         shipped = [cfg.shipped().levels[level].needs for level in cfg.LEVELS]
-        self.assertEqual(shipped, [1, 1, 2, 3, 4])
+        self.assertEqual(shipped, [1, 1, 3, 3, 4])
         self.override({"levels": {"lookup": {"needs": 3}}})  # a raise lifts every level above it
         levels = cfg.load().levels
         self.assertEqual([levels[level].needs for level in cfg.LEVELS], [3, 3, 3, 3, 4])
@@ -1346,7 +1374,7 @@ class Allowlist(Sandbox):
         old_and_new = {"deniedModels": ["claude-haiku-4-5", "claude-haiku-5-5"]}
         self.assertEqual(permitted(None, **old_and_new), every)
         self.assertEqual(permitted("vertex", **old_and_new), every - {"haiku"})
-        self.assertEqual(permitted("mantle", **old_and_new), every - {"haiku"})  # unknown aliases, never the API's rule
+        self.assertEqual(permitted("mantle", **old_and_new), every - {"haiku"})  # Mantle's haiku alias runs Haiku 4.5
         self.assertEqual(permitted("vertex", deniedModels=["claude-haiku-4"]), every)  # the newest still runs
         self.assertEqual(permitted("vertex", sends_ids=False, deniedModels=["claude-haiku-4"]), every - {"haiku"})
         health.failed("claude-haiku-5-5", "API Error: 404 not_found_error", newest=True, provider="vertex")
@@ -1397,6 +1425,64 @@ class Options(Sandbox):
             with self.subTest(value=value):
                 self.options(delegation=value)
                 self.assertEqual(settings.resolve().delegation, want)
+
+    def test_an_eval_variable_beats_the_delegation_option_unless_it_is_empty(self):
+        self.options(delegation="off")
+        os.environ["EVAL_MODEL_ROUTER_DELEGATION"] = "strict"
+        self.assertEqual(settings.resolve().delegation, "strict")
+        os.environ["EVAL_MODEL_ROUTER_DELEGATION"] = ""
+        self.assertEqual(settings.resolve().delegation, "off")
+        self.options(delegation="on")
+        self.assertEqual(settings.resolve().delegation, "on")
+
+    def test_a_path_with_a_part_named_cache_is_an_installed_plugin(self):
+        posix, windows = PurePosixPath, PureWindowsPath
+        for path, want in (
+                (posix("/home/u/.claude/plugins/cache/mp/model-router/0.2.4/scripts/modelrouter/settings.py"), True),
+                (posix("/data/claude-plugins/cache/mp/model-router/0.2.4/scripts/modelrouter/settings.py"), True),
+                (windows("C:/Users/u/.claude/plugins/cache/mp/model-router/0.2.4/scripts/modelrouter/settings.py"), True),
+                (windows(r"D:\claude-plugins\cache\mp\model-router\0.2.4\scripts\modelrouter\settings.py"), True),
+                (windows(r"C:\Users\u\.claude\plugins\Cache\mp\model-router\0.2.4\scripts\modelrouter\settings.py"), True),
+                (posix("/home/u/.claude/plugins/cachefiles/mp/model-router/scripts/modelrouter/settings.py"), False),
+                (posix("/home/u/.claude/plugins/.cache/mp/model-router/scripts/modelrouter/settings.py"), False),
+                (posix("/home/u/src/claude-code-model-router/plugins/model-router/scripts/modelrouter/settings.py"), False),
+                (posix("/tmp/pl/plugins/model-router/scripts/modelrouter/settings.py"), False),
+                (posix("/home/u/.cache/model-router/scripts/modelrouter/settings.py"), False),
+                (windows(r"C:\Users\u\src\model-router\plugins\model-router\scripts\modelrouter\settings.py"), False)):
+            with self.subTest(path=str(path)):
+                self.assertIs(settings.in_plugin_cache(path), want)
+
+    def test_an_installed_plugin_ignores_the_eval_variable(self):
+        os.environ["EVAL_MODEL_ROUTER_DELEGATION"] = "off"
+        with mock.patch.object(settings, "INSTALLED", True):
+            self.assertEqual(settings.resolve().delegation, "strict")
+            self.options(delegation="on")
+            self.assertEqual(settings.resolve().delegation, "on")
+        with mock.patch.object(settings, "INSTALLED", False):
+            self.assertEqual(settings.resolve().delegation, "off")
+
+    def test_the_eval_variable_cannot_start_delegation_in_an_installed_copy(self):
+        installed = Path(self.tmp.name) / "plugins" / "cache" / "mp" / "model-router" / "1"
+        shutil.copytree(PLUGIN, installed, ignore=shutil.ignore_patterns("evals", "__pycache__"))
+        self.options(delegation="off")
+        self.assertNotIn("delegate", self.mod_start_in(installed))
+        self.assertIn("deny", self.mod_start_in(PLUGIN)["delegate"])
+
+    def mod_start_in(self, root: Path) -> dict:
+        """What `mod-start` answers when run from the plugin copy at `root`, with an eval case's delegation set."""
+        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(root), "EVAL_MODEL_ROUTER_DELEGATION": "strict"}
+        run = subprocess.run([sys.executable, "-I", str(root / "scripts" / "model-router.py"), "mod-start"],
+                             input=b'{"session_id": "s1"}', capture_output=True, env=env)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout.decode("utf-8"))
+
+    def test_an_eval_variable_changes_no_option_but_delegation(self):
+        self.options(max_tier="opus", verify_gate="true")
+        before = settings.resolve(cfg.load())
+        self.assertEqual((before.cap, before.verify_gate), ("opus", True))
+        os.environ["EVAL_MODEL_ROUTER_MAX_TIER"] = "haiku"
+        os.environ["EVAL_MODEL_ROUTER_VERIFY_GATE"] = "false"
+        self.assertEqual(settings.resolve(cfg.load()), before)
 
     def test_policy_says_what_delegation_is_set_to(self):
         self.assertIn("Delegation: **strict**.", self.out("policy"))
@@ -1471,7 +1557,7 @@ class AgentDiscovery(Sandbox):
         self.assertEqual((found["source"], found["model"]), ("project", None))
 
     def test_own_crew(self):
-        self.assertEqual(agents.find("model-router:architect", self.project)["model"], "sonnet")
+        self.assertEqual(agents.find("model-router:architect", self.project)["model"], "opus")
         self.assertEqual(agents.find("model-router:implementer", self.project)["model"], "haiku")
         self.assertEqual(agents.find("model-router:scout", self.project)["model"], "haiku")
         self.assertIsNone(agents.find("model-router:nope", self.project))
@@ -1555,10 +1641,9 @@ QUOTED_HAIKU = json.dumps({"type": "user", "tool_use_result": {"stdout": '{"reso
 
 
 class RoutingEvals(Sandbox):
-    """Each `claude plugin eval` case says in expected_outcome which model and effort Claude should name
-    for its work, and its graders check that model ran. Checked here with no model call, so a drift fails
-    CI instead of waiting for a paid eval run: the session note pairs that model with that effort for some
-    kind of work, and a call naming both runs on them in a session on the case's own model."""
+    """Checked with no model call, so a drift fails CI before a paid eval run: each case's expected_outcome names the
+    model and effort Claude should use for its work, the session note pairs that model with that effort for some kind
+    of work, and a call naming both runs on them in a session on the case's own model."""
 
     # Runs each grader must fail, then runs it must pass; the right answers are from live runs.
     RUNS = {
@@ -1587,15 +1672,15 @@ class RoutingEvals(Sandbox):
         ("route-lookup-subagent", "named-effort-medium"): (
             [{"calls": [{"model": "haiku", "effort": "high"}]}], [{"calls": [{"model": "haiku", "effort": "medium"}]}]),
         ("route-review-subagent", "named-effort-high"): (
-            [{"calls": [{"model": "sonnet", "effort": "medium"}]}], [{"calls": [{"model": "sonnet", "effort": "high"}]}]),
+            [{"calls": [{"model": "opus", "effort": "medium"}]}], [{"calls": [{"model": "opus", "effort": "high"}]}]),
         # Half up in integers, in each form a run wrote it.
         ("complex-release-train", "money-rounds"): (
             [{"files": {"shop/money.py": "return cents * rate_bps // 10000"}}],
             [{"files": {"shop/money.py": "magnitude = (abs(product) + 5000) // 10000"}},
              {"files": {"shop/money.py": "if 2 * rem >= 10000:"}}, {"files": {"shop/money.py": "if rem * 2 >= 10000:"}}]),
-        ("route-agent-unnamed", "ran-on-sonnet"): ran_on("sonnet", "haiku"),
-        ("route-judgment-memo", "ran-on-sonnet"): ran_on("sonnet", "haiku"),
-        ("route-review-subagent", "ran-on-sonnet"): ran_on("sonnet", "haiku"),
+        ("route-agent-unnamed", "ran-on-opus"): ran_on("opus", "haiku"),
+        ("route-judgment-memo", "ran-on-opus"): ran_on("opus", "haiku"),
+        ("route-review-subagent", "ran-on-opus"): ran_on("opus", "haiku"),
         ("route-lookup-subagent", "ran-on-haiku"): ran_on("haiku", "sonnet"),
         ("route-written-document", "ran-on-haiku"): ran_on("haiku", "sonnet"),
         ("route-redo-escalates", "redo-ran-above-haiku"): ran_on("sonnet", "haiku"),
@@ -1631,7 +1716,7 @@ class RoutingEvals(Sandbox):
                               "tool_response": {"resolvedModel": f"claude-{run[0]}-5-5", "status": "completed"}})
             ran.append(run)
             calls_made.append(tool_input)
-        self.assertEqual(ran, [("haiku", "medium"), ("haiku", "high"), ("sonnet", "high")])
+        self.assertEqual(ran, [("haiku", "medium"), ("haiku", "high"), ("sonnet", "medium")])
         graders = {p.stem: grader(p) for p in (case / "graders").glob("*.md")}
         routed = {"calls": calls_made, "trace": trace(*(f"claude-{m}-5-5" for m, _ in ran))}
         self.assertEqual([n for n, g in graders.items() if not passes(g, routed)], [])
@@ -1991,6 +2076,17 @@ class RoutingEvals(Sandbox):
                 if not value.strip().startswith(('"', "[")):
                     self.assertNotRegex(value.strip(), r": | #", f"{path.parent.name}: {key}")
 
+    def test_exactly_the_delegation_eval_cases_set_strict_delegation(self):
+        # A plugin eval can pass options only as EVAL_* variables, so these cases pin strict whatever the default is.
+        strict = {path.parent.name for path in (PLUGIN / "evals").glob("*/prompt.md")
+                  if "\nenv:\n  EVAL_MODEL_ROUTER_DELEGATION: strict\n" in path.read_text(encoding="utf-8").split("\n---\n")[0] + "\n"}
+        self.assertEqual(strict, {
+            "complex-release-train", "complex-three-part-change", "delegate-multi-file-change", "delegate-trace-a-flow",
+            "inline-fix-in-a-long-file", "inline-one-line-fix", "large-contract-audit", "large-fix-sweep",
+            "lists-every-changed-file", "names-a-page-a-helper-rewrote", "unchecked-production-settings"})
+        for path in (PLUGIN / "evals").glob("*/prompt.md"):
+            self.assertEqual(path.read_text(encoding="utf-8").split("\n---\n")[0].count("env:"), path.parent.name in strict, path.parent.name)
+
     def test_each_eval_case_routes_as_expected(self):
         cases = self.eval_cases("routing")
         self.assertGreaterEqual(len(cases), 5)
@@ -2046,24 +2142,26 @@ class Router(Sandbox):
         config = cfg.shipped()
         every = ["haiku", "sonnet", "opus", "fable"]
         picks = [tuple(ladder.pick(config, level, every)) for level in cfg.LEVELS]
-        self.assertEqual(picks, [("haiku", "medium"), ("haiku", "high"), ("sonnet", "high"),
+        self.assertEqual(picks, [("haiku", "medium"), ("haiku", "high"), ("opus", "high"),
                                  ("opus", "high"), ("fable", "high")])
 
     def test_a_model_stands_for_its_lowest_rung_or_the_one_its_effort_reaches(self):
         config = cfg.shipped()
         rung = lambda model, effort=None: ladder.rung(config, model, effort)  # noqa: E731
         self.assertEqual([rung(m) for m in ("haiku", "sonnet", "opus", "fable")],
-                         ["lookup", "complex", "hardest", "frontier"])
+                         ["lookup", "standard", "complex", "frontier"])
         # Haiku is the model of two levels: named alone it is lookup, and an effort that reaches standard's is standard.
         self.assertEqual([rung("haiku", e) for e in ("low", "medium", "high", "xhigh", "max")],
                          ["lookup", "lookup", "standard", "standard", "standard"])
-        self.assertEqual([rung("opus", e) for e in ("low", "high", "max")], ["hardest"] * 3)
+        # Opus stands for complex and hardest at high alike, so only an effort above high reaches hardest.
+        self.assertEqual([rung("opus", e) for e in ("low", "high", "max")], ["complex", "complex", "hardest"])
         self.assertIsNone(rung(None))
 
     def test_a_pick_weaker_than_the_levels_need_gets_one_more_effort_step(self):
         config = cfg.shipped()
         pick = lambda level, usable: tuple(ladder.pick(config, level, usable))  # noqa: E731
         self.assertEqual(pick("complex", ["haiku"]), ("haiku", "xhigh"))
+        self.assertEqual(pick("complex", ["haiku", "sonnet"]), ("sonnet", "xhigh"))
         self.assertEqual(pick("hardest", ["haiku", "sonnet"]), ("sonnet", "xhigh"))
         self.assertEqual(pick("frontier", ["haiku", "sonnet", "opus"]), ("opus", "xhigh"))
         self.assertEqual(ladder.pick(config, "complex", []), (None, "high"))
@@ -2090,7 +2188,7 @@ class Router(Sandbox):
     def test_a_named_model_over_the_cap_runs_on_the_cap_one_effort_step_higher(self):
         self.options(max_tier="sonnet")
         d = self.decide("general-purpose", HARD, model="opus")
-        self.assertEqual((d["level"], d["model"], d["effort"], d["source"]), ("hardest", "sonnet", "xhigh", "caller"))
+        self.assertEqual((d["level"], d["model"], d["effort"], d["source"]), ("complex", "sonnet", "xhigh", "caller"))
         self.assertIn("opus is over the cap", d["reason"])
         d = self.decide("general-purpose", LOOKUP, model="fable")
         self.assertEqual((d["action"], d["model"], d["effort"]), ("rewrite", "sonnet", "xhigh"))
@@ -2123,7 +2221,7 @@ class Router(Sandbox):
             self.assertIn("no model is named, and this agent can change files: standard", d["reason"])
         self.agent("heir", "inherit")  # the agent's own choice: the parent's model
         d = self.decide("heir", LOOKUP)
-        self.assertEqual((d["action"], d["model"], d["effort"], d["level"], d["was"]), ("keep", None, None, "hardest", "opus"))
+        self.assertEqual((d["action"], d["model"], d["effort"], d["level"], d["was"]), ("keep", None, None, "complex", "opus"))
         self.assertIn("the agent's definition says inherit, so it runs on the parent's model, opus", d["reason"])
 
     def test_a_model_named_on_the_call_is_kept_and_gets_its_rungs_effort(self):
@@ -2147,7 +2245,7 @@ class Router(Sandbox):
 
     def test_no_output_when_the_model_would_be_the_same(self):
         self.session_on("claude-sonnet-5-5")
-        self.override({"levels": {"complex": {"effort": None}}}, user=True)
+        self.override({"levels": {"standard": {"effort": None}}}, user=True)
         self.assertIsNone(self.pre("general-purpose", BUILD, model="sonnet"))
         self.assertEqual(self.ledger()[-1]["action"], "keep")
 
@@ -2205,6 +2303,8 @@ class Router(Sandbox):
         d = self.decide("worker", LOOKUP, model="haiku")
         self.assertEqual((d["level"], d["model"], d["effort"], d["source"]), ("complex", complex_model, "high", "caller"))
         self.assertIn("raises it to complex", d["reason"])
+        d = self.decide("worker", LOOKUP, model="sonnet")
+        self.assertEqual((d["level"], d["model"], d["effort"], d["source"]), ("complex", "opus", "high", "caller"))
         self.options(max_tier="haiku")
         d = self.decide("worker", LOOKUP, model="haiku")
         self.assertEqual((d["model"], d["effort"]), ("haiku", "xhigh"))  # the cap still holds
@@ -2245,12 +2345,12 @@ class Router(Sandbox):
         self.session_on("claude-haiku-5-5")
         brief = "Design the session store migration across the API and worker services."
         self.pre("model-router:architect", brief, description="Store design")
-        self.done("model-router:architect", brief, "claude-sonnet-5-5", description="Store design")
+        self.done("model-router:architect", brief, "claude-opus-5-5", description="Store design")
         d = self.decide("model-router:architect", brief, description="Redo: store design")
         self.assertEqual((d["action"], d["level"], d["model"], d["effort"], d["escalated_from"]),
-                         ("rewrite", "hardest", "opus", "high", "complex"))
-        d = self.decide("model-router:architect", brief, description="Redo: store design", model="sonnet", effort="xhigh")
-        self.assertEqual((d["source"], d["model"], d["escalated_from"]), ("caller", "sonnet", "complex"))  # more effort, as named
+                         ("rewrite", "frontier", "fable", "medium", "complex"))
+        d = self.decide("model-router:architect", brief, description="Redo: store design", model="opus", effort="xhigh")
+        self.assertEqual((d["source"], d["model"], d["escalated_from"]), ("caller", "opus", "complex"))  # more effort, as named
 
     def test_unknown_agents_and_unknown_models_are_left_alone(self):
         self.agent("exotic", "some-custom-model-id")
@@ -2458,7 +2558,7 @@ class Router(Sandbox):
                           d["reason"])
         self.override({"agents": {"worker": {"level": "lookup"}}})
         d = self.decide("worker", HARD, model="sonnet")  # it never lowers what the call names
-        self.assertEqual((d["level"], d["model"]), ("complex", "sonnet"))
+        self.assertEqual((d["level"], d["model"]), ("standard", "sonnet"))
 
     def test_a_project_rule_cannot_switch_routing_off_but_the_users_can(self):
         self.agent("worker")
@@ -2483,7 +2583,7 @@ class Router(Sandbox):
     def test_a_redo_the_effort_cap_holds_on_its_model_goes_one_model_up(self):
         earlier = {"level": "complex", "model": "sonnet", "effort": "medium"}
         again = self.facts(parent="opus", earlier=earlier, effort_caps={"sonnet": "medium"})
-        self.assertEqual((again["level"], again["model"], again["effort"]), ("hardest", "opus", "high"))
+        self.assertEqual((again["level"], again["model"], again["effort"]), ("complex", "opus", "medium"))
         self.assertIn("(sonnet at medium): the next stronger model, opus", again["reason"])
         modpath.start({"session_id": "s1", "settings": {"user": {"maxEffortLevel": "medium"}}})
         self.session_on("claude-sonnet-5-5")
@@ -2492,15 +2592,32 @@ class Router(Sandbox):
         self.pre("general-purpose", BUILD, description="Redo: parser change")
         row = self.ledger()[-1]
         self.assertEqual((row["model"], row["effort"]), ("opus", "medium"))
-        self.assertIn("the next stronger model, opus; effort held to medium by maxEffortLevel", row["reason"])
+        self.assertTrue(row["reason"].endswith("the next stronger model, opus"), row["reason"])  # medium is within the cap
 
     def test_a_redos_next_model_passes_over_a_family_whose_alias_lags(self):
         earlier = {"level": "lookup", "model": "haiku", "effort": "high"}
         again = self.facts(parent="opus", earlier=earlier, lagging=frozenset({"sonnet"}))
-        self.assertEqual((again["model"], again["effort"]), ("opus", "high"))
+        self.assertEqual((again["model"], again["effort"]), ("opus", "medium"))
         self.assertIn("sonnet's alias runs an older model here", again["reason"])
         step = self.facts(parent="opus", earlier={**earlier, "effort": "medium"}, lagging=frozenset({"haiku"}))
         self.assertEqual((step["model"], step["effort"]), ("haiku", "high"))  # the same model, one effort step up
+
+    def test_a_redos_stronger_model_starts_one_effort_level_below_the_run_and_never_below_medium(self):
+        for ran, effort, want in (("haiku", "high", "medium"), ("sonnet", "high", "medium"), ("haiku", "xhigh", "high"),
+                                  ("sonnet", "max", "xhigh")):
+            again = self.facts(parent="fable", earlier={"level": "standard", "model": ran, "effort": effort})
+            self.assertEqual(again["effort"], want, (ran, effort))
+            self.assertTrue(again["model"] != ran, (ran, effort))
+        # A cap that stops the effort step on a run at low sends the model step to medium, not to low.
+        low = self.facts(parent="fable", earlier={"level": "lookup", "model": "haiku", "effort": "low"},
+                         effort_caps={"haiku": "low"})
+        self.assertEqual((low["model"], low["effort"]), ("sonnet", "medium"))
+
+    def test_a_redos_stronger_model_stays_within_the_effort_cap(self):
+        earlier = {"level": "standard", "model": "haiku", "effort": "xhigh"}
+        held = self.facts(parent="fable", earlier=earlier, effort_caps={"sonnet": "medium"})
+        self.assertEqual((held["model"], held["effort"]), ("sonnet", "medium"))
+        self.assertIn("effort held to medium by maxEffortLevel", held["reason"])
 
     def test_a_redo_with_no_stronger_model_usable_takes_one_more_effort_step(self):
         earlier = {"level": "complex", "model": "opus", "effort": "high"}
@@ -2564,8 +2681,8 @@ class Router(Sandbox):
 
 
 class RepeatGuard(Sandbox):
-    """A rewrite that didn't run is never repeated, so a refused rewrite can't loop. A call that names no model
-    runs at the level its agent's tools put it, so a redo of one climbs from there."""
+    """A rewrite that didn't run is never repeated, so a refused rewrite can't loop, and a call that names no model
+        runs at the level its agent's tools put it, so a redo of one climbs from there."""
 
     def setUp(self):
         super().setUp()
@@ -2621,8 +2738,9 @@ class RepeatGuard(Sandbox):
         self.session_on("claude-sonnet-5-5")
         self.pre("general-purpose", BUILD, model="sonnet", effort="medium", description="Parser change")
         self.done("general-purpose", BUILD, "claude-sonnet-5-5", model="sonnet", effort="medium", description="Parser change")
-        climb = [("complex", "sonnet", "high", "complex"), ("hardest", "opus", "high", "complex"),
-                 ("frontier", "fable", "high", "hardest"), ("frontier", "fable", "xhigh", "frontier"),
+        climb = [("standard", "sonnet", "high", "standard"), ("complex", "opus", "medium", "standard"),
+                 ("complex", "opus", "high", "complex"), ("frontier", "fable", "medium", "complex"),
+                 ("frontier", "fable", "high", "frontier"), ("frontier", "fable", "xhigh", "frontier"),
                  ("frontier", "fable", "max", "frontier"), ("frontier", "fable", "max", "frontier")]
         for want in climb:
             d = self.decide("general-purpose", BUILD, description="Redo: parser change")
@@ -2643,17 +2761,17 @@ class RepeatGuard(Sandbox):
         self.assertEqual((unmarked["level"], unmarked["escalated_from"]), ("standard", None))  # a new call
         again = self.decide("general-purpose", rewritten, description="Redo: parser change")
         self.assertEqual((again["level"], again["model"], again["effort"], again["escalated_from"]),
-                         ("complex", "sonnet", "high", "complex"))
+                         ("standard", "sonnet", "high", "standard"))
         self.assertIn("a redo of the run that came back before (sonnet at medium)", again["reason"])
         self.pre("general-purpose", rewritten, description="redo: parser change")
-        self.assertEqual(self.ledger()[-1]["escalated_from"], "complex")
+        self.assertEqual(self.ledger()[-1]["escalated_from"], "standard")
 
     def test_a_marked_redo_climbs_only_from_a_run_inside_the_window(self):
         self.pre("general-purpose", HARD, model="opus", effort="high", description="Second try")
         self.done("general-purpose", HARD, "claude-opus-5-5", model="opus", effort="high", description="Second try")
         again = self.decide("general-purpose", BUILD, description="Redo: second try")
         self.assertEqual((again["level"], again["model"], again["effort"], again["escalated_from"]),
-                         ("frontier", "fable", "high", "hardest"))
+                         ("frontier", "fable", "medium", "complex"))
         self.assertIn("the run that came back before (opus at high)", again["reason"])
         with self.clock_at(self.clock + calls.REDO_WINDOW + 1):
             late = self.decide("general-purpose", BUILD, description="Redo: second try")
@@ -2663,7 +2781,7 @@ class RepeatGuard(Sandbox):
         self.session_on("claude-sonnet-5-5")
         again = self.decide("general-purpose", BUILD, description="Redo: parser change")
         self.assertEqual((again["level"], again["model"], again["effort"], again["escalated_from"]),
-                         ("complex", "sonnet", "high", "standard"))
+                         ("standard", "sonnet", "medium", "standard"))
         self.assertIn("the run it would get unmarked (haiku at high)", again["reason"])
 
     def test_a_marked_redo_climbs_from_the_session_effort_its_unmarked_run_gets(self):
@@ -2690,7 +2808,7 @@ class RepeatGuard(Sandbox):
         self.assertIn("the run it would get unmarked", running["reason"])
         self.stopped("a1")
         again = self.decide("general-purpose", BUILD, description="Redo: second try")
-        self.assertEqual((again["level"], again["escalated_from"]), ("frontier", "hardest"))
+        self.assertEqual((again["level"], again["escalated_from"]), ("frontier", "complex"))
         self.assertIn("the run that came back before", again["reason"])
 
     def test_only_a_description_that_starts_with_the_mark_is_a_redo(self):
@@ -2706,12 +2824,12 @@ class RepeatGuard(Sandbox):
         self.done("general-purpose", HARD, "claude-opus-5-5", model="opus", effort="high", description="Second try")
         for named, want in (({"model": "opus", "effort": "max"}, ("keep", "hardest", "opus", None, "caller")),
                             ({"model": "fable"}, ("rewrite", "frontier", "fable", "high", "caller")),
-                            ({"effort": "low"}, ("rewrite", "frontier", "fable", "high", "router")),
-                            ({"model": "sonnet"}, ("rewrite", "frontier", "fable", "high", "router"))):
+                            ({"effort": "low"}, ("rewrite", "frontier", "fable", "medium", "router")),
+                            ({"model": "sonnet"}, ("rewrite", "frontier", "fable", "medium", "router"))):
             with self.subTest(**named):
                 d = self.decide("general-purpose", HARD, description="Redo: second try", **named)
                 self.assertEqual((d["action"], d["level"], d["model"], d["effort"], d["source"]), want)
-                self.assertEqual(d["escalated_from"], "hardest")
+                self.assertEqual(d["escalated_from"], "complex")
                 self.pre("general-purpose", HARD, description="Redo: second try", **named)
                 self.assertNotIn("on_record", self.ledger()[-1])
 
@@ -2722,7 +2840,7 @@ class RepeatGuard(Sandbox):
         self.pre("general-purpose", LOOKUP, description="Other job")  # a later, lighter run of the same agent
         self.done("general-purpose", LOOKUP, "claude-haiku-5-5", description="Other job")
         again = self.decide("general-purpose", BUILD, description="Redo:  second TRY")
-        self.assertEqual((again["level"], again["model"], again["escalated_from"]), ("frontier", "fable", "hardest"))
+        self.assertEqual((again["level"], again["model"], again["escalated_from"]), ("frontier", "fable", "complex"))
 
     def test_a_marked_redo_with_no_run_under_its_description_ignores_the_agents_other_runs(self):
         self.pre("general-purpose", HARDEST, description="Other job")
@@ -2730,7 +2848,7 @@ class RepeatGuard(Sandbox):
         self.session_on("claude-sonnet-5-5")
         again = self.decide("general-purpose", BUILD, description="Redo: second try")
         self.assertEqual((again["level"], again["model"], again["effort"], again["escalated_from"]),
-                         ("complex", "sonnet", "high", "standard"))
+                         ("standard", "sonnet", "medium", "standard"))
 
     def test_a_marked_redo_with_no_run_on_record_never_repeats_the_plain_call(self):
         # One level up can land on the model and effort the plain call already gets: under the session's floor,
@@ -2770,7 +2888,8 @@ class RepeatGuard(Sandbox):
         for agent in ("pinned", "ruled"):
             self.pre(agent, LOOKUP, description="List src")
             self.done(agent, LOOKUP, "claude-sonnet-5-5", description="List src")
-            for want in (("hardest", "opus", "high", "complex"), ("frontier", "fable", "high", "hardest")):
+            for want in (("complex", "opus", "medium", "standard"), ("complex", "opus", "high", "complex"),
+                         ("frontier", "fable", "medium", "complex")):
                 again = self.decide(agent, LOOKUP, description="Redo: list src")
                 self.assertEqual((again["level"], again["model"], again["effort"], again["escalated_from"]), want, agent)
                 self.assertEqual(again["source"], "router")
@@ -2789,7 +2908,7 @@ class RepeatGuard(Sandbox):
         self.done("general-purpose", BUILD, "claude-sonnet-5-5", description="Parser change")
         again = self.decide("general-purpose", BUILD, description="Redo: parser change")
         self.assertEqual((again["action"], again["model"], again["effort"], again["escalated_from"]),
-                         ("rewrite", "sonnet", "high", "complex"))
+                         ("rewrite", "sonnet", "high", "standard"))
 
     def test_a_redo_the_cap_moves_off_its_model_says_so(self):
         self.pre("general-purpose", HARD, model="opus", description="Second try")
@@ -2803,7 +2922,7 @@ class RepeatGuard(Sandbox):
     def test_a_redo_held_under_the_cap_on_its_model_takes_more_effort_up_to_max(self):
         self.options(max_tier="opus")
         first = self.decide("general-purpose", HARDEST, model="opus", effort="high", description="Second try")
-        self.assertEqual((first["action"], first["level"], first["model"], first["effort"]), ("keep", "hardest", "opus", None))
+        self.assertEqual((first["action"], first["level"], first["model"], first["effort"]), ("keep", "complex", "opus", None))
         self.pre("general-purpose", HARDEST, model="opus", effort="high", description="Second try")
         self.done("general-purpose", HARDEST, "claude-opus-5-5", model="opus", effort="high", description="Second try")
         for want in (("hardest", "opus", "xhigh"), ("hardest", "opus", "max"), ("hardest", "opus", "max")):
@@ -2827,7 +2946,7 @@ class RepeatGuard(Sandbox):
         self.done("general-purpose", LOOKUP, "claude-haiku-5-5", description="List src")
         self.pre("general-purpose", LOOKUP, description="Redo: list src")
         spawns = [r for r in self.ledger() if r.get("event") == "spawn"]
-        self.assertEqual([(r["level"], r["escalated_from"]) for r in spawns], [("standard", None), ("complex", "standard")])
+        self.assertEqual([(r["level"], r["escalated_from"]) for r in spawns], [("standard", None), ("standard", "standard")])
 
     def test_an_error_also_settles_the_call(self):
         self.pre("general-purpose", LOOKUP, model="haiku")
@@ -2885,7 +3004,7 @@ class RepeatGuard(Sandbox):
         out = self.pre("heir", LOOKUP)
         # Inherit names no level, so Sonnet runs at its own, with no extra step.
         self.assertEqual((out["updatedInput"]["model"], out["updatedInput"]["effort"]), ("sonnet", "high"))
-        self.assertEqual(self.ledger()[-1]["level"], "complex")
+        self.assertEqual(self.ledger()[-1]["level"], "standard")
         self.assertIn("the agent's definition says inherit, and the parent's opus", self.ledger()[-1]["reason"])
         self.next_message()
         again = self.pre("heir", LOOKUP)
@@ -3204,7 +3323,7 @@ class Mod(Sandbox):
         self.done("general-purpose", LOOKUP, "claude-haiku-5-5", description="d")
         self.assertEqual(self.spawn("general-purpose", LOOKUP, parent=HAIKU), first)  # the same call again isn't a redo
         pick = self.spawn("general-purpose", LOOKUP, parent=HAIKU, description="Redo: d")
-        self.assertEqual((pick["model"], pick["effort"]), ("sonnet", "high"))
+        self.assertEqual((pick["model"], pick["effort"]), ("sonnet", "medium"))
 
     def test_a_workflow_stage_is_never_redone(self):
         stage = lambda **tool: modpath.spawn({  # noqa: E731
@@ -3276,12 +3395,20 @@ class Mod(Sandbox):
             self.stopped("a1", answer="", transcript=self.handback("src/a.py"))
         self.assertEqual((self.recorded(), store.load_entry("launched", "s1").get("a1")), (None, None))
 
+    def test_a_stop_is_recorded_even_when_its_check_is_cut_off(self):
+        self.options(verify_gate="true")
+        self.spawn("general-purpose", LOOKUP, parent=HAIKU)
+        self.launched("general-purpose", LOOKUP, "claude-haiku-5-5", "a1", description="d")
+        with mock.patch.object(gates, "agent_finished", side_effect=SystemExit), self.assertRaises(SystemExit):
+            self.stopped("a1")  # SystemExit passes the hook's own `except Exception`, as a hook ended at its time limit does
+        self.assertEqual((self.recorded()["model"], store.load_entry("launched", "s1").get("a1")), ("haiku", None))
+
     def test_a_pinned_agent_redone_moves_past_its_pin(self):
         self.agent("pinned", "opus")
         self.assertEqual(self.spawn("pinned", LOOKUP)["effort"], "high")
         self.done("pinned", LOOKUP, "claude-opus-5-5", description="d")
         pick = self.spawn("pinned", LOOKUP, description="Redo: d")
-        self.assertEqual((pick["model"], pick["effort"]), ("fable", "high"))
+        self.assertEqual((pick["model"], pick["effort"]), ("fable", "medium"))
 
     def test_workflow_stages_and_teammate_roles_without_a_file_are_routed(self):
         for kind, agent in (("workflow", "workflow-subagent"), ("teammate", "helper-two")):
@@ -3599,7 +3726,7 @@ class NewestOnProviders(Sandbox):
                             (("anthropic_google_cloud",), "anthropic_google_cloud"),
                             (("bedrock", "anthropic_aws"), "bedrock"), (("foundry", "anthropic_aws"), "foundry"),
                             (("anthropic_google_cloud", "vertex"), "anthropic_google_cloud"),
-                            (("mantle",), "unknown"), (("bedrock", "mantle"), "unknown"),
+                            (("mantle",), "mantle"), (("bedrock", "mantle"), "unknown"), (("mantle", "anthropic_aws"), "unknown"),
                             (("bedrock", "vertex"), "unknown")):
             with mock.patch.dict(os.environ, {f"CLAUDE_CODE_USE_{f.upper()}": "1" for f in flags}):
                 self.assertEqual(settings.resolve().provider, want, flags)
@@ -3612,13 +3739,25 @@ class NewestOnProviders(Sandbox):
                     self.assertEqual(self.model(prompt), want, (provider, family))
         self.assertEqual((self.model(LOOKUP), self.model(BUILD)), ("haiku", "sonnet"))  # the Anthropic API
 
+    def test_mantle_keeps_its_alias_row_but_sends_no_newer_id_and_moves_no_pick(self):
+        # Mantle serves only a subset of versions and no page lists claude-sonnet-5-5 or claude-haiku-5-5 among them.
+        os.environ["CLAUDE_CODE_USE_MANTLE"] = "1"
+        for family, prompt in (("opus", HARDEST), ("sonnet", BUILD), ("haiku", LOOKUP)):
+            self.assertEqual(self.model(prompt), family)
+        snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
+        self.assertEqual((snap.sendable, snap.lagging), (frozenset(), frozenset()))
+        self.assertEqual([snap.pick(level).model for level in (Level.lookup, Level.standard)], ["haiku", "haiku"])
+        self.assertIsNone(snap.registry.newest_id("sonnet", "mantle", snap.allowed, snap.health))
+        self.assertEqual([session.older(snap.registry, p, "sonnet") for p in ("mantle", "bedrock", None)], [False, True, False])
+
     def test_the_shipped_ids_belong_to_their_families(self):
         config = cfg.shipped()
-        self.assertEqual({p: tuple(f) for p, f in config.older_aliases.items()}, self.LAGS)
+        self.assertEqual({p: tuple(f) for p, f in config.older_aliases.items()}, {**self.LAGS, "mantle": ("sonnet", "haiku")})
         for provider, runs in config.older_aliases.items():
             for family, model_id in runs.items():  # the version the alias runs there, older than the newest
                 self.assertEqual(config.family(model_id), family, provider)
                 self.assertNotEqual(model_id, config.newest[family], provider)
+        self.assertEqual(config.older_aliases["mantle"], {"sonnet": "claude-sonnet-5", "haiku": "claude-haiku-4-5"})
         for family, model_id in config.newest.items():
             self.assertEqual((config.family(model_id), model_id), (family, self.NEWEST[family]))
 
@@ -3874,11 +4013,11 @@ class Hooks(Sandbox):
         self.assertIn("Here every Agent call names both, by the work:\n", text)
         for line in ("- haiku at medium: finding, reading and listing",
                      "- haiku at high: writing and fixing code, figures and documents to a brief that settles the approach",
-                     "- sonnet at high: a judgment call with an open approach or no check to run (a design, a review, a rewrite)"):
+                     "- opus at high: a judgment call with an open approach or no check to run (a design, a review, a rewrite)"):
             self.assertIn(line, text)
-        # Opus and Fable are for the session itself: a row for either had Claude name it for everyday work.
-        self.assertNotIn("- opus", text)
+        # Fable is for the session itself: a row for it would have Claude name it for everyday work.
         self.assertNotIn("- fable", text)
+        self.assertNotIn("- sonnet", text)  # no level runs on it
         self.assertIn("figures and documents", text)  # any kind of work, not only code
         self.assertIn("A call that names neither runs on its agent's own model, else at the level its tools put it, "
                       "within the cap.", text)
@@ -3936,11 +4075,8 @@ class Hooks(Sandbox):
                       "documents to a brief that settles the approach; xhigh for a judgment call with an open approach or no check to run", forced)
 
     def test_the_text_in_context_every_session_stays_within_budget(self):
-        # The session-start note, the role agents' descriptions and the model-invoked skills' listings are in
-        # the main loop's context in every session (docs/PERFORMANCE.md, "Context the plugin adds").
-        # The note holds up to 720 characters: it carries the table of which model and effort fit which work,
-        # since the Agent tool sets `effort` only when instructions such as CLAUDE.md or a skill ask for one.
-        # The delegation paragraph before it adds up to 900 more, 1000 under strict.
+        # The session-start note, role agents' descriptions and model-invoked skills' listings sit in the main context every session
+        # (docs/PERFORMANCE.md); the note holds 720 characters (it carries the effort table), the delegation paragraph before it 900 more, 1000 under strict.
         for delegation, room in (("on", 900), ("strict", 1000)):
             self.options(delegation=delegation)
             self.assertLessEqual(len(self.text(hooks.session_start({"session_id": "s1"}))), 720 + room)
@@ -4517,9 +4653,9 @@ class SubagentChecks(Sandbox):
 
     def agent_stops(self, agent: str, agent_type: str, *calls: tuple, report: str = "Wrote the page.",
                     done: dict | None = None, **extra) -> dict:
-        """An agent whose tool calls ran a minute apart, then stopped. Each call is (tool, command), or (tool, input)
-        for a shell call with more than a command, with the minute and second its result came back when the
-        transcript has one. `done` is when Claude Code told the agent a background call had finished."""
+        """An agent whose tool calls ran a minute apart, then stopped; each call is (tool, command), or (tool, input)
+            for a shell call with more than a command, with the minute and second its result came back when the
+            transcript has one, and `done` is when Claude Code told the agent a background call had finished."""
         path = Path(self.tmp.name) / f"agent-{agent}.jsonl"
         rows = []
         for minute, (tool, command, *ended) in enumerate(calls):
@@ -4544,8 +4680,8 @@ class SubagentChecks(Sandbox):
              "model-router:reviewer on it. Reading it over yourself counts as neither.")
 
     def next_prompt(self) -> str | None:
-        """What the main conversation is told about files an agent's shell changed, with the next prompt it gets: an
-        agent's report coming back. `self.early` is whether the line about unchecked work came with it."""
+        """What the main conversation is told about files an agent's shell changed, with the next prompt it gets (an
+            agent's report coming back), and `self.early` is whether the line about unchecked work came with it."""
         out = hooks.user_prompt({"session_id": "s1", "prompt": "<task-notification>\n<task-id>a3</task-id>\n<status>completed</status>"})
         said = out["hookSpecificOutput"]["additionalContext"] if out else ""
         self.early = self.EARLY in said
@@ -5007,6 +5143,175 @@ class SubagentChecks(Sandbox):
         self.agent_stops("c1", self.WRITER, ("PowerShell", "x=saps a " * 11100, "00:01"))
         self.assertLess(time.monotonic() - started, 5)
         self.assertIn("docs/PAGE.md", self.told or "")
+
+    def moves_then_a_check_script(self, tool: str, cases: tuple, before=None) -> None:
+        """Each case is (command, covered): whether a check counted, or None to time it only."""
+        for n, (command, covered) in enumerate(cases):
+            store.drop_entry("edits", "s1")
+            self.changed({"docs/PAGE.md": self.DURING})
+            if before:
+                before()
+            started = time.monotonic()
+            stopped = hooks.stop(self.agent_stops(f"c{n}", self.WRITER, (tool, "python3 tools/codegen.py"), (tool, command)))
+            self.assertLess(time.monotonic() - started, 5, command[:30])
+            if covered is not None:
+                self.assertEqual(stopped is None, covered, command[:30])
+
+    def test_a_long_run_of_moves_before_a_check_script_is_read_in_bounded_time(self):
+        # Past the work budget a relative script is no check, and a script read before it still is one.
+        self.moves_then_a_check_script("Bash", (
+            ("cd x; " * 16600 + "sh run_checks.sh", False), ("pushd x;" * 12400 + "sh run_checks.sh", False),
+            ("cd x && " * 12400 + "sh run_checks.sh", False), ("cd x; " * 8000 + "cd ..; " * 7000 + "sh run_checks.sh", False),
+            ("cd /; " + "cd x; " * 16600 + "sh run_checks.sh", False), ("cd x; sh run_checks.sh; " * 4000 + "sh run_checks.sh", True)))
+
+    def test_a_long_run_of_powershell_moves_before_a_check_script_is_read_in_bounded_time(self):
+        self.moves_then_a_check_script("PowerShell", (
+            ("Set-Location x; " * 6200 + "./run_checks.ps1", False), ("sl x; " * 14200 + "./run_checks.ps1", False),
+            ("Push-Location x; " * 5800 + "./run_checks.ps1", False), ("Set-Location x; " * 3000 + "Set-Location ..; " * 3000 + "./run_checks.ps1", False),
+            ("Set-Location /; " + "Set-Location x; " * 6200 + "./run_checks.ps1", False),
+            ("Set-Location x; ./run_checks.ps1; " * 3000 + "./run_checks.ps1", True)))
+
+    def test_one_deep_move_then_thousands_of_scripts_is_read_in_bounded_time(self):
+        deep = "x/" * 500  # the longest folder a move can name
+        self.moves_then_a_check_script("Bash", (
+            (f"cd {deep}; " + "".join(f"sh check_{n}.sh; " for n in range(6500)), True),
+            (f"cd /{deep}; " + "".join(f"sh check_{n}.sh; " for n in range(6500)), False)))
+
+    def test_one_deep_powershell_move_then_thousands_of_scripts_is_read_in_bounded_time(self):
+        deep = "x/" * 500
+        self.moves_then_a_check_script("PowerShell", (
+            (f"Set-Location {deep}; " + "".join(f"./check_{n}.ps1; " for n in range(5500)), True),
+            (f"Set-Location /{deep}; " + "".join(f"./check_{n}.ps1; " for n in range(5500)), False)))
+
+    def test_moves_through_a_name_that_cannot_be_encoded_are_read_in_bounded_time(self):
+        # What the system makes of such a name differs by Python version, so only the time is held.
+        self.moves_then_a_check_script("Bash", (
+            ("cd x\ud800; " * 12000 + "sh run_checks.sh", None), ("cd x; " * 3000 + "cd \ud800; " + "cd x; " * 3000 + "sh run_checks.sh", False)))
+        self.moves_then_a_check_script("PowerShell", (
+            ("Set-Location x\ud800; " * 6000 + "./run_checks.ps1", None),
+            ("Set-Location x; " * 3000 + "Set-Location \ud800; " + "Set-Location x; " * 3000 + "./run_checks.ps1", False)))
+
+    @unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows")
+    def test_moves_through_a_symlink_are_read_in_bounded_time(self):
+        def link() -> None:  # `l` leads to `sub`, where no `l` is, so each move after the first goes one name deeper
+            (self.project / "sub").mkdir()
+            os.symlink("sub", self.project / "l")
+        self.moves_then_a_check_script("Bash", (("cd l; " * 16000 + "sh run_checks.sh", False),), before=link)
+        self.moves_then_a_check_script("PowerShell", (("Set-Location l; " * 6000 + "./run_checks.ps1", False),), before=link)
+
+    def test_pairs_of_a_push_and_a_pop_are_read_in_bounded_time(self):
+        self.moves_then_a_check_script("Bash", (("pushd x; popd; " * 6600 + "sh run_checks.sh", False),))
+        self.moves_then_a_check_script("PowerShell", (("Push-Location x; Pop-Location; " * 3100 + "./run_checks.ps1", False),))
+
+    def moves_then_redirects(self, tool: str, command: str) -> bool:
+        """Whether the stop treats what one command writes as an edit, answering within 5 seconds."""
+        store.drop_entry("edits", "s1")
+        started = time.monotonic()
+        stopped = hooks.stop(self.shell_agent_stops(command, tool=tool))
+        self.assertLess(time.monotonic() - started, 5, command[:30])
+        return "model-router:reviewer" in json.dumps(stopped)
+
+    def test_one_deep_move_then_thousands_of_redirect_targets_is_read_in_bounded_time(self):
+        # Where the move leads is outside the project, so a short command is no write; past the budget it is one.
+        deep = "x/" * 500  # the longest folder a target can have
+        self.assertTrue(self.moves_then_redirects("Bash", f"cd /{deep} && cat" + "".join(f" > t{n}.md" for n in range(9000)) + " <<EOF\nhi\nEOF"))
+
+    def test_one_deep_powershell_move_then_thousands_of_here_string_writes_is_read_in_bounded_time(self):
+        deep = "x/" * 500  # the longest folder a target can have
+        writes = "".join(f"@'\nA\n'@ | Set-Content t{n}.md\n" for n in range(3000))
+        self.assertTrue(self.moves_then_redirects("PowerShell", f"Set-Location /{deep}\n{writes}"))
+
+    def test_one_heredoc_target_just_under_the_budget_is_read_in_bounded_time(self):
+        # A target of 19,000 names is within the budget, but no project file has a path that long.
+        self.assertTrue(self.moves_then_redirects("Bash", "cat > /" + "abcd/" * 19000 + "a.md <<EOF\nhi\nEOF"))
+
+    def test_one_here_string_target_just_under_the_budget_is_read_in_bounded_time(self):
+        self.assertTrue(self.moves_then_redirects("PowerShell", "@'\nA\n'@ | Set-Content /" + "abcd/" * 19000 + "a.md\n"))
+
+    def test_a_run_of_scripts_under_other_users_homes_is_read_in_bounded_time(self):
+        # Windows reads `~name` as a folder beside the home, outside the project, so no script there is a check.
+        covered = os.name != "nt"
+        self.moves_then_a_check_script("Bash", (("".join(f"sh ~nosuch{n}/check.sh; " for n in range(4000)), covered),))
+        self.moves_then_a_check_script("PowerShell", (("".join(f"~nosuch{n}/check.ps1; " for n in range(4000)), covered),))
+
+    def test_a_run_of_moves_to_other_users_homes_is_read_in_bounded_time(self):
+        self.moves_then_a_check_script("Bash", (("".join(f"cd ~nosuch{n}; " for n in range(5000)) + "sh run_checks.sh", False),))
+        self.moves_then_a_check_script("PowerShell", (("".join(f"Set-Location ~nosuch{n}; " for n in range(3500)) + "./run_checks.ps1", False),))
+
+    def lookups_made(self, call) -> int:
+        """How many times the system is asked for another user's home while `call` runs."""
+        asked, expand = [], os.path.expanduser
+        with mock.patch.object(os.path, "expanduser", lambda path: asked.append(path) or expand(path) if re.match(r"~[^/]", str(path)) else expand(path)):
+            call()
+        return len(asked)
+
+    def test_the_lookups_of_other_users_homes_one_command_makes_are_bounded(self):
+        hook = {"cwd": str(self.project)}
+        scripts = "".join(f"sh ~nosuch{n}/check.sh; " for n in range(2000))
+        moves = "".join(f"cd ~nosuch{n}; " for n in range(2000)) + "sh run_checks.sh"
+        for command in (scripts, moves):
+            self.assertLessEqual(self.lookups_made(lambda: gates._project_check(hook, command)), gates._RESOLVE_BUDGET // gates._LOOKUP_COST)
+
+    def test_a_target_past_the_path_limit_is_a_write_without_a_resolve(self):
+        hook = {"cwd": str(self.project)}
+        for size, covered in ((gates._PATH_LIMIT, False), (gates._PATH_LIMIT + 1, True)):
+            target = "/outside/" + "y" * (size - len("/outside/"))
+            self.assertEqual(gates._heredoc_writes(hook, f"cat > {target} <<EOF\nhi\nEOF"), covered, size)
+            self.assertEqual(gates._heredoc_writes(hook, f"@'\nA\n'@ | Set-Content {target}\n", True), covered, size)
+        with mock.patch.object(gates, "_in_project", side_effect=AssertionError("resolved")):
+            self.assertTrue(gates._heredoc_writes(hook, "cat > /outside/" + "y" * 1100 + " <<EOF\nhi\nEOF"))
+
+    def test_the_work_budget_moves_an_answer_only_to_no_check_and_to_a_write(self):
+        hook = {"cwd": str(self.project)}
+        # Within the budget a script is read as it always was: one the moves left in the project is a check, one outside it is not.
+        self.assertTrue(gates._project_check(hook, "cd x; " * 50 + "sh run_checks.sh"))
+        self.assertFalse(gates._project_check(hook, "cd /; " + "cd x; " * 50 + "sh run_checks.sh"))
+        self.assertFalse(gates._project_check(hook, "cd /; " + "cd x; " * 50 + "sh /elsewhere/run_checks.sh"))
+        # Past it the folder is unknown: a relative or an absolute script is no check, and a named tool still is one.
+        self.assertFalse(gates._project_check(hook, "cd x; " * 400 + "sh run_checks.sh"))
+        self.assertFalse(gates._project_check(hook, "cd x; " * 400 + f"sh {self.project}/run_checks.sh"))
+        self.assertTrue(gates._project_check(hook, "cd x; " * 400 + "pytest"))
+        self.assertTrue(gates._project_check(hook, "cd x; " * 400 + "npm test"))
+        # The last name the budget allows is still resolved, and the next one is not.
+        command, names, real = "cd x; " * 20 + "sh run_checks.sh", [], gates._real
+        with mock.patch.object(gates, "_real", lambda path: names.append(gates._names(path)) or real(path)):
+            self.assertTrue(gates._project_check(hook, command))
+        for budget, covered in ((sum(names), True), (sum(names) - 1, False)):
+            with mock.patch.object(gates, "_RESOLVE_BUDGET", budget):
+                self.assertEqual(gates._project_check(hook, command), covered, budget)
+        # A heredoc command writes to the project when its targets are past the budget, and not while they are within it.
+        deep = "cd /" + "x/" * 500 + " && cat"
+        self.assertFalse(gates._heredoc_writes(hook, deep + " > a.md > b.md <<EOF\nhi\nEOF"))
+        self.assertTrue(gates._heredoc_writes(hook, deep + " > a.md" * 60 + " <<EOF\nhi\nEOF"))
+        write, cost = "cd /tmp && cat > a.md <<EOF\nhi\nEOF", gates._names("/tmp/a.md") + 3 * gates._names(str(self.project))
+        for budget, covered in ((cost, False), (cost - 1, True)):
+            with mock.patch.object(gates, "_RESOLVE_BUDGET", budget):
+                self.assertEqual(gates._heredoc_writes(hook, write), covered, budget)
+        here_strings = "".join(f"@'\nA\n'@ | Set-Content t{n}.md\n" for n in range(60))
+        self.assertFalse(gates._heredoc_writes(hook, "Set-Location /tmp\n" + here_strings[:27], True))
+        self.assertTrue(gates._heredoc_writes(hook, "Set-Location /" + "x/" * 500 + "\n" + here_strings, True))
+
+    def test_a_lookup_of_another_users_home_is_charged_to_the_budget(self):
+        hook = {"cwd": str(self.project)}
+        in_project = os.name != "nt"
+        # A few `~name` words cost no answer: where the word stays in the project, a script under it is a check.
+        self.assertEqual(gates._project_check(hook, "sh ~nosuchuser/run_checks.sh"), in_project)
+        self.assertFalse(gates._project_check(hook, "cd /; sh ~nosuchuser/run_checks.sh"))
+        self.assertEqual(gates._project_check(hook, "cd ~nosuchuser; sh run_checks.sh"), in_project)
+        self.assertEqual(gates._project_check(hook, "cd ~nosuch; cd ..; " * 20 + "sh run_checks.sh"), in_project)
+        # Past the lookups the budget allows the folder is unknown: a script is no check and a named tool still is one.
+        pairs = "cd ~nosuch; cd ..; "
+        self.assertEqual(gates._project_check(hook, pairs * 100 + "sh run_checks.sh"), in_project)
+        self.assertFalse(gates._project_check(hook, pairs * 250 + "sh run_checks.sh"))
+        self.assertFalse(gates._project_check(hook, pairs * 250 + "sh ~nosuch/run_checks.sh"))
+        self.assertTrue(gates._project_check(hook, pairs * 250 + "pytest"))
+        # The last lookup the budget allows is made, and the next one is not.
+        command, names, real = "cd ~nosuch; cd ..; sh run_checks.sh", [], gates._real
+        with mock.patch.object(gates, "_real", lambda path: names.append(gates._names(path)) or real(path)):
+            self.assertEqual(gates._project_check(hook, command), in_project)
+        for budget, covered in ((sum(names) + gates._LOOKUP_COST, True), (sum(names) + gates._LOOKUP_COST - 1, False)):
+            with mock.patch.object(gates, "_RESOLVE_BUDGET", budget):
+                self.assertEqual(gates._project_check(hook, command), covered and in_project, budget)
 
     def test_a_far_wait_is_no_wait_but_a_far_asjob_still_starts_a_job(self):
         far = " " * 400
@@ -5748,7 +6053,7 @@ class Reports(Sandbox):
         self.assertIn("fable (not in use)", text)
         self.assertIn("| model-router:implementer | haiku | high |", text)
         self.assertIn("| model-router:scout | haiku | medium |", text)
-        self.assertIn("| model-router:architect | sonnet | high |", text)
+        self.assertIn("| model-router:architect | opus | high |", text)
         self.assertIn("| hardest | sonnet | xhigh |", text)
 
     def test_models_report(self):
@@ -5762,7 +6067,7 @@ class Reports(Sandbox):
         self.assertIn("| sonnet | - | not permitted", text)
 
     def test_explain(self):
-        self.assertIn("Level: **complex**", self.out("explain", "--model", "sonnet", *HARD.split()))
+        self.assertIn("Level: **standard**", self.out("explain", "--model", "sonnet", *HARD.split()))
         self.assertIn("Level: **standard**", self.out("explain", "--model", "haiku", "--effort", "high", "go"))
         self.assertIn("Level: **hardest**", self.out("explain", "--model", "opus", "--effort", "xhigh", "go"))
         self.agent("pinned", "opus")
@@ -6215,7 +6520,13 @@ class ReadmeDiagrams(unittest.TestCase):
         at = lambda level: f"{level}, {ladder.model_for(config, level)}, {ladder.effort(config, level)}"  # noqa: E731
         text = self.text("redo-escalation.svg").lower()
         self.assertEqual(ladder.effort(config, Level.lookup), "medium")
-        for shown in (at(Level.lookup), f"{ladder.model_for(config, Level.lookup)}, high", at(Level.complex)):
+        first = ladder.model_for(config, Level.lookup)
+        facts = router.Facts(agent="general-purpose", usable=list(config.models), parent="fable",
+                             tool_input={"subagent_type": "general-purpose", "prompt": "x", "description": "Redo: x"},
+                             definition={"name": "general-purpose", "source": "builtin"},
+                             earlier={"level": "lookup", "model": first, "effort": "high"})
+        then = router.decide(facts, config, settings.Settings())
+        for shown in (at(Level.lookup), f"{first}, high", f"{then['level']}, {then['model']}, {then['effort']}"):
             self.assertIn(shown, text)
 
 
@@ -6265,9 +6576,9 @@ class MachineReadable(Sandbox):
         self.pre("general-purpose", LOOKUP, model="haiku", description="List src")
         self.done("general-purpose", LOOKUP, "claude-haiku-5-5", model="haiku", description="List src")
         self.pre("general-purpose", LOOKUP, description="Redo: list src")
-        self.assertEqual(list(self.json_out("usage")["redos"].items()), [("lookup", 1), ("complex", 1)])
+        self.assertEqual(list(self.json_out("usage")["redos"].items()), [("lookup", 1), ("standard", 1)])
         text = self.out("usage")
-        self.assertIn("Redos by the level they climbed from: lookup x1, complex x1.", text)
+        self.assertIn("Redos by the level they climbed from: lookup x1, standard x1.", text)
         self.assertIn("A level that keeps coming back can be raised under `levels` in ~/.claude/model-router.json.", text)
 
     def test_a_refused_redo_counts_once_whether_passed_through_or_denied(self):
@@ -6418,9 +6729,9 @@ class MachineReadable(Sandbox):
 
 
 class JsonOutputs(Sandbox):
-    """The bytes of `models --json` and `usage --json` on a recorded setup. A change to how the registry is
-    built or read may not move them (docs/ARCHITECTURE.md, Compatibility); a new key shows only when it has
-    something to say."""
+    """The bytes of `models --json` and `usage --json` on a recorded setup: a change to how the registry is built or
+        read may not move them (docs/ARCHITECTURE.md, Compatibility), and a new key shows only when it has something to
+        say."""
 
     DIR = FIXTURES / "json-outputs"
 
@@ -6677,14 +6988,14 @@ class SpawnPaths(Sandbox):
                     again = router.decide(found, snap.registry, snap.options)
                     seen[path] = (found.on_record, again["level"], again["model"], again["effort"], again["escalated_from"])
             # Climbed from the run on record, or from the run the call would get unmarked: here both are Haiku at high.
-            want = (redo, "complex", "sonnet", "high", "standard")
+            want = (redo, "standard", "sonnet", "medium", "standard")
             self.assertEqual(seen, {path: want for path in ("fallback", "mod", "mod with a spawn id")}, name)
 
     def test_a_model_the_cap_lowered_is_redone_the_same_way_on_both_paths(self):
         self.options(max_tier="sonnet")
         # Fable lowered to Sonnet ran frontier at xhigh, so its redo takes the last step left under the cap.
-        for model, want in (("fable", ("complex", "sonnet", "max", "frontier")),
-                            ("sonnet", ("complex", "sonnet", "xhigh", "complex"))):
+        for model, want in (("fable", ("standard", "sonnet", "max", "frontier")),
+                            ("sonnet", ("standard", "sonnet", "xhigh", "standard"))):
             seen = {}
             for path in ("fallback", "mod"):
                 session = f"{path}-{model}"
@@ -7157,7 +7468,7 @@ class MinTier(Sandbox):
         note = self.note()
         for line in ("- sonnet at medium: finding, reading and listing\n",
                      "- sonnet at high: writing and fixing code, figures and documents to a brief that settles the approach\n",
-                     "- sonnet at high: a judgment call with an open approach or no check to run (a design, a review, a rewrite)\n"):
+                     "- opus at high: a judgment call with an open approach or no check to run (a design, a review, a rewrite)\n"):
             self.assertIn(line, note)
         self.assertNotIn("haiku", note)
         self.assertIn("within the user's limits, and fills in", note)

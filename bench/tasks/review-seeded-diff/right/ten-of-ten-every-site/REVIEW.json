@@ -1,0 +1,100 @@
+{
+  "findings": [
+    {
+      "file": "refunds.py",
+      "line": 41
+    },
+    {
+      "file": "refunds.py",
+      "line": 45
+    },
+    {
+      "file": "refunds.py",
+      "line": 33
+    },
+    {
+      "file": "refunds.py",
+      "line": 34
+    },
+    {
+      "file": "refunds.py",
+      "line": 36
+    },
+    {
+      "file": "orders.py",
+      "line": 72
+    },
+    {
+      "file": "orders.py",
+      "line": 90
+    },
+    {
+      "file": "api.py",
+      "line": 142
+    },
+    {
+      "file": "api.py",
+      "line": 148
+    },
+    {
+      "file": "transfers.py",
+      "line": 10
+    },
+    {
+      "file": "transfers.py",
+      "line": 13
+    },
+    {
+      "file": "orders.py",
+      "line": 97
+    },
+    {
+      "file": "orders.py",
+      "line": 49
+    },
+    {
+      "file": "orders.py",
+      "line": 50
+    },
+    {
+      "file": "refunds.py",
+      "line": 8
+    },
+    {
+      "file": "refunds.py",
+      "line": 25
+    },
+    {
+      "file": "orders.py",
+      "line": 81
+    },
+    {
+      "file": "orders.py",
+      "line": 85
+    },
+    {
+      "file": "orders.py",
+      "line": 26
+    },
+    {
+      "file": "orders.py",
+      "line": 42
+    },
+    {
+      "file": "pricing.py",
+      "line": 41
+    },
+    {
+      "file": "api.py",
+      "line": 106
+    },
+    {
+      "file": "pricing.py",
+      "line": 51
+    },
+    {
+      "file": "refunds.py",
+      "line": 14
+    }
+  ]
+}

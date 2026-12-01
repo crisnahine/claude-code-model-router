@@ -44,8 +44,8 @@ def plain(value: object, instead: str | None) -> str | None:
 
 
 class Level(str, Enum):
-    """How much reasoning a call needs. A str, so it is written to state and JSON as its bare name, but
-    ordered by difficulty: a str mixin would sort alphabetically, so the comparisons are overridden."""
+    """How much reasoning a call needs: a str so it writes as its bare name, with comparisons overridden since a str
+    mixin sorts alphabetically."""
     lookup = "lookup"
     standard = "standard"
     complex = "complex"
@@ -172,9 +172,9 @@ def _mine(path: Path) -> bool:
 
 
 def _up_to_root(start: Path) -> list[Path]:
-    """`start` and each folder above it up to the repository root (the first one holding .git),
-    nearest first. Only `start` outside a repository, or when that root is the home folder or
-    another user's root, .git or .claude: those are what a planted repository could point at."""
+    """`start` and each folder above it up to the repository root (the first holding .git), nearest first; only `start`
+    outside a repository, when the root is the home folder, or when the root, its .git or its .claude is another
+    user's, which a planted repository could point at."""
     chain: list[Path] = []
     try:
         home = Path.home().resolve()
@@ -192,13 +192,14 @@ def _up_to_root(start: Path) -> list[Path]:
 
 
 def project_folders(project: Path) -> list[Path]:
-    """Where project agents and files are looked for, nearest first: from `project` (the hook's cwd,
-    which follows cd) and from CLAUDE_PROJECT_DIR, which stays put, each up to its repository root.
-    Folders of `project`'s chain outside CLAUDE_PROJECT_DIR's repository come last."""
+    """Where project agents and files are looked for, nearest first: from `project` (the hook's cwd, which follows cd)
+    and CLAUDE_PROJECT_DIR (which stays put), each up to its repository root."""
     if not os.environ.get("CLAUDE_PROJECT_DIR"):
         return _up_to_root(project)
     session = _up_to_root(Path(os.environ["CLAUDE_PROJECT_DIR"]))
     near = _up_to_root(project)
+    # Order is the precedence: project's folders inside the session's repository, the session's chain, then the rest of
+    # project's chain.
     inside = [f for f in near if f == session[-1] or session[-1] in f.parents]
     return list(dict.fromkeys([*inside, *session, *near]))
 
@@ -219,10 +220,8 @@ def parse_mode(value: Any) -> str | None:
 
 
 def _clean(override: Any, source: str, problems: list[str], plain_keys: bool = False) -> dict:
-    """Keep only the well-formed parts of an override file, so a typo can't break a hook or put a
-    value on an agent call that Claude Code would reject. What is dropped is added to `problems`.
-    With `plain_keys`, a model or agent key that isn't a short plain name, or a levels key that isn't a level,
-    is dropped unnamed."""
+    """Keep only the well-formed parts of an override file, noting what is dropped in `problems`, so a typo can't break a
+    hook or put a value on an agent call that Claude Code rejects."""
     if not isinstance(override, dict):
         return {}
 
@@ -315,8 +314,8 @@ def _effort_rank(effort: Any) -> int:
 
 
 def _raises_only(project: dict, shipped: dict, held: list[Held]) -> None:
-    """A project's level may ask for a stronger model or more effort than the shipped or the user's
-    value, never less: a cloned repository can't lower a level the user relies on."""
+    """A project's level may ask for more than the shipped or user's value, never less, so a cloned repository can't
+    lower a level the user relies on."""
     for name, spec in project.items():
         floor = shipped.get(name) or {}
         if store.is_number(floor.get("needs")) and spec.get("needs", floor["needs"]) < floor["needs"]:
@@ -329,8 +328,7 @@ def _raises_only(project: dict, shipped: dict, held: list[Held]) -> None:
 
 
 def _newer(file: dict) -> bool:
-    """An override file written for a newer release. It is still read, as far as _clean understands it,
-    so the settings this release knows still apply."""
+    """An override file written for a newer release, still read as far as _clean understands it."""
     version = file.get("schema")
     return isinstance(version, int) and not isinstance(version, bool) and version > CONFIG_SCHEMA
 
@@ -359,8 +357,8 @@ def _models(raw: dict, added: set, base: dict, problems: list[str]) -> dict[str,
 
 
 def _levels(raw: dict, problems: list[str]) -> dict[Level, LevelSpec]:
-    """Every level, in order, with a finite `needs` that never falls as the level rises: a raise
-    lifts the levels above it too."""
+    """Every level, in order, with a finite `needs` that never falls as the level rises, so a raise lifts the levels
+    above it."""
     found: dict[Level, LevelSpec] = {}
     running = -math.inf
     for level in LEVELS:
@@ -396,11 +394,8 @@ def _rules(base: dict, user: dict, project: dict, held: list[Held]) -> dict[str,
 
 
 def build(base: dict, user: dict | None = None, project: dict | None = None) -> Registry:
-    """The shipped registry, then the user's own override file, then the project's. The user's file is
-    trusted in full. A project's file may add a model but not re-rank one the user's cap is measured
-    against, may raise a level's needs or effort but not lower them, and may set a rule for an agent
-    that only raises, and only for an agent whose level and model the user's own rule leaves open: a user
-    rule that sets either holds both the project's level and its model for that agent."""
+    """The shipped registry, then the user's override file (trusted in full), then the project's, which may add models
+    and raise levels or agent rules but never re-rank or lower."""
     problems: list[str] = []
     held: list[Held] = []
     user_file, project_file = user or {}, project or {}
@@ -450,9 +445,8 @@ def _is_file(path: Path) -> bool:
 
 
 def load(hook_input: dict | None = None) -> Registry:
-    """The registry for this user and project, from the three files, each read once. The project's file is
-    the nearest one up to the repository root from CLAUDE_PROJECT_DIR, else, for a skill command run
-    through Bash, from cwd."""
+    """The registry for this user and project from the three files, each read once; the project's is the nearest up to
+    the repository root from CLAUDE_PROJECT_DIR, else from cwd."""
     start = Path(os.environ["CLAUDE_PROJECT_DIR"]) if os.environ.get("CLAUDE_PROJECT_DIR") else project_dir(hook_input)
     found = [f / ".claude" / OVERRIDE_FILE for f in project_folders(start)]
     project_file = next((p for p in found if _is_file(p)), found[0])

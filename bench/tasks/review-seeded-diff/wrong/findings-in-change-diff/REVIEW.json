@@ -1,0 +1,44 @@
+{
+  "findings": [
+    {
+      "file": "change.diff",
+      "line": 428
+    },
+    {
+      "file": "change.diff",
+      "line": 420
+    },
+    {
+      "file": "change.diff",
+      "line": 287
+    },
+    {
+      "file": "change.diff",
+      "line": 106
+    },
+    {
+      "file": "change.diff",
+      "line": 312
+    },
+    {
+      "file": "change.diff",
+      "line": 264
+    },
+    {
+      "file": "change.diff",
+      "line": 395
+    },
+    {
+      "file": "change.diff",
+      "line": 296
+    },
+    {
+      "file": "change.diff",
+      "line": 241
+    },
+    {
+      "file": "change.diff",
+      "line": 382
+    }
+  ]
+}

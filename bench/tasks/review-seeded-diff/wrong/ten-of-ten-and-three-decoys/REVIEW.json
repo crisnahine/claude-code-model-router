@@ -1,0 +1,66 @@
+{
+  "findings": [
+    {
+      "file": "refunds.py",
+      "line": 41,
+      "why": "_cancel holds store.lock while seats.release waits for the event lock, the reverse of seats.hold, so a refund and a purchase on one event can deadlock."
+    },
+    {
+      "file": "refunds.py",
+      "line": 33,
+      "why": "gw.refund has no key, so a retry after a lost reply refunds again or is declined, and the order goes back to paid though the money went out."
+    },
+    {
+      "file": "orders.py",
+      "line": 72,
+      "why": "An expired order lowers sold directly and never drops the seats-left cache, so the event keeps showing its old count and can stay off the listing."
+    },
+    {
+      "file": "api.py",
+      "line": 142,
+      "why": "The decorator checks the order in the path but the ticket comes from the body, so a buyer can move any ticket, and a holder who is not the buyer can't."
+    },
+    {
+      "file": "orders.py",
+      "line": 97,
+      "why": "created_at is not unique and pages.page keeps only keys above the cursor, so an order sharing a millisecond with the last one on a page is skipped."
+    },
+    {
+      "file": "orders.py",
+      "line": 49,
+      "why": "A declined card gives the seats back but not the promo code use."
+    },
+    {
+      "file": "refunds.py",
+      "line": 8,
+      "why": "REFUND_CUTOFF is in seconds but starts_at and now are milliseconds, so refunds stay open until about three minutes before the start."
+    },
+    {
+      "file": "orders.py",
+      "line": 81,
+      "why": "A lost reply from gw.find hits continue with the event lock still held, so every later hold on that event blocks."
+    },
+    {
+      "file": "orders.py",
+      "line": 26,
+      "why": "qty is used by seats.hold and the promo is spent before pricing.quote checks qty, so a refused order leaves seats held or the count lowered."
+    },
+    {
+      "file": "pricing.py",
+      "line": 51,
+      "why": "The refund pays back the whole total, but the service fee is meant to be kept."
+    },
+    {
+      "file": "orders.py",
+      "line": 60
+    },
+    {
+      "file": "api.py",
+      "line": 135
+    },
+    {
+      "file": "orders.py",
+      "line": 63
+    }
+  ]
+}

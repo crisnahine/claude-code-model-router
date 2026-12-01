@@ -1,10 +1,5 @@
-"""What happened to each call: where it was routed and what came back. A spawn writes a Route
-on either path; a result, a failure or a stop comes back as an Outcome, and one rule set turns
-it into the done record, the health evidence and the ledger row.
-The only module that reads or writes those records.
-
-Per session, `routes` holds a Route per spawn, `launched` the runs waiting for their agent, and
-`done` the latest finished run of each task, which a marked redo climbs from."""
+"""What happened to each call: its Route, its Outcome, and the one rule set that turns an outcome into the done record,
+health evidence and ledger row; the only module that reads or writes those records."""
 from __future__ import annotations
 
 import hashlib
@@ -17,6 +12,7 @@ from .config import HIDDEN, Level, plain
 
 # A marked redo climbs from a run of its task that finished at most this long ago.
 REDO_WINDOW = 30 * 60
+# Per session: `routes` a Route per spawn, `launched` runs waiting for their agent, `done` each task's latest finished run.
 # A session that wrote no route, launch or finished run for this long is dropped from those files: each spawn
 # rewrites them whole under a lock it waits 1 s for, so old sessions there cost lost writes.
 KEPT_FOR = 24 * 3600
@@ -32,18 +28,15 @@ ROUTED_AROUND = "routed-around"  # ... and it is now routed around
 
 @dataclass(frozen=True)
 class Route:
-    """Where one spawn went, written by `spawn.record` on either path. `sent` is the name or ID the
-    path put on the call, a full ID where the alias lags; `was` is the model the call would have run on
-    untouched (the one it names, the agent's own, CLAUDE_CODE_SUBAGENT_MODEL or the parent's); `version` is the exact model the caller or the agent
-    named, when the call ran on it."""
+    """Where one spawn went, written by `spawn.record` on either path."""
     model: str | None
-    sent: str | None
+    sent: str | None  # the name or ID the path put on the call, a full ID where the alias lags
     level: Level | None
     effort: str | None
     source: str | None
     path: str
-    was: str | None = None
-    version: str | None = None
+    was: str | None = None  # the model the call would have run on untouched
+    version: str | None = None  # the exact model the caller or the agent named, when the call ran on it
     ran: dict | None = None  # what the agent's requests carried, when the mod saw it (`observed`)
 
     @property
@@ -56,21 +49,20 @@ class Route:
 
 @dataclass(frozen=True)
 class Outcome:
-    """A result, a failure or a stop came back. `named` is the model the call itself named, as a
-    registry name; `models_used` is empty for a run that didn't swap and for a background launch."""
+    """A result, a failure or a stop came back."""
     kind: Literal["result", "failure", "stop"]
     key: str = ""
     agent: str = ""
     spawn_id: str | None = None
     agent_id: str | None = None
     task: str | None = None  # calls.task: what a marked redo finds this run by
-    named: str | None = None
+    named: str | None = None  # the model the call itself named, as a registry name
     ran_as: object = None
     ran_family: str | None = None
     forced: bool = False
     status: object = None
     launched: bool = False
-    models_used: tuple = ()
+    models_used: tuple = ()  # empty for a run that didn't swap and for a background launch
     error: str = ""
     interrupted: bool = False
     answered: bool = True
@@ -80,8 +72,7 @@ class Outcome:
 
 @dataclass(frozen=True)
 class Returned:
-    """What an outcome came to: the model the call was meant to run on, its route, and what Claude
-    should be told (`note`, one of the constants above)."""
+    """What an outcome came to: the model the call was meant to run on, its route, and the `note` for Claude."""
     asked: str | None
     route: Route | None
     note: str | None = None
@@ -102,25 +93,25 @@ _REDO_MARK = re.compile(r"\s*redo:", re.IGNORECASE)
 
 
 def marked_redo(tool_input: dict) -> bool:
-    """Claude rewrites a brief it sends again, so it marks the redo where the text stays its own:
-    a `description` that starts with "Redo:"."""
+    """Whether the `description` starts with "Redo:", the mark in the one field Claude doesn't rewrite when it resends a
+    brief."""
     return bool(_REDO_MARK.match(str(tool_input.get("description") or "")))
 
 
 def task(tool_input: dict) -> str | None:
-    """A key for the work a call does, whatever its prompt says: a hash of its agent and its description
-    without the redo mark, so no description is kept. None when the description is empty, since nothing
-    then tells one task from another."""
+    """A key for the work a call does, whatever its prompt says: a hash of agent and description without the redo mark;
+    None when the description is empty."""
     described = str(tool_input.get("description") or "")
     while _REDO_MARK.match(described):
         described = described[_REDO_MARK.match(described).end():]
     described = " ".join(described.lower().split())
+    # A hash, so no description is kept.
     return _digest(identify(tool_input)[0] + "\0" + described) if described else None
 
 
 def models_used(response: object) -> list[str]:
-    """The model ids a run switched between, in order, or [] when it didn't switch. The engine's
-    list is untrusted: only well-formed ids count, and a swap needs two different ones."""
+    """The model ids a run switched between, in order, or []; the engine's list is untrusted, so only well-formed ids
+    count and a swap needs two different ones."""
     used = response.get("modelsUsed") if isinstance(response, dict) else None
     if not isinstance(used, list):
         return []
@@ -168,8 +159,8 @@ def _mutate(name: str, session_id: str | None, change) -> None:
 
 
 def routed(session_id: str | None, key: str, route: Route, spawn_id: str | None = None) -> None:
-    """Write where a spawn went, under its own id when the path has one (a copy of the same call can't
-    overwrite it) and else under the call's key."""
+    """Write where a spawn went, under its own id when it has one (so a copy of the call can't overwrite it), else under
+    the call's key."""
     _mutate("routes", session_id, lambda entry: store.keep(entry, spawn_id or key, _record(route, key)))
 
 
@@ -184,18 +175,15 @@ def route_of(session_id: str | None, key: str, spawn_id: str | None = None) -> R
 
 
 def returned(session_id: str | None, outcome: Outcome) -> Returned:
-    """A result, a failure or a stop came back. One rule set, whichever path routed the call:
-    a result that is neither a background launch nor a swapped run finishes the call, and a run at a
-    level is kept as its task's latest; a launch waits for its agent to stop; a stop with an answer
-    finishes it; a model error strikes the ID the spawn sent, or else the model it was routed to. A spawn
-    another mod moved is no evidence about either."""
+    """One rule set for a result, failure or stop on either path: finish the call, wait on a launch, or strike the sent
+    ID else the routed model; a swapped run is not recorded as finished, and a spawn another mod moved is no evidence
+    about either model."""
     if outcome.kind == "stop":
         return _stopped(session_id, outcome)
     route = route_of(session_id, outcome.key, outcome.spawn_id)
     asked = route.model if route and route.model else outcome.named
-    # A fallback call left as it is runs on the parent's model, which the router only guessed from the transcript.
-    # The fallback path sends no full ID, so its route records `sent` only for a call it rewrote, and a rewrite
-    # of effort alone is the router's, under a model the user pinned.
+    # A fallback call left alone runs on the parent's model, which the router only guessed from the transcript.
+    # `sent` is None unless the fallback rewrote the call; an effort-only rewrite is the router's, under a pinned model.
     guessed = (route is not None and route.path == "fallback" and route.sent is None
                and not outcome.named and route.source not in ("pin", "router"))
     if outcome.kind == "failure":
@@ -229,8 +217,8 @@ def _wait_or_finish(session_id: str | None, outcome: Outcome, route: Route, fini
 
 
 def observed(session_id: str | None, spawn_id: str, run: dict) -> None:
-    """What a spawn's agent ran at, as its requests carried it: it replaces what the route set at spawn, on the
-    route and on a run already waiting or finished, whichever order the result and this arrive in."""
+    """What a spawn's agent ran at, as its requests carried it, replacing what the spawn set on the route and on a run
+    already waiting or finished."""
     route = store.load_entry("routes", session_id).get(spawn_id)
     if isinstance(route, dict) and route.get("ran") == run:
         return  # an earlier turn brought the same pair, and every record took it then
@@ -273,8 +261,8 @@ def _failed(session_id: str | None, outcome: Outcome, route: Route | None, asked
 
 
 def _stopped(session_id: str | None, outcome: Outcome) -> Returned:
-    """An agent stopped. A background launch waiting under its id is finished now, when it stopped
-    with an answer. Foreground agents finished at their result and aren't waiting."""
+    """An agent stopped: a background launch waiting under its id finishes if it stopped with an answer (foreground
+    agents finished at their result)."""
     agent_id = outcome.agent_id
     if not isinstance(agent_id, str) or agent_id not in store.load_entry("launched", session_id):
         return Returned(None, None)
@@ -293,8 +281,7 @@ def _stopped(session_id: str | None, outcome: Outcome) -> Returned:
 
 
 def last_run(session_id: str | None, task: str) -> dict | None:
-    """The latest finished run of this task in the session, within REDO_WINDOW: what a marked redo climbs
-    from. The request doesn't matter here, since a redo often follows the user turning the result down."""
+    """The latest finished run of this task within REDO_WINDOW, which a marked redo climbs from whatever the request says."""
     run = store.load_entry("done", session_id).get(task)
     if not isinstance(run, dict) or Level.parse(run.get("level")) is None:
         return None

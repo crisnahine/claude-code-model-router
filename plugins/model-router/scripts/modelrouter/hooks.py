@@ -1,9 +1,5 @@
-"""One handler per hook event. Each takes the hook's JSON and returns the JSON to print,
-or None. cli.py swallows anything a handler raises, so a hook can't break a session.
-
-The plugin never approves a tool call. It rewrites two fields of agent calls, and it denies
-only to hold the user's own cap or floor when a rewrite didn't take. An agent's hand-back goes
-through as sent; what its shell changed is kept as a note for the main conversation."""
+"""One handler per hook event, returning the JSON to print or None; the plugin never approves a tool call and denies only
+to hold the user's cap or floor on an agent call, or under strict delegation."""
 from __future__ import annotations
 
 import os
@@ -23,7 +19,7 @@ _HARD = "a judgment call with an open approach or no check to run"
 _PICKED = "at the level its tools put it"
 _SUCH = "a design, a review, a rewrite"
 
-# Characters the main conversation's own tool calls may move with no agent started, before the mod reminds (or, under strict, refuses).
+# Characters the main conversation's own tool calls may move with no agent started, before the mod reminds or, under strict, refuses.
 DELEGATE_AFTER = 8000
 # One call counts for half of that at most, so the read and the edit of a one-line fix in a long file both run.
 DELEGATE_EACH = DELEGATE_AFTER // 2
@@ -35,6 +31,7 @@ _DELEGATE = ("With Model Router this session coordinates and agents do the work.
              "when the parts touch different files. Each brief gives the goal, the files, what done means and the check to "
              "run. An agent's report is a claim: work no check ran on gets a review by a second agent before it counts. A "
              "workflow stage or a teammate counts as an agent.")
+# Says nothing of how the refusals can end without an agent: a model told that would wait them out.
 _REFUSES = (f" Once this session's own tool calls have moved {DELEGATE_AFTER:,} characters with no agent started, the next one "
             "is refused until an agent starts.")
 
@@ -64,8 +61,8 @@ def _rows(reg: Registry, efforts: bool, floor: str | None) -> str:
 
 
 def _workflow_rules(options: settings.Settings, reg: Registry) -> str | None:
-    """The table for a workflow script's stages, which the mod adds to the Workflow tool's description.
-    None under the force pin, where a script can't set one."""
+    """The table for a workflow script's stages, added to the Workflow tool's description; None under the force pin,
+    where a script can't set one."""
     if options.force:
         return None
     efforts = not options.effort_level
@@ -93,8 +90,8 @@ def _rules(options: settings.Settings, reg: Registry, hook_input: dict) -> str:
 
 
 def _table(options: settings.Settings, reg: Registry) -> str:
-    """The level rule for Claude, written as facts: the Agent tool sets `effort` only when instructions ask.
-    Each level's model and effort come from the registry, so a rules file that moves a level moves the note."""
+    """The level rule for Claude, written as facts since the Agent tool sets `effort` only when asked, from the registry
+    so a rules file that moves a level moves the note."""
     at = {level: (ladder.model_for(reg, level), ladder.effort(reg, level)) for level in cfg.Level}
     redo = ("A redo after a failed check or a gap in the report keeps its `description` with \"Redo:\" in front "
             "and runs {above}.")
@@ -136,8 +133,8 @@ def _table(options: settings.Settings, reg: Registry) -> str:
 
 
 def session_start(hook_input: dict) -> dict | None:
-    """The level rule goes to Claude. The notices go to the user (`systemMessage`), only when a session
-    opens, since a clear or a compaction continues one they already saw."""
+    """The level rule goes to Claude on every start; the notices go to the user (`systemMessage`) only when a session
+    opens, since a clear or compaction continues one they saw."""
     snap = settings.Snapshot(hook_input)
     options = snap.options
     session.record(hook_input.get("session_id"), hook_input.get("model"))
@@ -186,8 +183,8 @@ def _early(hook_input: dict, options: settings.Settings) -> str | None:
 
 
 def user_prompt(hook_input: dict) -> dict | None:
-    """An agent's report comes back as a prompt, so what its shell changed is told beside it. A person's own
-    request gets a line only when it names a model."""
+    """An agent's report comes back as a prompt, so what its shell changed is told beside it; a person's own request gets
+    a line only when it names a model."""
     snap = settings.Snapshot(hook_input)
     if snap.options.mode == "off":
         return None
@@ -220,8 +217,8 @@ def _named(snap: settings.Snapshot, prompt: object) -> str | None:
 
 
 def mod_start(hook_input: dict) -> dict:
-    """The mod's session start. The answer carries the session note and its form for a workflow script's stages,
-    which the mod adds to the Agent and Workflow tools' descriptions."""
+    """The mod's session start: the session note and its form for a workflow script's stages, which the mod adds to the
+    Agent and Workflow tool descriptions."""
     answer = mod.start(hook_input)
     snap = settings.Snapshot(hook_input)
     if snap.options.mode != "auto":
@@ -233,11 +230,12 @@ def mod_start(hook_input: dict) -> dict:
 
 def _delegate(options: settings.Settings) -> dict:
     """What the mod needs to total the characters of tool calls with no agent started. It uses the texts as given."""
-    moved = f"this session's own tool calls have moved more than {DELEGATE_AFTER:,} characters with no agent started"
+    moved = f"this session's own tool calls have moved {DELEGATE_AFTER:,} characters or more with no agent started"
     return {"after": DELEGATE_AFTER, "each": DELEGATE_EACH,
             "note": f"Model Router: {moved}. Hand the rest of this work to an agent, naming the `model` and `effort` its work needs.",
-            **({"deny": f"Model Router (delegation: strict): {moved}, so this one is refused. Hand this work to an agent. "
-                        "Once one starts, tool calls run here again.",
+            **({"deny": f"Model Router (delegation: strict): {moved} (a fork or the web-fetch agent does not count as one), "
+                        "so this one is refused. Hand this work to an agent now: once one starts, tool calls run here again.",
+                "lifted": "Model Router (delegation: strict): the refusals are off now, so tool calls run here.",
                 # Added to the refusal of a page read through the built-in web-fetch agent, which is no hand-off.
                 "fetch": "A page the web-fetch agent reads counts as this session's own read. Give the page to another agent, "
                          "which can fetch it itself."}
@@ -245,9 +243,9 @@ def _delegate(options: settings.Settings) -> dict:
 
 
 def mod_delegate(hook_input: dict) -> dict:
-    """The mod reminded Claude to delegate, or refused a call until it does: one ledger row."""
+    """The mod reminded Claude to delegate, refused a call until it does, or ended the refusals: one ledger row."""
     kind = hook_input.get("kind")
-    row = {"reminder": "delegate", "deny": "delegate-deny"}.get(kind) if isinstance(kind, str) else None
+    row = {"reminder": "delegate", "deny": "delegate-deny", "lifted": "delegate-lifted"}.get(kind) if isinstance(kind, str) else None
     if row:
         ledger.gate(hook_input.get("session_id"), row)
     return mod.OK
@@ -262,8 +260,8 @@ def pre_agent(hook_input: dict) -> dict | None:
 
 
 def mod_spawn(hook_input: dict) -> dict | None:
-    """A spawn left as it is still answers OK, so an empty answer means the runtime didn't run, and the mod holds the cap.
-    A spawn whose input didn't parse gets that empty answer too."""
+    """A spawn left as it is still answers OK, so an empty answer means the runtime didn't run and the mod holds the cap;
+    a spawn whose input didn't parse gets one too."""
     return (mod.spawn(hook_input) or mod.OK) if cfg.tool_input(hook_input) else None
 
 
@@ -310,8 +308,7 @@ def post_agent(hook_input: dict) -> dict | None:
 
 
 def agent_failed(hook_input: dict) -> dict | None:
-    """An agent call failed. If the error says the model itself isn't usable, count it,
-    and route around that model once it has happened twice."""
+    """An agent call failed: a model-unusable error is counted, and the model is routed around once it has happened twice."""
     snap = settings.Snapshot(hook_input)
     reg = snap.registry
     session_id = hook_input.get("session_id")
@@ -340,18 +337,12 @@ def agent_failed(hook_input: dict) -> dict | None:
 
 
 def agent_stopped(hook_input: dict) -> dict | None:
-    """A subagent stopped. For one launched in the background, this is when its result
-    comes back, so its call counts as finished from here."""
+    """A subagent stopped; for a background launch this is when its result comes back, so its call counts as finished
+    here."""
     options = settings.Snapshot(hook_input).options
     message = hook_input.get("last_assistant_message")
     gate, blank = options.mode == "auto" and options.verify_gate, isinstance(message, str) and not message.strip()
-    # Read once, for the check and for the hand-back test below.
     tail = session.transcript_tail(hook_input.get("agent_transcript_path"), 1024 * 1024) if gate or blank else None
-    try:
-        if gate and gates.agent_finished(hook_input, tail):
-            ledger.gate(hook_input.get("session_id"), "report")
-    except Exception:  # the call below still has to count as finished
-        pass
     # A SubagentHandback report isn't in last_assistant_message, only the closing text is
     # (https://code.claude.com/docs/en/hooks.md#subagentstop).
     answered = not blank
@@ -363,6 +354,12 @@ def agent_stopped(hook_input: dict) -> dict | None:
     agent_id = hook_input.get("agent_id")
     calls.returned(hook_input.get("session_id"), calls.Outcome("stop", agent_id=agent_id if isinstance(agent_id, str) else None,
                                                                answered=answered))
+    # The check can outlast the hook's time limit, so the return is recorded first and a hook cut off loses only the check.
+    try:
+        if gate and gates.agent_finished(hook_input, tail):
+            ledger.gate(hook_input.get("session_id"), "report")
+    except Exception:
+        pass
     return None
 
 
@@ -370,9 +367,8 @@ _AGENT_ID = re.compile(r"[\w-]{1,80}")
 
 
 def handing_back(hook_input: dict) -> dict | None:
-    """In auto mode an agent's report goes back through SubagentHandback, before SubagentStop, so what its shell
-    changed is noted here, ahead of the prompt that carries the report
-    (https://code.claude.com/docs/en/hooks.md#subagentstop). The call goes through as sent."""
+    """In auto mode an agent's report goes back through SubagentHandback before SubagentStop, so what its shell changed
+    is noted here ahead of the report; the call goes through as sent."""
     options = settings.Snapshot(hook_input).options
     agent_id, main = hook_input.get("agent_id"), hook_input.get("transcript_path")
     if options.mode != "auto" or not options.verify_gate or not isinstance(main, str) \

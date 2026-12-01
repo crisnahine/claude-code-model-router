@@ -1,7 +1,5 @@
-"""The mod path as its own adapter: hooks/router.ts forwards the engine's events here, and each
-call answers with what the mod applies. A spawn goes through the one spawn procedure and answers
-the model, effort and reason. Every call fails open like the settings hooks: cli.py swallows what a
-handler raises."""
+"""The mod path: hooks/router.ts forwards engine events here and applies each answer; every call fails open, since cli.py
+swallows handler errors."""
 from __future__ import annotations
 
 import re
@@ -23,7 +21,7 @@ def _marks() -> Path:
 
 
 def _take(tool_use_id: object, suffix: str = "") -> bool:
-    """Whether the mark is there, taken so it answers one call. The id names a file, so only a plain one is looked up."""
+    """Whether the mark is there, taken so it answers one call; the id names a file, so only a plain one is looked up."""
     if not isinstance(tool_use_id, str) or not _PLAIN_ID.fullmatch(tool_use_id):
         return False
     mark = _marks() / f"{tool_use_id}{suffix}"
@@ -89,17 +87,15 @@ def spawn(hook_input: dict) -> dict | None:
 
 
 def _newest(snap: settings.Snapshot, decision: dict) -> str | None:
-    """The newest full ID to send in place of the decided family alias, on a provider whose
-    alias lags. Only agent.spawn takes a full ID; the Agent tool's model takes an alias
-    (https://code.claude.com/docs/en/sub-agents.md)."""
+    """The newest full ID to send in place of the family alias on a provider whose alias lags; only agent.spawn takes a
+    full ID."""
     if decision["action"] == "deny" or decision["version"]:
         return None
     return snap.registry.newest_id(decision["model"], snap.options.provider, snap.allowed, snap.health)
 
 
 def status(hook_input: dict) -> dict:
-    """The status line and the /model-router reply, after the switch `routing` asks for (on or off) and the setup the
-    main loop's latest request carried (`setup`), when given."""
+    """The status line and the /model-router reply, after any `routing` switch and the latest request's `setup`."""
     session_id, asked = hook_input.get("session_id"), {"on": "auto", "off": "off"}.get(str(hook_input.get("routing")))
     if asked:
         settings.switch(session_id, asked)

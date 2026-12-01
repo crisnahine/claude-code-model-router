@@ -103,8 +103,6 @@ def frame(w, h):
     return f'<rect x="0.5" y="0.5" width="{w - 1}" height="{h - 1}" rx="16" class="card"/>'
 
 
-# ---------------------------------------------------------------- the documentation index
-
 # Cards on the index for pages that carry no page head of their own.
 EXTRA_CARDS = [("README.md", "Model Router", "What does it do, and how do I install it?", 1)]
 GROUPS = {1: ("Start here", "What it is, and the questions people ask first."),
@@ -137,14 +135,13 @@ def with_cards(current: str, pages: list = PAGES) -> str:
     return current
 
 
-# ---------------------------------------------------------------- badges
-
 BADGES = [
     ("version", "version", None),
     ("claude-code", "claude code", None),
     ("python", "python", "3.9 or later"),
     ("dependencies", "dependencies", "none"),
     ("license", "license", "Apache-2.0"),
+    ("discord", "discord", "join the chat"),
 ]
 
 
@@ -170,13 +167,11 @@ def badge_assets(version: str, floor: str) -> dict:
     return {f"badge-{slug}.svg": badge(label, value or filled[slug]) for slug, label, value in BADGES}
 
 
-# ---------------------------------------------------------------- the ladder
-
 LADDER = [  # level, model, effort, needs, subtask
     ("lookup", "Haiku", "medium", 1, "Finding, reading and listing"),
     ("standard", "Haiku", "high", 1, "Work to a brief that settles the approach"),
-    ("complex", "Sonnet", "high", 2, "An open approach or no check to run"),
-    ("hardest", "Opus", "high", 3, "Reached by a redo, a rule or a call naming it"),
+    ("complex", "Opus", "high", 3, "An open approach or no check to run"),
+    ("hardest", "Opus", "high", 3, "A rule, or Opus named above high"),
     ("frontier", "Fable", "high", 4, "Reached by a redo, a rule or a call naming it"),
 ]
 
@@ -189,10 +184,8 @@ def check_ladder_against_registry(config: dict):
         raise SystemExit(f"LADDER differs from config/models.json: {shipped}")
 
 
-# ---------------------------------------------------------------- diagrams
-
 def diagram_ladder() -> str:
-    w, h = 920, 492
+    w, h = 920, 512
     out = [frame(w, h), text(32, 42, "The ladder", "ink b", 17),
            text(32, 66, "Each level runs on the cheapest usable model strong enough for it.", "mut", 13.5)]
     for x, label in ((180, "Level"), (300, "Model"), (392, "Effort"), (482, "Model strength"), (590, "Typical subtask")):
@@ -200,7 +193,7 @@ def diagram_ladder() -> str:
     out.append('<path d="M24 114H896" class="ln" stroke-width="1"/>')
     row = 56
     ys = {lv: 142 + (4 - i) * row for i, (lv, *_r) in enumerate(LADDER)}
-    out.append(f'<rect x="24" y="{ys["complex"] - 22}" width="872" height="44" rx="10" class="rtsoft"/>')
+    out.append(f'<rect x="24" y="{ys["standard"] - 22}" width="872" height="44" rx="10" class="rtsoft"/>')
     out.append(f'<path d="M96 122V{ys["lookup"] + 24}M152 122V{ys["lookup"] + 24}" class="lnm" stroke-width="5" '
                f'stroke-linecap="round" opacity="0.4"/>')
     for i, (lv, model, effort, needs, sub) in enumerate(LADDER, 1):
@@ -215,22 +208,24 @@ def diagram_ladder() -> str:
         room("ladder.svg: subtask", 590 + width_of(sub, 12.5), 900)
         room("ladder.svg: level", 180 + width_of(lv, 15, bold=True), 290 - 5 - 6)
         room("ladder.svg: model", 300 + width_of(model, 15), 392 - 8)
-    # a call redone from lookup, more effort on Haiku first, now on complex
-    cy = ys["complex"]
+    # a call redone from lookup, more effort on Haiku first, which is the standard row
+    cy = ys["standard"]
     out.append(f'<circle cx="124" cy="{cy}" r="13" class="halo" fill="none" stroke-width="5"/>'
                f'<circle cx="124" cy="{cy}" r="11" class="rt"/>'
                + pill(30, cy - 12, "redo", cls="rt", tcls="tag", size=12))
     out.append(f'<path class="rts" d="M124 {ys["lookup"] - 4}V{cy + 18}" stroke-width="2.5" '
                f'stroke-dasharray="4 4" fill="none" stroke-linecap="round"/>')
     out.append(text(32, 432, "A model named on a call stands for its lowest level, or the one its named effort "
-                    "reaches. A redo adds effort first.", "mut", 13))
-    out.append(text(32, 452, "When the cap, the floor, availableModels, deniedModels or failures rule a model out, the "
+                    "reaches.", "mut", 13))
+    out.append(text(32, 452, "A redo adds effort first, then the next model: Sonnet after Haiku, which no level picks.",
+                    "mut", 13))
+    out.append(text(32, 472, "When the cap, the floor, availableModels, deniedModels or failures rule a model out, the "
                     "pick moves to the nearest usable", "mut", 13))
-    out.append(text(32, 472, "model above it, or to the strongest one left. A pick weaker than its level needs gets "
+    out.append(text(32, 492, "model above it, or to the strongest one left. A pick weaker than its level needs gets "
                     "one more effort step, up to xhigh.", "mut", 13))
     title = "The ladder: five levels to a model and an effort"
-    label = ("Lookup runs on Haiku at medium effort, standard on Haiku at high, complex on Sonnet at high, hardest "
-             "on Opus at high, and frontier on Fable at high. A model named on a call stands for its lowest level, "
+    label = ("Lookup runs on Haiku at medium effort, standard on Haiku at high, complex and hardest on Opus at high, "
+             "and frontier on Fable at high. A model named on a call stands for its lowest level, "
              "or the one its named effort reaches. "
              "A call Claude marks as a redo runs one effort step higher on its model while it ran below high, and "
              "after that on the next stronger model: Haiku, Sonnet, Opus, then Fable. When the cap, the floor, the availableModels or "
@@ -248,7 +243,7 @@ def diagram_redo() -> str:
         ("1. Agent call", ["Runs at its level:"], "lookup, Haiku, medium", 1),
         ("2. Claude marks it", ["The result fell short:", 'its description gets "Redo:"'], None, -1),
         ("3. Effort first", ["Below high, the same", "model, one step up:"], "Haiku, high", 2),
-        ("4. Then the model", ["From high, the next", "stronger model:"], "complex, Sonnet, high", 3),
+        ("4. Then the model", ["From high, the next model,", "one effort level lower:"], "standard, Sonnet, medium", 3),
     ]
     cw, gap, top = 196, 28, 92
     for k, (head, body, code, accent) in enumerate(steps):
@@ -272,16 +267,16 @@ def diagram_redo() -> str:
     last = 32 + 3 * (cw + gap) + cw / 2
     out.append(f'<circle cx="{last}" cy="{track}" r="11" class="halo" fill="none" stroke-width="5"/>'
                f'<circle cx="{last}" cy="{track}" r="9" class="rt"/>')
-    note = ["The next model runs at its own level's effort; with no stronger usable model, one more effort step, at",
-            "most max. Not a redo: the same call sent again unmarked. Run as named: a redo that names",
-            "a stronger model, or more effort on the same one. Never redone: a workflow stage. A background agent's",
-            "call counts as finished when the agent stops with an answer."]
+    note = ["The next model starts one effort level below the run it redoes, never below medium; with no stronger usable model,",
+            "one more effort step, at most max. Not a redo: the same call sent again unmarked. Run as named: a redo that names",
+            "a stronger model, or more effort on the same one. Never redone: a workflow stage. A background agent's call counts",
+            "as finished when the agent stops with an answer."]
     out.append(lines(32, 264, note, "mut", 13, 20))
     title = "Redo escalation: effort first, then the model"
     label = ("A call runs at its level, for example lookup on Haiku at medium effort. When its result falls short, "
              "Claude marks a redo by starting the call's description with Redo. Below high effort, the redo runs the "
-             "same model one effort step up, Haiku at high. From high, the next redo runs the next stronger model at "
-             "its own level's effort, complex on Sonnet at high.")
+             "same model one effort step up, Haiku at high. From high, the next redo runs the next stronger model one "
+             "effort level below the run it redoes, never below medium, standard on Sonnet at medium.")
     return svg(w, h, title, label, "".join(out))
 
 
@@ -368,12 +363,12 @@ def diagram_precedence() -> str:
     out.append(f'<rect x="22" y="{top + 5 * rh + 8}" width="5" height="36" rx="2.5" class="rt"/>')
     out.append(f'<path d="M592 {top + 5 * rh + 26}H612V{top + 26}H624M619 {top + 21}L624 {top + 26}L619 {top + 31}" '
                f'{ARROW}/>')
-    cap = ["For 2, 3, 4 and 6, the winner has to", "be usable: inside max_tier, allowed", "by your availableModels and",
-           "deniedModels settings, and known to", "work. If it isn't, the next stronger", "usable model runs, else the strongest",
-           "usable one left."]
+    cap = ["For 2, 3, 4 and 6, the winner must", "be usable: inside max_tier, no", "weaker than min_tier, allowed by",
+           "availableModels and deniedModels,", "and known to work. If not, the", "next stronger usable model runs,",
+           "else the strongest usable one left."]
     out.append(card(632, 92, 256, 66 + 19 * len(cap), rx=12))
     out.append(f'<rect x="633" y="108" width="4" height="{34 + 19 * len(cap)}" rx="2" class="rt"/>')
-    out.append(text(652, 120, "Then the cap", "ink b", 14.5))
+    out.append(text(652, 120, "Then the cap and floor", "ink b", 14.5))
     out.append(lines(652, 146, cap, "mut", 12.5, 19))
     ey = 92 + 66 + 19 * len(cap) + 16
     out.append(card(632, ey, 256, 157, rx=12))
@@ -390,8 +385,8 @@ def diagram_precedence() -> str:
     label = ("Strongest first: CLAUDE_CODE_SUBAGENT_MODEL_FORCE, then a model named on the call, then a per-agent "
              "rule in model-router.json, then the agent's own model field, where inherit means the parent's model, then "
              "CLAUDE_CODE_SUBAGENT_MODEL, then the level the agent's tools put it at: lookup for an agent that can't edit, write or run commands, "
-             "standard for any other. For all but the two environment variables, the winner must be usable under the "
-             "cap and your settings, else the next stronger usable model runs, or the strongest usable one when "
+             "standard for any other. For all but the two environment variables, the winner must be inside max_tier, "
+             "no weaker than min_tier and allowed by your settings, else the next stronger usable model runs, or the strongest usable one when "
              "nothing stronger is left. A project's rule can only raise a call. A redo climbs past a rule's model, the "
              "agent's own, CLAUDE_CODE_SUBAGENT_MODEL and a call's model that asks for no more than the run it redoes. "
              "A workflow agent whose script names no "
@@ -432,8 +427,6 @@ def diagram_stop_checks() -> str:
     return svg(w, h, title, label, "".join(out))
 
 
-# ---------------------------------------------------------------- the Claude Code floor
-
 # The pages that state the current floor; the changelog keeps the floor of its day.
 FLOOR_PAGES = ("README.md", "plugins/model-router/README.md", "docs/FAQ.md", "docs/GUIDE.md", "site/llms.txt")
 FLOOR = re.compile(r"Claude Code \d+(?:\.\d+)+ or later")
@@ -442,8 +435,6 @@ FLOOR = re.compile(r"Claude Code \d+(?:\.\d+)+ or later")
 def with_floor(text: str, floor: str) -> str:
     return FLOOR.sub(f"Claude Code {floor} or later", text)
 
-
-# ---------------------------------------------------------------- the site
 
 FAQ_HTML = ("<!-- FAQ, written by tools/docs_assets.py from docs/FAQ.md. -->", "<!-- End of FAQ. -->")
 SITE_URL = re.compile(r"<!-- SITE_URL: (\S+) -->")
@@ -536,8 +527,6 @@ def site_asset_problems(page: str) -> list:
             if not (ROOT / "docs" / "assets" / name).exists()]
 
 
-# ---------------------------------------------------------------- write and check
-
 def badge_alt(page: str, v: str) -> str:
     return re.sub(r'(badge-version\.svg"[^>]*? alt=")version [^"]*"', rf'\g<1>version {v}"', page)
 
@@ -581,7 +570,7 @@ def snapshot() -> Snapshot:
 
 
 def build(snap: Snapshot) -> dict:
-    """The files to write, by path, for a snapshot of the inputs. Reads no file."""
+    """The files to write, by path, for a snapshot of the inputs, reading no file."""
     LAYOUT.clear()
     check_ladder_against_registry(snap.registry)
     v = snap.version

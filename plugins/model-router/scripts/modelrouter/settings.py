@@ -1,25 +1,23 @@
-"""The plugin's options and the environment facts routing depends on, read once per hook
-call or command and passed to whatever needs them.
-
-Hooks get the options as CLAUDE_PLUGIN_OPTION_<KEY> variables. Skill commands run through
-the Bash tool, which doesn't carry them, so each skill passes them to cli.py as flags."""
+"""The plugin's options and the environment facts routing depends on, read once per hook call or command; hooks get
+options as CLAUDE_PLUGIN_OPTION_<KEY> variables (outside an installed plugin, an eval case's
+EVAL_MODEL_ROUTER_DELEGATION wins for delegation), skills pass them to cli.py as flags."""
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
 from functools import cached_property
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from . import allowlist, health, ladder, store
 from . import config as cfg
 from .config import Level, parse_mode
-from .registry import Registry
+from .registry import ALIAS_ONLY, Registry
 
 CLOUDS = ("bedrock", "vertex", "foundry")
 PROVIDERS = (*CLOUDS, "anthropic_aws", "anthropic_google_cloud", "mantle")
 # The userConfig keys in plugin.json.
 OPTIONS = ("routing_mode", "max_tier", "min_tier", "verify_gate", "session_check", "delegation")
-# Per session: the /model-router switch, and what the session check found. Dropped at session end, or a day unwritten.
+# Per session: the /model-router switch, and what the session check found. Dropped at /clear, or by a write after a day unwritten.
 SWITCHES = "switches"
 SWITCH_KEPT = 86400
 UNKNOWN = "unknown"  # a provider whose aliases aren't documented: only aliases are sent, and none counts as moving
@@ -44,6 +42,14 @@ class Settings:
     provider: str | None = None  # the provider the CLAUDE_CODE_USE_<NAME> switches select: None is the Anthropic API
 
 
+def in_plugin_cache(path: PurePath) -> bool:
+    return any(part.lower() == "cache" for part in path.parts)
+
+
+# A project's settings can set EVAL_MODEL_ROUTER_DELEGATION, and only an installed plugin needs protecting from that.
+INSTALLED = in_plugin_cache(Path(__file__).resolve())
+
+
 def truthy(value: str | None) -> bool:
     return (value or "").strip().lower() in ("1", "true", "yes", "on")
 
@@ -53,13 +59,10 @@ def _on(value: str | None) -> bool:
 
 
 def _provider(on: set) -> str | None:
-    """Bedrock and Foundry win over Claude Platform on AWS, and Claude Models on Google Cloud
-    over Agent Platform (claude-platform-on-aws.md, claude-models-on-google-cloud-anthropic-managed.md).
-    Mantle, or any other mix, has no documented alias table, so it is UNKNOWN."""
+    """Bedrock and Foundry win over Claude Platform on AWS, and Claude Models on Google Cloud over Agent Platform; Mantle
+    alone has its own alias row, and any other mix is UNKNOWN."""
     if not on:
         return None
-    if "mantle" in on:
-        return UNKNOWN
     if on & {"bedrock", "foundry"}:
         on = on - {"anthropic_aws"}
     if "anthropic_google_cloud" in on:
@@ -79,7 +82,7 @@ def switch(session_id: str | None, mode: str) -> None:
 
 
 def forget(session_id: str | None) -> None:
-    """The session ended: its switch and its check go with it."""
+    """A /clear ended the session: its switch and its check go with it. Any other end leaves them to age out."""
     store.drop_entry(SWITCHES, session_id)
 
 
@@ -87,8 +90,15 @@ def resolve(reg: Registry | None = None, session_id: str | None = None) -> Setti
     """`reg` validates the cap and the floor; `session_id` reads that session's routing switch."""
 
     def option(name: str) -> str | None:
-        value = os.environ.get(f"CLAUDE_PLUGIN_OPTION_{name.upper()}")
-        return value.strip().lower() if isinstance(value, str) and value.strip() else None
+        # An eval case sets delegation with EVAL_MODEL_ROUTER_DELEGATION; no other option takes an eval variable.
+        variables = [f"CLAUDE_PLUGIN_OPTION_{name.upper()}"]
+        if name == "delegation" and not INSTALLED:
+            variables.insert(0, "EVAL_MODEL_ROUTER_DELEGATION")
+        for var in variables:
+            value = os.environ.get(var)
+            if isinstance(value, str) and value.strip():
+                return value.strip().lower()
+        return None
 
     def env(name: str) -> str | None:
         return os.environ.get(name) or None
@@ -124,9 +134,8 @@ def resolve(reg: Registry | None = None, session_id: str | None = None) -> Setti
 
 
 class Snapshot:
-    """What one hook call or command knows about this setup, built once at its entry. The
-    registry and options are read at once; the rest on first use, so a hook that never asks
-    for the allowlist or the health table never reads them."""
+    """What one hook call or command knows about this setup, built once at its entry; the registry and options are read
+    at once, the rest on first use."""
 
     def __init__(self, hook_input: dict | None = None, sends_ids: bool = True) -> None:
         self.hook_input = hook_input
@@ -153,8 +162,10 @@ class Snapshot:
 
     @cached_property
     def lagging(self) -> frozenset[str]:
-        """Families whose alias runs an older model here with no newest ID sent in its place, unless the
-        user pinned the family's model. The router's own pick moves one family up from them."""
+        """Families whose alias runs an older model here with no newest ID sent in its place, unless the user pinned the
+        family's model; the router's own pick moves one family up from them, and an alias-only provider has none."""
+        if self.options.provider in ALIAS_ONLY:
+            return frozenset()
         return frozenset(n for n in self.registry.older_aliases.get(self.options.provider or "", {})
                          if n not in self.sendable and not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL"))
 

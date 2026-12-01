@@ -1,7 +1,5 @@
-"""Redo chains driven through the real hooks on each path. What a spawn ran at comes from that path's own mechanics
-(the fallback's rewritten input, the mod's answer and its per-request effort, Claude Code's effort order), never
-from the test: the PostToolUse input is what that path delivers, and on the mod path the observed pair arrives
-before the result, after it, or never."""
+"""Redo chains driven through the real hooks on each path, where what a spawn ran at comes from that path's own mechanics
+(the fallback's rewritten input, the mod's answer and its per-request effort, Claude Code's effort order), never from the test."""
 from __future__ import annotations
 
 import contextlib
@@ -73,8 +71,8 @@ def _shape(record: dict | None) -> str | None:
 
 
 class Walk:
-    """Every chain of one setup on every path. A step depends only on the done record, the call and the setup,
-    so each distinct (record, call) runs once through the hooks, and every chain through it shares that run."""
+    """Every chain of one setup on every path; a step depends only on the done record, the call and the setup, so each
+        distinct (record, call) runs once through the hooks and every chain through it shares that run."""
 
     def __init__(self, case: Sandbox, setup: Setup, paths=PATHS):
         self.case, self.setup, self.paths = case, setup, paths
@@ -109,7 +107,6 @@ class Walk:
                         mock.patch.object(store, "locked", lambda path: contextlib.nullcontext()),
                         mock.patch.object(store, "write_atomic", lambda path, text: path.write_text(text, encoding="utf-8"))]
 
-    # Claude Code ---------------------------------------------------------------------------------------
     def engine(self, model: str | None, effort: str | None) -> Run:
         """What Claude Code runs for the input that reaches it (sub-agents.md, model and effort order)."""
         o = self.opts
@@ -132,7 +129,6 @@ class Walk:
     def at_top(self, run: Run) -> bool:
         return run.model == self.top() and (self.env_effort or run.effort == "max")
 
-    # one spawn -------------------------------------------------------------------------------------------
     def spawn(self, path: str, sid: str, named: tuple, redo: bool) -> tuple[Run, dict, str | None]:
         self.tid += 1
         tid = f"toolu_{self.tid}"
@@ -170,7 +166,7 @@ class Walk:
         return run, dict(self.decided[-1]), note
 
     def step(self, path: str, record: dict | None, named: tuple) -> tuple:
-        """One spawn from a done record (None: the first call). Memoized on the record and the call."""
+        """One spawn from a done record (None: the first call), memoized on the record and the call."""
         key = (_shape(record), named)
         if key not in self.memo[path]:
             # One session per path keeps the state files small; the done record is all a step reads.
@@ -190,7 +186,6 @@ class Walk:
             out.append((run, decision, note))
         return out
 
-    # the walk --------------------------------------------------------------------------------------------
     def run(self, check) -> None:
         """Walk every chain; `check(ok, message)` is each invariant's one assertion."""
         seen: set = set()
@@ -316,11 +311,11 @@ class RedoChainCases(Sandbox):
 
     def test_a_redo_naming_the_same_model_again_climbs(self):
         self.assertEqual(self.chain(Setup("opus"), *[("haiku", None)] * 4),
-                         ["haiku@medium", "haiku@high", "sonnet@high", "opus@high"])
+                         ["haiku@medium", "haiku@high", "sonnet@medium", "sonnet@high"])
 
     def test_a_redo_naming_the_same_model_and_effort_again_climbs_each_time(self):
         self.assertEqual(self.chain(Setup("opus"), *[("haiku", "medium")] * 4),
-                         ["haiku@medium", "haiku@high", "sonnet@high", "opus@high"])
+                         ["haiku@medium", "haiku@high", "sonnet@medium", "sonnet@high"])
 
     def test_a_redo_naming_more_effort_on_haiku_runs_as_named(self):
         self.assertEqual(self.chain(Setup("opus"), ("haiku", "high"), ("haiku", "xhigh"), ("haiku", "xhigh")),
@@ -360,7 +355,7 @@ class RedoChainCases(Sandbox):
         # On a provider where haiku is Haiku 4.5, which takes no effort, an effort step gains nothing.
         self.mod_run("t1", "Parser fix", {"model": "claude-haiku-4-5", "effort": None}, model="haiku", effort="medium")
         redo = self.mod_run("t2", "Redo: parser fix", None, model="haiku", effort="medium")
-        self.assertEqual((redo["model"], redo["effort"]), ("sonnet", "high"))
+        self.assertEqual((redo["model"], redo["effort"]), ("sonnet", "medium"))
         self.assertIn("(haiku at no effort)", redo["reason"])
 
     def test_a_turn_at_the_pair_already_on_record_rewrites_no_state_file(self):

@@ -35,17 +35,17 @@ Judge the work by whether it has a check to run (tests, a recompute, a reread ag
 | :- | :- | :- | :- |
 | Finding, reading and listing, where a wrong answer is easy to spot | `haiku` | `medium` | the files that import a module, the open invoices in a sheet, the dates in a letter |
 | Writing and fixing code, figures and documents to a brief that settles the approach | `haiku` | `high` | a function to its spec, a bug fixed against a failing test, a refactor inside one module, a contract summarized, an email drafted from an outline |
-| A judgment call with an open approach or no check to run: a design, a review, a rewrite | `sonnet` | `high` | two designs compared, a diff reviewed for security, a bug's cause with no reproduction, a slow report rewritten for speed |
+| A judgment call with an open approach or no check to run: a design, a review, a rewrite | `opus` | `high` | two designs compared, a diff reviewed for security, a bug's cause with no reproduction, a slow report rewritten for speed |
 
-`opus` and `fable` have no row: they are for the session itself. A subagent runs on one when a redo climbs there, a rule sets its level, or the call names it.
+`fable` has no row: it is for the session itself. A subagent runs on it when a redo climbs there, a rule sets its level, or the call names it.
 
-The policy above lists the role agents' own models. Leave `model` off a call to an agent that sets its own, unless the work needs a stronger one. Under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` a `model` on a call has no effect, so name only `effort`.
+The policy above lists the role agents' own models. A call that names no `model` runs on its agent's own model, so name one when the work needs a different level. Under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` a `model` on a call has no effect, so name only `effort`.
 
 ## How to split the work
 
 - Hand off whatever takes more than two tool calls (a search or a read across files, a change, a long check), and keep the plan, the briefs and the answer. One agent takes a job that is one chain of steps. A job in parts gets one agent per part.
 - Split into independent pieces and start them in one message so they run in parallel, when they don't touch the same files.
-- Where no check can show a wrong result, start on `sonnet` at `high`: a wrong result from a cheaper run can pass unseen.
+- Where no check can show a wrong result, start on `opus` at `high`: a wrong result from a cheaper run can pass unseen.
 - On long work, have each agent write its result to a file and reply with the path and a short summary, so the result survives a long conversation. The next agent or the reviewer reads it from that path.
 - Use the agent that fits the work, from any plugin or the project. When none fits, the role agents in the policy above cover search, build, verify, plan and review.
 - The agent starts without your context, so its brief carries the objective and what done looks like, the output to report and its shape, the files, documents, pages or commands to use, the boundaries (what is out of scope, what not to change, any rule to keep), and how to verify the result, with the check it ran and its output in the report.
@@ -54,7 +54,7 @@ The policy above lists the role agents' own models. Leave `model` off a call to 
 ## Redo or continue
 
 - Mark a redo only when a check failed or the report shows a gap, such as a part left out or no output from the check it was asked to run. Put "Redo:" in front of the same `description`, on the same agent, so the redo is found however its brief is rewritten. Workflow stages are never redone.
-- A redo runs above the run it redoes. If you name a `model` or `effort` that asks for more than that run, it runs as named; if you name the same or less, or nothing, it climbs from the run it redoes, the one of the same agent and `description` that finished in this session in the last 30 minutes, or what the call would run at unmarked when there is none: one `effort` step up while that run was below `high`, else the next stronger `model`, else one more `effort` step. When `CLAUDE_CODE_EFFORT_LEVEL` or `CLAUDE_CODE_SUBAGENT_EFFORT` sets the effort, it goes straight to the next stronger `model`. To pick the lever yourself, name it: `effort` one step up for work that was skipped (a file not read, a check not run), a stronger `model` for work that tried and was wrong.
+- A redo runs above the run it redoes. If you name a `model` or `effort` that asks for more than that run, it runs as named; if you name the same or less, or nothing, it climbs from the run it redoes, the one of the same agent and `description` that finished in this session in the last 30 minutes, or what the call would run at unmarked when there is none: one `effort` step up while that run was below `high`, else the next stronger `model` at one `effort` level below that run's and at least `medium`, else one more `effort` step. When `CLAUDE_CODE_EFFORT_LEVEL` or `CLAUDE_CODE_SUBAGENT_EFFORT` sets the effort, it goes straight to the next stronger `model`. To pick the lever yourself, name it: `effort` one step up for work that was skipped (a file not read, a check not run), a stronger `model` for work that tried and was wrong.
 - Continue a run cut short by its turn limit or an API error with `SendMessage` to its agent ID, which keeps its history. Don't send it again.
 
 ## Output

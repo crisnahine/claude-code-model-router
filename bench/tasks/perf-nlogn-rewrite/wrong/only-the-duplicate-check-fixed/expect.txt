@@ -1,1 +1,1 @@
-too slow
+too slow: reports.render on 20,000 rows

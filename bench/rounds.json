@@ -1,0 +1,261 @@
+[
+  {
+    "id": "plugin-plain",
+    "description": "Model Router as shipped, with its default options (delegation strict) and the brief sent as it is, with no instruction to delegate",
+    "plugin": true,
+    "prompt": "plain",
+    "env": {}
+  },
+  {
+    "id": "plugin-off-plain",
+    "description": "Model Router with `delegation` off and the brief sent as it is, with no instruction to delegate",
+    "plugin": true,
+    "prompt": "plain",
+    "patch": [
+      {
+        "file": ".claude-plugin/plugin.json",
+        "old": "\"default\": \"strict\",",
+        "new": "\"default\": \"off\","
+      },
+      {
+        "file": "scripts/modelrouter/settings.py",
+        "old": "    delegation: str = \"strict\"  # delegation: \"strict\", \"on\" or \"off\"",
+        "new": "    delegation: str = \"off\"  # delegation: \"strict\", \"on\" or \"off\""
+      },
+      {
+        "file": "scripts/modelrouter/settings.py",
+        "old": "        delegation=delegation if delegation in (\"on\", \"off\") else \"strict\",",
+        "new": "        delegation=delegation if delegation in (\"on\", \"strict\") else \"off\","
+      }
+    ],
+    "env": {}
+  },
+  {
+    "id": "plugin-reworded-plain",
+    "description": "Model Router with delegation at strict and the delegation note's spawn advice reworded: hand over reading, long checks and independent parts, do a quick change in the session",
+    "plugin": true,
+    "prompt": "plain",
+    "patch": [
+      {
+        "file": "scripts/modelrouter/hooks.py",
+        "old": "This replaces the Agent tool's own advice on when \"\n             \"to spawn: hand to an agent whatever takes more than two tool calls (a search or a read across files, a \"\n             \"change, a long check), and keep here the plan, the briefs, a look at what came back and the answer. A job \"\n             \"that is one chain of steps goes to one agent.",
+        "new": "This replaces the Agent tool's own advice on when to spawn. Hand to an agent work that reads a lot \"\n             \"(a search or a read across many files), a long check, and parts that don't depend on each other. Do \"\n             \"a quick, targeted change here, and keep here a job whose steps share context. An agent starts \"\n             \"without this conversation, and what it spends is billed on top of this session's, so hand it work \"\n             \"only when what it reads or runs would otherwise fill this context. Keep here the plan, the briefs, a \"\n             \"look at what came back and the answer."
+      },
+      {
+        "file": "skills/route/SKILL.md",
+        "old": "Hand off whatever takes more than two tool calls (a search or a read across files, a change, a long check), and keep the plan, the briefs and the answer. One agent takes a job that is one chain of steps.",
+        "new": "Hand off work that reads a lot (a search or a read across many files), a long check, and parts that don't depend on each other. Do a quick, targeted change here, and keep here a job whose steps share context. Keep the plan, the briefs and the answer."
+      }
+    ],
+    "env": {}
+  },
+  {
+    "id": "defaults-plain",
+    "description": "No plugin and the brief sent as it is: Claude Code's own defaults, told nothing about delegating",
+    "plugin": false,
+    "prompt": "plain",
+    "env": {}
+  },
+  {
+    "id": "defaults-plain-low",
+    "description": "defaults-plain with the session at low effort",
+    "plugin": false,
+    "prompt": "plain",
+    "effort": "low",
+    "env": {}
+  },
+  {
+    "id": "sonnet-high",
+    "description": "No plugin: every subagent on sonnet at high effort (CLAUDE_CODE_SUBAGENT_MODEL=sonnet, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1, CLAUDE_CODE_SUBAGENT_EFFORT=high)",
+    "plugin": false,
+    "env": {
+      "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
+      "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+      "CLAUDE_CODE_SUBAGENT_EFFORT": "high"
+    }
+  },
+  {
+    "id": "plugin-std-sonnet-medium",
+    "description": "Model Router as shipped, except its standard level on sonnet at medium effort and the implementer agent on sonnet at medium",
+    "plugin": true,
+    "patch": [
+      {
+        "file": "config/models.json",
+        "old": "\"standard\": {\n      \"needs\": 1,\n      \"effort\": \"high\"\n    }",
+        "new": "\"standard\": {\n      \"needs\": 2,\n      \"effort\": \"medium\"\n    }"
+      },
+      {
+        "file": "agents/implementer.md",
+        "old": "model: haiku\neffort: high",
+        "new": "model: sonnet\neffort: medium"
+      },
+      {
+        "file": "config/models.json",
+        "old": "so lookup and standard both run on Haiku, at medium and high,",
+        "new": "so lookup runs on Haiku at medium, standard on Sonnet at medium,"
+      },
+      {
+        "file": "config/models.json",
+        "old": "Finding, reading and listing at medium effort; writing and fixing code, figures and documents to a brief that settles the approach at high.",
+        "new": "Finding, reading and listing at medium effort."
+      },
+      {
+        "file": "config/models.json",
+        "old": "Named on a call, or where a redo of a Haiku run lands: no shipped level runs on it.",
+        "new": "Writing and fixing code, figures and documents to a brief that settles the approach, at medium effort."
+      },
+      {
+        "file": "agents/architect.md",
+        "old": "`haiku` at `high` for writing and fixing code",
+        "new": "`sonnet` at `medium` for writing and fixing code"
+      },
+      {
+        "file": "skills/route/SKILL.md",
+        "old": "settles the approach | `haiku` | `high` |",
+        "new": "settles the approach | `sonnet` | `medium` |"
+      }
+    ],
+    "env": {}
+  },
+  {
+    "id": "plugin-std-sonnet-high",
+    "description": "Model Router as shipped, except its standard level on sonnet at high effort and the implementer agent on sonnet at high",
+    "plugin": true,
+    "patch": [
+      {
+        "file": "config/models.json",
+        "old": "\"standard\": {\n      \"needs\": 1,\n      \"effort\": \"high\"\n    }",
+        "new": "\"standard\": {\n      \"needs\": 2,\n      \"effort\": \"high\"\n    }"
+      },
+      {
+        "file": "agents/implementer.md",
+        "old": "model: haiku\neffort: high",
+        "new": "model: sonnet\neffort: high"
+      },
+      {
+        "file": "config/models.json",
+        "old": "so lookup and standard both run on Haiku, at medium and high,",
+        "new": "so lookup runs on Haiku at medium, standard on Sonnet at high,"
+      },
+      {
+        "file": "config/models.json",
+        "old": "Finding, reading and listing at medium effort; writing and fixing code, figures and documents to a brief that settles the approach at high.",
+        "new": "Finding, reading and listing at medium effort."
+      },
+      {
+        "file": "config/models.json",
+        "old": "Named on a call, or where a redo of a Haiku run lands: no shipped level runs on it.",
+        "new": "Writing and fixing code, figures and documents to a brief that settles the approach, at high effort."
+      },
+      {
+        "file": "agents/architect.md",
+        "old": "`haiku` at `high` for writing and fixing code",
+        "new": "`sonnet` at `high` for writing and fixing code"
+      },
+      {
+        "file": "skills/route/SKILL.md",
+        "old": "settles the approach | `haiku` | `high` |",
+        "new": "settles the approach | `sonnet` | `high` |"
+      }
+    ],
+    "env": {}
+  },
+  {
+    "id": "plugin-complex-sonnet-high",
+    "description": "Model Router as shipped, except its complex level on sonnet at high effort and the architect and reviewer agents on sonnet at high",
+    "plugin": true,
+    "patch": [
+      {
+        "file": "config/models.json",
+        "old": "\"complex\": {\n      \"needs\": 3,\n      \"effort\": \"high\"\n    }",
+        "new": "\"complex\": {\n      \"needs\": 2,\n      \"effort\": \"high\"\n    }"
+      },
+      {
+        "file": "agents/architect.md",
+        "old": "model: opus\neffort: high",
+        "new": "model: sonnet\neffort: high"
+      },
+      {
+        "file": "agents/reviewer.md",
+        "old": "model: opus\neffort: high",
+        "new": "model: sonnet\neffort: high"
+      },
+      {
+        "file": "config/models.json",
+        "old": "complex and hardest on Opus at high and",
+        "new": "complex on Sonnet at high, hardest on Opus at high and"
+      },
+      {
+        "file": "config/models.json",
+        "old": "Named on a call, or where a redo of a Haiku run lands: no shipped level runs on it.",
+        "new": "A judgment call with an open approach or no check to run, such as a design, a review, a rewrite."
+      },
+      {
+        "file": "config/models.json",
+        "old": "Complex and hardest work, at high effort. Complex: a judgment call with an open approach or no check to run, such as a design, a review, a rewrite. Hardest: a level a rule sets, Opus named above high, or a redo the cap holds on Opus.",
+        "new": "The hardest level: a redo of work Sonnet fell short on, or a level a rule raises to it."
+      },
+      {
+        "file": "agents/architect.md",
+        "old": "`opus` at `high` for a judgment call",
+        "new": "`sonnet` at `high` for a judgment call"
+      },
+      {
+        "file": "skills/route/SKILL.md",
+        "old": "a rewrite | `opus` | `high` |",
+        "new": "a rewrite | `sonnet` | `high` |"
+      },
+      {
+        "file": "skills/route/SKILL.md",
+        "old": "`fable` has no row: it is for the session itself. A subagent runs on it when a redo climbs there",
+        "new": "`opus` and `fable` have no row: they are for the session itself. A subagent runs on one when a redo climbs there"
+      },
+      {
+        "file": "skills/route/SKILL.md",
+        "old": "start on `opus` at `high`: a wrong result",
+        "new": "start on `sonnet` at `high`: a wrong result"
+      }
+    ],
+    "env": {}
+  },
+  {
+    "id": "s-opus-medium",
+    "description": "Model Router as shipped, with the session on claude-opus-5-5 at medium effort",
+    "plugin": true,
+    "model": "claude-opus-5-5",
+    "effort": "medium",
+    "env": {}
+  },
+  {
+    "id": "s-sonnet-medium",
+    "description": "Model Router as shipped, with the session on claude-sonnet-5-5 at medium effort",
+    "plugin": true,
+    "model": "claude-sonnet-5-5",
+    "effort": "medium",
+    "env": {}
+  },
+  {
+    "id": "s-sonnet-high",
+    "description": "Model Router as shipped, with the session on claude-sonnet-5-5 at high effort",
+    "plugin": true,
+    "model": "claude-sonnet-5-5",
+    "effort": "high",
+    "env": {}
+  },
+  {
+    "id": "s-sonnet-xhigh",
+    "description": "Model Router as shipped, with the session on claude-sonnet-5-5 at xhigh effort",
+    "plugin": true,
+    "model": "claude-sonnet-5-5",
+    "effort": "xhigh",
+    "env": {}
+  },
+  {
+    "id": "s-sonnet-max",
+    "description": "Model Router as shipped, with the session on claude-sonnet-5-5 at max effort",
+    "plugin": true,
+    "model": "claude-sonnet-5-5",
+    "effort": "max",
+    "env": {}
+  }
+]

@@ -1,7 +1,7 @@
 [
   {
     "id": "plugin",
-    "description": "Model Router with today's defaults, loaded with --plugin-dir from a copy frozen at the start of the batch",
+    "description": "Model Router as shipped, with its default options, loaded with --plugin-dir from a copy frozen at the start of the batch",
     "plugin": true,
     "judged": true,
     "env": {}

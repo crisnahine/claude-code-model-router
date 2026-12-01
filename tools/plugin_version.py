@@ -34,8 +34,7 @@ def check(base: str) -> tuple[bool, str]:
     ).returncode
     if changed == 0:
         return True, "No plugin change."
-    with open(MANIFEST, encoding="utf-8") as f:
-        version = json.load(f)["version"]
+    version = json.loads(git("show", f"HEAD:{MANIFEST}").stdout)["version"]  # the same commit the diff above reads
     if git("tag", "-l", f"v{version}").stdout.strip():
         return False, f"::error file={MANIFEST}::version {version} is already tagged v{version}; set a new version"
     released = git("tag", "-l", "v*", "--merged", base, "--sort=creatordate").stdout.split()

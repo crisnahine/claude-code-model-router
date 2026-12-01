@@ -15,13 +15,13 @@ def snapshot(session_id: str | None = "s1", **extra) -> settings.Snapshot:
 
 class SessionSetups(Sandbox):
     def test_the_registry_holds_each_familys_lowest_recommended_effort_in_order(self):
-        self.assertEqual(list(cfg.load().session.items()), [("opus", "medium"), ("fable", "medium"), ("sonnet", "xhigh")])
+        self.assertEqual(list(cfg.load().session.items()), [("opus", "medium"), ("fable", "medium"), ("sonnet", "high")])
 
     def test_a_family_left_out_is_never_recommended(self):
         reg = cfg.load()
         for effort in cfg.EFFORTS:
             self.assertFalse(session.recommended(reg, "haiku", effort), effort)
-        self.assertEqual([e for e in cfg.EFFORTS if session.recommended(reg, "sonnet", e)], ["xhigh", "max"])
+        self.assertEqual([e for e in cfg.EFFORTS if session.recommended(reg, "sonnet", e)], ["high", "xhigh", "max"])
         self.assertEqual([e for e in cfg.EFFORTS if session.recommended(reg, "opus", e)], ["medium", "high", "xhigh", "max"])
         self.assertFalse(session.recommended(reg, "opus", None))
         self.assertFalse(session.recommended(reg, None, "max"))
@@ -168,7 +168,7 @@ class StatusLine(Sandbox):
 class SessionCheck(Sandbox):
     EFFORT = "Which effort for {}? Claude Code keeps this model and effort as your default for new sessions."
     NEVER = "Don't ask again (/model-router check on brings this back)"
-    HAIKU = ["Opus (Recommended)", "Fable (the strongest model)", "Sonnet (at xhigh effort or higher)", "Stay on Haiku at medium"]
+    HAIKU = ["Opus (Recommended)", "Fable (the strongest model)", "Sonnet (at high effort or higher)", "Stay on Haiku at medium"]
 
     def check(self, model: str = SONNET, session_id: str = "s1", locked: bool = False, **layers) -> dict:
         if layers:
@@ -212,16 +212,16 @@ class SessionCheck(Sandbox):
     def test_the_recommended_and_strongest_marks_follow_what_is_usable(self):
         for name, layers, want in (
                 ("opus blocked", {"policy": {"deniedModels": ["opus"]}},
-                 ["Fable (Recommended)", "Sonnet (at xhigh effort or higher)"]),
-                ("fable blocked", {"policy": {"deniedModels": ["fable"]}}, ["Opus (Recommended)", "Sonnet (at xhigh effort or higher)"]),
-                ("only sonnet", {"policy": {"availableModels": ["haiku", "sonnet"]}}, ["Sonnet (Recommended, at xhigh effort or higher)"])):
+                 ["Fable (Recommended)", "Sonnet (at high effort or higher)"]),
+                ("fable blocked", {"policy": {"deniedModels": ["fable"]}}, ["Opus (Recommended)", "Sonnet (at high effort or higher)"]),
+                ("only sonnet", {"policy": {"availableModels": ["haiku", "sonnet"]}}, ["Sonnet (Recommended, at high effort or higher)"])):
             self.assertEqual(self.labels(self.check("claude-haiku-5-5", name, **layers))[:-1], want, name)
 
     def test_step_two_offers_each_familys_efforts(self):
         answer = self.check("claude-haiku-5-5")
         for name, efforts in (("Opus", ["medium (Recommended, Claude Code's default)", "high", "xhigh", "max (this session only)"]),
                               ("Fable", ["medium (Recommended, Claude Code's default)", "high", "xhigh", "max (this session only)"]),
-                              ("Sonnet", ["xhigh (Recommended)", "max (this session only)"])):
+                              ("Sonnet", ["high (Recommended)", "xhigh", "max (this session only)"])):
             then = self.choice(answer, name)["then"]
             self.assertEqual((then["question"], then["header"]), (self.EFFORT.format(name), "Model Router"))
             self.assertEqual(self.labels(then), efforts, name)
@@ -239,7 +239,7 @@ class SessionCheck(Sandbox):
                                                       "done": "This session is now on Opus at medium.", "effort": "medium"})
         sonnet = self.choice(self.check(SONNET, "s2"), "Sonnet")
         self.assertNotIn("model", sonnet)
-        self.assertEqual([o.get("effort") for o in sonnet["then"]["options"]], ["xhigh", "max"])
+        self.assertEqual([o.get("effort") for o in sonnet["then"]["options"]], ["high", "xhigh", "max"])
 
     def test_stay_asks_whether_to_ask_again(self):
         stay = self.choice(self.check(SONNET), "Stay")
@@ -257,31 +257,31 @@ class SessionCheck(Sandbox):
         self.assertEqual(self.check(SONNET, "s2", policy={"maxEffortLevel": "low"}), {})
 
     def test_max_effort_level_holds_the_efforts_and_drops_a_family_below_its_floor(self):
-        caps = {"maxEffortLevel": "xhigh", "modelSettings": {SONNET: {"maxEffortLevel": "high"}, OPUS: {"maxEffortLevel": "high"}}}
+        caps = {"maxEffortLevel": "xhigh", "modelSettings": {SONNET: {"maxEffortLevel": "medium"}, OPUS: {"maxEffortLevel": "high"}}}
         answer = self.check("claude-haiku-5-5", user=caps)
         self.assertEqual(self.labels(answer), ["Opus (Recommended)", "Fable (the strongest model)", "Stay on Haiku at medium"])
         self.assertEqual(self.labels(self.choice(answer, "Opus")["then"]), ["medium (Recommended, Claude Code's default)", "high"])
         self.assertEqual(self.labels(self.choice(answer, "Fable")["then"])[-1], "xhigh")
-        only = self.check("claude-haiku-5-5", "s2", user={"modelSettings": {SONNET: {"maxEffortLevel": "xhigh"}}})
-        self.assertEqual(self.choice(only, "Sonnet"), {"label": "Sonnet (at xhigh effort)", "family": "sonnet", "model": "sonnet",
-                                                       "done": "This session is now on Sonnet at xhigh.",
-                                                       "effort": "xhigh"})  # one effort: no second step
+        only = self.check("claude-haiku-5-5", "s2", user={"modelSettings": {SONNET: {"maxEffortLevel": "high"}}})
+        self.assertEqual(self.choice(only, "Sonnet"), {"label": "Sonnet (at high effort)", "family": "sonnet", "model": "sonnet",
+                                                       "done": "This session is now on Sonnet at high.",
+                                                       "effort": "high"})  # one effort: no second step
 
     def test_the_effort_estimate_follows_claude_codes_order(self):
         def stay(**layers) -> str:
             store.save_entry(settings.SWITCHES, "s1", {})
             return self.choice(self.check(SONNET, **layers), "Stay")["label"]
         self.assertEqual(stay(), "Stay on Sonnet at medium")  # the model's default
-        self.assertEqual(stay(user={"modelSettings": {"sonnet": {"effortLevel": "high"}}}), "Stay on Sonnet at high")
+        self.assertEqual(stay(user={"modelSettings": {"sonnet": {"effortLevel": "low"}}}), "Stay on Sonnet at low")
         self.assertEqual(stay(user={"effortLevel": "high"}), "Stay on Sonnet at medium")  # not for the current models
         self.assertEqual(stay(user={"modelSettings": {SONNET: {"effortLevel": "high"}}}, project={"effortLevel": "low"}),
                          "Stay on Sonnet at low")  # a project file outranks the user's
-        self.assertEqual(stay(policy={"effortLevel": "high"}, local={"modelSettings": {SONNET: {"effortLevel": "low"}}}),
-                         "Stay on Sonnet at high")
+        self.assertEqual(stay(policy={"effortLevel": "medium"}, local={"modelSettings": {SONNET: {"effortLevel": "low"}}}),
+                         "Stay on Sonnet at medium")
         self.assertEqual(stay(policy={}, local={}, user={"modelSettings": {SONNET: {"effortLevel": "high"}}},
                               project={"maxEffortLevel": "medium"}), "Stay on Sonnet at medium")
-        self.options(CLAUDE_CODE_EFFORT_LEVEL="high")
-        self.assertEqual(stay(user={"modelSettings": {SONNET: {"effortLevel": "low"}}}, project={}), "Stay on Sonnet at high")
+        self.options(CLAUDE_CODE_EFFORT_LEVEL="medium")
+        self.assertEqual(stay(user={"modelSettings": {SONNET: {"effortLevel": "low"}}}, project={}), "Stay on Sonnet at medium")
 
     def test_an_effort_the_environment_pins_is_never_switched(self):
         self.options(CLAUDE_CODE_EFFORT_LEVEL="medium")
@@ -295,17 +295,17 @@ class SessionCheck(Sandbox):
     def test_an_effort_left_to_the_api_is_estimated_at_the_api_default(self):
         self.options(CLAUDE_CODE_EFFORT_LEVEL="auto")
         self.assertEqual(self.check(OPUS), {})  # medium, the API's default on Opus, meets its floor
-        answer = self.check(SONNET, "s2")
+        answer = self.check("claude-haiku-5-5", "s2")
         self.assertEqual(answer["options"][:2], [
             {"label": "Opus (Recommended)", "family": "opus", "model": "opus", "done": "This session is now on Opus at medium."},
             {"label": "Fable (the strongest model)", "family": "fable", "model": "fable", "done": "This session is now on Fable at high."}])
-        self.assertEqual(self.labels(answer)[2:], ["Stay on Sonnet at high"])
+        self.assertEqual(self.labels(answer)[2:], ["Sonnet (at high effort)", "Stay on Haiku at medium"])
+        self.assertEqual(self.check(SONNET, "s3"), {})  # high, the API's default on Sonnet, meets its floor
 
     def test_unset_and_any_case_of_the_variable_read_the_same(self):
         for i, value in enumerate(("unset", "AUTO")):
             self.options(CLAUDE_CODE_EFFORT_LEVEL=value)
-            self.assertEqual(self.labels(self.check(SONNET, f"s{i}")), ["Opus (Recommended)", "Fable (the strongest model)",
-                                                                        "Stay on Sonnet at high"], value)
+            self.assertEqual(self.check(SONNET, f"s{i}"), {}, value)  # high meets the floor
         self.options(CLAUDE_CODE_EFFORT_LEVEL="High")
         self.assertEqual(session.effort_on(snapshot("high"), SONNET), "high")
 
@@ -325,7 +325,7 @@ class SessionCheck(Sandbox):
         answer = self.check(OPUS, **low)
         self.assertEqual([(o["label"], o.get("model")) for o in answer["options"][:3]],
                          [("Opus (Recommended)", None), ("Fable (the strongest model)", "fable"),
-                          ("Sonnet (at xhigh effort or higher)", SONNET)])
+                          ("Sonnet (at high effort or higher)", SONNET)])
         answer = self.check(OPUS, "s2", **low, policy={"availableModels": ["opus", "fable", "sonnet", "claude-sonnet-4-5"]})
         self.assertEqual(self.labels(answer), ["Opus (Recommended)", "Fable (the strongest model)", "Stay on Opus at low"])
 
@@ -341,6 +341,19 @@ class SessionCheck(Sandbox):
         answer = session.check(snapshot("api"), "claude-sonnet-4-5", launched="xhigh")
         self.assertEqual(self.choice(answer, "Sonnet").get("model"), "sonnet")
         self.assertEqual(session.check(snapshot("api-alias"), "sonnet", launched="xhigh"), {})
+
+    def test_on_mantle_a_bare_alias_is_the_newest_model_so_a_recommended_effort_asks_nothing(self):
+        self.options(CLAUDE_CODE_USE_MANTLE="1")
+        self.assertEqual(session.check(snapshot("xhigh"), "sonnet", launched="xhigh"), {})
+        session.observe(snapshot("seen"), "sonnet", "xhigh")
+        self.assertTrue(store.load_entry(settings.SWITCHES, "seen")["setup"]["recommended"])
+        medium = session.check(snapshot("medium"), "sonnet", launched="medium")
+        self.assertEqual([(o["label"], o.get("model")) for o in medium["options"]],
+                         [("Opus (Recommended)", "opus"), ("Fable (the strongest model)", "fable"),
+                          ("Sonnet (at high effort or higher)", None), ("Stay on Sonnet at medium", None)])
+        haiku = session.check(snapshot("haiku"), "haiku", launched="xhigh")
+        self.assertEqual([o["label"] for o in haiku["options"]], ["Opus (Recommended)", "Fable (the strongest model)", "Stay on Haiku at xhigh"])
+        self.assertTrue(session.check(snapshot("id"), "claude-sonnet-4-5", launched="xhigh"))  # an older full ID still counts as older
 
     def test_routing_off_the_option_off_or_an_unknown_model_asks_nothing(self):
         self.assertEqual(self.check("gpt-5", "a"), {})

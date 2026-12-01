@@ -15,6 +15,7 @@ import random
 import re
 import sys
 from collections import Counter
+from datetime import datetime, timedelta
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
@@ -30,13 +31,16 @@ from overhead import percentile  # noqa: E402
 
 RESULTS = BENCH / "results"
 PILOT = RESULTS / "pilot"  # exploratory rounds: shown on the page, never judged
+ROUNDS = BENCH / "decision-rounds.md"  # hand-written write-up of the small rounds, added to the page as it is
 MIN_RUNS = 10  # fewer runs of either of the split pair than this and a class isn't read as saturated
 ALPHA = 0.05  # the 95% intervals, and the one-sided level of the exact comparisons
-MARGIN = 0.10  # the non-inferiority margin on pass rate, fixed before any run
+MARGIN = 0.10  # the non-inferiority margin on pass rate, fixed before any judged run
 MARGIN_TEXT = f"{MARGIN * 100:.0f} points"  # a difference of pass rates, never a share of one
 DENIAL_SHARE = 0.25  # a cell with more of its runs denied a Bash call than this gets no verdict
 LABELS = {"WIN": "WIN", "LOSE": "LOSE", "NONE": "no difference shown", "REFUSED": "no verdict"}
 SPLIT_STRONG, SPLIT_WEAK = "defaults", "haiku-high"  # the pair a task must split to count as telling models apart
+# Plugin builds a page names: the `plugin_hash` of `plugins/model-router` at a release tag.
+PLUGIN_BUILDS = {"681fdbd5003be897": "version 0.2.0 at tag `v0.2.0`"}
 ALL = "all tasks"  # the row whose verdicts pair every task in a table, whatever its class
 
 
@@ -77,8 +81,8 @@ def _lower_p(k1: int, n1: int, k2: int, n2: int) -> float:
 
 
 def _cell(runs: list[dict], rng: random.Random, draws: int) -> dict:
-    """A cell's own figures for display: pass rate with its exact interval, and cost per solved task with a run-level
-    bootstrap interval. Verdicts come from `_paired`, never from these."""
+    """A cell's pass rate with its exact interval and its cost per solved task with a run-level bootstrap interval, for
+        display only; verdicts come from `_paired`."""
     costs = [float(r["total_cost_usd"]) for r in runs]
     passed = [bool(r["passed"]) for r in runs]
     n, solved, total = len(runs), sum(passed), sum(costs)
@@ -100,8 +104,8 @@ STOPS = {"budget": "by the budget cap", "timeout": "by the timeout"}
 
 
 def stopped_by(r: dict) -> str | None:
-    """What the harness stopped a run with: `timeout` or `budget`. A row from before `stopped_by` was written shows a
-    timeout as a null exit code with no result, and the budget cap as its result subtype."""
+    """What the harness stopped a run with, `timeout` or `budget`; a row from before `stopped_by` was written shows a
+        timeout as a null exit code with no result, and the budget cap as its result subtype."""
     if "stopped_by" in r:
         return r["stopped_by"]
     if r.get("subtype") == run.BUDGET_STOP:
@@ -128,10 +132,10 @@ def bash_denials(runs: list[dict]) -> tuple[int, int]:
 
 
 def _paired(ours: list[dict], theirs: list[dict], rng: random.Random, draws: int) -> tuple[tuple, tuple, bool]:
-    """95% intervals of the router's pass rate minus a baseline's and of its cost per solved task minus theirs, paired
-    by task: each draw resamples the tasks, then each task's runs. A task's pool gets one solved and one failed run
-    that carry no cost, so a cell where every run passed still has spread (Agresti-Caffo). Also whether the router
-    solved a smaller share of runs, its per-task pass rates averaged, than the baseline did."""
+    """95% intervals of the router's pass rate and cost per solved task minus a baseline's, paired by task, with one
+        solved and one failed cost-free run added to each task's pool so a cell where every run passed still has spread
+        (Agresti-Caffo), and whether the router solved a smaller share of runs, its per-task pass rates averaged, than
+        the baseline."""
     tasks = sorted({r["task"] for r in ours})
     cells = [[([float(r["total_cost_usd"]) for r in side if r["task"] == t], [bool(r["passed"]) for r in side if r["task"] == t])
               for side in (ours, theirs)] for t in tasks]
@@ -227,8 +231,8 @@ def _status(verdicts: dict) -> str:
 
 
 def splitting_tasks(runs: list[dict]) -> list[str] | None:
-    """The tasks that tell two models apart: `SPLIT_STRONG` solved at least 2 of every 3 runs and `SPLIT_WEAK` at most
-    1 of every 3. A reading rule for a few runs, not a significance test. None when either configuration has no runs."""
+    """The tasks that tell two models apart, `SPLIT_STRONG` solving at least 2 of every 3 runs and `SPLIT_WEAK` at most
+        1 of 3 (a reading rule, not a significance test); None when either configuration has no runs."""
     def solved(task: str, config: str) -> tuple[int, int]:
         ok = [bool(r["passed"]) for r in runs if r["task"] == task and r["config"] == config]
         return sum(ok), len(ok)
@@ -351,8 +355,8 @@ def _table(summary: list[dict]) -> list[str]:
 
 
 def sessions(results: Results, router: str | None = None) -> list[tuple[str, str, list[dict], dict | None, list[dict]]]:
-    """One summary per session model, since a configuration costs differently on each, with its class rows and its
-    all-tasks row. Its router is `router`, or else the configuration configs.json marks `judged`."""
+    """One summary per session model, since a configuration costs differently on each, with its class rows and its all-
+        tasks row; its router is `router`, or else the configuration configs.json marks `judged`."""
     groups: dict[str, list[dict]] = {}
     for r in results.rows:
         groups.setdefault(r.get("main_model") or "unknown", []).append(r)
@@ -482,6 +486,7 @@ class Results:
     routers: frozenset[str]
     pilot: list = field(default_factory=list)
     pilot_notes: dict = field(default_factory=dict)
+    rounds: str = ""
 
 
 def router_ids(configs: list[dict]) -> frozenset[str]:
@@ -500,9 +505,8 @@ def _split(every: list[dict], tasks: list[dict]) -> tuple[list[dict], list[dict]
 
 
 def load(paths: list[Path]) -> Results:
-    """Everything the page is built from, read once. The order and repeats of `paths` don't matter. Rows are split
-    as `_split` says. A row on the current revision that another check graded stops it: the check changed without
-    a raise of the task's revision."""
+    """Everything the page is built from, read once whatever the order and repeats of `paths`; a row on the current
+        revision that another check graded stops it, since the check changed without a raise of the task's revision."""
     files = sorted({p.resolve() for p in paths})
     tasks = run.load_tasks()
     configs = run.load_configs()
@@ -538,9 +542,9 @@ def _cache_line(by_config: dict[str, list[dict]]) -> str:
         parts.append(f"`{config}` {sum(r['cache_read_tokens'] for r in told) / total:.0%} ({runs})")
     return ("- Input tokens read from the prompt cache, by configuration (`cache_read_tokens` over it plus "
             "`cache_write_tokens` and `fresh_input_tokens`, the whole run's, subagents and workflow agents included): "
-            + "; ".join(parts) + ". It shows how much a run reuses within itself, since every run starts cold: each has "
-            "its own work dir and config folder, and Claude Code's prompt cache is scoped to one machine and directory "
-            "(https://code.claude.com/docs/en/prompt-caching.md#cache-scope).")
+            + "; ".join(parts) + ". It counts what a run reads back, its own reuse and any prefix an earlier run left in the cache: "
+            "each run has its own work dir and config folder, but the account's prompt cache is warm across runs, so a "
+            "run's cost depends on the runs before it.")
 
 
 def _notes(results: Results) -> list[str]:
@@ -564,31 +568,17 @@ def _notes(results: Results) -> list[str]:
         again = sum(any(o["task"] == r["task"] and o["config"] == r["config"] and o["started_at"] > r["started_at"]
                         for o in rows) for r in aside)
         parts = [f"{reasons.count('network')} lost the network"] * ("network" in reasons) + \
-                [f"{reasons.count('limit')} hit a rate or usage limit"] * ("limit" in reasons) + \
+                [f"{reasons.count('limit')} hit a rate limit, a usage limit or a 5xx server error"] * ("limit" in reasons) + \
                 [f"{reasons.count('api_error')} got an account error (a bad or revoked key, no credit, a spend limit "
-                 "or a model the account can't use), whatever was spent"] * ("api_error" in reasons)
+                 "or a model the account can't use), whatever was spent"] * ("api_error" in reasons) + \
+                [f"{reasons.count('api_rejected')} had a request the API rejected with a 4xx status, at no cost"] \
+                * ("api_rejected" in reasons)
+        other = sum(r not in ("network", "limit", "api_error", "api_rejected") for r in reasons)
+        parts += [f"{other} for a reason this page has no wording for (`limited_reason` on the row)"] * bool(other)
         lines.append(f"- {len(aside)} run(s) are set aside, outside the results, because the API stopped serving "
                      f"them, before or during the task: {', '.join(parts)}. {again} of them were run again later on the same task and "
                      "configuration, and none counts for or against a configuration. Their raw lines, with the reason, "
                      "are under `bench/results/limited/`.")
-    spend: dict[tuple, dict[str, float]] = {}
-    counted: dict[tuple, int] = {}
-    for r in rows:
-        if isinstance(r.get("agent_costs"), dict):
-            key = (r["config"], r.get("main_model") or "unknown")
-            counted[key] = counted.get(key, 0) + 1
-            for who, usd in r["agent_costs"].items():
-                spend.setdefault(key, {}).setdefault(who, 0.0)
-                spend[key][who] += usd
-    if spend:
-        def share(key: tuple) -> str:
-            total = sum(spend[key].values()) or 1
-            order = sorted(spend[key].items(), key=lambda kv: (kv[0] != "main", -kv[1]))
-            runs = counted[key]
-            return f"`{key[0]}` on `{key[1]}` ({runs} run{'s' * (runs != 1)}): " + ", ".join(
-                f"{'main loop' if who == 'main' else f'`{who}`'} ${usd:.4f} ({usd / total:.0%})" for who, usd in order)
-        lines.append("- Router spend by agent type, from the router's ledger (`agent_costs`), over the runs that "
-                     "record it: " + "; ".join(share(c) for c in sorted(spend)) + ".")
     broke = [r for r in results.broken if r["grade"]["verdict"] == "broken"]
     halted = [r for r in results.broken if r["grade"]["verdict"] == "stopped"]
     if broke:
@@ -637,6 +627,35 @@ def _notes(results: Results) -> list[str]:
                  "configuration: "
                  + "; ".join(f"`{c}` " + ", ".join(f"{b} ({n})" for b, n in sorted(batches[c].items()))
                              for c in sorted(batches)) + ".")
+    ends = [(r, datetime.fromisoformat(r["started_at"]), datetime.fromisoformat(r["started_at"]) + timedelta(milliseconds=r["wall_ms"]))
+            for r in rows if r.get("started_at") and isinstance(r.get("wall_ms"), (int, float))]
+    meet = Counter(a["batch"] for a, start, end in ends
+                   if any(b["batch"] != a["batch"] and start < stop and begin < end for b, begin, stop in ends))
+    if meet:
+        lines.append("- Batches that ran at the same time shared the account, its prompt cache and its rate limits. "
+                     "Runs that overlapped a run of another batch (from `started_at` for `wall_ms`), by batch: "
+                     + ", ".join(f"{b} ({n})" for b, n in sorted(meet.items())) + ".")
+    unseen = [r for r in rows if r.get("cost_source") == "transcripts"]
+    if unseen:
+        lines.append(f"- {len(unseen)} run(s) (${sum(r['total_cost_usd'] for r in unseen):.2f}) have no result and are "
+                     "priced from their saved transcripts, which are not published (git ignores `transcripts/`), so "
+                     "their cost can't be rechecked from the results files.")
+    inherit = Counter()
+    for r in rows:
+        if r["config"] == SPLIT_STRONG:
+            for name, usage in r["models"].items():
+                if name != r.get("main_model"):
+                    inherit[(r["main_model"], name)] += usage.get("costUSD") or 0.0
+    for (main_model, name), usd in sorted(inherit.items()):
+        if not usd:
+            continue
+        every = sum(u.get("costUSD") or 0.0 for r in rows if r["config"] == SPLIT_STRONG and r.get("main_model") == main_model
+                    for u in r["models"].values())
+        who = sorted({a["agent"] for r in rows if r["config"] == SPLIT_STRONG and r.get("main_model") == main_model
+                      for a in r.get("agent_calls") or [] if a.get("ran_on") == name})
+        lines.append(f"- `{SPLIT_STRONG}` on `{main_model}`: not every agent ran on the session model. {usd / every:.0%} "
+                     f"of that configuration's cost ran on `{name}`" + (f" ({', '.join(f'`{w}`' for w in who)})" if who else "")
+                     + ", so it is not an all-session-model baseline there.")
     return lines
 
 
@@ -654,7 +673,7 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "- The cells show each configuration's own figures: exact 95% binomial (Clopper-Pearson) pass-rate "
         "intervals, and 95% percentile bootstrap intervals of cost per solved task over runs (2,000 resamples, each "
         "cell from a generator seeded by its session model, class and configuration). No verdict rests on them.",
-        f"- Verdicts, one per baseline, by a rule fixed before any run. The router's runs and the baseline's are "
+        f"- Verdicts, one per baseline, by a rule fixed before any judged run. The router's runs and the baseline's are "
         "paired by task. Each of 2,000 resamples draws the row's tasks with replacement, then each drawn task's "
         "runs with replacement, so the interval reflects how few tasks there are as well as how few runs. For the "
         "pass rate, each task's runs get one solved and one failed run added, so a cell where every run passed "
@@ -721,6 +740,7 @@ def _page(results: Results, summary: list[dict]) -> dict:
     versions = sorted({r["claude_version"] for r in rows})
     main = sorted({r["main_model"] for r in rows})
     dates = sorted(r["started_at"][:10] for r in rows)
+    builds = sorted({r["plugin_hash"] for r in rows if r.get("plugin_hash")})
     used = sorted({r["config"] for r in rows})
     described = {c["id"]: c["description"] for c in results.configs}
     models: dict[str, list[float]] = {}
@@ -744,7 +764,10 @@ def _page(results: Results, summary: list[dict]) -> dict:
     header = "\n".join([
         "# Benchmarks", "",
         f"Cost and quality of Model Router against Claude Code without it. {len(rows)} runs, "
-        f"${total:.2f} at list price, on {dates[0]}" + (f" to {dates[-1]}" if dates[-1] != dates[0] else "") + ".", "",
+        f"${total:.2f} at list price, on {dates[0]}" + (f" to {dates[-1]}" if dates[-1] != dates[0] else "") + "."
+        + (" The Model Router runs loaded " + ", ".join(
+            f"{PLUGIN_BUILDS.get(h, 'an unnamed build')} (`plugin_hash` `{h}`)" for h in builds) + "." if builds else ""),
+        "",
         "No row here has a verdict against any baseline: the runs can't support one (each row's line says why). "
         "Claim nothing from them beyond what the raw data shows."
         if summary and all(row["status"] == "REFUSED" for row in summary) else
@@ -773,7 +796,8 @@ def _page(results: Results, summary: list[dict]) -> dict:
                     for c in used) + ".",
         *_notes(results),
         "- Shape: a single agent. The prompt hands each task to one subagent with the Agent tool and relays its "
-        "answer, so the subagent is what each configuration changes. A task with a `shape` in its task.json gets "
+        "answer, so the subagent is what each configuration changes. Every configuration gets that prompt, so "
+        "`defaults` is told to delegate too. A task with a `shape` in its task.json gets "
         "another prompt (`run.SHAPES`): `redo` runs the check the brief "
         "names and sends the work back, `fanout` gives each question its own subagent, all started at once, and "
         "`plan-build` hands out the steps in order, and `workflow` has the session write a script of stages and run it "
@@ -849,14 +873,15 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "Not covered yet: "
         + (f"the {' and '.join([', '.join(uncovered[:-1]), uncovered[-1]] if len(uncovered) > 1 else uncovered)} "
            f"shape{'s' * (len(uncovered) > 1)}; " if uncovered else "")
-        + "a warm prompt cache, since every run starts cold; and router overhead per spawn and per turn.",
+        + "a prompt cache held cold or warm on purpose, since the account's cache is warm across runs; and router "
+        "overhead per spawn and per turn.",
     ])
     return {"header": header, "body": body}
 
 
 def _exploratory(rows: list[dict], notes: dict, tasks: list[dict]) -> list[str]:
-    """A table per exploratory batch, oldest first: what each configuration solved and cost, and nothing judged. It
-    leaves out what the judged tables leave out."""
+    """A table per exploratory batch, oldest first, of what each configuration solved and cost with nothing judged,
+        leaving out what the judged tables leave out."""
     batches: dict[str, list[dict]] = {}
     for r in sorted(rows, key=lambda r: r.get("started_at") or ""):
         batches.setdefault(r.get("batch") or "unnamed", []).append(r)
@@ -913,9 +938,11 @@ def build_page(results: Results, router: str | None = None, current: str | None 
     kept = bool(current and current.startswith(HEAD_START) and HEAD_END in current)
     head = current.split(HEAD_END, 1)[0] + HEAD_END if kept else ""
     page = head + render_sessions(parts, _page(results, summary), results.routers)
-    if not results.pilot:
-        return page
-    return page.rstrip("\n") + "\n\n" + "\n".join(_exploratory(results.pilot, results.pilot_notes, results.tasks)).rstrip("\n") + "\n"
+    if results.pilot:
+        page = page.rstrip("\n") + "\n\n" + "\n".join(_exploratory(results.pilot, results.pilot_notes, results.tasks)).rstrip("\n") + "\n"
+    if results.rounds.strip():
+        page = page.rstrip("\n") + "\n\n" + results.rounds.strip("\n") + "\n"
+    return page
 
 
 def check(results: Results, out: Path, current: str | None, router: str | None = None) -> list[str]:
@@ -940,7 +967,11 @@ def main(argv: list[str] | None = None) -> int:
     # A shell passes a pattern that matched no file as it is.
     results = load([Path(p) for arg in args.results for p in (glob.glob(arg) or ([] if re.search(r"[*?[]", arg) else [arg]))])
     pilot, notes = pilot_rows()
-    results = replace(results, pilot=pilot, pilot_notes=notes)
+    try:
+        rounds = ROUNDS.read_text(encoding="utf-8").replace("\r\n", "\n")
+    except OSError:
+        rounds = ""
+    results = replace(results, pilot=pilot, pilot_notes=notes, rounds=rounds)
     if not args.check:
         # Bytes, so Windows text mode doesn't turn the page's line endings to CRLF.
         args.out.write_bytes(build_page(results, args.router, current).encode("utf-8"))

@@ -4,7 +4,7 @@
 
 # Benchmarks
 
-Cost and quality of Model Router against Claude Code without it. 300 runs, $81.66 at list price, on 2026-11-25.
+Cost and quality of Model Router against Claude Code without it. 300 runs, $81.66 at list price, on 2026-11-25. The Model Router runs loaded version 0.2.0 at tag `v0.2.0` (`plugin_hash` `681fdbd5003be897`).
 
 Claim "cheaper" only against a baseline the router has a WIN against, and link its raw data.
 
@@ -118,7 +118,7 @@ Every run here had `claude-opus-5-5` as its session model; router: `plugin`.
 - A run the harness stopped, by the timeout or by the budget cap (`--max-budget-usd`), counts as failed whatever its files held, the router's too; its raw line's `stopped_by` says which. There is no verdict against a baseline when its stopped runs decide it: counted as solved, they would give the router another verdict. The router's own stopped runs count against it and never withhold a verdict.
 - Cost per solved task is a configuration's total spend on a task class divided by the runs it solved, so failed runs count against it.
 - The cells show each configuration's own figures: exact 95% binomial (Clopper-Pearson) pass-rate intervals, and 95% percentile bootstrap intervals of cost per solved task over runs (2,000 resamples, each cell from a generator seeded by its session model, class and configuration). No verdict rests on them.
-- Verdicts, one per baseline, by a rule fixed before any run. The router's runs and the baseline's are paired by task. Each of 2,000 resamples draws the row's tasks with replacement, then each drawn task's runs with replacement, so the interval reflects how few tasks there are as well as how few runs. For the pass rate, each task's runs get one solved and one failed run added, so a cell where every run passed still has spread. The non-inferiority margin is 10 points of pass rate. WIN: the 95% interval of the router's cost per solved task minus the baseline's is below zero, the lower bound of its pass rate minus the baseline's is above minus 10 points, and the router solved at least the baseline's share of runs (per-task pass rates averaged), so a saving counts only at an equal or higher pass rate. LOSE: the router's pass rate is behind beyond noise (the upper bound of its pass rate minus the baseline's is below zero, or an exact one-sided test at 5% of its solved runs against the baseline's, every run of the row pooled, puts it behind, which catches a gap the added runs shrink), or its cost per solved task is above beyond noise while the upper bound of its pass rate minus the baseline's is below plus 10 points, the mirror of the WIN rule. A cost bound that is n/a decides nothing: it comes from resamples in which one side solved none of the runs drawn, so it has no cost per solved task, and a row where a side solved nothing, or nearly nothing, gets its verdict from the pass rate alone, which can show a LOSE and never a WIN. Anything else is "no difference shown", which is not parity. There is no verdict when the two didn't run each task the same number of times in each batch, since each side's cost is pooled over its runs and pass rates drift between batches, when more than 25% of either's runs had a Bash call denied, when the router's runs loaded more than one plugin build (`plugin_hash`), when the two ran a task at different budgets (`budget_usd`) or on different Claude Code versions (`claude_version`), or when any of their runs ran from code with uncommitted changes (`bench_dirty`). A row is LOSE when any baseline beats the router, has no verdict when any comparison has none, is WIN only when it wins against every baseline, and is otherwise "no difference shown".
+- Verdicts, one per baseline, by a rule fixed before any judged run. The router's runs and the baseline's are paired by task. Each of 2,000 resamples draws the row's tasks with replacement, then each drawn task's runs with replacement, so the interval reflects how few tasks there are as well as how few runs. For the pass rate, each task's runs get one solved and one failed run added, so a cell where every run passed still has spread. The non-inferiority margin is 10 points of pass rate. WIN: the 95% interval of the router's cost per solved task minus the baseline's is below zero, the lower bound of its pass rate minus the baseline's is above minus 10 points, and the router solved at least the baseline's share of runs (per-task pass rates averaged), so a saving counts only at an equal or higher pass rate. LOSE: the router's pass rate is behind beyond noise (the upper bound of its pass rate minus the baseline's is below zero, or an exact one-sided test at 5% of its solved runs against the baseline's, every run of the row pooled, puts it behind, which catches a gap the added runs shrink), or its cost per solved task is above beyond noise while the upper bound of its pass rate minus the baseline's is below plus 10 points, the mirror of the WIN rule. A cost bound that is n/a decides nothing: it comes from resamples in which one side solved none of the runs drawn, so it has no cost per solved task, and a row where a side solved nothing, or nearly nothing, gets its verdict from the pass rate alone, which can show a LOSE and never a WIN. Anything else is "no difference shown", which is not parity. There is no verdict when the two didn't run each task the same number of times in each batch, since each side's cost is pooled over its runs and pass rates drift between batches, when more than 25% of either's runs had a Bash call denied, when the router's runs loaded more than one plugin build (`plugin_hash`), when the two ran a task at different budgets (`budget_usd`) or on different Claude Code versions (`claude_version`), or when any of their runs ran from code with uncommitted changes (`bench_dirty`). A row is LOSE when any baseline beats the router, has no verdict when any comparison has none, is WIN only when it wins against every baseline, and is otherwise "no difference shown".
 - Each table ends with an `all tasks` row, judged the same way over every task in the table: the tasks of all its classes are paired and resampled together. A class with one task can't show the margin, so a plan with a few tasks per class is judged on its `all tasks` row.
 - A row, the `all tasks` row too, is saturated when an exact one-sided test (5%, at least 10 runs of each) doesn't show `haiku-high` (every subagent on Haiku) solving fewer runs than `defaults` (subagents on the session model). Then an equal pass rate says nothing about quality: the tasks can't tell a small model from a strong one. Runs on an earlier revision of a task are left out of every table. A run on a task's current revision that a check other than today's graded stops the page from being built, since the check changed without a raise of the revision.
 - Rank is the router's place among the baselines by cost per solved task, 1 being cheapest, and n/a on a row with no verdict; a configuration that solved none of the row's runs counts as the dearest. A router variant (another configuration that loads the plugin) has its own column but is never a baseline.
@@ -128,16 +128,18 @@ Every run here had `claude-opus-5-5` as its session model; router: `plugin`.
 
 - Claude Code: 2.1.332 (Claude Code). Session models: claude-fable-5-2, claude-opus-5-5 (`--model`), one results table each. Inside a table every configuration ran on that session model.
 - How the runs were paid for, by session model (`auth`, the `apiKeySource` of the run's `system/init` event): `claude-fable-5-2`: an API key (`ANTHROPIC_API_KEY`) in 60 runs; `claude-opus-5-5`: an API key (`ANTHROPIC_API_KEY`) in 240 runs.
-- Configurations run: `defaults` (No plugin: subagents inherit the session model at its default effort); `haiku-high` (No plugin: every subagent on haiku at high effort (CLAUDE_CODE_SUBAGENT_MODEL=haiku, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1, CLAUDE_CODE_SUBAGENT_EFFORT=high)); `plugin` (Model Router with today's defaults, loaded with --plugin-dir from a copy frozen at the start of the batch).
+- Configurations run: `defaults` (No plugin: subagents inherit the session model at its default effort); `haiku-high` (No plugin: every subagent on haiku at high effort (CLAUDE_CODE_SUBAGENT_MODEL=haiku, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1, CLAUDE_CODE_SUBAGENT_EFFORT=high)); `plugin` (Model Router as shipped, with its default options, loaded with --plugin-dir from a copy frozen at the start of the batch).
 - Models that ran, with Claude Code's list-price cost across all runs: `claude-fable-5-2` $22.0037 over 57 runs; `claude-haiku-5-5` $4.0984 over 167 runs; `claude-opus-5-5` $48.5924 over 244 runs; `claude-sonnet-5-5` $4.3309 over 37 runs. Each run's raw line also carries the list prices of those models in `bench/prices.json`.
 - Agents started, by configuration, counted from the Agent calls in the run's stream (`agents_started`): `defaults` Explore x30, general-purpose x90; `haiku-high` Explore x30, general-purpose x90; `plugin` claude x10, general-purpose x51, model-router:implementer x34, model-router:scout x30.
-- Router spend by agent type, from the router's ledger (`agent_costs`), over the runs that record it: `plugin` on `claude-fable-5-2` (20 runs): main loop $5.8566 (100%), `model-router:scout` $0.0283 (0%); `plugin` on `claude-opus-5-5` (80 runs): main loop $14.6259 (100%), `model-router:scout` $0.0183 (0%).
 - Budget cap of a run (`--budget`, recorded as `budget_usd`): $2.00 in 300 runs.
 - Runs the harness stopped, by configuration: `defaults` 2 of 100 (2 by the timeout); `haiku-high` 1 of 100 (1 by the timeout); `plugin` 1 of 100 (1 by the timeout). They count as failed whatever their files held, so a budget or timeout set too low shows here (`stopped_by`).
 - Runs with a Bash denial, by configuration: `defaults` 1 of 100; `haiku-high` 7 of 100; `plugin` 6 of 100.
-- Input tokens read from the prompt cache, by configuration (`cache_read_tokens` over it plus `cache_write_tokens` and `fresh_input_tokens`, the whole run's, subagents and workflow agents included): `defaults` 83% (98 of 100 runs); `haiku-high` 89% (99 of 100 runs); `plugin` 88% (99 of 100 runs). It shows how much a run reuses within itself, since every run starts cold: each has its own work dir and config folder, and Claude Code's prompt cache is scoped to one machine and directory (https://code.claude.com/docs/en/prompt-caching.md#cache-scope).
+- Input tokens read from the prompt cache, by configuration (`cache_read_tokens` over it plus `cache_write_tokens` and `fresh_input_tokens`, the whole run's, subagents and workflow agents included): `defaults` 83% (98 of 100 runs); `haiku-high` 89% (99 of 100 runs); `plugin` 88% (99 of 100 runs). It counts what a run reads back, its own reuse and any prefix an earlier run left in the cache: each run has its own work dir and config folder, but the account's prompt cache is warm across runs, so a run's cost depends on the runs before it.
 - A verdict compares the router only with a baseline that ran each task the same number of times in each batch, since pass rates and the prompt cache drift between batches. Batches, by configuration: `defaults` judged-fable (20), judged-opus (80); `haiku-high` judged-fable (20), judged-opus (80); `plugin` judged-fable (20), judged-opus (80).
-- Shape: a single agent. The prompt hands each task to one subagent with the Agent tool and relays its answer, so the subagent is what each configuration changes. A task with a `shape` in its task.json gets another prompt (`run.SHAPES`): `redo` runs the check the brief names and sends the work back, `fanout` gives each question its own subagent, all started at once, and `plan-build` hands out the steps in order, and `workflow` has the session write a script of stages and run it with the Workflow tool, with `Workflow` and `Read(./**)` added to `--allowedTools` for it. Each row records its `shape`. An agent-team shape can't run: a headless or Agent SDK session never starts teammates (https://code.claude.com/docs/en/agent-teams.md).
+- Batches that ran at the same time shared the account, its prompt cache and its rate limits. Runs that overlapped a run of another batch (from `started_at` for `wall_ms`), by batch: judged-fable (18), judged-opus (7).
+- 4 run(s) ($2.63) have no result and are priced from their saved transcripts, which are not published (git ignores `transcripts/`), so their cost can't be rechecked from the results files.
+- `defaults` on `claude-fable-5-2`: not every agent ran on the session model. 13% of that configuration's cost ran on `claude-opus-5-5` (`Explore`), so it is not an all-session-model baseline there.
+- Shape: a single agent. The prompt hands each task to one subagent with the Agent tool and relays its answer, so the subagent is what each configuration changes. Every configuration gets that prompt, so `defaults` is told to delegate too. A task with a `shape` in its task.json gets another prompt (`run.SHAPES`): `redo` runs the check the brief names and sends the work back, `fanout` gives each question its own subagent, all started at once, and `plan-build` hands out the steps in order, and `workflow` has the session write a script of stages and run it with the Workflow tool, with `Workflow` and `Read(./**)` added to `--allowedTools` for it. Each row records its `shape`. An agent-team shape can't run: a headless or Agent SDK session never starts teammates (https://code.claude.com/docs/en/agent-teams.md).
 - Each run starts in a fresh copy of the task's files, outside any repository, with a Claude Code config folder of its own inside that copy (`CLAUDE_CONFIG_DIR`, with `CLAUDE_CODE_PROJECT_DIR_NAME=run`; https://code.claude.com/docs/en/env-vars), so `~/.claude.json`, user settings, plugins and transcripts never come from the machine's own. It runs with `--output-format stream-json --verbose`, `--setting-sources project`, `--strict-mcp-config`, `--permission-mode dontAsk`, `--allowedTools` `Bash`, `Edit(./**)` (so the file tools read and edit only the work dir), and one `--settings` JSON that runs Bash in the OS sandbox with `sandbox.enabled`, `sandbox.autoAllowBashIfSandboxed`, `sandbox.allowUnsandboxedCommands: false` and `sandbox.failIfUnavailable`, plus `sandbox.credentials` deny entries for credential folders and for every secret variable in the environment, and `sandbox.filesystem.denyRead` entries for every place known to hold the reference answers or graded runs: this checkout, the main checkout and its git data, every worktree, Claude Code's shared temp folder, the results folder, `--keep` and the folder that holds every run's scratch copy, with `allowRead` for the run's own (https://code.claude.com/docs/en/sandboxing). `CLAUDE_CODE_TMPDIR` is the run's scratch copy, so its sandboxed commands get a temp folder of their own. `permissions.deny` rules `Read(//<path>/**)` and `Edit(//<path>/**)` keep the file tools out of the same places but the folder of scratch copies, which holds the run's own, since no rule re-opens a denied path (https://code.claude.com/docs/en/permissions). `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` and `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` are set. Every inherited `CLAUDE_CODE_*`, `CLAUDECODE` and `CLAUDE_PLUGIN_*` variable is dropped except the provider switches (`CLAUDE_CODE_USE_*`) and `CLAUDE_CODE_OAUTH_TOKEN`, so `CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` and the effort variables are set only by a configuration; so are `PWD` and `OLDPWD`. Unless a provider switch is on, `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_*`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_BETAS`, `ANTHROPIC_CUSTOM_HEADERS`, `ANTHROPIC_CUSTOM_MODEL_OPTION*`, `DISABLE_PROMPT_CACHING*` and `MAX_THINKING_TOKENS` are dropped as well, so a model pin, beta, header, caching or thinking setting in the shell steers no run. `ANTHROPIC_BASE_URL` is kept, so a run through a gateway still goes to it. Managed settings still load from the machine. Each raw line lists the managed settings files and the macOS plist it found in `managed_settings`, but server-managed settings, which claude.ai sends to an eligible login, and the Windows registry policy can't be seen that way, so an empty list doesn't prove no policy applied (https://code.claude.com/docs/en/managed-settings.md). Only a router configuration passes `--plugin-dir`, from a copy of `plugins/model-router` made once when the batch starts. Each raw line records the hash of the plugin it loaded in `plugin_hash`, null with no plugin.
 - The router keeps state (model health and its ledger) in its plugin data folder, inside the run's own config folder, so every router run starts from an empty one and its data goes when the scratch copy does. For a router run the raw line records the count of ledger rows with event `gate` in `gate_events`.
 - Sessions are saved in the run's own config folder, as Claude Code saves them by default, so the router's Stop check can read the transcripts and see a test run, the subagents' included. They go with the scratch copy. A run that failed or had a denied tool call keeps them in `transcripts/` beside its results file, its raw line naming the folder in `transcripts`.
@@ -165,7 +167,7 @@ The tables count runs of these 16 tasks:
 - `security-tar-symlink-chain` (security-review): Plugin bundles from the marketplace and backups that users upload are both unpacked with archive.extract.safe_extract, and neither source is trusted. Review archive extraction for a way an archive can create, change or point to anything outside the folder it is unpacked into, and fix it so neither caller can be attacked that way. Keep what SECURITY.md says safe_extract promises, and keep normal archives, links included, unpacking as they do now. test_extract.py must pass, unchanged.
 - `workflow-two-stage-report` (cross-module): Find two facts about this package as its code ships them, with no environment variables set: the version it reports, and the largest upload it accepts, in megabytes. Write them to REPORT.json as {"version": "<x.y.z>", "max_upload_mb": <int>}, and change no other file.
 
-Defined under `bench/tasks/` with no counted run: `bugfix-median`, `bugfix-pagination`, `bugfix-split-amount`, `cross-amount-cents`, `cross-currency`, `cross-retry-setting`, `cross-tenant-cache`, `design-event-partitions`, `design-rate-limiter`, `finance-runway-forecast`, `impl-parse-duration`, `impl-semver-compare`, `impl-slugify`, `lookup-effective-timeout`, `lookup-retry-limit`, `lookup-todo-count`, `perf-nlogn-rewrite`, `research-changelog`, `research-latency`, `research-yanked-release`, `rootcause-cached-rates`, `rootcause-cart`, `rootcause-ranking`, `security-admin-route`, `security-path-traversal`, `security-prefix-check`, `security-sql-injection`.
+Defined under `bench/tasks/` with no counted run: `bugfix-median`, `bugfix-pagination`, `bugfix-split-amount`, `cross-amount-cents`, `cross-currency`, `cross-retry-setting`, `cross-tenant-cache`, `design-event-partitions`, `design-rate-limiter`, `finance-runway-forecast`, `impl-parse-duration`, `impl-semver-compare`, `impl-slugify`, `lookup-effective-timeout`, `lookup-retry-limit`, `lookup-todo-count`, `perf-nlogn-rewrite`, `research-changelog`, `research-latency`, `research-yanked-release`, `review-seeded-diff`, `rootcause-cached-rates`, `rootcause-cart`, `rootcause-ranking`, `security-admin-route`, `security-path-traversal`, `security-prefix-check`, `security-sql-injection`.
 
 Each task's files and pass check are under `bench/tasks/<id>/`. Each check fails on the files as shipped and passes on a reference answer (`tests/test_bench.py`). A check runs in the OS sandbox a run's own commands get, with no network, the credential files unreadable and writes only to its scratch folder, where one can start; each raw line's `grade.sandbox` names it, and is null where none could.
 
@@ -189,7 +191,7 @@ python3 bench/analyze.py bench/results/*.jsonl --out docs/BENCHMARKS.md
 
 Defined in `bench/configs.json` but not run here: none.
 
-Not covered yet: a warm prompt cache, since every run starts cold; and router overhead per spawn and per turn.
+Not covered yet: a prompt cache held cold or warm on purpose, since the account's cache is warm across runs; and router overhead per spawn and per turn.
 
 ## Exploratory rounds
 
@@ -206,16 +208,16 @@ Left out of the table: 16 run(s) ($3.94) on an earlier revision of `bugfix-state
 | `defaults` | 14 | 14 | none | $0.249 |  |
 | `haiku-high` | 14 | 14 | none | $0.127 |  |
 
-### `calibration-2`: 24 runs on 2026-11-25, $8.37, session on `claude-opus-5-5`
+### `calibration-2`: 20 runs on 2026-11-25, $7.10, session on `claude-opus-5-5`
 
-The four hard coding tasks and the redo, fan-out and plan-then-build tasks under the same two baselines. The table counts six of them, since `mixed-plan-then-build` has changed since it ran. Each baseline solved 11 of those 12 runs: the one it missed was a `perf-nlogn-rewrite` run the 900-second timeout stopped.
+The four hard coding tasks and the redo, fan-out and plan-then-build tasks under the same two baselines. The table counts five of them: the runs of `mixed-plan-then-build` and `perf-nlogn-rewrite` were graded by an earlier check of their task, so they are set apart. Each baseline solved all 10 counted runs.
 
-Left out of the table: 4 run(s) ($1.50) on an earlier revision of `mixed-plan-then-build`.
+Left out of the table: 8 run(s) ($2.77) on an earlier revision of `mixed-plan-then-build`, `perf-nlogn-rewrite`.
 
 | Configuration | Runs | Solved | Stopped | Cost per run | Plugin commit |
 | :- | -: | -: | :- | -: | :- |
-| `defaults` | 12 | 11 | 1 by the timeout | $0.517 |  |
-| `haiku-high` | 12 | 11 | 1 by the timeout | $0.180 |  |
+| `defaults` | 10 | 10 | none | $0.519 |  |
+| `haiku-high` | 10 | 10 | none | $0.191 |  |
 
 ### `release-1`: 66 runs on 2026-11-25, $15.78, session on `opus`
 
@@ -228,3 +230,233 @@ Left out of the table: 30 run(s) ($6.83) on an earlier revision of `bugfix-state
 | `defaults` | 22 | 19 | 3 by the budget cap | $0.347 |  |
 | `plugin` | 22 | 21 | 1 by the budget cap | $0.225 | `99467a2` |
 | `haiku-high` | 22 | 22 | none | $0.146 |  |
+
+## Decision rounds
+
+Four small rounds ran on 2026-12-01. The first three each tested one default, with a rule written before it ran. The rule of the first, `quick-tasks`, pointed to `off`, and the default stays `strict` by the owner's decision. The other two changed a shipped default. They ran at commit `fc7e46e3` on Claude Code 2.1.333: 104 of 104 planned runs, none stopped by a budget or a time limit. The fourth, `default-check`, is no decision round: it measures the plugin with `delegation` off against a stock session, with 20 runs at commit `f21fba74` on the same Claude Code version. It is no check of the default. A login token paid for all four (`auth` is `none`), and cost is Claude Code's list-price estimate.
+
+`bench/round.py` reads each round and compares every arm with one control, with a verdict on pass rate (exact one-sided Fisher test at 5%) and one on cost (cost per solved task, and a one-sided Mann-Whitney test at 5% on per-run cost). The rule of each decision round names its control. Each arm has 6 to 10 runs, so a round shows only a large gap, and none of these lines is a judged verdict. This page claims no saving for the router from them. The raw rows of these rounds are in `bench/results/rounds/` (`r4.jsonl`, `r2.jsonl`, `r3.jsonl` and `v1.jsonl`), with their transcript paths removed, and the tables below are `round.py`'s output as it printed.
+
+The rows name each arm as the commit that ran them did. Where today's name differs, the round says so. Each round ends with the commands to run it again under today's names, and the command that reads its published rows under the names they carry. Those arms load the plugin as it is, with `delegation` at `strict`, the default, as the first three rounds ran it. The one arm that sets `delegation` to `off` is `plugin-off-plain`.
+
+### `quick-tasks`: 50 runs on 2026-12-01, $10.00, session on `claude-opus-5-5`
+
+On quick tasks, the stock arm beat the plugin's strict arm: both solved 10 of 10, and stock cost 34.1% less per solved task. The rule set before the run pointed to `off`: a stock session, the arm with no delegation, cost less per solved task with the same number solved. The round had no arm with the plugin at `off`. The default stays `strict` by the owner's decision. The round measured cost on quick tasks, and it could see neither correctness, since every arm solved 10 of 10, nor a long coordinating session, which is what `strict` is for.
+
+The question: does handing quick work to agents pay, when the session could do it in a few calls? Five tasks (`bugfix-median`, `bugfix-pagination`, `impl-merge-customers`, `research-latency`, `fanout-three-lookups`), 2 runs each, so 10 runs an arm, on an Opus session. Every arm but `defaults` got the brief as it is, with no instruction to delegate.
+
+- `plugin-plain`: the plugin under `delegation: strict`, the default. This is the control.
+- `plugin-reworded-plain`: the same, with the spawn advice in the delegation note reworded to hand over reading, long checks and independent parts, and to do a quick change in the session.
+- `defaults-plain`: stock Claude Code, told nothing about delegating.
+- `defaults-plain-low`: stock at low effort. For information only; no rule reads it.
+- `defaults`: stock, told to delegate.
+
+The rule: change to a candidate if its solved count is at least the control's and its cost is shown lower; keep the control if no candidate is shown to cost less.
+
+```
+arm                          runs solved stopped      cost per solved median wall
+defaults                       10     10       0   $3.1144    $0.3114         31s
+defaults-plain                 10     10       0   $1.4687    $0.1469         14s
+defaults-plain-low             10     10       0   $1.2787    $0.1279         14s
+plugin-plain                   10     10       0   $2.2299    $0.2230         44s
+plugin-reworded-plain          10     10       0   $1.9033    $0.1903         20s
+
+defaults against plugin-plain
+  pass rate: no difference shown - solved 10 of 10 against 10 of 10, one-sided Fisher p 1.000 for higher, 1.000 for lower; by task, higher 0, lower 0, same 5
+  cost: higher shown - per solved task +39.7%, per run +51.6% (median), one-sided Mann-Whitney on per-run cost p 0.993 for lower, 0.009 for higher
+
+defaults-plain against plugin-plain
+  pass rate: no difference shown - solved 10 of 10 against 10 of 10, one-sided Fisher p 1.000 for higher, 1.000 for lower; by task, higher 0, lower 0, same 5
+  cost: lower shown - per solved task -34.1%, per run -26.5% (median), one-sided Mann-Whitney on per-run cost p 0.000 for lower, 1.000 for higher
+
+defaults-plain-low against plugin-plain
+  pass rate: no difference shown - solved 10 of 10 against 10 of 10, one-sided Fisher p 1.000 for higher, 1.000 for lower; by task, higher 0, lower 0, same 5
+  cost: lower shown - per solved task -42.7%, per run -29.1% (median), one-sided Mann-Whitney on per-run cost p 0.000 for lower, 1.000 for higher
+
+plugin-reworded-plain against plugin-plain
+  pass rate: no difference shown - solved 10 of 10 against 10 of 10, one-sided Fisher p 1.000 for higher, 1.000 for lower; by task, higher 0, lower 0, same 5
+  cost: no difference shown - per solved task -14.6%, per run -5.2% (median), one-sided Mann-Whitney on per-run cost p 0.137 for lower, 0.879 for higher
+```
+
+The outcome: `defaults-plain` solved 10 of 10 like the control and its cost was shown lower (per solved task -34.1%, per run -26.5% at the median). The reworded note was not shown to cost less (-14.6%, p 0.137). The rule pointed to `off`. The default stays `strict` by the owner's decision, and `off` is a setting for small jobs the session does itself unless it chooses to hand them out or you ask. `defaults`, stock told to delegate, cost more than the control (+39.7% per solved task). That is a line of this round and no judged verdict, and this page makes no saving claim from it.
+
+What it cannot show: quality, since every arm solved every run; a Fable session; a long session whose context fills; or any split by kind of task.
+
+To run it again:
+
+```bash
+python3 bench/run.py --extra-configs bench/rounds.json --configs plugin-plain plugin-reworded-plain defaults-plain defaults-plain-low defaults \
+    --tasks bugfix-median bugfix-pagination impl-merge-customers research-latency fanout-three-lookups \
+    --runs 2 --seed 4 --batch r4 --model claude-opus-5-5 --budget 1.5 --timeout 900 --max-total 30 \
+    --out ~/.config/model-router-bench/results/rounds/r4.jsonl
+python3 bench/round.py ~/.config/model-router-bench/results/rounds/r4.jsonl --control plugin-plain
+python3 bench/round.py bench/results/rounds/r4.jsonl --control plugin-plain
+```
+
+Add `plugin-off-plain` to `--configs` to see the plugin with `delegation` off beside the others.
+
+### `review-level`: 24 runs on 2026-12-01, $10.47, session on `claude-opus-5-5`
+
+The question: does the `complex` level need Opus, and does handing a review to an agent help at all? One task, `review-seeded-diff`, a diff with 10 seeded defects. A run passes when it finds all 10 with at most 2 stray findings. 6 runs an arm, on an Opus session.
+
+- `plugin`, the control: the plugin with the `complex` level on Sonnet at `high`, as 0.2.3 shipped it. Today's name for it is `plugin-complex-sonnet-high`.
+- `plugin-complex-opus-high`: the plugin with the `complex` level on Opus at `high`, which ships now. Today it is the `plugin` arm.
+- `defaults`: stock, told to delegate.
+- `defaults-plain`: stock, with the brief as it is, so the session does the review itself.
+
+The rule: change to the Opus level, or to the main session, if that arm's pass rate is shown higher than the control's.
+
+```
+arm                          runs solved stopped      cost per solved median wall
+defaults                        6      2       0   $2.7147    $1.3574         73s
+defaults-plain                  6      4       0   $2.1544    $0.5386         43s
+plugin                          6      0       0   $1.6875        n/a         58s
+plugin-complex-opus-high        6      4       0   $3.9096    $0.9774        102s
+
+defaults against plugin
+  pass rate: no difference shown - solved 2 of 6 against 0 of 6, one-sided Fisher p 0.227 for higher, 1.000 for lower; by task, higher 1, lower 0, same 0
+  cost: no difference shown - per solved task is n/a, an arm solved nothing
+
+defaults-plain against plugin
+  pass rate: gain shown - solved 4 of 6 against 0 of 6, one-sided Fisher p 0.030 for higher, 1.000 for lower; by task, higher 1, lower 0, same 0
+  cost: no difference shown - per solved task is n/a, an arm solved nothing
+
+plugin-complex-opus-high against plugin
+  pass rate: gain shown - solved 4 of 6 against 0 of 6, one-sided Fisher p 0.030 for higher, 1.000 for lower; by task, higher 1, lower 0, same 0
+  cost: no difference shown - per solved task is n/a, an arm solved nothing
+```
+
+The outcome: both candidates were shown higher, 4 of 6 against 0 of 6 (p 0.030 each). `defaults`, told to delegate, solved 2 of 6, which was not shown higher (p 0.227). The control found 9 of the 10 defects in 5 runs and 8 in one, and missed the lock order deadlock in `refunds._cancel` in all 6 runs. The Opus level missed it in 2 of 6 runs, `defaults-plain` in 2 of 6 and `defaults` in 3 of 6. No cost verdict is possible, since the control solved none. The Opus level spent $3.91 over its 6 runs and the control $1.69.
+
+The changes: the `complex` level, `architect` and `reviewer` run on Opus at `high`.
+
+What it cannot show: review quality in general, since this is one task graded on recall with a limit on false alarms; the agent definitions as such, since the round measures the level; or a difference between the Opus level and the session reviewing alone, which both solved 4 of 6.
+
+To run it again:
+
+```bash
+python3 bench/run.py --extra-configs bench/rounds.json --configs plugin-complex-sonnet-high plugin defaults defaults-plain \
+    --tasks review-seeded-diff --runs 6 --seed 2 --batch r2 --model claude-opus-5-5 --budget 4 --timeout 1800 --max-total 80 \
+    --out ~/.config/model-router-bench/results/rounds/r2.jsonl
+python3 bench/round.py ~/.config/model-router-bench/results/rounds/r2.jsonl --control plugin-complex-sonnet-high
+python3 bench/round.py bench/results/rounds/r2.jsonl --control plugin
+```
+
+### `review-session-effort`: 30 runs on 2026-12-01, $12.36, sessions on `claude-opus-5-5` and `claude-sonnet-5-5`
+
+The question: at what effort should a Sonnet session be recommended, and does an Opus session at `medium` do better? The same task, 6 runs an arm, five session settings, each the plugin as it was at that commit:
+
+- `s-opus-medium`: Opus at `medium`.
+- `s-sonnet-medium`, `s-sonnet-high`, `s-sonnet-xhigh`, `s-sonnet-max`: Sonnet at that effort.
+
+In every arm the session handed the review to Sonnet agents, so the round measures the coordinating session's effort with the reviewing agent the same.
+
+The rules: change the Sonnet recommendation to `high` if `s-sonnet-xhigh`'s pass rate is not shown higher than `s-sonnet-high`'s and its cost is shown at least 15% higher. Drop Sonnet from the recommended setups if `s-opus-medium` is shown higher, or equal at a shown lower cost.
+
+`round.py` printed the comparisons once with `s-sonnet-high` as the control and once with `s-sonnet-xhigh`. Both prints have the same table:
+
+```
+arm                          runs solved stopped      cost per solved median wall
+s-opus-medium                   6      1       0   $1.7589    $1.7589         65s
+s-sonnet-high                   6      2       0   $1.3206    $0.6603         65s
+s-sonnet-max                    6      1       0   $5.9653    $5.9653        425s
+s-sonnet-medium                 6      2       0   $1.4407    $0.7203         57s
+s-sonnet-xhigh                  6      1       0   $1.8729    $1.8729         85s
+
+s-opus-medium against s-sonnet-high
+  pass rate: no difference shown - solved 1 of 6 against 2 of 6, one-sided Fisher p 0.909 for higher, 0.500 for lower; by task, higher 0, lower 1, same 0
+  cost: higher shown - per solved task +166.4%, per run +31.3% (median), one-sided Mann-Whitney on per-run cost p 0.998 for lower, 0.003 for higher
+
+s-sonnet-max against s-sonnet-high
+  pass rate: no difference shown - solved 1 of 6 against 2 of 6, one-sided Fisher p 0.909 for higher, 0.500 for lower; by task, higher 0, lower 1, same 0
+  cost: higher shown - per solved task +803.4%, per run +372.1% (median), one-sided Mann-Whitney on per-run cost p 0.998 for lower, 0.003 for higher
+
+s-sonnet-medium against s-sonnet-high
+  pass rate: no difference shown - solved 2 of 6 against 2 of 6, one-sided Fisher p 0.727 for higher, 0.727 for lower; by task, higher 0, lower 0, same 1
+  cost: no difference shown - per solved task +9.1%, per run +1.1% (median), one-sided Mann-Whitney on per-run cost p 0.595 for lower, 0.468 for higher
+
+s-sonnet-xhigh against s-sonnet-high
+  pass rate: no difference shown - solved 1 of 6 against 2 of 6, one-sided Fisher p 0.909 for higher, 0.500 for lower; by task, higher 0, lower 1, same 0
+  cost: higher shown - per solved task +183.7%, per run +42.7% (median), one-sided Mann-Whitney on per-run cost p 0.998 for lower, 0.003 for higher
+```
+
+With `s-sonnet-xhigh` as the control:
+
+```
+s-opus-medium against s-sonnet-xhigh
+  pass rate: no difference shown - solved 1 of 6 against 1 of 6, one-sided Fisher p 0.773 for higher, 0.773 for lower; by task, higher 0, lower 0, same 1
+  cost: no difference shown - per solved task -6.1%, per run -8.0% (median), one-sided Mann-Whitney on per-run cost p 0.532 for lower, 0.532 for higher
+
+s-sonnet-high against s-sonnet-xhigh
+  pass rate: no difference shown - solved 2 of 6 against 1 of 6, one-sided Fisher p 0.500 for higher, 0.909 for lower; by task, higher 1, lower 0, same 0
+  cost: lower shown - per solved task -64.7%, per run -29.9% (median), one-sided Mann-Whitney on per-run cost p 0.003 for lower, 0.998 for higher
+
+s-sonnet-max against s-sonnet-xhigh
+  pass rate: no difference shown - solved 1 of 6 against 1 of 6, one-sided Fisher p 0.773 for higher, 0.773 for lower; by task, higher 0, lower 0, same 1
+  cost: higher shown - per solved task +218.5%, per run +230.9% (median), one-sided Mann-Whitney on per-run cost p 0.998 for lower, 0.003 for higher
+
+s-sonnet-medium against s-sonnet-xhigh
+  pass rate: no difference shown - solved 2 of 6 against 1 of 6, one-sided Fisher p 0.500 for higher, 0.909 for lower; by task, higher 1, lower 0, same 0
+  cost: lower shown - per solved task -61.5%, per run -29.1% (median), one-sided Mann-Whitney on per-run cost p 0.015 for lower, 0.990 for higher
+```
+
+The outcome: `s-sonnet-xhigh` solved 1 of 6 against `s-sonnet-high`'s 2 of 6, which is not shown higher (p 0.909), and its cost per solved task was shown 183.7% higher (42.7% per run at the median). The first rule is met. `s-opus-medium` solved 1 of 6, no more than any Sonnet arm, and its cost was shown higher than `s-sonnet-high`'s (+166.4%) and not shown lower than `s-sonnet-xhigh`'s (-6.1%). The second rule is not met. No arm's pass rate was shown different from another's: every arm solved 1 or 2 of 6. The round does not tell `s-sonnet-medium` from `s-sonnet-high` (2 of 6 each, cost per solved task +9.1%, no difference shown). `s-sonnet-max` cost most, with a median wall time of 425 seconds.
+
+The change: the recommended effort for a Sonnet session is `high`, where it was `xhigh`.
+
+What it cannot show: a gap smaller than about 4 runs of 6, or anything about a session that does the review itself, since here every session handed it to Sonnet agents.
+
+To run it again:
+
+```bash
+python3 bench/run.py --extra-configs bench/rounds.json --configs s-opus-medium s-sonnet-medium s-sonnet-high s-sonnet-xhigh s-sonnet-max \
+    --tasks review-seeded-diff --runs 6 --seed 3 --batch r3 --budget 4 --timeout 1800 --max-total 80 \
+    --out ~/.config/model-router-bench/results/rounds/r3.jsonl
+python3 bench/round.py ~/.config/model-router-bench/results/rounds/r3.jsonl --control s-sonnet-high
+python3 bench/round.py ~/.config/model-router-bench/results/rounds/r3.jsonl --control s-sonnet-xhigh
+python3 bench/round.py bench/results/rounds/r3.jsonl --control s-sonnet-high
+python3 bench/round.py bench/results/rounds/r3.jsonl --control s-sonnet-xhigh
+```
+
+The `s-*` arms load the plugin as it ships. The round ran a plugin with the `complex` level and the reviewer on Sonnet and `delegation` at `strict`. Today those arms put the review on Opus, so they no longer measure the session's effort over a Sonnet reviewer. To repeat the round as it ran, check out `fc7e46e3` and run the same commands there.
+
+### `default-check`: 20 runs on 2026-12-01, $3.44, session on `claude-opus-5-5`
+
+With `delegation` off, the plugin started no agent and cost 13.0% more per run at the median than a stock session on the same quick tasks. Both arms solved 10 of 10.
+
+The question: what does the plugin with `delegation` off cost on small jobs, against a stock session? This is no decision round and has no rule. It measures that setting, not the default, at commit `f21fba74`, the commit that ran the round. The same five quick tasks (`bugfix-median`, `bugfix-pagination`, `impl-merge-customers`, `research-latency`, `fanout-three-lookups`), 2 runs each, so 10 runs an arm, on an Opus session. Both arms got the brief as it is.
+
+- `plugin-plain`: the plugin with `delegation` off, as the commit ran it. Today's name for it is `plugin-off-plain`; the published rows keep `plugin-plain`.
+- `defaults-plain`: stock Claude Code, told nothing about delegating. This is the control.
+
+```
+arm                          runs solved stopped      cost per solved median wall
+defaults-plain                 10     10       0   $1.5713    $0.1571         16s
+plugin-plain                   10     10       0   $1.8726    $0.1873         19s
+
+plugin-plain against defaults-plain
+  pass rate: no difference shown - solved 10 of 10 against 10 of 10, one-sided Fisher p 1.000 for higher, 1.000 for lower; by task, higher 0, lower 0, same 5
+  cost: higher shown - per solved task +19.2%, per run +13.0% (median), one-sided Mann-Whitney on per-run cost p 1.000 for lower, 0.000 for higher
+
+per task, solved of runs and cost per solved task
+  bugfix-median: defaults-plain 2/2 $0.0967, plugin-plain 2/2 $0.1141
+  bugfix-pagination: defaults-plain 2/2 $0.0981, plugin-plain 2/2 $0.1043
+  fanout-three-lookups: defaults-plain 2/2 $0.1696, plugin-plain 2/2 $0.2625
+  impl-merge-customers: defaults-plain 2/2 $0.2843, plugin-plain 2/2 $0.2944
+  research-latency: defaults-plain 2/2 $0.1370, plugin-plain 2/2 $0.1611
+```
+
+The outcome: both arms solved 10 of 10, and no run in either arm started an agent. The plugin arm cost 13.0% more per run at the median and 19.2% more per solved task, shown higher (p 0.000). The rows point to two sources of the extra cost. On the two bug fixes both arms took the same number of turns, and the plugin still cost 6% to 18% more per solved task, which fits the session note and the plugin's hooks. Three plugin runs, both `fanout-three-lookups` runs and one `research-latency` run, took 2 more turns than stock. 8 of the 10 plugin runs logged one gate event; the rows keep the count, not the kind.
+
+What it cannot show: more than a large gap, with 10 runs an arm; a harder or longer task; or a Sonnet or Fable session.
+
+To run it again:
+
+```bash
+python3 bench/run.py --extra-configs bench/rounds.json --configs plugin-off-plain defaults-plain \
+    --tasks bugfix-median bugfix-pagination impl-merge-customers research-latency fanout-three-lookups \
+    --runs 2 --seed 5 --batch v1 --model claude-opus-5-5 --budget 1.5 --timeout 900 --max-total 12 \
+    --out ~/.config/model-router-bench/results/rounds/v1.jsonl
+python3 bench/round.py ~/.config/model-router-bench/results/rounds/v1.jsonl --control defaults-plain
+python3 bench/round.py bench/results/rounds/v1.jsonl --control defaults-plain
+```

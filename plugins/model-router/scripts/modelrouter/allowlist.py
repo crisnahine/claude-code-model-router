@@ -1,10 +1,5 @@
-"""Which registry models availableModels and deniedModels leave open, the effort cap
-maxEffortLevel sets for each, and the effort a settings file saves for one.
-
-The mod reads each settings source from the engine and sends the keys that matter. Without
-those layers no list applies here: Claude Code enforces the lists on every subagent model and
-falls back instead of failing (https://code.claude.com/docs/en/sub-agents.md). The rules live
-here, in `from_layers`."""
+"""Which registry models availableModels and deniedModels leave open, the effort cap maxEffortLevel sets for each, and
+the effort a settings file saves for one; without the mod's layers no list applies here."""
 from __future__ import annotations
 
 import re
@@ -48,10 +43,8 @@ def _caps(raw: object) -> dict[str, dict]:
 
 
 def _layer(raw: object, policy: bool = False) -> dict:
-    """One source cut to the keys the mod sends, each with the right shape; a bad key counts as unset.
-    modelOverrides keeps only whether it holds anything, and modelSettings only its effort fields. A deny list over the cap, or in the
-    policy a list key that isn't a list, marks the layer "unreadable", which from_layers turns
-    into no model open: dropping it would drop a deny."""
+    """One source cut to the keys the mod sends, each right-shaped; a bad key counts as unset, but a deny list over the
+    cap or a non-list policy key marks the layer "unreadable", since dropping it would drop a deny."""
     if not isinstance(raw, dict):
         return {}
     layer: dict = {}
@@ -86,9 +79,8 @@ def _layers(raw: object) -> dict[str, dict]:
 
 
 def _blocked_family(reg: Registry, entry: str) -> str | None:
-    """The registry model a deny entry blocks whole: one that names the family with no version.
-    A version, or a context variant such as sonnet[1m], blocks that model only. Where the alias
-    doesn't move to the newest permitted version, `Allowlist.permitted` checks the version it runs."""
+    """The registry model a deny entry blocks whole: one naming the family with no version; a version or a variant such
+    as sonnet[1m] blocks that model only."""
     e = entry.strip().lower()
     if e in MODE_ALIASES or "[" in e:
         return None
@@ -98,10 +90,8 @@ def _blocked_family(reg: Registry, entry: str) -> str | None:
 
 
 def _effective(reg: Registry, entries: tuple[str, ...]) -> tuple[str, ...]:
-    """An allow list as Claude Code applies it: an entry naming a specific model in a family (a
-    version prefix or a full ID) turns off the entry that names the family itself
-    (https://code.claude.com/docs/en/model-config.md, Merge behavior). An entry names a version
-    when it carries a digit or a `claude-` or provider prefix; `opusplan` and `default` don't."""
+    """An allow list as Claude Code applies it: an entry naming a version (a digit, or a `claude-` or provider prefix)
+    turns off the entry naming its family."""
     plain = set(reg.models) | set(reg.aliases)
 
     def bare(entry: str) -> str:
@@ -123,10 +113,7 @@ class Allowlist:
     efforts: tuple[tuple[str, dict], ...] = ()  # each source and its layer, in PRECEDENCE order
 
     def permitted(self, reg: Registry, sendable: frozenset = frozenset()) -> set[str]:
-        """Registry models the lists leave open. An allow entry matches its family, so
-        claude-opus-4-6 permits opus. A deny entry blocks a family only when it names the family.
-        On a provider whose alias doesn't move, a family also needs the version its alias runs to be
-        permitted, unless it is in `sendable` (`Snapshot.sendable`): its newest ID is sent instead."""
+        """Registry models the lists leave open; an allow entry matches its family (claude-opus-4-6 permits opus)."""
         names = set(reg.models)
         if self.allow is not None:
             found = {reg.family(e, twins=False) for e in _effective(reg, self.allow)}
@@ -137,6 +124,7 @@ class Allowlist:
             names = {n for n in names if reg.family(n) not in blocked}
         if self.provider in SUBSTITUTING:
             return names
+        # Where the alias doesn't move, the version it runs must be permitted too, unless the newest ID is sent instead.
         runs = reg.older_aliases.get(self.provider or "") or {}
         return {n for n in names if n not in reg.newest or n in sendable
                 or self.lists_permit(reg, n, runs.get(n, reg.newest[n]))}
@@ -163,9 +151,8 @@ class Allowlist:
         return self.lists_permit(reg, name, model_id) and not self.overrides
 
     def effort_cap(self, reg: Registry, name: str | None) -> str | None:
-        """The highest effort `name`'s family may run at, or None for no cap. The lowest cap of any
-        source applies, and a source's modelSettings entry for the model replaces its top-level
-        one; "max" sets none (https://code.claude.com/docs/en/settings-reference.md#maxeffortlevel)."""
+        """The highest effort `name`'s family may run at, or None: the lowest cap of any source, where its modelSettings
+        entry replaces its top-level one and "max" sets none."""
         found = []
         for layer in self.effort_caps:
             # shortcut: modelSettings is keyed by model ID, and several IDs of one family read as the
@@ -178,8 +165,8 @@ class Allowlist:
         return min(found, key=EFFORTS.index) if found else None
 
     def saved_effort(self, reg: Registry, name: str | None) -> str | None:
-        """The effort the settings files set for `name`'s family: the first source in precedence order with a level
-        for that model, or a top-level one that applies to it (https://code.claude.com/docs/en/settings-reference.md#modelsettings)."""
+        """The effort the settings files set for `name`'s family: the first source in precedence order with a level for
+        that model, else a top-level one."""
         for source, layer in self.efforts:
             own = [v["effortLevel"] for k, v in (layer.get("modelSettings") or {}).items()
                    if name and "effortLevel" in v and reg.family(k, twins=False) == name]
@@ -192,9 +179,8 @@ class Allowlist:
 
 
 def from_layers(layers: dict, provider: str | None = None) -> Allowlist:
-    """availableModels as Claude Code applies it: a policy list applies alone, otherwise the
-    user, project, local and flag lists are concatenated. deniedModels and
-    availableModelsMatch count only in policy."""
+    """availableModels as Claude Code applies it: a policy list applies alone, else the user, project, local and flag
+    lists concatenate; deniedModels and availableModelsMatch count only in policy."""
     cleaned = _layers(layers)
     layers = {s: cleaned.get(s, {}) for s in SOURCES}
     policy = layers["policy"]
@@ -217,8 +203,8 @@ def from_layers(layers: dict, provider: str | None = None) -> Allowlist:
 
 
 def remember(session_id: str | None, sent: object) -> dict[str, dict] | None:
-    """Clean the mod's `settings` payload and keep it for the session's later hooks. None
-    when the mod sent no layers. A source it left out is one whose read failed."""
+    """Clean the mod's `settings` payload and keep it for later hooks; None when the mod sent no layers (a source it left
+    out failed to read)."""
     layers, stored = _sent(session_id, sent)
     if layers is None:
         return None
@@ -244,9 +230,9 @@ def _sent(session_id: str | None, sent: object) -> tuple[dict[str, dict] | None,
 
 
 def _latest() -> dict[str, dict]:
-    """The layers the most recent session in this project sent, else the most recent session's.
-    shortcut: a skill command has no session id, so with no session of its project on record it reads
-    another project's; pass skill commands the session id if that misleads a report."""
+    """The layers the most recent session in this project sent, else the most recent session's."""
+    # shortcut: a skill command has no session id, so with none of its project on record it reads another project's;
+    # pass it the session id if that misleads a report.
     try:
         entries = [e for e in store.load_state_file(store.data_dir() / "allowlist.json", durable=False).values() if isinstance(e, dict)]
         here = [e for e in entries if e.get("project") == str(project_dir())]
@@ -256,8 +242,8 @@ def _latest() -> dict[str, dict]:
 
 
 def read(session_id: str | None, sent: object = None, provider: str | None = None) -> Allowlist:
-    """Each source from the layers sent now, else the latest the session sent. With none, no list
-    applies. Reading stores nothing: the mod's own hooks call `remember`."""
+    """Each source from the layers sent now, else the latest the session sent, else no list; reading stores nothing, the
+    mod's hooks call `remember`."""
     layers, stored = _sent(session_id, sent)
     if layers is None and not session_id:
         stored = _latest()

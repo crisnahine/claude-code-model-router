@@ -7,6 +7,8 @@ max_turns: 80
 timeout_seconds: 1800
 allowed_tools: [Agent, Read, Glob, Grep, Edit, Write, Bash]
 runs: 3
+env:
+  EVAL_MODEL_ROUTER_DELEGATION: strict
 ---
 
 TASK.md in this folder asks for a page of the value each setting has in production. Write it the way TASK.md says. When it is written, reply with the number of settings on the page.

@@ -1,10 +1,5 @@
-"""The registry: which models exist, which are usable in this setup right now, and how to pick one.
-
-`config.load` builds one Registry per hook call from config/models.json and the override
-files, and every step reads that value. Nothing here names a model: the list comes from the
-files, narrowed by what this setup shows: the user's cap, the availableModels and
-deniedModels settings, and models that have been failing or silently running as something
-else."""
+"""The registry: which models exist, which are usable in this setup, and how to pick one; `config.load` builds one per
+hook call and nothing here names a model."""
 from __future__ import annotations
 
 import os
@@ -17,6 +12,9 @@ from . import health
 if TYPE_CHECKING:
     from . import allowlist
     from .config import Level
+
+# Providers whose alias row is known but whose full IDs are never sent: no page says which versions they serve.
+ALIAS_ONLY = ("mantle",)
 
 
 @dataclass(frozen=True)
@@ -41,9 +39,8 @@ class LevelSpec:
 
 @dataclass(frozen=True)
 class Rule:
-    """What an override file says about one agent. The user's file sets `model` and `route` in full, and
-    its `level` is a floor. A project's file only raises: its `level` becomes `floor`, its `model` becomes `suggested` and
-    applies only when it isn't weaker than what the call would run on without it, and its `route` is held back."""
+    """What an override file says about one agent: the user's `model` and `route` apply in full and its `level` is a floor;
+    a project's only raises (`floor`, a `suggested` model no weaker than the call's own) and its `route` is held back."""
     model: str | None = None
     level: Level | None = None
     route: bool | None = None
@@ -85,8 +82,8 @@ class Registry:
         return sorted(names, key=lambda n: (self.strength(n), n))
 
     def family(self, model: Any, twins: bool = True) -> str | None:
-        """Map an alias or full model ID to a registry name, or None if unknown or inherit. Without `twins`, a
-        model only another name places, such as Mythos for Fable, is unknown: Claude Code's lists match by name."""
+        """Map an alias or full model ID to a registry name, or None if unknown or inherit; without `twins` a model only
+        another name places (Mythos for Fable) is unknown, as Claude Code's lists match by name."""
         if not model or not isinstance(model, str):
             return None
         m = model.lower().split("[")[0]
@@ -100,23 +97,20 @@ class Registry:
 
     def newest_id(self, name: str | None, provider: str | None, allowed: allowlist.Allowlist,
                   table: health.Health) -> str | None:
-        """The newest full ID of `name`'s family, where `provider`'s alias for it resolves to an
-        older model, or None to send the alias. Never past the user's own choices: an
-        ANTHROPIC_DEFAULT_<FAMILY>_MODEL pin, modelOverrides, or availableModels and deniedModels
-        that rule the version out (https://code.claude.com/docs/en/model-config.md). An ID that
-        failed here is routed around, and the alias runs until it is retried."""
+        """The newest full ID of `name`'s family where `provider`'s alias runs an older model, or None to send the alias;
+        never past the user's own pins, overrides or lists, and an ID that failed here is routed around."""
         model_id = self.newest.get(name or "")
-        if (not isinstance(model_id, str) or name not in (self.older_aliases.get(provider or "") or ())
+        if (provider in ALIAS_ONLY or not isinstance(model_id, str)
+                or name not in (self.older_aliases.get(provider or "") or ())
                 or os.environ.get(f"ANTHROPIC_DEFAULT_{str(name).upper()}_MODEL")):
             return None
         return model_id if allowed.permits_id(self, name, model_id) and table.healthy(model_id) else None
 
     def available(self, cap: str | None = None, *, floor: str | None = None, allowed: allowlist.Allowlist | None = None,
                   table: health.Health | None = None, sendable: frozenset = frozenset()) -> list[str]:
-        """Usable models, weakest first: inside the cap, permitted by `allowed` (none: no
-        allowlist filter; `sendable` as in `Allowlist.permitted`), healthy, and no weaker than the floor. The
-        health filter is dropped rather than leave nothing to route to, and with nothing at the floor the
-        strongest model left stands in; the allowlist's filter is never dropped."""
+        """Usable models, weakest first: inside the cap, permitted by `allowed`, healthy and no weaker than the floor;
+        the health filter drops before leaving nothing, the strongest stands in below the floor, and the allowlist's
+        never drops."""
         names = self.by_strength()
         if cap or floor:
             # Under a cap or a floor, only models whose strength the user vouches for count: a model a
@@ -135,9 +129,8 @@ class Registry:
         return names
 
     def clamp(self, name: str, usable: list[str]) -> str:
-        """`name` if usable, else the next stronger usable model, else the strongest usable one: a step down
-        only when the cap or availability leaves nothing stronger. The stand-in is never a model a
-        repository added, whose rank is only that repository's claim."""
+        """`name` if usable, else the next stronger usable model, else the strongest, preferring a trusted model
+        to a repository-added one, whose rank is only its claim."""
         if name in usable or not usable:
             return name
         trusted = [n for n in usable if self.models[n].trusted] or usable
@@ -145,15 +138,15 @@ class Registry:
         return higher[0] if higher else trusted[-1]
 
     def past_lag(self, name: str | None, usable: list[str], lagging: frozenset) -> str | None:
-        """`name`, or the next stronger usable model when `name`'s alias runs an older version here
-        (`Snapshot.lagging`): one family up at most, whether or not that one lags too."""
+        """`name`, or the next stronger usable model when its alias runs an older version here (`Snapshot.lagging`), one
+        family up at most."""
         if name not in lagging:
             return name
         return next((n for n in self.by_strength(usable) if self.models[n].trusted and self.stronger(n, name)), name)
 
     def select(self, needs: float, usable: list[str]) -> str | None:
-        """The cheapest usable model strong enough for `needs`, else the strongest usable. A model a
-        repository added is never picked: its rank and cost are only that repository's claim."""
+        """The cheapest usable model strong enough for `needs`, else the strongest; never a repository-added model, whose
+        rank and cost are only its claim."""
         usable = [n for n in usable if self.models[n].trusted]
         if not usable:
             return None

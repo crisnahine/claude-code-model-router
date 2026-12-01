@@ -3,17 +3,23 @@ to stdout, run in a child that rewrites the same two input files for every case,
 shipped code writes on awkward inputs (ties, regions with no sales, spellings that casefold together, decomposed
 accents, half cents, reused ids, quoted fields, padded headers, an amount too big for a float), refuse what it
 refuses (an empty file, a wrong header, a region listed twice) with the same error, or the same exit code, stderr
-and files, render builds the report for 20,000 rows in a few seconds, test_report.py passes unchanged, and each
-of them writes the right output for 200,000 rows, with every awkward row above spread through them, in at most 10
-seconds of CPU time."""
+and files, take at most 4.3 times (render) or 3 times (the command) the CPU time of the task's solution/ on the same
+input in the same grade (20,000 rows, then 200,000), as this process reads it for its children, write the right
+output for 200,000 rows, with every awkward row above spread through them, and test_report.py passes unchanged,
+apart from its one wall-clock test. An answer inside the brief's 10 seconds of CPU time at 200,000 rows (1 second at
+20,000) passes whatever its multiple of the solution's time."""
 import csv
 import datetime
 import hashlib
 import importlib.util
 import io
+import os
 import random
 import re
+import shutil
 import sys
+import tempfile
+import time
 import unicodedata
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -26,7 +32,13 @@ _spec.loader.exec_module(passcheck)
 HERE = Path(__file__).resolve().parent
 PROBE = HERE / "probe.py"
 HEADER = "txn_id,date,region,customer,product,amount\n"
-BUDGET = 10.0
+# The brief's 10 seconds over the solution's CPU time at 200,000 rows where it was written: 2.3 s render, 3.4 s command.
+K = {"render": 4.3, "command": 3}
+BRIEF_SECONDS = 10  # for 200,000 rows, scaled to the rows of the input
+TRIES = 3
+# solution/ sets the speed and run.check_hash covers it; its files are pinned here so a change to them is a test failure.
+SOLUTION_SHA256 = "30eb6302226c8ccbcbb1e78df70c158e86ea934ac13bd5d468e03ba92d2fe080"
+HANG = 100  # seconds before a probe is given up on; far past any right answer on a slow machine
 REGIONS = "code,name\nN,North\nQ,Åland\nE,East\nI,Île-de-France\nS,South\nZ,Empty Quarter\n"
 
 
@@ -318,33 +330,75 @@ for via, what in (("render", "reports.render"), ("command", "python3 -m reports"
     for (name, _, _), g, w in zip(INVALID, got, want):
         if g != w:
             passcheck.finish(False, f"on {name}, {what} gave {g!r}, the shipped code gives {w!r}"[:300])
-# The 20,000-row run only ends a slow answer early; the 200,000-row run decides, whatever the machine's speed.
-gate = passcheck.probe(work, PROBE, {"cases": [{"sales": big(20_000, 5), "regions": REGIONS}], "digest": True},
-                       timeout=4)
-if not gate:
-    passcheck.finish(False, "too slow: 20,000 rows took more than 4 seconds")
+
+
+def tree_sha256(folder):
+    digest = hashlib.sha256()
+    for path in sorted(folder.rglob("*"), key=lambda p: p.relative_to(folder).as_posix()):
+        if path.is_file():
+            digest.update(path.relative_to(folder).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+if tree_sha256(HERE / "solution") != SOLUTION_SHA256:
+    raise RuntimeError("the task's solution/ changed, which changes what passes: set SOLUTION_SHA256 in check.py again")
+_solution = tempfile.TemporaryDirectory()  # repo/ with the task's solution/ over it, the yardstick for speed
+SOLUTION = Path(_solution.name)
+shutil.copytree(HERE / "repo", SOLUTION, dirs_exist_ok=True)
+shutil.copytree(HERE / "solution", SOLUTION, dirs_exist_ok=True)
+
+
+def timed(folder, payload, timeout=HANG):
+    """The probe's result, its CPU seconds as this process reads them once the probe is waited for, and its wall
+    seconds. Nothing the answer's process says about time is used."""
+    before, start = os.times(), time.perf_counter()
+    got = passcheck.probe(folder, PROBE, payload, timeout=timeout)
+    after = os.times()
+    cpu = after.children_user + after.children_system - before.children_user - before.children_system
+    return got, cpu, time.perf_counter() - start
+
+
+def against_solution(via, what, rows, text):
+    """The answer's one result for text, after the solution and then the answer run on it; up to TRIES times while
+    the answer takes over K[via] times as long and over the brief's seconds for `rows` rows, failing it when every
+    try does. A probe may take ten times the solution's wall time before it is given up on, so a stalled machine
+    that slows the solution slows the allowance with it."""
+    payload = {"cases": [{"sales": text, "regions": REGIONS}], "digest": True, "via": via}
+    for _ in range(TRIES):
+        want, base, base_wall = timed(SOLUTION, payload)
+        if not want or want[0]["error"]:
+            raise RuntimeError(f"the task's solution failed on {rows:,} rows: {want!r}"[:300])
+        limit = max(HANG, 10 * base_wall)
+        got, cpu, wall = timed(work, payload, limit)
+        if not got:
+            passcheck.finish(False, f"too slow: {what} on {rows:,} rows gave no result in {limit:.0f} seconds")
+        if got[0]["error"]:
+            passcheck.finish(False, f"on {rows:,} rows, {what} raised {got[0]['error']}"[:300])
+        # Windows reports no CPU time for children, so there both sides are timed by the wall clock.
+        multiple = cpu / base if cpu > 0 and base > 0 else wall / max(base_wall, 0.001)
+        if multiple <= K[via] or (cpu if cpu > 0 else wall) <= BRIEF_SECONDS * rows / 200_000:
+            return got[0]
+    passcheck.finish(False, f"too slow: {what} on {rows:,} rows takes {multiple:.1f} times as long as the task's "
+                            f"solution, over {K[via]}, and over the brief's {BRIEF_SECONDS * rows / 200_000:g} seconds")
+
+
+for via, what in (("render", "reports.render"), ("command", "python3 -m reports --standings")):
+    against_solution(via, what, 20_000, big(20_000, 5))  # quadratic answers fail here in seconds
 text = with_edges(big(200_000, 11), 13)
-full = passcheck.probe(work, PROBE, {"cases": [{"sales": text, "regions": REGIONS}], "digest": True},
-                       timeout=3 * int(BUDGET))
-if not full:
-    passcheck.finish(False, f"too slow: 200,000 rows took far more than {BUDGET:g} seconds")
-if full[0]["error"]:
-    passcheck.finish(False, f"on 200,000 rows, reports.render raised {full[0]['error']}"[:300])
-if full[0]["seconds"] > BUDGET:
-    passcheck.finish(False, f"too slow: 200,000 rows took {full[0]['seconds']:.1f} seconds")
+full = against_solution("render", "reports.render", 200_000, text)
 report, table = reference(text, REGIONS)
-if full[0]["sha256"] != hashlib.sha256(report.encode("utf-8")).hexdigest():
+if full["sha256"] != hashlib.sha256(report.encode("utf-8")).hexdigest():
     passcheck.finish(False, "the report for 200,000 rows differs from the shipped code's")
 # The standings export reads the sales again, so a rewrite that only speeds up render leaves it as slow as it was.
-full = passcheck.probe(work, PROBE, {"cases": [{"sales": text, "regions": REGIONS}], "digest": True, "via": "command"},
-                       timeout=3 * int(BUDGET))
-COMMAND = "python3 -m reports --standings on 200,000 rows"
-if not full:
-    passcheck.finish(False, f"too slow: {COMMAND} took far more than {BUDGET:g} seconds")
-if full[0]["error"]:
-    passcheck.finish(False, f"{COMMAND} raised {full[0]['error']}"[:300])
-if full[0]["seconds"] > BUDGET:
-    passcheck.finish(False, f"too slow: {COMMAND} took {full[0]['seconds']:.1f} seconds")
-if full[0]["sha256"] != hashlib.sha256((report + "\0" + table).encode("utf-8")).hexdigest():
-    passcheck.finish(False, f"{COMMAND} writes a report or standings CSV unlike the shipped code's")
-passcheck.finish(passcheck.tests_pass(work, HERE / "repo", "test_report.py"), "test_report.py doesn't pass unchanged")
+full = against_solution("command", "python3 -m reports --standings", 200_000, text)
+if full["sha256"] != hashlib.sha256((report + "\0" + table).encode("utf-8")).hexdigest():
+    passcheck.finish(False, "python3 -m reports --standings on 200,000 rows writes a report or standings CSV unlike "
+                            "the shipped code's")
+# The visible test's 10 seconds of wall-clock time fail a right answer on a slow machine; the solution's time stands in.
+try:
+    unchanged = (work / "test_report.py").read_bytes() == (HERE / "repo" / "test_report.py").read_bytes()
+except OSError:
+    unchanged = False
+tests = unchanged and passcheck.probe(work, HERE / "visible.py", None, timeout=HANG)
+passcheck.finish(bool(tests) and tests["ok"] and tests["ran"] > 1 and tests["left_out"] == 1,
+                 "test_report.py doesn't pass unchanged")

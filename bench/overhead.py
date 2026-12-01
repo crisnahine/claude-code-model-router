@@ -92,8 +92,8 @@ def vary(payload: dict, run: int) -> dict:
 
 
 class Sandbox:
-    """Throwaway data, home, project and bytecode folders, plus a 1 MB transcript. Each Sandbox gets new folders,
-    so a file a scanner holds open can't break the next run."""
+    """Throwaway data, home, project and bytecode folders plus a 1 MB transcript; each Sandbox gets new folders, so a
+        file a scanner holds open can't break the next run."""
     counter = itertools.count()
 
     def __init__(self, base: Path):
@@ -136,9 +136,9 @@ def seed(box: Sandbox) -> None:
 
 
 def hook_latency(base: Path, inputs: dict, runs: int) -> list[dict]:
-    """Cold: no state, as on a session's first hook. Bytecode the launcher's Python wrote on an earlier
-    hook is still used, since its -I ignores PYTHONPYCACHEPREFIX, so the first hook after installing or
-    updating is slower than this. Warm: a seeded session in place, as on every later hook."""
+    """Cold is no state, as on a session's first hook (bytecode an earlier hook wrote is still used, since the
+        launcher's -I ignores PYTHONPYCACHEPREFIX, so the first hook after an install is slower), and warm is a seeded
+        session in place, as on every later hook."""
     rows = []
     for command, payload in inputs.items():
         cold = []
@@ -276,10 +276,8 @@ def in_process(base: Path, calls: int, runs: int):
     grown = sizes()
     locks = lock_rows(spawn_locks)
 
-    # Bound check: lower every cap, run past them twice, and compare each round's peak size,
-    # so a file trimmed by halving isn't judged by where its saw-tooth happens to stand.
-    # Once with one call per session, so the per-session files hold far more sessions than
-    # their cap, and once with one long session, for the per-session lists.
+    # Lower every cap and run past them twice (one call per session, then one long session) and compare each round's peak size,
+    # so a file trimmed by halving isn't judged by where its saw-tooth stands.
     caps = {(store, "LEDGER_MAX_BYTES"): 16 * 1024, (store, "KEEP_ENTRIES"): 5, (store, "KEPT_RECORDS"): 10}
     saved = {key: getattr(*key) for key in caps}
     verdict: dict = {}

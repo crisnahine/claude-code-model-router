@@ -1,8 +1,8 @@
 {
   "name": "model-router",
   "displayName": "Model Router",
-  "version": "0.2.3",
-  "description": "Makes the main session hand work to subagents, teammates and workflow agents, and routes each one. Claude names each one's model and effort from a short table; the plugin holds them to your cap, fills in what is missing, and runs a redo one step higher.",
+  "version": "0.2.4",
+  "description": "Routes each subagent, teammate and workflow agent the main session starts. Claude names each one's model and effort from a short table; the plugin holds them to your cap, fills in what is missing, and runs a redo one step higher.",
   "author": {
     "name": "Cris Nahine",
     "url": "https://github.com/crisnahine"
@@ -64,7 +64,7 @@
     "session_check": {
       "type": "string",
       "title": "Session check",
-      "description": "ask (default): when a new interactive session starts below the setups Model Router recommends for the main session (Opus or Fable at medium effort or higher, Sonnet at xhigh or higher), it asks once whether to switch. Picking a setup runs /model and /effort, which also make that model and effort Claude Code's default for new sessions (max lasts one session). off: never asks. Only while routing_mode is auto, the plugin's mod is loaded and Python runs.",
+      "description": "ask (default): when a new interactive session starts below the setups Model Router recommends for the main session (Opus or Fable at medium effort or higher, Sonnet at high or higher), it asks once whether to switch. Picking a setup runs /model and /effort, which also make that model and effort Claude Code's default for new sessions (max lasts one session). off: never asks. Only while routing_mode is auto, the plugin's mod is loaded and Python runs.",
       "default": "ask",
       "options": [
         "ask",
@@ -74,7 +74,7 @@
     "delegation": {
       "type": "string",
       "title": "Delegation",
-      "description": "strict (default): the session note tells Claude that this session coordinates and agents do the work, and once the main conversation's own tool calls have moved 8,000 characters (what they sent and what came back, one call counting for 4,000 at most) with no agent started, the next such call doesn't run until an agent starts. on: the same note, with a reminder at that total and no refusal. off: no delegation text, reminder or refusal. Only while routing_mode is auto. The reminder and the refusal need the plugin's mod, and nothing here applies under CLAUDE_CODE_SUBAGENT_MODEL_FORCE.",
+      "description": "strict (default): the session note tells Claude that this session coordinates and agents do the work, and once the main conversation's own tool calls have moved 8,000 characters (what they sent and what came back, one call counting for 4,000 at most) with no agent started, the next such call doesn't run until an agent starts, an Agent call fails or 5 rounds of refusals pass. on: the same note, with a reminder at that total and no refusal. off: no delegation text, reminder or refusal. Only while routing_mode is auto. The reminder and the refusal need the plugin's mod, and nothing here applies under CLAUDE_CODE_SUBAGENT_MODEL_FORCE.",
       "default": "strict",
       "options": [
         "strict",

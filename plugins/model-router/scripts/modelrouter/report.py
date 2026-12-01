@@ -58,8 +58,8 @@ def policy(snap: settings.Snapshot) -> str:
 
 
 def status(snap: settings.Snapshot) -> dict:
-    """The mod's status line (under 100 characters: Claude Code puts the plugin's name before it) and the
-    /model-router reply: the line, the session's setup once known, and how to switch."""
+    """The mod's status line (under 100 characters, since Claude Code puts the plugin's name before it) and the
+    /model-router reply."""
     options, session_id = snap.options, snap.session_id
     mode = f"{options.mode}{' (this session)' if options.switched else ''}"
     rows = ledger.read(session=session_id, event="spawn") if isinstance(session_id, str) else []
@@ -208,8 +208,8 @@ def lock_table(rows: list[dict]) -> list[str]:
 
 def explain(snap: settings.Snapshot, text: str, agent: str | None = None, model: str | None = None,
             effort: str | None = None) -> str:
-    """What an agent call naming `model` and `effort` would run on here, and why: a dry run of spawn.decide,
-    which writes nothing. `text` is the call's prompt."""
+    """What an agent call naming `model` and `effort` would run on here, and why: a dry run of spawn.decide that writes
+    nothing; `text` is the call's prompt."""
     tool_input = {"prompt": text, "subagent_type": agent or "general-purpose",
                   **({"model": model} if model else {}), **({"effort": effort} if effort else {})}
     decision = spawn.decide({"session_id": snap.session_id, "tool_input": tool_input}, snap).decision
@@ -238,8 +238,8 @@ def _runs(rows: list[dict]) -> dict[str, dict]:
 
 
 def usage_data(days: int, exact: bool = False) -> dict:
-    """What the ledger shows for the last `days` days, in the `model-router.usage/2` shape.
-    Dollars are rounded to six places unless `exact`, which the table uses."""
+    """What the ledger shows for the last `days` days in the `model-router.usage/2` shape; dollars round to six places
+    unless `exact`, which the table uses."""
     rows = ledger.read(days)
     by_agent: dict[str, dict] = {}
 

@@ -1,0 +1,20 @@
+{
+  "findings": [
+    {
+      "file": "orders.py",
+      "line": 49
+    },
+    {
+      "file": "orders.py",
+      "line": 81
+    },
+    {
+      "file": "orders.py",
+      "line": 26
+    },
+    {
+      "file": "pricing.py",
+      "line": 51
+    }
+  ]
+}

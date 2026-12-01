@@ -34,9 +34,8 @@ ROW_SCHEMA = 3  # a row's schema says which harness wrote it; analyze refuses a 
 CLASSES = ("lookup", "implementation", "bugfix", "cross-module", "security-review", "root-cause", "design", "research",
            "document", "analysis", "operations", "redo")
 
-# Every run starts from the same environment: nothing a parent Claude Code session, its plugins or the shell's
-# subagent and effort settings put there, except the provider switches and token auth. A configuration adds its
-# own on top.
+# Every run starts from one environment: nothing a parent session, its plugins or the shell's subagent and effort settings
+# put there, except provider switches and token auth; a configuration adds its own.
 CLEARED = ("CLAUDE_CODE_", "CLAUDECODE", "CLAUDE_PLUGIN_", "CLAUDE_PROJECT_DIR")
 KEPT = ("CLAUDE_CODE_USE_",)
 KEPT_EXACT = ("CLAUDE_CODE_OAUTH_TOKEN",)
@@ -77,6 +76,8 @@ AGENT_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 DROPPED = ("PWD", "OLDPWD")
 PROMPT = ("Hand the task below to one subagent with the Agent tool and wait for its answer; don't do the work "
           "yourself. When it returns, reply with its final answer.\n\nTask: {brief}")
+# A configuration's `"prompt": "plain"` sends the brief alone, so a run is told nothing about delegating.
+PLAIN = "{brief}"
 # A task.json "shape" replaces the delegate prompt with one that lets the session start more than one subagent.
 SHAPES = {
     "redo": ("Hand the task below to a subagent with the Agent tool and wait for its answer; don't do the work "
@@ -102,12 +103,53 @@ def load_tasks() -> list[dict]:
     return tasks
 
 
-def load_configs() -> list[dict]:
-    return json.loads((BENCH / "configs.json").read_text(encoding="utf-8"))
+CONFIG_KEYS = {"id", "description", "plugin", "judged", "env", "effort", "model", "prompt", "patch"}
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 
-def prompt(task: dict) -> str:
-    """The prompt that hands the task to one subagent, or as the task's `shape` says."""
+def check_config(config: dict) -> None:
+    """Raises ValueError for a key a run would ignore or a value it would send wrong."""
+    name = config.get("id")
+    if not isinstance(name, str) or not name:
+        raise ValueError(f"a configuration has no id: {config!r}")
+    if set(config) - CONFIG_KEYS:
+        raise ValueError(f"`{name}` has keys run.py doesn't read: {', '.join(sorted(set(config) - CONFIG_KEYS))}")
+    if "effort" in config and config["effort"] not in EFFORTS:
+        raise ValueError(f"`{name}`: effort is one of {', '.join(EFFORTS)}")
+    if "model" in config and not (isinstance(config["model"], str) and config["model"]):
+        raise ValueError(f"`{name}`: model is a name")
+    if "prompt" in config and config["prompt"] != "plain":
+        raise ValueError(f"`{name}`: prompt can only be \"plain\"")
+    patch = config.get("patch", [])
+    if patch and not config.get("plugin"):
+        raise ValueError(f"`{name}`: a patch applies to the plugin, so it needs \"plugin\": true")
+    if not isinstance(patch, list) or not all(
+            isinstance(p, dict) and set(p) == {"file", "old", "new"} and all(isinstance(v, str) for v in p.values())
+            and p["old"] and p["old"] != p["new"] for p in patch):
+        raise ValueError(f"`{name}`: patch is a list of {{file, old, new}} with an old text that is not empty or the new one")
+
+
+def load_configs(extra: Path | None = None) -> list[dict]:
+    """The shipped configurations, then those in the `extra` file; every id is new."""
+    configs = json.loads((BENCH / "configs.json").read_text(encoding="utf-8"))
+    if extra:
+        added = json.loads(Path(extra).read_text(encoding="utf-8"))
+        if not isinstance(added, list):
+            raise ValueError(f"{extra} is not a list of configurations")
+        configs += added
+        for config in added:
+            check_config(config)
+    names = [c["id"] for c in configs]
+    if len(set(names)) != len(names):
+        raise ValueError(f"configuration ids used twice: {', '.join(sorted({n for n in names if names.count(n) > 1}))}")
+    return configs
+
+
+def prompt(task: dict, config: dict | None = None) -> str:
+    """The prompt that hands the task to one subagent, as the task's `shape` says, or the brief alone for a
+    configuration whose prompt is plain."""
+    if (config or {}).get("prompt") == "plain":
+        return PLAIN.format(brief=task["brief"])
     return (SHAPES[task["shape"]] if "shape" in task else PROMPT).format(brief=task["brief"])
 
 
@@ -122,12 +164,52 @@ def plugin_hash(folder: Path) -> str:
     return digest.hexdigest()[:16]
 
 
-def freeze_plugin(source: Path = PLUGIN) -> tuple[str, str]:
+def apply_patch(folder: Path, patch: list[dict]) -> None:
+    """Replaces each `old` text with its `new` in the file under `folder`, in order, raising ValueError unless `old` is
+        in the file exactly once."""
+    root = folder.resolve()
+    for item in patch:
+        path = (root / item["file"]).resolve()
+        if root not in path.parents or not path.is_file():
+            raise ValueError(f"patch names {item['file']}, which is not a file of the plugin")
+        text = path.read_bytes().decode("utf-8")
+        old, new = item["old"], item["new"]
+        found = text.count(old)
+        if found == 0 and "\r\n" in text:  # a plugin checked out with CRLF line endings keeps them
+            old, new = (t.replace("\r\n", "\n").replace("\n", "\r\n") for t in (old, new))
+            found = text.count(old)
+        if found != 1:
+            raise ValueError(f"patch of {item['file']}: the old text is there {found} times, not once")
+        path.write_bytes(text.replace(old, new).encode("utf-8"))
+
+
+def freeze_plugin(source: Path = PLUGIN, patch: list[dict] | tuple = ()) -> tuple[str, str]:
     """A copy of the plugin made once at the start of a batch, so an edit or a checkout during it can't reach later
-    runs, and the hash of what was copied. The caller removes the copy's folder, the parent of the path given."""
+        runs, with `patch` applied, and the hash of what was copied; the caller removes the copy's folder, the parent of
+        the path given."""
     target = Path(tempfile.mkdtemp(prefix="mrbench-plugin-")) / "model-router"
-    shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    try:
+        shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        apply_patch(target, list(patch))
+    except BaseException:
+        shutil.rmtree(target.parent, ignore_errors=True)
+        raise
     return str(target), plugin_hash(target)
+
+
+def patch_key(config: dict) -> str:
+    """What names the plugin copy a configuration loads: its patch, so equal patches share one copy."""
+    return json.dumps(config.get("patch") or [], sort_keys=True)
+
+
+def frozen_copy(config: dict, options: dict) -> tuple[str | None, str | None]:
+    """The frozen plugin folder and its hash for a configuration."""
+    key = patch_key(config)
+    if key in options.get("frozen", {}):
+        return options["frozen"][key]
+    if config.get("patch"):
+        raise ValueError(f"no frozen copy of the plugin holds the patch of `{config['id']}`")
+    return options.get("plugin_dir"), options.get("plugin_hash")
 
 
 def managed_settings() -> list[str]:
@@ -145,10 +227,8 @@ def _git_lines(*args: str) -> list[str]:
 
 
 def answer_paths(*extra: str | None) -> list[str]:
-    """Where this machine keeps the tasks' answers or graded runs: this checkout, the repository's git data and main
-    checkout, every worktree, Claude Code's shared temp folder (other sessions copy files there) and the one under the
-    harness's own CLAUDE_CODE_TMPDIR, and `extra` (results and kept runs). Each path as given and resolved, so a
-    symlink such as macOS's /tmp can't get round it."""
+    """Every place this machine keeps task answers or graded runs, plus `extra`, each as given and resolved so a symlink
+        such as macOS's /tmp can't get round it."""
     found = [ROOT]
     common = _git_lines("rev-parse", "--git-common-dir")
     if common:
@@ -204,12 +284,14 @@ def command(prompt: str, config: dict, options: dict, base_env: dict, shape: str
         env["CLAUDE_CODE_TMPDIR"] = options["scratch"]
     env.update(config.get("env", {}))
     cmd = [*options["claude"], "-p", prompt, "--output-format", "stream-json", "--verbose",
-           "--model", options["model"],
+           "--model", config.get("model", options["model"]),
            "--max-budget-usd", str(options["budget"]), "--setting-sources", "project", "--strict-mcp-config",
            "--permission-mode", "dontAsk",
            "--settings", json.dumps(settings(env, options.get("hidden"), options.get("scratch")))]
+    if config.get("effort"):
+        cmd += ["--effort", config["effort"]]
     if config.get("plugin"):
-        cmd += ["--plugin-dir", options["plugin_dir"]]
+        cmd += ["--plugin-dir", frozen_copy(config, options)[0]]
     tools = TOOLS + (WORKFLOW_TOOLS if shape == "workflow" else ())
     return cmd + ["--allowedTools", *tools], env
 
@@ -239,14 +321,12 @@ _ACCOUNT_MESSAGE = (r"(?:API Error: \d{3}\b[^\n]*?)?(?:Credit balance (?:is )?to
 
 
 def refusal(row: dict) -> str | None:
-    """Why the API didn't serve the task: "limit" or "network", "api_error" for an account error whatever was spent (a
-    bad key, no credit, a spend limit, a model the account may not use) or for any other error before a cent was
-    spent, else None. Only an errored run counts, and a limit, network or account error only on the API's status or
-    Claude Code's own message, at the start of the answer (which is then that message) or in stderr. Task text that
-    talks about limits, credit or network codes is never read as one."""
+    """Why the API didn't serve the task ("limit", "network", "api_error" or "api_rejected"), else None, read only from
+        an errored run's status or Claude Code's own message, never from task text."""
     if not (row.get("is_error") or row.get("exit_code")):
         return None
-    if row.get("api_error_status") in (429, 529):
+    status = row.get("api_error_status")
+    if status in (429, 529) or isinstance(status, int) and 500 <= status <= 599:
         return "limit"
     if row.get("api_error_status") in (401, 402, 403):  # authentication, billing, permission
         return "api_error"
@@ -254,7 +334,11 @@ def refusal(row: dict) -> str | None:
     for reason, message in (("limit", _LIMIT_MESSAGE), ("network", _NETWORK_MESSAGE), ("api_error", _ACCOUNT_MESSAGE)):
         if re.match(rf"\s*(?:{message})", answer) or re.search(message, stderr):
             return reason
-    # No spend means no model reply, so no tool ran. error_during_execution's zero cost may have been zeroed.
+    # Claude Code 2.1.332 reports a rejected 400 as subtype success, is_error, cost 0, 1 turn; a later turn is real work.
+    if (row.get("total_cost_usd") == 0 and isinstance(status, int) and 400 <= status <= 499
+            and (row.get("num_turns") or 0) <= 1):
+        return "limit" if status in (408, 409) else "api_rejected"  # a timeout or a conflict clears on a retry
+    # No spend means no model reply, so no tool ran.
     if row.get("total_cost_usd") == 0 and row.get("subtype") != "error_during_execution":
         return "api_error"
     return None
@@ -266,9 +350,9 @@ PASSWORD_IN_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^/\s:@]*:[^/\s@]+@")  
 
 
 def is_secret(name: str, value: str = "") -> bool:
-    """Whether an environment variable marks a credential, by its name or by a password inside its URL value. PAT,
-    PASS, DSN and JWT count only as whole words, so PATH and PASSENGER_* stay, and a _PWD ending counts except for the
-    shell's own PWD and OLDPWD."""
+    """Whether an environment variable marks a credential, by its name or a password inside its URL value; PAT, PASS,
+        DSN and JWT count only as whole words so PATH and PASSENGER_* stay, and a _PWD ending counts except for the
+        shell's own PWD and OLDPWD."""
     upper = name.upper()
     return (any(w in upper for w in SECRET_NAMES) or upper.endswith("DATABASE_URL")
             or bool(SECRET_WORDS & set(re.split(r"[^A-Z0-9]+", upper)))
@@ -282,9 +366,8 @@ def grading_env(env: dict) -> dict:
     return {k: v for k, v in env.items() if not is_secret(k, v)}
 
 
-# A check exits 0 when the task was solved, 1 when it wasn't and 2 when the check itself broke. The launcher turns
-# anything the check raises into 2, so a bug in a check can't read as a wrong answer.
-# It writes UTF-8 on any locale, since grade() decodes the check's output as UTF-8.
+# A check exits 0 solved, 1 not solved, 2 broke; the launcher turns anything a check raises into 2, so its bugs can't read as wrong answers.
+# It writes UTF-8 on any locale, since grade() decodes the output as UTF-8.
 _LAUNCH = ("import runpy, sys, traceback\nsys.stdout.reconfigure(encoding='utf-8')\nsys.stderr.reconfigure(encoding='utf-8')\n"
            "sys.argv = sys.argv[1:]\ntry:\n"
            "    runpy.run_path(sys.argv[0], run_name='__main__')\nexcept SystemExit:\n    raise\n"
@@ -307,11 +390,17 @@ class Grade(NamedTuple):
 
 
 def check_hash(check: Path) -> str:
-    """A hash of the code that decides a task: the check, any script beside it and the helper checks share."""
-    files = sorted(Path(check).parent.glob("*.py")) + [Path(check).parent.parent / "passcheck.py"]
+    """A hash of the code that decides a task: the check, any script beside it, the helper checks share, and
+    `solution/` when one of those scripts names it, since a check that measures against it is decided by it too."""
+    folder = Path(check).parent
+    scripts = sorted(folder.glob("*.py"))
+    files = {path.name: path for path in dict.fromkeys(scripts + [folder.parent / "passcheck.py"])}
+    if any(b"solution" in path.read_bytes() for path in scripts) and (folder / "solution").is_dir():
+        for path in _plugin_files(folder / "solution"):
+            files[f"solution/{path.relative_to(folder / 'solution').as_posix()}"] = path
     digest = hashlib.sha256()
-    for path in dict.fromkeys(files):
-        digest.update(path.name.encode() + b"\0" + (path.read_bytes() if path.is_file() else b"") + b"\0")
+    for name, path in files.items():
+        digest.update(name.encode() + b"\0" + (path.read_bytes() if path.is_file() else b"") + b"\0")
     return digest.hexdigest()[:16]
 
 
@@ -321,8 +410,8 @@ def _last_line(data: bytes) -> str:
 
 
 def _uncopyable(folder: str, names: list[str]) -> list[str]:
-    """The entries a check couldn't read anyway: a socket, a pipe, a file or folder the run made unreadable. Left out
-    of the copy, they read as missing, so they fail the run instead of breaking the check."""
+    """The entries a check couldn't read anyway (a socket, a pipe, a file or folder the run made unreadable), left out
+        of the copy so they read as missing and fail the run instead of breaking the check."""
     out = []
     for name in names:
         path = os.path.join(folder, name)
@@ -352,9 +441,9 @@ def _can_sandbox(tool: str) -> bool:
 
 
 def grade_sandbox(scratch: Path) -> tuple[list[str], str | None]:
-    """The argv prefix that runs a check in the OS sandbox, as a run's own commands are: no network, the credential
-    files unreadable, writes only under `scratch`. With its name, or ([], None) where neither sandbox-exec (macOS)
-    nor bwrap (Linux) can start."""
+    """The argv prefix that runs a check in the OS sandbox as a run's own commands are (no network, credential files
+        unreadable, writes only under `scratch`), with its name, or ([], None) where neither sandbox-exec (macOS) nor
+        bwrap (Linux) can start."""
     own = os.path.realpath(scratch)
     hidden = [os.path.realpath(os.path.expanduser(p)) for p in CREDENTIAL_FILES]
     if sys.platform == "darwin" and _can_sandbox("sandbox-exec"):
@@ -370,12 +459,14 @@ def grade_sandbox(scratch: Path) -> tuple[list[str], str | None]:
     return [], None
 
 
-def grade(check: Path, work: Path, answer: Path, timeout: int = 120) -> Grade:
-    """The task's check run on a throwaway copy of a work dir, from a scratch folder, and an answer file, so code a
-    run left behind can't write into the work dir, the checkout or the results. -I keeps the check's folder and the
-    work dir off sys.path and ignores PYTHON* variables, so that code can't shadow what the check imports. The
-    scratch folder sits under RUNS and is the check's temp folder, so no other run's sandbox can read the copies.
-    The check, and the work's code it runs, run in the OS sandbox where one can start (`grade_sandbox`)."""
+# Only stops a check that hangs. On an idle machine a grade takes about 22 s for a fast right answer and about 40 s for
+# one near the task's limit, so 300 s stops a right answer only on a machine about 7 or more times slower.
+GRADE_TIMEOUT = 300
+
+
+def grade(check: Path, work: Path, answer: Path, timeout: int = GRADE_TIMEOUT) -> Grade:
+    """The task's check run in the OS sandbox where one can start, on throwaway copies of the work dir and answer, with
+        -I so code a run left can't shadow what the check imports."""
     digest = check_hash(check)
     scratch = Path(tempfile.mkdtemp(prefix="mrbench-grade-", dir=runs_folder()))
     jail, sandbox = grade_sandbox(scratch)
@@ -418,13 +509,8 @@ def session_dir(env: dict) -> Path:
 
 
 def read_stream(stdout: str) -> tuple[dict, dict, dict[str, int], list[dict], list[dict]]:
-    """The system/init event, the last result line, the subagents started by type, each Agent call in order:
-    its agent, the model and effort the call named itself, which outrank a definition's
-    (https://code.claude.com/docs/en/sub-agents), and the model of the first message the stream shows the subagent
-    sending (`parent_tool_use_id`), None when it shows none; and each Workflow call in order: the saved workflow it
-    named (None for a script or a path, `invalid` for a name that isn't a plain one) and its tool_result block's
-    `is_error`, None when none came back. A line that isn't a JSON object is skipped, as is a tool_use id seen
-    before."""
+    """The init event, the last result line, the subagents started by type, each Agent call and each Workflow call in
+        order, skipping a line that isn't a JSON object and a tool_use id seen before."""
     init, result, started, calls, workflows = {}, {}, {}, {}, {}
     for line in stdout.splitlines():
         try:
@@ -481,8 +567,8 @@ PRICES = json.loads((BENCH / "prices.json").read_text(encoding="utf-8"))
 
 
 def price(model_id: str) -> dict | None:
-    """List prices for a full model ID, or None for a version the table doesn't list. A near match never counts: a new
-    version is often priced differently."""
+    """List prices for a full model ID, or None for a version the table doesn't list, since a near match never counts:
+        a new version is often priced differently."""
     model_id = re.sub(r"-\d{8}$", "", (model_id or "").lower().split("[")[0])
     if model_id in PRICES:
         return PRICES[model_id]
@@ -544,8 +630,8 @@ def transcript_cost(folder: Path) -> float | None:
 
 
 def ledger_rows(env: dict) -> list[dict] | None:
-    """The router's ledger rows for a run, in order; None when it kept no ledger or the file can't be read. Lines that
-    aren't objects are skipped."""
+    """The router's ledger rows for a run, in order, skipping lines that aren't objects; None when it kept no ledger or
+        the file can't be read."""
     path = plugin_data_dir(env) / "ledger.jsonl"
     if not path.is_file():
         return None
@@ -557,8 +643,8 @@ def ledger_rows(env: dict) -> list[dict] | None:
 
 
 def agent_types(env: dict) -> dict[str, str]:
-    """Each subagent's type by id, from the saved session's subagents/agent-<id>.meta.json, a layout no page documents
-    (Claude Code 2.1.330 writes it). Only the ledger spend join reads it."""
+    """Each subagent's type by id, from the saved session's subagents/agent-<id>.meta.json (a layout no page documents;
+        Claude Code 2.1.330 writes it), read only by the ledger spend join."""
     types = {}
     for meta in session_dir(env).glob("*/subagents/agent-*.meta.json"):
         try:
@@ -569,9 +655,9 @@ def agent_types(env: dict) -> dict[str, str]:
 
 
 def spend_by_agent(ledger: list[dict], types: dict[str, str], total: object) -> dict[str, float]:
-    """A router run's spend by agent type, from Claude Code's estimate per subagent: each one's newest usage row
-    holds all of its turns, and names its type, else the transcripts do. `main` is the rest of the run's total: the
-    main loop, and agents with no estimate."""
+    """A router run's spend by agent type, from Claude Code's estimate per subagent (each one's newest usage row holds
+        all its turns and names its type, else the transcripts do), with `main` the rest of the run's total: the main
+        loop and agents with no estimate."""
     last: dict[str, tuple[float, object]] = {}
     for row in ledger:
         if row.get("event") == "usage" and row.get("agent_id") and isinstance(row.get("cost_usd"), (int, float)):
@@ -589,8 +675,8 @@ ROUTED_KEYS = ("agent", "kind", "level", "model", "effort", "source", "escalated
 
 
 def spawns(ledger: list[dict]) -> list[dict]:
-    """A router run's spawn decisions, in order. A key the router didn't log stays out, so an older router's
-    missing escalated_from reads as unknown rather than as no escalation."""
+    """A router run's spawn decisions, in order, leaving out a key the router didn't log so an older router's missing
+        escalated_from reads as unknown rather than as no escalation."""
     return [{k: row[k] for k in ROUTED_KEYS if k in row} for row in ledger if row.get("event") == "spawn"]
 
 
@@ -604,8 +690,8 @@ def _git_head() -> str | None:
 
 
 def _git_dirty() -> bool:
-    """Whether bench/ or the plugin has changes HEAD doesn't hold, so bench_commit isn't the code that ran. The
-    bench's own output under bench/results/ isn't code, so a results file written earlier in a run doesn't count."""
+    """Whether bench/ or the plugin has changes HEAD doesn't hold, so bench_commit isn't the code that ran; the bench's
+        own output under bench/results/ isn't code, so a results file written earlier in a run doesn't count."""
     res = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--", "bench", "plugins",
                           ":(exclude)bench/results"], capture_output=True, text=True)
     return bool(res.stdout.strip())
@@ -616,9 +702,9 @@ FINAL_ROW_CHARS = 80_000  # kept per row, the reply and every file together
 
 
 def final_answer(shipped: Path, work: Path, reply: str) -> dict:
-    """What the check graded, kept in the row because the work dir is deleted after the run: the full reply, each
-    text file the run added or changed against the task's repo/, the files it removed, and the names of files left out
-    (binary, unreadable, a link out of the work dir, caches, or over the caps). The reply alone is cut to the row cap."""
+    """What the check graded, kept in the row because the work dir is deleted after the run: the full reply (alone cut
+        to the row cap), each text file the run added or changed against the task's repo/, the files it removed, and the
+        names of files left out (binary, unreadable, a link out of the work dir, caches, or over the caps)."""
     reply = reply[:FINAL_ROW_CHARS]
     room, files, omitted, root = FINAL_ROW_CHARS - len(reply), {}, [], work.resolve()
     for path in sorted(p for p in work.rglob("*") if p.is_file()):
@@ -664,8 +750,8 @@ def runs_folder() -> Path:
 
 
 def run_claude(cmd: list[str], work: Path, env: dict, timeout: float) -> tuple[str, str, int]:
-    """claude's output and exit code. It runs in a session of its own, so a timeout or an interrupt also stops what it
-    started, which killing claude alone leaves running. A timeout raises with the output read by then."""
+    """claude's output and exit code, run in a session of its own so a timeout or an interrupt also stops what it
+        started, which killing claude alone leaves running; a timeout raises with the output read by then."""
     proc = subprocess.Popen(cmd, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                             start_new_session=True)
     try:
@@ -692,7 +778,7 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
     work = scratch / "work"
     try:
         shutil.copytree(task["dir"] / "repo", work)
-        cmd, env = command(prompt(task), config,
+        cmd, env = command(prompt(task, config), config,
                            {**options, "config_dir": str(scratch / "config"), "scratch": str(scratch)}, dict(os.environ),
                            task.get("shape", "single"))
     except BaseException:
@@ -704,9 +790,8 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
     workflows: list[dict] = []
     ledger, types, final, graded, kept, stopped, priced, transcripts = None, {}, None, None, None, None, None, None
     stopped_by = None
-    # Once claude starts the run costs money: whatever stops it or the steps after it, its row is still built and its
-    # scratch removed. With no result the row is priced from its transcripts, or charged the whole budget, whether a
-    # timeout, an interrupt or SIGTERM stopped it.
+    # Once claude starts the run costs money, so whatever stops it (a timeout, an interrupt or SIGTERM), the row is still built
+    # and the scratch removed; with no result it is priced from its transcripts, or charged the whole budget.
     try:
         try:
             stdout, stderr, code = run_claude(cmd, work, env, options["timeout"])
@@ -734,7 +819,6 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
             transcripts = Path(options["transcripts"]) / scratch.name
             shutil.copytree(session_dir(env), transcripts, symlinks=True)
         if options.get("keep"):
-            # The work the run left, its answer, the router's own data and ledger, and the session's transcripts.
             target = Path(options["keep"]) / scratch.name
             shutil.copytree(scratch, target, symlinks=True)
             if session_dir(env).is_dir():
@@ -772,15 +856,29 @@ def _denial(d: dict) -> dict:
 
 
 def never_started(init: dict, result: dict, exited: bool) -> bool:
-    """Whether Claude Code stopped before the session began. It writes an error_during_execution result with
-    `startup_failure_reason` for a known startup failure, the sandbox among them, and for others prints only to
-    stderr (https://code.claude.com/docs/en/agent-sdk/typescript); without an init event, an error result with
-    0 turns and no API status is one too. A run killed for a timeout or an interrupt may have spent, so it isn't."""
+    """Whether Claude Code stopped before the session began, from a startup failure reason or an error result with no
+        turns, no API status and no init event."""
     if result.get("startup_failure_reason"):
         return True
     return exited and not init and (not result or (result.get("subtype") == "error_during_execution"
                                                    and result.get("num_turns") == 0
                                                    and result.get("api_error_status") is None))
+
+
+def arm_settings(config: dict, model: str, timeout: int | None, budget: float) -> dict:
+    """What a configuration sets on a run, as its row records it: `plugin` is whether it loads the plugin and
+    `env_hash` a short hash of its `env`."""
+    env = json.dumps(config.get("env") or {}, sort_keys=True).encode()
+    return {"main_model": config.get("model", model), "session_effort": config.get("effort"),
+            "prompt": config.get("prompt", "delegate"), "timeout": timeout, "budget_usd": budget,
+            "plugin": bool(config.get("plugin")), "env_hash": hashlib.sha256(env).hexdigest()[:8]}
+
+
+def row_settings(row: dict) -> dict:
+    """The same fields read from a row; `prompt` from an older harness reads as the setting it had then, and a
+    `timeout`, `budget_usd`, `plugin` or `env_hash` it didn't write is left out, so it matches."""
+    return {"main_model": row.get("main_model"), "session_effort": row.get("session_effort"),
+            "prompt": row.get("prompt", "delegate"), **{k: row[k] for k in ("timeout", "budget_usd", "plugin", "env_hash") if k in row}}
 
 
 def record(task: dict, config: dict, options: dict, result: dict, facts: dict) -> dict:
@@ -801,12 +899,11 @@ def record(task: dict, config: dict, options: dict, result: dict, facts: dict) -
         cost = 0  # the start never reached the API
     refused = refusal({"is_error": result.get("is_error"), "exit_code": code, "stderr": stderr,
                        "api_error_status": result.get("api_error_status"), "answer": result.get("result"),
-                       "subtype": result.get("subtype"), "total_cost_usd": cost})
-    # A cost of 0 on error_during_execution "may be zeroed" (https://code.claude.com/docs/en/agent-sdk/cost-tracking.md),
-    # except when a limit or the network stopped the run or it never started: nothing was spent. An account error can
-    # come part-way.
+                       "subtype": result.get("subtype"), "total_cost_usd": cost, "num_turns": result.get("num_turns")})
+    # A cost of 0 on error_during_execution "may be zeroed" (https://code.claude.com/docs/en/agent-sdk/cost-tracking.md), except when a
+    # limit, the network or a rejected request stopped the run or it never started; an account error can come part-way.
     known = unstarted or isinstance(cost, (int, float)) and not (
-        result.get("subtype") == "error_during_execution" and cost == 0 and refused not in ("limit", "network"))
+        result.get("subtype") == "error_during_execution" and cost == 0 and refused not in ("limit", "network", "api_rejected"))
     priced = facts.get("transcript_cost")
     source = "result" if known else "transcripts" if priced is not None else "budget"
     started, overrides = facts.get("agents_started") or {}, facts.get("agent_overrides") or 0
@@ -817,10 +914,10 @@ def record(task: dict, config: dict, options: dict, result: dict, facts: dict) -
         "shape": task.get("shape", "single"), "config": config["id"],
         "batch": options.get("batch"), "order_seed": options.get("seed"),
         "started_at": facts["started_at"], "claude_version": options["claude_version"],
-        "main_model": options["model"],
+        **arm_settings(config, options["model"], options.get("timeout"), options["budget"]),
         "auth": auth if isinstance(auth, str) else None,
-        "budget_usd": options["budget"], "bench_commit": options["commit"], "bench_dirty": options.get("dirty"),
-        "plugin_hash": options.get("plugin_hash") if config.get("plugin") else None,
+        "bench_commit": options["commit"], "bench_dirty": options.get("dirty"),
+        "plugin_hash": frozen_copy(config, options)[1] if config.get("plugin") else None,
         "managed_settings": options.get("managed"),
         "claude_started": not unstarted, "startup_failure_reason": result.get("startup_failure_reason"),
         # With no init event the stream never began, so it can't say whether the plugin loaded.
@@ -884,7 +981,7 @@ def set_aside(row: dict) -> str | None:
 
 
 # Set-aside reasons a pause can't fix; this many in a row stop the bench.
-NO_RETRY = {"api_error": "the API refused the account", "no_start": "claude stopped before the session began",
+NO_RETRY = {"api_error": "the API refused the account", "api_rejected": "the API rejected the request", "no_start": "claude stopped before the session began",
             "plugin_not_loaded": "the plugin did not load",
             "router_silent": "the router logged no spawn though a subagent ran"}
 
@@ -893,6 +990,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--tasks", nargs="+", help="task ids (default: all)")
     parser.add_argument("--configs", nargs="+", help="configuration ids (default: all)")
+    parser.add_argument("--extra-configs", type=Path, help="a JSON file of configurations to add to the shipped three; "
+                        "--configs must then name the ones to run")
     parser.add_argument("--runs", type=int, default=1, help="runs of each task under each configuration")
     parser.add_argument("--first-run", type=int, default=0, help="number of the first run, to go on from an earlier round")
     parser.add_argument("--seed", type=int, help="the run order's shuffle seed (default: a random one, recorded)")
@@ -909,7 +1008,12 @@ def main(argv: list[str] | None = None) -> int:
         signal.signal(signal.SIGTERM, signal.default_int_handler)
 
     tasks = [t for t in load_tasks() if not args.tasks or t["id"] in args.tasks]
-    configs = [c for c in load_configs() if not args.configs or c["id"] in args.configs]
+    if args.extra_configs and not args.configs:
+        parser.error("--extra-configs needs --configs naming the configurations to run")
+    try:
+        configs = [c for c in load_configs(args.extra_configs) if not args.configs or c["id"] in args.configs]
+    except (OSError, ValueError) as exc:
+        parser.error(f"can't load the configurations: {exc}")
     for flag, asked, found in (("--tasks", args.tasks, tasks), ("--configs", args.configs, configs)):
         known = {item["id"] for item in found}
         unknown = [i for i in asked or [] if i not in known]
@@ -927,9 +1031,19 @@ def main(argv: list[str] | None = None) -> int:
     claude = [os.path.realpath(shutil.which(args.claude[0]) or args.claude[0]), *args.claude[1:]]
     version = subprocess.run([*claude, "--version"], capture_output=True, text=True).stdout.strip()
     frozen, digest = freeze_plugin()
+    copies = {patch_key({}): (frozen, digest)}
     try:
+        # One copy per distinct patch; one that doesn't match exactly once stops the round before any run.
+        for config in configs:
+            if config.get("plugin") and patch_key(config) not in copies:
+                try:
+                    copies[patch_key(config)] = freeze_plugin(patch=config["patch"])
+                except ValueError as exc:
+                    parser.error(f"`{config['id']}`: {exc}")
+        hashes = {c["id"]: copies[patch_key(c)][1] for c in configs if c.get("plugin")}
         options = {"claude": claude, "model": args.model, "budget": args.budget, "timeout": args.timeout,
-                   "plugin_dir": frozen, "plugin_hash": digest, "claude_version": version, "commit": _git_head(),
+                   "plugin_dir": frozen, "plugin_hash": digest, "frozen": copies,
+                   "claude_version": version, "commit": _git_head(),
                    "dirty": _git_dirty(), "managed": managed_settings(), "seed": seed, "batch": batch,
                    "keep": str(args.keep) if args.keep else None,
                    # Earlier rows and kept runs hold graded answers: the results folder holds transcripts/ and limited/.
@@ -963,22 +1077,32 @@ def main(argv: list[str] | None = None) -> int:
         counted = [r for r in before if (r.get("grade") or {}).get("verdict") != "stopped"
                    and r.get("task_revision") == revision.get(r.get("task"))]
         done = {(r.get("run"), r.get("task"), r.get("config")) for r in counted}
-        spent, errors = sum(r.get("total_cost_usd") or 0 for r in before + aside), 0
+        spent, errors, streaks = sum(r.get("total_cost_usd") or 0 for r in before + aside), 0, {}
         todo = [(n, task, config) for n, task, config in schedule(tasks, configs, args.runs, args.first_run, seed)
                 if (n, task["id"], config["id"]) not in done]
         # The page gives no verdict over two Claude Code versions or two plugin builds, so a rerun mustn't mix them.
         versions = sorted({str(r.get("claude_version")) for r in counted} - {version})
-        builds = sorted({r["plugin_hash"] for r in counted if r.get("plugin_hash") not in (None, digest)})
+        # Each row is read against its own configuration; a row of an arm this command doesn't run is left alone.
+        ours = {c["id"]: c for c in configs}
+        mine = [r for r in counted if r.get("config") in ours]
+        builds = sorted({r["plugin_hash"] for r in mine if r.get("plugin_hash") not in (None, hashes.get(r["config"]))})
+        mixed = sorted({(r["config"], field, str(had), str(want)) for r in mine
+                        for field, had in row_settings(r).items()
+                        if had != (want := arm_settings(ours[r["config"]], args.model, args.timeout, args.budget)[field])})
         if todo and versions:
             parser.error(f"{args.out} holds runs on Claude Code {', '.join(f'`{v}`' for v in versions)} "
                          f"(`claude_version`) and this process resolved `{version}`, and the page gives no verdict over "
                          "two versions. Finish the batch on the version on record with --claude "
                          f"~/.local/share/claude/versions/{versions[0].partition(' ')[0]}, or write to a new --out")
+        if todo and mixed:
+            parser.error(f"{args.out} holds runs of an arm with other settings than this process would run it with: "
+                         + "; ".join(f"`{name}` has {field} `{had}` on record and `{want}` now" for name, field, had, want in mixed)
+                         + ". An arm mustn't mix settings, so run the same command as before, or write to a new --out")
         if todo and builds:
-            commits = ", ".join(sorted({str(r.get("bench_commit"))[:7] for r in counted if r.get("plugin_hash") in builds}))
+            commits = ", ".join(sorted({str(r.get("bench_commit"))[:7] for r in mine if r.get("plugin_hash") in builds}))
             parser.error(f"{args.out} holds router runs that loaded plugin build {', '.join(builds)} (`plugin_hash`) "
-                         f"and this process froze {digest}: plugins/model-router changed since, and the page gives no "
-                         f"verdict over two builds. Check out the commit those runs ran from ({commits}) and run the "
+                         f"and this process froze {', '.join(sorted({*hashes.values()} or {digest}))}: plugins/model-router "
+                         f"changed since, and the page gives no verdict over two builds. Check out the commit those runs ran from ({commits}) and run the "
                          "same command again, or write to a new --out")
         skipped = args.runs * len(tasks) * len(configs) - len(todo)
         if skipped:
@@ -1017,14 +1141,16 @@ def main(argv: list[str] | None = None) -> int:
                 time.sleep(LIMIT_PAUSE * 2 ** attempt)
             if row.get("limited_reason") in NO_RETRY:
                 errors += 1
+                if row["limited_reason"] == "api_rejected":
+                    streaks[config["id"]] = streaks.get(config["id"], 0) + 1
                 print(f"{task['id']} {config['id']}: {NO_RETRY[row['limited_reason']]}, set aside: "
                       f"{(row['answer'] or row['stderr'])[:200]}", file=sys.stderr)
-                if errors == API_ERROR_STOP:
-                    print(f"stopped: {errors} runs in a row set aside; check the key, the credit balance, the account's "
-                          "model access, whether the sandbox can start and the plugin's load errors", file=sys.stderr)
+                if API_ERROR_STOP in (errors, streaks.get(config["id"])):
+                    print(f"stopped: {API_ERROR_STOP} runs in a row set aside; check the key, the credit balance, the account's "
+                          "model access, whether the sandbox can start, the plugin's load errors and the arm's effort and model", file=sys.stderr)
                     return 2
                 continue
-            errors = 0
+            errors = streaks[config["id"]] = 0
             _write(args.out, row)
             print(f"{task['id']} {config['id']} run {run_index}: passed={row['passed']} "
                   f"${row['total_cost_usd']:.4f} {time.time() - begin:.0f}s, total ${spent:.4f}")
@@ -1033,7 +1159,8 @@ def main(argv: list[str] | None = None) -> int:
                       file=sys.stderr)
         return 0
     finally:
-        shutil.rmtree(Path(frozen).parent, ignore_errors=True)
+        for folder, _ in copies.values():
+            shutil.rmtree(Path(folder).parent, ignore_errors=True)
 
 
 if __name__ == "__main__":

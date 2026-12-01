@@ -56,9 +56,8 @@ def _usage(value: object) -> bool:
 
 def usage(session_id: str | None, agent_id: object, agent: str | None, models: object = None, cost: object = None,
           subscription: bool = False, turn: object = None) -> None:
-    """One subagent turn's row. `models` and `cost` are Claude Code's figures for the agent so far, its
-    tokens per model and its dollar estimate, so the agent's newest row stands for all of its turns.
-    Without them `turn` is that turn's tokens alone: a workflow agent's, which Claude Code doesn't list."""
+    """One subagent turn's row; `models` and `cost` are Claude Code's running figures, so the newest row stands for all
+    turns."""
     if not isinstance(agent_id, str) or not agent_id:
         return
     listed = [_tokens(m) for m in models if _usage(m)] if isinstance(models, list) else []
@@ -70,6 +69,8 @@ def usage(session_id: str | None, agent_id: object, agent: str | None, models: o
                **({"unknown_price": True} if cost.get("hasUnknownPrice") is True else {}),
                **({"subscription": True} if subscription else {})}
     elif _usage(turn):
+        # Without models and cost, `turn` is that turn's tokens alone (a workflow agent's, or of an agent Claude Code does
+        # not list), so the row is not a running total.
         row = {"models": [_tokens(turn)]}
     else:
         return
@@ -103,8 +104,7 @@ def read(days: int | None = None, path: Path | None = None, session: str | None 
 
 
 def since(days: int, path: Path | None = None) -> str | None:
-    """The oldest row's `ts` when the ledger starts inside the last `days` days, so `read(days)` covers
-    less than asked: a new ledger, or one `store.append_ledger` cut to its newer half."""
+    """The oldest row's `ts` when the ledger starts inside the last `days` days, so `read(days)` covers less than asked."""
     cutoff = _dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=days)
     try:
         with (path or store.ledger_path()).open(encoding="utf-8", errors="replace") as fh:

@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: Reviews work no check can test (a document, an analysis, code no test covers) from the files the brief names, and a risky or cross-module diff (security, data, a public API, concurrency) or one the user names, from a diff file the brief names, such as one `git diff > review.diff` wrote; reports and writes nothing. A small, tested change doesn't need one.
-model: sonnet
+model: opus
 effort: high
 tools: Read, Grep, Glob
 color: red

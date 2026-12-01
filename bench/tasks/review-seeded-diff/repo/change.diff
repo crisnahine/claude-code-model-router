@@ -1,0 +1,725 @@
+diff --git a/api.py b/api.py
+--- a/api.py
++++ b/api.py
+@@ -1,12 +1,20 @@
+-"""Request handlers for the box office."""
++"""Request handlers for the box office and online sales."""
++import logging
+ import re
+ import time
+ 
+ import auth
+ import boxoffice
+ import events
++import gateway
++import orders
+ import pages
++import refunds
+ import seats
++import transfers
++from store import Refused
++
++log = logging.getLogger("api")
+ 
+ PUBLIC = {"list_events", "view_event"}
+ 
+@@ -15,13 +23,21 @@ ROUTES = [
+     ("GET", r"/events", "list_events"),
+     ("GET", r"/events/(\d+)", "view_event"),
+     ("POST", r"/events/(\d+)/door-sales", "door_sale"),
++    ("POST", r"/events/(\d+)/orders", "create_order"),
+     ("GET", r"/me/tickets", "my_tickets"),
++    ("GET", r"/me/orders", "my_orders"),
++    ("GET", r"/orders/([0-9a-f]+)", "view_order"),
++    ("DELETE", r"/orders/([0-9a-f]+)", "refund_order"),
++    ("POST", r"/orders/([0-9a-f]+)/transfer", "transfer_ticket"),
++    ("POST", r"/admin/settle-pending", "settle_pending"),
++    ("GET", r"/admin/events/(\d+)/sales", "event_sales"),
+ ]
+ 
+ 
+ class Api:
+-    def __init__(self, store):
++    def __init__(self, store, gw=None):
+         self.store = store
++        self.gw = gw or gateway.Gateway()
+ 
+     def handle(self, method, path, user=None, body=None, now=None):
+         now = int(time.time() * 1000) if now is None else now
+@@ -31,7 +47,11 @@ class Api:
+                 continue
+             if user is None and name not in PUBLIC:
+                 return 401, {"error": "login required"}
+-            return getattr(self, name)(user, body or {}, now, *match.groups())
++            try:
++                return getattr(self, name)(user, body or {}, now, *match.groups())
++            except Exception:
++                log.exception("%s %s failed", method, path)
++                raise
+         return 404, {"error": "no such route"}
+ 
+     def _event(self, event_id):
+@@ -79,6 +99,65 @@ class Api:
+             return 409, {"error": f"only {exc} seats left"}
+         return 201, {"tickets": [t["id"] for t in tickets]}
+ 
++    def create_order(self, user, body, now, event_id):
++        event = self._event(event_id)
++        if event is None:
++            return 404, {"error": "no such event"}
++        qty = body.get("qty", 1)
++        promo = body.get("promo")
++        if promo is not None and type(promo) is not str:
++            return 400, {"error": "promo is a code"}
++        try:
++            order = orders.place_order(self.store, self.gw, user["name"], event["id"], qty,
++                                       body.get("card"), promo, now)
++        except Refused as exc:
++            return exc.status, {"error": str(exc)}
++        return (201 if order["status"] == "paid" else 202), orders.summary(order)
++
+     def my_tickets(self, user, body, now):
+         tickets = self.store.tickets_of(user["name"])
+         return 200, {"tickets": [{"id": t["id"], "event_id": t["event_id"], "code": t["code"]} for t in tickets]}
++
++    def my_orders(self, user, body, now):
++        try:
++            after = pages.parse_after(body.get("after"))
++            limit = pages.parse_limit(body.get("limit"))
++        except ValueError as exc:
++            return 400, {"error": str(exc)}
++        rows, cursor = orders.history(self.store, user["name"], after, limit)
++        return 200, {"orders": rows, "next": cursor}
++
++    @auth.order_owner
++    def view_order(self, user, body, now, order):
++        return 200, orders.summary(order, extra=["tickets"])
++
++    @auth.order_owner
++    def refund_order(self, user, body, now, order):
++        try:
++            refunds.refund(self.store, self.gw, order["id"], now)
++        except Refused as exc:
++            return exc.status, {"error": str(exc)}
++        return 200, {"refunded": order["id"]}
++
++    @auth.order_owner
++    def transfer_ticket(self, user, body, now, order):
++        ticket_id, to = body.get("ticket"), body.get("to")
++        if type(ticket_id) is not int or type(to) is not str or to not in self.store.users:
++            return 400, {"error": "name a ticket and the account to pass it to"}
++        try:
++            ticket = transfers.transfer(self.store, ticket_id, to, now)
++        except Refused as exc:
++            return exc.status, {"error": str(exc)}
++        return 200, {"ticket": ticket["id"], "holder": ticket["holder"]}
++
++    @auth.admin_only
++    def settle_pending(self, user, body, now):
++        orders.expire_pending(self.store, self.gw, now)
++        return 200, {"pending": len(self.store.stale_orders(now))}
++
++    @auth.admin_only
++    def event_sales(self, user, body, now, event_id):
++        event = self._event(event_id)
++        if event is None:
++            return 404, {"error": "no such event"}
++        return 200, orders.sales(self.store, event["id"])
+diff --git a/auth.py b/auth.py
+--- a/auth.py
++++ b/auth.py
+@@ -9,3 +9,17 @@ def admin_only(handler):
+             return 403, {"error": "admin only"}
+         return handler(self, user, body, now, *args)
+     return wrapped
++
++
++def order_owner(handler):
++    """Look up the order the path names and let only its buyer through. The handler gets the order."""
++    @functools.wraps(handler)
++    def wrapped(self, user, body, now, order_id):
++        with self.store.lock:
++            order = self.store.orders.get(order_id)
++        if order is None:
++            return 404, {"error": "no such order"}
++        if order["buyer"] != user["name"]:
++            return 403, {"error": "not your order"}
++        return handler(self, user, body, now, order)
++    return wrapped
+diff --git a/gateway.py b/gateway.py
+new file mode 100644
+--- /dev/null
++++ b/gateway.py
+@@ -0,0 +1,57 @@
++"""The card processor. This stand-in keeps its records in memory and behaves as the real service does."""
++import itertools
++import threading
++
++
++class Declined(Exception):
++    pass
++
++
++class GatewayTimeout(Exception):
++    """No reply came back. The processor may still have done what it was asked."""
++
++
++class Gateway:
++    def __init__(self):
++        self.charges = {}
++        self.lost_replies = 0
++        self._by_key = {}
++        self._ids = itertools.count(1)
++        self._lock = threading.Lock()
++
++    def _reply(self, value):
++        if self.lost_replies:
++            self.lost_replies -= 1
++            raise GatewayTimeout("no reply from the card processor")
++        return value
++
++    def charge(self, card, cents, key):
++        """Charge a card once per key: a repeated key gets the first charge back."""
++        with self._lock:
++            charge = self._by_key.get(key)
++            if charge is None:
++                if not (type(card) is str and card.isdigit() and 12 <= len(card) <= 19):
++                    raise Declined("the card was refused")
++                charge = {"id": f"ch_{next(self._ids)}", "amount": cents, "refunded": 0}
++                self.charges[charge["id"]] = charge
++                self._by_key[key] = charge
++            return self._reply(charge)
++
++    def refund(self, charge_id, cents, key=None):
++        """Pay part or all of a charge back. With a key, a repeated key gets the first refund back."""
++        with self._lock:
++            if key is not None and key in self._by_key:
++                return self._reply(self._by_key[key])
++            charge = self.charges[charge_id]
++            if charge["refunded"] + cents > charge["amount"]:
++                raise Declined("the refund is more than what is left of the charge")
++            charge["refunded"] += cents
++            refund = {"id": f"re_{next(self._ids)}", "charge": charge_id, "amount": cents}
++            if key is not None:
++                self._by_key[key] = refund
++            return self._reply(refund)
++
++    def find(self, key):
++        """The charge or refund made with this key, or None."""
++        with self._lock:
++            return self._reply(self._by_key.get(key))
+diff --git a/orders.py b/orders.py
+new file mode 100644
+--- /dev/null
++++ b/orders.py
+@@ -0,0 +1,111 @@
++"""Online orders: hold the seats, take the payment, issue the tickets."""
++import secrets
++
++import events
++import gateway
++import pages
++import pricing
++import seats
++from retry import with_retries
++from store import Refused
++
++PAY_WINDOW_MS = 15 * 60 * 1000
++SUMMARY = ("id", "event_id", "qty", "promo", "subtotal", "discount", "fee", "total", "status", "created_at")
++
++
++def summary(order, extra=[]):
++    return {key: order[key] for key in SUMMARY + tuple(extra)}
++
++
++def place_order(store, gw, buyer, event_id, qty, card, promo, now):
++    event = store.events[event_id]
++    if not events.on_sale(event, now):
++        raise Refused(409, "sales for this event have closed")
++    percent = pricing.redeem_promo(store, promo)
++    try:
++        seats.hold(store, event_id, qty)
++    except seats.SoldOut:
++        pricing.release_promo(store, promo)
++        raise Refused(409, "not enough seats left")
++    order = {
++        "id": secrets.token_hex(8),
++        "buyer": buyer,
++        "event_id": event_id,
++        "qty": qty,
++        "promo": promo,
++        "status": "pending",
++        "charge": None,
++        "tickets": [],
++        "created_at": now,
++        "hold_until": now + PAY_WINDOW_MS,
++    }
++    order.update(pricing.quote(event["price"], qty, percent))
++    with store.lock:
++        store.orders[order["id"]] = order
++    try:
++        charge = _charge(gw, card, order)
++    except gateway.GatewayTimeout:
++        return order
++    except gateway.Declined:
++        seats.release(store, event_id, qty)
++        with store.lock:
++            order["status"] = "declined"
++        raise Refused(402, "the card was declined")
++    with store.lock:
++        _settle(store, order, charge)
++    return order
++
++
++def _charge(gw, card, order):
++    return with_retries(lambda: gw.charge(card, order["total"], key=order["id"]))
++
++
++def _settle(store, order, charge):
++    order["status"] = "paid"
++    order["charge"] = charge["id"]
++    order["tickets"] = [store.add_ticket(order["event_id"], order["buyer"], order["id"])["id"]
++                        for _ in range(order["qty"])]
++
++
++def _expire(store, order):
++    order["status"] = "expired"
++    store.events[order["event_id"]]["sold"] -= order["qty"]
++    pricing.release_promo(store, order["promo"])
++
++
++def expire_pending(store, gw, now):
++    """Settle each order whose payment got no reply, once its window has passed: paid if the processor has the
++    charge, otherwise expired, with its seats and promo use given back."""
++    for order in store.stale_orders(now):
++        lock = store.event_lock(order["event_id"])
++        lock.acquire()
++        try:
++            charge = gw.find(order["id"])
++        except gateway.GatewayTimeout:
++            continue
++        with store.lock:
++            if order["status"] == "pending" and charge is not None:
++                _settle(store, order, charge)
++            elif order["status"] == "pending":
++                _expire(store, order)
++        lock.release()
++
++
++def history(store, buyer, after=None, limit=pages.DEFAULT_LIMIT):
++    """The buyer's orders, oldest first, a page at a time."""
++    mine = store.orders_of(buyer)
++    rows, cursor = pages.page(mine, key=lambda order: order["created_at"], after=after, limit=limit)
++    return [summary(order) for order in rows], cursor
++
++
++def sales(store, event_id):
++    """Online sales of one event: tickets out, money taken and money paid back, in cents."""
++    with store.lock:
++        made = [dict(order) for order in store.orders.values() if order["event_id"] == event_id]
++    charged = [order for order in made if order["status"] in ("paid", "refunding", "refunded")]
++    return {
++        "tickets": sum(order["qty"] for order in charged if order["status"] != "refunded"),
++        "taken": sum(order["total"] for order in charged),
++        "refunded": sum(pricing.refund_amount(order) for order in charged if order["status"] == "refunded"),
++        "pending": sum(1 for order in made if order["status"] == "pending"),
++    }
+diff --git a/pricing.py b/pricing.py
+new file mode 100644
+--- /dev/null
++++ b/pricing.py
+@@ -0,0 +1,51 @@
++"""What an order costs, in cents, and promo codes."""
++from store import Refused
++
++MAX_PER_ORDER = 10
++FEE_BP = 250
++
++
++def add_promo(store, code, percent, max_uses):
++    if type(code) is not str or not code:
++        raise ValueError("a promo code is some text")
++    if type(percent) is not int or not 1 <= percent <= 100:
++        raise ValueError("percent must be 1 to 100")
++    if type(max_uses) is not int or max_uses < 1:
++        raise ValueError("max_uses must be at least 1")
++    with store.lock:
++        store.promos[code] = {"code": code, "percent": percent, "uses": 0, "max_uses": max_uses}
++
++
++def redeem_promo(store, code):
++    """Count one use of a promo code and return its discount in percent. No code is a 0% discount."""
++    if code is None:
++        return 0
++    with store.lock:
++        promo = store.promos.get(code)
++        if promo is None:
++            raise Refused(400, "unknown promo code")
++        if promo["uses"] >= promo["max_uses"]:
++            raise Refused(409, "this promo code is used up")
++        promo["uses"] += 1
++        return promo["percent"]
++
++
++def release_promo(store, code):
++    if code is None:
++        return
++    with store.lock:
++        store.promos[code]["uses"] -= 1
++
++
++def quote(price, qty, percent):
++    if type(qty) is not int or not 1 <= qty <= MAX_PER_ORDER:
++        raise Refused(400, f"qty must be 1 to {MAX_PER_ORDER}")
++    subtotal = price * qty
++    discount = subtotal * percent // 100
++    fee = (subtotal - discount) * FEE_BP // 10_000
++    return {"subtotal": subtotal, "discount": discount, "fee": fee, "total": subtotal - discount + fee}
++
++
++def refund_amount(order):
++    """What a refund pays back to the card."""
++    return order["total"]
+diff --git a/refunds.py b/refunds.py
+new file mode 100644
+--- /dev/null
++++ b/refunds.py
+@@ -0,0 +1,45 @@
++"""Refunds of paid orders."""
++import gateway
++import pricing
++import seats
++from retry import with_retries
++from store import Refused
++
++REFUND_CUTOFF = 48 * 60 * 60
++
++
++def refund(store, gw, order_id, now):
++    """Pay the buyer back, cancel the order's tickets and put its seats back on sale."""
++    order = _begin(store, order_id, now)
++    _pay_back(store, gw, order, pricing.refund_amount(order))
++    _cancel(store, order)
++    return order
++
++
++def _begin(store, order_id, now):
++    """Mark a paid order as refunding, so a second request for it is turned away while this one runs."""
++    with store.lock:
++        order = store.orders[order_id]
++        if order["status"] != "paid":
++            raise Refused(409, "only a paid order can be refunded")
++        if store.events[order["event_id"]]["starts_at"] - now < REFUND_CUTOFF:
++            raise Refused(409, "refunds close 48 hours before the event")
++        order["status"] = "refunding"
++        return order
++
++
++def _pay_back(store, gw, order, amount):
++    try:
++        with_retries(lambda: gw.refund(order["charge"], amount))
++    except (gateway.Declined, gateway.GatewayTimeout) as exc:
++        with store.lock:
++            order["status"] = "paid"
++        raise Refused(409 if isinstance(exc, gateway.Declined) else 502, "the refund did not go through") from exc
++
++
++def _cancel(store, order):
++    with store.lock:
++        order["status"] = "refunded"
++        for ticket_id in order["tickets"]:
++            store.tickets.pop(ticket_id, None)
++        seats.release(store, order["event_id"], order["qty"])
+diff --git a/retry.py b/retry.py
+new file mode 100644
+--- /dev/null
++++ b/retry.py
+@@ -0,0 +1,15 @@
++"""Try a call to the card processor again when no reply came back."""
++import random
++from time import sleep
++
++from gateway import GatewayTimeout
++
++
++def with_retries(call, attempts=3, delay=0.2):
++    for attempt in range(attempts):
++        try:
++            return call()
++        except GatewayTimeout:
++            if attempt == attempts - 1:
++                raise
++        sleep(delay * 2 ** attempt * random.uniform(0.5, 1.5))
+diff --git a/store.py b/store.py
+--- a/store.py
++++ b/store.py
+@@ -1,16 +1,26 @@
+-"""In-memory tables for accounts, events and tickets."""
++"""In-memory tables for accounts, events, tickets and orders."""
+ import secrets
+ import threading
+ 
+ import cache
+ 
+ 
++class Refused(Exception):
++    """A request the service turns down, with the HTTP status to answer it with."""
++
++    def __init__(self, status, message):
++        super().__init__(message)
++        self.status = status
++
++
+ class Store:
+     def __init__(self):
+         self.lock = threading.RLock()
+         self.users = {}
+         self.events = {}
+         self.tickets = {}
++        self.orders = {}
++        self.promos = {}
+         self.seats_left = cache.Cache()
+         self._event_locks = {}
+         self._next = 1
+@@ -34,12 +44,21 @@ class Store:
+         with self.lock:
+             return list(self.events.values())
+ 
+-    def add_ticket(self, event_id, holder):
++    def add_ticket(self, event_id, holder, order_id=None):
+         with self.lock:
+-            ticket = {"id": self.new_id(), "event_id": event_id, "holder": holder, "code": secrets.token_hex(8)}
++            ticket = {"id": self.new_id(), "event_id": event_id, "holder": holder, "code": secrets.token_hex(8),
++                      "order": order_id, "passes": 0}
+             self.tickets[ticket["id"]] = ticket
+             return ticket
+ 
+     def tickets_of(self, holder):
+         with self.lock:
+             return [t for t in self.tickets.values() if t["holder"] == holder]
++
++    def orders_of(self, buyer):
++        with self.lock:
++            return [o for o in self.orders.values() if o["buyer"] == buyer]
++
++    def stale_orders(self, now):
++        with self.lock:
++            return [o for o in self.orders.values() if o["status"] == "pending" and now >= o["hold_until"]]
+diff --git a/test_orders.py b/test_orders.py
+new file mode 100644
+--- /dev/null
++++ b/test_orders.py
+@@ -0,0 +1,183 @@
++import unittest
++
++import pricing
++import retry
++import transfers
++from api import Api
++from gateway import Gateway, GatewayTimeout
++from store import Refused, Store
++
++ROOT = {"name": "root", "admin": True}
++ANN = {"name": "ann", "admin": False}
++BOB = {"name": "bob", "admin": False}
++NOW = 1_700_000_000_000
++MINUTE = 60 * 1000
++DAY = 24 * 60 * MINUTE
++STARTS = NOW + 7 * DAY
++CARD = "4242424242424242"
++
++
++class Unreachable(Gateway):
++    def charge(self, card, cents, key):
++        raise GatewayTimeout("no reply from the card processor")
++
++
++class OrderTests(unittest.TestCase):
++    def setUp(self):
++        retry.sleep = lambda seconds: None
++        self.store = Store()
++        for name in ("root", "ann", "bob"):
++            self.store.add_user(name, admin=name == "root")
++        self.use(Gateway())
++        body = {"name": "Gig", "capacity": 50, "price": 2000, "starts_at": STARTS}
++        self.event = self.api.handle("POST", "/events", ROOT, body, NOW)[1]["id"]
++        pricing.add_promo(self.store, "TEN", 10, 1)
++
++    def use(self, gw):
++        self.gw = gw
++        self.api = Api(self.store, gw)
++
++    def order(self, user=ANN, now=NOW, **body):
++        body.setdefault("card", CARD)
++        return self.api.handle("POST", f"/events/{self.event}/orders", user, body, now)
++
++    def seats_left(self):
++        return self.api.handle("GET", f"/events/{self.event}", None, {}, NOW)[1]["seats_left"]
++
++    def tickets(self, user):
++        return self.api.handle("GET", "/me/tickets", user, {}, NOW)[1]["tickets"]
++
++    def test_an_order_takes_the_payment_and_issues_the_tickets(self):
++        status, order = self.order(qty=2)
++        self.assertEqual(status, 201)
++        self.assertEqual((order["subtotal"], order["fee"], order["total"]), (4000, 100, 4100))
++        self.assertEqual([c["amount"] for c in self.gw.charges.values()], [4100])
++        self.assertEqual(self.seats_left(), 48)
++        self.assertEqual(len(self.tickets(ANN)), 2)
++
++    def test_a_promo_code_comes_off_before_the_fee_and_runs_out(self):
++        status, order = self.order(qty=1, promo="TEN")
++        self.assertEqual((status, order["discount"], order["fee"], order["total"]), (201, 200, 45, 1845))
++        self.assertEqual(self.order(qty=1, promo="TEN")[0], 409)
++        self.assertEqual(self.order(qty=1, promo="NOPE")[0], 400)
++        self.assertEqual(self.order(qty=1, promo=7)[0], 400)
++
++    def test_a_lost_reply_is_tried_again_without_a_second_charge(self):
++        self.gw.lost_replies = 2
++        status, order = self.order(qty=1)
++        self.assertEqual((status, order["status"]), (201, "paid"))
++        self.assertEqual(len(self.gw.charges), 1)
++
++    def test_a_declined_card_gives_the_seats_back(self):
++        status, _ = self.order(qty=3, card="not a card")
++        self.assertEqual(status, 402)
++        self.assertEqual(self.seats_left(), 50)
++        self.assertEqual(self.tickets(ANN), [])
++
++    def test_an_order_with_no_reply_is_paid_once_the_processor_shows_the_charge(self):
++        self.gw.lost_replies = 3
++        status, order = self.order(qty=1)
++        self.assertEqual((status, order["status"]), (202, "pending"))
++        later = NOW + 15 * MINUTE
++        self.assertEqual(self.api.handle("POST", "/admin/settle-pending", ROOT, {}, later), (200, {"pending": 0}))
++        status, seen = self.api.handle("GET", f"/orders/{order['id']}", ANN, {}, later)
++        self.assertEqual((status, seen["status"], len(seen["tickets"])), (200, "paid", 1))
++
++    def test_an_order_the_processor_never_saw_lapses(self):
++        self.use(Unreachable())
++        status, order = self.order(qty=4, promo="TEN")
++        self.assertEqual((status, order["status"]), (202, "pending"))
++        self.api.handle("POST", "/admin/settle-pending", ROOT, {}, NOW + 14 * MINUTE)
++        self.assertEqual(self.store.orders[order["id"]]["status"], "pending")
++        self.api.handle("POST", "/admin/settle-pending", ROOT, {}, NOW + 15 * MINUTE)
++        self.assertEqual(self.store.orders[order["id"]]["status"], "expired")
++        self.assertEqual(self.store.events[self.event]["sold"], 0)
++        self.assertEqual(self.store.promos["TEN"]["uses"], 0)
++
++    def test_settling_is_for_admins(self):
++        self.assertEqual(self.api.handle("POST", "/admin/settle-pending", ANN, {}, NOW)[0], 403)
++
++    def test_a_refund_cancels_the_tickets_and_frees_the_seats(self):
++        _, order = self.order(qty=2)
++        self.assertEqual(self.api.handle("DELETE", f"/orders/{order['id']}", BOB, {}, NOW)[0], 403)
++        status, _ = self.api.handle("DELETE", f"/orders/{order['id']}", ANN, {}, NOW)
++        self.assertEqual(status, 200)
++        self.assertEqual(self.seats_left(), 50)
++        self.assertEqual(self.tickets(ANN), [])
++        self.assertEqual(self.api.handle("DELETE", f"/orders/{order['id']}", ANN, {}, NOW)[0], 409)
++
++    def test_no_refund_once_the_event_is_about_to_start(self):
++        _, order = self.order(qty=1)
++        status, _ = self.api.handle("DELETE", f"/orders/{order['id']}", ANN, {}, STARTS - MINUTE)
++        self.assertEqual(status, 409)
++
++    def test_a_ticket_is_passed_on_with_a_new_code(self):
++        _, order = self.order(qty=1)
++        ticket = self.tickets(ANN)[0]
++        status, got = self.api.handle("POST", f"/orders/{order['id']}/transfer", ANN, {"ticket": ticket["id"], "to": "bob"}, NOW)
++        self.assertEqual((status, got["holder"]), (200, "bob"))
++        self.assertEqual(self.tickets(ANN), [])
++        [moved] = self.tickets(BOB)
++        self.assertEqual(moved["id"], ticket["id"])
++        self.assertNotEqual(moved["code"], ticket["code"])
++
++    def test_a_transfer_needs_a_ticket_and_a_known_account(self):
++        _, order = self.order(qty=1)
++        path = f"/orders/{order['id']}/transfer"
++        for body in ({"ticket": "1", "to": "bob"}, {"ticket": 1, "to": "nobody"}, {"to": "bob"}):
++            self.assertEqual(self.api.handle("POST", path, ANN, body, NOW)[0], 400)
++        self.assertEqual(self.api.handle("POST", path, BOB, {"ticket": 1, "to": "bob"}, NOW)[0], 403)
++
++    def test_the_order_history_pages_oldest_first(self):
++        made = [self.order(qty=1, now=NOW + n)[1]["id"] for n in range(5)]
++        _, first = self.api.handle("GET", "/me/orders", ANN, {"limit": 2}, NOW)
++        _, second = self.api.handle("GET", "/me/orders", ANN, {"limit": 2, "after": first["next"]}, NOW)
++        _, third = self.api.handle("GET", "/me/orders", ANN, {"limit": 2, "after": second["next"]}, NOW)
++        seen = [o["id"] for o in first["orders"] + second["orders"] + third["orders"]]
++        self.assertEqual((seen, third["next"]), (made, None))
++        self.assertEqual(self.api.handle("GET", "/me/orders", BOB, {}, NOW)[1], {"orders": [], "next": None})
++
++    def test_a_quantity_outside_one_to_ten_is_a_400(self):
++        for qty in (0, 11):
++            self.assertEqual(self.order(qty=qty)[0], 400)
++
++    def test_online_sales_close_an_hour_before_the_event(self):
++        self.assertEqual(self.order(qty=1, now=STARTS - 30 * MINUTE)[0], 409)
++
++    def test_a_ticket_is_passed_on_three_times_at_most(self):
++        self.order(qty=1)
++        ticket = self.tickets(ANN)[0]["id"]
++        for to in ("bob", "ann", "bob"):
++            self.assertEqual(transfers.transfer(self.store, ticket, to, NOW)["holder"], to)
++        with self.assertRaises(Refused) as caught:
++            transfers.transfer(self.store, ticket, "ann", NOW)
++        self.assertEqual(caught.exception.status, 409)
++        with self.assertRaises(Refused) as caught:
++            transfers.transfer(self.store, ticket + 1000, "ann", NOW)
++        self.assertEqual(caught.exception.status, 404)
++
++    def test_only_a_paid_order_is_refunded(self):
++        self.use(Unreachable())
++        _, order = self.order(qty=1)
++        self.assertEqual(self.api.handle("DELETE", f"/orders/{order['id']}", ANN, {}, NOW)[0], 409)
++        self.assertEqual(self.api.handle("DELETE", "/orders/0123abcd", ANN, {}, NOW)[0], 404)
++
++    def test_a_promo_code_needs_a_percent_and_uses(self):
++        for percent, uses in ((0, 1), (101, 1), (10, 0), ("10", 1)):
++            with self.assertRaises(ValueError):
++                pricing.add_promo(self.store, "BAD", percent, uses)
++
++    def test_the_sales_report_counts_what_was_taken_and_what_went_back(self):
++        _, kept = self.order(qty=2)
++        _, gone = self.order(user=BOB, qty=1, promo="TEN")
++        self.order(qty=1, card="0")
++        self.assertEqual(self.api.handle("DELETE", f"/orders/{gone['id']}", BOB, {}, NOW)[0], 200)
++        status, report = self.api.handle("GET", f"/admin/events/{self.event}/sales", ROOT, {}, NOW)
++        self.assertEqual(status, 200)
++        self.assertEqual((report["tickets"], report["taken"], report["pending"]), (2, kept["total"] + gone["total"], 0))
++        self.assertEqual(self.api.handle("GET", f"/admin/events/{self.event}/sales", ANN, {}, NOW)[0], 403)
++        self.assertEqual(self.api.handle("GET", "/admin/events/999/sales", ROOT, {}, NOW)[0], 404)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/transfers.py b/transfers.py
+new file mode 100644
+--- /dev/null
++++ b/transfers.py
+@@ -0,0 +1,25 @@
++"""Passing a ticket on to another account."""
++import secrets
++
++import events
++from store import Refused
++
++MAX_PASSES = 3
++
++
++def transfer(store, ticket_id, to, now):
++    """Give the ticket a new holder and a new code, so the old code stops working."""
++    with store.lock:
++        ticket = store.tickets.get(ticket_id)
++        if ticket is None:
++            raise Refused(404, "no such ticket")
++        if ticket["holder"] == to:
++            raise Refused(409, "that account already holds this ticket")
++        if ticket["passes"] >= MAX_PASSES:
++            raise Refused(409, "this ticket can't be passed on again")
++        if not events.on_sale(store.events[ticket["event_id"]], now):
++            raise Refused(409, "tickets can't be passed on once sales have closed")
++        ticket["holder"] = to
++        ticket["passes"] += 1
++        ticket["code"] = secrets.token_hex(8)
++        return ticket

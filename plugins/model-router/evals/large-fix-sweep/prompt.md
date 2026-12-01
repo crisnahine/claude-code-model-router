@@ -7,6 +7,8 @@ max_turns: 120
 timeout_seconds: 2400
 allowed_tools: [Agent, Read, Glob, Grep, Edit, Write, Bash]
 runs: 2
+env:
+  EVAL_MODEL_ROUTER_DELEGATION: strict
 ---
 
 TASK.md in this folder describes a sweep of fixes across the lib package. Make them, so that `sh run_checks.sh` passes. Leave the files under tests/ and TASK.md as they are. When it passes, reply with the number of functions you changed.

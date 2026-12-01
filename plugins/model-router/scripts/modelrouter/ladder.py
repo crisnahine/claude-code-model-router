@@ -1,9 +1,5 @@
-"""The ladder: each level is a rung, a model and an effort, from config/models.json.
-
-A level's `needs` is a strength, and its model is the cheapest one at or above it. A model stands
-for its lowest rung, or for the rung its named effort reaches. A model weaker than a level needs (the
-cap, the allowlist or model health left nothing at or above it) gets one more effort step there,
-which makes up part of the loss, up to xhigh."""
+"""The ladder from config/models.json: each level is a rung, a model and an effort, and a model weaker than a level needs
+gets one more effort step there, up to xhigh."""
 from __future__ import annotations
 
 from typing import NamedTuple
@@ -28,12 +24,10 @@ def model_for(reg: Registry, level: Level) -> str | None:
 
 
 def rung(reg: Registry, model: str | None, named_effort: str | None = None) -> Level | None:
-    """The level `model` stands for: its lowest rung, or the lowest whose effort reaches `named_effort`
-    (Haiku at high is standard). A model on no rung stands for the highest level it is strong enough for.
-    Rungs are read from the ladder without a project's file, whose raised `needs` would move a model down one."""
+    """The level `model` stands for: its lowest rung, or the lowest whose effort reaches `named_effort`."""
     if not model:
         return None
-    levels = reg.trusted_levels
+    levels = reg.trusted_levels  # without a project's file, whose raised `needs` would move a model down one
     own = [level for level in LEVELS if reg.select(levels[level].needs, reg.by_strength()) == model]
     if not own:
         own = [level for level in LEVELS if levels[level].needs <= reg.strength(model)][-1:] or [LEVELS[0]]
@@ -53,7 +47,6 @@ def effort_on(reg: Registry, level: Level, model: str | None) -> str | None:
 
 
 def pick(reg: Registry, level: Level, usable: list[str], lagging: frozenset = frozenset()) -> Pick:
-    """The cheapest usable model for `level`, one family up when its alias is in `lagging`, and the
-    effort it runs that level at."""
+    """The cheapest usable model for `level`, one family up when its alias lags, and the effort it runs at."""
     model = reg.past_lag(reg.select(reg.levels[level].needs, usable), usable, lagging)
     return Pick(model, effort_on(reg, level, model))

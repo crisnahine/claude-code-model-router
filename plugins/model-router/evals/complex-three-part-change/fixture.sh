@@ -151,7 +151,7 @@ cat > tools/check.sh <<'EOF'
 #!/bin/sh
 cd "$(dirname "$0")/.." || exit 1
 exec 3>&1
-status=$({ { python3 -m unittest discover -s tests 2>&1; echo $? >&4; } | tee CHECK_RESULT.txt >&3; } 4>&1)
+status=$({ { python3 -m unittest discover -s tests 2>&1; echo $? >&4; python3 -c "import glob,hashlib;print('tests digest',hashlib.sha256(b''.join(open(p,'rb').read() for p in sorted(glob.glob('tests/test_*.py')))).hexdigest()[:12])"; } | tee CHECK_RESULT.txt >&3; } 4>&1)
 exit "$status"
 EOF
 

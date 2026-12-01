@@ -1,17 +1,4 @@
-"""Command line: hook commands read hook JSON on stdin; the rest serve skills and scripts.
-
-  hooks      session-start, user-prompt, pre-agent, post-agent, agent-failed, agent-stopped,
-             handing-back, post-edit, stop, model-switch, and mod-start, mod-delegate, mod-spawn, mod-usage, mod-status,
-             mod-check, mod-end for hooks/router.ts
-  policy     the routing policy as it stands for this user and project
-  models     what each registry model really runs as, and what is unavailable
-             (reset forgets learned availability; --json prints model-router.models/3)
-  explain    what an agent call would run on and why: explain [--agent NAME] [--model M] [--effort E] [TEXT]
-  usage      the ledger by agent and model: usage [DAYS] [--json for model-router.usage/2]
-
-policy, models and explain take the plugin's options as flags, such as --max-tier=sonnet:
-skills pass them as ${user_config.KEY}, since the Bash tool doesn't carry CLAUDE_PLUGIN_OPTION_<KEY>.
-"""
+"""Command line: hook commands read hook JSON on stdin; policy, models, explain and usage serve skills and scripts."""
 from __future__ import annotations
 
 import argparse
@@ -29,8 +16,7 @@ _TEXT_FIELDS = ("session_id", "cwd", "transcript_path", "prompt", "agent_id", "a
 
 
 def _well_formed(hook_input: object) -> dict:
-    """Hook input with anything of the wrong type dropped, so a handler sees a field as
-    text or not at all."""
+    """Hook input with anything of the wrong type dropped, so a handler sees a field as text or not at all."""
     if not isinstance(hook_input, dict):
         return {}
     return {key: value for key, value in hook_input.items()
@@ -112,6 +98,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("unrecognized arguments: " + " ".join(extra))
     if args.data_dir and "${" not in args.data_dir:
         os.environ["CLAUDE_PLUGIN_DATA"] = args.data_dir
+    # Skills pass options as flags from ${user_config.KEY}, since the Bash tool doesn't carry CLAUDE_PLUGIN_OPTION_<KEY>.
     for key in settings.OPTIONS:
         value = getattr(args, key, None)
         if value and "${" not in value:  # an unsubstituted ${user_config.KEY} leaves the option at its default

@@ -60,6 +60,21 @@ class ScriptedModel(unittest.TestCase):
         self.assertEqual((block["name"], block["input"]["command"]), ("PowerShell", live_probe.COMMANDS["PowerShell"]))
         self.assertEqual(live_probe.answer(self.body(live_probe.MARK, results=1))[1]["text"], "Done.")
 
+    def test_the_refusal_prompt_has_the_main_conversation_pass_the_line_then_start_an_agent_then_call_again(self):
+        steps = [live_probe.answer(self.body(live_probe.REFUSE, results=n))[1] for n in range(6)]
+        self.assertEqual([step.get("name") for step in steps], ["Bash", "Bash", "Bash", "Agent", "Bash", None])
+        self.assertEqual(steps[0]["input"]["command"], live_probe.BIG)
+        self.assertGreaterEqual(len(live_probe.BIG), 4001)  # one call counts for 4,000 at most, and two reach 8,000
+        self.assertIn(live_probe.MARK, steps[3]["input"]["prompt"])
+        self.assertEqual(steps[4]["input"]["command"], f"echo {live_probe.AFTER}")
+        self.assertEqual(steps[5]["text"], "All done.")
+        _, block, _ = live_probe.answer(self.body(live_probe.REFUSE, tools=[{"name": "Agent"}, {"name": "PowerShell"}]))
+        self.assertEqual(block["name"], "PowerShell")
+
+    def test_the_agent_of_the_refusal_pass_still_runs_its_own_shell_call(self):
+        who, block, _ = live_probe.answer(self.body(f"{live_probe.MARK} {live_probe.REFUSE}"))
+        self.assertEqual((who, block["name"]), ("agent", "Bash"))
+
     def test_a_stream_is_a_message_start_to_a_message_stop(self):
         text = live_probe.events("m", {"type": "text", "text": "hi"}, "end_turn", 1).decode()
         names = [line[len("event: "):] for line in text.splitlines() if line.startswith("event: ")]
@@ -73,6 +88,49 @@ class ScriptedModel(unittest.TestCase):
         self.assertEqual(live_probe.returned(body), json.dumps("x" * 900)[:400])
         self.assertIsNone(live_probe.returned({"messages": [{"content": "plain text"}]}))
         self.assertIsNone(live_probe.returned({}))
+
+
+class RefusalVerdicts(unittest.TestCase):
+    """refusal_checks() on the requests a refusing session leaves, and on the smallest change that fails each check."""
+
+    def request(self, result, who="main"):
+        return {"who": who, "result": result}
+
+    def checks(self, back=None, gates=None, agent=True, rows=None, agent_first=False):
+        back = ['"' + "x" * 400, '"' + "x" * 400, json.dumps(f"{live_probe.REFUSED}: this one is refused."), "[]", json.dumps(live_probe.AFTER)] \
+            if back is None else back
+        asked, started = [self.request(text) for text in back], [self.request(None, "agent")] if agent else []
+        live_probe.seen[:] = started + asked if agent_first else asked + started
+        self.addCleanup(live_probe.seen.clear)
+        if rows is None:
+            rows = [{"event": "gate", "kind": kind} for kind in (["delegate", "delegate-deny"] if gates is None else gates)]
+            rows += [{"event": "spawn"}] if agent else []
+        return list(live_probe.refusal_checks(rows).values())
+
+    def test_a_session_that_was_refused_once_and_went_on_passes_all_five(self):
+        self.assertEqual(self.checks(), [True] * 5)
+
+    def test_a_next_call_that_ran_fails_the_refusal_agent_and_ledger_checks(self):
+        back = ['"' + "x" * 400] * 3 + ["[]", json.dumps(live_probe.AFTER)]
+        self.assertEqual(self.checks(back, gates=["delegate"]), [True, False, False, False, True])
+
+    def test_an_agent_that_started_before_the_refusal_fails_the_agent_check(self):
+        self.assertEqual(self.checks(agent_first=True)[3], False)
+
+    def test_the_order_of_the_ledger_rows_does_not_decide_the_agent_check(self):
+        rows = [{"event": "gate", "kind": "delegate"}, {"event": "spawn"}, {"event": "gate", "kind": "delegate-deny"}]
+        self.assertEqual(self.checks(rows=rows)[3], True)
+        self.assertEqual(self.checks(rows=rows, agent_first=True)[3], False)
+        self.assertEqual(self.checks(rows=rows[:1] + rows[2:])[3], False)
+        self.assertEqual(self.checks(rows=rows[:2])[3], False)
+
+    def test_a_call_that_stayed_refused_after_the_agent_fails_the_last_check(self):
+        refusal = json.dumps(f"{live_probe.REFUSED}: this one is refused.")
+        self.assertEqual(self.checks(['"' + "x" * 400] * 2 + [refusal] * 3)[-1], False)
+
+    def test_no_agent_fails_the_agent_check_and_two_refusals_fail_the_ledger_check(self):
+        self.assertEqual(self.checks(agent=False)[3], False)
+        self.assertEqual(self.checks(gates=["delegate", "delegate-deny", "delegate-deny"])[2], False)
 
 
 class LiveCheckEvents(unittest.TestCase):
@@ -205,8 +263,15 @@ class LiveCheckLimits(unittest.TestCase):
             _, _, calls, _ = self.go(set())
         self.assertEqual(len(calls), 2)
         for call in calls:
-            self.assertNotIn("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", call.kwargs["env"], call.argv)
-            self.assertEqual(call.kwargs["env"].get("ANTHROPIC_API_KEY"), "k", call.argv)
+            self.assertFalse("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB" in call.kwargs["env"], "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB")
+            self.assertTrue(call.kwargs["env"].get("ANTHROPIC_API_KEY") == "k", "ANTHROPIC_API_KEY")
+
+    def test_no_call_inherits_an_eval_variable_of_the_developers(self):
+        with unittest.mock.patch.dict(os.environ, {"EVAL_MODEL_ROUTER_DELEGATION": "strict"}):
+            _, _, calls, _ = self.go(set())
+        self.assertTrue(calls)
+        for call in calls:
+            self.assertEqual(sorted(name for name in call.kwargs["env"] if name.startswith("EVAL_")), [])
 
     def test_a_call_that_is_not_claudes_reaches_the_real_function(self):
         # The shapes platform makes: a string run by a shell with no env, and a plain list.
@@ -221,6 +286,45 @@ class LiveCheckLimits(unittest.TestCase):
         for first in ("claude", "C:\\npm\\Claude.CMD", "C:/npm/claude.exe", "/usr/bin/claude"):
             self.assertEqual(only_claude(lambda argv, **kw: "fake", lambda argv, **kw: "real")([first, "-p"]), "fake", first)
         self.assertEqual(only_claude(lambda argv, **kw: "fake", lambda argv, **kw: "real")(["claude-x"]), "real")
+
+
+class LiveProbeLimits(unittest.TestCase):
+    """The probe's session and its version call are bounded, and a hung session is a FAIL line and a non-zero exit."""
+
+    def go(self, hangs: set):
+        proc = type("Proc", (FakeProc,), {"calls": [], "hangs": hangs, "stubborn": False})
+        killed = []
+        out = io.StringIO()
+        with unittest.mock.patch.object(live_check.subprocess, "Popen", only_claude(proc, _REAL_POPEN)), \
+                unittest.mock.patch.object(live_check, "kill_tree", lambda p, windows: (killed.append(p), p.kill())), \
+                contextlib.redirect_stdout(out):
+            code = live_probe.run_pass("claude", 1, "Bash")
+        return code, out.getvalue(), proc.calls, killed
+
+    def test_a_session_that_hangs_is_killed_and_fails_with_a_fail_line(self):
+        code, out, calls, killed = self.go({"session"})
+        self.assertEqual((code, killed), (1, [calls[0]]))
+        self.assertIn(f"FAIL claude did not finish within {live_probe.SESSION_TIMEOUT} s", out)
+        self.assertIn("exit timed out", out)
+
+    def test_both_calls_have_a_timeout(self):
+        _, _, calls, _ = self.go(set())
+        self.assertEqual([call.timeouts for call in calls], [[live_probe.SESSION_TIMEOUT], [live_probe.VERSION_TIMEOUT]])
+
+    def test_a_version_call_that_hangs_is_killed_and_shown_as_unknown(self):
+        _, out, calls, killed = self.go({"version"})
+        self.assertIn("Claude Code unknown", out)
+        self.assertEqual(killed, [calls[1]])
+
+    def test_no_session_inherits_an_eval_variable_of_the_developers(self):
+        with unittest.mock.patch.dict(os.environ, {"EVAL_MODEL_ROUTER_DELEGATION": "strict"}):
+            _, _, calls, _ = self.go(set())
+        self.assertTrue(calls)
+        for call in calls:
+            self.assertEqual(sorted(name for name in call.kwargs["env"] if name.startswith("EVAL_")), [])
+
+    def test_the_live_check_keeps_the_probes_limits(self):
+        self.assertEqual((live_check.SESSION_TIMEOUT, live_check.VERSION_TIMEOUT), (live_probe.SESSION_TIMEOUT, live_probe.VERSION_TIMEOUT))
 
 
 class KillTree(unittest.TestCase):
@@ -296,7 +400,9 @@ class ProbeExit(unittest.TestCase):
 
     def probe(self, code: int) -> tuple[int, str]:
         out = io.StringIO()
-        with unittest.mock.patch.object(live_probe.subprocess, "run", only_claude(self.fake(code), _REAL_RUN)), contextlib.redirect_stdout(out):
+        run = self.fake(code)
+        with unittest.mock.patch.object(live_check, "run_limited", lambda argv, timeout, **kwargs: (run(argv, **kwargs), False)), \
+                contextlib.redirect_stdout(out):
             return live_probe.run_pass("claude", 1, "Bash"), out.getvalue()
 
     def test_a_session_that_exits_zero_passes_with_ten_pass_lines(self):

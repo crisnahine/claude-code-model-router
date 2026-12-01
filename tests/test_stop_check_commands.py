@@ -337,11 +337,11 @@ class Notes(Sandbox):
                       text)
         self.assertNotIn("fills in", text)
         self.assertNotIn(" at medium", text)
-        self.assertIn("- sonnet: a judgment call with an open approach or no check to run", text)
+        self.assertIn("- opus: a judgment call with an open approach or no check to run", text)
         self.assertIn("runs on a stronger model than the run it redoes.", text)
         self.assertIsNone(self.decide("general-purpose", "list src", model="opus")["effort"])
         self.assertEqual(note(subagent_effort="low").count("fills in"), 0)
-        self.assertIn("- sonnet at high: ", note(subagent_effort="low"))  # a call's own effort still wins over it
+        self.assertIn("- opus at high: ", note(subagent_effort="low"))  # a call's own effort still wins over it
         forced = note(force=True, subagent_model="opus", effort_level="low")
         self.assertIn("so an `effort` on a call has no effect.", forced)
         self.assertNotIn("Redo:", forced)
@@ -371,6 +371,7 @@ class Notes(Sandbox):
         body = note(delegation="off")
         on, strict = note(delegation="on"), note()
         self.assertEqual(strict, note(delegation="strict"))
+        self.assertEqual(self.context(hooks.session_start({"session_id": "s1"})), strict)
         self.assertEqual(on, DELEGATION + "\n" + body)
         self.assertEqual(strict, DELEGATION + REFUSAL + "\n" + body)
         self.assertTrue(body.startswith("Model Router keeps the `model` and `effort`"))
@@ -385,6 +386,8 @@ class Notes(Sandbox):
         self.assertNotIn("coordinates", note(delegation="strict", **forced))
 
     def test_both_places_the_note_goes_carry_the_paragraph_and_the_workflow_rules_do_not(self):
+        self.assertIn("coordinates", self.context(hooks.session_start({"session_id": "s1"})))  # nothing set: strict
+        self.assertIn("delegate", hooks.HANDLERS["mod-start"]({"session_id": "s1"}))
         for delegation, has in (("on", True), ("strict", True), ("off", False)):
             with self.subTest(delegation=delegation):
                 self.options(delegation=delegation)
@@ -417,8 +420,8 @@ class Notes(Sandbox):
         text = note(delegation="off")
         self.assertIn("- haiku at medium: finding, reading and listing\n", text)
         self.assertIn("- haiku at high: writing and fixing code, figures and documents to a brief that settles the approach\n", text)
-        self.assertIn("- sonnet at high: a judgment call with an open approach or no check to run (a design, a review, a rewrite)\n", text)
-        self.assertIn("- sonnet at high: a judgment call with an open approach or no check to run (", hooks._workflow_rules(settings.Settings(), cfg.shipped()))
+        self.assertIn("- opus at high: a judgment call with an open approach or no check to run (a design, a review, a rewrite)\n", text)
+        self.assertIn("- opus at high: a judgment call with an open approach or no check to run (", hooks._workflow_rules(settings.Settings(), cfg.shipped()))
 
     def test_the_workflow_pin_notice_leaves_out_a_stage_whose_script_names_a_model(self):
         self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="haiku")
@@ -477,11 +480,11 @@ class PassedThroughRedo(Sandbox):
         finished("Parser change")
         task = calls.task({"description": "Parser change"})
         first = hooks.pre_agent(call("Redo: parser change"))["hookSpecificOutput"]["updatedInput"]
-        self.assertEqual((first["model"], first["effort"]), ("sonnet", "high"))
+        self.assertEqual((first["model"], first["effort"]), ("sonnet", "medium"))
         self.next_message()
         self.assertIsNone(hooks.pre_agent(call("Redo: parser change")))  # the rewrite was refused: passed through
         row = self.ledger()[-1]
-        self.assertEqual((row["action"], row["level"], row["effort"]), ("keep", "complex", None))
+        self.assertEqual((row["action"], row["level"], row["effort"]), ("keep", "standard", None))
         finished("Redo: parser change")
         ran = calls.last_run("s1", task)
         self.assertEqual((ran["model"], ran["effort"]), ("sonnet", "medium"))
