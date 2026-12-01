@@ -94,7 +94,7 @@ jobs:
       fail-fast: false
       matrix:
         # The plugin's floor, the version it was last tested on, and the newest release.
-        claude-code: ["2.1.329", "2.1.332", "latest"]
+        claude-code: ["2.1.329", "2.1.333", "latest"]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -131,7 +131,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code@${{ github.event_name == 'schedule' && 'latest' || '2.1.332' }}
+        run: npm install -g @anthropic-ai/claude-code@${{ github.event_name == 'schedule' && 'latest' || '2.1.333' }}
       - name: Live probe
         run: python tools/live_probe.py
       - name: Live check, scripted
@@ -157,7 +157,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code@2.1.332
+        run: npm install -g @anthropic-ai/claude-code@2.1.333
       - name: Live check, PowerShell
         timeout-minutes: 6
         env:

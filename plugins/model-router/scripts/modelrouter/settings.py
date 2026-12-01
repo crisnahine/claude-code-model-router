@@ -74,7 +74,7 @@ def switch(session_id: str | None, mode: str) -> None:
 
 
 def forget(session_id: str | None) -> None:
-    """The session ended: its switch and its check go with it."""
+    """A /clear ended the session: its switch and its check go with it. Any other end leaves them to age out."""
     store.drop_entry(SWITCHES, session_id)
 
 

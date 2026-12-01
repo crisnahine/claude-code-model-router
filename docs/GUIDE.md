@@ -74,7 +74,7 @@ It refreshes when the session starts, after each spawn, after each main-loop tur
 
 ### Switch routing for this session
 
-`/model-router off` leaves every call as it is from the next spawn, on the mod and the fallback alike, and `/model-router on` turns routing back on, over a saved `off` too. The reply says whether it lasts, as "Routing is off for this session. To keep it off, set Routing mode in /config." The switch ends with the session, `/clear` included, and never writes `routing_mode`. What Claude got at session start stays: after `off` the session note's table stays in its context and in the Agent tool's description, and after `on` over a saved `off` it has none.
+`/model-router off` leaves every call as it is from the next spawn, on the mod and the fallback alike, and `/model-router on` turns routing back on, over a saved `off` too. The reply says whether it lasts, as "Routing is off for this session. To keep it off, set Routing mode in /config." The switch belongs to the session id: `/clear` drops it, and a restart that keeps the id keeps it for up to a day. It never writes `routing_mode`. What Claude got at session start stays: after `off` the session note's table stays in its context and in the Agent tool's description, and after `on` over a saved `off` it has none.
 
 ### The session check
 

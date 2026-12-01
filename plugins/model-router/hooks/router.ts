@@ -648,8 +648,11 @@ export const register: Register = (on, options) => {
     if (live.interactive) {
       live.routingOn = undefined
       live.setup = undefined
-      await ask($, opts, 'mod-end', { session_id: e.sessionId })
-      if (e.reason === 'clear') refresh($, opts, live)
+      // Any other end can be followed by the same session, so its entry stays and ages out.
+      if (e.reason === 'clear') {
+        await ask($, opts, 'mod-end', { session_id: e.sessionId })
+        refresh($, opts, live)
+      }
     }
     return done
   }).catch(($, e, next) => next(e))

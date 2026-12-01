@@ -1053,6 +1053,33 @@ test('a clear after /model-router off redraws the status line for the session it
   assert.deepEqual(commands(mod).slice(-2), ['mod-end', 'mod-status'])
 })
 
+test('an end that is not a clear, a reason the plugin does not know included, sends no mod-end and keeps a /model-router off switch for the same session', async () => {
+  const off = { stdout: JSON.stringify({ ok: true, line: 'off (this session)', text: 'off', routing: false, reply: 'off' }) }
+  for (const reason of ['unload', 'restart', 'other', 'prompt_input_exit', 'resume', 'logout']) {
+    const mod = load({ 'mod-status': [STATUS, off, off], 'mod-check': { stdout: '' } })
+    await mod.sessionStart(START)
+    await idle()
+    await mod.command('off')
+    const end = { reason, sessionId: 's1', resume: {} }
+    assert.equal(await mod.end(end), end)
+    await idle()
+    assert.equal(commands(mod).includes('mod-end'), false, reason)
+    await mod.sessionStart(START) // the same session id comes back
+    await idle()
+    assert.equal(commands(mod).includes('mod-end'), false, reason)
+    assert.equal(mod.ui.lines.at(-1), 'off (this session)', reason)
+  }
+})
+
+test('a clear sends mod-end with the ending session id', async () => {
+  const mod = load({ 'mod-status': STATUS, 'mod-check': { stdout: '' } })
+  await mod.sessionStart(START)
+  await idle()
+  await mod.end({ reason: 'clear', sessionId: 's1', resume: {} })
+  await idle()
+  assert.deepEqual(mod.calls.filter(c => c.command === 'mod-end').map(c => c.stdin), [{ session_id: 's1' }])
+})
+
 test('/model-router on over a saved off starts the delegation the session would have had, and one over a session already routing asks nothing more', async () => {
   const on = { stdout: JSON.stringify({ ok: true, line: 'auto', text: 'auto', routing: true, reply: 'on' }) }
   const savedOff = { stdout: JSON.stringify({ ok: true, line: 'off (setting)', text: 'off', routing: false }) }
@@ -1419,7 +1446,7 @@ test('each payload the mod sends matches its fixture', async () => {
   await mod.step(stepEvent({ effort: payloads['mod-status'].setup.effort }))
   await mod.complete(completeEvent({ turnId: 't3', usage: TURN }))
   await idle()
-  await mod.end({ reason: 'prompt_input_exit', sessionId: payloads['mod-end'].session_id, resume: {} })
+  await mod.end({ reason: 'clear', sessionId: payloads['mod-end'].session_id, resume: {} })
   assert.deepEqual(Object.fromEntries(mod.calls.map(c => [c.command, c.stdin])), payloads)
 })
 
