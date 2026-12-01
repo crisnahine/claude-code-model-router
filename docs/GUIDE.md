@@ -139,6 +139,8 @@ Each model stands for its lowest level; Haiku named at `high` or above stands fo
 
 `complex` and `hardest` share a rung, Opus at `high`. `hardest` is reached by a rule that sets the level, by Opus named above `high`, or by a redo the cap holds on Opus. `complex` runs on Opus because, in a round of 24 runs on a review task with 10 seeded defects, the complex level on Sonnet at `high` solved 0 of 6 and on Opus at `high` 4 of 6 (one-sided Fisher p 0.030). Opus costs more per run: $0.65 against $0.28 at the mean.
 
+A document whose brief settles its shape goes to Haiku at `high` even when it gives advice, an open question with no check to run goes to Opus at `high`, and a model named on the call or a rule overrides either pick.
+
 Under `max_tier: sonnet`, a judgment call that names a model and an effort is held to Sonnet at the named effort, and one that names no effort runs on Sonnet at `xhigh`.
 
 To run a level on a stronger model, raise its `needs` to that model's strength (Haiku 1, Sonnet 2, Opus 3, Fable 4) in your `~/.claude/model-router.json`. This puts `standard`, and with it the session note's row for writing and fixing to a brief that settles the approach, on Sonnet:
