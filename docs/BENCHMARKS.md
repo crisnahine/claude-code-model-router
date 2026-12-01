@@ -233,9 +233,9 @@ Left out of the table: 30 run(s) ($6.83) on an earlier revision of `bugfix-state
 
 ## Decision rounds
 
-Three small rounds ran on 2026-12-01, each to settle one default, each with a rule written before it ran. All three changed a shipped default. They ran at commit `fc7e46e3` on Claude Code 2.1.333: 104 of 104 planned runs, none stopped by a budget or a time limit. A login token paid for them (`auth` is `none`), and cost is Claude Code's list-price estimate.
+Four small rounds ran on 2026-12-01. The first three each settled one default, with a rule written before it ran, and all three changed a shipped default. They ran at commit `fc7e46e3` on Claude Code 2.1.333: 104 of 104 planned runs, none stopped by a budget or a time limit. The fourth, `default-check`, is no decision round: it checks the default the first one set, with 20 runs at commit `f21fba74` on the same Claude Code version. A login token paid for all four (`auth` is `none`), and cost is Claude Code's list-price estimate.
 
-`bench/round.py` reads each round and compares every arm with one control, with a verdict on pass rate (exact one-sided Fisher test at 5%) and one on cost (cost per solved task, and a one-sided Mann-Whitney test at 5% on per-run cost). The rule of each round names its control. Each arm has 6 to 10 runs, so a round shows only a large gap, and none of these lines is a judged verdict. This page claims no saving for the router from them. The raw rows of these rounds are in `bench/results/rounds/` (`r4.jsonl`, `r2.jsonl` and `r3.jsonl`), with their transcript paths removed, and the tables below are `round.py`'s output as it printed.
+`bench/round.py` reads each round and compares every arm with one control, with a verdict on pass rate (exact one-sided Fisher test at 5%) and one on cost (cost per solved task, and a one-sided Mann-Whitney test at 5% on per-run cost). The rule of each decision round names its control. Each arm has 6 to 10 runs, so a round shows only a large gap, and none of these lines is a judged verdict. This page claims no saving for the router from them. The raw rows of these rounds are in `bench/results/rounds/` (`r4.jsonl`, `r2.jsonl`, `r3.jsonl` and `v1.jsonl`), with their transcript paths removed, and the tables below are `round.py`'s output as it printed.
 
 The rows name each arm as the commit that ran them did. Where today's name differs, the round says so. Each round ends with the commands to run it again under today's names, and the command that reads its published rows under the names they carry. Those arms load the plugin as it is now, so `delegation` is `off` in them, as it ships, where the rounds ran it at `strict`.
 
@@ -419,3 +419,44 @@ python3 bench/round.py bench/results/rounds/r3.jsonl --control s-sonnet-xhigh
 ```
 
 The `s-*` arms load the plugin as it ships. The round ran a plugin with the `complex` level and the reviewer on Sonnet and `delegation` at `strict`. Today those arms put the review on Opus, so they no longer measure the session's effort over a Sonnet reviewer. To repeat the round as it ran, check out `fc7e46e3` and run the same commands there.
+
+### `default-check`: 20 runs on 2026-12-01, $3.44, session on `claude-opus-5-5`
+
+With `delegation` off, the plugin started no agent and cost 13.0% more per run at the median than a stock session on the same quick tasks. Both arms solved 10 of 10.
+
+The question: what does the plugin as it ships cost on small jobs? This is no decision round and has no rule. It checks the default the `quick-tasks` round set, at commit `f21fba74`. The same five quick tasks (`bugfix-median`, `bugfix-pagination`, `impl-merge-customers`, `research-latency`, `fanout-three-lookups`), 2 runs each, so 10 runs an arm, on an Opus session. Both arms got the brief as it is.
+
+- `plugin-plain`: the plugin as it ships, with `delegation` off.
+- `defaults-plain`: stock Claude Code, told nothing about delegating. This is the control.
+
+```
+arm                          runs solved stopped      cost per solved median wall
+defaults-plain                 10     10       0   $1.5713    $0.1571         16s
+plugin-plain                   10     10       0   $1.8726    $0.1873         19s
+
+plugin-plain against defaults-plain
+  pass rate: no difference shown - solved 10 of 10 against 10 of 10, one-sided Fisher p 1.000 for higher, 1.000 for lower; by task, higher 0, lower 0, same 5
+  cost: higher shown - per solved task +19.2%, per run +13.0% (median), one-sided Mann-Whitney on per-run cost p 1.000 for lower, 0.000 for higher
+
+per task, solved of runs and cost per solved task
+  bugfix-median: defaults-plain 2/2 $0.0967, plugin-plain 2/2 $0.1141
+  bugfix-pagination: defaults-plain 2/2 $0.0981, plugin-plain 2/2 $0.1043
+  fanout-three-lookups: defaults-plain 2/2 $0.1696, plugin-plain 2/2 $0.2625
+  impl-merge-customers: defaults-plain 2/2 $0.2843, plugin-plain 2/2 $0.2944
+  research-latency: defaults-plain 2/2 $0.1370, plugin-plain 2/2 $0.1611
+```
+
+The outcome: both arms solved 10 of 10, and no run in either arm started an agent. The plugin arm cost 13.0% more per run at the median and 19.2% more per solved task, shown higher (p 0.000). The rows point to two sources of the extra cost. On the two bug fixes both arms took the same number of turns, and the plugin still cost 6% to 18% more per solved task, which fits the session note and the plugin's hooks. Three plugin runs, both `fanout-three-lookups` runs and one `research-latency` run, took 2 more turns than stock. 8 of the 10 plugin runs logged one gate event; the rows keep the count, not the kind.
+
+What it cannot show: more than a large gap, with 10 runs an arm; a harder or longer task; or a Sonnet or Fable session.
+
+To run it again:
+
+```bash
+python3 bench/run.py --extra-configs bench/rounds.json --configs plugin-plain defaults-plain \
+    --tasks bugfix-median bugfix-pagination impl-merge-customers research-latency fanout-three-lookups \
+    --runs 2 --seed 5 --batch v1 --model claude-opus-5-5 --budget 1.5 --timeout 900 --max-total 12 \
+    --out ~/.config/model-router-bench/results/rounds/v1.jsonl
+python3 bench/round.py ~/.config/model-router-bench/results/rounds/v1.jsonl --control defaults-plain
+python3 bench/round.py bench/results/rounds/v1.jsonl --control defaults-plain
+```
