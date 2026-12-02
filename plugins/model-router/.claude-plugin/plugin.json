@@ -74,7 +74,7 @@
     "delegation": {
       "type": "string",
       "title": "Delegation",
-      "description": "strict (default): the session note tells Claude that this session coordinates and agents do the work, and once the main conversation's own tool calls have moved 8,000 characters (what they sent and what came back, one call counting for 4,000 at most) with no agent started, the next such call doesn't run until an agent starts, an Agent call fails or 5 rounds of refusals pass. on: the same note, with a reminder at that total and no refusal. off: no delegation text, reminder or refusal. Only while routing_mode is auto. The reminder and the refusal need the plugin's mod, and nothing here applies under CLAUDE_CODE_SUBAGENT_MODEL_FORCE.",
+      "description": "strict (default): the session note tells Claude that this session coordinates and agents do the work, and once the main conversation's own tool calls in one turn have moved 8,000 characters (what they sent and what came back, one call counting for 4,000 at most) with no agent started, the next such call doesn't run until an agent starts, an Agent call fails or 5 rounds of refusals pass. The total starts over at each turn, and a background agent's report that arrives between turns starts one. on: the same note, with a reminder at that total and no refusal. off: no delegation text, reminder or refusal. Only while routing_mode is auto. The reminder and the refusal need the plugin's mod, and nothing here applies under CLAUDE_CODE_SUBAGENT_MODEL_FORCE.",
       "default": "strict",
       "options": [
         "strict",
