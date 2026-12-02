@@ -9,6 +9,7 @@
 - Reviewed against Claude Code 2.1.334 and the 22 docs pages whose text changed with it, which `compat/baseline.json` records. Nothing the plugin uses was removed or deprecated, and its mod doesn't listen for `classic.SessionStart`, the event 2.1.334 can now deliver to a mod twice.
 - The Stop check counts a reviewer that read files after a message from the main conversation that came no earlier than 5 seconds before the edit: its brief, or a message sent on to it as a resume or while it runs, so a reviewer resumed after the edit counts. A task notification, a Stop hook's feedback or a tool result is no such message.
 - The `delegation` option's text says the 8,000-character total is per turn: it starts over at each turn, and a background agent's report that arrives between turns starts one.
+- The `implementer`, `scout` and `verifier` agents no longer set `autoCompactWindow`. A window of 100,000 starts compaction at about 67,000 tokens, and in a session with a large fixed prompt the implementer compacted every few requests and could stop with "Autocompact is thrashing" (read from the Claude Code 2.1.334 binary and observed in sessions on it).
 
 ## 0.2.4 - 2026-12-01
 

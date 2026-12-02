@@ -277,11 +277,9 @@ class Shipped(unittest.TestCase):
             # A description is when Claude delegates (sub-agents docs), so none asks to run on every change.
             self.assertNotRegex(fields["description"], r"(?i)\b(?:every|any) (?:diff|code change|change)\b", path.name)
 
-    def test_the_haiku_agents_compact_at_the_documented_minimum_and_no_other_agent_sets_a_window(self):
-        # Haiku 5.5 costs 5 times more per token once a prompt passes 100,000 tokens (pricing page).
-        for path in (PLUGIN / "agents").glob("*.md"):
-            fields = frontmatter(path)
-            self.assertEqual(fields.get("autoCompactWindow"), "100000" if fields.get("model") == "haiku" else None, path.name)
+    def test_no_role_agent_sets_a_compact_window(self):
+        # Claude Code 2.1.334 binary, observed too: a 100,000 window compacts near 67,000 tokens and a large prompt can thrash.
+        self.assertEqual([path.name for path in (PLUGIN / "agents").glob("*.md") if "autoCompactWindow" in frontmatter(path)], [])
 
     @staticmethod
     def plain_scalar_problems(block: str) -> list[str]:
