@@ -7,6 +7,7 @@
 ## Unreleased
 
 - Reviewed against Claude Code 2.1.334 and the 22 docs pages whose text changed with it, which `compat/baseline.json` records. Nothing the plugin uses was removed or deprecated, and its mod doesn't listen for `classic.SessionStart`, the event 2.1.334 can now deliver to a mod twice.
+- The Stop check counts a reviewer that read files after a message from the main conversation that came no earlier than 5 seconds before the edit: its brief, or a message sent on to it as a resume or while it runs, so a reviewer resumed after the edit counts. A task notification, a Stop hook's feedback or a tool result is no such message.
 
 ## 0.2.4 - 2026-12-01
 

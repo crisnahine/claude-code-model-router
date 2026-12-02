@@ -4630,6 +4630,62 @@ class SubagentChecks(Sandbox):
         self.reviewer_stops("model-router:reviewer", "Read", started="2000-01-01T00:00:00Z")
         self.assertIn("model-router:reviewer", json.dumps(hooks.stop(stopped)))
 
+    def reviewer_rows_stop(self, *rows: tuple) -> None:
+        """A reviewer briefed before the edit, then these (time, row) rows."""
+        path = Path(self.tmp.name) / "agent-r1.jsonl"
+        brief = {"type": "user", "message": {"role": "user", "content": "Review pages.py against the spec."}}
+        path.write_text("".join(json.dumps({"isSidechain": True, "agentId": "r1", "timestamp": at, **row}) + "\n"
+                                for at, row in (("2000-01-01T00:00:00Z", brief), *rows)), encoding="utf-8")
+        hooks.agent_stopped({"session_id": "s1", "agent_id": "r1", "agent_type": "model-router:reviewer",
+                             "agent_transcript_path": str(path), "last_assistant_message": "APPROVE"})
+
+    READ = {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "toolu_read", "name": "Read", "input": {"file_path": "pages.py"}}]}}
+    SENT = {"type": "user", "isMeta": True, "origin": {"kind": "coordinator"}, "message": {"role": "user", "content": (
+        "The coordinator sent a message while you were working:\nAlso check the start index.")}}
+    QUEUED = {"type": "attachment", "attachment": {"type": "queued_command", "isMeta": True,
+                                                   "origin": {"kind": "coordinator"}, "prompt": "Also check the start index."}}
+    NOT_SENT = {
+        "notification": {"type": "user", "isMeta": True, "origin": {"kind": "task-notification"}, "message": {
+            "role": "user", "content": "[SYSTEM NOTIFICATION - NOT USER INPUT]\nA background command finished."}},
+        "stop hook": {"type": "user", "isMeta": True, "message": {"role": "user", "content": "Stop hook feedback:\nRun the tests."}},
+        "tool result": {"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_bg", "content": "started", "is_error": False}]}}}
+
+    def test_a_reviewer_sent_a_message_after_the_edit_that_read_since_is_the_check(self):
+        for sent in (self.SENT, self.QUEUED):
+            with self.subTest(sent=sent["type"]):
+                store.drop_entry("edits", "s1")
+                stopped = self.subagent_fixes_and_stops("cat pages.py")
+                self.reviewer_rows_stop(("2099-01-01T00:01:00Z", sent), ("2099-01-01T00:01:05Z", self.READ))
+                self.assertIsNone(hooks.stop(stopped))
+
+    def test_a_reviewer_told_nothing_since_the_edit_is_no_check_whatever_it_read(self):
+        for name, row in self.NOT_SENT.items():
+            with self.subTest(row=name):
+                store.drop_entry("edits", "s1")
+                stopped = self.subagent_fixes_and_stops("cat pages.py")
+                self.reviewer_rows_stop(("2099-01-01T00:01:00Z", row), ("2099-01-01T00:01:05Z", self.READ))
+                self.assertIn("model-router:reviewer", json.dumps(hooks.stop(stopped)))
+
+    def test_a_read_before_the_main_conversations_message_is_no_check(self):
+        # Reads and messages share the transcript's clock, so a read seconds before the message is still before it.
+        for read in ("2099-01-01T00:01:00Z", "2099-01-01T00:01:57Z"):
+            with self.subTest(read=read):
+                store.drop_entry("edits", "s1")
+                stopped = self.subagent_fixes_and_stops("cat pages.py")
+                self.reviewer_rows_stop((read, self.READ), ("2099-01-01T00:02:00Z", self.SENT))
+                self.assertIn("model-router:reviewer", json.dumps(hooks.stop(stopped)))
+
+    def test_only_a_message_at_most_5_seconds_before_the_edit_briefs_the_reviewer(self):
+        self.clock = datetime.datetime(2099, 1, 1, 0, 1, tzinfo=datetime.timezone.utc).timestamp()
+        for sent, counts in (("2099-01-01T00:00:50Z", False), ("2099-01-01T00:00:57Z", True)):
+            with self.subTest(sent=sent):
+                store.drop_entry("edits", "s1")
+                stopped = self.subagent_fixes_and_stops("cat pages.py")
+                self.reviewer_rows_stop((sent, self.SENT), ("2099-01-01T00:01:30Z", self.READ))
+                self.assertEqual(hooks.stop(stopped) is None, counts)
+
     def shell_agent_stops(self, *commands: str, tool: str = "Bash") -> dict:
         """An agent that ran these commands a minute apart, with no Edit or Write, then stopped."""
         path = Path(self.tmp.name) / "agent-a2.jsonl"
