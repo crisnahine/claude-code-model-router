@@ -4,6 +4,10 @@
 
 # Changelog
 
+## Unreleased
+
+- Reviewed against Claude Code 2.1.334 and the 22 docs pages whose text changed with it, which `compat/baseline.json` records. Nothing the plugin uses was removed or deprecated, and its mod doesn't listen for `classic.SessionStart`, the event 2.1.334 can now deliver to a mod twice.
+
 ## 0.2.4 - 2026-12-01
 
 This release runs the `complex` level on Opus, makes the Stop check read a shell command in bounded time and a little faster, and grades the benchmark's report task against its own solution's speed.
