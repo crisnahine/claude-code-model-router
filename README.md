@@ -3,7 +3,7 @@
 A plugin for Claude Code that makes the main session hand work to agents and keeps each agent's model and effort within the limits you set.
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.2.4"></a>
+  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.2.5"></a>
   <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="28" alt="Claude Code 2.1.329 or later"></a>
   <a href="#requirements"><img src="docs/assets/badge-python.svg" height="28" alt="Python 3.9 or later"></a>
   <a href="CONTRIBUTING.md"><img src="docs/assets/badge-dependencies.svg" height="28" alt="dependencies: none, standard library only"></a>
@@ -39,7 +39,7 @@ Claude marks a redo by starting the call's `description` with "Redo:". It climbs
 
 ## The check before a turn ends
 
-When Claude or a subagent changed a project file with Edit, Write or NotebookEdit and no test runner, linter or type checker ran since, the `Stop` hook asks Claude once to run the work's own check. A project file an agent's shell changed counts as an edit too, and so does one Claude itself wrote through a shell heredoc or, in PowerShell, a here-string. When an agent made the change, the ask says its report is the only word on the work, and for work with no check to run (a document, an analysis, code no test covers) it asks for a review by `model-router:reviewer`. An agent whose name says it reviews, such as `model-router:reviewer`, counts as the check when it started after the edit and read files. It never asks while background work runs.
+When Claude or a subagent changed a project file with Edit, Write or NotebookEdit and no test runner, linter or type checker ran since, the `Stop` hook asks Claude once to run the work's own check. A project file an agent's shell changed counts as an edit too, and so does one Claude itself wrote through a shell heredoc or, in PowerShell, a here-string. When an agent made the change, the ask says its report is the only word on the work, and for work with no check to run (a document, an analysis, code no test covers) it asks for a review by `model-router:reviewer`. An agent whose name says it reviews, such as `model-router:reviewer`, counts as the check when it read files after a message from the main conversation that came after the edit: its brief, or a message sent on to it later. It never asks while background work runs.
 
 When an agent's shell command changed a project file, the plugin tells the main session which files, beside the agent's report when it comes back. A helper that rewrites a page as a side effect then shows to the main session even when the report leaves it out, and the agent isn't sent back to write its report again. When an agent's work comes back and no check has run on it, the plugin says so beside the result, so the check or the review starts before Claude writes its closing reply.
 
@@ -56,7 +56,7 @@ In `/config`:
 - `routing_mode`: `auto` (default), or `off` to leave every call as it is, with no session note, no check before a turn ends and no session check.
 - `max_tier`: `none` (default), `haiku`, `sonnet`, `opus` or `fable`, the strongest model a subagent may run on.
 - `min_tier`: `none` (default), `sonnet`, `opus` or `fable`, the weakest model a subagent may run on. A weaker one is raised to it, at the same level and effort. A `max_tier` weaker than `min_tier` wins.
-- `verify_gate`: `true` (default) or `false`, the check before a turn ends.
+- `verify_gate`: `true` (default) or `false`, the check before a turn ends and the start note on real checks for `general-purpose` agents.
 - `session_check`: `ask` (default) or `off`, the question at session start.
 - `delegation`: `strict` (default), `on` or `off`, how hard the plugin pushes the main session to hand work to agents ([delegation](docs/GUIDE.md#delegation)).
 

@@ -20,9 +20,9 @@ The project's own words, and the code behind each.
 
 **Decision**: what `router.decide` returns for a call, keep or rewrite, with model, effort, level, source and reason. The repeat guard can turn a rewrite into a deny.
 
-**Delegation**: the `delegation` option, `strict` (the default), `on` or `off`: whether the session-start note tells Claude that this session coordinates and agents do the work, and whether the mod reminds Claude or, under strict, refuses its work calls once the main conversation has moved a lot of text with no agent started (`settings.Settings.delegation`, `hooks._DELEGATE`). Only while routing is `auto`, and not in a session that runs as an agent (`--agent`, or a teammate in a pane of its own).
+**Delegation**: the `delegation` option, `strict` (the default), `on` or `off`: whether the session-start note tells Claude that this session coordinates and agents do the work, and whether the mod reminds Claude or, under strict, refuses its work calls once the main conversation has moved a lot of text since an agent last started or the turn began (`settings.Settings.delegation`, `hooks._DELEGATE`). Only while routing is `auto`, and not in a session that runs as an agent (`--agent`, or a teammate in a pane of its own).
 
-**Delegation reminder**: the line the mod adds to a work call's result when the main conversation's own calls have moved 8,000 characters since an agent last started, one call counting for 4,000 at most, and again at each further 8,000 (`hooks._delegate`, `hooks/router.ts`). Each one writes a `gate` ledger row of kind `delegate`.
+**Delegation reminder**: the line the mod adds to a work call's result when the main conversation's own calls have moved 8,000 characters since an agent last started or the turn began, one call counting for 4,000 at most, and again at each further 8,000 (`hooks._delegate`, `hooks/router.ts`). Each one writes a `gate` ledger row of kind `delegate`. A background agent's report that arrives between turns starts a turn.
 
 **Done record**: a task's latest finished run, in `done.json`, which a redo climbs from (`calls.last_run`).
 
@@ -102,13 +102,15 @@ The project's own words, and the code behind each.
 
 **Spawn**: a call starting its agent: `agent.spawn` on the mod path, `PreToolUse` on `Agent` on the fallback.
 
+**Start note**: the paragraph a `general-purpose` agent gets as it starts, saying what counts as a real check before a change is called done (`hooks.agent_started`, `SubagentStart`). It goes out while routing is `auto` and `verify_gate` is on, and writes no ledger row.
+
 **Status line**: the mod's one line under the prompt: mode, path, cap, floor, this session's calls, and how many the router changed or ran as redos (`report.status`, `$.ui.status`).
 
 **Stop check**: the ask before a turn ends when a project file was edited and no check ran since (`gates.py`, `verify_gate`). For an agent's edits, which include a project file its shell changed, it asks for the work's own check, or for a review of work with no check to run. A file the main conversation wrote through a shell heredoc or a PowerShell here-string is its edit too. When an agent's work comes back unchecked, one line says so beside the result, ahead of the ask (`gates.unchecked_at_return`). Guidance, never a block.
 
 **Strength**: a model's rank in the registry, Haiku 1 to Fable 4 (`Model.strength`). A level's `needs` is the weakest strength it runs on.
 
-**Strict**: the default `delegation` setting, which turns the reminder of `on` into a refusal: once the total is 8,000 characters or more, the next work call is refused until an agent starts, an Agent call fails or 5 rounds of refusals pass. Each refusal writes a `gate` ledger row of kind `delegate-deny`, and the end of the refusals one of kind `delegate-lifted`.
+**Strict**: the default `delegation` setting, which turns the reminder of `on` into a refusal: once the total since an agent last started or the turn began is 8,000 characters or more, the next work call is refused until an agent starts, an Agent call fails or 5 rounds of refusals pass. Each refusal writes a `gate` ledger row of kind `delegate-deny`, and the end of the refusals one of kind `delegate-lifted`.
 
 **Task**: a hash of a call's agent type and its description without the redo mark (`calls.task`), by which a redo finds its earlier run.
 

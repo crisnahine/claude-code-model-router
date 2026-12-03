@@ -231,9 +231,9 @@ def _note_work(hook_input: dict, shell: _Shell) -> float:
     edited = store.stamp(entry.get("edited_at"))
     if edited <= store.stamp(entry.get("verified_at")):
         return 0.0
-    # A reviewer that read the files after the edit counts as a check on it.
+    # A reviewer's read counts when it follows a message from the main conversation no earlier than 5 s before the edit.
     if (_check_started_in(hook_input, shell.tail or "", edited) or _reviews(hook_input.get("agent_type"))
-            and shell.started >= edited - _SAME_MESSAGE_SLACK and _read_since(shell.tail, edited)):
+            and _read_since(shell.tail, _told_at(shell.tail, edited - _SAME_MESSAGE_SLACK, shell.started))):
         store.mutate_entry("edits", session_id, lambda entry: entry.update(
             verified_at=max(edited, store.stamp(entry.get("verified_at")))))
     return 0.0
@@ -893,13 +893,23 @@ def _slashed(block: dict) -> dict:
     return {**block, "input": {**given, "command": given["command"].replace("\\", "/")}}
 
 
-def _calls_since(tail: str | None, marker: str, since: float) -> Iterator[dict]:
-    """The tool_use blocks in a transcript's tail stamped at or after `since`."""
-    return (block for stamp, block in _stamped(tail, marker) if stamp >= since - _SAME_MESSAGE_SLACK)
-
-
 def _read_since(tail: str | None, since: float) -> bool:
-    return any(block.get("name") in ("Read", "Grep", "Glob") for block in _calls_since(tail, '"tool_use"', since))
+    return any(block.get("name") in ("Read", "Grep", "Glob") for stamp, block in _stamped(tail, '"tool_use"') if stamp >= since)
+
+
+def _told_at(tail: str | None, since: float, started: float) -> float:
+    """When the agent was first briefed at or after `since`, since a message the main conversation sends on briefs it anew."""
+    told = [started]
+    for line in (tail or "").split("\n"):
+        if '"coordinator"' not in line:
+            continue
+        try:
+            row = store.loads(line)
+            if "coordinator" in (row.get("origin", {}).get("kind"), row.get("attachment", {}).get("origin", {}).get("kind")):
+                told.append(_time(str(row.get("timestamp", ""))))
+        except (ValueError, AttributeError):
+            continue
+    return min((at for at in told if at >= since), default=float("inf"))
 
 
 def is_check(command: str, rewrite=None, depth: int = 0) -> bool:

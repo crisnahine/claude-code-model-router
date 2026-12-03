@@ -140,6 +140,22 @@
         ]
       }
     ],
+    "SubagentStart": [
+      {
+        "matcher": "^general-purpose$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
+              "agent-started"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "SubagentStop": [
       {
         "matcher": ".",

@@ -1,7 +1,7 @@
 {
   "name": "model-router",
   "displayName": "Model Router",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Routes each subagent, teammate and workflow agent the main session starts. Claude names each one's model and effort from a short table; the plugin holds them to your cap, fills in what is missing, and runs a redo one step higher.",
   "author": {
     "name": "Cris Nahine",
@@ -58,7 +58,7 @@
     "verify_gate": {
       "type": "boolean",
       "title": "Check before finishing",
-      "description": "On by default, and only while routing_mode is auto. When Claude or a subagent changed a project file with Edit, Write or NotebookEdit, or a subagent's shell changed one, and no check command ran afterwards, Claude is asked once, before it finishes a turn, for the work's own check: tests, type check or linter for code, a recompute for figures, a reread against the request for a document. For a subagent's work with no check to run, the ask is for a review by model-router:reviewer. When a subagent's shell changed a project file, Claude is also told which files, beside that subagent's report, and when a subagent's work comes back with no check run on it, Claude is told that too. A file the main conversation's own shell changed counts only when a heredoc in the command writes it, or in PowerShell a here-string. There is no ask while background work runs or when the session's transcript can't be read. An ask costs one more turn. Set it to false to skip it.",
+      "description": "On by default, and only while routing_mode is auto. When Claude or a subagent changed a project file with Edit, Write or NotebookEdit, or a subagent's shell changed one, and no check command ran afterwards, Claude is asked once, before it finishes a turn, for the work's own check: tests, type check or linter for code, a recompute for figures, a reread against the request for a document. For a subagent's work with no check to run, the ask is for a review by model-router:reviewer. When a subagent's shell changed a project file, Claude is also told which files, beside that subagent's report, and when a subagent's work comes back with no check run on it, Claude is told that too. A file the main conversation's own shell changed counts only when a heredoc in the command writes it, or in PowerShell a here-string. There is no ask while background work runs or when the session's transcript can't be read. An ask costs one more turn. Set it to false to skip it, which also skips the start note on real checks for general-purpose agents.",
       "default": true
     },
     "session_check": {
@@ -74,7 +74,7 @@
     "delegation": {
       "type": "string",
       "title": "Delegation",
-      "description": "strict (default): the session note tells Claude that this session coordinates and agents do the work, and once the main conversation's own tool calls have moved 8,000 characters (what they sent and what came back, one call counting for 4,000 at most) with no agent started, the next such call doesn't run until an agent starts, an Agent call fails or 5 rounds of refusals pass. on: the same note, with a reminder at that total and no refusal. off: no delegation text, reminder or refusal. Only while routing_mode is auto. The reminder and the refusal need the plugin's mod, and nothing here applies under CLAUDE_CODE_SUBAGENT_MODEL_FORCE.",
+      "description": "strict (default): the session note tells Claude that this session coordinates and agents do the work, and once the main conversation's own tool calls in one turn have moved 8,000 characters (what they sent and what came back, one call counting for 4,000 at most) with no agent started, the next such call doesn't run until an agent starts, an Agent call fails or 5 rounds of refusals pass. The total starts over at each turn, and a background agent's report that arrives between turns starts one. on: the same note, with a reminder at that total and no refusal. off: no delegation text, reminder or refusal. Only while routing_mode is auto. The reminder and the refusal need the plugin's mod, and nothing here applies under CLAUDE_CODE_SUBAGENT_MODEL_FORCE.",
       "default": "strict",
       "options": [
         "strict",

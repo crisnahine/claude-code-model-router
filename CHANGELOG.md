@@ -4,9 +4,17 @@
 
 # Changelog
 
-## Unreleased
+## 0.2.5 - 2026-12-03
+
+This release tells the `implementer` and each `general-purpose` agent what counts as a real check, counts a reviewer resumed after an edit in the Stop check, and drops the compact window from the Haiku agents.
 
 - Reviewed against Claude Code 2.1.334 and the 22 docs pages whose text changed with it, which `compat/baseline.json` records. Nothing the plugin uses was removed or deprecated, and its mod doesn't listen for `classic.SessionStart`, the event 2.1.334 can now deliver to a mod twice.
+- The Stop check counts a reviewer that read files after a message from the main conversation that came no earlier than 5 seconds before the edit: its brief, or a message sent on to it as a resume or while it runs, so a reviewer resumed after the edit counts. A task notification, a Stop hook's feedback or a tool result is no such message.
+- The `delegation` option's text says the 8,000-character total is per turn: it starts over at each turn, and a background agent's report that arrives between turns starts one.
+- The `implementer`, `scout` and `verifier` agents no longer set `autoCompactWindow`. A window of 100,000 starts compaction at about 67,000 tokens, and in a session with a large fixed prompt the implementer compacted every few requests and could stop with "Autocompact is thrashing" (read from the Claude Code 2.1.334 binary and observed in sessions on it).
+- A `general-purpose` agent starts with a note that says what counts as a real check: a change to code counts as done only once a check that exercises it has run and passed, and a syntax-only check, or one that failed to start, does not count. The note comes through a `SubagentStart` hook (`agent-started`) while routing is `auto` and `verify_gate` is on. The official prompting pages for Haiku 5.5 and Sonnet 5.5 say these models sometimes report a change as done without a check: Haiku 5.5 at low and medium effort ([Haiku 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5#tell-coding-agents-to-verify-their-changes)), Sonnet 5.5 at low effort ([Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5#verification-on-coding-tasks)).
+- The `implementer` agent is told what counts as a real check before it reports a change done: one that exercises the change. Its report names that check, with its command and result. A syntax-only check, or one that failed to start, does not count, and when no real check can run, the report says so instead of calling the change done. The rule was "run the relevant tests", which left a syntax check or a check that never started to count as a test run.
+- The session note's delegation paragraph asks each brief to say how long a report to send back. The note is 32 characters longer: 1,654 with no option set, where it was 1,622.
 
 ## 0.2.4 - 2026-12-01
 

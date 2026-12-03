@@ -14,11 +14,13 @@ Warm p50 milliseconds per call (30 calls a run, mean of 3 runs), each through `s
 
 | Command | 3.9.6 | 3.13 |
 | :- | -: | -: |
-| Each of the ten settings hooks in `hooks.json` | 69 to 72 | 53 to 56 |
+| Each of the ten settings hooks that were measured | 69 to 72 | 53 to 56 |
 | `mod-start`, at the mod's `session.start` and the first main-loop turn after `/clear`, `/resume` or `/branch` | 69 | 54 |
 | `mod-spawn`, at `agent.spawn` | 71 | 55 |
 | `mod-usage`, at each subagent turn's `turn.complete` | 69 | 54 |
 | `mod-delegate`, at a delegation reminder or refusal (only with `delegation` at `on` or `strict`; timed at `strict`, the default, 2 runs) | 70 to 71 | 54 |
+
+The `agent-started` hook, which runs as each `general-purpose` agent starts or resumes, is not in these tables. In one run of `bench/overhead.py` on 2026-12-03 (Model Router 0.2.5, Claude Code 2.1.335, Apple's Python 3.9.6), it took 71.0 ms at warm p50, and the other ten hooks took 70.9 to 75.4 ms.
 
 In single runs, p95 ran 68 to 79 ms on 3.9.6 and 53 to 86 ms on 3.13. The launcher's loop with no router code after it (`sh` and one `python3 -c pass`) takes 20.1 and 20.9 ms. The tables above are for `off`. With `delegation` at `strict`, the default, the ten hooks, `mod-start`, `mod-spawn` and `mod-usage` take the same time as at `off` (0.97 to 1.02 times on 3.9.6, 1.00 on 3.13; 2 runs), within the run-to-run noise: `strict` adds the delegation text to the session note and the `delegate` fields to the mod's start answer, which adds less than the run-to-run noise. Apple's 3.9.6 writes no bytecode under the launcher's `-I` and ships none for its standard library, so the launcher gives it a private cache in `~/.cache/model-router/pycache`. Once a day a session start drops the bytecode kept for a plugin folder that is gone, so the cache holds one tree for each copy of the plugin still on disk. Without the cache, a hook took about 2.6 times as long in a side-by-side run (162 to 168 ms against 62 to 65 ms, calling `python3 -I model-router.py` directly).
 
@@ -57,9 +59,10 @@ Characters of plugin text Claude gets, then tokens as measured once with Claude 
 
 | Text | When | Characters | Test budget |
 | :- | :- | -: | -: |
-| Session-start note (`hooks._rules`) | each start, resume, clear, compact and fork | 1,622 with no option set (`delegation` is `strict`, the default), 1,489 with `on`, 687 with `off`; 24 more with `min_tier` set (1,646 strict, 1,513 on, 711 off); over 64 option mixes, 206 to 714 off, up to 1,516 on and up to 1,649 strict | 720 for the table, plus 900 for the delegation paragraph, 1,000 with `strict` |
-| The same note, after two newlines, in the Agent tool's description (mod only) | all session | 1,624 with no option set (`strict`, the default), 1,491 with `on`, 689 with `off`, at most 1,651 | the note's |
+| Session-start note (`hooks._rules`) | each start, resume, clear, compact and fork | 1,654 with no option set (`delegation` is `strict`, the default), 1,521 with `on`, 687 with `off`; 24 more with `min_tier` set (1,678 strict, 1,545 on, 711 off); over 64 option mixes, 206 to 714 off, up to 1,548 on and up to 1,681 strict | 720 for the table, plus 900 for the delegation paragraph, 1,000 with `strict` |
+| The same note, after two newlines, in the Agent tool's description (mod only) | all session | 1,656 with no option set (`strict`, the default), 1,523 with `on`, 689 with `off`, at most 1,683 | the note's |
 | The table for a script's stages (`hooks._workflow_rules`), after two newlines, in the Workflow tool's description (mod only) | all session | 523 with no option set, 528 under a floor | 540 |
+| The start note for a `general-purpose` agent (`hooks.agent_started`) | each `general-purpose` agent's start, and again if compaction dropped it, while routing is `auto` and `verify_gate` is on | 407 | none |
 | The fallback's note on a call it rewrites (`fallback._note`) | with that call's result, no mod | 84 to 181 | none |
 | A redo with no step left (`spawn.redo_note`) | after that call's result | 106 to 118 | none |
 | The five agents' descriptions | all session | 871 | 930 |
@@ -70,4 +73,4 @@ Characters of plugin text Claude gets, then tokens as measured once with Claude 
 | The line that no check has run on an agent's work (`gates.unchecked_at_return`) | once per batch of an agent's unchecked edits, beside its result | 273 | none |
 | The `route` skill's text and its policy output | when it runs | about 5,900 and 1,562 | none |
 
-With the mod, the model table appears three times: in the session context, in the Agent tool's description and in the Workflow tool's, so a session with `delegation` off and no other option set carries 1,899 characters of it (687, 689 and 523), and 3,769 with the default `strict` (1,622 + 1,624 + 523). The delegation paragraph, 801 characters (934 with the `strict` sentence), is in the session context and the Agent tool's description, not the Workflow tool's. `Notes.test_every_note_stays_within_budget` walks the mixes of `max_tier`, `CLAUDE_CODE_SUBAGENT_MODEL`, its FORCE switch and the two effort variables. `MinTier.test_every_note_with_a_floor_stays_within_the_budget` holds the notes under a floor. `Hooks.test_the_text_in_context_every_session_stays_within_budget` holds the descriptions. `models` and `usage` set `disable-model-invocation`, so their descriptions stay out ([skills](https://code.claude.com/docs/en/skills.md#control-who-invokes-a-skill)). With `routing_mode` off there is no note and no Stop ask.
+With the mod, the model table appears three times: in the session context, in the Agent tool's description and in the Workflow tool's, so a session with `delegation` off and no other option set carries 1,899 characters of it (687, 689 and 523), and 3,833 with the default `strict` (1,654 + 1,656 + 523). The delegation paragraph, 833 characters (966 with the `strict` sentence), is in the session context and the Agent tool's description, not the Workflow tool's. `Notes.test_every_note_stays_within_budget` walks the mixes of `max_tier`, `CLAUDE_CODE_SUBAGENT_MODEL`, its FORCE switch and the two effort variables. `MinTier.test_every_note_with_a_floor_stays_within_the_budget` holds the notes under a floor. `Hooks.test_the_text_in_context_every_session_stays_within_budget` holds the descriptions. `models` and `usage` set `disable-model-invocation`, so their descriptions stay out ([skills](https://code.claude.com/docs/en/skills.md#control-who-invokes-a-skill)). With `routing_mode` off there is no note and no Stop ask.

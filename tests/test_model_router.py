@@ -277,11 +277,9 @@ class Shipped(unittest.TestCase):
             # A description is when Claude delegates (sub-agents docs), so none asks to run on every change.
             self.assertNotRegex(fields["description"], r"(?i)\b(?:every|any) (?:diff|code change|change)\b", path.name)
 
-    def test_the_haiku_agents_compact_at_the_documented_minimum_and_no_other_agent_sets_a_window(self):
-        # Haiku 5.5 costs 5 times more per token once a prompt passes 100,000 tokens (pricing page).
-        for path in (PLUGIN / "agents").glob("*.md"):
-            fields = frontmatter(path)
-            self.assertEqual(fields.get("autoCompactWindow"), "100000" if fields.get("model") == "haiku" else None, path.name)
+    def test_no_role_agent_sets_a_compact_window(self):
+        # Claude Code 2.1.334 binary, observed too: a 100,000 window compacts near 67,000 tokens and a large prompt can thrash.
+        self.assertEqual([path.name for path in (PLUGIN / "agents").glob("*.md") if "autoCompactWindow" in frontmatter(path)], [])
 
     @staticmethod
     def plain_scalar_problems(block: str) -> list[str]:
@@ -365,6 +363,15 @@ class Shipped(unittest.TestCase):
     def test_the_implementer_finishes_the_plan_and_stops_early_only_for_a_wrong_plan(self):
         body = (PLUGIN / "agents" / "implementer.md").read_text(encoding="utf-8").split("---", 2)[2]
         self.assertIn("Finish the planned change. Stop early only when the plan is wrong or needs the user's decision", body)
+
+    def test_the_implementer_reports_each_check_it_ran_and_what_counts_as_one(self):
+        body = (PLUGIN / "agents" / "implementer.md").read_text(encoding="utf-8").split("---", 2)[2]
+        self.assertIn("- When you change code that can be run, built, or type-checked, run a real check that exercises the change "
+                      "before reporting it done: the project's tests, type-checker, or build, or the changed command itself. A "
+                      "syntax-only check, or a check command that failed to start, does not count. Only if no real check can run "
+                      "here, say which one you did not run and why instead of reporting the change as done.", body)
+        self.assertIn("2. Checks you ran, each with its command and result, and any you could not run, with why.", body)
+        self.assertNotIn("Run the relevant tests yourself", body)
 
     def test_the_refresh_brief_carries_todays_date(self):
         # Haiku 5.5 grounds its answers in recent search results when it is given the date with a search tool.
@@ -462,6 +469,14 @@ class Shipped(unittest.TestCase):
         # A matcher that can't match "" skips internal agents, whose agent_type is empty without --agent.
         self.assertEqual([g.get("matcher") for g in events["SubagentStop"]], ["."])
         self.assertIsNone(re.search(events["SubagentStop"][0]["matcher"], ""))
+
+    def test_the_start_hook_reaches_only_general_purpose_agents(self):
+        groups = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["SubagentStart"]
+        self.assertEqual([g["matcher"] for g in groups], ["^general-purpose$"])
+        self.assertEqual(groups[0]["hooks"], [{"type": "command", "command": "sh", "timeout": 10,
+                                               "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh", "agent-started"]}])
+        self.assertIsNotNone(re.fullmatch(groups[0]["matcher"], "general-purpose"))
+        self.assertIsNone(re.search(groups[0]["matcher"], "Explore"))
 
 
 
@@ -3972,8 +3987,29 @@ class Ledger(Sandbox):
 
 
 class Hooks(Sandbox):
+    START_NOTE = ("A change to code that can be run, built or type-checked counts as done only once a real check that exercises it "
+                  "has run and passed: the project's tests, type checker or build, or the changed command itself. A syntax-only check, or "
+                  "a check command that failed to start, is not such a check. Where no real check can run here, the report "
+                  "says which check did not run and why, and does not call the change done.")
+
     def text(self, output: dict | None) -> str:
         return output["hookSpecificOutput"]["additionalContext"]
+
+    def test_a_general_purpose_agent_starts_with_the_real_check_note(self):
+        start = {"session_id": "s1", "agent_id": "a1", "hook_event_name": "SubagentStart", "cwd": str(self.project),
+                 "agent_type": "general-purpose"}
+        out = hooks.agent_started(start)
+        self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "SubagentStart")
+        self.assertEqual(self.text(out), self.START_NOTE)
+        self.options(routing_mode="off")
+        self.assertIsNone(hooks.agent_started(start))
+        self.options(routing_mode="auto", verify_gate="false")
+        self.assertIsNone(hooks.agent_started(start))
+        self.options(verify_gate="true")
+        self.assertEqual(self.text(hooks.agent_started(start)), self.START_NOTE)
+        self.assertIsNone(hooks.agent_started({k: v for k, v in start.items() if k != "agent_type"}))
+        self.assertIsNone(hooks.agent_started({**start, "agent_type": "Explore"}))
+        self.assertIsNone(hooks.agent_started({**start, "agent_type": "model-router:implementer"}))
 
     def test_a_swapped_run_tells_claude_whatever_its_brief(self):
         out = self.done("general-purpose", HARD, "claude-sonnet-5-5", models_used=SWAP["swapped"]["modelsUsed"])
@@ -4629,6 +4665,62 @@ class SubagentChecks(Sandbox):
         stopped = self.subagent_fixes_and_stops("cat pages.py")
         self.reviewer_stops("model-router:reviewer", "Read", started="2000-01-01T00:00:00Z")
         self.assertIn("model-router:reviewer", json.dumps(hooks.stop(stopped)))
+
+    def reviewer_rows_stop(self, *rows: tuple) -> None:
+        """A reviewer briefed before the edit, then these (time, row) rows."""
+        path = Path(self.tmp.name) / "agent-r1.jsonl"
+        brief = {"type": "user", "message": {"role": "user", "content": "Review pages.py against the spec."}}
+        path.write_text("".join(json.dumps({"isSidechain": True, "agentId": "r1", "timestamp": at, **row}) + "\n"
+                                for at, row in (("2000-01-01T00:00:00Z", brief), *rows)), encoding="utf-8")
+        hooks.agent_stopped({"session_id": "s1", "agent_id": "r1", "agent_type": "model-router:reviewer",
+                             "agent_transcript_path": str(path), "last_assistant_message": "APPROVE"})
+
+    READ = {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "toolu_read", "name": "Read", "input": {"file_path": "pages.py"}}]}}
+    SENT = {"type": "user", "isMeta": True, "origin": {"kind": "coordinator"}, "message": {"role": "user", "content": (
+        "The coordinator sent a message while you were working:\nAlso check the start index.")}}
+    QUEUED = {"type": "attachment", "attachment": {"type": "queued_command", "isMeta": True,
+                                                   "origin": {"kind": "coordinator"}, "prompt": "Also check the start index."}}
+    NOT_SENT = {
+        "notification": {"type": "user", "isMeta": True, "origin": {"kind": "task-notification"}, "message": {
+            "role": "user", "content": "[SYSTEM NOTIFICATION - NOT USER INPUT]\nA background command finished."}},
+        "stop hook": {"type": "user", "isMeta": True, "message": {"role": "user", "content": "Stop hook feedback:\nRun the tests."}},
+        "tool result": {"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_bg", "content": "started", "is_error": False}]}}}
+
+    def test_a_reviewer_sent_a_message_after_the_edit_that_read_since_is_the_check(self):
+        for sent in (self.SENT, self.QUEUED):
+            with self.subTest(sent=sent["type"]):
+                store.drop_entry("edits", "s1")
+                stopped = self.subagent_fixes_and_stops("cat pages.py")
+                self.reviewer_rows_stop(("2099-01-01T00:01:00Z", sent), ("2099-01-01T00:01:05Z", self.READ))
+                self.assertIsNone(hooks.stop(stopped))
+
+    def test_a_reviewer_told_nothing_since_the_edit_is_no_check_whatever_it_read(self):
+        for name, row in self.NOT_SENT.items():
+            with self.subTest(row=name):
+                store.drop_entry("edits", "s1")
+                stopped = self.subagent_fixes_and_stops("cat pages.py")
+                self.reviewer_rows_stop(("2099-01-01T00:01:00Z", row), ("2099-01-01T00:01:05Z", self.READ))
+                self.assertIn("model-router:reviewer", json.dumps(hooks.stop(stopped)))
+
+    def test_a_read_before_the_main_conversations_message_is_no_check(self):
+        # Reads and messages share the transcript's clock, so a read seconds before the message is still before it.
+        for read in ("2099-01-01T00:01:00Z", "2099-01-01T00:01:57Z"):
+            with self.subTest(read=read):
+                store.drop_entry("edits", "s1")
+                stopped = self.subagent_fixes_and_stops("cat pages.py")
+                self.reviewer_rows_stop((read, self.READ), ("2099-01-01T00:02:00Z", self.SENT))
+                self.assertIn("model-router:reviewer", json.dumps(hooks.stop(stopped)))
+
+    def test_only_a_message_at_most_5_seconds_before_the_edit_briefs_the_reviewer(self):
+        self.clock = datetime.datetime(2099, 1, 1, 0, 1, tzinfo=datetime.timezone.utc).timestamp()
+        for sent, counts in (("2099-01-01T00:00:50Z", False), ("2099-01-01T00:00:57Z", True)):
+            with self.subTest(sent=sent):
+                store.drop_entry("edits", "s1")
+                stopped = self.subagent_fixes_and_stops("cat pages.py")
+                self.reviewer_rows_stop((sent, self.SENT), ("2099-01-01T00:01:30Z", self.READ))
+                self.assertEqual(hooks.stop(stopped) is None, counts)
 
     def shell_agent_stops(self, *commands: str, tool: str = "Bash") -> dict:
         """An agent that ran these commands a minute apart, with no Edit or Write, then stopped."""
