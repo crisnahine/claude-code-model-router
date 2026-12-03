@@ -308,7 +308,9 @@ def post_agent(hook_input: dict) -> dict | None:
     if not launched:
         # An agent that ran in the foreground: what its shell changed, and that nothing checked it, come beside its result.
         notes += [part for part in (_told(hook_input, snap.options), _early(hook_input, snap.options)) if part]
-    return _context("PostToolUse", " ".join(notes)) if notes else None
+    if notes:
+        return _context("PostToolUse", " ".join(notes))
+    return _context("PostToolUse", _TOLD) if _briefed(hook_input, snap.options, outcome) else None
 
 
 def agent_failed(hook_input: dict) -> dict | None:
@@ -391,16 +393,41 @@ _CHECK = ("A change to code that can be run, built or type-checked counts as don
           "did not run and why, and does not call the change done.")
 _ASK = (_PRINCIPLE + " The report says what was assumed where the brief left a choice open, so the next brief can settle it.")
 _START = _CHECK + " " + _ASK
+_TOLD = "Model Router: an agent starts from its brief alone. " + _PRINCIPLE
+_BRIEFS = "briefs"  # per session: whether the main conversation has been told _TOLD
 
 
 def agent_started(hook_input: dict) -> dict | None:
-    """A general-purpose agent starts with the rule for a real check while the Stop check is on. Explore and Plan agents,
-    and a general-purpose agent without the Stop check, get the note on assumptions."""
+    """Every agent gets the sentence on clear instructions. A general-purpose agent also gets the rule for a real check while
+    the Stop check is on, and Explore and Plan agents the note on assumptions; a model-router agent has it in its own file."""
     options = settings.Snapshot(hook_input).options
     kind = hook_input.get("agent_type")
-    if options.mode != "auto" or kind not in ("general-purpose", "Explore", "Plan"):
+    if options.mode != "auto" or not isinstance(kind, str) or not kind or kind.startswith("model-router:"):
         return None
-    return _context("SubagentStart", _START if kind == "general-purpose" and options.verify_gate else _ASK)
+    if kind == "general-purpose":
+        text = _START if options.verify_gate else _ASK
+    elif kind in ("Explore", "Plan"):
+        text = _ASK
+    else:
+        text = _PRINCIPLE
+    return _context("SubagentStart", text)
+
+
+def _briefed(hook_input: dict, options: settings.Settings, outcome: calls.Outcome) -> bool:
+    """Whether this result is the first Agent call of a delegating main session, and so the one that says what an agent
+    knows; the session is marked as told in the same write."""
+    session_id = hook_input.get("session_id")
+    if options.mode != "auto" or not _delegating(options, hook_input) or hook_input.get("agent_id") \
+            or outcome.agent == "web-fetch" or not isinstance(session_id, str) or not session_id:
+        return False
+    fresh = []
+
+    def mark(entry: dict) -> None:
+        if not entry.get("told"):
+            entry["told"] = True
+            fresh.append(True)
+    store.mutate_entry(_BRIEFS, session_id, mark)
+    return bool(fresh)
 
 
 def post_edit(hook_input: dict) -> dict | None:

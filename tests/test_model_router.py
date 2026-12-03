@@ -396,13 +396,6 @@ class Shipped(unittest.TestCase):
                 self.assertIn("Where your brief leaves a choice open and no rule below says to stop, "
                               "pick the likeliest reading and name it in your report.", text)
 
-    def test_the_four_brief_agents_name_the_likeliest_reading_where_the_brief_is_open(self):
-        for name in ("scout", "verifier", "implementer", "reviewer"):
-            with self.subTest(agent=name):
-                text = (PLUGIN / "agents" / f"{name}.md").read_text(encoding="utf-8")
-                self.assertIn("Where your brief leaves a choice open and no rule below says to stop, "
-                              "pick the likeliest reading and name it in your report.", text)
-
     def test_the_refresh_brief_carries_todays_date(self):
         # Haiku 5.5 grounds its answers in recent search results when it is given the date with a search tool.
         refresh = (ROOT / ".claude" / "skills" / "refresh" / "SKILL.md").read_text(encoding="utf-8")
@@ -500,16 +493,15 @@ class Shipped(unittest.TestCase):
         self.assertEqual([g.get("matcher") for g in events["SubagentStop"]], ["."])
         self.assertIsNone(re.search(events["SubagentStop"][0]["matcher"], ""))
 
-    def test_the_start_hook_reaches_general_purpose_explore_and_plan_agents(self):
+    def test_the_start_hook_reaches_agents_of_every_type(self):
         groups = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["SubagentStart"]
-        self.assertEqual([g["matcher"] for g in groups], ["^(general-purpose|Explore|Plan)$"])
+        self.assertEqual([g["matcher"] for g in groups], ["."])
         self.assertEqual(groups[0]["hooks"], [{"type": "command", "command": "sh", "timeout": 10,
                                                "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh", "agent-started"]}])
-        for kind in ("general-purpose", "Explore", "Plan"):
-            self.assertIsNotNone(re.fullmatch(groups[0]["matcher"], kind), kind)
-        # A name that contains a listed word catches a matcher with its anchors dropped.
-        for name in ("model-router:implementer", "my-plugin:Planner"):
-            self.assertIsNone(re.search(groups[0]["matcher"], name), name)
+        for kind in ("general-purpose", "Explore", "Plan", "my-plugin:Planner"):
+            self.assertIsNotNone(re.search(groups[0]["matcher"], kind), kind)
+        # A matcher that can't match "" skips the agents that have no agent_type.
+        self.assertIsNone(re.search(groups[0]["matcher"], ""))
 
 
 
@@ -4060,6 +4052,48 @@ class Hooks(Sandbox):
         self.options(routing_mode="off")
         self.assertIsNone(hooks.agent_started({"session_id": "s1", "agent_id": "a1", "agent_type": "Explore"}))
 
+    def test_an_agent_of_another_plugin_gets_the_sentence_alone(self):
+        self.options(routing_mode="auto", verify_gate="true")
+        start = {"session_id": "s1", "agent_id": "a1", "hook_event_name": "SubagentStart", "cwd": str(self.project)}
+        for kind in ("my-plugin:Planner", "fable-builder"):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.text(hooks.agent_started({**start, "agent_type": kind})), self.PRINCIPLE)
+        self.assertIsNone(hooks.agent_started({**start, "agent_type": "model-router:implementer"}))
+        self.assertIsNone(hooks.agent_started({**start, "agent_type": ""}))
+        self.assertIsNone(hooks.agent_started(start))
+        self.options(routing_mode="off")
+        self.assertIsNone(hooks.agent_started({**start, "agent_type": "my-plugin:Planner"}))
+
+    def test_the_first_agent_result_of_a_delegating_session_says_what_an_agent_knows(self):
+        self.assertEqual(self.text(self.done("general-purpose", HARD, "claude-sonnet-5-5", description="Auth fix")), self.TOLD)
+        self.assertTrue(store.load_entry("briefs", "s1")["told"])
+        self.assertIsNone(self.done("general-purpose", LOOKUP, "claude-haiku-5-5", description="List files"))
+
+    def test_the_sentence_waits_for_a_result_that_has_no_other_text(self):
+        swapped = self.done("general-purpose", HARD, "claude-sonnet-5-5", models_used=SWAP["swapped"]["modelsUsed"],
+                            session_id="s2", description="Auth fix")
+        self.assertIn("switched models mid-run", self.text(swapped))
+        self.assertFalse(store.load_entry("briefs", "s2").get("told"))
+        self.assertEqual(self.text(self.done("general-purpose", LOOKUP, "claude-haiku-5-5", session_id="s2",
+                                             description="List files")), self.TOLD)
+
+    def test_the_sentence_is_left_out_unless_a_delegating_main_session_makes_the_call(self):
+        def result(agent="general-purpose", **extra):
+            return hooks.post_agent({**self.call(agent, LOOKUP, session_id="s2", description="List files"),
+                                     "tool_response": {"resolvedModel": "claude-haiku-5-5", "status": "completed"}, **extra})
+        self.options(delegation="on")
+        self.assertIsNone(result(agent="web-fetch"))
+        self.assertIsNone(result(agent_id="a1"))
+        self.options(delegation="off")
+        self.assertIsNone(result())
+        self.options(delegation="on", routing_mode="off")
+        self.assertIsNone(result())
+        self.options(delegation="on", routing_mode="auto", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", CLAUDE_CODE_SUBAGENT_MODEL="opus")
+        self.assertIsNone(result())
+        # None of those calls marked the session, so the first one that counts still gets the sentence.
+        del os.environ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], os.environ["CLAUDE_CODE_SUBAGENT_MODEL"]
+        self.assertEqual(self.text(result()), self.TOLD)
+
     def test_a_swapped_run_tells_claude_whatever_its_brief(self):
         out = self.done("general-purpose", HARD, "claude-sonnet-5-5", models_used=SWAP["swapped"]["modelsUsed"])
         self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "PostToolUse")
@@ -4075,7 +4109,8 @@ class Hooks(Sandbox):
         self.session_on("claude-opus-5-5")
         self.pre("general-purpose", HARD, description="Auth fix")
         for junk in ([1, 2], "claude-sonnet-5", ["claude-sonnet-5-5"]):
-            self.assertIsNone(self.done("general-purpose", HARD, "claude-sonnet-5-5", models_used=junk, description="Auth fix"))
+            self.assertNotIn("switched models", json.dumps(self.done("general-purpose", HARD, "claude-sonnet-5-5", models_used=junk,
+                                                                     description="Auth fix")))
             self.assertNotIn("models_used", ledger.read()[-1])
         self.assertIsNotNone(calls.last_run("s1", calls.task({"description": "Auth fix"})))
 
@@ -4085,7 +4120,7 @@ class Hooks(Sandbox):
         out = hooks.post_agent({**self.call("general-purpose", HARD, description="Auth fix"), "tool_response": {
             "resolvedModel": "claude-sonnet-5-5", "status": "async_launched", "agentId": "a9",
             "modelsUsed": ["claude-sonnet-5-5", "claude-sonnet-5"]}})
-        self.assertIsNone(out)
+        self.assertEqual(self.text(out), self.TOLD)  # the first result of the session says the sentence, and no swap note
         self.assertNotIn("models_used", ledger.read()[-1])
         self.assertIn("a9", store.load_entry("launched", "s1"))
 
@@ -4904,7 +4939,7 @@ class SubagentChecks(Sandbox):
         store.mutate_entry("edits", "s1", lambda entry: entry.pop("early_at"))
         self.assertIsNone(hooks.post_agent({**returned, "agent_id": "a8"}))
         self.assertIn(self.EARLY, json.dumps(hooks.post_agent(returned)))
-        self.assertIsNone(hooks.post_agent(returned))
+        self.assertNotIn(self.EARLY, json.dumps(hooks.post_agent(returned)))
         # Nothing has checked the edits, so the Stop check still asks.
         self.assertIn("an agent changed project files", json.dumps(hooks.stop(stopped)))
 
@@ -4951,7 +4986,8 @@ class SubagentChecks(Sandbox):
         # A background agent's launch is no result, and a subagent's own hooks are not the main conversation's.
         store.drop_entry("edits", "s1")
         hooks.agent_stopped(stop)
-        self.assertIsNone(hooks.post_agent({**returned, "tool_response": {"status": "async_launched", "agentId": "a7"}}))
+        self.assertNotIn("no file tool wrote them", json.dumps(hooks.post_agent({**returned, "tool_response": {
+            "status": "async_launched", "agentId": "a7"}})))
         self.assertNotIn("no file tool wrote them", json.dumps(hooks.post_agent({**returned, "agent_id": "a8"})))
         self.options(verify_gate="false")
         self.assertIsNone(self.next_prompt())
