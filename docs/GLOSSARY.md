@@ -90,7 +90,7 @@ The project's own words, and the code behind each.
 
 **Session model**: the model the conversation runs on, which a call naming nothing inherits (`session.model`).
 
-**Session note**: the table of which model and effort fit which work that Claude gets at session start, opened by the delegation paragraph when `delegation` is `strict` (the default) or `on` (`hooks._rules`). The mod also adds it to the Agent tool's description, and a form of it to the Workflow tool's (`hooks._workflow_rules`).
+**Session note**: the table of which model and effort fit which work that Claude gets at session start, opened by the delegation paragraph when `delegation` is `strict` (the default) or `on`, and ending with one sentence on briefs where no delegation follows (`hooks._rules`). The mod also adds it to the Agent tool's description, and a form of it to the Workflow tool's (`hooks._workflow_rules`).
 
 **Session switch**: `/model-router on` or `off`, which sets routing for one session in `switches.json`, read by every snapshot of that session (`settings.switch`, `Settings.switched`).
 

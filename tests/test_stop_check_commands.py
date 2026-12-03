@@ -310,10 +310,15 @@ DELEGATION = ("With Model Router this session coordinates and agents do the work
               "or a teammate counts as an agent.")
 REFUSAL = (" Once this session's own tool calls have moved 8,000 characters with no agent started, the next one is "
            "refused until an agent starts.")
+BRIEF = "An agent knows only what its brief says, and clear instructions unlock what a model can do."
 
 
 def note(**options) -> str:
     return hooks._rules(dataclasses.replace(settings.Settings(), **options), cfg.shipped(), {})
+
+
+def table_only(**options) -> str:
+    return hooks._table(dataclasses.replace(settings.Settings(), **options), cfg.shipped())
 
 
 class Notes(Sandbox):
@@ -359,23 +364,25 @@ class Notes(Sandbox):
                       note(cap="haiku", subagent_model="opus"))
 
     def test_every_note_stays_within_budget(self):
-        # The table's part holds 720 characters, and the delegation paragraph adds up to 1000 (1100 with strict).
+        # The table holds 720 characters. The delegation paragraph adds up to 1000 (1100 with strict). A session that does not
+        # delegate gets the table and the 91-character brief sentence after it, within 820.
         for model, force, level, sub, cap in itertools.product((None, "claude-sonnet-5-5[1m]"), (False, True),
                                                                (None, "low"), (None, "low"), (None, "sonnet")):
             fixed = dict(subagent_model=model, force=force, effort_level=level, subagent_effort=sub, cap=cap)
-            self.assertLessEqual(len(note(delegation="off", **fixed)), 720, fixed)
+            self.assertLessEqual(len(note(delegation="off", **fixed)), 820, fixed)
             for delegation, room in (("on", 1000), ("strict", 1100)):
                 text = note(delegation=delegation, **fixed)
-                self.assertLessEqual(len(text), 720 + (0 if force else room), text)
+                self.assertLessEqual(len(text), 820 if force else 720 + room, text)
 
     def test_the_note_opens_with_the_delegation_paragraph_and_strict_adds_the_refusal(self):
         body = note(delegation="off")
         on, strict = note(delegation="on"), note()
         self.assertEqual(strict, note(delegation="strict"))
         self.assertEqual(self.context(hooks.session_start({"session_id": "s1"})), strict)
-        self.assertEqual(on, DELEGATION + "\n" + body)
-        self.assertEqual(strict, DELEGATION + REFUSAL + "\n" + body)
-        self.assertTrue(body.startswith("Model Router keeps the `model` and `effort`"))
+        self.assertEqual(body, table_only() + "\n" + BRIEF)
+        self.assertEqual(on, DELEGATION + "\n" + table_only())
+        self.assertEqual(strict, DELEGATION + REFUSAL + "\n" + table_only())
+        self.assertTrue(table_only().startswith("Model Router keeps the `model` and `effort`"))
         self.assertEqual(hooks.DELEGATE_AFTER, 8000)
         self.assertIn("moved 8,000 characters", strict)
         self.assertNotIn("characters", on)
@@ -385,6 +392,7 @@ class Notes(Sandbox):
         for delegation in ("on", "strict", "off"):
             self.assertEqual(note(delegation=delegation, **forced), note(delegation="off", **forced))
         self.assertNotIn("coordinates", note(delegation="strict", **forced))
+        self.assertEqual(note(delegation="strict", **forced), table_only(**forced) + "\n" + BRIEF)
 
     def test_both_places_the_note_goes_carry_the_paragraph_and_the_workflow_rules_do_not(self):
         self.assertIn("coordinates", self.context(hooks.session_start({"session_id": "s1"})))  # nothing set: strict
@@ -410,7 +418,15 @@ class Notes(Sandbox):
                     self.assertEqual(answer["rules"], started)
                     self.assertNotIn("coordinates", started)
                     self.assertNotIn("delegate", answer)
-                    self.assertTrue(plain.endswith(started))  # the table is the same
+                    self.assertEqual(started, table_only() + "\n" + BRIEF)
+                    self.assertTrue(plain.endswith(table_only()))  # the delegating note ends with the same table
+
+    def test_a_session_that_does_not_delegate_ends_with_the_brief_sentence(self):
+        self.assertEqual(note(force=True, subagent_model="opus"), table_only(force=True, subagent_model="opus") + "\n" + BRIEF)
+        for delegation in ("on", "strict"):
+            self.assertNotIn(BRIEF, note(delegation=delegation))
+        worker = self.context(hooks.session_start({"session_id": "s2", "agent_type": "model-router:implementer"}))
+        self.assertEqual(worker, table_only() + "\n" + BRIEF)
 
     def test_routing_off_gives_no_delegation_text_at_all(self):
         self.options(routing_mode="off", delegation="strict")

@@ -35,6 +35,7 @@ _DELEGATE = ("With Model Router this session coordinates and agents do the work.
 # Says nothing of how the refusals can end without an agent: a model told that would wait them out.
 _REFUSES = (f" Once this session's own tool calls have moved {DELEGATE_AFTER:,} characters with no agent started, the next one "
             "is refused until an agent starts.")
+_BRIEF = "An agent knows only what its brief says, and clear instructions unlock what a model can do."
 
 
 _WORK = ((cfg.Level.lookup, "finding, reading and listing"),
@@ -83,10 +84,11 @@ def _delegating(options: settings.Settings, hook_input: dict) -> bool:
 
 
 def _rules(options: settings.Settings, reg: Registry, hook_input: dict) -> str:
-    """The session note: the delegation paragraph when it applies, then the level rule."""
+    """The session note: the delegation paragraph when it applies, then the level rule, then the brief sentence where no
+    delegation follows."""
     table = _table(options, reg)
     if not _delegating(options, hook_input):
-        return table
+        return table + "\n" + _BRIEF
     return _DELEGATE + (_REFUSES if options.delegation == "strict" else "") + "\n" + table
 
 

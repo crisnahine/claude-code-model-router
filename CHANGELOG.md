@@ -7,6 +7,7 @@
 ## Unreleased
 
 - With `delegation` at `on` or `strict`, the session note and the Agent tool description say, after the sentence on what each brief gives, that clear instructions unlock what a model can do. The note is 47 characters longer: 1,701 with no option set, where it was 1,654.
+- With `delegation` off, a forced model, `--agent` or a teammate session, the note ends with one sentence: an agent knows only what its brief says, and clear instructions unlock what a model can do. That note is 92 characters longer: 779 with no option set, where it was 687.
 - The start note for a `general-purpose` agent (routing mode `auto`, `verify_gate` on) and the `scout`, `verifier`, `implementer` and `reviewer` agents say the same and ask the report to name what was assumed where the brief left a choice open. The `architect` agent and the `route` skill carry the sentence. In 20 runs on 2026-12-03 with a one-sentence brief, agents named an assumption in 5 of 11 runs with this start note and in 1 of 9 without it, under the bar of 6 set before the run. No run measured a change in results.
 
 ## 0.2.5 - 2026-12-03
