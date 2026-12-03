@@ -305,9 +305,8 @@ DELEGATION = ("With Model Router this session coordinates and agents do the work
               "change, a long check), and keep here the plan, the briefs, a look at what came back and the answer. A job "
               "that is one chain of steps goes to one agent. A job in parts gets one agent per part, started in one "
               "message when the parts touch different files. Each brief gives the goal, the files, what done means, the "
-              "check to run and how long a report to send back. Clear instructions unlock what a model can do. An agent's "
-              "report is a claim: work no check ran on gets a review by a second agent before it counts. A workflow stage "
-              "or a teammate counts as an agent.")
+              "check to run and how long a report to send back. An agent's report is a claim: work no check ran on gets a "
+              "review by a second agent before it counts. A workflow stage or a teammate counts as an agent.")
 REFUSAL = (" Once this session's own tool calls have moved 8,000 characters with no agent started, the next one is "
            "refused until an agent starts.")
 BRIEF = "An agent knows only what its brief says, and clear instructions unlock what a model can do."
@@ -372,7 +371,7 @@ class Notes(Sandbox):
             self.assertLessEqual(len(note(delegation="off", **fixed)), 820, fixed)
             for delegation, room in (("on", 900), ("strict", 1000)):
                 text = note(delegation=delegation, **fixed)
-                self.assertLessEqual(len(text), 720 if force else 720 + room, text)
+                self.assertLessEqual(len(text), 720 + (0 if force else room), text)
 
     def test_the_note_opens_with_the_delegation_paragraph_and_strict_adds_the_refusal(self):
         body = note(delegation="off")
@@ -393,6 +392,11 @@ class Notes(Sandbox):
             self.assertEqual(note(delegation=delegation, **forced), note(delegation="off", **forced))
         self.assertNotIn("coordinates", note(delegation="strict", **forced))
         self.assertEqual(note(delegation="strict", **forced), table_only(**forced) + "\n" + BRIEF)
+
+    def test_a_delegating_note_leaves_out_the_clear_instructions_sentence_that_lowers_delegation(self):
+        for delegation in ("on", "strict"):
+            with self.subTest(delegation=delegation):
+                self.assertNotIn("Clear instructions unlock what a model can do", note(delegation=delegation))
 
     def test_both_places_the_note_goes_carry_the_paragraph_and_the_workflow_rules_do_not(self):
         self.assertIn("coordinates", self.context(hooks.session_start({"session_id": "s1"})))  # nothing set: strict
