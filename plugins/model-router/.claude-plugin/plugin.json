@@ -1,7 +1,7 @@
 {
   "name": "model-router",
   "displayName": "Model Router",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Routes each subagent, teammate and workflow agent the main session starts. Claude names each one's model and effort from a short table; the plugin holds them to your cap, fills in what is missing, and runs a redo one step higher.",
   "author": {
     "name": "Cris Nahine",
