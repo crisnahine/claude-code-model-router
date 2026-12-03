@@ -4112,8 +4112,8 @@ class Hooks(Sandbox):
 
     def test_the_text_in_context_every_session_stays_within_budget(self):
         # The session-start note, role agents' descriptions and model-invoked skills' listings sit in the main context every session
-        # (docs/PERFORMANCE.md); the note holds 720 characters (it carries the effort table), the delegation paragraph before it 900 more, 1000 under strict.
-        for delegation, room in (("on", 900), ("strict", 1000)):
+        # (docs/PERFORMANCE.md); the note holds 720 characters (it carries the effort table), the delegation paragraph before it 1000 more, 1100 under strict.
+        for delegation, room in (("on", 1000), ("strict", 1100)):
             self.options(delegation=delegation)
             self.assertLessEqual(len(self.text(hooks.session_start({"session_id": "s1"}))), 720 + room)
         self.options(delegation="off")
@@ -7587,7 +7587,7 @@ class MinTier(Sandbox):
 
     def test_every_note_with_a_floor_stays_within_the_budget(self):
         for floor in ("sonnet", "opus", "fable"):
-            for delegation, room in (("off", 0), ("on", 900), ("strict", 1000)):
+            for delegation, room in (("off", 0), ("on", 1000), ("strict", 1100)):
                 self.options(min_tier=floor, delegation=delegation)
                 self.assertLessEqual(len(self.note()), 720 + room, (floor, delegation))
             self.options(delegation="off", CLAUDE_CODE_SUBAGENT_MODEL="claude-sonnet-5-5[1m]",

@@ -304,7 +304,8 @@ DELEGATION = ("With Model Router this session coordinates and agents do the work
               "when to spawn: hand to an agent whatever takes more than two tool calls (a search or a read across files, a "
               "change, a long check), and keep here the plan, the briefs, a look at what came back and the answer. A job "
               "that is one chain of steps goes to one agent. A job in parts gets one agent per part, started in one "
-              "message when the parts touch different files. Each brief gives the goal, the files, what done means, the "
+              "message when the parts touch different files. Clear instructions unlock what a model can do, so each brief "
+              "gives the goal, the exact files and lines where known, the constraints to keep, what done means, the "
               "check to run and how long a report to send back. An agent's report is a claim: work no check ran on gets a "
               "review by a second agent before it "
               "counts. A workflow stage or a teammate counts as an agent.")
@@ -359,12 +360,12 @@ class Notes(Sandbox):
                       note(cap="haiku", subagent_model="opus"))
 
     def test_every_note_stays_within_budget(self):
-        # The table's part holds 720 characters, and the delegation paragraph adds up to 900 (1000 with strict).
+        # The table's part holds 720 characters, and the delegation paragraph adds up to 1000 (1100 with strict).
         for model, force, level, sub, cap in itertools.product((None, "claude-sonnet-5-5[1m]"), (False, True),
                                                                (None, "low"), (None, "low"), (None, "sonnet")):
             fixed = dict(subagent_model=model, force=force, effort_level=level, subagent_effort=sub, cap=cap)
             self.assertLessEqual(len(note(delegation="off", **fixed)), 720, fixed)
-            for delegation, room in (("on", 900), ("strict", 1000)):
+            for delegation, room in (("on", 1000), ("strict", 1100)):
                 text = note(delegation=delegation, **fixed)
                 self.assertLessEqual(len(text), 720 + (0 if force else room), text)
 

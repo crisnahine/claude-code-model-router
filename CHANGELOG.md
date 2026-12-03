@@ -4,6 +4,10 @@
 
 # Changelog
 
+## Unreleased
+
+- With `delegation` at `on` or `strict`, the session note and the Agent tool description say that clear instructions unlock what a model can do, and the sentence on briefs asks for the exact files and lines where known and the constraints to keep. A brief is all an agent knows of the task. The note is 103 characters longer: 1,757 with no option set, where it was 1,654.
+
 ## 0.2.5 - 2026-12-03
 
 This release tells the `implementer` and each `general-purpose` agent what counts as a real check, counts a reviewer resumed after an edit in the Stop check, and drops the compact window from the Haiku agents.
