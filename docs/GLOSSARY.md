@@ -102,7 +102,7 @@ The project's own words, and the code behind each.
 
 **Spawn**: a call starting its agent: `agent.spawn` on the mod path, `PreToolUse` on `Agent` on the fallback.
 
-**Start note**: the paragraph a `general-purpose` agent gets as it starts, saying what counts as a real check before a change is called done, and asks the report to name what was assumed where the brief left a choice open (`hooks.agent_started`, `SubagentStart`). It goes out while routing is `auto` and `verify_gate` is on, and writes no ledger row.
+**Start note**: the text a `general-purpose`, `Explore` or `Plan` agent gets as it starts. For a `general-purpose` agent with `verify_gate` on it says what counts as a real check before a change is called done, and every such agent gets the ask to name what was assumed where the brief left a choice open (`hooks.agent_started`, `SubagentStart`). It goes out while routing is `auto`, and writes no ledger row.
 
 **Status line**: the mod's one line under the prompt: mode, path, cap, floor, this session's calls, and how many the router changed or ran as redos (`report.status`, `$.ui.status`).
 

@@ -482,13 +482,14 @@ class Shipped(unittest.TestCase):
         self.assertEqual([g.get("matcher") for g in events["SubagentStop"]], ["."])
         self.assertIsNone(re.search(events["SubagentStop"][0]["matcher"], ""))
 
-    def test_the_start_hook_reaches_only_general_purpose_agents(self):
+    def test_the_start_hook_reaches_general_purpose_explore_and_plan_agents(self):
         groups = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["SubagentStart"]
-        self.assertEqual([g["matcher"] for g in groups], ["^general-purpose$"])
+        self.assertEqual([g["matcher"] for g in groups], ["^(general-purpose|Explore|Plan)$"])
         self.assertEqual(groups[0]["hooks"], [{"type": "command", "command": "sh", "timeout": 10,
                                                "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh", "agent-started"]}])
-        self.assertIsNotNone(re.fullmatch(groups[0]["matcher"], "general-purpose"))
-        self.assertIsNone(re.search(groups[0]["matcher"], "Explore"))
+        for kind in ("general-purpose", "Explore", "Plan"):
+            self.assertIsNotNone(re.fullmatch(groups[0]["matcher"], kind), kind)
+        self.assertIsNone(re.fullmatch(groups[0]["matcher"], "model-router:implementer"))
 
 
 
@@ -4005,6 +4006,8 @@ class Hooks(Sandbox):
                   "says which check did not run and why, and does not call the change done. Clear instructions unlock what a "
                   "model can do. The report says what was assumed where the brief left a choice open, so the next brief can "
                   "settle it.")
+    ASSUMPTION_NOTE = ("Clear instructions unlock what a model can do. The report says what was assumed where the brief left a "
+                       "choice open, so the next brief can settle it.")
 
     def text(self, output: dict | None) -> str:
         return output["hookSpecificOutput"]["additionalContext"]
@@ -4018,12 +4021,23 @@ class Hooks(Sandbox):
         self.options(routing_mode="off")
         self.assertIsNone(hooks.agent_started(start))
         self.options(routing_mode="auto", verify_gate="false")
-        self.assertIsNone(hooks.agent_started(start))
+        self.assertEqual(self.text(hooks.agent_started(start)), self.ASSUMPTION_NOTE)
+        self.assertNotIn("counts as done", self.text(hooks.agent_started(start)))
         self.options(verify_gate="true")
         self.assertEqual(self.text(hooks.agent_started(start)), self.START_NOTE)
         self.assertIsNone(hooks.agent_started({k: v for k, v in start.items() if k != "agent_type"}))
-        self.assertIsNone(hooks.agent_started({**start, "agent_type": "Explore"}))
         self.assertIsNone(hooks.agent_started({**start, "agent_type": "model-router:implementer"}))
+
+    def test_explore_and_plan_agents_get_the_note_on_assumptions_and_no_check_rule(self):
+        for gate in ("true", "false"):
+            self.options(routing_mode="auto", verify_gate=gate)
+            for kind in ("Explore", "Plan"):
+                with self.subTest(kind=kind, verify_gate=gate):
+                    start = {"session_id": "s1", "agent_id": "a1", "hook_event_name": "SubagentStart",
+                             "cwd": str(self.project), "agent_type": kind}
+                    self.assertEqual(self.text(hooks.agent_started(start)), self.ASSUMPTION_NOTE)
+        self.options(routing_mode="off")
+        self.assertIsNone(hooks.agent_started({"session_id": "s1", "agent_id": "a1", "agent_type": "Explore"}))
 
     def test_a_swapped_run_tells_claude_whatever_its_brief(self):
         out = self.done("general-purpose", HARD, "claude-sonnet-5-5", models_used=SWAP["swapped"]["modelsUsed"])

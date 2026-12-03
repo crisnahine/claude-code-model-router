@@ -384,19 +384,23 @@ def handing_back(hook_input: dict) -> dict | None:
     return None
 
 
-_START = ("A change to code that can be run, built or type-checked counts as done only once a real check that exercises it has "
+_CHECK = ("A change to code that can be run, built or type-checked counts as done only once a real check that exercises it has "
           "run and passed: the project's tests, type checker or build, or the changed command itself. A syntax-only check, or a check "
           "command that failed to start, is not such a check. Where no real check can run here, the report says which check "
-          "did not run and why, and does not call the change done. Clear instructions unlock what a model can do. "
-          "The report says what was assumed where the brief left a choice open, so the next brief can settle it.")
+          "did not run and why, and does not call the change done.")
+_ASK = ("Clear instructions unlock what a model can do. The report says what was assumed where the brief left a choice open, "
+        "so the next brief can settle it.")
+_START = _CHECK + " " + _ASK
 
 
 def agent_started(hook_input: dict) -> dict | None:
-    """A general-purpose agent starts with the rule for a real check, while the Stop check is on."""
+    """A general-purpose agent starts with the rule for a real check while the Stop check is on. Explore and Plan agents,
+    and a general-purpose agent without the Stop check, get the note on assumptions."""
     options = settings.Snapshot(hook_input).options
-    if options.mode != "auto" or not options.verify_gate or hook_input.get("agent_type") != "general-purpose":
+    kind = hook_input.get("agent_type")
+    if options.mode != "auto" or kind not in ("general-purpose", "Explore", "Plan"):
         return None
-    return _context("SubagentStart", _START)
+    return _context("SubagentStart", _START if kind == "general-purpose" and options.verify_gate else _ASK)
 
 
 def post_edit(hook_input: dict) -> dict | None:
