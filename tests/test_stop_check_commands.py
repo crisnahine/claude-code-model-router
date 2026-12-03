@@ -304,11 +304,10 @@ DELEGATION = ("With Model Router this session coordinates and agents do the work
               "when to spawn: hand to an agent whatever takes more than two tool calls (a search or a read across files, a "
               "change, a long check), and keep here the plan, the briefs, a look at what came back and the answer. A job "
               "that is one chain of steps goes to one agent. A job in parts gets one agent per part, started in one "
-              "message when the parts touch different files. Clear instructions unlock what a model can do, so each brief "
-              "gives the goal, the exact files and lines where known, the constraints to keep, what done means, the "
-              "check to run and how long a report to send back. An agent's report is a claim: work no check ran on gets a "
-              "review by a second agent before it "
-              "counts. A workflow stage or a teammate counts as an agent.")
+              "message when the parts touch different files. Each brief gives the goal, the files, what done means, the "
+              "check to run and how long a report to send back. Clear instructions unlock what a model can do. An agent's "
+              "report is a claim: work no check ran on gets a review by a second agent before it counts. A workflow stage "
+              "or a teammate counts as an agent.")
 REFUSAL = (" Once this session's own tool calls have moved 8,000 characters with no agent started, the next one is "
            "refused until an agent starts.")
 
