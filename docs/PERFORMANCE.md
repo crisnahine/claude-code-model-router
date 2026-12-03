@@ -60,7 +60,7 @@ Characters of plugin text Claude gets, then tokens as measured once with Claude 
 | Text | When | Characters | Test budget |
 | :- | :- | -: | -: |
 | Session-start note (`hooks._rules`) | each start, resume, clear, compact and fork | 1,654 with no option set (`delegation` is `strict`, the default), 1,521 with `on`, 779 with `off`; 24 more with `min_tier` set (1,678 strict, 1,545 on, 803 off); over 32 option mixes, 298 to 798 off, up to 1,540 on and up to 1,673 strict | 820 with `off` (the table and the brief sentence), 1,620 with `on` and 1,720 with `strict` (720 for the table plus 900, or 1,000, for the delegation text), 1,720 with `strict` and a `min_tier` floor, 720 under the force pin |
-| The same note, after two newlines, in the Agent tool's description (mod only) | all session | 1,656 with no option set (`strict`, the default), 1,523 with `on`, 781 with `off`, at most 1,680 | the note's |
+| The same note, after two newlines, in the Agent tool's description (mod only) | all session | 1,656 with no option set (`strict`, the default), 1,523 with `on`, 781 with `off`, at most 1,683 | the note's |
 | The table for a script's stages (`hooks._workflow_rules`), after two newlines, in the Workflow tool's description (mod only) | all session | 523 with no option set, 528 under a floor | 540 |
 | The start note for a `general-purpose`, `Explore` or `Plan` agent (`hooks.agent_started`) | each such agent's start, and again if compaction dropped it, while routing is `auto` | 556 for a `general-purpose` agent with `verify_gate` on, 148 for the others | none |
 | The fallback's note on a call it rewrites (`fallback._note`) | with that call's result, no mod | 84 to 181 | none |
