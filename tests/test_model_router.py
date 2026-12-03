@@ -383,7 +383,8 @@ class Shipped(unittest.TestCase):
         for name in ("scout", "verifier", "implementer", "reviewer"):
             with self.subTest(agent=name):
                 text = (PLUGIN / "agents" / f"{name}.md").read_text(encoding="utf-8")
-                self.assertIn("pick the likeliest reading and name it in your report", text)
+                self.assertIn("Where your brief leaves a choice open and no rule below says to stop, "
+                              "pick the likeliest reading and name it in your report.", text)
 
     def test_the_refresh_brief_carries_todays_date(self):
         # Haiku 5.5 grounds its answers in recent search results when it is given the date with a search tool.
@@ -489,7 +490,9 @@ class Shipped(unittest.TestCase):
                                                "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh", "agent-started"]}])
         for kind in ("general-purpose", "Explore", "Plan"):
             self.assertIsNotNone(re.fullmatch(groups[0]["matcher"], kind), kind)
-        self.assertIsNone(re.fullmatch(groups[0]["matcher"], "model-router:implementer"))
+        # A name that contains a listed word catches a matcher with its anchors dropped.
+        for name in ("model-router:implementer", "my-plugin:Planner"):
+            self.assertIsNone(re.search(groups[0]["matcher"], name), name)
 
 
 
@@ -4140,8 +4143,9 @@ class Hooks(Sandbox):
 
     def test_the_text_in_context_every_session_stays_within_budget(self):
         # The session-start note, role agents' descriptions and model-invoked skills' listings sit in the main context every session
-        # (docs/PERFORMANCE.md); the note holds 820 characters (the effort table, and the brief sentence when no delegation follows), the delegation paragraph before it 1000 more, 1100 under strict.
-        for delegation, room in (("on", 1000), ("strict", 1100)):
+        # (docs/PERFORMANCE.md). The effort table is bounded at 720 characters and the delegation text adds 900 (1000 under strict);
+        # a session that does not delegate gets the table and the brief sentence, within 820.
+        for delegation, room in (("on", 900), ("strict", 1000)):
             self.options(delegation=delegation)
             self.assertLessEqual(len(self.text(hooks.session_start({"session_id": "s1"}))), 720 + room)
         self.options(delegation="off")
@@ -7615,7 +7619,7 @@ class MinTier(Sandbox):
 
     def test_every_note_with_a_floor_stays_within_the_budget(self):
         for floor in ("sonnet", "opus", "fable"):
-            for delegation, room in (("off", 100), ("on", 1000), ("strict", 1100)):
+            for delegation, room in (("off", 100), ("on", 900), ("strict", 1050)):
                 self.options(min_tier=floor, delegation=delegation)
                 self.assertLessEqual(len(self.note()), 720 + room, (floor, delegation))
             self.options(delegation="off", CLAUDE_CODE_SUBAGENT_MODEL="claude-sonnet-5-5[1m]",

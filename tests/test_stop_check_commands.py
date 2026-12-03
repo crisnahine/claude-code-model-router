@@ -364,15 +364,15 @@ class Notes(Sandbox):
                       note(cap="haiku", subagent_model="opus"))
 
     def test_every_note_stays_within_budget(self):
-        # The table holds 720 characters. The delegation paragraph adds up to 1000 (1100 with strict). A session that does not
+        # The table is bounded at 720 characters, and the delegation text at 900 (1000 with strict). A session that does not
         # delegate gets the table and the 91-character brief sentence after it, within 820.
         for model, force, level, sub, cap in itertools.product((None, "claude-sonnet-5-5[1m]"), (False, True),
                                                                (None, "low"), (None, "low"), (None, "sonnet")):
             fixed = dict(subagent_model=model, force=force, effort_level=level, subagent_effort=sub, cap=cap)
             self.assertLessEqual(len(note(delegation="off", **fixed)), 820, fixed)
-            for delegation, room in (("on", 1000), ("strict", 1100)):
+            for delegation, room in (("on", 900), ("strict", 1000)):
                 text = note(delegation=delegation, **fixed)
-                self.assertLessEqual(len(text), 820 if force else 720 + room, text)
+                self.assertLessEqual(len(text), 720 if force else 720 + room, text)
 
     def test_the_note_opens_with_the_delegation_paragraph_and_strict_adds_the_refusal(self):
         body = note(delegation="off")
