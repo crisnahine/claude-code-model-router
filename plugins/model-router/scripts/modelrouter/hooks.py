@@ -29,11 +29,13 @@ _DELEGATE = ("With Model Router this session coordinates and agents do the work.
              "change, a long check), and keep here the plan, the briefs, a look at what came back and the answer. A job "
              "that is one chain of steps goes to one agent. A job in parts gets one agent per part, started in one message "
              "when the parts touch different files. Each brief gives the goal, the files, what done means, the check to run "
-             "and how long a report to send back. An agent's report is a claim: work no check ran on gets a review by a "
-             "second agent before it counts. A workflow stage or a teammate counts as an agent.")
+             "and how long a report to send back. An agent's report is a "
+             "claim: work no check ran on gets a review by a second agent before it counts. A workflow stage or a teammate "
+             "counts as an agent.")
 # Says nothing of how the refusals can end without an agent: a model told that would wait them out.
 _REFUSES = (f" Once this session's own tool calls have moved {DELEGATE_AFTER:,} characters with no agent started, the next one "
             "is refused until an agent starts.")
+_BRIEF = "An agent knows only what its brief says, and clear instructions unlock what a model can do."
 
 
 _WORK = ((cfg.Level.lookup, "finding, reading and listing"),
@@ -82,10 +84,11 @@ def _delegating(options: settings.Settings, hook_input: dict) -> bool:
 
 
 def _rules(options: settings.Settings, reg: Registry, hook_input: dict) -> str:
-    """The session note: the delegation paragraph when it applies, then the level rule."""
+    """The session note: the delegation paragraph when it applies, then the level rule, then the brief sentence where no
+    delegation follows."""
     table = _table(options, reg)
     if not _delegating(options, hook_input):
-        return table
+        return table + "\n" + _BRIEF
     return _DELEGATE + (_REFUSES if options.delegation == "strict" else "") + "\n" + table
 
 
@@ -381,18 +384,23 @@ def handing_back(hook_input: dict) -> dict | None:
     return None
 
 
-_START = ("A change to code that can be run, built or type-checked counts as done only once a real check that exercises it has "
+_CHECK = ("A change to code that can be run, built or type-checked counts as done only once a real check that exercises it has "
           "run and passed: the project's tests, type checker or build, or the changed command itself. A syntax-only check, or a check "
           "command that failed to start, is not such a check. Where no real check can run here, the report says which check "
           "did not run and why, and does not call the change done.")
+_ASK = ("Clear instructions unlock what a model can do. The report says what was assumed where the brief left a choice open, "
+        "so the next brief can settle it.")
+_START = _CHECK + " " + _ASK
 
 
 def agent_started(hook_input: dict) -> dict | None:
-    """A general-purpose agent starts with the rule for a real check, while the Stop check is on."""
+    """A general-purpose agent starts with the rule for a real check while the Stop check is on. Explore and Plan agents,
+    and a general-purpose agent without the Stop check, get the note on assumptions."""
     options = settings.Snapshot(hook_input).options
-    if options.mode != "auto" or not options.verify_gate or hook_input.get("agent_type") != "general-purpose":
+    kind = hook_input.get("agent_type")
+    if options.mode != "auto" or kind not in ("general-purpose", "Explore", "Plan"):
         return None
-    return _context("SubagentStart", _START)
+    return _context("SubagentStart", _START if kind == "general-purpose" and options.verify_gate else _ASK)
 
 
 def post_edit(hook_input: dict) -> dict | None:

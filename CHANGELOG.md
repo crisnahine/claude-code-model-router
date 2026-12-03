@@ -4,6 +4,14 @@
 
 # Changelog
 
+## 0.2.6 - 2026-12-04
+
+The texts for agents and the `route` skill, and the note of a session that does not delegate, carry one principle: clear instructions unlock what a model can do.
+
+- With `delegation` off, a forced model, `--agent` or a teammate session, the note ends with one sentence: an agent knows only what its brief says, and clear instructions unlock what a model can do. That note is 92 characters longer: 779 with no option set, where it was 687.
+- The start note for a `general-purpose` agent (routing mode `auto`) asks the report to name what was assumed where the brief left a choice open, and the rule for a real check in that note needs `verify_gate` on. The `scout`, `verifier`, `implementer` and `reviewer` agents say the same. The `architect` agent and the `route` skill carry the sentence. In 20 runs on 2026-12-03 with a one-sentence brief, agents named an assumption in 5 of 11 runs on an earlier build of this release and in 1 of 9 on 0.2.5, under the bar of 6 set before the run. No run measured a change in results.
+- `Explore` and `Plan` agents, and `general-purpose` agents with `verify_gate` off, get the two sentences on assumptions without the text on a real check.
+
 ## 0.2.5 - 2026-12-03
 
 This release tells the `implementer` and each `general-purpose` agent what counts as a real check, counts a reviewer resumed after an edit in the Stop check, and drops the compact window from the Haiku agents.

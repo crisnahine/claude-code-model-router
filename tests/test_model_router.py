@@ -373,6 +373,19 @@ class Shipped(unittest.TestCase):
         self.assertIn("2. Checks you ran, each with its command and result, and any you could not run, with why.", body)
         self.assertNotIn("Run the relevant tests yourself", body)
 
+    def test_each_agent_and_the_route_skill_say_clear_instructions_unlock_the_model(self):
+        paths = [PLUGIN / "agents" / f"{name}.md" for name in ("scout", "verifier", "implementer", "reviewer", "architect")]
+        for path in [*paths, PLUGIN / "skills" / "route" / "SKILL.md"]:
+            with self.subTest(path=path.name):
+                self.assertIn("Clear instructions unlock what a model can do", path.read_text(encoding="utf-8"))
+
+    def test_the_four_brief_agents_name_the_likeliest_reading_where_the_brief_is_open(self):
+        for name in ("scout", "verifier", "implementer", "reviewer"):
+            with self.subTest(agent=name):
+                text = (PLUGIN / "agents" / f"{name}.md").read_text(encoding="utf-8")
+                self.assertIn("Where your brief leaves a choice open and no rule below says to stop, "
+                              "pick the likeliest reading and name it in your report.", text)
+
     def test_the_refresh_brief_carries_todays_date(self):
         # Haiku 5.5 grounds its answers in recent search results when it is given the date with a search tool.
         refresh = (ROOT / ".claude" / "skills" / "refresh" / "SKILL.md").read_text(encoding="utf-8")
@@ -470,13 +483,16 @@ class Shipped(unittest.TestCase):
         self.assertEqual([g.get("matcher") for g in events["SubagentStop"]], ["."])
         self.assertIsNone(re.search(events["SubagentStop"][0]["matcher"], ""))
 
-    def test_the_start_hook_reaches_only_general_purpose_agents(self):
+    def test_the_start_hook_reaches_general_purpose_explore_and_plan_agents(self):
         groups = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["SubagentStart"]
-        self.assertEqual([g["matcher"] for g in groups], ["^general-purpose$"])
+        self.assertEqual([g["matcher"] for g in groups], ["^(general-purpose|Explore|Plan)$"])
         self.assertEqual(groups[0]["hooks"], [{"type": "command", "command": "sh", "timeout": 10,
                                                "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh", "agent-started"]}])
-        self.assertIsNotNone(re.fullmatch(groups[0]["matcher"], "general-purpose"))
-        self.assertIsNone(re.search(groups[0]["matcher"], "Explore"))
+        for kind in ("general-purpose", "Explore", "Plan"):
+            self.assertIsNotNone(re.fullmatch(groups[0]["matcher"], kind), kind)
+        # A name that contains a listed word catches a matcher with its anchors dropped.
+        for name in ("model-router:implementer", "my-plugin:Planner"):
+            self.assertIsNone(re.search(groups[0]["matcher"], name), name)
 
 
 
@@ -3990,7 +4006,11 @@ class Hooks(Sandbox):
     START_NOTE = ("A change to code that can be run, built or type-checked counts as done only once a real check that exercises it "
                   "has run and passed: the project's tests, type checker or build, or the changed command itself. A syntax-only check, or "
                   "a check command that failed to start, is not such a check. Where no real check can run here, the report "
-                  "says which check did not run and why, and does not call the change done.")
+                  "says which check did not run and why, and does not call the change done. Clear instructions unlock what a "
+                  "model can do. The report says what was assumed where the brief left a choice open, so the next brief can "
+                  "settle it.")
+    ASSUMPTION_NOTE = ("Clear instructions unlock what a model can do. The report says what was assumed where the brief left a "
+                       "choice open, so the next brief can settle it.")
 
     def text(self, output: dict | None) -> str:
         return output["hookSpecificOutput"]["additionalContext"]
@@ -4004,12 +4024,23 @@ class Hooks(Sandbox):
         self.options(routing_mode="off")
         self.assertIsNone(hooks.agent_started(start))
         self.options(routing_mode="auto", verify_gate="false")
-        self.assertIsNone(hooks.agent_started(start))
+        self.assertEqual(self.text(hooks.agent_started(start)), self.ASSUMPTION_NOTE)
+        self.assertNotIn("counts as done", self.text(hooks.agent_started(start)))
         self.options(verify_gate="true")
         self.assertEqual(self.text(hooks.agent_started(start)), self.START_NOTE)
         self.assertIsNone(hooks.agent_started({k: v for k, v in start.items() if k != "agent_type"}))
-        self.assertIsNone(hooks.agent_started({**start, "agent_type": "Explore"}))
         self.assertIsNone(hooks.agent_started({**start, "agent_type": "model-router:implementer"}))
+
+    def test_explore_and_plan_agents_get_the_note_on_assumptions_and_no_check_rule(self):
+        for gate in ("true", "false"):
+            self.options(routing_mode="auto", verify_gate=gate)
+            for kind in ("Explore", "Plan"):
+                with self.subTest(kind=kind, verify_gate=gate):
+                    start = {"session_id": "s1", "agent_id": "a1", "hook_event_name": "SubagentStart",
+                             "cwd": str(self.project), "agent_type": kind}
+                    self.assertEqual(self.text(hooks.agent_started(start)), self.ASSUMPTION_NOTE)
+        self.options(routing_mode="off")
+        self.assertIsNone(hooks.agent_started({"session_id": "s1", "agent_id": "a1", "agent_type": "Explore"}))
 
     def test_a_swapped_run_tells_claude_whatever_its_brief(self):
         out = self.done("general-purpose", HARD, "claude-sonnet-5-5", models_used=SWAP["swapped"]["modelsUsed"])
@@ -4112,7 +4143,8 @@ class Hooks(Sandbox):
 
     def test_the_text_in_context_every_session_stays_within_budget(self):
         # The session-start note, role agents' descriptions and model-invoked skills' listings sit in the main context every session
-        # (docs/PERFORMANCE.md); the note holds 720 characters (it carries the effort table), the delegation paragraph before it 900 more, 1000 under strict.
+        # (docs/PERFORMANCE.md). The effort table is bounded at 720 characters and the delegation text adds 900 (1000 under strict);
+        # a session that does not delegate gets the table and the brief sentence, within 820.
         for delegation, room in (("on", 900), ("strict", 1000)):
             self.options(delegation=delegation)
             self.assertLessEqual(len(self.text(hooks.session_start({"session_id": "s1"}))), 720 + room)
@@ -4126,7 +4158,7 @@ class Hooks(Sandbox):
         skills = [f.get("description", "") + f.get("when_to_use", "") for f in listed
                   if f.get("disable-model-invocation") != "true"]
         for note in notes:
-            self.assertLessEqual(len(note), 720, note)
+            self.assertLessEqual(len(note), 820, note)
         self.assertLessEqual(sum(map(len, agents)), 930)
         self.assertLessEqual(sum(map(len, skills)), 200)
 
@@ -7587,12 +7619,12 @@ class MinTier(Sandbox):
 
     def test_every_note_with_a_floor_stays_within_the_budget(self):
         for floor in ("sonnet", "opus", "fable"):
-            for delegation, room in (("off", 0), ("on", 900), ("strict", 1000)):
+            for delegation, room in (("off", 100), ("on", 900), ("strict", 1000)):
                 self.options(min_tier=floor, delegation=delegation)
                 self.assertLessEqual(len(self.note()), 720 + room, (floor, delegation))
             self.options(delegation="off", CLAUDE_CODE_SUBAGENT_MODEL="claude-sonnet-5-5[1m]",
                          CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="claude-opus-5-5")
-            self.assertLessEqual(len(self.note()), 720, floor)
+            self.assertLessEqual(len(self.note()), 820, floor)
             for name in ("CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
                 del os.environ[name]
 

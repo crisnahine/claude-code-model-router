@@ -142,7 +142,7 @@
     ],
     "SubagentStart": [
       {
-        "matcher": "^general-purpose$",
+        "matcher": "^(general-purpose|Explore|Plan)$",
         "hooks": [
           {
             "type": "command",
