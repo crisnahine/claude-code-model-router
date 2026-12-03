@@ -309,7 +309,7 @@ def diagram_two_paths() -> str:
     out.append(text(498, 120, "Settings hooks: hooks/hooks.json", "ink b", 14.5))
     out.append(chip_row(498, 138, ["SessionStart", "UserPromptSubmit", "PreToolUse"], 11.5))
     out.append(chip_row(498, 172, ["PostToolUse", "PostToolUseFailure", "SubagentStop"], 11.5))
-    out.append(chip_row(498, 206, ["PostModelSwitch", "Stop"], 11.5))
+    out.append(chip_row(498, 206, ["SubagentStart", "PostModelSwitch", "Stop"], 11.5))
     out.append(card(498, 256, 370, 72, rx=10))
     out.append('<rect x="499" y="268" width="4" height="48" rx="2" class="r4"/>')
     out.append(lines(516, 278, ["Fallback: PreToolUse rewrites the Agent call where",
@@ -329,7 +329,8 @@ def diagram_two_paths() -> str:
     label = ("Claude Code engine events, such as agent.spawn, turn.start, turn.step and turn.complete, reach the mod, "
              "hooks/router.ts. With a person at the prompt, the mod also shows the status line, serves /model-router "
              "and runs the session check. Settings hooks in hooks/hooks.json (SessionStart, UserPromptSubmit, "
-             "PreToolUse, PostToolUse, PostToolUseFailure, SubagentStop, PostModelSwitch, Stop) do the bookkeeping "
+             "PreToolUse, PostToolUse, PostToolUseFailure, SubagentStart, SubagentStop, PostModelSwitch, Stop) do the "
+             "bookkeeping "
              "and are the fallback. Both run sh model-router.sh, which calls one Python runtime that decides every "
              "spawn.")
     return svg(w, h, title, label, "".join(out))

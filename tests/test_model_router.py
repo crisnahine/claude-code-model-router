@@ -461,6 +461,14 @@ class Shipped(unittest.TestCase):
         self.assertEqual([g.get("matcher") for g in events["SubagentStop"]], ["."])
         self.assertIsNone(re.search(events["SubagentStop"][0]["matcher"], ""))
 
+    def test_the_start_hook_reaches_only_general_purpose_agents(self):
+        groups = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["SubagentStart"]
+        self.assertEqual([g["matcher"] for g in groups], ["^general-purpose$"])
+        self.assertEqual(groups[0]["hooks"], [{"type": "command", "command": "sh", "timeout": 10,
+                                               "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh", "agent-started"]}])
+        self.assertIsNotNone(re.fullmatch(groups[0]["matcher"], "general-purpose"))
+        self.assertIsNone(re.search(groups[0]["matcher"], "Explore"))
+
 
 
 class SkillGrants(unittest.TestCase):
@@ -3970,8 +3978,29 @@ class Ledger(Sandbox):
 
 
 class Hooks(Sandbox):
+    START_NOTE = ("A change to code that can be run, built or type-checked counts as done only once a real check that exercises it "
+                  "has run and passed: the project's tests, type checker or build, or the changed command itself. A syntax-only check, or "
+                  "a check command that failed to start, is not such a check. Where no real check can run here, the report "
+                  "says which check did not run and why, and does not call the change done.")
+
     def text(self, output: dict | None) -> str:
         return output["hookSpecificOutput"]["additionalContext"]
+
+    def test_a_general_purpose_agent_starts_with_the_real_check_note(self):
+        start = {"session_id": "s1", "agent_id": "a1", "hook_event_name": "SubagentStart", "cwd": str(self.project),
+                 "agent_type": "general-purpose"}
+        out = hooks.agent_started(start)
+        self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "SubagentStart")
+        self.assertEqual(self.text(out), self.START_NOTE)
+        self.options(routing_mode="off")
+        self.assertIsNone(hooks.agent_started(start))
+        self.options(routing_mode="auto", verify_gate="false")
+        self.assertIsNone(hooks.agent_started(start))
+        self.options(verify_gate="true")
+        self.assertEqual(self.text(hooks.agent_started(start)), self.START_NOTE)
+        self.assertIsNone(hooks.agent_started({k: v for k, v in start.items() if k != "agent_type"}))
+        self.assertIsNone(hooks.agent_started({**start, "agent_type": "Explore"}))
+        self.assertIsNone(hooks.agent_started({**start, "agent_type": "model-router:implementer"}))
 
     def test_a_swapped_run_tells_claude_whatever_its_brief(self):
         out = self.done("general-purpose", HARD, "claude-sonnet-5-5", models_used=SWAP["swapped"]["modelsUsed"])

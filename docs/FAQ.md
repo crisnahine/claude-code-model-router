@@ -34,7 +34,7 @@ The plugin is free and makes no model call of its own; the models it runs bill t
 
 ## What does it add to the context?
 
-A session-start note of 1,622 characters with no option set (`strict`), holding a paragraph on delegation and the table above (1,489 with `on`, 687 with `delegation` off). The mod also adds it to the Agent tool's description, with a form of 523 characters in the Workflow tool's, plus the descriptions of its `route` skill and five agents. Claude also gets one line when your prompt names a model, when a check is due before a turn ends, after a model error, a mid-run model swap or a redo with nothing stronger left, and, without the mod, on each call it rewrites. It adds nothing to a subagent's brief, and `claude plugin details model-router` shows what it adds to every session.
+A session-start note of 1,622 characters with no option set (`strict`), holding a paragraph on delegation and the table above (1,489 with `on`, 687 with `delegation` off). The mod also adds it to the Agent tool's description, with a form of 523 characters in the Workflow tool's, plus the descriptions of its `route` skill and five agents. Claude also gets one line when your prompt names a model, when a check is due before a turn ends, after a model error, a mid-run model swap or a redo with nothing stronger left, and, without the mod, on each call it rewrites. A `general-purpose` agent also starts with a note of 407 characters on what counts as a real check, while routing is `auto` and `verify_gate` is on. The plugin adds nothing to the brief itself, and `claude plugin details model-router` shows what it adds to every session.
 
 ## Does anything leave my machine?
 
@@ -50,7 +50,7 @@ Without Python 3.9 or later on `PATH`, its hooks do nothing and its commands pri
 
 ## How do I turn it off?
 
-Set `routing_mode` to `off` in `/config`: it changes no call and adds no session note or check, but still keeps its records, and `/model-router off` leaves calls as they are for this session only, where the mod runs. Set `verify_gate` to `false` to drop only the check before a turn ends and the lines about unchecked work and files an agent's shell changed, `delegation` to `off` to drop only the delegation text, reminder and refusal, or give one agent `"route": false` in your own `~/.claude/model-router.json`. To unload it, run `claude plugin disable model-router@claude-code-model-router` ([guide](GUIDE.md#configuration)).
+Set `routing_mode` to `off` in `/config`: it changes no call and adds no session note or check, but still keeps its records, and `/model-router off` leaves calls as they are for this session only, where the mod runs. Set `verify_gate` to `false` to drop the check before a turn ends, the lines about unchecked work and files an agent's shell changed, and the start note on real checks that each `general-purpose` agent gets, `delegation` to `off` to drop only the delegation text, reminder and refusal, or give one agent `"route": false` in your own `~/.claude/model-router.json`. To unload it, run `claude plugin disable model-router@claude-code-model-router` ([guide](GUIDE.md#configuration)).
 
 ## How do I see what it did?
 

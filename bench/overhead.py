@@ -50,6 +50,7 @@ HOOK_INPUTS = {
     "post-edit": {"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": {"file_path": "src/app.py"}},
     "agent-failed": {"hook_event_name": "PostToolUseFailure", "tool_name": "Agent",
                      "tool_input": {"subagent_type": "general-purpose", "prompt": BRIEFS[0]}, "error": MODEL_ERROR},
+    "agent-started": {"hook_event_name": "SubagentStart", "agent_id": "a1", "agent_type": "general-purpose"},
     "agent-stopped": {"hook_event_name": "SubagentStop", "agent_id": "a1", "agent_type": "general-purpose",
                       "last_assistant_message": "done"},
     "handing-back": {"hook_event_name": "PreToolUse", "tool_name": "SubagentHandback", "agent_id": "a1",

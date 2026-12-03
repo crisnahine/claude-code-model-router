@@ -381,6 +381,20 @@ def handing_back(hook_input: dict) -> dict | None:
     return None
 
 
+_START = ("A change to code that can be run, built or type-checked counts as done only once a real check that exercises it has "
+          "run and passed: the project's tests, type checker or build, or the changed command itself. A syntax-only check, or a check "
+          "command that failed to start, is not such a check. Where no real check can run here, the report says which check "
+          "did not run and why, and does not call the change done.")
+
+
+def agent_started(hook_input: dict) -> dict | None:
+    """A general-purpose agent starts with the rule for a real check, while the Stop check is on."""
+    options = settings.Snapshot(hook_input).options
+    if options.mode != "auto" or not options.verify_gate or hook_input.get("agent_type") != "general-purpose":
+        return None
+    return _context("SubagentStart", _START)
+
+
 def post_edit(hook_input: dict) -> dict | None:
     gates.note_edit(hook_input)
     return None
@@ -406,7 +420,7 @@ HANDLERS = {
     "mod-start": mod_start, "mod-delegate": mod_delegate, "mod-spawn": mod_spawn, "mod-usage": mod.usage,
     "mod-status": mod.status, "mod-check": mod.check, "mod-end": mod.end,
     "session-start": session_start, "user-prompt": user_prompt, "pre-agent": pre_agent,
-    "post-agent": post_agent, "agent-failed": agent_failed, "agent-stopped": agent_stopped,
+    "post-agent": post_agent, "agent-failed": agent_failed, "agent-started": agent_started, "agent-stopped": agent_stopped,
     "post-edit": post_edit, "stop": stop, "handing-back": handing_back,
     "model-switch": model_switch,
 }
