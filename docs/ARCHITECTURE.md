@@ -37,7 +37,7 @@ The settings hooks:
 | `PreToolUse` (`SubagentHandback`) | `handing-back` | Notes the project files an agent's shell changed, for the main conversation, where the report goes back through that tool; the call goes through as sent |
 | `PostToolUse` (`Agent`) | `post-agent` | Records the result (done record, health, ledger); asks for a check of a run that switched models mid-run; beside a foreground agent's result, tells which project files its shell changed, and that no check has run on agents' edits |
 | `PostToolUseFailure` (`Agent`) | `agent-failed` | Strikes a model error; says what a re-issued call runs on |
-| `SubagentStart` (`general-purpose`) | `agent-started` | Adds the start note, the rule for a real check, to a `general-purpose` agent's context before its first prompt, while routing is `auto` and `verify_gate` is on (`hooks.agent_started`) |
+| `SubagentStart` (`general-purpose`) | `agent-started` | Adds the start note, the rule for a real check and the ask to name what was assumed where the brief left a choice open, to a `general-purpose` agent's context before its first prompt, while routing is `auto` and `verify_gate` is on (`hooks.agent_started`) |
 | `SubagentStop` | `agent-stopped` | Finishes a background run that stopped with an answer; counts a check the subagent ran, and a read by an agent whose name says it reviews; notes a project file the subagent's shell changed as an agent's edit, and keeps a line about such files for the main conversation |
 | `PostToolUse` (`Edit`, `Write`, `NotebookEdit`) | `post-edit` | Notes an edit under the project, and whether an agent made it |
 | `Stop` | `stop` | The Stop check |

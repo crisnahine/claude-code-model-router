@@ -62,7 +62,7 @@ Characters of plugin text Claude gets, then tokens as measured once with Claude 
 | Session-start note (`hooks._rules`) | each start, resume, clear, compact and fork | 1,757 with no option set (`delegation` is `strict`, the default), 1,624 with `on`, 687 with `off`; 24 more with `min_tier` set (1,781 strict, 1,648 on, 711 off); over 64 option mixes, 206 to 714 off, up to 1,651 on and up to 1,784 strict | 720 for the table, plus 1,000 for the delegation paragraph, 1,100 with `strict` |
 | The same note, after two newlines, in the Agent tool's description (mod only) | all session | 1,759 with no option set (`strict`, the default), 1,626 with `on`, 689 with `off`, at most 1,786 | the note's |
 | The table for a script's stages (`hooks._workflow_rules`), after two newlines, in the Workflow tool's description (mod only) | all session | 523 with no option set, 528 under a floor | 540 |
-| The start note for a `general-purpose` agent (`hooks.agent_started`) | each `general-purpose` agent's start, and again if compaction dropped it, while routing is `auto` and `verify_gate` is on | 407 | none |
+| The start note for a `general-purpose` agent (`hooks.agent_started`) | each `general-purpose` agent's start, and again if compaction dropped it, while routing is `auto` and `verify_gate` is on | 556 | none |
 | The fallback's note on a call it rewrites (`fallback._note`) | with that call's result, no mod | 84 to 181 | none |
 | A redo with no step left (`spawn.redo_note`) | after that call's result | 106 to 118 | none |
 | The five agents' descriptions | all session | 871 | 930 |

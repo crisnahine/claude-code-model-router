@@ -373,6 +373,18 @@ class Shipped(unittest.TestCase):
         self.assertIn("2. Checks you ran, each with its command and result, and any you could not run, with why.", body)
         self.assertNotIn("Run the relevant tests yourself", body)
 
+    def test_each_agent_and_the_route_skill_say_clear_instructions_unlock_the_model(self):
+        paths = [PLUGIN / "agents" / f"{name}.md" for name in ("scout", "verifier", "implementer", "reviewer", "architect")]
+        for path in [*paths, PLUGIN / "skills" / "route" / "SKILL.md"]:
+            with self.subTest(path=path.name):
+                self.assertIn("Clear instructions unlock what a model can do", path.read_text(encoding="utf-8"))
+
+    def test_the_four_brief_agents_name_the_likeliest_reading_where_the_brief_is_open(self):
+        for name in ("scout", "verifier", "implementer", "reviewer"):
+            with self.subTest(agent=name):
+                text = (PLUGIN / "agents" / f"{name}.md").read_text(encoding="utf-8")
+                self.assertIn("pick the likeliest reading and name it in your report", text)
+
     def test_the_refresh_brief_carries_todays_date(self):
         # Haiku 5.5 grounds its answers in recent search results when it is given the date with a search tool.
         refresh = (ROOT / ".claude" / "skills" / "refresh" / "SKILL.md").read_text(encoding="utf-8")
@@ -3990,7 +4002,9 @@ class Hooks(Sandbox):
     START_NOTE = ("A change to code that can be run, built or type-checked counts as done only once a real check that exercises it "
                   "has run and passed: the project's tests, type checker or build, or the changed command itself. A syntax-only check, or "
                   "a check command that failed to start, is not such a check. Where no real check can run here, the report "
-                  "says which check did not run and why, and does not call the change done.")
+                  "says which check did not run and why, and does not call the change done. Clear instructions unlock what a "
+                  "model can do. The report says what was assumed where the brief left a choice open, so the next brief can "
+                  "settle it.")
 
     def text(self, output: dict | None) -> str:
         return output["hookSpecificOutput"]["additionalContext"]

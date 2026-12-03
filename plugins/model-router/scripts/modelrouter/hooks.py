@@ -385,7 +385,8 @@ def handing_back(hook_input: dict) -> dict | None:
 _START = ("A change to code that can be run, built or type-checked counts as done only once a real check that exercises it has "
           "run and passed: the project's tests, type checker or build, or the changed command itself. A syntax-only check, or a check "
           "command that failed to start, is not such a check. Where no real check can run here, the report says which check "
-          "did not run and why, and does not call the change done.")
+          "did not run and why, and does not call the change done. Clear instructions unlock what a model can do. "
+          "The report says what was assumed where the brief left a choice open, so the next brief can settle it.")
 
 
 def agent_started(hook_input: dict) -> dict | None:
