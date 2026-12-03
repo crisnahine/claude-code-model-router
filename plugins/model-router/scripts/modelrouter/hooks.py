@@ -415,10 +415,12 @@ def agent_started(hook_input: dict) -> dict | None:
 
 def _briefed(hook_input: dict, options: settings.Settings, outcome: calls.Outcome) -> bool:
     """Whether this result is the first Agent call of a delegating main session, and so the one that says what an agent
-    knows; the session is marked as told in the same write."""
+    knows; the session is marked as told in the same write, and the text is given only once that write is saved."""
     session_id = hook_input.get("session_id")
     if options.mode != "auto" or not _delegating(options, hook_input) or hook_input.get("agent_id") \
-            or outcome.agent == "web-fetch" or not isinstance(session_id, str) or not session_id:
+            or outcome.agent in ("web-fetch", "fork") or not isinstance(session_id, str) or not session_id:
+        return False
+    if store.load_entry(_BRIEFS, session_id).get("told"):  # a told session only reads its record
         return False
     fresh = []
 
@@ -426,8 +428,8 @@ def _briefed(hook_input: dict, options: settings.Settings, outcome: calls.Outcom
         if not entry.get("told"):
             entry["told"] = True
             fresh.append(True)
-    store.mutate_entry(_BRIEFS, session_id, mark)
-    return bool(fresh)
+    saved = store.mutate_entry(_BRIEFS, session_id, mark) == "saved"
+    return saved and bool(fresh)
 
 
 def post_edit(hook_input: dict) -> dict | None:

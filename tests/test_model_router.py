@@ -4094,6 +4094,49 @@ class Hooks(Sandbox):
         del os.environ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], os.environ["CLAUDE_CODE_SUBAGENT_MODEL"]
         self.assertEqual(self.text(result()), self.TOLD)
 
+    def test_a_fork_is_no_hand_off_so_the_first_real_agent_gets_the_sentence(self):
+        self.assertIsNone(self.done("fork", LOOKUP, "claude-haiku-5-5", description="Fork task"))
+        self.assertFalse(store.load_entry("briefs", "s1").get("told"))
+        self.assertEqual(self.text(self.done("general-purpose", HARD, "claude-sonnet-5-5", description="Auth fix")), self.TOLD)
+
+    def test_a_told_session_does_not_rewrite_its_record(self):
+        self.done("general-purpose", HARD, "claude-sonnet-5-5", description="Auth fix")
+        path = self.data / "briefs.json"
+        before = path.read_bytes()
+        self.advance(60)  # a rewrite would stamp the record with a new time, so its bytes would change
+        self.assertIsNone(self.done("general-purpose", LOOKUP, "claude-haiku-5-5", description="List files"))
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_a_record_the_store_could_not_save_gets_no_sentence_until_it_is_saved(self):
+        self.data.mkdir(exist_ok=True)
+        with held(self.data / "briefs.json", "other"), mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.05):
+            self.assertIsNone(self.done("general-purpose", HARD, "claude-sonnet-5-5", description="Auth fix"))
+        real_write = store.write_atomic
+
+        def refuse_briefs(path, text):
+            if path.name == "briefs.json":
+                raise OSError("disk full")
+            real_write(path, text)
+
+        with mock.patch.object(store, "write_atomic", side_effect=refuse_briefs):
+            self.assertIsNone(self.done("general-purpose", HARD, "claude-sonnet-5-5", description="Auth fix"))
+        self.assertFalse(store.load_entry("briefs", "s1").get("told"))
+        self.assertEqual(self.text(self.done("general-purpose", LOOKUP, "claude-haiku-5-5", description="List files")), self.TOLD)
+
+    def test_a_session_run_as_an_agent_gets_no_sentence_and_no_record(self):
+        # A teammate or an `--agent` session has that agent's job, so the hand-off note doesn't apply to it.
+        result = {**self.call("general-purpose", LOOKUP, description="List files"), "agent_type": "Planner",
+                  "tool_response": {"resolvedModel": "claude-haiku-5-5", "status": "completed"}}
+        self.assertIsNone(hooks.post_agent(result))
+        self.assertFalse((self.data / "briefs.json").exists())
+
+    def test_a_result_with_no_session_id_gets_no_sentence_and_no_record(self):
+        result = {**self.call("general-purpose", LOOKUP, description="List files"),
+                  "tool_response": {"resolvedModel": "claude-haiku-5-5", "status": "completed"}}
+        del result["session_id"]
+        self.assertIsNone(hooks.post_agent(result))
+        self.assertFalse((self.data / "briefs.json").exists())
+
     def test_a_swapped_run_tells_claude_whatever_its_brief(self):
         out = self.done("general-purpose", HARD, "claude-sonnet-5-5", models_used=SWAP["swapped"]["modelsUsed"])
         self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "PostToolUse")
@@ -4939,7 +4982,7 @@ class SubagentChecks(Sandbox):
         store.mutate_entry("edits", "s1", lambda entry: entry.pop("early_at"))
         self.assertIsNone(hooks.post_agent({**returned, "agent_id": "a8"}))
         self.assertIn(self.EARLY, json.dumps(hooks.post_agent(returned)))
-        self.assertNotIn(self.EARLY, json.dumps(hooks.post_agent(returned)))
+        self.assertEqual(hooks.post_agent(returned)["hookSpecificOutput"]["additionalContext"], Hooks.TOLD)
         # Nothing has checked the edits, so the Stop check still asks.
         self.assertIn("an agent changed project files", json.dumps(hooks.stop(stopped)))
 
@@ -4986,8 +5029,8 @@ class SubagentChecks(Sandbox):
         # A background agent's launch is no result, and a subagent's own hooks are not the main conversation's.
         store.drop_entry("edits", "s1")
         hooks.agent_stopped(stop)
-        self.assertNotIn("no file tool wrote them", json.dumps(hooks.post_agent({**returned, "tool_response": {
-            "status": "async_launched", "agentId": "a7"}})))
+        self.assertEqual(hooks.post_agent({**returned, "tool_response": {"status": "async_launched", "agentId": "a7"}})
+                         ["hookSpecificOutput"]["additionalContext"], Hooks.TOLD)
         self.assertNotIn("no file tool wrote them", json.dumps(hooks.post_agent({**returned, "agent_id": "a8"})))
         self.options(verify_gate="false")
         self.assertIsNone(self.next_prompt())
