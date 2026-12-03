@@ -373,11 +373,28 @@ class Shipped(unittest.TestCase):
         self.assertIn("2. Checks you ran, each with its command and result, and any you could not run, with why.", body)
         self.assertNotIn("Run the relevant tests yourself", body)
 
-    def test_each_agent_and_the_route_skill_say_clear_instructions_unlock_the_model(self):
-        paths = [PLUGIN / "agents" / f"{name}.md" for name in ("scout", "verifier", "implementer", "reviewer", "architect")]
-        for path in [*paths, PLUGIN / "skills" / "route" / "SKILL.md"]:
-            with self.subTest(path=path.name):
-                self.assertIn("Clear instructions unlock what a model can do", path.read_text(encoding="utf-8"))
+    def test_each_agent_and_the_route_skill_say_the_sentence_on_clear_instructions(self):
+        principle = "For AI models, clear instructions are the exact key to unlocking their potential."
+        for name in ("scout", "verifier", "implementer", "reviewer"):
+            with self.subTest(agent=name):
+                text = (PLUGIN / "agents" / f"{name}.md").read_text(encoding="utf-8")
+                self.assertIn(principle + " Where your brief leaves a choice open", text)
+                self.assertNotIn("Clear instructions unlock", text)
+        architect = (PLUGIN / "agents" / "architect.md").read_text(encoding="utf-8")
+        self.assertIn("You are the architect. For AI models, clear instructions are the exact key to unlocking their potential, "
+                      "so you produce plans", architect)
+        self.assertNotIn("Clear instructions unlock", architect)
+        route = (PLUGIN / "skills" / "route" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("- For AI models, clear instructions are the exact key to unlocking their potential, and the agent starts "
+                      "without your context", route)
+        self.assertNotIn("Clear instructions unlock", route)
+
+    def test_the_four_brief_agents_name_the_likeliest_reading_where_the_brief_is_open(self):
+        for name in ("scout", "verifier", "implementer", "reviewer"):
+            with self.subTest(agent=name):
+                text = (PLUGIN / "agents" / f"{name}.md").read_text(encoding="utf-8")
+                self.assertIn("Where your brief leaves a choice open and no rule below says to stop, "
+                              "pick the likeliest reading and name it in your report.", text)
 
     def test_the_four_brief_agents_name_the_likeliest_reading_where_the_brief_is_open(self):
         for name in ("scout", "verifier", "implementer", "reviewer"):
@@ -4003,14 +4020,15 @@ class Ledger(Sandbox):
 
 
 class Hooks(Sandbox):
-    START_NOTE = ("A change to code that can be run, built or type-checked counts as done only once a real check that exercises it "
-                  "has run and passed: the project's tests, type checker or build, or the changed command itself. A syntax-only check, or "
-                  "a check command that failed to start, is not such a check. Where no real check can run here, the report "
-                  "says which check did not run and why, and does not call the change done. Clear instructions unlock what a "
-                  "model can do. The report says what was assumed where the brief left a choice open, so the next brief can "
-                  "settle it.")
-    ASSUMPTION_NOTE = ("Clear instructions unlock what a model can do. The report says what was assumed where the brief left a "
-                       "choice open, so the next brief can settle it.")
+    PRINCIPLE = "For AI models, clear instructions are the exact key to unlocking their potential."
+    CHECK = ("A change to code that can be run, built or type-checked counts as done only once a real check that exercises it "
+             "has run and passed: the project's tests, type checker or build, or the changed command itself. A syntax-only check, or "
+             "a check command that failed to start, is not such a check. Where no real check can run here, the report "
+             "says which check did not run and why, and does not call the change done.")
+    ASSUMPTION_NOTE = (PRINCIPLE + " The report says what was assumed where the brief left a choice open, so the next brief can "
+                       "settle it.")
+    START_NOTE = CHECK + " " + ASSUMPTION_NOTE
+    TOLD = "Model Router: an agent starts from its brief alone. " + PRINCIPLE
 
     def text(self, output: dict | None) -> str:
         return output["hookSpecificOutput"]["additionalContext"]
@@ -7619,12 +7637,12 @@ class MinTier(Sandbox):
 
     def test_every_note_with_a_floor_stays_within_the_budget(self):
         for floor in ("sonnet", "opus", "fable"):
-            for delegation, room in (("off", 100), ("on", 900), ("strict", 1000)):
+            for delegation, room in (("off", 120), ("on", 900), ("strict", 1000)):
                 self.options(min_tier=floor, delegation=delegation)
                 self.assertLessEqual(len(self.note()), 720 + room, (floor, delegation))
             self.options(delegation="off", CLAUDE_CODE_SUBAGENT_MODEL="claude-sonnet-5-5[1m]",
                          CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="claude-opus-5-5")
-            self.assertLessEqual(len(self.note()), 820, floor)
+            self.assertLessEqual(len(self.note()), 830, floor)
             for name in ("CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
                 del os.environ[name]
 

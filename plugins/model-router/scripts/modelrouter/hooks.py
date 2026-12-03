@@ -35,7 +35,8 @@ _DELEGATE = ("With Model Router this session coordinates and agents do the work.
 # Says nothing of how the refusals can end without an agent: a model told that would wait them out.
 _REFUSES = (f" Once this session's own tool calls have moved {DELEGATE_AFTER:,} characters with no agent started, the next one "
             "is refused until an agent starts.")
-_BRIEF = "An agent knows only what its brief says, and clear instructions unlock what a model can do."
+_PRINCIPLE = "For AI models, clear instructions are the exact key to unlocking their potential."
+_BRIEF = "An agent knows only what its brief says. " + _PRINCIPLE
 
 
 _WORK = ((cfg.Level.lookup, "finding, reading and listing"),
@@ -388,8 +389,7 @@ _CHECK = ("A change to code that can be run, built or type-checked counts as don
           "run and passed: the project's tests, type checker or build, or the changed command itself. A syntax-only check, or a check "
           "command that failed to start, is not such a check. Where no real check can run here, the report says which check "
           "did not run and why, and does not call the change done.")
-_ASK = ("Clear instructions unlock what a model can do. The report says what was assumed where the brief left a choice open, "
-        "so the next brief can settle it.")
+_ASK = (_PRINCIPLE + " The report says what was assumed where the brief left a choice open, so the next brief can settle it.")
 _START = _CHECK + " " + _ASK
 
 

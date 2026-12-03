@@ -48,7 +48,7 @@ The policy above lists the role agents' own models. A call that names no `model`
 - Where no check can show a wrong result, start on `opus` at `high`: a wrong result from a cheaper run can pass unseen.
 - On long work, have each agent write its result to a file and reply with the path and a short summary, so the result survives a long conversation. The next agent or the reviewer reads it from that path.
 - Use the agent that fits the work, from any plugin or the project. When none fits, the role agents in the policy above cover search, build, verify, plan and review.
-- Clear instructions unlock what a model can do, and the agent starts without your context, so its brief carries the objective and what done looks like, the output to report and its shape, the files, documents, pages or commands to use, the boundaries (what is out of scope, what not to change, any rule to keep), and how to verify the result, with the check it ran and its output in the report.
+- For AI models, clear instructions are the exact key to unlocking their potential, and the agent starts without your context, so its brief carries the objective and what done looks like, the output to report and its shape, the files, documents, pages or commands to use, the boundaries (what is out of scope, what not to change, any rule to keep), and how to verify the result, with the check it ran and its output in the report.
 - Have code changes verified, and reviewed when they are risky or cross-module. `model-router:reviewer` can't run git, so it reads the change from a diff file the brief names, such as one `git diff > review.diff` wrote. Other work gets a check that fits it, such as figures recomputed or a document read against the request.
 
 ## Redo or continue
