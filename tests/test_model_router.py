@@ -364,6 +364,15 @@ class Shipped(unittest.TestCase):
         body = (PLUGIN / "agents" / "implementer.md").read_text(encoding="utf-8").split("---", 2)[2]
         self.assertIn("Finish the planned change. Stop early only when the plan is wrong or needs the user's decision", body)
 
+    def test_the_implementer_reports_each_check_it_ran_and_what_counts_as_one(self):
+        body = (PLUGIN / "agents" / "implementer.md").read_text(encoding="utf-8").split("---", 2)[2]
+        self.assertIn("- When you change code that can be run, built, or type-checked, run a real check that exercises the change "
+                      "before reporting it done: the project's tests, type-checker, or build, or the changed command itself. A "
+                      "syntax-only check, or a check command that failed to start, does not count. Only if no real check can run "
+                      "here, say which one you did not run and why instead of reporting the change as done.", body)
+        self.assertIn("2. Checks you ran, each with its command and result, and any you could not run, with why.", body)
+        self.assertNotIn("Run the relevant tests yourself", body)
+
     def test_the_refresh_brief_carries_todays_date(self):
         # Haiku 5.5 grounds its answers in recent search results when it is given the date with a search tool.
         refresh = (ROOT / ".claude" / "skills" / "refresh" / "SKILL.md").read_text(encoding="utf-8")
