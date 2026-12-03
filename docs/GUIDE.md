@@ -4,7 +4,7 @@
 
 # Guide
 
-How to install, use and configure Model Router 0.2.5.
+How to install, use and configure Model Router 0.2.6.
 
 ## Install, update and uninstall
 

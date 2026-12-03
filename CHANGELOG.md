@@ -4,7 +4,9 @@
 
 # Changelog
 
-## Unreleased
+## 0.2.6 - 2026-12-04
+
+The instruction texts carry one principle: clear instructions unlock what a model can do.
 
 - With `delegation` at `on` or `strict`, the session note and the Agent tool description say, after the sentence on what each brief gives, that clear instructions unlock what a model can do. The note is 47 characters longer: 1,701 with no option set, where it was 1,654.
 - With `delegation` off, a forced model, `--agent` or a teammate session, the note ends with one sentence: an agent knows only what its brief says, and clear instructions unlock what a model can do. That note is 92 characters longer: 779 with no option set, where it was 687.
