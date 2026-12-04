@@ -443,41 +443,8 @@ function remember<V>(map: Map<string, V>, key: string, value: V): void {
   if (map.size > KEPT) map.delete(map.keys().next().value as string)
 }
 
-export const register: Register = (on, options) => {
-  const opts = optionEnv(options)
-  // Whether the runtime answers. Only an answer turns it on, and none, or a failed round trip, turns it off. While
-  // it's off, the fallback routes each Agent call. With no Python (`silent`) no hook routes it, so this mod holds the cap and the floor.
-  let answering = false
-  let silent = false
-  const heard = (reply: Answer | undefined): Answer | undefined => {
-    answering = !!reply
-    silent = reply === null
-    return reply
-  }
-  // Each Agent call this mod heard, by tool_use_id: whether it marked the call or left it to the fallback.
-  const marked = new Map<string, boolean>()
-  const reads: Reads = { latest: {}, out: new Set(), slow: new Set() }
-  const agentEffort = new Map<string, Want>()
-  // The type of each workflow agent this mod started, so its usage can name it: the engine doesn't list it.
-  const agentType = new Map<string, string>()
-  // The Agent call each routed subagent came from, so what it ran at reaches that call's route.
-  const agentCall = new Map<string, string>()
-  // The main conversation's level, from its latest request: an agent on its model runs at it unless told otherwise.
-  let sessionEffort: string | undefined
-  // agent.spawn carries no effort: an effort the caller put on the Agent call is read here.
-  const callerEffort = new Map<string, ModelEffort>()
-  // A subagent's first request can go out before its spawn hook has the agent's id. The spawns of each prompt between
-  // their pick and next() returning keep the effort each got (null for none); the first request takes it only if all agree.
-  const inFlight = new Map<string, (Want | null)[]>()
-  const notes = new Map<string, string>()
-  // The runtime's table for each tool whose description carries it.
-  const rules: Record<string, string> = {}
-  // The session id the settings layers last went to.
-  let sentFor: string | undefined
-  const live: Live = { interactive: false, refreshing: false, stale: false, turned: false, working: false }
-  // The cap and the floor alone, for a call no path routed, and only while routing.
-  const cap = (model: string | undefined): string | undefined =>
-    (live.routingOn ?? routing(opts)) ? heldTo(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER, opts.CLAUDE_PLUGIN_OPTION_MIN_TIER) : undefined
+// The main conversation's delegation count and refusals; $ and events never enter it, and a handler that awaits between two reads of it reads it again.
+function delegationCounter() {
   // The delegation the runtime asked for, and the characters the main conversation's own work calls moved (what
   // they sent and the text that came back) since it last started an agent.
   let delegate: Delegate | undefined
@@ -509,9 +476,6 @@ export const register: Register = (on, options) => {
   }
   // The agent starts of the main conversation that are under way. A work call is not refused on the count while one is.
   let starting = 0
-  // A fork runs on the session's own model, so it is no delegation, and neither is a page read or another mod's spawn.
-  const delegates = (e: { fork?: boolean; parentAgentId?: string; subagentType?: string }, next: { origin?: { plugin?: string } }): boolean =>
-    !e.fork && e.parentAgentId === undefined && e.subagentType !== FETCHER && (next.origin?.plugin ?? 'engine') === 'engine'
   // The Agent calls that raised `starting` and have not released it, oldest first, each with its call's id ('' for none).
   const holds: { id: string; release: () => void }[] = []
   // A work call of the same message can be checked before the Agent call's spawn begins, so the call holds `starting`
@@ -561,17 +525,84 @@ export const register: Register = (on, options) => {
     owed = false
     return delegate?.lifted ? told(done, delegate.lifted) : done
   }
+  return {
+    get delegate(): Delegate | undefined { return delegate },
+    set delegate(value: Delegate | undefined) { delegate = value },
+    lift, restart, holding, counted, begun, paid,
+    // An Agent call that fails now leaves the main conversation refused with no agent to hand the work to.
+    refusing: (): boolean => !!delegate?.deny && moved >= delegate.after,
+    mayRefuse: (after: number): boolean => moved >= after && !stranded && !starting,
+    // Counts one refusal into its round: 'deny' refuses the call, and past ROUNDS rounds the refusals end instead.
+    strike: (): 'deny' | 'lifted' | undefined => {
+      if (step !== struckStep || struck >= BATCH) {
+        rounds++
+        struckStep = step
+        struck = 0
+      }
+      struck++
+      if (rounds <= ROUNDS) return 'deny'
+      return lift() ? 'lifted' : undefined
+    },
+    // Adds one call's characters; whether that passed a further multiple of `after` while the refusals are on.
+    moves: (chars: number, after: number): boolean => {
+      const was = moved
+      moved += chars
+      return Math.floor(moved / after) !== Math.floor(was / after) && !stranded
+    },
+    stepped: (): void => { step++ },
+  }
+}
+
+export const register: Register = (on, options) => {
+  const opts = optionEnv(options)
+  // Whether the runtime answers. Only an answer turns it on, and none, or a failed round trip, turns it off. While
+  // it's off, the fallback routes each Agent call. With no Python (`silent`) no hook routes it, so this mod holds the cap and the floor.
+  let answering = false
+  let silent = false
+  const heard = (reply: Answer | undefined): Answer | undefined => {
+    answering = !!reply
+    silent = reply === null
+    return reply
+  }
+  // Each Agent call this mod heard, by tool_use_id: whether it marked the call or left it to the fallback.
+  const marked = new Map<string, boolean>()
+  const reads: Reads = { latest: {}, out: new Set(), slow: new Set() }
+  const agentEffort = new Map<string, Want>()
+  // The type of each workflow agent this mod started, so its usage can name it: the engine doesn't list it.
+  const agentType = new Map<string, string>()
+  // The Agent call each routed subagent came from, so what it ran at reaches that call's route.
+  const agentCall = new Map<string, string>()
+  // The main conversation's level, from its latest request: an agent on its model runs at it unless told otherwise.
+  let sessionEffort: string | undefined
+  // agent.spawn carries no effort: an effort the caller put on the Agent call is read here.
+  const callerEffort = new Map<string, ModelEffort>()
+  // A subagent's first request can go out before its spawn hook has the agent's id. The spawns of each prompt between
+  // their pick and next() returning keep the effort each got (null for none); the first request takes it only if all agree.
+  const inFlight = new Map<string, (Want | null)[]>()
+  const notes = new Map<string, string>()
+  // The runtime's table for each tool whose description carries it.
+  const rules: Record<string, string> = {}
+  // The session id the settings layers last went to.
+  let sentFor: string | undefined
+  const live: Live = { interactive: false, refreshing: false, stale: false, turned: false, working: false }
+  // The cap and the floor alone, for a call no path routed, and only while routing.
+  const cap = (model: string | undefined): string | undefined =>
+    (live.routingOn ?? routing(opts)) ? heldTo(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER, opts.CLAUDE_PLUGIN_OPTION_MIN_TIER) : undefined
+  const counter = delegationCounter()
+  // A fork runs on the session's own model, so it is no delegation, and neither is a page read or another mod's spawn.
+  const delegates = (e: { fork?: boolean; parentAgentId?: string; subagentType?: string }, next: { origin?: { plugin?: string } }): boolean =>
+    !e.fork && e.parentAgentId === undefined && e.subagentType !== FETCHER && (next.origin?.plugin ?? 'engine') === 'engine'
   const started = (reply: Answer | undefined): void => {
     const answer = heard(reply)
     if (typeof answer?.rules === 'string') rules.Agent = answer.rules
     if (typeof answer?.workflow_rules === 'string') rules.Workflow = answer.workflow_rules
-    if (answer) delegate = delegation(answer.delegate)
+    if (answer) counter.delegate = delegation(answer.delegate)
   }
 
   const calling = (e: { agentId?: string; subagent_type?: string }, next: { origin?: { plugin?: string } }): boolean =>
     delegates({ fork: e.subagent_type === 'fork', parentAgentId: e.agentId, subagentType: e.subagent_type }, next)
 
-  on('tool.call', { tool: 'Agent' }, ($, e, next) => holding(calling(e, next), e.tool_use_id, async () => {
+  on('tool.call', { tool: 'Agent' }, ($, e, next) => counter.holding(calling(e, next), e.tool_use_id, async () => {
     const id = typeof e.tool_use_id === 'string' ? e.tool_use_id : ''
     if (id && typeof e.effort === 'string') remember(callerEffort, id, e.effort)
     if (id) remember(marked, id, answering && PLAIN_ID.test(id) && await mark($, id))
@@ -579,41 +610,35 @@ export const register: Register = (on, options) => {
     const note = notes.get(id)
     notes.delete(id)
     if (e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine' && e.subagent_type !== FETCHER
-      && delegate?.deny && moved >= delegate.after && (done?.deny !== undefined || done?.isError)) {
-      if (lift()) void ask($, opts, 'mod-delegate', { kind: 'lifted' })
-      return paid(done)
+      && counter.refusing() && (done?.deny !== undefined || done?.isError)) {
+      if (counter.lift()) void ask($, opts, 'mod-delegate', { kind: 'lifted' })
+      return counter.paid(done)
     }
     if (!note || !done || done.deny !== undefined || done.isError) return done
     return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }
-  })).catch(($, e, next) => holding(calling(e, next), e.tool_use_id, () => next(e)))
+  })).catch(($, e, next) => counter.holding(calling(e, next), e.tool_use_id, () => next(e)))
 
   on('tool.call', async ($, e, next) => {
     // Another mod's `$.tool.call` runs through this hook with no agent id, and is not the conversation's own work.
     const own = e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine'
     const fetches = e.tool === 'Agent' && e.subagent_type === FETCHER
+    const delegate = counter.delegate
     if (!own || !delegate || !(fetches || WORK.includes(e.tool)) || !(live.routingOn ?? routing(opts))) return next(e)
     const { after, each = Infinity, note, deny, fetch } = delegate
-    if (deny && moved >= after && !stranded && !starting && await canStartAgent($) && !stranded && !starting && moved >= after) {
-      if (step !== struckStep || struck >= BATCH) {
-        rounds++
-        struckStep = step
-        struck = 0
-      }
-      struck++
-      if (rounds > ROUNDS) {
-        if (lift()) void ask($, opts, 'mod-delegate', { kind: 'lifted' })
-      } else {
+    // An agent can start or an Agent call fail during the wait, so the count is read again after it.
+    if (deny && counter.mayRefuse(after) && await canStartAgent($) && counter.mayRefuse(after)) {
+      const struck = counter.strike()
+      if (struck === 'deny') {
         void ask($, opts, 'mod-delegate', { kind: 'deny' })
         return { deny: fetches && fetch ? `${deny} ${fetch}` : deny }
       }
+      if (struck === 'lifted') void ask($, opts, 'mod-delegate', { kind: 'lifted' })
     }
     const sent = JSON.stringify(e).length
     const result = await next(e)
-    const done = result && paid(result)
+    const done = result && counter.paid(result)
     if (!done || done.deny !== undefined) return done
-    const was = moved
-    moved += Math.min(sent + (typeof done.text === 'string' ? done.text.length : 0), each)
-    if (Math.floor(moved / after) === Math.floor(was / after) || stranded || !(await canStartAgent($))) return done
+    if (!counter.moves(Math.min(sent + (typeof done.text === 'string' ? done.text.length : 0), each), after) || !(await canStartAgent($))) return done
     void ask($, opts, 'mod-delegate', { kind: 'reminder' })
     return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }
   }).catch(($, e, next) => next(e))
@@ -688,15 +713,15 @@ export const register: Register = (on, options) => {
 
   on('agent.spawn', async ($, e, next) => {
     const delegated = delegates(e, next)
-    return counted(delegated, e.tool_use_id, !e.workflow, async () => {
-      if (e.fork || e.resume) return begun(delegated, await next(e))
+    return counter.counted(delegated, e.tool_use_id, !e.workflow, async () => {
+      if (e.fork || e.resume) return counter.begun(delegated, await next(e))
       const unmarked = marked.get(e.tool_use_id) === false
       marked.delete(e.tool_use_id)
       if (unmarked) {
         refresh($, opts, live)
         // The fallback routed it, unless no Python ran it either.
         const held = silent ? cap(e.model) : undefined
-        return begun(delegated, await next(held ? { ...e, model: held } : e))
+        return counter.begun(delegated, await next(held ? { ...e, model: held } : e))
       }
       const effort = callerEffort.get(e.tool_use_id)
       const layers = await modelSettings($, reads)
@@ -728,7 +753,7 @@ export const register: Register = (on, options) => {
       efforts.push(mine)
       inFlight.set(e.prompt, efforts)
       try {
-        const spawned = begun(delegated, await next(model ? { ...e, model } : e))
+        const spawned = counter.begun(delegated, await next(model ? { ...e, model } : e))
         if (mine && spawned.agentId) remember(agentEffort, spawned.agentId, mine)
         if (spawned.agentId && e.workflow && e.subagentType) remember(agentType, spawned.agentId, e.subagentType)
         // A call with no id would test as the text "undefined", which is a plain id.
@@ -747,12 +772,12 @@ export const register: Register = (on, options) => {
     })
   }).catch(($, e, next) => {
     const delegated = delegates(e, next)
-    return counted(delegated, e.tool_use_id, false, async () => begun(delegated, await next(e)))
+    return counter.counted(delegated, e.tool_use_id, false, async () => counter.begun(delegated, await next(e)))
   })
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
-      restart()
+      counter.restart()
       live.turned = live.working = true
       // session.start doesn't fire after /clear, so the new session's first turn sends the layers.
       const id = await sessionId($)
@@ -771,7 +796,7 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   on('turn.step', async function* ($, e, next) {
-    if (e.agentId === undefined) step++
+    if (e.agentId === undefined) counter.stepped()
     const current = typeof e.effort === 'string' ? e.effort : undefined
     if (e.agentId === undefined) sessionEffort = current
     const want = e.agentId !== undefined ? agentEffort.get(e.agentId) : undefined
