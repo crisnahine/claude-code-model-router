@@ -4340,12 +4340,18 @@ class RunEdges(unittest.TestCase):
         self.assertEqual(analyze._judge((-0.08, 0.09), (0.1, 0.2), False, (9, 10, 9, 10))[0], "LOSE")
         self.assertEqual(analyze._judge((-0.12, 0.11), (0.1, 0.2), False, (9, 10, 9, 10))[0], "NONE")
         stated = "the upper bound of its pass rate minus the baseline's is below plus 10 points"
-        self.assertIn(stated, (ROOT / "bench" / "README.md").read_text(encoding="utf-8"))
         page = analyze.build_page(analyze.load([]))
         self.assertIn(stated, page)
         self.assertIn("The non-inferiority margin is 10 points of pass rate", page)
         self.assertNotIn("10%", page)
         self.assertNotIn("isn't shown", page)
+
+    def test_the_bench_readme_links_the_verdict_rule_to_a_heading_the_page_generates(self):
+        readme = (ROOT / "bench" / "README.md").read_text(encoding="utf-8")
+        headings = {re.sub(r"[^\w\- ]", "", title.strip().lower()).replace(" ", "-")
+                    for title in re.findall(r"^#+ (.+)$", analyze.build_page(analyze.load([])), re.M)}
+        self.assertIn("(../docs/BENCHMARKS.md#how-to-read-it)", readme)
+        self.assertIn("how-to-read-it", headings)
 
     def test_a_paid_row_that_stops_the_bench_is_filed_by_the_set_aside_rules(self):
         def stops(task, config, options):

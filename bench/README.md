@@ -133,15 +133,7 @@ Other options: `--timeout` (default 900 seconds) kills a run and every process i
 
 ## How a verdict is decided
 
-The rule is fixed before any judged run. The router gets one verdict per baseline on each row: one per task class, and an `all tasks` row. Its runs and the baseline's are paired by task. Each of 2,000 resamples draws the row's tasks, then each task's runs, with replacement; for the pass rate each task gets one solved and one failed run added, so a cell where every run passed still has spread. The non-inferiority margin is 10 points.
-
-- WIN: the 95% interval of the router's cost per solved task minus the baseline's is below zero, the lower bound of its pass rate minus the baseline's is above minus 10 points, and the router solved at least the baseline's share of runs (per-task pass rates averaged).
-- LOSE: the router's pass rate is behind beyond noise (the upper bound of its pass rate minus the baseline's is below zero, or an exact one-sided test at 5% of its solved runs against the baseline's, every run of the row pooled, puts it behind), or it costs more per solved task beyond noise while the upper bound of its pass rate minus the baseline's is below plus 10 points.
-- A cost bound that is n/a, from resamples in which one side solved none of the runs drawn, decides nothing. A row where a side solved nothing, or nearly nothing, gets its verdict from the pass rate alone, which can show a LOSE and never a WIN.
-- No difference shown: anything else. It is not parity.
-- No verdict: the two didn't run each task the same number of times in each batch, Bash was denied in more than a quarter of either's runs, the router's runs loaded more than one `plugin_hash`, the two ran a task at different `budget_usd` or `claude_version`, or any of their runs has `bench_dirty`. Nor when the baseline's stopped runs decide it: counted as solved, they would change the verdict. The router's own stopped runs count against it. No verdict, no rank.
-
-A row is LOSE when any baseline beats the router, has no verdict when any comparison has none, and is WIN only against every baseline. A row, the `all tasks` row too, is saturated when an exact one-sided test (5%, at least 10 runs of each) doesn't show `haiku-high` solving fewer runs than `defaults`; an equal pass rate there says nothing about quality, a WIN there is a cost result, and the page's header counts the saturated rows. Runs on an earlier `revision` of a task, runs whose check broke and runs the bench stopped before their check finished are left out. A row on a task's current revision whose `grade.check_hash` isn't the task's current `run.check_hash` stops `analyze.py`: the check changed without a raise of `revision`.
+The verdict rule is in [How to read it](../docs/BENCHMARKS.md#how-to-read-it) on the benchmarks page. `bench/analyze.py` writes that page, so the rule is written in one place.
 
 ## Adding a task
 
