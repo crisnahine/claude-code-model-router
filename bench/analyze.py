@@ -22,6 +22,7 @@ from pathlib import Path
 
 BENCH = Path(__file__).resolve().parent
 sys.path.insert(0, str(BENCH))
+import rowfile  # noqa: E402
 import run  # noqa: E402
 sys.path.insert(0, str(run.PLUGIN / "scripts"))
 sys.path.insert(0, str(BENCH.parent / "tools"))
@@ -457,21 +458,10 @@ def render_sessions(parts: list[tuple], meta: dict, routers: frozenset[str]) -> 
 
 def _jsonl(paths) -> list[dict]:
     """The rows of each file, refusing a row an older harness wrote: its fields can't be read the same way."""
-    rows = []
-    for p in sorted(paths):
-        for number, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
-            if not line.strip():
-                continue
-            try:
-                row = json.loads(line)
-            except ValueError as exc:
-                raise SystemExit(f"{p}:{number}: not a JSON line ({exc})") from None
-            schema = row.get("schema") if isinstance(row, dict) else None
-            if not isinstance(schema, int) or schema < run.ROW_SCHEMA:
-                raise SystemExit(f"{p}:{number}: row schema {schema if schema is not None else 'missing'}, below "
-                                 f"{run.ROW_SCHEMA}: written by an older harness, which this one can't read")
-            rows.append(row)
-    return rows
+    try:
+        return [row for p in sorted(paths) for row in rowfile.read(p, check_schema=True)]
+    except rowfile.RowError as exc:
+        raise SystemExit(str(exc)) from None
 
 
 @dataclass(frozen=True)
@@ -497,11 +487,8 @@ def _split(every: list[dict], tasks: list[dict]) -> tuple[list[dict], list[dict]
     """The rows that count, each settled, then the rows on an earlier revision of their task, which aren't comparable
     with later runs of it, then the rows whose pass check broke or that the bench stopped before their check finished,
     which were neither solved nor failed."""
-    revisions = {t["id"]: t.get("revision", 1) for t in tasks}
-    old = [r.get("task_revision", 1) < revisions.get(r["task"], 1) for r in every]
-    bad = [(r.get("grade") or {}).get("verdict") in ("broken", "stopped") for r in every]
-    return ([_settle(r) for r, gone, b in zip(every, old, bad) if not (gone or b)],
-            [r for r, gone in zip(every, old) if gone], [r for r, gone, b in zip(every, old, bad) if b and not gone])
+    counted, stale, aside = rowfile.split(every, tasks)
+    return [_settle(r) for r in counted], stale, aside
 
 
 def load(paths: list[Path]) -> Results:

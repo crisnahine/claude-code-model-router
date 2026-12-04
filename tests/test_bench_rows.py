@@ -1,0 +1,95 @@
+"""Tests for bench/rowfile.py. Run: python3 -m unittest discover -s tests"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "bench"))
+import rowfile  # noqa: E402
+
+
+def row(task="a", verdict="pass", **extra):
+    return {"task": task, "config": "x", "grade": {"verdict": verdict}, "schema": rowfile.SCHEMA, **extra}
+
+
+class Files(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "results" / "r.jsonl"
+
+    def write(self, *lines: str) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_bytes("".join(line + "\n" for line in lines).encode("utf-8"))
+
+    def test_appended_rows_read_back_in_order_one_line_each_with_sorted_keys(self):
+        rowfile.append(self.path, {"task": "b", "config": "é", "schema": 3})
+        rowfile.append(self.path, row())
+        lines = self.path.read_bytes().decode("utf-8").split("\n")
+        self.assertEqual(lines[0], '{"config": "\\u00e9", "schema": 3, "task": "b"}')
+        self.assertEqual(lines[2], "")
+        self.assertEqual(rowfile.read(self.path, check_schema=True), [{"task": "b", "config": "é", "schema": 3}, row()])
+
+    def test_an_empty_file_or_blank_lines_hold_no_rows(self):
+        self.write()
+        self.assertEqual(rowfile.read(self.path, check_schema=True), [])
+        self.write("", "  ", json.dumps(row()), "")
+        self.assertEqual(rowfile.read(self.path, check_schema=True), [row()])
+
+    def test_a_line_that_is_not_json_is_refused_with_its_file_and_line(self):
+        self.write(json.dumps(row()), "", "{torn")
+        for check in (True, False):
+            with self.assertRaises(rowfile.RowError) as caught:
+                rowfile.read(self.path, check_schema=check)
+            self.assertTrue(str(caught.exception).startswith(f"{self.path}:3: not a JSON line ("))
+            self.assertIsInstance(caught.exception, ValueError)
+
+    def test_a_row_with_no_or_an_older_schema_is_refused_only_when_checked(self):
+        for name, bad in (("missing", {"task": "a"}), ("2", dict(row(), schema=2)), ("3", dict(row(), schema="3")),
+                          ("missing", dict(row(), schema=None)), ("missing", ["a list"])):
+            with self.subTest(bad=bad):
+                self.write(json.dumps(row()), json.dumps(bad))
+                with self.assertRaises(rowfile.RowError) as caught:
+                    rowfile.read(self.path, check_schema=True)
+                self.assertIn(f"{self.path}:2: row schema {name}, below {rowfile.SCHEMA}", str(caught.exception))
+                self.assertEqual(rowfile.read(self.path, check_schema=False), [row(), bad])
+
+    def test_a_missing_file_raises(self):
+        with self.assertRaises(OSError):
+            rowfile.read(self.path, check_schema=False)
+
+
+class Split(unittest.TestCase):
+    tasks = [{"id": "a", "revision": 2}, {"id": "b"}]
+
+    def test_each_row_lands_in_one_list_in_order(self):
+        current, other = row(task_revision=2), row(task="b", verdict="fail", task_revision=1)
+        stale, stale_broken = row(task_revision=1), row(verdict="broken", task_revision=1)
+        broken, stopped = row(verdict="broken", task_revision=2), row(verdict="stopped", task_revision=2)
+        every = [stale, current, broken, stale_broken, other, stopped]
+        counted, old, aside = rowfile.split(every, self.tasks)
+        self.assertEqual(counted, [current, other])
+        self.assertEqual(old, [stale, stale_broken])
+        self.assertEqual(aside, [broken, stopped])
+        self.assertTrue(all(a is b for a, b in zip(counted + old + aside, [current, other, stale, stale_broken,
+                                                                            broken, stopped])))
+
+    def test_a_row_with_no_task_revision_is_on_revision_1(self):
+        bare = row()
+        self.assertEqual(rowfile.split([bare], self.tasks), ([], [bare], []))
+        self.assertEqual(rowfile.split([dict(bare, task="b")], self.tasks), ([dict(bare, task="b")], [], []))
+
+    def test_a_task_not_listed_or_a_row_with_no_grade_counts(self):
+        unknown, ungraded = row(task="z", task_revision=1), {"task": "a", "task_revision": 2}
+        self.assertEqual(rowfile.split([unknown, ungraded], self.tasks), ([unknown, ungraded], [], []))
+
+    def test_no_rows_split_into_three_empty_lists(self):
+        self.assertEqual(rowfile.split([], self.tasks), ([], [], []))
+
+
+if __name__ == "__main__":
+    unittest.main()

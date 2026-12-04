@@ -134,6 +134,8 @@ The project's own words, and the code behind each.
 
 **Pass check**: a task's script that grades a run: exit 0 solved, 2 broken, any other exit or a timeout not solved (`run.grade`).
 
+**Rows file**: a results file, one JSON row per run (`bench/rowfile.py`).
+
 **Saturated**: a class where an exact one-sided test at 5% can't tell `haiku-high` from `defaults`, with 10 or more runs each (`analyze._quality`).
 
 **Task revision**: the `revision` in a task's `task.json`, kept on each row as `task_revision`. Rows on an earlier revision are left out of the tables.

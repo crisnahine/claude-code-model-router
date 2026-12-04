@@ -6,13 +6,12 @@ Example:
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import statistics
 import sys
 from pathlib import Path
 
-import analyze
+import rowfile
 import run
 
 ALPHA = 0.05
@@ -21,16 +20,13 @@ COST_GAP = 0.15  # cost per solved task must be this share lower, or the control
 
 def load(paths: list[Path]) -> list[dict]:
     """Every row of each file."""
-    return [json.loads(line) for path in paths for line in Path(path).read_text(encoding="utf-8").splitlines()
-            if line.strip()]
+    return [row for path in paths for row in rowfile.read(path, check_schema=False)]
 
 
 def usable(rows: list[dict], tasks: list[dict] | None = None) -> list[dict]:
     """The rows without a run on an earlier revision of its task, which analyze leaves out too, and without a run whose
     check broke or that the bench itself stopped before the check finished: no verdict on the task was reached."""
-    _, stale, aside = analyze._split(rows, run.load_tasks() if tasks is None else tasks)
-    left = {id(r) for r in stale + aside}
-    return [r for r in rows if id(r) not in left]
+    return rowfile.split(rows, run.load_tasks() if tasks is None else tasks)[0]
 
 
 def arms(rows: list[dict]) -> dict[str, dict]:
@@ -147,7 +143,7 @@ def notes(every: list[dict], kept: list[dict], table: dict[str, dict], tasks: li
         lines.append("note: the arms have different numbers of runs: "
                      + ", ".join(f"{name} {a['runs']}" for name, a in table.items()))
     if len(every) > len(kept):
-        _, stale, aside = analyze._split(every, tasks)
+        _, stale, aside = rowfile.split(every, tasks)
         broken = sum((r.get("grade") or {}).get("verdict") == "broken" for r in aside)
         earlier = f"{len(stale)} on an earlier revision of their task, " if stale else ""
         out = len(every) - len(kept)

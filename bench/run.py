@@ -30,7 +30,8 @@ ROOT = BENCH.parent
 PLUGIN = ROOT / "plugins" / "model-router"
 sys.path.insert(0, str(PLUGIN / "scripts"))
 from modelrouter.ledger import read as read_ledger  # noqa: E402
-ROW_SCHEMA = 3  # a row's schema says which harness wrote it; analyze refuses a row below this
+import rowfile  # noqa: E402
+ROW_SCHEMA = rowfile.SCHEMA
 CLASSES = ("lookup", "implementation", "bugfix", "cross-module", "security-review", "root-cause", "design", "research",
            "document", "analysis", "operations", "redo")
 
@@ -962,17 +963,6 @@ def schedule(tasks: list[dict], configs: list[dict], runs: int, first_run: int =
     return out
 
 
-def _rows(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()] \
-        if path.is_file() else []
-
-
-def _write(path: Path, row: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(row, sort_keys=True) + "\n")
-
-
 def set_aside(row: dict) -> str | None:
     """Why a row stays out of the results: claude stopped before the session began (so no API call was made), the
     API never got to the task, a router run's plugin didn't load, or its router logged nothing for a subagent that
@@ -1070,7 +1060,7 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as exc:
             parser.error(f"can't write the results or --keep: {exc}")
         try:
-            before, aside = (_rows(path) for path in (args.out, limited))
+            before, aside = (rowfile.read(path, check_schema=False) if path.is_file() else [] for path in (args.out, limited))
         except ValueError as exc:
             parser.error(f"can't read the rows already in the results: {exc}")
         # The same command after a stop goes on from there: a run on record is skipped, but not one the bench stopped
@@ -1123,7 +1113,7 @@ def main(argv: list[str] | None = None) -> int:
                         row["run"], reason = run_index, set_aside(row)
                         if reason:
                             row["limited_reason"] = reason
-                        _write(limited if reason else args.out, row)
+                        rowfile.append(limited if reason else args.out, row)
                     raise
                 row["run"] = run_index
                 spent += row["total_cost_usd"]
@@ -1132,7 +1122,7 @@ def main(argv: list[str] | None = None) -> int:
                     break
                 row["limited_reason"] = reason
                 # Kept apart, outside results/*.jsonl, so the spend is on record but never a failed task.
-                _write(limited, row)
+                rowfile.append(limited, row)
                 if reason in NO_RETRY:
                     break
                 if attempt == LIMIT_RETRIES:
@@ -1153,7 +1143,7 @@ def main(argv: list[str] | None = None) -> int:
                     return 2
                 continue
             errors = streaks[config["id"]] = 0
-            _write(args.out, row)
+            rowfile.append(args.out, row)
             print(f"{task['id']} {config['id']} run {run_index}: passed={row['passed']} "
                   f"${row['total_cost_usd']:.4f} {time.time() - begin:.0f}s, total ${spent:.4f}")
             if row["grade"]["verdict"] == "broken":
