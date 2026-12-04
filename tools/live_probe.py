@@ -130,16 +130,16 @@ def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
     seen.clear()
     # A runner's temp folder has an 8.3 short name (RUNNER~1), and Claude Code denies a shell that writes under one.
     home = os.path.realpath(tempfile.mkdtemp())
-    work = os.path.join(home, "work")
-    os.makedirs(work)
-    env = session_env(home, os.path.join(home, "config"), {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}",
-                                                            "ANTHROPIC_API_KEY": "a-local-endpoint-takes-any-key"})
-    allowed, denied = ["Bash", "PowerShell"], []
-    if shell == "PowerShell":
-        # Denying Bash turns the PowerShell tool off unless it is asked for by name.
-        env["CLAUDE_CODE_USE_POWERSHELL_TOOL"] = "1"
-        allowed, denied = ["PowerShell"], ["--disallowedTools", "Bash"]
     try:
+        work = os.path.join(home, "work")
+        os.makedirs(work)
+        env = session_env(home, os.path.join(home, "config"), {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}",
+                                                                "ANTHROPIC_API_KEY": "a-local-endpoint-takes-any-key"})
+        allowed, denied = ["Bash", "PowerShell"], []
+        if shell == "PowerShell":
+            # Denying Bash turns the PowerShell tool off unless it is asked for by name.
+            env["CLAUDE_CODE_USE_POWERSHELL_TOOL"] = "1"
+            allowed, denied = ["PowerShell"], ["--disallowedTools", "Bash"]
         done, timed_out = run_limited(
             [claude, "-p", REFUSE if refusing else "go", "--output-format", "json", "--permission-mode", "dontAsk", "--model", "opus",
              "--allowedTools", "Agent", *allowed, *denied, "--strict-mcp-config", "--setting-sources", "project", "--plugin-dir", PLUGIN,

@@ -114,19 +114,19 @@ def run(claude: str, args: argparse.Namespace, given: dict) -> int:
     shell = "PowerShell" if powershell else "Bash"
     # A runner's temp folder has an 8.3 short name (RUNNER~1), and Claude Code denies a shell that writes under one.
     home = os.path.realpath(tempfile.mkdtemp())
-    work = os.path.join(home, "work")
-    os.makedirs(os.path.join(work, "notes"))
-    for name, text in NOTES.items():
-        with open(os.path.join(work, "notes", name), "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
-    config = os.path.join(home, "config")
-    env = session_env(home, config, given)
-    denied = ["Write", "Edit", "NotebookEdit"]
-    if powershell:
-        # Denying Bash turns the PowerShell tool off unless it is asked for by name.
-        env["CLAUDE_CODE_USE_POWERSHELL_TOOL"] = "1"
-        denied.append("Bash")
     try:
+        work = os.path.join(home, "work")
+        os.makedirs(os.path.join(work, "notes"))
+        for name, text in NOTES.items():
+            with open(os.path.join(work, "notes", name), "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+        config = os.path.join(home, "config")
+        env = session_env(home, config, given)
+        denied = ["Write", "Edit", "NotebookEdit"]
+        if powershell:
+            # Denying Bash turns the PowerShell tool off unless it is asked for by name.
+            env["CLAUDE_CODE_USE_POWERSHELL_TOOL"] = "1"
+            denied.append("Bash")
         # The prompt goes on stdin: an npm shim on Windows is a .cmd file, and cmd.exe would parse it as arguments.
         argv = [claude, "-p", "--output-format", "stream-json", "--verbose", "--model", args.model,
                 "--max-budget-usd", args.max_budget_usd, "--permission-mode", "dontAsk",

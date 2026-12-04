@@ -10,6 +10,7 @@ import ntpath
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 import unittest.mock
@@ -326,6 +327,18 @@ class LiveProbeLimits(unittest.TestCase):
 
     def test_the_live_check_keeps_the_probes_limits(self):
         self.assertEqual((live_check.SESSION_TIMEOUT, live_check.VERSION_TIMEOUT), (live_probe.SESSION_TIMEOUT, live_probe.VERSION_TIMEOUT))
+
+    def test_an_interrupt_during_the_setup_after_the_home_is_made_still_removes_it(self):
+        runs = {live_probe: lambda: live_probe.run_pass("claude", 1, "Bash"),
+                live_check: lambda: live_check.run("claude", LiveCheckLimits.args(None), {})}
+        real_mkdtemp = tempfile.mkdtemp
+        for module, run in runs.items():
+            with self.subTest(module.__name__), tempfile.TemporaryDirectory() as tmp:
+                with unittest.mock.patch.object(tempfile, "mkdtemp", lambda: real_mkdtemp(dir=tmp)), \
+                        unittest.mock.patch.object(module, "session_env", side_effect=KeyboardInterrupt), \
+                        self.assertRaises(KeyboardInterrupt):
+                    run()
+                self.assertEqual(os.listdir(tmp), [])
 
 
 class KillTree(unittest.TestCase):
