@@ -46,7 +46,7 @@ After 1,000 routed calls through the real hook functions, half the sessions on e
 | `allowlist.json`, `edits.json`, `sessions.json` | 5,510, 4,757, 2,902 | 200 sessions. In `edits.json` a session keeps at most 100 file-tool writes, 100 noted agents, 20 scanned agents and 6,000 characters of lines not yet given, 2,338,601 bytes with all 200 sessions full |
 | `pending.json` | 800 | 200 sessions, 100 calls each |
 | `state.json` | 383 | one entry per model or failed full ID, in a table per provider |
-| `briefs.json` | not in the bench | 200 sessions, one flag and a time each |
+| `briefs.json` | not measured, the recorded run predates it | 200 sessions, one flag and a time each |
 
 The script also lowers the caps and runs past them twice. Every file stayed bounded, and `OverheadBench.test_the_overhead_bench_reports_every_hook_and_state_file` holds `ledger.jsonl` and `state.json` to it. A spawn takes one lock per file it writes: 2 through the mod, 3 without it (`SpawnPaths.test_a_spawn_takes_one_lock_per_state_file_it_writes`).
 
@@ -60,11 +60,11 @@ Characters of plugin text Claude gets, then tokens as measured once with Claude 
 
 | Text | When | Characters | Test budget |
 | :- | :- | -: | -: |
-| Session-start note (`hooks._rules`) | each start, resume, clear, compact and fork | 1,654 with no option set (`delegation` is `strict`, the default), 1,521 with `on`, 810 with `off`; with `min_tier` set, up to 1,681 strict, 1,548 on and 837 off (at `sonnet` with `CLAUDE_CODE_EFFORT_LEVEL` at `low`); over 64,800 option mixes (each `max_tier` and `min_tier` value, every `delegation` setting, `verify_gate`, the force switch, the two effort variables at each of their five levels, and the two model pins at two or three values each), 329 to 829 off, up to 1,540 on and up to 1,673 strict with no floor | 820 with `off` (the table and the brief sentence), 1,620 with `on` and 1,720 with `strict` (720 for the table plus 900, or 1,000, for the delegation text), 1,720 with `strict` and a `min_tier` floor, 720 under the force pin |
+| Session-start note (`hooks._rules`) | each start, resume, clear, compact and fork | 1,654 with no option set (`delegation` is `strict`, the default), 1,521 with `on`, 810 with `off`; with `min_tier` set, up to 1,681 strict, 1,548 on and 837 off (at `sonnet` with `CLAUDE_CODE_EFFORT_LEVEL` at `low`); over 64,800 option mixes (each `max_tier` and `min_tier` value, every `delegation` setting, `verify_gate`, the force switch, the two effort variables at each of their five levels, and the two model pins at two or three values each), 329 to 829 off, up to 1,540 on and up to 1,673 strict with no floor | 820 with `off` (`Hooks`: the table and the brief sentence, at `sonnet` with no pin and with each of the two model pins), 830 with `off` across the 32 option mixes the stop-check test sweeps (`tests/test_stop_check_commands.py`), 840 with `off` and a `min_tier` floor, and 830 with `off`, a floor and both model pins (`MinTier`), 1,620 with `on` and 1,720 with `strict` (720 for the table plus 900, or 1,000, for the delegation text), 1,720 with `strict` and a `min_tier` floor, 720 under the force pin |
 | The same note, after two newlines, in the Agent tool's description (mod only) | all session | 1,656 with no option set (`strict`, the default), 1,523 with `on`, 812 with `off`, at most 1,683 | the note's |
 | The table for a script's stages (`hooks._workflow_rules`), after two newlines, in the Workflow tool's description (mod only) | all session | 523 with no option set, 528 under a floor | 540 |
 | The start note (`hooks.agent_started`) | each agent's start, and again if compaction dropped it, while routing is `auto`; none for the plugin's own agents | 591 for a `general-purpose` agent with `verify_gate` on, 183 for `general-purpose` with it off and for `Explore` and `Plan`, 81 for any other agent | none |
-| The sentence that an agent starts from its brief alone (`hooks._TOLD`) | once to a delegating session, after an agent's result that is not a fork or a `web-fetch` and carries no other note | 133 | none |
+| The sentence that an agent starts from its brief alone (`hooks._TOLD`) | once to a delegating session, after an Agent call's result that is not a fork or a `web-fetch` and carries no other note | 133 | none |
 | The fallback's note on a call it rewrites (`fallback._note`) | with that call's result, no mod | 84 to 181 | none |
 | A redo with no step left (`spawn.redo_note`) | after that call's result | 106 to 118 | none |
 | The five agents' descriptions | all session | 871 | 930 |
