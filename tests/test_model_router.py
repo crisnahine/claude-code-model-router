@@ -373,11 +373,21 @@ class Shipped(unittest.TestCase):
         self.assertIn("2. Checks you ran, each with its command and result, and any you could not run, with why.", body)
         self.assertNotIn("Run the relevant tests yourself", body)
 
-    def test_each_agent_and_the_route_skill_say_clear_instructions_unlock_the_model(self):
-        paths = [PLUGIN / "agents" / f"{name}.md" for name in ("scout", "verifier", "implementer", "reviewer", "architect")]
-        for path in [*paths, PLUGIN / "skills" / "route" / "SKILL.md"]:
-            with self.subTest(path=path.name):
-                self.assertIn("Clear instructions unlock what a model can do", path.read_text(encoding="utf-8"))
+    def test_each_agent_and_the_route_skill_say_the_sentence_on_clear_instructions(self):
+        principle = "For AI models, clear instructions are the exact key to unlocking their potential."
+        for name in ("scout", "verifier", "implementer", "reviewer"):
+            with self.subTest(agent=name):
+                text = (PLUGIN / "agents" / f"{name}.md").read_text(encoding="utf-8")
+                self.assertIn(principle + " Where your brief leaves a choice open", text)
+                self.assertNotIn("Clear instructions unlock", text)
+        architect = (PLUGIN / "agents" / "architect.md").read_text(encoding="utf-8")
+        self.assertIn("You are the architect. For AI models, clear instructions are the exact key to unlocking their potential, "
+                      "so you produce plans", architect)
+        self.assertNotIn("Clear instructions unlock", architect)
+        route = (PLUGIN / "skills" / "route" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("- For AI models, clear instructions are the exact key to unlocking their potential, and the agent starts "
+                      "without your context", route)
+        self.assertNotIn("Clear instructions unlock", route)
 
     def test_the_four_brief_agents_name_the_likeliest_reading_where_the_brief_is_open(self):
         for name in ("scout", "verifier", "implementer", "reviewer"):
@@ -483,16 +493,15 @@ class Shipped(unittest.TestCase):
         self.assertEqual([g.get("matcher") for g in events["SubagentStop"]], ["."])
         self.assertIsNone(re.search(events["SubagentStop"][0]["matcher"], ""))
 
-    def test_the_start_hook_reaches_general_purpose_explore_and_plan_agents(self):
+    def test_the_start_hook_reaches_agents_of_every_type(self):
         groups = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["SubagentStart"]
-        self.assertEqual([g["matcher"] for g in groups], ["^(general-purpose|Explore|Plan)$"])
+        self.assertEqual([g["matcher"] for g in groups], ["."])
         self.assertEqual(groups[0]["hooks"], [{"type": "command", "command": "sh", "timeout": 10,
                                                "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh", "agent-started"]}])
-        for kind in ("general-purpose", "Explore", "Plan"):
-            self.assertIsNotNone(re.fullmatch(groups[0]["matcher"], kind), kind)
-        # A name that contains a listed word catches a matcher with its anchors dropped.
-        for name in ("model-router:implementer", "my-plugin:Planner"):
-            self.assertIsNone(re.search(groups[0]["matcher"], name), name)
+        for kind in ("general-purpose", "Explore", "Plan", "my-plugin:Planner"):
+            self.assertIsNotNone(re.search(groups[0]["matcher"], kind), kind)
+        # A matcher that can't match "" skips the agents that have no agent_type.
+        self.assertIsNone(re.search(groups[0]["matcher"], ""))
 
 
 
@@ -4003,14 +4012,15 @@ class Ledger(Sandbox):
 
 
 class Hooks(Sandbox):
-    START_NOTE = ("A change to code that can be run, built or type-checked counts as done only once a real check that exercises it "
-                  "has run and passed: the project's tests, type checker or build, or the changed command itself. A syntax-only check, or "
-                  "a check command that failed to start, is not such a check. Where no real check can run here, the report "
-                  "says which check did not run and why, and does not call the change done. Clear instructions unlock what a "
-                  "model can do. The report says what was assumed where the brief left a choice open, so the next brief can "
-                  "settle it.")
-    ASSUMPTION_NOTE = ("Clear instructions unlock what a model can do. The report says what was assumed where the brief left a "
-                       "choice open, so the next brief can settle it.")
+    PRINCIPLE = "For AI models, clear instructions are the exact key to unlocking their potential."
+    CHECK = ("A change to code that can be run, built or type-checked counts as done only once a real check that exercises it "
+             "has run and passed: the project's tests, type checker or build, or the changed command itself. A syntax-only check, or "
+             "a check command that failed to start, is not such a check. Where no real check can run here, the report "
+             "says which check did not run and why, and does not call the change done.")
+    ASSUMPTION_NOTE = (PRINCIPLE + " The report says what was assumed where the brief left a choice open, so the next brief can "
+                       "settle it.")
+    START_NOTE = CHECK + " " + ASSUMPTION_NOTE
+    TOLD = "Model Router: an agent starts from its brief alone. " + PRINCIPLE
 
     def text(self, output: dict | None) -> str:
         return output["hookSpecificOutput"]["additionalContext"]
@@ -4042,6 +4052,91 @@ class Hooks(Sandbox):
         self.options(routing_mode="off")
         self.assertIsNone(hooks.agent_started({"session_id": "s1", "agent_id": "a1", "agent_type": "Explore"}))
 
+    def test_an_agent_of_another_plugin_gets_the_sentence_alone(self):
+        self.options(routing_mode="auto", verify_gate="true")
+        start = {"session_id": "s1", "agent_id": "a1", "hook_event_name": "SubagentStart", "cwd": str(self.project)}
+        for kind in ("my-plugin:Planner", "fable-builder"):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.text(hooks.agent_started({**start, "agent_type": kind})), self.PRINCIPLE)
+        self.assertIsNone(hooks.agent_started({**start, "agent_type": "model-router:implementer"}))
+        self.assertIsNone(hooks.agent_started({**start, "agent_type": ""}))
+        self.assertIsNone(hooks.agent_started(start))
+        self.options(routing_mode="off")
+        self.assertIsNone(hooks.agent_started({**start, "agent_type": "my-plugin:Planner"}))
+
+    def test_the_first_agent_result_of_a_delegating_session_says_what_an_agent_knows(self):
+        self.assertEqual(self.text(self.done("general-purpose", HARD, "claude-sonnet-5-5", description="Auth fix")), self.TOLD)
+        self.assertTrue(store.load_entry("briefs", "s1")["told"])
+        self.assertIsNone(self.done("general-purpose", LOOKUP, "claude-haiku-5-5", description="List files"))
+
+    def test_the_sentence_waits_for_a_result_that_has_no_other_text(self):
+        swapped = self.done("general-purpose", HARD, "claude-sonnet-5-5", models_used=SWAP["swapped"]["modelsUsed"],
+                            session_id="s2", description="Auth fix")
+        self.assertIn("switched models mid-run", self.text(swapped))
+        self.assertFalse(store.load_entry("briefs", "s2").get("told"))
+        self.assertEqual(self.text(self.done("general-purpose", LOOKUP, "claude-haiku-5-5", session_id="s2",
+                                             description="List files")), self.TOLD)
+
+    def test_the_sentence_is_left_out_unless_a_delegating_main_session_makes_the_call(self):
+        def result(agent="general-purpose", **extra):
+            return hooks.post_agent({**self.call(agent, LOOKUP, session_id="s2", description="List files"),
+                                     "tool_response": {"resolvedModel": "claude-haiku-5-5", "status": "completed"}, **extra})
+        self.options(delegation="on")
+        self.assertIsNone(result(agent="web-fetch"))
+        self.assertIsNone(result(agent_id="a1"))
+        self.options(delegation="off")
+        self.assertIsNone(result())
+        self.options(delegation="on", routing_mode="off")
+        self.assertIsNone(result())
+        self.options(delegation="on", routing_mode="auto", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", CLAUDE_CODE_SUBAGENT_MODEL="opus")
+        self.assertIsNone(result())
+        # None of those calls marked the session, so the first one that counts still gets the sentence.
+        del os.environ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], os.environ["CLAUDE_CODE_SUBAGENT_MODEL"]
+        self.assertEqual(self.text(result()), self.TOLD)
+
+    def test_a_fork_is_no_hand_off_so_the_first_real_agent_gets_the_sentence(self):
+        self.assertIsNone(self.done("fork", LOOKUP, "claude-haiku-5-5", description="Fork task"))
+        self.assertFalse(store.load_entry("briefs", "s1").get("told"))
+        self.assertEqual(self.text(self.done("general-purpose", HARD, "claude-sonnet-5-5", description="Auth fix")), self.TOLD)
+
+    def test_a_told_session_does_not_rewrite_its_record(self):
+        self.done("general-purpose", HARD, "claude-sonnet-5-5", description="Auth fix")
+        path = self.data / "briefs.json"
+        before = path.read_bytes()
+        self.advance(60)  # a rewrite would stamp the record with a new time, so its bytes would change
+        self.assertIsNone(self.done("general-purpose", LOOKUP, "claude-haiku-5-5", description="List files"))
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_a_record_the_store_could_not_save_gets_no_sentence_until_it_is_saved(self):
+        self.data.mkdir(exist_ok=True)
+        with held(self.data / "briefs.json", "other"), mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.05):
+            self.assertIsNone(self.done("general-purpose", HARD, "claude-sonnet-5-5", description="Auth fix"))
+        real_write = store.write_atomic
+
+        def refuse_briefs(path, text):
+            if path.name == "briefs.json":
+                raise OSError("disk full")
+            real_write(path, text)
+
+        with mock.patch.object(store, "write_atomic", side_effect=refuse_briefs):
+            self.assertIsNone(self.done("general-purpose", HARD, "claude-sonnet-5-5", description="Auth fix"))
+        self.assertFalse(store.load_entry("briefs", "s1").get("told"))
+        self.assertEqual(self.text(self.done("general-purpose", LOOKUP, "claude-haiku-5-5", description="List files")), self.TOLD)
+
+    def test_a_session_run_as_an_agent_gets_no_sentence_and_no_record(self):
+        # A teammate or an `--agent` session has that agent's job, so the hand-off note doesn't apply to it.
+        result = {**self.call("general-purpose", LOOKUP, description="List files"), "agent_type": "Planner",
+                  "tool_response": {"resolvedModel": "claude-haiku-5-5", "status": "completed"}}
+        self.assertIsNone(hooks.post_agent(result))
+        self.assertFalse((self.data / "briefs.json").exists())
+
+    def test_a_result_with_no_session_id_gets_no_sentence_and_no_record(self):
+        result = {**self.call("general-purpose", LOOKUP, description="List files"),
+                  "tool_response": {"resolvedModel": "claude-haiku-5-5", "status": "completed"}}
+        del result["session_id"]
+        self.assertIsNone(hooks.post_agent(result))
+        self.assertFalse((self.data / "briefs.json").exists())
+
     def test_a_swapped_run_tells_claude_whatever_its_brief(self):
         out = self.done("general-purpose", HARD, "claude-sonnet-5-5", models_used=SWAP["swapped"]["modelsUsed"])
         self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "PostToolUse")
@@ -4057,7 +4152,8 @@ class Hooks(Sandbox):
         self.session_on("claude-opus-5-5")
         self.pre("general-purpose", HARD, description="Auth fix")
         for junk in ([1, 2], "claude-sonnet-5", ["claude-sonnet-5-5"]):
-            self.assertIsNone(self.done("general-purpose", HARD, "claude-sonnet-5-5", models_used=junk, description="Auth fix"))
+            self.assertNotIn("switched models", json.dumps(self.done("general-purpose", HARD, "claude-sonnet-5-5", models_used=junk,
+                                                                     description="Auth fix")))
             self.assertNotIn("models_used", ledger.read()[-1])
         self.assertIsNotNone(calls.last_run("s1", calls.task({"description": "Auth fix"})))
 
@@ -4067,7 +4163,7 @@ class Hooks(Sandbox):
         out = hooks.post_agent({**self.call("general-purpose", HARD, description="Auth fix"), "tool_response": {
             "resolvedModel": "claude-sonnet-5-5", "status": "async_launched", "agentId": "a9",
             "modelsUsed": ["claude-sonnet-5-5", "claude-sonnet-5"]}})
-        self.assertIsNone(out)
+        self.assertEqual(self.text(out), self.TOLD)  # the first result of the session says the sentence, and no swap note
         self.assertNotIn("models_used", ledger.read()[-1])
         self.assertIn("a9", store.load_entry("launched", "s1"))
 
@@ -4886,7 +4982,7 @@ class SubagentChecks(Sandbox):
         store.mutate_entry("edits", "s1", lambda entry: entry.pop("early_at"))
         self.assertIsNone(hooks.post_agent({**returned, "agent_id": "a8"}))
         self.assertIn(self.EARLY, json.dumps(hooks.post_agent(returned)))
-        self.assertIsNone(hooks.post_agent(returned))
+        self.assertEqual(hooks.post_agent(returned)["hookSpecificOutput"]["additionalContext"], Hooks.TOLD)
         # Nothing has checked the edits, so the Stop check still asks.
         self.assertIn("an agent changed project files", json.dumps(hooks.stop(stopped)))
 
@@ -4933,7 +5029,8 @@ class SubagentChecks(Sandbox):
         # A background agent's launch is no result, and a subagent's own hooks are not the main conversation's.
         store.drop_entry("edits", "s1")
         hooks.agent_stopped(stop)
-        self.assertIsNone(hooks.post_agent({**returned, "tool_response": {"status": "async_launched", "agentId": "a7"}}))
+        self.assertEqual(hooks.post_agent({**returned, "tool_response": {"status": "async_launched", "agentId": "a7"}})
+                         ["hookSpecificOutput"]["additionalContext"], Hooks.TOLD)
         self.assertNotIn("no file tool wrote them", json.dumps(hooks.post_agent({**returned, "agent_id": "a8"})))
         self.options(verify_gate="false")
         self.assertIsNone(self.next_prompt())
@@ -7619,12 +7716,12 @@ class MinTier(Sandbox):
 
     def test_every_note_with_a_floor_stays_within_the_budget(self):
         for floor in ("sonnet", "opus", "fable"):
-            for delegation, room in (("off", 100), ("on", 900), ("strict", 1000)):
+            for delegation, room in (("off", 120), ("on", 900), ("strict", 1000)):
                 self.options(min_tier=floor, delegation=delegation)
                 self.assertLessEqual(len(self.note()), 720 + room, (floor, delegation))
             self.options(delegation="off", CLAUDE_CODE_SUBAGENT_MODEL="claude-sonnet-5-5[1m]",
                          CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="claude-opus-5-5")
-            self.assertLessEqual(len(self.note()), 820, floor)
+            self.assertLessEqual(len(self.note()), 830, floor)
             for name in ("CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
                 del os.environ[name]
 

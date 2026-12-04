@@ -90,7 +90,7 @@ The project's own words, and the code behind each.
 
 **Session model**: the model the conversation runs on, which a call naming nothing inherits (`session.model`).
 
-**Session note**: the table of which model and effort fit which work that Claude gets at session start, opened by the delegation paragraph when `delegation` is `strict` (the default) or `on`, and ending with one sentence on briefs where no delegation follows (`hooks._rules`). The mod also adds it to the Agent tool's description, and a form of it to the Workflow tool's (`hooks._workflow_rules`).
+**Session note**: the table of which model and effort fit which work that Claude gets at session start, opened by the delegation paragraph when `delegation` is `strict` (the default) or `on`, and ending with two sentences on briefs where no delegation follows (`hooks._rules`). The mod also adds it to the Agent tool's description, and a form of it to the Workflow tool's (`hooks._workflow_rules`).
 
 **Session switch**: `/model-router on` or `off`, which sets routing for one session in `switches.json`, read by every snapshot of that session (`settings.switch`, `Settings.switched`).
 
@@ -102,7 +102,7 @@ The project's own words, and the code behind each.
 
 **Spawn**: a call starting its agent: `agent.spawn` on the mod path, `PreToolUse` on `Agent` on the fallback.
 
-**Start note**: the text a `general-purpose`, `Explore` or `Plan` agent gets as it starts. For a `general-purpose` agent with `verify_gate` on it says what counts as a real check before a change is called done, and every such agent gets the ask to name what was assumed where the brief left a choice open (`hooks.agent_started`, `SubagentStart`). It goes out while routing is `auto`, and writes no ledger row.
+**Start note**: the text an agent gets as it starts, for every agent type (`hooks.agent_started`, `SubagentStart`). A `general-purpose` agent with `verify_gate` on gets what counts as a real check before a change is called done. The `general-purpose`, `Explore` and `Plan` agents get the ask to name what was assumed where the brief left a choice open. Every other agent gets the sentence on clear instructions alone, and the plugin's own agents get none. It goes out while routing is `auto`, and writes no ledger row.
 
 **Status line**: the mod's one line under the prompt: mode, path, cap, floor, this session's calls, and how many the router changed or ran as redos (`report.status`, `$.ui.status`).
 

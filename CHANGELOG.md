@@ -4,6 +4,15 @@
 
 # Changelog
 
+## 0.2.7 - 2026-12-04
+
+One sentence stands in every instruction text: "For AI models, clear instructions are the exact key to unlocking their potential."
+
+- The `scout`, `verifier`, `implementer`, `reviewer` and `architect` agents, the `route` skill, the start note for `general-purpose`, `Explore` and `Plan` agents, and the note of a session that does not delegate carry this sentence in place of the 0.2.6 one.
+- Agents of every other type get the sentence at their start (routing mode `auto`). The `agent-started` hook runs for every agent type and adds nothing for the plugin's own agents, which carry the sentence in their files.
+- A session that delegates gets the sentence once, after an Agent call's result that is not a fork or a `web-fetch` and carries no other note: "Model Router: an agent starts from its brief alone. For AI models, clear instructions are the exact key to unlocking their potential." Its session note is unchanged. `briefs.json` in the plugin's data folder records that the session has had it.
+- No run measured a change in results from the sentence.
+
 ## 0.2.6 - 2026-12-04
 
 The texts for agents and the `route` skill, and the note of a session that does not delegate, carry one principle: clear instructions unlock what a model can do.
