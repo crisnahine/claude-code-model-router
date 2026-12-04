@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from typing import Iterator, NamedTuple
 
-from . import session, store, transcript
+from . import edit_record, session, store, transcript
 from . import config as cfg
 from .settings import Settings
 
@@ -112,8 +112,6 @@ _HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*\\?(['\"]?)([^\s'\"<>|&;()]+)\2")
 _SEPARATORS = frozenset(";&|()`\n")
 # A message's tool_use rows are stamped before its Edit's PostToolUse records the edit.
 _SAME_MESSAGE_SLACK = 5
-# A session can be resumed days later with an edit still unchecked, so its record outlives the day a route is kept.
-_EDITS_KEPT = 30 * 24 * 3600
 _RUN_BUDGET = 100000  # path names one hook run may have resolved, over all the commands it reads
 _run_left: int | None = None  # what is left of it while a hook runs; None outside one, where only a command's own budget counts
 
@@ -140,10 +138,6 @@ def _one_run(hook):
     return run
 
 
-def _mutate_edits(session_id: str | None, change) -> str:
-    return store.mutate_entry("edits", session_id, change, max_age=_EDITS_KEPT)
-
-
 def note_edit(hook_input: dict) -> None:
     tool_input = cfg.tool_input(hook_input)
     path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
@@ -155,25 +149,7 @@ def note_edit(hook_input: dict) -> None:
         wrote = [[round(written.st_mtime, 3), written.st_size]]
     except (OSError, RuntimeError, ValueError):
         wrote = []
-
-    def change(entry: dict) -> None:
-        # An agent's edit marks the batch as an agent's until something checks it.
-        unchecked = store.stamp(entry.get("edited_at")) > store.stamp(entry.get("verified_at"))
-        entry.update(edited_at=store.now(), by_agent=by_agent or (unchecked and entry.get("by_agent") is True),
-                     tool_wrote=(_by_tool(entry) + wrote)[-_TOOL_WROTE_KEPT:])
-
-    _mutate_edits(hook_input.get("session_id"), change)
-
-
-_TOOL_WROTE_KEPT = 100
-
-
-def _by_tool(entry: dict) -> list:
-    """The change time and size each file had after a file tool wrote it, for the latest writes; a file still at one of
-    these was not changed by a shell."""
-    kept = entry.get("tool_wrote")
-    return [pair for pair in kept if isinstance(pair, list) and len(pair) == 2
-            and all(isinstance(n, (int, float)) for n in pair)] if isinstance(kept, list) else []
+    edit_record.note_tool_edit(hook_input.get("session_id"), by_agent, wrote)
 
 
 def _native(path: str, windows: bool = os.name == "nt") -> str:
@@ -202,9 +178,7 @@ def _in_project(hook_input: dict, path: str) -> bool:
         return True
 
 
-def note_check(session_id: str | None) -> None:
-    at = store.now()  # read before the lock wait, so an edit made during it stays unchecked
-    _mutate_edits(session_id, lambda entry: entry.update(verified_at=at))
+note_check = edit_record.note_checked_or_asked
 
 
 @_one_run
@@ -227,19 +201,16 @@ def _note_work(hook_input: dict, shell: _Shell) -> float:
     session_id = hook_input.get("session_id")
     wrote = _wrote_unchecked(hook_input, shell)
     if wrote:
-        # Stamped when the file changed, so a check another agent ran after that still covers it.
-        _mutate_edits(session_id, lambda entry: entry.update(
-            edited_at=max(wrote, store.stamp(entry.get("edited_at"))), by_agent=True))
+        edit_record.note_shell_edit(session_id, wrote)
         return wrote
-    entry = store.load_entry("edits", session_id)
-    edited = store.stamp(entry.get("edited_at"))
-    if edited <= store.stamp(entry.get("verified_at")):
+    record = edit_record.load(session_id)
+    if not record.unchecked():
         return 0.0
+    edited = record.edited_at
     # A reviewer's read counts when it follows a message from the main conversation no earlier than 5 s before the edit.
     if (_check_started_in(hook_input, shell.tail or "", edited) or _reviews(hook_input.get("agent_type"))
             and _read_since(shell.tail, _told_at(shell.tail, edited - _SAME_MESSAGE_SLACK, shell.started))):
-        _mutate_edits(session_id, lambda entry: entry.update(
-            verified_at=max(edited, store.stamp(entry.get("verified_at")))))
+        edit_record.note_checked_up_to(session_id, edited)
     return 0.0
 
 
@@ -260,24 +231,10 @@ class _Shell(NamedTuple):
     found: float | None  # what an earlier hook's scan of these same calls found, when this hook made none
 
 
-def _scanned(entry: dict) -> list:
-    """The agents of this session a disk scan has covered: each with when its latest shell call started and
-    what `_wrote_unchecked` made of the scan."""
-    kept = entry.get("scanned")
-    return [mark for mark in kept if isinstance(mark, list) and len(mark) == 3
-            and isinstance(mark[2], (int, float))] if isinstance(kept, list) else []
-
-
-# A mark is read by the same agent's next hook, seconds later, and a lost one costs only a second scan.
-_SCANNED_KEPT = 20
-
-
 def _keep_scan(hook_input: dict, shell: _Shell, wrote: float) -> None:
     """Keeps what this hook's scan found for the agent's next hook, which then acts on it without a scan of its own."""
-    agent = hook_input.get("agent_id")
     if shell.covers:
-        _mutate_edits(hook_input.get("session_id"), lambda entry: entry.update(scanned=(
-            [mark for mark in _scanned(entry) if mark[0] != agent] + [[agent, shell.covers, wrote]])[-_SCANNED_KEPT:]))
+        edit_record.keep_scan(hook_input.get("session_id"), hook_input.get("agent_id"), shell.covers, wrote)
 
 
 # `serve &` and `(serve &)`, not `a && b`, `2>&1`, `&>log` or `|&`.
@@ -407,18 +364,17 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
     # An agent can meet two or three hooks: a hand-back, a stop, a stop again after a message. One scan covers its
     # shell calls until it runs another, unless one runs in the background and can still change a file.
     agent, latest = hook_input.get("agent_id"), round(max(calls.values(), default=0.0), 3)
-    found = None if background else next((mark[2] for mark in _scanned(store.load_entry("edits", hook_input.get("session_id")))
-                                          if mark[:2] == [agent, latest]), None)
+    found = None if background else edit_record.load(hook_input.get("session_id")).scan_found(agent, latest)
     scan = bool(calls and started and found is None)
     return _Shell(tail, ran, checks, heredoc, _changed_on_disk(hook_input, started) if scan else [], whole, started,
                   0.0 if whole or not calls else min(calls.values()),
                   latest if scan and not background and isinstance(agent, str) else 0.0, found)
 
 
-def _by_shell(entry: dict, shell: _Shell, unseen: bool = False) -> list:
+def _by_shell(record: edit_record.EditRecord, shell: _Shell, unseen: bool = False) -> list:
     """The changed files that changed while one of the agent's shell calls ran and no file tool wrote; a change at any
     other time is someone else's, and `unseen` keeps one from before the part of a long transcript that was read."""
-    by_tool, ran = _by_tool(entry), _spans((start - _COARSE, end) for start, end in shell.ran.values())
+    by_tool, ran = record.tool_writes(), _spans((start - _COARSE, end) for start, end in shell.ran.values())
     return [(at, path, size) for at, path, size in shell.changed
             if (_within(at, ran) or unseen and at < shell.unseen)
             and not any(abs(wrote - at) < 0.01 and was == size for wrote, was in by_tool)]
@@ -448,11 +404,10 @@ def _wrote_unchecked(hook_input: dict, shell: _Shell) -> float:
     output."""
     if shell.found is not None:
         return shell.found
-    entry = store.load_entry("edits", hook_input.get("session_id"))
-    checked = store.stamp(entry.get("verified_at"))
+    record = edit_record.load(hook_input.get("session_id"))
     checking = _spans((shell.ran[call][0] - _COARSE, shell.ran[call][1]) for call in shell.checks)
-    wrote = max([shell.heredoc, *(at for at, _, _ in _by_shell(entry, shell, unseen=True)
-                                  if at > checked and not _within(at, checking))])
+    wrote = record.newest_shell_write(shell.heredoc, (at for at, _, _ in _by_shell(record, shell, unseen=True)),
+                                      lambda at: _within(at, checking))
     return 0.0 if not wrote or _check_started_in(hook_input, shell.tail or "", wrote + _SAME_MESSAGE_SLACK) else wrote
 
 
@@ -470,42 +425,7 @@ def handing_back(hook_input: dict) -> str | None:
 _SAFE_NAME = re.compile(r"[\w./@+()\[\]-]{1,160}", re.ASCII)
 _AGENT_NAME = re.compile(r"[\w-]{1,80}", re.ASCII)
 _NAMES_SHOWN = 8
-_ASKED_KEPT = 100
-# Claude Code cuts a hook's additionalContext at 10,000 characters, and the Stop ask can share it. The longest
-# line is 3,101 characters, and a line waits only seconds, for the hook that brings the agent's report.
-_TELL_CHARS = 6000
-
-
-def _asked(entry: dict) -> list:
-    """The agents of this session whose shell's changes were already noted."""
-    kept = entry.get("asked")
-    return [agent for agent in kept if isinstance(agent, str)] if isinstance(kept, list) else []
-
-
-def _waiting(entry: dict) -> list:
-    """The notes the main conversation has not been told yet."""
-    kept = entry.get("tell")
-    return [note for note in kept if isinstance(note, str)] if isinstance(kept, list) else []
-
-
-def _newest(lines: list) -> list:
-    """The newest of these lines that fit in `_TELL_CHARS` together."""
-    kept, room = [], _TELL_CHARS
-    for line in reversed(lines):
-        room -= len(line)
-        if room < 0:
-            break
-        kept.append(line)
-    return kept[::-1]
-
-
-def told(session_id: str | None) -> str | None:
-    """The notes waiting for the main conversation, taken out so each is told once."""
-    if not _waiting(store.load_entry("edits", session_id)):
-        return None
-    taken: list = []
-    saved = _mutate_edits(session_id, lambda kept: (taken.extend(_waiting(kept)), kept.pop("tell", None)))
-    return " ".join(taken) if saved == "saved" and taken else None
+told = edit_record.take_notes
 
 
 def _shown(path: str, root: Path) -> str:
@@ -519,10 +439,10 @@ def _unnamed(hook_input: dict, shell: _Shell) -> str | None:
     """Keeps a note for the main conversation, once per agent, of the project files changed while its shell ran and no
     file tool wrote; it comes from the disk because a report that names a file can still say it is untouched."""
     session_id, agent = hook_input.get("session_id"), hook_input.get("agent_id")
-    entry = store.load_entry("edits", session_id)
-    if not isinstance(agent, str) or agent in _asked(entry):
+    record = edit_record.load(session_id)
+    if not isinstance(agent, str) or agent in record.noted_agents():
         return None
-    changed = {path: at for at, path, _ in _by_shell(entry, shell)}
+    changed = {path: at for at, path, _ in _by_shell(record, shell)}
     try:
         root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or cfg.project_dir(hook_input)).resolve()
         names = {_shown(path, root): changed[path] for path in sorted(changed)}
@@ -544,10 +464,7 @@ def _unnamed(hook_input: dict, shell: _Shell) -> str | None:
     note = (f"Model Router: while {who} ran shell commands, these project files changed and no file tool wrote them: "
             f"{listed}.{f' Counting its shell commands in order, each changed while one ran: {during}.' if during else ''}"
             " Its report may leave them out, so count them among what changed and look at any its brief didn't ask for.")
-    if _mutate_edits(session_id, lambda kept: kept.update(
-            asked=(_asked(kept) + [agent])[-_ASKED_KEPT:], tell=_newest(_waiting(kept) + [note]))) != "saved":
-        return None
-    return note
+    return note if edit_record.keep_note(session_id, agent, note) else None
 
 
 def _nth(n: int) -> str:
@@ -1338,8 +1255,8 @@ def _never_ran(tail: str, ids: set) -> set:
 
 def unverified_edit(hook_input: dict) -> str | None:
     session_id = hook_input.get("session_id")
-    entry = store.load_entry("edits", session_id)
-    noted, verified = store.stamp(entry.get("edited_at")), store.stamp(entry.get("verified_at"))
+    record = edit_record.load(session_id)
+    verified = record.checked_or_asked_at
     tail = session.transcript_tail(hook_input.get("transcript_path"), 1024 * 1024)
     if tail is None:
         return None  # no transcript, as under --no-session-persistence, so no telling whether a check ran
@@ -1349,8 +1266,8 @@ def unverified_edit(hook_input: dict) -> str | None:
     wrote = max((stamp for stamp, block in _stamped(opens, '"command"') if stamp > verified
                  and isinstance(block.get("input"), dict)
                  and _heredoc_writes(hook_input, block["input"].get("command"), block.get("name") == "PowerShell")), default=0.0)
-    edited = max(noted, wrote)
-    if edited <= verified:
+    edited = record.unchecked_counting_heredoc(wrote)
+    if edited is None:
         return None
     ran = _check_started_in(hook_input, tail, edited)
     note_check(session_id)  # either a check ran, or we ask once for this batch of edits
@@ -1359,7 +1276,7 @@ def unverified_edit(hook_input: dict) -> str | None:
     checks = ("for code, the project's tests, type check or linter, and "
               f"{cfg.PLUGIN_NAME}:verifier for a check that takes more than one command; for figures or a spreadsheet, a "
               "recompute or a diff against known values")
-    if entry.get("by_agent") is True and noted > verified:
+    if record.agent_work_unchecked():
         return (
             "Model Router: an agent changed project files and nothing has checked them yet, so its report is the only "
             f"word on them. The work's own check comes next: {checks}. Work with no check to run (a document, an "
@@ -1385,14 +1302,12 @@ _EARLY = ("Model Router: no check has run on what the agent changed. Once the wo
 def unchecked_at_return(session_id: str | None) -> str | None:
     """What to say when an agent's work comes back with no check run on what agents changed; not while a background agent
     still runs, and once per batch of edits (the Stop check still asks at the turn's end)."""
-    entry = store.load_entry("edits", session_id)
-    edited = store.stamp(entry.get("edited_at"))
-    if entry.get("by_agent") is not True or edited <= max(store.stamp(entry.get("verified_at")), store.stamp(entry.get("early_at"))):
+    record = edit_record.load(session_id)
+    if not record.agent_work_unwarned():
         return None
     if any(key != "_at" for key in store.load_entry("launched", session_id)):
         return None
-    saved = _mutate_edits(session_id, lambda kept: kept.update(early_at=max(edited, store.now())))
-    return _EARLY if saved == "saved" else None
+    return _EARLY if edit_record.note_early_line(session_id, record.edited_at) else None
 
 
 def still_running(hook_input: dict) -> bool:

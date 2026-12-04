@@ -10,7 +10,7 @@
 - `bench/round.py` leaves out a run on an earlier revision of its task, as `bench/analyze.py` does. Its `note:` line counts those rows apart from the rows whose check broke or that the bench stopped.
 - `bench/run.py` drops every `EVAL_*` variable inherited from the shell, in any letter case, before a run starts, so a shell setting can't change the plugin configuration under test. A configuration's own `env` can still set one.
 - Every write to `edits.json` drops the sessions untouched for 30 days, whichever hook makes the write.
-- Internal, with one change in behavior: a hook skips a transcript tool result whose id is a list or object, where it used to stop and write no note. The transcript reader has one module, and the shared test harness is in `tests/support.py`.
+- Internal, with one change in behavior: a hook skips a transcript tool result whose id is a list or object, where it used to stop and write no note. The transcript reader and the edit record each have one module, and the shared test harness is in `tests/support.py`.
 
 ## 0.2.7 - 2026-12-04
 

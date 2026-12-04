@@ -82,6 +82,7 @@ In `scripts/modelrouter/`, standard library only:
 | `agents`, `session` | Agent definitions and whether one can only read (`agents.read_only`); the conversation's model and transcripts, and the session check |
 | `transcript` | A transcript tail's rows, each parsed once and only when asked for, and the fields Claude Code writes in them |
 | `intake`, `request`, `gates` | Whether a prompt is the person's; the model it names; the Stop check |
+| `edit_record` | A session's `edits.json` entry: its keys, each question the gates ask of it, and each write under its lock |
 | `ledger`, `report`, `store` | Ledger rows; skill tables, `--json` and the status line; state files and locks |
 
 The agents `scout` and `verifier` pin Haiku at `medium`, `implementer` Haiku at `high`, and `architect` and `reviewer` Opus at `high`. None of them has the Agent tool: four list their tools, and `implementer` drops it with `disallowedTools`, since the Agent tool's description carries the table, and under `delegation` at `strict` (the default) or `on` the delegation paragraph, and an agent that reads it hands its brief on. Models are entries in `config/models.json`; the mod repeats the family names in `TIERS`. A model's `twins` are other names it is offered under (Fable's is Mythos). `Registry.family` and the mod's `NAMES` (twins and `aliases`) place a twin's ID in its family for the cap and the ladder; the allowlist and the health table match it by its own name (`family(twins=False)`).

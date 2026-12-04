@@ -26,6 +26,7 @@ from support import (BUILD, FIXTURES, HAIKU, HARD, LOOKUP, Level, LevelSpec, Mod
                      SCRIPTS, Sandbox, SkillLineSandbox, agents, allowlist, calls, cfg, cli, fallback, frontmatter,
                      gates, grader, health, held, hooks, intake, ladder, ledger, modpath, passes, report, request,
                      router, session, settings, spawn, store, tokens)
+from modelrouter import edit_record
 
 ERRORS = json.loads((FIXTURES / "model-errors.json").read_text())
 SWAP = json.loads((FIXTURES / "agent-model-swap.json").read_text())
@@ -5480,7 +5481,7 @@ class SubagentChecks(Sandbox):
         self.changed({f"docs/{n}{'x' * 151}.md": self.DURING for n in range(8)})
         self.agent_stops("a" * 80, self.WRITER, self.HELPER, report="Done.")
         self.assertIn(f"`docs/7{'x' * 151}.md` during the 1st", self.told)
-        self.assertLess(len(self.told), gates._TELL_CHARS)
+        self.assertLess(len(self.told), edit_record.TELL_CHARS)
 
     def test_a_burst_of_agents_leaves_the_newest_line_and_the_stop_check_still_asks(self):
         self.changed({f"docs/{n}{'x' * 151}.md": self.DURING for n in range(8)})
@@ -5498,8 +5499,8 @@ class SubagentChecks(Sandbox):
     def test_lines_that_wait_for_the_main_conversation_are_kept_within_a_size(self):
         # A line waits seconds, so only a burst of agents fills this, and the oldest lines go first.
         lines = [str(n) * 2500 for n in range(4)]
-        self.assertEqual(gates._newest(lines), lines[-2:])
-        self.assertEqual(gates._newest(lines[:1] + ["short"]), lines[:1] + ["short"])
+        self.assertEqual(edit_record.newest_that_fit(lines), lines[-2:])
+        self.assertEqual(edit_record.newest_that_fit(lines[:1] + ["short"]), lines[:1] + ["short"])
 
     def test_a_file_an_agents_script_wrote_is_an_edit(self):
         # The command names no project file, so only the disk shows the page it wrote.
