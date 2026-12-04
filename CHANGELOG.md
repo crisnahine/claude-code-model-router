@@ -11,7 +11,7 @@
 - `bench/run.py` drops every `EVAL_*` variable inherited from the shell, in any letter case, before a run starts, so a shell setting can't change the plugin configuration under test. A configuration's own `env` can still set one.
 - Every write to `edits.json` drops the sessions untouched for 30 days, whichever hook makes the write.
 - `bench/run.py`, `bench/round.py` and `bench/analyze.py` name the file and line of a rows line that is not JSON, not a JSON object, has no task name or has a `task_revision` that is not an integer, and of a rows file that is not UTF-8. They read past a byte order mark at the start of a rows file.
-- `tools/live_probe.py` and `tools/live_check.py` stop the Claude Code session they started when they are interrupted, as by Ctrl-C.
+- `tools/live_probe.py` and `tools/live_check.py` stop the Claude Code session they started when they are interrupted, as by Ctrl-C. When `taskkill` fails on Windows, they kill the process they started.
 - Internal, with one change in behavior: a hook skips a transcript tool result whose id is a list or object, where it used to stop and write no note. The transcript reader, the edit record, the bench rows file and the live tools' launch helpers each have one module, and the shared test harness is in `tests/support.py`.
 
 ## 0.2.7 - 2026-12-04

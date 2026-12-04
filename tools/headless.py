@@ -27,7 +27,8 @@ def kill_tree(proc, windows: bool) -> None:
     """Ends the process and everything it started: on Windows the child is cmd.exe running the .cmd shim."""
     try:
         if windows:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=10)
+            if subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=10).returncode:
+                proc.kill()
         else:
             os.killpg(proc.pid, getattr(signal, "SIGKILL", signal.SIGTERM))  # the child leads its own session
     except (OSError, subprocess.SubprocessError):

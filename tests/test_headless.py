@@ -132,6 +132,14 @@ class RunLimited(unittest.TestCase):
 
 
 class KillTree(unittest.TestCase):
+    def test_a_failing_taskkill_falls_back_to_killing_the_child(self):
+        proc = unittest.mock.Mock(pid=4242)
+        failed = subprocess.CompletedProcess(["taskkill"], 128, b"", b"")
+        with unittest.mock.patch.object(headless.subprocess, "run", return_value=failed) as run:
+            headless.kill_tree(proc, windows=True)
+        self.assertEqual(run.call_args[0][0], ["taskkill", "/T", "/F", "/PID", "4242"])
+        proc.kill.assert_called_once_with()
+
     def test_a_child_this_test_started_is_ended(self):
         windows = os.name == "nt"
         proc = subprocess.Popen(SLEEP, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=not windows)

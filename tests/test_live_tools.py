@@ -334,7 +334,7 @@ class KillTree(unittest.TestCase):
 
     def test_on_windows_taskkill_ends_the_tree(self):
         proc = self.proc()
-        with unittest.mock.patch.object(headless.subprocess, "run") as run:
+        with unittest.mock.patch.object(headless.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
             headless.kill_tree(proc, windows=True)
         self.assertEqual(run.call_args[0][0], ["taskkill", "/T", "/F", "/PID", "4242"])
         proc.kill.assert_not_called()
