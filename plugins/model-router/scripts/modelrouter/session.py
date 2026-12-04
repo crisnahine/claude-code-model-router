@@ -7,7 +7,7 @@ import os
 import re
 from typing import Iterator
 
-from . import router, settings, store
+from . import router, settings, store, transcript
 from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORTS
 from .registry import ALIAS_ONLY, Registry
 
@@ -183,17 +183,7 @@ def transcript_tail(transcript_path: object, size: int) -> str | None:
 def tool_calls(tail: str | None, marker: str) -> Iterator[tuple[dict, dict]]:
     """`(row, block)` for each tool_use block in a transcript's tail, parsing only lines holding `marker` and skipping
     unreadable rows."""
-    for line in (tail or "").split("\n"):
-        if '"tool_use"' not in line or marker not in line:
-            continue
-        try:
-            row = store.loads(line)
-            content = row["message"]["content"]
-        except (ValueError, KeyError, TypeError):
-            continue
-        for block in content if isinstance(content, list) else []:
-            if isinstance(block, dict) and block.get("type") == "tool_use":
-                yield row, block
+    return transcript.rows(tail).tool_uses(marker)
 
 
 def handed_back(tail: str | None) -> bool:

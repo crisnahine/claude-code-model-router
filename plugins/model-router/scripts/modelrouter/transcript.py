@@ -1,0 +1,143 @@
+"""The rows of a transcript's tail and what Claude Code writes in them: each line is parsed once, and only when something
+asks for a row it may hold."""
+from __future__ import annotations
+
+import datetime as _dt
+import functools
+from typing import Iterator
+
+from . import store
+
+_UNREAD, _UNREADABLE = object(), object()
+
+
+def time_of(text: str) -> float:
+    return _dt.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+
+
+def _written_at(row) -> float | None:
+    """When `row` was written, or None when it has no readable time."""
+    try:
+        return time_of(str(row.get("timestamp", "")))
+    except (ValueError, AttributeError):
+        return None
+
+
+def _blocks(row) -> Iterator[dict]:
+    """The dict blocks of the row's message content, none when it has no content list."""
+    try:
+        content = row["message"]["content"]
+    except (KeyError, TypeError):
+        return
+    for block in content if isinstance(content, list) else []:
+        if isinstance(block, dict):
+            yield block
+
+
+class Rows:
+    """The rows of one transcript tail, each line parsed at most once and only when a lookup's markers match it."""
+
+    def __init__(self, tail: str | None):
+        self._tail = tail or ""
+        self._parsed: dict[int, object] = {}
+
+    @functools.cached_property
+    def _lines(self) -> list[str]:
+        return self._tail.split("\n")
+
+    def _rows_holding(self, *markers: str, without: tuple = ()) -> Iterator[tuple[str, object]]:
+        """Each readable row whose line holds every marker and none of `without`; the substring test runs first, since
+        parsing every row of a 1 MiB tail costs milliseconds."""
+        for n, line in enumerate(self._lines):
+            if any(marker not in line for marker in markers) or any(marker in line for marker in without):
+                continue
+            row = self._parsed.get(n, _UNREAD)
+            if row is _UNREAD:
+                try:
+                    row = store.loads(line)
+                except ValueError:
+                    row = _UNREADABLE
+                self._parsed[n] = row
+            if row is not _UNREADABLE:
+                yield line, row
+
+    def tool_uses(self, marker: str) -> Iterator[tuple[dict, dict]]:
+        """`(row, block)` for each tool_use block, in rows holding `marker`."""
+        for _, row in self._rows_holding('"tool_use"', marker):
+            for block in _blocks(row):
+                if block.get("type") == "tool_use":
+                    yield row, block
+
+    def stamped(self, marker: str) -> Iterator[tuple[float, dict]]:
+        """Each tool_use block with the time of its row, skipping rows with no readable time."""
+        for row, block in self.tool_uses(marker):
+            at = _written_at(row)
+            if at is not None:
+                yield at, block
+
+    def ended(self, calls) -> dict:
+        """When the result of each of these calls was written, for those with a result."""
+        ended = {}
+        for _, row in self._rows_holding('"tool_result"') if calls else ():
+            at = _written_at(row)
+            if at is None:
+                continue
+            for block in _blocks(row):
+                if isinstance(block.get("tool_use_id"), str) and block["tool_use_id"] in calls:
+                    ended[block["tool_use_id"]] = at
+        return ended
+
+    def refused(self, ids: set) -> set:
+        """The calls among `ids` whose result is an error other than a non-zero exit: refused, denied by a hook or auto
+        mode, or never started."""
+        found = set()
+        for _, row in self._rows_holding('"tool_result"') if ids - {None} else ():
+            for block in _blocks(row):
+                if (not isinstance(block.get("tool_use_id"), str) or block["tool_use_id"] not in ids
+                        or block.get("is_error") is not True):
+                    continue
+                text = block.get("content")
+                if isinstance(text, list):
+                    text = "".join(str(p.get("text", "")) for p in text if isinstance(p, dict))
+                # Bash reports a command that ran and failed as "Exit code N".
+                if not str(text or "").startswith("Exit code "):
+                    found.add(block["tool_use_id"])
+        return found
+
+    def notified(self, calls: set) -> dict:
+        """When Claude Code told the agent each of these background calls had ended."""
+        ended: dict = {}
+        # A tool row can quote a notice, and only Claude Code's own row is one.
+        for line, row in self._rows_holding("<task-notification>", without=('"tool_use"', '"tool_result"')) if calls else ():
+            at = _written_at(row)
+            if at is None:
+                continue
+            for call in calls:
+                if f"<tool-use-id>{call}</tool-use-id>" in line:
+                    ended.setdefault(call, at)
+        return ended
+
+    def briefed(self) -> list[float]:
+        """When the main conversation sent the agent a message after its brief: a resume, or one while it runs."""
+        told = []
+        for _, row in self._rows_holding('"coordinator"'):
+            try:
+                kinds = (row.get("origin", {}).get("kind"), row.get("attachment", {}).get("origin", {}).get("kind"))
+            except AttributeError:  # an origin or attachment that is not a dict skips the row
+                continue
+            at = _written_at(row) if "coordinator" in kinds else None
+            if at is not None:
+                told.append(at)
+        return told
+
+
+_kept_tail_and_rows: tuple = (None, None)
+
+
+def rows(tail: str | None) -> Rows:
+    """The rows of `tail`, kept for the next ask about the same text: one hook run asks about one tail many times."""
+    global _kept_tail_and_rows
+    kept = _kept_tail_and_rows
+    if kept[1] is None or kept[0] is not tail:
+        kept = _kept_tail_and_rows = (tail, Rows(tail))
+    return kept[1]

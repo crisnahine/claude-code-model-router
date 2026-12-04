@@ -80,6 +80,7 @@ In `scripts/modelrouter/`, standard library only:
 | `allowlist`, `health` | `availableModels`, `deniedModels`, `maxEffortLevel`; model errors and substitutions |
 | `calls` | Routes, outcomes, the redo mark, tasks, done records |
 | `agents`, `session` | Agent definitions and whether one can only read (`agents.read_only`); the conversation's model and transcripts, and the session check |
+| `transcript` | A transcript tail's rows, each parsed once and only when asked for, and the fields Claude Code writes in them |
 | `intake`, `request`, `gates` | Whether a prompt is the person's; the model it names; the Stop check |
 | `ledger`, `report`, `store` | Ledger rows; skill tables, `--json` and the status line; state files and locks |
 

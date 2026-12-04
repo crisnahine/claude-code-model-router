@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import bisect
-import datetime as _dt
 import fnmatch
 import functools
 import os
@@ -13,7 +12,7 @@ import time
 from pathlib import Path
 from typing import Iterator, NamedTuple
 
-from . import session, store
+from . import session, store, transcript
 from . import config as cfg
 from .settings import Settings
 
@@ -381,10 +380,10 @@ _COARSE = 2.0
 
 
 def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
-    transcript = hook_input.get("agent_transcript_path")
-    tail = session.transcript_tail(transcript, _TAIL) if tail is None else tail
+    transcript_path = hook_input.get("agent_transcript_path")
+    tail = session.transcript_tail(transcript_path, _TAIL) if tail is None else tail
     try:
-        whole = os.path.getsize(os.path.expanduser(str(transcript or ""))) <= _TAIL
+        whole = os.path.getsize(os.path.expanduser(str(transcript_path or ""))) <= _TAIL
     except (OSError, ValueError):
         whole = False
     heredoc, calls, checks, background = 0.0, {}, [], set()
@@ -401,7 +400,7 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
             background.add(call)
         if _heredoc_writes(hook_input, command, block.get("name") == "PowerShell"):
             heredoc = max(heredoc, stamp)
-    started, now, finished = _started(transcript), store.now(), _finished(tail, background)
+    started, now, finished = _started(transcript_path), store.now(), _finished(tail, background)
     ran = {call: (start, finished.get(call) or (now if call in background else end))
            for call, (start, end) in zip(calls, _ran_until(tail, calls))}
     background -= set(finished)
@@ -696,44 +695,21 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
 def _ran_until(tail: str | None, started: dict) -> list[tuple[float, float]]:
     """When each of these tool calls started and ended; one with no result in the transcript yet ended when the next call
     started, or is still running."""
-    ended, later = {}, sorted(stamp for stamp, _ in _stamped(tail, '"tool_use"'))
-    for line in (tail or "").split("\n") if started else []:
-        if '"tool_result"' not in line:
-            continue
-        try:
-            row = store.loads(line)
-            content, at = row["message"]["content"], _time(str(row.get("timestamp", "")))
-        except (ValueError, KeyError, TypeError):
-            continue
-        for block in content if isinstance(content, list) else []:
-            if isinstance(block, dict) and block.get("tool_use_id") in started:
-                ended[block["tool_use_id"]] = at
+    later = sorted(stamp for stamp, _ in _stamped(tail, '"tool_use"'))
+    ended = transcript.rows(tail).ended(started)
     return [(start, ended.get(call) or next((stamp for stamp in later if stamp > start), store.now()))
             for call, start in started.items()]
 
 
 def _finished(tail: str | None, calls: set) -> dict:
     """When Claude Code told the agent each of these background calls had ended."""
-    ended: dict = {}
-    for line in (tail or "").split("\n") if calls else []:
-        # A tool row can quote a notice, and only Claude Code's own row is one.
-        if "<task-notification>" not in line or '"tool_use"' in line or '"tool_result"' in line:
-            continue
-        try:
-            at = _time(str(store.loads(line).get("timestamp", "")))
-        except (ValueError, AttributeError):
-            continue
-        for call in calls:
-            if f"<tool-use-id>{call}</tool-use-id>" in line:
-                ended.setdefault(call, at)
-    return ended
+    return transcript.rows(tail).notified(calls)
 
 
 _STAMP = re.compile(r'"timestamp"\s*:\s*"([^"]+)"')
 
 
-def _time(text: str) -> float:
-    return _dt.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+_time = transcript.time_of
 
 
 def _started(transcript_path: object) -> float:
@@ -883,11 +859,8 @@ def _reviews(agent_type: object) -> bool:
 
 def _stamped(tail: str | None, marker: str) -> Iterator[tuple[float, dict]]:
     """Each tool_use block in a transcript's tail with the time of its row, skipping rows with no readable time."""
-    for row, block in session.tool_calls(tail, marker):
-        try:
-            yield _time(str(row.get("timestamp", ""))), _slashed(block)
-        except ValueError:
-            continue
+    for stamp, block in transcript.rows(tail).stamped(marker):
+        yield stamp, _slashed(block)
 
 
 def _slashed(block: dict) -> dict:
@@ -904,17 +877,7 @@ def _read_since(tail: str | None, since: float) -> bool:
 
 def _told_at(tail: str | None, since: float, started: float) -> float:
     """When the agent was first briefed at or after `since`, since a message the main conversation sends on briefs it anew."""
-    told = [started]
-    for line in (tail or "").split("\n"):
-        if '"coordinator"' not in line:
-            continue
-        try:
-            row = store.loads(line)
-            if "coordinator" in (row.get("origin", {}).get("kind"), row.get("attachment", {}).get("origin", {}).get("kind")):
-                told.append(_time(str(row.get("timestamp", ""))))
-        except (ValueError, AttributeError):
-            continue
-    return min((at for at in told if at >= since), default=float("inf"))
+    return min((at for at in [started, *transcript.rows(tail).briefed()] if at >= since), default=float("inf"))
 
 
 def is_check(command: str, rewrite=None, depth: int = 0) -> bool:
@@ -1370,25 +1333,7 @@ def _check_started_in(hook_input: dict, tail: str, since: float) -> float:
 def _never_ran(tail: str, ids: set) -> set:
     """The calls among `ids` whose result is an error other than a non-zero exit: refused, denied by a
     hook or auto mode, or never started."""
-    found = set()
-    for line in tail.split("\n") if ids - {None} else []:
-        if '"tool_result"' not in line:
-            continue
-        try:
-            content = store.loads(line)["message"]["content"]
-        except (ValueError, KeyError, TypeError):
-            continue
-        for block in content if isinstance(content, list) else []:
-            if (not isinstance(block, dict) or not isinstance(block.get("tool_use_id"), str)
-                    or block["tool_use_id"] not in ids or block.get("is_error") is not True):
-                continue
-            text = block.get("content")
-            if isinstance(text, list):
-                text = "".join(str(p.get("text", "")) for p in text if isinstance(p, dict))
-            # Bash reports a command that ran and failed as "Exit code N".
-            if not str(text or "").startswith("Exit code "):
-                found.add(block["tool_use_id"])
-    return found
+    return transcript.rows(tail).refused(ids)
 
 
 def unverified_edit(hook_input: dict) -> str | None:

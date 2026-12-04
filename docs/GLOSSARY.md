@@ -114,6 +114,8 @@ The project's own words, and the code behind each.
 
 **Task**: a hash of a call's agent type and its description without the redo mark (`calls.task`), by which a redo finds its earlier run.
 
+**Transcript rows**: the rows of a transcript's tail, each parsed once and only when a question needs a row it may hold (`transcript.Rows`). The gates read tool calls, results and briefs through it.
+
 **Upstream check**: the daily CI job, `tools/upstream_check.py`, that compares Claude Code releases, the docs pages the plugin is built on, model aliases and retirements with `compat/baseline.json`. The plugin reads none of them.
 
 **Usable**: the registry models inside the cap and no weaker than the floor, permitted by the allowlist and not routed around, weakest first (`Registry.available`, `Snapshot.usable`).
