@@ -5112,9 +5112,9 @@ class SubagentChecks(Sandbox):
         path, call = self.hands_back(("00:00", "Bash", {"command": "python3 gen.py"}), ("01:00", "SubagentHandback", {"message": "Done."}))
         save, writes = store.mutate_entry, []
 
-        def busy_once(name, session_id, change):
+        def busy_once(name, session_id, change, **kwargs):
             writes.append(name)
-            return "busy" if len(writes) == 1 else save(name, session_id, change)
+            return "busy" if len(writes) == 1 else save(name, session_id, change, **kwargs)
 
         with mock.patch.object(gates, "_changed_on_disk", wraps=gates._changed_on_disk) as scan:
             with mock.patch.object(store, "mutate_entry", side_effect=busy_once):

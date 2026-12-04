@@ -7,6 +7,7 @@
 ## Unreleased
 
 - Reviewed against Claude Code 2.1.335 and 2.1.336 and the 45 docs pages whose text changed with them, which `compat/baseline.json` records. Nothing the plugin uses was removed or deprecated. Its hooks don't reach outside the plugin folder with `../`, which 2.1.335 makes fail in a cloud session, and its mod doesn't listen for `session.stop`, the event that gained `source` and `via`.
+- Every write to `edits.json` drops the sessions untouched for 30 days, whichever hook makes the write.
 
 ## 0.2.7 - 2026-12-04
 

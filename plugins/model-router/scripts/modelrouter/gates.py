@@ -141,6 +141,10 @@ def _one_run(hook):
     return run
 
 
+def _mutate_edits(session_id: str | None, change) -> str:
+    return store.mutate_entry("edits", session_id, change, max_age=_EDITS_KEPT)
+
+
 def note_edit(hook_input: dict) -> None:
     tool_input = cfg.tool_input(hook_input)
     path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
@@ -159,7 +163,7 @@ def note_edit(hook_input: dict) -> None:
         entry.update(edited_at=store.now(), by_agent=by_agent or (unchecked and entry.get("by_agent") is True),
                      tool_wrote=(_by_tool(entry) + wrote)[-_TOOL_WROTE_KEPT:])
 
-    store.mutate_entry("edits", hook_input.get("session_id"), change, max_age=_EDITS_KEPT)
+    _mutate_edits(hook_input.get("session_id"), change)
 
 
 _TOOL_WROTE_KEPT = 100
@@ -200,7 +204,8 @@ def _in_project(hook_input: dict, path: str) -> bool:
 
 
 def note_check(session_id: str | None) -> None:
-    store.update_entry("edits", session_id, verified_at=store.now())
+    at = store.now()  # read before the lock wait, so an edit made during it stays unchecked
+    _mutate_edits(session_id, lambda entry: entry.update(verified_at=at))
 
 
 @_one_run
@@ -224,7 +229,7 @@ def _note_work(hook_input: dict, shell: _Shell) -> float:
     wrote = _wrote_unchecked(hook_input, shell)
     if wrote:
         # Stamped when the file changed, so a check another agent ran after that still covers it.
-        store.mutate_entry("edits", session_id, lambda entry: entry.update(
+        _mutate_edits(session_id, lambda entry: entry.update(
             edited_at=max(wrote, store.stamp(entry.get("edited_at"))), by_agent=True))
         return wrote
     entry = store.load_entry("edits", session_id)
@@ -234,7 +239,7 @@ def _note_work(hook_input: dict, shell: _Shell) -> float:
     # A reviewer's read counts when it follows a message from the main conversation no earlier than 5 s before the edit.
     if (_check_started_in(hook_input, shell.tail or "", edited) or _reviews(hook_input.get("agent_type"))
             and _read_since(shell.tail, _told_at(shell.tail, edited - _SAME_MESSAGE_SLACK, shell.started))):
-        store.mutate_entry("edits", session_id, lambda entry: entry.update(
+        _mutate_edits(session_id, lambda entry: entry.update(
             verified_at=max(edited, store.stamp(entry.get("verified_at")))))
     return 0.0
 
@@ -272,7 +277,7 @@ def _keep_scan(hook_input: dict, shell: _Shell, wrote: float) -> None:
     """Keeps what this hook's scan found for the agent's next hook, which then acts on it without a scan of its own."""
     agent = hook_input.get("agent_id")
     if shell.covers:
-        store.mutate_entry("edits", hook_input.get("session_id"), lambda entry: entry.update(scanned=(
+        _mutate_edits(hook_input.get("session_id"), lambda entry: entry.update(scanned=(
             [mark for mark in _scanned(entry) if mark[0] != agent] + [[agent, shell.covers, wrote]])[-_SCANNED_KEPT:]))
 
 
@@ -500,7 +505,7 @@ def told(session_id: str | None) -> str | None:
     if not _waiting(store.load_entry("edits", session_id)):
         return None
     taken: list = []
-    saved = store.mutate_entry("edits", session_id, lambda kept: (taken.extend(_waiting(kept)), kept.pop("tell", None)))
+    saved = _mutate_edits(session_id, lambda kept: (taken.extend(_waiting(kept)), kept.pop("tell", None)))
     return " ".join(taken) if saved == "saved" and taken else None
 
 
@@ -540,7 +545,7 @@ def _unnamed(hook_input: dict, shell: _Shell) -> str | None:
     note = (f"Model Router: while {who} ran shell commands, these project files changed and no file tool wrote them: "
             f"{listed}.{f' Counting its shell commands in order, each changed while one ran: {during}.' if during else ''}"
             " Its report may leave them out, so count them among what changed and look at any its brief didn't ask for.")
-    if store.mutate_entry("edits", session_id, lambda kept: kept.update(
+    if _mutate_edits(session_id, lambda kept: kept.update(
             asked=(_asked(kept) + [agent])[-_ASKED_KEPT:], tell=_newest(_waiting(kept) + [note]))) != "saved":
         return None
     return note
@@ -1441,7 +1446,7 @@ def unchecked_at_return(session_id: str | None) -> str | None:
         return None
     if any(key != "_at" for key in store.load_entry("launched", session_id)):
         return None
-    saved = store.mutate_entry("edits", session_id, lambda kept: kept.update(early_at=max(edited, store.now())))
+    saved = _mutate_edits(session_id, lambda kept: kept.update(early_at=max(edited, store.now())))
     return _EARLY if saved == "saved" else None
 
 
