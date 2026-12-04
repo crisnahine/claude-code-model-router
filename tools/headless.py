@@ -2,6 +2,7 @@
 limit that ends the whole process tree."""
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import subprocess
@@ -35,13 +36,26 @@ def kill_tree(proc, windows: bool) -> None:
 
 def run_limited(argv: list[str], timeout: int, input: str | None = None, windows: bool = os.name == "nt", **kwargs):
     """subprocess.run with a limit that ends the whole process tree, returning the result and whether it timed out; a tree that still holds the pipes 10 s after the kill costs the rest of the output."""
-    proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
-                            errors="replace", start_new_session=not windows, **kwargs)
+    proc = None
     try:
+        proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                encoding="utf-8", errors="replace", start_new_session=not windows, **kwargs)
         out, err = proc.communicate(input, timeout=timeout)
         return subprocess.CompletedProcess(argv, proc.returncode, out, err), False
     except subprocess.TimeoutExpired:
         kill_tree(proc, windows)
+    except BaseException:
+        if proc is not None:
+            with contextlib.suppress(Exception):  # a failed kill must not replace the exception being raised
+                kill_tree(proc, windows)  # an interrupt must not leave the session running after the caller deletes its home
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=10)  # Windows can't remove the home while the child still holds files in it
+            # On Windows communicate reads stdout and stderr on threads; closing a pipe one still reads waits for that read.
+            for pipe in (proc.stdin,) if windows else (proc.stdin, proc.stdout, proc.stderr):
+                if pipe is not None:
+                    with contextlib.suppress(Exception):
+                        pipe.close()
+        raise
     try:
         out, err = proc.communicate(timeout=10)
     except subprocess.TimeoutExpired as exc:
