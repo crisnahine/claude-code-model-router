@@ -12,6 +12,9 @@ import statistics
 import sys
 from pathlib import Path
 
+import analyze
+import run
+
 ALPHA = 0.05
 COST_GAP = 0.15  # cost per solved task must be this share lower, or the control's this share lower than the arm's
 
@@ -22,10 +25,12 @@ def load(paths: list[Path]) -> list[dict]:
             if line.strip()]
 
 
-def usable(rows: list[dict]) -> list[dict]:
-    """The rows without a run whose check broke or that the bench itself stopped before the check finished: no
-    verdict on the task was reached."""
-    return [r for r in rows if (r.get("grade") or {}).get("verdict") not in ("broken", "stopped")]
+def usable(rows: list[dict], tasks: list[dict] | None = None) -> list[dict]:
+    """The rows without a run on an earlier revision of its task, which analyze leaves out too, and without a run whose
+    check broke or that the bench itself stopped before the check finished: no verdict on the task was reached."""
+    _, stale, aside = analyze._split(rows, run.load_tasks() if tasks is None else tasks)
+    left = {id(r) for r in stale + aside}
+    return [r for r in rows if id(r) not in left]
 
 
 def arms(rows: list[dict]) -> dict[str, dict]:
@@ -121,7 +126,7 @@ def compare(rows: list[dict], name: str, control: str) -> dict | None:
     return {"arm": name, "p_higher": gain, "p_lower": loss, "pass_rate": pass_rate, "cost": cost, "tasks": tasks}
 
 
-def notes(every: list[dict], kept: list[dict], table: dict[str, dict]) -> list[str]:
+def notes(every: list[dict], kept: list[dict], table: dict[str, dict], tasks: list[dict]) -> list[str]:
     """One line for each fact that makes the rows hard to compare: more than one batch, Claude Code version or
     dirty tree among them, arms that ran different tasks or different numbers of runs, and rows left out."""
     lines = []
@@ -129,9 +134,9 @@ def notes(every: list[dict], kept: list[dict], table: dict[str, dict]) -> list[s
         found = sorted({str(r.get(field)) for r in kept})
         if len(found) > 1:
             lines.append(f"note: the rows come from {len(found)} {what}: {', '.join(found)}")
-    tasks = {name: {r["task"] for r in kept if r["config"] == name} for name in table}
-    every_task = set().union(*tasks.values())
-    lacking = [f"{name} lacks {', '.join(sorted(every_task - mine))}" for name, mine in tasks.items() if every_task - mine]
+    ran = {name: {r["task"] for r in kept if r["config"] == name} for name in table}
+    every_task = set().union(*ran.values())
+    lacking = [f"{name} lacks {', '.join(sorted(every_task - mine))}" for name, mine in ran.items() if every_task - mine]
     if lacking:
         lines.append("note: the arms did not run the same tasks: " + "; ".join(lacking)
                      + " (each comparison uses only the tasks both arms ran)")
@@ -142,9 +147,12 @@ def notes(every: list[dict], kept: list[dict], table: dict[str, dict]) -> list[s
         lines.append("note: the arms have different numbers of runs: "
                      + ", ".join(f"{name} {a['runs']}" for name, a in table.items()))
     if len(every) > len(kept):
-        out, broken = len(every) - len(kept), sum((r.get("grade") or {}).get("verdict") == "broken" for r in every)
-        lines.append(f"note: {out} row{'s' * (out != 1)} left out: {broken} whose check broke, "
-                     f"{out - broken} that the bench stopped before the check finished")
+        _, stale, aside = analyze._split(every, tasks)
+        broken = sum((r.get("grade") or {}).get("verdict") == "broken" for r in aside)
+        earlier = f"{len(stale)} on an earlier revision of their task, " if stale else ""
+        out = len(every) - len(kept)
+        lines.append(f"note: {out} row{'s' * (out != 1)} left out: {earlier}{broken} whose check broke, "
+                     f"{len(aside) - broken} that the bench stopped before the check finished")
     return lines
 
 
@@ -162,8 +170,9 @@ def per_task(rows: list[dict], table: dict[str, dict]) -> list[str]:
     return lines
 
 
-def report(every: list[dict], control: str) -> str:
-    rows = usable(every)
+def report(every: list[dict], control: str, tasks: list[dict] | None = None) -> str:
+    tasks = run.load_tasks() if tasks is None else tasks
+    rows = usable(every, tasks)
     table = arms(rows)
     if control not in table:
         raise ValueError(f"no rows for the control `{control}`; the arms are {', '.join(table)}")
@@ -172,7 +181,7 @@ def report(every: list[dict], control: str) -> str:
         per = f"${a['per_solved']:.4f}" if a["per_solved"] is not None else "n/a"
         lines.append(f"{name:28} {a['runs']:>4} {a['solved']:>6} {a['stopped']:>7} {'$%.4f' % a['cost']:>9} {per:>10} "
                      f"{a['median_wall']:>10.0f}s")
-    lines += notes(every, rows, table)
+    lines += notes(every, rows, table, tasks)
     for name in table:
         common = {r["task"] for r in shared(rows, name, control)}
         uneven = sorted(t for t in common if len({sum(r["config"] == c and r["task"] == t for r in rows)
