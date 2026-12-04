@@ -13,7 +13,7 @@ class RowError(ValueError):
 
 def append(path: Path, row: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as fh:
+    with path.open("a", encoding="utf-8", newline="\n") as fh:  # LF on Windows too: other machines read these files
         fh.write(json.dumps(row, sort_keys=True) + "\n")
 
 

@@ -29,10 +29,22 @@ class Files(unittest.TestCase):
     def test_appended_rows_read_back_in_order_one_line_each_with_sorted_keys(self):
         rowfile.append(self.path, {"task": "b", "config": "é", "schema": 3})
         rowfile.append(self.path, row())
-        lines = self.path.read_bytes().decode("utf-8").split("\n")
-        self.assertEqual(lines[0], '{"config": "\\u00e9", "schema": 3, "task": "b"}')
-        self.assertEqual(lines[2], "")
+        self.assertEqual(self.path.read_bytes(),
+                         b'{"config": "\\u00e9", "schema": 3, "task": "b"}\n'
+                         b'{"config": "x", "grade": {"verdict": "pass"}, "schema": 3, "task": "a"}\n')
         self.assertEqual(rowfile.read(self.path, check_schema=True), [{"task": "b", "config": "é", "schema": 3}, row()])
+
+    def test_a_file_with_crlf_line_ends_reads_back_the_same_rows_with_the_same_line_numbers(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        lf = b'{"config": "x", "schema": 3, "task": "a"}\n\n{"config": "x", "schema": 3, "task": "b"}\n'
+        self.path.write_bytes(lf)
+        rows = rowfile.read(self.path, check_schema=True)
+        self.path.write_bytes(lf.replace(b"\n", b"\r\n"))
+        self.assertEqual(rowfile.read(self.path, check_schema=True), rows)
+        self.path.write_bytes(b'{"config": "x", "schema": 3, "task": "a"}\r\n\r\n{torn\r\n')
+        with self.assertRaises(rowfile.RowError) as caught:
+            rowfile.read(self.path, check_schema=True)
+        self.assertTrue(str(caught.exception).startswith(f"{self.path}:3: not a JSON line ("))
 
     def test_an_empty_file_or_blank_lines_hold_no_rows(self):
         self.write()
