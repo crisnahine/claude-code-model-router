@@ -1,0 +1,49 @@
+"""What the live probe and the live check share to start a headless Claude Code session: its environment and a time
+limit that ends the whole process tree."""
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+
+
+def session_env(home: str, config: str, given: dict) -> dict:
+    """This process's environment with no Claude, Anthropic or eval setting, a fake home, and `given` added."""
+    # A login or a key of the person's own must never reach the session, and none of their settings may steer it.
+    env = {name: value for name, value in os.environ.items() if not name.upper().startswith(("ANTHROPIC_", "CLAUDE", "EVAL_"))}
+    env.update(given, HOME=home, USERPROFILE=home, CLAUDE_CONFIG_DIR=config,
+               CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_TELEMETRY="1", DISABLE_AUTOUPDATER="1",
+               CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
+    return env
+
+
+def _text(value) -> str:
+    """What a timed-out run left on a pipe; subprocess may hand it back as bytes."""
+    return value.decode("utf-8", "replace") if isinstance(value, bytes) else value or ""
+
+
+def kill_tree(proc, windows: bool) -> None:
+    """Ends the process and everything it started: on Windows the child is cmd.exe running the .cmd shim."""
+    try:
+        if windows:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=10)
+        else:
+            os.killpg(proc.pid, getattr(signal, "SIGKILL", signal.SIGTERM))  # the child leads its own session
+    except (OSError, subprocess.SubprocessError):
+        proc.kill()
+
+
+def run_limited(argv: list[str], timeout: int, input: str | None = None, windows: bool = os.name == "nt", **kwargs):
+    """subprocess.run with a limit that ends the whole process tree, returning the result and whether it timed out; a tree that still holds the pipes 10 s after the kill costs the rest of the output."""
+    proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
+                            errors="replace", start_new_session=not windows, **kwargs)
+    try:
+        out, err = proc.communicate(input, timeout=timeout)
+        return subprocess.CompletedProcess(argv, proc.returncode, out, err), False
+    except subprocess.TimeoutExpired:
+        kill_tree(proc, windows)
+    try:
+        out, err = proc.communicate(timeout=10)
+    except subprocess.TimeoutExpired as exc:
+        out, err = _text(exc.stdout), _text(exc.stderr)
+    return subprocess.CompletedProcess(argv, -1, out, err), True

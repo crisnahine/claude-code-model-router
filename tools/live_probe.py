@@ -14,11 +14,12 @@ import json
 import os
 import platform
 import shutil
-import subprocess
 import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from headless import run_limited, session_env
 
 PLUGIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "model-router")
 MARK = "SUBTASK-MARKER-7731"
@@ -126,18 +127,13 @@ class Endpoint(BaseHTTPRequestHandler):
 def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
     """One session with `shell` as the agent's shell, and the prompt that has the main conversation pass the line where
     strict delegation refuses when `refusing`; prints the header and a line per check, and returns the exit code."""
-    from live_check import run_limited  # live_check imports this module, so the import waits until a pass runs
     seen.clear()
     # A runner's temp folder has an 8.3 short name (RUNNER~1), and Claude Code denies a shell that writes under one.
     home = os.path.realpath(tempfile.mkdtemp())
     work = os.path.join(home, "work")
     os.makedirs(work)
-    # A login or a key of the person's own must never reach the session, and none of their settings may steer it.
-    env = {name: value for name, value in os.environ.items() if not name.upper().startswith(("ANTHROPIC_", "CLAUDE", "EVAL_"))}
-    env.update(HOME=home, USERPROFILE=home, CLAUDE_CONFIG_DIR=os.path.join(home, "config"),
-               ANTHROPIC_BASE_URL=f"http://127.0.0.1:{port}", ANTHROPIC_API_KEY="a-local-endpoint-takes-any-key",
-               CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_TELEMETRY="1", DISABLE_AUTOUPDATER="1",
-               CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
+    env = session_env(home, os.path.join(home, "config"), {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}",
+                                                            "ANTHROPIC_API_KEY": "a-local-endpoint-takes-any-key"})
     allowed, denied = ["Bash", "PowerShell"], []
     if shell == "PowerShell":
         # Denying Bash turns the PowerShell tool off unless it is asked for by name.

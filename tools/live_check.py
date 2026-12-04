@@ -17,13 +17,12 @@ import json
 import os
 import platform
 import shutil
-import signal
-import subprocess
 import sys
 import tempfile
 import threading
 
 import live_probe
+from headless import run_limited, session_env
 
 PLUGIN = live_probe.PLUGIN
 CREDENTIALS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_FEDERATION_RULE_ID",
@@ -67,38 +66,6 @@ def jsonl(paths: list[str]) -> list[dict]:
 def credentials(environ: dict) -> dict:
     """The credential variables that are set; an empty value would still outrank a token further down."""
     return {name: environ[name] for name in CREDENTIALS if environ.get(name)}
-
-
-def _text(value) -> str:
-    """What a timed-out run left on a pipe; subprocess may hand it back as bytes."""
-    return value.decode("utf-8", "replace") if isinstance(value, bytes) else value or ""
-
-
-def kill_tree(proc, windows: bool) -> None:
-    """Ends the process and everything it started: on Windows the child is cmd.exe running the .cmd shim."""
-    try:
-        if windows:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=10)
-        else:
-            os.killpg(proc.pid, getattr(signal, "SIGKILL", signal.SIGTERM))  # the child leads its own session
-    except (OSError, subprocess.SubprocessError):
-        proc.kill()
-
-
-def run_limited(argv: list[str], timeout: int, input: str | None = None, windows: bool = os.name == "nt", **kwargs):
-    """subprocess.run with a limit that ends the whole process tree, returning the result and whether it timed out; a tree that still holds the pipes 10 s after the kill costs the rest of the output."""
-    proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
-                            errors="replace", start_new_session=not windows, **kwargs)
-    try:
-        out, err = proc.communicate(input, timeout=timeout)
-        return subprocess.CompletedProcess(argv, proc.returncode, out, err), False
-    except subprocess.TimeoutExpired:
-        kill_tree(proc, windows)
-    try:
-        out, err = proc.communicate(timeout=10)
-    except subprocess.TimeoutExpired as exc:
-        out, err = _text(exc.stdout), _text(exc.stderr)
-    return subprocess.CompletedProcess(argv, -1, out, err), True
 
 
 def last_result(rows: list[dict]) -> dict:
@@ -153,10 +120,7 @@ def run(claude: str, args: argparse.Namespace, given: dict) -> int:
         with open(os.path.join(work, "notes", name), "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
     config = os.path.join(home, "config")
-    env = {name: value for name, value in os.environ.items() if not name.upper().startswith(("ANTHROPIC_", "CLAUDE", "EVAL_"))}
-    env.update(given, HOME=home, USERPROFILE=home, CLAUDE_CONFIG_DIR=config,
-               CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_TELEMETRY="1", DISABLE_AUTOUPDATER="1",
-               CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
+    env = session_env(home, config, given)
     denied = ["Write", "Edit", "NotebookEdit"]
     if powershell:
         # Denying Bash turns the PowerShell tool off unless it is asked for by name.

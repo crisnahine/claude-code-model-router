@@ -17,6 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import headless  # noqa: E402
 import live_check  # noqa: E402
 import live_probe  # noqa: E402
 
@@ -235,8 +236,8 @@ class LiveCheckLimits(unittest.TestCase):
         proc = type("Proc", (FakeProc,), {"calls": [], "hangs": hangs, "stubborn": stubborn})
         killed = []
         out = io.StringIO()
-        with unittest.mock.patch.object(live_check.subprocess, "Popen", only_claude(proc, _REAL_POPEN)), \
-                unittest.mock.patch.object(live_check, "kill_tree", lambda p, windows: (killed.append(p), p.kill())), \
+        with unittest.mock.patch.object(headless.subprocess, "Popen", only_claude(proc, _REAL_POPEN)), \
+                unittest.mock.patch.object(headless, "kill_tree", lambda p, windows: (killed.append(p), p.kill())), \
                 contextlib.redirect_stdout(out):
             code = live_check.run("claude", self.args(), {"ANTHROPIC_API_KEY": "k"})
         return code, out.getvalue(), proc.calls, killed
@@ -295,8 +296,8 @@ class LiveProbeLimits(unittest.TestCase):
         proc = type("Proc", (FakeProc,), {"calls": [], "hangs": hangs, "stubborn": False})
         killed = []
         out = io.StringIO()
-        with unittest.mock.patch.object(live_check.subprocess, "Popen", only_claude(proc, _REAL_POPEN)), \
-                unittest.mock.patch.object(live_check, "kill_tree", lambda p, windows: (killed.append(p), p.kill())), \
+        with unittest.mock.patch.object(headless.subprocess, "Popen", only_claude(proc, _REAL_POPEN)), \
+                unittest.mock.patch.object(headless, "kill_tree", lambda p, windows: (killed.append(p), p.kill())), \
                 contextlib.redirect_stdout(out):
             code = live_probe.run_pass("claude", 1, "Bash")
         return code, out.getvalue(), proc.calls, killed
@@ -333,45 +334,45 @@ class KillTree(unittest.TestCase):
 
     def test_on_windows_taskkill_ends_the_tree(self):
         proc = self.proc()
-        with unittest.mock.patch.object(live_check.subprocess, "run") as run:
-            live_check.kill_tree(proc, windows=True)
+        with unittest.mock.patch.object(headless.subprocess, "run") as run:
+            headless.kill_tree(proc, windows=True)
         self.assertEqual(run.call_args[0][0], ["taskkill", "/T", "/F", "/PID", "4242"])
         proc.kill.assert_not_called()
 
     def test_elsewhere_the_process_group_is_killed(self):
         proc = self.proc()
-        with unittest.mock.patch.object(live_check.os, "killpg", create=True) as killpg:
-            live_check.kill_tree(proc, windows=False)
+        with unittest.mock.patch.object(headless.os, "killpg", create=True) as killpg:
+            headless.kill_tree(proc, windows=False)
         self.assertEqual(killpg.call_args[0][0], 4242)
         proc.kill.assert_not_called()
 
     def test_a_failed_tree_kill_falls_back_to_killing_the_child(self):
         for windows, target in ((True, "run"), (False, "killpg")):
             proc = self.proc()
-            owner = live_check.subprocess if windows else live_check.os
+            owner = headless.subprocess if windows else headless.os
             with unittest.mock.patch.object(owner, target, side_effect=OSError, create=True):
-                live_check.kill_tree(proc, windows=windows)
+                headless.kill_tree(proc, windows=windows)
             proc.kill.assert_called_once_with()
 
     def test_the_child_starts_its_own_session_except_on_windows(self):
         for windows in (True, False):
             proc = type("Proc", (FakeProc,), {"calls": [], "hangs": set(), "stubborn": False})
-            with unittest.mock.patch.object(live_check.subprocess, "Popen", proc):
-                live_check.run_limited(["claude"], 5, windows=windows)
+            with unittest.mock.patch.object(headless.subprocess, "Popen", proc):
+                headless.run_limited(["claude"], 5, windows=windows)
             self.assertEqual(proc.calls[0].kwargs["start_new_session"], not windows)
 
     def test_a_tree_that_keeps_the_pipes_after_the_kill_gives_up_with_what_was_read(self):
         proc = type("Proc", (FakeProc,), {"calls": [], "hangs": {"session"}, "stubborn": True})
-        with unittest.mock.patch.object(live_check.subprocess, "Popen", proc), \
-                unittest.mock.patch.object(live_check, "kill_tree"):
-            done, timed_out = live_check.run_limited(["claude"], 5)
+        with unittest.mock.patch.object(headless.subprocess, "Popen", proc), \
+                unittest.mock.patch.object(headless, "kill_tree"):
+            done, timed_out = headless.run_limited(["claude"], 5)
         self.assertEqual((timed_out, done.returncode, done.stdout), (True, -1, "partial"))
 
     def test_a_real_tree_with_a_grandchild_holding_the_pipe_is_ended_at_the_limit(self):
         # The child starts a grandchild that inherits the pipes, as cmd.exe's child does under a .cmd shim.
         code = "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); time.sleep(30)"
         start = time.monotonic()
-        done, timed_out = live_check.run_limited([sys.executable, "-c", code], 1)
+        done, timed_out = headless.run_limited([sys.executable, "-c", code], 1)
         self.assertTrue(timed_out)
         self.assertLess(time.monotonic() - start, 20)
 
@@ -401,7 +402,7 @@ class ProbeExit(unittest.TestCase):
     def probe(self, code: int) -> tuple[int, str]:
         out = io.StringIO()
         run = self.fake(code)
-        with unittest.mock.patch.object(live_check, "run_limited", lambda argv, timeout, **kwargs: (run(argv, **kwargs), False)), \
+        with unittest.mock.patch.object(live_probe, "run_limited", lambda argv, timeout, **kwargs: (run(argv, **kwargs), False)), \
                 contextlib.redirect_stdout(out):
             return live_probe.run_pass("claude", 1, "Bash"), out.getvalue()
 
