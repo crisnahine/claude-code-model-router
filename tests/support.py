@@ -122,7 +122,7 @@ class Sandbox(unittest.TestCase):
         folder = folder or self.project / ".claude" / "agents"
         folder.mkdir(parents=True, exist_ok=True)
         pin = f"model: {model}\n" if model else ""
-        (folder / f"{name}.md").write_text(f"---\nname: {name}\ndescription: {description}\n{pin}{extra}---\nbody\n")
+        (folder / f"{name}.md").write_text(f"---\nname: {name}\ndescription: {description}\n{pin}{extra}---\nbody\n", encoding="utf-8")
 
     def session_on(self, model: str, session_id: str = "s1") -> None:
         session.record(session_id, model)
@@ -156,10 +156,11 @@ class Sandbox(unittest.TestCase):
 
     def handback(self, message: str) -> str:
         """A copy of the handback transcript fixture with the delivered report replaced."""
-        rows = [json.loads(line) for line in (FIXTURES / "subagent-handback.jsonl").read_text().splitlines()]
+        rows = [json.loads(line) for line in (FIXTURES / "subagent-handback.jsonl").read_text(encoding="utf-8").splitlines()]
         rows[0]["message"]["content"][0]["input"]["message"] = message
         path = Path(self.tmp.name) / f"handback-{abs(hash(message))}.jsonl"
-        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        # Written as bytes so the fixture is the same UTF-8 text with LF line ends on every OS.
+        path.write_bytes("".join(json.dumps(row) + "\n" for row in rows).encode("utf-8"))
         return str(path)
 
     def stopped(self, agent_id: str, answer: str | None = "src/a.py and src/b.py", transcript: str | None = None) -> None:
@@ -179,7 +180,7 @@ class Sandbox(unittest.TestCase):
     def override(self, value: dict, user: bool = False) -> None:
         folder = self.home if user else self.project / ".claude"
         folder.mkdir(exist_ok=True)
-        (folder / "model-router.json").write_text(json.dumps(value))
+        (folder / "model-router.json").write_text(json.dumps(value), encoding="utf-8")
 
     def out(self, *argv: str) -> str:
         with redirect_stdout(io.StringIO()) as buf:
