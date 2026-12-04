@@ -50,13 +50,61 @@ class Files(unittest.TestCase):
 
     def test_a_row_with_no_or_an_older_schema_is_refused_only_when_checked(self):
         for name, bad in (("missing", {"task": "a"}), ("2", dict(row(), schema=2)), ("3", dict(row(), schema="3")),
-                          ("missing", dict(row(), schema=None)), ("missing", ["a list"])):
+                          ("missing", dict(row(), schema=None))):
             with self.subTest(bad=bad):
                 self.write(json.dumps(row()), json.dumps(bad))
                 with self.assertRaises(rowfile.RowError) as caught:
                     rowfile.read(self.path, check_schema=True)
                 self.assertIn(f"{self.path}:2: row schema {name}, below {rowfile.SCHEMA}", str(caught.exception))
                 self.assertEqual(rowfile.read(self.path, check_schema=False), [row(), bad])
+
+    def test_a_line_that_is_not_a_json_object_is_refused_with_its_file_and_line(self):
+        for bad in ("[1]", '"text"', "3", "null"):
+            with self.subTest(bad=bad):
+                self.write(json.dumps(row()), bad)
+                for check in (True, False):
+                    with self.assertRaises(rowfile.RowError) as caught:
+                        rowfile.read(self.path, check_schema=check)
+                    self.assertEqual(str(caught.exception), f"{self.path}:2: not a JSON object")
+
+    def test_a_task_revision_that_is_not_an_integer_is_refused_with_its_file_and_line(self):
+        for bad in (b"null", b'"2"', b"1.5", b"2.0", b"true", b"false"):
+            with self.subTest(bad=bad):
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                self.path.write_bytes(json.dumps(row()).encode("utf-8") + b'\n{"task": "a", "schema": 3, '
+                                      b'"task_revision": ' + bad + b"}\n")
+                for check in (True, False):
+                    with self.assertRaises(rowfile.RowError) as caught:
+                        rowfile.read(self.path, check_schema=check)
+                    self.assertEqual(str(caught.exception),
+                                     f"{self.path}:2: task_revision {bad.decode()} is not an integer")
+
+    def test_a_row_with_no_task_name_is_refused_with_its_file_and_line(self):
+        for bad in (b"{}", b'{"task": null}', b'{"task": 3}', b'{"task": ["a"]}'):
+            with self.subTest(bad=bad):
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                self.path.write_bytes(json.dumps(row()).encode("utf-8") + b"\n" + bad + b"\n")
+                for check in (True, False):
+                    with self.assertRaises(rowfile.RowError) as caught:
+                        rowfile.read(self.path, check_schema=check)
+                    self.assertEqual(str(caught.exception), f"{self.path}:2: no task name")
+
+    def test_a_file_that_is_not_utf8_is_refused_with_its_file_and_line(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_bytes(json.dumps(row()).encode("utf-8") + b"\n{\"task\": \"\xff\"}\n")
+        for check in (True, False):
+            with self.assertRaises(rowfile.RowError) as caught:
+                rowfile.read(self.path, check_schema=check)
+            self.assertEqual(str(caught.exception), f"{self.path}:2: not UTF-8 text")
+
+    def test_a_leading_byte_order_mark_is_read_past(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_bytes(b"\xef\xbb\xbf" + json.dumps(row()).encode("utf-8") + b"\n")
+        self.assertEqual(rowfile.read(self.path, check_schema=True), [row()])
+        self.path.write_bytes(b"\xef\xbb\xbf" + json.dumps(row()).encode("utf-8") + b"\n{\"task\": \"\xff\"}\n")
+        with self.assertRaises(rowfile.RowError) as caught:
+            rowfile.read(self.path, check_schema=True)
+        self.assertEqual(str(caught.exception), f"{self.path}:2: not UTF-8 text")
 
     def test_a_missing_file_raises(self):
         with self.assertRaises(OSError):

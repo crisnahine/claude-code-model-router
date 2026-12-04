@@ -20,16 +20,28 @@ def append(path: Path, row: dict) -> None:
 def read(path: Path, *, check_schema: bool) -> list[dict]:
     """The rows of one file. With `check_schema`, a row an older harness wrote is refused: its fields can't be read
     the same way."""
+    data = Path(path).read_bytes()
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        line = exc.object.count(b"\n", 0, exc.start) + 1  # exc.start counts from after a byte order mark
+        raise RowError(f"{path}:{line}: not UTF-8 text") from None
     rows = []
-    for number, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+    for number, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
         try:
             row = json.loads(line)
         except ValueError as exc:
             raise RowError(f"{path}:{number}: not a JSON line ({exc})") from None
+        if not isinstance(row, dict):
+            raise RowError(f"{path}:{number}: not a JSON object")
+        if not isinstance(row.get("task"), str):
+            raise RowError(f"{path}:{number}: no task name")
+        if type(row.get("task_revision", 1)) is not int:  # JSON true and false load as bools, which are ints
+            raise RowError(f"{path}:{number}: task_revision {json.dumps(row['task_revision'])} is not an integer")
         if check_schema:
-            schema = row.get("schema") if isinstance(row, dict) else None
+            schema = row.get("schema")
             if not isinstance(schema, int) or schema < SCHEMA:
                 raise RowError(f"{path}:{number}: row schema {schema if schema is not None else 'missing'}, below "
                                f"{SCHEMA}: written by an older harness, which this one can't read")
