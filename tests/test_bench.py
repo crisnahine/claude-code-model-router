@@ -1026,6 +1026,17 @@ class Runner(unittest.TestCase):
             _, env = run.command("do it", config, options, {**switch, **steering})
             self.assertEqual(sorted(steering), sorted(set(steering) & set(env)), switch)
 
+    def test_a_shell_s_eval_variables_do_not_reach_a_run_but_a_configuration_s_own_do(self):
+        options = {"model": "sonnet", "budget": 0.5, "claude": ["claude"], "plugin_dir": "/p/model-router"}
+        shell = {"PATH": "/bin", "EVAL_MODEL_ROUTER_DELEGATION": "off", "eval_other": "x"}
+        for config in run.load_configs():
+            _, env = run.command("do it", config, options, shell)
+            self.assertEqual(sorted(k for k in env if k.upper().startswith("EVAL_")), [], config["id"])
+        config = {"id": "pinned", "env": {"EVAL_MODEL_ROUTER_DELEGATION": "strict"}}
+        _, env = run.command("do it", config, options, shell)
+        self.assertEqual(sorted(k for k in env if k.upper().startswith("EVAL_")), ["EVAL_MODEL_ROUTER_DELEGATION"])
+        self.assertEqual(env["EVAL_MODEL_ROUTER_DELEGATION"], "strict")
+
     def test_token_auth_and_test_pipes_still_work(self):
         configs = {c["id"]: c for c in run.load_configs()}
         options = {"model": "sonnet", "budget": 0.5, "claude": ["claude"], "plugin_dir": "/p/model-router"}

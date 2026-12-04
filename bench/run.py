@@ -74,6 +74,8 @@ VAR_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")  # what sandbox.credentials.env
 AGENT_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 # The shell's directories can name the checkout, whose tasks hold the reference answers.
 DROPPED = ("PWD", "OLDPWD")
+# The plugin reads EVAL_MODEL_ROUTER_DELEGATION ahead of its delegation option; a configuration's own env still sets it.
+EVAL = "EVAL_"
 PROMPT = ("Hand the task below to one subagent with the Agent tool and wait for its answer; don't do the work "
           "yourself. When it returns, reply with its final answer.\n\nTask: {brief}")
 # A configuration's `"prompt": "plain"` sends the brief alone, so a run is told nothing about delegating.
@@ -273,8 +275,8 @@ def settings(env: dict, hidden: list[str] | None = None, own: str | None = None)
 def command(prompt: str, config: dict, options: dict, base_env: dict, shape: str = "single") -> tuple[list[str], dict]:
     provider = any(base_env.get(k, "").strip().lower() in ("1", "true", "yes", "on") for k in PROVIDERS)
     env = {k: v for k, v in base_env.items()
-           if k not in DROPPED and (k in KEPT_EXACT or k.startswith(KEPT) or not k.startswith(CLEARED))
-           and (provider or not k.startswith(STEERING))}
+           if k not in DROPPED and not k.upper().startswith(EVAL)
+           and (k in KEPT_EXACT or k.startswith(KEPT) or not k.startswith(CLEARED)) and (provider or not k.startswith(STEERING))}
     env.update(ISOLATION)
     if options.get("config_dir"):
         # The run's own config folder: ~/.claude.json, settings, plugins and transcripts all live under it.

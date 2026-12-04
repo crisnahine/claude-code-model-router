@@ -8,6 +8,7 @@
 
 - Reviewed against Claude Code 2.1.335 and 2.1.336 and the 45 docs pages whose text changed with them, which `compat/baseline.json` records. Nothing the plugin uses was removed or deprecated. Its hooks don't reach outside the plugin folder with `../`, which 2.1.335 makes fail in a cloud session, and its mod doesn't listen for `session.stop`, the event that gained `source` and `via`.
 - `bench/round.py` leaves out a run on an earlier revision of its task, as `bench/analyze.py` does. Its `note:` line counts those rows apart from the rows whose check broke or that the bench stopped.
+- `bench/run.py` drops every `EVAL_*` variable inherited from the shell, in any letter case, before a run starts, so a shell setting can't change the plugin configuration under test. A configuration's own `env` can still set one.
 - Every write to `edits.json` drops the sessions untouched for 30 days, whichever hook makes the write.
 - Internal, with one change in behavior: a hook skips a transcript tool result whose id is a list or object, where it used to stop and write no note. The transcript reader has one module, and the shared test harness is in `tests/support.py`.
 
