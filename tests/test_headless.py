@@ -3,6 +3,7 @@ Run: python3 -m unittest discover -s tests"""
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -129,6 +130,59 @@ class RunLimited(unittest.TestCase):
             with self.assertRaises(OSError):
                 headless.run_limited(SLEEP, 30)
         kill.assert_not_called()
+
+
+class SigtermExits(unittest.TestCase):
+    def test_the_handler_exits_with_128_plus_the_signal(self):
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        with self.assertRaises(SystemExit) as caught:
+            headless._exit(signal.SIGTERM, None)
+        self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
+
+    @unittest.skipIf(os.name == "nt", "Windows ends a process without running a SIGTERM handler")
+    def test_after_the_first_sigterm_a_second_is_ignored_until_the_handler_is_restored(self):
+        before = signal.getsignal(signal.SIGTERM)
+        with headless.sigterm_exits():
+            with self.assertRaises(SystemExit):
+                headless._exit(signal.SIGTERM, None)
+            self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
+        self.assertIs(signal.getsignal(signal.SIGTERM), before)
+
+    def test_a_handler_not_set_from_python_comes_back_as_the_default_and_the_exit_is_kept(self):
+        with unittest.mock.patch.object(headless.signal, "signal", return_value=None) as install:
+            with self.assertRaises(SystemExit) as caught, headless.sigterm_exits(windows=False):
+                raise SystemExit(143)
+        self.assertEqual(caught.exception.code, 143)
+        self.assertEqual(install.call_args_list, [unittest.mock.call(signal.SIGTERM, headless._exit),
+                                                  unittest.mock.call(signal.SIGTERM, signal.SIG_DFL)])
+
+    def test_on_windows_the_handler_is_left_as_it_was(self):
+        before = signal.getsignal(signal.SIGTERM)
+        with headless.sigterm_exits(windows=True):
+            self.assertIs(signal.getsignal(signal.SIGTERM), before)
+
+    @unittest.skipIf(os.name == "nt", "Windows ends a process without running a SIGTERM handler")
+    def test_sigterm_while_the_child_runs_ends_the_child_exits_143_and_restores_the_handler(self):
+        started = []
+
+        class Terminated(_REAL_POPEN):
+            def communicate(self, input=None, timeout=None):
+                # Only sent while this test's handler is set, so it can never end the test runner.
+                if self.args == SLEEP and not started and signal.getsignal(signal.SIGTERM) is headless._exit:
+                    started.append(self)
+                    os.kill(os.getpid(), signal.SIGTERM)
+                return super().communicate(input, timeout)
+
+        before = signal.getsignal(signal.SIGTERM)
+        with unittest.mock.patch.object(headless.subprocess, "Popen", Terminated):
+            with self.assertRaises(SystemExit) as caught, headless.sigterm_exits():
+                headless.run_limited(SLEEP, 30)
+        self.assertEqual(caught.exception.code, 143)
+        self.assertIs(signal.getsignal(signal.SIGTERM), before)
+        proc = started[0]
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        self.assertIsNotNone(proc.wait(timeout=10))
+        self.assertTrue(proc.stdin.closed and proc.stdout.closed and proc.stderr.closed)
 
 
 class KillTree(unittest.TestCase):

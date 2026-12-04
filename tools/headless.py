@@ -62,3 +62,21 @@ def run_limited(argv: list[str], timeout: int, input: str | None = None, windows
     except subprocess.TimeoutExpired as exc:
         out, err = _text(exc.stdout), _text(exc.stderr)
     return subprocess.CompletedProcess(argv, -1, out, err), True
+
+
+def _exit(signum, frame) -> None:
+    signal.signal(signum, signal.SIG_IGN)  # a second SIGTERM must not cut short the cleanup the first one started
+    raise SystemExit(128 + signum)
+
+
+@contextlib.contextmanager
+def sigterm_exits(windows: bool = os.name == "nt"):
+    """While inside, SIGTERM raises SystemExit(143), so `run_limited` ends the session's tree and `finally` blocks run."""
+    if windows:  # Windows ends a process without running a SIGTERM handler
+        yield
+        return
+    before = signal.signal(signal.SIGTERM, _exit)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, signal.SIG_DFL if before is None else before)  # None: not set from Python

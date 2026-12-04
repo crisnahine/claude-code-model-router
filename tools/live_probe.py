@@ -19,7 +19,7 @@ import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from headless import run_limited, session_env
+from headless import run_limited, session_env, sigterm_exits
 
 PLUGIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "model-router")
 MARK = "SUBTASK-MARKER-7731"
@@ -226,4 +226,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with sigterm_exits():
+        sys.exit(main())

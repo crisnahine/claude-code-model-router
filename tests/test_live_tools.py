@@ -8,6 +8,7 @@ import io
 import json
 import ntpath
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -339,6 +340,31 @@ class LiveProbeLimits(unittest.TestCase):
                         self.assertRaises(KeyboardInterrupt):
                     run()
                 self.assertEqual(os.listdir(tmp), [])
+
+    @unittest.skipIf(os.name == "nt", "Windows ends a process without running a SIGTERM handler")
+    @unittest.skipUnless(shutil.which("ps"), "needs ps to see whether the session still runs")
+    def test_a_probe_sent_sigterm_ends_its_session_removes_its_home_and_exits_143(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir, temp, pid_file = Path(tmp, "bin"), Path(tmp, "temp"), Path(tmp, "claude.pid")
+            bin_dir.mkdir()
+            temp.mkdir()
+            fake = bin_dir / "claude"
+            fake.write_bytes(f"#!{sys.executable}\nimport os, time\nopen({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
+                             "time.sleep(30)\n".encode("utf-8"))
+            fake.chmod(0o755)
+            env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}", "TMPDIR": str(temp)}
+            probe = subprocess.Popen([sys.executable, str(ROOT / "tools" / "live_probe.py")], env=env,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.addCleanup(lambda: probe.poll() is None and probe.kill())
+            deadline = time.monotonic() + 20
+            while not (pid_file.exists() and pid_file.read_text(encoding="utf-8")) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            session = int(pid_file.read_text(encoding="utf-8"))
+            probe.terminate()
+            self.assertEqual(probe.wait(timeout=20), 143)
+            self.assertEqual(list(temp.iterdir()), [])
+            running = subprocess.run(["ps", "-o", "stat=", "-p", str(session)], capture_output=True, text=True).stdout.strip()
+            self.assertTrue(running in ("", "Z") or running.startswith("Z"), running)
 
 
 class KillTree(unittest.TestCase):

@@ -22,7 +22,7 @@ import tempfile
 import threading
 
 import live_probe
-from headless import run_limited, session_env
+from headless import run_limited, session_env, sigterm_exits
 
 PLUGIN = live_probe.PLUGIN
 CREDENTIALS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_FEDERATION_RULE_ID",
@@ -189,4 +189,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with sigterm_exits():
+        sys.exit(main())

@@ -34,7 +34,7 @@ The project's own words, and the code behind each.
 
 **Floor**: the `min_tier` option, the mirror of the cap. Every model the router keeps or sets is raised to it, at the same level and effort (`Registry.available`), except one an environment variable pins and a fork's. A model ID the registry can't place in a family is left as it is. A cap weaker than the floor wins, and the floor is ignored (`Settings.floor_ignored`).
 
-**Headless launch helpers**: what the live probe and the live check share to start a Claude Code session: an environment with none of the person's Claude, Anthropic or eval settings, and a time limit that ends the session's whole process tree (`tools/headless.py`).
+**Headless launch helpers**: what the live probe and the live check share to start a Claude Code session: an environment with none of the person's Claude, Anthropic or eval settings, and a time limit that ends the session's whole process tree (`tools/headless.py`). Outside Windows, a SIGTERM ends the session and removes its temporary home the same way an interrupt does (`sigterm_exits`).
 
 **Held**: what a project's file asked for that wasn't applied, with why: the decision's `held`, and `/model-router:models`.
 
