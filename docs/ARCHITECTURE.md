@@ -220,7 +220,7 @@ The data folder is `${CLAUDE_PLUGIN_DATA}`, else `plugins/data/model-router-loca
 | `state.json` | Model health, a table per provider |
 | `allowlist.json` | Per session: settings layers |
 | `sessions`, `routes`, `pending`, `launched`, `done`, `edits` (`.json`) | Per session: its model, routes, waiting fallback rewrites, waiting background runs, finished runs, edit and check times, whether an agent made the unchecked edits, the latest file-tool writes, the agents whose shell's files were already noted, the lines waiting for the main conversation, when the early line was last said and the agents a disk scan already covers |
-| `switches.json` | Per session: the `/model-router` switch, whether the session check ran, its estimate and the setup the latest main-loop request carried. Dropped at `/clear`, and by a write after a day unwritten |
+| `switches.json` | Per session: the `/model-router` switch, whether the session check ran, its estimate and the setup the latest main-loop request carried. Dropped at `/clear` in an interactive session where the mod runs (`session.end` sends `mod-end`), and by a write after a day unwritten |
 | `briefs.json` | Per session: whether the sentence that an agent starts from its brief alone has been given, and when the entry was last written |
 | `locks.json` | Per file: lock waits, waits on another session, skipped writes |
 | `<file>.flock`, `mod-calls/` | OS lock files; the mod's marks |
