@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime as _dt
 import os
 import re
-from typing import Iterator
 
 from . import router, settings, store, transcript
 from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORTS
@@ -180,15 +179,9 @@ def transcript_tail(transcript_path: object, size: int) -> str | None:
         return None
 
 
-def tool_calls(tail: str | None, marker: str) -> Iterator[tuple[dict, dict]]:
-    """`(row, block)` for each tool_use block in a transcript's tail, parsing only lines holding `marker` and skipping
-    unreadable rows."""
-    return transcript.rows(tail).tool_uses(marker)
-
-
 def handed_back(tail: str | None) -> bool:
     """Did the agent deliver a report through SubagentHandback? `tail` is the end of its transcript."""
-    for _, block in tool_calls(tail, '"SubagentHandback"'):
+    for _, block in transcript.rows(tail).tool_uses('"SubagentHandback"'):
         message = (block.get("input") or {}).get("message") if isinstance(block.get("input"), dict) else None
         if block.get("name") == "SubagentHandback" and isinstance(message, str) and message.strip():
             return True

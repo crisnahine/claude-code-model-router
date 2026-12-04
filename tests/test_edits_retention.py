@@ -7,7 +7,8 @@ import os
 from pathlib import Path
 from unittest import mock
 
-from support import Sandbox, gates, hooks, store
+from support import Sandbox, hooks, store
+from modelrouter import edit_record
 
 DAY = 86400
 WROTE = "2099-01-01T00:00:30Z"
@@ -79,7 +80,7 @@ class EditsRetention(Sandbox):
             return update(path, change, *args, **kwargs)
 
         with mock.patch.object(store, "try_update", side_effect=edit_lands_first):
-            gates.note_check("s1")
+            edit_record.note_checked_or_asked("s1")
         entry = store.load_entry("edits", "s1")
         self.assertEqual(store.stamp(entry.get("verified_at")), asked_at)
         self.assertGreater(store.stamp(entry.get("edited_at")), asked_at)

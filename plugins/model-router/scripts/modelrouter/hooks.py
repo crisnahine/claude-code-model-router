@@ -6,7 +6,7 @@ import os
 import re
 from typing import Any
 
-from . import calls, fallback, gates, health, intake, ladder, ledger, mod, request, session, settings, store
+from . import calls, edit_record, fallback, gates, health, intake, ladder, ledger, mod, request, session, settings, store
 from . import config as cfg
 from .registry import Registry
 
@@ -173,7 +173,7 @@ def _told(hook_input: dict, options: settings.Settings) -> str | None:
     """What agents' shells changed that the main conversation hasn't been told yet, for one of its own hooks."""
     if options.mode != "auto" or not options.verify_gate or hook_input.get("agent_id"):
         return None
-    return gates.told(hook_input.get("session_id"))
+    return edit_record.take_notes(hook_input.get("session_id"))
 
 
 def _early(hook_input: dict, options: settings.Settings) -> str | None:

@@ -178,9 +178,6 @@ def _in_project(hook_input: dict, path: str) -> bool:
         return True
 
 
-note_check = edit_record.note_checked_or_asked
-
-
 @_one_run
 def agent_finished(hook_input: dict, tail: str | None = None) -> str | None:
     """The note kept for the main conversation about what a subagent's shell changed, if this stop made one; its commands
@@ -188,7 +185,8 @@ def agent_finished(hook_input: dict, tail: str | None = None) -> str | None:
     shell = _shell(hook_input, tail)
     wrote = _note_work(hook_input, shell)
     # A report handed back was noted at the hand-back itself, before the prompt that carries it.
-    handed = any(block.get("name") == "SubagentHandback" for _, block in session.tool_calls(shell.tail, '"SubagentHandback"'))
+    handed = any(block.get("name") == "SubagentHandback"
+                 for _, block in transcript.rows(shell.tail).tool_uses('"SubagentHandback"'))
     note = None if handed else _unnamed(hook_input, shell)
     if note:  # an agent that is sent a message stops again, and that stop scans nothing new
         _keep_scan(hook_input, shell, wrote)
@@ -357,7 +355,7 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
             background.add(call)
         if _heredoc_writes(hook_input, command, block.get("name") == "PowerShell"):
             heredoc = max(heredoc, stamp)
-    started, now, finished = _started(transcript_path), store.now(), _finished(tail, background)
+    started, now, finished = _started(transcript_path), store.now(), transcript.rows(tail).notified(background)
     ran = {call: (start, finished.get(call) or (now if call in background else end))
            for call, (start, end) in zip(calls, _ran_until(tail, calls))}
     background -= set(finished)
@@ -425,7 +423,6 @@ def handing_back(hook_input: dict) -> str | None:
 _SAFE_NAME = re.compile(r"[\w./@+()\[\]-]{1,160}", re.ASCII)
 _AGENT_NAME = re.compile(r"[\w-]{1,80}", re.ASCII)
 _NAMES_SHOWN = 8
-told = edit_record.take_notes
 
 
 def _shown(path: str, root: Path) -> str:
@@ -618,15 +615,7 @@ def _ran_until(tail: str | None, started: dict) -> list[tuple[float, float]]:
             for call, start in started.items()]
 
 
-def _finished(tail: str | None, calls: set) -> dict:
-    """When Claude Code told the agent each of these background calls had ended."""
-    return transcript.rows(tail).notified(calls)
-
-
 _STAMP = re.compile(r'"timestamp"\s*:\s*"([^"]+)"')
-
-
-_time = transcript.time_of
 
 
 def _started(transcript_path: object) -> float:
@@ -634,7 +623,7 @@ def _started(transcript_path: object) -> float:
     try:
         with open(os.path.expanduser(str(transcript_path or "")), "rb") as fh:
             found = _STAMP.search(fh.read(256 * 1024).decode("utf-8", "replace"))
-        return _time(found.group(1)) if found else 0.0
+        return transcript.time_of(found.group(1)) if found else 0.0
     except (OSError, ValueError):
         return 0.0
 
@@ -1244,13 +1233,7 @@ def _check_started_in(hook_input: dict, tail: str, since: float) -> float:
         if stamp >= since - _SAME_MESSAGE_SLACK and isinstance(command, str) and _project_check(
                 hook_input, command, block.get("name") == "PowerShell"):
             checks[block["id"] if isinstance(block.get("id"), str) else None] = stamp
-    return max((checks[call] for call in set(checks) - _never_ran(tail, set(checks))), default=0.0)
-
-
-def _never_ran(tail: str, ids: set) -> set:
-    """The calls among `ids` whose result is an error other than a non-zero exit: refused, denied by a
-    hook or auto mode, or never started."""
-    return transcript.rows(tail).refused(ids)
+    return max((checks[call] for call in set(checks) - transcript.rows(tail).refused(set(checks))), default=0.0)
 
 
 def unverified_edit(hook_input: dict) -> str | None:
@@ -1270,7 +1253,7 @@ def unverified_edit(hook_input: dict) -> str | None:
     if edited is None:
         return None
     ran = _check_started_in(hook_input, tail, edited)
-    note_check(session_id)  # either a check ran, or we ask once for this batch of edits
+    edit_record.note_checked_or_asked(session_id)  # either a check ran, or we ask once for this batch of edits
     if ran:
         return None
     checks = ("for code, the project's tests, type check or linter, and "
