@@ -109,6 +109,20 @@ class Files(unittest.TestCase):
                 rowfile.read(self.path, check_schema=check)
             self.assertEqual(str(caught.exception), f"{self.path}:2: not UTF-8 text")
 
+    def test_a_row_appended_after_a_torn_line_starts_its_own_line(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_bytes(b"")
+        rowfile.append(self.path, row())
+        self.assertEqual(self.path.read_bytes(), json.dumps(row(), sort_keys=True).encode("utf-8") + b"\n")
+        good = json.dumps(row()).encode("utf-8") + b"\n"
+        self.path.write_bytes(good + b'{"task": "a", "con')
+        rowfile.append(self.path, row())
+        self.assertEqual(self.path.read_bytes(),
+                         good + b'{"task": "a", "con\n' + json.dumps(row(), sort_keys=True).encode("utf-8") + b"\n")
+        with self.assertRaises(rowfile.RowError) as caught:
+            rowfile.read(self.path, check_schema=True)
+        self.assertTrue(str(caught.exception).startswith(f"{self.path}:2: not a JSON line ("))
+
     def test_a_leading_byte_order_mark_is_read_past(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_bytes(b"\xef\xbb\xbf" + json.dumps(row()).encode("utf-8") + b"\n")

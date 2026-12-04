@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 SCHEMA = 3  # a row's schema says which harness wrote it; a reader that checks refuses a row below this
@@ -13,8 +14,13 @@ class RowError(ValueError):
 
 def append(path: Path, row: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    torn = False
+    if path.is_file() and path.stat().st_size:
+        with path.open("rb") as fh:
+            fh.seek(-1, os.SEEK_END)
+            torn = fh.read(1) != b"\n"  # a run killed mid-write; the new row must not join its line
     with path.open("a", encoding="utf-8", newline="\n") as fh:  # LF on Windows too: other machines read these files
-        fh.write(json.dumps(row, sort_keys=True) + "\n")
+        fh.write("\n" * torn + json.dumps(row, sort_keys=True) + "\n")
 
 
 def read(path: Path, *, check_schema: bool) -> list[dict]:
