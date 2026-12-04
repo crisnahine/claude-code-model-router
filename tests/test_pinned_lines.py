@@ -5,7 +5,7 @@ import datetime as dt
 import json
 import unittest
 
-from test_model_router import Sandbox, tokens
+from support import Sandbox, tokens
 from modelrouter import config as cfg
 from modelrouter import ledger, report, store
 

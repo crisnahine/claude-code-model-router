@@ -1,7 +1,7 @@
 """availableModels entries and requested models are matched with any [1m] suffix removed (model-config.md, Pin models for third-party deployments)."""
 from __future__ import annotations
 
-from test_model_router import Sandbox
+from support import Sandbox
 from modelrouter import allowlist
 from modelrouter import config as cfg
 

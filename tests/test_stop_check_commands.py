@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 from unittest import mock
 
-from test_model_router import BUILD, Sandbox, calls, cfg, gates, health, hooks, session, settings, store
+from support import BUILD, Sandbox, calls, cfg, gates, health, hooks, session, settings, store
 from modelrouter import mod as modpath
 
 COMMIT = ("git commit -m \"$(cat <<'EOF'\nAdd parser tests\n\npytest now covers the empty-input case.\nEOF\n)\"")

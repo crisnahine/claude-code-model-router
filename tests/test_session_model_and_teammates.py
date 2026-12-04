@@ -5,7 +5,7 @@ import datetime
 import json
 from pathlib import Path
 
-from test_model_router import HARD, Sandbox, hooks, session
+from support import HARD, Sandbox, hooks, session
 
 
 class SessionModel(Sandbox):

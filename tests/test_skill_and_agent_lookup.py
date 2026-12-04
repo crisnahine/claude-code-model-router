@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import time
 
-from test_model_router import Sandbox
+from support import Sandbox
 from modelrouter import agents
 
 

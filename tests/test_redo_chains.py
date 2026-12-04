@@ -11,7 +11,7 @@ import unittest
 from dataclasses import dataclass
 from unittest import mock
 
-from test_model_router import Sandbox, cfg, hooks, modpath, router, session, settings, store
+from support import Sandbox, cfg, hooks, modpath, router, session, settings, store
 from modelrouter import agents, calls
 from modelrouter import spawn as procedure
 

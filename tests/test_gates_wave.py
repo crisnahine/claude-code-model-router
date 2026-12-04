@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from unittest import mock
 
-from test_model_router import Sandbox, gates, hooks, store
+from support import Sandbox, gates, hooks, store
 
 NO_CHECK = [
     "ruff clean", "ruff rule E501", "ruff linter", "ruff config", "ruff version", "bash -n scripts/test.sh", "bash -n",

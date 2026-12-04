@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import unittest
 
-from test_model_router import PLUGIN, grader, passes
+from support import PLUGIN, grader, passes
 
 NAMES = ["alerts_incidents.total_deposit", "billing_refunds.lookup_refund", "pricing_tariffs.first_for_tariff",
          "inventory_bins.lineup_note", "schedule_windows.fee_on_window", "warehouse_pallets.tally_by_state"]

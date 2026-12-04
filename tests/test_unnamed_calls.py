@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 
-from test_model_router import (HAIKU, LOOKUP, PLUGIN, Sandbox, agents, cfg, health, hooks, ladder, modpath, report,
+from support import (HAIKU, LOOKUP, PLUGIN, Sandbox, agents, cfg, health, hooks, ladder, modpath, report,
                                router, settings, spawn)
 from modelrouter.config import Level
 

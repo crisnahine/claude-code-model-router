@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from unittest import mock
 
-from test_model_router import FIXTURES, HARD, LOOKUP, PLUGIN, Sandbox, cfg, hooks, modpath, report, session, settings, store
+from support import FIXTURES, HARD, LOOKUP, PLUGIN, Sandbox, cfg, hooks, modpath, report, session, settings, store
 
 OPUS, SONNET = "claude-opus-5-5", "claude-sonnet-5-5"
 

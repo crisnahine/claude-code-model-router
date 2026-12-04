@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_model_router import BUILD, HARD, LOOKUP, SCRIPTS, Sandbox, run_hook
+from support import BUILD, HARD, LOOKUP, SCRIPTS, Sandbox, run_hook
 from modelrouter import agents, calls, health, hooks, request, store
 from modelrouter import config as cfg
 from modelrouter import mod as modpath

@@ -6,7 +6,7 @@ import itertools
 import unittest
 from unittest import mock
 
-from test_model_router import LOOKUP, Sandbox
+from support import LOOKUP, Sandbox
 from modelrouter import agents, calls, hooks, settings, spawn, store
 from modelrouter import config as cfg
 from modelrouter import mod as modpath

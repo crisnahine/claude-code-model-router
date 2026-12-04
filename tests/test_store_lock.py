@@ -17,7 +17,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from test_model_router import SCRIPTS, Sandbox, cli, held, hooks, store
+from support import SCRIPTS, Sandbox, cli, held, hooks, store
 
 
 def run_cli(hook_input: dict, name: str) -> tuple[int, str]:

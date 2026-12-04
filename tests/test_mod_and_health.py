@@ -8,7 +8,7 @@ import re
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
-from test_model_router import LOOKUP, PLUGIN, Sandbox, cli, health, hooks, ledger, modpath, run_hook, spawn, store
+from support import LOOKUP, PLUGIN, Sandbox, cli, health, hooks, ledger, modpath, run_hook, spawn, store
 
 BEDROCK_403 = ("Agent terminated early due to an API error: AWS authentication failed · enable the model for your "
                "account and region in the Amazon Bedrock console · API Error: 403 You don't have access to the "

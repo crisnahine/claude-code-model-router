@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from unittest import mock
 
-from test_model_router import Sandbox, gates, hooks, store
+from support import Sandbox, gates, hooks, store
 
 DAY = 86400
 WROTE = "2099-01-01T00:00:30Z"

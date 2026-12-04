@@ -7,8 +7,7 @@ import shutil
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
-import test_model_router as t
-from test_model_router import Sandbox, ledger
+from support import Sandbox, SkillLineSandbox, ledger
 from modelrouter import cli
 from modelrouter import mod as modpath
 
@@ -16,10 +15,7 @@ HUGE = "9" * 5000  # past int()'s default digit limit on Python 3.11 and later
 
 
 @unittest.skipUnless(shutil.which("sh"), "needs sh")
-class TypedWords(Sandbox):
-    SET = t.SkillLines.SET
-    run_line = t.SkillLines.run_line
-
+class TypedWords(SkillLineSandbox):
     def test_every_skill_line_exits_0_whatever_follows_it(self):
         typed = ("", "30 days", "last week", "14 --verbose", "-r", "--verbose", "reset --force", "--json=1",
                  "--reset=yes", "--max-tier", "--r", "1000000", HUGE, "²", "0", "-3")
