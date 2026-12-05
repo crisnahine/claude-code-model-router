@@ -58,7 +58,8 @@ WORKFLOW_TOOLS = ("Workflow", "Read(./**)")
 SANDBOX = {"enabled": True, "autoAllowBashIfSandboxed": True, "allowUnsandboxedCommands": False, "failIfUnavailable": True}
 # The sandbox reads most of the machine by default and has no built-in credential list.
 CREDENTIAL_FILES = ("~/.ssh", "~/.aws", "~/.azure", "~/.config/gcloud", "~/.config/gh", "~/.docker", "~/.gnupg",
-                    "~/.kube", "~/.netrc", "~/.npmrc", "~/.pypirc", "~/.git-credentials", "~/.claude", "~/.claude.json")
+                    "~/.kube", "~/.netrc", "~/.npmrc", "~/.pypirc", "~/.git-credentials", "~/.claude", "~/.claude.json",
+                    "~/.config/model-router-bench/api-key", "~/.config/model-router-bench/token")
 # Where Claude Code reads managed settings from (https://code.claude.com/docs/en/managed-settings.md).
 MANAGED_SETTINGS = ("/Library/Application Support/ClaudeCode/managed-settings.json",
                     "/Library/Application Support/ClaudeCode/managed-settings.d",

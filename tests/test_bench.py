@@ -3057,6 +3057,22 @@ print(" ".join(blocked) or "nothing")
         self.assertIn(f"--ro-bind /dev/null {os.path.realpath(file)}", joined)
         self.assertNotIn("gone", joined)
 
+    def test_the_benchs_own_key_and_token_are_hidden_from_a_run_and_a_check(self):
+        names = ("api-key", "token")
+        denied = {f["path"] for f in run.settings({}, hidden=[])["sandbox"]["credentials"]["files"]}
+        self.assertTrue({f"~/.config/model-router-bench/{name}" for name in names} <= denied)
+        with tempfile.TemporaryDirectory() as tmp:
+            keys = Path(tmp) / ".config" / "model-router-bench"
+            keys.mkdir(parents=True)
+            for name in names:
+                (keys / name).write_text("x", encoding="utf-8")
+            with unittest.mock.patch.dict("os.environ", {"HOME": tmp, "USERPROFILE": tmp}), \
+                    unittest.mock.patch.object(run.sys, "platform", "linux"), \
+                    unittest.mock.patch.object(run, "_can_sandbox", return_value=True):
+                joined = " ".join(run.grade_sandbox(Path(tmp) / "scratch")[0])
+            for name in names:
+                self.assertIn(f"--ro-bind /dev/null {os.path.realpath(keys / name)}", joined)
+
     def test_credential_names_are_matched_in_any_case(self):
         # A plain dict: environment names are upper-cased on Windows, so os.environ can't hold these there.
         env = {"api_key": "1", "Github_Pat": "2", "my_auth": "3", "Db_Credential": "4", "keep": "5", "Path": "6"}
