@@ -893,6 +893,22 @@ class Recorder(unittest.TestCase):
     def row(self, result, **facts):
         return run.record(self.task, self.config, self.options, result, {**self.facts, **facts})
 
+    def test_a_router_row_records_the_version_of_the_plugin_copy_it_loaded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / ".claude-plugin").mkdir()
+            (Path(tmp) / ".claude-plugin" / "plugin.json").write_bytes(b'{"name": "model-router", "version": "9.9.9"}')
+            options = dict(self.options, plugin_dir=tmp, plugin_hash="ab12")
+            self.assertEqual(run.record(self.task, self.config, options, {}, self.facts)["plugin_version"], "9.9.9")
+            plain = run.record(self.task, {"id": "defaults", "plugin": False}, options, {}, self.facts)
+            self.assertIsNone(plain["plugin_version"])
+            for version in ('""', '["9.9.9"]', "9"):
+                with self.subTest(version=version):
+                    (Path(tmp) / ".claude-plugin" / "plugin.json").write_bytes(b'{"version": %s}' % version.encode())
+                    self.assertIsNone(run.plugin_version(tmp))
+        self.assertIsNone(self.row({})["plugin_version"])  # no copy to read, and the paid run's row is still written
+        shipped = json.loads((run.PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+        self.assertEqual(run.plugin_version(str(run.PLUGIN)), shipped)
+
     def test_a_row_records_which_credential_paid(self):
         init = {"type": "system", "subtype": "init", "apiKeySource": "ANTHROPIC_API_KEY"}
         self.assertEqual(self.row({}, init=init)["auth"], "ANTHROPIC_API_KEY")
@@ -3217,7 +3233,18 @@ class Pilot(unittest.TestCase):
             path.write_text("".join(json.dumps(dict(json.loads(line), plugin_hash="ab12")) + "\n"
                                     for line in path.read_text(encoding="utf-8").splitlines()), encoding="utf-8")
             page = analyze.build_page(analyze.load([path]))
-        self.assertIn("loaded an unnamed build (`plugin_hash` `ab12`)", page)
+            self.assertIn("loaded an unnamed build (`plugin_hash` `ab12`)", page)
+            lines = path.read_text(encoding="utf-8").splitlines()
+            for version in ("", ["9.9.9"], 9):
+                with self.subTest(version=version):
+                    path.write_text("".join(json.dumps(dict(json.loads(line), plugin_version=version)) + "\n"
+                                            for line in lines), encoding="utf-8")
+                    self.assertIn("loaded an unnamed build (`plugin_hash` `ab12`)",
+                                  analyze.build_page(analyze.load([path])))
+            path.write_text("".join(json.dumps(dict(json.loads(line), plugin_version="9.9.9")) + "\n"
+                                    for line in path.read_text(encoding="utf-8").splitlines()), encoding="utf-8")
+            page = analyze.build_page(analyze.load([path]))
+        self.assertIn("loaded version 9.9.9 (`plugin_hash` `ab12`)", page)
 
     def test_the_page_says_each_configurations_prompt_as_its_rows_record_it(self):
         with tempfile.TemporaryDirectory() as tmp:

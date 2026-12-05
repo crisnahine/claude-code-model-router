@@ -40,7 +40,7 @@ MARGIN_TEXT = f"{MARGIN * 100:.0f} points"  # a difference of pass rates, never 
 DENIAL_SHARE = 0.25  # a cell with more of its runs denied a Bash call than this gets no verdict
 LABELS = {"WIN": "WIN", "LOSE": "LOSE", "NONE": "no difference shown", "REFUSED": "no verdict"}
 SPLIT_STRONG, SPLIT_WEAK = "defaults", "haiku-high"  # the pair a task must split to count as telling models apart
-# Plugin builds a page names: the `plugin_hash` of `plugins/model-router` at a release tag.
+# Names for builds whose rows predate `plugin_version`: the `plugin_hash` of `plugins/model-router` at a release tag.
 PLUGIN_BUILDS = {"681fdbd5003be897": "version 0.2.0 at tag `v0.2.0`"}
 ALL = "all tasks"  # the row whose verdicts pair every task in a table, whatever its class
 
@@ -651,6 +651,13 @@ def _notes(results: Results) -> list[str]:
     return lines
 
 
+def _build_name(digest: str, rows: list[dict]) -> str:
+    """The plugin version the rows of a build record, or for rows from before `plugin_version`, PLUGIN_BUILDS' name."""
+    versions = {v for r in rows if r.get("plugin_hash") == digest
+                for v in [r.get("plugin_version")] if isinstance(v, str) and v}
+    return f"version {versions.pop()}" if len(versions) == 1 else PLUGIN_BUILDS.get(digest, "an unnamed build")
+
+
 def _page(results: Results, summary: list[dict]) -> dict:
     rows, files, tasks = results.rows, results.files, results.tasks
     read = [
@@ -760,7 +767,7 @@ def _page(results: Results, summary: list[dict]) -> dict:
         f"Cost and quality of Model Router against Claude Code without it. {len(rows)} runs, "
         f"${total:.2f} at list price, on {dates[0]}" + (f" to {dates[-1]}" if dates[-1] != dates[0] else "") + "."
         + (" The Model Router runs loaded " + ", ".join(
-            f"{PLUGIN_BUILDS.get(h, 'an unnamed build')} (`plugin_hash` `{h}`)" for h in builds) + "." if builds else ""),
+            f"{_build_name(h, rows)} (`plugin_hash` `{h}`)" for h in builds) + "." if builds else ""),
         "",
         "No row here has a verdict against any baseline: the runs can't support one (each row's line says why). "
         "Claim nothing from them beyond what the raw data shows."

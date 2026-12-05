@@ -215,6 +215,16 @@ def frozen_copy(config: dict, options: dict) -> tuple[str | None, str | None]:
     return options.get("plugin_dir"), options.get("plugin_hash")
 
 
+def plugin_version(folder: str | None) -> str | None:
+    """The `version` in a plugin copy's manifest, None when it has none to read, so a paid run's row is still
+    written."""
+    try:
+        version = json.loads((Path(folder) / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+    except (TypeError, OSError, ValueError, KeyError):
+        return None
+    return version if isinstance(version, str) and version else None
+
+
 def managed_settings() -> list[str]:
     """The managed settings sources on this machine; a run loads them whatever its own settings say."""
     return [p for p in MANAGED_SETTINGS if os.path.exists(p)]
@@ -922,6 +932,7 @@ def record(task: dict, config: dict, options: dict, result: dict, facts: dict) -
         "auth": auth if isinstance(auth, str) else None,
         "bench_commit": options["commit"], "bench_dirty": options.get("dirty"),
         "plugin_hash": frozen_copy(config, options)[1] if config.get("plugin") else None,
+        "plugin_version": plugin_version(frozen_copy(config, options)[0]) if config.get("plugin") else None,
         "managed_settings": options.get("managed"),
         "claude_started": not unstarted, "startup_failure_reason": result.get("startup_failure_reason"),
         # With no init event the stream never began, so it can't say whether the plugin loaded.
