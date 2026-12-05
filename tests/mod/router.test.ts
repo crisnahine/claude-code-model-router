@@ -1482,6 +1482,8 @@ test('each payload the mod sends matches its fixture', async () => {
 
 const NOTE = 'That was a lot of work in this conversation. Give the next part to an agent.'
 const DENY = 'Stopped after a lot of work in this conversation. Start an agent.'
+const ACTED_NOTE = 'That was a lot of work in this conversation, and it has edited files. Give the next part to an agent.'
+const ACTED_DENY = 'Stopped after a lot of work in this conversation, and edits. Start an agent.'
 const asDelegate = (delegate: unknown) => ({ 'mod-start': { stdout: JSON.stringify({ ok: true, ...(delegate === undefined ? {} : { delegate }) }) } })
 
 async function delegating(delegate: unknown, options: PluginOptions = {}) {
@@ -1735,7 +1737,7 @@ test('strict: the first call after the total reaches after is refused without ru
 })
 
 // Every call below moves more than `each`, so each counts 10.
-const ACTED = { after: 30, acted: 60, each: 10, note: NOTE, deny: DENY }
+const ACTED = { after: 30, acted: 60, each: 10, note: NOTE, deny: DENY, acted_note: ACTED_NOTE, acted_deny: ACTED_DENY }
 const ACTS = [{ tool: 'Edit' }, { tool: 'Write' }, { tool: 'NotebookEdit' }, { tool: 'Bash', command: 'python3 run.py' },
   { tool: 'Bash', command: 'cat > fix.py <<EOF\nx = 1\nEOF' }, { tool: 'Bash', command: 'npm test' }, { tool: 'Bash', command: 'sed -i s/a/b/ f.txt' },
   { tool: 'Bash', command: 'git apply fix.diff' }, { tool: 'PowerShell', command: 'node build.js' }]
@@ -1752,14 +1754,14 @@ test('once a call edits a file or runs code, the note and the refusal wait for a
   for (const act of ACTS) {
     const mod = await delegating(ACTED)
     await mod.work(act)
-    assert.deepEqual(contexts(await runWork(mod, 5)), [undefined, undefined, undefined, undefined, [NOTE]], JSON.stringify(act))
-    assert.deepEqual(await mod.work(CALL), { deny: DENY }, JSON.stringify(act))
+    assert.deepEqual(contexts(await runWork(mod, 5)), [undefined, undefined, undefined, undefined, [ACTED_NOTE]], JSON.stringify(act))
+    assert.deepEqual(await mod.work(CALL), { deny: ACTED_DENY }, JSON.stringify(act))
   }
   // The call that acts counts against the higher bar itself.
   const crossing = await delegating(ACTED)
   await runWork(crossing, 2)
   assert.equal((await crossing.work({ tool: 'Edit' })).context, undefined)
-  assert.deepEqual(contexts(await runWork(crossing, 3)), [undefined, undefined, [NOTE]])
+  assert.deepEqual(contexts(await runWork(crossing, 3)), [undefined, undefined, [ACTED_NOTE]])
 })
 
 test('a conversation refused after reading is still refused when its next call would act', async () => {
@@ -1789,7 +1791,7 @@ test('on: the note comes at after or acted and no call is refused', async () => 
   const { deny: _, ...on } = ACTED
   const mod = await delegating(on)
   await mod.work({ tool: 'Write' })
-  assert.deepEqual(contexts(await runWork(mod, 7)), [undefined, undefined, undefined, undefined, [NOTE], undefined, undefined])
+  assert.deepEqual(contexts(await runWork(mod, 7)), [undefined, undefined, undefined, undefined, [ACTED_NOTE], undefined, undefined])
   assert.deepEqual(await mod.work(CALL), PLAIN)
 })
 

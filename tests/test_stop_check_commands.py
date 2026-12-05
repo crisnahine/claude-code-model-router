@@ -318,7 +318,7 @@ DELEGATION = ("With Model Router this session coordinates and agents do the work
               "check to run and how long a report to send back. An agent's report is a claim: work no check ran on gets a "
               "review by a second agent before it counts. A workflow stage or a teammate counts as an agent.")
 MOVED = "Model Router: this session's own tool calls have moved 16,000 characters or more with no agent started. "
-REFUSAL = " From here, each tool call of this session is refused until an agent starts."
+REFUSAL = " From here, reads, searches, edits and commands are refused until an agent starts."
 BRIEF = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
          "their potential.")
 SOURCES = ("startup", "resume", "clear", "compact")
@@ -399,7 +399,7 @@ class Notes(Sandbox):
             self.assertEqual(sent["note"], note(delegation=delegation))
 
     def test_the_delegation_notes_keep_their_length(self):
-        self.assertEqual(len(note(delegation="strict")), 1913)
+        self.assertEqual(len(note(delegation="strict")), 1919)
         self.assertEqual(len(note(delegation="on")), 1837)
 
     def test_with_on_a_session_given_the_note_gets_no_count_again_and_with_strict_it_keeps_its_count(self):

@@ -36,7 +36,7 @@ _DELEGATE = ("With Model Router this session coordinates and agents do the work.
              "claim: work no check ran on gets a review by a second agent before it counts. A workflow stage or a teammate "
              "counts as an agent.")
 # Says nothing of how the refusals can end without an agent: a model told that would wait them out.
-_REFUSES = " From here, each tool call of this session is refused until an agent starts."
+_REFUSES = " From here, reads, searches, edits and commands are refused until an agent starts."
 _PRINCIPLE = "For AI models, clear instructions are the exact key to unlocking their potential."
 _BRIEF = "An agent knows only what its brief says. " + _PRINCIPLE
 
@@ -239,19 +239,30 @@ def mod_start(hook_input: dict) -> dict:
 
 
 def _delegate(options: settings.Settings, reg: Registry) -> dict:
-    """What the mod needs to total the characters of tool calls with no agent started, and the note it gives at the line,
-    which carries the level rule. It uses the texts as given."""
-    moved = f"this session's own tool calls have moved {DELEGATE_AFTER:,} characters or more with no agent started"
-    return {"after": DELEGATE_AFTER, "acted": DELEGATE_AFTER_ACTED, "each": DELEGATE_EACH,
-            "note": (f"Model Router: {moved}. " + _DELEGATE + (_REFUSES if options.delegation == "strict" else "")
-                     + "\n" + _table(options, reg) + "\n" + _stages(options) + "\n" + _BRIEF),
-            **({"deny": f"Model Router (delegation: strict): {moved} (a fork or the web-fetch agent does not count as one), "
-                        "so this one is refused. Hand this work to an agent now: once one starts, tool calls run here again.",
+    """What the mod needs to total the characters of tool calls with no agent started, and the texts it gives: the note
+    and, under strict, the refusal, each naming the bar in force (`after`, or `acted` once a call has acted). It uses the
+    texts as given."""
+    strict = options.delegation == "strict"
+    rest = "\n" + _table(options, reg) + "\n" + _stages(options) + "\n" + _BRIEF
+
+    def at(bar: int) -> dict:
+        moved = f"this session's own tool calls have moved {bar:,} characters or more with no agent started"
+        note = f"Model Router: {moved}. " + _DELEGATE + (_REFUSES if strict else "") + rest
+        if not strict:
+            return {"note": note}
+        return {"note": note, "deny": f"Model Router (delegation: strict): {moved} (a fork or the web-fetch agent does not count "
+                                      "as one), so this one is refused. Hand this work to an agent now: once one starts, tool "
+                                      "calls run here again."}
+
+    after, acted = at(DELEGATE_AFTER), at(DELEGATE_AFTER_ACTED)
+    return {"after": DELEGATE_AFTER, "acted": DELEGATE_AFTER_ACTED, "each": DELEGATE_EACH, "note": after["note"],
+            "acted_note": acted["note"],
+            **({"deny": after["deny"], "acted_deny": acted["deny"],
                 "lifted": "Model Router (delegation: strict): the refusals are off now, so tool calls run here.",
                 # Added to the refusal of a page read through the built-in web-fetch agent, which is no hand-off.
                 "fetch": "A page the web-fetch agent reads counts as this session's own read. Give the page to another agent, "
                          "which can fetch it itself."}
-               if options.delegation == "strict" else {})}
+               if strict else {})}
 
 
 def mod_delegate(hook_input: dict) -> dict:

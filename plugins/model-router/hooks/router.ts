@@ -48,7 +48,8 @@ type Answer = {
 // Once a call has edited a file or run code, `acted` takes the place of `after`. One call counts for `each` at most, so
 // reading one long file alone reaches neither. `lifted` tells Claude the refusals have ended. `table` goes with the first
 // Agent or Workflow call that comes before the note.
-type Delegate = { after: number; acted?: number; each?: number; note: string; deny?: string; fetch?: string; lifted?: string; table?: string }
+type Delegate = { after: number; acted?: number; each?: number; note: string; deny?: string; fetch?: string; lifted?: string; table?: string;
+  acted_note?: string; acted_deny?: string }
 // One question of the session check; each choice may lead to the next (`then`) and says what picking it does.
 type Step = { question: string; header?: string; options: Choice[] }
 type Choice = { label: string; family?: string; model?: string; effort?: string; check?: string; done?: string; then?: Step }
@@ -445,11 +446,13 @@ const whole = (value: unknown): value is number => typeof value === 'number' && 
 
 function delegation(raw: unknown): Delegate | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const { after, acted, each, note, deny, fetch, lifted, table } = raw as Record<string, unknown>
+  const { after, acted, each, note, deny, fetch, lifted, table, acted_note, acted_deny } = raw as Record<string, unknown>
   if (!whole(after) || typeof note !== 'string') return undefined
   return { after, note, ...(whole(acted) ? { acted } : {}), ...(whole(each) ? { each } : {}),
     ...(typeof deny === 'string' && deny ? { deny } : {}), ...(typeof fetch === 'string' && fetch ? { fetch } : {}),
-    ...(typeof lifted === 'string' && lifted ? { lifted } : {}), ...(typeof table === 'string' && table ? { table } : {}) }
+    ...(typeof lifted === 'string' && lifted ? { lifted } : {}), ...(typeof table === 'string' && table ? { table } : {}),
+    ...(typeof acted_note === 'string' && acted_note ? { acted_note } : {}),
+    ...(typeof acted_deny === 'string' && acted_deny ? { acted_deny } : {}) }
 }
 
 function untabled(delegate: Delegate): Delegate {
@@ -569,6 +572,8 @@ function delegationCounter() {
   return {
     get delegate(): Delegate | undefined { return delegate },
     set delegate(value: Delegate | undefined) { delegate = value },
+    // Whether the bar in force is `acted`, which a call that acts raises it to.
+    get raised(): boolean { return !!(acted && delegate?.acted) },
     lift, restart, holding, counted, begun, paid,
     // An Agent call that fails now leaves the main conversation refused with no agent to hand the work to.
     refusing: (): boolean => !!delegate?.deny && moved >= bar(),
@@ -677,13 +682,14 @@ export const register: Register = (on, options) => {
       return told(done, table)
     }
     if (!own || !delegate || !(fetches || WORK.includes(e.tool)) || !(live.routingOn ?? routing(opts))) return next(e)
-    const { each = Infinity, note, deny, fetch } = delegate
+    const { each = Infinity, deny, fetch } = delegate
     // An agent can start or an Agent call fail during the wait, so the count is read again after it.
     if (deny && counter.mayRefuse() && await canStartAgent($) && counter.mayRefuse()) {
       const struck = counter.strike()
       if (struck === 'deny') {
         void ask($, opts, 'mod-delegate', { kind: 'deny' })
-        return { deny: fetches && fetch ? `${deny} ${fetch}` : deny }
+        const text = counter.raised && delegate.acted_deny ? delegate.acted_deny : deny
+        return { deny: fetches && fetch ? `${text} ${fetch}` : text }
       }
       if (struck === 'lifted') void ask($, opts, 'mod-delegate', { kind: 'lifted' })
     }
@@ -692,6 +698,8 @@ export const register: Register = (on, options) => {
     const done = result && counter.paid(result)
     if (!done || done.deny !== undefined) return done
     if (!counter.moves(Math.min(sent + (typeof done.text === 'string' ? done.text.length : 0), each), acts(e)) || !(await canStartAgent($))) return done
+    // Read before the delegate is cleared below, since the bar in force is read from it.
+    const note = counter.raised && delegate.acted_note ? delegate.acted_note : delegate.note
     // The note carries the table. With no refusal to follow, one note is the session's.
     if (!deny) counter.delegate = undefined
     else if (counter.delegate?.table) counter.delegate = untabled(counter.delegate)
