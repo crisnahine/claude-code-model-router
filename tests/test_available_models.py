@@ -111,3 +111,15 @@ class EffortForTheIdThatRuns(Sandbox):
             self.assertEqual(spawn.facts(call, mod).effort_caps["sonnet"], "high")  # the mod sends the newest ID
             self.assertEqual(spawn.facts(call, fallback).effort_caps["sonnet"], "low")
         self.assertEqual(spawn.facts(call, settings.Snapshot(call)).effort_caps["sonnet"], "high")
+
+    def test_a_user_files_top_level_level_counts_only_before_the_current_models(self):
+        # settings-reference.md, effortLevel: the user file's key is ignored for Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 and newer.
+        user = allowlist.from_layers({"user": {"effortLevel": "high"}})
+        for name, model_id, want in (("opus", "claude-opus-5", "high"), ("opus", "claude-opus-5-5", None),
+                                     ("sonnet", "claude-sonnet-5", "high"), ("sonnet", "claude-sonnet-5-5", None),
+                                     ("haiku", "claude-haiku-4-5-20251001", "high"), ("haiku", "claude-haiku-5-5", None),
+                                     ("fable", "claude-fable-5-1", "high"), ("fable", "claude-fable-5-2", None),
+                                     ("opus", None, None)):
+            self.assertEqual(user.saved_effort(self.config, name, model_id), want, model_id)
+        self.assertEqual(allowlist.from_layers({"project": {"effortLevel": "high"}}).saved_effort(
+            self.config, "opus", "claude-opus-5-5"), "high")

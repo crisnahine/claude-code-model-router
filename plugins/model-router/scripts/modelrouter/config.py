@@ -27,6 +27,9 @@ DEFAULT_EFFORT = "medium"
 # shortcut: the API's default effort is medium on Opus 5.5 and Haiku 5.5 and high on the other models, kept here by family,
 # so an older Opus or Haiku is estimated one level low; upgrade when the session check estimates older models closely.
 API_MEDIUM = ("opus", "haiku")
+# The first version of each family that ignores a user file's top-level effortLevel
+# (https://code.claude.com/docs/en/settings-reference.md#effortlevel).
+CURRENT_FROM = {"opus": (5, 5), "sonnet": (5, 5), "haiku": (5, 5), "fable": (5, 2)}
 
 # A project's file is a few rules, and a repository chooses it: a bigger one is not read, so it can't slow every hook.
 PROJECT_MAX_BYTES = 64 * 1024
@@ -94,6 +97,12 @@ def version(model_id: str, family: str) -> tuple[int, ...]:
     """The version numbers after the family's name in a model ID, () when it names none."""
     found = re.search(rf"{re.escape(family)}-(\d{{1,2}})(?:-(\d{{1,2}}))?(?!\d)", model_id.lower())
     return tuple(int(n) for n in found.groups() if n) if found else ()
+
+
+def current(model_id: str | None, family: str | None) -> bool:
+    """Whether `model_id` is at or past its family's version in CURRENT_FROM; with no version to read, it counts as current."""
+    found = version(model_id or "", family) if family else ()
+    return not found or found >= CURRENT_FROM.get(family or "", ())
 
 
 def project_dir(hook_input: dict | None = None) -> Path:

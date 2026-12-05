@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from . import store
-from .config import EFFORTS, project_dir, version
+from .config import EFFORTS, current, project_dir, version
 from .registry import Registry
 
 SOURCES = ("policy", "user", "project", "local", "flag")
@@ -177,9 +177,7 @@ class Allowlist:
         for source, layer in self.efforts:
             own = [v["effortLevel"] for k, v in (layer.get("modelSettings") or {}).items()
                    if "effortLevel" in v and _covers(reg, k, name, model_id)]
-            # shortcut: Opus 5.5 and later ignore a user file's top-level effortLevel, so it is skipped and a main session
-            # on an older model (Opus 5, Fable 5.1 or earlier) is estimated without it; upgrade when that estimate matters.
-            top = layer.get("effortLevel") if source != "user" else None
+            top = layer.get("effortLevel") if source != "user" or not current(model_id, name) else None
             if own or top:
                 return max(own, key=EFFORTS.index) if own else top
         return None

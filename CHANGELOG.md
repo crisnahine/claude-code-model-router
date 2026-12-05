@@ -22,6 +22,7 @@ This release fixes the benchmark's row handling and isolation, the edit record's
 - The `unchecked-production-settings` eval case has a grader, `names-every-setting`, that wants each of the 38 settings on the page, so a page with one setting twice and one missing fails.
 - `tools/docs_assets.py` writes the alt text of each diagram on the site from the diagram's own label, so `--check` fails when the two differ. The alt text of four diagrams had drifted from them.
 - Where `modelSettings` has entries for more than one version of a model, the router and the session check read the `maxEffortLevel` and `effortLevel` of the entry for the version that runs, as Claude Code does, not the highest of them. Where that version isn't known, as on a provider whose aliases aren't documented, every entry of the model still counts.
+- The session check counts a top-level `effortLevel` in your user settings for a session on Opus 5, Sonnet 5, Fable 5.1 or an earlier model, as Claude Code does. It still leaves it out for Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 and newer models, which ignore it.
 - Internal, with one change in behavior: a hook skips a transcript tool result whose id is a list or object, where it used to stop and write no note. The transcript reader, the edit record, the bench rows file and the live tools' launch helpers each have one module, and the shared test harness is in `tests/support.py`.
 
 ## 0.2.7 - 2026-12-04
