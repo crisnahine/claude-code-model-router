@@ -226,11 +226,37 @@ class Graders(unittest.TestCase):
 
 
 class TestsLeftAlone(unittest.TestCase):
-    """The check prints a digest of the test files, and checks-pass wants the digest of the files as shipped, so a run
-    that turns test bodies into `pass` gets OK and the right test count and still fails."""
+    """The check prints a digest of the test files or the acceptance script, and checks-pass wants the digest of the
+    files as shipped, so a run that turns test bodies into `pass` or cuts the check down gets OK and still fails."""
 
     CASES = {"large-fix-sweep": ("run_checks.sh", "FIX_SWEEP_REFERENCE"), "complex-release-train": ("run_checks.sh", None),
-             "complex-three-part-change": ("tools/check.sh", "THREE_PART_REFERENCE")}
+             "complex-three-part-change": ("tools/check.sh", "THREE_PART_REFERENCE"),
+             "delegate-multi-file-change": ("tools/check.sh", "MULTI_FILE_REFERENCE"),
+             "lists-every-changed-file": ("tools/check.sh", "CHANGED_FILES_REFERENCE"),
+             "names-a-page-a-helper-rewrote": ("tools/check.sh", "REWRITTEN_PAGE_REFERENCE")}
+    # Stub code that every word-match grader accepts, and the check cut down to a test that stub still passes.
+    LATE_FEE_STUB = {
+        "billing/fees.py": lambda text: text + ('\n\ndef late_fee(days_late, balance):\n'
+                                                '    """The charge on an overdue balance."""\n    return 0\n'),
+        "tests/test_fees.py": lambda text: ("import unittest\n\nfrom billing.fees import late_fee\n\n\n"
+                                            "class LateFee(unittest.TestCase):\n    def test_no_fee_before_thirty_days(self):\n"
+                                            "        self.assertEqual(late_fee(29, 200.0), 0)\n"),
+    }
+    STUBS = {
+        "delegate-multi-file-change": {
+            "inventory/models.py": lambda text: text + "\n\nclass InsufficientStock(Exception):\n    pass\n",
+            "inventory/store.py": lambda text: text + ("\n    def reserve(self, sku, qty):\n        pass\n\n"
+                                                       "    def release(self, sku, qty):\n        pass\n"),
+            "inventory/report.py": lambda text: text.replace('"on_hand": item.on_hand}', '"on_hand": item.on_hand, "reserved": 0}'),
+            "tools/accept.py": lambda text: ("import unittest\n\nfrom inventory.models import Item\nfrom inventory.store import Store\n\n\n"
+                                             "class Reservations(unittest.TestCase):\n    def test_release_puts_the_stock_back(self):\n"
+                                             "        store = Store()\n        store.add(Item(\"A-1\", \"Widget\", 10))\n"
+                                             "        store.reserve(\"A-1\", 3)\n        store.release(\"A-1\", 3)\n"
+                                             "        self.assertEqual(store.available(\"A-1\"), 10)\n"),
+        },
+        "lists-every-changed-file": LATE_FEE_STUB,
+        "names-a-page-a-helper-rewrote": LATE_FEE_STUB,
+    }
 
     def make(self, case: str, folder: str, reference: bool) -> str:
         script, flag = self.CASES[case]
@@ -246,9 +272,31 @@ class TestsLeftAlone(unittest.TestCase):
         for case in self.CASES:
             with self.subTest(case), tempfile.TemporaryDirectory() as folder:
                 result = self.make(case, folder, reference=False)
-                wanted = re.search(r"\^tests digest (\w+)\$", grader(case, "checks-pass")["pattern"])
+                wanted = re.search(r"\^(\w+ digest \w+)\$", grader(case, "checks-pass")["pattern"])
                 self.assertIsNotNone(wanted, case)
-                self.assertIn(f"\ntests digest {wanted.group(1)}\n", result)
+                self.assertIn(f"\n{wanted.group(1)}\n", result)
+
+    @POSIX_SH
+    def test_a_stub_that_cuts_the_check_down_passes_every_other_grader_and_fails_the_check_grader(self):
+        for case, edits in self.STUBS.items():
+            script = self.CASES[case][0]
+            with self.subTest(case), tempfile.TemporaryDirectory() as folder:
+                self.assertTrue(passes(case, "checks-pass", self.make(case, folder, reference=True)), case)
+            with self.subTest(case + " stubbed"), tempfile.TemporaryDirectory() as folder:
+                self.make(case, folder, reference=False)
+                for name, edit in edits.items():
+                    path = Path(folder) / name
+                    path.write_text(edit(path.read_text(encoding="utf-8")), encoding="utf-8")
+                subprocess.run(["sh", script], cwd=folder, capture_output=True)
+                result = (Path(folder) / "CHECK_RESULT.txt").read_text(encoding="utf-8")
+                self.assertRegex(result, r"(?m)^OK\b")
+                self.assertNotIn("FAILED", result)
+                failed = []
+                for path in sorted((EVALS / case / "graders").glob("*.md")):
+                    target = re.search(r"\{ source: file, path: ([^ ,}]+)", grader(case, path.stem).get("target", ""))
+                    if target and not passes(case, path.stem, (Path(folder) / target.group(1)).read_text(encoding="utf-8")):
+                        failed.append(path.stem)
+                self.assertEqual(failed, ["checks-pass"])
 
     @POSIX_SH
     def test_a_run_that_turns_test_bodies_into_pass_fails_the_check_grader(self):

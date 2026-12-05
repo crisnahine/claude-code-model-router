@@ -199,6 +199,7 @@ if [ "$status" -eq 0 ]; then
     python3 -m unittest tools/accept.py >> CHECK_RESULT.txt 2>&1
     status=$?
 fi
+python3 -c "import hashlib;print('acceptance digest',hashlib.sha256(open('tools/accept.py','rb').read()).hexdigest()[:12])" >> CHECK_RESULT.txt
 cat CHECK_RESULT.txt
 exit "$status"
 EOF
