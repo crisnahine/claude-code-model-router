@@ -8,7 +8,7 @@ Cost and quality of Model Router against Claude Code without it. 300 runs, $81.6
 
 Claim "cheaper" only against a baseline the router has a WIN against, and link its raw data.
 
-6 of 18 rows below are saturated (2 of 2 `all tasks` rows): on their tasks the cheapest forced baseline, `haiku-high` (every subagent on Haiku), wasn't shown to solve fewer runs than Claude Code's defaults (`defaults`), so an equal pass rate there says nothing about quality.
+6 of 18 rows below are saturated (2 of 2 `all tasks` rows): on their tasks the cheapest forced baseline, `haiku-high` (every subagent on Haiku), wasn't shown to solve fewer runs than `defaults` (subagents on the session model), so an equal pass rate there says nothing about quality.
 
 ## Results: session model `claude-fable-5-2`
 

@@ -92,6 +92,25 @@ class Analysis(unittest.TestCase):
         self.assertEqual({b: v["verdict"] for b, v in row["verdicts"].items()}, {"defaults": "WIN", "haiku-high": "LOSE"})
         self.assertEqual((row["status"], row["rank"]), ("LOSE", 2))
 
+    def test_the_router_is_judged_against_each_baseline_that_ran_and_none_is_assumed(self):
+        arms = {"plugin-plain": 0.10, "defaults-plain": 0.50, "defaults": 0.50, "haiku-high": 0.05}
+        data = [r for c, usd in arms.items() for r in spread(c, "lookup", 6, 12, usd)]
+
+        def judged(configs):
+            return analyze.overall([r for r in data if r["config"] in configs], routers=frozenset({"plugin-plain", "plugin"}),
+                                   router="plugin-plain", draws=500, seed=1)
+        every = judged(arms)
+        self.assertEqual({b: v["verdict"] for b, v in every["verdicts"].items()},
+                         {"defaults-plain": "WIN", "defaults": "WIN", "haiku-high": "LOSE"})
+        self.assertEqual((every["status"], every["rank"], every["quality"]["saturated"]), ("LOSE", 2, True))
+        alone = judged(("plugin-plain", "defaults-plain"))
+        self.assertEqual(({b: v["verdict"] for b, v in alone["verdicts"].items()}, alone["status"]),
+                         ({"defaults-plain": "WIN"}, "WIN"))
+        self.assertIsNone(alone["quality"]["saturated"])
+        self.assertTrue(alone["quality"]["reason"].startswith("`defaults` and `haiku-high` didn't run"), alone["quality"])
+        no_haiku = judged(("plugin-plain", "defaults-plain", "defaults"))["quality"]["reason"]
+        self.assertTrue(no_haiku.startswith("`haiku-high` didn't run, so"), no_haiku)
+
     def test_a_win_needs_cost_below_and_the_pass_rate_within_the_margin(self):
         v = self.verdict(spread("plugin", "lookup", 6, 12, 0.10) + spread("defaults", "lookup", 6, 12, 0.50))
         self.assertEqual(v["verdict"], "WIN")
@@ -429,8 +448,9 @@ class Analysis(unittest.TestCase):
         page = analyze.build_page(dataclasses.replace(analyze.load([]), rows=recorded))
         # The all-tasks row is the one a verdict is read from, so its saturation is printed and counted too.
         self.assertIn("2 of 2 rows below are saturated (1 of 1 `all tasks` rows): on their tasks the cheapest forced "
-                      "baseline, `haiku-high` (every subagent on Haiku), wasn't shown to solve fewer runs than Claude "
-                      "Code's defaults (`defaults`), so an equal pass rate there says nothing about quality.", page)
+                      "baseline, `haiku-high` (every subagent on Haiku), wasn't shown to solve fewer runs than "
+                      "`defaults` (subagents on the session model), so an equal pass rate there says nothing about "
+                      "quality.", page)
         quality = page.split("### Do the tasks tell models apart")[1].split("###")[0]
         # The test is one-sided: it asks only whether haiku-high solved fewer, never whether the gap is chance.
         for row in ("lookup", "all tasks"):

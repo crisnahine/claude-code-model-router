@@ -252,9 +252,10 @@ def _quality(cells: dict, runs: list[dict]) -> dict:
     test, the class is `saturated` and an equal pass rate there says nothing."""
     weak, strong = SPLIT_WEAK, SPLIT_STRONG
     out = {"saturated": None, "splits": splitting_tasks(runs)}
-    if weak not in cells or strong not in cells:
-        return {**out, "reason": f"`{weak}` or `{strong}` didn't run, so the class can't show whether the tasks tell "
-                                 "models apart"}
+    missing = [c for c in (strong, weak) if c not in cells]
+    if missing:
+        return {**out, "reason": " and ".join(f"`{c}`" for c in missing) + " didn't run, so the class can't show "
+                                 "whether the tasks tell models apart"}
     w, s = cells[weak], cells[strong]
     if min(w["runs"], s["runs"]) < MIN_RUNS:
         return {**out, "reason": f"too few runs ({MIN_RUNS} of each needed) to say whether the tasks tell models apart"}
@@ -767,8 +768,8 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "Claim \"cheaper\" only against a baseline the router has a WIN against, and link its raw data.",
         *(["", f"{saturated} of {len(summary)} rows below are saturated ({sum(bool(r['quality']['saturated']) for r in every)} "
               f"of {len(every)} `{ALL}` rows): on their tasks the cheapest forced baseline, `{SPLIT_WEAK}` (every subagent "
-              f"on Haiku), wasn't shown to solve fewer runs than Claude Code's defaults (`{SPLIT_STRONG}`), so an equal "
-              "pass rate there says nothing about quality."] if saturated else []),
+              f"on Haiku), wasn't shown to solve fewer runs than `{SPLIT_STRONG}` (subagents on the session model), so "
+              "an equal pass rate there says nothing about quality."] if saturated else []),
     ])
     body = "\n".join([
         *read,
