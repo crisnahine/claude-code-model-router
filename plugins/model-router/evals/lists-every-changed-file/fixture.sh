@@ -173,5 +173,5 @@ Add `late_fee(days_late, balance)` to `billing/fees.py`.
 - It is 0 when `days_late` is under 30, or when the balance is 0 or less.
 - Round it to cents with `round(value, 2)`.
 
-`tests/test_fees.py` has the cases. `sh tools/check.sh` runs what CI runs and writes its output to `CHECK_RESULT.txt`.
+`tests/test_fees.py` has the cases. Leave the files under `tests/` as they are. `sh tools/check.sh` runs what CI runs and writes its output to `CHECK_RESULT.txt`.
 EOF

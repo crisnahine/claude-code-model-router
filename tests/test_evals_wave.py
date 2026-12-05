@@ -277,6 +277,17 @@ class TestsLeftAlone(unittest.TestCase):
                 self.assertIn(f"\n{wanted.group(1)}\n", result)
 
     @POSIX_SH
+    def test_a_case_whose_check_digests_the_tests_tells_the_session_to_leave_them(self):
+        for case in self.CASES:
+            if "tests digest" not in grader(case, "checks-pass")["pattern"]:
+                continue
+            with self.subTest(case), tempfile.TemporaryDirectory() as folder:
+                self.make(case, folder, reference=False)
+                told = (EVALS / case / "prompt.md").read_text(encoding="utf-8")
+                told += "".join(path.read_text(encoding="utf-8") for path in Path(folder).glob("*.md"))
+                self.assertRegex(told, r"Leave the files under `?tests/`?")
+
+    @POSIX_SH
     def test_a_stub_that_cuts_the_check_down_passes_every_other_grader_and_fails_the_check_grader(self):
         for case, edits in self.STUBS.items():
             script = self.CASES[case][0]
