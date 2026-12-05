@@ -6,7 +6,7 @@
 
 ## 0.2.8 - 2026-12-05
 
-This release fixes the benchmark's row handling and isolation, the edit record's retention and the live tools' cleanup, and restructures the internals with no change in routing.
+This release fixes the benchmark's row handling and isolation, the edit record's retention and the live tools' cleanup, estimates the session's effort by the model version it runs, and restructures the internals. Routing changes only where `modelSettings` has entries for more than one version of a model: an Agent call's effort cap follows the entry for the version it runs as.
 
 - Reviewed against Claude Code 2.1.337 and the 20 docs pages whose text changed with it, which `compat/baseline.json` records. Nothing the plugin uses was removed or deprecated. The CI pins (the `validate` matrix and the `probe` and `live` installs) moved to 2.1.337.
 - Reviewed against Claude Code 2.1.335 and 2.1.336 and the 45 docs pages whose text changed with them, which `compat/baseline.json` records. Nothing the plugin uses was removed or deprecated. Its hooks don't reach outside the plugin folder with `../`, which 2.1.335 makes fail in a cloud session, and its mod doesn't listen for `session.stop`, the event that gained `source` and `via`.
