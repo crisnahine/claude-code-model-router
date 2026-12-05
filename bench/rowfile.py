@@ -42,8 +42,10 @@ def read(path: Path, *, check_schema: bool) -> list[dict]:
             raise RowError(f"{path}:{number}: not a JSON line ({exc})") from None
         if not isinstance(row, dict):
             raise RowError(f"{path}:{number}: not a JSON object")
-        if not isinstance(row.get("task"), str):
-            raise RowError(f"{path}:{number}: {'task is not a string' if 'task' in row else 'no task name'}")
+        if "task" in row and not isinstance(row["task"], str):
+            raise RowError(f"{path}:{number}: task is not a string")
+        if not row.get("task"):
+            raise RowError(f"{path}:{number}: no task name")
         if type(row.get("task_revision", 1)) is not int:  # JSON true and false load as bools, which are ints
             raise RowError(f"{path}:{number}: task_revision {json.dumps(row['task_revision'])} is not an integer")
         if check_schema:
