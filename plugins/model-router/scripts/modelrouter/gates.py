@@ -151,10 +151,22 @@ def _or_else(answer: bool):
         def safe(*args, **kwargs):
             try:
                 return read(*args, **kwargs)
-            except Exception:
+            except Exception as exc:
+                _report(exc)
                 return answer
         return safe
     return wrap
+
+
+def _report(exc: Exception) -> None:
+    """One stderr line with the error's type and its innermost place in the plugin. Its text and the command are left
+    out, since either can carry a repository's."""
+    import traceback
+    here = os.path.dirname(os.path.abspath(__file__))
+    frame, line = [(frame, line) for frame, line in traceback.walk_tb(exc.__traceback__)
+                   if os.path.dirname(os.path.abspath(frame.f_code.co_filename)) == here][-1]
+    print(f"model-router: {type(exc).__name__} at {os.path.basename(frame.f_code.co_filename)}:{line}; "
+          "the safe answer stands", file=sys.stderr)
 
 
 def note_edit(hook_input: dict) -> None:

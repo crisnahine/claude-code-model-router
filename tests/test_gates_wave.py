@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import io
 import json
 import ntpath
 import os
+import re
 import shlex
 import shutil
 import stat
@@ -174,6 +176,19 @@ class CheckReading(Sandbox):
         with mock.patch.object(gates, "_bare", side_effect=RecursionError):
             self.assertTrue(gates._detaches("pytest"))
             self.assertTrue(gates._detaches("pytest", True))
+
+    def test_a_reader_error_names_its_type_and_place_on_stderr_and_no_text(self):
+        command = "pytest --token=s3cret-value"
+        with mock.patch.object(gates, "_parts", side_effect=RecursionError("s3cret-value seen")), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertFalse(gates.is_check(command))
+        line = err.getvalue()
+        place = re.fullmatch(r"model-router: RecursionError at gates\.py:(\d+); [^\n]*\n", line)
+        self.assertIsNotNone(place, line)
+        source = Path(gates.__file__).read_text(encoding="utf-8").splitlines()
+        self.assertIn("_parts(", source[int(place.group(1)) - 1])  # the plugin's own frame, not the mock's
+        for word in ("s3cret", "token", "pytest", "seen"):
+            self.assertNotIn(word, line)
 
 
 class HookRunBudget(Sandbox):
