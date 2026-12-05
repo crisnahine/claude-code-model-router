@@ -108,12 +108,13 @@ def _default(family: str | None, model_id: str | None, api: bool = False) -> str
     return "xhigh" if not api and found == XHIGH_DEFAULT.get(family or "") else "high"
 
 
-def effort_on(snap: settings.Snapshot, model: str, launched: object = None) -> str | None:
+def effort_on(snap: settings.Snapshot, model: str, launched: object = None, sent: bool = True) -> str | None:
     """The effort the main session runs at on `model` (an alias or ID) before its first request shows it: the pin, then
     `launched` (a --effort flag), then the settings files, then Claude Code's default, held to maxEffortLevel; None on a
-    model that takes no effort; an organization's default isn't visible here."""
+    model that takes no effort; an organization's default isn't visible here. Without `sent`, a lagging alias runs the
+    older model it names here, as the session's own model does, since the mod rewrites only Agent calls."""
     reg = snap.registry
-    family, model_id = reg.family(model), snap.runs_as(model)
+    family, model_id = reg.family(model), snap.runs_as(model, sent)
     default = _default(family, model_id)
     if default is None:
         return None
@@ -184,7 +185,7 @@ def check(snap: settings.Snapshot, model: object, locked: bool = False, launched
     if argv is not None:
         launched = _effort_flag(argv)
     family = reg.family(model)
-    effort = effort_on(snap, model, launched) if family else None
+    effort = effort_on(snap, model, launched, sent=False) if family else None
     stale = older(reg, options.provider, model)
     fine = recommended(reg, family, effort) and not stale
 

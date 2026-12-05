@@ -403,6 +403,26 @@ class SessionCheck(Sandbox):
         self.assertEqual(self.choice(answer, "Sonnet").get("model"), "sonnet")
         self.assertEqual(session.check(snapshot("api-alias"), "sonnet", launched="xhigh"), {})
 
+    def test_the_sessions_own_alias_is_estimated_as_the_model_the_provider_runs(self):
+        # model-config.md alias table; the mod rewrites Agent calls, never the session's own model.
+        rows = {"BEDROCK": {"sonnet": None, "haiku": None}, "ANTHROPIC_AWS": {"sonnet": "high", "haiku": None},
+                "ANTHROPIC_GOOGLE_CLOUD": {"sonnet": "medium", "haiku": None}, "VERTEX": {"sonnet": "medium", "haiku": None},
+                "FOUNDRY": {"sonnet": "medium", "haiku": None}, "MANTLE": {"sonnet": "high", "haiku": None}, None: {}}
+        for provider, lagging in rows.items():
+            with self.subTest(provider=provider), mock.patch.dict(os.environ, {f"CLAUDE_CODE_USE_{provider}": "1"} if provider else {}):
+                for alias in ("opus", "sonnet", "haiku", "fable"):
+                    session_id = f"{provider}-{alias}"
+                    session.check(snapshot(session_id), alias)
+                    self.assertEqual(store.load_entry(settings.SWITCHES, session_id)["estimate"]["effort"],
+                                     lagging.get(alias, "medium"), alias)
+                if provider != "MANTLE":  # an Agent call on a lagging alias still sends the newest ID
+                    self.assertEqual(snapshot().runs_as("haiku"), "claude-haiku-5-5")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_USE_BEDROCK": "1"}):
+            answer = session.check(snapshot("stay"), "haiku")
+            self.assertEqual(self.labels(answer)[-1], "Stay on Haiku")
+            self.assertEqual(report.status(snapshot("stay"))["text"].splitlines()[1],
+                             "session: haiku (below the recommended setups), estimated before the first request")
+
     def test_on_mantle_a_bare_alias_is_the_newest_model_so_a_recommended_effort_asks_nothing(self):
         self.options(CLAUDE_CODE_USE_MANTLE="1")
         self.assertEqual(session.check(snapshot("xhigh"), "sonnet", launched="xhigh"), {})
