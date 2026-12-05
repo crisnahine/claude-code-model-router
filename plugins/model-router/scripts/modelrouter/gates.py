@@ -676,8 +676,8 @@ _SECTION = re.compile(r"\s*\[([^\]]*)\](.*)")
 _IGNORECASE = re.compile(r"\s*ignorecase\s*(?:=\s*(.*?))?\s*(?:[#;].*)?$", re.IGNORECASE)
 _CONTINUED = re.compile(r'(?:[^#;"\\]|\\.|"(?:[^"\\]|\\.)*")*\\')  # a value that goes on past its trailing backslash
 _BOOLEANS = {**dict.fromkeys(("true", "yes", "on"), True), **dict.fromkeys(("false", "no", "off", ""), False)}
-# Any other value git reads as C's strtoimax does in base 0, with a k, m or g unit, and refuses past 32 bits.
-_INTEGER = re.compile(r"[+-]?(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)([kKmMgG]?)")
+# Any other value git reads as C's strtoimax does in base 0, with a k, m or g unit, and refuses outside a 32-bit int.
+_INTEGER = re.compile(r"([+-]?)(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)([kKmMgG]?)")
 # The scan stops at whichever comes first, so a slow disk or a long .gitignore can't run the hook into its timeout.
 _SCAN_LIMIT, _SCAN_SECONDS = 20000, 3.0
 
@@ -737,10 +737,10 @@ def _git_bool(value: str) -> bool | None:
         return _BOOLEANS[value.lower()]
     if not (number := _INTEGER.fullmatch(value)):
         return None
-    digits = number.group(1)
-    amount = int(digits, 16 if digits[1:2] in ("x", "X") else 8 if digits[0] == "0" else 10)
-    amount *= 1024 ** " kmg".index(number.group(2).lower() or " ")
-    return amount != 0 if abs(amount) < 2 ** 31 else None
+    sign, digits, unit = number.groups()
+    amount = int(sign + digits, 16 if digits[1:2] in ("x", "X") else 8 if digits[0] == "0" else 10)
+    amount *= 1024 ** " kmg".index(unit.lower() or " ")
+    return amount != 0 if -2 ** 31 <= amount < 2 ** 31 else None
 
 
 def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
