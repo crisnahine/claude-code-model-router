@@ -24,11 +24,11 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 # What Claude Code runs a model at when nothing sets its effort, on the current model of each family
 # (https://code.claude.com/docs/en/model-config.md#adjust-effort-level).
 DEFAULT_EFFORT = "medium"
-# shortcut: the API's default effort is medium on Opus 5.5 and Haiku 5.5 and high on the other models, kept here by family,
-# so an older Opus or Haiku is estimated one level low; upgrade when the session check estimates older models closely.
+# The families whose current model the API runs at medium with no effort set; any other model runs at high
+# (https://platform.claude.com/docs/en/build-with-claude/effort).
 API_MEDIUM = ("opus", "haiku")
-# The first version of each family that ignores a user file's top-level effortLevel
-# (https://code.claude.com/docs/en/settings-reference.md#effortlevel).
+# The first version of each family that ignores a user file's top-level effortLevel and that Claude Code runs at
+# DEFAULT_EFFORT; an earlier one defaults to high (settings-reference.md#effortlevel, model-config.md#adjust-effort-level).
 CURRENT_FROM = {"opus": (5, 5), "sonnet": (5, 5), "haiku": (5, 5), "fable": (5, 2)}
 
 # A project's file is a few rules, and a repository chooses it: a bigger one is not read, so it can't slow every hook.

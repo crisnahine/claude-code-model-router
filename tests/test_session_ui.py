@@ -309,6 +309,17 @@ class SessionCheck(Sandbox):
         self.options(CLAUDE_CODE_EFFORT_LEVEL="High")
         self.assertEqual(session.effort_on(snapshot("high"), SONNET), "high")
 
+    def test_the_default_effort_follows_the_models_version(self):
+        # model-config.md#adjust-effort-level and build-with-claude/effort: medium only from Opus 5.5, Sonnet 5.5,
+        # Haiku 5.5 and Fable 5.2 in Claude Code, and on Opus 5.5 and Haiku 5.5 in the API; Haiku 4.5 takes no effort.
+        models = (OPUS, "claude-opus-5", SONNET, "claude-sonnet-5", "claude-haiku-5-5", "claude-haiku-4-5-20251001",
+                  "claude-fable-5-2", "claude-fable-5-1")
+        def efforts() -> list:
+            return [session.effort_on(snapshot(), model) for model in models]
+        self.assertEqual(efforts(), ["medium", "high", "medium", "high", "medium", None, "medium", "high"])
+        self.options(CLAUDE_CODE_EFFORT_LEVEL="auto")
+        self.assertEqual(efforts(), ["medium", "high", "high", "high", "medium", None, "high", "high"])
+
     def test_an_effort_left_to_the_api_under_a_cap_is_estimated_at_the_cap(self):
         self.options(CLAUDE_CODE_EFFORT_LEVEL="auto")
         self.assertEqual(self.check(SONNET, policy={"maxEffortLevel": "low"}), {})  # nothing is offered under the cap
@@ -352,7 +363,8 @@ class SessionCheck(Sandbox):
                          [("Opus (Recommended)", "opus"), ("Fable (the strongest model)", "fable"),
                           ("Sonnet (at high effort or higher)", None), ("Stay on Sonnet at medium", None)])
         haiku = session.check(snapshot("haiku"), "haiku", launched="xhigh")
-        self.assertEqual([o["label"] for o in haiku["options"]], ["Opus (Recommended)", "Fable (the strongest model)", "Stay on Haiku at xhigh"])
+        # Mantle's haiku alias runs Haiku 4.5, which takes no effort.
+        self.assertEqual([o["label"] for o in haiku["options"]], ["Opus (Recommended)", "Fable (the strongest model)", "Stay on Haiku"])
         self.assertTrue(session.check(snapshot("id"), "claude-sonnet-4-5", launched="xhigh"))  # an older full ID still counts as older
 
     def test_routing_off_the_option_off_or_an_unknown_model_asks_nothing(self):

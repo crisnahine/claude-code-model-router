@@ -6,7 +6,7 @@ import datetime as _dt
 import os
 
 from . import router, settings, store, transcript
-from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORTS, version
+from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORTS, current, version
 from .registry import ALIAS_ONLY, Registry
 
 HEADER = "Model Router"  # $.ui.ask's chip takes 12 characters at most
@@ -39,22 +39,35 @@ def _pinned(snap: settings.Snapshot, family: str | None, model_id: str | None) -
         return env
     if env not in ("auto", "unset"):
         return None
-    # auto or unset sends no level, so the session runs at the API's default for the family (medium for opus and haiku,
-    # else high), or at Claude Code's default held to maxEffortLevel when one is set.
+    # auto or unset sends no level, so the session runs at the API's default for the model, or at Claude Code's default
+    # held to maxEffortLevel when one is set.
     cap = snap.allowed.effort_cap(snap.registry, family, model_id)
     if cap:
-        return router.capped(DEFAULT_EFFORT, cap)[0]
-    return "medium" if family in API_MEDIUM else "high"
+        return router.capped(_default(family, model_id), cap)[0]
+    return _default(family, model_id, api=True)
+
+
+def _default(family: str | None, model_id: str | None, api: bool = False) -> str | None:
+    """The effort a model runs at when nothing sets one, Claude Code's or with `api` the API's, or None on Haiku 4.5 and
+    earlier, which take none (https://platform.claude.com/docs/en/models/haiku-4-5/overview)."""
+    if current(model_id, family):
+        return "medium" if not api or family in API_MEDIUM else "high"
+    # shortcut: Opus 4.7's default is xhigh and a model before Opus 4.6 or Sonnet 4.6 takes no effort in Claude Code,
+    # both read here as high; list them if the session check ever estimates sessions that old.
+    return None if family == "haiku" else "high"
 
 
 def effort_on(snap: settings.Snapshot, model: str, launched: object = None) -> str | None:
     """The effort the main session runs at on `model` (an alias or ID) before its first request shows it: the pin, then
-    `launched` (a --effort flag), then the settings files, then Claude Code's default, held to maxEffortLevel; an
-    organization's default isn't visible here."""
+    `launched` (a --effort flag), then the settings files, then Claude Code's default, held to maxEffortLevel; None on a
+    model that takes no effort; an organization's default isn't visible here."""
     reg = snap.registry
     family, model_id = reg.family(model), snap.runs_as(model)
+    default = _default(family, model_id)
+    if default is None:
+        return None
     named = _pinned(snap, family, model_id) or (launched if launched in EFFORTS else None)
-    effort = named or snap.allowed.saved_effort(reg, family, model_id) or DEFAULT_EFFORT
+    effort = named or snap.allowed.saved_effort(reg, family, model_id) or default
     return router.capped(effort, snap.allowed.effort_cap(reg, family, model_id))[0]
 
 
