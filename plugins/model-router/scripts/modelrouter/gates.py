@@ -144,6 +144,19 @@ def _one_run(hook):
     return run
 
 
+def _or_else(answer: bool):
+    """The reader, answering the safe `answer` for a command it fails to read, so the gate asks rather than says nothing."""
+    def wrap(read):
+        @functools.wraps(read)
+        def safe(*args, **kwargs):
+            try:
+                return read(*args, **kwargs)
+            except Exception:
+                return answer
+        return safe
+    return wrap
+
+
 def note_edit(hook_input: dict) -> None:
     tool_input = cfg.tool_input(hook_input)
     path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
@@ -280,6 +293,7 @@ def _without_idle_invoke_command(text: str) -> str:
     return _INVOKE_COMMAND.sub(blank, text)
 
 
+@_or_else(True)
 def _detaches(command: str, powershell: bool = False) -> bool:
     """Whether the command leaves something running behind it: an `&` outside quotes, arithmetic and text fed to
     a program, for a job the command doesn't end itself."""
@@ -559,6 +573,7 @@ def _moved_to(line: str, base: str | None, pushed: list) -> str | None:
 _CD_OR_TEE = re.compile(r"""c["'\\]*d|t["'\\]*e["'\\]*e""")
 
 
+@_or_else(True)
 def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False) -> bool:
     """Does this shell command write a project file through a heredoc, as `cat > notes.md <<EOF` does, or, in
     PowerShell, from a here-string?"""
@@ -825,6 +840,7 @@ def _told_at(tail: str | None, since: float, started: float) -> float:
     return min((at for at in [started, *transcript.rows(tail).briefed()] if at >= since), default=float("inf"))
 
 
+@_or_else(False)
 def is_check(command: str, rewrite=None, depth: int = 0) -> bool:
     """Whether a part of this shell command runs a check tool past any wrappers (`sudo`, `npx`, `uv run`, `docker exec`);
     a tool named elsewhere (`pip install pytest`, a quoted message, a heredoc line) is only a mention unless it
@@ -1242,6 +1258,7 @@ def _powershell_env(match: re.Match) -> str:
     return next((value for key, value in os.environ.items() if key.lower() == name), match.group(0))
 
 
+@_or_else(False)
 def _project_check(hook_input: dict, command: str, powershell: bool = False) -> bool:
     """Whether this command is a check once a check script outside the project is set aside, since an agent that writes a
     script beside the project and runs it has graded its own work; one inside counts as the work's own test."""

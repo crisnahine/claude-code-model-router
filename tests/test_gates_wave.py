@@ -160,6 +160,18 @@ class CheckReading(Sandbox):
         self.assertTrue(gates._project_check(hook, "cmd /c " * 3 + "sh run_checks.sh"))
         self.assertFalse(gates._project_check(hook, "cmd /c " * 4 + "sh run_checks.sh"))
 
+    def test_a_command_the_reader_fails_on_gets_the_safe_answer(self):
+        hook = {"cwd": str(self.project)}
+        with mock.patch.object(gates, "_parts", side_effect=RecursionError):
+            self.assertFalse(gates.is_check("pytest"))
+            self.assertFalse(gates._project_check(hook, "pytest"))
+            self.assertTrue(gates._heredoc_writes(hook, "cd web && cat > a.md <<EOF\nhi\nEOF"))
+        with mock.patch.object(gates, "_outside_here_strings", side_effect=RecursionError):
+            self.assertTrue(gates._heredoc_writes(hook, "@'\nhi\n'@ | Set-Content a.md", True))
+        with mock.patch.object(gates, "_bare", side_effect=RecursionError):
+            self.assertTrue(gates._detaches("pytest"))
+            self.assertTrue(gates._detaches("pytest", True))
+
 
 class HookRunBudget(Sandbox):
     def setUp(self):
@@ -182,6 +194,11 @@ class HookRunBudget(Sandbox):
         hooks.post_edit({"session_id": "s1", "cwd": str(self.project),
                          "tool_input": {"file_path": str(self.project / "src" / "parser.py")}})
         return hooks.stop({"session_id": "s1", "cwd": str(self.project), "transcript_path": self.transcript(*rows)})
+
+    def test_a_check_the_reader_fails_on_leaves_the_edit_unchecked(self):
+        with mock.patch.object(gates, "_parts", side_effect=RecursionError):
+            self.assertIsNotNone(self.stop_after_edit(self.bash("pytest -q", "t1")))
+        self.assertIsNone(self.stop_after_edit(self.bash("pytest -q", "t1")))
 
     def test_the_commands_of_one_hook_run_share_one_budget_of_path_names(self):
         walk = self.bash("cd a/b/c/d/e/f/g/h; " * 20 + "echo hi", "t1")
