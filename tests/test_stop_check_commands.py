@@ -6,6 +6,7 @@ import datetime
 import itertools
 import json
 import os
+import re
 from pathlib import Path
 from unittest import mock
 
@@ -150,6 +151,15 @@ class CheckCommands(Sandbox):
         # Only the nested part is lost: a check beside it still counts.
         self.assertTrue(gates.is_check("cmd /c " * 400 + "pytest && pytest -q"))
 
+
+    def test_a_one_letter_folder_at_the_root_is_a_drive_only_in_bash(self):
+        # Git Bash reads `/c/x` as drive C; PowerShell reads it as folder `c` at the root of the current drive.
+        hook, drive = {"cwd": str(self.project)}, self.project.resolve().as_posix()
+        with mock.patch.object(gates, "_native", lambda path, windows=True: re.sub(r"^/c(?=/|$)", lambda _: drive, path)):
+            self.assertTrue(gates._project_check(hook, "python /c/verify.py"))
+            self.assertFalse(gates._project_check(hook, "python /c/verify.py", True))
+            self.assertTrue(gates._heredoc_writes(hook, "cd /c && cat > a.md <<EOF\nhi\nEOF"))
+            self.assertFalse(gates._heredoc_writes(hook, "Set-Location /c\n@'\nhi\n'@ | Set-Content a.md", True))
 
 class StopCheck(Sandbox):
     def setUp(self):

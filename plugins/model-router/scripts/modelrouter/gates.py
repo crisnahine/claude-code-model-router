@@ -156,8 +156,8 @@ def note_edit(hook_input: dict) -> None:
 
 
 def _native(path: str, windows: bool = os.name == "nt") -> str:
-    """Git Bash's `/c/Users/me` as the `c:/Users/me` Windows reads. Elsewhere, the path as it is."""
-    # shortcut: a one-letter folder at a drive's root, named this way in PowerShell, reads as a drive too.
+    """Git Bash's `/c/Users/me` as the `c:/Users/me` Windows reads. Elsewhere, the path as it is; PowerShell reads it as a
+    folder at the current drive's root, so its paths don't come here."""
     return re.sub(r"^/([A-Za-z])(?:/|$)", r"\1:/", path) if windows else path
 
 
@@ -582,7 +582,7 @@ def _heredoc_writes(hook_input: dict, command: object, powershell: bool = False)
                 line = line.lstrip()[2:]
             targets = []
             for statement in filter(None, _STATEMENT.findall(line)):  # a move counts only for what comes after it
-                targets += [os.path.join(_native(base), path) if base else path for path in _here_string_targets(statement)]
+                targets += [os.path.join(base, path) if base else path for path in _here_string_targets(statement)]
                 base = _moved_to(statement, base, pushed) if moves else base
         elif _HEREDOC.search(line):
             # A `cd` on this line moves a relative target, unless the line holds a subshell or a quoted `~`, or the folder is unknown.
@@ -1196,7 +1196,8 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
                 spent += _LOOKUP_COST
                 if spent > _RESOLVE_BUDGET or not _charge(_LOOKUP_COST):
                     return ""
-            path = _native(os.path.expandvars(os.path.expanduser(path)))
+            path = os.path.expandvars(os.path.expanduser(path))
+            path = path if powershell else _native(path)
         except ValueError:  # a NUL or a lone surrogate
             return None
         if len(path) > _PATH_LIMIT or re.search(r"[$\0]", path):
