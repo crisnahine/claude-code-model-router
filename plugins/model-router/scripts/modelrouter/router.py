@@ -259,7 +259,6 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
         how = "no stronger model is usable" + (", so it runs one effort step up" if gains
                                                else f", and {ran} gets no more effort" if free else "")
     final = reg.clamp(model, facts.usable)
-    out["no_step"] = not stronger and not gains and final == ran
     clamp_note = _moved(reg, settings.floor, model, final)
     if model != ran and reg.past_lag(final, facts.usable, facts.lagging) != final:
         # The next model is the router's own pick, so it passes over a family whose alias runs an older model.
@@ -268,6 +267,8 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
     kept = before if keeps and final == ran and not done.get("no_effort") else None
     effort, floor_note = _session_floor(effort if free else kept, final, facts)
     effort, capped_note = capped(effort, facts.effort_caps.get(final))
+    # The session's effort floor can lift a kept effort, which is a step too.
+    out["no_step"] = not stronger and final == ran and not (effort and above(effort, before))
     came = "the run that came back before" if facts.on_record else "the run it would get unmarked"
     at = "its parent's effort" if done.get("inherited") else "no effort" if done.get("no_effort") else before
     out["version"] = _version(reg, facts.tool_input.get("model") or (facts.definition or {}).get("model"), final)

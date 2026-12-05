@@ -324,6 +324,11 @@ class RedoChainCases(Sandbox):
         self.assertEqual(self.chain(Setup("opus", "haiku"), *[(None, None)] * 5),
                          ["haiku@high", "haiku@xhigh", "haiku@max", "haiku@max=", "haiku@max="])
 
+    def test_a_redo_the_sessions_effort_raises_is_a_step_at_the_top(self):
+        env = (("CLAUDE_CODE_SUBAGENT_EFFORT", "high"),)
+        self.assertEqual(self.chain(Setup("haiku", "haiku", env), ("haiku", "low"), ("haiku", "low")),
+                         ["haiku@low", "haiku@medium"])
+
     def test_under_the_force_pin_a_redo_climbs_effort_to_max_and_stays(self):
         pin = (("CLAUDE_CODE_SUBAGENT_MODEL", "opus"), ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "1"))
         self.assertEqual(self.chain(Setup("sonnet", None, pin), *[(None, None)] * 4),
