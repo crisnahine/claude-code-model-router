@@ -267,7 +267,7 @@ class Workflows(unittest.TestCase):
     def test_pages_deploys_every_asset_the_site_check_accepts(self):
         # tools/docs_assets.py accepts any file in docs/assets that the page names, whatever its type.
         pages = (ROOT / ".github/workflows/pages.yml").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r"cp docs/assets/\S* site/assets/", pages), ["cp docs/assets/* site/assets/"])
+        self.assertEqual(re.findall(r"cp (?:-\w+ )*docs/assets/\S* site/assets/", pages), ["cp -R docs/assets/. site/assets/"])
 
     def test_the_version_job_runs_the_version_check(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
