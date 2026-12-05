@@ -2592,6 +2592,22 @@ class Limits(unittest.TestCase):
                                       "stderr": "Error: API Error: Repeated 529 Overloaded errors", "answer": ""}),
                          "limit")
 
+    def test_a_message_behind_claude_code_s_warning_mark_is_still_read(self):
+        # Claude Code 2.1.337 marks warnings and errors with U+2237 in its interface; the answer may carry it too.
+        errored = {"is_error": True, "exit_code": 1, "api_error_status": None, "stderr": "", "subtype": "success",
+                   "total_cost_usd": 0.41}
+        for reason, message in (("limit", "API Error: Repeated 529 Overloaded errors"),
+                                ("limit", "Request rejected (429)"),
+                                ("network", "API Error: Can't reach the API server (ENOTFOUND)"),
+                                ("network", "Connection lost"),
+                                ("api_error", "Invalid API key \u00b7 Please run /login"),
+                                ("api_error", "Credit balance is too low")):
+            for answer in (message, f"\u2237 {message}", f"\u2237{message}", f"  \u2237 {message}"):
+                self.assertEqual(run.refusal(dict(errored, answer=answer)), reason, answer)
+        for answer in ("\u2237 The fix is incomplete.", "\u2237 \u2237 Connection lost",
+                       "\u2237 Draft: Invalid API key handling returns 401."):
+            self.assertIsNone(run.refusal(dict(errored, answer=answer)), answer)
+
     def test_an_account_error_is_set_aside_not_retried(self):
         # What Claude Code 2.1.330 printed for an invalid API key: an error, nothing spent, no model usage.
         result = json.loads(API_ERROR.read_text(encoding="utf-8"))

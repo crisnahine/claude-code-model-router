@@ -335,7 +335,8 @@ def refusal(row: dict) -> str | None:
         return "api_error"
     answer, stderr = str(row.get("answer") or ""), str(row.get("stderr") or "")
     for reason, message in (("limit", _LIMIT_MESSAGE), ("network", _NETWORK_MESSAGE), ("api_error", _ACCOUNT_MESSAGE)):
-        if re.match(rf"\s*(?:{message})", answer) or re.search(message, stderr):
+        # Claude Code 2.1.337 may put its warning mark, U+2237, in front of the message.
+        if re.match(rf"\s*(?:\u2237\s*)?(?:{message})", answer) or re.search(message, stderr):
             return reason
     # Claude Code 2.1.332 reports a rejected 400 as subtype success, is_error, cost 0, 1 turn; a later turn is real work.
     if (row.get("total_cost_usd") == 0 and isinstance(status, int) and 400 <= status <= 499
