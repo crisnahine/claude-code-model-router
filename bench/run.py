@@ -794,20 +794,22 @@ def end_session(proc: subprocess.Popen) -> None:
         pass
 
 
-def run_claude(cmd: list[str], work: Path, env: dict, timeout: float) -> tuple[str, str, int]:
+def run_claude(cmd: list[str], work: Path, env: dict, timeout: float, timing: dict) -> tuple[str, str, int]:
     """claude's output and exit code, run in a process group of its own that is ended however the run ends; a timeout
-        raises with the output read by then."""
+        raises with the output read by then. timing["ended"] is when claude's wait ends, before its group is ended."""
     proc = subprocess.Popen(cmd, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                             start_new_session=True, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     try:
         out, err = proc.communicate(timeout=timeout)
     except BaseException as exc:
+        timing["ended"] = time.monotonic()
         end_session(proc)
         if os.name == "nt" and isinstance(exc, subprocess.TimeoutExpired):  # Windows keeps what it read from the timeout
             exc.stdout, exc.stderr = proc.communicate()
         else:
             proc.wait()  # the timeout already holds the output read so far
         raise
+    timing["ended"] = time.monotonic()
     end_session(proc)  # a background job the session started can outlive it
     return out, err, proc.returncode
 
@@ -825,7 +827,7 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
         shutil.rmtree(scratch, ignore_errors=True)
         raise
     started = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-    clock = time.monotonic()
+    clock, timing = time.monotonic(), {}
     stdout, stderr, code, wall_ms, result, init, started_agents, calls = "", "interrupted", None, None, {}, {}, {}, []
     workflows: list[dict] = []
     ledger, types, final, graded, kept, stopped, priced, transcripts = None, {}, None, None, None, None, None, None
@@ -834,11 +836,9 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
     # and the scratch removed; with no result it is priced from its transcripts, or charged the whole budget.
     try:
         try:
-            stdout, stderr, code = run_claude(cmd, work, env, options["timeout"])
+            stdout, stderr, code = run_claude(cmd, work, env, options["timeout"], timing)
         except subprocess.TimeoutExpired as exc:
             stdout, stderr, code, stopped_by = _text(exc.stdout), "timed out", None, "timeout"
-        # The run's wall time: Claude Code's own duration_ms can fall short of it.
-        wall_ms = round((time.monotonic() - clock) * 1000)
         init, result, started_agents, calls, workflows = read_stream(stdout)
         if result.get("subtype") == BUDGET_STOP:
             stopped_by = "budget"
@@ -868,8 +868,8 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
         stopped = exc
         if priced is None:
             priced = transcript_cost(session_dir(env))
-    if wall_ms is None:
-        wall_ms = round((time.monotonic() - clock) * 1000)
+    # The run's wall time: Claude Code's own duration_ms can fall short of it. Not counted: the group's teardown.
+    wall_ms = round((timing.get("ended", time.monotonic()) - clock) * 1000)
     shutil.rmtree(scratch, ignore_errors=True)
     if graded is None:
         graded = Grade("stopped", f"the bench stopped before the check finished: {stopped!r}",

@@ -1228,6 +1228,20 @@ class Runner(unittest.TestCase):
         self.assertEqual(proc.wait(timeout=10), -signal.SIGKILL)
         self.assertGreaterEqual(time.monotonic() - start, 0.5)
 
+    @unittest.skipIf(os.name == "nt", "taskkill ends the tree at once, with no grace")
+    def test_the_wall_time_stops_when_the_session_exits_not_when_its_job_is_killed(self):
+        task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
+        defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
+        with tempfile.TemporaryDirectory() as tmp:
+            child = Path(tmp) / "child.pid"
+            options = {"claude": stub(tmp, IGNORING_JOB_STUB), "model": "sonnet", "budget": 0.5, "timeout": 60 * SLOWDOWN,
+                       "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None}
+            with unittest.mock.patch.dict("os.environ", {"STUB_CHILD": str(child)}):
+                row = run.run_one(task, defaults, options)
+            self.assertTrue(ended(int(child.read_text()), 10 * SLOWDOWN))
+        # The job's SIGKILL comes GRACE seconds after the session exits, which the wall time must not count.
+        self.assertLess(row["wall_ms"], 2000 * SLOWDOWN)
+
 
     @unittest.skipIf(sys.platform == "win32", "needs a symlink and a shebang")
     def test_an_update_during_a_round_never_reaches_a_later_run(self):
@@ -1820,6 +1834,20 @@ capped = how == "cap"
 print(json.dumps({"type": "result", "subtype": "error_max_budget_usd" if capped else "success", "is_error": capped,
                   "result": "", "total_cost_usd": 0.5 if capped else 0.01, "modelUsage": {}}))
 sys.exit(1 if capped else 0)
+'''
+
+# Leaves a background job that ignores SIGTERM, then finishes at once once the job is ready.
+IGNORING_JOB_STUB = '''#!/usr/bin/env python3
+import json, os, subprocess, sys, time
+if "--version" in sys.argv:
+    print("9.9.9 (stub)"); sys.exit(0)
+job = ("import os, signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+       "open(os.environ['STUB_CHILD'], 'w').write(str(os.getpid())); time.sleep(60)")
+subprocess.Popen([sys.executable, "-c", job], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+while not (os.path.exists(os.environ["STUB_CHILD"]) and open(os.environ["STUB_CHILD"]).read()):
+    time.sleep(0.02)
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "", "total_cost_usd": 0.01,
+                  "modelUsage": {}}))
 '''
 
 
@@ -2492,7 +2520,7 @@ class Stopped(unittest.TestCase):
             return rows, list(scratch.iterdir()) + list(runs.iterdir()), sessions
 
     def test_an_interrupt_during_the_claude_call_writes_a_stopped_row_priced_from_its_transcripts_and_cleans_up(self):
-        def interrupted(cmd, work, env, timeout):
+        def interrupted(cmd, work, env, timeout, timing):
             """Ctrl-C mid-call, once the session has started, raised here since a real SIGINT that lands inside a
                 finalizer of this long-lived process is ignored."""
             folder = Path(env["CLAUDE_CONFIG_DIR"]) / "projects" / env["CLAUDE_CODE_PROJECT_DIR_NAME"]
