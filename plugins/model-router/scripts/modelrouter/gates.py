@@ -218,7 +218,7 @@ def _in_project(hook_input: dict, path: str) -> bool:
         return True
 
 
-def _unscanned(hook_input: dict, *_) -> None:
+def _unscanned(hook_input: dict, *_, **__) -> None:
     """What a failed look at an agent's shell work answers: it wrote a project file just now, so the Stop check asks."""
     edit_record.note_shell_edit(hook_input.get("session_id"), store.now())
 

@@ -209,6 +209,14 @@ class CheckReading(Sandbox):
                     contextlib.redirect_stderr(stderr):
                 self.assertFalse(gates._one_run(lambda: gates.is_check("pytest"))())
 
+    def test_a_failed_scan_fallback_takes_a_keyword_argument(self):
+        def failing(hook_input, tail=None):
+            raise RecursionError
+        safe = gates._or_else(gates._unscanned)(failing)
+        with mock.patch.object(gates.edit_record, "note_shell_edit") as note, contextlib.redirect_stderr(io.StringIO()):
+            self.assertIsNone(safe({"session_id": "s1"}, tail="x"))
+        note.assert_called_once()
+
 
 class HookRunBudget(Sandbox):
     def setUp(self):
