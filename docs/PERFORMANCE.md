@@ -53,7 +53,7 @@ The script also lowers the caps and runs past them twice. Every file stayed boun
 
 ## Context
 
-Characters of plugin text Claude gets. A session starts with none from Model Router and no tool's description carries any, so what every session's first request holds is the descriptions of the five agents and the `route` skill. Every `delegation` setting shares that prompt prefix.
+Characters of plugin text Claude gets. A session starts with none from Model Router and no tool's description carries any, so what every session's first request holds is the descriptions of the five agents. Every `delegation` setting shares that prompt prefix.
 
 | Text | When | Characters | Test budget |
 | :- | :- | -: | -: |
@@ -62,12 +62,11 @@ Characters of plugin text Claude gets. A session starts with none from Model Rou
 | The sentence that an agent starts from its brief alone (`hooks._TOLD`) | once to a delegating session, after an Agent call's result that is not a fork or a `web-fetch` and carries no other note | 133 | none |
 | The fallback's note on a call it rewrites (`fallback._note`) | with that call's result, no mod | 84 to 181 | none |
 | A redo with no step left (`spawn.redo_note`) | after that call's result | 106 to 118 | none |
-| The five agents' descriptions | all session | 871 | 930 |
-| The `route` skill's description | all session | 199 | 200 |
+| The five agents' descriptions | all session | 623 | 650 |
 | A note that the prompt names a model (`hooks.user_prompt`) | on such a prompt | 135 to 139 | none |
 | The Stop ask (`gates.unverified_edit`) | once per batch of unchecked edits | 862 for an agent's edits, 516 otherwise | none |
 | The line about what an agent's shell changed (`gates._unnamed`) | once, to the main conversation, beside the report of an agent whose shell changed a project file | 281, and the agent's ID and each file's name twice with the number of its command, 8 files at most, 3,101 at the longest | none |
 | The line that no check has run on an agent's work (`gates.unchecked_at_return`) | once per batch of an agent's unchecked edits, beside its result | 273 | none |
 | The `route` skill's text and its policy output | when it runs | about 5,900 and 1,562 | none |
 
-The model table is in the delegation note only, and a session that never reaches the line carries none of it. `Notes.test_every_note_is_the_moved_line_the_paragraph_the_table_and_the_brief_sentence` walks mixes of `CLAUDE_CODE_SUBAGENT_MODEL`, the cap and the two effort variables. `MinTier.test_every_note_with_a_floor_stays_within_the_budget` holds the note under a floor. `Hooks.test_the_text_in_context_every_session_stays_within_budget` holds the descriptions. `models` and `usage` set `disable-model-invocation`, so their descriptions stay out ([skills](https://code.claude.com/docs/en/skills.md#control-who-invokes-a-skill)). With `routing_mode` off there is no note and no Stop ask.
+The model table is in the delegation note only, and a session that never reaches the line carries none of it. `Notes.test_every_note_is_the_moved_line_the_paragraph_the_table_and_the_brief_sentence` walks mixes of `CLAUDE_CODE_SUBAGENT_MODEL`, the cap and the two effort variables. `MinTier.test_every_note_with_a_floor_stays_within_the_budget` holds the note under a floor. `Hooks.test_the_text_in_context_every_session_stays_within_budget` holds the descriptions. `route`, `models` and `usage` set `disable-model-invocation`, so their descriptions stay out and Claude runs none of them on its own ([skills](https://code.claude.com/docs/en/skills.md#control-who-invokes-a-skill)). With `routing_mode` off there is no note and no Stop ask.

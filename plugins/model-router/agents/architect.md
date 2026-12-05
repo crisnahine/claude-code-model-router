@@ -1,6 +1,6 @@
 ---
 name: architect
-description: "Plans cross-module or system design, an unclear root cause, a security, data or performance choice. Writes nothing, so not for a task that must make a file, or a clear change."
+description: "Plans a cross-module design or finds an unclear root cause. Writes nothing, so not for a task that must make a file."
 model: opus
 effort: high
 tools: Read, Grep, Glob, WebFetch

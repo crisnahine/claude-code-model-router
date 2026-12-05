@@ -1,6 +1,6 @@
 ---
 name: verifier
-description: Runs the project's tests, type checks, linters and builds after an unchecked change and reports what passed and failed. Doesn't fix code.
+description: Runs the tests, type checks, linters and builds after an unchecked change and reports what failed. Doesn't fix code.
 model: haiku
 effort: medium
 tools: Read, Grep, Glob, Bash

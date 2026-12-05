@@ -88,7 +88,7 @@ class Shipped(unittest.TestCase):
     def test_the_costly_role_agents_say_when_not_to_use_them(self):
         # Claude delegates from descriptions, so these limits keep the costliest agents for the work they're for.
         # With no note on the request, this is all Claude reads before handing it a task that writes a file.
-        for name, limit in (("architect", "Writes nothing, so not for a task that must make a file, or a clear change."),
+        for name, limit in (("architect", "Writes nothing, so not for a task that must make a file."),
                             ("reviewer", "A small, tested change doesn't need one.")):
             self.assertIn(limit, frontmatter(PLUGIN / "agents" / f"{name}.md")["description"], name)
 
@@ -97,8 +97,9 @@ class Shipped(unittest.TestCase):
         reviewer = PLUGIN / "agents" / "reviewer.md"
         self.assertIn("diff file named in your brief", reviewer.read_text(encoding="utf-8"))
         self.assertNotIn("Bash", frontmatter(reviewer)["tools"])
-        for text in (frontmatter(reviewer)["description"], (PLUGIN / "skills" / "route" / "SKILL.md").read_text(encoding="utf-8")):
-            self.assertIn("a diff file the brief names, such as one `git diff > review.diff` wrote", text)
+        self.assertIn("a diff file in the project that the brief names", frontmatter(reviewer)["description"])
+        self.assertIn("a diff file the brief names, such as one `git diff > review.diff` wrote",
+                      (PLUGIN / "skills" / "route" / "SKILL.md").read_text(encoding="utf-8"))
 
     # Each role agent carries its level in its definition, which holds with the router off; the implementer names
     # none, so the caller names one per step.
@@ -4516,8 +4517,8 @@ class Hooks(Sandbox):
         listed = [frontmatter(p) for p in (PLUGIN / "skills").glob("*/SKILL.md")]
         skills = [f.get("description", "") + f.get("when_to_use", "") for f in listed
                   if f.get("disable-model-invocation") != "true"]
-        self.assertLessEqual(sum(map(len, agents)), 930)
-        self.assertLessEqual(sum(map(len, skills)), 200)
+        self.assertLessEqual(sum(map(len, agents)), 650)
+        self.assertEqual(skills, [])  # every skill runs only when the user types it
 
     def test_session_start_is_silent_when_off(self):
         self.options(routing_mode="off")
