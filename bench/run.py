@@ -1146,6 +1146,7 @@ def main(argv: list[str] | None = None) -> int:
         counted = [r for r in before if (r.get("grade") or {}).get("verdict") != "stopped"
                    and r.get("task_revision") == revision.get(r.get("task"))]
         done = {(r.get("run"), r.get("task"), r.get("config")) for r in counted}
+        paid = set(rowfile.credentials(before))  # the credentials on record; a run's `auth` is known only after it runs
         spent, errors, streaks = sum(r.get("total_cost_usd") or 0 for r in before + aside), 0, {}
         todo = [(n, task, config) for n, task, config in schedule(tasks, configs, args.runs, args.first_run, seed)
                 if (n, task["id"], config["id"]) not in done]
@@ -1220,7 +1221,14 @@ def main(argv: list[str] | None = None) -> int:
                     return 2
                 continue
             errors = streaks[config["id"]] = 0
+            if row["auth"] is not None and paid - {row["auth"]}:
+                names = ", ".join(f"`{name}`" for name in sorted(paid))
+                print(f"stopped: this run paid with `{row['auth']}`, but {args.out} holds runs paid with {names} (`auth`), "
+                      "and their costs don't compare. The run is paid for but not written: pick a new --out", file=sys.stderr)
+                return 2
             rowfile.append(args.out, row)
+            if row["auth"] is not None:
+                paid.add(row["auth"])
             print(f"{task['id']} {config['id']} run {run_index}: passed={row['passed']} "
                   f"${row['total_cost_usd']:.4f} {time.time() - begin:.0f}s, total ${spent:.4f}")
             if row["grade"]["verdict"] == "broken":

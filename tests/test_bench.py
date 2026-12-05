@@ -1168,6 +1168,28 @@ class Runner(unittest.TestCase):
                 self.assertIn(f"argument {flag}: must be a finite number above zero, not {value!r}", err.getvalue())
                 self.assertFalse(out.exists())
 
+    def test_a_resumed_run_paid_with_another_credential_is_refused_and_not_written(self):
+        defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
+        # The settings a run of this arm gets with the defaults --model, --timeout and --budget, so the file matches.
+        base = {"schema": run.ROW_SCHEMA, "task": "lookup-retry-limit", "task_revision": 1, "config": "defaults", "run": 0,
+                "claude_version": "9.9.9 (stub)", "grade": {"verdict": "pass"}, "total_cost_usd": 0.01,
+                **run.arm_settings(defaults, "sonnet", 900, 0.5)}
+        for name, paid, code in (("another credential", {"auth": "ANTHROPIC_API_KEY"}, 2), ("no auth recorded", {}, 0)):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "out.jsonl"
+                out.write_text(json.dumps({**base, **paid}) + "\n", encoding="utf-8")
+                with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()), \
+                        unittest.mock.patch.dict("os.environ", AUTH):
+                    got = run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults", "--first-run", "1",
+                                    "--max-total", "3", "--claude", *stub(tmp, LOGIN_STUB), "--out", str(out)])
+                rows = [json.loads(line) for line in out.read_text().splitlines()]
+                self.assertEqual(got, code)
+                self.assertEqual(len(rows), 2 - bool(code))
+                if code:
+                    self.assertIn("`ANTHROPIC_API_KEY`", err.getvalue())
+                    self.assertIn("`none`", err.getvalue())
+                    self.assertIn("pick a new --out", err.getvalue())
+
     def test_a_run_that_times_out_is_a_failed_row_charged_the_whole_budget(self):
         with tempfile.TemporaryDirectory() as tmp:
             claude = stub(tmp, HANGING_STUB)
@@ -1914,6 +1936,17 @@ while not (os.path.exists(os.environ["STUB_CHILD"]) and open(os.environ["STUB_CH
     time.sleep(0.02)
 print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "", "total_cost_usd": 0.01,
                   "modelUsage": {}}))
+'''
+
+
+# A session that logs in with a login token (apiKeySource `none`), then answers.
+LOGIN_STUB = '''#!/usr/bin/env python3
+import json, sys
+if "--version" in sys.argv:
+    print("9.9.9 (stub)"); sys.exit(0)
+print(json.dumps({"type": "system", "subtype": "init", "apiKeySource": "none", "plugins": []}))
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "api_error_status": None, "total_cost_usd": 0.01,
+                  "result": "read_retry_limit in app/settings.py", "modelUsage": {}}))
 '''
 
 
