@@ -528,6 +528,16 @@ def site_asset_problems(page: str) -> list:
             if not (ROOT / "docs" / "assets" / name).exists()]
 
 
+def diagram_alts(page: str, diagrams: dict) -> str:
+    """Each diagram's alt text on the site is its SVG's aria-label."""
+    for name, body in diagrams.items():
+        alt = esc(html.unescape(re.search(r'aria-label="([^"]*)"', body).group(1))).replace('"', "&quot;")
+        page, found = re.subn(rf'(<img src="assets/{re.escape(name)}"[^>]*? alt=")[^"]*"', lambda m: m.group(1) + alt + '"', page)
+        if found != 1:
+            raise SystemExit(f"site/index.html: expected one image of assets/{name}, found {found}")
+    return page
+
+
 def badge_alt(page: str, v: str) -> str:
     return re.sub(r'(badge-version\.svg"[^>]*? alt=")version [^"]*"', rf'\g<1>version {v}"', page)
 
@@ -577,11 +587,9 @@ def build(snap: Snapshot) -> dict:
     v = snap.version
     files = {}
     assets = badge_assets(v, snap.claude_code)
-    assets["ladder.svg"] = diagram_ladder()
-    assets["redo-escalation.svg"] = diagram_redo()
-    assets["two-paths.svg"] = diagram_two_paths()
-    assets["precedence.svg"] = diagram_precedence()
-    assets["stop-checks.svg"] = diagram_stop_checks()
+    diagrams = {"ladder.svg": diagram_ladder(), "redo-escalation.svg": diagram_redo(), "two-paths.svg": diagram_two_paths(),
+                "precedence.svg": diagram_precedence(), "stop-checks.svg": diagram_stop_checks()}
+    assets.update(diagrams)
     for name, body in assets.items():
         files[f"docs/assets/{name}"] = body
     for path, *_ in snap.pages:
@@ -594,6 +602,8 @@ def build(snap: Snapshot) -> dict:
         if path in files or path in snap.texts:
             files[path] = with_floor(files.get(path, snap.texts[path]), snap.claude_code)
     files.update(site_files(files.get("docs/FAQ.md", ""), snap.texts, v, snap.released, snap.claude_code))
+    if "site/index.html" in files:
+        files["site/index.html"] = diagram_alts(files["site/index.html"], diagrams)
     return files
 
 
