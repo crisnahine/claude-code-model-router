@@ -3256,9 +3256,9 @@ class Pilot(unittest.TestCase):
         self.assertIn("the account's prompt cache is warm across runs", page)
         self.assertIn("by batch: judged-fable (13), judged-opus (6)", page)
         self.assertIn("4 run(s) ($2.63) have no result and are priced from their saved transcripts", page)
-        self.assertIn("13% of that configuration's cost ran on `claude-opus-5-5` (`Explore`)", page)
+        self.assertIn("22% of that configuration's cost ran on `claude-opus-5-5` (`Explore`)", page)
         self.assertIn("- Prompt, by configuration, as each run's `prompt` records it", page)
-        self.assertIn("`defaults` told to delegate (`delegate`) in 100 runs;", page)
+        self.assertIn("`defaults` told to delegate (`delegate`) in 85 runs;", page)
         for gone in ("starts cold", "Router spend by agent type", "today's defaults"):
             self.assertNotIn(gone, page)
         with tempfile.TemporaryDirectory() as tmp:
