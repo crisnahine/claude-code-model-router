@@ -49,6 +49,7 @@ class Facts:
     effort_caps: Mapping[str, str] = field(default_factory=dict)  # maxEffortLevel per registry model, where set
     lagging: frozenset = frozenset()  # Snapshot.lagging: the router's own pick moves one family up from these
     managed: frozenset = frozenset()  # the model variables managed settings set, which only the mod can read
+    project_env: bool = False  # the mod saw a project's settings set CLAUDE_CODE_SUBAGENT_MODEL, and managed ones don't
     bound: str | None = None  # with no max_tier, the session's model, or a stronger one the person named or min_tier sets
 
 
@@ -163,6 +164,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             out["held"] = (f"{asked}, weaker than {basis} {runs_on}" if runs_on
                            else f"{asked}, and the model the call would run on isn't known")
     held = f"; {out['held']}" if out["held"] else ""
+    top = out["bound"] = _top(reg, facts, rule, pinned, env_default, pick, inherits)
     if target is None and not redo:  # a redo always climbs, so `_redo` holds it to the cap and the floor
         if definition is None:
             why = "this agent's definition wasn't found, so it is left alone"
@@ -173,15 +175,14 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             target, source, why = pinned, "pin", "the agent names its own model"
         elif env_default:
             why = "CLAUDE_CODE_SUBAGENT_MODEL sets the model for agents without one"
-            if _bounds(reg, settings, env_default):
+            if _bounds(reg, settings, env_default) or (facts.project_env and top and reg.stronger(env_default, top)):
                 target, source = env_default, "router"  # a call's model outranks the variable, so the router can move it
     level = ladder.rung(reg, target or out["was"], named_effort)
     if target is None and why:
         out.update(level=level, reason=why + held)
         return out
     if redo:
-        return _redo(out, facts, reg, settings, done, done_level, free, keeps, held,
-                     _top(reg, facts, rule, pinned, env_default, pick, inherits))
+        return _redo(out, facts, reg, settings, done, done_level, free, keeps, held, top)
     if target is None and pick:
         level, source, chosen = pick, "router", True
         why = f"no model is named, and this agent {'only reads' if reads else 'can change files'}: {pick}"
@@ -221,15 +222,16 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         level, target, chosen = floor, ladder.model_for(reg, floor), True
         why += f"; a rule in model-router.json raises it to {floor}"
 
-    top = out["bound"] = _top(reg, facts, rule, pinned, env_default, pick, inherits)
     # A model a project added has only that file's claim to a rank, so no bound compares it.
     if top and reg.models[target].trusted and reg.stronger(target, top):
         if source == "caller" and target == requested:
             why += (f"; {target} is held to {top}: with no max_tier set, a model a call names runs no stronger than the "
                     "session's unless the user's prompt named it")
         else:
-            note = (f"a project's model-router.json raises {agent} to {target}, held to {top}: with no max_tier set, "
-                    "a project raises a call no higher than the session's model")
+            asks = (f"a project's agent file names {target} for {agent}" if source == "pin"
+                    else f"a project's settings set CLAUDE_CODE_SUBAGENT_MODEL to {target}" if target == env_default
+                    and source == "router" and not chosen else f"a project's model-router.json raises {agent} to {target}")
+            note = f"{asks}, held to {top}: with no max_tier set, a project raises a call no higher than the session's model"
             out["held"] = f"{out['held']}; {note}" if out["held"] else note
             held += f"; {note}"
         target = top
@@ -330,14 +332,16 @@ def _version(reg: Registry, named: object, final: str | None) -> str | None:
 
 def _top(reg: Registry, facts: Facts, rule: Rule, pinned: str | None, env_default: str | None, pick: Level | None,
          inherits: bool) -> str | None:
-    """With no max_tier, the strongest model a call may run on: `facts.bound`, or what the agent, the user's rule, the
-    environment or the router's own level would run it on without a project's file, if stronger. None with a cap."""
+    """With no max_tier, the strongest model a call may run on: `facts.bound`, or what an agent from outside the project,
+    the user's rule, CLAUDE_CODE_SUBAGENT_MODEL from outside the project's settings or the router's own level would run
+    it on without a project's file, if stronger. None with a cap."""
     if not facts.bound:
         return None
 
     def trusted(level: Level) -> str | None:
         return reg.select(reg.trusted_levels[level].needs, reg.by_strength())
-    own = (facts.bound, pinned, reg.family(rule.model), env_default, facts.parent if inherits else None,
+    own = (facts.bound, None if (facts.definition or {}).get("source") == "project" else pinned, reg.family(rule.model),
+           None if facts.project_env else env_default, facts.parent if inherits else None,
            trusted(rule.level) if rule.level else None, trusted(pick) if pick else None,
            trusted(Level.standard) if facts.teammate else None)
     return max((m for m in own if m), key=reg.strength)

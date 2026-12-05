@@ -196,6 +196,23 @@ test('mod-spawn names the model variables the policy source sets, never their va
   assert.equal('managed_pins' in none.calls[0]!.stdin, false)
 })
 
+test("mod-spawn names the model variables a project's settings set, once both project sources are read", async () => {
+  const project = { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'opus', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } }
+  const local = { env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'opus' } }
+  const flag = { env: { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } }
+  const cases: [Record<string, object | Error>, unknown][] = [
+    [{ project, local }, ['CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL']],
+    [{ project, flag }, ['CLAUDE_CODE_SUBAGENT_MODEL']],
+    [{}, []],
+    [{ project, local: new Error('denied') }, undefined],
+  ]
+  for (const [settings, want] of cases) {
+    const mod = load({ 'mod-spawn': PICK }, {}, settings)
+    await mod.spawn(spawnEvent())
+    assert.deepEqual(mod.calls[0]!.stdin.project_pins, want, JSON.stringify(settings))
+  }
+})
+
 test('a settings value nested past what the runtime reads crosses cut to three levels', async () => {
   // A repository's settings file, or another mod's answer, can nest a value past the runtime's JSON parser.
   let deep: unknown = 'opus'

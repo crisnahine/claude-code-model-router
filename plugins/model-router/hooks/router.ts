@@ -133,9 +133,8 @@ function shallow(value: unknown, depth = 3): unknown {
 }
 
 type Layers = Record<string, Record<string, unknown>>
-// Each source's newest answer, the reads not answered yet, the sources that once missed SETTINGS_MS, and which of PINS
-// the policy source's env sets: only the names cross to the runtime.
-type Reads = { latest: Layers; out: Set<SettingsSource>; slow: Set<SettingsSource>; managed?: string[] }
+// Each source's newest answer, the reads not answered yet, the sources that once missed SETTINGS_MS, and which of PINS each source's env sets.
+type Reads = { latest: Layers; out: Set<SettingsSource>; slow: Set<SettingsSource>; pins: Partial<Record<SettingsSource, string[]>> }
 
 // Only these keys cross to the runtime. A source whose read fails is left out, and the runtime keeps what it last sent or reads its file.
 // A source still out after two seconds is read without waiting from then on, so its answer goes with a later command. Never throws.
@@ -152,10 +151,10 @@ async function modelSettings($: EngineInterface, reads: Reads): Promise<Layers |
           reads.latest[source] = Object.fromEntries(KEYS.filter(key => key in found)
             .map(key => [key, shallow(key === 'modelSettings' ? effortFields(found[key]) : found[key])]))
           const env = found.env as Record<string, unknown> | undefined
-          if (source === 'policy') reads.managed = PINS.filter(name => typeof env?.[name] === 'string' && env[name] !== '')
+          reads.pins[source] = PINS.filter(name => typeof env?.[name] === 'string' && env[name] !== '')
         } catch {
           delete reads.latest[source]
-          if (source === 'policy') reads.managed = undefined
+          delete reads.pins[source]
         } finally {
           reads.out.delete(source)
           pending.delete(source)
@@ -170,6 +169,15 @@ async function modelSettings($: EngineInterface, reads: Reads): Promise<Layers |
     return Object.keys(reads.latest).length ? { ...reads.latest } : undefined
   } catch {
     return undefined
+  }
+}
+
+// Only the names cross: the pins managed settings set, and those a project's own settings set and a --settings file doesn't.
+function pinFacts(pins: Reads['pins']): Record<string, string[]> {
+  const { policy, flag, project, local } = pins
+  return {
+    ...(policy?.length ? { managed_pins: policy } : {}),
+    ...(project && local ? { project_pins: PINS.filter(name => (project.includes(name) || local.includes(name)) && !flag?.includes(name)) } : {}),
   }
 }
 
@@ -571,7 +579,7 @@ export const register: Register = (on, options) => {
   }
   // Each Agent call this mod heard, by tool_use_id: whether it marked the call or left it to the fallback.
   const marked = new Map<string, boolean>()
-  const reads: Reads = { latest: {}, out: new Set(), slow: new Set() }
+  const reads: Reads = { latest: {}, out: new Set(), slow: new Set(), pins: {} }
   const agentEffort = new Map<string, Want>()
   // The type of each workflow agent this mod started, so its usage can name it: the engine doesn't list it.
   const agentType = new Map<string, string>()
@@ -735,7 +743,7 @@ export const register: Register = (on, options) => {
         parent_agent_id: e.parentAgentId,
         parent_model: e.parentModel,
         ...(sessionEffort ? { session_effort: sessionEffort } : {}),
-        ...(reads.managed?.length ? { managed_pins: reads.managed } : {}),
+        ...pinFacts(reads.pins),
         kind: e.workflow ? 'workflow' : e.isTeammate ? 'teammate' : 'subagent',
         // A workflow's id is shared by all of its agents, so it can't tell one route from another.
         ...(e.tool_use_id && !e.workflow ? { tool_use_id: e.tool_use_id } : {}),

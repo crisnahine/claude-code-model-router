@@ -19,6 +19,7 @@
     "tool_use_id": "tu1",
     "parent_agent_id": "a0",
     "parent_model": "claude-opus-5-5",
+    "project_pins": [],
     "kind": "subagent",
     "tool_input": {
       "subagent_type": "general-purpose",

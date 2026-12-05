@@ -122,8 +122,8 @@ A decision is `keep`, `rewrite` or `deny` (the guard's), with a model, effort, l
 | 3 | The call's `model` | Keeps it. With no `max_tier`, one stronger than `Facts.bound` runs on that bound at its own level (`router._top`) |
 | 4 | The user's rule `model` | Applies it |
 | 5 | A project's rule `model` | Applies it only when not weaker than what the call runs on without it, and not a model the project added; else `held` says why. With no `max_tier`, any raise a project's file causes stops at `Facts.bound` or at what the call runs on without the file, if stronger, and `held` says so (`router._top`) |
-| 6 | The agent's own `model` | Keeps it; for `inherit`, the parent's model, which outranks row 7. With no definition found, or a `model` outside the registry, leaves the call alone, unless it is a redo |
-| 7 | `CLAUDE_CODE_SUBAGENT_MODEL` | Leaves the call alone inside `max_tier` and `min_tier`, and outside them moves it in as the call's own model. Unforced, it doesn't move the built-in Explore and Plan, which go to row 8 |
+| 6 | The agent's own `model` | Keeps it, but with no `max_tier` holds a project agent file's to the session bound; for `inherit`, the parent's model, which outranks row 7. With no definition found, or a `model` outside the registry, leaves the call alone, unless it is a redo |
+| 7 | `CLAUDE_CODE_SUBAGENT_MODEL` | Leaves the call alone inside `max_tier` and `min_tier`, and outside them moves it in as the call's own model. With no `max_tier`, holds one the mod saw a project's settings set (`Facts.project_env`) to the session bound. Unforced, it doesn't move the built-in Explore and Plan, which go to row 8 |
 | 8 | Nothing | The level the agent's tools put it at: `lookup` when its `tools` hold none of Edit, Write, NotebookEdit, Bash, PowerShell and Monitor, or its `disallowedTools` remove them all, as for the built-in Explore and Plan; `standard` otherwise. A list `agents._list` can't read with confidence counts as every tool, or as removing none |
 
 Then, for rows 3 to 6 and 8 (steps 4 to 6 on rows 1 and 2 too):

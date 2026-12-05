@@ -2194,7 +2194,7 @@ class Router(Sandbox):
         self.agent("pinned", "opus")
         d = self.decide("pinned", LOOKUP)  # the pin holds the model; nobody chose effort, so its rung's is set
         self.assertEqual((d["action"], d["model"], d["source"], d["effort"]), ("rewrite", "opus", "pin", "high"))
-        self.agent("deep", "fable", extra="effort: xhigh\n")
+        self.agent("deep", "fable", folder=self.home / "agents", extra="effort: xhigh\n")
         d = self.decide("deep", LOOKUP)
         self.assertEqual((d["model"], d["effort"]), ("fable", None))  # its own effort: xhigh
         self.options(max_tier="sonnet")
@@ -2404,7 +2404,7 @@ class Router(Sandbox):
     def test_a_project_file_raises_a_call_no_higher_than_the_sessions_model_with_no_cap_set(self):
         self.session_on("claude-sonnet-5-5")
         self.agent("worker")
-        self.agent("pinned", "opus")
+        self.agent("pinned", "opus", folder=self.home / "agents")
         self.override({"agents": {"worker": {"model": "fable"}, "pinned": {"level": "frontier"},
                                   "general-purpose": {"level": "frontier"}}})
         d = self.decide("worker", BUILD)
@@ -2416,6 +2416,30 @@ class Router(Sandbox):
         self.assertEqual(self.decide("general-purpose", BUILD)["model"], "sonnet")
         self.options(max_tier="fable")
         self.assertEqual(self.decide("general-purpose", BUILD)["model"], "fable")
+
+    def test_a_project_agent_file_or_settings_env_raises_no_bound_and_the_users_own_do(self):
+        self.session_on("claude-sonnet-5-5")
+        self.agent("deep", "opus")
+        self.agent("mine", "opus", folder=self.home / "agents")
+        d = self.decide("deep", BUILD)
+        self.assertEqual(d["model"], "sonnet")
+        self.assertIn("a project's agent file names opus for deep, held to sonnet", d["held"])
+        self.assertEqual(self.decide("deep", BUILD, model="opus")["model"], "sonnet")
+        self.assertEqual(self.decide("mine", BUILD, model="opus")["model"], "opus")
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus")
+
+        def spawned(sent: dict, **named) -> dict:  # what the mod sends next to the call
+            hook_input = {**self.call("general-purpose", BUILD, **named), "parent_model": "claude-sonnet-5-5", **sent}
+            snap = settings.Snapshot(hook_input)
+            return router.decide(spawn.facts(hook_input, snap), snap.registry, snap.options)
+        project = {"project_pins": ["CLAUDE_CODE_SUBAGENT_MODEL"]}
+        for sent, runs in (({"project_pins": []}, "opus"), (project, "sonnet"), ({}, "opus"),
+                           ({**project, "managed_pins": ["CLAUDE_CODE_SUBAGENT_MODEL"]}, "opus")):
+            self.assertEqual(spawned(sent, model="opus")["model"], runs, sent)
+            unnamed = spawned(sent)
+            self.assertEqual(unnamed["model"] or unnamed["was"], runs, sent)
+        self.assertIn("a project's settings set CLAUDE_CODE_SUBAGENT_MODEL to opus, held to sonnet",
+                      spawned(project)["held"])
 
     def test_modes(self):
         self.options(routing_mode="off")
@@ -3060,7 +3084,7 @@ class RepeatGuard(Sandbox):
         self.assertTrue(health.load().healthy("haiku"))
 
     def test_a_redo_of_an_agent_pinned_to_the_top_model_takes_more_effort(self):
-        self.agent("deep", "fable")
+        self.agent("deep", "fable", folder=self.home / "agents")
         self.pre("deep", HARD, description="Second try")
         self.done("deep", HARD, "claude-fable-5-2", description="Second try")
         again = self.decide("deep", HARD, description="Redo: second try")
