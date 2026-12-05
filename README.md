@@ -56,7 +56,7 @@ In `/config`:
 - `routing_mode`: `auto` (default), or `off` to leave every call as it is, with no session note, no check before a turn ends and no session check.
 - `max_tier`: `none` (default), `haiku`, `sonnet`, `opus` or `fable`, the strongest model a subagent may run on.
 - `min_tier`: `none` (default), `sonnet`, `opus` or `fable`, the weakest model a subagent may run on. A weaker one is raised to it, at the same level and effort. A `max_tier` weaker than `min_tier` wins.
-- `verify_gate`: `true` (default) or `false`, the check before a turn ends and the start note on real checks for `general-purpose` agents.
+- `verify_gate`: `true` (default) or `false`, the check before a turn ends, the lines about unchecked work and files an agent's shell changed, and the start note on real checks for `general-purpose` agents.
 - `session_check`: `ask` (default) or `off`, the question at session start.
 - `delegation`: `strict` (default), `on` or `off`, how hard the plugin pushes the main session to hand work to agents ([delegation](docs/GUIDE.md#delegation)).
 
