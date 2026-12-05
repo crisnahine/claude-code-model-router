@@ -2889,6 +2889,7 @@ class TaskIdentity(unittest.TestCase):
         self.assertEqual(tasks["design-cache-invalidation"]["revision"], 3)
         self.assertEqual(tasks["perf-nlogn-rewrite"]["revision"], 3)
         self.assertEqual(tasks["impl-merge-customers"]["revision"], 3)
+        self.assertEqual(tasks["lookup-effective-timeout"]["revision"], 3)
 
     def test_rows_on_an_earlier_task_revision_are_left_out_of_the_tables(self):
         old = full_row(task_revision=1, **{"class": "design"})
