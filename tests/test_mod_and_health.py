@@ -240,6 +240,7 @@ class RedoWithNothingHigher(Sandbox):
                                "This redo ran on haiku, the strongest model and the most effort usable here, the same as the run it redoes."})
 
     def test_a_copy_the_repeat_guard_passes_through_says_nothing(self):
+        self.session_on("claude-fable-5-2")  # Fable is inside the session bound
         self.run_once("Draft it", ran_as="claude-fable-5-5", model="fable", effort="max")
         self.assertIn("the strongest model and the most effort usable here", self.pre("general-purpose", LOOKUP, description="Redo: draft it",
                                                    model="fable", effort="max")["additionalContext"])

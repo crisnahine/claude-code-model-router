@@ -29,6 +29,7 @@ class Decision(TypedDict):
     version: Optional[str]  # an exact model ID the caller or the agent named, not just a family
     held: Optional[str]  # what a project's rule asked for that this call didn't take, and why
     no_step: bool  # a redo with nothing stronger usable and no effort to gain: it runs as the run it redoes did
+    bound: Optional[str]  # with no max_tier, the strongest model this call may run on, as `_top` and `_redo` held it
 
 
 @dataclass(frozen=True)
@@ -55,7 +56,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     tool_input, agent, definition, usable = facts.tool_input, facts.agent, facts.definition, facts.usable
     out: Decision = {"agent": agent, "action": "keep", "model": None, "effort": None, "level": None,
                      "source": None, "was": None, "reason": "", "repeat_of": None, "escalated_from": facts.redoes,
-                     "version": None, "held": None, "no_step": False}
+                     "version": None, "held": None, "no_step": False, "bound": None}
     if agent == "fork":
         out["reason"] = "a fork runs on its conversation's model"
         return out
@@ -220,7 +221,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         level, target, chosen = floor, ladder.model_for(reg, floor), True
         why += f"; a rule in model-router.json raises it to {floor}"
 
-    top = _top(reg, facts, rule, pinned, env_default, pick, inherits)
+    top = out["bound"] = _top(reg, facts, rule, pinned, env_default, pick, inherits)
     # A model a project added has only that file's claim to a rank, so no bound compares it.
     if top and reg.models[target].trusted and reg.stronger(target, top):
         if source == "caller" and target == requested:
@@ -263,7 +264,7 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
     gains = free and not done.get("no_effort") and above(capped(up, facts.effort_caps.get(ran))[0], before)
     usable, bounded = facts.usable, ""
     if bound:
-        top = ran if reg.stronger(ran, bound) else bound
+        top = out["bound"] = ran if reg.stronger(ran, bound) else bound
         usable = [n for n in usable if not reg.stronger(n, top)] or usable
         if any(reg.models[n].trusted and reg.stronger(n, top) for n in facts.usable):
             bounded = f"; with no max_tier set, a redo climbs no higher than {top}"

@@ -3007,6 +3007,17 @@ class RepeatGuard(Sandbox):
         self.assertIn('model: "sonnet"', again["permissionDecisionReason"])
         self.assertIsNone(self.pre("general-purpose", LOOKUP, model="sonnet"))
 
+    def test_the_sessions_model_holds_with_no_cap_even_when_a_lowering_rewrite_did_not_take(self):
+        self.session_on("claude-sonnet-5-5")
+        self.assertEqual(self.pre("general-purpose", HARD, model="opus")["updatedInput"]["model"], "sonnet")
+        self.next_message()
+        again = self.pre("general-purpose", HARD, model="opus")
+        self.assertEqual(again["permissionDecision"], "deny")
+        self.assertIn('model: "sonnet"', again["permissionDecisionReason"])
+        hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "use opus for the review"})
+        self.next_message()
+        self.assertIsNone(self.pre("general-purpose", HARD, model="opus"))  # the person named it, so it runs as named
+
     def test_a_call_naming_no_model_is_held_to_the_cap_too(self):
         # The session runs on opus, and an agent that inherits would run on it untouched.
         self.agent("heir", "inherit")

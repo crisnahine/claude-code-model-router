@@ -71,7 +71,7 @@ def refused(session_id: str | None, key: str, call: object = None, transcript_pa
 
 def _guard(session_id: str | None, spawned: spawn.Spawn, call: object = None, transcript_path: object = None) -> None:
     """If this very call was rewritten before and came back with no result, pass it through unchanged (or deny it to hold
-    the cap or floor), since rewriting again could loop."""
+    the cap, the floor or the router's bound), since rewriting again could loop."""
     decision, reg, options = spawned.decision, spawned.snap.registry, spawned.snap.options
     if decision["action"] != "rewrite":
         return
@@ -85,6 +85,13 @@ def _guard(session_id: str | None, spawned: spawn.Spawn, call: object = None, tr
         decision.update(action="deny", reason=(
             f"Model Router: subagents are capped at {cap} by the user, and this call would run on "
             f"{untouched}. Re-issue it with model: \"{decision['model']}\"."))
+        return
+    bound = decision["bound"]
+    if changed and bound and untouched in reg.models and reg.models[untouched].trusted and reg.stronger(untouched, bound):
+        decision.update(action="deny", reason=(
+            f"Model Router: with no max_tier set, subagents run no stronger than {bound} unless the user's prompt "
+            f"names a stronger model, and this call would run on {untouched}. Re-issue it with model: "
+            f"\"{decision['model']}\"."))
         return
     if changed and floor and untouched and reg.stronger(floor, untouched) and not reg.stronger(floor, decision["model"]):
         decision.update(action="deny", reason=(
