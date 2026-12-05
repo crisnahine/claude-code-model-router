@@ -106,7 +106,7 @@ def read_head(path: Path, size: int, follow: bool = True) -> bytes | None:
         return None
 
 
-def _short_int(digits: str) -> float:
+def short_int(digits: str) -> float:
     # Python turns digits into an int in quadratic time, so a megabyte of them would stall the hook. Longer reads as
     # infinite, which every reader already drops as not a finite number.
     return int(digits) if len(digits) <= 64 else math.inf
@@ -120,7 +120,7 @@ def load_dict(path: Path, limit: int | None = None) -> dict:
     if raw is None or len(raw) > size:
         return {}
     try:
-        value = loads(raw, parse_int=_short_int)
+        value = loads(raw, parse_int=short_int)
     except ValueError:
         return {}
     return value if isinstance(value, dict) else {}

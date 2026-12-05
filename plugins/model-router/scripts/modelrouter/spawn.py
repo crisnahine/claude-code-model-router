@@ -49,14 +49,11 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     level = hook_input.get("session_effort") or (effort.get("level") if isinstance(effort, dict) else None)
     session_effort = level if not hook_input.get("agent_id") and level in EFFORTS else None
     workflow = hook_input.get("kind") == "workflow"
-    pins = hook_input.get("managed_pins")
-    managed = frozenset(p for p in pins if isinstance(p, str)) if isinstance(pins, list) else frozenset()
-    project = hook_input.get("project_pins")
-    project = frozenset(p for p in project if isinstance(p, str)) - managed if isinstance(project, list) else frozenset()
+    managed, project, unread = _pin_sources(hook_input, snap)
     found = router.Facts(agent=agent, tool_input=tool_input, usable=_usable(tool_input, definition, snap),
                          definition=definition, parent=parent, teammate=teammate, workflow=workflow,
                          session_effort=session_effort, effort_caps=caps, lagging=snap.lagging, managed=managed,
-                         policy_unread=hook_input.get("policy_unread") is True, project_pins=project,
+                         policy_unread=unread, project_pins=project,
                          bound=None if snap.options.cap else session_bound(hook_input, snap, parent))
     # A workflow stage is never redone: its script decides what runs again, and a fan-out needs one model and effort.
     if workflow or not calls.marked_redo(tool_input):
@@ -71,6 +68,20 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     if earlier:
         return replace(found, earlier=earlier)
     return replace(found, earlier=_inherited(named, hook_input), on_record=False) if named["level"] else found
+
+
+def _pin_sources(hook_input: dict, snap: settings.Snapshot) -> tuple[frozenset, frozenset, bool]:
+    """The model variables managed settings set, those a project's set and managed ones don't, and whether managed
+    settings went unread: as the mod read the settings sources, else from the files (`settings.pin_sources`)."""
+    def names(value: object) -> frozenset:
+        return frozenset(p for p in value if isinstance(p, str)) if isinstance(value, list) else frozenset()
+    sent = [hook_input.get(key) for key in ("managed_pins", "project_pins", "policy_unread")]
+    files = None if isinstance(sent[1], list) else settings.pin_sources(snap.project)
+    if any(value is not None for value in sent):
+        managed, unread = names(sent[0]), sent[2] is True
+    else:
+        managed, _, unread = files
+    return managed, (names(sent[1]) if files is None else files[1]) - managed, unread
 
 
 def session_bound(hook_input: dict, snap: settings.Snapshot, parent: str | None) -> str | None:

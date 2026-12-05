@@ -4,6 +4,8 @@ EVAL_MODEL_ROUTER_DELEGATION wins for delegation), skills pass them to cli.py as
 from __future__ import annotations
 
 import os
+import plistlib
+import sys
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path, PurePath
@@ -21,6 +23,13 @@ OPTIONS = ("routing_mode", "max_tier", "min_tier", "verify_gate", "session_check
 SWITCHES = "switches"
 SWITCH_KEPT = 86400
 UNKNOWN = "unknown"  # a provider whose aliases aren't documented: only aliases are sent, and none counts as moving
+# Claude Code's managed settings files and drop-in folders on this system (https://code.claude.com/docs/en/managed-settings.md).
+MANAGED_SETTINGS = {
+    "darwin": ("/Library/Application Support/ClaudeCode/managed-settings.json",
+               "/Library/Application Support/ClaudeCode/managed-settings.d",
+               "/Library/Managed Preferences/com.anthropic.claudecode.plist"),
+    "win32": ("C:\\Program Files\\ClaudeCode\\managed-settings.json", "C:\\Program Files\\ClaudeCode\\managed-settings.d"),
+}.get(sys.platform, ("/etc/claude-code/managed-settings.json", "/etc/claude-code/managed-settings.d"))
 
 
 @dataclass(frozen=True)
@@ -79,6 +88,54 @@ def switch(session_id: str | None, mode: str) -> None:
         if mode != saved:
             entry["routing"] = mode
     store.mutate_entry(SWITCHES, session_id, apply, max_age=SWITCH_KEPT, patient=True)
+
+
+PINS = ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL")
+
+
+def pin_sources(project: Path) -> tuple[frozenset, frozenset, bool]:
+    """The model variables set here that a managed settings file sets to that value, those a project's file sets (or
+    can't be read) and managed ones don't, and whether a managed file couldn't be read; the rest are the user's."""
+    live = {name: os.environ[name] for name in PINS if os.environ.get(name)}
+    if not live:
+        return frozenset(), frozenset(), False
+    managed, unread = set(), False
+    for path in MANAGED_SETTINGS:
+        envs = _envs(Path(path))
+        unread = unread or envs is None
+        managed.update(n for n, v in live.items() for env in envs or () if env.get(n) == v)
+    user = os.path.realpath(store.claude_home())
+    project_files = [folder / ".claude" / name for folder in cfg.project_folders(project)
+                     if os.path.realpath(folder / ".claude") != user for name in ("settings.local.json", "settings.json")]
+    project = set()
+    for path in project_files:
+        envs = _envs(path)
+        project.update(n for n, v in live.items() if envs is None
+                       or any(n in env and (env[n] == v or not isinstance(env[n], str)) for env in envs))
+    return frozenset(managed), frozenset(project - managed), unread
+
+
+def _envs(path: Path) -> list[dict] | None:
+    """The `env` objects of a settings file, or of each JSON file in a `.d` drop-in folder: [] when there is none, None
+    when one can't be read or its `env` isn't an object."""
+    try:
+        if not os.path.lexists(path):
+            return []
+        files = sorted(p for p in path.iterdir() if p.suffix == ".json") if path.suffix == ".d" else None
+    except OSError:
+        return None
+    if files is not None:
+        found = [_envs(p) for p in files]
+        return None if None in found else [env for envs in found for env in envs]
+    raw = store.read_head(path, store.FILE_MAX_BYTES + 1)
+    if raw is None or len(raw) > store.FILE_MAX_BYTES:
+        return None
+    try:
+        data = plistlib.loads(raw) if path.suffix == ".plist" else store.loads(raw, parse_int=store.short_int)
+    except Exception:  # a plist's XML parser raises its own errors
+        return None
+    env = data.get("env", {}) if isinstance(data, dict) else None
+    return [env] if isinstance(env, dict) else None
 
 
 def forget(session_id: str | None) -> None:

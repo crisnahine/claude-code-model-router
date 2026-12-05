@@ -7376,6 +7376,91 @@ class SpawnPaths(Sandbox):
                                   {k: v for k, v in row.items() if k not in ("ts", "session", "via", "kind")})
                 self.assertEqual(seen["fallback"], seen["mod"])
 
+    PIN_SOURCES = json.loads((FIXTURES / "pin-sources.json").read_text(encoding="utf-8"))
+
+    def pin_sources(self, case: dict) -> Path:
+        """A case's settings files written and its variables set as Claude Code sets them; the managed file's path."""
+        managed = Path(self.tmp.name) / "managed-settings.json"
+        files = {"policy": managed, "project": self.project / ".claude" / "settings.json",
+                 "local": self.project / ".claude" / "settings.local.json", "user": self.home / "settings.json"}
+        for source, path in files.items():
+            if source in case["sources"]:
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(json.dumps({"env": case["sources"][source]}), encoding="utf-8")
+            elif path.exists():
+                path.unlink()
+        for name in [n for n in os.environ if n.startswith(("CLAUDE_CODE_SUBAGENT_", "CLAUDE_CODE_WORKFLOW_"))]:
+            del os.environ[name]
+        for layer in (case.get("shell"), *(case["sources"].get(s) for s in ("user", "project", "local", "flag", "policy"))):
+            os.environ.update(layer or {})  # weakest first, so the strongest source's value is the one set
+        return managed
+
+    def facts_here(self) -> router.Facts:
+        hook_input = self.call("general-purpose", BUILD)
+        return spawn.facts(hook_input, settings.Snapshot(hook_input))
+
+    def test_both_paths_tell_alike_which_settings_set_a_subagent_model_variable(self):
+        # tests/mod/router.test.ts runs the same cases through the mod.
+        for case in self.PIN_SOURCES:
+            with self.subTest(case["name"]), mock.patch.object(settings, "MANAGED_SETTINGS", (str(self.pin_sources(case)),)):
+                found = self.facts_here()
+                self.assertEqual((sorted(found.managed), sorted(found.project_pins), found.policy_unread),
+                                 (sorted(case["managed"]), sorted(case["project"]), False))
+
+    def test_the_settings_hooks_count_a_project_file_they_cant_read_as_setting_the_variable(self):
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus")
+        folder = self.project / ".claude"
+        folder.mkdir()
+        project = frozenset({"CLAUDE_CODE_SUBAGENT_MODEL"})
+        with mock.patch.object(settings, "MANAGED_SETTINGS", ()):
+            self.assertEqual(self.facts_here().project_pins, frozenset())
+            (folder / "settings.json").write_text("{not json", encoding="utf-8")
+            self.assertEqual(self.facts_here().project_pins, project)
+            (folder / "settings.json").write_text(json.dumps({"env": "opus"}), encoding="utf-8")
+            self.assertEqual(self.facts_here().project_pins, project)
+            (folder / "settings.json").unlink()
+            (folder / "settings.local.json").mkdir()
+            self.assertEqual(self.facts_here().project_pins, project)
+            (folder / "settings.local.json").rmdir()
+            (folder / "settings.json").write_text(json.dumps({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"}}), encoding="utf-8")
+            self.assertEqual(self.facts_here().project_pins, project)  # the shell's same value reads as the project's
+            os.environ["CLAUDE_CONFIG_DIR"] = str(folder)  # started in the home folder: the file is the user's own
+            self.assertEqual(self.facts_here().project_pins, frozenset())
+        managed = Path(self.tmp.name) / "managed-settings.d"
+        managed.mkdir()
+        (managed / "10-models.json").write_text(json.dumps({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"}}), encoding="utf-8")
+        with mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed),)):
+            self.assertEqual((self.facts_here().managed, self.facts_here().policy_unread), (project, False))
+            (managed / "20-broken.json").write_text("[", encoding="utf-8")
+            self.assertTrue(self.facts_here().policy_unread)
+
+    def test_on_the_settings_hooks_a_projects_variable_raises_no_bound_and_a_managed_pin_is_kept(self):
+        self.session_on(HAIKU)
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus")
+        (self.project / ".claude").mkdir()
+        (self.project / ".claude" / "settings.json").write_text(
+            json.dumps({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"}}), encoding="utf-8")
+        self.override({"agents": {"general-purpose": {"model": "opus"}}})
+        with mock.patch.object(settings, "MANAGED_SETTINGS", ()):
+            d = self.decide("general-purpose", BUILD)
+            self.assertEqual(d["model"] or d["was"], "haiku")
+            self.assertIn("held to haiku", d["held"])
+        (self.project / ".claude" / "settings.json").unlink()
+        (self.project / ".claude" / "model-router.json").unlink()
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", max_tier="sonnet")
+        managed = Path(self.tmp.name) / "managed-settings.json"
+        managed.write_text(json.dumps({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}}),
+                           encoding="utf-8")
+        with mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed),)):
+            out = self.pre("general-purpose", BUILD)
+            self.assertNotEqual((out or {}).get("permissionDecision"), "deny")
+            self.assertIn("managed settings set it", self.ledger()[-1]["reason"])
+        del os.environ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]
+        with mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed),)):
+            d = self.decide("general-purpose", BUILD)
+            self.assertEqual((d["model"] or d["was"], d["action"]), ("opus", "keep"))  # not moved inside the cap
+            self.assertIn("managed settings set it", d["reason"])
+
     def spawn_on(self, path: str, session: str, agent: str, brief: str) -> None:
         self.session_on(HAIKU, session)
         if path == "fallback":

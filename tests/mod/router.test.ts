@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import type { On, PluginOptions } from 'claude-code'
 import { register } from '../../plugins/model-router/hooks/router.ts'
 import payloads from '../fixtures/mod-payloads.json' with { type: 'json' }
+import pinSources from '../fixtures/pin-sources.json' with { type: 'json' }
 import registry from '../../plugins/model-router/config/models.json' with { type: 'json' }
 
 type Hook = (...args: any[]) => any
@@ -212,6 +213,19 @@ test("mod-spawn names the model variables a project's settings set, once both pr
     const mod = load({ 'mod-spawn': PICK }, {}, settings)
     await mod.spawn(spawnEvent())
     assert.deepEqual(mod.calls[0]!.stdin.project_pins, want, JSON.stringify(settings))
+  }
+})
+
+test('mod-spawn tells which settings set a model variable as the settings hooks read the same files', async () => {
+  // SpawnPaths.test_both_paths_tell_alike_which_settings_set_a_subagent_model_variable runs these cases through the files.
+  for (const { name, sources, managed, project } of pinSources) {
+    const settings = Object.fromEntries(Object.entries(sources).map(([source, env]) => [source, { env }]))
+    const mod = load({ 'mod-spawn': PICK }, {}, settings)
+    await mod.spawn(spawnEvent())
+    const sent = mod.calls[0]!.stdin
+    const kept: string[] = sent.managed_pins ?? []
+    assert.deepEqual([...kept].sort(), [...managed].sort(), name)
+    assert.deepEqual(sent.project_pins.filter((pin: string) => !kept.includes(pin)).sort(), [...project].sort(), name)
   }
 })
 
