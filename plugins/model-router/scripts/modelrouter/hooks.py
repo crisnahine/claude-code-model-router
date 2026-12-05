@@ -122,6 +122,7 @@ def session_start(hook_input: dict) -> dict | None:
     options = snap.options
     session.record(hook_input.get("session_id"), hook_input.get("model"))
     store.sweep()
+    _untell(hook_input.get("session_id"), "mod")  # the mod marks it again if it loads this time
     note, notices = None, []
     if options.mode == "auto":
         if not _delegating(options, hook_input):
@@ -290,6 +291,12 @@ def _tell(session_id: object, key: str) -> bool:
             entry[key] = True
             fresh.append(True)
     return store.mutate_entry(_BRIEFS, session_id, mark) == "saved" and bool(fresh)
+
+
+def _untell(session_id: object, key: str) -> None:
+    """Clears a mark left by an earlier run, so a session whose mod doesn't load now gets the table from the settings hooks."""
+    if isinstance(session_id, str) and session_id and store.load_entry(_BRIEFS, session_id).get(key):
+        store.mutate_entry(_BRIEFS, session_id, lambda entry: entry.pop(key, None), patient=True)
 
 
 def pre_agent(hook_input: dict) -> dict | None:

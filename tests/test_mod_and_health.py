@@ -382,6 +382,30 @@ class HooksOnlyTable(Sandbox):
         self.assertIsNone(self.workflow())
         self.assertNotIn(self.table(), self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5")))
 
+    def test_a_mod_mark_from_an_earlier_run_does_not_hold_the_table_back_when_the_mod_is_gone(self):
+        brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
+                 "their potential.")
+        for source in ("resume", "compact", "clear", "startup"):
+            with self.subTest(source=source):
+                session_id = "s-" + source
+                hooks._tell(session_id, "mod")  # an earlier run where the mod answered this session
+                hooks.session_start({"session_id": session_id, "source": source, "cwd": str(self.project)})
+                self.assertEqual(self.context(self.edit(session_id)), self.table() + "\n" + brief)
+                self.assertIsNone(self.edit(session_id))
+
+    def test_a_compaction_with_the_mod_running_gives_no_second_table(self):
+        hooks.HANDLERS["mod-start"]({"session_id": "s1"})
+        hooks.session_start({"session_id": "s1", "source": "compact", "cwd": str(self.project)})
+        hooks.HANDLERS["mod-start"]({"session_id": "s1"})
+        self.assertIsNone(self.edit())
+        self.assertIsNone(self.workflow())
+        hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "table"})  # the mod gave the table with its first call
+        hooks.session_start({"session_id": "s1", "source": "compact", "cwd": str(self.project)})
+        hooks.HANDLERS["mod-start"]({"session_id": "s1"})
+        self.assertIsNone(self.edit())
+        self.assertIsNone(self.workflow())
+        self.assertNotIn(self.table(), self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5")))
+
     def test_no_table_for_a_session_that_had_it_at_its_start_a_subagent_a_fork_or_routing_off(self):
         self.options(delegation="off")
         self.assertIsNone(self.edit())
