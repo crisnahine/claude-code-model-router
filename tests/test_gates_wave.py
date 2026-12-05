@@ -1,7 +1,10 @@
 """Commands the Stop check reads: tools that list or fix, tools it does not count, and the bounds on a hook run."""
 from __future__ import annotations
 
+import contextlib
+import errno
 import json
+import ntpath
 import os
 import shlex
 import shutil
@@ -349,6 +352,68 @@ class LinkResolving(Sandbox):
             with self.assertRaises(OSError):
                 gates._follow("/v/l0/x")
         self.assertEqual((charged, len(read)), ([1] * 5, 4))
+
+    @contextlib.contextmanager
+    def windows(self, links: dict, names: set):
+        """Windows on a made-up disk: `links` maps a path to its target, `names` holds what else exists. The system
+        follows 63 links in a path, 31 when they hold absolute paths, and reads `..` before any link; past that limit
+        `ntpath.realpath` with no `strict` follows on by itself, which here gives the path as written."""
+        def final(path):
+            drive, rest = ntpath.splitdrive(ntpath.normpath(path))
+            at, todo, cost = drive + "\\", rest.split("\\")[::-1], 0
+            while todo:
+                if not (name := todo.pop()):
+                    continue
+                step = ntpath.join(at, name)
+                if step in links:
+                    cost += 2 if ntpath.isabs(links[step]) else 1
+                    if cost > 63:
+                        raise OSError(errno.EINVAL, "The name of the file cannot be resolved by the system", step)
+                    drive, rest = ntpath.splitdrive(ntpath.normpath(ntpath.join(at, links[step])))
+                    at, todo = drive + "\\", todo + rest.split("\\")[::-1]
+                elif step in names:
+                    at = step
+                else:
+                    raise FileNotFoundError(errno.ENOENT, "missing", step)
+            return at
+
+        def realpath(path, strict=False):
+            try:
+                return final(ntpath.abspath(path))
+            except OSError:
+                if strict:
+                    raise
+                return ntpath.abspath(path)
+
+        def lstat(path):
+            if path not in links and path not in names:
+                raise FileNotFoundError(errno.ENOENT, "missing", path)
+            return os.stat_result((stat.S_IFLNK if path in links else stat.S_IFDIR,) + (0,) * 9)
+
+        def stat_(path):
+            return lstat(final(path))
+        gates._resolved.cache_clear()
+        with mock.patch.object(os, "name", "nt"), mock.patch.object(os, "path", ntpath), \
+                mock.patch.object(ntpath, "realpath", realpath), mock.patch.object(os, "lstat", lstat), \
+                mock.patch.object(os, "stat", stat_):
+            yield
+        gates._resolved.cache_clear()
+
+    def test_windows_stops_where_the_system_stops_following_links(self):
+        names = {"C:\\w", "C:\\w\\proj", "C:\\w\\proj\\run_checks.sh", "C:\\w\\out"}
+        links = {f"C:\\w\\l{n}": f"C:\\w\\l{n + 1}" if n < 59 else "C:\\w\\proj" for n in range(60)}
+        links |= {"C:\\w\\loop": "C:\\w\\loop2", "C:\\w\\loop2": "C:\\w\\loop", "C:\\w\\proj\\rel": "..\\out",
+                  "C:\\w\\near": "C:\\w\\proj", "C:\\w\\proj\\gone": "C:\\w\\nothing"}
+        with self.windows(links, names):
+            for path, real in (("C:\\w\\l0\\run_checks.sh", None), ("C:\\w\\l0\\new.md", None), ("C:\\w\\loop\\x", None),
+                               ("C:\\w\\near\\run_checks.sh", "C:\\w\\proj\\run_checks.sh"),
+                               ("C:\\w\\proj\\run_checks.sh", "C:\\w\\proj\\run_checks.sh"),
+                               ("C:\\w\\proj\\new.md", "C:\\w\\proj\\new.md"), ("C:\\w\\proj\\no\\dir\\x", "C:\\w\\proj\\no\\dir\\x"),
+                               ("C:\\w\\proj\\rel\\a.md", "C:\\w\\out\\a.md"), ("C:\\w\\proj/rel", "C:\\w\\out"),
+                               ("C:\\w\\proj\\rel\\..\\run_checks.sh", "C:\\w\\proj\\run_checks.sh"),
+                               ("C:\\w\\proj\\gone", None), ("Q:\\x", "Q:\\x")):
+                with self.subTest(path=path):
+                    self.assertEqual(gates._real(path), real)
 
 
 class ScanRules(Sandbox):

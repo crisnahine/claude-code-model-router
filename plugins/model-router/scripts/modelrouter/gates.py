@@ -1222,7 +1222,8 @@ _LINK_HOPS = 40  # links one resolve follows, as Linux does
 
 
 def _real(path: str) -> str | None:
-    """`os.path.realpath(path)`, or None past `_LINK_HOPS` links, in a loop or once the hook run's time is up."""
+    """`os.path.realpath(path)`, or None past `_LINK_HOPS` links (on Windows the system's own limit), in a loop or once
+    the hook run's time is up."""
     try:
         return _resolved(path)
     except (OSError, ValueError, RecursionError):
@@ -1231,9 +1232,27 @@ def _real(path: str) -> str | None:
 
 @functools.lru_cache(maxsize=1024)  # the same commands are read more than once in one hook run; a raise isn't kept
 def _resolved(path: str) -> str:
-    if os.name == "nt":  # the system stops after its own limit, then ntpath follows on with no count
-        return os.path.realpath(path)
-    return _follow(path)
+    return _windows_real(path) if os.name == "nt" else _follow(path)
+
+
+_STRICT = {"strict": True} if sys.version_info >= (3, 10) else {}  # 3.9's realpath has no strict
+
+
+def _windows_real(path: str) -> str:
+    """ntpath.realpath of the deepest part of the path that exists, with the rest joined on. The system raises past its
+    own count of links or in a loop, where ntpath.realpath would follow on by itself with no count."""
+    path, tail = os.path.abspath(path), []
+    while True:
+        try:
+            os.stat(path)
+            return os.path.join(os.path.realpath(path, **_STRICT), *reversed(tail))
+        except FileNotFoundError:
+            parent, name = os.path.split(path)
+            if not name:
+                return os.path.join(path, *reversed(tail))
+            if os.path.lexists(path):  # a link to nothing: where it leads is left unknown
+                raise
+            path, tail = parent, [*tail, name]
 
 
 def _follow(path: str) -> str:
