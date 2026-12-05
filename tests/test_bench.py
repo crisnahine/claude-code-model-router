@@ -3805,7 +3805,7 @@ class QualityTier(unittest.TestCase):
             verdict = run.grade(task["dir"] / "check.py", work, Path(tmp) / "result.txt").passed
             took = time.monotonic() - start
         self.assertTrue(verdict)
-        self.assertLess(took, 15 * SLOWDOWN)  # five 5 s barriers would take 25 s
+        self.assertLess(took, min(15 * SLOWDOWN, 24))  # five 5 s barriers take 25 s; stay under that at any SLOWDOWN
 
     def test_the_wallet_check_ends_inside_the_grade_timeout_on_the_shipped_deadlock(self):
         task_id = "rootcause-wallet-race"
