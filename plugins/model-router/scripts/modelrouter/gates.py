@@ -673,7 +673,8 @@ def _started(transcript_path: object) -> float:
 _NOT_WORK = frozenset({"node_modules", "__pycache__", "venv", "target", "dist", "build", "vendor"})
 _FOLDS = os.name == "nt" or sys.platform == "darwin"  # git's guess on a volume with no repository config to read
 _SECTION = re.compile(r"\s*\[([^\]]*)\](.*)")
-_IGNORECASE = re.compile(r"\s*ignorecase\s*(?:=\s*(.*?))?\s*(?:[#;].*)?$", re.IGNORECASE)
+# A `#` or `;` starts a comment outside double quotes only. A quote left open runs to the end of the line.
+_IGNORECASE = re.compile(r'\s*ignorecase\s*(?:=\s*((?:[^#;"\\]|\\.|"(?:[^"\\]|\\.)*(?:"|$))*?))?\s*(?:[#;].*)?$', re.IGNORECASE)
 _CONTINUED = re.compile(r'(?:[^#;"\\]|\\.|"(?:[^"\\]|\\.)*")*\\')  # a value that goes on past its trailing backslash
 _BOOLEANS = {**dict.fromkeys(("true", "yes", "on"), True), **dict.fromkeys(("false", "no", "off", ""), False)}
 # Any other value git reads as C's strtoimax does in base 0, with a k, m or g unit, and refuses outside a 32-bit int.
@@ -726,7 +727,8 @@ def _folds(root: Path) -> bool:
         if section := _SECTION.match(line):
             core, line = section.group(1).strip().lower() == "core", section.group(2)
         if core and (key := _IGNORECASE.match(line)):
-            folds = True if key.group(1) is None else _git_bool(key.group(1).replace('"', ""))
+            value = key.group(1)
+            folds = True if value is None else None if value.count('"') % 2 else _git_bool(value.replace('"', ""))
             if folds is None:  # a value git refuses to read
                 return _FOLDS
     return folds
