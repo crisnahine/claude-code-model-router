@@ -76,12 +76,15 @@ def _pin_sources(hook_input: dict, snap: settings.Snapshot) -> tuple[frozenset, 
     def names(value: object) -> frozenset:
         return frozenset(p for p in value if isinstance(p, str)) if isinstance(value, list) else frozenset()
     sent = [hook_input.get(key) for key in ("managed_pins", "project_pins", "policy_unread")]
-    files = None if isinstance(sent[1], list) else settings.pin_sources(snap.project)
+    mod = isinstance(sent[1], list)
+    # The mod reads only the folder the session is in now.
+    earlier = [f for f in settings.folders(hook_input.get("session_id")) if f != str(snap.project)]
+    files = settings.pin_sources(earlier if mod else [snap.project, *earlier]) if earlier or not mod else None
     if any(value is not None for value in sent):
         managed, unread = names(sent[0]), sent[2] is True
     else:
         managed, _, unread = files
-    return managed, (names(sent[1]) if files is None else files[1]) - managed, unread
+    return managed, ((names(sent[1]) if mod else frozenset()) | (files[1] if files else frozenset())) - managed, unread
 
 
 def session_bound(hook_input: dict, snap: settings.Snapshot, parent: str | None) -> str | None:
@@ -97,14 +100,18 @@ def session_bound(hook_input: dict, snap: settings.Snapshot, parent: str | None)
 
 
 def named(snap: settings.Snapshot, prompt: object) -> None:
-    """Keep the strongest model the person's prompts asked for this session, which a call may then run on with no cap set."""
+    """Keep the strongest model the person's prompts asked for this session, which a call may then run on with no cap set,
+    and the newest folders the session's prompts came from (`settings.folders`)."""
     wanted = request.asked_model(snap.registry, prompt) if intake.is_user_prompt(prompt) else None
-    if not wanted:
+    folder = str(snap.project)
+    if not wanted and folder in settings.folders(snap.session_id):
         return
 
     def keep(entry: dict) -> None:
-        if not snap.registry.stronger(entry.get("named"), wanted):
+        if wanted and not snap.registry.stronger(entry.get("named"), wanted):
             entry["named"] = wanted
+        seen = entry.get("folders") if isinstance(entry.get("folders"), list) else []
+        entry["folders"] = [*(f for f in seen if isinstance(f, str) and f != folder), folder][-settings.FOLDERS_KEPT:]
     try:
         store.mutate_entry(settings.SWITCHES, snap.session_id, keep, max_age=settings.SWITCH_KEPT, patient=True)
     except OSError:

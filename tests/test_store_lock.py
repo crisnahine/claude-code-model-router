@@ -408,7 +408,7 @@ class PatientWrites(Sandbox):
     def test_a_model_the_prompt_asks_for_while_the_lock_is_held_still_lifts_the_bound(self):
         with held_elsewhere(settings.SWITCHES + ".json") as holder, past_the_short_wait(lambda: let_go(holder)):
             spawn.named(settings.Snapshot({"session_id": "s1"}), "use opus")
-        self.assertEqual(self.entry(settings.SWITCHES, "s1"), {"named": "opus"})
+        self.assertEqual(self.entry(settings.SWITCHES, "s1")["named"], "opus")
 
     def test_a_routing_switch_set_while_the_lock_is_held_sticks(self):
         with held_elsewhere(settings.SWITCHES + ".json") as holder, past_the_short_wait(lambda: let_go(holder)):

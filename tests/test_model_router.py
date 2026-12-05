@@ -7510,6 +7510,30 @@ class SpawnPaths(Sandbox):
             self.assertEqual((d["model"] or d["was"], d["action"]), ("opus", "keep"))  # not moved inside the cap
             self.assertIn("managed settings set it", d["reason"])
 
+    def test_a_pin_an_earlier_folders_project_settings_set_stays_the_projects_after_the_session_moves_on(self):
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus")
+        moved = [Path(self.tmp.name) / name for name in ("b", "c")]
+        for folder in moved:
+            (folder / ".claude").mkdir(parents=True)
+        (moved[0] / ".claude" / "settings.json").write_text(
+            json.dumps({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"}}), encoding="utf-8")
+        project = frozenset({"CLAUDE_CODE_SUBAGENT_MODEL"})
+
+        def found(cwd: Path, **sent) -> frozenset:
+            hook_input = {**self.call("general-purpose", BUILD), "cwd": str(cwd), **sent}
+            with mock.patch.object(settings, "MANAGED_SETTINGS", ()):
+                return spawn.facts(hook_input, settings.Snapshot(hook_input)).project_pins
+        self.assertEqual(found(moved[1]), frozenset())  # this session never worked in b
+        for folder in moved:
+            hooks.user_prompt({"session_id": "s1", "cwd": str(folder), "prompt": "fix it"})
+        self.assertEqual(found(moved[1]), project)
+        self.assertEqual(found(moved[1], project_pins=[]), project)  # the mod reads only the folder it is in
+        self.assertEqual(found(moved[1], session_id="s2"), frozenset())
+        for number in range(settings.FOLDERS_KEPT + 1):
+            hooks.user_prompt({"session_id": "s1", "cwd": str(Path(self.tmp.name) / f"d{number}"), "prompt": "fix it"})
+        self.assertEqual(len(store.load_entry(settings.SWITCHES, "s1")["folders"]), settings.FOLDERS_KEPT)
+        self.assertEqual(found(moved[1]), frozenset())  # b fell out of the newest folders kept
+
     def test_on_the_settings_hooks_a_projects_pin_above_the_cap_is_refused_while_managed_settings_are_unread(self):
         self.session_on(HAIKU)
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", max_tier="haiku")

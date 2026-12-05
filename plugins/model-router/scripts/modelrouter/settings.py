@@ -92,11 +92,20 @@ def switch(session_id: str | None, mode: str) -> None:
 
 PINS = ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL")
 ANY_CASE = os.name == "nt"  # Windows reads an environment variable's name without case
+# A /cd keeps each earlier folder's project env live, so a session's newest working folders stay project folders.
+FOLDERS_KEPT = 20
 
 
-def pin_sources(project: Path) -> tuple[frozenset, frozenset, bool]:
-    """The model variables set here that a managed settings file sets to that value, those a project's file sets (or
-    can't be read) and managed ones don't, and whether a managed file couldn't be read; the rest are the user's."""
+def folders(session_id: str | None) -> list[str]:
+    """The working folders this session's prompts came from, oldest first."""
+    seen = store.load_entry(SWITCHES, session_id).get("folders")
+    return [f for f in seen if isinstance(f, str) and f] if isinstance(seen, list) else []
+
+
+def pin_sources(starts: list) -> tuple[frozenset, frozenset, bool]:
+    """The model variables set here that a managed settings file sets to that value, those a project's file in the
+    project folders of any of `starts` sets (or can't be read) and managed ones don't, and whether a managed file couldn't
+    be read; the rest are the user's."""
     live = {name: os.environ[name] for name in PINS if os.environ.get(name)}
     if not live:
         return frozenset(), frozenset(), False
@@ -106,7 +115,8 @@ def pin_sources(project: Path) -> tuple[frozenset, frozenset, bool]:
         unread = unread or envs is None
         managed.update(n for n, v in live.items() for env in envs or () if v in _values(env, n))
     user = os.path.realpath(store.claude_home())
-    project_files = [folder / ".claude" / name for folder in cfg.project_folders(project)
+    chains = dict.fromkeys(folder for start in starts for folder in cfg.project_folders(Path(start)))
+    project_files = [folder / ".claude" / name for folder in chains
                      if os.path.realpath(folder / ".claude") != user for name in ("settings.local.json", "settings.json")]
     project = set()
     for path in project_files:
