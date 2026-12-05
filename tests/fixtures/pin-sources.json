@@ -42,6 +42,21 @@
     "project": []
   },
   {
+    "name": "on Windows a project file names the variable in another case",
+    "platform": "windows",
+    "sources": {"project": {"claude_code_subagent_model": "opus"}},
+    "shell": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"},
+    "managed": [],
+    "project": ["CLAUDE_CODE_SUBAGENT_MODEL"]
+  },
+  {
+    "name": "elsewhere a variable named in another case is another variable",
+    "sources": {"project": {"claude_code_subagent_model": "opus"}},
+    "shell": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"},
+    "managed": [],
+    "project": []
+  },
+  {
     "name": "the shell alone",
     "sources": {},
     "shell": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"},

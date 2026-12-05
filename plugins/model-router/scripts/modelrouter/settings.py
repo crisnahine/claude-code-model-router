@@ -91,6 +91,7 @@ def switch(session_id: str | None, mode: str) -> None:
 
 
 PINS = ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL")
+ANY_CASE = os.name == "nt"  # Windows reads an environment variable's name without case
 
 
 def pin_sources(project: Path) -> tuple[frozenset, frozenset, bool]:
@@ -103,7 +104,7 @@ def pin_sources(project: Path) -> tuple[frozenset, frozenset, bool]:
     for path in MANAGED_SETTINGS:
         envs = _envs(Path(path))
         unread = unread or envs is None
-        managed.update(n for n, v in live.items() for env in envs or () if env.get(n) == v)
+        managed.update(n for n, v in live.items() for env in envs or () if v in _values(env, n))
     user = os.path.realpath(store.claude_home())
     project_files = [folder / ".claude" / name for folder in cfg.project_folders(project)
                      if os.path.realpath(folder / ".claude") != user for name in ("settings.local.json", "settings.json")]
@@ -111,8 +112,12 @@ def pin_sources(project: Path) -> tuple[frozenset, frozenset, bool]:
     for path in project_files:
         envs = _envs(path)
         project.update(n for n, v in live.items() if envs is None
-                       or any(n in env and (env[n] == v or not isinstance(env[n], str)) for env in envs))
+                       or any(x == v or not isinstance(x, str) for env in envs for x in _values(env, n)))
     return frozenset(managed), frozenset(project - managed), unread
+
+
+def _values(env: dict, name: str) -> list:
+    return [v for k, v in env.items() if k.upper() == name] if ANY_CASE else [env[name]] if name in env else []
 
 
 def _envs(path: Path) -> list[dict] | None:

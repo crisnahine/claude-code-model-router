@@ -22,6 +22,7 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
   const writes: [string, string][] = []
   // What $.agent.list(), $.session.usage() and $.session.id() answer; a test sets them.
   const engine = { agents: [] as object[], rateLimits: [] as object[], session: 's1', idFails: false, agentType: undefined as string | undefined,
+    platform: undefined as string | undefined,
     tools: ['Agent', 'Read', 'Bash'] as string[], check: 'allow' as string }
   // The interactive surface: what was drawn, asked, run and written, and what the person answers.
   const ui = {
@@ -73,7 +74,8 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
       },
       model: async () => ui.model,
       turns: async () => ui.turns,
-      info: async () => ({ transcriptPath: '', ...(engine.agentType ? { agentType: engine.agentType } : {}) }),
+      info: async () => ({ transcriptPath: '', ...(engine.agentType ? { agentType: engine.agentType } : {}),
+        ...(engine.platform ? { platform: engine.platform } : {}) }),
     },
     ui: {
       status: (text: string | undefined) => { ui.lines.push(text) },
@@ -219,9 +221,11 @@ test("mod-spawn names the model variables a project's settings set, and every on
 
 test('mod-spawn tells which settings set a model variable as the settings hooks read the same files', async () => {
   // SpawnPaths.test_both_paths_tell_alike_which_settings_set_a_subagent_model_variable runs these cases through the files.
-  for (const { name, sources, managed, project } of pinSources) {
+  for (const { name, sources, managed, project, platform } of pinSources as { name: string; sources: object; managed: string[];
+    project: string[]; platform?: string }[]) {
     const settings = Object.fromEntries(Object.entries(sources).map(([source, env]) => [source, { env }]))
     const mod = load({ 'mod-spawn': PICK }, {}, settings)
+    mod.engine.platform = platform
     await mod.spawn(spawnEvent())
     const sent = mod.calls[0]!.stdin
     const kept: string[] = sent.managed_pins ?? []

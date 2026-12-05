@@ -142,6 +142,8 @@ async function modelSettings($: EngineInterface, reads: Reads): Promise<Layers |
   try {
     // Only this call's own reads can turn out slow: one a concurrent call started may be milliseconds old.
     const pending = new Set<SettingsSource>()
+    // Windows reads an environment variable's name without case.
+    const anyCase = (async () => (await $.session.info()).platform === 'windows')().catch(() => false)
     const waited = SOURCES.filter(source => !reads.out.has(source)).map(source => {
       reads.out.add(source)
       pending.add(source)
@@ -151,7 +153,9 @@ async function modelSettings($: EngineInterface, reads: Reads): Promise<Layers |
           reads.latest[source] = Object.fromEntries(KEYS.filter(key => key in found)
             .map(key => [key, shallow(key === 'modelSettings' ? effortFields(found[key]) : found[key])]))
           const env = found.env as Record<string, unknown> | undefined
-          reads.pins[source] = PINS.filter(name => typeof env?.[name] === 'string' && env[name] !== '')
+          const fold = await anyCase
+          reads.pins[source] = PINS.filter(name => Object.entries(env ?? {}).some(([key, value]) =>
+            (fold ? key.toUpperCase() : key) === name && typeof value === 'string' && value !== ''))
         } catch {
           delete reads.latest[source]
           delete reads.pins[source]

@@ -7408,7 +7408,8 @@ class SpawnPaths(Sandbox):
         for name in [n for n in os.environ if n.startswith(("CLAUDE_CODE_SUBAGENT_", "CLAUDE_CODE_WORKFLOW_"))]:
             del os.environ[name]
         for layer in (case.get("shell"), *(case["sources"].get(s) for s in ("user", "project", "local", "flag", "policy"))):
-            os.environ.update(layer or {})  # weakest first, so the strongest source's value is the one set
+            # Weakest first, so the strongest source's value is the one set; Windows sets a name in any case as one variable.
+            os.environ.update({k.upper() if case.get("platform") == "windows" else k: v for k, v in (layer or {}).items()})
         return managed
 
     def facts_here(self) -> router.Facts:
@@ -7418,7 +7419,8 @@ class SpawnPaths(Sandbox):
     def test_both_paths_tell_alike_which_settings_set_a_subagent_model_variable(self):
         # tests/mod/router.test.ts runs the same cases through the mod.
         for case in self.PIN_SOURCES:
-            with self.subTest(case["name"]), mock.patch.object(settings, "MANAGED_SETTINGS", (str(self.pin_sources(case)),)):
+            with self.subTest(case["name"]), mock.patch.object(settings, "MANAGED_SETTINGS", (str(self.pin_sources(case)),)), \
+                    mock.patch.object(settings, "ANY_CASE", case.get("platform") == "windows"):
                 found = self.facts_here()
                 self.assertEqual((sorted(found.managed), sorted(found.project_pins), found.policy_unread),
                                  (sorted(case["managed"]), sorted(case["project"]), False))
