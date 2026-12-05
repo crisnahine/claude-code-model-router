@@ -681,6 +681,8 @@ def _started(transcript_path: object) -> float:
 _NOT_WORK = frozenset({"node_modules", "__pycache__", "venv", "target", "dist", "build", "vendor"})
 _FOLDS = os.name == "nt" or sys.platform == "darwin"  # git's guess on a volume with no repository config to read
 _SECTION = re.compile(r"\s*\[([^\]]*)\](.*)")
+_HEADER = re.compile(r'[-.A-Za-z0-9]+(?: "(?:[^"\\]|\\.)*")?')  # git's `name` or `name "subsection"`, nothing else
+_KEY = re.compile(r"\s*(?:[#;].*|[A-Za-z][-A-Za-z0-9]*(?:\s*[=#;].*)?\s*)?")  # a key git reads, with its value or comment
 # A `#` or `;` starts a comment outside double quotes only. A quote left open runs to the end of the line.
 _IGNORECASE = re.compile(r'\s*ignorecase\s*(?:=\s*((?:[^#;"\\]|\\.|"(?:[^"\\]|\\.)*(?:"|$))*?))?\s*(?:[#;].*)?$', re.IGNORECASE)
 _CONTINUED = re.compile(r'(?:[^#;"\\]|\\.|"(?:[^"\\]|\\.)*")*\\')  # a value that goes on past its trailing backslash
@@ -733,7 +735,11 @@ def _folds(root: Path) -> bool:
     folds, core = False, False  # git's default when the key is absent
     for line in lines:
         if section := _SECTION.match(line):
-            core, line = section.group(1).strip().lower() == "core", section.group(2)
+            if not _HEADER.fullmatch(section.group(1)):  # git refuses the whole file, so the scan counts the most
+                return False
+            core, line = section.group(1).lower() == "core", section.group(2)
+        elif not _KEY.fullmatch(line):  # git refuses the whole file, e.g. on `x.ignorecase`
+            return False
         if core and (key := _IGNORECASE.match(line)):
             value = key.group(1)
             folds = True if value is None else None if value.count('"') % 2 else _git_bool(value.replace('"', ""))

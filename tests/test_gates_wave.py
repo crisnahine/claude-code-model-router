@@ -525,6 +525,21 @@ class ScanRules(Sandbox):
             with self.subTest(value=value):
                 self.assertEqual(read.stdout.strip() == "true" if read.returncode == 0 else None, folds)
 
+    def test_a_config_git_refuses_gives_the_scan_the_answer_that_counts_more(self):
+        for config in ("[ core ]\n\tignorecase = true\n", "[core ]\n\tignorecase = true\n", "[CORE]\n\tignorecase = true\n[ core ]\n",
+                       "[core]\n\tignorecase = true\n\tx.ignorecase = true\n", "[core]\n\tignorecase = true\n\tfoo bar = 1\n"):
+            self.write({".git/config": config})
+            with self.subTest(config=config), mock.patch.object(gates, "_FOLDS", True):
+                self.assertFalse(gates._folds(self.project))
+
+    def test_a_core_header_is_read_only_in_the_form_git_reads(self):
+        for config, folds in (("[CORE]\n\tignorecase = true\n", True), ('[core "x"]\n\tignorecase = true\n', False),
+                              ('[core]\n\tignorecase = true\n[core "x"]\n\tignorecase = false\n', True),
+                              ("[9x]\n\tignorecase = true\n[core]\n\tignorecase = true\n", True)):
+            self.write({".git/config": config})
+            with self.subTest(config=config), mock.patch.object(gates, "_FOLDS", True):
+                self.assertEqual(gates._folds(self.project), folds)
+
     def test_a_config_that_starts_with_a_byte_order_mark_is_read_as_git_reads_it(self):
         (self.project / ".git").mkdir()
         (self.project / ".git" / "config").write_bytes(b"\xef\xbb\xbf[core]\n\tignorecase = true\n")
