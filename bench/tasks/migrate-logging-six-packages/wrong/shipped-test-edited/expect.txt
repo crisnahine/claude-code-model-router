@@ -1,0 +1,1 @@
+notify/tests/test_dispatch_log.py isn't the file as shipped

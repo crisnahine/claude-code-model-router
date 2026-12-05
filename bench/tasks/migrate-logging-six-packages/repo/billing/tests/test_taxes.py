@@ -1,0 +1,225 @@
+"""Tests for billing.taxes."""
+import unittest
+
+from billing import taxes
+
+RECORDS = [{'invoice_id': 'INV-8670',
+            'customer': 'hooli',
+            'lines': 6,
+            'cents': 52050,
+            'state': 'void',
+            'currency': 'EUR'},
+           {'invoice_id': 'INV-9309',
+            'customer': 'initech',
+            'lines': 8,
+            'cents': 49250,
+            'state': 'overdue',
+            'currency': 'GBP'},
+           {'invoice_id': 'INV-8756',
+            'customer': 'hooli',
+            'lines': 5,
+            'cents': 51825,
+            'state': 'paid',
+            'currency': 'GBP'},
+           {'invoice_id': 'INV-9435',
+            'customer': 'hooli',
+            'lines': 2,
+            'cents': 27399,
+            'state': 'open',
+            'currency': 'GBP'},
+           {'invoice_id': 'INV-4028',
+            'customer': 'initech',
+            'lines': 0,
+            'cents': 35600,
+            'state': 'open',
+            'currency': 'USD'},
+           {'invoice_id': 'INV-9728',
+            'customer': 'acme',
+            'lines': 3,
+            'cents': 25799,
+            'state': 'void',
+            'currency': 'GBP'},
+           {'invoice_id': 'INV-8713',
+            'customer': 'initech',
+            'lines': 0,
+            'cents': 39199,
+            'state': 'void',
+            'currency': 'GBP'},
+           {'invoice_id': 'INV-0662',
+            'customer': 'globex',
+            'lines': 0,
+            'cents': 59900,
+            'state': 'overdue',
+            'currency': 'EUR'},
+           {'invoice_id': 'INV-3187',
+            'customer': 'hooli',
+            'lines': 2,
+            'cents': 850,
+            'state': 'void',
+            'currency': 'EUR'},
+           {'invoice_id': 'INV-0395',
+            'customer': 'initech',
+            'lines': 7,
+            'cents': 52825,
+            'state': 'open',
+            'currency': 'EUR'}]
+
+
+class TaxesTest(unittest.TestCase):
+    def test_apply_updates_1(self):
+        self.assertEqual(
+            taxes.apply_updates(RECORDS[3:10], [{'invoice_id': 'INV-8713', 'cents': 39699}, {'invoice_id': 'INV-0000', 'lines': 1}]),
+            [{'cents': 27399,
+              'currency': 'GBP',
+              'customer': 'hooli',
+              'invoice_id': 'INV-9435',
+              'lines': 2,
+              'state': 'open'},
+             {'cents': 35600,
+              'currency': 'USD',
+              'customer': 'initech',
+              'invoice_id': 'INV-4028',
+              'lines': 0,
+              'state': 'open'},
+             {'cents': 25799,
+              'currency': 'GBP',
+              'customer': 'acme',
+              'invoice_id': 'INV-9728',
+              'lines': 3,
+              'state': 'void'},
+             {'cents': 39699,
+              'currency': 'GBP',
+              'customer': 'initech',
+              'invoice_id': 'INV-8713',
+              'lines': 0,
+              'state': 'void'},
+             {'cents': 59900,
+              'currency': 'EUR',
+              'customer': 'globex',
+              'invoice_id': 'INV-0662',
+              'lines': 0,
+              'state': 'overdue'},
+             {'cents': 850,
+              'currency': 'EUR',
+              'customer': 'hooli',
+              'invoice_id': 'INV-3187',
+              'lines': 2,
+              'state': 'void'},
+             {'cents': 52825,
+              'currency': 'EUR',
+              'customer': 'initech',
+              'invoice_id': 'INV-0395',
+              'lines': 7,
+              'state': 'open'}],
+        )
+
+    def test_move_void_to_open_1(self):
+        self.assertEqual(
+            taxes.move_void_to_open(RECORDS[2:7], True),
+            [],
+        )
+
+    def test_move_void_to_open_2(self):
+        self.assertEqual(
+            taxes.move_void_to_open(RECORDS[3:10], False),
+            [{'cents': 25799,
+              'currency': 'GBP',
+              'customer': 'acme',
+              'invoice_id': 'INV-9728',
+              'lines': 3,
+              'state': 'open'},
+             {'cents': 39199,
+              'currency': 'GBP',
+              'customer': 'initech',
+              'invoice_id': 'INV-8713',
+              'lines': 0,
+              'state': 'open'},
+             {'cents': 850,
+              'currency': 'EUR',
+              'customer': 'hooli',
+              'invoice_id': 'INV-3187',
+              'lines': 2,
+              'state': 'open'}],
+        )
+
+    def test_invoice_id_range_1(self):
+        self.assertEqual(
+            taxes.invoice_id_range(RECORDS[3:10]),
+            {'first': 'INV-0395', 'last': 'INV-9728'},
+        )
+
+    def test_invoice_id_range_2(self):
+        self.assertEqual(
+            taxes.invoice_id_range([]),
+            {},
+        )
+
+    def test_cap_invoices_1(self):
+        self.assertEqual(
+            taxes.cap_invoices(RECORDS[0:8], 4),
+            [{'cents': 27399,
+              'currency': 'GBP',
+              'customer': 'hooli',
+              'invoice_id': 'INV-9435',
+              'lines': 2,
+              'state': 'open'},
+             {'cents': 35600,
+              'currency': 'USD',
+              'customer': 'initech',
+              'invoice_id': 'INV-4028',
+              'lines': 0,
+              'state': 'open'},
+             {'cents': 25799,
+              'currency': 'GBP',
+              'customer': 'acme',
+              'invoice_id': 'INV-9728',
+              'lines': 3,
+              'state': 'void'},
+             {'cents': 39199,
+              'currency': 'GBP',
+              'customer': 'initech',
+              'invoice_id': 'INV-8713',
+              'lines': 0,
+              'state': 'void'},
+             {'cents': 59900,
+              'currency': 'EUR',
+              'customer': 'globex',
+              'invoice_id': 'INV-0662',
+              'lines': 0,
+              'state': 'overdue'}],
+        )
+
+    def test_cap_invoices_2(self):
+        self.assertEqual(
+            taxes.cap_invoices(RECORDS[2:6], 3),
+            [{'cents': 27399,
+              'currency': 'GBP',
+              'customer': 'hooli',
+              'invoice_id': 'INV-9435',
+              'lines': 2,
+              'state': 'open'},
+             {'cents': 35600,
+              'currency': 'USD',
+              'customer': 'initech',
+              'invoice_id': 'INV-4028',
+              'lines': 0,
+              'state': 'open'},
+             {'cents': 25799,
+              'currency': 'GBP',
+              'customer': 'acme',
+              'invoice_id': 'INV-9728',
+              'lines': 3,
+              'state': 'void'}],
+        )
+
+    def test_invoice_ids_by_customer_1(self):
+        self.assertEqual(
+            taxes.invoice_ids_by_customer(RECORDS[1:7]),
+            {'acme': ['INV-9728'],
+             'hooli': ['INV-8756', 'INV-9435'],
+             'initech': ['INV-9309', 'INV-4028', 'INV-8713']},
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
