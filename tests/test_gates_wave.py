@@ -472,6 +472,13 @@ class LinkResolving(Sandbox):
                 with self.subTest(path=path):
                     self.assertEqual(gates._real(path), real)
 
+    def test_a_realpath_that_keeps_the_extended_length_prefix_is_read_without_it(self):
+        with self.windows({}, {"C:\\proj", "C:\\proj\\x"}):
+            for kept, plain in (("\\\\?\\C:\\proj\\x", "C:\\proj\\x"), ("\\\\?\\UNC\\srv\\share\\x", "\\\\srv\\share\\x")):
+                gates._resolved.cache_clear()
+                with self.subTest(kept=kept), mock.patch.object(ntpath, "realpath", lambda path, strict=False: kept):
+                    self.assertEqual(gates._real("C:\\proj\\x"), plain)
+
 
 class ScanRules(Sandbox):
     def write(self, files: dict) -> None:

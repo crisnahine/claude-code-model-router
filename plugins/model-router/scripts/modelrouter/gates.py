@@ -1272,7 +1272,14 @@ def _real(path: str) -> str | None:
 
 @functools.lru_cache(maxsize=1024)  # the same commands are read more than once in one hook run; a raise isn't kept
 def _resolved(path: str) -> str:
-    return _windows_real(path) if os.name == "nt" else _follow(path)
+    return _unprefixed(_windows_real(path)) if os.name == "nt" else _follow(path)
+
+
+def _unprefixed(path: str) -> str:
+    r"""`C:\x` and `\\server\share\x` for the `\\?\` and `\\?\UNC\` forms realpath can keep, so a project path compares equal."""
+    if path.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + path[8:]
+    return path[4:] if path.startswith("\\\\?\\") else path
 
 
 _STRICT = {"strict": True} if sys.version_info >= (3, 10) else {}  # 3.9's realpath has no strict
