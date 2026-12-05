@@ -235,7 +235,8 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         target = top
     named = tool_input.get("model") if source == "caller" else own_model if source == "pin" else None
     clamped = reg.clamp(target, usable)
-    final = reg.past_lag(clamped, usable, facts.lagging) if chosen else clamped
+    within = [n for n in usable if not reg.stronger(n, top)] if top else usable
+    final = reg.past_lag(clamped, within, facts.lagging) if chosen else clamped
     out["version"] = _version(reg, named, final)
     why += _moved(reg, settings.floor, target, clamped)
     if final != clamped:

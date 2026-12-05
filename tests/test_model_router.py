@@ -2558,6 +2558,13 @@ class Router(Sandbox):
         step = self.facts(parent="opus", earlier={**earlier, "effort": "medium"}, lagging=frozenset({"haiku"}))
         self.assertEqual((step["model"], step["effort"]), ("haiku", "high"))  # the same model, one effort step up
 
+    def test_a_pick_passes_over_a_lagging_alias_no_higher_than_the_session_bound(self):
+        lookup = {"tool_input": {"subagent_type": "Explore", "prompt": LOOKUP}, "lagging": frozenset({"haiku"})}
+        held = self.facts("Explore", parent="haiku", bound="haiku", **lookup)
+        self.assertEqual(held["model"], "haiku")
+        self.assertNotIn("alias runs an older model", held["reason"])
+        self.assertEqual(self.facts("Explore", parent="sonnet", bound="sonnet", **lookup)["model"], "sonnet")
+
     def test_a_redos_stronger_model_starts_one_effort_level_below_the_run_and_never_below_medium(self):
         for ran, effort, want in (("haiku", "high", "medium"), ("sonnet", "high", "medium"), ("haiku", "xhigh", "high"),
                                   ("sonnet", "max", "xhigh")):
