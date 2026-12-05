@@ -3444,6 +3444,22 @@ class Mod(Sandbox):
         self.assertNotIn("deny", unread or {})
         self.assertIn("managed settings could not be read, so it is kept", self.ledger()[-1]["reason"])
 
+    def test_a_projects_pin_outside_the_limits_is_refused_while_managed_settings_are_unread(self):
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", CLAUDE_CODE_SUBAGENT_MODEL="opus", max_tier="haiku")
+        call = {"session_id": "s1", "parent_model": HAIKU, "kind": "subagent", "policy_unread": True,
+                "tool_input": {"subagent_type": "general-purpose", "prompt": LOOKUP, "description": "d"}}
+        for pins in (["CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_MODEL"], ["CLAUDE_CODE_SUBAGENT_MODEL"]):
+            self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on opus",
+                          (modpath.spawn({**call, "project_pins": pins}) or {}).get("deny", ""), pins)
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku", max_tier="opus", min_tier="sonnet")
+        self.assertIn("below the min_tier", (modpath.spawn({**call, "project_pins": ["CLAUDE_CODE_SUBAGENT_MODEL"]})
+                                             or {}).get("deny", ""))
+        del os.environ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]
+        self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="opus", max_tier="sonnet")
+        del os.environ["CLAUDE_PLUGIN_OPTION_MIN_TIER"]
+        stage = {**call, "kind": "workflow", "project_pins": ["CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"]}
+        self.assertIn("deny", modpath.spawn(stage) or {})
+
     def mark(self, tool_use_id: str) -> Path:
         """What the mod's tool.call hook writes for an Agent call it routes when the agent spawns."""
         path = self.data / "mod-calls" / tool_use_id
@@ -7460,6 +7476,20 @@ class SpawnPaths(Sandbox):
             d = self.decide("general-purpose", BUILD)
             self.assertEqual((d["model"] or d["was"], d["action"]), ("opus", "keep"))  # not moved inside the cap
             self.assertIn("managed settings set it", d["reason"])
+
+    def test_on_the_settings_hooks_a_projects_pin_above_the_cap_is_refused_while_managed_settings_are_unread(self):
+        self.session_on(HAIKU)
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", max_tier="haiku")
+        (self.project / ".claude").mkdir()
+        (self.project / ".claude" / "settings.json").write_text(json.dumps(
+            {"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}}), encoding="utf-8")
+        managed = Path(self.tmp.name) / "managed-settings.json"
+        managed.write_text("{not json", encoding="utf-8")
+        with mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed),)):
+            self.assertTrue(self.facts_here().policy_unread)
+            self.assertEqual(self.pre("general-purpose", BUILD)["permissionDecision"], "deny")
+            (self.project / ".claude" / "settings.json").unlink()  # the user's own pin is kept, as a hook fails open
+            self.assertNotEqual((self.pre("general-purpose", BUILD) or {}).get("permissionDecision"), "deny")
 
     def spawn_on(self, path: str, session: str, agent: str, brief: str) -> None:
         self.session_on(HAIKU, session)

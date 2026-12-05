@@ -109,8 +109,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         if env_model and _projects_above(out, reg, facts, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", env_model,
                                          "CLAUDE_CODE_SUBAGENT_MODEL"):
             return out
-        kept = _outside(out, reg, settings, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", model,
-                        _kept_by(facts, pins <= facts.managed))
+        kept = _outside(out, reg, settings, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", model, _kept_by(facts, pins))
         if not isinstance(kept, str):
             return kept
         level = ladder.rung(reg, model, named_effort)
@@ -133,7 +132,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
                            "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
             return out
         kept = _outside(out, reg, settings, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent", model,
-                        _kept_by(facts, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL" in facts.managed))
+                        _kept_by(facts, {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"}))
         if not isinstance(kept, str):
             return kept
         level = out["level"] = ladder.rung(reg, model, named_effort)
@@ -367,10 +366,12 @@ def _bounds(reg: Registry, settings: Settings, model: str | None) -> str:
     return ""
 
 
-def _kept_by(facts: Facts, managed: bool) -> str:
-    """Why a pin outside the cap or floor is kept: managed settings set it, or, since a hook fails open, they may have."""
-    return ("managed settings set it" if managed else "managed settings could not be read" if facts.policy_unread
-            else "")
+def _kept_by(facts: Facts, pins: set) -> str:
+    """Why a pin outside the cap or floor is kept: managed settings set it, or, since a hook fails open, they may have,
+    which never keeps one a project's settings set."""
+    if pins <= facts.managed:
+        return "managed settings set it"
+    return "managed settings could not be read" if facts.policy_unread and not pins & facts.project_pins else ""
 
 
 def _outside(out: Decision, reg: Registry, settings: Settings, pin: str, scope: str, model: str | None,
