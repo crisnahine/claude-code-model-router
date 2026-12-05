@@ -4,6 +4,10 @@
 
 # Changelog
 
+## Unreleased
+
+- Reviewed against Claude Code 2.1.337 and the 20 docs pages whose text changed with it, which `compat/baseline.json` records. Nothing the plugin uses was removed or deprecated.
+
 ## 0.2.8 - 2026-12-05
 
 This release fixes the benchmark's row handling and isolation, the edit record's retention and the live tools' cleanup, and restructures the internals with no change in routing.

@@ -225,7 +225,7 @@ class Workflows(unittest.TestCase):
 
     def test_the_weekly_run_probes_the_newest_claude_code(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        install = "claude-code@${{ github.event_name == 'schedule' && 'latest' || '2.1.333' }}"
+        install = "claude-code@${{ github.event_name == 'schedule' && 'latest' || '2.1.337' }}"
         self.assertIn(install, ci[ci.index("\n  probe:"):ci.index("\n  live:")])
 
     def test_no_job_runs_a_paid_eval_that_goes_green_without_a_key(self):
