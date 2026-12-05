@@ -315,7 +315,7 @@ class Revisions(unittest.TestCase):
             dict(row("ctrl", "a", False, 1.0, grade={"verdict": "stopped"}), task_revision=2)]
         out = bench_round.report(rows, "ctrl", self.tasks)
         self.assertIn("note: 4 rows left out: 2 on an earlier revision of their task, 1 whose check broke, "
-                      "1 that the bench stopped before the check finished", out)
+                      "1 that the bench stopped before the check finished; by arm, cand 3, ctrl 1", out)
         self.assertEqual(out.count("note:"), 1)
 
 

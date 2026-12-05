@@ -123,8 +123,8 @@ Every run here had `claude-opus-5-5` as its session model; router: `plugin`.
 - Configurations run: `defaults` (No plugin, told to delegate: subagents inherit the session model at its default effort); `haiku-high` (No plugin: every subagent on haiku at high effort (CLAUDE_CODE_SUBAGENT_MODEL=haiku, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1, CLAUDE_CODE_SUBAGENT_EFFORT=high)); `plugin` (Model Router as shipped, with its default options, loaded with --plugin-dir from a copy frozen at the start of the batch).
 - Models that ran, with Claude Code's list-price cost across all runs: `claude-fable-5-2` $14.2936 over 42 runs; `claude-haiku-5-5` $3.3090 over 137 runs; `claude-opus-5-5` $42.2510 over 214 runs; `claude-sonnet-5-5` $4.3309 over 37 runs. Each run's raw line also carries the list prices of those models in `bench/prices.json`.
 - Agents started, by configuration, counted from the Agent calls in the run's stream (`agents_started`): `defaults` Explore x30, general-purpose x75; `haiku-high` Explore x30, general-purpose x75; `plugin` claude x10, general-purpose x51, model-router:implementer x19, model-router:scout x30.
-- `impl-merge-customers` is at revision 3; 30 of its runs ($10.84) ran on an earlier revision (revision 2: the email column's collation name is compared without regard to case, so COLLATE nocase passes as SQLite reads it; revision 3: the docstring says emails are trimmed of spaces only, not tabs or other whitespace), so they are left out of every table.
-- `migrate-ledger-v3` is at revision 2; 15 of its runs ($4.00) ran on an earlier revision (revision 2: the 80,225-line export is held to 40 seconds of CPU time in place of 15 seconds of wall-clock time, so a right answer no longer fails on a busy machine; a probe still running after 100 seconds is given up on), so they are left out of every table.
+- `impl-merge-customers` is at revision 3; 30 of its runs ($10.84) ran on an earlier revision (revision 2: the email column's collation name is compared without regard to case, so COLLATE nocase passes as SQLite reads it; revision 3: the docstring says emails are trimmed of spaces only, not tabs or other whitespace), so they are left out of every table. By configuration: `defaults` 10 for $7.13, `haiku-high` 10 for $1.75, `plugin` 10 for $1.97.
+- `migrate-ledger-v3` is at revision 2; 15 of its runs ($4.00) ran on an earlier revision (revision 2: the 80,225-line export is held to 40 seconds of CPU time in place of 15 seconds of wall-clock time, so a right answer no longer fails on a busy machine; a probe still running after 100 seconds is given up on), so they are left out of every table. By configuration: `defaults` 5 for $2.60, `haiku-high` 5 for $0.74, `plugin` 5 for $0.66.
 - Budget cap of a run (`--budget`, recorded as `budget_usd`): $2.00 in 255 runs.
 - Runs the harness stopped, by configuration: `defaults` 2 of 85 (2 by the timeout); `haiku-high` 1 of 85 (1 by the timeout); `plugin` 1 of 85 (1 by the timeout). They count as failed whatever their files held, so a budget or timeout set too low shows here (`stopped_by`).
 - Runs with a Bash denial, by configuration: `defaults` 0 of 85; `haiku-high` 3 of 85; `plugin` 2 of 85.
@@ -193,7 +193,7 @@ Small rounds run to choose tasks and settings. They get no verdict: each has too
 
 Eleven tasks under the two baselines, to look for tasks that tell a strong subagent from a cheap one. None did: both solved every run. The table counts seven of them, since `bugfix-statement-queries`, `impl-merge-customers`, `ops-inbox-triage` and `rootcause-wallet-race` have changed since it ran.
 
-Left out of the table: 16 run(s) ($3.94) on an earlier revision of `bugfix-statement-queries`, `impl-merge-customers`, `ops-inbox-triage`, `rootcause-wallet-race`.
+Left out of the table: 16 run(s) ($3.94) on an earlier revision of `bugfix-statement-queries`, `impl-merge-customers`, `ops-inbox-triage`, `rootcause-wallet-race` (`defaults` 8 for $2.72, `haiku-high` 8 for $1.22).
 
 | Configuration | Runs | Solved | Stopped | Cost per run | Plugin commit |
 | :- | -: | -: | :- | -: | :- |
@@ -204,7 +204,7 @@ Left out of the table: 16 run(s) ($3.94) on an earlier revision of `bugfix-state
 
 The four hard coding tasks and the redo, fan-out and plan-then-build tasks under the same two baselines. The table counts four of them: the runs of `migrate-ledger-v3`, `mixed-plan-then-build` and `perf-nlogn-rewrite` were graded by an earlier check of their task, so they are set apart. Each baseline solved all 8 counted runs.
 
-Left out of the table: 12 run(s) ($4.01) on an earlier revision of `migrate-ledger-v3`, `mixed-plan-then-build`, `perf-nlogn-rewrite`.
+Left out of the table: 12 run(s) ($4.01) on an earlier revision of `migrate-ledger-v3`, `mixed-plan-then-build`, `perf-nlogn-rewrite` (`defaults` 6 for $3.07, `haiku-high` 6 for $0.94).
 
 | Configuration | Runs | Solved | Stopped | Cost per run | Plugin commit |
 | :- | -: | -: | :- | -: | :- |
@@ -215,7 +215,7 @@ Left out of the table: 12 run(s) ($4.01) on an earlier revision of `migrate-ledg
 
 Sixteen tasks under the plugin and the two baselines, with the ladder and the table the plugin ships. The table counts the ten that haven't changed since it ran. It stays exploratory for two reasons: the plugin has changed since the commit it ran, and each run had a $0.50 cap, which stopped four of the runs counted before they finished.
 
-Left out of the table: 36 run(s) ($8.37) on an earlier revision of `bugfix-statement-queries`, `design-cache-invalidation`, `impl-merge-customers`, `migrate-ledger-v3`, `mixed-plan-then-build`, `rootcause-wallet-race`.
+Left out of the table: 36 run(s) ($8.37) on an earlier revision of `bugfix-statement-queries`, `design-cache-invalidation`, `impl-merge-customers`, `migrate-ledger-v3`, `mixed-plan-then-build`, `rootcause-wallet-race` (`defaults` 12 for $4.20, `haiku-high` 12 for $1.80, `plugin` 12 for $2.38).
 
 | Configuration | Runs | Solved | Stopped | Cost per run | Plugin commit |
 | :- | -: | -: | :- | -: | :- |

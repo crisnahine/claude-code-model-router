@@ -655,7 +655,7 @@ class Analysis(unittest.TestCase):
                      {k: v for k, v in full_row(config="defaults", plugin_loaded=None, total_cost_usd=0.2, passed=True,
                                                 exit_code=None, subtype=None, **batch).items() if k != "stopped_by"},
                      # Neither a run on an earlier revision nor one whose check broke is counted.
-                     full_row(config="defaults", task="ops-inbox-triage", task_revision=1, total_cost_usd=0.5,
+                     full_row(config="plugin-cheap", task="ops-inbox-triage", task_revision=1, total_cost_usd=0.5,
                               passed=True, **batch),
                      dict(full_row(config="defaults", total_cost_usd=0.75, passed=False, **batch),
                           grade={"verdict": "broken", "reason": "NameError: x", "check_hash": "b" * 16}),
@@ -681,9 +681,10 @@ class Analysis(unittest.TestCase):
         self.assertIn("| `plugin-cheap` | 2 | 2 | none | $0.260 | `fffffff` |", section)
         self.assertIn("| `defaults` | 2 | 0 | 1 by the timeout | $0.300 |  |", section)  # a set-aside run is not counted
         self.assertIn("A run the harness stopped, by the timeout or the budget cap, counts as failed", section)
-        self.assertIn("Left out of the table: 1 run(s) ($0.50) on an earlier revision of `ops-inbox-triage`, 1 "
-                      "run(s) ($0.75) whose pass check broke and 1 run(s) ($0.50) the bench stopped before their check "
-                      "finished.", section)
+        self.assertIn("Left out of the table: 1 run(s) ($0.50) on an earlier revision of `ops-inbox-triage` "
+                      "(`plugin-cheap` 1 for $0.50), 1 run(s) ($0.75) whose pass check broke (`defaults` 1 for $0.75) "
+                      "and 1 run(s) ($0.50) the bench stopped before their check finished (`defaults` 1 for $0.50).",
+                      section)
         self.assertIn("### `calibration-1`: 1 runs", section)
         self.assertNotRegex(section, r"WIN|LOSE|no difference shown")
         self.assertNotIn("## Results", page)  # a pilot row is never a judged row
@@ -805,6 +806,7 @@ class Analysis(unittest.TestCase):
         base = full_row(task="bugfix-median", main_model="sonnet", started_at="2026-11-22T10:00:00+00:00",
                         **{"class": "bugfix"})
         lost = dict(base, config="plugin", task="bugfix-median", started_at="2026-11-22T09:00:00+00:00")
+        cost = lost["total_cost_usd"]
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "results"
             (res / "limited").mkdir(parents=True)
@@ -812,7 +814,8 @@ class Analysis(unittest.TestCase):
             write(res / "old-bugfix-2026-11-22.jsonl", [dict(base, config="defaults", batch="old")] * 3)
             write(res / "new-bugfix-2026-11-22.jsonl", [dict(base, config="plugin", task="bugfix-median", batch="new",
                   agent_costs={"main": 0.03, "model-router:implementer": 0.01})] * 2)
-            write(res / "limited" / "new-network.jsonl", [dict(lost, limited_reason="network")] * 2)
+            write(res / "limited" / "new-network.jsonl", [dict(lost, limited_reason="network"),
+                                                          dict(lost, config="defaults", limited_reason="network")])
             write(res / "limited" / "new-bugfix-2026-11-22.jsonl",
                   [dict(lost, task="bugfix-pagination", limited_reason="limit"),
                    dict(lost, task="bugfix-pagination", limited_reason="api_error"),
@@ -824,10 +827,13 @@ class Analysis(unittest.TestCase):
         self.assertIn("4 run(s) are set aside, outside the results, because the API stopped serving them, before or "
                       "during the task: 2 lost the network, 1 hit a rate limit, a usage limit or a 5xx server error, "
                       "1 got an account error (a bad or revoked key, no credit, a spend limit or a model the account can't use), whatever was "
-                      "spent. 2 of them were run again later", page)
+                      f"spent. By configuration: `defaults` 1 for ${cost:.2f}, `plugin` 3 for ${3 * cost:.2f}. 2 of them "
+                      "were run again later", page)
         self.assertNotIn("Router spend by agent type", page)  # `agent_costs` lumps agents with no estimate into `main`
         self.assertIn("`defaults` old (3); `plugin` new (2)", page)
         self.assertIn("1 router run(s) are set aside, outside the results, because the plugin did not load", page)
+        self.assertIn(f"(https://code.claude.com/docs/en/headless). By configuration: `plugin` 1 for ${cost:.2f}. Their "
+                      "raw lines", page)
         self.assertIn("1 router run(s) are set aside, outside the results, because a subagent ran but the router's "
                       "ledger holds no spawn row", page)
 
@@ -2929,7 +2935,8 @@ class TaskIdentity(unittest.TestCase):
         self.assertEqual(sorted(r["task"] for r in loaded.stale), ["design-cache-invalidation"] * 2)
         self.assertEqual([r["task"] for r in loaded.rows], ["design-rate-limiter"])
         self.assertIn("`design-cache-invalidation` is at revision 3; 2 of its runs ($", page)
-        self.assertIn("are left out of every table", page)
+        self.assertIn(f"are left out of every table. By configuration: `defaults` 1 for ${old['total_cost_usd']:.2f}, "
+                      f"`plugin` 1 for ${old['total_cost_usd']:.2f}.", page)
 
 
 class Isolation(unittest.TestCase):
@@ -3259,8 +3266,10 @@ class Grading(unittest.TestCase):
         self.assertEqual((len(loaded.rows), len(loaded.broken)), (1, 2))
         self.assertIn("1 run(s) ($0.25) are set aside, though they stay in the results files: the pass check of "
                       "`design-rate-limiter` broke on them", page)
+        self.assertIn("By configuration: `defaults` 1 for $0.25. Each raw line's `grade` has the check's error.", page)
         self.assertIn("1 run(s) ($0.50) are set aside, though they stay in the results files: the bench itself stopped "
                       "them before their check finished", page)
+        self.assertIn("By configuration: `defaults` 1 for $0.50. Each raw line's `grade.reason`", page)
         self.assertNotIn("`design-event-partitions` broke", page)
 
     def test_the_page_is_written_with_lf_line_endings_whatever_the_system(self):

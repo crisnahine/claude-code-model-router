@@ -9,6 +9,7 @@ import argparse
 import math
 import statistics
 import sys
+from collections import Counter
 from pathlib import Path
 
 import rowfile
@@ -148,8 +149,10 @@ def notes(every: list[dict], kept: list[dict], table: dict[str, dict], tasks: li
         broken = sum((r.get("grade") or {}).get("verdict") == "broken" for r in aside)
         earlier = f"{len(stale)} on an earlier revision of their task, " if stale else ""
         out = len(every) - len(kept)
+        lost = Counter(r["config"] for r in stale + aside)
         lines.append(f"note: {out} row{'s' * (out != 1)} left out: {earlier}{broken} whose check broke, "
-                     f"{len(aside) - broken} that the bench stopped before the check finished")
+                     f"{len(aside) - broken} that the bench stopped before the check finished; by arm, "
+                     + ", ".join(f"{name} {n}" for name, n in sorted(lost.items())))
     return lines
 
 

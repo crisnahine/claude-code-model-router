@@ -543,6 +543,12 @@ def _cache_line(by_config: dict[str, list[dict]]) -> str:
             "run's cost depends on the runs before it.")
 
 
+def _per_config(rows: list[dict]) -> str:
+    """How many of `rows` each configuration had and what they cost, so one arm losing more runs shows."""
+    return ", ".join(f"`{c}` {n} for ${sum(r.get('total_cost_usd') or 0 for r in rows if r['config'] == c):.2f}"
+                     for c, n in sorted(Counter(r["config"] for r in rows).items()))
+
+
 def _notes(results: Results) -> list[str]:
     """Page lines on runs set aside, router spend by agent type, and the batches each configuration's rows pool."""
     rows, found = results.rows, results.aside
@@ -556,9 +562,10 @@ def _notes(results: Results) -> list[str]:
     aside = [row for row in found if row.get("limited_reason") not in own]
     lines = []
     for reason, text in own.items():
-        n = sum(row.get("limited_reason") == reason for row in found)
-        if n:
-            lines.append(f"- {n} {text}. Their raw lines are under `bench/results/limited/`.")
+        mine = [row for row in found if row.get("limited_reason") == reason]
+        if mine:
+            lines.append(f"- {len(mine)} {text}. By configuration: {_per_config(mine)}. Their raw lines are under "
+                         "`bench/results/limited/`.")
     if aside:
         reasons = [r.get("limited_reason") for r in aside]
         again = sum(any(o["task"] == r["task"] and o["config"] == r["config"] and o["started_at"] > r["started_at"]
@@ -572,7 +579,8 @@ def _notes(results: Results) -> list[str]:
         other = sum(r not in ("network", "limit", "api_error", "api_rejected") for r in reasons)
         parts += [f"{other} for a reason this page has no wording for (`limited_reason` on the row)"] * bool(other)
         lines.append(f"- {len(aside)} run(s) are set aside, outside the results, because the API stopped serving "
-                     f"them, before or during the task: {', '.join(parts)}. {again} of them were run again later on the same task and "
+                     f"them, before or during the task: {', '.join(parts)}. By configuration: {_per_config(aside)}. "
+                     f"{again} of them were run again later on the same task and "
                      "configuration, and none counts for or against a configuration. Their raw lines, with the reason, "
                      "are under `bench/results/limited/`.")
     broke = [r for r in results.broken if r["grade"]["verdict"] == "broken"]
@@ -582,19 +590,21 @@ def _notes(results: Results) -> list[str]:
         lines.append(f"- {len(broke)} run(s) (${sum(r['total_cost_usd'] for r in broke):.2f}) are "
                      "set aside, though they stay in the results files: the pass check of "
                      + ", ".join(f"`{n}`" for n in names) + " broke on them (exit code 2, a bug in the check), so "
-                     "none counts as solved or failed. Each raw line's `grade` has the check's error.")
+                     f"none counts as solved or failed. By configuration: {_per_config(broke)}. Each raw line's `grade` "
+                     "has the check's error.")
     if halted:
         lines.append(f"- {len(halted)} run(s) (${sum(r['total_cost_usd'] for r in halted):.2f}) are set aside, though "
                      "they stay in the results files: the bench itself stopped them before their check finished (an "
                      "interrupt, SIGTERM or an error in the harness), so none counts as solved or failed, and the same "
-                     "command run again runs them again. Each raw line's `grade.reason` says what stopped it.")
+                     f"command run again runs them again. By configuration: {_per_config(halted)}. Each raw line's "
+                     "`grade.reason` says what stopped it.")
     for task in results.tasks:
         old = [r for r in results.stale if r["task"] == task["id"]]
         if old:
             changes = "; ".join(f"revision {n}: {why}" for n, why in sorted(task.get("revisions", {}).items(), key=lambda item: (len(item[0]), item[0])))
             lines.append(f"- `{task['id']}` is at revision {task['revision']}; {len(old)} of its runs "
                          f"(${sum(r['total_cost_usd'] for r in old):.2f}) ran on an earlier revision ({changes}), so "
-                         "they are left out of every table.")
+                         f"they are left out of every table. By configuration: {_per_config(old)}.")
     by_config: dict[str, list[dict]] = {}
     for r in rows:
         by_config.setdefault(r["config"], []).append(r)
@@ -912,11 +922,11 @@ def _exploratory(rows: list[dict], notes: dict, tasks: list[dict]) -> list[str]:
         if isinstance(notes.get(name), str):
             out += [notes[name], ""]
         left = [f"{len(stale)} run(s) (${sum(r['total_cost_usd'] for r in stale):.2f}) on an earlier revision of "
-                + ", ".join(f"`{t}`" for t in sorted({r["task"] for r in stale}))] if stale else []
+                + ", ".join(f"`{t}`" for t in sorted({r["task"] for r in stale})) + f" ({_per_config(stale)})"] if stale else []
         for verdict, what in (("broken", "whose pass check broke"),
                               ("stopped", "the bench stopped before their check finished")):
             some = [r for r in broken if r["grade"]["verdict"] == verdict]
-            left += [f"{len(some)} run(s) (${sum(r['total_cost_usd'] for r in some):.2f}) {what}"] if some else []
+            left += [f"{len(some)} run(s) (${sum(r['total_cost_usd'] for r in some):.2f}) {what} ({_per_config(some)})"] if some else []
         if left:
             out += ["Left out of the table: " + (", ".join(left[:-1]) + " and " if len(left) > 1 else "") + left[-1]
                     + ".", ""]
