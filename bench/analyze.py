@@ -516,6 +516,7 @@ CACHE_FIELDS = ("cache_read_tokens", "cache_write_tokens", "fresh_input_tokens")
 # The apiKeySource values a run can report (https://code.claude.com/docs/en/agent-sdk/typescript#apikeysource).
 PAID = {"ANTHROPIC_API_KEY": "an API key (`ANTHROPIC_API_KEY`)",
         "none": "no API key, so a login token, a bearer token or a cloud provider (`none`)"}
+PROMPTS = {"delegate": "told to delegate", "plain": "the brief alone"}  # a row's `prompt`, as run.arm_settings writes it
 
 
 def _cache_line(by_config: dict[str, list[dict]]) -> str:
@@ -742,8 +743,10 @@ def _page(results: Results, summary: list[dict]) -> dict:
             agents.setdefault(r["config"], {}).setdefault(name, 0)
             agents[r["config"]][name] += count
     paid: dict[str, Counter] = {}
+    prompts: dict[str, Counter] = {}
     for r in rows:
         paid.setdefault(r.get("main_model") or "unknown", Counter())[r.get("auth")] += 1
+        prompts.setdefault(r["config"], Counter())[run.row_settings(r)["prompt"]] += 1
     shapes = {r.get("shape", "single") for r in rows}
     uncovered = [name for shape, name in (("fanout", "fan-out"), ("plan-build", "plan-then-build"), ("redo", "redo"),
                                           ("workflow", "workflow")) if shape not in shapes]
@@ -785,14 +788,20 @@ def _page(results: Results, summary: list[dict]) -> dict:
         + "; ".join(f"`{c}` " + ", ".join(f"{name} x{n}" for name, n in sorted(agents.get(c, {}).items()))
                     for c in used) + ".",
         *_notes(results),
-        "- Shape: a single agent. The prompt hands each task to one subagent with the Agent tool and relays its "
-        "answer, so the subagent is what each configuration changes. Every configuration gets that prompt, so "
-        "`defaults` is told to delegate too. A task with a `shape` in its task.json gets "
-        "another prompt (`run.SHAPES`): `redo` runs the check the brief "
-        "names and sends the work back, `fanout` gives each question its own subagent, all started at once, and "
-        "`plan-build` hands out the steps in order, and `workflow` has the session write a script of stages and run it "
-        "with the Workflow tool, with `Workflow` and `Read(./**)` added to `--allowedTools` for it. Each row "
-        "records its `shape`. An agent-team shape can't run: a headless or Agent SDK session never starts teammates "
+        "- Prompt, by configuration, as each run's `prompt` records it (a row without one got the delegating prompt, "
+        "the only one there was): " + "; ".join(
+            f"`{c}` " + ("rows disagree: " if len(counts) > 1 else "") + ", ".join(
+                f"{PROMPTS.get(p, 'a prompt this page has no wording for')} (`{p}`) in {n} run{'s' * (n != 1)}"
+                for p, n in sorted(counts.items(), key=lambda kv: str(kv[0])))
+            for c, counts in sorted(prompts.items())) + ". "
+        "`delegate` hands each task to one subagent with the Agent tool and relays its answer, so the subagent is "
+        "what the configuration changes. A task with a `shape` in its task.json gets another delegating prompt "
+        "(`run.SHAPES`): `redo` runs the check the brief names and sends the work back, `fanout` gives each question "
+        "its own subagent, all started at once, `plan-build` hands out the steps in order, and `workflow` has the "
+        "session write a script of stages and run it with the Workflow tool. `plain` sends the task's brief alone, "
+        "with no instruction about delegating, whatever the task's shape. A `workflow` task adds `Workflow` and "
+        "`Read(./**)` to `--allowedTools` whatever the prompt. Each row records its `shape`. An agent-team shape "
+        "can't run: a headless or Agent SDK session never starts teammates "
         "(https://code.claude.com/docs/en/agent-teams.md).",
         "- Each run starts in a fresh copy of the task's files, outside any repository, with a Claude Code config "
         "folder of its own inside that copy (`CLAUDE_CONFIG_DIR`, with `CLAUDE_CODE_PROJECT_DIR_NAME=run`; "

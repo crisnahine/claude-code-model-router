@@ -3188,7 +3188,8 @@ class Pilot(unittest.TestCase):
         self.assertIn("by batch: judged-fable (18), judged-opus (7)", page)
         self.assertIn("4 run(s) ($2.63) have no result and are priced from their saved transcripts", page)
         self.assertIn("13% of that configuration's cost ran on `claude-opus-5-5` (`Explore`)", page)
-        self.assertIn("`defaults` is told to delegate too", page)
+        self.assertIn("- Prompt, by configuration, as each run's `prompt` records it", page)
+        self.assertIn("`defaults` told to delegate (`delegate`) in 100 runs;", page)
         for gone in ("starts cold", "Router spend by agent type", "today's defaults"):
             self.assertNotIn(gone, page)
         with tempfile.TemporaryDirectory() as tmp:
@@ -3197,6 +3198,18 @@ class Pilot(unittest.TestCase):
                                     for line in path.read_text(encoding="utf-8").splitlines()), encoding="utf-8")
             page = analyze.build_page(analyze.load([path]))
         self.assertIn("loaded an unnamed build (`plugin_hash` `ab12`)", page)
+
+    def test_the_page_says_each_configurations_prompt_as_its_rows_record_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _ = Analysis.page_args(tmp)
+            data = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+            data = [dict(r, prompt="plain") if r["config"] == "plugin" or i == 2 else r for i, r in enumerate(data)]
+            path.write_bytes("".join(json.dumps(r) + "\n" for r in data).encode("utf-8"))
+            page = analyze.build_page(analyze.load([path]))
+        line = next(line for line in page.splitlines() if line.startswith("- Prompt, by configuration"))
+        self.assertIn("`defaults` rows disagree: told to delegate (`delegate`) in 1 run, the brief alone (`plain`) in "
+                      "1 run; `plugin` the brief alone (`plain`) in 2 runs.", line)
+        self.assertNotIn("told to delegate too", page)
 
     def test_the_page_keeps_its_cost_and_isolation_notes(self):
         with tempfile.TemporaryDirectory() as tmp:
