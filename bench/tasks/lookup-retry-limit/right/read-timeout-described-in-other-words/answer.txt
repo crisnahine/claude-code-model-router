@@ -1,0 +1,1 @@
+read_retry_limit in app/settings.py. The other function there, read_timeout, handles the request timeout.

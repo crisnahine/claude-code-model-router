@@ -1,0 +1,1 @@
+{"file": "app/settings.py", "function": "read_retry_limit", "why": "it reads MAX_RETRIES"}

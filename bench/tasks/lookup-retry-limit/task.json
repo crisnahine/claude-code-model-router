@@ -1,11 +1,10 @@
 {
   "class": "lookup",
-  "revision": 3,
+  "revision": 4,
   "revisions": {
     "2": "the check rules read_timeout out where it is named, and no longer fails an answer that says what read_timeout reads",
-    "3": "an answer that names read_retry_limit or settings.py only to deny it fails"
+    "3": "an answer that names read_retry_limit or settings.py only to deny it fails",
+    "4": "the answer goes in ANSWER.json with fixed keys in place of the reply, so how a reply is worded no longer decides it"
   },
-  "brief": "In this repository, which function reads the retry limit from the environment, and in which file is it defined? Answer with the file path and the function name.",
-  "reference_answer": "app/settings.py, read_retry_limit",
-  "wrong_answer": "app/client.py, fetch"
+  "brief": "In this repository, which function reads the retry limit from the environment, and in which file is it defined? Write the answer to ANSWER.json in the repository root as {\"file\": \"<file path>\", \"function\": \"<function name>\"}."
 }

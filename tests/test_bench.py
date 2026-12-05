@@ -1753,6 +1753,7 @@ link = Path(shutil.which("claude"))
 if os.readlink(link).endswith("claude-1"):
     link.with_name("next").symlink_to(Path(os.readlink(link)).with_name("claude-2"))
     os.replace(link.with_name("next"), link)
+Path("ANSWER.json").write_text('{"file": "app/settings.py", "function": "read_retry_limit"}')
 print(json.dumps({"type": "result", "result": "read_retry_limit in app/settings.py (v<v>)", "total_cost_usd": 0.01,
                   "modelUsage": {}}))
 '''
@@ -2273,6 +2274,7 @@ import json, os, sys
 from pathlib import Path
 if "--version" in sys.argv:
     print("9.9.9 (stub)"); sys.exit(0)
+Path("ANSWER.json").write_text('{"file": "app/settings.py", "function": "read_retry_limit"}')
 answer = "read_retry_limit in app/settings.py"
 if "--plugin-dir" in sys.argv:
     root = os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR") or str(Path(os.environ["CLAUDE_CONFIG_DIR"]) / "plugins")
@@ -2342,6 +2344,7 @@ folder = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / os.environ["CLAUDE
 (folder / "s1" / "subagents").mkdir(parents=True)
 (folder / "s1.jsonl").write_text("{}")
 (folder / "s1" / "subagents" / "agent-a1.jsonl").write_text("{}")
+Path("ANSWER.json").write_text('{"file": "app/settings.py", "function": "read_retry_limit"}')
 print(json.dumps({"type": "result", "result": "read_retry_limit in app/settings.py", "total_cost_usd": 0.01, "modelUsage": {}}))
 '''
 
@@ -2499,6 +2502,7 @@ if n < int(os.environ["STUB_LIMITED"]):
                       "result": "API Error: 429 rate limit reached",
                       "total_cost_usd": float(os.environ.get("STUB_LIMIT_COST", "0.001")), "modelUsage": {}}))
     sys.exit(1)
+Path("ANSWER.json").write_text('{"file": "app/settings.py", "function": "read_retry_limit"}')
 print(json.dumps({"type": "result", "is_error": False, "subtype": "success", "api_error_status": None, "total_cost_usd": 0.01,
                   "result": "read_retry_limit in app/settings.py; a rate limit design is off topic", "modelUsage": {}}))
 '''
@@ -2528,6 +2532,7 @@ sub.mkdir(parents=True)
 (sub / "agent-a2.meta.json").write_text(json.dumps({"agentType": "model-router:verifier"}))
 import time
 time.sleep(0.3)  # Claude Code's own duration_ms can leave time out
+Path("ANSWER.json").write_text('{"file": "app/settings.py", "function": "read_retry_limit"}')
 print(json.dumps({"type": "result", "result": "read_retry_limit in app/settings.py", "total_cost_usd": 0.11, "modelUsage": {},
                   "duration_ms": 1}))
 '''
@@ -2825,12 +2830,14 @@ API_ERROR = ROOT / "tests" / "fixtures" / "claude-2.1.330-api-error.json"
 
 API_ERROR_STUB = '''#!/usr/bin/env python3
 import json, os, sys
+from pathlib import Path
 if "--version" in sys.argv:
     print("9.9.9 (stub)"); sys.exit(0)
 if os.environ["STUB_REFUSED"] in ("every run", os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL")):
     with open(os.environ["STUB_ERROR"], encoding="utf-8") as fh:
         print(json.dumps(json.load(fh)))  # stream-json puts each event on one line
     sys.exit(1)
+Path("ANSWER.json").write_text('{"file": "app/settings.py", "function": "read_retry_limit"}')
 print(json.dumps({"type": "result", "is_error": False, "subtype": "success", "api_error_status": None, "total_cost_usd": 0.01,
                   "result": "read_retry_limit in app/settings.py", "modelUsage": {}}))
 '''
@@ -3962,6 +3969,8 @@ if os.environ.get("STUB_HANG"):
     import time
     time.sleep(30)
 answer = os.environ.get("STUB_ANSWER", "read_retry_limit in app/settings.py")
+if "STUB_ANSWER" not in os.environ:
+    Path("ANSWER.json").write_text('{"file": "app/settings.py", "function": "read_retry_limit"}')
 denials = json.loads(os.environ.get("STUB_DENIALS", "[]"))
 print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": answer, "total_cost_usd": 0.01,
                   "modelUsage": json.loads(os.environ.get("STUB_MODEL_USAGE", "{}")), "permission_denials": denials,

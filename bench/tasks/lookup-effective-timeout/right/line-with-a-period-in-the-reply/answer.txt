@@ -1,0 +1,2 @@
+The env value wins and the client caps it.
+25 app/client.py.

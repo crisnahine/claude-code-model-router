@@ -1,1 +1,1 @@
-names read_timeout without ruling it out: "It doesn't matter whether you call read_timeout."
+function is 'read_retry_limit or read_timeout'
