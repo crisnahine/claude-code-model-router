@@ -2342,6 +2342,10 @@ class Router(Sandbox):
         d = self.decide("general-purpose", LOOKUP)
         self.assertEqual((d["action"], d["model"], d["was"]), ("rewrite", "sonnet", "opus"))
         self.assertIn("opus is over the cap", d["reason"])
+        managed = self.facts(managed=frozenset({"CLAUDE_CODE_SUBAGENT_MODEL"}), parent="opus",
+                             tool_input={"subagent_type": "general-purpose", "prompt": LOOKUP})
+        self.assertEqual((managed["action"], managed["model"], managed["was"]), ("keep", None, "opus"))
+        self.assertIn("managed settings set it, so it is kept", managed["reason"])
         del os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"]
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku", min_tier="sonnet")
         d = self.decide("general-purpose", LOOKUP)

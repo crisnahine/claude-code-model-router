@@ -14,7 +14,7 @@ The project's own words, and the code behind each.
 
 **Call**: one request to start an agent: a subagent, a teammate or a workflow stage. Its key hashes the agent type and the prompt (`calls.identify`).
 
-**Cap**: the `max_tier` option. Every model the router keeps or sets is lowered to fit it (`Registry.clamp`), except a fork's. A force or workflow pin above it refuses the spawn (`router._outside`). A model ID the registry can't place in a family is left as it is.
+**Cap**: the `max_tier` option. Every model the router keeps or sets is lowered to fit it (`Registry.clamp`), except a fork's and a `CLAUDE_CODE_SUBAGENT_MODEL` managed settings set. A force or workflow pin above it refuses the spawn, unless managed settings set it (`router._outside`). A model ID the registry can't place in a family is left as it is.
 
 **CLI**: `cli.main`, the one command line every hook and skill runs through. Hook commands read the hook's JSON on stdin; `policy`, `models`, `explain` and `usage` serve the skills, and the first three take the plugin's options as flags (`cli.py`).
 
@@ -32,7 +32,7 @@ The project's own words, and the code behind each.
 
 **Fallback path**: `PreToolUse` on `Agent`, which rewrites `model` and `effort` through `updatedInput` for a call the mod didn't mark (`fallback.route`).
 
-**Floor**: the `min_tier` option, the mirror of the cap. Every model the router keeps or sets is raised to it, at the same level and effort (`Registry.available`), except a fork's. A force or workflow pin below it refuses the spawn. A model ID the registry can't place in a family is left as it is. A cap weaker than the floor wins, and the floor is ignored (`Settings.floor_ignored`).
+**Floor**: the `min_tier` option, the mirror of the cap. Every model the router keeps or sets is raised to it, at the same level and effort (`Registry.available`), except a fork's and a `CLAUDE_CODE_SUBAGENT_MODEL` managed settings set. A force or workflow pin below it refuses the spawn, unless managed settings set it. A model ID the registry can't place in a family is left as it is. A cap weaker than the floor wins, and the floor is ignored (`Settings.floor_ignored`).
 
 **Headless launch helpers**: what the live probe and the live check share to start a Claude Code session: an environment with none of the person's Claude, Anthropic or eval settings, and a time limit that ends the session's whole process tree (`tools/headless.py`). Outside Windows, a SIGTERM ends the session and removes its temporary home the same way an interrupt does (`sigterm_exits`).
 

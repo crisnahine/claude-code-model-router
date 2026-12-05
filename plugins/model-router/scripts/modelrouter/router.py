@@ -175,7 +175,10 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             target, source, why = pinned, "pin", "the agent names its own model"
         elif env_default:
             why = "CLAUDE_CODE_SUBAGENT_MODEL sets the model for agents without one"
-            if _bounds(reg, settings, env_default) or (facts.project_env and top and reg.stronger(env_default, top)):
+            outside = _bounds(reg, settings, env_default)
+            if outside and "CLAUDE_CODE_SUBAGENT_MODEL" in facts.managed:
+                why += f", {outside}, and managed settings set it, so it is kept"
+            elif outside or (facts.project_env and top and reg.stronger(env_default, top)):
                 target, source = env_default, "router"  # a call's model outranks the variable, so the router can move it
     level = ladder.rung(reg, target or out["was"], named_effort)
     if target is None and why:
