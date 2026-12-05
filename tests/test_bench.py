@@ -2888,6 +2888,7 @@ class TaskIdentity(unittest.TestCase):
         tasks = {t["id"]: t for t in run.load_tasks()}
         self.assertEqual(tasks["design-cache-invalidation"]["revision"], 3)
         self.assertEqual(tasks["perf-nlogn-rewrite"]["revision"], 3)
+        self.assertEqual(tasks["impl-merge-customers"]["revision"], 3)
 
     def test_rows_on_an_earlier_task_revision_are_left_out_of_the_tables(self):
         old = full_row(task_revision=1, **{"class": "design"})
@@ -3252,7 +3253,7 @@ class Pilot(unittest.TestCase):
         page = (ROOT / "docs" / "BENCHMARKS.md").read_text(encoding="utf-8")
         self.assertIn("loaded version 0.2.0 at tag `v0.2.0` (`plugin_hash` `681fdbd5003be897`)", page)
         self.assertIn("the account's prompt cache is warm across runs", page)
-        self.assertIn("by batch: judged-fable (18), judged-opus (7)", page)
+        self.assertIn("by batch: judged-fable (13), judged-opus (6)", page)
         self.assertIn("4 run(s) ($2.63) have no result and are priced from their saved transcripts", page)
         self.assertIn("13% of that configuration's cost ran on `claude-opus-5-5` (`Explore`)", page)
         self.assertIn("- Prompt, by configuration, as each run's `prompt` records it", page)

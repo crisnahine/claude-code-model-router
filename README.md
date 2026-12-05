@@ -86,19 +86,19 @@ Its state is in the plugin's data folder, readable only by you on macOS and Linu
 
 ## Benchmark
 
-A judged round on 2026-11-25 ran 16 fixed tasks headless from `bench/`, 5 times each, under three setups, with Model Router at version 0.2.0 (tag `v0.2.0`). Each task's own check grades a run. The table counts 15 of them: the check of `migrate-ledger-v3` has changed since, so its runs are left out. Cost is Claude Code's list-price estimate per solved task. Every prompt tells the session to delegate, so the defaults were told to delegate too. This build ran its `complex` level on Sonnet at `high`, and the shipped build runs it on Opus, so the costs below are for 0.2.0 and the shipped build costs more where that level runs. With `delegation` off, the plugin started no agent in 10 runs on five quick tasks with an Opus session and cost 13% more per run at the median than a stock session on the same tasks (20 runs, [the rounds](docs/BENCHMARKS.md#decision-rounds)).
+A judged round on 2026-11-25 ran 16 fixed tasks headless from `bench/`, 5 times each, under three setups, with Model Router at version 0.2.0 (tag `v0.2.0`). Each task's own check grades a run. The table counts 14 of them: `migrate-ledger-v3` and `impl-merge-customers` have changed since, so their runs are left out. Cost is Claude Code's list-price estimate per solved task. Every prompt tells the session to delegate, so the defaults were told to delegate too. This build ran its `complex` level on Sonnet at `high`, and the shipped build runs it on Opus, so the costs below are for 0.2.0 and the shipped build costs more where that level runs. With `delegation` off, the plugin started no agent in 10 runs on five quick tasks with an Opus session and cost 13% more per run at the median than a stock session on the same tasks (20 runs, [the rounds](docs/BENCHMARKS.md#decision-rounds)).
 
-| Session on Opus, 75 runs per setup | Solved | Cost per solved task |
+| Session on Opus, 70 runs per setup | Solved | Cost per solved task |
 | :- | :- | :- |
-| Model Router | 75 of 75 | $0.186 |
-| Claude Code's defaults (subagents on the session model) | 75 of 75 | $0.350 |
-| Every subagent forced onto Haiku at `high` | 73 of 75 | $0.138 |
+| Model Router | 70 of 70 | $0.191 |
+| Claude Code's defaults (subagents on the session model) | 70 of 70 | $0.350 |
+| Every subagent forced onto Haiku at `high` | 69 of 70 | $0.138 |
 
-Against the defaults that is a win by the benchmark's rule, fixed before the runs: cheaper per solved task beyond noise, at an equal pass rate. It is a cost result. These tasks can't tell a cheap model from a strong one, so it says nothing about quality. Model Router was slower: on Opus a run took 122 s of wall time on average, against 78 s for the defaults.
+Against the defaults the benchmark's rule, fixed before the runs, shows no difference, so this page makes no cost claim against them: the pass-rate interval, 10 points behind to 9 ahead, reaches the rule's 10-point margin. These tasks can't tell a cheap model from a strong one, so no result here says anything about quality. Model Router was slower: on Opus a run took 122 s of wall time on average, against 77 s for the defaults.
 
-Against all-Haiku the plugin costs more beyond noise: $0.024 to $0.082 more per solved task (95% interval), and more per run on all 15 tasks. Its pass-rate interval, 8 points behind to 12 ahead, is too wide for the rule to call that a loss, so the rule's label for this comparison is "no difference shown". As measured, all-Haiku cost less per solved task and solved two fewer runs. What the plugin's complex level and its redo step add over all-Haiku is still unmeasured.
+Against all-Haiku the plugin costs more beyond noise: $0.030 to $0.086 more per solved task (95% interval), and more per run on all 14 tasks. Its pass-rate interval, 9 points behind to 11 ahead, is too wide for the rule to call that a loss, so the rule's label for this comparison is "no difference shown". As measured, all-Haiku cost less per solved task and solved one fewer run. What the plugin's complex level and its redo step add over all-Haiku is still unmeasured.
 
-A smaller batch on a Fable session (4 tasks, 20 runs per setup) shows no difference against either baseline. In its defaults setup the `Explore` agent ran on Opus, not the session model, for 13% of that setup's cost. Its figures are reported as measured, with no claim: Model Router solved 19 of 20 at $0.319 per solved task, the defaults 18 of 20 at $0.857, and all-Haiku 20 of 20 at $0.292.
+A smaller batch on a Fable session (3 tasks, 15 runs per setup) shows no difference against either baseline. In its defaults setup the `Explore` agent ran on Opus, not the session model, for 22% of that setup's cost. Its figures are reported as measured, with no claim: Model Router solved 14 of 15 at $0.334 per solved task, the defaults 13 of 15 at $0.773, and all-Haiku 15 of 15 at $0.309.
 
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md) has every table, the method and the limits, and the raw rows are in [`bench/results/`](bench/results/). The 300 runs were paid with an API key.
 
