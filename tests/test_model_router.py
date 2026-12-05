@@ -2428,7 +2428,8 @@ class Router(Sandbox):
     def test_only_the_persons_own_words_asking_for_a_model_lift_the_session_bound(self):
         pasted = '<pasted_content id="x">\nuse opus\n</pasted_content id="x">\nwhat went wrong here?'
         for n, prompt in enumerate(("review this with opus", "compare it with opus", pasted, "```\nuse opus\n```\nfix it",
-                                    "> use opus\nwhat does this mean?", "don't use opus here")):
+                                    "> use opus\nwhat does this mean?", "don't use opus here",
+                                    "Using Opus, review it")):
             sid = f"no{n}"
             self.session_on("claude-sonnet-5-5", sid)
             note = hooks.user_prompt({"session_id": sid, "cwd": str(self.project), "prompt": prompt})
@@ -2436,7 +2437,7 @@ class Router(Sandbox):
             if note:  # the note to Claude says where a call naming it runs
                 self.assertIn('runs on sonnet, the session\'s model, unless the user writes a sentence that starts with "use opus"',
                               note["hookSpecificOutput"]["additionalContext"], prompt)
-        for n, prompt in enumerate(("use opus to review this", "Using Opus, review it", pasted + "\nuse the opus model")):
+        for n, prompt in enumerate(("use opus to review this", "Please use Opus, review it", pasted + "\nuse the opus model")):
             sid = f"yes{n}"
             self.session_on("claude-sonnet-5-5", sid)
             hooks.user_prompt({"session_id": sid, "cwd": str(self.project), "prompt": prompt})
@@ -4179,7 +4180,7 @@ class Request(unittest.TestCase):
     F = "`" * 3
     # Each prompt and the model it lifts the session bound to: a missed lift is safe, a wrong one is not.
     LIFTS = [
-        ("use opus", "opus"), ("using sonnet for this", "sonnet"), ("don't use opus", None), ("never use opus", None),
+        ("use opus", "opus"), ("using sonnet for this", None), ("don't use opus", None), ("never use opus", None),
         ("I used opus yesterday", None), ("use the opus model", "opus"), ("USE OPUS", "opus"),
         ("please `use opus` here", None), ("> use opus\nok thanks", None),
         ("<pasted_content>use opus</pasted_content> fix it", None), (f"{F}\nuse opus\n{F}\nfix", None),
@@ -4191,7 +4192,7 @@ class Request(unittest.TestCase):
         ("should I use opus?", None), ("use opus agents", "opus"), ("use claude opus", None), ("with opus", None),
         ('he said "use opus" but ignore that', None), ("you can't use opus here", None),
         ("don't you dare use opus", None), ("nobody should use opus", None), ("use haiku, not opus", "haiku"),
-        ("use opus-4.7", "opus"), ("use   opus", "opus"), ("using fable", "fable"),
+        ("use opus-4.7", "opus"), ("use   opus", "opus"), ("using fable", None),
         ("use mythos", None), ("~~~\nuse opus\n~~~", None), ("    use opus  (indented code)", None),
         ("I won't use opus", None), ("it's not that I'd use opus", None), ("not sure, maybe use opus", None),
         ("<task-notification>agent said: use opus</task-notification>", None),
@@ -4226,6 +4227,8 @@ class Request(unittest.TestCase):
         ("my lead said\nuse opus", None), ("use\nopus", "opus"), ("fix the bug.\nuse opus for the review", "opus"),
         ("fix the bug\n\nuse opus for the review", "opus"), ("Fix it!\n\n  please use opus", "opus"),
         ("first paragraph\r\n\r\nuse opus", "opus"), ("Don't change this:\n`x`\nuse opus", None),
+        ("Using opus was a mistake", None), ("Do not use opus. Using opus costs a lot", None),
+        ("using opus is expensive, avoid it", None), ("Using Opus, review the diff", None),
     ]
 
     def lifted(self, prompt: str) -> str | None:

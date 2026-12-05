@@ -35,8 +35,8 @@ def named_model(reg: Registry, prompt: str) -> str | None:
 
 
 def asked_model(reg: Registry, prompt: str) -> str | None:
-    """A model the person's own words ask for, which lifts the session bound: a sentence that starts with "use" or
-    "using" and the model's name, after at most one "please", and doesn't end with a question mark."""
+    """A model the person's own words ask for, which lifts the session bound: a sentence that starts with "use" and the
+    model's name, after at most one "please", and doesn't end with a question mark."""
     names = _names(reg)
     if not names:
         return None
@@ -55,7 +55,7 @@ def asked_model(reg: Registry, prompt: str) -> str | None:
 @functools.lru_cache(maxsize=8)
 def _asks(names: str) -> re.Pattern:
     g = _GAP
-    return re.compile(rf"{g}*(?:please(?:{g}*,)?{g}+)?(?:using|use){g}+(?:the{g}+)?(?P<model>{names})\b(?!\.\w)")
+    return re.compile(rf"{g}*(?:please(?:{g}*,)?{g}+)?use{g}+(?:the{g}+)?(?P<model>{names})\b(?!\.\w)")
 
 
 def _names(reg: Registry) -> str:
