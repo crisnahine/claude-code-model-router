@@ -692,8 +692,9 @@ export const register: Register = (on, options) => {
     const done = result && counter.paid(result)
     if (!done || done.deny !== undefined) return done
     if (!counter.moves(Math.min(sent + (typeof done.text === 'string' ? done.text.length : 0), each), acts(e)) || !(await canStartAgent($))) return done
-    // The note carries the table.
-    if (counter.delegate?.table) counter.delegate = untabled(counter.delegate)
+    // The note carries the table. With no refusal to follow, one note is the session's.
+    if (!deny) counter.delegate = undefined
+    else if (counter.delegate?.table) counter.delegate = untabled(counter.delegate)
     void ask($, opts, 'mod-delegate', { kind: 'reminder' })
     return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }
   }).catch(($, e, next) => next(e))

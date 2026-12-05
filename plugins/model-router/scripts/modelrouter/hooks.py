@@ -230,6 +230,8 @@ def mod_start(hook_input: dict) -> dict:
     told = store.load_entry(_BRIEFS, hook_input.get("session_id"))
     if not told.get("mod"):
         _tell(hook_input.get("session_id"), "mod")  # the settings hooks leave the table to the mod from here
+    if told.get("note") and "deny" not in delegate:
+        return answer  # with no refusal to follow, one note is the session's
     if not told.get("table") and not told.get("note"):
         delegate["table"] = _table(snap.options, snap.registry) + "\n" + _stages(snap.options)
     return {**answer, "delegate": delegate}

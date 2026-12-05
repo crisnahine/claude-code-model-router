@@ -402,6 +402,16 @@ class Notes(Sandbox):
         self.assertEqual(len(note(delegation="strict")), 1913)
         self.assertEqual(len(note(delegation="on")), 1837)
 
+    def test_with_on_a_session_given_the_note_gets_no_count_again_and_with_strict_it_keeps_its_count(self):
+        for delegation, again in (("on", False), ("strict", True)):
+            with self.subTest(delegation=delegation):
+                self.options(delegation=delegation)
+                session_id = "s-" + delegation
+                self.assertIn("delegate", hooks.mod_start({"session_id": session_id}))
+                hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "reminder"})
+                # A resume starts the mod again: under `on` the note was the session's one.
+                self.assertEqual("delegate" in hooks.mod_start({"session_id": session_id}), again)
+
     def test_a_delegating_session_gets_the_table_once_with_its_first_agent_call_and_never_after_the_note(self):
         for delegation in ("strict", "on"):
             with self.subTest(delegation=delegation):
