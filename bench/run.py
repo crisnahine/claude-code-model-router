@@ -12,6 +12,7 @@ import filecmp
 import functools
 import hashlib
 import json
+import math
 import os
 import random
 import re
@@ -1041,6 +1042,16 @@ NO_RETRY = {"api_error": "the API refused the account", "api_rejected": "the API
             "router_silent": "the router logged no spawn though a subagent ran"}
 
 
+def _finite_above_zero(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError(f"must be a finite number above zero, not {text!r}")
+    return value
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--tasks", nargs="+", help="task ids (default: all)")
@@ -1052,8 +1063,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, help="the run order's shuffle seed (default: a random one, recorded)")
     parser.add_argument("--batch", help="the batch name every row records; processes started together share one")
     parser.add_argument("--model", default="sonnet", help="the session model, the same for every configuration that sets none")
-    parser.add_argument("--budget", type=float, default=0.5, help="--max-budget-usd for each run")
-    parser.add_argument("--max-total", type=float, required=True, help="stop before total spend could pass this")
+    parser.add_argument("--budget", type=_finite_above_zero, default=0.5, help="--max-budget-usd for each run")
+    parser.add_argument("--max-total", type=_finite_above_zero, required=True, help="stop before total spend could pass this")
     parser.add_argument("--timeout", type=int, default=900, help="seconds before a run is killed")
     parser.add_argument("--claude", nargs="+", default=["claude"], help="the claude command as an argv prefix")
     parser.add_argument("--out", type=Path, required=True)

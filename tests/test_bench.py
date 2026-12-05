@@ -1152,6 +1152,22 @@ class Runner(unittest.TestCase):
                           err.getvalue())
             self.assertFalse(out.exists())
 
+    def test_a_budget_or_total_cap_that_is_not_a_finite_number_above_zero_is_refused_before_any_run(self):
+        for flag, value in (("--budget", "nan"), ("--budget", "inf"), ("--budget", "0"), ("--budget", "-1"),
+                            ("--budget", "word"), ("--max-total", "nan"), ("--max-total", "inf"),
+                            ("--max-total", "0"), ("--max-total", "-1"), ("--max-total", "word")):
+            with self.subTest(flag=flag, value=value), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "out.jsonl"
+                args = {"--budget": "0.5", "--max-total": "3", flag: value}
+                with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as caught, \
+                        unittest.mock.patch.dict("os.environ", AUTH):
+                    run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults",
+                              *(item for pair in args.items() for item in pair),
+                              "--claude", *stub(tmp, LIMIT_STUB), "--out", str(out)])
+                self.assertEqual(caught.exception.code, 2)
+                self.assertIn(f"argument {flag}: must be a finite number above zero, not {value!r}", err.getvalue())
+                self.assertFalse(out.exists())
+
     def test_a_run_that_times_out_is_a_failed_row_charged_the_whole_budget(self):
         with tempfile.TemporaryDirectory() as tmp:
             claude = stub(tmp, HANGING_STUB)
