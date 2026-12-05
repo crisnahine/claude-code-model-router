@@ -19,7 +19,8 @@ class Spawn:
     decision: router.Decision
 
 
-def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | None = None) -> router.Facts:
+def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | None = None,
+          common: tuple | None = None) -> router.Facts:
     reg = snap.registry
     tool_input = cfg.tool_input(hook_input)
     agent = (call or calls.identify(tool_input))[0]
@@ -28,15 +29,7 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
         # The engine makes these agents: a workflow stage, or a teammate role with no file
         # of its own. Neither names a model unless the script or the call does.
         definition = {"name": agent, "source": hook_input["kind"], "model": None}
-    if hook_input.get("parent_model"):
-        # A mod's spawn event names the parent's effective model exactly, nested or not.
-        parent = reg.family(hook_input["parent_model"])
-    elif hook_input.get("agent_id"):
-        # Inside a subagent, an agent without a model runs on that subagent's model, which
-        # we can't see. Unknown means the pick is always written onto the call.
-        parent = None
-    else:
-        parent = reg.family(session.model(hook_input.get("session_id"), hook_input.get("transcript_path")))
+    parent, (managed, project, unread), bound = common or shared(hook_input, snap)
     # The mod says so. On the fallback, a named call from the main conversation without `isolation` launches
     # as a teammate only when agent teams are on (agent-teams.md); under -p it never does, which a hook can't see.
     name = tool_input.get("name")
@@ -49,12 +42,10 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     level = hook_input.get("session_effort") or (effort.get("level") if isinstance(effort, dict) else None)
     session_effort = level if not hook_input.get("agent_id") and level in EFFORTS else None
     workflow = hook_input.get("kind") == "workflow"
-    managed, project, unread = _pin_sources(hook_input, snap)
     found = router.Facts(agent=agent, tool_input=tool_input, usable=_usable(tool_input, definition, snap),
                          definition=definition, parent=parent, teammate=teammate, workflow=workflow,
                          session_effort=session_effort, effort_caps=caps, lagging=snap.lagging, managed=managed,
-                         policy_unread=unread, project_pins=project,
-                         bound=None if snap.options.cap else session_bound(hook_input, snap, parent))
+                         policy_unread=unread, project_pins=project, bound=bound)
     # A workflow stage is never redone: its script decides what runs again, and a fan-out needs one model and effort.
     if workflow or not calls.marked_redo(tool_input):
         return found
@@ -68,6 +59,21 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     if earlier:
         return replace(found, earlier=earlier)
     return replace(found, earlier=_inherited(named, hook_input), on_record=False) if named["level"] else found
+
+
+def shared(hook_input: dict, snap: settings.Snapshot) -> tuple:
+    """What every call one hook run decides has in common: the parent's model, the pin sources and the session bound."""
+    reg = snap.registry
+    if hook_input.get("parent_model"):
+        # A mod's spawn event names the parent's effective model exactly, nested or not.
+        parent = reg.family(hook_input["parent_model"])
+    elif hook_input.get("agent_id"):
+        # Inside a subagent, an agent without a model runs on that subagent's model, which
+        # we can't see. Unknown means the pick is always written onto the call.
+        parent = None
+    else:
+        parent = reg.family(session.model(hook_input.get("session_id"), hook_input.get("transcript_path")))
+    return parent, _pin_sources(hook_input, snap), None if snap.options.cap else session_bound(hook_input, snap, parent)
 
 
 def _pin_sources(hook_input: dict, snap: settings.Snapshot) -> tuple[frozenset, frozenset, bool]:
@@ -187,20 +193,20 @@ def redo_note(decision: router.Decision) -> str | None:
             "usable here, the same as the run it redoes.")
 
 
-def decide(hook_input: dict, snap: settings.Snapshot) -> Spawn:
-    """Decide one spawn. Writes nothing."""
+def decide(hook_input: dict, snap: settings.Snapshot, common: tuple | None = None) -> Spawn:
+    """Decide one spawn, with `common` from `shared` when the hook run decides more than one. Writes nothing."""
     call = calls.identify(cfg.tool_input(hook_input))
-    found = facts(hook_input, snap, call)
+    found = facts(hook_input, snap, call, common)
     return Spawn(hook_input, snap, call[1], found, router.decide(found, snap.registry, snap.options))
 
 
-def naming(hook_input: dict, snap: settings.Snapshot, model: str) -> dict[str, router.Decision]:
+def naming(hook_input: dict, snap: settings.Snapshot, model: str, common: tuple) -> dict[str, router.Decision]:
     """How a call naming `model` would be decided now, for general-purpose, this plugin's agents and each agent a user
-    rule sets a model for. Writes nothing."""
+    rule sets a model for, with `common` from `shared`. Writes nothing."""
     ours = [f"{cfg.PLUGIN_NAME}:{p.stem}" for p in sorted((cfg.PLUGIN_ROOT / "agents").glob("*.md"))]
     ruled = [agent for agent, rule in snap.registry.rules.items() if snap.registry.family(rule.model)]
     return {agent: decide({**hook_input, "tool_input": {"subagent_type": agent, "model": model, "prompt": "",
-                                                         "description": ""}}, snap).decision
+                                                         "description": ""}}, snap, common).decision
             for agent in dict.fromkeys(["general-purpose", *ours, *ruled])}
 
 

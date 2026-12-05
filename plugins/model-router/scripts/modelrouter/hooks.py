@@ -208,12 +208,13 @@ def _named(hook_input: dict, snap: settings.Snapshot, prompt: object) -> str | N
     wanted = request.named_model(reg, prompt)
     if not wanted or options.mode != "auto" or options.force or not snap.usable:
         return None  # with no registry model usable, Claude Code's allowlist decides where the call runs
-    calls_on = {agent: d["model"] or d["was"] for agent, d in spawn.naming(hook_input, snap, wanted).items()}
+    common = spawn.shared(hook_input, snap)
+    calls_on = {agent: d["model"] or d["was"] for agent, d in spawn.naming(hook_input, snap, wanted, common).items()}
     final, clamped = calls_on["general-purpose"], reg.clamp(wanted, snap.usable)
-    parent = reg.family(session.model(hook_input.get("session_id"), hook_input.get("transcript_path")))
+    parent, _, bound = common  # a prompt never comes from inside a subagent, so this is the session's model
     if not options.cap and final != clamped:
         what = ("the session's model" if final == parent else "the min_tier the user set" if final == options.floor
-                else "the model the user's prompt asked for" if final == spawn.session_bound(hook_input, snap, parent)
+                else "the model the user's prompt asked for" if final == bound
                 else "the most the user's own settings allow it")
         runs = f"runs on {final}, {what}, unless the user writes a sentence that starts with \"use {wanted}\""
         others: dict = {}

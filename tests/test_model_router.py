@@ -4576,6 +4576,16 @@ class Hooks(Sandbox):
             self.assertIsNone(hooks.user_prompt({"session_id": "s1", "prompt": HARDEST}))
             self.assertIsNone(hooks.user_prompt({"session_id": "s1", "prompt": "/acme:go 482"}))
 
+    def test_a_prompt_naming_a_model_reads_the_pin_sources_and_the_session_model_once(self):
+        self.session_on("claude-sonnet-5-5")
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku")
+        self.override({"agents": {"my-reviewer": {"model": "opus"}}}, user=True)
+        with mock.patch.object(settings, "pin_sources", wraps=settings.pin_sources) as pins, \
+                mock.patch.object(session, "model", wraps=session.model) as model:
+            text = self.text(hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "try it with opus"}))
+        self.assertIn('model: "opus" runs on sonnet', text)
+        self.assertEqual((pins.call_count, model.call_count), (1, 1))
+
     def test_the_notes_state_facts_and_give_no_commands(self):
         # Text framed as an out-of-band command can trip Claude's prompt-injection defenses (hooks.md, additionalContext).
         self.options(max_tier="opus", verify_gate="true")
