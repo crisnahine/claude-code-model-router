@@ -128,7 +128,7 @@ Every run here had `claude-opus-5-5` as its session model; router: `plugin`.
 
 - Claude Code: 2.1.332 (Claude Code). Session models: claude-fable-5-2, claude-opus-5-5 (`--model`), one results table each. Inside a table every configuration ran on that session model.
 - How the runs were paid for, by session model (`auth`, the `apiKeySource` of the run's `system/init` event): `claude-fable-5-2`: an API key (`ANTHROPIC_API_KEY`) in 60 runs; `claude-opus-5-5`: an API key (`ANTHROPIC_API_KEY`) in 240 runs.
-- Configurations run: `defaults` (No plugin: subagents inherit the session model at its default effort); `haiku-high` (No plugin: every subagent on haiku at high effort (CLAUDE_CODE_SUBAGENT_MODEL=haiku, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1, CLAUDE_CODE_SUBAGENT_EFFORT=high)); `plugin` (Model Router as shipped, with its default options, loaded with --plugin-dir from a copy frozen at the start of the batch).
+- Configurations run: `defaults` (No plugin, told to delegate: subagents inherit the session model at its default effort); `haiku-high` (No plugin: every subagent on haiku at high effort (CLAUDE_CODE_SUBAGENT_MODEL=haiku, CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1, CLAUDE_CODE_SUBAGENT_EFFORT=high)); `plugin` (Model Router as shipped, with its default options, loaded with --plugin-dir from a copy frozen at the start of the batch).
 - Models that ran, with Claude Code's list-price cost across all runs: `claude-fable-5-2` $22.0037 over 57 runs; `claude-haiku-5-5` $4.0984 over 167 runs; `claude-opus-5-5` $48.5924 over 244 runs; `claude-sonnet-5-5` $4.3309 over 37 runs. Each run's raw line also carries the list prices of those models in `bench/prices.json`.
 - Agents started, by configuration, counted from the Agent calls in the run's stream (`agents_started`): `defaults` Explore x30, general-purpose x90; `haiku-high` Explore x30, general-purpose x90; `plugin` claude x10, general-purpose x51, model-router:implementer x34, model-router:scout x30.
 - Budget cap of a run (`--budget`, recorded as `budget_usd`): $2.00 in 300 runs.
@@ -189,7 +189,7 @@ python3 bench/run.py --tasks <ids> --configs <ids> --runs <n> --budget <usd> --m
 python3 bench/analyze.py bench/results/*.jsonl --out docs/BENCHMARKS.md
 ```
 
-Defined in `bench/configs.json` but not run here: none.
+Defined in `bench/configs.json` but not run here: `plugin-plain`, `defaults-plain`.
 
 Not covered yet: a prompt cache held cold or warm on purpose, since the account's cache is warm across runs; and router overhead per spawn and per turn.
 

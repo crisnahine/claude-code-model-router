@@ -984,7 +984,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--tasks", nargs="+", help="task ids (default: all)")
     parser.add_argument("--configs", nargs="+", help="configuration ids (default: all)")
-    parser.add_argument("--extra-configs", type=Path, help="a JSON file of configurations to add to the shipped three; "
+    parser.add_argument("--extra-configs", type=Path, help="a JSON file of configurations to add to the shipped ones; "
                         "--configs must then name the ones to run")
     parser.add_argument("--runs", type=int, default=1, help="runs of each task under each configuration")
     parser.add_argument("--first-run", type=int, default=0, help="number of the first run, to go on from an earlier round")

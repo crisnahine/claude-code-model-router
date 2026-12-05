@@ -1,12 +1,5 @@
 [
   {
-    "id": "plugin-plain",
-    "description": "Model Router as shipped, with its default options (delegation strict) and the brief sent as it is, with no instruction to delegate",
-    "plugin": true,
-    "prompt": "plain",
-    "env": {}
-  },
-  {
     "id": "plugin-off-plain",
     "description": "Model Router with `delegation` off and the brief sent as it is, with no instruction to delegate",
     "plugin": true,
@@ -47,13 +40,6 @@
         "new": "Hand off work that reads a lot (a search or a read across many files), a long check, and parts that don't depend on each other. Do a quick, targeted change here, and keep here a job whose steps share context. Keep the plan, the briefs and the answer."
       }
     ],
-    "env": {}
-  },
-  {
-    "id": "defaults-plain",
-    "description": "No plugin and the brief sent as it is: Claude Code's own defaults, told nothing about delegating",
-    "plugin": false,
-    "prompt": "plain",
     "env": {}
   },
   {

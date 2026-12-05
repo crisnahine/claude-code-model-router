@@ -205,11 +205,26 @@ class Analysis(unittest.TestCase):
         data = [dict(r, main_model=OPUS) for r in spread("plugin", "lookup", 2, 4, 0.1)
                 + spread("plugin-variant", "lookup", 2, 4, 0.1) + spread("defaults", "lookup", 2, 4, 0.1)]
         base = analyze.load([])
-        self.assertEqual([c["id"] for c in base.configs if c.get("judged")], ["plugin"])
+        self.assertEqual([c["id"] for c in base.configs if c.get("judged")], ["plugin-plain", "plugin"])
         variant_first = [{"id": "plugin-variant", "plugin": True}, *base.configs]
         results = dataclasses.replace(base, rows=data, configs=variant_first)
         self.assertEqual([part[1] for part in analyze.sessions(results)], ["plugin"])
         self.assertEqual([part[1] for part in analyze.sessions(results, "plugin-variant")], ["plugin-variant"])
+        # The first judged configuration that ran is the router; the other is a variant with its own column.
+        plain = data + [dict(r, main_model=OPUS) for r in spread("plugin-plain", "lookup", 2, 4, 0.1)]
+        self.assertEqual([part[1] for part in analyze.sessions(dataclasses.replace(results, rows=plain))], ["plugin-plain"])
+
+    def test_each_session_table_judges_the_first_judged_arm_in_its_own_rows(self):
+        fable = "claude-fable-5-2"
+        data = [dict(r, main_model=OPUS) for config in ("plugin", "defaults", "haiku-high")
+                for r in spread(config, "lookup", 2, 4, 0.1)]
+        data += [dict(r, main_model=fable) for config in ("plugin-plain", "defaults-plain", "defaults", "haiku-high")
+                 for r in spread(config, "lookup", 2, 4, 0.1)]
+        results = dataclasses.replace(analyze.load([]), rows=data)
+        parts = {part[0]: part for part in analyze.sessions(results)}
+        self.assertEqual({model: part[1] for model, part in parts.items()}, {OPUS: "plugin", fable: "plugin-plain"})
+        self.assertEqual(set(parts[OPUS][3]["verdicts"]), {"defaults", "haiku-high"})
+        self.assertEqual(set(parts[fable][3]["verdicts"]), {"defaults-plain", "defaults", "haiku-high"})
 
     def test_behind_beyond_noise_loses_however_cheap(self):
         v = self.verdict(rows("plugin", "lookup", [0.01] * 10, [True] * 2 + [False] * 8)
@@ -1352,12 +1367,12 @@ class RoundArms(unittest.TestCase):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, "is not a list of configurations"):
                 run.load_configs(path)
 
-    def test_the_extra_file_adds_to_the_shipped_three_and_every_id_is_new(self):
-        extra = {"id": "plugin-plain", "plugin": True, "prompt": "plain", "effort": "low", "model": "m"}
-        self.assertEqual([c["id"] for c in run.load_configs(self.arms(extra))],
-                         ["plugin", "defaults", "haiku-high", "plugin-plain"])
-        self.assertEqual([c["id"] for c in run.load_configs()], ["plugin", "defaults", "haiku-high"])
-        bad = ({"id": "defaults"}, {"id": "x", "effrot": "low"}, {"id": "x", "effort": "huge"}, {"id": "x", "prompt": "terse"},
+    def test_the_extra_file_adds_to_the_shipped_ones_and_every_id_is_new(self):
+        shipped = ["plugin-plain", "plugin", "defaults-plain", "defaults", "haiku-high"]
+        extra = {"id": "plugin-low", "plugin": True, "prompt": "plain", "effort": "low", "model": "m"}
+        self.assertEqual([c["id"] for c in run.load_configs(self.arms(extra))], [*shipped, "plugin-low"])
+        self.assertEqual([c["id"] for c in run.load_configs()], shipped)
+        bad = ({"id": "defaults"}, {"id": "plugin-plain"}, {"id": "x", "effrot": "low"}, {"id": "x", "effort": "huge"}, {"id": "x", "prompt": "terse"},
                {"id": "x", "patch": [{"file": "f", "old": "a", "new": "b"}]},  # a patch needs a plugin
                {"id": "x", "plugin": True, "patch": [{"file": "f", "old": "a"}]},
                {"id": "x", "plugin": True, "patch": [{"file": "f", "old": "a", "new": "a"}]},
@@ -1369,7 +1384,7 @@ class RoundArms(unittest.TestCase):
             run.load_configs(self.arms({"id": "twice"}, {"id": "twice"}))
 
     def test_extra_configs_without_a_list_of_ids_to_run_is_an_error_before_any_run(self):
-        arms = self.arms({"id": "plugin-plain", "plugin": True, "prompt": "plain"})
+        arms = self.arms({"id": "plugin-low", "plugin": True, "prompt": "plain"})
         with unittest.mock.patch.dict("os.environ", AUTH), contextlib.redirect_stderr(io.StringIO()) as err, \
                 self.assertRaises(SystemExit) as caught:
             run.main(["--max-total", "3", "--extra-configs", str(arms), "--out", str(self.dir / "o.jsonl")])
@@ -1553,9 +1568,10 @@ class RoundArms(unittest.TestCase):
 
 
 class RoundsFile(unittest.TestCase):
-    """bench/rounds.json: the arms of the planned rounds, beside the shipped three."""
+    """bench/rounds.json: the arms of the planned rounds, beside the shipped ones."""
     path = ROOT / "bench" / "rounds.json"
-    ROUNDS = {"R4": ["plugin-plain", "plugin-off-plain", "plugin-reworded-plain", "defaults-plain", "defaults-plain-low", "defaults"],
+    ROUNDS = {"Q1": ["plugin-plain", "defaults-plain", "defaults", "haiku-high"],
+              "R4": ["plugin-plain", "plugin-off-plain", "plugin-reworded-plain", "defaults-plain", "defaults-plain-low", "defaults"],
               "R0": ["haiku-high", "defaults", "sonnet-high"],
               "R1": ["plugin", "plugin-std-sonnet-medium", "plugin-std-sonnet-high", "defaults-plain", "defaults"],
               "R2": ["plugin", "plugin-complex-sonnet-high", "defaults", "defaults-plain"],
@@ -1583,7 +1599,7 @@ class RoundsFile(unittest.TestCase):
 
     def test_the_arms_set_what_the_plan_says(self):
         plain = {"prompt": "plain"}
-        want = {"plugin-plain": {"plugin": True, **plain}, "plugin-off-plain": {"plugin": True, **plain},
+        want = {"plugin-plain": {"plugin": True, "judged": True, **plain}, "plugin-off-plain": {"plugin": True, **plain},
                 "plugin-reworded-plain": {"plugin": True, **plain},
                 "defaults-plain": {"plugin": False, **plain}, "defaults-plain-low": {"plugin": False, "effort": "low", **plain},
                 "sonnet-high": {"plugin": False}, "plugin-std-sonnet-medium": {"plugin": True},
@@ -2405,8 +2421,9 @@ class SuiteCoverage(unittest.TestCase):
                 (work / f"{module}.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
                 self.assertFalse(self.check(task, work))
 
-    def test_the_configuration_ids_are_exactly_the_three_shipped_ones(self):
-        self.assertEqual(sorted(c["id"] for c in run.load_configs()), ["defaults", "haiku-high", "plugin"])
+    def test_the_configuration_ids_are_exactly_the_shipped_ones(self):
+        self.assertEqual(sorted(c["id"] for c in run.load_configs()),
+                         ["defaults", "defaults-plain", "haiku-high", "plugin", "plugin-plain"])
 
 
 LIMIT_STUB = '''#!/usr/bin/env python3
@@ -4312,6 +4329,26 @@ class Configurations(unittest.TestCase):
         agents = {p.stem for p in (run.PLUGIN / "agents").glob("*.md")}
         for name in re.findall(r"model-router:([a-z-]+)", text):
             self.assertIn(name, agents)
+
+    def test_the_latest_round_runs_from_configs_json_alone(self):
+        self.assertEqual(list(self.configs), ["plugin-plain", "plugin", "defaults-plain", "defaults", "haiku-high"])
+        for config in self.configs.values():
+            run.check_config(config)
+        self.assertEqual(analyze.router_ids(list(self.configs.values())), {"plugin-plain", "plugin"})
+        self.assertEqual([c for c, config in self.configs.items() if config.get("judged")], ["plugin-plain", "plugin"])
+        # What rows already written for these arms record: run.py refuses to add to a file whose rows differ.
+        for arm, recorded in (("plugin-plain", {"prompt": "plain", "plugin": True}),
+                              ("defaults-plain", {"prompt": "plain", "plugin": False}),
+                              ("defaults", {"prompt": "delegate", "plugin": False})):
+            row = {"main_model": OPUS, "session_effort": None, "timeout": 900, "budget_usd": 2.0, "env_hash": "44136fa3",
+                   **recorded}
+            self.assertEqual(run.arm_settings(self.configs[arm], OPUS, 900, 2.0), run.row_settings(row), arm)
+        bare = {k: v for k, v in os.environ.items() if k not in run.AUTH and not k.startswith("CLAUDE_CODE_USE_")}
+        with unittest.mock.patch.dict("os.environ", bare, clear=True), contextlib.redirect_stderr(io.StringIO()) as err, \
+                self.assertRaises(SystemExit):
+            run.main(["--configs", "plugin-plain", "defaults-plain", "defaults", "haiku-high", "--max-total", "1",
+                      "--out", "x.jsonl"])
+        self.assertIn("set CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY", err.getvalue())
 
     def test_no_configuration_sets_an_option_the_plugin_drops(self):
         for config in self.configs.values():

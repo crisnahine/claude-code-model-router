@@ -357,13 +357,16 @@ def _table(summary: list[dict]) -> list[str]:
 
 def sessions(results: Results, router: str | None = None) -> list[tuple[str, str, list[dict], dict | None, list[dict]]]:
     """One summary per session model, since a configuration costs differently on each, with its class rows and its all-
-        tasks row; its router is `router`, or else the configuration configs.json marks `judged`."""
+        tasks row; its router is `router`, or else the first configuration configs.json marks `judged` that has rows in
+        that session's group."""
     groups: dict[str, list[dict]] = {}
     for r in results.rows:
         groups.setdefault(r.get("main_model") or "unknown", []).append(r)
-    chosen = router or next((c["id"] for c in results.configs if c.get("judged")), "plugin")
+    judged = [c["id"] for c in results.configs if c.get("judged")]
     out = []
     for model, group in sorted(groups.items()):
+        ran = {r["config"] for r in group}
+        chosen = router or next((c for c in judged if c in ran), judged[0] if judged else "plugin")
         kwargs = {"routers": results.routers, "router": chosen, "session": model}
         out.append((model, chosen, summarize(group, **kwargs), overall(group, **kwargs), group))
     return out
@@ -941,8 +944,8 @@ def check(results: Results, out: Path, current: str | None, router: str | None =
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("results", nargs="*", help="results files; a pattern that matched none is no file")
-    parser.add_argument("--router", help="the router configuration the tables judge (default: the one configs.json "
-                                             "marks judged)")
+    parser.add_argument("--router", help="the router configuration the tables judge (default: the first one "
+                                             "configs.json marks judged that has rows)")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--check", action="store_true", help="fail when --out differs from the page the results give")
     args = parser.parse_args(argv)

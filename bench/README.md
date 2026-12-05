@@ -21,11 +21,15 @@ It runs `claude -p <prompt> --output-format stream-json --verbose --model <model
 
 ## Configurations
 
-- `plugin`: the router with its default options. `"judged": true` makes it the router the tables judge (`analyze.py --router` picks another). Another `"plugin": true` configuration would be a router variant: it gets a column but is never a baseline.
-- `defaults`: no plugin; subagents inherit the session model.
+- `plugin-plain`: the router with its default options and the task's brief alone, with no instruction to delegate: what a user gets.
+- `plugin`: the router with its default options, told to delegate.
+- `defaults-plain`: no plugin, the brief alone: what a user gets without the router.
+- `defaults`: no plugin, told to delegate; subagents inherit the session model.
 - `haiku-high`: no plugin; every subagent on Haiku at high effort (`CLAUDE_CODE_SUBAGENT_MODEL=haiku`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, `CLAUDE_CODE_SUBAGENT_EFFORT=high`). A fork still runs on the session model.
 
-`--extra-configs FILE` adds the configurations in a JSON list to these three, such as `rounds.json`; an id used twice is an error, as is a key `run.py` doesn't read, and `--configs` must then name the ones to run, so a round never starts every arm in the file. A configuration can set:
+`"judged": true` marks a router the tables can judge, and in each session model's table `analyze.py` judges the first one in the file that has rows in that table: `plugin-plain`, or `plugin` when `plugin-plain` didn't run on that model (`analyze.py --router` picks another). Every other `"plugin": true` configuration is a router variant: it gets a column but is never a baseline.
+
+`--extra-configs FILE` adds the configurations in a JSON list to these, such as `rounds.json`; an id used twice is an error, as is a key `run.py` doesn't read, and `--configs` must then name the ones to run, so a round never starts every arm in the file. A configuration can set:
 
 - `env`: variables set in the run's environment.
 - `effort`: the session's effort (`low`, `medium`, `high`, `xhigh` or `max`), passed as `--effort` and recorded in `session_effort`; the request carries it as `output_config.effort`. A subagent takes it only when it runs on the session's own model and neither its agent's definition nor its call sets an effort; on another model that level doesn't apply, and a subagent that sets its own keeps it. `CLAUDE_CODE_EFFORT_LEVEL` would also fix every subagent's effort, so no arm uses it.
@@ -33,12 +37,11 @@ It runs `claude -p <prompt> --output-format stream-json --verbose --model <model
 - `"prompt": "plain"`: sends the task's brief alone, with no instruction to delegate, even for a task with a [shape](#task-shapes). The row's `prompt` says `plain`, or `delegate` for every other prompt, a task's shape included.
 - `patch`: a list of `{"file", "old", "new"}` replacements applied to this arm's frozen copy of the plugin, with `file` relative to `plugins/model-router`. Each `old` must be in its file exactly once, as the one before left it, or the round stops before any run. A file with CRLF line endings is matched as well and keeps them. Arms with equal patches share one copy; the others each get their own, and a row's `plugin_hash` is the hash of the copy it ran. A patch needs `"plugin": true`. It can change the level table (`config/models.json`), an agent's `model` and `effort`, or the wording in `scripts/modelrouter/hooks.py`.
 
-`rounds.json` holds the arms of the small rounds, beside `plugin` and `defaults` from `configs.json`:
+`rounds.json` holds the arms of the small rounds, beside those in `configs.json`:
 
-- `plugin-plain`: the plugin as shipped, with `delegation` at `strict`, and the brief alone.
-- `plugin-off-plain`: the same with `delegation` off.
+- `plugin-off-plain`: `plugin-plain` with `delegation` off.
 - `plugin-reworded-plain`: the plugin as shipped, with the spawn advice in the delegation note reworded to hand over reading, long checks and independent parts and to do a quick change in the session.
-- `defaults-plain`: no plugin, the brief alone. `defaults-plain-low`: the same at low effort.
+- `defaults-plain-low`: `defaults-plain` at low effort.
 - `sonnet-high`: no plugin, every subagent on Sonnet at high effort (`CLAUDE_CODE_SUBAGENT_MODEL=sonnet`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, `CLAUDE_CODE_SUBAGENT_EFFORT=high`).
 - `plugin-std-sonnet-medium`, `plugin-std-sonnet-high`: the `standard` level and the `implementer` agent on Sonnet at that effort.
 - `plugin-complex-sonnet-high`: the `complex` level and the `architect` and `reviewer` agents on Sonnet at `high`.
@@ -122,14 +125,14 @@ To stop a batch, send its processes SIGTERM (`pkill -f bench/run.py`): each kill
 
 Each session model gets a table of its own, and the verdicts read are each table's `all tasks` rows; a class row has too few tasks to reach WIN, so it is read for a LOSE only. Read each `all tasks` row with its line under "Do the tasks tell models apart": on a saturated row a WIN is a cost result and says nothing about quality. At 5 runs of each of 16 tasks, every run solved, the router's pass rate minus a baseline's has a 95% interval of about minus 9 to plus 9 points, so a WIN and a cost LOSE can both fire; at 2 runs it is about minus 15 to plus 15, and neither could. Batch 2's 4 tasks at 5 runs give about minus 18 to plus 18: it can show a pass-rate LOSE, never a WIN or a cost LOSE (`tests/test_bench.py`). Each outcome is reported this way:
 
-- WIN against both baselines: Model Router is cheaper per solved task than Claude Code's defaults and than every subagent forced onto Haiku, at a pass rate shown no more than 10 points behind each.
+- WIN against `defaults` and `haiku-high`: Model Router is cheaper per solved task than Claude Code with no plugin told to delegate and than every subagent forced onto Haiku, at a pass rate shown no more than 10 points behind each.
 - WIN against one, cost LOSE against the other: cheaper per solved task than the first and dearer than the second, at a pass rate shown no more than 10 points behind each. Against `haiku-high`, the outcome the exploratory rounds point to, it is reported as a loss: forcing every subagent onto Haiku costs less per solved task, at a pass rate not shown 10 points worse.
 - LOSE on pass rate against either: Model Router solves fewer tasks than that baseline, whatever it costs.
 - No difference shown against a baseline: no cost or quality claim against it, and never "as good as".
 - No verdict: the reason the page gives, and no claim.
 - Batch 2, with no pass-rate LOSE: no difference shown on a Fable session; its costs are reported as measured, with no claim.
 
-Other options: `--timeout` (default 900 seconds) kills a run and every process it started, since `claude` runs in a session of its own (on Windows, `claude` alone); a timeout, Ctrl-C or SIGTERM still writes the run's row. `--model` is the session model of every configuration that sets no `model` of its own (default `sonnet`). `--seed` shuffles the run order (random when left out); processes started together share one `--batch` (default: the start time and seed). `--claude` takes an argv prefix, such as a stub. Its first word is resolved through any symlink once, at start, so an update during a round can't reach a later run; `claude_version` is that file's. Without `--tasks` it runs every task, and without `--configs` the three configurations, `plugin`, `defaults` and `haiku-high`. An unknown or repeated id, a results, `limited/` or `--keep` folder it can't write, or, with runs left to do, a row on record on another `claude_version`, or one of an arm in `--configs` on another `plugin_hash`, `main_model`, `session_effort`, `prompt`, `timeout`, `budget_usd`, `plugin` or `env_hash` than the arm would run with, exits 2 before any run. A row of an arm outside `--configs` is not compared.
+Other options: `--timeout` (default 900 seconds) kills a run and every process it started, since `claude` runs in a session of its own (on Windows, `claude` alone); a timeout, Ctrl-C or SIGTERM still writes the run's row. `--model` is the session model of every configuration that sets no `model` of its own (default `sonnet`). `--seed` shuffles the run order (random when left out); processes started together share one `--batch` (default: the start time and seed). `--claude` takes an argv prefix, such as a stub. Its first word is resolved through any symlink once, at start, so an update during a round can't reach a later run; `claude_version` is that file's. Without `--tasks` it runs every task, and without `--configs` every configuration in `configs.json`. An unknown or repeated id, a results, `limited/` or `--keep` folder it can't write, or, with runs left to do, a row on record on another `claude_version`, or one of an arm in `--configs` on another `plugin_hash`, `main_model`, `session_effort`, `prompt`, `timeout`, `budget_usd`, `plugin` or `env_hash` than the arm would run with, exits 2 before any run. A row of an arm outside `--configs` is not compared.
 
 ## How a verdict is decided
 

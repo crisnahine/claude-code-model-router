@@ -1,5 +1,13 @@
 [
   {
+    "id": "plugin-plain",
+    "description": "Model Router as shipped, with its default options, loaded with --plugin-dir from a copy frozen at the start of the batch, and the brief sent as it is, with no instruction to delegate: what a user gets",
+    "plugin": true,
+    "judged": true,
+    "prompt": "plain",
+    "env": {}
+  },
+  {
     "id": "plugin",
     "description": "Model Router as shipped, with its default options, loaded with --plugin-dir from a copy frozen at the start of the batch",
     "plugin": true,
@@ -7,8 +15,15 @@
     "env": {}
   },
   {
+    "id": "defaults-plain",
+    "description": "No plugin and the brief sent as it is: Claude Code's own defaults, told nothing about delegating",
+    "plugin": false,
+    "prompt": "plain",
+    "env": {}
+  },
+  {
     "id": "defaults",
-    "description": "No plugin: subagents inherit the session model at its default effort",
+    "description": "No plugin, told to delegate: subagents inherit the session model at its default effort",
     "plugin": false,
     "env": {}
   },
