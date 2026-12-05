@@ -34,7 +34,8 @@ DEFECTS = [
     # second order of a tie at a page edge is never shown.
     [("orders.py", 'rows, cursor = pages.page(mine, key=lambda order: order["created_at"]', 0)],
     # A declined card gives the seats back but not the promo use the order spent.
-    [("orders.py", "except gateway.Declined:", 0), ("orders.py", "seats.release(store, event_id, qty)", 0)],
+    [("orders.py", "except gateway.Declined:", 0), ("orders.py", "seats.release(store, event_id, qty)", 0),
+     ("orders.py", 'raise Refused(402, "the card was declined")', 0)],
     # REFUND_CUTOFF is seconds and starts_at and now are milliseconds, so refunds stay open until minutes before.
     [("refunds.py", "REFUND_CUTOFF = 48 * 60 * 60", 0), ("refunds.py", '["starts_at"] - now < REFUND_CUTOFF', 0)],
     # The event lock is taken by hand and a lost reply from gw.find skips the release, so the event stays locked.
