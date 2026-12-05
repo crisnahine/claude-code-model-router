@@ -262,6 +262,8 @@ class HookRunBudget(Sandbox):
 
 
 class LinkResolving(Sandbox):
+    PAST_EVERY_LIMIT = 70  # links: past the 40 followed on Linux and macOS and the 63 Windows follows
+
     def link(self, link: Path, target: Path) -> None:
         try:
             os.symlink(target, link)
@@ -294,14 +296,14 @@ class LinkResolving(Sandbox):
 
     def test_a_check_script_through_more_links_than_the_system_follows_is_no_check(self):
         (self.project / "run_checks.sh").write_text("", encoding="utf-8")
-        self.chain("far", 60, self.project)
+        self.chain("far", self.PAST_EVERY_LIMIT, self.project)
         self.assertIsNone(gates._real(str(self.project / "far" / "run_checks.sh")))
         self.assertFalse(gates._project_check({"cwd": str(self.project)}, "sh far/run_checks.sh"))
         self.assertTrue(gates._project_check({"cwd": str(self.project)}, "sh run_checks.sh"))
 
     def test_a_write_through_more_links_than_the_system_follows_counts_as_a_project_write(self):
         (outside := Path(self.tmp.name) / "outside").mkdir()
-        self.chain("far", 60, outside)
+        self.chain("far", self.PAST_EVERY_LIMIT, outside)
         self.chain("near", 1, outside)
         hook = {"cwd": str(self.project)}
         self.assertTrue(gates._heredoc_writes(hook, "cat > far/a.md <<EOF\nhi\nEOF"))
