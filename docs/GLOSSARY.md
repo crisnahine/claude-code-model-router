@@ -140,6 +140,6 @@ The project's own words, and the code behind each.
 
 **Saturated**: a class where an exact one-sided test at 5% can't tell `haiku-high` from `defaults`, with 10 or more runs each (`analyze._quality`).
 
-**Task revision**: the `revision` in a task's `task.json`, kept on each row as `task_revision`. Rows on an earlier revision are left out of the tables.
+**Task revision**: the `revision` in a task's `task.json`, an integer, 0 or more, that every task has (`run.load_tasks` refuses a task without one), kept on each row as `task_revision`. Rows on an earlier revision are left out of the tables.
 
 **Verdict**: the router against one baseline in one class, from paired per-task resampling (`analyze._judge`): WIN, LOSE, "no difference shown", or "no verdict" when the runs can't support one (`analyze._refusal`).

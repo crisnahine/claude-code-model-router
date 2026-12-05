@@ -1988,6 +1988,27 @@ class Tasks(unittest.TestCase):
                     shutil.copytree(solution, work, dirs_exist_ok=True)
                 self.assertTrue(self.check(task, work, task.get("reference_answer", "")))
 
+    def test_a_task_whose_revision_is_not_an_integer_is_refused_naming_its_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            task = Path(tmp) / "tasks" / "t"
+            task.mkdir(parents=True)
+            with unittest.mock.patch.object(run, "BENCH", Path(tmp)):
+                for raw in (b'"2"', b"true", b"2.0", b"null"):
+                    (task / "task.json").write_bytes(b'{"class": "lookup", "brief": "b", "revision": ' + raw + b"}")
+                    with self.subTest(revision=raw), self.assertRaises(ValueError) as caught:
+                        run.load_tasks()
+                    self.assertEqual(str(caught.exception),
+                                     f"{task / 'task.json'}: revision {raw.decode()} is not an integer")
+                # The README lists revision among the keys every task.json has.
+                for body, why in ((b'{"class": "lookup", "brief": "b", "revision": -1}', "revision -1 is negative"),
+                                  (b'{"class": "lookup", "brief": "b"}', "has no revision")):
+                    (task / "task.json").write_bytes(body)
+                    with self.subTest(why=why), self.assertRaises(ValueError) as caught:
+                        run.load_tasks()
+                    self.assertEqual(str(caught.exception), f"{task / 'task.json'}: {why}")
+                (task / "task.json").write_bytes(b'{"class": "lookup", "brief": "b", "revision": 2}')
+                self.assertEqual([t["revision"] for t in run.load_tasks()], [2])
+
 
 
 def overlay_dirs(task, kind):

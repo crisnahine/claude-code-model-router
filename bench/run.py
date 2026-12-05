@@ -102,6 +102,12 @@ def load_tasks() -> list[dict]:
     tasks = []
     for folder in sorted(p for p in (BENCH / "tasks").iterdir() if (p / "task.json").is_file()):
         task = json.loads((folder / "task.json").read_text(encoding="utf-8"))
+        if "revision" not in task:
+            raise ValueError(f"{folder / 'task.json'}: has no revision")
+        if type(task["revision"]) is not int:  # JSON true and false load as bools, which are ints
+            raise ValueError(f"{folder / 'task.json'}: revision {json.dumps(task['revision'])} is not an integer")
+        if task["revision"] < 0:
+            raise ValueError(f"{folder / 'task.json'}: revision {task['revision']} is negative")
         tasks.append({**task, "id": folder.name, "dir": folder})
     return tasks
 

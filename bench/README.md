@@ -142,7 +142,7 @@ The verdict rule is in [How to read it](../docs/BENCHMARKS.md#how-to-read-it) on
 
 Make `tasks/<id>/` with:
 
-- `task.json`: `class` (one of `run.CLASSES`), `brief`, `revision`, and as needed `revisions` (a line per raise), `shape` (one of `run.SHAPES`), `reference_answer` and `wrong_answer` (for an answer in the reply), `"posix_only": true` (needs POSIX symlinks; the tests skip it on Windows). Raise `revision` whenever a change could change a run's outcome.
+- `task.json`: `class` (one of `run.CLASSES`), `brief`, `revision` (an integer, 0 or more: `run.load_tasks` refuses a `task.json` without one, naming the file), and as needed `revisions` (a line per raise), `shape` (one of `run.SHAPES`), `reference_answer` and `wrong_answer` (for an answer in the reply), `"posix_only": true` (needs POSIX symlinks; the tests skip it on Windows). Raise `revision` whenever a change could change a run's outcome.
 - `repo/`, the starting files, and `check.py <workdir> <answer-file>`: exit 0 when solved, 1 when not, 2 only by raising.
 - `solution/` (laid over `repo/`) or `reference_answer`.
 - `wrong/<name>/` per mistake and `right/<name>/` per fair right answer, laid over `repo/` and `solution/` (`answer.txt` is the reply, `remove.txt` lists paths to delete). A `wrong/` can hold `expect.txt`, a substring the reason must contain.
