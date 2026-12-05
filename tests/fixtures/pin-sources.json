@@ -65,6 +65,13 @@
     "project": ["CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"]
   },
   {
+    "name": "a project file that sets a variable to a value that is not a string counts as setting it",
+    "sources": {"project": {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": 1}},
+    "shell": {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"},
+    "managed": [],
+    "project": ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]
+  },
+  {
     "name": "the shell alone",
     "sources": {},
     "shell": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"},

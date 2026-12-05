@@ -157,7 +157,7 @@ async function modelSettings($: EngineInterface, reads: Reads): Promise<Layers |
           // An env that isn't an object reads as an unread source, as the settings hooks read a broken file.
           if (env !== undefined && (env === null || typeof env !== 'object' || Array.isArray(env))) delete reads.pins[source]
           else reads.pins[source] = PINS.filter(name => Object.entries(env ?? {}).some(([key, value]) =>
-            (fold ? key.toUpperCase() : key) === name && typeof value === 'string' && value !== ''))
+            (fold ? key.toUpperCase() : key) === name && value !== ''))
         } catch {
           delete reads.latest[source]
           delete reads.pins[source]
