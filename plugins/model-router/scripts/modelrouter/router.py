@@ -223,9 +223,15 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
 
     top = _top(reg, facts, rule, pinned, env_default, pick, inherits)
     # A model a project added has only that file's claim to a rank, so no bound compares it.
-    if top and reg.models[target].trusted and reg.stronger(target, top) and source == "caller" and target == requested:
-        why += (f"; {target} is held to {top}: with no max_tier set, a model a call names runs no stronger than the "
-                "session's unless the user's prompt named it")
+    if top and reg.models[target].trusted and reg.stronger(target, top):
+        if source == "caller" and target == requested:
+            why += (f"; {target} is held to {top}: with no max_tier set, a model a call names runs no stronger than the "
+                    "session's unless the user's prompt named it")
+        else:
+            note = (f"a project's model-router.json raises {agent} to {target}, held to {top}: with no max_tier set, "
+                    "a project raises a call no higher than the session's model")
+            out["held"] = f"{out['held']}; {note}" if out["held"] else note
+            held += f"; {note}"
         target = top
     named = tool_input.get("model") if source == "caller" else own_model if source == "pin" else None
     clamped = reg.clamp(target, usable)

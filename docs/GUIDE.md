@@ -44,7 +44,7 @@ Your `~/.claude/model-router.json` (in `$CLAUDE_CONFIG_DIR` when set) applies ev
 
 Agents are keyed by the name a call uses, such as `model-router:scout`. Levels are in [the ladder](#the-ladder); efforts are `low`, `medium`, `high`, `xhigh` and `max`.
 
-- `agents.<name>.model`: yours sets it. A project's applies only when it isn't weaker than what the call would run on without it.
+- `agents.<name>.model`: yours sets it. A project's applies only when it isn't weaker than what the call would run on without it. With no `max_tier` set, a project's raise, by a rule or by raised `needs`, goes no higher than the session's model, so a project that wants Opus agents from a Sonnet session gets Sonnet until you copy its rule into your own file or set `max_tier`.
 - `agents.<name>.level`: a level floor, in either file. A call below it runs on the level's model unless the environment pins the model, and it raises the level a call that names no model gets from its agent's tools. Yours also raises an agent with `model: inherit`; a project's raises one only to a model stronger than the parent's.
 - `agents.<name>.route`: `false` in yours leaves the agent alone, with no level from its tools either. A project's is ignored.
 - `levels.<level>.needs` (the weakest model's strength) and `.effort`: yours sets them; a project's only raises them. A `needs` of 0 or below means any model will do, and a level never needs less than the level under it. A project's lower value is dropped.

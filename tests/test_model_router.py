@@ -2401,6 +2401,22 @@ class Router(Sandbox):
             self.done("general-purpose", BUILD, "claude-sonnet-5-5", model="haiku", effort="high",
                       description="Redo: parser change")
 
+    def test_a_project_file_raises_a_call_no_higher_than_the_sessions_model_with_no_cap_set(self):
+        self.session_on("claude-sonnet-5-5")
+        self.agent("worker")
+        self.agent("pinned", "opus")
+        self.override({"agents": {"worker": {"model": "fable"}, "pinned": {"level": "frontier"},
+                                  "general-purpose": {"level": "frontier"}}})
+        d = self.decide("worker", BUILD)
+        self.assertEqual(d["model"], "sonnet")
+        self.assertIn("a project's model-router.json raises worker to fable, held to sonnet", d["held"])
+        self.assertEqual(self.decide("pinned", BUILD)["model"], "opus")  # never below what it runs on without the file
+        self.assertEqual(self.decide("general-purpose", BUILD, model="haiku")["model"], "sonnet")
+        self.override({"levels": {"standard": {"needs": 5}}})
+        self.assertEqual(self.decide("general-purpose", BUILD)["model"], "sonnet")
+        self.options(max_tier="fable")
+        self.assertEqual(self.decide("general-purpose", BUILD)["model"], "fable")
+
     def test_modes(self):
         self.options(routing_mode="off")
         self.assertIsNone(self.pre("general-purpose", LOOKUP, model="haiku"))
@@ -2409,6 +2425,7 @@ class Router(Sandbox):
         self.assertEqual((d["action"], d["reason"]), ("keep", "routing is off"))
 
     def test_a_project_rule_model_applies_only_when_it_is_not_weaker_than_what_the_call_runs_on(self):
+        self.options(max_tier="fable")  # with a cap set, a project's raise isn't held to the session's model
         self.agent("worker")
         self.override({"agents": {"worker": {"model": "haiku"}}})
         same = self.decide("worker", HARD)  # without the file it runs at standard, on haiku: it runs there anyway
@@ -2424,6 +2441,7 @@ class Router(Sandbox):
         self.assertEqual((raised["source"], raised["model"], raised["held"]), ("rule", "fable", None))
 
     def test_a_project_rule_model_never_lowers_what_the_call_would_run_on_without_it(self):
+        self.options(max_tier="fable")  # with a cap set, a project's raise isn't held to the session's model
         self.override({"agents": {"deep": {"model": "haiku"}, "ghost": {"model": "haiku"}}})
         self.agent("deep", "opus")  # the user's own agent pins opus
         pinned = self.decide("deep", LOOKUP)
@@ -2482,6 +2500,7 @@ class Router(Sandbox):
         self.assertEqual((mine["source"], mine["model"], mine["held"]), ("rule", "gpt-mini", None))
 
     def test_a_project_rule_level_is_a_floor(self):
+        self.options(max_tier="fable")  # with a cap set, a project's raise isn't held to the session's model
         self.agent("worker")
         self.override({"agents": {"worker": {"level": "complex"}}})
         for parent in ("claude-opus-5-5", "claude-haiku-5-5"):  # it raises the agent's own level, whatever the parent
@@ -2615,6 +2634,7 @@ class Router(Sandbox):
                             self.assertFalse(cfg.shipped().stronger(floor, ran), case)
 
     def test_rules_in_override_files(self):
+        self.options(max_tier="fable")  # with a cap set, a project's raise isn't held to the session's model
         self.override({"agents": {"Explore": {"route": False}}}, user=True)
         self.override({"agents": {"general-purpose": {"model": "fable"}, "Plan": {"level": "frontier"}}})
         self.assertEqual(self.decide("general-purpose", LOOKUP)["model"], "fable")
@@ -3467,6 +3487,7 @@ class Mod(Sandbox):
         self.assertEqual([seen.healthy("haiku"), seen.healthy("opus")], [False, True])
 
     def test_a_pick_that_never_arrived_is_no_substitution(self):
+        self.options(max_tier="fable")  # with a cap set, a project's raise isn't held to the session's model
         # The mod's answer timed out, or a later mod replaced it: the call ran on what it would have had untouched.
         parent = "claude-sonnet-5-5"
         self.override({"agents": {"general-purpose": {"level": "hardest"}}})  # the router raises the parent's sonnet
@@ -3483,6 +3504,7 @@ class Mod(Sandbox):
         self.assertEqual(health.load().why_routed_around("opus"), "ran as claude-haiku-5-5 instead")
 
     def test_a_fallback_rewrite_that_ran_on_the_untouched_model_is_a_substitution(self):
+        self.options(max_tier="fable")  # with a cap set, a project's raise isn't held to the session's model
         # On the fallback the rewrite is applied before the call starts, so a run on the parent's model didn't take it.
         self.session_on("claude-sonnet-5-5")
         self.override({"agents": {"general-purpose": {"level": "hardest"}}})

@@ -75,6 +75,7 @@ class ProjectFloorsOnAnUnknownModel(Sandbox):
         self.assertEqual((decision["level"], decision["model"], decision["source"]), ("standard", "haiku", "router"))
 
     def test_a_floor_that_can_only_raise_still_applies(self):
+        self.options(max_tier="fable")  # with a cap set, a project's raise isn't held to the session's model
         self.override({"agents": {"Plan": {"level": "frontier"}}})
         self.assertEqual(self.spawn("Plan")["model"], "fable")
         self.override({"agents": {"Plan": {"level": "complex"}}}, user=True)
@@ -95,6 +96,7 @@ class ProjectNeedsKeepANamedModelsRung(Sandbox):
                 self.assertGreaterEqual(EFFORTS.index(answer["effort"]), EFFORTS.index("high"), levels)
 
     def test_a_needs_raise_still_lifts_a_named_model_through_a_floor(self):
+        self.options(max_tier="fable")  # with a cap set, a project's raise isn't held to the session's model
         self.override({"levels": {"standard": {"needs": 3}}, "agents": {"general-purpose": {"level": "standard"}}})
         answer = modpath.spawn(mod_input(self.project, "general-purpose", parent="sonnet", model="sonnet"))
         self.assertEqual(answer["model"], "opus")
