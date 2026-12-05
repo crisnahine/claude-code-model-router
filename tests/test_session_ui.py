@@ -229,6 +229,8 @@ class SessionCheck(Sandbox):
         opened.assert_not_called()
         for pid in (None, "", "42 43", "../1", "-1"):
             self.assertIsNone(session._argv(pid), pid)
+        with mock.patch.object(session.sys, "platform", "darwin"), mock.patch.dict(sys.modules, {"ctypes": None}):
+            self.assertIsNone(session._argv("4242"))  # a Python built without ctypes
 
     @unittest.skipUnless(sys.platform == "darwin" or sys.platform.startswith("linux"), "reads macOS or Linux arguments")
     def test_this_processs_own_arguments_read_whole(self):

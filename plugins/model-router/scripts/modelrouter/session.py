@@ -48,7 +48,7 @@ def _argv(pid: object) -> list[str] | None:
                 return [arg.decode("utf-8", "replace") for arg in fh.read().split(b"\0")[:-1]]
         if sys.platform == "darwin":
             return _procargs(int(pid))
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, ImportError):
         pass
     return None
 
