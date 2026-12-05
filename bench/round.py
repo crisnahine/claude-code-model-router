@@ -99,7 +99,7 @@ def task_counts(rows: list[dict], name: str, control: str) -> tuple[int, int, in
 
 def compare(rows: list[dict], name: str, control: str) -> dict | None:
     """`name` against `control` on the tasks both ran (None when there are none), as a pass-rate verdict and a cost
-        verdict with the figures behind them."""
+        verdict with the figures behind them; no cost verdict when the runs paid with more than one credential."""
     rows = shared(rows, name, control)
     if not rows:
         return None
@@ -109,8 +109,8 @@ def compare(rows: list[dict], name: str, control: str) -> dict | None:
     tasks = task_counts(rows, name, control)
     pass_rate = ("loss shown" if loss < ALPHA and tasks[1] else "gain shown" if gain < ALPHA and tasks[0]
                  else "no difference shown")
-    cost = None
-    if a["per_solved"] is not None and b["per_solved"] is not None:
+    cost, paid = None, rowfile.credentials(rows)
+    if len(paid) < 2 and a["per_solved"] is not None and b["per_solved"] is not None:
         mine, theirs = cost_ratios(rows, name, control), cost_ratios(rows, control, control)
         p_lower, p_higher = mann_whitney_lower(mine, theirs), mann_whitney_lower(theirs, mine)
         x, y = a["per_solved"], b["per_solved"]
@@ -119,7 +119,8 @@ def compare(rows: list[dict], name: str, control: str) -> dict | None:
                    else "no difference shown")
         cost = {"change": x / y - 1 if y else None, "run_change": statistics.median(mine) - 1 if mine else None,
                 "p_lower": p_lower, "p_higher": p_higher, "verdict": verdict}
-    return {"arm": name, "p_higher": gain, "p_lower": loss, "pass_rate": pass_rate, "cost": cost, "tasks": tasks}
+    return {"arm": name, "p_higher": gain, "p_lower": loss, "pass_rate": pass_rate, "cost": cost, "tasks": tasks,
+            "credentials": paid}
 
 
 def notes(every: list[dict], kept: list[dict], table: dict[str, dict], tasks: list[dict]) -> list[str]:
@@ -203,7 +204,10 @@ def report(every: list[dict], control: str, tasks: list[dict] | None = None) -> 
                   f"  pass rate: {found['pass_rate']} - solved {a['solved']} of {a['runs']} against {b['solved']} of "
                   f"{b['runs']}, one-sided Fisher p {found['p_higher']:.3f} for higher, {found['p_lower']:.3f} for lower; "
                   f"by task, higher {higher}, lower {lower}, same {same}"]
-        if cost:
+        if len(found["credentials"]) > 1:
+            lines.append(f"  cost: no verdict - the runs paid with {len(found['credentials'])} credentials (`auth`): "
+                         + ", ".join(f"`{c}`" for c in found["credentials"]) + "; they price cache writes differently")
+        elif cost:
             change, per_run = (f"{c:+.1%}" if c is not None else "n/a" for c in (cost["change"], cost["run_change"]))
             lines.append(f"  cost: {cost['verdict']} - per solved task {change}, per run {per_run} (median), one-sided "
                          f"Mann-Whitney on per-run cost p {cost['p_lower']:.3f} for lower, {cost['p_higher']:.3f} for higher")

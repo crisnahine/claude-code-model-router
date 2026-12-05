@@ -341,7 +341,13 @@ class Analysis(unittest.TestCase):
                  (ours, [dict(r, claude_version="2.1.333" if r["task"] == "lookup-0" else None) for r in theirs],
                   "`lookup-0` ran at Claude Code None under `plugin` and 2.1.333 under `defaults` (`claude_version`)"),
                  (ours, [dict(r, bench_dirty=i < 2) for i, r in enumerate(theirs)],
-                  "2 of the runs ran from code with uncommitted changes (`bench_dirty`)"))
+                  "2 of the runs ran from code with uncommitted changes (`bench_dirty`)"),
+                 ([dict(r, auth="ANTHROPIC_API_KEY") for r in ours], [dict(r, auth="none" if r["task"] == "lookup-5" else
+                                                                         "ANTHROPIC_API_KEY") for r in theirs],
+                  "the runs paid with 2 credentials (`auth`): `ANTHROPIC_API_KEY`, `none`; they price cache writes "
+                  "differently"))
+        # A row from before `auth` was recorded says nothing about it.
+        self.assertEqual(self.verdict([dict(r, auth="none") for r in ours] + theirs)["verdict"], "WIN")
         for mine, yours, why in cases:
             with self.subTest(why=why):
                 v = self.verdict(mine + yours)

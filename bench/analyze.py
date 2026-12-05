@@ -179,6 +179,10 @@ def _refusal(name: str, ours: list[dict], base: str, theirs: list[dict]) -> str 
     builds = {r.get("plugin_hash") for r in ours}
     if len(builds) > 1:
         why.append(f"`{name}`'s runs loaded {len(builds)} plugin builds (`plugin_hash`)")
+    paid = rowfile.credentials(ours + theirs)
+    if len(paid) > 1:
+        why.append(f"the runs paid with {len(paid)} credentials (`auth`): {', '.join(f'`{a}`' for a in paid)}; they "
+                   "price cache writes differently")
     # A task may have its own budget, but both sides must have run it at that one and on one Claude Code.
     for key, what in (("budget_usd", "budget"), ("claude_version", "Claude Code")):
         for task in sorted({r["task"] for r in ours} & {r["task"] for r in theirs}):
@@ -691,7 +695,9 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "didn't run each task the same number of times in each batch, since each side's cost is pooled over its runs and pass "
         f"rates drift between batches, when more than {DENIAL_SHARE:.0%} of either's runs had a Bash call denied, "
         "when the router's runs loaded more than one plugin build (`plugin_hash`), when the two ran a task at "
-        "different budgets (`budget_usd`) or on different Claude Code versions (`claude_version`), or when any of "
+        "different budgets (`budget_usd`) or on different Claude Code versions (`claude_version`), when their runs "
+        "paid with more than one credential (`auth`: an API key and a login token price cache writes differently), "
+        "or when any of "
         "their runs ran from code with uncommitted changes (`bench_dirty`). A row "
         "is LOSE when any baseline beats the router, has no verdict when any comparison has none, is WIN only when "
         "it wins against every baseline, and is otherwise \"no difference shown\".",

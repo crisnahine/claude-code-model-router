@@ -129,6 +129,16 @@ class Verdicts(unittest.TestCase):
         self.assertAlmostEqual(found["cost"]["p_higher"], 7.969e-6, places=8)
         self.assertGreater(found["cost"]["p_lower"], 0.99)
 
+    def test_runs_paid_with_two_credentials_keep_their_pass_rate_verdict_and_get_no_cost_verdict(self):
+        key, token = ({"auth": a} for a in ("ANTHROPIC_API_KEY", "none"))
+        found = self.label([dict(r, **token) for r in arm("cand", 10, 10, 0.5)],
+                           [dict(r, **(key if i else token)) for i, r in enumerate(arm("ctrl", 6, 10, 1.0))])
+        self.assertEqual((found["pass_rate"], found["cost"]), ("gain shown", None))
+        self.assertEqual(found["credentials"], ["ANTHROPIC_API_KEY", "none"])
+        # A row from before `auth` was recorded says nothing about it.
+        found = self.label(arm("cand", 10, 10, 0.5), [dict(r, **token) for r in arm("ctrl", 10, 10, 1.0)])
+        self.assertEqual(found["cost"]["verdict"], "lower shown")
+
     def test_a_pass_rate_gain_that_costs_more_says_both(self):
         found = self.label(arm("cand", 10, 10, 2.0), arm("ctrl", 6, 10, 1.0))
         self.assertEqual((found["pass_rate"], found["cost"]["verdict"]), ("gain shown", "higher shown"))
@@ -371,6 +381,14 @@ class Report(unittest.TestCase):
                 bench_round.main([str(missing), "--control", "ctrl"])
         self.assertEqual(caught.exception.code, 2)
         self.assertIn(repr(str(missing)), err.getvalue())  # the OSError text quotes the path with repr, as escaped on Windows
+
+    def test_a_cost_line_over_two_credentials_names_them_and_gives_no_verdict(self):
+        rows = [dict(r, auth="ANTHROPIC_API_KEY") for r in arm("ctrl", 10, 10, 1.0)] + [
+            dict(r, auth="none") for r in arm("cand", 10, 10, 0.5)]
+        _, out, _ = self.run_main(rows, "--control", "ctrl")
+        self.assertIn("cand against ctrl\n  pass rate: no difference shown - solved 10 of 10 against 10 of 10", out)
+        self.assertIn("\n  cost: no verdict - the runs paid with 2 credentials (`auth`): `ANTHROPIC_API_KEY`, `none`; "
+                      "they price cache writes differently\n", out)
 
     def test_a_control_that_cost_nothing_is_reported_not_a_crash(self):
         code, out, _ = self.run_main(arm("ctrl", 10, 10, 0.0) + arm("cand", 10, 10, 1.0), "--control", "ctrl")

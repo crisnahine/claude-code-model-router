@@ -71,3 +71,9 @@ def split(rows: list[dict], tasks: list[dict]) -> tuple[list[dict], list[dict], 
         else:
             counted.append(r)
     return counted, stale, aside
+
+
+def credentials(rows: list[dict]) -> list[str]:
+    """The credential kinds (`auth`) that paid for the rows, leaving out a row that records none. A login token and an
+    API key price cache writes differently, so costs from two of them don't compare."""
+    return sorted({str(r["auth"]) for r in rows if r.get("auth") is not None})
