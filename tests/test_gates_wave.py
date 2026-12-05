@@ -206,7 +206,7 @@ class HookRunBudget(Sandbox):
         self.assertIsNone(self.stop_after_edit(check))
         self.assertIsNone(self.stop_after_edit(walk, check))
         # The walk spends the run's names, so the script after it has an unknown folder and is no check.
-        with mock.patch.object(gates, "_RUN_BUDGET", 200, create=True):
+        with mock.patch.object(gates, "_RUN_BUDGET", 200):
             self.assertIsNone(self.stop_after_edit(check))
             self.assertIsNotNone(self.stop_after_edit(walk, check))
 
@@ -214,14 +214,14 @@ class HookRunBudget(Sandbox):
         hook = {"cwd": str(self.project)}
         write = "cat > /outside/a.md <<EOF\nhi\nEOF"
         cost = gates._names("/outside/a.md") + 3 * gates._names(str(self.project))
-        with mock.patch.object(gates, "_RUN_BUDGET", cost, create=True):
+        with mock.patch.object(gates, "_RUN_BUDGET", cost):
             self.assertEqual(gates._one_run(lambda: [gates._heredoc_writes(hook, write) for _ in range(3)])(), [False, True, True])
         self.assertEqual([gates._heredoc_writes(hook, write) for _ in range(3)], [False] * 3)
 
     def test_a_check_script_past_the_budget_of_the_hook_run_is_no_check(self):
         hook = {"cwd": str(self.project)}
         cost = gates._names(str((self.project / "run_checks.sh").resolve()))
-        with mock.patch.object(gates, "_RUN_BUDGET", 2 * cost, create=True):
+        with mock.patch.object(gates, "_RUN_BUDGET", 2 * cost):
             run = gates._one_run(lambda: [gates._project_check(hook, command) for command in ["sh run_checks.sh"] * 3 + ["pytest"]])
             # A named tool needs no folder, so it is still a check.
             self.assertEqual(run(), [True, True, False, True])
@@ -237,7 +237,7 @@ class HookRunBudget(Sandbox):
 
     def test_a_write_target_read_past_the_hook_runs_time_is_a_write(self):
         hook = {"cwd": str(self.project)}
-        with mock.patch.object(gates, "_RUN_SECONDS", -1, create=True):
+        with mock.patch.object(gates, "_RUN_SECONDS", -1):
             self.assertEqual(gates._one_run(lambda: gates._heredoc_writes(hook, "cat > /outside/a.md <<EOF\nhi\nEOF"))(), True)
         self.assertFalse(gates._heredoc_writes(hook, "cat > /outside/a.md <<EOF\nhi\nEOF"))
 
@@ -417,11 +417,17 @@ class ScanRules(Sandbox):
         self.write(self.NESTED)
         self.assertEqual(self.scanned(), ["a.tmp", "gen/a.js", "src/app.py", "src/deep/b.tmp", "src/deep/top.txt", "src/keep.log"])
 
-    @unittest.skipUnless(shutil.which("git"), "needs git")
-    def test_the_scan_leaves_out_what_git_leaves_out_with_nested_files(self):
-        self.write({**self.NESTED, "Out/page.js": "x", "src/Gen/b.js": "x", "lib/.gitignore": "*\n!.gitignore\n", "lib/x.py": "x"})
-        env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    def git_untracked(self) -> list:
+        """What git lists as untracked and not ignored here, less dot files, with no user or system git config read."""
+        (empty := Path(self.tmp.name) / "no-git-config").mkdir()
+        env = {**os.environ, "HOME": str(empty), "XDG_CONFIG_HOME": str(empty), "GIT_CONFIG_GLOBAL": str(empty / "config"),
+               "GIT_CONFIG_NOSYSTEM": "1"}
         subprocess.run(["git", "init", "-q", str(self.project)], check=True, env=env)
         listed = subprocess.run(["git", "-C", str(self.project), "ls-files", "-o", "--exclude-standard"], capture_output=True,
                                 encoding="utf-8", check=True, env=env).stdout.split()
-        self.assertEqual(self.scanned(), sorted(name for name in listed if not name.rsplit("/", 1)[-1].startswith(".")))
+        return sorted(name for name in listed if not name.rsplit("/", 1)[-1].startswith("."))
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_the_scan_leaves_out_what_git_leaves_out_with_nested_files(self):
+        self.write({**self.NESTED, "Out/page.js": "x", "src/Gen/b.js": "x", "lib/.gitignore": "*\n!.gitignore\n", "lib/x.py": "x"})
+        self.assertEqual(self.scanned(), self.git_untracked())
