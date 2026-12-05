@@ -153,7 +153,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             out["held"] = (f"{asked}, weaker than {basis} {runs_on}" if runs_on
                            else f"{asked}, and the model the call would run on isn't known")
     held = f"; {out['held']}" if out["held"] else ""
-    if target is None:
+    if target is None and not redo:  # a redo always climbs, so `_redo` holds it to the cap and the floor
         if definition is None:
             why = "this agent's definition wasn't found, so it is left alone"
         elif own_model and not pinned:
@@ -161,7 +161,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             why = f"the agent names a model outside the registry ({plain(own_model, HIDDEN)})"
         elif pinned:
             target, source, why = pinned, "pin", "the agent names its own model"
-        elif env_default and not redo:
+        elif env_default:
             why = "CLAUDE_CODE_SUBAGENT_MODEL sets the model for agents without one"
     level = ladder.rung(reg, target or out["was"], named_effort)
     if target is None and why:

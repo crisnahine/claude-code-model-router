@@ -6,7 +6,7 @@
 
 ## 0.2.8 - 2026-12-05
 
-This release fixes the benchmark's row handling and isolation, the edit record's retention and the live tools' cleanup, estimates the session's effort by the model version it runs, and restructures the internals. Routing changes where `modelSettings` has an entry for a version other than the one an Agent call runs as: that entry no longer caps the call's effort.
+This release closes ways a subagent could run outside `max_tier` and `min_tier`, fixes the benchmark's row handling and isolation, the edit record's retention and the live tools' cleanup, estimates the session's effort by the model version it runs, and restructures the internals. Routing changes where `modelSettings` has an entry for a version other than the one an Agent call runs as: that entry no longer caps the call's effort.
 
 - Reviewed against Claude Code 2.1.337 and the 20 docs pages whose text changed with it, which `compat/baseline.json` records. Nothing the plugin uses was removed or deprecated. The CI pins (the `validate` matrix and the `probe` and `live` installs) moved to 2.1.337.
 - Reviewed against Claude Code 2.1.335 and 2.1.336 and the 45 docs pages whose text changed with them, which `compat/baseline.json` records. Nothing the plugin uses was removed or deprecated. Its hooks don't reach outside the plugin folder with `../`, which 2.1.335 makes fail in a cloud session, and its mod doesn't listen for `session.stop`, the event that gained `source` and `via`.
@@ -44,6 +44,7 @@ This release fixes the benchmark's row handling and isolation, the edit record's
 - An agent file's `name`, `model` and `effort` are read as YAML reads them: a `#` starts a comment only after a blank and outside quotes, one pair of matching quotes is taken off, and a quote left open reads as no value. A project file named `"general-purpose#x"` was read as `general-purpose`, so its model pin applied to every `general-purpose` call.
 - `/model-router:usage` counts the tokens of a background or workflow agent under the model it ran on. Their result rows name no model, so a model only such runs used had its tokens dropped; it now has a row with 0 runs and its tokens.
 - A ledger row written after a hook was killed mid-append starts on a new line. It used to join the cut-off line, so both failed to parse and the new row was lost.
+- A redo of an agent whose definition isn't found, such as one from `--agents`, or whose definition names a model outside the registry, runs inside `max_tier` and no weaker than `min_tier`. It used to run on the model the call named, which could be above the cap or below the floor.
 - Internal, with one change in behavior: a hook skips a transcript tool result whose id is a list or object, where it used to stop and write no note. The transcript reader, the edit record, the bench rows file and the live tools' launch helpers each have one module, and the shared test harness is in `tests/support.py`.
 
 ## 0.2.7 - 2026-12-04

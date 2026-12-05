@@ -122,7 +122,7 @@ A decision is `keep`, `rewrite` or `deny` (the guard's), with a model, effort, l
 | 3 | The call's `model` | Keeps it |
 | 4 | The user's rule `model` | Applies it |
 | 5 | A project's rule `model` | Applies it only when not weaker than what the call runs on without it, and not a model the project added; else `held` says why |
-| 6 | The agent's own `model` | Keeps it; for `inherit`, the parent's model, which outranks row 7. With no definition found, or a `model` outside the registry, leaves the call alone |
+| 6 | The agent's own `model` | Keeps it; for `inherit`, the parent's model, which outranks row 7. With no definition found, or a `model` outside the registry, leaves the call alone, unless it is a redo |
 | 7 | `CLAUDE_CODE_SUBAGENT_MODEL` | Leaves the call alone. Unforced, it doesn't move the built-in Explore and Plan, which go to row 8 |
 | 8 | Nothing | The level the agent's tools put it at: `lookup` when its `tools` hold none of Edit, Write, NotebookEdit, Bash, PowerShell and Monitor, or its `disallowedTools` remove them all, as for the built-in Explore and Plan; `standard` otherwise. A list `agents._list` can't read with confidence counts as every tool, or as removing none |
 
@@ -164,7 +164,7 @@ A step `maxEffortLevel` holds counts as none. Under an effort variable the route
 
 With no stronger usable model and no effort to gain, the redo runs as the run it redoes did, and `no_step` is set. Claude then reads one sentence, such as "This redo ran on opus at max, the strongest model and the most effort usable here, the same as the run it redoes." (`spawn.redo_note`): `additionalContext` on the fallback, the `tool.call` result's `context` on the mod.
 
-A redo is left alone wherever a plain call is. It misses its record after a skipped write, 30 minutes, 100 newer tasks, or a day idle, and never changes later calls. A run that swapped models mid-run (`modelsUsed`) finishes nothing and isn't health evidence. The ledger keeps at most 5 of its model ids, the first and the last among them, so the note to Claude names the first model and the last.
+A redo is left alone wherever a plain call is, except where the agent's definition isn't found or names a model outside the registry: there it climbs as any redo does, inside `max_tier` and no weaker than `min_tier`. It misses its record after a skipped write, 30 minutes, 100 newer tasks, or a day idle, and never changes later calls. A run that swapped models mid-run (`modelsUsed`) finishes nothing and isn't health evidence. The ledger keeps at most 5 of its model ids, the first and the last among them, so the note to Claude names the first model and the last.
 
 ## The session-start note
 

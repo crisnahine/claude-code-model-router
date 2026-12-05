@@ -157,7 +157,7 @@ Claude marks a redo by starting the `description` with "Redo:" after a failed ch
 
 A redo that names more than that run runs as named; one that names the same or less climbs anyway. It climbs past a rule's model, the agent's model and effort, and `CLAUDE_CODE_SUBAGENT_MODEL`, inside `max_tier` and never below `min_tier`. When `CLAUDE_CODE_EFFORT_LEVEL`, `CLAUDE_CODE_SUBAGENT_EFFORT` or `maxEffortLevel` holds the effort, it moves to the next model; under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` it gets only the effort step, up to `max`. Where the mod runs, it climbs from the model and effort the run's requests carried, after any cap or floor. A redo climbs from the model a floor raised the run to: under `min_tier: sonnet`, a redo of a Haiku call at `high` runs on Opus at `medium`.
 
-No redo applies to a workflow stage, an agent whose definition isn't found, a model outside the registry, or `route: false`. A redo changes only its own call.
+No redo applies to a workflow stage, a call that names a model outside the registry, or `route: false`. A redo of an agent whose definition isn't found, or whose definition names a model outside the registry, climbs like any other. A redo changes only its own call.
 
 ## The check before a turn ends
 
@@ -220,7 +220,7 @@ Its state is in `~/.claude/plugins/data/model-router-claude-code-model-router/`,
 ## What it can't do
 
 - It never changes the main conversation's model or effort by itself, since a switch re-reads the conversation uncached. Only a setup you pick in the [session check](#the-session-check) runs `/model` and `/effort`; otherwise run them yourself.
-- It leaves forks and resumed agents alone, and an agent whose definition it can't find unless the call or your rule names a model. It finds a plugin's agent through Claude Code's install record, so a plugin with no record, such as one loaded with `--plugin-dir`, isn't found.
+- It leaves forks and resumed agents alone, and an agent whose definition it can't find unless the call or your rule names a model or the call is a redo. It finds a plugin's agent through Claude Code's install record, so a plugin with no record, such as one loaded with `--plugin-dir`, isn't found.
 - It doesn't retry a failed call; set `fallbackModel` for that. After a model error it tells Claude a usable model to re-issue the call on (not under the force variable), and after two errors, or two runs on another model, it routes around that model for a day. Where the mod runs, a run that another mod moved to another model doesn't count.
 - Where Fable bills to usage credits, a subagent or teammate on Fable can meet Claude Code's consent prompt: with nobody to answer, as in a background session or a teammate's session, the turn ends at the prompt's deadline, and `claude -p` bills without asking. `max_tier` at `opus` keeps subagents off Fable.
 - Without the mod it has no dollar figures, workflow routing, reading of `availableModels`, `deniedModels` or `maxEffortLevel`, newest IDs, table in the Agent and Workflow tools' descriptions, status line, `/model-router` or session check. Its state is then in `/config`, `/model-router:models` and `/model-router:usage`.

@@ -2500,6 +2500,52 @@ class Router(Sandbox):
         self.agent("pinned", "opus")
         self.assertEqual(self.facts("pinned", earlier=earlier)["model"], "fable")  # an agent's pin doesn't hold a redo back
 
+    def test_a_redo_stays_inside_the_cap_and_the_floor_where_the_agent_is_unknown_or_names_an_outside_model(self):
+        self.options(max_tier="sonnet")
+        self.agent("outside", "gateway/model-x")
+        earlier = {"level": "standard", "model": "sonnet", "effort": "high"}
+        for agent in ("nobody-knows", "outside"):
+            d = self.facts(agent, tool_input={"model": "opus", "description": "Redo: x"}, earlier=earlier)
+            self.assertEqual((d["action"], d["model"]), ("rewrite", "sonnet"), agent)
+        del os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"]
+        self.options(min_tier="opus")
+        d = self.facts("nobody-knows", tool_input={"model": "haiku", "description": "Redo: x"},
+                       earlier={"level": "lookup", "model": "haiku", "effort": "medium"})
+        self.assertEqual((d["action"], d["model"]), ("rewrite", "opus"))
+
+    def test_a_marked_redo_of_an_unknown_agent_runs_inside_the_cap(self):
+        self.options(max_tier="sonnet")
+        self.pre("nobody-knows", BUILD, model="sonnet", description="Parser change")
+        self.done("nobody-knows", BUILD, "claude-sonnet-5-5", model="sonnet", description="Parser change")
+        self.pre("nobody-knows", BUILD, model="opus", effort="high", description="Redo: parser change")
+        row = self.ledger()[-1]
+        self.assertEqual((row["model"], row["effort"]), ("sonnet", "xhigh"))
+
+    def test_no_decision_runs_above_the_cap_or_below_the_floor(self):
+        self.agent("pinned", "opus")
+        self.agent("low", "haiku")
+        self.agent("outside", "gateway/model-x")
+        self.agent("heir", "inherit")
+        runs = [None, *({"level": level, "model": model, "effort": "high"} for level, model in
+                        (("lookup", "haiku"), ("standard", "sonnet"), ("complex", "opus"), ("frontier", "fable")))]
+        for cap, floor in ((None, None), ("sonnet", None), ("opus", None), (None, "sonnet"), (None, "opus"),
+                           ("opus", "sonnet")):
+            for key, value in (("MAX_TIER", cap), ("MIN_TIER", floor)):
+                os.environ.pop(f"CLAUDE_PLUGIN_OPTION_{key}", None)
+                if value:
+                    os.environ[f"CLAUDE_PLUGIN_OPTION_{key}"] = value
+            for agent in ("general-purpose", "Explore", "nobody-knows", "pinned", "low", "outside", "heir"):
+                for model in (None, "haiku", "sonnet", "opus", "fable"):
+                    for earlier in runs:
+                        named = {"model": model} if model else {}
+                        d = self.facts(agent, tool_input={**named, "description": "Redo: x"}, earlier=earlier)
+                        ran = d["model"] or d["was"]
+                        case = (cap, floor, agent, model, earlier and earlier["model"], d["reason"])
+                        if ran and cap:
+                            self.assertFalse(cfg.shipped().stronger(ran, cap), case)
+                        if ran and floor:
+                            self.assertFalse(cfg.shipped().stronger(floor, ran), case)
+
     def test_rules_in_override_files(self):
         self.override({"agents": {"Explore": {"route": False}}}, user=True)
         self.override({"agents": {"general-purpose": {"model": "fable"}, "Plan": {"level": "frontier"}}})
