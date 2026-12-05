@@ -38,7 +38,9 @@ def gradable_tasks():
 
 
 OPUS = "claude-opus-5-5"
-GRADE_GUARD = run.GRADE_TIMEOUT  # only stops a check that hangs, so a slow machine never fails a right answer
+# Multiplies every limit here on how long work may take, for a loaded machine; docs/TESTING.md says how to set it.
+SLOWDOWN = max(1.0, float(os.environ.get("MODEL_ROUTER_TEST_SLOWDOWN") or 1))
+GRADE_GUARD = run.GRADE_TIMEOUT * SLOWDOWN  # only stops a check that hangs, so a slow machine never fails a right answer
 
 
 def full_row(**changes):
@@ -68,6 +70,17 @@ def spread(config, cls, tasks, runs, cost, solved=None, **extra):
     solved = runs if solved is None else solved
     return [r for t in range(tasks)
             for r in rows(config, cls, [cost] * runs, [True] * solved + [False] * (runs - solved), f"{cls}-{t}", **extra)]
+
+
+class Slowdown(unittest.TestCase):
+    def test_one_variable_multiplies_the_time_limits_and_leaves_them_alone_by_default(self):
+        code = "import test_bench; print(test_bench.SLOWDOWN, test_bench.GRADE_GUARD)"
+        for value, want in (("", (1, run.GRADE_TIMEOUT)), ("3", (3, 3 * run.GRADE_TIMEOUT)), ("0.5", (1, run.GRADE_TIMEOUT))):
+            with self.subTest(value=value):
+                env = {**os.environ, "MODEL_ROUTER_TEST_SLOWDOWN": value}
+                res = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parent, env=env,
+                                     capture_output=True, text=True, timeout=60)
+                self.assertEqual(tuple(map(float, res.stdout.split())), want, res.stderr[-300:])
 
 
 class Analysis(unittest.TestCase):
@@ -1156,7 +1169,7 @@ class Runner(unittest.TestCase):
         defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
         for how, stopped in (("hang", "timeout"), ("cap", "budget"), ("finish", None)):
             with self.subTest(how=how), tempfile.TemporaryDirectory() as tmp:
-                options = {"claude": stub(tmp, STOPPED_STUB), "model": "sonnet", "budget": 0.5, "timeout": 2,
+                options = {"claude": stub(tmp, STOPPED_STUB), "model": "sonnet", "budget": 0.5, "timeout": 2 * SLOWDOWN,
                            "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None}
                 with unittest.mock.patch.dict("os.environ", {"STUB_HOW": how}):
                     row = run.run_one(task, defaults, options)
@@ -1172,7 +1185,7 @@ class Runner(unittest.TestCase):
         real = subprocess.Popen.communicate
 
         def written(path: Path, seconds: float = 30) -> bool:
-            deadline = time.monotonic() + seconds
+            deadline = time.monotonic() + seconds * SLOWDOWN
             while not (path.is_file() and path.read_text()) and time.monotonic() < deadline:
                 time.sleep(0.05)
             return path.is_file() and bool(path.read_text())
@@ -1190,7 +1203,7 @@ class Runner(unittest.TestCase):
                     self.skipTest("taskkill finds a process by its parent, which is gone once claude has exited")
                 child = Path(tmp) / "child.pid"
                 options = {"claude": stub(tmp, ORPHAN_STUB), "model": "sonnet", "budget": 0.5,
-                           "timeout": 3 if how == "timeout" else 60, "plugin_dir": str(run.PLUGIN),
+                           "timeout": (3 if how == "timeout" else 60) * SLOWDOWN, "plugin_dir": str(run.PLUGIN),
                            "claude_version": "9.9.9 (stub)", "commit": None}
                 with unittest.mock.patch.dict("os.environ", {"STUB_CHILD": str(child), "STUB_HOW": stub_how}), \
                         (unittest.mock.patch.object(subprocess.Popen, "communicate", interrupted) if how == "interrupt"
@@ -1201,7 +1214,7 @@ class Runner(unittest.TestCase):
                 if how != "interrupt":
                     self.assertEqual(row["stopped_by"], {"exit": None}.get(how, how))
                 pid = int(child.read_text())
-                self.assertTrue(ended(pid, 10), f"the run's child {pid} outlived the run")
+                self.assertTrue(ended(pid, 10 * SLOWDOWN), f"the run's child {pid} outlived the run")
 
     @unittest.skipIf(os.name == "nt", "taskkill ends the tree at once, with no grace")
     def test_a_process_that_ignores_sigterm_is_killed_after_the_grace(self):
@@ -1246,14 +1259,15 @@ class Runner(unittest.TestCase):
             runner = subprocess.Popen([sys.executable, str(run.BENCH / "run.py"), "--tasks", "lookup-retry-limit",
                                        "--configs", "defaults", "--max-total", "3", "--claude", *stub(tmp, ORPHAN_STUB),
                                        "--out", str(out)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            for _ in range(600):
+            deadline = time.monotonic() + 30 * SLOWDOWN
+            while time.monotonic() < deadline:
                 if child.is_file() and child.read_text():
                     break
                 time.sleep(0.05)
             runner.send_signal(signal.SIGTERM)
-            runner.wait(timeout=60)
+            runner.wait(timeout=60 * SLOWDOWN)
             pid = int(child.read_text())
-            self.assertTrue(ended(pid, 10), f"the run's child {pid} outlived the runner")
+            self.assertTrue(ended(pid, 10 * SLOWDOWN), f"the run's child {pid} outlived the runner")
             self.assertFalse(Path(cwd.read_text()).parent.exists())  # the run's scratch folder
             self.assertEqual(list(temp.iterdir()), [])  # the frozen plugin copy
             [row] = [json.loads(line) for line in out.read_text().splitlines()]
@@ -3456,7 +3470,7 @@ class ProbeHelper(unittest.TestCase):
             with self.subTest(body=body), tempfile.TemporaryDirectory() as tmp:
                 script = Path(tmp) / "probe.py"
                 script.write_text(body, encoding="utf-8")
-                self.assertEqual(passcheck.probe(Path(tmp), script, {"x": 1}, timeout=5), want)
+                self.assertEqual(passcheck.probe(Path(tmp), script, {"x": 1}, timeout=5 * SLOWDOWN), want)
 
 
 class QualityTier(unittest.TestCase):
@@ -3696,7 +3710,7 @@ class QualityTier(unittest.TestCase):
             verdict = run.grade(task["dir"] / "check.py", work, Path(tmp) / "result.txt").passed
             took = time.monotonic() - start
         self.assertTrue(verdict)
-        self.assertLess(took, 15)  # five 5 s barriers would take 25 s
+        self.assertLess(took, 15 * SLOWDOWN)  # five 5 s barriers would take 25 s
 
     def test_the_wallet_check_ends_inside_the_grade_timeout_on_the_shipped_deadlock(self):
         task_id = "rootcause-wallet-race"
@@ -3707,7 +3721,7 @@ class QualityTier(unittest.TestCase):
             verdict = run.grade(task["dir"] / "check.py", work, Path(tmp) / "result.txt").passed
             took = time.monotonic() - start
         self.assertFalse(verdict)
-        self.assertLess(took, 40)
+        self.assertLess(took, 40 * SLOWDOWN)
 
 
 WORK_TASKS = {"legal-services-agreement": ("document", "TERMS.json"),
@@ -4258,7 +4272,7 @@ class Harness(unittest.TestCase):
         self.assertTrue((Path(denied["transcripts"]) / "s1.jsonl").is_file())
 
     def test_a_run_with_no_result_is_priced_from_its_transcripts(self):
-        row, _ = self.one(timeout=2, env={"STUB_HANG": "1"})
+        row, _ = self.one(timeout=2 * SLOWDOWN, env={"STUB_HANG": "1"})
         # Two messages of a million input tokens on Haiku 4.5; the repeated line counts once.
         self.assertEqual((row["cost_source"], row["cost_known"]), ("transcripts", False))
         self.assertAlmostEqual(row["total_cost_usd"], 2.0)
