@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import time
 from pathlib import Path
@@ -234,3 +235,38 @@ class HookRunBudget(Sandbox):
             gates.before_stop({}, mock.Mock(mode="auto", verify_gate=True))
         self.assertEqual(seen, [gates._RUN_BUDGET] * 3)
         self.assertIsNone(gates._run_left)
+
+
+class ScanRules(Sandbox):
+    def write(self, files: dict) -> None:
+        for name, text in files.items():
+            (self.project / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.project / name).write_text(text, encoding="utf-8")
+
+    def scanned(self) -> list:
+        root = self.project.resolve()
+        return sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in gates._scan(root, 0, time.time() + 5))
+
+    def test_case_folding_follows_the_repositorys_core_ignorecase(self):
+        self.write({".gitignore": "out/\n", "Out/page.js": "x", "docs/API.md": "x"})
+        for config, folds in (("[core]\n\tignorecase = true\n", True), ("[core]\n\tbare = false\n\tignorecase = false\n", False),
+                              ("[core]\n\tignorecase\n", True), ("[Core]\n\tIgnoreCase = Yes ; set by git init\n", True),
+                              ('[core]\n\tignorecase = "on"\n\tignorecase = 0\n', False), ("[user]\n\tignorecase = true\n", False),
+                              ("[core]\n", False), ("[core]\n\tignorecase = maybe\n", None), (None, None)):
+            if config is None:
+                (self.project / ".git" / "config").unlink()
+            else:
+                self.write({".git/config": config})
+            for system in (True, False):
+                with self.subTest(config=config, system=system), mock.patch.object(gates, "_FOLDS", system):
+                    # A value git can't read, or no repository, leaves it to the system.
+                    self.assertEqual("Out/page.js" not in self.scanned(), system if folds is None else folds)
+
+    def test_a_worktree_reads_core_ignorecase_from_the_repository_it_belongs_to(self):
+        main = Path(self.tmp.name) / "main" / ".git"
+        (main / "worktrees" / "w").mkdir(parents=True)
+        (main / "config").write_text("[core]\n\tignorecase = true\n", encoding="utf-8")
+        (main / "worktrees" / "w" / "commondir").write_text("../..\n", encoding="utf-8")
+        self.write({".git": f"gitdir: {main / 'worktrees' / 'w'}\n", ".gitignore": "out/\n", "Out/page.js": "x"})
+        with mock.patch.object(gates, "_FOLDS", False):
+            self.assertEqual(self.scanned(), [])

@@ -633,9 +633,12 @@ def _started(transcript_path: object) -> float:
 
 # Folders that hold dependencies, caches and build output, not an agent's work.
 _NOT_WORK = frozenset({"node_modules", "__pycache__", "venv", "target", "dist", "build", "vendor"})
-# Git matches ignore rules without case where the file system folds it, as on Windows and macOS.
-# shortcut: by system, not by volume. Read git's core.ignorecase once a case-sensitive macOS volume matters.
+# Git matches ignore rules without case where the file system folds it, as on Windows and macOS. This is the guess
+# for a folder with no repository git config to read.
 _FOLDS = os.name == "nt" or sys.platform == "darwin"
+_SECTION = re.compile(r"\s*\[([^\]]*)\](.*)")
+_IGNORECASE = re.compile(r"\s*ignorecase\s*(?:=\s*(.*?))?\s*(?:[#;].*)?$", re.IGNORECASE)
+_BOOLEANS = {**dict.fromkeys(("true", "yes", "on", "1"), True), **dict.fromkeys(("false", "no", "off", "0", ""), False)}
 # The scan stops at whichever comes first, so a slow disk or a long .gitignore can't run the hook into its timeout.
 _SCAN_LIMIT, _SCAN_SECONDS = 20000, 3.0
 
@@ -661,9 +664,33 @@ def _changed_on_disk(hook_input: dict, since: float) -> list[tuple[float, str, i
     return found
 
 
+def _folds(root: Path) -> bool:
+    """Whether git matches ignore rules here without case: the repository's `core.ignorecase`, which `git init` sets
+    from the volume, read from its config file; else `_FOLDS`."""
+    git = root / ".git"
+    pointer = store.read_head(git, 4096) or b""  # a worktree's `.git` is a file that names its own git folder
+    if pointer.startswith(b"gitdir:"):
+        git = root / os.fsdecode(pointer[7:].strip())
+        common = (store.read_head(git / "commondir", 4096) or b"").strip()
+        git = git / os.fsdecode(common) if common else git
+    config = store.read_head(git / "config", _IGNORE_READ)
+    if config is None:
+        return _FOLDS
+    folds, core = False, False  # git's default when the key is absent
+    for line in config.decode("utf-8", "replace").splitlines():
+        if section := _SECTION.match(line):
+            core, line = section.group(1).strip().lower() == "core", section.group(2)
+        if core and (key := _IGNORECASE.match(line)):
+            folds = _BOOLEANS.get("true" if key.group(1) is None else key.group(1).strip('"').lower())
+            if folds is None:  # a value git refuses to read
+                return _FOLDS
+    return folds
+
+
 def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
     stop_at = time.monotonic() + _SCAN_SECONDS
-    found, seen, todo, rules = [], 0, [str(root)], _ignore_rules(root)
+    folds = _folds(root)
+    found, seen, todo, rules = [], 0, [str(root)], _ignore_rules(root, folds)
     while todo:
         try:
             with os.scandir(todo.pop()) as entries:
@@ -676,7 +703,7 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                     parts = entry.path[len(str(root)) + 1:].replace(os.sep, "/").split("/")
                     try:
                         if entry.is_dir(follow_symlinks=False):
-                            name = entry.name.lower() if _FOLDS else entry.name
+                            name = entry.name.lower() if folds else entry.name
                             if name not in _NOT_WORK and not _ignored(parts, rules, True) and not _junction(entry):
                                 todo.append(entry.path)
                             continue
@@ -710,7 +737,7 @@ def _junction(entry) -> bool:
     return getattr(entry.stat(follow_symlinks=False), "st_reparse_tag", 0) == 0xA0000003
 
 
-def _ignore_rules(root: Path) -> list[_Rule]:
+def _ignore_rules(root: Path, folds: bool) -> list[_Rule]:
     """The project's top .gitignore, each name matched alone as fnmatch reads it, so no pattern can make a match run long."""
     # shortcut: one file, no escapes. Read nested .gitignore files once a project's ignored output still shows up.
     head = store.read_head(root / ".gitignore", _IGNORE_READ) or b""
@@ -722,7 +749,7 @@ def _ignore_rules(root: Path) -> list[_Rule]:
         if not pattern.strip("/") or line.startswith("#") or len(line) > _IGNORE_LINE or len(split) > _IGNORE_NAMES:
             continue
         try:
-            names = tuple(None if name == "**" else re.compile(fnmatch.translate(name), re.IGNORECASE if _FOLDS else 0)
+            names = tuple(None if name == "**" else re.compile(fnmatch.translate(name), re.IGNORECASE if folds else 0)
                           for name in split)
         except re.error:
             continue
