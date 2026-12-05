@@ -359,8 +359,7 @@ class SessionCheck(Sandbox):
         self.assertEqual(efforts(), ["medium", "high", "high", "high", "medium", None, "high", "high"])
 
     def test_an_earlier_model_takes_its_own_default_or_none_outside_claude_codes_effort_table(self):
-        # model-config.md#adjust-effort-level: Opus 4.7 defaults to xhigh, the table's other models to high, and a model
-        # missing from it takes no effort.
+        # model-config.md#adjust-effort-level: Opus 4.7 defaults to xhigh, and a model missing from the table takes none.
         models = ("claude-opus-4-8", "claude-opus-4-7", "us.anthropic.claude-opus-4-7-v1:0", "claude-opus-4-6",
                   "claude-sonnet-4-6", "claude-opus-4-5", "claude-sonnet-4-5", "claude-fable-5")
         def efforts() -> list:
@@ -371,6 +370,13 @@ class SessionCheck(Sandbox):
         self.options(CLAUDE_CODE_EFFORT_LEVEL="unset")
         modpath.start({"session_id": "s1", "settings": {"policy": {"maxEffortLevel": "high"}}})
         self.assertEqual(session.effort_on(snapshot(), "claude-opus-4-7"), "high")  # Claude Code's xhigh, held to the cap
+
+    def test_a_claude_3_id_is_estimated_with_no_effort_and_as_older_than_its_familys_newest(self):
+        modpath.start({"session_id": "s1", "settings": {"user": {"effortLevel": "high"}}})
+        self.assertTrue(session.check(snapshot(), "claude-3-5-haiku-20241022"))
+        self.assertEqual(store.load_entry(settings.SWITCHES, "s1")["estimate"],
+                         {"model": "haiku", "effort": None, "recommended": False})
+        self.assertTrue(session.older(cfg.load(), None, "claude-3-5-haiku-20241022"))
 
     def test_an_effort_left_to_the_api_under_a_cap_is_estimated_at_the_cap(self):
         self.options(CLAUDE_CODE_EFFORT_LEVEL="auto")
