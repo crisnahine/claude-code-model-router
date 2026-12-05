@@ -199,7 +199,7 @@ test('mod-spawn names the model variables the policy source sets, never their va
   assert.equal(none.calls[0]!.stdin.policy_unread, true) // so the runtime refuses no pin managed settings may have set
 })
 
-test("mod-spawn names the model variables a project's settings set, once both project sources are read", async () => {
+test("mod-spawn names the model variables a project's settings set, and every one while a project source is unread", async () => {
   const project = { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'opus', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } }
   const local = { env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'opus' } }
   const flag = { env: { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } }
@@ -207,7 +207,8 @@ test("mod-spawn names the model variables a project's settings set, once both pr
     [{ project, local }, ['CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL']],
     [{ project, flag }, ['CLAUDE_CODE_SUBAGENT_MODEL']],
     [{}, []],
-    [{ project, local: new Error('denied') }, undefined],
+    [{ project, local: new Error('denied') }, ['CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL']],
+    [{ project: new Error('denied'), flag }, ['CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL']],
   ]
   for (const [settings, want] of cases) {
     const mod = load({ 'mod-spawn': PICK }, {}, settings)
