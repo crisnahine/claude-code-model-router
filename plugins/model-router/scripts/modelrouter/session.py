@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import datetime as _dt
 import os
-import re
 
 from . import router, settings, store, transcript
-from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORTS
+from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORTS, version
 from .registry import ALIAS_ONLY, Registry
 
 HEADER = "Model Router"  # $.ui.ask's chip takes 12 characters at most
@@ -20,11 +19,6 @@ def recommended(reg: Registry, family: str | None, effort: str | None) -> bool:
     return bool(floor) and effort in EFFORTS and EFFORTS.index(effort) >= EFFORTS.index(floor)
 
 
-def _version(model_id: str, family: str) -> tuple[int, ...]:
-    found = re.search(rf"{re.escape(family)}-(\d{{1,2}})(?:-(\d{{1,2}}))?(?!\d)", model_id)
-    return tuple(int(n) for n in found.groups() if n) if found else ()
-
-
 def older(reg: Registry, provider: str | None, model: object) -> bool:
     """Whether `model` runs an older version than its family's newest: the provider's alias where it lags (never on an
     alias-only provider, whose alias is the newest it serves), or an older full ID; an ID with no version to read counts
@@ -35,11 +29,11 @@ def older(reg: Registry, provider: str | None, model: object) -> bool:
     name = model.lower().split("[")[0]
     if name == family:
         return provider not in ALIAS_ONLY and family in reg.older_aliases.get(provider or "", {})
-    return () < _version(name, family) < _version(reg.newest[family], family)
+    return () < version(name, family) < version(reg.newest[family], family)
 
 
-def _pinned(snap: settings.Snapshot, family: str) -> str | None:
-    """The effort CLAUDE_CODE_EFFORT_LEVEL fixes on `family`, or None when it leaves the choice open."""
+def _pinned(snap: settings.Snapshot, family: str | None, model_id: str | None) -> str | None:
+    """The effort CLAUDE_CODE_EFFORT_LEVEL fixes on `family` running as `model_id`, or None when it leaves the choice open."""
     env = str(snap.options.effort_level or "").lower()
     if env in EFFORTS:
         return env
@@ -47,20 +41,21 @@ def _pinned(snap: settings.Snapshot, family: str) -> str | None:
         return None
     # auto or unset sends no level, so the session runs at the API's default for the family (medium for opus and haiku,
     # else high), or at Claude Code's default held to maxEffortLevel when one is set.
-    cap = snap.allowed.effort_cap(snap.registry, family)
+    cap = snap.allowed.effort_cap(snap.registry, family, model_id)
     if cap:
         return router.capped(DEFAULT_EFFORT, cap)[0]
     return "medium" if family in API_MEDIUM else "high"
 
 
-def effort_on(snap: settings.Snapshot, family: str, launched: object = None) -> str | None:
-    """The effort the main session runs at on `family` before its first request shows it: the pin, then `launched` (a
-    --effort flag), then the settings files, then Claude Code's default, held to maxEffortLevel; an organization's
-    default isn't visible here."""
+def effort_on(snap: settings.Snapshot, model: str, launched: object = None) -> str | None:
+    """The effort the main session runs at on `model` (an alias or ID) before its first request shows it: the pin, then
+    `launched` (a --effort flag), then the settings files, then Claude Code's default, held to maxEffortLevel; an
+    organization's default isn't visible here."""
     reg = snap.registry
-    named = _pinned(snap, family) or (launched if launched in EFFORTS else None)
-    effort = named or snap.allowed.saved_effort(reg, family) or DEFAULT_EFFORT
-    return router.capped(effort, snap.allowed.effort_cap(reg, family))[0]
+    family, model_id = reg.family(model), snap.runs_as(model)
+    named = _pinned(snap, family, model_id) or (launched if launched in EFFORTS else None)
+    effort = named or snap.allowed.saved_effort(reg, family, model_id) or DEFAULT_EFFORT
+    return router.capped(effort, snap.allowed.effort_cap(reg, family, model_id))[0]
 
 
 def _named(family: str, effort: str | None) -> str:
@@ -70,10 +65,10 @@ def _named(family: str, effort: str | None) -> str:
 def _efforts(snap: settings.Snapshot, family: str) -> list[str]:
     """The efforts a session on `family` may pick: from its lowest recommended one up, held to maxEffortLevel, or only
     the pinned one since CLAUDE_CODE_EFFORT_LEVEL outranks /effort."""
-    reg = snap.registry
-    floor, cap = reg.session[family], snap.allowed.effort_cap(reg, family) or "max"
+    reg, model_id = snap.registry, snap.runs_as(family)
+    floor, cap = reg.session[family], snap.allowed.effort_cap(reg, family, model_id) or "max"
     levels = [e for e in EFFORTS[EFFORTS.index(floor):] if EFFORTS.index(e) <= EFFORTS.index(cap)]
-    pinned = _pinned(snap, family)
+    pinned = _pinned(snap, family, model_id)
     if pinned:
         return [pinned] if pinned in levels else []
     return levels
@@ -121,7 +116,7 @@ def check(snap: settings.Snapshot, model: object, locked: bool = False, launched
     if store.load_entry(settings.SWITCHES, session_id).get("checked"):
         return {}
     family = reg.family(model)
-    effort = effort_on(snap, family, launched) if family else None
+    effort = effort_on(snap, model, launched) if family else None
     stale = older(reg, options.provider, model)
     fine = recommended(reg, family, effort) and not stale
 

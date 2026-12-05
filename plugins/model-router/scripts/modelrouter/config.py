@@ -90,6 +90,12 @@ class Level(str, Enum):
 LEVELS = tuple(Level)
 
 
+def version(model_id: str, family: str) -> tuple[int, ...]:
+    """The version numbers after the family's name in a model ID, () when it names none."""
+    found = re.search(rf"{re.escape(family)}-(\d{{1,2}})(?:-(\d{{1,2}}))?(?!\d)", model_id.lower())
+    return tuple(int(n) for n in found.groups() if n) if found else ()
+
+
 def project_dir(hook_input: dict | None = None) -> Path:
     if hook_input and isinstance(hook_input.get("cwd"), str) and hook_input["cwd"]:
         return Path(hook_input["cwd"])

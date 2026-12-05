@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from . import store
-from .config import EFFORTS, project_dir
+from .config import EFFORTS, project_dir, version
 from .registry import Registry
 
 SOURCES = ("policy", "user", "project", "local", "flag")
@@ -89,6 +89,15 @@ def _blocked_family(reg: Registry, entry: str) -> str | None:
     return None if any(c.isdigit() for c in e) else reg.family(e, twins=False)
 
 
+def _covers(reg: Registry, key: str, name: str | None, model_id: str | None) -> bool:
+    """Whether the modelSettings entry `key` applies to family `name` running as `model_id`: Claude Code keys an entry by
+    the model's canonical ID, so one for another version doesn't apply, and with no version known each one of the family does."""
+    if not name or reg.family(key, twins=False) != name:
+        return False
+    ran, own = version(model_id or "", name), version(key, name)
+    return not ran or not own or own == ran
+
+
 def _effective(reg: Registry, entries: tuple[str, ...]) -> tuple[str, ...]:
     """An allow list as Claude Code applies it: an entry naming a version (a digit, or a `claude-` or provider prefix)
     turns off the entry naming its family."""
@@ -150,26 +159,24 @@ class Allowlist:
         modelOverrides, which Claude Code applies to the ID itself."""
         return self.lists_permit(reg, name, model_id) and not self.overrides
 
-    def effort_cap(self, reg: Registry, name: str | None) -> str | None:
-        """The highest effort `name`'s family may run at, or None: the lowest cap of any source, where its modelSettings
-        entry replaces its top-level one and "max" sets none."""
+    def effort_cap(self, reg: Registry, name: str | None, model_id: str | None = None) -> str | None:
+        """The highest effort `name`'s family may run at as `model_id`, or None: the lowest cap of any source, where its
+        modelSettings entry replaces its top-level one and "max" sets none."""
         found = []
         for layer in self.effort_caps:
-            # shortcut: modelSettings is keyed by model ID, and several IDs of one family read as the
-            # highest of their caps; Claude Code still applies the exact one to each request.
             own = [v["maxEffortLevel"] for k, v in (layer.get("modelSettings") or {}).items()
-                   if name and "maxEffortLevel" in v and reg.family(k, twins=False) == name]
+                   if "maxEffortLevel" in v and _covers(reg, k, name, model_id)]
             cap = max(own, key=EFFORTS.index) if own else layer.get("maxEffortLevel")
             if cap in EFFORTS and cap != "max":
                 found.append(cap)
         return min(found, key=EFFORTS.index) if found else None
 
-    def saved_effort(self, reg: Registry, name: str | None) -> str | None:
-        """The effort the settings files set for `name`'s family: the first source in precedence order with a level for
-        that model, else a top-level one."""
+    def saved_effort(self, reg: Registry, name: str | None, model_id: str | None = None) -> str | None:
+        """The effort the settings files set for `name`'s family running as `model_id`: the first source in precedence
+        order with a level for that model, else a top-level one."""
         for source, layer in self.efforts:
             own = [v["effortLevel"] for k, v in (layer.get("modelSettings") or {}).items()
-                   if name and "effortLevel" in v and reg.family(k, twins=False) == name]
+                   if "effortLevel" in v and _covers(reg, k, name, model_id)]
             # shortcut: Opus 5.5 and later ignore a user file's top-level effortLevel, so it is skipped and a main session
             # on an older model (Opus 5, Fable 5.1 or earlier) is estimated without it; upgrade when that estimate matters.
             top = layer.get("effortLevel") if source != "user" else None

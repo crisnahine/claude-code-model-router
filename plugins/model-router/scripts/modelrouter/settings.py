@@ -169,6 +169,20 @@ class Snapshot:
         return frozenset(n for n in self.registry.older_aliases.get(self.options.provider or "", {})
                          if n not in self.sendable and not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL"))
 
+    def runs_as(self, model: str | None) -> str | None:
+        """The model ID `model` runs as on this path: an ID with a version as named, else the one its family's alias
+        runs here; None where that isn't known."""
+        reg, provider = self.registry, self.options.provider
+        family = reg.family(model, twins=False)
+        if not family or not isinstance(model, str) or provider == UNKNOWN:
+            return None
+        if cfg.version(model, family):
+            return model
+        if family in self.sendable:
+            return reg.newest.get(family)
+        return (os.environ.get(f"ANTHROPIC_DEFAULT_{family.upper()}_MODEL")
+                or (reg.older_aliases.get(provider or "") or {}).get(family) or reg.newest.get(family))
+
     def pick(self, level: Level) -> ladder.Pick:
         """The ladder's pick for `level` among this setup's usable models."""
         return ladder.pick(self.registry, level, self.usable, self.lagging)

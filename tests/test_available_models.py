@@ -1,7 +1,10 @@
 """availableModels entries and requested models are matched with any [1m] suffix removed (model-config.md, Pin models for third-party deployments)."""
 from __future__ import annotations
 
-from support import Sandbox
+import os
+from unittest import mock
+
+from support import Sandbox, settings, spawn
 from modelrouter import allowlist
 from modelrouter import config as cfg
 
@@ -70,3 +73,41 @@ class OneMillionSuffix(Sandbox):
         lists = self.lists("bedrock", availableModels=["claude-opus-5-5"], deniedModels=["claude-opus-5-5[1m]"])
         self.assertFalse(lists.lists_permit(self.config, "opus", "claude-opus-5-5[1m]"))
         self.assertTrue(lists.lists_permit(self.config, "opus", "claude-opus-5-5"))
+
+
+class EffortForTheIdThatRuns(Sandbox):
+    """modelSettings is keyed by each model's canonical ID (settings-reference.md, modelSettings), so the entry that
+    applies is the one for the ID a call runs as."""
+
+    def setUp(self):
+        super().setUp()
+        self.config = cfg.load()
+
+    def test_the_entry_for_the_id_that_runs_applies_and_one_for_another_version_does_not(self):
+        found = allowlist.from_layers({"user": {"modelSettings": {
+            "claude-opus-5": {"maxEffortLevel": "max", "effortLevel": "low"},
+            "claude-opus-5-5": {"maxEffortLevel": "medium", "effortLevel": "high"}}}})
+        self.assertEqual((found.effort_cap(self.config, "opus", "claude-opus-5-5"),
+                          found.saved_effort(self.config, "opus", "claude-opus-5-5")), ("medium", "high"))
+        self.assertEqual((found.effort_cap(self.config, "opus", "claude-opus-5"),
+                          found.saved_effort(self.config, "opus", "claude-opus-5")), (None, "low"))
+        # A dated, [1m] or provider ID is the same model as its canonical one.
+        for model_id in ("claude-opus-5-5-20261101", "claude-opus-5-5[1m]", "us.anthropic.claude-opus-5-5-v1:0"):
+            self.assertEqual(found.effort_cap(self.config, "opus", model_id), "medium", model_id)
+        # With no ID known, every entry of the family counts, at the highest of them.
+        self.assertEqual(found.effort_cap(self.config, "opus"), None)
+
+    def test_a_key_with_no_version_applies_to_every_version_of_its_family(self):
+        found = allowlist.from_layers({"user": {"modelSettings": {"opus": {"maxEffortLevel": "low"}}}})
+        self.assertEqual(found.effort_cap(self.config, "opus", "claude-opus-5"), "low")
+
+    def test_a_spawn_caps_the_id_its_path_sends(self):
+        layers = {"user": {"modelSettings": {"claude-sonnet-4-5": {"maxEffortLevel": "low"},
+                                             "claude-sonnet-5-5": {"maxEffortLevel": "high"}}}}
+        call = {"session_id": "s1", "settings": layers, "tool_input": {"subagent_type": "general-purpose", "prompt": "x"}}
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_USE_BEDROCK": "1"}):  # where the sonnet alias runs Sonnet 4.5
+            mod = settings.Snapshot(call)
+            fallback = settings.Snapshot(call, sends_ids=False)
+            self.assertEqual(spawn.facts(call, mod).effort_caps["sonnet"], "high")  # the mod sends the newest ID
+            self.assertEqual(spawn.facts(call, fallback).effort_caps["sonnet"], "low")
+        self.assertEqual(spawn.facts(call, settings.Snapshot(call)).effort_caps["sonnet"], "high")

@@ -18,7 +18,7 @@ def _strongest(reg: registry.Registry, usable: list[str]) -> str | None:
 
 def _effort(snap: settings.Snapshot, pick: ladder.Pick) -> str | None:
     """The pick's effort as it runs, held to any maxEffortLevel cap, and saying so."""
-    effort, held = router.capped(pick.effort, snap.allowed.effort_cap(snap.registry, pick.model))
+    effort, held = router.capped(pick.effort, snap.allowed.effort_cap(snap.registry, pick.model, snap.runs_as(pick.model)))
     return f"{effort} ({held.lstrip('; ')})" if held else effort
 
 
