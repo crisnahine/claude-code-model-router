@@ -123,3 +123,13 @@ class EffortForTheIdThatRuns(Sandbox):
             self.assertEqual(user.saved_effort(self.config, name, model_id), want, model_id)
         self.assertEqual(allowlist.from_layers({"project": {"effortLevel": "high"}}).saved_effort(
             self.config, "opus", "claude-opus-5-5"), "high")
+
+    def test_a_claude_3_id_names_its_version_before_the_family_and_reads_as_an_earlier_model(self):
+        for model_id, family, want in (("claude-3-5-haiku-20241022", "haiku", (3, 5)), ("claude-3-opus-20240229", "opus", (3,)),
+                                       ("anthropic.claude-3-7-sonnet-20250219-v1:0", "sonnet", (3, 7))):
+            self.assertEqual(cfg.version(model_id, family), want, model_id)
+            self.assertFalse(cfg.current(model_id, family), model_id)
+        user = allowlist.from_layers({"user": {"effortLevel": "high",
+                                               "modelSettings": {"claude-3-5-haiku-20241022": {"maxEffortLevel": "low"}}}})
+        self.assertEqual(user.saved_effort(self.config, "haiku", "claude-3-5-haiku-20241022"), "high")
+        self.assertIsNone(user.effort_cap(self.config, "haiku", "claude-haiku-5-5"))  # that entry is another model's
