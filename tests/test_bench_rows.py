@@ -92,14 +92,15 @@ class Files(unittest.TestCase):
                                      f"{self.path}:2: task_revision {bad.decode()} is not an integer")
 
     def test_a_row_with_no_task_name_is_refused_with_its_file_and_line(self):
-        for bad in (b"{}", b'{"task": null}', b'{"task": 3}', b'{"task": ["a"]}'):
+        for bad, message in ((b"{}", "no task name"), (b'{"task": null}', "task is not a string"),
+                             (b'{"task": 3}', "task is not a string"), (b'{"task": ["a"]}', "task is not a string")):
             with self.subTest(bad=bad):
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 self.path.write_bytes(json.dumps(row()).encode("utf-8") + b"\n" + bad + b"\n")
                 for check in (True, False):
                     with self.assertRaises(rowfile.RowError) as caught:
                         rowfile.read(self.path, check_schema=check)
-                    self.assertEqual(str(caught.exception), f"{self.path}:2: no task name")
+                    self.assertEqual(str(caught.exception), f"{self.path}:2: {message}")
 
     def test_a_file_that_is_not_utf8_is_refused_with_its_file_and_line(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)

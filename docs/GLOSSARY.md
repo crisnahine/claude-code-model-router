@@ -136,7 +136,7 @@ The project's own words, and the code behind each.
 
 **Pass check**: a task's script that grades a run: exit 0 solved, 2 broken, any other exit or a timeout not solved (`run.grade`).
 
-**Rows file**: a results file, one JSON row per run (`bench/rowfile.py`). A line that is not a JSON object, a row with no task name or whose `task_revision` is not an integer, or a file that is not UTF-8, is refused with its file and line.
+**Rows file**: a results file, one JSON row per run (`bench/rowfile.py`). A line that is not a JSON object, a row with no task name, a `task` that is not a string or a `task_revision` that is not an integer, or a file that is not UTF-8, is refused with its file and line.
 
 **Saturated**: a class where an exact one-sided test at 5% can't tell `haiku-high` from `defaults`, with 10 or more runs each (`analyze._quality`).
 
