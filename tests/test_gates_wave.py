@@ -4,7 +4,10 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import shutil
+import subprocess
 import time
+import unittest
 from pathlib import Path
 from unittest import mock
 
@@ -270,3 +273,21 @@ class ScanRules(Sandbox):
         self.write({".git": f"gitdir: {main / 'worktrees' / 'w'}\n", ".gitignore": "out/\n", "Out/page.js": "x"})
         with mock.patch.object(gates, "_FOLDS", False):
             self.assertEqual(self.scanned(), [])
+
+    NESTED = {".gitignore": "*.log\n", "src/.gitignore": "gen/\n*.tmp\n!keep.log\n/top.txt\n", "src/deep/.gitignore": "!b.tmp\n",
+              "src/gen/a.js": "x", "src/a.tmp": "x", "src/deep/b.tmp": "x", "src/deep/c.tmp": "x", "src/keep.log": "x",
+              "src/x.log": "x", "src/top.txt": "x", "src/deep/top.txt": "x", "a.tmp": "x", "gen/a.js": "x", "src/app.py": "x"}
+
+    def test_a_nested_gitignore_leaves_out_what_it_names_below_its_folder(self):
+        # A deeper file's rules win, and a rule with a slash is read from the folder that holds the file.
+        self.write(self.NESTED)
+        self.assertEqual(self.scanned(), ["a.tmp", "gen/a.js", "src/app.py", "src/deep/b.tmp", "src/deep/top.txt", "src/keep.log"])
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_the_scan_leaves_out_what_git_leaves_out_with_nested_files(self):
+        self.write({**self.NESTED, "Out/page.js": "x", "src/Gen/b.js": "x", "lib/.gitignore": "*\n!.gitignore\n", "lib/x.py": "x"})
+        env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True, env=env)
+        listed = subprocess.run(["git", "-C", str(self.project), "ls-files", "-o", "--exclude-standard"], capture_output=True,
+                                encoding="utf-8", check=True, env=env).stdout.split()
+        self.assertEqual(self.scanned(), sorted(name for name in listed if not name.rsplit("/", 1)[-1].startswith(".")))

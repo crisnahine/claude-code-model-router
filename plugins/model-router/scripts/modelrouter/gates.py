@@ -690,10 +690,13 @@ def _folds(root: Path) -> bool:
 def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
     stop_at = time.monotonic() + _SCAN_SECONDS
     folds = _folds(root)
-    found, seen, todo, rules = [], 0, [str(root)], _ignore_rules(root, folds)
+    found, seen, todo = [], 0, [(str(root), 0, [])]
     while todo:
+        folder, depth, rules = todo.pop()
+        # Rules a folder's own .gitignore holds come after its parents', so they win.
+        rules = rules + own if (own := _ignore_rules(Path(folder), depth, folds)) else rules
         try:
-            with os.scandir(todo.pop()) as entries:
+            with os.scandir(folder) as entries:
                 for entry in entries:
                     seen += 1
                     if seen > _SCAN_LIMIT or time.monotonic() > stop_at:
@@ -705,7 +708,7 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                         if entry.is_dir(follow_symlinks=False):
                             name = entry.name.lower() if folds else entry.name
                             if name not in _NOT_WORK and not _ignored(parts, rules, True) and not _junction(entry):
-                                todo.append(entry.path)
+                                todo.append((entry.path, len(parts), rules))
                             continue
                         info = entry.stat(follow_symlinks=False)
                     except OSError:
@@ -727,6 +730,7 @@ class _Rule(NamedTuple):
     anywhere: bool  # the line has no slash, so its one name matches at any depth
     folders: bool  # it matches only a folder
     exception: bool
+    depth: int  # how many folders down the .gitignore that holds it is, since its slashes start there
 
 
 def _junction(entry) -> bool:
@@ -737,10 +741,10 @@ def _junction(entry) -> bool:
     return getattr(entry.stat(follow_symlinks=False), "st_reparse_tag", 0) == 0xA0000003
 
 
-def _ignore_rules(root: Path, folds: bool) -> list[_Rule]:
-    """The project's top .gitignore, each name matched alone as fnmatch reads it, so no pattern can make a match run long."""
-    # shortcut: one file, no escapes. Read nested .gitignore files once a project's ignored output still shows up.
-    head = store.read_head(root / ".gitignore", _IGNORE_READ) or b""
+def _ignore_rules(folder: Path, depth: int, folds: bool) -> list[_Rule]:
+    """A folder's .gitignore, each name matched alone as fnmatch reads it, so no pattern can make a match run long."""
+    # shortcut: no backslash escapes. Read them once a project's ignored output still shows up.
+    head = store.read_head(folder / ".gitignore", _IGNORE_READ) or b""
     rules = []
     for line in (line.strip() for line in head.decode("utf-8-sig", "replace").splitlines()[:_IGNORE_RULES]):
         pattern = line.lstrip("!").rstrip("/")
@@ -755,7 +759,8 @@ def _ignore_rules(root: Path, folds: bool) -> list[_Rule]:
             continue
         if len(names) > 1 and names[-1] is None:  # `docs/**` is what is inside docs, not docs itself
             names = names[:-1] + (re.compile(fnmatch.translate("*")), None)
-        rules.append(_Rule(names, "/" not in pattern and names[0] is not None, line.endswith("/"), line.startswith("!")))
+        rules.append(_Rule(names, "/" not in pattern and names[0] is not None, line.endswith("/"), line.startswith("!"),
+                           depth))
     return rules
 
 
@@ -763,7 +768,8 @@ def _ignored(parts: list[str], rules: list[_Rule], folder: bool) -> bool:
     """Does the last rule that matches this file or folder leave it out? The folders above it were tried on the way down."""
     ignored = False
     for rule in rules:
-        if (folder or not rule.folders) and (rule.names[0].match(parts[-1]) if rule.anywhere else _fits(rule.names, parts)):
+        if (folder or not rule.folders) and (rule.names[0].match(parts[-1]) if rule.anywhere
+                                             else _fits(rule.names, parts[rule.depth:])):
             ignored = not rule.exception
     return ignored
 
