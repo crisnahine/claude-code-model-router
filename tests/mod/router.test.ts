@@ -126,7 +126,6 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
     work: (e: object, next: Hook = () => ({ result: {}, text: 'ok' })) => hooks['tool.call#2']!($, e, next),
     sessionStart: (e: object) => hooks['session.start']!($, e, same),
     end: (e: object) => hooks['session.end']!($, e, same),
-    describe: (e: object) => hooks['tool.describe']!($, e, same),
     spawn: (e: object, next: Hook = (x: object) => ({ ...x, agentId: 'a1' })) => hooks['agent.spawn']!($, e, next),
     start: (e: object) => hooks['turn.start']!($, e, same),
     complete: (e: object) => hooks['turn.complete']!($, e, same),
@@ -600,36 +599,11 @@ test('a keep the runtime answers with a note still runs the call as named, and t
   assert.deepEqual(out, { ...ran, context: [SAME] })
 })
 
-const RULES = 'Model Router keeps the `model` and `effort` an Agent call names, within the user\'s cap.'
-const agentTool = { tool: 'Agent', description: 'Launch a new agent.', provider: { plugin: 'engine', tier: 'core' } }
-
-test("the Workflow tool's description gains the runtime's text for a script's stages, and other tools are left alone", async () => {
-  const mod = load({ 'mod-start': { stdout: JSON.stringify({ ok: true, rules: RULES, workflow_rules: 'stages name both' }) } })
-  const workflowTool = { tool: 'Workflow', description: 'Run a workflow.', provider: { plugin: 'engine', tier: 'core' } }
-  const bash = { tool: 'Bash', description: 'Run a command.', provider: { plugin: 'engine', tier: 'core' } }
-  assert.equal(await mod.describe(workflowTool), workflowTool) // no text yet
+test("no tool's description changes: the mod registers no tool.describe hook, whatever the runtime answers", async () => {
+  const mod = load({ 'mod-start': { stdout: JSON.stringify({ ok: true, rules: 'a table', workflow_rules: 'stages name both' }) } })
   await mod.sessionStart({ source: 'startup' })
-  assert.equal((await mod.describe(workflowTool)).description, 'Run a workflow.\n\nstages name both')
-  assert.equal(await mod.describe(bash), bash)
-})
-
-test("the Agent tool's description gains the runtime's table once an answer brings one, and keeps it steady", async () => {
-  const replies: Record<string, Reply> = { 'mod-start': { stdout: JSON.stringify({ ok: true, rules: RULES }) } }
-  const mod = load(replies)
-  assert.equal(await mod.describe(agentTool), agentTool) // no text yet
-  await mod.sessionStart({ source: 'startup' })
-  const described = await mod.describe(agentTool)
-  assert.deepEqual(described, { ...agentTool, description: `Launch a new agent.\n\n${RULES}` })
-  for (const [session, reply] of [['s2', RAN], ['s3', { exitCode: 1, stdout: '' }], ['s4', { stdout: JSON.stringify({ ok: true, rules: 5 }) }]] as const) {
-    replies['mod-start'] = reply
-    mod.engine.session = session
-    await mod.start(mainTurn)
-    assert.deepEqual(await mod.describe(agentTool), described, session) // an answer with no text keeps the last
-  }
-  replies['mod-start'] = { stdout: JSON.stringify({ ok: true, rules: 'another table' }) }
-  mod.engine.session = 's5'
-  await mod.start(mainTurn)
-  assert.equal((await mod.describe(agentTool)).description, 'Launch a new agent.\n\nanother table')
+  assert.equal(mod.hooks['tool.describe'], undefined)
+  assert.equal(mod.catches['tool.describe'], undefined)
 })
 
 const agentCall = (id: string) => ({ tool: 'Agent', tool_use_id: id, prompt: 'p' })
@@ -927,7 +901,7 @@ test('a failing or garbled CLI leaves every event unchanged', async () => {
 
 test('every hook falls back to next(e) when it throws', async () => {
   const mod = load()
-  const events = ['agent.spawn', 'command.run', 'config.set', 'session.end', 'session.start', 'tool.call', 'tool.call#2', 'tool.describe', 'turn.complete', 'turn.start', 'turn.step']
+  const events = ['agent.spawn', 'command.run', 'config.set', 'session.end', 'session.start', 'tool.call', 'tool.call#2', 'turn.complete', 'turn.start', 'turn.step']
   assert.deepEqual(Object.keys(mod.hooks).sort(), events)
   assert.deepEqual(Object.keys(mod.catches).sort(), events)
   for (const [event, handler] of Object.entries(mod.catches)) {

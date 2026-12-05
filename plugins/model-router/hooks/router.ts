@@ -38,10 +38,10 @@ const ROUNDS = 5
 // Most refusals one round holds, so the refusals end even if no request is ever seen.
 const BATCH = 8
 
-// What the runtime answers: `note` is for Claude after the Agent call's result, `rules` is the session note for the
-// Agent tool's description, and mod-start's `delegate` holds the delegation texts.
+// What the runtime answers: `note` is for Claude after the Agent call's result, and mod-start's `delegate` holds the
+// delegation texts.
 type Answer = {
-  model?: string; effort?: ModelEffort; note?: unknown; deny?: unknown; rules?: unknown; workflow_rules?: unknown; delegate?: unknown
+  model?: string; effort?: ModelEffort; note?: unknown; deny?: unknown; delegate?: unknown
   line?: unknown; text?: unknown; reply?: unknown; routing?: unknown; question?: unknown; header?: unknown; options?: unknown
 } | null
 // Each `after` characters the main conversation's own work calls move get `note`; with `deny`, the next call is refused.
@@ -616,8 +616,6 @@ export const register: Register = (on, options) => {
   // their pick and next() returning keep the effort each got (null for none); the first request takes it only if all agree.
   const inFlight = new Map<string, (Want | null)[]>()
   const notes = new Map<string, string>()
-  // The runtime's table for each tool whose description carries it.
-  const rules: Record<string, string> = {}
   // The session id the settings layers last went to.
   let sentFor: string | undefined
   const live: Live = { interactive: false, refreshing: false, stale: false, turned: false, working: false }
@@ -630,8 +628,6 @@ export const register: Register = (on, options) => {
     !e.fork && e.parentAgentId === undefined && e.subagentType !== FETCHER && (next.origin?.plugin ?? 'engine') === 'engine'
   const started = (reply: Answer | undefined): void => {
     const answer = heard(reply)
-    if (typeof answer?.rules === 'string') rules.Agent = answer.rules
-    if (typeof answer?.workflow_rules === 'string') rules.Workflow = answer.workflow_rules
     if (answer) counter.delegate = delegation(answer.delegate)
   }
 
@@ -677,14 +673,6 @@ export const register: Register = (on, options) => {
     if (!counter.moves(Math.min(sent + (typeof done.text === 'string' ? done.text.length : 0), each), acts(e)) || !(await canStartAgent($))) return done
     void ask($, opts, 'mod-delegate', { kind: 'reminder' })
     return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }
-  }).catch(($, e, next) => next(e))
-
-  on('tool.describe', async ($, e, next) => {
-    const described = await next(e)
-    // Claude reads the table where it fills in the call, and the tool's own text sets `effort` only when asked to.
-    const text = Object.hasOwn(rules, e.tool) ? rules[e.tool] : undefined
-    return text && typeof described?.description === 'string'
-      ? { ...described, description: `${described.description}\n\n${text}` } : described
   }).catch(($, e, next) => next(e))
 
   on('session.start', async ($, e, next) => {
