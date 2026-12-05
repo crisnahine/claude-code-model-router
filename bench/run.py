@@ -774,16 +774,15 @@ def runs_folder() -> Path:
 GRACE = 5  # seconds the session's processes get to exit on SIGTERM before SIGKILL
 
 
-def end_session(proc: subprocess.Popen) -> bool:
+def end_session(proc: subprocess.Popen) -> None:
     """Ends every process the session started, which outlive claude when it is killed and can outlive it when it exits:
         on POSIX its process group gets SIGTERM, then SIGKILL if a member still runs GRACE seconds later. On Windows
-        `taskkill` ends claude's tree at once, and finds nothing once claude has exited. False if the group may not be
-        signalled, so it is left alone."""
+        `taskkill` ends claude's tree at once, and finds nothing once claude has exited."""
     if os.name == "nt":
         if proc.poll() is None:
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
             proc.kill()
-        return True
+        return
     deadline = time.monotonic() + GRACE
     try:
         os.killpg(proc.pid, signal.SIGTERM)
@@ -794,11 +793,10 @@ def end_session(proc: subprocess.Popen) -> bool:
             ended = not _group_exists(proc.pid)
         if not ended:  # straight after the check: an emptied group's id could be reused by then
             os.killpg(proc.pid, signal.SIGKILL)
-        return True
     except ProcessLookupError:  # the group is empty
-        return True
-    except PermissionError:
-        return False
+        pass
+    except PermissionError:  # a group we may not signal is not ours to end
+        pass
     except BaseException:  # an interrupt still ends the group, then propagates
         _sigkill_group(proc.pid)
         raise
@@ -814,8 +812,9 @@ def _group_exists(pgid: int) -> bool:
 
 def _sigkill_group(pgid: int) -> None:
     try:
-        os.killpg(pgid, signal.SIGKILL)
-    except OSError:  # already empty
+        if _group_exists(pgid):
+            os.killpg(pgid, signal.SIGKILL)
+    except OSError:  # not ours to signal
         pass
 
 

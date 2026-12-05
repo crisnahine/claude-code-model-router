@@ -1282,7 +1282,7 @@ class Runner(unittest.TestCase):
 
     # The group signals below are patched, so no real process is signalled.
     @unittest.skipIf(os.name == "nt", "the POSIX process group signals")
-    def test_an_empty_group_is_reported_ended_and_not_killed(self):
+    def test_an_empty_group_is_checked_and_not_killed(self):
         sent = []
 
         def killpg(pgid, sig):
@@ -1291,11 +1291,11 @@ class Runner(unittest.TestCase):
                 raise ProcessLookupError(3, "no such process group")
 
         with unittest.mock.patch.object(run.os, "killpg", killpg):
-            self.assertIs(run.end_session(unittest.mock.Mock(pid=4242)), True)
+            run.end_session(unittest.mock.Mock(pid=4242))
         self.assertEqual(sent, [signal.SIGTERM, 0])
 
     @unittest.skipIf(os.name == "nt", "the POSIX process group signals")
-    def test_a_group_that_may_not_be_signalled_is_left_alone_and_not_reported_ended(self):
+    def test_a_group_that_may_not_be_signalled_is_left_alone(self):
         sent = []
 
         def killpg(pgid, sig):
@@ -1304,8 +1304,8 @@ class Runner(unittest.TestCase):
                 raise PermissionError(1, "operation not permitted")
 
         with unittest.mock.patch.object(run.os, "killpg", killpg):
-            self.assertIs(run.end_session(unittest.mock.Mock(pid=4242)), False)
-        self.assertNotIn(signal.SIGKILL, sent)
+            run.end_session(unittest.mock.Mock(pid=4242))
+        self.assertEqual(sent, [signal.SIGTERM, 0])
 
     @unittest.skipIf(os.name == "nt", "the POSIX process group signals")
     def test_the_group_is_checked_and_then_killed_with_no_pause_between(self):
@@ -1318,17 +1318,27 @@ class Runner(unittest.TestCase):
         self.assertEqual(events[-2:], [0, signal.SIGKILL])
 
     @unittest.skipIf(os.name == "nt", "the POSIX process group signals")
-    def test_an_interrupt_while_waiting_still_kills_the_group_and_propagates(self):
-        sent = []
+    def test_an_interrupt_while_waiting_kills_only_a_group_that_is_still_there(self):
+        for name, check_error, sent_after_term in (
+                ("still there", None, [0, signal.SIGKILL]),
+                ("gone", ProcessLookupError(3, "no such process group"), [0]),
+                ("may not be signalled", PermissionError(1, "operation not permitted"), [0])):
+            with self.subTest(name):
+                sent = []
 
-        def interrupted(seconds):
-            raise KeyboardInterrupt
+                def killpg(pgid, sig):
+                    sent.append(sig)
+                    if sig == 0 and check_error is not None:
+                        raise check_error
 
-        with unittest.mock.patch.object(run.os, "killpg", lambda pgid, sig: sent.append(sig)), \
-                unittest.mock.patch.object(run.time, "sleep", interrupted):
-            with self.assertRaises(KeyboardInterrupt):
-                run.end_session(unittest.mock.Mock(pid=4242))
-        self.assertEqual(sent, [signal.SIGTERM, signal.SIGKILL])
+                def interrupted(seconds):
+                    raise KeyboardInterrupt
+
+                with unittest.mock.patch.object(run.os, "killpg", killpg), \
+                        unittest.mock.patch.object(run.time, "sleep", interrupted):
+                    with self.assertRaises(KeyboardInterrupt):
+                        run.end_session(unittest.mock.Mock(pid=4242))
+                self.assertEqual(sent, [signal.SIGTERM, *sent_after_term])
 
 
     @unittest.skipIf(sys.platform == "win32", "needs a symlink and a shebang")
