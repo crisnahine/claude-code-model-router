@@ -6576,7 +6576,8 @@ class MachineReadable(Sandbox):
         self.assertEqual(data["days"], 30)
         self.assertEqual(data["agents"], [{"agent": "general-purpose", "calls": 1, "routed": 1,
                                            "levels": {"lookup": 1}, "ran_on": {"claude-haiku-5-5": 1}}])
-        self.assertEqual(data["models"], [{"model": "claude-haiku-5-5", "runs": 1, "run_tokens": 1000}])
+        self.assertEqual(data["models"], [{"model": "claude-haiku-5-5", "runs": 1, "run_tokens": 1000},
+                                          {"model": "claude-new-9", "runs": 0, "run_tokens": 1000}])
         self.assertEqual(data["spend"], {"total_usd": 1.0, "unknown_price": [], "no_estimate": [], "subscription": True,
                                          "rows": [{"agent": "general-purpose", "runs": 1, "usd": 0.75},
                                                   {"agent": "Explore", "runs": 1, "usd": 0.25}]})
@@ -6592,6 +6593,16 @@ class MachineReadable(Sandbox):
         self.assertEqual(data["models"], [{"model": "claude-haiku-5-5", "runs": 1, "run_tokens": 1500}])
         self.assertEqual(data["spend"]["rows"], [{"agent": "general-purpose", "runs": 1, "usd": 0.75}])
         self.assertEqual(data["agents"][0]["ran_on"], {"claude-haiku-5-5": 1})
+
+    def test_a_background_agents_tokens_count_under_the_model_it_ran_on(self):
+        self.session_on("claude-opus-5-5")
+        self.pre("general-purpose", LOOKUP, run_in_background=True)
+        self.launched("general-purpose", LOOKUP, None, "a1", run_in_background=True)
+        self.stopped("a1")
+        modpath.usage(listed("a1", "general-purpose", 0.5, tokens("claude-haiku-5-5", 1000)))
+        models = self.json_out("usage")["models"]
+        self.assertIn({"model": "claude-haiku-5-5", "runs": 0, "run_tokens": 1000}, models)
+        self.assertIn("| claude-haiku-5-5 | 0 | 1,000 |", self.out("usage"))
 
     def test_usage_counts_redos_by_the_level_they_climbed_from(self):
         self.session_on("claude-sonnet-5-5")

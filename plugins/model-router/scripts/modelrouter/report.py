@@ -277,9 +277,9 @@ def usage_data(days: int, exact: bool = False) -> dict:
             model = str(used[0].get("model"))
             a["ran_on"][model] = a["ran_on"].get(model, 0) + 1
         for m in used:
-            found = by_model.get(str(m.get("model")))
-            if found is not None:
-                found["run_tokens"] = (found["run_tokens"] or 0) + sum(int(m.get(k) or 0) for k in ledger.TOKENS)
+            # A background or workflow run has no result row naming its model, so its tokens can name one alone.
+            found = by_model.setdefault(str(m.get("model")), {"model": str(m.get("model")), "runs": 0, "run_tokens": None})
+            found["run_tokens"] = (found["run_tokens"] or 0) + sum(int(m.get(k) or 0) for k in ledger.TOKENS)
     spend: dict[str, dict] = {}
     unknown, no_estimate, subscription = set(), set(), False
     for run in runs.values():
