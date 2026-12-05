@@ -322,6 +322,7 @@ REFUSAL = " From here, each tool call of this session is refused until an agent 
 BRIEF = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
          "their potential.")
 SOURCES = ("startup", "resume", "clear", "compact")
+STAGES = "In a Workflow script, each `agent()` stage names `model` and `effort` by the same table."
 
 
 def note(**options) -> str:
@@ -380,8 +381,10 @@ class Notes(Sandbox):
             fixed = dict(subagent_model=model, effort_level=level, subagent_effort=sub, cap=cap)
             table = table_only(**fixed)
             self.assertLessEqual(len(table), 720, table)
+            stages = STAGES.replace(" and `effort`", "") if level else STAGES
             for delegation, refusal in (("on", ""), ("strict", REFUSAL)):
-                self.assertEqual(note(delegation=delegation, **fixed), MOVED + DELEGATION + refusal + "\n" + table + "\n" + BRIEF)
+                self.assertEqual(note(delegation=delegation, **fixed),
+                                 MOVED + DELEGATION + refusal + "\n" + table + "\n" + stages + "\n" + BRIEF)
 
     def test_only_strict_adds_the_refusal_sentence_and_the_refusal_texts(self):
         self.assertTrue(table_only().startswith("Model Router keeps the `model` and `effort`"))
@@ -396,8 +399,24 @@ class Notes(Sandbox):
             self.assertEqual(sent["note"], note(delegation=delegation))
 
     def test_the_delegation_notes_keep_their_length(self):
-        self.assertEqual(len(note(delegation="strict")), 1824)
-        self.assertEqual(len(note(delegation="on")), 1748)
+        self.assertEqual(len(note(delegation="strict")), 1913)
+        self.assertEqual(len(note(delegation="on")), 1837)
+
+    def test_a_delegating_session_gets_the_table_once_with_its_first_agent_call_and_never_after_the_note(self):
+        for delegation in ("strict", "on"):
+            with self.subTest(delegation=delegation):
+                self.options(delegation=delegation)
+                for session_id, kind in (("t-" + delegation, "table"), ("n-" + delegation, "reminder")):
+                    sent = hooks.mod_start({"session_id": session_id})["delegate"]
+                    self.assertEqual(sent["table"], table_only() + "\n" + STAGES)
+                    self.assertIn(sent["table"], sent["note"])
+                    self.assertEqual(hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": kind}), {"ok": True})
+                    # A resume or a compaction starts the mod again: the session's record keeps the table from coming back.
+                    self.assertNotIn("table", hooks.mod_start({"session_id": session_id}).get("delegate", {}))
+        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"],
+                         ["table", "delegate", "table", "delegate"])
+        self.options(delegation="off")
+        self.assertNotIn("delegate", hooks.mod_start({"session_id": "s9"}))
 
     def test_a_delegating_session_starts_with_no_note_and_none_in_a_tool_description(self):
         for delegation in ("strict", "on"):

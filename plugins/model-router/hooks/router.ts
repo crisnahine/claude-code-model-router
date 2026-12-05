@@ -46,8 +46,9 @@ type Answer = {
 } | null
 // Each `after` characters the main conversation's own work calls move get `note`; with `deny`, the next call is refused.
 // Once a call has edited a file or run code, `acted` takes the place of `after`. One call counts for `each` at most, so
-// reading one long file alone reaches neither. `lifted` tells Claude the refusals have ended.
-type Delegate = { after: number; acted?: number; each?: number; note: string; deny?: string; fetch?: string; lifted?: string }
+// reading one long file alone reaches neither. `lifted` tells Claude the refusals have ended. `table` goes with the first
+// Agent or Workflow call that comes before the note.
+type Delegate = { after: number; acted?: number; each?: number; note: string; deny?: string; fetch?: string; lifted?: string; table?: string }
 // One question of the session check; each choice may lead to the next (`then`) and says what picking it does.
 type Step = { question: string; header?: string; options: Choice[] }
 type Choice = { label: string; family?: string; model?: string; effort?: string; check?: string; done?: string; then?: Step }
@@ -444,11 +445,17 @@ const whole = (value: unknown): value is number => typeof value === 'number' && 
 
 function delegation(raw: unknown): Delegate | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const { after, acted, each, note, deny, fetch, lifted } = raw as Record<string, unknown>
+  const { after, acted, each, note, deny, fetch, lifted, table } = raw as Record<string, unknown>
   if (!whole(after) || typeof note !== 'string') return undefined
   return { after, note, ...(whole(acted) ? { acted } : {}), ...(whole(each) ? { each } : {}),
     ...(typeof deny === 'string' && deny ? { deny } : {}), ...(typeof fetch === 'string' && fetch ? { fetch } : {}),
-    ...(typeof lifted === 'string' && lifted ? { lifted } : {}) }
+    ...(typeof lifted === 'string' && lifted ? { lifted } : {}), ...(typeof table === 'string' && table ? { table } : {}) }
+}
+
+function untabled(delegate: Delegate): Delegate {
+  const rest = { ...delegate }
+  delete rest.table
+  return rest
 }
 
 function told<T extends { deny?: string; context?: readonly string[] }>(done: T, text: string): T {
@@ -655,6 +662,20 @@ export const register: Register = (on, options) => {
     const own = e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine'
     const fetches = e.tool === 'Agent' && e.subagent_type === FETCHER
     const delegate = counter.delegate
+    const table = delegate?.table
+    if (own && delegate && table && (e.tool === 'Workflow' || (e.tool === 'Agent' && !fetches && e.subagent_type !== 'fork'))
+      && (live.routingOn ?? routing(opts))) {
+      // Taken before the call runs, so a second Agent call of the same message doesn't get it too.
+      const taken = untabled(delegate)
+      counter.delegate = taken
+      const done = await next(e)
+      if (!done || done.deny !== undefined || done.isError) {
+        if (counter.delegate === taken) counter.delegate = delegate
+        return done
+      }
+      void ask($, opts, 'mod-delegate', { kind: 'table' })
+      return told(done, table)
+    }
     if (!own || !delegate || !(fetches || WORK.includes(e.tool)) || !(live.routingOn ?? routing(opts))) return next(e)
     const { each = Infinity, note, deny, fetch } = delegate
     // An agent can start or an Agent call fail during the wait, so the count is read again after it.
@@ -671,6 +692,8 @@ export const register: Register = (on, options) => {
     const done = result && counter.paid(result)
     if (!done || done.deny !== undefined) return done
     if (!counter.moves(Math.min(sent + (typeof done.text === 'string' ? done.text.length : 0), each), acts(e)) || !(await canStartAgent($))) return done
+    // The note carries the table.
+    if (counter.delegate?.table) counter.delegate = untabled(counter.delegate)
     void ask($, opts, 'mod-delegate', { kind: 'reminder' })
     return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }
   }).catch(($, e, next) => next(e))

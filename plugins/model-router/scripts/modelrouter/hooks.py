@@ -214,13 +214,23 @@ def _named(hook_input: dict, snap: settings.Snapshot, prompt: object) -> str | N
     return f"The request mentions the {wanted} model. If it asks for that model, an Agent call with model: \"{wanted}\" {runs}."
 
 
+def _stages(options: settings.Settings) -> str:
+    return (f"In a Workflow script, each `agent()` stage names {'`model`' if options.effort_level else '`model` and `effort`'} "
+            "by the same table.")
+
+
 def mod_start(hook_input: dict) -> dict:
-    """The mod's session start: for a delegating session, what the mod needs to give the delegation note."""
+    """The mod's session start: for a delegating session, what the mod needs to give the delegation note, and the table
+    for its first Agent or Workflow call while the session has had neither."""
     answer = mod.start(hook_input)
     snap = settings.Snapshot(hook_input)
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input):
         return answer
-    return {**answer, "delegate": _delegate(snap.options, snap.registry)}
+    delegate = _delegate(snap.options, snap.registry)
+    told = store.load_entry(_BRIEFS, hook_input.get("session_id"))
+    if not told.get("table") and not told.get("note"):
+        delegate["table"] = _table(snap.options, snap.registry) + "\n" + _stages(snap.options)
+    return {**answer, "delegate": delegate}
 
 
 def _delegate(options: settings.Settings, reg: Registry) -> dict:
@@ -229,7 +239,7 @@ def _delegate(options: settings.Settings, reg: Registry) -> dict:
     moved = f"this session's own tool calls have moved {DELEGATE_AFTER:,} characters or more with no agent started"
     return {"after": DELEGATE_AFTER, "acted": DELEGATE_AFTER_ACTED, "each": DELEGATE_EACH,
             "note": (f"Model Router: {moved}. " + _DELEGATE + (_REFUSES if options.delegation == "strict" else "")
-                     + "\n" + _table(options, reg) + "\n" + _BRIEF),
+                     + "\n" + _table(options, reg) + "\n" + _stages(options) + "\n" + _BRIEF),
             **({"deny": f"Model Router (delegation: strict): {moved} (a fork or the web-fetch agent does not count as one), "
                         "so this one is refused. Hand this work to an agent now: once one starts, tool calls run here again.",
                 "lifted": "Model Router (delegation: strict): the refusals are off now, so tool calls run here.",
@@ -240,12 +250,29 @@ def _delegate(options: settings.Settings, reg: Registry) -> dict:
 
 
 def mod_delegate(hook_input: dict) -> dict:
-    """The mod reminded Claude to delegate, refused a call until it does, or ended the refusals: one ledger row."""
+    """The mod gave the delegation note or the table, refused a call until an agent starts, or ended the refusals: one
+    ledger row. The session's record keeps the note or the table from coming again after a resume or a compaction."""
     kind = hook_input.get("kind")
-    row = {"reminder": "delegate", "deny": "delegate-deny", "lifted": "delegate-lifted"}.get(kind) if isinstance(kind, str) else None
+    row = {"reminder": "delegate", "table": "table", "deny": "delegate-deny", "lifted": "delegate-lifted"}.get(kind) \
+        if isinstance(kind, str) else None
     if row:
         ledger.gate(hook_input.get("session_id"), row)
+    if kind in ("reminder", "table"):
+        _tell(hook_input.get("session_id"), "note" if kind == "reminder" else "table")
     return mod.OK
+
+
+def _tell(session_id: object, key: str) -> bool:
+    """Marks in the session's record that Claude got `key`; True when this call marked it and the write was saved."""
+    if not isinstance(session_id, str) or not session_id:
+        return False
+    fresh = []
+
+    def mark(entry: dict) -> None:
+        if not entry.get(key):
+            entry[key] = True
+            fresh.append(True)
+    return store.mutate_entry(_BRIEFS, session_id, mark) == "saved" and bool(fresh)
 
 
 def pre_agent(hook_input: dict) -> dict | None:
@@ -387,7 +414,7 @@ _CHECK = ("A change to code that can be run, built or type-checked counts as don
 _ASK = (_PRINCIPLE + " The report says what was assumed where the brief left a choice open, so the next brief can settle it.")
 _START = _CHECK + " " + _ASK
 _TOLD = "Model Router: an agent starts from its brief alone. " + _PRINCIPLE
-_BRIEFS = "briefs"  # per session: whether the main conversation has been told _TOLD
+_BRIEFS = "briefs"  # per session: whether the main conversation has been told _TOLD, the table or the delegation note
 
 
 def agent_started(hook_input: dict) -> dict | None:
@@ -415,14 +442,7 @@ def _briefed(hook_input: dict, options: settings.Settings, outcome: calls.Outcom
         return False
     if store.load_entry(_BRIEFS, session_id).get("told"):  # a told session only reads its record
         return False
-    fresh = []
-
-    def mark(entry: dict) -> None:
-        if not entry.get("told"):
-            entry["told"] = True
-            fresh.append(True)
-    saved = store.mutate_entry(_BRIEFS, session_id, mark) == "saved"
-    return saved and bool(fresh)
+    return _tell(session_id, "told")
 
 
 def post_edit(hook_input: dict) -> dict | None:

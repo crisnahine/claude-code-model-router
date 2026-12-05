@@ -4513,7 +4513,7 @@ class Hooks(Sandbox):
     def test_the_text_in_context_every_session_stays_within_budget(self):
         # Role agents' descriptions and model-invoked skills' listings sit in the main context every session, and a
         # delegating session's start adds nothing (docs/PERFORMANCE.md). Its delegation note comes only once the session
-        # has done enough work itself: the effort table is bounded at 720 characters and the rest of the note at 1,140.
+        # has done enough work itself: the effort table is bounded at 720 characters and the rest of the note at 1,230.
         # A session that never gets the note starts with the table and the brief sentence, within 820.
         for delegation in ("strict", "on", "off"):
             for pin in ({}, {"CLAUDE_CODE_SUBAGENT_MODEL": "claude-sonnet-5-5[1m]"}, {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}):
@@ -4526,7 +4526,7 @@ class Hooks(Sandbox):
                 for name in pin:
                     del os.environ[name]
             if delegation != "off":
-                self.assertLessEqual(len(self.delegation_note()), 720 + 1140)
+                self.assertLessEqual(len(self.delegation_note()), 720 + 1230)
         agents = [frontmatter(p)["description"] for p in (PLUGIN / "agents").glob("*.md")]
         listed = [frontmatter(p) for p in (PLUGIN / "skills").glob("*/SKILL.md")]
         skills = [f.get("description", "") + f.get("when_to_use", "") for f in listed
@@ -8163,9 +8163,9 @@ class MinTier(Sandbox):
         for floor in ("sonnet", "opus", "fable"):
             for delegation in ("on", "strict"):
                 self.options(min_tier=floor, delegation=delegation)
-                self.assertLessEqual(len(self.note()), 720 + 1140, (floor, delegation))
+                self.assertLessEqual(len(self.note()), 720 + 1230, (floor, delegation))
                 self.options(CLAUDE_CODE_SUBAGENT_MODEL="claude-sonnet-5-5[1m]", CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="claude-opus-5-5")
-                self.assertLessEqual(len(self.note()), 720 + 1140, floor)
+                self.assertLessEqual(len(self.note()), 720 + 1230, floor)
                 for name in ("CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
                     del os.environ[name]
 

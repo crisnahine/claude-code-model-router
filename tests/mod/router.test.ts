@@ -1510,6 +1510,59 @@ test('with no delegate key, 20 work calls in a row add nothing and refuse nothin
   assert.deepEqual(hints(mod), [])
 })
 
+const TABLE = 'Here every Agent call names a model and an effort, by the work.'
+const AGENT = { tool: 'Agent', tool_use_id: 'tu1', subagent_type: 'general-purpose', prompt: 'p', description: 'd' }
+const WORKFLOW = { tool: 'Workflow', script: "await agent('p')" }
+
+test("the first Agent or Workflow call of the main conversation gets the table once, as context, and runs as sent", async () => {
+  for (const first of [AGENT, WORKFLOW]) {
+    const mod = await delegating({ after: 100 * UNIT, note: NOTE, deny: DENY, table: TABLE })
+    let sent: any
+    const ran = { ...PLAIN, context: ['from core'] }
+    assert.deepEqual(await mod.work(first, (e: object) => { sent = e; return ran }), { ...ran, context: ['from core', TABLE] }, first.tool)
+    assert.deepEqual(sent, first)
+    assert.equal((await mod.work(AGENT)).context, undefined)
+    assert.equal((await mod.work(WORKFLOW)).context, undefined)
+    await idle()
+    assert.deepEqual(hints(mod), [{ session_id: 's1', kind: 'table' }])
+  }
+})
+
+test('a session given the delegation note gets no table after it, since the note carries the table', async () => {
+  const mod = await delegating({ after: UNIT, note: NOTE, deny: DENY, table: TABLE })
+  assert.deepEqual((await mod.work(CALL)).context, [NOTE])
+  await mod.spawn(spawnEvent())
+  assert.equal((await mod.work(AGENT)).context, undefined)
+  await idle()
+  assert.deepEqual(hints(mod).map(h => h.kind), ['reminder'])
+})
+
+test("a fork, the web-fetch agent, a subagent's call, another mod's call or a call that is refused or fails leave the table for the next", async () => {
+  const mod = await delegating({ after: 100 * UNIT, note: NOTE, table: TABLE })
+  const theirs = Object.assign(() => PLAIN, { origin: { plugin: 'lab', tier: 'user' } })
+  assert.equal((await mod.work({ ...AGENT, subagent_type: 'fork' })).context, undefined)
+  assert.equal((await mod.work({ ...AGENT, subagent_type: 'web-fetch' })).context, undefined)
+  assert.equal((await mod.work({ ...AGENT, agentId: 'a1' })).context, undefined)
+  assert.equal((await mod.work(WORKFLOW, theirs)).context, undefined)
+  assert.deepEqual(await mod.work(AGENT, () => ({ deny: 'no' })), { deny: 'no' })
+  const failed = { isError: true, result: 'boom', text: 'boom' }
+  assert.deepEqual(await mod.work(AGENT, () => failed), failed)
+  assert.deepEqual((await mod.work(AGENT)).context, [TABLE])
+  await idle()
+  assert.deepEqual(hints(mod).map(h => h.kind), ['table'])
+})
+
+test('with routing off, or with no table in the answer, an Agent call gets nothing', async () => {
+  const off = await delegating({ after: 100 * UNIT, note: NOTE, table: TABLE }, { routing_mode: 'off' })
+  assert.equal((await off.work(AGENT)).context, undefined)
+  const none = await delegating({ after: 100 * UNIT, note: NOTE })
+  assert.equal((await none.work(AGENT)).context, undefined)
+  for (const table of ['', 5, null]) {
+    const odd = await delegating({ after: 100 * UNIT, note: NOTE, table })
+    assert.equal((await odd.work(AGENT)).context, undefined, JSON.stringify(table))
+  }
+})
+
 test('the delegate note reaches Claude on the call that crosses each multiple of after, as given', async () => {
   const mod = await delegating({ after: 6 * UNIT, note: NOTE })
   assert.deepEqual(contexts(await runWork(mod, 12)),

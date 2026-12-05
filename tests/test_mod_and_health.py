@@ -278,7 +278,9 @@ class ModStartRules(Sandbox):
                  "their potential.")
         moved = "Model Router: this session's own tool calls have moved 16,000 characters or more with no agent started. "
         refuses = " From here, each tool call of this session is refused until an agent starts."
-        note = moved + hooks._DELEGATE + refuses + "\n" + table + "\n" + brief
+        stages = "In a Workflow script, each `agent()` stage names `model` and `effort` by the same table."
+        note = moved + hooks._DELEGATE + refuses + "\n" + table + "\n" + stages + "\n" + brief
+        first = table + "\n" + stages
         deny = ("Model Router (delegation: strict): this session's own tool calls have moved 16,000 characters or more "
                 "with no agent started (a fork or the web-fetch agent does not count as one), so this one is refused. Hand this "
                 "work to an agent now: once one starts, tool calls run here again.")
@@ -286,12 +288,15 @@ class ModStartRules(Sandbox):
         fetch = ("A page the web-fetch agent reads counts as this session's own read. Give the page to another agent, "
                  "which can fetch it itself.")
         ask = lambda: hooks.HANDLERS["mod-start"]({"session_id": "s1"})  # noqa: E731
-        self.assertEqual(ask()["delegate"], {"after": 16000, "acted": 32000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch})
+        self.assertEqual(ask()["delegate"], {"after": 16000, "acted": 32000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch,
+                                             "table": first})
         self.options(delegation="on")
         self.assertEqual(ask()["delegate"], {"after": 16000, "acted": 32000, "each": 4000,
-                                             "note": moved + hooks._DELEGATE + "\n" + table + "\n" + brief})
+                                             "note": moved + hooks._DELEGATE + "\n" + table + "\n" + stages + "\n" + brief,
+                                             "table": first})
         self.options(delegation="nonsense")
-        self.assertEqual(ask()["delegate"], {"after": 16000, "acted": 32000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch})
+        self.assertEqual(ask()["delegate"], {"after": 16000, "acted": 32000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch,
+                                             "table": first})
         self.options(delegation="off")
         self.assertNotIn("delegate", ask())
         self.options(delegation="strict", CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
@@ -299,9 +304,9 @@ class ModStartRules(Sandbox):
         self.options(routing_mode="off")
         self.assertEqual(ask(), {"ok": True})
 
-    def test_mod_delegate_writes_one_gate_row_for_a_reminder_a_refusal_or_its_end_and_nothing_else(self):
+    def test_mod_delegate_writes_one_gate_row_for_a_reminder_the_table_a_refusal_or_its_end_and_nothing_else(self):
         send = lambda **fields: hooks.HANDLERS["mod-delegate"]({"session_id": "s1", **fields})  # noqa: E731
-        for kind, row in (("reminder", "delegate"), ("deny", "delegate-deny"), ("lifted", "delegate-lifted")):
+        for kind, row in (("reminder", "delegate"), ("table", "table"), ("deny", "delegate-deny"), ("lifted", "delegate-lifted")):
             before = len(ledger.read())
             self.assertEqual(send(kind=kind), {"ok": True})
             rows = ledger.read()
