@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 from support import PLUGIN, grader, passes
@@ -41,6 +44,22 @@ class OnePerLine(unittest.TestCase):
         # not_contains passes when the pattern finds nothing.
         self.assertEqual(found.get("match"), "not_contains")
         self.assertEqual({k: not hit for k, hit in hits.items()}, {k: k.startswith("right") for k in files})
+
+
+class PlantedFunctions(unittest.TestCase):
+    CASE = PLUGIN / "evals" / "large-contract-audit"
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "needs a POSIX sh to run the fixture")
+    def test_the_found_graders_name_the_functions_the_fixture_plants(self):
+        # The fixture draws names from a seeded stream, so any edit to its text can rename what it plants.
+        with tempfile.TemporaryDirectory() as folder:
+            run = subprocess.run(["sh", str(self.CASE / "fixture.sh")], cwd=folder, env={**os.environ, "AUDIT_PLANTED": "1"},
+                                 check=True, capture_output=True, text=True, encoding="utf-8")
+        planted = run.stdout.split()
+        wanted = [f"{module}.{function}" for path in sorted((self.CASE / "graders").glob("found-group-*.md"))
+                  for module, function in re.findall(r"\\b(\w+)\\\.(\w+)\\b", grader(path)["pattern"])]
+        self.assertEqual(len(wanted), 12)
+        self.assertEqual(sorted(planted), sorted(wanted))
 
 
 if __name__ == "__main__":

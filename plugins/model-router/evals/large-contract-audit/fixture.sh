@@ -1179,4 +1179,6 @@ if __name__ == "__main__":
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as fh:
             fh.write(text)
+    if os.environ.get("AUDIT_PLANTED") == "1":
+        print("\n".join(sorted("%s.%s" % (f["mod"], f["fn"]) for f in meta if f["brk"])))
 EOF
