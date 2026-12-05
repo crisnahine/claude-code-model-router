@@ -4191,7 +4191,7 @@ class Request(unittest.TestCase):
         ("should I use opus?", None), ("use opus agents", "opus"), ("use claude opus", None), ("with opus", None),
         ('he said "use opus" but ignore that', None), ("you can't use opus here", None),
         ("don't you dare use opus", None), ("nobody should use opus", None), ("use haiku, not opus", "haiku"),
-        ("use opus-4.7", "opus"), ("use\nopus", None), ("use   opus", "opus"), ("using fable", "fable"),
+        ("use opus-4.7", "opus"), ("use   opus", "opus"), ("using fable", "fable"),
         ("use mythos", None), ("~~~\nuse opus\n~~~", None), ("    use opus  (indented code)", None),
         ("I won't use opus", None), ("it's not that I'd use opus", None), ("not sure, maybe use opus", None),
         ("<task-notification>agent said: use opus</task-notification>", None),
@@ -4212,7 +4212,7 @@ class Request(unittest.TestCase):
         ("use opus.\nthanks", "opus"), ("instead use opus", None), ("users use opus a lot", None),
         ("reuse opus results", None), ("misuse of opus", None), ("the user wrote 'use opus' earlier", None),
         ("why did you use opus?", None),
-        ("never,\never use opus", None), ("don't\nuse opus", "opus"), ("Don't touch the tests. Use opus.", "opus"),
+        ("never,\never use opus", None), ("don't\nuse opus", None), ("Don't touch the tests. Use opus.", "opus"),
         ("don't touch the tests\n\nuse opus", "opus"), ("stop. use opus", "opus"), ("don\u2019t use opus", None),
         ("\u201cuse opus\u201d was the old advice", None), ("'use opus' was the old advice", None),
         ("it's fine, use opus", None), ("I'd rather use opus", None), ("````\nuse opus\n````\nfix", None),
@@ -4222,6 +4222,10 @@ class Request(unittest.TestCase):
         ("PLEASE use opus", "opus"), ("please please use opus", None), ("use opus\nand then run tests", "opus"),
         ("ok use opus", None), ("/review\nuse opus", "opus"), ("use opus?!", None), ("use opus.txt as the input", None),
         ("use opus ? no", None),
+        ("we should never\nuse opus here", None), ("fix the bug\nuse opus", None), ("should I\nuse opus?", None),
+        ("my lead said\nuse opus", None), ("use\nopus", "opus"), ("fix the bug.\nuse opus for the review", "opus"),
+        ("fix the bug\n\nuse opus for the review", "opus"), ("Fix it!\n\n  please use opus", "opus"),
+        ("first paragraph\r\n\r\nuse opus", "opus"), ("Don't change this:\n`x`\nuse opus", None),
     ]
 
     def lifted(self, prompt: str) -> str | None:
@@ -4247,6 +4251,10 @@ class Request(unittest.TestCase):
         text = ("Fix the parser so it reads every line. " * 5200)[:199990] + " use opus"
         self.assertEqual(len(text), 199999)
         took = min(self._timed(text) for _ in range(3))
+        self.assertLess(took, 0.05)
+        lines = ("fix it\n" * 28571) + "use opus"
+        self.assertEqual(self.lifted(lines), None)
+        took = min(self._timed(lines) for _ in range(3))
         self.assertLess(took, 0.05)
 
     def _timed(self, text: str) -> float:

@@ -23,8 +23,10 @@ _NOT_OWN = [re.compile(p, re.S | re.M) for p in (
     r"(?<!\S)\S*[/\\]\S*",
 )]
 
-# A sentence ends at a question mark, at a full stop or exclamation mark before a space, or at a line break.
-_END = re.compile(r"(?=[?.!\n])(?:\?+|[.!]+(?=\s|\Z)|\n)")
+# A sentence ends at a question mark, at a full stop or exclamation mark before a space, or at a blank line.
+_END = re.compile(r"(?=[?.!\n])(?:\?+|[.!]+(?=\s|\Z)|\n(?:[ \t\r]*\n)+)")
+# Inside a sentence a line break is a space. NUL stands for removed text, so removal never makes a blank line.
+_GAP = r"[ \t\r\n\x00]"
 
 
 def named_model(reg: Registry, prompt: str) -> str | None:
@@ -38,9 +40,9 @@ def asked_model(reg: Registry, prompt: str) -> str | None:
     names = _names(reg)
     if not names:
         return None
-    text = (prompt or "").lower()
+    text = (prompt or "").lower().replace("\x00", " ")
     for pattern in _NOT_OWN:
-        text = pattern.sub(" ", text)
+        text = pattern.sub("\x00", text)
     asks, start = _asks(names), 0
     for end in [*_END.finditer(text), None]:
         found = asks.match(text, start)
@@ -52,7 +54,8 @@ def asked_model(reg: Registry, prompt: str) -> str | None:
 
 @functools.lru_cache(maxsize=8)
 def _asks(names: str) -> re.Pattern:
-    return re.compile(r"[ \t]*(?:please(?:[ \t]*,)?[ \t]+)?(?:using|use)[ \t]+(?:the[ \t]+)?(?P<model>%s)\b(?!\.\w)" % names)
+    g = _GAP
+    return re.compile(rf"{g}*(?:please(?:{g}*,)?{g}+)?(?:using|use){g}+(?:the{g}+)?(?P<model>{names})\b(?!\.\w)")
 
 
 def _names(reg: Registry) -> str:
