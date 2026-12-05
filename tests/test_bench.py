@@ -4362,6 +4362,18 @@ class RunEdges(unittest.TestCase):
                            {"total_cost_usd": 0.1}, {**Recorder.facts, "agent_calls": ran})
         self.assertFalse(plain["router_silent"])
 
+    def test_a_fork_the_router_leaves_alone_is_not_a_silent_router(self):
+        fork = {"agent": "fork", "named_model": None, "named_effort": None, "ran_on": "claude-opus-5-5"}
+        other = dict(fork, agent="general-purpose", ran_on="claude-sonnet-5")
+        loaded = {"init": {"type": "system", "subtype": "init", "plugins": [{"name": "model-router"}]}}
+        for facts in ({"agent_calls": [fork]}, {"agent_calls": [dict(fork, ran_on=None)], "agent_types": {"a1": "fork"}}):
+            with self.subTest(facts=facts):
+                row = Recorder().row({"total_cost_usd": 0.1}, ledger=[], **facts, **loaded)
+                self.assertEqual((row["router_silent"], run.set_aside(row)), (False, None))
+        for facts in ({"agent_calls": [fork, other]}, {"agent_calls": [fork], "agent_types": {"a2": "general-purpose"}}):
+            with self.subTest(facts=facts):
+                self.assertTrue(Recorder().row({"total_cost_usd": 0.1}, ledger=[], **facts, **loaded)["router_silent"])
+
     def test_the_cost_lose_rule_is_the_mirror_of_the_win_rule_and_the_docs_say_so(self):
         # Dearer beyond noise: LOSE only once the pass rate's upper bound is below +10 points.
         self.assertEqual(analyze._judge((-0.08, 0.09), (0.1, 0.2), False, (9, 10, 9, 10))[0], "LOSE")

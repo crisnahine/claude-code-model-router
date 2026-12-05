@@ -928,9 +928,10 @@ def record(task: dict, config: dict, options: dict, result: dict, facts: dict) -
         "plugin_loaded": (plugin_loaded(facts["init"]) if facts.get("init") else None) if config.get("plugin") else None,
         "agent_costs": None if ledger is None else spend_by_agent(ledger, facts["agent_types"], cost if known else None),
         "routed": None if ledger is None else spawns(ledger),
-        # shortcut: a fork leaves no spawn row and isn't told apart; key on its fork flag if a fork-only run shows up.
+        # The router leaves a fork on the session's model, so a fork is no call it should have routed.
         "router_silent": bool(config.get("plugin"))
-        and (any(c.get("ran_on") for c in facts.get("agent_calls") or []) or bool(facts.get("agent_types")))
+        and (any(c.get("ran_on") and c.get("agent") != "fork" for c in facts.get("agent_calls") or [])
+             or any(kind != "fork" for kind in (facts.get("agent_types") or {}).values()))
         and not any(r.get("event") == "spawn" for r in ledger or []),
         "gate_events": sum(r.get("event") == "gate" for r in ledger or []),
         "exit_code": code, "stopped_by": facts.get("stopped_by"), "subtype": result.get("subtype"),
