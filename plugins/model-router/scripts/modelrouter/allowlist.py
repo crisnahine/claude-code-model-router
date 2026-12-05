@@ -235,13 +235,12 @@ def _sent(session_id: str | None, sent: object) -> tuple[dict[str, dict] | None,
 
 
 def _latest() -> dict[str, dict]:
-    """The layers the most recent session in this project sent, else the most recent session's."""
-    # shortcut: a skill command has no session id, so with none of its project on record it reads another project's;
-    # pass it the session id if that misleads a report.
+    """The layers the most recent session in this project sent, for a skill command with no session id; none when no
+    session here sent any."""
     try:
         entries = [e for e in store.load_state_file(store.data_dir() / "allowlist.json", durable=False).values() if isinstance(e, dict)]
         here = [e for e in entries if e.get("project") == str(project_dir())]
-        return _layers(max(here or entries, key=lambda e: store.stamp(e.get("_at")), default={}).get("layers"))
+        return _layers(max(here, key=lambda e: store.stamp(e.get("_at")), default={}).get("layers"))
     except Exception:
         return {}
 

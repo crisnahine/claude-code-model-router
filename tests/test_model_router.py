@@ -1171,7 +1171,8 @@ class Allowlist(Sandbox):
             modpath.start({"session_id": "s2", "settings": {"policy": {"availableModels": ["haiku"]}}})
         self.assertEqual(settings.Snapshot().allowed.permitted(self.config), {"opus"})
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(Path(self.tmp.name) / "new")}):
-            self.assertEqual(settings.Snapshot().allowed.permitted(self.config), {"haiku"})  # none here: the latest
+            # none here: no list, never another project's
+            self.assertEqual(settings.Snapshot().allowed.permitted(self.config), set(self.config.models))
 
     def test_nothing_left_prints_no_none_in_the_reports(self):
         modpath.start({"session_id": "s1", "settings": {"user": {"availableModels": ["some-other-model"]}}})

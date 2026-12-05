@@ -193,11 +193,14 @@ class SkillLineSandbox(Sandbox):
 
     SET = {"routing_mode": "off", "max_tier": "haiku", "verify_gate": "false"}
 
-    def run_line(self, name: str, arguments: str = "", values: dict | None = None) -> subprocess.CompletedProcess:
+    def run_line(self, name: str, arguments: str = "", values: dict | None = None,
+                 session_id: str | None = None) -> subprocess.CompletedProcess:
         text = (PLUGIN / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
         line = re.search(r"^!`([^`]*)`", text, re.M).group(1)
         for key, value in (values or {}).items():
             line = line.replace("${user_config.%s}" % key, value)
+        if session_id:
+            line = line.replace("${CLAUDE_SESSION_ID}", session_id)
         line = (line.replace("$ARGUMENTS", arguments).replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN.as_posix())
                 .replace("${CLAUDE_PLUGIN_DATA}", self.data.as_posix()))
         return subprocess.run(["sh", "-c", line], capture_output=True, text=True, env={**os.environ})

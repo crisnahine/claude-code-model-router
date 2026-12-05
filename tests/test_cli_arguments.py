@@ -6,8 +6,9 @@ import os
 import shutil
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 
-from support import Sandbox, SkillLineSandbox, ledger
+from support import PLUGIN, Sandbox, SkillLineSandbox, ledger, settings
 from modelrouter import cli
 from modelrouter import mod as modpath
 
@@ -99,6 +100,39 @@ class RouterColumn(Sandbox):
         table = self.out("usage")
         self.assertIn("| Agent | Calls | Rewritten by router | Levels | Ran on |", table)
         self.assertNotIn("Model set by router", table)
+
+
+class SkillSession(SkillLineSandbox):
+    """The route and models skills pass ${CLAUDE_SESSION_ID} (skills.md, string substitutions), so they report the
+    lists and the /model-router switch of the session they run in."""
+
+    def setUp(self):
+        super().setUp()
+        modpath.start({"session_id": "s1", "settings": {"policy": {"availableModels": ["opus"]}}})
+        self.advance(1)
+        modpath.start({"session_id": "s2", "settings": {"policy": {"availableModels": ["haiku"]}}})
+
+    def test_each_line_that_reads_the_lists_passes_the_session_id(self):
+        for name, count in (("route", 2), ("models", 1)):
+            text = (PLUGIN / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+            self.assertEqual(text.count("--session-id='${CLAUDE_SESSION_ID}'"), count, name)
+
+    @unittest.skipUnless(shutil.which("sh"), "needs sh")
+    def test_a_skill_reads_its_own_sessions_lists_and_switch(self):
+        settings.switch("s1", "off")
+        self.assertIn("Routing: **off**. Cap: **none**. Strongest model in use: **opus**",
+                      self.run_line("route", session_id="s1").stdout)
+        self.assertIn("Routing: **auto**. Cap: **none**. Strongest model in use: **haiku**",
+                      self.run_line("route", session_id="s2").stdout)
+
+    def test_an_id_that_is_not_plain_is_ignored(self):
+        for typed in ("${CLAUDE_SESSION_ID}", "../s1", "s1 s2", "x" * 129):
+            with self.subTest(typed=typed[:20]):
+                self.assertIn("Strongest model in use: **haiku**", self.out("policy", f"--session-id={typed}"))
+
+    def test_with_no_id_and_no_record_of_this_project_no_list_applies(self):
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project / "elsewhere")}):
+            self.assertIn("Strongest model in use: **fable**", self.out("policy"))
 
 
 if __name__ == "__main__":
