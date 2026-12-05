@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
+import unittest
 from unittest import mock
 
 from support import FIXTURES, HARD, LOOKUP, PLUGIN, Sandbox, cfg, hooks, modpath, report, session, settings, store
@@ -198,6 +201,39 @@ class SessionCheck(Sandbox):
         self.assertIn("Sonnet at medium", session.check(snapshot("junk"), SONNET, launched="--model")["question"])
         self.options(CLAUDE_CODE_EFFORT_LEVEL="medium")  # the variable outranks the flag
         self.assertIn("Sonnet at medium", session.check(snapshot("env"), SONNET, launched="xhigh")["question"])
+
+    def test_the_effort_flag_is_read_from_the_arguments_one_by_one(self):
+        for argv, want in ((["claude", "-p", "fix the --effort max bug"], None), (["claude", "--effort", "high"], "high"),
+                           (["claude", "--effort=low"], "low"), (["node", "cli.js", "--effort", "ultracode"], "xhigh"),
+                           (["claude", "--", "--effort", "high"], None), (["claude", "--effort"], None),
+                           (["claude", "--effort", "turbo"], None), (["--effort", "high"], None)):
+            self.assertEqual(session._effort_flag(argv), want, argv)
+
+    def test_the_session_check_reads_the_claude_code_processs_arguments_over_what_the_mod_sent(self):
+        self.options(CLAUDE_PID="4242")
+        with mock.patch.object(session, "_argv", return_value=["claude", "-p", "fix the --effort low bug"]) as argv:
+            self.assertEqual(session.check(snapshot("prompt"), OPUS, launched="low"), {})  # Opus at medium asks nothing
+        argv.assert_called_with("4242")
+        with mock.patch.object(session, "_argv", return_value=["claude", "--effort", "low"]):
+            self.assertIn("This session is on Opus at low.", session.check(snapshot("flag"), OPUS)["question"])
+        with mock.patch.object(session, "_argv", return_value=None):  # unreadable: what the mod sent stands
+            self.assertIn("This session is on Opus at low.", session.check(snapshot("sent"), OPUS, launched="low")["question"])
+
+    def test_the_arguments_are_read_on_linux_and_macos_only(self):
+        with mock.patch.object(session.sys, "platform", "linux"), \
+                mock.patch("builtins.open", mock.mock_open(read_data=b"claude\0--effort\0high\0")) as opened:
+            self.assertEqual(session._argv("4242"), ["claude", "--effort", "high"])
+        self.assertEqual(opened.call_args[0][0], "/proc/4242/cmdline")
+        with mock.patch.object(session.sys, "platform", "win32"), mock.patch("builtins.open") as opened:
+            self.assertIsNone(session._argv("4242"))
+        opened.assert_not_called()
+        for pid in (None, "", "42 43", "../1", "-1"):
+            self.assertIsNone(session._argv(pid), pid)
+
+    @unittest.skipUnless(sys.platform == "darwin" or sys.platform.startswith("linux"), "reads macOS or Linux arguments")
+    def test_this_processs_own_arguments_read_whole(self):
+        found = session._argv(str(os.getpid()))
+        self.assertEqual(found[len(found) - len(sys.argv) + 1:], sys.argv[1:])
 
     def test_step_one_offers_each_usable_model_then_stay(self):
         answer = self.check("claude-haiku-5-5")
