@@ -780,7 +780,13 @@ def _junction(entry) -> bool:
 def _ignore_rules(folder: Path, depth: int, folds: bool) -> list[_Rule]:
     """A folder's .gitignore, each name matched alone as fnmatch reads it, so no pattern can make a match run long."""
     # shortcut: no backslash escapes. Read them once a project's ignored output still shows up.
-    head = store.read_head(folder / ".gitignore", _IGNORE_READ) or b""
+    path = folder / ".gitignore"
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):  # git doesn't follow a .gitignore that is a symlink
+            return []
+    except (OSError, ValueError):
+        return []
+    head = store.read_head(path, _IGNORE_READ) or b""
     rules = []
     for line in (line.strip() for line in head.decode("utf-8-sig", "replace").splitlines()[:_IGNORE_RULES]):
         pattern = line.lstrip("!").rstrip("/")

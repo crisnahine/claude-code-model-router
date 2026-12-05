@@ -427,6 +427,18 @@ class ScanRules(Sandbox):
                                 encoding="utf-8", check=True, env=env).stdout.split()
         return sorted(name for name in listed if not name.rsplit("/", 1)[-1].startswith("."))
 
+    def test_a_gitignore_that_is_a_symlink_is_not_read_as_git_reads_none(self):
+        (rules := Path(self.tmp.name) / "rules").write_text("*.js\n", encoding="utf-8")
+        self.write({"a.js": "x", "src/b.js": "x", "lib/.gitignore": "*.js\n", "lib/c.js": "x"})
+        for link in (self.project / ".gitignore", self.project / "src" / ".gitignore"):
+            try:
+                os.symlink(rules, link)
+            except (OSError, NotImplementedError):
+                self.skipTest("this system can't make symlinks")
+        self.assertEqual(self.scanned(), ["a.js", "src/b.js"])
+        if shutil.which("git"):
+            self.assertEqual(self.scanned(), self.git_untracked())
+
     @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_the_scan_leaves_out_what_git_leaves_out_with_nested_files(self):
         self.write({**self.NESTED, "Out/page.js": "x", "src/Gen/b.js": "x", "lib/.gitignore": "*\n!.gitignore\n", "lib/x.py": "x"})
