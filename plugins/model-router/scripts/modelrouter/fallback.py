@@ -47,7 +47,7 @@ def remember(session_id: str | None, key: str, decision: router.Decision) -> Non
 def forget(session_id: str | None, key: str) -> None:
     """A result or an error came back, so the call's waiting rewrite was accepted."""
     if key in store.load_entry("pending", session_id):
-        store.mutate_entry("pending", session_id, lambda waiting: waiting.pop(key, None))
+        store.mutate_entry("pending", session_id, lambda waiting: waiting.pop(key, None), patient=True)
 
 
 def refused(session_id: str | None, key: str) -> dict | None:

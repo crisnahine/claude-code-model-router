@@ -154,8 +154,8 @@ def _latest(routes: dict, key: str) -> list[dict]:
     return sorted(found, key=lambda r: store.stamp(r.get("at")), reverse=True)
 
 
-def _mutate(name: str, session_id: str | None, change) -> None:
-    store.mutate_entry(name, session_id, change, max_age=KEPT_FOR)
+def _mutate(name: str, session_id: str | None, change, patient: bool = False) -> None:
+    store.mutate_entry(name, session_id, change, max_age=KEPT_FOR, patient=patient)
 
 
 def routed(session_id: str | None, key: str, route: Route, spawn_id: str | None = None) -> None:
@@ -272,7 +272,7 @@ def _stopped(session_id: str | None, outcome: Outcome) -> Returned:
         waiting = launched.pop(agent_id, None)
         run.update(waiting if isinstance(waiting, dict) else {})
 
-    _mutate("launched", session_id, take)
+    _mutate("launched", session_id, take, patient=True)
     finished = outcome.answered and Level.parse(run.get("level")) is not None and isinstance(run.get("task"), str)
     if finished:
         done = {k: run[k] for k in ("level", "model", "effort", "no_effort", "spawn") if k in run}

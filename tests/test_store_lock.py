@@ -17,7 +17,57 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from support import SCRIPTS, Sandbox, cli, held, hooks, store
+from support import SCRIPTS, Sandbox, calls, cli, fallback, gates, held, hooks, report, settings, store
+from modelrouter import edit_record
+
+_HOLD = ("import sys; sys.path.insert(0, sys.argv[1])\n"
+         "from modelrouter import store\n"
+         "with store.locked(store.data_dir() / sys.argv[2]):\n"
+         "    print('ready', flush=True)\n"
+         "    sys.stdin.readline()\n")
+
+
+@contextlib.contextmanager
+def held_elsewhere(name: str):
+    """Another process holds this state file's lock until a line reaches its stdin, it is killed, or the block ends."""
+    holder = subprocess.Popen([sys.executable, "-c", _HOLD, str(SCRIPTS), name], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, encoding="utf-8", env={**os.environ})
+    try:
+        if holder.stdout.readline().strip() != "ready":
+            raise AssertionError("the holder did not take the lock")
+        yield holder
+    finally:
+        holder.kill()
+        holder.wait(timeout=60)
+        holder.stdin.close()
+        holder.stdout.close()
+
+
+def let_go(holder: subprocess.Popen) -> None:
+    holder.stdin.write("go\n")
+    holder.stdin.flush()
+
+
+@contextlib.contextmanager
+def past_the_short_wait(action, after=None):
+    """Run `action` once a lock wait has slept for LOCK_WAIT_SECONDS; `after` counts the sleeps that follow it."""
+    started: list = []
+
+    def sleep(seconds: float) -> None:
+        if not started:
+            started.append(time.monotonic())
+        elif len(started) == 1 and time.monotonic() - started[0] >= store.LOCK_WAIT_SECONDS:
+            started.append(True)
+            action()
+        elif after is not None:
+            after.append(seconds)
+        time.sleep(seconds)
+
+    clock = types.SimpleNamespace(time=time.time, monotonic=time.monotonic, monotonic_ns=time.monotonic_ns, sleep=sleep)
+    with mock.patch.object(store, "time", clock):
+        yield
+    if len(started) < 2:
+        raise AssertionError("the write never waited past the short wait")
 
 
 def run_cli(hook_input: dict, name: str) -> tuple[int, str]:
@@ -270,6 +320,115 @@ class StoreLock(Sandbox):
         finally:
             importlib.reload(store)
             store.set_clock(lambda: self.clock)
+
+
+class PatientWrites(Sandbox):
+    """A write that undoes a record or sets a switch waits LOCK_RETRY_SECONDS more before it is skipped."""
+
+    def setUp(self):
+        super().setUp()
+        self.data.mkdir(exist_ok=True)
+        self.chosen = (store.LOCK_WAIT_SECONDS, getattr(store, "LOCK_RETRY_SECONDS", None))
+        # The holder lets go once the short wait is over, so only the patient wait needs room on a slow machine.
+        for name, value in (("LOCK_WAIT_SECONDS", 0.2), ("LOCK_RETRY_SECONDS", 30)):
+            patch = mock.patch.object(store, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def entry(self, name: str, key: str) -> dict:
+        found = store.load_entry(name, key)
+        found.pop("_at", None)
+        return found
+
+    def test_a_patient_write_lands_after_the_short_wait_and_a_plain_one_is_skipped(self):
+        with held_elsewhere("sample.json") as holder:
+            self.assertEqual(store.mutate_entry("sample", "s1", lambda entry: entry.update(plain=1)), "busy")
+            with past_the_short_wait(lambda: let_go(holder)):
+                self.assertEqual(store.mutate_entry("sample", "s1", lambda entry: entry.update(patient=1), patient=True), "saved")
+        self.assertEqual(self.entry("sample", "s1"), {"patient": 1})
+        self.assertEqual((store.lock_counts()["sample.json"]["skipped"], store.lock_counts()["sample.json"]["waits"]), (1, 1))
+
+    def test_a_holder_that_dies_during_the_wait_frees_a_patient_write_at_its_next_try(self):
+        def kill():
+            holder.kill()
+            holder.wait(timeout=60)
+
+        sleeps: list = []
+        with held_elsewhere("sample.json") as holder, past_the_short_wait(kill, after=sleeps):
+            self.assertEqual(store.mutate_entry("sample", "s1", lambda entry: entry.update(n=1), patient=True), "saved")
+        # Windows may free a dead process's lock a little later; anything short of the 30 s retry shows it was not waited out.
+        self.assertLess(sum(sleeps), store.LOCK_RETRY_SECONDS / 2, "the write waited behind a dead holder")
+
+    def test_a_holder_that_never_lets_go_skips_the_patient_write_after_its_retry_and_counts_it_once(self):
+        store.save_entry("sample", "s1", {"n": 1})
+        changed = []
+        with held(self.data / "sample.json"), mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.05), \
+                mock.patch.object(store, "LOCK_RETRY_SECONDS", 0.1):
+            self.assertEqual(store.mutate_entry("sample", "s1", lambda entry: changed.append(entry.update(n=2)), patient=True), "busy")
+        self.assertEqual((len(changed), self.entry("sample", "s1")), (1, {"n": 1}))
+        counts = store.lock_counts()["sample.json"]
+        self.assertEqual((counts.get("skipped"), counts.get("waits")), (1, None))
+        with mock.patch.object(store, "LOCK_WAIT_SECONDS", 1.0), mock.patch.object(store, "LOCK_RETRY_SECONDS", 1.0):
+            self.assertIn("(1 s, or 2 s for a write that clears", "\n".join(report.lock_table(report.lock_rows())))
+
+    def test_the_longest_wait_is_the_short_wait_plus_the_retry(self):
+        clock = [0.0]
+
+        def sleep(seconds: float) -> None:
+            clock[0] += seconds
+
+        fake = types.SimpleNamespace(time=time.time, monotonic=lambda: clock[0], monotonic_ns=time.monotonic_ns, sleep=sleep)
+        short, retry = self.chosen
+        self.assertEqual((short, retry), (1.0, 1.0))  # the hook budgets in docs/ARCHITECTURE.md assume these
+        waited = {}
+        with mock.patch.object(store, "LOCK_WAIT_SECONDS", short), mock.patch.object(store, "LOCK_RETRY_SECONDS", retry), \
+                held(self.data / "sample.json"), mock.patch.object(store, "time", fake):
+            for patient in (False, True):
+                clock[0] = 0.0
+                self.assertEqual(store.mutate_entry("sample", "s1", lambda entry: None, patient=patient), "busy")
+                waited[patient] = clock[0]
+        self.assertTrue(short <= waited[False] <= short + store.LOCK_POLL_MAX, waited)
+        self.assertTrue(short + retry <= waited[True] <= short + retry + store.LOCK_POLL_MAX, waited)
+
+    def test_a_result_clears_the_pending_rewrite_once_the_holder_lets_go(self):
+        fallback.remember("s1", "call", {"model": "haiku", "was": "opus"})
+        with held_elsewhere("pending.json") as holder, past_the_short_wait(lambda: let_go(holder)):
+            fallback.forget("s1", "call")
+        self.advance(fallback.REFUSED_AFTER + 1)
+        self.assertEqual((self.entry("pending", "s1"), fallback.refused("s1", "call")), ({}, None))
+
+    def test_an_agent_stopping_clears_its_launch_record_so_its_work_is_still_called_unchecked(self):
+        calls._mutate("launched", "s1", lambda waiting: store.keep(waiting, "agent-1", {"level": "standard", "task": "t"}))
+        edit_record.note_tool_edit("s1", True, [])
+        with held_elsewhere("launched.json") as holder, past_the_short_wait(lambda: let_go(holder)):
+            calls.returned("s1", calls.Outcome("stop", agent_id="agent-1"))
+        self.assertEqual(self.entry("launched", "s1"), {})
+        self.assertEqual(gates.unchecked_at_return("s1"), gates._EARLY)
+
+    def test_a_routing_switch_set_while_the_lock_is_held_sticks(self):
+        with held_elsewhere(settings.SWITCHES + ".json") as holder, past_the_short_wait(lambda: let_go(holder)):
+            code, out = run_cli({"session_id": "s1", "routing": "off"}, "mod-status")
+        self.assertEqual((code, json.loads(out)["routing"]), (0, False))
+        self.assertEqual(settings.resolve(session_id="s1").mode, "off")
+
+
+class HookBudgets(unittest.TestCase):
+    """Each settings hook that makes a patient write declares a timeout above its worst case with every lock contended."""
+
+    # Per hook: patient writes, other locked writes, file scans (each up to gates._SCAN_SECONDS), counted along every
+    # path the hook can take. A lock added on one of these paths must be added here.
+    COUNTED = {"post-agent": (1, 6, 0), "agent-failed": (1, 2, 0), "agent-stopped": (1, 5, 2)}
+    START = 0.5  # Python start, imports and reading the transcript tail
+    MARGIN = 2.0
+
+    def test_each_hook_with_a_patient_write_has_room_for_its_worst_case(self):
+        groups = json.loads((SCRIPTS.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        declared = {h["args"][-1]: h["timeout"] for event in groups.values() for group in event for h in group["hooks"]}
+        for hook, (patient, plain, scans) in self.COUNTED.items():
+            worst = (self.START + patient * (store.LOCK_WAIT_SECONDS + store.LOCK_RETRY_SECONDS)
+                     + plain * store.LOCK_WAIT_SECONDS + scans * gates._SCAN_SECONDS)
+            with self.subTest(hook=hook, worst=worst):
+                self.assertGreaterEqual(declared[hook], worst + self.MARGIN)
 
 
 class ClaudeHomeWhenHooksLoseTheConfigFolder(Sandbox):

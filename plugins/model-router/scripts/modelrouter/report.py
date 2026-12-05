@@ -202,8 +202,9 @@ def lock_table(rows: list[dict]) -> list[str]:
     return ["", "| State file | Lock waits | On another session's lock | Writes skipped |",
             "| :- | -: | -: | -: |",
             *(f"| {r['file']} | {r['waits']} | {r['other_session']} | {r['skipped']} |" for r in rows),
-            "", "A skipped write lost one update to that file, since the lock stayed held past "
-            f"{store.LOCK_WAIT_SECONDS:g} seconds."]
+            "", "A skipped write lost one update to that file, since the lock stayed held through its whole wait "
+            f"({store.LOCK_WAIT_SECONDS:g} s, or {store.LOCK_WAIT_SECONDS + store.LOCK_RETRY_SECONDS:g} s for a write "
+            "that clears a waiting rewrite or a background agent's launch, or sets a routing switch)."]
 
 
 def explain(snap: settings.Snapshot, text: str, agent: str | None = None, model: str | None = None,

@@ -18,6 +18,7 @@ LEDGER_MAX_DAYS = 30  # Claude Code's own default cleanupPeriodDays, which never
 KEEP_ENTRIES = 200
 KEEP_SET_ASIDE = 3  # copies of an unreadable state file kept for a person to look at
 LOCK_WAIT_SECONDS = 1.0
+LOCK_RETRY_SECONDS = 1.0  # a patient write's second wait, sized so its hook stays inside its timeout
 LOCK_POLL_MAX = 0.01  # the longest sleep between tries, so a waiter isn't starved by newcomers
 KEPT_RECORDS = 100  # calls kept per record file
 FILE_MAX_BYTES = 4 * 1024 * 1024  # an override file or plugin record over this says nothing
@@ -219,7 +220,8 @@ owner: str | None = None
 
 
 class Busy(OSError):
-    """Another process held the lock past LOCK_WAIT_SECONDS, so the write was skipped."""
+    """Another process held the lock past LOCK_WAIT_SECONDS (and LOCK_RETRY_SECONDS more for a patient write), so the
+    write was skipped."""
 
 
 def lock_counts() -> dict:
@@ -247,12 +249,13 @@ def _count(path: Path, *events: str) -> None:
 
 
 @contextlib.contextmanager
-def locked(path: Path) -> Iterator[None]:
-    """Serialize read-modify-write cycles on one file across processes; a lock still held after LOCK_WAIT_SECONDS raises
-    Busy, so the caller skips its write and a hook never hangs a session."""
-    # An OS lock on a file that stays on disk, so a process that dies lets go of it at once.
+def locked(path: Path, patient: bool = False) -> Iterator[None]:
+    """Serialize read-modify-write cycles on one file across processes; a lock still held after LOCK_WAIT_SECONDS, or
+    LOCK_RETRY_SECONDS after that when `patient`, raises Busy, so the caller skips its write and a hook never hangs a
+    session."""
+    # An OS lock on a file that stays on disk: the system frees it when its holder exits, and a waiter takes it on a later poll.
     lock = path.with_name(path.name + ".flock")
-    deadline = time.monotonic() + LOCK_WAIT_SECONDS
+    deadline = time.monotonic() + LOCK_WAIT_SECONDS + (LOCK_RETRY_SECONDS if patient else 0)
     delay = 0.001
     events: list[str] = []
     holder = ""
@@ -387,14 +390,15 @@ def newer_files() -> list[Path]:
     return [p for p in (data_dir() / name for name in DURABLE) if _read_state(p)[1] == "newer"]
 
 
-def try_update(path: Path, change: Callable[[dict], Any], durable: bool = True) -> tuple[dict, str]:
-    """Load one state file, let `change` edit it in place and save it under its lock; returns the data and "saved", or
-    why not: newer, unreadable, corrupt or busy (`change` then edited a copy)."""
+def try_update(path: Path, change: Callable[[dict], Any], durable: bool = True,
+               patient: bool = False) -> tuple[dict, str]:
+    """Load one state file, let `change` edit it in place and save it under its lock (waiting longer when `patient`);
+    returns the data and "saved", or why not: newer, unreadable, corrupt or busy (`change` then edited a copy)."""
     # A shared (`durable`) file keeps its version; one that fails to parse is moved aside first, and a newer or unmovable one is never written.
     # A per-session file that fails to parse is replaced.
     entered = False
     try:
-        with locked(path):
+        with locked(path, patient):
             entered = True
             data, status = _read_state(path, durable)
             writable = status == "ok" or (status == "corrupt" and (not durable or _set_aside(path)))
@@ -439,7 +443,8 @@ def load_entry(name: str, key: str | None) -> dict:
     return entry if isinstance(entry, dict) else {}
 
 
-def mutate_entry(name: str, key: str | None, change: Callable[[dict], Any], max_age: float | None = None) -> str:
+def mutate_entry(name: str, key: str | None, change: Callable[[dict], Any], max_age: float | None = None,
+                 patient: bool = False) -> str:
     """Edit one record of a keyed file in place under its lock, keeping the KEEP_ENTRIES newest records and, with
     `max_age`, dropping older ones; returns "saved" or why not (see try_update; "unkeyed" with no key)."""
     if not key:
@@ -461,7 +466,7 @@ def mutate_entry(name: str, key: str | None, change: Callable[[dict], Any], max_
             for old in sorted(data, key=written)[:len(data) - KEEP_ENTRIES]:
                 del data[old]
 
-    return try_update(_keyed(name), apply, durable=False)[1]
+    return try_update(_keyed(name), apply, durable=False, patient=patient)[1]
 
 
 def save_entry(name: str, key: str | None, entry: dict) -> None:

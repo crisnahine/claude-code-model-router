@@ -201,9 +201,9 @@ def in_process(base: Path, calls: int, runs: int):
     real_locked = store.locked
 
     @contextlib.contextmanager
-    def counting(path: Path):
+    def counting(path: Path, *args):
         taken.append(path.name)
-        with real_locked(path):
+        with real_locked(path, *args):
             yield
 
     decide = []

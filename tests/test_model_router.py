@@ -7043,9 +7043,9 @@ class SpawnPaths(Sandbox):
         taken, real = [], store.locked
 
         @contextlib.contextmanager
-        def counting(path):
+        def counting(path, *args):
             taken.append(path.name)
-            with real(path):
+            with real(path, *args):
                 yield
 
         with mock.patch.object(store, "locked", counting):

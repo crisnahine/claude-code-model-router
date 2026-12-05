@@ -64,6 +64,8 @@ The project's own words, and the code behind each.
 
 **Override file**: a rules file: `~/.claude/model-router.json`, trusted in full, or a project's `.claude/model-router.json`, which only raises, merged over `config/models.json` (`config.build`).
 
+**Patient write**: a state write that waits `store.LOCK_RETRY_SECONDS` more for its lock before it is skipped: clearing a pending rewrite or a launched agent, and a routing switch (`store.locked`).
+
 **Pick**: the cheapest usable model for a level and its effort there (`ladder.pick`), as `policy` lists it.
 
 **Pin**: a model an agent's own definition names (the decision's source `pin`), or its effort. The router keeps it within the cap and the floor; a redo climbs past it. The force and workflow pins are the environment variables that set every subagent's or workflow agent's model.
@@ -100,7 +102,7 @@ The project's own words, and the code behind each.
 
 **Set aside**: moving a `state.json` that fails to parse to `state.json.corrupt-<stamp>`, three kept (`store._set_aside`).
 
-**Skipped write**: a state write dropped because another process held the lock past one second (`store.Busy`), counted in `locks.json`.
+**Skipped write**: a state write dropped because another process held the lock past one second, or two for a patient write (`store.Busy`), counted in `locks.json`.
 
 **Snapshot**: the registry, options, usable models, health and allowlist one hook call reads once (`settings.Snapshot`).
 

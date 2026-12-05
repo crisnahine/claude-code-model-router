@@ -104,7 +104,7 @@ class Walk:
                         mock.patch.object(cfg, "load", lambda hook_input=None: load()),
                         mock.patch.object(agents, "find", find),
                         mock.patch.object(store, "data_dir", lambda: folder),
-                        mock.patch.object(store, "locked", lambda path: contextlib.nullcontext()),
+                        mock.patch.object(store, "locked", lambda path, *args: contextlib.nullcontext()),
                         mock.patch.object(store, "write_atomic", lambda path, text: path.write_text(text, encoding="utf-8"))]
 
     def engine(self, model: str | None, effort: str | None) -> Run:

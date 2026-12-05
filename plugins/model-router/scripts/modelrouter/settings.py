@@ -78,7 +78,7 @@ def switch(session_id: str | None, mode: str) -> None:
         entry.pop("routing", None)
         if mode != saved:
             entry["routing"] = mode
-    store.mutate_entry(SWITCHES, session_id, apply, max_age=SWITCH_KEPT)
+    store.mutate_entry(SWITCHES, session_id, apply, max_age=SWITCH_KEPT, patient=True)
 
 
 def forget(session_id: str | None) -> None:
