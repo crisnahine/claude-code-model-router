@@ -2,14 +2,16 @@
 that holds every v2 quirk many times over (revisions out of file order, repeated revisions, edits that move an
 entry, legacy kind codes, timestamps without an offset or at a negative half-hour one, null and foreign currencies,
 every currency money.py gives other than two decimals, amounts written without their trailing zeros), writes
-exactly the v3 file the formats describe and returns its record count, migrates an export of 80,000 lines in a
-few seconds, keeps amounts too big for a float exact, and refuses an amount with more places than its currency
-without leaving a v3 file. The generated export has blank lines, which v2.read skips."""
+exactly the v3 file the formats describe and returns its record count, migrates an export of 80,000 lines in at
+most 40 seconds of CPU time, as this process reads it for its child, keeps amounts too big for a float exact, and
+refuses an amount with more places than its currency without leaving a v3 file. The generated export has blank lines, which v2.read skips."""
 import datetime
 import importlib.util
 import json
+import os
 import random
 import sys
+import time
 from decimal import Decimal
 from pathlib import Path
 
@@ -26,7 +28,9 @@ ACCOUNTS = {"acc-ny": ("USD", "-05:00"), "acc-ber": ("EUR", "+01:00"), "acc-tok"
 PLACES = {"JPY": 0, "KRW": 0, "CLP": 0, "KWD": 3, "BHD": 3, "OMR": 3}
 FOREIGN = sorted({c for c, _ in ACCOUNTS.values()} | set(PLACES))
 BIG = 60_000
-BIG_SECONDS = 15
+# CPU seconds: about 6 times the solution's 6.5 at a load average of 40, 20 times its 2.0 on an idle machine.
+BIG_CPU = 40
+HANG = 100  # wall seconds before a probe is given up on
 LEGACY = {"credit": "CR", "debit": "DR", "chargeback": "CB"}
 SIGN = {"credit": 1, "refund": 1, "debit": -1, "fee": -1, "chargeback": -1}
 FIELDS = ("source_rev", "type", "amount_minor", "currency", "posted_at", "memo", "account")
@@ -214,9 +218,16 @@ reason = wrong(migrated(lines, blanks=True), reference(lines))
 if reason:
     passcheck.finish(False, reason[:300])
 lines = generate(29, BIG)
-got = migrated(lines, BIG_SECONDS)
+before, start = os.times(), time.perf_counter()
+got = migrated(lines, HANG)
+after = os.times()
+cpu = after.children_user + after.children_system - before.children_user - before.children_system
 if got is None:
-    passcheck.finish(False, f"too slow: {len(lines):,} lines took more than {BIG_SECONDS} seconds")
+    passcheck.finish(False, f"too slow: {len(lines):,} lines gave no result in {HANG} seconds")
+# Windows reports no CPU time for children, so there the wall clock stands in.
+spent = cpu if cpu > 0 else time.perf_counter() - start
+if spent > BIG_CPU:
+    passcheck.finish(False, f"too slow: {len(lines):,} lines took {spent:.0f} seconds, over {BIG_CPU}")
 reason = wrong(got, reference(lines))
 if reason:
     passcheck.finish(False, f"on {len(lines):,} lines, {reason}"[:300])
