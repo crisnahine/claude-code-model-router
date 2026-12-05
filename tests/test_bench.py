@@ -3263,6 +3263,23 @@ print(" ".join(blocked) or "nothing")
             for name in names:
                 self.assertIn(f"--ro-bind /dev/null {os.path.realpath(keys / name)}", joined)
 
+    def test_the_settings_deny_the_key_and_token_for_a_plain_home_and_a_symlinked_one(self):
+        names = ("api-key", "token")
+        with tempfile.TemporaryDirectory() as tmp:
+            home, linked = Path(tmp) / "home", Path(tmp) / "linked"
+            keys = home / ".config" / "model-router-bench"
+            keys.mkdir(parents=True)
+            for name in names:
+                (keys / name).write_text("", encoding="utf-8")
+            linked.symlink_to(home, target_is_directory=True)
+            settings = run.settings({}, hidden=[])["sandbox"]["credentials"]["files"]
+            for form in (home, linked):
+                env = {"HOME": str(form), "USERPROFILE": str(form)}
+                with self.subTest(home=form.name), unittest.mock.patch.dict("os.environ", env):
+                    denied = {os.path.expanduser(f["path"]) for f in settings if f["mode"] == "deny"}
+                    for name in names:
+                        self.assertIn(str(form / ".config" / "model-router-bench" / name), denied)
+
     def test_credential_names_are_matched_in_any_case(self):
         # A plain dict: environment names are upper-cased on Windows, so os.environ can't hold these there.
         env = {"api_key": "1", "Github_Pat": "2", "my_auth": "3", "Db_Credential": "4", "keep": "5", "Path": "6"}
