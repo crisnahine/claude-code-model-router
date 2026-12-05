@@ -49,6 +49,7 @@ class Facts:
     effort_caps: Mapping[str, str] = field(default_factory=dict)  # maxEffortLevel per registry model, where set
     lagging: frozenset = frozenset()  # Snapshot.lagging: the router's own pick moves one family up from these
     managed: frozenset = frozenset()  # the model variables managed settings set, which only the mod can read
+    policy_unread: bool = False  # the mod couldn't read managed settings, so a pin may be theirs
     project_env: bool = False  # the mod saw a project's settings set CLAUDE_CODE_SUBAGENT_MODEL, and managed ones don't
     bound: str | None = None  # with no max_tier, the session's model, or a stronger one the person named or min_tier sets
 
@@ -105,7 +106,8 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         # Under the force variable alone Explore below a Fable parent can run on Opus; its result re-rates the run.
         model = env_model or facts.parent
         pins = {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE", *(["CLAUDE_CODE_SUBAGENT_MODEL"] if settings.subagent_model else [])}
-        kept = _outside(out, reg, settings, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", model, pins <= facts.managed)
+        kept = _outside(out, reg, settings, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", model,
+                        _kept_by(facts, pins <= facts.managed))
         if not isinstance(kept, str):
             return kept
         level = ladder.rung(reg, model, named_effort)
@@ -125,7 +127,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         # This pin wins over the model a mod sets, so it is kept like the one above.
         model = reg.family(settings.workflow_model)
         kept = _outside(out, reg, settings, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent", model,
-                        "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL" in facts.managed)
+                        _kept_by(facts, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL" in facts.managed))
         if not isinstance(kept, str):
             return kept
         level = out["level"] = ladder.rung(reg, model, named_effort)
@@ -359,16 +361,22 @@ def _bounds(reg: Registry, settings: Settings, model: str | None) -> str:
     return ""
 
 
+def _kept_by(facts: Facts, managed: bool) -> str:
+    """Why a pin outside the cap or floor is kept: managed settings set it, or, since a hook fails open, they may have."""
+    return ("managed settings set it" if managed else "managed settings could not be read" if facts.policy_unread
+            else "")
+
+
 def _outside(out: Decision, reg: Registry, settings: Settings, pin: str, scope: str, model: str | None,
-             managed: bool) -> Decision | str:
-    """No call can move a pin, so one outside the cap or floor refuses the spawn, unless managed settings set it: then
-    the clause for the reason."""
+             kept_by: str) -> Decision | str:
+    """No call can move a pin, so one outside the cap or floor refuses the spawn, unless `kept_by` says why it stays:
+    then the clause for the reason."""
     where = _bounds(reg, settings, model)
     if not where:
         return ""
     runs = f"{pin} runs every {scope} on {model}, {where}"
-    if managed:
-        return f"; {runs}, and managed settings set it, so it is kept"
+    if kept_by:
+        return f"; {runs}, and {kept_by}, so it is kept"
     out.update(action="deny", was=model, reason=(
         f"Model Router: {runs}, so this agent can't start. Ask the user to unset {pin} in this folder's settings or "
         "their environment, or to change max_tier or min_tier in /config."))

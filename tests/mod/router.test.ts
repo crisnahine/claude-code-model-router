@@ -191,9 +191,11 @@ test('mod-spawn names the model variables the policy source sets, never their va
   await mod.spawn(spawnEvent())
   assert.deepEqual(mod.calls[0]!.stdin.managed_pins, ['CLAUDE_CODE_SUBAGENT_MODEL_FORCE'])
   assert.equal(JSON.stringify(mod.calls[0]!.stdin).includes('TOKEN'), false)
+  assert.equal('policy_unread' in mod.calls[0]!.stdin, false)
   const none = load({ 'mod-spawn': PICK }, {}, { policy: new Error('denied') })
   await none.spawn(spawnEvent())
   assert.equal('managed_pins' in none.calls[0]!.stdin, false)
+  assert.equal(none.calls[0]!.stdin.policy_unread, true) // so the runtime refuses no pin managed settings may have set
 })
 
 test("mod-spawn names the model variables a project's settings set, once both project sources are read", async () => {

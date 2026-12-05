@@ -3365,6 +3365,11 @@ class Mod(Sandbox):
                              "managed_pins": ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_MODEL", 7],
                              "tool_input": {"subagent_type": "general-purpose", "prompt": LOOKUP, "description": "d"}})
         self.assertNotIn("deny", out or {})
+        unread = modpath.spawn({"session_id": "s1", "parent_model": "claude-opus-5-5", "kind": "subagent",
+                                "policy_unread": True,
+                                "tool_input": {"subagent_type": "general-purpose", "prompt": LOOKUP, "description": "d"}})
+        self.assertNotIn("deny", unread or {})
+        self.assertIn("managed settings could not be read, so it is kept", self.ledger()[-1]["reason"])
 
     def mark(self, tool_use_id: str) -> Path:
         """What the mod's tool.call hook writes for an Agent call it routes when the agent spawns."""

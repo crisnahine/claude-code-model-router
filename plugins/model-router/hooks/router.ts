@@ -172,11 +172,11 @@ async function modelSettings($: EngineInterface, reads: Reads): Promise<Layers |
   }
 }
 
-// Only the names cross: the pins managed settings set, and those a project's own settings set and a --settings file doesn't.
-function pinFacts(pins: Reads['pins']): Record<string, string[]> {
+// Only pin names cross; an unread policy source is said, so the runtime refuses no pin managed settings may have set.
+function pinFacts(pins: Reads['pins']): Record<string, string[] | boolean> {
   const { policy, flag, project, local } = pins
   return {
-    ...(policy?.length ? { managed_pins: policy } : {}),
+    ...(policy ? (policy.length ? { managed_pins: policy } : {}) : { policy_unread: true }),
     ...(project && local ? { project_pins: PINS.filter(name => (project.includes(name) || local.includes(name)) && !flag?.includes(name)) } : {}),
   }
 }
