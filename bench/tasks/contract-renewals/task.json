@@ -1,0 +1,5 @@
+{
+  "class": "document",
+  "revision": 1,
+  "brief": "Our vendor contracts are in contracts/, one folder per contract, and README.md says how we count dates. As of our review date, 2026-12-01, list every contract that will renew automatically on a date before 2027-03-31 unless one side gives notice of non-renewal, with the last day on which that notice can be given. Write RENEWALS.json in the repository root: a JSON list with one object per contract, each exactly {\"contract\": the contract's folder name, \"renewal_date\": the date the renewal term starts, \"notice_deadline\": the last day to give notice}, with dates as YYYY-MM-DD. Leave out every contract that won't renew automatically in that window."
+}

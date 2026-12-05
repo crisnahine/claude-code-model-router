@@ -2460,7 +2460,7 @@ class SuiteCoverage(unittest.TestCase):
     def test_every_task_class_has_two_tasks(self):
         tasks = run.load_tasks()
         for cls in run.CLASSES:
-            least = 1 if cls in ("document", "operations", "redo") else 2  # one task each so far
+            least = 1 if cls in ("operations", "redo") else 2  # one task each so far
             self.assertGreaterEqual(sum(t["class"] == cls for t in tasks), least, cls)
 
     def test_work_dir_code_cannot_exit_the_check_with_success(self):
@@ -3616,6 +3616,7 @@ class QualityTier(unittest.TestCase):
 
 
 WORK_TASKS = {"legal-services-agreement": ("document", "TERMS.json"),
+              "contract-renewals": ("document", "RENEWALS.json"),
               "finance-ledger-reconcile": ("analysis", "MISMATCHES.json"),
               "finance-runway-forecast": ("analysis", "RUNWAY.json"),
               "research-study-synthesis": ("research", "SYNTHESIS.json"),
@@ -3654,6 +3655,9 @@ class WorkTasks(unittest.TestCase):
         self.assertEqual(len(list((tasks["ops-inbox-triage"] / "inbox").glob("*.txt"))), 30)
         words = len((tasks["legal-services-agreement"] / "Services-Agreement.md").read_text(encoding="utf-8").split())
         self.assertGreater(words, 3500)  # about eight pages
+        contracts = [p for p in (tasks["contract-renewals"] / "contracts").iterdir() if p.is_dir()]
+        self.assertEqual(len(contracts), 30)
+        self.assertGreater(sum(len(f.read_text(encoding="utf-8")) for p in contracts for f in p.iterdir()), 300_000)
 
     def test_a_number_that_isnt_finite_is_no_number(self):
         for value in (float("nan"), float("inf"), float("-inf"), "nan", "NaN", "inf", "-Infinity"):
