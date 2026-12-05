@@ -21,10 +21,14 @@ HEAD_CHARS = 6000  # a file is read to 4 times this many bytes
 
 
 def _field(block: str, name: str) -> str | None:
-    # A plain or quoted scalar, then an optional YAML comment. Its edges are never blanks, so a run of blanks parses one way.
-    edge = "[^'\"\n#\t \r]"
-    match = re.search(r"^%s:[ \t]*(?:['\"][ \t]*)?(%s(?:[^'\"\n#]*%s)?)(?:[ \t]*['\"])?[ \t\r]*(?:#.*)?$" % (re.escape(name), edge, edge), block, re.M)
-    return match.group(1).strip() if match else None
+    """A plain or quoted scalar on the key's own line, or None when it is empty or a quote is left open."""
+    found = re.search(r"^%s:(.*)$" % re.escape(name), block, re.M)
+    value = _uncomment(found.group(1)) if found else ""
+    if value[:1] in ("'", '"'):
+        if len(value) < 2 or value[-1] != value[0]:
+            return None
+        value = value[1:-1].strip()
+    return value or None
 
 
 _NULL_MODEL = re.compile(r"^model:[ \t]*(?:(?i:null)|~)[ \t\r]*(?:#.*)?$", re.M)  # YAML null, unquoted: no model
