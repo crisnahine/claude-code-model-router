@@ -266,14 +266,27 @@ class HookRunBudget(Sandbox):
             seen.append(gates._run_left)
             raise KeyError
 
-        with mock.patch.object(gates, "_shell", spy):
+        with mock.patch.object(gates, "_shell", spy), contextlib.redirect_stderr(io.StringIO()):
             for entry in (gates.agent_finished, gates.handing_back):
-                with self.assertRaises(KeyError):
-                    entry({"session_id": "s1"})
+                self.assertIsNone(entry({"session_id": "s1"}))
         with mock.patch.object(gates, "unverified_edit", lambda hook_input: seen.append(gates._run_left)):
             gates.before_stop({}, mock.Mock(mode="auto", verify_gate=True))
         self.assertEqual(seen, [gates._RUN_BUDGET] * 3)
         self.assertIsNone(gates._run_left)
+
+    def test_a_scan_that_fails_counts_as_a_shell_write_so_the_stop_check_asks(self):
+        main = self.transcript()
+        hook = {"session_id": "s1", "cwd": str(self.project), "agent_id": "a1", "agent_type": "general-purpose",
+                "agent_transcript_path": self.transcript(self.bash("python gen.py", "t1")), "transcript_path": main,
+                "last_assistant_message": "done"}
+        for entry in (hooks.agent_stopped, hooks.handing_back):
+            store.drop_entry("edits", "s1")
+            with self.subTest(entry=entry.__name__), contextlib.redirect_stderr(io.StringIO()) as err, \
+                    mock.patch.object(gates, "_changed_on_disk", side_effect=ValueError("s3cret")):
+                self.assertIsNone(entry(hook))
+                self.assertRegex(err.getvalue(), r"\Amodel-router: ValueError at gates\.py:\d+; [^\n]*\n\Z")
+                self.assertNotIn("s3cret", err.getvalue())
+                self.assertIsNotNone(hooks.stop({"session_id": "s1", "cwd": str(self.project), "transcript_path": main}))
 
 
 class LinkResolving(Sandbox):

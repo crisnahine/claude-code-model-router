@@ -144,8 +144,9 @@ def _one_run(hook):
     return run
 
 
-def _or_else(answer: bool):
-    """The reader, answering the safe `answer` for a command it fails to read, so the gate asks rather than says nothing."""
+def _or_else(answer):
+    """The reader, answering the safe `answer` for a command it fails to read, so the gate asks rather than says nothing;
+    an `answer` that is a function is called with the reader's arguments."""
     def wrap(read):
         @functools.wraps(read)
         def safe(*args, **kwargs):
@@ -153,7 +154,7 @@ def _or_else(answer: bool):
                 return read(*args, **kwargs)
             except Exception as exc:
                 _report(exc)
-                return answer
+                return answer(*args, **kwargs) if callable(answer) else answer
         return safe
     return wrap
 
@@ -209,7 +210,13 @@ def _in_project(hook_input: dict, path: str) -> bool:
         return True
 
 
+def _unscanned(hook_input: dict, *_) -> None:
+    """What a failed look at an agent's shell work answers: it wrote a project file just now, so the Stop check asks."""
+    edit_record.note_shell_edit(hook_input.get("session_id"), store.now())
+
+
 @_one_run
+@_or_else(_unscanned)
 def agent_finished(hook_input: dict, tail: str | None = None) -> str | None:
     """The note kept for the main conversation about what a subagent's shell changed, if this stop made one; its commands
     are in its own transcript, whose end is `tail` when the caller has read it."""
@@ -442,6 +449,7 @@ def _wrote_unchecked(hook_input: dict, shell: _Shell) -> float:
 
 
 @_one_run
+@_or_else(_unscanned)
 def handing_back(hook_input: dict) -> str | None:
     """The note kept for the main conversation about an agent handing its report back, if this made one; its shell's work
     is counted here too, so the stop that follows scans nothing."""
