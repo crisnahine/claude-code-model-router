@@ -171,8 +171,11 @@ def _report(exc: Exception) -> None:
     here = os.path.dirname(os.path.abspath(__file__))
     frame, line = [(frame, line) for frame, line in traceback.walk_tb(exc.__traceback__)
                    if os.path.dirname(os.path.abspath(frame.f_code.co_filename)) == here][-1]
-    print(f"model-router: {type(exc).__name__} at {os.path.basename(frame.f_code.co_filename)}:{line}; "
-          "the safe answer stands", file=sys.stderr)
+    try:
+        print(f"model-router: {type(exc).__name__} at {os.path.basename(frame.f_code.co_filename)}:{line}; "
+              "the safe answer stands", file=sys.stderr)
+    except (OSError, ValueError):  # stderr closed or broken: the safe answer still goes back
+        pass
 
 
 def note_edit(hook_input: dict) -> None:

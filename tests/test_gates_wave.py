@@ -198,6 +198,17 @@ class CheckReading(Sandbox):
                     self.assertEqual(run(), [False] * 50)
                 self.assertEqual(len(err.getvalue().splitlines()), 1, err.getvalue())
 
+    def test_a_reader_error_keeps_the_safe_answer_when_stderr_is_broken(self):
+        class Broken:
+            def write(self, text):
+                raise OSError(errno.EPIPE, "broken pipe")
+        closed = io.StringIO()
+        closed.close()
+        for stderr in (Broken(), closed):
+            with self.subTest(stderr=type(stderr).__name__), mock.patch.object(gates, "_parts", side_effect=RecursionError), \
+                    contextlib.redirect_stderr(stderr):
+                self.assertFalse(gates._one_run(lambda: gates.is_check("pytest"))())
+
 
 class HookRunBudget(Sandbox):
     def setUp(self):
