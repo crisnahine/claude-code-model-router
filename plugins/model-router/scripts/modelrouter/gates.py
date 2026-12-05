@@ -808,11 +808,11 @@ def _ignore_rules(folder: Path, depth: int, folds: bool) -> list[_Rule]:
     # shortcut: no backslash escapes. Read them once a project's ignored output still shows up.
     path = folder / ".gitignore"
     try:
-        if not stat.S_ISREG(os.lstat(path).st_mode):  # git doesn't follow a .gitignore that is a symlink
+        if not stat.S_ISREG(os.lstat(path).st_mode):  # git doesn't follow a .gitignore that is a symlink; on Windows this check is all there is
             return []
     except (OSError, ValueError):
         return []
-    head = store.read_head(path, _IGNORE_READ) or b""
+    head = store.read_head(path, _IGNORE_READ, follow=False) or b""
     rules = []
     for line in (line.strip() for line in head.decode("utf-8-sig", "replace").splitlines()[:_IGNORE_RULES]):
         pattern = line.lstrip("!").rstrip("/")

@@ -91,11 +91,12 @@ def loads(raw: str | bytes, **options: Any) -> Any:
         raise ValueError("nested too deeply") from exc
 
 
-def read_head(path: Path, size: int) -> bytes | None:
+def read_head(path: Path, size: int, follow: bool = True) -> bytes | None:
     """At most `size` bytes from the start of a regular file, else None; the open doesn't block, so a FIFO a repository's
-    symlink points at can't hang a hook."""
+    symlink points at can't hang a hook. With `follow` off a file that is a symlink is None where the system can tell."""
+    nofollow = 0 if follow else getattr(os, "O_NOFOLLOW", 0)
     try:
-        fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+        fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0) | nofollow)
     except (OSError, ValueError):
         return None
     try:

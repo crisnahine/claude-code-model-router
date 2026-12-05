@@ -543,6 +543,18 @@ class ScanRules(Sandbox):
         if shutil.which("git"):
             self.assertEqual(self.scanned(), self.git_untracked())
 
+    @unittest.skipUnless(hasattr(os, "O_NOFOLLOW"), "Windows has no O_NOFOLLOW; the lstat check is all it has")
+    def test_a_gitignore_made_a_symlink_after_its_check_is_still_not_read(self):
+        (rules := Path(self.tmp.name) / "rules").write_text("*.js\n", encoding="utf-8")
+        self.write({"a.js": "x"})
+        try:
+            os.symlink(rules, self.project / ".gitignore")
+        except (OSError, NotImplementedError):
+            self.skipTest("this system can't make symlinks")
+        lstat, plain = os.lstat, os.lstat(rules)
+        with mock.patch.object(os, "lstat", lambda path, **kw: plain if Path(path).name == ".gitignore" else lstat(path, **kw)):
+            self.assertEqual(self.scanned(), ["a.js"])
+
     @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_the_scan_leaves_out_what_git_leaves_out_with_nested_files(self):
         self.write({**self.NESTED, "Out/page.js": "x", "src/Gen/b.js": "x", "lib/.gitignore": "*\n!.gitignore\n", "lib/x.py": "x"})
