@@ -651,12 +651,13 @@ def _started(transcript_path: object) -> float:
 
 # Folders that hold dependencies, caches and build output, not an agent's work.
 _NOT_WORK = frozenset({"node_modules", "__pycache__", "venv", "target", "dist", "build", "vendor"})
-# Git matches ignore rules without case where the file system folds it, as on Windows and macOS. This is the guess
-# for a folder with no repository git config to read.
-_FOLDS = os.name == "nt" or sys.platform == "darwin"
+_FOLDS = os.name == "nt" or sys.platform == "darwin"  # git's guess on a volume with no repository config to read
 _SECTION = re.compile(r"\s*\[([^\]]*)\](.*)")
 _IGNORECASE = re.compile(r"\s*ignorecase\s*(?:=\s*(.*?))?\s*(?:[#;].*)?$", re.IGNORECASE)
-_BOOLEANS = {**dict.fromkeys(("true", "yes", "on", "1"), True), **dict.fromkeys(("false", "no", "off", "0", ""), False)}
+_CONTINUED = re.compile(r'(?:[^#;"\\]|\\.|"(?:[^"\\]|\\.)*")*\\')  # a value that goes on past its trailing backslash
+_BOOLEANS = {**dict.fromkeys(("true", "yes", "on"), True), **dict.fromkeys(("false", "no", "off", ""), False)}
+# Any other value git reads as C's strtoimax does in base 0, with a k, m or g unit, and refuses past 32 bits.
+_INTEGER = re.compile(r"[+-]?(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)([kKmMgG]?)")
 # The scan stops at whichever comes first, so a slow disk or a long .gitignore can't run the hook into its timeout.
 _SCAN_LIMIT, _SCAN_SECONDS = 20000, 3.0
 
@@ -694,15 +695,32 @@ def _folds(root: Path) -> bool:
     config = store.read_head(git / "config", _IGNORE_READ)
     if config is None:
         return _FOLDS
-    folds, core = False, False  # git's default when the key is absent
+    lines = []
     for line in config.decode("utf-8", "replace").splitlines():
+        if lines and _CONTINUED.fullmatch(lines[-1]):
+            lines[-1] = lines[-1][:-1] + line
+        else:
+            lines.append(line)
+    folds, core = False, False  # git's default when the key is absent
+    for line in lines:
         if section := _SECTION.match(line):
             core, line = section.group(1).strip().lower() == "core", section.group(2)
         if core and (key := _IGNORECASE.match(line)):
-            folds = _BOOLEANS.get("true" if key.group(1) is None else key.group(1).strip('"').lower())
+            folds = True if key.group(1) is None else _git_bool(key.group(1).replace('"', ""))
             if folds is None:  # a value git refuses to read
                 return _FOLDS
     return folds
+
+
+def _git_bool(value: str) -> bool | None:
+    if value.lower() in _BOOLEANS:
+        return _BOOLEANS[value.lower()]
+    if not (number := _INTEGER.fullmatch(value)):
+        return None
+    digits = number.group(1)
+    amount = int(digits, 16 if digits[1:2] in ("x", "X") else 8 if digits[0] == "0" else 10)
+    amount *= 1024 ** " kmg".index(number.group(2).lower() or " ")
+    return amount != 0 if abs(amount) < 2 ** 31 else None
 
 
 def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:

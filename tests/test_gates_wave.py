@@ -376,6 +376,29 @@ class ScanRules(Sandbox):
                     # A value git can't read, or no repository, leaves it to the system.
                     self.assertEqual("Out/page.js" not in self.scanned(), system if folds is None else folds)
 
+    # Each `ignorecase` value and how git reads it as a boolean: None where git refuses it.
+    BOOLEANS = [("true", True), ("Yes", True), ("on", True), ("1", True), ("false", False), ("no", False), ("OFF", False),
+                ("0", False), ("", False), ("2", True), ("-1", True), ("+1", True), ("00", False), ("0x0", False),
+                ("0x1A", True), ("1k", True), ("0M", False), ("07", True), ("1g", True), ("08", None), ("1.5", None),
+                ("maybe", None), ("3000000000", None), ("-3000000000", None), ("2g", None), ('"on"', True), ('"tr"ue', True), ("tr\\\nue", True),
+                ("\\\n  true", True), ("fal\\\n  se", None), ("1 ; set by hand", True)]
+
+    def test_core_ignorecase_is_read_as_git_reads_a_boolean(self):
+        for value, folds in self.BOOLEANS:
+            self.write({".git/config": f"[core]\n\tignorecase = {value}\n"})
+            with self.subTest(value=value), mock.patch.object(gates, "_FOLDS", "system"):
+                self.assertEqual(gates._folds(self.project), "system" if folds is None else folds)
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_the_booleans_are_the_ones_git_reads(self):
+        config = Path(self.tmp.name) / "config"
+        for value, folds in self.BOOLEANS:
+            config.write_text(f"[core]\n\tignorecase = {value}\n", encoding="utf-8")
+            read = subprocess.run(["git", "config", "--file", str(config), "--type=bool", "core.ignorecase"],
+                                  capture_output=True, encoding="utf-8")
+            with self.subTest(value=value):
+                self.assertEqual(read.stdout.strip() == "true" if read.returncode == 0 else None, folds)
+
     def test_a_worktree_reads_core_ignorecase_from_the_repository_it_belongs_to(self):
         main = Path(self.tmp.name) / "main" / ".git"
         (main / "worktrees" / "w").mkdir(parents=True)
