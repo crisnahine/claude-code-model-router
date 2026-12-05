@@ -770,26 +770,45 @@ def runs_folder() -> Path:
     return RUNS
 
 
+GRACE = 5  # seconds the session's processes get to exit on SIGTERM before SIGKILL
+
+
+def end_session(proc: subprocess.Popen) -> None:
+    """Ends every process the session started, which outlive claude when it is killed and can outlive it when it exits:
+        on POSIX its process group gets SIGTERM, then SIGKILL after GRACE seconds. On Windows `taskkill` ends claude's
+        tree at once, and finds nothing once claude has exited."""
+    if os.name == "nt":
+        if proc.poll() is None:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+            proc.kill()
+        return
+    deadline = time.monotonic() + GRACE
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+        while time.monotonic() < deadline:
+            proc.poll()  # claude unwaited for stays in the group as a zombie
+            os.killpg(proc.pid, 0)
+            time.sleep(0.05)
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:  # the group is empty
+        pass
+
+
 def run_claude(cmd: list[str], work: Path, env: dict, timeout: float) -> tuple[str, str, int]:
-    """claude's output and exit code, run in a session of its own so a timeout or an interrupt also stops what it
-        started, which killing claude alone leaves running; a timeout raises with the output read by then."""
+    """claude's output and exit code, run in a process group of its own that is ended however the run ends; a timeout
+        raises with the output read by then."""
     proc = subprocess.Popen(cmd, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                            start_new_session=True)
+                            start_new_session=True, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     try:
         out, err = proc.communicate(timeout=timeout)
     except BaseException as exc:
-        if hasattr(os, "killpg"):
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:  # the group has already gone
-                pass
+        end_session(proc)
+        if os.name == "nt" and isinstance(exc, subprocess.TimeoutExpired):  # Windows keeps what it read from the timeout
+            exc.stdout, exc.stderr = proc.communicate()
+        else:
             proc.wait()  # the timeout already holds the output read so far
-        else:  # Windows has no process group to kill, so this stops claude alone
-            proc.kill()
-            output = proc.communicate()
-            if isinstance(exc, subprocess.TimeoutExpired):
-                exc.stdout, exc.stderr = output
         raise
+    end_session(proc)  # a background job the session started can outlive it
     return out, err, proc.returncode
 
 

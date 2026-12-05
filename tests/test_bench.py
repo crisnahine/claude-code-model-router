@@ -1166,43 +1166,54 @@ class Runner(unittest.TestCase):
                     self.assertIn(f"the harness stopped the run ({stopped})", row["grade"]["reason"])
 
 
-    @unittest.skipIf(sys.platform == "win32", "Windows has no process group for the harness to kill")
-    def test_a_run_stopped_by_a_timeout_or_an_interrupt_leaves_no_process_behind(self):
+    def test_a_run_leaves_no_process_behind_however_it_ends(self):
         task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
         defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
         real = subprocess.Popen.communicate
+
+        def written(path: Path, seconds: float = 30) -> bool:
+            deadline = time.monotonic() + seconds
+            while not (path.is_file() and path.read_text()) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            return path.is_file() and bool(path.read_text())
 
         def interrupted(proc, *args, **kwargs):
             """Ctrl-C once the stub has started its child."""
             if "--output-format" not in proc.args:
                 return real(proc, *args, **kwargs)
-            for _ in range(200):
-                if child.is_file() and child.read_text():
-                    break
-                time.sleep(0.05)
+            written(child)
             raise KeyboardInterrupt
 
-        for how in ("timeout", "interrupt"):
+        for how, stub_how in (("timeout", "hang"), ("interrupt", "hang"), ("budget", "cap"), ("exit", "done")):
             with self.subTest(how=how), tempfile.TemporaryDirectory() as tmp:
+                if os.name == "nt" and how in ("budget", "exit"):
+                    self.skipTest("taskkill finds a process by its parent, which is gone once claude has exited")
                 child = Path(tmp) / "child.pid"
                 options = {"claude": stub(tmp, ORPHAN_STUB), "model": "sonnet", "budget": 0.5,
                            "timeout": 3 if how == "timeout" else 60, "plugin_dir": str(run.PLUGIN),
                            "claude_version": "9.9.9 (stub)", "commit": None}
-                with unittest.mock.patch.dict("os.environ", {"STUB_CHILD": str(child)}), \
+                with unittest.mock.patch.dict("os.environ", {"STUB_CHILD": str(child), "STUB_HOW": stub_how}), \
                         (unittest.mock.patch.object(subprocess.Popen, "communicate", interrupted) if how == "interrupt"
                          else contextlib.nullcontext()), \
                         (self.assertRaises(KeyboardInterrupt) if how == "interrupt" else contextlib.nullcontext()):
-                    run.run_one(task, defaults, options)
+                    row = run.run_one(task, defaults, options)
+                self.assertTrue(written(child))
+                if how != "interrupt":
+                    self.assertEqual(row["stopped_by"], {"exit": None}.get(how, how))
                 pid = int(child.read_text())
-                for _ in range(100):
-                    try:
-                        os.kill(pid, 0)
-                    except ProcessLookupError:
-                        break
-                    time.sleep(0.05)
-                else:
-                    os.kill(pid, 9)
-                    self.fail(f"the run's child {pid} outlived the run")
+                self.assertTrue(ended(pid, 10), f"the run's child {pid} outlived the run")
+
+    @unittest.skipIf(os.name == "nt", "taskkill ends the tree at once, with no grace")
+    def test_a_process_that_ignores_sigterm_is_killed_after_the_grace(self):
+        code = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('ready', flush=True); time.sleep(60)"
+        proc = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, start_new_session=True)
+        self.addCleanup(proc.stdout.close)
+        proc.stdout.readline()
+        start = time.monotonic()
+        with unittest.mock.patch.object(run, "GRACE", 0.5):
+            run.end_session(proc)
+        self.assertEqual(proc.wait(timeout=10), -signal.SIGKILL)
+        self.assertGreaterEqual(time.monotonic() - start, 0.5)
 
 
     @unittest.skipIf(sys.platform == "win32", "needs a symlink and a shebang")
@@ -1242,15 +1253,7 @@ class Runner(unittest.TestCase):
             runner.send_signal(signal.SIGTERM)
             runner.wait(timeout=60)
             pid = int(child.read_text())
-            for _ in range(100):
-                try:
-                    os.kill(pid, 0)
-                except ProcessLookupError:
-                    break
-                time.sleep(0.05)
-            else:
-                os.kill(pid, 9)
-                self.fail(f"the run's child {pid} outlived the runner")
+            self.assertTrue(ended(pid, 10), f"the run's child {pid} outlived the runner")
             self.assertFalse(Path(cwd.read_text()).parent.exists())  # the run's scratch folder
             self.assertEqual(list(temp.iterdir()), [])  # the frozen plugin copy
             [row] = [json.loads(line) for line in out.read_text().splitlines()]
@@ -1783,18 +1786,51 @@ print(json.dumps({"type": "result", "result": "read_retry_limit in app/settings.
 '''
 
 
+# Starts a background job that holds none of its pipes, as a session's shell can, then hangs, stops at the budget cap
+# or finishes.
 ORPHAN_STUB = '''#!/usr/bin/env python3
-import os, subprocess, sys, time
+import json, os, subprocess, sys, time
 if "--version" in sys.argv:
     print("9.9.9 (stub)"); sys.exit(0)
 if os.environ.get("STUB_CWD"):
     with open(os.environ["STUB_CWD"], "w") as fh:
         fh.write(os.getcwd())
-child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 with open(os.environ["STUB_CHILD"], "w") as fh:
     fh.write(str(child.pid))
-time.sleep(60)
+how = os.environ.get("STUB_HOW", "hang")
+if how == "hang":
+    time.sleep(60)
+capped = how == "cap"
+print(json.dumps({"type": "result", "subtype": "error_max_budget_usd" if capped else "success", "is_error": capped,
+                  "result": "", "total_cost_usd": 0.5 if capped else 0.01, "modelUsage": {}}))
+sys.exit(1 if capped else 0)
 '''
+
+
+def ended(pid: int, seconds: float) -> bool:
+    """Whether process `pid` ends within `seconds`, else it is killed; on Windows os.kill would end it, so tasklist looks."""
+    deadline = time.monotonic() + seconds
+    while True:
+        if os.name == "nt":
+            alive = f" {pid} " in subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True,
+                                                 text=True).stdout
+        else:
+            try:
+                os.kill(pid, 0)
+                alive = True
+            except ProcessLookupError:
+                alive = False
+        if not alive:
+            return True
+        if time.monotonic() > deadline:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+            else:
+                os.kill(pid, signal.SIGKILL)
+            return False
+        time.sleep(0.05)
 
 
 HANGING_STUB = '''#!/usr/bin/env python3
