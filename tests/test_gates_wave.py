@@ -5,6 +5,7 @@ import json
 import os
 import shlex
 import shutil
+import stat
 import subprocess
 import time
 import unittest
@@ -238,6 +239,99 @@ class HookRunBudget(Sandbox):
             gates.before_stop({}, mock.Mock(mode="auto", verify_gate=True))
         self.assertEqual(seen, [gates._RUN_BUDGET] * 3)
         self.assertIsNone(gates._run_left)
+
+
+class LinkResolving(Sandbox):
+    def link(self, link: Path, target: Path) -> None:
+        try:
+            os.symlink(target, link)
+        except (OSError, NotImplementedError):
+            self.skipTest("this system can't make symlinks")
+
+    def chain(self, name: str, hops: int, target: Path) -> Path:
+        """project/name, the first of `hops` links in a row that ends at `target`; none of them passes through
+        another link, such as macOS's /var."""
+        (links := Path(self.tmp.name).resolve() / "links").mkdir(exist_ok=True)
+        previous = target.resolve()
+        for n in range(hops - 1, 0, -1):
+            self.link(links / f"{name}{n}", previous)
+            previous = links / f"{name}{n}"
+        self.link(self.project / name, previous)
+        return self.project / name
+
+    def virtual(self, hops: int):
+        """`os.lstat` and `os.readlink` for a made-up disk where /v/l0 leads to /v/l1 and so on to /v/end."""
+        links = {f"/v/l{n}": f"/v/l{n + 1}" if n + 1 < hops else "/v/end" for n in range(hops)}
+        read = []
+
+        def lstat(path):
+            return os.stat_result((stat.S_IFLNK if os.fspath(path) in links else stat.S_IFDIR,) + (0,) * 9)
+
+        def readlink(path):
+            read.append(path)
+            return links[os.fspath(path)]
+        return mock.patch.multiple(os, lstat=lstat, readlink=readlink), read
+
+    def test_a_check_script_through_more_links_than_the_system_follows_is_no_check(self):
+        (self.project / "run_checks.sh").write_text("", encoding="utf-8")
+        self.chain("far", 60, self.project)
+        self.assertIsNone(gates._real(str(self.project / "far" / "run_checks.sh")))
+        self.assertFalse(gates._project_check({"cwd": str(self.project)}, "sh far/run_checks.sh"))
+        self.assertTrue(gates._project_check({"cwd": str(self.project)}, "sh run_checks.sh"))
+
+    def test_a_write_through_more_links_than_the_system_follows_counts_as_a_project_write(self):
+        (outside := Path(self.tmp.name) / "outside").mkdir()
+        self.chain("far", 60, outside)
+        self.chain("near", 1, outside)
+        hook = {"cwd": str(self.project)}
+        self.assertTrue(gates._heredoc_writes(hook, "cat > far/a.md <<EOF\nhi\nEOF"))
+        self.assertFalse(gates._heredoc_writes(hook, "cat > near/a.md <<EOF\nhi\nEOF"))
+
+    def test_a_link_loop_is_no_check_and_a_write_through_it_counts(self):
+        (self.project / "run_checks.sh").write_text("", encoding="utf-8")
+        loop = Path(self.tmp.name) / "loop"
+        self.link(loop, loop.with_name("loop2"))
+        self.link(loop.with_name("loop2"), loop)
+        self.link(self.project / "in", loop)
+        hook = {"cwd": str(self.project)}
+        self.assertIsNone(gates._real(str(self.project / "in" / "run_checks.sh")))
+        self.assertFalse(gates._project_check(hook, "sh in/run_checks.sh"))
+        self.assertTrue(gates._heredoc_writes(hook, "cat > in/a.md <<EOF\nhi\nEOF"))
+
+    @unittest.skipIf(os.name == "nt", "Windows resolves links with the system's own call")
+    def test_a_path_resolves_to_what_realpath_gives(self):
+        base = Path(self.tmp.name).resolve()
+        (base / "a" / "b").mkdir(parents=True)
+        self.link(base / "rel", Path("a") / "b")
+        self.link(base / "a" / "up", Path(".."))
+        self.link(base / "abs", base / "a")
+        self.chain("thirty", 30, self.project)
+        (self.project / "run_checks.sh").write_text("", encoding="utf-8")
+        for path in ("rel", "rel/..", "rel/../b/x", "abs/up/rel/c", "a/up/abs/b", "abs/missing", "abs/missing/../b",
+                     "rel/./x/", "/rel", "a/b/../../abs", "project/thirty/run_checks.sh", "project/thirty/../x"):
+            with self.subTest(path=path):
+                self.assertEqual(gates._real(f"{base}/{path}"), os.path.realpath(f"{base}/{path}"))
+        self.assertTrue(gates._project_check({"cwd": str(self.project)}, "sh thirty/run_checks.sh"))
+
+    def test_more_links_than_the_system_follows_stop_the_resolve_on_any_system(self):
+        patched, read = self.virtual(60)
+        with patched:
+            self.assertEqual(gates._follow("/v/l20/x"), "/v/end/x")
+            with self.assertRaises(OSError):
+                gates._follow("/v/l0/x")
+        self.assertEqual(len(read), 40 + 40)
+
+    def test_each_link_followed_is_charged_to_the_hook_runs_deadline(self):
+        patched, read = self.virtual(30)
+        charged = []
+
+        def charge(names):
+            charged.append(names)
+            return len(charged) < 5
+        with patched, mock.patch.object(gates, "_charge", charge):
+            with self.assertRaises(OSError):
+                gates._follow("/v/l0/x")
+        self.assertEqual((charged, len(read)), ([1] * 5, 4))
 
 
 class ScanRules(Sandbox):

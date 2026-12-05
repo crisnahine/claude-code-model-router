@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import bisect
+import errno
 import fnmatch
 import functools
 import os
+import posixpath
 import re
 import shlex
+import stat
 import sys
 import time
 from pathlib import Path
@@ -175,8 +178,8 @@ def _in_project(hook_input: dict, path: str) -> bool:
     cwd = cfg.project_dir(hook_input)
     roots = [cwd, *([Path(os.environ["CLAUDE_PROJECT_DIR"])] if os.environ.get("CLAUDE_PROJECT_DIR") else [])]
     try:
-        target = (cwd / _own_home(path)).resolve()
-        return any(target.is_relative_to(root.resolve()) for root in roots)
+        target = _real(str(cwd / _own_home(path)))
+        return target is None or any(Path(target).is_relative_to(root.resolve()) for root in roots)
     except (OSError, RuntimeError, ValueError):
         return True
 
@@ -1175,12 +1178,49 @@ _LOOKUP_COST = 100  # names one lookup of another user's home counts for: it ask
 _ELSEWHERE = frozenset({"docker", "docker-compose", "podman", "kubectl"})  # a path in a container is not one here
 
 
-@functools.lru_cache(maxsize=1024)  # the same commands are read more than once in one hook run
+_LINK_HOPS = 40  # links one resolve follows, as Linux does
+
+
 def _real(path: str) -> str | None:
+    """`os.path.realpath(path)`, or None past `_LINK_HOPS` links, in a loop or once the hook run's time is up."""
     try:
-        return os.path.realpath(path)
-    except (OSError, ValueError):
+        return _resolved(path)
+    except (OSError, ValueError, RecursionError):
         return None
+
+
+@functools.lru_cache(maxsize=1024)  # the same commands are read more than once in one hook run; a raise isn't kept
+def _resolved(path: str) -> str:
+    if os.name == "nt":  # the system stops after its own limit, then ntpath follows on with no count
+        return os.path.realpath(path)
+    return _follow(path)
+
+
+def _follow(path: str) -> str:
+    """posixpath.realpath one link at a time, each charged to the hook run."""
+    at, todo, hops = "/" if path.startswith("/") else os.getcwd(), path.split("/")[::-1], 0
+    while todo:
+        name = todo.pop()
+        if not name or name == ".":
+            continue
+        if name == "..":
+            at = posixpath.dirname(at)
+            continue
+        step = posixpath.join(at, name)
+        try:
+            link = stat.S_ISLNK(os.lstat(step).st_mode)
+        except (OSError, ValueError):
+            link = False
+        if not link:
+            at = step
+            continue
+        hops += 1
+        if hops > _LINK_HOPS or not _charge(1):
+            raise OSError(errno.ELOOP, "too many links to follow in time", step)
+        target = os.readlink(step)
+        at = "/" if target.startswith("/") else at
+        todo += target.split("/")[::-1]
+    return at
 
 
 def _names(path: str) -> int:
@@ -1240,7 +1280,8 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
         joined = os.path.join(base or "", path)
         cost = _names(joined)
         spent += cost
-        return "" if spent > _RESOLVE_BUDGET or not _charge(cost) else _real(joined)  # "": past a budget the folder is unknown
+        # "": past a budget, or a resolve that stopped, the folder is unknown
+        return "" if spent > _RESOLVE_BUDGET or not _charge(cost) else _real(joined) or ""
 
     def without_own(parts: list[list[str]]) -> list[list[str]]:
         base, kept = cwd, []
