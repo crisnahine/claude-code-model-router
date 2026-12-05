@@ -1,5 +1,8 @@
 {
   "class": "bugfix",
-  "revision": 1,
+  "revision": 2,
+  "revisions": {
+    "2": "the check runs the work's code in a child process, so code that exits 0 at import fails"
+  },
   "brief": "allocate in money.py doesn't always add up to the total. The cause: it rounds each share on its own. Fix it so it does what its docstring says."
 }

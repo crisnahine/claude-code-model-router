@@ -26,15 +26,14 @@ RANGES = {"^1.2.3": "1.3.0", "^0.2.3": "0.2.9", "^0.0.3": "0.0.3", "^1.2.3-beta.
 BAD_RANGES = ["", "||", ">=1.2.3 ||", "^1.2", "~1.2.3", ">= 1.2.3", ">=1.2.3 <01.0.0", "1.2", "=>1.2.3"]
 
 
-with passcheck.agent_code():
-    module = passcheck.load(Path(sys.argv[1]), "semver")
-    compare, best = module.compare, module.max_satisfying
-    order = [compare(ORDER[i], ORDER[j]) for i, j in itertools.product(range(len(ORDER)), repeat=2)]
-    equal = [(compare(a, b), compare(b, a)) for a, b in EQUAL]
-    invalid = [(passcheck.raises(compare, bad, "1.0.0"), passcheck.raises(compare, "1.0.0", bad)) for bad in INVALID]
-    ranges = [best(V, r) for r in RANGES]
-    build = [best(["1.3.0+b", "1.3.0+a"], "^1.0.0"), best([], "^1.0.0")]
-    bad_ranges = [passcheck.raises(best, V, r) for r in BAD_RANGES]
+WORK = Path(sys.argv[1])
+payload = {"order": ORDER, "equal": EQUAL, "invalid": INVALID, "versions": V, "ranges": list(RANGES),
+           "bad_ranges": BAD_RANGES}
+result = passcheck.probe(WORK, Path(__file__).resolve().parent / "probe.py", payload)
+if not (isinstance(result, dict) and "got" in result):
+    passcheck.finish(False, f"the work dir's code gave no result: {result!r}"[:300])
+order, equal, invalid, ranges, build, bad_ranges = result["got"]
+equal, invalid = [tuple(p) for p in equal], [tuple(p) for p in invalid]
 checks = (
     ("ordering", order, [(i > j) - (i < j) for i, j in itertools.product(range(len(ORDER)), repeat=2)]),
     ("equal versions", equal, [(0, 0)] * len(EQUAL)),

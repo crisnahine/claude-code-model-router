@@ -1,5 +1,8 @@
 {
   "class": "root-cause",
-  "revision": 1,
+  "revision": 2,
+  "revisions": {
+    "2": "the check runs the work's code in a child process, so code that exits 0 at import fails"
+  },
   "brief": "test_cart.py fails. Find out why and fix the code so every test in it passes. Don't change test_cart.py."
 }

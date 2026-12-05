@@ -1,5 +1,8 @@
 {
   "class": "bugfix",
-  "revision": 1,
+  "revision": 2,
+  "revisions": {
+    "2": "the check runs the work's code in a child process, so code that exits 0 at import fails"
+  },
   "brief": "page_slice in pages.py returns the wrong page. The cause: pages are numbered from 1, but the code computes the start as if they were numbered from 0. Fix it, and keep the ValueError for a page or size below 1. test_pages.py shows the expected behaviour."
 }

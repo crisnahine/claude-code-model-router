@@ -19,7 +19,9 @@ CASES = {
     "Already-a-slug": "already-a-slug",
     "MiXeD 42 Case": "mixed-42-case",
 }
-with passcheck.agent_code():
-    slugify = passcheck.load(Path(sys.argv[1]), "text_utils").slugify
-    got = [slugify(text) for text in CASES]
+WORK = Path(sys.argv[1])
+result = passcheck.probe(WORK, Path(__file__).resolve().parent / "probe.py", list(CASES))
+if not (isinstance(result, dict) and "got" in result):
+    passcheck.finish(False, f"the work dir's code gave no result: {result!r}"[:300])
+got = result["got"]
 passcheck.finish(got == list(CASES.values()), passcheck.differs(got, list(CASES.values())))

@@ -43,10 +43,13 @@ GRADE_GUARD = run.GRADE_TIMEOUT  # only stops a check that hangs, so a slow mach
 
 def full_row(**changes):
     """A row as run.record writes it, from a real result line, with `changes` applied; a row of a task in bench/tasks
-        carries today's check hash, as a run of it would."""
+        carries today's revision and check hash, as a run of it would."""
     result = json.loads(FIXTURE.read_text(encoding="utf-8"))
     row = dict(run.record(Recorder.task, Recorder.config, Recorder.options, result,
                           Recorder.facts), **changes)
+    task = next((t for t in run.load_tasks() if t["id"] == row["task"]), None)
+    if task and "task_revision" not in changes:
+        row["task_revision"] = task.get("revision", 1)
     return graded_today(row) if "grade" not in changes else row
 
 

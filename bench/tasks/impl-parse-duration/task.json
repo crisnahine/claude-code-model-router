@@ -1,5 +1,8 @@
 {
   "class": "implementation",
-  "revision": 1,
+  "revision": 2,
+  "revisions": {
+    "2": "the check runs the work's code in a child process, so code that exits 0 at import fails"
+  },
   "brief": "Implement parse_duration in durations.py exactly as its docstring specifies, using the standard library only."
 }

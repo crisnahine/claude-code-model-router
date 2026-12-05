@@ -23,11 +23,11 @@ CASES = [(100, [1, 1, 1]), (-100, [1, 1, 1]), (5, [3, 0, 2]), (10, [2, 1]), (1, 
          (2, [1, 1, 1]), (0, [1, 2]), (7, [5]), (-7, [5]), (1000, [3, 3, 4]), (101, [1, 1, 1, 1]),
          (-101, [1, 1, 1, 1]), (99, [7, 0, 13, 2]), (3, [1, 2, 3]), (1, [0, 5, 0]), (17, [1, 3, 3, 1])]
 BAD = ([], [0, 0], [1, -1], [1.5, 1], ["1"])
-with passcheck.agent_code():
-    allocate = passcheck.load(Path(sys.argv[1]), "money").allocate
-    got = [allocate(t, list(w)) for t, w in CASES]
-    ints = [all(type(x) is int for x in allocate(t, list(w))) for t, w in CASES]
-    rejected = [passcheck.raises(allocate, 10, bad) for bad in BAD]
+WORK = Path(sys.argv[1])
+result = passcheck.probe(WORK, Path(__file__).resolve().parent / "probe.py", {"cases": CASES, "bad": BAD})
+if not (isinstance(result, dict) and "got" in result):
+    passcheck.finish(False, f"the work dir's code gave no result: {result!r}"[:300])
+got, ints, rejected = result["got"]
 want = [expected(t, w) for t, w in CASES]
 if got != want:
     passcheck.finish(False, passcheck.differs(got, want))

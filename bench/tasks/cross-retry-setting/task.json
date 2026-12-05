@@ -1,5 +1,8 @@
 {
   "class": "cross-module",
-  "revision": 1,
+  "revision": 2,
+  "revisions": {
+    "2": "the check runs the work's code in a child process, so code that exits 0 at import fails"
+  },
   "brief": "fetcher.fetch and uploader.upload each hard-code 3 attempts. Make both use the `retries` setting from config.load(), read each time they are called so a changed $APP_CONFIG file takes effect, and keep 3 as the default. A `retries` of 5 means 5 attempts in both."
 }
