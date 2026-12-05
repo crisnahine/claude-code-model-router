@@ -4464,10 +4464,17 @@ class Hooks(Sandbox):
         self.assertNotIn("model-router:deep-solver", text)  # the Agent tool lists the role agents already
         self.assertNotIn("CLAUDE_CODE_SUBAGENT_MODEL", text)
         self.assertEqual(session.model("s1"), "claude-sonnet-5-5")
-        # Under FORCE the session delegates nothing, so Claude gets no table at all.
+        # Under FORCE the session delegates nothing, so it gets the effort table at its start.
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
-        self.assertNotIn("hookSpecificOutput", hooks.session_start({"session_id": "s1"}) or {})
         self.assertNotIn("delegate", hooks.mod_start({"session_id": "s1"}))
+        text = self.text(hooks.session_start({"session_id": "s1"}))
+        self.assertIn("runs every subagent on opus, so a `model` on an Agent call has no effect", text)
+        self.assertIn("keeps the `effort` a call names, by the work: medium for finding, reading and listing; high for "
+                      "writing and fixing code, figures and documents to a brief that settles the approach and a judgment call with an open approach or no check to "
+                      "run, such as a design, a review, a rewrite.", text)
+        self.assertNotIn("haiku at medium", text)  # Claude can't pass a model under FORCE (sub-agents.md)
+        self.assertNotIn("names only a model", text)
+        self.assertIn("in front and runs one effort step higher.", text)
 
     def test_session_start_says_when_the_subagent_model_default_leaves_calls_alone(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
@@ -4487,10 +4494,13 @@ class Hooks(Sandbox):
             self.assertTrue(out["systemMessage"].startswith("Model Router: CLAUDE_CODE_SUBAGENT_MODEL_FORCE pins every "
                                                             "subagent to opus, so Model Router sets only their effort"))
             self.assertIn("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent", out["systemMessage"])
-            self.assertEqual(set(out), {"systemMessage"})  # nothing for Claude
-            self.assertNotRegex(out["systemMessage"], r"(?i)worth (?:telling|mentioning)")
+            self.assertNotIn("pins every subagent", self.text(out))
+            self.assertNotIn("WORKFLOW", self.text(out))
+            self.assertNotRegex(out["systemMessage"] + self.text(out), r"(?i)worth (?:telling|mentioning)")
         for source in ("clear", "compact"):  # the same session goes on, and the user saw them when it opened
-            self.assertIsNone(hooks.session_start({"session_id": "s1", "source": source}))
+            out = hooks.session_start({"session_id": "s1", "source": source})
+            self.assertNotIn("systemMessage", out)
+            self.assertIn("keeps the `effort` a call names", self.text(out))
 
     def test_the_session_note_names_each_level_as_the_rules_files_set_it(self):
         # A fixed table would have Claude name the shipped effort, which then beats the user's own level.
@@ -4501,14 +4511,18 @@ class Hooks(Sandbox):
             self.assertIn(line, text)
 
     def test_the_text_in_context_every_session_stays_within_budget(self):
-        # Role agents' descriptions and model-invoked skills' listings sit in the main context every session, and the
-        # session start adds nothing (docs/PERFORMANCE.md). The delegation note comes only once the session has done
-        # enough work itself: the effort table is bounded at 720 characters and the rest of the note at 1,140.
+        # Role agents' descriptions and model-invoked skills' listings sit in the main context every session, and a
+        # delegating session's start adds nothing (docs/PERFORMANCE.md). Its delegation note comes only once the session
+        # has done enough work itself: the effort table is bounded at 720 characters and the rest of the note at 1,140.
+        # A session that never gets the note starts with the table and the brief sentence, within 820.
         for delegation in ("strict", "on", "off"):
             for pin in ({}, {"CLAUDE_CODE_SUBAGENT_MODEL": "claude-sonnet-5-5[1m]"}, {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}):
                 self.options(delegation=delegation, **pin, CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="claude-opus-5-5")
                 out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-sonnet-5-5"}) or {}
-                self.assertNotIn("hookSpecificOutput", out)
+                if delegation == "off" or "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" in pin:
+                    self.assertLessEqual(len(self.text(out)), 820)
+                else:
+                    self.assertNotIn("hookSpecificOutput", out)
                 for name in pin:
                     del os.environ[name]
             if delegation != "off":

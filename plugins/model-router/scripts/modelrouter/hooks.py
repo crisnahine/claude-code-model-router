@@ -73,12 +73,29 @@ def _delegating(options: settings.Settings, hook_input: dict) -> bool:
 
 def _table(options: settings.Settings, reg: Registry) -> str:
     """The level rule for Claude, written as facts since the Agent tool sets `effort` only when asked, from the registry
-    so a rules file that moves a level moves the note. Only a delegating session gets it, so never under the force pin."""
+    so a rules file that moves a level moves the note."""
     redo = ("A redo after a failed check or a gap in the report keeps its `description` with \"Redo:\" in front "
             "and runs {above}.")
     # CLAUDE_CODE_EFFORT_LEVEL wins over a call's effort (sub-agents.md), and either variable keeps a redo's effort.
     fixed = ("CLAUDE_CODE_EFFORT_LEVEL sets every subagent's effort, so an `effort` on a call has no effect."
              if options.effort_level else "")
+    if options.force:
+        # Claude can't pass a model under FORCE (sub-agents.md), so only the effort half applies.
+        lead = (f"CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on {cfg.plain(options.subagent_model, 'one model')},"
+                " so a `model` on an Agent call has no effect.")
+        if fixed:
+            return f"{lead} {fixed}"
+        work = {**dict(_WORK), cfg.Level.complex: f"{_HARD}, such as {_SUCH}"}
+        groups: list[tuple[str | None, list[str]]] = []
+        for level in (cfg.Level.lookup, cfg.Level.standard, cfg.Level.complex):
+            effort = ladder.effort(reg, level)
+            if groups and groups[-1][0] == effort:
+                groups[-1][1].append(work[level])
+            else:
+                groups.append((effort, [work[level]]))
+        plain = "; ".join(f"{effort} for {' and '.join(whats)}" for effort, whats in groups)
+        return (lead + f" Model Router keeps the `effort` a call names, by the work: {plain}."
+                + ("" if options.subagent_effort else " " + redo.format(above="one effort step higher")))
     if options.subagent_model:
         # The cap and the floor don't move CLAUDE_CODE_SUBAGENT_MODEL, only a model the agent names.
         neither = (f"its agent's own model{', within the limits,' if options.floor else ', capped,' if options.cap else ''}"
@@ -98,14 +115,17 @@ def _table(options: settings.Settings, reg: Registry) -> str:
 
 
 def session_start(hook_input: dict) -> dict | None:
-    """Claude gets nothing here: the level rule comes with the delegation note, once the session has done enough work
-    itself. The notices go to the user (`systemMessage`) only when a session opens, since a clear or compaction
-    continues one they saw."""
-    options = settings.Snapshot(hook_input).options
+    """A session that never gets the delegation note gets the level rule here; a delegating one gets it later. The
+    notices go to the user (`systemMessage`) only when a session opens, since a clear or compaction continues one they
+    saw."""
+    snap = settings.Snapshot(hook_input)
+    options = snap.options
     session.record(hook_input.get("session_id"), hook_input.get("model"))
     store.sweep()
-    notices = []
+    note, notices = None, []
     if options.mode == "auto":
+        if not _delegating(options, hook_input):
+            note = _table(options, snap.registry) + "\n" + _BRIEF
         pin = cfg.plain(options.subagent_model, None)
         if options.force:
             notices.append(
@@ -121,9 +141,10 @@ def session_start(hook_input: dict) -> dict | None:
             notices.append(f"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on "
                            f"{cfg.plain(options.workflow_model, 'one model')} when its script names no model, so the "
                            "router sets only their effort.")
+    out = _context("SessionStart", note) if note else {}
     if notices and hook_input.get("source") not in ("clear", "compact"):
-        return {"systemMessage": "Model Router: " + " ".join(notices)}
-    return None
+        out["systemMessage"] = "Model Router: " + " ".join(notices)
+    return out or None
 
 
 def _told(hook_input: dict, options: settings.Settings) -> str | None:
