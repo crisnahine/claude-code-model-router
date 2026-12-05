@@ -90,6 +90,8 @@ The project's own words, and the code behind each.
 
 **Routing mode**: the `routing_mode` option, `auto` or `off`, set in `/config` and never by a rules file. `off` changes no call and gives no session note, Stop check or session check; the ledger and health still record.
 
+**Session bound**: with no `max_tier` set, the strongest model a call Claude names or a redo runs on: the session's model, or a stronger one the person's prompt named this session or `min_tier` sets (`Facts.bound`, `spawn._bound`, `router._top`). With a cap set, the cap is the bound.
+
 **Session check**: the once-per-session question, at the start of an interactive session below the recommended setups, that offers one, then an effort (`session.check`, the `session_check` option). Only on the mod path, and never in a session that runs as an agent.
 
 **Session floor**: on the session's own model, an effort the router sets for a main-conversation call is at least the session's (`router._session_floor`).

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from . import agents, calls, ledger, router, session, settings
+from . import agents, calls, intake, ledger, request, router, session, settings, store
 from . import config as cfg
 from .config import EFFORTS, Level
 from .registry import Registry
@@ -53,7 +53,8 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     managed = frozenset(p for p in pins if isinstance(p, str)) if isinstance(pins, list) else frozenset()
     found = router.Facts(agent=agent, tool_input=tool_input, usable=_usable(tool_input, definition, snap),
                          definition=definition, parent=parent, teammate=teammate, workflow=workflow,
-                         session_effort=session_effort, effort_caps=caps, lagging=snap.lagging, managed=managed)
+                         session_effort=session_effort, effort_caps=caps, lagging=snap.lagging, managed=managed,
+                         bound=None if snap.options.cap else _bound(hook_input, snap, parent))
     # A workflow stage is never redone: its script decides what runs again, and a fan-out needs one model and effort.
     if workflow or not calls.marked_redo(tool_input):
         return found
@@ -67,6 +68,33 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     if earlier:
         return replace(found, earlier=earlier)
     return replace(found, earlier=_inherited(named, hook_input), on_record=False) if named["level"] else found
+
+
+def _bound(hook_input: dict, snap: settings.Snapshot, parent: str | None) -> str | None:
+    """The main session's model, or a stronger one the person's prompt named (`named`) or `min_tier` sets; None when the
+    session's model isn't known."""
+    reg, session_id = snap.registry, hook_input.get("session_id")
+    top = reg.family(session.model(session_id, hook_input.get("transcript_path"))) if hook_input.get("agent_id") else parent
+    asked = store.load_entry(settings.SWITCHES, session_id).get("named") if isinstance(session_id, str) else None
+    for other in (reg.family(asked), snap.options.floor):
+        if top and other and reg.stronger(other, top):
+            top = other
+    return top
+
+
+def named(snap: settings.Snapshot, prompt: object) -> None:
+    """Keep the strongest model the person's prompts named this session, which a call may then run on with no cap set."""
+    wanted = request.named_model(snap.registry, prompt) if intake.is_user_prompt(prompt) else None
+    if not wanted:
+        return
+
+    def keep(entry: dict) -> None:
+        if not snap.registry.stronger(entry.get("named"), wanted):
+            entry["named"] = wanted
+    try:
+        store.mutate_entry(settings.SWITCHES, snap.session_id, keep, max_age=settings.SWITCH_KEPT)
+    except OSError:
+        pass
 
 
 def _usable(tool_input: dict, definition: dict | None, snap: settings.Snapshot) -> list:

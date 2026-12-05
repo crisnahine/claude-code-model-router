@@ -124,7 +124,12 @@ class Walk:
     def top(self) -> str:
         if self.forced:
             return self.reg.family(self.opts.subagent_model)
-        return max((n for n in self.usable if self.reg.models[n].trusted), key=self.reg.strength)
+        best = max((n for n in self.usable if self.reg.models[n].trusted), key=self.reg.strength)
+        if self.opts.cap:
+            return best
+        # With no cap, nothing climbs past the session's model or the one CLAUDE_CODE_SUBAGENT_MODEL names.
+        bound = max(filter(None, (self.setup.session, self.reg.family(self.opts.subagent_model))), key=self.reg.strength)
+        return bound if self.reg.stronger(best, bound) else best
 
     def at_top(self, run: Run) -> bool:
         return run.model == self.top() and (self.env_effort or run.effort == "max")
@@ -239,6 +244,7 @@ class Walk:
         check(top or self.rank(run) > self.rank(prev), f"[strictly above] {where}")
         asked = Run(named[0], named[1] or "") if named[0] else None
         if (asked and asked.model in self.usable and not self.forced and not self.opts.effort_level
+                and not self.reg.stronger(asked.model, self.top())
                 and (self.reg.stronger(asked.model, prev.model)
                      or (asked.model == prev.model and asked.effort and EFFORTS.index(asked.effort) > EFFORTS.index(prev.effort)))):
             check(run.model == asked.model and (not asked.effort or run.effort == asked.effort), f"[runs as named] {where}")

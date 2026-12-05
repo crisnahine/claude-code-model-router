@@ -2094,6 +2094,7 @@ class Router(Sandbox):
         self.assertIn("the agent's definition says inherit, so it runs on the parent's model, opus", d["reason"])
 
     def test_a_model_named_on_the_call_is_kept_and_gets_its_rungs_effort(self):
+        self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
         for model, effort in (("haiku", "medium"), ("sonnet", "high"), ("opus", "high"), ("fable", "high")):
             d = self.decide("general-purpose", LOOKUP, model=model)
             self.assertEqual((d["action"], d["model"], d["source"], d["effort"]), ("rewrite", model, "caller", effort))
@@ -2211,6 +2212,7 @@ class Router(Sandbox):
         self.assertIn("outside the registry", d["reason"])
 
     def test_a_redo_of_the_architect_climbs_past_its_own_model_unless_the_call_names_one(self):
+        self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
         self.session_on("claude-haiku-5-5")
         brief = "Design the session store migration across the API and worker services."
         self.pre("model-router:architect", brief, description="Store design")
@@ -2373,6 +2375,32 @@ class Router(Sandbox):
                        managed=frozenset({"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"}))
         self.assertEqual((d["action"], d["model"], d["was"]), ("rewrite", None, "fable"))  # its effort only
 
+    def test_a_model_claude_names_above_the_sessions_is_held_to_it_unless_the_users_prompt_named_it(self):
+        self.session_on("claude-sonnet-5-5")
+        d = self.decide("general-purpose", HARD, model="opus")
+        self.assertEqual((d["action"], d["model"], d["effort"], d["source"]), ("rewrite", "sonnet", "xhigh", "caller"))
+        self.assertIn("opus is held to sonnet", d["reason"])
+        self.assertEqual(self.decide("general-purpose", HARD, model="haiku")["model"], "haiku")
+        hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "review this with opus"})
+        self.assertEqual(self.decide("general-purpose", HARD, model="opus")["model"], "opus")
+        self.assertEqual(self.decide("general-purpose", HARD, model="fable")["model"], "opus")
+        self.session_on("claude-sonnet-5-5", "s2")
+        self.options(max_tier="fable")  # with a cap set, the cap is the bound
+        self.assertEqual(self.decide("general-purpose", HARD, model="fable", session_id="s2")["model"], "fable")
+
+    def test_a_redo_climbs_no_higher_than_the_sessions_model_with_no_cap_set(self):
+        self.session_on("claude-sonnet-5-5")
+        self.pre("general-purpose", BUILD, model="haiku", effort="high", description="Parser change")
+        self.done("general-purpose", BUILD, "claude-haiku-5-5", model="haiku", effort="high", description="Parser change")
+        self.pre("general-purpose", BUILD, model="haiku", effort="high", description="Redo: parser change")
+        self.assertEqual((self.ledger()[-1]["model"], self.ledger()[-1]["effort"]), ("sonnet", "medium"))
+        self.done("general-purpose", BUILD, "claude-sonnet-5-5", model="haiku", effort="high", description="Redo: parser change")
+        for effort in ("high", "xhigh", "max", "max"):
+            self.pre("general-purpose", BUILD, model="haiku", effort="high", description="Redo: parser change")
+            self.assertEqual((self.ledger()[-1]["model"], self.ledger()[-1]["effort"]), ("sonnet", effort))
+            self.done("general-purpose", BUILD, "claude-sonnet-5-5", model="haiku", effort="high",
+                      description="Redo: parser change")
+
     def test_modes(self):
         self.options(routing_mode="off")
         self.assertIsNone(self.pre("general-purpose", LOOKUP, model="haiku"))
@@ -2463,6 +2491,7 @@ class Router(Sandbox):
                              ("complex", ladder.model_for(cfg.shipped(), Level.complex), "high", "rule"), parent)
             self.assertIn("this agent can change files: standard; a rule in model-router.json raises it to complex",
                           d["reason"])
+        self.session_on("claude-opus-5-5")
         self.override({"agents": {"worker": {"level": "lookup"}}})
         d = self.decide("worker", HARD, model="sonnet")  # it never lowers what the call names
         self.assertEqual((d["level"], d["model"]), ("standard", "sonnet"))
@@ -2488,6 +2517,7 @@ class Router(Sandbox):
         self.assertNotIn("held", self.ledger()[-1])
 
     def test_a_redo_the_effort_cap_holds_on_its_model_goes_one_model_up(self):
+        self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
         earlier = {"level": "complex", "model": "sonnet", "effort": "medium"}
         again = self.facts(parent="opus", earlier=earlier, effort_caps={"sonnet": "medium"})
         self.assertEqual((again["level"], again["model"], again["effort"]), ("complex", "opus", "medium"))
@@ -2688,6 +2718,7 @@ class RepeatGuard(Sandbox):
         self.assertEqual((redo["action"], redo["model"], redo["effort"]), ("rewrite", "haiku", "high"))
 
     def test_a_redo_raises_effort_below_high_and_moves_model_from_high(self):
+        self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
         self.session_on("claude-sonnet-5-5")
         self.pre("general-purpose", BUILD, model="sonnet", effort="medium", description="Parser change")
         self.done("general-purpose", BUILD, "claude-sonnet-5-5", model="sonnet", effort="medium", description="Parser change")
@@ -2720,6 +2751,7 @@ class RepeatGuard(Sandbox):
         self.assertEqual(self.ledger()[-1]["escalated_from"], "standard")
 
     def test_a_marked_redo_climbs_only_from_a_run_inside_the_window(self):
+        self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
         self.pre("general-purpose", HARD, model="opus", effort="high", description="Second try")
         self.done("general-purpose", HARD, "claude-opus-5-5", model="opus", effort="high", description="Second try")
         again = self.decide("general-purpose", BUILD, description="Redo: second try")
@@ -2739,6 +2771,7 @@ class RepeatGuard(Sandbox):
 
     def test_a_marked_redo_climbs_from_the_session_effort_its_unmarked_run_gets(self):
         # Nothing named, an agent on the session's own model runs at the session's level.
+        self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
         self.session_on(HAIKU)
         hook_input = {**self.call("general-purpose", BUILD, description="Redo: parser change"), "effort": {"level": "xhigh"}}
         snap = settings.Snapshot(hook_input)
@@ -2755,6 +2788,7 @@ class RepeatGuard(Sandbox):
         self.assertEqual(router.decide(found, snap.registry, snap.options)["escalated_from"], None)
 
     def test_a_background_run_is_climbed_from_only_after_it_stops(self):
+        self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
         self.pre("general-purpose", HARD, model="opus", effort="high", description="Second try")
         self.launched("general-purpose", HARD, "claude-opus-5-5", "a1", model="opus", effort="high", description="Second try")
         running = self.decide("general-purpose", BUILD, description="Redo: second try")
@@ -2773,6 +2807,7 @@ class RepeatGuard(Sandbox):
 
     def test_a_redo_runs_as_named_only_when_that_asks_for_more(self):
         # The caller may pick the lever, more effort or a stronger model. Naming less never repeats or lowers the run.
+        self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
         self.pre("general-purpose", HARD, model="opus", effort="high", description="Second try")
         self.done("general-purpose", HARD, "claude-opus-5-5", model="opus", effort="high", description="Second try")
         for named, want in (({"model": "opus", "effort": "max"}, ("keep", "hardest", "opus", None, "caller")),
@@ -2787,6 +2822,7 @@ class RepeatGuard(Sandbox):
                 self.assertNotIn("on_record", self.ledger()[-1])
 
     def test_a_marked_redo_climbs_from_the_run_with_its_description_not_the_agents_latest(self):
+        self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
         self.pre("general-purpose", HARD, model="opus", effort="high", description="Second try")
         self.done("general-purpose", HARD, "claude-opus-5-5", model="opus", effort="high", description="Second try")
         self.session_on("claude-haiku-5-5")
@@ -2836,6 +2872,7 @@ class RepeatGuard(Sandbox):
         self.assertIn("the run it would get unmarked", self.decide("general-purpose", LOOKUP, description="Redo: list src")["reason"])
 
     def test_a_redo_of_a_pinned_or_ruled_agent_climbs_past_its_model(self):
+        self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
         self.agent("pinned", "sonnet")
         self.override({"agents": {"ruled": {"model": "sonnet"}}}, user=True)
         for agent in ("pinned", "ruled"):
@@ -2993,6 +3030,7 @@ class RepeatGuard(Sandbox):
                          ("rewrite", "frontier", "fable", "xhigh", "frontier"))
 
     def test_a_redo_whose_effort_the_environment_sets_moves_to_the_next_model(self):
+        self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
         for sid, name, value, parent, stronger in (("e1", "CLAUDE_CODE_SUBAGENT_EFFORT", "high", "opus", "fable"),
                                                    ("e2", "CLAUDE_CODE_EFFORT_LEVEL", "medium", "sonnet", "opus")):
             with self.subTest(env=name):
@@ -3282,6 +3320,7 @@ class Mod(Sandbox):
         return calls.last_run("s1", calls.task({"subagent_type": "general-purpose", "description": "d"}))
 
     def test_a_spawn_marked_redo_climbs_from_its_finished_run(self):
+        self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
         first = self.spawn("general-purpose", LOOKUP, parent=HAIKU)
         self.assertEqual((first["model"], first["effort"]), ("haiku", "high"))
         self.done("general-purpose", LOOKUP, "claude-haiku-5-5", description="d")
@@ -3368,6 +3407,7 @@ class Mod(Sandbox):
         self.assertEqual((self.recorded()["model"], store.load_entry("launched", "s1").get("a1")), ("haiku", None))
 
     def test_a_pinned_agent_redone_moves_past_its_pin(self):
+        self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
         self.agent("pinned", "opus")
         self.assertEqual(self.spawn("pinned", LOOKUP)["effort"], "high")
         self.done("pinned", LOOKUP, "claude-opus-5-5", description="d")
@@ -7113,6 +7153,7 @@ class SpawnPaths(Sandbox):
                              "tool_input": {"subagent_type": agent, "prompt": brief, "description": "List src"}})
 
     def test_every_kind_of_outcome_leaves_the_same_redo_on_both_paths(self):
+        self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
         agent, brief, task = "general-purpose", LOOKUP, {"description": "List src"}
         swapped = SWAP["swapped"]["modelsUsed"]
         outcomes = {

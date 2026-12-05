@@ -84,6 +84,7 @@ class ProjectFloorsOnAnUnknownModel(Sandbox):
 
 class ProjectNeedsKeepANamedModelsRung(Sandbox):
     def test_a_needs_raise_never_moves_a_named_model_to_a_lower_effort(self):
+        self.options(max_tier="fable")  # the cap, not the session's model, bounds a named model
         self.agent("deep", "opus", folder=self.home / "agents")
         for levels in ({"standard": {"needs": 3}}, {"complex": {"needs": 4}}):
             self.override({"levels": levels})
@@ -216,6 +217,7 @@ class WorkflowStagesWriteNoRoute(Sandbox):
         return hooks.HANDLERS["mod-spawn"]({**hook_input, **({"tool_use_id": tid} if tid else {})})
 
     def test_a_fan_out_never_pushes_a_running_calls_route_out(self):
+        self.options(max_tier="fable")  # the cap, not the session's model, bounds a named model
         self.spawn("subagent", self.PROMPT, "Audit auth", "toolu_fg", model="opus", effort="high")
         for n in range(store.KEPT_RECORDS):
             self.advance(1)

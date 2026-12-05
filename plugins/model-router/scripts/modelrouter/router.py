@@ -48,6 +48,7 @@ class Facts:
     effort_caps: Mapping[str, str] = field(default_factory=dict)  # maxEffortLevel per registry model, where set
     lagging: frozenset = frozenset()  # Snapshot.lagging: the router's own pick moves one family up from these
     managed: frozenset = frozenset()  # the model variables managed settings set, which only the mod can read
+    bound: str | None = None  # with no max_tier, the session's model, or a stronger one the person named or min_tier sets
 
 
 def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
@@ -179,7 +180,8 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         out.update(level=level, reason=why + held)
         return out
     if redo:
-        return _redo(out, facts, reg, settings, done, done_level, free, keeps, held)
+        return _redo(out, facts, reg, settings, done, done_level, free, keeps, held,
+                     _top(reg, facts, rule, pinned, env_default, pick, inherits))
     if target is None and pick:
         level, source, chosen = pick, "router", True
         why = f"no model is named, and this agent {'only reads' if reads else 'can change files'}: {pick}"
@@ -219,6 +221,12 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         level, target, chosen = floor, ladder.model_for(reg, floor), True
         why += f"; a rule in model-router.json raises it to {floor}"
 
+    top = _top(reg, facts, rule, pinned, env_default, pick, inherits)
+    # A model a project added has only that file's claim to a rank, so no bound compares it.
+    if top and reg.models[target].trusted and reg.stronger(target, top) and source == "caller" and target == requested:
+        why += (f"; {target} is held to {top}: with no max_tier set, a model a call names runs no stronger than the "
+                "session's unless the user's prompt named it")
+        target = top
     named = tool_input.get("model") if source == "caller" else own_model if source == "pin" else None
     clamped = reg.clamp(target, usable)
     final = reg.past_lag(clamped, usable, facts.lagging) if chosen else clamped
@@ -238,7 +246,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
 
 
 def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: dict, done_level: Level, free: bool,
-          keeps: bool, held: str) -> Decision:
+          keeps: bool, held: str, bound: str | None = None) -> Decision:
     """A marked redo climbs from the run it redoes: one effort step up on the same model while that run's effort was
     below high, else the next stronger usable model one level below it (not below medium), else one more step, at most
     max."""
@@ -248,7 +256,13 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
     up = _one_step(before)
     # A run that sent no effort was on a model that takes none, so only a stronger model is a step up.
     gains = free and not done.get("no_effort") and above(capped(up, facts.effort_caps.get(ran))[0], before)
-    stronger = next((n for n in facts.usable if reg.models[n].trusted and reg.stronger(n, ran)), None)
+    usable, bounded = facts.usable, ""
+    if bound:
+        top = ran if reg.stronger(ran, bound) else bound
+        usable = [n for n in usable if not reg.stronger(n, top)] or usable
+        if any(reg.models[n].trusted and reg.stronger(n, top) for n in facts.usable):
+            bounded = f"; with no max_tier set, a redo climbs no higher than {top}"
+    stronger = next((n for n in usable if reg.models[n].trusted and reg.stronger(n, ran)), None)
     # A nested run at its parent's effort (`spawn._inherited`) may already have run at the step up.
     if gains and not done.get("inherited") and EFFORTS.index(before) < EFFORTS.index("high"):
         model, effort, how = ran, up, f"one effort step up on {ran}"
@@ -258,12 +272,12 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
         model, effort = ran, up if gains else None if done.get("no_effort") else before
         how = "no stronger model is usable" + (", so it runs one effort step up" if gains
                                                else f", and {ran} gets no more effort" if free else "")
-    final = reg.clamp(model, facts.usable)
-    clamp_note = _moved(reg, settings.floor, model, final)
-    if model != ran and reg.past_lag(final, facts.usable, facts.lagging) != final:
+    final = reg.clamp(model, usable)
+    clamp_note = _moved(reg, settings.floor, model, final) + bounded
+    if model != ran and reg.past_lag(final, usable, facts.lagging) != final:
         # The next model is the router's own pick, so it passes over a family whose alias runs an older model.
         clamp_note += f"; {final}'s alias runs an older model here"
-        final = reg.past_lag(final, facts.usable, facts.lagging)
+        final = reg.past_lag(final, usable, facts.lagging)
     kept = before if keeps and final == ran and not done.get("no_effort") else None
     effort, floor_note = _session_floor(effort if free else kept, final, facts)
     effort, capped_note = capped(effort, facts.effort_caps.get(final))
@@ -305,6 +319,21 @@ def _floor_lifts(reg: Registry, rule: Rule, floor: Level, level: Level | None, r
 def _version(reg: Registry, named: object, final: str | None) -> str | None:
     """The caller's or the agent's exact ID, which only survives a cap that keeps its family."""
     return named if isinstance(named, str) and named.lower() != final and reg.family(named) == final else None
+
+
+def _top(reg: Registry, facts: Facts, rule: Rule, pinned: str | None, env_default: str | None, pick: Level | None,
+         inherits: bool) -> str | None:
+    """With no max_tier, the strongest model a call may run on: `facts.bound`, or what the agent, the user's rule, the
+    environment or the router's own level would run it on without a project's file, if stronger. None with a cap."""
+    if not facts.bound:
+        return None
+
+    def trusted(level: Level) -> str | None:
+        return reg.select(reg.trusted_levels[level].needs, reg.by_strength())
+    own = (facts.bound, pinned, reg.family(rule.model), env_default, facts.parent if inherits else None,
+           trusted(rule.level) if rule.level else None, trusted(pick) if pick else None,
+           trusted(Level.standard) if facts.teammate else None)
+    return max((m for m in own if m), key=reg.strength)
 
 
 def _bounds(reg: Registry, settings: Settings, model: str | None) -> str:

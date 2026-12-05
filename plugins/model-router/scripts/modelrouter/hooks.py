@@ -6,7 +6,7 @@ import os
 import re
 from typing import Any
 
-from . import calls, edit_record, fallback, gates, health, intake, ladder, ledger, mod, request, session, settings, store
+from . import calls, edit_record, fallback, gates, health, intake, ladder, ledger, mod, request, session, settings, spawn, store
 from . import config as cfg
 from .registry import Registry
 
@@ -193,6 +193,7 @@ def user_prompt(hook_input: dict) -> dict | None:
     if snap.options.mode == "off":
         return None
     prompt = hook_input.get("prompt")
+    spawn.named(snap, prompt)
     # A background agent's report comes back as this prompt.
     early = _early(hook_input, snap.options) if isinstance(prompt, str) and prompt.lstrip().startswith("<task-notification>") else None
     said = " ".join(part for part in (_told(hook_input, snap.options), early, _named(snap, prompt)) if part)

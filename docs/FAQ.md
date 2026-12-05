@@ -22,7 +22,7 @@ The price of `strict` shows on small jobs. In a round of 50 runs on 5 quick task
 
 ## What happens when a subagent gets it wrong?
 
-Claude marks a redo by starting the call's `description` with "Redo:". The redo runs above the run it redoes: one effort step up while that run was below `high`, else on the next stronger model, which starts one effort level below the run it redoes and never below `medium`, inside your cap and floor. A workflow stage is never redone ([guide](GUIDE.md#redo)).
+Claude marks a redo by starting the call's `description` with "Redo:". The redo runs above the run it redoes: one effort step up while that run was below `high`, else on the next stronger model, which starts one effort level below the run it redoes and never below `medium`, inside your cap and floor. With no cap set, it climbs no higher than the session's own model, unless your prompt named a stronger one. A workflow stage is never redone ([guide](GUIDE.md#redo)).
 
 ## Can I trust work a cheaper model did?
 
