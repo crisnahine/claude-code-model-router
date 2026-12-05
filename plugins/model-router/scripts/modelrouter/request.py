@@ -9,8 +9,7 @@ from .registry import Registry
 _NEGATION = re.compile(r"(?:\bnot|n't|\bnever|\bwithout|\binstead of|\bavoid|\bno)\s+(?:\w+\s+){0,3}$")
 
 
-# Not the person's own words, or a slash command: pasted text, code, quotes, URLs, paths. Each runs to its end or the
-# prompt's, so none backtracks.
+# Each runs to its own end or the prompt's, so none backtracks.
 _NOT_OWN = [re.compile(p, re.S | re.M) for p in (
     r"<pasted_content\b.*?(?:</pasted_content[^>]*>|\Z)",
     r"(?=[`~])(`{3,}|~{3,}).*?(?:\1|\Z)",

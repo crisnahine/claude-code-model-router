@@ -7481,7 +7481,7 @@ class SpawnPaths(Sandbox):
         # tests/mod/router.test.ts runs the same cases through the mod.
         for case in self.PIN_SOURCES:
             with self.subTest(case["name"]), mock.patch.object(settings, "MANAGED_SETTINGS", (str(self.pin_sources(case)),)), \
-                    mock.patch.object(settings, "ANY_CASE", case.get("platform") == "windows"):
+                    mock.patch.object(settings, "ANY_CASE", case.get("platform") == "windows", create=True):
                 found = self.facts_here()
                 self.assertEqual((sorted(found.managed), sorted(found.project_pins), found.policy_unread),
                                  (sorted(case["managed"]), sorted(case["project"]), False))
