@@ -35,6 +35,7 @@ No hook runs async, and the mod waits for each answer it routes by. In a session
 | An `Agent` call through the mod, one subagent turn | `pre-agent`, `mod-spawn`, `post-agent`, `agent-stopped`, `mod-usage` | 350 | 274 |
 | An `Agent` call with no mod | `pre-agent`, `post-agent`, `agent-stopped` | 209 | 164 |
 | An edit | `post-edit` | 69 | 53 |
+| A Workflow call | `post-workflow` | not measured yet | not measured yet |
 
 ## State on disk
 
