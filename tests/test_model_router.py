@@ -3265,6 +3265,20 @@ class Fallback(Sandbox):
         self.assertIsNone(hooks.pre_agent(again))  # the rewrite didn't run, so the copy passes through unchanged
         self.assertIn("passed through", self.ledger()[-1]["reason"])
 
+    def test_a_forced_run_on_another_model_than_the_parents_is_rated_by_the_model_it_ran_on(self):
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
+        self.session_on("claude-fable-5-5")
+        task = calls.task({"subagent_type": "Explore", "description": "List src"})
+        self.pre("Explore", LOOKUP, description="List src")
+        self.done("Explore", LOOKUP, "claude-opus-5-5", description="List src")
+        reg = cfg.load()
+        self.assertEqual(calls.last_run("s1", task)["model"], "opus")
+        self.assertEqual(calls.last_run("s1", task)["level"], ladder.rung(reg, "opus").value)
+        self.pre("Explore", f"{LOOKUP} again", description="List src 2")
+        self.done("Explore", f"{LOOKUP} again", "claude-fable-5-5", description="List src 2")
+        self.assertEqual(calls.last_run("s1", calls.task({"subagent_type": "Explore", "description": "List src 2"}))["model"],
+                         "fable")
+
     def test_a_copy_after_a_small_step_back_is_still_a_copy(self):
         # A fan-out's copies, with the clock stepped back a few seconds between their hooks (an NTP correction).
         written = self.clock

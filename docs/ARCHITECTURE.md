@@ -117,7 +117,7 @@ A decision is `keep`, `rewrite` or `deny` (the guard's), with a model, effort, l
 
 | # | Source | The router |
 | -: | :- | :- |
-| 1 | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` | Sets effort only, none when the call names a model. Refuses the spawn when the forced model is above `max_tier` or below `min_tier`, unless the mod saw managed settings set the pin (`router._outside`). With only this set, the router rates the built-in Explore as the model `CLAUDE_CODE_SUBAGENT_MODEL` names, or the conversation's when it names none. Claude Code may run Explore on another model, which the router can't see |
+| 1 | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` | Sets effort only, none when the call names a model. Refuses the spawn when the forced model is above `max_tier` or below `min_tier`, unless the mod saw managed settings set the pin (`router._outside`). With only this set, the router rates the built-in Explore as the model `CLAUDE_CODE_SUBAGENT_MODEL` names, or the conversation's when it names none. Claude Code may run Explore on another model, which the router can't see at spawn; when the result names that model, the finished run is rated by it, so a redo climbs from what ran (`calls._wait_or_finish`) |
 | 2 | `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL`, for a workflow agent whose call names no model | Sets effort only, and refuses the spawn outside the cap or the floor as row 1 does |
 | 3 | The call's `model` | Keeps it. With no `max_tier`, one stronger than `Facts.bound` runs on that bound at its own level (`router._top`) |
 | 4 | The user's rule `model` | Applies it |

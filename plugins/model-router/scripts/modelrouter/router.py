@@ -100,8 +100,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     keeps = bool(settings.subagent_effort and not settings.effort_level and not facts.teammate)
 
     if settings.force:
-        # shortcut: under the force variable alone Explore below a Fable parent can run on Opus and is rated as Fable;
-        # upgrade when its effort there matters.
+        # Under the force variable alone Explore below a Fable parent can run on Opus; its result re-rates the run.
         model = env_model or facts.parent
         pins = {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE", *(["CLAUDE_CODE_SUBAGENT_MODEL"] if settings.subagent_model else [])}
         kept = _outside(out, reg, settings, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", model, pins <= facts.managed)
