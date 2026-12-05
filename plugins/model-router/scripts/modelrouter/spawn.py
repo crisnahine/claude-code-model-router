@@ -58,7 +58,7 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
                          definition=definition, parent=parent, teammate=teammate, workflow=workflow,
                          session_effort=session_effort, effort_caps=caps, lagging=snap.lagging, managed=managed,
                          policy_unread=hook_input.get("policy_unread") is True, project_env=project_env,
-                         bound=None if snap.options.cap else _bound(hook_input, snap, parent))
+                         bound=None if snap.options.cap else session_bound(hook_input, snap, parent))
     # A workflow stage is never redone: its script decides what runs again, and a fan-out needs one model and effort.
     if workflow or not calls.marked_redo(tool_input):
         return found
@@ -74,7 +74,7 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     return replace(found, earlier=_inherited(named, hook_input), on_record=False) if named["level"] else found
 
 
-def _bound(hook_input: dict, snap: settings.Snapshot, parent: str | None) -> str | None:
+def session_bound(hook_input: dict, snap: settings.Snapshot, parent: str | None) -> str | None:
     """The main session's model, or a stronger one the person's prompt named (`named`) or `min_tier` sets; None when the
     session's model isn't known."""
     reg, session_id = snap.registry, hook_input.get("session_id")
@@ -87,8 +87,8 @@ def _bound(hook_input: dict, snap: settings.Snapshot, parent: str | None) -> str
 
 
 def named(snap: settings.Snapshot, prompt: object) -> None:
-    """Keep the strongest model the person's prompts named this session, which a call may then run on with no cap set."""
-    wanted = request.named_model(snap.registry, prompt) if intake.is_user_prompt(prompt) else None
+    """Keep the strongest model the person's prompts asked for this session, which a call may then run on with no cap set."""
+    wanted = request.asked_model(snap.registry, prompt) if intake.is_user_prompt(prompt) else None
     if not wanted:
         return
 

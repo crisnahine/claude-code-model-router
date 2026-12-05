@@ -196,11 +196,11 @@ def user_prompt(hook_input: dict) -> dict | None:
     spawn.named(snap, prompt)
     # A background agent's report comes back as this prompt.
     early = _early(hook_input, snap.options) if isinstance(prompt, str) and prompt.lstrip().startswith("<task-notification>") else None
-    said = " ".join(part for part in (_told(hook_input, snap.options), early, _named(snap, prompt)) if part)
+    said = " ".join(part for part in (_told(hook_input, snap.options), early, _named(hook_input, snap, prompt)) if part)
     return _context("UserPromptSubmit", said) if said else None
 
 
-def _named(snap: settings.Snapshot, prompt: object) -> str | None:
+def _named(hook_input: dict, snap: settings.Snapshot, prompt: object) -> str | None:
     """How a model the person's request names runs here."""
     reg, options = snap.registry, snap.options
     if not intake.is_user_prompt(prompt):
@@ -209,7 +209,11 @@ def _named(snap: settings.Snapshot, prompt: object) -> str | None:
     if not wanted or options.mode != "auto" or options.force or not snap.usable:
         return None  # with no registry model usable, Claude Code's allowlist decides where the call runs
     final = reg.clamp(wanted, snap.usable)
-    if final == wanted:
+    parent = reg.family(session.model(hook_input.get("session_id"), hook_input.get("transcript_path")))
+    bound = None if options.cap else spawn.session_bound(hook_input, snap, parent)
+    if bound and reg.stronger(final, bound):
+        runs = f"runs on {bound}, the session's model, unless the user's prompt says \"use {wanted}\""
+    elif final == wanted:
         runs = "runs on it, and Model Router keeps it"
     elif options.cap and reg.stronger(wanted, options.cap):
         runs = (f"runs within the cap the user set, {options.cap}" if final == options.cap

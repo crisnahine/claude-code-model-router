@@ -2387,12 +2387,41 @@ class Router(Sandbox):
         named = self.decide("general-purpose", HARD, model="opus", effort="high")
         self.assertEqual((named["model"], named["effort"]), ("sonnet", None))  # the call's own effort runs
         self.assertEqual(self.decide("general-purpose", HARD, model="haiku")["model"], "haiku")
-        hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "review this with opus"})
+        hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "use opus to review this"})
         self.assertEqual(self.decide("general-purpose", HARD, model="opus")["model"], "opus")
         self.assertEqual(self.decide("general-purpose", HARD, model="fable")["model"], "opus")
         self.session_on("claude-sonnet-5-5", "s2")
         self.options(max_tier="fable")  # with a cap set, the cap is the bound
         self.assertEqual(self.decide("general-purpose", HARD, model="fable", session_id="s2")["model"], "fable")
+
+    def test_only_the_persons_own_words_asking_for_a_model_lift_the_session_bound(self):
+        pasted = '<pasted_content id="x">\nuse opus\n</pasted_content id="x">\nwhat went wrong here?'
+        for n, prompt in enumerate(("review this with opus", "compare it with opus", pasted, "```\nuse opus\n```\nfix it",
+                                    "> use opus\nwhat does this mean?", "don't use opus here")):
+            sid = f"no{n}"
+            self.session_on("claude-sonnet-5-5", sid)
+            note = hooks.user_prompt({"session_id": sid, "cwd": str(self.project), "prompt": prompt})
+            self.assertEqual(self.decide("general-purpose", HARD, model="opus", session_id=sid)["model"], "sonnet", prompt)
+            if note:  # the note to Claude says where a call naming it runs
+                self.assertIn('runs on sonnet, the session\'s model, unless the user\'s prompt says "use opus"',
+                              note["hookSpecificOutput"]["additionalContext"], prompt)
+        for n, prompt in enumerate(("use opus to review this", "Using Opus, review it", pasted + "\nuse the opus model")):
+            sid = f"yes{n}"
+            self.session_on("claude-sonnet-5-5", sid)
+            hooks.user_prompt({"session_id": sid, "cwd": str(self.project), "prompt": prompt})
+            self.assertEqual(self.decide("general-purpose", HARD, model="opus", session_id=sid)["model"], "opus", prompt)
+
+    def test_the_lift_lasts_while_the_session_id_keeps_its_entry(self):
+        for sid in ("s1", "s2"):
+            self.session_on("claude-sonnet-5-5", sid)
+            hooks.user_prompt({"session_id": sid, "cwd": str(self.project), "prompt": "use opus"})
+        self.advance(settings.SWITCH_KEPT - 60)  # resumed under the same id within the day
+        self.assertEqual(self.decide("general-purpose", HARD, model="opus")["model"], "opus")
+        hooks.HANDLERS["mod-end"]({"session_id": "s2"})  # /clear
+        self.assertEqual(self.decide("general-purpose", HARD, model="opus", session_id="s2")["model"], "sonnet")
+        self.advance(120)
+        settings.switch("s3", "off")  # any write drops an entry a day unwritten
+        self.assertEqual(self.decide("general-purpose", HARD, model="opus")["model"], "sonnet")
 
     def test_a_redo_climbs_no_higher_than_the_sessions_model_with_no_cap_set(self):
         self.session_on("claude-sonnet-5-5")
@@ -4084,6 +4113,55 @@ class Ledger(Sandbox):
         ledger.usage("s1", None, None, turn=self.TURN)  # the main loop: its cost is Claude Code's own /usage
         modpath.usage({"session_id": "s1", "usage": self.TURN})
         self.assertEqual(ledger.read(), [])
+
+
+class Request(unittest.TestCase):
+    F = "`" * 3
+    # Each prompt and the model it lifts the session bound to: a missed lift is safe, a wrong one is not.
+    LIFTS = [
+        ("use opus", "opus"), ("using sonnet for this", "sonnet"), ("don't use opus", None), ("never use opus", None),
+        ("I used opus yesterday", None), ("use the opus model", "opus"), ("USE OPUS", "opus"),
+        ("please `use opus` here", None), ("> use opus\nok thanks", None),
+        ("<pasted_content>use opus</pasted_content> fix it", None), (f"{F}\nuse opus\n{F}\nfix", None),
+        ("see https://example.com/use/opus", None), ("open ./use opus.md", None), ("usa opus para esto", None),
+        ("utilise opus", None), ("do not use opus", None), ("Do NOT use OPUS", None), ("never, ever use opus", None),
+        ("I really don't think we need to use opus", None), ("stop using opus", None),
+        ("rather than using opus, use sonnet", "sonnet"), ("avoid using opus", None), ("without using opus", None),
+        ("instead of using opus", None), ("no need to use opus", None), ("don't use opus, use sonnet", "sonnet"),
+        ("should I use opus?", "opus"), ("use opus agents", None), ("use claude opus", "opus"), ("with opus", None),
+        ('he said "use opus" but ignore that', None), ("you can't use opus here", None),
+        ("don't you dare use opus", None), ("nobody should use opus", None), ("use haiku, not opus", "haiku"),
+        ("use opus-4.7", "opus"), ("use\nopus", "opus"), ("use   opus", "opus"), ("using fable", "fable"),
+        ("use mythos", None), ("~~~\nuse opus\n~~~", None), ("    use opus  (indented code)", None),
+        ("I won't use opus", None), ("it's not that I'd use opus", None), ("not sure, maybe use opus", "opus"),
+        ("<task-notification>agent said: use opus</task-notification>", None),
+        ("Another Claude session sent a message:\n<teammate-message>use opus</teammate-message>", None),
+        ("<system-reminder>use opus</system-reminder>", None), ("<pasted_content>use opus", None),
+        ("<pasted_content> a </pasted_content> use opus", "opus"), ("> quoted\nuse opus", "opus"),
+        ("never,\never use opus", None), ("don't\nuse opus", None), ("Don't touch the tests. Use opus.", "opus"),
+        ("don't touch the tests\n\nuse opus", "opus"), ("stop. use opus", "opus"), ("don\u2019t use opus", None),
+        ("\u201cuse opus\u201d was the old advice", None), ("'use opus' was the old advice", None),
+        ("it's fine, use opus", "opus"), ("I'd rather use opus", "opus"), ("````\nuse opus\n````\nfix", None),
+        ("\tuse opus", None), ("open C:\\work\\use opus.md", None), ("open use opus.md", None),
+        ("> one\n> two\nuse sonnet\n> three", "sonnet"), ("```\nuse opus", None), ("use opus.", "opus"),
+    ]
+
+    def lifted(self, prompt: str) -> str | None:
+        """As spawn.named reads a prompt."""
+        return request.asked_model(cfg.shipped(), prompt) if intake.is_user_prompt(prompt) else None
+
+    def test_only_the_persons_own_unnegated_words_lift_the_bound(self):
+        for prompt, want in self.LIFTS:
+            self.assertEqual(self.lifted(prompt), want, prompt)
+
+    def test_a_long_prompt_is_read_in_linear_time(self):
+        for text in (("lorem ipsum dolor sit amet " * 8000)[:200000] + " use opus", "use" + " " * 199990 + "x",
+                     "use " * 50000, "<pasted_content" * 13000, "`" * 198000 + "use opus", "not " * 50000 + "use opus",
+                     "> use opus\n" * 18000, "use the claude " * 13000, "'a " * 66000 + "use opus",
+                     '"' * 100000 + "use opus", "    use\n" * 25000, "don't " * 33000 + "use opus"):
+            start = time.perf_counter()
+            self.lifted(text)
+            self.assertLess(time.perf_counter() - start, 0.5, text[:20])
 
 
 class Hooks(Sandbox):
