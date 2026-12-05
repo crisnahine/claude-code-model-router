@@ -253,6 +253,14 @@ class Workflows(unittest.TestCase):
         missing = [name for name, body in jobs if not re.search(r"^    timeout-minutes: \d+$", body, re.M)]
         self.assertEqual(missing, [])
 
+    def test_the_upstream_watch_updates_only_the_issue_it_opened(self):
+        # Anyone can open an issue with the same title; the job's own issues are opened as github-actions.
+        watch = (ROOT / ".github/workflows/upstream-watch.yml").read_text(encoding="utf-8")
+        lookups = re.findall(r"gh issue list [^\n]*", watch)
+        self.assertEqual(len(lookups), 1)
+        self.assertIn("--author app/github-actions ", lookups[0])
+        self.assertIn("GH_TOKEN: ${{ github.token }}", watch)
+
     def test_the_version_job_runs_the_version_check(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertIn('python3 tools/plugin_version.py "origin/$BASE"', ci)
