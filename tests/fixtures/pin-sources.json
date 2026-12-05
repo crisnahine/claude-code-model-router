@@ -57,6 +57,14 @@
     "project": []
   },
   {
+    "name": "a project file whose env is not an object counts as setting every variable",
+    "sources": {"project": "opus"},
+    "shell": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+              "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "opus"},
+    "managed": [],
+    "project": ["CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"]
+  },
+  {
     "name": "the shell alone",
     "sources": {},
     "shell": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"},

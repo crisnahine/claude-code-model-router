@@ -7440,7 +7440,8 @@ class SpawnPaths(Sandbox):
             del os.environ[name]
         for layer in (case.get("shell"), *(case["sources"].get(s) for s in ("user", "project", "local", "flag", "policy"))):
             # Weakest first, so the strongest source's value is the one set; Windows sets a name in any case as one variable.
-            os.environ.update({k.upper() if case.get("platform") == "windows" else k: v for k, v in (layer or {}).items()})
+            if isinstance(layer, dict):
+                os.environ.update({k.upper() if case.get("platform") == "windows" else k: v for k, v in layer.items()})
         return managed
 
     def facts_here(self) -> router.Facts:

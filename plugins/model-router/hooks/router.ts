@@ -154,7 +154,9 @@ async function modelSettings($: EngineInterface, reads: Reads): Promise<Layers |
             .map(key => [key, shallow(key === 'modelSettings' ? effortFields(found[key]) : found[key])]))
           const env = found.env as Record<string, unknown> | undefined
           const fold = await anyCase
-          reads.pins[source] = PINS.filter(name => Object.entries(env ?? {}).some(([key, value]) =>
+          // An env that isn't an object reads as an unread source, as the settings hooks read a broken file.
+          if (env !== undefined && (env === null || typeof env !== 'object' || Array.isArray(env))) delete reads.pins[source]
+          else reads.pins[source] = PINS.filter(name => Object.entries(env ?? {}).some(([key, value]) =>
             (fold ? key.toUpperCase() : key) === name && typeof value === 'string' && value !== ''))
         } catch {
           delete reads.latest[source]
