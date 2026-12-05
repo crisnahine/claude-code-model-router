@@ -2892,10 +2892,14 @@ class TaskIdentity(unittest.TestCase):
         self.assertEqual(tasks["lookup-effective-timeout"]["revision"], 3)
 
     def test_rows_on_an_earlier_task_revision_are_left_out_of_the_tables(self):
-        old = full_row(task_revision=1, **{"class": "design"})
-        rows = [dict(old, task="design-cache-invalidation", config="plugin"),
-                dict(old, task="design-cache-invalidation", config="defaults"),
-                graded_today(dict(old, task="design-rate-limiter", config="plugin", total_cost_usd=0.5))]
+        revision = {t["id"]: t["revision"] for t in run.load_tasks()}
+        cache, limiter = "design-cache-invalidation", "design-rate-limiter"
+        self.assertGreaterEqual(revision[cache], 1)  # a task at revision 0 has no earlier revision to test
+        old = full_row(task_revision=revision[cache] - 1, **{"class": "design"})
+        rows = [dict(old, task=cache, config="plugin"),
+                dict(old, task=cache, config="defaults"),
+                graded_today(dict(old, task=limiter, task_revision=revision[limiter], config="plugin",
+                                  total_cost_usd=0.5))]
         with tempfile.TemporaryDirectory() as tmp:
             results = Path(tmp) / "results"
             results.mkdir()
