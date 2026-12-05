@@ -214,7 +214,7 @@ def _named(hook_input: dict, snap: settings.Snapshot, prompt: object) -> str | N
     if bound and reg.stronger(final, bound):
         what = ("the session's model" if bound == parent else "the min_tier the user set" if bound == options.floor
                 else "the model the user's prompt asked for")
-        runs = f"runs on {bound}, {what}, unless the user's prompt says \"use {wanted}\""
+        runs = f"runs on {bound}, {what}, unless the user writes a sentence that starts with \"use {wanted}\""
     elif final == wanted:
         runs = "runs on it, and Model Router keeps it"
     elif options.cap and reg.stronger(wanted, options.cap):

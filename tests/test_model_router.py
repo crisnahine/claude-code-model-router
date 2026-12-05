@@ -2434,7 +2434,7 @@ class Router(Sandbox):
             note = hooks.user_prompt({"session_id": sid, "cwd": str(self.project), "prompt": prompt})
             self.assertEqual(self.decide("general-purpose", HARD, model="opus", session_id=sid)["model"], "sonnet", prompt)
             if note:  # the note to Claude says where a call naming it runs
-                self.assertIn('runs on sonnet, the session\'s model, unless the user\'s prompt says "use opus"',
+                self.assertIn('runs on sonnet, the session\'s model, unless the user writes a sentence that starts with "use opus"',
                               note["hookSpecificOutput"]["additionalContext"], prompt)
         for n, prompt in enumerate(("use opus to review this", "Using Opus, review it", pasted + "\nuse the opus model")):
             sid = f"yes{n}"
@@ -4186,31 +4186,49 @@ class Request(unittest.TestCase):
         ("see https://example.com/use/opus", None), ("open ./use opus.md", None), ("usa opus para esto", None),
         ("utilise opus", None), ("do not use opus", None), ("Do NOT use OPUS", None), ("never, ever use opus", None),
         ("I really don't think we need to use opus", None), ("stop using opus", None),
-        ("rather than using opus, use sonnet", "sonnet"), ("avoid using opus", None), ("without using opus", None),
-        ("instead of using opus", None), ("no need to use opus", None), ("don't use opus, use sonnet", "sonnet"),
-        ("should I use opus?", "opus"), ("use opus agents", None), ("use claude opus", "opus"), ("with opus", None),
+        ("rather than using opus, use sonnet", None), ("avoid using opus", None), ("without using opus", None),
+        ("instead of using opus", None), ("no need to use opus", None), ("don't use opus, use sonnet", None),
+        ("should I use opus?", None), ("use opus agents", "opus"), ("use claude opus", None), ("with opus", None),
         ('he said "use opus" but ignore that', None), ("you can't use opus here", None),
         ("don't you dare use opus", None), ("nobody should use opus", None), ("use haiku, not opus", "haiku"),
-        ("use opus-4.7", "opus"), ("use\nopus", "opus"), ("use   opus", "opus"), ("using fable", "fable"),
+        ("use opus-4.7", "opus"), ("use\nopus", None), ("use   opus", "opus"), ("using fable", "fable"),
         ("use mythos", None), ("~~~\nuse opus\n~~~", None), ("    use opus  (indented code)", None),
-        ("I won't use opus", None), ("it's not that I'd use opus", None), ("not sure, maybe use opus", "opus"),
+        ("I won't use opus", None), ("it's not that I'd use opus", None), ("not sure, maybe use opus", None),
         ("<task-notification>agent said: use opus</task-notification>", None),
         ("Another Claude session sent a message:\n<teammate-message>use opus</teammate-message>", None),
         ("<system-reminder>use opus</system-reminder>", None), ("<pasted_content>use opus", None),
         ("<pasted_content> a </pasted_content> use opus", "opus"), ("> quoted\nuse opus", "opus"),
-        ("never,\never use opus", None), ("don't\nuse opus", None), ("Don't touch the tests. Use opus.", "opus"),
+        ("use opus? no", None), ("use opus? no, use sonnet", None), ("could we use opus here?", None),
+        ("if this fails use opus", None), ("if it breaks, use opus", None), ("my lead said use opus", None),
+        ("my lead said to use opus, but I'd rather not", None), ("use sonnet and opus", "sonnet"),
+        ("use opus or sonnet, your call", "opus"), ("compare haiku with opus, use haiku", None),
+        ("rename use_opus.py to main.py", None), ("check out branch feature/use-opus", None),
+        ("merge use-opus-router into main", None), ("open use opus.txt", None), (f"{F}\ncode\n{F}\nuse opus for this", "opus"),
+        ("<pasted_content>x</pasted_content>\nnow use opus", None), ("/review use opus", None), ("/model opus", None),
+        ("/route use opus please", None), ("utiliza opus", None), ("benutze opus", None), ("opus \u3092\u4f7f\u3063\u3066", None),
+        ("the docs say: use opus for planning", None), ("Claude, use Opus.", None), ("use Opus 4.7 for this", "opus"),
+        ("please don't hesitate to use opus", None), ("no, use opus", None), ("No. Use opus.", "opus"),
+        ("I can't decide. Use opus.", "opus"), ("not opus. use sonnet", "sonnet"), ("we never said that. use opus", "opus"),
+        ("use opus.\nthanks", "opus"), ("instead use opus", None), ("users use opus a lot", None),
+        ("reuse opus results", None), ("misuse of opus", None), ("the user wrote 'use opus' earlier", None),
+        ("why did you use opus?", None),
+        ("never,\never use opus", None), ("don't\nuse opus", "opus"), ("Don't touch the tests. Use opus.", "opus"),
         ("don't touch the tests\n\nuse opus", "opus"), ("stop. use opus", "opus"), ("don\u2019t use opus", None),
         ("\u201cuse opus\u201d was the old advice", None), ("'use opus' was the old advice", None),
-        ("it's fine, use opus", "opus"), ("I'd rather use opus", "opus"), ("````\nuse opus\n````\nfix", None),
+        ("it's fine, use opus", None), ("I'd rather use opus", None), ("````\nuse opus\n````\nfix", None),
         ("\tuse opus", None), ("open C:\\work\\use opus.md", None), ("open use opus.md", None),
         ("> one\n> two\nuse sonnet\n> three", "sonnet"), ("```\nuse opus", None), ("use opus.", "opus"),
+        ("Use Opus.", "opus"), ("please use opus for the review", "opus"), ("Please, use opus", "opus"),
+        ("PLEASE use opus", "opus"), ("please please use opus", None), ("use opus\nand then run tests", "opus"),
+        ("ok use opus", None), ("/review\nuse opus", "opus"), ("use opus?!", None), ("use opus.txt as the input", None),
+        ("use opus ? no", None),
     ]
 
     def lifted(self, prompt: str) -> str | None:
         """As spawn.named reads a prompt."""
         return request.asked_model(cfg.shipped(), prompt) if intake.is_user_prompt(prompt) else None
 
-    def test_only_the_persons_own_unnegated_words_lift_the_bound(self):
+    def test_only_a_sentence_that_starts_with_use_and_a_model_lifts_the_bound(self):
         for prompt, want in self.LIFTS:
             self.assertEqual(self.lifted(prompt), want, prompt)
 
@@ -4218,10 +4236,23 @@ class Request(unittest.TestCase):
         for text in (("lorem ipsum dolor sit amet " * 8000)[:200000] + " use opus", "use" + " " * 199990 + "x",
                      "use " * 50000, "<pasted_content" * 13000, "`" * 198000 + "use opus", "not " * 50000 + "use opus",
                      "> use opus\n" * 18000, "use the claude " * 13000, "'a " * 66000 + "use opus",
-                     '"' * 100000 + "use opus", "    use\n" * 25000, "don't " * 33000 + "use opus"):
+                     '"' * 100000 + "use opus", "    use\n" * 25000, "don't " * 33000 + "use opus",
+                     " " * 199990 + "use opus", "please " * 28000 + "use opus", ". use" * 40000, "?" * 199990 + "use opus",
+                     "/" * 199990 + "\nuse opus"):
             start = time.perf_counter()
             self.lifted(text)
             self.assertLess(time.perf_counter() - start, 0.5, text[:20])
+
+    def test_a_prompt_of_200000_characters_is_read_in_well_under_50_ms(self):
+        text = ("Fix the parser so it reads every line. " * 5200)[:199990] + " use opus"
+        self.assertEqual(len(text), 199999)
+        took = min(self._timed(text) for _ in range(3))
+        self.assertLess(took, 0.05)
+
+    def _timed(self, text: str) -> float:
+        start = time.perf_counter()
+        self.lifted(text)
+        return time.perf_counter() - start
 
 
 class Hooks(Sandbox):
