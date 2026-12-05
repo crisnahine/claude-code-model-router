@@ -4282,6 +4282,11 @@ class Request(unittest.TestCase):
 
 
 class Hooks(Sandbox):
+    def setUp(self):
+        super().setUp()
+        for session_id in ("s1", "s2"):  # sessions the mod answered, so the settings hooks give no table (HooksOnlyTable)
+            hooks._tell(session_id, "mod")
+
     PRINCIPLE = "For AI models, clear instructions are the exact key to unlocking their potential."
     CHECK = ("A change to code that can be run, built or type-checked counts as done only once a real check that exercises it "
              "has run and passed: the project's tests, type checker or build, or the changed command itself. A syntax-only check, or "
@@ -4400,15 +4405,17 @@ class Hooks(Sandbox):
         # A teammate or an `--agent` session has that agent's job, so the hand-off note doesn't apply to it.
         result = {**self.call("general-purpose", LOOKUP, description="List files"), "agent_type": "Planner",
                   "tool_response": {"resolvedModel": "claude-haiku-5-5", "status": "completed"}}
+        before = (self.data / "briefs.json").read_bytes()
         self.assertIsNone(hooks.post_agent(result))
-        self.assertFalse((self.data / "briefs.json").exists())
+        self.assertEqual((self.data / "briefs.json").read_bytes(), before)
 
     def test_a_result_with_no_session_id_gets_no_sentence_and_no_record(self):
         result = {**self.call("general-purpose", LOOKUP, description="List files"),
                   "tool_response": {"resolvedModel": "claude-haiku-5-5", "status": "completed"}}
         del result["session_id"]
+        before = (self.data / "briefs.json").read_bytes()
         self.assertIsNone(hooks.post_agent(result))
-        self.assertFalse((self.data / "briefs.json").exists())
+        self.assertEqual((self.data / "briefs.json").read_bytes(), before)
 
     def test_a_swapped_run_tells_claude_whatever_its_brief(self):
         out = self.done("general-purpose", HARD, "claude-sonnet-5-5", models_used=SWAP["swapped"]["modelsUsed"])
@@ -4713,7 +4720,7 @@ class GatesDefault(Sandbox):
         self.edited()
         self.stop()
         self.assertIsNone(self.stop())
-        gates_asked = [r for r in self.ledger() if r["event"] == "gate"]
+        gates_asked = [r for r in self.ledger() if r["event"] == "gate" and r["kind"] != "table"]  # the first edit's table
         self.assertEqual([(r["session"], r["kind"]) for r in gates_asked], [("s1", "verify")])
 
 

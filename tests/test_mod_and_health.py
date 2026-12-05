@@ -61,7 +61,7 @@ class SwapNoteNamesTheFirstAndLastModel(Sandbox):
 
     def test_a_swap_after_five_runs_on_one_model_still_notes_it(self):
         self.assertIn("(m0 to m1)", self.note(["m0"] * 5 + ["m1"]))
-        self.assertEqual(ledger.read()[-1]["models_used"], ["m0"] * 4 + ["m1"])
+        self.assertEqual([row for row in ledger.read() if "models_used" in row][-1]["models_used"], ["m0"] * 4 + ["m1"])
 
 
 class UnknownAgentType(Sandbox):
@@ -330,6 +330,73 @@ class ModStartRules(Sandbox):
             with self.subTest(env=env):
                 self.options(**env)
                 self.assertNotIn("workflow_rules", hooks.HANDLERS["mod-start"]({"session_id": "s1"}))
+
+
+class HooksOnlyTable(Sandbox):
+    """Without the mod a delegating session gets no delegation note, so the settings hooks give it the table once."""
+    STAGES = "In a Workflow script, each `agent()` stage names `model` and `effort` by the same table."
+
+    def context(self, out: dict | None) -> str:
+        return out["hookSpecificOutput"]["additionalContext"] if out else ""
+
+    def table(self) -> str:
+        return hooks._table(settings.resolve(cfg.load()), cfg.load())
+
+    def edit(self, session_id: str = "s1", **extra) -> dict | None:
+        return hooks.post_edit({"session_id": session_id, "cwd": str(self.project), "tool_name": "Edit",
+                                "tool_input": {"file_path": str(self.project / "a.py")}, **extra})
+
+    def workflow(self, session_id: str = "s1", **extra) -> dict | None:
+        return hooks.HANDLERS["post-workflow"]({"session_id": session_id, "cwd": str(self.project), "tool_name": "Workflow",
+                                                "tool_input": {"script": "await agent('p')"}, **extra})
+
+    def test_the_first_agent_or_workflow_call_of_a_session_the_mod_never_answered_gets_the_table_once(self):
+        for delegation in ("strict", "on"):
+            with self.subTest(delegation=delegation):
+                self.options(delegation=delegation)
+                first = self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5", session_id="a-" + delegation))
+                self.assertEqual(first, self.table() + "\n" + self.STAGES)
+                self.assertNotIn(self.table(), self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5",
+                                                                      session_id="a-" + delegation)))
+                self.assertIsNone(self.workflow("a-" + delegation))
+                self.assertEqual(self.context(self.workflow("w-" + delegation)), self.table() + "\n" + self.STAGES)
+                self.assertIsNone(self.workflow("w-" + delegation))
+        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 4)
+
+    def test_a_workflow_call_reaches_its_own_settings_hook(self):
+        groups = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["PostToolUse"]
+        self.assertEqual([g["matcher"] for g in groups if any(h["args"][1] == "post-workflow" for h in g["hooks"])], ["Workflow"])
+        self.assertEqual(json.loads(run_hook("post-workflow", {"session_id": "s1", "tool_name": "Workflow"}))
+                         ["hookSpecificOutput"]["additionalContext"], self.table() + "\n" + self.STAGES)
+
+    def test_a_first_edit_gets_the_table_and_the_brief_sentence_and_nothing_after(self):
+        brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
+                 "their potential.")
+        self.assertEqual(self.context(self.edit()), self.table() + "\n" + brief)
+        self.assertIsNone(self.edit())
+        self.assertNotIn(self.table(), self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5")))
+
+    def test_a_session_the_mod_answered_gets_its_table_from_the_mod_alone(self):
+        hooks.HANDLERS["mod-start"]({"session_id": "s1"})
+        self.assertIsNone(self.edit())
+        self.assertIsNone(self.workflow())
+        self.assertNotIn(self.table(), self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5")))
+
+    def test_no_table_for_a_session_that_had_it_at_its_start_a_subagent_a_fork_or_routing_off(self):
+        self.options(delegation="off")
+        self.assertIsNone(self.edit())
+        self.assertIsNone(self.workflow())
+        self.options(delegation="strict")
+        self.assertIsNone(self.edit(agent_type="model-router:implementer"))
+        self.assertIsNone(self.edit(agent_id="a1"))
+        self.assertIsNone(self.workflow(agent_id="a1"))
+        for agent in ("fork", "web-fetch"):
+            self.assertNotIn(self.table(), self.context(self.done(agent, LOOKUP, "claude-haiku-5-5")))
+        self.options(delegation="strict", routing_mode="off")
+        self.assertIsNone(self.edit())
+        # None of those calls marked the session, so the first one that counts still gets the table.
+        self.options(delegation="strict", routing_mode="auto")
+        self.assertIn(self.table(), self.context(self.workflow()))
 
 
 class StatusRouting(Sandbox):

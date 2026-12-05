@@ -228,6 +228,8 @@ def mod_start(hook_input: dict) -> dict:
         return answer
     delegate = _delegate(snap.options, snap.registry)
     told = store.load_entry(_BRIEFS, hook_input.get("session_id"))
+    if not told.get("mod"):
+        _tell(hook_input.get("session_id"), "mod")  # the settings hooks leave the table to the mod from here
     if not told.get("table") and not told.get("note"):
         delegate["table"] = _table(snap.options, snap.registry) + "\n" + _stages(snap.options)
     return {**answer, "delegate": delegate}
@@ -260,6 +262,19 @@ def mod_delegate(hook_input: dict) -> dict:
     if kind in ("reminder", "table"):
         _tell(hook_input.get("session_id"), "note" if kind == "reminder" else "table")
     return mod.OK
+
+
+def _unmodded(hook_input: dict, snap: settings.Snapshot, text: str) -> str | None:
+    """Without the mod a delegating session gets no note, so its first Agent, Workflow or edit call the settings hooks
+    see gives `text`, once; None once the mod has answered this session or the session has had the table or the note."""
+    session_id = hook_input.get("session_id")
+    if snap.options.mode != "auto" or not _delegating(snap.options, hook_input) or hook_input.get("agent_id"):
+        return None
+    told = store.load_entry(_BRIEFS, session_id)
+    if told.get("mod") or told.get("table") or told.get("note") or not _tell(session_id, "table"):
+        return None
+    ledger.gate(session_id, "table")
+    return text
 
 
 def _tell(session_id: object, key: str) -> bool:
@@ -328,6 +343,9 @@ def post_agent(hook_input: dict) -> dict | None:
     if not launched:
         # An agent that ran in the foreground: what its shell changed, and that nothing checked it, come beside its result.
         notes += [part for part in (_told(hook_input, snap.options), _early(hook_input, snap.options)) if part]
+    if outcome.agent not in ("web-fetch", "fork"):
+        table = _unmodded(hook_input, snap, _table(snap.options, snap.registry) + "\n" + _stages(snap.options))
+        notes += [table] if table else []
     if notes:
         return _context("PostToolUse", " ".join(notes))
     return _context("PostToolUse", _TOLD) if _briefed(hook_input, snap.options, outcome) else None
@@ -445,9 +463,17 @@ def _briefed(hook_input: dict, options: settings.Settings, outcome: calls.Outcom
     return _tell(session_id, "told")
 
 
+def post_workflow(hook_input: dict) -> dict | None:
+    snap = settings.Snapshot(hook_input)
+    table = _unmodded(hook_input, snap, _table(snap.options, snap.registry) + "\n" + _stages(snap.options))
+    return _context("PostToolUse", table) if table else None
+
+
 def post_edit(hook_input: dict) -> dict | None:
     gates.note_edit(hook_input)
-    return None
+    snap = settings.Snapshot(hook_input)
+    table = _unmodded(hook_input, snap, _table(snap.options, snap.registry) + "\n" + _BRIEF)
+    return _context("PostToolUse", table) if table else None
 
 
 def stop(hook_input: dict) -> dict | None:
@@ -471,6 +497,6 @@ HANDLERS = {
     "mod-status": mod.status, "mod-check": mod.check, "mod-end": mod.end,
     "session-start": session_start, "user-prompt": user_prompt, "pre-agent": pre_agent,
     "post-agent": post_agent, "agent-failed": agent_failed, "agent-started": agent_started, "agent-stopped": agent_stopped,
-    "post-edit": post_edit, "stop": stop, "handing-back": handing_back,
+    "post-edit": post_edit, "post-workflow": post_workflow, "stop": stop, "handing-back": handing_back,
     "model-switch": model_switch,
 }
