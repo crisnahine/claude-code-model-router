@@ -201,7 +201,7 @@ def refusal_checks(rows: list) -> dict:
         f"the main conversation's {FULL} shell calls of 4,000 characters each ran": sum("xxxxxxxx" in text for text in back) >= FULL,
         "the next shell call was refused with the plugin's refusal text":
             any(REFUSED in text and "is refused" in text for text in back),
-        "the ledger has the reminder and one delegate-deny row": delegate == ["delegate", "delegate-deny"],
+        "the ledger has the delegation note's row and one delegate-deny row": delegate == ["delegate", "delegate-deny"],
         "an agent started after the refusal": refused is not None and started is not None and refused < started
             and "delegate-deny" in delegate and any(row.get("event") == "spawn" for row in rows),
         "the shell call after the agent started ran": any(AFTER in text and REFUSED not in text for text in back),
