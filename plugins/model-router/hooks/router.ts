@@ -389,8 +389,7 @@ function refresh($: EngineInterface, opts: Record<string, string>, live: Live): 
 // Only the level leaves this function; the command line stays here.
 async function launchEffort($: EngineInterface): Promise<string | undefined> {
   try {
-    // shortcut: ps joins the arguments with spaces and drops their quotes, so "--effort max" inside another flag's
-    // quoted text reads as the flag; read the arguments one by one if Claude Code ever hands them to a mod.
+    // shortcut: ps joins the arguments and drops their quotes, so a quoted "--effort max" reads as the flag; session.check reads them whole on Linux and macOS.
     const run = await $.process.run(['sh', '-c', 'ps -o args= -p "$CLAUDE_PID"'], { env: await $.process.hookEnv(), timeoutMs: 2000 })
     const level = /\s--effort[= ](low|medium|high|xhigh|max|ultracode)(?=\s|$)/.exec(run.stdout)?.[1]
     return level === 'ultracode' ? 'xhigh' : level
