@@ -4,7 +4,6 @@ EVAL_MODEL_ROUTER_DELEGATION wins for delegation), skills pass them to cli.py as
 from __future__ import annotations
 
 import os
-import plistlib
 import sys
 from dataclasses import dataclass
 from functools import cached_property
@@ -146,7 +145,11 @@ def _envs(path: Path) -> list[dict] | None:
     if raw is None or len(raw) > store.FILE_MAX_BYTES:
         return None
     try:
-        data = plistlib.loads(raw) if path.suffix == ".plist" else store.loads(raw, parse_int=store.short_int)
+        if path.suffix == ".plist":
+            import plistlib  # here, not at the top: its import costs every hook start about 10 ms
+            data = plistlib.loads(raw)
+        else:
+            data = store.loads(raw, parse_int=store.short_int)
     except Exception:  # a plist's XML parser raises its own errors
         return None
     env = data.get("env", {}) if isinstance(data, dict) else None

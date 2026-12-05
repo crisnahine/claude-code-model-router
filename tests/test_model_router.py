@@ -9,6 +9,7 @@ import importlib.util
 import json
 import ntpath
 import os
+import plistlib
 import re
 import shutil
 import stat
@@ -6936,6 +6937,12 @@ class Launcher(Sandbox):
         res = subprocess.run([sys.executable, "-c", probe, str(SCRIPTS)], capture_output=True, text=True)
         self.assertEqual(res.stdout.strip(), "[]", res.stderr)
 
+    def test_a_hook_start_does_not_import_the_plist_reader(self):
+        probe = ("import sys; sys.path.insert(0, sys.argv[1]); import modelrouter.cli, modelrouter.hooks; "
+                 "print('plistlib' in sys.modules)")
+        res = subprocess.run([sys.executable, "-I", "-B", "-c", probe, str(SCRIPTS)], capture_output=True, text=True)
+        self.assertEqual(res.stdout.strip(), "False", res.stderr)
+
     def test_the_entry_point_exits_87_on_an_old_python_before_importing_anything(self):
         source = (SCRIPTS / "model-router.py").read_text(encoding="utf-8")
         head = source.split("from pathlib")[0]
@@ -7503,6 +7510,12 @@ class SpawnPaths(Sandbox):
         with mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed),)):
             self.assertEqual((self.facts_here().managed, self.facts_here().policy_unread), (project, False))
             (managed / "20-broken.json").write_text("[", encoding="utf-8")
+            self.assertTrue(self.facts_here().policy_unread)
+        plist = Path(self.tmp.name) / "com.anthropic.claudecode.plist"
+        plist.write_bytes(plistlib.dumps({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"}}))
+        with mock.patch.object(settings, "MANAGED_SETTINGS", (str(plist),)):
+            self.assertEqual((self.facts_here().managed, self.facts_here().policy_unread), (project, False))
+            plist.write_bytes(b"<plist><dict><key>env")
             self.assertTrue(self.facts_here().policy_unread)
 
     def test_on_the_settings_hooks_a_projects_variable_raises_no_bound_and_a_managed_pin_is_kept(self):
