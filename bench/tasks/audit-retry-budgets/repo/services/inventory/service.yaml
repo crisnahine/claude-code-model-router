@@ -1,0 +1,55 @@
+# inventory: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: inventory
+owner: team-catalog
+log_level: info
+server:
+  port: 8110
+  workers: 4
+  keepalive_seconds: 15
+database:
+  url: postgresql://inventory@db.internal/inventory
+  pool_size: 10
+  statement_timeout_ms: 8000
+cache:
+  ttl_seconds: 60
+  max_entries: 1000
+clients:
+  catalog:
+    base_url: http://catalog.internal:8102
+    pool_size: 4
+    backoff_seconds: 0.3
+    backoff_multiplier: 1.5
+    max_backoff_seconds: 4
+    operations:
+      list_variants:
+        attempts: 3
+      search_products:
+        attempts: 4
+        timeout_seconds: 2.7
+      get_category:
+        attempts: 3
+  orders:
+    base_url: http://orders.internal:8116
+    pool_size: 8
+    timeout_seconds: 4
+    backoff_seconds: 0.4
+    max_backoff_seconds: 2
+    operations:
+      list_orders:
+        attempts: 2
+        timeout_seconds: 1.6
+  notifications:
+    base_url: http://notifications.internal:8115
+    attempts: 3
+    backoff_seconds: 0.2
+    backoff_multiplier: 1
+    max_backoff_seconds: 4
+    operations:
+      send_sms:
+        timeout_seconds: 2.6
+features:
+  dark_launch: true
+  audit_log: true
+  webhooks: true
+  read_replicas: false

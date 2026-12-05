@@ -1,0 +1,20 @@
+# Settings for running identity on a laptop.
+log_level: debug
+server:
+  workers: 1
+database:
+  url: postgresql://identity@localhost/identity
+  pool_size: 2
+clients:
+  accounts:
+    base_url: http://accounts.localhost:8100
+    attempts: 1
+    timeout_seconds: 10
+  sms_gateway:
+    base_url: https://sandbox-sms.example.com/api
+    attempts: 1
+    timeout_seconds: 5
+  mail_relay:
+    base_url: https://sandbox-relay.example.com/v3
+    attempts: 1
+    timeout_seconds: 5

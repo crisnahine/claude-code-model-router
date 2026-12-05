@@ -1,0 +1,20 @@
+# Staging settings for reviews.
+log_level: info
+database:
+  url: postgresql://reviews@db.staging.internal/reviews
+clients:
+  catalog:
+    base_url: http://catalog.staging.internal:8102
+    attempts: 5
+    timeout_seconds: 3
+  orders:
+    base_url: http://orders.staging.internal:8116
+  accounts:
+    base_url: http://accounts.staging.internal:8100
+  notifications:
+    base_url: http://notifications.staging.internal:8115
+    attempts: 5
+    timeout_seconds: 2.5
+handlers:
+  ExportReportsHandler:
+    deadline_seconds: 2

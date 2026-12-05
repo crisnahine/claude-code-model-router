@@ -1,0 +1,25 @@
+# Production settings for payments.
+log_level: warning
+server:
+  workers: 16
+database:
+  url: postgresql://payments@db-primary.prod.internal/payments
+  pool_size: 20
+clients:
+  fraud:
+    base_url: http://fraud.prod.internal:8107
+  ledger:
+    base_url: http://ledger.prod.internal:8112
+  exchange_rates:
+    base_url: https://fx.example.com/v1
+  accounts:
+    base_url: http://accounts.prod.internal:8100
+handlers:
+  ApprovePaymentHandler:
+    deadline_seconds: 7
+  ApprovePayoutHandler:
+    deadline_seconds: 45
+  GetPayoutHandler:
+    deadline_seconds: 115
+  ListPayoutsHandler:
+    deadline_seconds: 14

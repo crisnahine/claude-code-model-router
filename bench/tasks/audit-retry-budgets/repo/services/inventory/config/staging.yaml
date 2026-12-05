@@ -1,0 +1,15 @@
+# Staging settings for inventory.
+log_level: info
+database:
+  url: postgresql://inventory@db.staging.internal/inventory
+clients:
+  catalog:
+    base_url: http://catalog.staging.internal:8102
+  orders:
+    base_url: http://orders.staging.internal:8116
+    attempts: 6
+    timeout_seconds: 4.5
+  notifications:
+    base_url: http://notifications.staging.internal:8115
+    attempts: 6
+    timeout_seconds: 2

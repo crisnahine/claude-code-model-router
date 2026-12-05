@@ -1,0 +1,1 @@
+extra services/catalog/catalog/handlers/export_variants.py handle -> media.delete_asset

@@ -1,0 +1,32 @@
+# Settings for running checkout on a laptop.
+log_level: debug
+server:
+  workers: 1
+database:
+  url: postgresql://checkout@localhost/checkout
+  pool_size: 2
+clients:
+  payments:
+    base_url: http://payments.localhost:8117
+    attempts: 1
+    timeout_seconds: 5
+  pricing:
+    base_url: http://pricing.localhost:8118
+    attempts: 1
+    timeout_seconds: 5
+  inventory:
+    base_url: http://inventory.localhost:8110
+    attempts: 1
+    timeout_seconds: 5
+  tax:
+    base_url: http://tax.localhost:8123
+    attempts: 1
+    timeout_seconds: 10
+  fraud:
+    base_url: http://fraud.localhost:8107
+    attempts: 1
+    timeout_seconds: 30
+  coupons:
+    base_url: http://coupons.localhost:8104
+    attempts: 1
+    timeout_seconds: 5

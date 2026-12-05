@@ -1,0 +1,18 @@
+# Production settings for inventory.
+log_level: warning
+server:
+  workers: 8
+database:
+  url: postgresql://inventory@db-primary.prod.internal/inventory
+  pool_size: 20
+clients:
+  catalog:
+    base_url: http://catalog.prod.internal:8102
+  orders:
+    base_url: http://orders.prod.internal:8116
+    attempts: 2
+  notifications:
+    base_url: http://notifications.prod.internal:8115
+handlers:
+  UpdateStockHandler:
+    deadline_seconds: 8

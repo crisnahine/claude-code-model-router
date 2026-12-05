@@ -1,0 +1,29 @@
+# Production settings for tax.
+log_level: warning
+server:
+  workers: 24
+database:
+  url: postgresql://tax@db-primary.prod.internal/tax
+  pool_size: 20
+clients:
+  geo:
+    base_url: http://geo.prod.internal:8108
+    attempts: 5
+    backoff_seconds: 0.1
+    operations:
+      distance:
+        timeout_seconds: 3.7
+  exchange_rates:
+    base_url: https://fx.example.com/v1
+    attempts: 2
+    timeout_seconds: 1.5
+  address_check:
+    base_url: https://addresses.example.com/api
+    backoff_seconds: 0.3
+handlers:
+  ExportFilingsHandler:
+    deadline_seconds: 40
+  SyncFilingHandler:
+    deadline_seconds: 11
+  SyncRateHandler:
+    deadline_seconds: 18

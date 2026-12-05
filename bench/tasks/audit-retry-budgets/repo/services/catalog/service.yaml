@@ -1,0 +1,72 @@
+# catalog: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: catalog
+owner: team-catalog
+log_level: info
+server:
+  port: 8102
+  workers: 4
+  keepalive_seconds: 5
+database:
+  url: postgresql://catalog@db.internal/catalog
+  pool_size: 8
+  statement_timeout_ms: 8000
+cache:
+  ttl_seconds: 300
+  max_entries: 1000
+clients:
+  pricing:
+    base_url: http://pricing.internal:8118
+    pool_size: 8
+    attempts: 3
+    timeout_ms: 3100
+    backoff_multiplier: 2
+    max_backoff_ms: 4000
+    operations:
+      quote:
+        timeout_ms: 4000
+      price_list:
+        attempts: 5
+        timeout_ms: 2900
+  inventory:
+    base_url: http://inventory.internal:8110
+    pool_size: 4
+    backoff_ms: 250
+    backoff_multiplier: 1
+    operations:
+      reserve:
+        attempts: 2
+        timeout_ms: 3100
+      release:
+        attempts: 5
+      adjust:
+        attempts: 3
+        timeout_ms: 900
+  media:
+    base_url: http://media.internal:8114
+    attempts: 1
+    timeout_ms: 900
+    backoff_ms: 150
+    backoff_multiplier: 2
+    max_backoff_ms: 2000
+    operations:
+      upload:
+        attempts: 5
+        timeout_ms: 2700
+  search:
+    base_url: http://search.internal:8121
+    pool_size: 8
+    attempts: 5
+    timeout_ms: 1900
+    backoff_ms: 100
+    backoff_multiplier: 2
+    max_backoff_ms: 2000
+    operations:
+      query:
+        attempts: 2
+        timeout_ms: 2700
+features:
+  rate_limits: true
+  dark_launch: false
+  webhooks: false
+  soft_delete: true

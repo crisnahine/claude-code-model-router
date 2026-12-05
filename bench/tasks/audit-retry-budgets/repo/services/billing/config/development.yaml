@@ -1,0 +1,28 @@
+# Settings for running billing on a laptop.
+log_level: debug
+server:
+  workers: 1
+database:
+  url: postgresql://billing@localhost/billing
+  pool_size: 2
+clients:
+  ledger:
+    base_url: http://ledger.localhost:8112
+    attempts: 1
+    timeout_seconds: 10
+  payments:
+    base_url: http://payments.localhost:8117
+    attempts: 1
+    timeout_seconds: 30
+  tax:
+    base_url: http://tax.localhost:8123
+    attempts: 1
+    timeout_seconds: 10
+  notifications:
+    base_url: http://notifications.localhost:8115
+    attempts: 1
+    timeout_seconds: 10
+  accounts:
+    base_url: http://accounts.localhost:8100
+    attempts: 1
+    timeout_seconds: 5

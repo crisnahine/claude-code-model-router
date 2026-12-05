@@ -1,0 +1,28 @@
+# Production settings for catalog.
+log_level: warning
+server:
+  workers: 8
+database:
+  url: postgresql://catalog@db-primary.prod.internal/catalog
+  pool_size: 30
+clients:
+  pricing:
+    base_url: http://pricing.prod.internal:8118
+    attempts: 2
+    backoff_ms: 200
+    operations:
+      quote:
+        timeout_ms: 900
+  inventory:
+    base_url: http://inventory.prod.internal:8110
+  media:
+    base_url: http://media.prod.internal:8114
+  search:
+    base_url: http://search.prod.internal:8121
+handlers:
+  CreateVariantHandler:
+    deadline_ms: 40000
+  ExportVariantsHandler:
+    deadline_ms: 1000
+  UpdateVariantHandler:
+    deadline_ms: 13700

@@ -1,0 +1,45 @@
+# tax: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: tax
+owner: team-revenue
+log_level: info
+server:
+  port: 8123
+  workers: 2
+  keepalive_seconds: 15
+database:
+  url: postgresql://tax@db.internal/tax
+  pool_size: 5
+  statement_timeout_ms: 3000
+cache:
+  ttl_seconds: 300
+  max_entries: 5000
+clients:
+  geo:
+    base_url: http://geo.internal:8108
+    timeout_seconds: 1.3
+    backoff_multiplier: 1
+    operations:
+      geocode:
+        attempts: 4
+        timeout_seconds: 2.3
+  exchange_rates:
+    base_url: https://fx.example.com/v1
+    attempts: 5
+    timeout_seconds: 3.7
+    backoff_multiplier: 2
+    operations:
+      convert:
+        attempts: 3
+        timeout_seconds: 2
+  address_check:
+    base_url: https://addresses.example.com/api
+    attempts: 4
+    timeout_seconds: 2.9
+    backoff_seconds: 0.25
+    max_backoff_seconds: 4
+features:
+  read_replicas: true
+  rate_limits: true
+  webhooks: false
+  bulk_import: true

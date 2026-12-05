@@ -1,0 +1,82 @@
+# orders: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: orders
+owner: team-checkout
+log_level: info
+server:
+  port: 8116
+  workers: 4
+  keepalive_seconds: 15
+database:
+  url: postgresql://orders@db.internal/orders
+  pool_size: 10
+  statement_timeout_ms: 5000
+cache:
+  ttl_seconds: 300
+  max_entries: 1000
+clients:
+  inventory:
+    base_url: http://inventory.internal:8110
+    pool_size: 16
+    attempts: 5
+    timeout_ms: 1600
+    max_backoff_ms: 1000
+    operations:
+      release:
+        attempts: 2
+        timeout_ms: 2600
+      adjust:
+        attempts: 2
+        timeout_ms: 1800
+  payments:
+    base_url: http://payments.internal:8117
+    timeout_ms: 3000
+    backoff_ms: 100
+    operations:
+      authorize:
+        attempts: 5
+        timeout_ms: 2400
+      void:
+        attempts: 3
+        timeout_ms: 700
+  shipping:
+    base_url: http://shipping.internal:8122
+    backoff_ms: 250
+    backoff_multiplier: 1.5
+    max_backoff_ms: 1000
+    operations:
+      rates:
+        attempts: 3
+        timeout_ms: 1200
+      create_label:
+        attempts: 2
+        timeout_ms: 1600
+      track_parcel:
+        attempts: 2
+        timeout_ms: 900
+  notifications:
+    base_url: http://notifications.internal:8115
+    pool_size: 16
+    timeout_ms: 2300
+    backoff_ms: 100
+    backoff_multiplier: 2
+    operations:
+      send_email:
+        timeout_ms: 3000
+      push:
+        timeout_ms: 700
+  pricing:
+    base_url: http://pricing.internal:8118
+    pool_size: 4
+    backoff_ms: 200
+    backoff_multiplier: 2
+    max_backoff_ms: 4000
+    operations:
+      quote:
+        attempts: 2
+        timeout_ms: 3900
+features:
+  audit_log: true
+  strict_validation: true
+  bulk_import: true
+  dark_launch: true

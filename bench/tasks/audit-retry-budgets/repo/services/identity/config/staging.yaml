@@ -1,0 +1,11 @@
+# Staging settings for identity.
+log_level: info
+database:
+  url: postgresql://identity@db.staging.internal/identity
+clients:
+  accounts:
+    base_url: http://accounts.staging.internal:8100
+  sms_gateway:
+    base_url: https://sandbox-sms.example.com/api
+  mail_relay:
+    base_url: https://sandbox-relay.example.com/v3

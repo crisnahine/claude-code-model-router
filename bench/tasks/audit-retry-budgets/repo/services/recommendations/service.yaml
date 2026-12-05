@@ -1,0 +1,60 @@
+# recommendations: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: recommendations
+owner: team-growth
+log_level: info
+server:
+  port: 8119
+  workers: 4
+  keepalive_seconds: 5
+database:
+  url: postgresql://recommendations@db.internal/recommendations
+  pool_size: 10
+  statement_timeout_ms: 5000
+cache:
+  ttl_seconds: 60
+  max_entries: 1000
+clients:
+  catalog:
+    base_url: http://catalog.internal:8102
+    backoff_multiplier: 2
+    operations:
+      get_product:
+        attempts: 1
+        timeout_seconds: 1.4
+      get_category:
+        attempts: 4
+  orders:
+    base_url: http://orders.internal:8116
+    pool_size: 16
+    attempts: 2
+    timeout_seconds: 1.7
+    backoff_seconds: 0.15
+    backoff_multiplier: 1.5
+    operations:
+      list_orders:
+        timeout_seconds: 3.4
+  search:
+    base_url: http://search.internal:8121
+    max_backoff_seconds: 2
+    operations:
+      index_document:
+        attempts: 2
+        timeout_seconds: 2.9
+  accounts:
+    base_url: http://accounts.internal:8100
+    pool_size: 4
+    attempts: 3
+    timeout_seconds: 1.8
+    backoff_seconds: 0.15
+    backoff_multiplier: 2
+    operations:
+      update_profile:
+        timeout_seconds: 3.3
+      close_account:
+        attempts: 3
+features:
+  audit_log: true
+  soft_delete: true
+  webhooks: false
+  dark_launch: true

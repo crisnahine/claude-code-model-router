@@ -1,0 +1,15 @@
+# Staging settings for catalog.
+log_level: info
+database:
+  url: postgresql://catalog@db.staging.internal/catalog
+clients:
+  pricing:
+    base_url: http://pricing.staging.internal:8118
+  inventory:
+    base_url: http://inventory.staging.internal:8110
+  media:
+    base_url: http://media.staging.internal:8114
+    attempts: 5
+    timeout_ms: 2000
+  search:
+    base_url: http://search.staging.internal:8121

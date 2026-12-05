@@ -1,0 +1,51 @@
+# delivery: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: delivery
+owner: team-logistics
+log_level: info
+server:
+  port: 8105
+  workers: 4
+  keepalive_seconds: 15
+database:
+  url: postgresql://delivery@db.internal/delivery
+  pool_size: 10
+  statement_timeout_ms: 5000
+cache:
+  ttl_seconds: 300
+  max_entries: 5000
+clients:
+  geo:
+    base_url: http://geo.internal:8108
+    backoff_ms: 150
+    operations:
+      reverse_geocode:
+        attempts: 3
+        timeout_ms: 300
+      distance:
+        attempts: 3
+        timeout_ms: 1000
+  orders:
+    base_url: http://orders.internal:8116
+    attempts: 3
+    timeout_ms: 3700
+    backoff_ms: 100
+    backoff_multiplier: 1
+    operations:
+      update_status:
+        attempts: 4
+        timeout_ms: 2600
+  notifications:
+    base_url: http://notifications.internal:8115
+    backoff_multiplier: 1
+  address_check:
+    base_url: https://addresses.example.com/api
+    attempts: 3
+    backoff_ms: 150
+    backoff_multiplier: 2
+    max_backoff_ms: 1000
+features:
+  soft_delete: true
+  rate_limits: true
+  dark_launch: true
+  bulk_import: true

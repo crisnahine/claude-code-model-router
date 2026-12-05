@@ -1,0 +1,41 @@
+# ledger: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: ledger
+owner: team-revenue
+log_level: info
+server:
+  port: 8112
+  workers: 4
+  keepalive_seconds: 5
+database:
+  url: postgresql://ledger@db.internal/ledger
+  pool_size: 10
+  statement_timeout_ms: 3000
+cache:
+  ttl_seconds: 300
+  max_entries: 5000
+clients:
+  exchange_rates:
+    base_url: https://fx.example.com/v1
+    pool_size: 16
+    timeout_ms: 3100
+  accounts:
+    base_url: http://accounts.internal:8100
+    attempts: 5
+    timeout_ms: 1900
+    operations:
+      get_account:
+        timeout_ms: 800
+  documents:
+    base_url: http://documents.internal:8106
+    pool_size: 8
+    backoff_ms: 350
+    operations:
+      fetch:
+        attempts: 4
+        timeout_ms: 3800
+features:
+  strict_validation: false
+  dark_launch: false
+  read_replicas: true
+  rate_limits: false

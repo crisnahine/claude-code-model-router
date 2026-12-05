@@ -1,0 +1,70 @@
+# invoicing: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: invoicing
+owner: team-revenue
+log_level: info
+server:
+  port: 8111
+  workers: 4
+  keepalive_seconds: 15
+database:
+  url: postgresql://invoicing@db.internal/invoicing
+  pool_size: 8
+  statement_timeout_ms: 3000
+cache:
+  ttl_seconds: 60
+  max_entries: 5000
+clients:
+  billing:
+    base_url: http://billing.internal:8101
+    attempts: 3
+    timeout_seconds: 2.8
+    backoff_seconds: 0.15
+    backoff_multiplier: 1
+    operations:
+      create_charge:
+        attempts: 3
+        timeout_seconds: 1.4
+      get_balance:
+        timeout_seconds: 1.8
+      list_charges:
+        attempts: 5
+  tax:
+    base_url: http://tax.internal:8123
+    attempts: 2
+    timeout_seconds: 1.6
+    backoff_seconds: 0.05
+    backoff_multiplier: 1.5
+    operations:
+      calculate:
+        timeout_seconds: 0.6
+      validate_vat:
+        attempts: 3
+        timeout_seconds: 1.1
+  documents:
+    base_url: http://documents.internal:8106
+    attempts: 5
+    backoff_multiplier: 1.5
+    max_backoff_seconds: 2
+  mail_relay:
+    base_url: https://relay.example.com/v3
+    attempts: 2
+    timeout_seconds: 2.8
+    backoff_seconds: 0.15
+    backoff_multiplier: 2
+  ledger:
+    base_url: http://ledger.internal:8112
+    pool_size: 4
+    backoff_seconds: 0.4
+    backoff_multiplier: 1.5
+    operations:
+      balance:
+        attempts: 3
+        timeout_seconds: 2.1
+      reverse_entry:
+        attempts: 4
+features:
+  bulk_import: true
+  strict_validation: false
+  rate_limits: true
+  webhooks: false

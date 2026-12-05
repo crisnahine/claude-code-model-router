@@ -1,0 +1,20 @@
+# Settings for running search on a laptop.
+log_level: debug
+server:
+  workers: 1
+database:
+  url: postgresql://search@localhost/search
+  pool_size: 2
+clients:
+  catalog:
+    base_url: http://catalog.localhost:8102
+    attempts: 1
+    timeout_ms: 10000
+  media:
+    base_url: http://media.localhost:8114
+    attempts: 1
+    timeout_ms: 5000
+  pricing:
+    base_url: http://pricing.localhost:8118
+    attempts: 1
+    timeout_ms: 10000

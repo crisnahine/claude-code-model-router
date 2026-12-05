@@ -1,0 +1,24 @@
+# Settings for running loyalty on a laptop.
+log_level: debug
+server:
+  workers: 1
+database:
+  url: postgresql://loyalty@localhost/loyalty
+  pool_size: 2
+clients:
+  accounts:
+    base_url: http://accounts.localhost:8100
+    attempts: 1
+    timeout_seconds: 10
+  orders:
+    base_url: http://orders.localhost:8116
+    attempts: 1
+    timeout_seconds: 5
+  notifications:
+    base_url: http://notifications.localhost:8115
+    attempts: 1
+    timeout_seconds: 30
+  ledger:
+    base_url: http://ledger.localhost:8112
+    attempts: 1
+    timeout_seconds: 5

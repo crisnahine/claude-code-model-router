@@ -1,0 +1,18 @@
+# Production settings for accounts.
+log_level: warning
+server:
+  workers: 24
+database:
+  url: postgresql://accounts@db-primary.prod.internal/accounts
+  pool_size: 40
+clients:
+  identity:
+    base_url: http://identity.prod.internal:8109
+    attempts: 5
+  notifications:
+    base_url: http://notifications.prod.internal:8115
+    attempts: 3
+  billing:
+    base_url: http://billing.prod.internal:8101
+  documents:
+    base_url: http://documents.prod.internal:8106

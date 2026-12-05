@@ -1,0 +1,28 @@
+# Settings for running invoicing on a laptop.
+log_level: debug
+server:
+  workers: 1
+database:
+  url: postgresql://invoicing@localhost/invoicing
+  pool_size: 2
+clients:
+  billing:
+    base_url: http://billing.localhost:8101
+    attempts: 1
+    timeout_seconds: 5
+  tax:
+    base_url: http://tax.localhost:8123
+    attempts: 1
+    timeout_seconds: 5
+  documents:
+    base_url: http://documents.localhost:8106
+    attempts: 1
+    timeout_seconds: 10
+  mail_relay:
+    base_url: https://sandbox-relay.example.com/v3
+    attempts: 1
+    timeout_seconds: 30
+  ledger:
+    base_url: http://ledger.localhost:8112
+    attempts: 1
+    timeout_seconds: 10

@@ -1,0 +1,28 @@
+# Staging settings for orders.
+log_level: info
+database:
+  url: postgresql://orders@db.staging.internal/orders
+clients:
+  inventory:
+    base_url: http://inventory.staging.internal:8110
+    operations:
+      adjust:
+        attempts: 5
+        timeout_ms: 2800
+  payments:
+    base_url: http://payments.staging.internal:8117
+  shipping:
+    base_url: http://shipping.staging.internal:8122
+  notifications:
+    base_url: http://notifications.staging.internal:8115
+  pricing:
+    base_url: http://pricing.staging.internal:8118
+    attempts: 5
+    timeout_ms: 5000
+handlers:
+  GetOrderHandler:
+    deadline_ms: 1000
+  SyncOrderHandler:
+    deadline_ms: 1000
+  UpdateRmaHandler:
+    deadline_ms: 1000

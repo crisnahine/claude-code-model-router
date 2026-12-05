@@ -1,0 +1,18 @@
+# Staging settings for documents.
+log_level: info
+database:
+  url: postgresql://documents@db.staging.internal/documents
+clients:
+  object_store:
+    base_url: https://sandbox-objects.example.com
+  accounts:
+    base_url: http://accounts.staging.internal:8100
+  mail_relay:
+    base_url: https://sandbox-relay.example.com/v3
+    attempts: 5
+    timeout_seconds: 2.7
+handlers:
+  CreateTemplateHandler:
+    deadline_seconds: 2
+  SyncTemplateHandler:
+    deadline_seconds: 2

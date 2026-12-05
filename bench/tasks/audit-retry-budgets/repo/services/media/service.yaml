@@ -1,0 +1,47 @@
+# media: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: media
+owner: team-catalog
+log_level: info
+server:
+  port: 8114
+  workers: 2
+  keepalive_seconds: 15
+database:
+  url: postgresql://media@db.internal/media
+  pool_size: 8
+  statement_timeout_ms: 8000
+cache:
+  ttl_seconds: 900
+  max_entries: 5000
+clients:
+  object_store:
+    base_url: https://objects.example.com
+    timeout_ms: 1300
+    backoff_ms: 250
+    backoff_multiplier: 1.5
+    max_backoff_ms: 4000
+    operations:
+      put_object:
+        attempts: 3
+  catalog:
+    base_url: http://catalog.internal:8102
+    backoff_ms: 50
+    max_backoff_ms: 1000
+    operations:
+      list_variants:
+        attempts: 4
+        timeout_ms: 2100
+      search_products:
+        attempts: 3
+  search:
+    base_url: http://search.internal:8121
+    attempts: 2
+    operations:
+      suggest:
+        timeout_ms: 500
+features:
+  audit_log: true
+  read_replicas: false
+  dark_launch: false
+  bulk_import: true

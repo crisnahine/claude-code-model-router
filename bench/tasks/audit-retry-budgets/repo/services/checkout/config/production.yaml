@@ -1,0 +1,34 @@
+# Production settings for checkout.
+log_level: warning
+server:
+  workers: 16
+database:
+  url: postgresql://checkout@db-primary.prod.internal/checkout
+  pool_size: 20
+clients:
+  payments:
+    base_url: http://payments.prod.internal:8117
+    operations:
+      authorize:
+        timeout_seconds: 2.5
+      capture:
+        timeout_seconds: 3.8
+  pricing:
+    base_url: http://pricing.prod.internal:8118
+  inventory:
+    base_url: http://inventory.prod.internal:8110
+  tax:
+    base_url: http://tax.prod.internal:8123
+    operations:
+      calculate:
+        timeout_seconds: 1.3
+  fraud:
+    base_url: http://fraud.prod.internal:8107
+  coupons:
+    base_url: http://coupons.prod.internal:8104
+    operations:
+      redeem:
+        timeout_seconds: 3.3
+handlers:
+  ExportCartsHandler:
+    deadline_seconds: 8

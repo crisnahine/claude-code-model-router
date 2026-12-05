@@ -1,0 +1,24 @@
+# Settings for running catalog on a laptop.
+log_level: debug
+server:
+  workers: 1
+database:
+  url: postgresql://catalog@localhost/catalog
+  pool_size: 2
+clients:
+  pricing:
+    base_url: http://pricing.localhost:8118
+    attempts: 1
+    timeout_ms: 30000
+  inventory:
+    base_url: http://inventory.localhost:8110
+    attempts: 1
+    timeout_ms: 5000
+  media:
+    base_url: http://media.localhost:8114
+    attempts: 1
+    timeout_ms: 5000
+  search:
+    base_url: http://search.localhost:8121
+    attempts: 1
+    timeout_ms: 30000

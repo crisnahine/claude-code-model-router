@@ -1,0 +1,20 @@
+# Settings for running documents on a laptop.
+log_level: debug
+server:
+  workers: 1
+database:
+  url: postgresql://documents@localhost/documents
+  pool_size: 2
+clients:
+  object_store:
+    base_url: https://sandbox-objects.example.com
+    attempts: 1
+    timeout_seconds: 10
+  accounts:
+    base_url: http://accounts.localhost:8100
+    attempts: 1
+    timeout_seconds: 5
+  mail_relay:
+    base_url: https://sandbox-relay.example.com/v3
+    attempts: 1
+    timeout_seconds: 5

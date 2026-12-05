@@ -1,0 +1,15 @@
+# Staging settings for payments.
+log_level: info
+database:
+  url: postgresql://payments@db.staging.internal/payments
+clients:
+  fraud:
+    base_url: http://fraud.staging.internal:8107
+  ledger:
+    base_url: http://ledger.staging.internal:8112
+    attempts: 4
+    timeout_seconds: 4.5
+  exchange_rates:
+    base_url: https://sandbox-fx.example.com/v1
+  accounts:
+    base_url: http://accounts.staging.internal:8100

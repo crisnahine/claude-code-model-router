@@ -1,0 +1,27 @@
+# Production settings for reviews.
+log_level: warning
+server:
+  workers: 16
+database:
+  url: postgresql://reviews@db-primary.prod.internal/reviews
+  pool_size: 30
+clients:
+  catalog:
+    base_url: http://catalog.prod.internal:8102
+    operations:
+      search_products:
+        timeout_seconds: 3.1
+  orders:
+    base_url: http://orders.prod.internal:8116
+    attempts: 4
+    timeout_seconds: 3
+  accounts:
+    base_url: http://accounts.prod.internal:8100
+  notifications:
+    base_url: http://notifications.prod.internal:8115
+    operations:
+      send_email:
+        timeout_seconds: 0.6
+handlers:
+  CreateReviewHandler:
+    deadline_seconds: 30

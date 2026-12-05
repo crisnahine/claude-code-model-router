@@ -1,0 +1,20 @@
+# Settings for running inventory on a laptop.
+log_level: debug
+server:
+  workers: 1
+database:
+  url: postgresql://inventory@localhost/inventory
+  pool_size: 2
+clients:
+  catalog:
+    base_url: http://catalog.localhost:8102
+    attempts: 1
+    timeout_seconds: 30
+  orders:
+    base_url: http://orders.localhost:8116
+    attempts: 1
+    timeout_seconds: 5
+  notifications:
+    base_url: http://notifications.localhost:8115
+    attempts: 1
+    timeout_seconds: 10

@@ -1,0 +1,1 @@
+extra services/loyalty/loyalty/handlers/list_rewards.py _publish -> notifications.push

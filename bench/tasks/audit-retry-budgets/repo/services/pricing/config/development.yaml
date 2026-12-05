@@ -1,0 +1,24 @@
+# Settings for running pricing on a laptop.
+log_level: debug
+server:
+  workers: 1
+database:
+  url: postgresql://pricing@localhost/pricing
+  pool_size: 2
+clients:
+  catalog:
+    base_url: http://catalog.localhost:8102
+    attempts: 1
+    timeout_seconds: 10
+  exchange_rates:
+    base_url: https://sandbox-fx.example.com/v1
+    attempts: 1
+    timeout_seconds: 30
+  coupons:
+    base_url: http://coupons.localhost:8104
+    attempts: 1
+    timeout_seconds: 5
+  tax:
+    base_url: http://tax.localhost:8123
+    attempts: 1
+    timeout_seconds: 5

@@ -1,0 +1,26 @@
+# Production settings for fraud.
+log_level: warning
+server:
+  workers: 8
+database:
+  url: postgresql://fraud@db-primary.prod.internal/fraud
+  pool_size: 20
+clients:
+  accounts:
+    base_url: http://accounts.prod.internal:8100
+    operations:
+      update_profile:
+        attempts: 3
+  geo:
+    base_url: http://geo.prod.internal:8108
+  orders:
+    base_url: http://orders.prod.internal:8116
+  payments:
+    base_url: http://payments.prod.internal:8117
+handlers:
+  ApproveCaseHandler:
+    deadline_ms: 8000
+  ListAssessmentsHandler:
+    deadline_ms: 7500
+  SyncAssessmentHandler:
+    deadline_ms: 8500

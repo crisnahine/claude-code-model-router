@@ -1,0 +1,110 @@
+[
+  {
+    "service": "billing",
+    "file": "services/billing/billing/handlers/approve_credit.py",
+    "function": "_publish",
+    "callee": "notifications.send_email"
+  },
+  {
+    "service": "billing",
+    "file": "services/billing/billing/handlers/export_credits.py",
+    "function": "handle",
+    "callee": "accounts.close_account"
+  },
+  {
+    "service": "catalog",
+    "file": "services/catalog/catalog/handlers/get_product.py",
+    "function": "handle",
+    "callee": "search.index_document"
+  },
+  {
+    "service": "catalog",
+    "file": "services/catalog/catalog/handlers/update_product.py",
+    "function": "_publish",
+    "callee": "pricing.price_list"
+  },
+  {
+    "service": "checkout",
+    "file": "services/checkout/checkout/handlers/export_carts.py",
+    "function": "_load_cart",
+    "callee": "payments.authorize"
+  },
+  {
+    "service": "checkout",
+    "file": "services/checkout/checkout/handlers/list_carts.py",
+    "function": "handle",
+    "callee": "pricing.quote"
+  },
+  {
+    "service": "coupons",
+    "file": "services/coupons/coupons/handlers/get_redemption.py",
+    "function": "_check_limits",
+    "callee": "loyalty.points_balance"
+  },
+  {
+    "service": "delivery",
+    "file": "services/delivery/delivery/handlers/create_route.py",
+    "function": "handle",
+    "callee": "orders.get_order"
+  },
+  {
+    "service": "fraud",
+    "file": "services/fraud/fraud/handlers/sync_assessment.py",
+    "function": "_settle",
+    "callee": "orders.get_order"
+  },
+  {
+    "service": "geo",
+    "file": "services/geo/geo/handlers/approve_zone.py",
+    "function": "handle",
+    "callee": "object_store.delete_object"
+  },
+  {
+    "service": "identity",
+    "file": "services/identity/identity/handlers/create_login.py",
+    "function": "_enrich",
+    "callee": "mail_relay.bounce_status"
+  },
+  {
+    "service": "inventory",
+    "file": "services/inventory/inventory/handlers/approve_stock.py",
+    "function": "handle",
+    "callee": "orders.list_orders"
+  },
+  {
+    "service": "loyalty",
+    "file": "services/loyalty/loyalty/handlers/sync_reward.py",
+    "function": "_enrich",
+    "callee": "orders.update_status"
+  },
+  {
+    "service": "recommendations",
+    "file": "services/recommendations/recommendations/handlers/cancel_feed.py",
+    "function": "_settle",
+    "callee": "accounts.close_account"
+  },
+  {
+    "service": "reviews",
+    "file": "services/reviews/reviews/handlers/get_review.py",
+    "function": "_notify",
+    "callee": "accounts.list_members"
+  },
+  {
+    "service": "search",
+    "file": "services/search/search/handlers/create_query.py",
+    "function": "_publish",
+    "callee": "pricing.quote"
+  },
+  {
+    "service": "tax",
+    "file": "services/tax/tax/handlers/list_rates.py",
+    "function": "_enrich",
+    "callee": "geo.geocode"
+  },
+  {
+    "service": "tax",
+    "file": "services/tax/tax/handlers/sync_filing.py",
+    "function": "handle",
+    "callee": "address_check.normalize"
+  }
+]

@@ -1,0 +1,19 @@
+# Production settings for shipping.
+log_level: warning
+server:
+  workers: 24
+database:
+  url: postgresql://shipping@db-primary.prod.internal/shipping
+  pool_size: 40
+clients:
+  geo:
+    base_url: http://geo.prod.internal:8108
+    timeout_ms: 1800
+    backoff_ms: 200
+  delivery:
+    base_url: http://delivery.prod.internal:8105
+    attempts: 2
+  address_check:
+    base_url: https://addresses.example.com/api
+  documents:
+    base_url: http://documents.prod.internal:8106

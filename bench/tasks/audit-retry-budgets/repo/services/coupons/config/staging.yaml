@@ -1,0 +1,16 @@
+# Staging settings for coupons.
+log_level: info
+database:
+  url: postgresql://coupons@db.staging.internal/coupons
+clients:
+  accounts:
+    base_url: http://accounts.staging.internal:8100
+  orders:
+    base_url: http://orders.staging.internal:8116
+    attempts: 4
+    timeout_ms: 3000
+  loyalty:
+    base_url: http://loyalty.staging.internal:8113
+handlers:
+  ApproveRedemptionHandler:
+    deadline_ms: 2000

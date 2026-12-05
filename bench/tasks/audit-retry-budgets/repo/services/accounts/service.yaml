@@ -1,0 +1,59 @@
+# accounts: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: accounts
+owner: team-identity
+log_level: info
+server:
+  port: 8100
+  workers: 4
+  keepalive_seconds: 5
+database:
+  url: postgresql://accounts@db.internal/accounts
+  pool_size: 8
+  statement_timeout_ms: 3000
+cache:
+  ttl_seconds: 60
+  max_entries: 5000
+clients:
+  identity:
+    base_url: http://identity.internal:8109
+    backoff_multiplier: 1
+    operations:
+      verify_token:
+        attempts: 3
+        timeout_seconds: 0.9
+  notifications:
+    base_url: http://notifications.internal:8115
+    pool_size: 16
+    attempts: 3
+    timeout_seconds: 3.5
+    backoff_multiplier: 1
+    max_backoff_seconds: 4
+    operations:
+      send_email:
+        attempts: 2
+        timeout_seconds: 2.5
+      push:
+        attempts: 4
+        timeout_seconds: 1.8
+  billing:
+    base_url: http://billing.internal:8101
+    pool_size: 16
+    attempts: 4
+    operations:
+      apply_credit:
+        attempts: 3
+  documents:
+    base_url: http://documents.internal:8106
+    attempts: 5
+    timeout_seconds: 2.9
+    backoff_seconds: 0.35
+    backoff_multiplier: 2
+    operations:
+      fetch:
+        attempts: 5
+features:
+  bulk_import: false
+  audit_log: false
+  dark_launch: false
+  webhooks: true

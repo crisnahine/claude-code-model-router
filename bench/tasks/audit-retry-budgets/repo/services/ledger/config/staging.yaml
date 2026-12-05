@@ -1,0 +1,13 @@
+# Staging settings for ledger.
+log_level: info
+database:
+  url: postgresql://ledger@db.staging.internal/ledger
+clients:
+  exchange_rates:
+    base_url: https://sandbox-fx.example.com/v1
+    attempts: 5
+    timeout_ms: 5000
+  accounts:
+    base_url: http://accounts.staging.internal:8100
+  documents:
+    base_url: http://documents.staging.internal:8106

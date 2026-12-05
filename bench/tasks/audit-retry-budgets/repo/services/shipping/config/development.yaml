@@ -1,0 +1,24 @@
+# Settings for running shipping on a laptop.
+log_level: debug
+server:
+  workers: 1
+database:
+  url: postgresql://shipping@localhost/shipping
+  pool_size: 2
+clients:
+  geo:
+    base_url: http://geo.localhost:8108
+    attempts: 1
+    timeout_ms: 5000
+  delivery:
+    base_url: http://delivery.localhost:8105
+    attempts: 1
+    timeout_ms: 30000
+  address_check:
+    base_url: https://sandbox-addresses.example.com/api
+    attempts: 1
+    timeout_ms: 30000
+  documents:
+    base_url: http://documents.localhost:8106
+    attempts: 1
+    timeout_ms: 5000
