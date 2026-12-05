@@ -477,7 +477,8 @@ class ScanRules(Sandbox):
                 ("0x1A", True), ("1k", True), ("0M", False), ("07", True), ("1g", True), ("08", None), ("1.5", None),
                 ("maybe", None), ("3000000000", None), ("-3000000000", None), ("2g", None), ('"on"', True), ('"tr"ue', True), ("tr\\\nue", True),
                 ("\\\n  true", True), ("fal\\\n  se", None), ("1 ; set by hand", True),
-                ("2147483647", True), ("-2147483648", True), ("2147483648", None), ("-2147483649", None)]
+                ("2147483647", True), ("-2147483648", True), ("2147483648", None), ("-2147483649", None),
+                ("1" + "0" * 5000, None), ("0" * 5000 + "1", True), ("0x" + "0" * 5000, False)]
 
     def test_core_ignorecase_is_read_as_git_reads_a_boolean(self):
         for value, folds in self.BOOLEANS:

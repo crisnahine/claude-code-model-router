@@ -738,7 +738,11 @@ def _git_bool(value: str) -> bool | None:
     if not (number := _INTEGER.fullmatch(value)):
         return None
     sign, digits, unit = number.groups()
-    amount = int(sign + digits, 16 if digits[1:2] in ("x", "X") else 8 if digits[0] == "0" else 10)
+    base = 16 if digits[1:2] in ("x", "X") else 8 if digits[0] == "0" else 10
+    digits = (digits[2:] if base == 16 else digits).lstrip("0") or "0"
+    if len(digits) > 16:  # past 32 bits in any base, and Python's int() refuses over 4,300 digits
+        return None
+    amount = int(sign + digits, base)
     amount *= 1024 ** " kmg".index(unit.lower() or " ")
     return amount != 0 if -2 ** 31 <= amount < 2 ** 31 else None
 
