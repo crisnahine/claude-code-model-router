@@ -356,6 +356,20 @@ class SessionCheck(Sandbox):
         self.options(CLAUDE_CODE_EFFORT_LEVEL="auto")
         self.assertEqual(efforts(), ["medium", "high", "high", "high", "medium", None, "high", "high"])
 
+    def test_an_earlier_model_takes_its_own_default_or_none_outside_claude_codes_effort_table(self):
+        # model-config.md#adjust-effort-level: Opus 4.7 defaults to xhigh, the table's other models to high, and a model
+        # missing from it takes no effort.
+        models = ("claude-opus-4-8", "claude-opus-4-7", "us.anthropic.claude-opus-4-7-v1:0", "claude-opus-4-6",
+                  "claude-sonnet-4-6", "claude-opus-4-5", "claude-sonnet-4-5", "claude-fable-5")
+        def efforts() -> list:
+            return [session.effort_on(snapshot(), model) for model in models]
+        self.assertEqual(efforts(), ["high", "xhigh", "xhigh", "high", "high", None, None, "high"])
+        self.options(CLAUDE_CODE_EFFORT_LEVEL="auto")  # the API's default is high on each model that takes effort
+        self.assertEqual(efforts(), ["high", "high", "high", "high", "high", None, None, "high"])
+        self.options(CLAUDE_CODE_EFFORT_LEVEL="unset")
+        modpath.start({"session_id": "s1", "settings": {"policy": {"maxEffortLevel": "high"}}})
+        self.assertEqual(session.effort_on(snapshot(), "claude-opus-4-7"), "high")  # Claude Code's xhigh, held to the cap
+
     def test_an_effort_left_to_the_api_under_a_cap_is_estimated_at_the_cap(self):
         self.options(CLAUDE_CODE_EFFORT_LEVEL="auto")
         self.assertEqual(self.check(SONNET, policy={"maxEffortLevel": "low"}), {})  # nothing is offered under the cap

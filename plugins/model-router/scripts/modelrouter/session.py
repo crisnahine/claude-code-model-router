@@ -7,7 +7,7 @@ import os
 import sys
 
 from . import router, settings, store, transcript
-from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORTS, current, version
+from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORT_FROM, EFFORTS, XHIGH_DEFAULT, current, version
 from .registry import ALIAS_ONLY, Registry
 
 HEADER = "Model Router"  # $.ui.ask's chip takes 12 characters at most
@@ -98,13 +98,14 @@ def _pinned(snap: settings.Snapshot, family: str | None, model_id: str | None) -
 
 
 def _default(family: str | None, model_id: str | None, api: bool = False) -> str | None:
-    """The effort a model runs at when nothing sets one, Claude Code's or with `api` the API's, or None on Haiku 4.5 and
-    earlier, which take none (https://platform.claude.com/docs/en/models/haiku-4-5/overview)."""
+    """The effort a model runs at when nothing sets one, Claude Code's or with `api` the API's, or None on a model that
+    takes none."""
     if current(model_id, family):
         return "medium" if not api or family in API_MEDIUM else "high"
-    # shortcut: Opus 4.7's default is xhigh and a model before Opus 4.6 or Sonnet 4.6 takes no effort in Claude Code,
-    # both read here as high; list them if the session check ever estimates sessions that old.
-    return None if family == "haiku" else "high"
+    found = version(model_id or "", family or "")
+    if found < EFFORT_FROM.get(family or "", ()):
+        return None
+    return "xhigh" if not api and found == XHIGH_DEFAULT.get(family or "") else "high"
 
 
 def effort_on(snap: settings.Snapshot, model: str, launched: object = None) -> str | None:

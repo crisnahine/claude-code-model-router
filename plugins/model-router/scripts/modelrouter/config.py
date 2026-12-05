@@ -30,6 +30,9 @@ API_MEDIUM = ("opus", "haiku")
 # The first version of each family that ignores a user file's top-level effortLevel and that Claude Code runs at
 # DEFAULT_EFFORT; an earlier one defaults to high (settings-reference.md#effortlevel, model-config.md#adjust-effort-level).
 CURRENT_FROM = {"opus": (5, 5), "sonnet": (5, 5), "haiku": (5, 5), "fable": (5, 2)}
+# Before CURRENT_FROM, the first version of each family that takes effort in Claude Code (model-config.md#adjust-effort-level).
+EFFORT_FROM = {"opus": (4, 6), "sonnet": (4, 6), "haiku": (5, 5)}
+XHIGH_DEFAULT = {"opus": (4, 7)}  # the earlier versions Claude Code runs at xhigh, not high, when nothing sets an effort
 
 # A project's file is a few rules, and a repository chooses it: a bigger one is not read, so it can't slow every hook.
 PROJECT_MAX_BYTES = 64 * 1024
