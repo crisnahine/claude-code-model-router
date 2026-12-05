@@ -3204,7 +3204,7 @@ class Grading(unittest.TestCase):
             self.assertEqual(run.check_hash(tasks / "reads" / "check.py"), without_cache)
 
     def test_analyze_sets_aside_a_run_whose_check_broke_or_that_the_bench_stopped(self):
-        good = full_row(config="defaults", task="design-rate-limiter", task_revision=1, passed=True, **{"class": "design"})
+        good = full_row(config="defaults", task="design-rate-limiter", passed=True, **{"class": "design"})
         bad = dict(good, passed=False, total_cost_usd=0.25, grade=dict(good["grade"], verdict="broken", reason="NameError: x"))
         stopped = dict(good, task="design-event-partitions", passed=False, total_cost_usd=0.5,
                        grade=dict(good["grade"], verdict="stopped", reason="the bench stopped before the check finished"))
@@ -3227,7 +3227,7 @@ class Grading(unittest.TestCase):
         def windows_write_text(self, data, encoding=None, errors=None, newline=None):
             with open(self, "w", encoding=encoding, newline="\r\n") as handle:  # what text mode does on Windows
                 return handle.write(data)
-        good = full_row(config="defaults", task="design-rate-limiter", task_revision=1, passed=True, **{"class": "design"})
+        good = full_row(config="defaults", task="design-rate-limiter", passed=True, **{"class": "design"})
         with tempfile.TemporaryDirectory() as tmp:
             results = Path(tmp) / "a.jsonl"
             results.write_text(json.dumps(graded_today(good)) + "\n")
