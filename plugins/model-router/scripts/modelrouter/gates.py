@@ -717,7 +717,7 @@ def _folds(root: Path) -> bool:
     if config is None:
         return _FOLDS
     lines = []
-    for line in config.decode("utf-8", "replace").splitlines():
+    for line in config.decode("utf-8-sig", "replace").splitlines():
         if lines and _CONTINUED.fullmatch(lines[-1]):
             lines[-1] = lines[-1][:-1] + line
         else:

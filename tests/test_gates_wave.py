@@ -497,6 +497,12 @@ class ScanRules(Sandbox):
             with self.subTest(value=value):
                 self.assertEqual(read.stdout.strip() == "true" if read.returncode == 0 else None, folds)
 
+    def test_a_config_that_starts_with_a_byte_order_mark_is_read_as_git_reads_it(self):
+        (self.project / ".git").mkdir()
+        (self.project / ".git" / "config").write_bytes(b"\xef\xbb\xbf[core]\n\tignorecase = true\n")
+        with mock.patch.object(gates, "_FOLDS", False):
+            self.assertTrue(gates._folds(self.project))
+
     def test_a_worktree_reads_core_ignorecase_from_the_repository_it_belongs_to(self):
         main = Path(self.tmp.name) / "main" / ".git"
         (main / "worktrees" / "w").mkdir(parents=True)
