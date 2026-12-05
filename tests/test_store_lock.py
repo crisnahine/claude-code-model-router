@@ -17,7 +17,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from support import SCRIPTS, Sandbox, calls, cli, fallback, gates, held, hooks, report, settings, store
+from support import SCRIPTS, Sandbox, calls, cli, fallback, gates, held, hooks, report, settings, spawn, store
 from modelrouter import edit_record
 
 _HOLD = ("import sys; sys.path.insert(0, sys.argv[1])\n"
@@ -405,6 +405,11 @@ class PatientWrites(Sandbox):
         self.assertEqual(self.entry("launched", "s1"), {})
         self.assertEqual(gates.unchecked_at_return("s1"), gates._EARLY)
 
+    def test_a_model_the_prompt_asks_for_while_the_lock_is_held_still_lifts_the_bound(self):
+        with held_elsewhere(settings.SWITCHES + ".json") as holder, past_the_short_wait(lambda: let_go(holder)):
+            spawn.named(settings.Snapshot({"session_id": "s1"}), "use opus")
+        self.assertEqual(self.entry(settings.SWITCHES, "s1"), {"named": "opus"})
+
     def test_a_routing_switch_set_while_the_lock_is_held_sticks(self):
         with held_elsewhere(settings.SWITCHES + ".json") as holder, past_the_short_wait(lambda: let_go(holder)):
             code, out = run_cli({"session_id": "s1", "routing": "off"}, "mod-status")
@@ -417,7 +422,7 @@ class HookBudgets(unittest.TestCase):
 
     # Per hook: patient writes, other locked writes, file scans (each up to gates._SCAN_SECONDS), counted along every
     # path the hook can take. A lock added on one of these paths must be added here.
-    COUNTED = {"post-agent": (1, 6, 0), "agent-failed": (1, 2, 0), "agent-stopped": (1, 5, 2)}
+    COUNTED = {"post-agent": (1, 6, 0), "agent-failed": (1, 2, 0), "agent-stopped": (1, 5, 2), "user-prompt": (1, 3, 0)}
     START = 0.5  # Python start, imports and reading the transcript tail
     MARGIN = 2.0
 

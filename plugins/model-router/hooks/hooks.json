@@ -104,7 +104,7 @@
               "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
               "user-prompt"
             ],
-            "timeout": 5
+            "timeout": 8
           }
         ]
       }

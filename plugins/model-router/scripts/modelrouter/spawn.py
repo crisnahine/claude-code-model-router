@@ -106,7 +106,7 @@ def named(snap: settings.Snapshot, prompt: object) -> None:
         if not snap.registry.stronger(entry.get("named"), wanted):
             entry["named"] = wanted
     try:
-        store.mutate_entry(settings.SWITCHES, snap.session_id, keep, max_age=settings.SWITCH_KEPT)
+        store.mutate_entry(settings.SWITCHES, snap.session_id, keep, max_age=settings.SWITCH_KEPT, patient=True)
     except OSError:
         pass
 
