@@ -1221,9 +1221,12 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             errors = streaks[config["id"]] = 0
             if row["auth"] is not None and paid - {row["auth"]}:
+                # The run is paid for, so its row goes beside --out, where it can be moved by hand.
+                side = args.out.with_name(f"{args.out.name}.other-credential.jsonl")
+                rowfile.append(side, row)
                 names = ", ".join(f"`{name}`" for name in sorted(paid))
                 print(f"stopped: this run paid with `{row['auth']}`, but {args.out} holds runs paid with {names} (`auth`), "
-                      "and their costs don't compare. The run is paid for but not written: pick a new --out", file=sys.stderr)
+                      f"and their costs don't compare. The run's row went to {side} instead; pick a new --out", file=sys.stderr)
                 return 2
             rowfile.append(args.out, row)
             if row["auth"] is not None:

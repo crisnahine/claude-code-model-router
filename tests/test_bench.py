@@ -1168,7 +1168,7 @@ class Runner(unittest.TestCase):
                 self.assertIn(f"argument {flag}: must be a finite number above zero, not {value!r}", err.getvalue())
                 self.assertFalse(out.exists())
 
-    def test_a_resumed_run_paid_with_another_credential_is_refused_and_not_written(self):
+    def test_a_resumed_run_paid_with_another_credential_goes_to_a_side_file(self):
         defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
         # The settings a run of this arm gets with the defaults --model, --timeout and --budget, so the file matches.
         base = {"schema": run.ROW_SCHEMA, "task": "lookup-retry-limit", "task_revision": 1, "config": "defaults", "run": 0,
@@ -1177,18 +1177,25 @@ class Runner(unittest.TestCase):
         for name, paid, code in (("another credential", {"auth": "ANTHROPIC_API_KEY"}, 2), ("no auth recorded", {}, 0)):
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 out = Path(tmp) / "out.jsonl"
+                side = Path(tmp) / "out.jsonl.other-credential.jsonl"
                 out.write_text(json.dumps({**base, **paid}) + "\n", encoding="utf-8")
+                before = out.read_text(encoding="utf-8")
                 with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()), \
                         unittest.mock.patch.dict("os.environ", AUTH):
                     got = run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults", "--first-run", "1",
                                     "--max-total", "3", "--claude", *stub(tmp, LOGIN_STUB), "--out", str(out)])
-                rows = [json.loads(line) for line in out.read_text().splitlines()]
                 self.assertEqual(got, code)
-                self.assertEqual(len(rows), 2 - bool(code))
                 if code:
+                    self.assertEqual(out.read_text(encoding="utf-8"), before)
+                    [moved] = [json.loads(line) for line in side.read_text(encoding="utf-8").splitlines()]
+                    self.assertEqual((moved["auth"], moved["config"]), ("none", "defaults"))
                     self.assertIn("`ANTHROPIC_API_KEY`", err.getvalue())
                     self.assertIn("`none`", err.getvalue())
+                    self.assertIn(str(side), err.getvalue())
                     self.assertIn("pick a new --out", err.getvalue())
+                else:
+                    self.assertEqual(len(out.read_text(encoding="utf-8").splitlines()), 2)
+                    self.assertFalse(side.exists())
 
     def test_a_run_that_times_out_is_a_failed_row_charged_the_whole_budget(self):
         with tempfile.TemporaryDirectory() as tmp:
