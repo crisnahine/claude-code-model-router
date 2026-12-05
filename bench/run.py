@@ -1015,6 +1015,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--keep", type=Path, help="copy each run's scratch folder and transcripts here")
     args = parser.parse_args(argv)
+    if not can_start(0, args.budget, args.max_total):
+        parser.error(f"--max-total {args.max_total:g} is below twice --budget {args.budget:g}, so no run can start; "
+                     f"use --max-total {2 * args.budget:g} or more")
     if hasattr(signal, "SIGTERM"):  # else Python exits on it at once, leaving claude running and the paid run unwritten
         signal.signal(signal.SIGTERM, signal.default_int_handler)
 

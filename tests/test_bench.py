@@ -1115,6 +1115,18 @@ class Runner(unittest.TestCase):
         self.assertTrue(run.can_start(spent=2.0, budget=0.5, max_total=3.0))
         self.assertFalse(run.can_start(spent=2.3, budget=0.5, max_total=3.0))
 
+    def test_a_total_cap_below_twice_the_run_cap_is_refused_before_any_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out.jsonl"
+            with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as caught, \
+                    unittest.mock.patch.dict("os.environ", AUTH):
+                run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults", "--budget", "2", "--max-total", "3.5",
+                          "--claude", *stub(tmp, LIMIT_STUB), "--out", str(out)])
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn("--max-total 3.5 is below twice --budget 2, so no run can start; use --max-total 4 or more",
+                          err.getvalue())
+            self.assertFalse(out.exists())
+
     def test_a_run_that_times_out_is_a_failed_row_charged_the_whole_budget(self):
         with tempfile.TemporaryDirectory() as tmp:
             claude = stub(tmp, HANGING_STUB)
