@@ -472,6 +472,15 @@ class Store(Sandbox):
             fh.write("not json\n[1]\n" + "[" * 100000 + "\n")
         self.assertEqual(len(ledger.read(7)), 1)
 
+    def test_a_torn_last_line_is_skipped_and_the_next_row_starts_a_line_of_its_own(self):
+        store.append_ledger({"event": "spawn", "n": 1})
+        with store.ledger_path().open("a") as fh:
+            fh.write('{"ts": "2026')  # a hook killed mid-append
+        self.assertEqual([r["n"] for r in ledger.read(7)], [1])
+        store.append_ledger({"event": "spawn", "n": 2})
+        self.assertEqual([r["n"] for r in ledger.read(7)], [1, 2])
+        self.assertEqual(store.ledger_path().read_text(encoding="utf-8").splitlines()[1], '{"ts": "2026')
+
     def test_a_bad_byte_in_the_ledger_is_one_more_line_skipped(self):
         self.options(max_tier="sonnet")
         old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=40)).isoformat()

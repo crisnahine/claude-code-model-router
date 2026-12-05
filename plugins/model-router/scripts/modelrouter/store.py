@@ -535,8 +535,15 @@ def append_ledger(entry: dict) -> None:
         # The append takes the lock too: a row written between a trim's read and its
         # replace would land in the file the trim throws away.
         with locked(path):
+            # A hook killed mid-append leaves a line with no end, which this row must not join.
+            try:
+                with path.open("rb") as raw:
+                    raw.seek(-1, os.SEEK_END)
+                    torn = raw.read(1) != b"\n"
+            except OSError:  # missing or empty
+                torn = False
             with _private_file(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND) as fh:
-                fh.write(json.dumps(entry) + "\n")
+                fh.write("\n" * torn + json.dumps(entry) + "\n")
             # A bad byte reads as U+FFFD, so its line is one more that doesn't parse.
             with path.open(encoding="utf-8", errors="replace") as fh:
                 oldest = next((found for found in map(lambda line: _older(line, cutoff - _dt.timedelta(days=1)), fh)
