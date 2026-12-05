@@ -2,6 +2,7 @@
 Run: python3 -m unittest discover -s tests"""
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import subprocess
@@ -133,20 +134,34 @@ class RunLimited(unittest.TestCase):
 
 
 class SigtermExits(unittest.TestCase):
+    def earlier_handlers(self):
+        """The handler before, as Python set it and as None, which getsignal reports for one set outside Python."""
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM) or signal.SIG_DFL)
+        real, calls = signal.signal, []
+
+        def install(signum, handler):
+            calls.append(handler)
+            was = real(signum, handler)
+            return None if len(calls) == 1 else was
+
+        return [(signal.getsignal(signal.SIGTERM), contextlib.nullcontext()),
+                (None, unittest.mock.patch.object(headless.signal, "signal", install))]
+
     def test_the_handler_exits_with_128_plus_the_signal(self):
-        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM) or signal.SIG_DFL)
         with self.assertRaises(SystemExit) as caught:
             headless._exit(signal.SIGTERM, None)
         self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
 
     @unittest.skipIf(os.name == "nt", "Windows ends a process without running a SIGTERM handler")
     def test_after_the_first_sigterm_a_second_is_ignored_until_the_handler_is_restored(self):
-        before = signal.getsignal(signal.SIGTERM)
-        with headless.sigterm_exits():
-            with self.assertRaises(SystemExit):
-                headless._exit(signal.SIGTERM, None)
-            self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
-        self.assertIs(signal.getsignal(signal.SIGTERM), before)
+        for before, outside in self.earlier_handlers():
+            with self.subTest(before=before), outside:
+                with headless.sigterm_exits():
+                    with self.assertRaises(SystemExit):
+                        headless._exit(signal.SIGTERM, None)
+                    self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
+                self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_DFL if before is None else before)
 
     def test_a_handler_not_set_from_python_comes_back_as_the_default_and_the_exit_is_kept(self):
         with unittest.mock.patch.object(headless.signal, "signal", return_value=None) as install:
@@ -173,16 +188,18 @@ class SigtermExits(unittest.TestCase):
                     os.kill(os.getpid(), signal.SIGTERM)
                 return super().communicate(input, timeout)
 
-        before = signal.getsignal(signal.SIGTERM)
-        with unittest.mock.patch.object(headless.subprocess, "Popen", Terminated):
-            with self.assertRaises(SystemExit) as caught, headless.sigterm_exits():
-                headless.run_limited(SLEEP, 30)
-        self.assertEqual(caught.exception.code, 143)
-        self.assertIs(signal.getsignal(signal.SIGTERM), before)
-        proc = started[0]
-        self.addCleanup(lambda: proc.poll() is None and proc.kill())
-        self.assertIsNotNone(proc.wait(timeout=10))
-        self.assertTrue(proc.stdin.closed and proc.stdout.closed and proc.stderr.closed)
+        for before, outside in self.earlier_handlers():
+            with self.subTest(before=before), outside:
+                started.clear()
+                with unittest.mock.patch.object(headless.subprocess, "Popen", Terminated):
+                    with self.assertRaises(SystemExit) as caught, headless.sigterm_exits():
+                        headless.run_limited(SLEEP, 30)
+                self.assertEqual(caught.exception.code, 143)
+                self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_DFL if before is None else before)
+                proc = started[0]
+                self.addCleanup(lambda proc=proc: proc.poll() is None and proc.kill())
+                self.assertIsNotNone(proc.wait(timeout=10))
+                self.assertTrue(proc.stdin.closed and proc.stdout.closed and proc.stderr.closed)
 
 
 class KillTree(unittest.TestCase):
