@@ -212,7 +212,9 @@ def _named(hook_input: dict, snap: settings.Snapshot, prompt: object) -> str | N
     parent = reg.family(session.model(hook_input.get("session_id"), hook_input.get("transcript_path")))
     bound = None if options.cap else spawn.session_bound(hook_input, snap, parent)
     if bound and reg.stronger(final, bound):
-        runs = f"runs on {bound}, the session's model, unless the user's prompt says \"use {wanted}\""
+        what = ("the session's model" if bound == parent else "the min_tier the user set" if bound == options.floor
+                else "the model the user's prompt asked for")
+        runs = f"runs on {bound}, {what}, unless the user's prompt says \"use {wanted}\""
     elif final == wanted:
         runs = "runs on it, and Model Router keeps it"
     elif options.cap and reg.stronger(wanted, options.cap):

@@ -8053,6 +8053,17 @@ class MinTier(Sandbox):
         text = hooks.user_prompt({"session_id": "s1", "prompt": "use haiku to list the files"})["hookSpecificOutput"]["additionalContext"]
         self.assertIn('model: "haiku" runs on sonnet, since the user set sonnet as the weakest model allowed', text)
 
+    def test_a_named_model_note_names_what_bounds_the_call(self):
+        def note(session_id: str, prompt: str) -> str:
+            return hooks.user_prompt({"session_id": session_id, "prompt": prompt})["hookSpecificOutput"]["additionalContext"]
+        self.session_on(HAIKU, "s1")
+        self.session_on(HAIKU, "s2")
+        self.assertIn("runs on haiku, the session's model, unless", note("s1", "try it with opus"))
+        hooks.user_prompt({"session_id": "s1", "prompt": "use sonnet"})
+        self.assertIn("runs on sonnet, the model the user's prompt asked for, unless", note("s1", "try it with opus"))
+        self.options(min_tier="sonnet")
+        self.assertIn("runs on sonnet, the min_tier the user set, unless", note("s2", "try it with opus"))
+
     def test_only_a_trusted_model_counts_under_a_floor(self):
         self.override({"models": {"mini": {"strength": 5, "cost": 0.1}}})
         self.options(min_tier="sonnet")
