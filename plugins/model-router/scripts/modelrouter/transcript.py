@@ -75,6 +75,16 @@ class Rows:
             if at is not None:
                 yield at, block
 
+    def messages(self, calls: set) -> dict:
+        """The id of the assistant message that holds each of these calls, for those whose row is written."""
+        found = {}
+        for call in calls:
+            for row, block in self.tool_uses(f'"{call}"'):
+                message = row.get("message", {}).get("id") if isinstance(row.get("message"), dict) else None
+                if block.get("id") == call and isinstance(message, str) and message:
+                    found[call] = message
+        return found
+
     def ended(self, calls) -> dict:
         """When the result of each of these calls was written, for those with a result."""
         ended = {}

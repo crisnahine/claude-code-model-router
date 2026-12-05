@@ -2,21 +2,23 @@
 guard and the one deny."""
 from __future__ import annotations
 
-from . import ladder, settings, spawn, store
+from . import ladder, session, settings, spawn, store, transcript
 from . import config as cfg
 from . import router
 
-# shortcut: a refused call re-issued within this many seconds is rewritten again; key on a message id if hooks get one
+# A copy within this many seconds is a fan-out sibling when the transcript can't say which message each call is in.
 REFUSED_AFTER = 5
 # A copy later than this is a new call, not a re-issue: a denied rewrite's record gets no result to clear it.
 REFUSED_WITHIN = 30 * 60
+_TAIL = 256 * 1024
 
 
 def route(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     """The PreToolUse answer: the decision as the rewritten input and a note, or the one deny that holds the user's cap."""
     spawned = spawn.decide(hook_input, snap)
     session_id, decision = hook_input.get("session_id"), spawned.decision
-    _guard(session_id, spawned)
+    call = hook_input.get("tool_use_id")
+    _guard(session_id, spawned, call, hook_input.get("transcript_path"))
     # The Agent tool's model takes only an alias, so an exact model is kept by leaving the call's own.
     kept = spawn.exact(snap, decision)
     spawn.record(spawned, "fallback", kept)
@@ -24,7 +26,7 @@ def route(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     if decision["action"] == "rewrite":
         # A rewrite auto mode denies gets no result, so it stays pending and the next copy counts as refused.
         try:
-            remember(session_id, spawned.key, decision)
+            remember(session_id, spawned.key, decision, call)
         except OSError:
             pass
         return {"hookSpecificOutput": {
@@ -38,9 +40,11 @@ def route(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     return None
 
 
-def remember(session_id: str | None, key: str, decision: router.Decision) -> None:
+def remember(session_id: str | None, key: str, decision: router.Decision, call: object = None) -> None:
     """A rewrite waits here for its result."""
     pending = {"model": decision["model"] or decision["was"]}
+    if isinstance(call, str) and call:
+        pending["call"] = call
     store.mutate_entry("pending", session_id, lambda waiting: store.keep(waiting, key, pending))
 
 
@@ -50,10 +54,14 @@ def forget(session_id: str | None, key: str) -> None:
         store.mutate_entry("pending", session_id, lambda waiting: waiting.pop(key, None), patient=True)
 
 
-def refused(session_id: str | None, key: str) -> dict | None:
+def refused(session_id: str | None, key: str, call: object = None, transcript_path: object = None) -> dict | None:
     """This call's pending rewrite when the call shows up again within REFUSED_WITHIN, so the rewrite didn't run."""
     rewrite = store.load_entry("pending", session_id).get(key)
     age = store.now() - store.stamp(rewrite.get("at")) if isinstance(rewrite, dict) else 0
+    if isinstance(rewrite, dict) and age <= REFUSED_WITHIN and isinstance(call, str) and rewrite.get("call") not in (None, call):
+        messages = transcript.rows(session.transcript_tail(transcript_path, _TAIL)).messages({rewrite["call"], call})
+        if len(messages) == 2:  # Claude re-issues a refused call in a later message, and fans out within one
+            return rewrite if messages[call] != messages[rewrite["call"]] else None
     # A copy within seconds either side is a fan-out sibling, so a clock stepped back can't pass it unrouted.
     # A far-ahead stamp still counts as refused, so a big jump back can't loop a rewrite.
     if not isinstance(rewrite, dict) or abs(age) < REFUSED_AFTER or age > REFUSED_WITHIN:
@@ -61,13 +69,13 @@ def refused(session_id: str | None, key: str) -> dict | None:
     return rewrite
 
 
-def _guard(session_id: str | None, spawned: spawn.Spawn) -> None:
+def _guard(session_id: str | None, spawned: spawn.Spawn, call: object = None, transcript_path: object = None) -> None:
     """If this very call was rewritten before and came back with no result, pass it through unchanged (or deny it to hold
     the cap or floor), since rewriting again could loop."""
     decision, reg, options = spawned.decision, spawned.snap.registry, spawned.snap.options
     if decision["action"] != "rewrite":
         return
-    earlier = refused(session_id, spawned.key)
+    earlier = refused(session_id, spawned.key, call, transcript_path)
     if earlier is None:
         return
     # This copy runs no climb, and the first copy's row already names it.

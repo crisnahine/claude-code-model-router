@@ -3243,6 +3243,28 @@ class Fallback(Sandbox):
         self.pending("k", time.time() - 1)
         self.assertIsNone(fallback.refused("s1", "k"))  # a copy issued alongside it
 
+    def test_a_copy_within_seconds_in_a_later_message_is_a_reissue_and_one_in_the_same_message_a_sibling(self):
+        def row(message: str, *ids: str) -> dict:
+            return {"type": "assistant", "message": {"id": message, "role": "assistant", "content": [
+                {"type": "tool_use", "id": i, "name": "Agent", "input": {"prompt": LOOKUP}} for i in ids]}}
+        path = Path(self.tmp.name) / "t.jsonl"
+        for rows, want in (([row("msg_1", "toolu_a"), row("msg_2", "toolu_b")], True),
+                           ([row("msg_1", "toolu_a"), row("msg_1", "toolu_b")], False),
+                           ([row("msg_1", "toolu_a")], False)):  # a row not written yet keeps the time rule
+            path.write_bytes("".join(json.dumps(r) + "\n" for r in rows).encode("utf-8"))
+            with self.clock_at(self.clock):
+                fallback.remember("s1", "k", {"model": "haiku"}, "toolu_a")
+            self.advance(1)
+            self.assertEqual(fallback.refused("s1", "k", "toolu_b", str(path)) is not None, want, rows)
+        self.session_on("claude-opus-5-5")
+        path.write_bytes("".join(json.dumps(r) + "\n" for r in (row("msg_1", "t1"), row("msg_2", "t2"))).encode("utf-8"))
+        first, again = ({**self.call("general-purpose", LOOKUP), "tool_use_id": t, "transcript_path": str(path)}
+                        for t in ("t1", "t2"))
+        self.assertEqual(hooks.pre_agent(first)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
+        self.advance(1)
+        self.assertIsNone(hooks.pre_agent(again))  # the rewrite didn't run, so the copy passes through unchanged
+        self.assertIn("passed through", self.ledger()[-1]["reason"])
+
     def test_a_copy_after_a_small_step_back_is_still_a_copy(self):
         # A fan-out's copies, with the clock stepped back a few seconds between their hooks (an NTP correction).
         written = self.clock
