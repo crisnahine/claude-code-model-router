@@ -120,6 +120,7 @@ _run_left: int | None = None  # what is left of it while a hook runs; None outsi
 # A symlink to a deep folder costs more to resolve than the names counted, so the run also stops resolving at a time.
 _RUN_SECONDS = 2.0
 _run_until = 0.0
+_reported = False  # whether this hook run has printed a reader error
 
 
 def _charge(names: int) -> bool:
@@ -135,8 +136,8 @@ def _one_run(hook):
     """`hook` with one path budget and one deadline for everything it reads."""
     @functools.wraps(hook)
     def run(*args, **kwargs):
-        global _run_left, _run_until
-        _run_left, _run_until = _RUN_BUDGET, time.monotonic() + _RUN_SECONDS
+        global _run_left, _run_until, _reported
+        _run_left, _run_until, _reported = _RUN_BUDGET, time.monotonic() + _RUN_SECONDS, False
         try:
             return hook(*args, **kwargs)
         finally:
@@ -162,6 +163,10 @@ def _or_else(answer):
 def _report(exc: Exception) -> None:
     """One stderr line with the error's type and its innermost place in the plugin. Its text and the command are left
     out, since either can carry a repository's."""
+    global _reported
+    if _reported and _run_left is not None:  # one line per hook run; outside one, each error prints
+        return
+    _reported = True
     import traceback
     here = os.path.dirname(os.path.abspath(__file__))
     frame, line = [(frame, line) for frame, line in traceback.walk_tb(exc.__traceback__)

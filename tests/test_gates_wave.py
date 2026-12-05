@@ -190,6 +190,14 @@ class CheckReading(Sandbox):
         for word in ("s3cret", "token", "pytest", "seen"):
             self.assertNotIn(word, line)
 
+    def test_a_hook_run_prints_one_reader_error_line_however_many_fail(self):
+        with mock.patch.object(gates, "_parts", side_effect=RecursionError):
+            run = gates._one_run(lambda: [gates.is_check("pytest") for _ in range(50)])
+            for _ in range(2):
+                with contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(run(), [False] * 50)
+                self.assertEqual(len(err.getvalue().splitlines()), 1, err.getvalue())
+
 
 class HookRunBudget(Sandbox):
     def setUp(self):
