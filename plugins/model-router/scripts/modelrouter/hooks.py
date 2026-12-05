@@ -19,8 +19,7 @@ _HARD = "a judgment call with an open approach or no check to run"
 _PICKED = "at the level its tools put it"
 _SUCH = "a design, a review, a rewrite"
 
-# Characters the main conversation's own tool calls may move in a turn with no agent started, before the mod gives the
-# delegation note or, under strict, refuses.
+# The line for the delegation note, and under strict the refusal: characters moved with no agent started.
 DELEGATE_AFTER = 16000
 # The same once a call has edited a file or run code: what the session read is spent, so a hand-off saves less.
 DELEGATE_AFTER_ACTED = 2 * DELEGATE_AFTER

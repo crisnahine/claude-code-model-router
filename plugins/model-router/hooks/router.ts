@@ -38,16 +38,12 @@ const ROUNDS = 5
 // Most refusals one round holds, so the refusals end even if no request is ever seen.
 const BATCH = 8
 
-// What the runtime answers: `note` is for Claude after the Agent call's result, and mod-start's `delegate` holds the
-// delegation texts.
+// `note` is for Claude after an Agent call's result; mod-start's `delegate` holds the delegation texts.
 type Answer = {
   model?: string; effort?: ModelEffort; note?: unknown; deny?: unknown; delegate?: unknown
   line?: unknown; text?: unknown; reply?: unknown; routing?: unknown; question?: unknown; header?: unknown; options?: unknown
 } | null
-// Each `after` characters the main conversation's own work calls move get `note`; with `deny`, the next call is refused.
-// Once a call has edited a file or run code, `acted` takes the place of `after`. One call counts for `each` at most, so
-// reading one long file alone reaches neither. `lifted` tells Claude the refusals have ended. `table` goes with the first
-// Agent or Workflow call that comes before the note.
+// `acted` replaces `after` once a call has acted; one call counts for `each` at most, and `table` goes with the first agent call.
 type Delegate = { after: number; acted?: number; each?: number; note: string; deny?: string; fetch?: string; lifted?: string; table?: string;
   acted_note?: string; acted_deny?: string }
 // One question of the session check; each choice may lead to the next (`then`) and says what picking it does.
@@ -589,8 +585,7 @@ function delegationCounter() {
       if (rounds <= ROUNDS) return 'deny'
       return lift() ? 'lifted' : undefined
     },
-    // Adds one call's characters; whether that passed a further multiple of the bar while the refusals are on. A call
-    // that acts raises the bar first, so the call itself counts against the higher one.
+    // An acting call raises the bar before it counts, so it counts against the higher one.
     moves: (chars: number, acts: boolean): boolean => {
       if (acts) acted = true
       const was = moved
