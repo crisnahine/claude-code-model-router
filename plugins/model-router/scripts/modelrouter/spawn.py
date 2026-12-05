@@ -110,7 +110,7 @@ def named(snap: settings.Snapshot, prompt: object) -> None:
     and the newest folders the session's prompts came from (`settings.folders`)."""
     wanted = request.asked_model(snap.registry, prompt) if intake.is_user_prompt(prompt) else None
     folder = str(snap.project)
-    if not wanted and folder in settings.folders(snap.session_id):
+    if not wanted and settings.folders(snap.session_id)[-1:] == [folder]:
         return
 
     def keep(entry: dict) -> None:

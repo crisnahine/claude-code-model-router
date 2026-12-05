@@ -7569,6 +7569,20 @@ class SpawnPaths(Sandbox):
         self.assertEqual(len(store.load_entry(settings.SWITCHES, "s1")["folders"]), settings.FOLDERS_KEPT)
         self.assertEqual(found(moved[1]), frozenset())  # b fell out of the newest folders kept
 
+    def test_a_folder_seen_again_becomes_the_newest_and_the_same_folder_again_writes_nothing(self):
+        def prompt(folder: str) -> None:
+            hooks.user_prompt({"session_id": "s1", "cwd": str(Path(self.tmp.name) / folder), "prompt": "fix it"})
+        prompt("b")
+        for number in range(settings.FOLDERS_KEPT - 1):
+            prompt(f"d{number}")
+        prompt("b")
+        prompt("e")
+        kept = settings.folders("s1")
+        self.assertEqual((len(kept), kept[-2:]), (settings.FOLDERS_KEPT, [str(Path(self.tmp.name) / n) for n in ("b", "e")]))
+        with mock.patch.object(store, "mutate_entry", wraps=store.mutate_entry) as write:
+            prompt("e")
+        self.assertEqual(write.call_count, 0)
+
     def test_on_the_settings_hooks_a_projects_pin_above_the_cap_is_refused_while_managed_settings_are_unread(self):
         self.session_on(HAIKU)
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", max_tier="haiku")
