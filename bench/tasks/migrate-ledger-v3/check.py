@@ -4,7 +4,8 @@ entry, legacy kind codes, timestamps without an offset or at a negative half-hou
 every currency money.py gives other than two decimals, amounts written without their trailing zeros), writes
 exactly the v3 file the formats describe and returns its record count, migrates an export of 80,000 lines in at
 most 40 seconds of CPU time, as this process reads it for its child, keeps amounts too big for a float exact, and
-refuses an amount with more places than its currency without leaving a v3 file. The generated export has blank lines, which v2.read skips."""
+refuses an amount with more places than its currency without leaving a v3 file. The generated export has blank lines,
+which v2.read skips."""
 import datetime
 import importlib.util
 import json
