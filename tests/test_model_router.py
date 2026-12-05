@@ -2380,6 +2380,8 @@ class Router(Sandbox):
         d = self.decide("general-purpose", HARD, model="opus")
         self.assertEqual((d["action"], d["model"], d["effort"], d["source"]), ("rewrite", "sonnet", "xhigh", "caller"))
         self.assertIn("opus is held to sonnet", d["reason"])
+        named = self.decide("general-purpose", HARD, model="opus", effort="high")
+        self.assertEqual((named["model"], named["effort"]), ("sonnet", None))  # the call's own effort runs
         self.assertEqual(self.decide("general-purpose", HARD, model="haiku")["model"], "haiku")
         hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "review this with opus"})
         self.assertEqual(self.decide("general-purpose", HARD, model="opus")["model"], "opus")
