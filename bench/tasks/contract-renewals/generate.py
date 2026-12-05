@@ -1013,7 +1013,7 @@ review date, 2026-12-01.
 
 - A term of N months that starts on a date runs until the day before the same day number N months later. The next
   term starts on that day, the renewal date. If that month has no such day, use its last day.
-- The end of a term is its last day: the day before the renewal date.
+- The end of a term is its last day: the day before the renewal date. The expiry of a term is its end.
 - "X days before" a date means that date minus X calendar days.
 - "X months before" a date means the same day number X months earlier, or the last day of that month if it has no
   such day.
@@ -1088,6 +1088,7 @@ def main():
     dump(HERE / "right" / "keys-reordered-and-compact" / BRIEF_FILE,
          [{"notice_deadline": e["notice_deadline"], "contract": e["contract"], "renewal_date": e["renewal_date"]}
           for e in want[3:] + want[:3]], separators=(",", ":"))
+    write(HERE / "right" / "byte-order-mark" / BRIEF_FILE, "﻿" + json.dumps(want, indent=2) + "\n")
 
     def wrong(name, data, expect):
         dump(HERE / "wrong" / name / BRIEF_FILE, data, indent=2)
