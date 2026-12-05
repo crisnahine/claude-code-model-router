@@ -312,9 +312,10 @@ class Shipped(unittest.TestCase):
         self.assertLessEqual(description.count(". ") + 1, 2, description)
         self.assertLessEqual(len(description.split()), 50, description)
 
-    def test_the_delegation_description_names_the_number_the_mod_uses(self):
+    def test_the_delegation_description_names_the_numbers_the_mod_uses(self):
         text = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["userConfig"]["delegation"]["description"]
-        self.assertEqual(re.findall(r"[\d,]{4,} characters", text), [f"{hooks.DELEGATE_AFTER:,} characters"])
+        self.assertEqual(re.findall(r"\d{1,3}(?:,\d{3})+", text),
+                         [f"{n:,}" for n in (hooks.DELEGATE_AFTER, hooks.DELEGATE_AFTER_ACTED, hooks.DELEGATE_EACH)])
 
     def test_agent_stopped_runs_before_the_next_step(self):
         data = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))
@@ -1643,14 +1644,15 @@ class RoutingEvals(Sandbox):
         self.assertFalse(passes(together, {"trace": call("msg_a")}))
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs bash to run the fixture")
-    def test_the_long_file_fix_reads_a_file_longer_than_the_whole_count(self):
-        # One Read of it passes the line where the mod reminds, so the case tests that one call counts for half at most.
+    def test_the_long_file_fix_reads_a_file_longer_than_one_call_counts_for(self):
+        # One Read of it moves more than one call counts for, so the case tests that a long read alone hands nothing off.
         with tempfile.TemporaryDirectory() as folder:
             subprocess.run(["bash", str(PLUGIN / "evals" / "inline-fix-in-a-long-file" / "fixture.sh")], cwd=folder, check=True, capture_output=True)
             settings_file = (Path(folder) / "settings.py").read_text(encoding="utf-8")
-        self.assertGreater(len(settings_file), hooks.DELEGATE_AFTER)
+        self.assertGreater(len(settings_file), 2 * hooks.DELEGATE_EACH)
         self.assertEqual(settings_file.count("DEFAULT_TIMEOUT = 30\n"), 1)
-        self.assertEqual(hooks.DELEGATE_EACH * 2, hooks.DELEGATE_AFTER)
+        self.assertEqual(hooks.DELEGATE_EACH * 4, hooks.DELEGATE_AFTER)
+        self.assertEqual(hooks.DELEGATE_AFTER * 2, hooks.DELEGATE_AFTER_ACTED)
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "needs a POSIX sh to run the fixture")
     def test_a_fixture_ignores_the_result_file_its_check_writes(self):

@@ -2,8 +2,8 @@
 fails unless the plugin's hooks did their work. No model is called and nothing is spent.
 
 The endpoint has the main conversation start a `model-router:implementer` agent that writes a file through its shell, so
-the launcher, the mod and the hooks are checked on the real binary. A second pass moves 8,000 characters with the main
-session's own shell calls and checks that the next call is refused until an agent starts; a last pass offers PowerShell in
+the launcher, the mod and the hooks are checked on the real binary. A second pass moves 16,000 characters with the main
+session's own shell calls, which only read, and checks that the next call is refused until an agent starts; a last pass offers PowerShell in
 place of Bash where it is installed. Run from the repository root, with `claude` on PATH:
 python3 tools/live_probe.py
 """
@@ -28,6 +28,7 @@ EARLY_MAIN = "no check has run on what the agent changed"
 COMMANDS = {"Bash": "echo x > made.txt", "PowerShell": "Set-Content -Path made.txt -Value made"}
 STRICT = json.dumps({"pluginConfigs": {"model-router@inline": {"options": {"delegation": "strict"}}}})
 REFUSE, BIG, REFUSED, AFTER = "REFUSAL-PASS-4417", "echo " + "x" * 4500, "Model Router (delegation: strict)", "ran-after-agent"
+FULL = 4  # calls of BIG, each counted at 4,000 characters, that reach the 16,000 where the plugin refuses the next one
 SESSION_TIMEOUT, VERSION_TIMEOUT = 300, 30  # seconds for one session and for one `claude --version`
 seen: list = []
 
@@ -68,10 +69,10 @@ def answer(body: dict) -> tuple[str, dict, str]:
         "subagent_type": "model-router:implementer", "description": "write a file",
         "prompt": f"{MARK} Write made.txt with a shell command, then report."}}
     if REFUSE in text:
-        # Two calls of 4,000 counted characters each reach the line, so the third is refused until the agent starts.
+        # FULL calls reach the line, so the next is refused until the agent starts.
         shell = "Bash" if "Bash" in tools else "PowerShell"
         run = lambda command: {"type": "tool_use", "name": shell, "input": {"command": command, "description": "Run it"}}  # noqa: E731
-        steps = [run(BIG), run(BIG), run("echo past-the-line"), start, run(f"echo {AFTER}")]
+        steps = [*[run(BIG)] * FULL, run("echo past-the-line"), start, run(f"echo {AFTER}")]
         if results < len(steps):
             return "main", steps[results], "tool_use"
     elif not results:
@@ -197,7 +198,7 @@ def refusal_checks(rows: list) -> dict:
     refused = next((i for i, row in enumerate(seen) if row["who"] == "main" and REFUSED in str(row["result"]) and "is refused" in str(row["result"])), None)
     started = next((i for i, row in enumerate(seen) if row["who"] == "agent"), None)
     return {
-        "the main conversation's two shell calls of 4,000 characters each ran": sum("xxxxxxxx" in text for text in back) >= 2,
+        f"the main conversation's {FULL} shell calls of 4,000 characters each ran": sum("xxxxxxxx" in text for text in back) >= FULL,
         "the next shell call was refused with the plugin's refusal text":
             any(REFUSED in text and "is refused" in text for text in back),
         "the ledger has the reminder and one delegate-deny row": delegate == ["delegate", "delegate-deny"],

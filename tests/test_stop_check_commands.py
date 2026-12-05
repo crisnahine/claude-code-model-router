@@ -317,7 +317,7 @@ DELEGATION = ("With Model Router this session coordinates and agents do the work
               "message when the parts touch different files. Each brief gives the goal, the files, what done means, the "
               "check to run and how long a report to send back. An agent's report is a claim: work no check ran on gets a "
               "review by a second agent before it counts. A workflow stage or a teammate counts as an agent.")
-REFUSAL = (" Once this session's own tool calls have moved 8,000 characters with no agent started, the next one is "
+REFUSAL = (" Once this session's own tool calls have moved 16,000 characters with no agent started, the next one is "
            "refused until an agent starts.")
 BRIEF = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
          "their potential.")
@@ -393,8 +393,8 @@ class Notes(Sandbox):
         self.assertEqual(on, DELEGATION + "\n" + table_only())
         self.assertEqual(strict, DELEGATION + REFUSAL + "\n" + table_only())
         self.assertTrue(table_only().startswith("Model Router keeps the `model` and `effort`"))
-        self.assertEqual(hooks.DELEGATE_AFTER, 8000)
-        self.assertIn("moved 8,000 characters", strict)
+        self.assertEqual(hooks.DELEGATE_AFTER, 16000)
+        self.assertIn("moved 16,000 characters", strict)
         self.assertNotIn("characters", on)
 
     def test_the_delegation_paragraph_is_absent_under_the_force_pin_and_keeps_the_table(self):
@@ -411,7 +411,7 @@ class Notes(Sandbox):
                 self.assertNotIn("Clear instructions unlock", note(delegation=delegation))
 
     def test_the_delegating_notes_keep_their_length(self):
-        self.assertEqual(len(note(delegation="strict")), 1654)
+        self.assertEqual(len(note(delegation="strict")), 1655)
         self.assertEqual(len(note(delegation="on")), 1521)
 
     def test_both_places_the_note_goes_carry_the_paragraph_and_the_workflow_rules_do_not(self):

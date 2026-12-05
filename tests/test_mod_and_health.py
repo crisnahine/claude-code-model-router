@@ -273,20 +273,20 @@ class ModStartRules(Sandbox):
         self.assertEqual(hooks.HANDLERS["mod-start"]({"session_id": "s1"}), {"ok": True})
 
     def test_mod_start_answers_the_delegation_the_mod_enforces(self):
-        note = ("Model Router: this session's own tool calls have moved 8,000 characters or more with no agent started. "
+        note = ("Model Router: this session's own tool calls have moved 16,000 characters or more with no agent started. "
                 "Hand the rest of this work to an agent, naming the `model` and `effort` its work needs.")
-        deny = ("Model Router (delegation: strict): this session's own tool calls have moved 8,000 characters or more "
+        deny = ("Model Router (delegation: strict): this session's own tool calls have moved 16,000 characters or more "
                 "with no agent started (a fork or the web-fetch agent does not count as one), so this one is refused. Hand this "
                 "work to an agent now: once one starts, tool calls run here again.")
         lifted = "Model Router (delegation: strict): the refusals are off now, so tool calls run here."
         fetch = ("A page the web-fetch agent reads counts as this session's own read. Give the page to another agent, "
                  "which can fetch it itself.")
         ask = lambda: hooks.HANDLERS["mod-start"]({"session_id": "s1"})  # noqa: E731
-        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch})
+        self.assertEqual(ask()["delegate"], {"after": 16000, "acted": 32000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch})
         self.options(delegation="on")
-        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note})
+        self.assertEqual(ask()["delegate"], {"after": 16000, "acted": 32000, "each": 4000, "note": note})
         self.options(delegation="nonsense")
-        self.assertEqual(ask()["delegate"], {"after": 8000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch})
+        self.assertEqual(ask()["delegate"], {"after": 16000, "acted": 32000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch})
         self.options(delegation="off")
         self.assertNotIn("delegate", ask())
         self.options(delegation="strict", CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")

@@ -19,9 +19,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "plugins" / "model-router" / "scripts"))
 import headless  # noqa: E402
 import live_check  # noqa: E402
 import live_probe  # noqa: E402
+from modelrouter import hooks  # noqa: E402
 
 
 _REAL_RUN, _REAL_POPEN = subprocess.run, subprocess.Popen
@@ -64,13 +66,14 @@ class ScriptedModel(unittest.TestCase):
         self.assertEqual(live_probe.answer(self.body(live_probe.MARK, results=1))[1]["text"], "Done.")
 
     def test_the_refusal_prompt_has_the_main_conversation_pass_the_line_then_start_an_agent_then_call_again(self):
-        steps = [live_probe.answer(self.body(live_probe.REFUSE, results=n))[1] for n in range(6)]
-        self.assertEqual([step.get("name") for step in steps], ["Bash", "Bash", "Bash", "Agent", "Bash", None])
-        self.assertEqual(steps[0]["input"]["command"], live_probe.BIG)
-        self.assertGreaterEqual(len(live_probe.BIG), 4001)  # one call counts for 4,000 at most, and two reach 8,000
-        self.assertIn(live_probe.MARK, steps[3]["input"]["prompt"])
-        self.assertEqual(steps[4]["input"]["command"], f"echo {live_probe.AFTER}")
-        self.assertEqual(steps[5]["text"], "All done.")
+        steps = [live_probe.answer(self.body(live_probe.REFUSE, results=n))[1] for n in range(8)]
+        self.assertEqual([step.get("name") for step in steps], ["Bash"] * 5 + ["Agent", "Bash", None])
+        self.assertEqual([step["input"]["command"] for step in steps[:4]], [live_probe.BIG] * 4)
+        self.assertGreater(len(live_probe.BIG), hooks.DELEGATE_EACH)  # each call counts in full, and FULL of them reach the count
+        self.assertEqual(live_probe.FULL * hooks.DELEGATE_EACH, hooks.DELEGATE_AFTER)
+        self.assertIn(live_probe.MARK, steps[5]["input"]["prompt"])
+        self.assertEqual(steps[6]["input"]["command"], f"echo {live_probe.AFTER}")
+        self.assertEqual(steps[7]["text"], "All done.")
         _, block, _ = live_probe.answer(self.body(live_probe.REFUSE, tools=[{"name": "Agent"}, {"name": "PowerShell"}]))
         self.assertEqual(block["name"], "PowerShell")
 
@@ -100,7 +103,7 @@ class RefusalVerdicts(unittest.TestCase):
         return {"who": who, "result": result}
 
     def checks(self, back=None, gates=None, agent=True, rows=None, agent_first=False):
-        back = ['"' + "x" * 400, '"' + "x" * 400, json.dumps(f"{live_probe.REFUSED}: this one is refused."), "[]", json.dumps(live_probe.AFTER)] \
+        back = ['"' + "x" * 400] * 4 + [json.dumps(f"{live_probe.REFUSED}: this one is refused."), "[]", json.dumps(live_probe.AFTER)] \
             if back is None else back
         asked, started = [self.request(text) for text in back], [self.request(None, "agent")] if agent else []
         live_probe.seen[:] = started + asked if agent_first else asked + started
@@ -114,7 +117,7 @@ class RefusalVerdicts(unittest.TestCase):
         self.assertEqual(self.checks(), [True] * 5)
 
     def test_a_next_call_that_ran_fails_the_refusal_agent_and_ledger_checks(self):
-        back = ['"' + "x" * 400] * 3 + ["[]", json.dumps(live_probe.AFTER)]
+        back = ['"' + "x" * 400] * 5 + ["[]", json.dumps(live_probe.AFTER)]
         self.assertEqual(self.checks(back, gates=["delegate"]), [True, False, False, False, True])
 
     def test_an_agent_that_started_before_the_refusal_fails_the_agent_check(self):
@@ -129,7 +132,7 @@ class RefusalVerdicts(unittest.TestCase):
 
     def test_a_call_that_stayed_refused_after_the_agent_fails_the_last_check(self):
         refusal = json.dumps(f"{live_probe.REFUSED}: this one is refused.")
-        self.assertEqual(self.checks(['"' + "x" * 400] * 2 + [refusal] * 3)[-1], False)
+        self.assertEqual(self.checks(['"' + "x" * 400] * 4 + [refusal] * 3)[-1], False)
 
     def test_no_agent_fails_the_agent_check_and_two_refusals_fail_the_ledger_check(self):
         self.assertEqual(self.checks(agent=False)[3], False)

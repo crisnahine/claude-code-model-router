@@ -1693,6 +1693,65 @@ test('strict: the first call after the total reaches after is refused without ru
   assert.deepEqual(await between.work(CALL), { deny: DENY })
 })
 
+// Every call below moves more than `each`, so each counts 10.
+const ACTED = { after: 30, acted: 60, each: 10, note: NOTE, deny: DENY }
+const ACTS = [{ tool: 'Edit' }, { tool: 'Write' }, { tool: 'NotebookEdit' }, { tool: 'Bash', command: 'python3 run.py' },
+  { tool: 'Bash', command: 'cat > fix.py <<EOF\nx = 1\nEOF' }, { tool: 'Bash', command: 'npm test' }, { tool: 'Bash', command: 'sed -i s/a/b/ f.txt' },
+  { tool: 'Bash', command: 'git apply fix.diff' }, { tool: 'PowerShell', command: 'node build.js' }]
+
+test('a conversation that has only read gets the note at after and, under strict, the refusal on the next call', async () => {
+  for (const read of [CALL, { tool: 'Grep' }, { tool: 'Bash', command: 'ls src' }, { tool: 'Bash', command: 'cat python.txt' }]) {
+    const mod = await delegating(ACTED)
+    assert.deepEqual(contexts(await runWork(mod, 3, read, read.tool)), [undefined, undefined, [NOTE]], JSON.stringify(read))
+    assert.deepEqual(await mod.work(read), { deny: DENY }, JSON.stringify(read))
+  }
+})
+
+test('once a call edits a file or runs code, the note and the refusal wait for acted', async () => {
+  for (const act of ACTS) {
+    const mod = await delegating(ACTED)
+    await mod.work(act)
+    assert.deepEqual(contexts(await runWork(mod, 5)), [undefined, undefined, undefined, undefined, [NOTE]], JSON.stringify(act))
+    assert.deepEqual(await mod.work(CALL), { deny: DENY }, JSON.stringify(act))
+  }
+  // The call that acts counts against the higher bar itself.
+  const crossing = await delegating(ACTED)
+  await runWork(crossing, 2)
+  assert.equal((await crossing.work({ tool: 'Edit' })).context, undefined)
+  assert.deepEqual(contexts(await runWork(crossing, 3)), [undefined, undefined, [NOTE]])
+})
+
+test('a conversation refused after reading is still refused when its next call would act', async () => {
+  const mod = await delegating(ACTED)
+  await runWork(mod, 3)
+  let ran = 0
+  assert.deepEqual(await mod.work({ tool: 'Edit' }, () => { ran++; return PLAIN }), { deny: DENY })
+  assert.equal(ran, 0)
+})
+
+test('an agent start or a new main turn forgets that the conversation acted, and with no acted the bar stays at after', async () => {
+  for (const reset of ['spawn', 'turn']) {
+    const mod = await delegating(ACTED)
+    await mod.work({ tool: 'Edit' })
+    if (reset === 'spawn') await mod.spawn(spawnEvent())
+    else await mod.start(mainTurn)
+    assert.deepEqual(contexts(await runWork(mod, 3)), [undefined, undefined, [NOTE]], reset)
+  }
+  for (const acted of [undefined, 0, 2.5, '60']) {
+    const mod = await delegating({ ...ACTED, acted })
+    await mod.work({ tool: 'Edit' })
+    assert.deepEqual(contexts(await runWork(mod, 2)), [undefined, [NOTE]], JSON.stringify(acted))
+  }
+})
+
+test('on: the note comes at after or acted and no call is refused', async () => {
+  const { deny: _, ...on } = ACTED
+  const mod = await delegating(on)
+  await mod.work({ tool: 'Write' })
+  assert.deepEqual(contexts(await runWork(mod, 7)), [undefined, undefined, undefined, undefined, [NOTE], undefined, undefined])
+  assert.deepEqual(await mod.work(CALL), PLAIN)
+})
+
 test('a refused call adds nothing, so it never earns a reminder', async () => {
   const mod = await delegating({ after: 3 * UNIT, note: NOTE, deny: DENY })
   await runWork(mod, 3)

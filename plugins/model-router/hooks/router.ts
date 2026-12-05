@@ -29,6 +29,8 @@ const EFFORT_SKIPPED = "Model Router could not read this session's model, so it 
 const UNCONFIRMED = "Model Router could not read this session's model, so it could not confirm the change. Check /model and /effort."
 const NO_PYTHON = 'Model Router needs Python 3.9 or later on PATH.'
 const WORK: readonly string[] = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell', 'WebFetch', 'WebSearch']
+// A shell command that runs code or writes a file. A false match, such as `grep make src`, only gives the conversation more room.
+const RUNS = /<<|(?<![\w./-])(?:python[\d.]*|py|node|deno|bun|ruby|perl|php|java|go|cargo|make|npm|npx|pnpm|yarn|pytest|jest|vitest|rspec|tox|dotnet|tee)(?![\w./-])|\bsed\s+-i\b|\bgit\s+apply\b/
 // The built-in agent that reads a page for a conversation with no WebFetch tool of its own: that read is the conversation's work too.
 const FETCHER = 'web-fetch'
 // Rounds of refusals with no agent started before they stop, so a setup that hides the Agent call's failure can't hold a turn shut.
@@ -43,8 +45,9 @@ type Answer = {
   line?: unknown; text?: unknown; reply?: unknown; routing?: unknown; question?: unknown; header?: unknown; options?: unknown
 } | null
 // Each `after` characters the main conversation's own work calls move get `note`; with `deny`, the next call is refused.
-// One call counts for `each` at most, so reading one long file alone reaches neither. `lifted` tells Claude the refusals have ended.
-type Delegate = { after: number; each?: number; note: string; deny?: string; fetch?: string; lifted?: string }
+// Once a call has edited a file or run code, `acted` takes the place of `after`. One call counts for `each` at most, so
+// reading one long file alone reaches neither. `lifted` tells Claude the refusals have ended.
+type Delegate = { after: number; acted?: number; each?: number; note: string; deny?: string; fetch?: string; lifted?: string }
 // One question of the session check; each choice may lead to the next (`then`) and says what picking it does.
 type Step = { question: string; header?: string; options: Choice[] }
 type Choice = { label: string; family?: string; model?: string; effort?: string; check?: string; done?: string; then?: Step }
@@ -432,11 +435,18 @@ async function checkSession($: EngineInterface, opts: Record<string, string>, li
   if (picks) await apply($, picks)
 }
 
+function acts(e: { tool?: unknown; command?: unknown }): boolean {
+  if (e.tool === 'Edit' || e.tool === 'Write' || e.tool === 'NotebookEdit') return true
+  return (e.tool === 'Bash' || e.tool === 'PowerShell') && typeof e.command === 'string' && RUNS.test(e.command)
+}
+
+const whole = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1
+
 function delegation(raw: unknown): Delegate | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const { after, each, note, deny, fetch, lifted } = raw as Record<string, unknown>
-  if (typeof after !== 'number' || !Number.isInteger(after) || after < 1 || typeof note !== 'string') return undefined
-  return { after, note, ...(typeof each === 'number' && Number.isInteger(each) && each >= 1 ? { each } : {}),
+  const { after, acted, each, note, deny, fetch, lifted } = raw as Record<string, unknown>
+  if (!whole(after) || typeof note !== 'string') return undefined
+  return { after, note, ...(whole(acted) ? { acted } : {}), ...(whole(each) ? { each } : {}),
     ...(typeof deny === 'string' && deny ? { deny } : {}), ...(typeof fetch === 'string' && fetch ? { fetch } : {}),
     ...(typeof lifted === 'string' && lifted ? { lifted } : {}) }
 }
@@ -468,6 +478,10 @@ function delegationCounter() {
   // they sent and the text that came back) since it last started an agent.
   let delegate: Delegate | undefined
   let moved = 0
+  // Whether a work call since the count began edited a file or ran code: what was read before it is spent.
+  let acted = false
+  // The count that brings the note and the refusal.
+  const bar = (): number => (acted && delegate?.acted) || (delegate?.after ?? Infinity)
   // The refusal is off until an agent starts or the turn ends: an Agent call failed with none started, or ROUNDS rounds of refusals brought none.
   let stranded = false
   // A round is the refusals one request of the main conversation brings. In order: the requests seen, the rounds begun
@@ -488,6 +502,7 @@ function delegationCounter() {
   }
   const restart = (): void => {
     moved = 0
+    acted = false
     stranded = false
     owed = false
     rounds = struck = 0
@@ -549,8 +564,8 @@ function delegationCounter() {
     set delegate(value: Delegate | undefined) { delegate = value },
     lift, restart, holding, counted, begun, paid,
     // An Agent call that fails now leaves the main conversation refused with no agent to hand the work to.
-    refusing: (): boolean => !!delegate?.deny && moved >= delegate.after,
-    mayRefuse: (after: number): boolean => moved >= after && !stranded && !starting,
+    refusing: (): boolean => !!delegate?.deny && moved >= bar(),
+    mayRefuse: (): boolean => moved >= bar() && !stranded && !starting,
     // Counts one refusal into its round: 'deny' refuses the call, and past ROUNDS rounds the refusals end instead.
     strike: (): 'deny' | 'lifted' | undefined => {
       if (step !== struckStep || struck >= BATCH) {
@@ -562,11 +577,13 @@ function delegationCounter() {
       if (rounds <= ROUNDS) return 'deny'
       return lift() ? 'lifted' : undefined
     },
-    // Adds one call's characters; whether that passed a further multiple of `after` while the refusals are on.
-    moves: (chars: number, after: number): boolean => {
+    // Adds one call's characters; whether that passed a further multiple of the bar while the refusals are on. A call
+    // that acts raises the bar first, so the call itself counts against the higher one.
+    moves: (chars: number, acts: boolean): boolean => {
+      if (acts) acted = true
       const was = moved
       moved += chars
-      return Math.floor(moved / after) !== Math.floor(was / after) && !stranded
+      return Math.floor(moved / bar()) !== Math.floor(was / bar()) && !stranded
     },
     stepped: (): void => { step++ },
   }
@@ -643,9 +660,9 @@ export const register: Register = (on, options) => {
     const fetches = e.tool === 'Agent' && e.subagent_type === FETCHER
     const delegate = counter.delegate
     if (!own || !delegate || !(fetches || WORK.includes(e.tool)) || !(live.routingOn ?? routing(opts))) return next(e)
-    const { after, each = Infinity, note, deny, fetch } = delegate
+    const { each = Infinity, note, deny, fetch } = delegate
     // An agent can start or an Agent call fail during the wait, so the count is read again after it.
-    if (deny && counter.mayRefuse(after) && await canStartAgent($) && counter.mayRefuse(after)) {
+    if (deny && counter.mayRefuse() && await canStartAgent($) && counter.mayRefuse()) {
       const struck = counter.strike()
       if (struck === 'deny') {
         void ask($, opts, 'mod-delegate', { kind: 'deny' })
@@ -657,7 +674,7 @@ export const register: Register = (on, options) => {
     const result = await next(e)
     const done = result && counter.paid(result)
     if (!done || done.deny !== undefined) return done
-    if (!counter.moves(Math.min(sent + (typeof done.text === 'string' ? done.text.length : 0), each), after) || !(await canStartAgent($))) return done
+    if (!counter.moves(Math.min(sent + (typeof done.text === 'string' ? done.text.length : 0), each), acts(e)) || !(await canStartAgent($))) return done
     void ask($, opts, 'mod-delegate', { kind: 'reminder' })
     return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }
   }).catch(($, e, next) => next(e))
