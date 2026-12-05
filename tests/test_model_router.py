@@ -2594,6 +2594,19 @@ class Router(Sandbox):
         self.pre("general-purpose", LOOKUP)
         self.assertNotIn("held", self.ledger()[-1])
 
+    def test_models_lists_a_project_raise_the_session_bound_held(self):
+        self.session_on("claude-sonnet-5-5")
+        self.agent("deep", "opus")
+        self.override({"agents": {"general-purpose": {"model": "fable"}}})
+        self.pre("general-purpose", BUILD)
+        self.pre("deep", BUILD)
+        found = {h["name"]: h["reason"] for h in json.loads(self.out("models", "--json"))["held_back"]}
+        self.assertIn("a project's model-router.json raises general-purpose to fable, held to sonnet", found["general-purpose"])
+        self.assertIn("a project's agent file names opus for deep, held to sonnet", found["deep"])
+        listing = self.out("models")
+        self.assertIn("A project's files asked for these and Model Router did not apply them", listing)
+        self.assertIn("- rule deep: a project's agent file names opus for deep, held to sonnet", listing)
+
     def test_a_redo_the_effort_cap_holds_on_its_model_goes_one_model_up(self):
         self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
         earlier = {"level": "complex", "model": "sonnet", "effort": "medium"}

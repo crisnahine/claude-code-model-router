@@ -144,8 +144,8 @@ def models_data(snap: settings.Snapshot) -> dict:
 
 
 def _held_back(reg: registry.Registry) -> list[dict]:
-    """What a project's override file asked for that was not applied: what the registry held at load, and
-    each rule model a spawn in the last week found weaker than what the call would run on without it."""
+    """What a project's files asked for that was not applied: what the registry held at load, and each ask a spawn in
+    the last week held, as weaker than what the call would run on without it or above the session bound."""
     found = [{"kind": h.kind, "name": h.name, "reason": h.reason} for h in reg.held]
     seen = {(r.get("agent"), r["held"]) for r in ledger.read(7) if isinstance(r.get("held"), str)}
     return found + [{"kind": "rule", "name": str(agent), "reason": reason} for agent, reason in sorted(seen, key=str)]
@@ -161,8 +161,8 @@ def models(snap: settings.Snapshot) -> str:
         lines += ["", "Left out of the override files, so the registry runs without them: "
                   + "; ".join(data["config_problems"]) + "."]
     if data.get("held_back"):
-        lines += ["", "A project's model-router.json asked for these and Model Router did not apply them "
-                  "(a project's file can raise, never lower):"]
+        lines += ["", "A project's files asked for these and Model Router did not apply them (a project's file can "
+                  "raise, never lower, and with no max_tier set no higher than the session's model):"]
         lines += [f"- {h['kind']} {h['name']}: {h['reason']}" for h in data["held_back"]]
     if data["workflow_model"]:
         lines += ["", f"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL pins every workflow agent whose script names no model to "
