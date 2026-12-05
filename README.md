@@ -11,9 +11,9 @@ A plugin for Claude Code that makes the main session hand work to agents and kee
   <a href="https://discord.gg/6rmDEdFKr"><img src="docs/assets/badge-discord.svg" height="28" alt="Discord: join the chat"></a>
 </p>
 
-Model Router tells the main session that it coordinates and that agents do the work, and where its mod runs it reminds Claude to hand work over once the session has done a lot of it itself, then refuses the next work call until an agent starts. Claude names a `model` and `effort` on each Agent call, from a short table Model Router adds at session start: Haiku at `medium` for finding and reading, Haiku at `high` for writing and fixing to a brief that settles the approach, and Opus at `high` for work with an open approach or no check to run, such as a design, a review or a rewrite. The note also says an agent's report is a claim: work no check ran on gets a review by a second agent before it counts. Model Router holds those choices to your limits, fills in what a call leaves out, routes around a model that fails, and runs a call marked "Redo:" one step higher.
+Model Router routes the Agent calls Claude makes: it holds the `model` and `effort` each call names to your limits, fills in what a call leaves out, routes around a model that fails, and runs a call marked "Redo:" one step higher. A session starts with no note from it, and it adds nothing to any tool's description. Where its mod runs, once the main conversation's own tool calls in a turn have moved 16,000 characters with no agent started (32,000 once one of them has edited a file or run code), Claude gets a note that this session coordinates and agents do the work, with a short table: Haiku at `medium` for finding and reading, Haiku at `high` for writing and fixing to a brief that settles the approach, and Opus at `high` for work with an open approach or no check to run, such as a design, a review or a rewrite. The note also says an agent's report is a claim: work no check ran on gets a review by a second agent before it counts. Then the next work call is refused until an agent starts.
 
-That is `delegation` at `strict`, the default. It keeps the session's own context small and puts a second look on work no check ran, and it costs more on small jobs: on five quick tasks with an Opus session and a brief sent as it is, a stock session cost 34% less per solved task than the plugin at `strict` with its reviews on Sonnet (26% less per run at the median), and every setup solved 10 of 10 ([the rounds](docs/BENCHMARKS.md#decision-rounds)). No round here measured a long coordinating session or the correctness of its output. Set `delegation` to `off` for small jobs done in the main session, which keeps the routing table and drops the rest, or to `on` for the paragraph and a reminder without the refusal. With `delegation` off, the plugin cost 13% more per run at the median than a stock session on the same tasks (20 runs).
+That is `delegation` at `strict`, the default. In a short session the plugin tells the session nothing and only routes the Agent calls the session makes on its own. The note arrives late by design, so a session that would have gained from an early hand-off does not get one, and a session that has edited or run code is given twice the room, which gives up the review a hand-off at the lower line would have prompted. Set `delegation` to `on` for the note without the refusal, or to `off` for neither.
 
 Model Router is an independent project, not made or endorsed by Anthropic.
 
@@ -53,12 +53,12 @@ When such a session starts below the setups Model Router recommends for the main
 
 In `/config`:
 
-- `routing_mode`: `auto` (default), or `off` to leave every call as it is, with no session note, no check before a turn ends and no session check.
+- `routing_mode`: `auto` (default), or `off` to leave every call as it is, with no delegation note, no check before a turn ends and no session check.
 - `max_tier`: `none` (default), `haiku`, `sonnet`, `opus` or `fable`, the strongest model a subagent may run on.
 - `min_tier`: `none` (default), `sonnet`, `opus` or `fable`, the weakest model a subagent may run on. A weaker one is raised to it, at the same level and effort. A `max_tier` weaker than `min_tier` wins.
 - `verify_gate`: `true` (default) or `false`, the check before a turn ends, the lines about unchecked work and files an agent's shell changed, and the start note on real checks for `general-purpose` agents.
 - `session_check`: `ask` (default) or `off`, the question at session start.
-- `delegation`: `strict` (default), `on` or `off`, how hard the plugin pushes the main session to hand work to agents ([delegation](docs/GUIDE.md#delegation)).
+- `delegation`: `strict` (default), `on` or `off`: whether the main session gets the delegation note once it has done a lot of work itself, and under `strict` a refusal after it until an agent starts ([delegation](docs/GUIDE.md#delegation)).
 
 Per-agent rules go in `~/.claude/model-router.json`, or in a project's `.claude/model-router.json`, which can only raise ([rules files](docs/GUIDE.md#rules-files)).
 

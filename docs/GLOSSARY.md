@@ -20,9 +20,9 @@ The project's own words, and the code behind each.
 
 **Decision**: what `router.decide` returns for a call, keep or rewrite, with model, effort, level, source and reason. The repeat guard can turn a rewrite into a deny.
 
-**Delegation**: the `delegation` option, `strict` (the default), `on` or `off`: whether the session-start note tells Claude that this session coordinates and agents do the work, and whether the mod reminds Claude or, under strict, refuses its work calls once the main conversation has moved a lot of text since an agent last started or the turn began (`settings.Settings.delegation`, `hooks._DELEGATE`). Only while routing is `auto`, and not in a session that runs as an agent (`--agent`, or a teammate in a pane of its own).
+**Delegation**: the `delegation` option, `strict` (the default), `on` or `off`: whether the mod gives Claude the delegation note and, under strict, then refuses its work calls, once the main conversation has moved a lot of text since an agent last started or the turn began (`settings.Settings.delegation`, `hooks._DELEGATE`). Only while routing is `auto`, and not in a session that runs as an agent (`--agent`, or a teammate in a pane of its own).
 
-**Delegation reminder**: the line the mod adds to a work call's result when the main conversation's own calls have moved 16,000 characters since an agent last started or the turn began, one call counting for 4,000 at most, and again at each further 16,000; once one of those calls has edited a file or run code, at 32,000 and each further 32,000 instead (`hooks.DELEGATE_AFTER`, `hooks.DELEGATE_AFTER_ACTED`, `hooks/router.ts`). Each one writes a `gate` ledger row of kind `delegate`. A background agent's report that arrives between turns starts a turn.
+**Delegation note**: the text the mod adds to a work call's result when the main conversation's own calls have moved 16,000 characters since an agent last started or the turn began, one call counting for 4,000 at most, and again at each further 16,000; once one of those calls has edited a file or run code, at 32,000 and each further 32,000 instead (`hooks.DELEGATE_AFTER`, `hooks.DELEGATE_AFTER_ACTED`, `hooks/router.ts`). It says this session coordinates and agents do the work, gives the table of which model and effort fit which work, and ends with two sentences on briefs (`hooks._delegate`). Claude gets no note at session start. Each one writes a `gate` ledger row of kind `delegate`. A background agent's report that arrives between turns starts a turn.
 
 **Done record**: a task's latest finished run, in `done.json`, which a redo climbs from (`calls.last_run`).
 
@@ -44,7 +44,7 @@ The project's own words, and the code behind each.
 
 **Ladder**: the five levels, each a `needs` strength and an effort (`ladder.py`, `config/models.json`).
 
-**Ledger**: `ledger.jsonl`, one row per spawn, result, model error and subagent turn, and one per Stop-check ask, line that an agent's work is unchecked, line about what an agent's shell changed, delegation reminder, delegation refusal and end of the refusals (`ledger.py`). It holds no brief or description.
+**Ledger**: `ledger.jsonl`, one row per spawn, result, model error and subagent turn, and one per Stop-check ask, line that an agent's work is unchecked, line about what an agent's shell changed, delegation note, delegation refusal and end of the refusals (`ledger.py`). It holds no brief or description.
 
 **Level**: lookup, standard, complex, hardest or frontier (`config.Level`). A call's level is the one its model stands for (`ladder.rung`), raised by a level floor.
 
@@ -82,13 +82,13 @@ The project's own words, and the code behind each.
 
 **Report note**: the line the main conversation gets beside an agent's report, when a project file changed while that agent's shell commands ran and no file tool wrote it (`gates._unnamed`). It names the files and says the report may leave them out. It comes with the prompt that carries the report, a foreground agent's result, or the end of the turn.
 
-**Request**: the person's own prompt, read for a model it names, as in "use opus". The session-start note then says how a call for that model runs; nothing is forced (`request.named_model`).
+**Request**: the person's own prompt, read for a model it names, as in "use opus". A line then says how a call for that model runs; nothing is forced (`request.named_model`).
 
 **Role agent**: one of the plugin's five agents, `model-router:scout`, `verifier`, `implementer`, `architect` and `reviewer`, each with its own model and effort (`agents/`).
 
 **Route**: where one spawn went: model, ID sent, level, effort, source and path, in `routes.json` (`calls.Route`).
 
-**Routing mode**: the `routing_mode` option, `auto` or `off`, set in `/config` and never by a rules file. `off` changes no call and gives no session note, Stop check or session check; the ledger and health still record.
+**Routing mode**: the `routing_mode` option, `auto` or `off`, set in `/config` and never by a rules file. `off` changes no call and gives no delegation note, Stop check or session check; the ledger and health still record.
 
 **Session bound**: with no `max_tier` set, the strongest model a call Claude names or a redo runs on: the session's model, or a stronger one the person's prompt asked for this session with a sentence that starts with "use" and the model's name (`request.asked_model`) or `min_tier` sets (`Facts.bound`, `spawn.session_bound`), or one the user's rule, an agent from outside the project, or `CLAUDE_CODE_SUBAGENT_MODEL` from outside the project's settings runs the call on (`router._top`). The decision carries the bound it held the call to (`Decision.bound`), which the repeat guard holds a refused rewrite's re-issue to. With a cap set, the cap is the bound.
 
@@ -97,8 +97,6 @@ The project's own words, and the code behind each.
 **Session floor**: on the session's own model, an effort the router sets for a main-conversation call is at least the session's (`router._session_floor`).
 
 **Session model**: the model the conversation runs on, which a call naming nothing inherits (`session.model`).
-
-**Session note**: the table of which model and effort fit which work that Claude gets at session start, opened by the delegation paragraph when `delegation` is `strict` (the default) or `on`, and ending with two sentences on briefs where no delegation follows (`hooks._rules`). The mod also adds it to the Agent tool's description, and a form of it to the Workflow tool's (`hooks._workflow_rules`).
 
 **Session switch**: `/model-router on` or `off`, which sets routing for one session in `switches.json`, read by every snapshot of that session (`settings.switch`, `Settings.switched`).
 
@@ -118,7 +116,7 @@ The project's own words, and the code behind each.
 
 **Strength**: a model's rank in the registry, Haiku 1 to Fable 4 (`Model.strength`). A level's `needs` is the weakest strength it runs on.
 
-**Strict**: the default `delegation` setting, which turns the reminder of `on` into a refusal: once the total since an agent last started or the turn began has reached the reminder's line, the next work call is refused until an agent starts, an Agent call fails or 5 rounds of refusals pass. Each refusal writes a `gate` ledger row of kind `delegate-deny`, and the end of the refusals one of kind `delegate-lifted`.
+**Strict**: the default `delegation` setting, which adds a refusal to the note of `on`: once the total since an agent last started or the turn began has reached the note's line, the next work call is refused until an agent starts, an Agent call fails or 5 rounds of refusals pass. Each refusal writes a `gate` ledger row of kind `delegate-deny`, and the end of the refusals one of kind `delegate-lifted`.
 
 **Task**: a hash of a call's agent type and its description without the redo mark (`calls.task`), by which a redo finds its earlier run.
 

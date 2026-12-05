@@ -8,7 +8,7 @@ import re
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
-from support import LOOKUP, PLUGIN, Sandbox, cli, health, hooks, ledger, modpath, run_hook, spawn, store
+from support import LOOKUP, PLUGIN, Sandbox, cfg, cli, health, hooks, ledger, modpath, run_hook, settings, spawn, store
 
 BEDROCK_403 = ("Agent terminated early due to an API error: AWS authentication failed · enable the model for your "
                "account and region in the Amazon Bedrock console · API Error: 403 You don't have access to the "
@@ -260,21 +260,25 @@ class RedoWithNothingHigher(Sandbox):
 
 
 class ModStartRules(Sandbox):
-    """The mod puts the session note's table in the Agent tool's description, from the runtime's answer."""
+    """The runtime's answer to the mod's session start: the delegation the mod gives, and no text for a tool's description."""
 
-    def test_mod_start_answers_the_session_note_while_routing(self):
-        for env in ({}, {"max_tier": "sonnet"}, {"CLAUDE_CODE_EFFORT_LEVEL": "high"}):
+    def test_mod_start_answers_no_text_for_a_tool_description_and_the_table_rides_the_delegation_note(self):
+        for env in ({}, {"max_tier": "sonnet"}, {"CLAUDE_CODE_EFFORT_LEVEL": "high"}, {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "haiku"}):
             with self.subTest(env=env):
                 self.options(**env)
-                note = hooks.session_start({"session_id": "s1"})["hookSpecificOutput"]["additionalContext"]
                 answer = hooks.HANDLERS["mod-start"]({"session_id": "s1"})
-                self.assertEqual({k: answer[k] for k in ("ok", "rules")}, {"ok": True, "rules": note})
+                self.assertEqual(set(answer), {"ok", "delegate"})
+                self.assertIn("\n" + hooks._table(settings.resolve(cfg.load()), cfg.load()) + "\n", answer["delegate"]["note"])
         self.options(routing_mode="off")
         self.assertEqual(hooks.HANDLERS["mod-start"]({"session_id": "s1"}), {"ok": True})
 
     def test_mod_start_answers_the_delegation_the_mod_enforces(self):
-        note = ("Model Router: this session's own tool calls have moved 16,000 characters or more with no agent started. "
-                "Hand the rest of this work to an agent, naming the `model` and `effort` its work needs.")
+        table = hooks._table(settings.resolve(cfg.load()), cfg.load())
+        brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
+                 "their potential.")
+        moved = "Model Router: this session's own tool calls have moved 16,000 characters or more with no agent started. "
+        refuses = " From here, each tool call of this session is refused until an agent starts."
+        note = moved + hooks._DELEGATE + refuses + "\n" + table + "\n" + brief
         deny = ("Model Router (delegation: strict): this session's own tool calls have moved 16,000 characters or more "
                 "with no agent started (a fork or the web-fetch agent does not count as one), so this one is refused. Hand this "
                 "work to an agent now: once one starts, tool calls run here again.")
@@ -284,7 +288,8 @@ class ModStartRules(Sandbox):
         ask = lambda: hooks.HANDLERS["mod-start"]({"session_id": "s1"})  # noqa: E731
         self.assertEqual(ask()["delegate"], {"after": 16000, "acted": 32000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch})
         self.options(delegation="on")
-        self.assertEqual(ask()["delegate"], {"after": 16000, "acted": 32000, "each": 4000, "note": note})
+        self.assertEqual(ask()["delegate"], {"after": 16000, "acted": 32000, "each": 4000,
+                                             "note": moved + hooks._DELEGATE + "\n" + table + "\n" + brief})
         self.options(delegation="nonsense")
         self.assertEqual(ask()["delegate"], {"after": 16000, "acted": 32000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch})
         self.options(delegation="off")
@@ -313,22 +318,13 @@ class ModStartRules(Sandbox):
         self.assertEqual(json.loads(run_hook("mod-delegate", {"session_id": "s1", "kind": "deny"})), {"ok": True})
         self.assertEqual(ledger.read()[-1]["kind"], "delegate-deny")
 
-    def test_mod_start_answers_the_same_table_for_a_workflow_scripts_stages(self):
-        # A stage gets its model and effort from the table or from its agent's tools, so the Workflow tool's text carries both.
-        text = hooks.HANDLERS["mod-start"]({"session_id": "s1"})["workflow_rules"]
-        self.assertTrue(text.startswith("Model Router keeps the `model` and `effort` a workflow script names on an "
-                                        "`agent()` call, within the user's cap. Here every `agent()` call in a script "
-                                        "names both, by the work:\n- haiku at medium: finding, reading and listing\n"))
-        self.assertIn("- opus at high: a judgment call with an open approach or no check to run (a design, a review, a rewrite)\nA stage that names neither runs on its agent's own model, "
-                      "else at the level its tools put it.", text)
-        self.assertLessEqual(len(text), 540)  # it sits in the Workflow tool's description all session
-        self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku")
-        self.assertIn("A stage that names neither runs on its agent's own model or CLAUDE_CODE_SUBAGENT_MODEL.",
-                      hooks.HANDLERS["mod-start"]({"session_id": "s1"})["workflow_rules"])
-        self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="haiku")
-        self.assertIn("A stage that names neither runs on haiku.", hooks.HANDLERS["mod-start"]({"session_id": "s1"})["workflow_rules"])
-        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
-        self.assertNotIn("workflow_rules", hooks.HANDLERS["mod-start"]({"session_id": "s1"}))  # a script can't set a model
+    def test_mod_start_answers_no_table_for_a_workflow_scripts_stages(self):
+        # A stage that names no model runs on its agent's own model or at the level its tools put it.
+        for env in ({}, {"CLAUDE_CODE_SUBAGENT_MODEL": "haiku"}, {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "haiku"},
+                    {"CLAUDE_CODE_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}):
+            with self.subTest(env=env):
+                self.options(**env)
+                self.assertNotIn("workflow_rules", hooks.HANDLERS["mod-start"]({"session_id": "s1"}))
 
 
 class StatusRouting(Sandbox):

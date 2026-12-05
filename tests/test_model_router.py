@@ -1631,10 +1631,9 @@ class RoutingEvals(Sandbox):
         sweep = graders("large-fix-sweep", "split-the-work")
         self.assertFalse(passes(sweep, {"calls": [agent, agent]}))
         self.assertTrue(passes(sweep, {"calls": [agent, agent, agent]}))
-        for name in ("delegate-trace-a-flow", "delegate-multi-file-change"):
-            used = graders(name, "used-a-subagent")
-            self.assertFalse(passes(used, {"calls": []}), name)
-            self.assertTrue(passes(used, {"calls": [agent]}), name)
+        # On a job this small the session is told nothing about delegating, so no case asks for an agent there.
+        for name in ("delegate-trace-a-flow", "delegate-multi-file-change", "lists-every-changed-file", "names-a-page-a-helper-rewrote"):
+            self.assertFalse((PLUGIN / "evals" / name / "graders" / "used-a-subagent.md").exists(), name)
         together = graders("complex-three-part-change", "started-together")
         # The trace has one line per tool call, and the calls of one message share its id.
         call = lambda message: json.dumps({"type": "assistant", "message": {"id": message, "content": [  # noqa: E731
@@ -1962,7 +1961,7 @@ class RoutingEvals(Sandbox):
     def test_each_eval_case_routes_as_expected(self):
         cases = self.eval_cases("routing")
         self.assertGreaterEqual(len(cases), 5)
-        note = hooks.session_start({"session_id": "rules"})["hookSpecificOutput"]["additionalContext"]
+        note = hooks.mod_start({"session_id": "rules"})["delegate"]["note"]
         for path in cases:
             name = path.parent.name
             fields = frontmatter(path)
@@ -4295,6 +4294,9 @@ class Hooks(Sandbox):
     def text(self, output: dict | None) -> str:
         return output["hookSpecificOutput"]["additionalContext"]
 
+    def delegation_note(self, **hook_input) -> str:
+        return hooks.mod_start({"session_id": "s1", **hook_input})["delegate"]["note"]
+
     def test_a_general_purpose_agent_starts_with_the_real_check_note(self):
         start = {"session_id": "s1", "agent_id": "a1", "hook_event_name": "SubagentStart", "cwd": str(self.project),
                  "agent_type": "general-purpose"}
@@ -4437,9 +4439,10 @@ class Hooks(Sandbox):
         self.assertNotIn("models_used", ledger.read()[-1])
         self.assertIn("a9", store.load_entry("launched", "s1"))
 
-    def test_session_start_explains_automatic_routing(self):
+    def test_the_delegation_note_explains_automatic_routing(self):
         self.options(max_tier="opus")
-        text = self.text(hooks.session_start({"session_id": "s1", "model": "claude-sonnet-5-5"}))
+        self.assertIsNone(hooks.session_start({"session_id": "s1", "model": "claude-sonnet-5-5"}))
+        text = self.delegation_note()
         self.assertIn("keeps the `model` and `effort` an Agent call names, within the user's cap", text)
         self.assertIn("fills in `effort` when a call names only a model", text)
         # The firm wording matters: a Haiku session named Opus in 2 of 6 live runs without it, 6 of 6 with it.
@@ -4460,15 +4463,10 @@ class Hooks(Sandbox):
         self.assertNotIn("model-router:deep-solver", text)  # the Agent tool lists the role agents already
         self.assertNotIn("CLAUDE_CODE_SUBAGENT_MODEL", text)
         self.assertEqual(session.model("s1"), "claude-sonnet-5-5")
+        # Under FORCE the session delegates nothing, so Claude gets no table at all.
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
-        text = self.text(hooks.session_start({"session_id": "s1"}))
-        self.assertIn("runs every subagent on opus, so a `model` on an Agent call has no effect", text)
-        self.assertIn("keeps the `effort` a call names, by the work: medium for finding, reading and listing; high for "
-                      "writing and fixing code, figures and documents to a brief that settles the approach and a judgment call with an open approach or no check to "
-                      "run, such as a design, a review, a rewrite.", text)
-        self.assertNotIn("haiku at medium", text)  # Claude can't pass a model under FORCE (sub-agents.md)
-        self.assertNotIn("names only a model", text)
-        self.assertIn("in front and runs one effort step higher.", text)
+        self.assertNotIn("hookSpecificOutput", hooks.session_start({"session_id": "s1"}) or {})
+        self.assertNotIn("delegate", hooks.mod_start({"session_id": "s1"}))
 
     def test_session_start_says_when_the_subagent_model_default_leaves_calls_alone(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
@@ -4476,7 +4474,8 @@ class Hooks(Sandbox):
         self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL is sonnet, so an agent call that names no model runs on its agent's "
                       "own model or sonnet. Model Router keeps the model a call names, within your cap.",
                       out["systemMessage"])
-        self.assertIn("names neither runs on its agent's own model or CLAUDE_CODE_SUBAGENT_MODEL.", self.text(out))
+        self.assertNotIn("hookSpecificOutput", out)
+        self.assertIn("names neither runs on its agent's own model or CLAUDE_CODE_SUBAGENT_MODEL.", self.delegation_note())
 
     def test_notices_for_the_user_are_shown_to_the_user_when_a_session_opens(self):
         # systemMessage is "shown to the user" and additionalContext is for Claude (hooks.md, JSON output).
@@ -4487,44 +4486,36 @@ class Hooks(Sandbox):
             self.assertTrue(out["systemMessage"].startswith("Model Router: CLAUDE_CODE_SUBAGENT_MODEL_FORCE pins every "
                                                             "subagent to opus, so Model Router sets only their effort"))
             self.assertIn("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent", out["systemMessage"])
-            self.assertNotIn("pins every subagent", self.text(out))
-            self.assertNotIn("WORKFLOW", self.text(out))
-            self.assertNotRegex(out["systemMessage"] + self.text(out), r"(?i)worth (?:telling|mentioning)")
+            self.assertEqual(set(out), {"systemMessage"})  # nothing for Claude
+            self.assertNotRegex(out["systemMessage"], r"(?i)worth (?:telling|mentioning)")
         for source in ("clear", "compact"):  # the same session goes on, and the user saw them when it opened
-            out = hooks.session_start({"session_id": "s1", "source": source})
-            self.assertNotIn("systemMessage", out)
-            self.assertIn("keeps the `effort` a call names", self.text(out))
+            self.assertIsNone(hooks.session_start({"session_id": "s1", "source": source}))
 
     def test_the_session_note_names_each_level_as_the_rules_files_set_it(self):
         # A fixed table would have Claude name the shipped effort, which then beats the user's own level.
         self.override({"levels": {"complex": {"needs": 3, "effort": "xhigh"}, "standard": {"effort": "medium"}}}, user=True)
-        text = self.text(hooks.session_start({"session_id": "s1", "model": "claude-sonnet-5-5"}))
+        text = self.delegation_note(cwd=str(self.project))
         for line in ("- haiku at medium: finding, reading and listing", "- haiku at medium: writing and fixing code",
                      "- opus at xhigh: a judgment call with an open approach or no check to run"):
             self.assertIn(line, text)
-        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
-        forced = self.text(hooks.session_start({"session_id": "s1"}))
-        self.assertIn("by the work: medium for finding, reading and listing and writing and fixing code, figures and "
-                      "documents to a brief that settles the approach; xhigh for a judgment call with an open approach or no check to run", forced)
 
     def test_the_text_in_context_every_session_stays_within_budget(self):
-        # The session-start note, role agents' descriptions and model-invoked skills' listings sit in the main context every session
-        # (docs/PERFORMANCE.md). The effort table is bounded at 720 characters and the delegation text adds 900 (1000 under strict);
-        # a session that does not delegate gets the table and the brief sentence, within 820.
-        for delegation, room in (("on", 900), ("strict", 1000)):
-            self.options(delegation=delegation)
-            self.assertLessEqual(len(self.text(hooks.session_start({"session_id": "s1"}))), 720 + room)
-        self.options(delegation="off")
-        notes = [self.text(hooks.session_start({"session_id": "s1", "model": "claude-sonnet-5-5"}))]
-        for pin in ({"CLAUDE_CODE_SUBAGENT_MODEL": "claude-sonnet-5-5[1m]"}, {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}):
-            self.options(**pin, CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="claude-opus-5-5")
-            notes.append(self.text(hooks.session_start({"session_id": "s1", "model": "claude-sonnet-5-5"})))
+        # Role agents' descriptions and model-invoked skills' listings sit in the main context every session, and the
+        # session start adds nothing (docs/PERFORMANCE.md). The delegation note comes only once the session has done
+        # enough work itself: the effort table is bounded at 720 characters and the rest of the note at 1,140.
+        for delegation in ("strict", "on", "off"):
+            for pin in ({}, {"CLAUDE_CODE_SUBAGENT_MODEL": "claude-sonnet-5-5[1m]"}, {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}):
+                self.options(delegation=delegation, **pin, CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="claude-opus-5-5")
+                out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-sonnet-5-5"}) or {}
+                self.assertNotIn("hookSpecificOutput", out)
+                for name in pin:
+                    del os.environ[name]
+            if delegation != "off":
+                self.assertLessEqual(len(self.delegation_note()), 720 + 1140)
         agents = [frontmatter(p)["description"] for p in (PLUGIN / "agents").glob("*.md")]
         listed = [frontmatter(p) for p in (PLUGIN / "skills").glob("*/SKILL.md")]
         skills = [f.get("description", "") + f.get("when_to_use", "") for f in listed
                   if f.get("disable-model-invocation") != "true"]
-        for note in notes:
-            self.assertLessEqual(len(note), 820, note)
         self.assertLessEqual(sum(map(len, agents)), 930)
         self.assertLessEqual(sum(map(len, skills)), 200)
 
@@ -4608,12 +4599,10 @@ class Hooks(Sandbox):
         transcript = Path(self.tmp.name) / "main.jsonl"
         transcript.touch()
         self.options(delegation="off")  # the delegation paragraph is the note's one instruction, by design
-        notes = [self.text(hooks.session_start({"session_id": "s1", "model": "claude-haiku-5-5"})),
+        notes = [hooks._table(settings.resolve(cfg.load()), cfg.load()),
                  self.text(hooks.stop({"session_id": "s1", "transcript_path": str(transcript)})),
                  self.text(hooks.user_prompt({"session_id": "s1", "prompt": "use haiku to refactor auth"})),
                  self.text(hooks.user_prompt({"session_id": "s1", "prompt": "use fable to refactor auth"}))]
-        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
-        notes.append(self.text(hooks.session_start({"session_id": "s2"})))
         for text in notes:
             self.assertNotRegex(text, r"(?i)(?:^|[.;:] )(?:tell|pass|don't|do not|never|get|hand|run|give|make|say|mention)\b", text)
 
@@ -7737,7 +7726,7 @@ class EdgeCases(Sandbox):
         self.assertTrue(all(state.values()), state)
         out = hooks.session_start({"session_id": "s1", "source": "compact", "cwd": str(self.project)})
         self.assertEqual(snapshot(), state)  # no model: kept as is
-        self.assertIn("Model Router keeps the", json.dumps(out))  # compaction drops the old note, so it is sent again
+        self.assertIsNone(out)  # the delegation note comes from the mod's count, never again at a compaction
         hooks.session_start({"session_id": "s1", "source": "compact", "model": "claude-opus-5-5",
                              "cwd": str(self.project)})
         self.assertEqual(session.model("s1"), "claude-opus-5-5")
@@ -8127,8 +8116,7 @@ class MinTier(Sandbox):
         self.agent("heir", "inherit")
         self.assertIsNone(self.pre("heir", LOOKUP))
 
-    def test_the_session_note_and_the_workflow_table_show_the_models_a_call_runs_on(self):
-        self.options(delegation="off")
+    def test_the_delegation_note_shows_the_models_a_call_runs_on(self):
         base = self.note()
         self.assertIn("within the user's cap, and fills in", base)
         self.options(min_tier="sonnet")
@@ -8142,10 +8130,6 @@ class MinTier(Sandbox):
         self.assertIn("else at the level its tools put it, within the limits.", note)
         self.options(max_tier="opus")
         self.assertIn("within the user's limits", self.note())
-        flow = hooks._workflow_rules(settings.resolve(cfg.load()), cfg.load())
-        self.assertIn("within the user's limits. Here every `agent()` call in a script names both, by the work:\n"
-                      "- sonnet at medium: finding", flow)
-        self.assertNotIn("haiku", flow)
         self.options(min_tier="opus")
         note = self.note()
         self.assertIn("- opus at medium: finding, reading and listing\n", note)
@@ -8158,18 +8142,17 @@ class MinTier(Sandbox):
             self.assertIn("within the user's cap", self.note())
 
     def note(self) -> str:
-        return hooks.session_start({"session_id": "s1", "model": "claude-sonnet-5-5"})["hookSpecificOutput"]["additionalContext"]
+        return hooks.mod_start({"session_id": "s1", "model": "claude-sonnet-5-5"})["delegate"]["note"]
 
     def test_every_note_with_a_floor_stays_within_the_budget(self):
         for floor in ("sonnet", "opus", "fable"):
-            for delegation, room in (("off", 120), ("on", 900), ("strict", 1000)):
+            for delegation in ("on", "strict"):
                 self.options(min_tier=floor, delegation=delegation)
-                self.assertLessEqual(len(self.note()), 720 + room, (floor, delegation))
-            self.options(delegation="off", CLAUDE_CODE_SUBAGENT_MODEL="claude-sonnet-5-5[1m]",
-                         CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="claude-opus-5-5")
-            self.assertLessEqual(len(self.note()), 830, floor)
-            for name in ("CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
-                del os.environ[name]
+                self.assertLessEqual(len(self.note()), 720 + 1140, (floor, delegation))
+                self.options(CLAUDE_CODE_SUBAGENT_MODEL="claude-sonnet-5-5[1m]", CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="claude-opus-5-5")
+                self.assertLessEqual(len(self.note()), 720 + 1140, floor)
+                for name in ("CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
+                    del os.environ[name]
 
     def test_models_policy_explain_and_the_status_line_name_the_floor(self):
         self.options(min_tier="sonnet")

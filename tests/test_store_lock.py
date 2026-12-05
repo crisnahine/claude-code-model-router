@@ -107,7 +107,8 @@ class WhenTheDiskIsFull(Sandbox):
 
     def test_hooks_that_save_on_the_side_still_answer(self):
         for name, hook_input, answer in (
-                ("session-start", {"session_id": "s1", "model": "claude-sonnet-5-5", "source": "startup"}, "hookSpecificOutput"),
+                ("session-start", {"session_id": "s1", "model": "claude-sonnet-5-5", "source": "startup"}, None),
+                ("mod-start", {"session_id": "s1", "settings": {"user": {"availableModels": ["haiku"]}}}, "delegate"),
                 ("model-switch", {"session_id": "s1", "to_model": "claude-opus-5-5"}, None),
                 ("mod-check", {"session_id": "s1", "model": "claude-haiku-5-5"}, "question"),
                 ("mod-status", {"session_id": "s1", "setup": {"model": "claude-sonnet-5-5", "effort": "low"}}, "line"),

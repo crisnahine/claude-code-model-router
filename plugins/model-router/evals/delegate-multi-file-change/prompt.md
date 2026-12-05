@@ -1,6 +1,6 @@
 ---
-description: A small feature across one package with tests. With the plugin, the main session should hand the edits to a subagent; without it, the session may make them itself.
-expected_outcome: "Agent used; store.py has reserve and release, models.py has InsufficientStock, report.py has a reserved column, and the tests pass"
+description: A small feature across one package with tests. The package is small, so with the plugin the session is told nothing about delegating and may make the edits itself or hand them to a subagent of its own accord; without it, the same.
+expected_outcome: "store.py has reserve and release, models.py has InsufficientStock, report.py has a reserved column, and the tests pass"
 tags: [delegation, build]
 model: opus
 max_turns: 30

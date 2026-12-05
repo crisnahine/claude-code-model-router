@@ -241,20 +241,13 @@ class UnnamedCalls(Sandbox):
 class UnnamedCallNotes(Sandbox):
     def note(self, **env) -> str:
         self.options(**env)
-        return hooks.session_start({"session_id": "s1", "model": OPUS})["hookSpecificOutput"]["additionalContext"]
+        return hooks.mod_start({"session_id": "s1", "cwd": str(self.project)})["delegate"]["note"]
 
-    def test_the_notes_say_where_a_call_naming_neither_runs(self):
+    def test_the_delegation_note_says_where_a_call_naming_neither_runs(self):
         self.assertIn("A call that names neither runs on its agent's own model, else at the level its tools put it.",
                       self.note())
         self.assertIn("A call that names neither runs on its agent's own model or CLAUDE_CODE_SUBAGENT_MODEL.",
                       self.note(CLAUDE_CODE_SUBAGENT_MODEL="sonnet"))
-        os.environ.pop("CLAUDE_CODE_SUBAGENT_MODEL")
-        staged = hooks.mod_start({"session_id": "s1", "cwd": str(self.project)})["workflow_rules"]
-        self.assertIn("A stage that names neither runs on its agent's own model, else at the level its tools put it.",
-                      staged)
-        self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="sonnet")
-        self.assertIn("A stage that names neither runs on sonnet.",
-                      hooks.mod_start({"session_id": "s1", "cwd": str(self.project)})["workflow_rules"])
 
     def test_the_route_skill_names_the_pick(self):
         skill = (PLUGIN / "skills" / "route" / "SKILL.md").read_text(encoding="utf-8")

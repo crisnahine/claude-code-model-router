@@ -179,8 +179,8 @@ class UnreadableProjectFiles(Sandbox):
             with self.subTest(junk=junk[:5]):
                 self.rules.write_text(junk)
                 self.assertIn('"model": "sonnet"', run_hook("pre-agent", call))
-                note = json.loads(run_hook("session-start", {"session_id": "s1", "cwd": str(self.project)}))
-                self.assertIn("Here every Agent call names both", note["hookSpecificOutput"]["additionalContext"])
+                started = json.loads(run_hook("mod-start", {"session_id": "s1", "cwd": str(self.project)}))
+                self.assertIn("Here every Agent call names both", started["delegate"]["note"])
 
     def test_a_file_over_the_size_limit_or_of_endless_digits_says_nothing_and_reads_at_once(self):
         raised = json.dumps({"levels": {"complex": {"effort": "max"}}})

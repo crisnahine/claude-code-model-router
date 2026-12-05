@@ -36,8 +36,7 @@ _DELEGATE = ("With Model Router this session coordinates and agents do the work.
              "claim: work no check ran on gets a review by a second agent before it counts. A workflow stage or a teammate "
              "counts as an agent.")
 # Says nothing of how the refusals can end without an agent: a model told that would wait them out.
-_REFUSES = (f" Once this session's own tool calls have moved {DELEGATE_AFTER:,} characters with no agent started, the next one "
-            "is refused until an agent starts.")
+_REFUSES = " From here, each tool call of this session is refused until an agent starts."
 _PRINCIPLE = "For AI models, clear instructions are the exact key to unlocking their potential."
 _BRIEF = "An agent knows only what its brief says. " + _PRINCIPLE
 
@@ -66,61 +65,20 @@ def _rows(reg: Registry, efforts: bool, floor: str | None) -> str:
                    for level, what in _WORK if at[level][0])
 
 
-def _workflow_rules(options: settings.Settings, reg: Registry) -> str | None:
-    """The table for a workflow script's stages, added to the Workflow tool's description; None under the force pin,
-    where a script can't set one."""
-    if options.force:
-        return None
-    efforts = not options.effort_level
-    neither = ("its agent's own model or CLAUDE_CODE_SUBAGENT_MODEL" if options.subagent_model
-               else f"its agent's own model, else {_PICKED}")
-    runs_on = cfg.plain(options.workflow_model, None) or neither
-    return (f"Model Router keeps the {'`model` and `effort`' if efforts else '`model`'} a workflow script names on an "
-            f"`agent()` call, within the user's {_bound(options)}. Here every `agent()` call in a script names "
-            f"{'both' if efforts else 'a model'}, by the work:\n{_rows(reg, efforts, options.floor)}"
-            f"A stage that names {'neither' if efforts else 'no model'} runs on {runs_on}.")
-
-
 def _delegating(options: settings.Settings, hook_input: dict) -> bool:
     """Whether the session is told to hand work to agents: not under the force pin, which fixes their models, and
     not a session that runs as an agent (`--agent`, or a teammate in a pane of its own), which has that agent's job."""
     return options.delegation != "off" and not options.force and not hook_input.get("agent_type")
 
 
-def _rules(options: settings.Settings, reg: Registry, hook_input: dict) -> str:
-    """The session note: the delegation paragraph when it applies, then the level rule, then the brief sentence where no
-    delegation follows."""
-    table = _table(options, reg)
-    if not _delegating(options, hook_input):
-        return table + "\n" + _BRIEF
-    return _DELEGATE + (_REFUSES if options.delegation == "strict" else "") + "\n" + table
-
-
 def _table(options: settings.Settings, reg: Registry) -> str:
     """The level rule for Claude, written as facts since the Agent tool sets `effort` only when asked, from the registry
-    so a rules file that moves a level moves the note."""
-    at = {level: (ladder.model_for(reg, level), ladder.effort(reg, level)) for level in cfg.Level}
+    so a rules file that moves a level moves the note. Only a delegating session gets it, so never under the force pin."""
     redo = ("A redo after a failed check or a gap in the report keeps its `description` with \"Redo:\" in front "
             "and runs {above}.")
     # CLAUDE_CODE_EFFORT_LEVEL wins over a call's effort (sub-agents.md), and either variable keeps a redo's effort.
     fixed = ("CLAUDE_CODE_EFFORT_LEVEL sets every subagent's effort, so an `effort` on a call has no effect."
              if options.effort_level else "")
-    if options.force:
-        # Claude can't pass a model under FORCE (sub-agents.md), so only the effort half applies.
-        lead = (f"CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on {cfg.plain(options.subagent_model, 'one model')},"
-                " so a `model` on an Agent call has no effect.")
-        if fixed:
-            return f"{lead} {fixed}"
-        work = {**dict(_WORK), cfg.Level.complex: f"{_HARD}, such as {_SUCH}"}
-        groups: list[tuple[str | None, list[str]]] = []
-        for level in (cfg.Level.lookup, cfg.Level.standard, cfg.Level.complex):
-            if groups and groups[-1][0] == at[level][1]:
-                groups[-1][1].append(work[level])
-            else:
-                groups.append((at[level][1], [work[level]]))
-        plain = "; ".join(f"{effort} for {' and '.join(whats)}" for effort, whats in groups)
-        return (lead + f" Model Router keeps the `effort` a call names, by the work: {plain}."
-                + ("" if options.subagent_effort else " " + redo.format(above="one effort step higher")))
     if options.subagent_model:
         # The cap and the floor don't move CLAUDE_CODE_SUBAGENT_MODEL, only a model the agent names.
         neither = (f"its agent's own model{', within the limits,' if options.floor else ', capped,' if options.cap else ''}"
@@ -140,17 +98,14 @@ def _table(options: settings.Settings, reg: Registry) -> str:
 
 
 def session_start(hook_input: dict) -> dict | None:
-    """The level rule goes to Claude on every start; the notices go to the user (`systemMessage`) only when a session
-    opens, since a clear or compaction continues one they saw."""
-    snap = settings.Snapshot(hook_input)
-    options = snap.options
+    """Claude gets nothing here: the level rule comes with the delegation note, once the session has done enough work
+    itself. The notices go to the user (`systemMessage`) only when a session opens, since a clear or compaction
+    continues one they saw."""
+    options = settings.Snapshot(hook_input).options
     session.record(hook_input.get("session_id"), hook_input.get("model"))
     store.sweep()
-    note, notices = None, []
-    mode = options.mode
-    opens = hook_input.get("source") not in ("clear", "compact")
-    if mode == "auto":
-        note = _rules(options, snap.registry, hook_input)
+    notices = []
+    if options.mode == "auto":
         pin = cfg.plain(options.subagent_model, None)
         if options.force:
             notices.append(
@@ -166,10 +121,9 @@ def session_start(hook_input: dict) -> dict | None:
             notices.append(f"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on "
                            f"{cfg.plain(options.workflow_model, 'one model')} when its script names no model, so the "
                            "router sets only their effort.")
-    out = _context("SessionStart", note) if note else {}
-    if notices and opens:
-        out["systemMessage"] = "Model Router: " + " ".join(notices)
-    return out or None
+    if notices and hook_input.get("source") not in ("clear", "compact"):
+        return {"systemMessage": "Model Router: " + " ".join(notices)}
+    return None
 
 
 def _told(hook_input: dict, options: settings.Settings) -> str | None:
@@ -240,22 +194,21 @@ def _named(hook_input: dict, snap: settings.Snapshot, prompt: object) -> str | N
 
 
 def mod_start(hook_input: dict) -> dict:
-    """The mod's session start: the session note and its form for a workflow script's stages, which the mod adds to the
-    Agent and Workflow tool descriptions."""
+    """The mod's session start: for a delegating session, what the mod needs to give the delegation note."""
     answer = mod.start(hook_input)
     snap = settings.Snapshot(hook_input)
-    if snap.options.mode != "auto":
+    if snap.options.mode != "auto" or not _delegating(snap.options, hook_input):
         return answer
-    staged = _workflow_rules(snap.options, snap.registry)
-    return {**answer, "rules": _rules(snap.options, snap.registry, hook_input), **({"workflow_rules": staged} if staged else {}),
-            **({"delegate": _delegate(snap.options)} if _delegating(snap.options, hook_input) else {})}
+    return {**answer, "delegate": _delegate(snap.options, snap.registry)}
 
 
-def _delegate(options: settings.Settings) -> dict:
-    """What the mod needs to total the characters of tool calls with no agent started. It uses the texts as given."""
+def _delegate(options: settings.Settings, reg: Registry) -> dict:
+    """What the mod needs to total the characters of tool calls with no agent started, and the note it gives at the line,
+    which carries the level rule. It uses the texts as given."""
     moved = f"this session's own tool calls have moved {DELEGATE_AFTER:,} characters or more with no agent started"
     return {"after": DELEGATE_AFTER, "acted": DELEGATE_AFTER_ACTED, "each": DELEGATE_EACH,
-            "note": f"Model Router: {moved}. Hand the rest of this work to an agent, naming the `model` and `effort` its work needs.",
+            "note": (f"Model Router: {moved}. " + _DELEGATE + (_REFUSES if options.delegation == "strict" else "")
+                     + "\n" + _table(options, reg) + "\n" + _BRIEF),
             **({"deny": f"Model Router (delegation: strict): {moved} (a fork or the web-fetch agent does not count as one), "
                         "so this one is refused. Hand this work to an agent now: once one starts, tool calls run here again.",
                 "lifted": "Model Router (delegation: strict): the refusals are off now, so tool calls run here.",
