@@ -1177,7 +1177,8 @@ class Runner(unittest.TestCase):
         for name, paid, code in (("another credential", {"auth": "ANTHROPIC_API_KEY"}, 2), ("no auth recorded", {}, 0)):
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 out = Path(tmp) / "out.jsonl"
-                side = Path(tmp) / "out.jsonl.other-credential.jsonl"
+                side = Path(tmp) / "out.jsonl.other-credential"
+                self.assertFalse(side.name.endswith(".jsonl"))  # the page reads results/*.jsonl
                 out.write_text(json.dumps({**base, **paid}) + "\n", encoding="utf-8")
                 before = out.read_text(encoding="utf-8")
                 with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()), \
