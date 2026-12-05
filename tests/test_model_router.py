@@ -8127,6 +8127,34 @@ class MinTier(Sandbox):
         self.options(min_tier="sonnet")
         self.assertIn("runs on sonnet, the min_tier the user set, unless", note("s2", "try it with opus"))
 
+    def test_a_named_model_note_says_the_model_each_call_runs_on_as_decide_does(self):
+        def stated(note: str, agent: str) -> str:
+            for names, model in re.findall(r"For ([^;.]+?) it runs on (\w+)", note):
+                if agent in names.replace(" and ", ", ").split(", "):
+                    return model
+            first = re.search(r'model: "opus" runs on (\w+)', note).group(1)
+            return "opus" if first == "it" else first
+        setups = {
+            "nothing": {},
+            "the user's variable": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"},
+            "the user's rule": {"rule": "opus"},
+        }
+        agents = ["general-purpose", "model-router:architect", "model-router:implementer", "model-router:scout"]
+        for number, (name, setup) in enumerate(setups.items()):
+            session_id = f"s{number}"
+            self.session_on(HAIKU, session_id)
+            os.environ.pop("CLAUDE_CODE_SUBAGENT_MODEL", None)
+            self.options(**{k: v for k, v in setup.items() if k != "rule"})
+            self.override({"agents": {"model-router:implementer": {"model": setup["rule"]}}} if "rule" in setup else {}, user=True)
+            note = hooks.user_prompt({"session_id": session_id, "prompt": "try it with opus"})
+            text = note["hookSpecificOutput"]["additionalContext"]
+            for agent in agents:
+                d = self.decide(agent, HARD, model="opus", session_id=session_id)
+                self.assertEqual(stated(text, agent), d["model"] or d["was"], (name, agent, text))
+            self.assertEqual([stated(text, a) for a in agents], {
+                "nothing": ["haiku", "opus", "haiku", "haiku"], "the user's variable": ["opus"] * 4,
+                "the user's rule": ["haiku", "opus", "opus", "haiku"]}[name], text)
+
     def test_only_a_trusted_model_counts_under_a_floor(self):
         self.override({"models": {"mini": {"strength": 5, "cost": 0.1}}})
         self.options(min_tier="sonnet")

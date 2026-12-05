@@ -187,6 +187,16 @@ def decide(hook_input: dict, snap: settings.Snapshot) -> Spawn:
     return Spawn(hook_input, snap, call[1], found, router.decide(found, snap.registry, snap.options))
 
 
+def naming(hook_input: dict, snap: settings.Snapshot, model: str) -> dict[str, router.Decision]:
+    """How a call naming `model` would be decided now, for general-purpose, this plugin's agents and each agent a user
+    rule sets a model for. Writes nothing."""
+    ours = [f"{cfg.PLUGIN_NAME}:{p.stem}" for p in sorted((cfg.PLUGIN_ROOT / "agents").glob("*.md"))]
+    ruled = [agent for agent, rule in snap.registry.rules.items() if snap.registry.family(rule.model)]
+    return {agent: decide({**hook_input, "tool_input": {"subagent_type": agent, "model": model, "prompt": "",
+                                                         "description": ""}}, snap).decision
+            for agent in dict.fromkeys(["general-purpose", *ours, *ruled])}
+
+
 def record(spawned: Spawn, via: str, newest: str | None = None) -> None:
     """Write the spawn's ledger row and, unless it is denied or a workflow stage, its route; `via` is "mod" or "fallback"
     and `newest` the full ID the mod sends in place of the alias."""

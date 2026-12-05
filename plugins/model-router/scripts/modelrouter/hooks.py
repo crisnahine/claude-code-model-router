@@ -208,13 +208,21 @@ def _named(hook_input: dict, snap: settings.Snapshot, prompt: object) -> str | N
     wanted = request.named_model(reg, prompt)
     if not wanted or options.mode != "auto" or options.force or not snap.usable:
         return None  # with no registry model usable, Claude Code's allowlist decides where the call runs
-    final = reg.clamp(wanted, snap.usable)
+    calls_on = {agent: d["model"] or d["was"] for agent, d in spawn.naming(hook_input, snap, wanted).items()}
+    final, clamped = calls_on["general-purpose"], reg.clamp(wanted, snap.usable)
     parent = reg.family(session.model(hook_input.get("session_id"), hook_input.get("transcript_path")))
-    bound = None if options.cap else spawn.session_bound(hook_input, snap, parent)
-    if bound and reg.stronger(final, bound):
-        what = ("the session's model" if bound == parent else "the min_tier the user set" if bound == options.floor
-                else "the model the user's prompt asked for")
-        runs = f"runs on {bound}, {what}, unless the user writes a sentence that starts with \"use {wanted}\""
+    if not options.cap and final != clamped:
+        what = ("the session's model" if final == parent else "the min_tier the user set" if final == options.floor
+                else "the model the user's prompt asked for" if final == spawn.session_bound(hook_input, snap, parent)
+                else "the most the user's own settings allow it")
+        runs = f"runs on {final}, {what}, unless the user writes a sentence that starts with \"use {wanted}\""
+        others: dict = {}
+        for agent, model in sorted(calls_on.items()):
+            if model != final:
+                others.setdefault(model, []).append(agent)
+        for model, agents in others.items():
+            names = ", ".join(agents[:-1]) + " and " + agents[-1] if len(agents) > 1 else agents[0]
+            runs += f". For {names} it runs on {model}"
     elif final == wanted:
         runs = "runs on it, and Model Router keeps it"
     elif options.cap and reg.stronger(wanted, options.cap):
