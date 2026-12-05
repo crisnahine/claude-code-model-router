@@ -3348,14 +3348,15 @@ class Pilot(unittest.TestCase):
         self.assertEqual(code, 0, err.getvalue())
 
     def test_the_page_names_the_plugin_version_and_the_cache_it_ran_in(self):
-        page = (ROOT / "docs" / "BENCHMARKS.md").read_text(encoding="utf-8")
+        # Rows of a 0.2.0 build in two overlapping batches, two priced from transcripts, `defaults` partly on Haiku.
+        page = analyze.build_page(analyze.load([ROOT / "tests" / "fixtures" / "bench-page-rows.jsonl"]))
         self.assertIn("loaded version 0.2.0 at tag `v0.2.0` (`plugin_hash` `681fdbd5003be897`)", page)
         self.assertIn("the account's prompt cache is warm across runs", page)
-        self.assertIn("by batch: judged-fable (13), judged-opus (6)", page)
-        self.assertIn("4 run(s) ($2.63) have no result and are priced from their saved transcripts", page)
-        self.assertIn("22% of that configuration's cost ran on `claude-opus-5-5` (`Explore`)", page)
+        self.assertIn("by batch: b1 (4), b2 (4)", page)
+        self.assertIn("2 run(s) ($0.40) have no result and are priced from their saved transcripts", page)
+        self.assertIn("25% of that configuration's cost ran on `claude-haiku-4-5` (`Explore`)", page)
         self.assertIn("- Prompt, by configuration, as each run's `prompt` records it", page)
-        self.assertIn("`defaults` told to delegate (`delegate`) in 85 runs;", page)
+        self.assertIn("`defaults` told to delegate (`delegate`) in 4 runs;", page)
         for gone in ("starts cold", "Router spend by agent type", "today's defaults"):
             self.assertNotIn(gone, page)
         with tempfile.TemporaryDirectory() as tmp:
