@@ -773,24 +773,48 @@ def runs_folder() -> Path:
 GRACE = 5  # seconds the session's processes get to exit on SIGTERM before SIGKILL
 
 
-def end_session(proc: subprocess.Popen) -> None:
+def end_session(proc: subprocess.Popen) -> bool:
     """Ends every process the session started, which outlive claude when it is killed and can outlive it when it exits:
-        on POSIX its process group gets SIGTERM, then SIGKILL after GRACE seconds. On Windows `taskkill` ends claude's
-        tree at once, and finds nothing once claude has exited."""
+        on POSIX its process group gets SIGTERM, then SIGKILL if a member still runs GRACE seconds later. On Windows
+        `taskkill` ends claude's tree at once, and finds nothing once claude has exited. False if the group may not be
+        signalled, so it is left alone."""
     if os.name == "nt":
         if proc.poll() is None:
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
             proc.kill()
-        return
+        return True
     deadline = time.monotonic() + GRACE
     try:
         os.killpg(proc.pid, signal.SIGTERM)
-        while time.monotonic() < deadline:
+        ended = False
+        while not ended and time.monotonic() < deadline:
             proc.poll()  # claude unwaited for stays in the group as a zombie
-            os.killpg(proc.pid, 0)
             time.sleep(0.05)
-        os.killpg(proc.pid, signal.SIGKILL)
-    except OSError:  # the group is empty
+            ended = not _group_exists(proc.pid)
+        if not ended:  # straight after the check: an emptied group's id could be reused by then
+            os.killpg(proc.pid, signal.SIGKILL)
+        return True
+    except ProcessLookupError:  # the group is empty
+        return True
+    except PermissionError:
+        return False
+    except BaseException:  # an interrupt still ends the group, then propagates
+        _sigkill_group(proc.pid)
+        raise
+
+
+def _group_exists(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _sigkill_group(pgid: int) -> None:
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except OSError:  # already empty
         pass
 
 

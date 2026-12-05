@@ -1242,6 +1242,56 @@ class Runner(unittest.TestCase):
         # The job's SIGKILL comes GRACE seconds after the session exits, which the wall time must not count.
         self.assertLess(row["wall_ms"], 2000 * SLOWDOWN)
 
+    # The group signals below are patched, so no real process is signalled.
+    @unittest.skipIf(os.name == "nt", "the POSIX process group signals")
+    def test_an_empty_group_is_reported_ended_and_not_killed(self):
+        sent = []
+
+        def killpg(pgid, sig):
+            sent.append(sig)
+            if sig == 0:
+                raise ProcessLookupError(3, "no such process group")
+
+        with unittest.mock.patch.object(run.os, "killpg", killpg):
+            self.assertIs(run.end_session(unittest.mock.Mock(pid=4242)), True)
+        self.assertEqual(sent, [signal.SIGTERM, 0])
+
+    @unittest.skipIf(os.name == "nt", "the POSIX process group signals")
+    def test_a_group_that_may_not_be_signalled_is_left_alone_and_not_reported_ended(self):
+        sent = []
+
+        def killpg(pgid, sig):
+            sent.append(sig)
+            if sig == 0:
+                raise PermissionError(1, "operation not permitted")
+
+        with unittest.mock.patch.object(run.os, "killpg", killpg):
+            self.assertIs(run.end_session(unittest.mock.Mock(pid=4242)), False)
+        self.assertNotIn(signal.SIGKILL, sent)
+
+    @unittest.skipIf(os.name == "nt", "the POSIX process group signals")
+    def test_the_group_is_checked_and_then_killed_with_no_pause_between(self):
+        events = []
+
+        with unittest.mock.patch.object(run.os, "killpg", lambda pgid, sig: events.append(sig)), \
+                unittest.mock.patch.object(run.time, "sleep", lambda seconds: events.append("sleep")), \
+                unittest.mock.patch.object(run, "GRACE", 0.05):
+            run.end_session(unittest.mock.Mock(pid=4242))
+        self.assertEqual(events[-2:], [0, signal.SIGKILL])
+
+    @unittest.skipIf(os.name == "nt", "the POSIX process group signals")
+    def test_an_interrupt_while_waiting_still_kills_the_group_and_propagates(self):
+        sent = []
+
+        def interrupted(seconds):
+            raise KeyboardInterrupt
+
+        with unittest.mock.patch.object(run.os, "killpg", lambda pgid, sig: sent.append(sig)), \
+                unittest.mock.patch.object(run.time, "sleep", interrupted):
+            with self.assertRaises(KeyboardInterrupt):
+                run.end_session(unittest.mock.Mock(pid=4242))
+        self.assertEqual(sent, [signal.SIGTERM, signal.SIGKILL])
+
 
     @unittest.skipIf(sys.platform == "win32", "needs a symlink and a shebang")
     def test_an_update_during_a_round_never_reaches_a_later_run(self):
