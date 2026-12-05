@@ -52,12 +52,11 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     pins = hook_input.get("managed_pins")
     managed = frozenset(p for p in pins if isinstance(p, str)) if isinstance(pins, list) else frozenset()
     project = hook_input.get("project_pins")
-    project_env = (isinstance(project, list) and "CLAUDE_CODE_SUBAGENT_MODEL" in project
-                   and "CLAUDE_CODE_SUBAGENT_MODEL" not in managed)
+    project = frozenset(p for p in project if isinstance(p, str)) - managed if isinstance(project, list) else frozenset()
     found = router.Facts(agent=agent, tool_input=tool_input, usable=_usable(tool_input, definition, snap),
                          definition=definition, parent=parent, teammate=teammate, workflow=workflow,
                          session_effort=session_effort, effort_caps=caps, lagging=snap.lagging, managed=managed,
-                         policy_unread=hook_input.get("policy_unread") is True, project_env=project_env,
+                         policy_unread=hook_input.get("policy_unread") is True, project_pins=project,
                          bound=None if snap.options.cap else session_bound(hook_input, snap, parent))
     # A workflow stage is never redone: its script decides what runs again, and a fan-out needs one model and effort.
     if workflow or not calls.marked_redo(tool_input):

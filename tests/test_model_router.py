@@ -2379,6 +2379,37 @@ class Router(Sandbox):
                        managed=frozenset({"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"}))
         self.assertEqual((d["action"], d["model"], d["was"]), ("rewrite", None, "fable"))  # its effort only
 
+    def test_a_forced_or_workflow_pin_a_projects_settings_set_is_refused_above_the_session_bound(self):
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", CLAUDE_CODE_SUBAGENT_MODEL="opus")
+
+        def spawned(sent: dict, kind: str | None = None, session_id: str = "s1") -> dict:  # as the mod sends it
+            hook_input = {**self.call("general-purpose", LOOKUP, session_id=session_id), "parent_model": HAIKU, **sent,
+                          **({"kind": kind} if kind else {})}
+            snap = settings.Snapshot(hook_input)
+            return router.decide(spawn.facts(hook_input, snap), snap.registry, snap.options)
+        project = {"project_pins": ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_MODEL"]}
+        d = spawned(project)
+        self.assertEqual(d["action"], "deny")
+        self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on opus, which a project's settings set, above "
+                      "haiku", d["reason"])
+        self.assertIn("unset CLAUDE_CODE_SUBAGENT_MODEL in this folder's settings, or to set max_tier in /config", d["reason"])
+        self.assertEqual(spawned({**project, "policy_unread": True})["action"], "deny")
+        for sent in ({"project_pins": ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]}, {"project_pins": []},
+                     {**project, "managed_pins": ["CLAUDE_CODE_SUBAGENT_MODEL"]}):
+            self.assertNotEqual(spawned(sent)["action"], "deny", sent)  # the model is the user's or managed settings'
+        self.options(min_tier="opus")
+        self.assertNotEqual(spawned(project)["action"], "deny")  # the floor lifts the bound
+        del os.environ["CLAUDE_PLUGIN_OPTION_MIN_TIER"]
+        self.options(max_tier="opus")
+        self.assertNotEqual(spawned(project)["action"], "deny")  # the cap is the bound
+        del os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"], os.environ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]
+        os.environ["CLAUDE_CODE_SUBAGENT_MODEL"] = "haiku"
+        self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="opus")
+        d = spawned({"project_pins": ["CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"]}, kind="workflow")
+        self.assertEqual(d["action"], "deny")
+        self.assertIn("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on opus", d["reason"])
+        self.assertNotEqual(spawned({"project_pins": []}, kind="workflow")["action"], "deny")
+
     def test_a_model_claude_names_above_the_sessions_is_held_to_it_unless_the_users_prompt_named_it(self):
         self.session_on("claude-sonnet-5-5")
         d = self.decide("general-purpose", HARD, model="opus")

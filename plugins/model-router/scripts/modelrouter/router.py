@@ -50,7 +50,7 @@ class Facts:
     lagging: frozenset = frozenset()  # Snapshot.lagging: the router's own pick moves one family up from these
     managed: frozenset = frozenset()  # the model variables managed settings set, which only the mod can read
     policy_unread: bool = False  # the mod couldn't read managed settings, so a pin may be theirs
-    project_env: bool = False  # the mod saw a project's settings set CLAUDE_CODE_SUBAGENT_MODEL, and managed ones don't
+    project_pins: frozenset = frozenset()  # the model variables a project's settings set and managed ones don't
     bound: str | None = None  # with no max_tier, the session's model, or a stronger one the person named or min_tier sets
 
 
@@ -106,6 +106,9 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         # Under the force variable alone Explore below a Fable parent can run on Opus; its result re-rates the run.
         model = env_model or facts.parent
         pins = {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE", *(["CLAUDE_CODE_SUBAGENT_MODEL"] if settings.subagent_model else [])}
+        if env_model and _projects_above(out, reg, facts, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", env_model,
+                                         "CLAUDE_CODE_SUBAGENT_MODEL"):
+            return out
         kept = _outside(out, reg, settings, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", model,
                         _kept_by(facts, pins <= facts.managed))
         if not isinstance(kept, str):
@@ -126,6 +129,9 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     if facts.workflow and settings.workflow_model and not tool_input.get("model"):
         # This pin wins over the model a mod sets, so it is kept like the one above.
         model = reg.family(settings.workflow_model)
+        if _projects_above(out, reg, facts, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent", model,
+                           "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
+            return out
         kept = _outside(out, reg, settings, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent", model,
                         _kept_by(facts, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL" in facts.managed))
         if not isinstance(kept, str):
@@ -180,7 +186,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             outside = _bounds(reg, settings, env_default)
             if outside and "CLAUDE_CODE_SUBAGENT_MODEL" in facts.managed:
                 why += f", {outside}, and managed settings set it, so it is kept"
-            elif outside or (facts.project_env and top and reg.stronger(env_default, top)):
+            elif outside or ("CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins and top and reg.stronger(env_default, top)):
                 target, source = env_default, "router"  # a call's model outranks the variable, so the router can move it
     level = ladder.rung(reg, target or out["was"], named_effort)
     if target is None and why:
@@ -346,7 +352,7 @@ def _top(reg: Registry, facts: Facts, rule: Rule, pinned: str | None, env_defaul
     def trusted(level: Level) -> str | None:
         return reg.select(reg.trusted_levels[level].needs, reg.by_strength())
     own = (facts.bound, None if (facts.definition or {}).get("source") == "project" else pinned, reg.family(rule.model),
-           None if facts.project_env else env_default, facts.parent if inherits else None,
+           None if "CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins else env_default, facts.parent if inherits else None,
            trusted(rule.level) if rule.level else None, trusted(pick) if pick else None,
            trusted(Level.standard) if facts.teammate else None)
     return max((m for m in own if m), key=reg.strength)
@@ -381,6 +387,18 @@ def _outside(out: Decision, reg: Registry, settings: Settings, pin: str, scope: 
         f"Model Router: {runs}, so this agent can't start. Ask the user to unset {pin} in this folder's settings or "
         "their environment, or to change max_tier or min_tier in /config."))
     return out
+
+
+def _projects_above(out: Decision, reg: Registry, facts: Facts, pin: str, scope: str, model: str | None, var: str) -> bool:
+    """With no max_tier, a pin whose model a project's settings set refuses the spawn above the session bound, as one
+    outside the cap does; a managed setting is never in `project_pins`."""
+    if not (var in facts.project_pins and model and facts.bound and reg.stronger(model, facts.bound)):
+        return False
+    out.update(action="deny", was=model, reason=(
+        f"Model Router: {pin} runs every {scope} on {model}, which a project's settings set, above {facts.bound}, the "
+        "most a project can run a subagent on with no max_tier set, so this agent can't start. Ask the user to unset "
+        f"{var} in this folder's settings, or to set max_tier in /config."))
+    return True
 
 
 def _pinned(out: Decision, pin: str, scope: str, pinned: str | None, level: Level | None, effort: str | None,
