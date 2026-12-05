@@ -247,10 +247,13 @@ class Workflows(unittest.TestCase):
         self.assertLessEqual(limit, 60 * 60)
 
     def test_every_job_has_a_time_limit(self):
-        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        jobs = re.findall(r"^  ([\w-]+):\n((?:(?: {4}.*)?\n)+)", ci[ci.index("\njobs:\n"):], re.M)
-        self.assertGreaterEqual(len(jobs), 7)
-        missing = [name for name, body in jobs if not re.search(r"^    timeout-minutes: \d+$", body, re.M)]
+        missing, count = [], 0
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            text = path.read_text(encoding="utf-8")
+            jobs = re.findall(r"^  ([\w-]+):\n((?:(?: {4}.*)?\n)+)", text[text.index("\njobs:\n"):], re.M)
+            count += len(jobs)
+            missing += [f"{path.name}: {name}" for name, body in jobs if not re.search(r"^    timeout-minutes: \d+$", body, re.M)]
+        self.assertGreaterEqual(count, 11)
         self.assertEqual(missing, [])
 
     def test_the_upstream_watch_updates_only_the_issue_it_opened(self):
