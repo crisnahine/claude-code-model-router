@@ -205,6 +205,20 @@ class HookRunBudget(Sandbox):
             self.assertEqual(run(), [True, True, False, True])
         self.assertEqual([gates._project_check(hook, "sh run_checks.sh") for _ in range(3)], [True] * 3)
 
+    def test_a_check_script_read_past_the_hook_runs_time_is_no_check(self):
+        # A symlink to a deep folder makes one resolve cost more than its names count, so the run has a clock too.
+        hook, ticks = {"cwd": str(self.project)}, iter([0.0, 0.0, 0.0, gates._RUN_SECONDS + 1, gates._RUN_SECONDS + 1])
+        with mock.patch.object(gates, "time", mock.Mock(monotonic=lambda: next(ticks))):
+            run = gates._one_run(lambda: [gates._project_check(hook, command) for command in ["sh run_checks.sh"] * 3 + ["pytest"]])
+            self.assertEqual(run(), [True, True, False, True])
+        self.assertEqual([gates._project_check(hook, "sh run_checks.sh") for _ in range(3)], [True] * 3)
+
+    def test_a_write_target_read_past_the_hook_runs_time_is_a_write(self):
+        hook = {"cwd": str(self.project)}
+        with mock.patch.object(gates, "_RUN_SECONDS", -1, create=True):
+            self.assertEqual(gates._one_run(lambda: gates._heredoc_writes(hook, "cat > /outside/a.md <<EOF\nhi\nEOF"))(), True)
+        self.assertFalse(gates._heredoc_writes(hook, "cat > /outside/a.md <<EOF\nhi\nEOF"))
+
     def test_a_hook_that_reads_a_transcript_starts_a_budget_and_ends_it(self):
         seen = []
 

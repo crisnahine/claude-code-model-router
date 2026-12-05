@@ -114,23 +114,26 @@ _SEPARATORS = frozenset(";&|()`\n")
 _SAME_MESSAGE_SLACK = 5
 _RUN_BUDGET = 100000  # path names one hook run may have resolved, over all the commands it reads
 _run_left: int | None = None  # what is left of it while a hook runs; None outside one, where only a command's own budget counts
+# A symlink to a deep folder costs more to resolve than the names counted, so the run also stops resolving at a time.
+_RUN_SECONDS = 2.0
+_run_until = 0.0
 
 
 def _charge(names: int) -> bool:
-    """Takes `names` off the hook run's budget. False once it is spent."""
+    """Takes `names` off the hook run's budget. False once it is spent or its time is up."""
     global _run_left
     if _run_left is None:
         return True
     _run_left -= names
-    return _run_left >= 0
+    return _run_left >= 0 and time.monotonic() <= _run_until
 
 
 def _one_run(hook):
-    """`hook` with one path budget for everything it reads."""
+    """`hook` with one path budget and one deadline for everything it reads."""
     @functools.wraps(hook)
     def run(*args, **kwargs):
-        global _run_left
-        _run_left = _RUN_BUDGET
+        global _run_left, _run_until
+        _run_left, _run_until = _RUN_BUDGET, time.monotonic() + _RUN_SECONDS
         try:
             return hook(*args, **kwargs)
         finally:
