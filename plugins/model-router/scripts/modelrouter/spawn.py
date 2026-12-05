@@ -49,9 +49,11 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     level = hook_input.get("session_effort") or (effort.get("level") if isinstance(effort, dict) else None)
     session_effort = level if not hook_input.get("agent_id") and level in EFFORTS else None
     workflow = hook_input.get("kind") == "workflow"
+    pins = hook_input.get("managed_pins")
+    managed = frozenset(p for p in pins if isinstance(p, str)) if isinstance(pins, list) else frozenset()
     found = router.Facts(agent=agent, tool_input=tool_input, usable=_usable(tool_input, definition, snap),
                          definition=definition, parent=parent, teammate=teammate, workflow=workflow,
-                         session_effort=session_effort, effort_caps=caps, lagging=snap.lagging)
+                         session_effort=session_effort, effort_caps=caps, lagging=snap.lagging, managed=managed)
     # A workflow stage is never redone: its script decides what runs again, and a fan-out needs one model and effort.
     if workflow or not calls.marked_redo(tool_input):
         return found

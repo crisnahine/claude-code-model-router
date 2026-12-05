@@ -2335,6 +2335,44 @@ class Router(Sandbox):
         self.agent("pinned", "opus")
         self.assertEqual(self.decide("pinned", LOOKUP, model="fable")["action"], "keep")
 
+    def test_an_unforced_environment_model_outside_the_cap_or_the_floor_is_moved_inside(self):
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", max_tier="sonnet")
+        d = self.decide("general-purpose", LOOKUP)
+        self.assertEqual((d["action"], d["model"], d["was"]), ("rewrite", "sonnet", "opus"))
+        self.assertIn("opus is over the cap", d["reason"])
+        del os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"]
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku", min_tier="sonnet")
+        d = self.decide("general-purpose", LOOKUP)
+        self.assertEqual((d["action"], d["model"]), ("rewrite", "sonnet"))
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
+        self.assertEqual(self.decide("general-purpose", LOOKUP)["action"], "keep")
+
+    def test_a_forced_or_workflow_pin_outside_the_cap_or_the_floor_is_refused_unless_managed_settings_set_it(self):
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", CLAUDE_CODE_SUBAGENT_MODEL="opus", max_tier="sonnet")
+        d = self.decide("general-purpose", LOOKUP)
+        self.assertEqual(d["action"], "deny")
+        self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on opus, above the max_tier the user set (sonnet)",
+                      d["reason"])
+        out = self.pre("general-purpose", LOOKUP)
+        self.assertEqual((out["permissionDecision"], out["permissionDecisionReason"]), ("deny", d["reason"]))
+        both = frozenset({"CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_MODEL"})
+        for managed, denied in ((frozenset({"CLAUDE_CODE_SUBAGENT_MODEL_FORCE"}), True), (both, False)):
+            d = self.facts(tool_input={"prompt": LOOKUP}, parent="opus", managed=managed)
+            self.assertEqual(d["action"] == "deny", denied, managed)
+        self.assertIn("managed settings set it", d["reason"])
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
+        self.assertNotEqual(self.decide("general-purpose", LOOKUP)["action"], "deny")
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku", min_tier="sonnet", max_tier="opus")
+        self.assertIn("below the min_tier the user set (sonnet)", self.decide("general-purpose", LOOKUP)["reason"])
+        del os.environ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]
+        self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="fable")
+        d = self.facts(tool_input={"prompt": LOOKUP}, parent="opus", workflow=True)
+        self.assertEqual(d["action"], "deny")
+        self.assertIn("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on fable", d["reason"])
+        d = self.facts(tool_input={"prompt": LOOKUP}, parent="opus", workflow=True,
+                       managed=frozenset({"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"}))
+        self.assertEqual((d["action"], d["model"], d["was"]), ("rewrite", None, "fable"))  # its effort only
+
     def test_modes(self):
         self.options(routing_mode="off")
         self.assertIsNone(self.pre("general-purpose", LOOKUP, model="haiku"))
@@ -2885,7 +2923,7 @@ class RepeatGuard(Sandbox):
         self.assertEqual(self.decide("general-purpose", "list the files under c", model="haiku")["model"], "haiku")
 
     def test_a_refused_effort_only_rewrite_under_force_passes_through(self):
-        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", max_tier="sonnet")
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", max_tier="opus")
         for session_id in ("s1", "s2"):  # s2's own model is unknown
             self.assertEqual(self.pre("general-purpose", LOOKUP, session_id=session_id)["updatedInput"]["effort"], "high")
             for _ in range(2):
@@ -3174,6 +3212,17 @@ class Mod(Sandbox):
         self.assertEqual(self.spawn("general-purpose", BUILD), {  # its agent can change files, so it runs at standard
             "model": "haiku", "effort": "high", "reason": "no model is named, and this agent can change files: standard"})
         self.assertEqual(self.ledger()[-1]["via"], "mod")
+
+    def test_a_spawn_a_pin_would_run_above_the_cap_is_refused_unless_managed_settings_set_the_pin(self):
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", CLAUDE_CODE_SUBAGENT_MODEL="opus", max_tier="sonnet")
+        out = self.spawn("general-purpose", LOOKUP)
+        self.assertTrue(out["ok"])
+        self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on opus", out["deny"])
+        self.assertEqual(self.ledger()[-1]["action"], "deny")
+        out = modpath.spawn({"session_id": "s1", "parent_model": "claude-opus-5-5", "kind": "subagent",
+                             "managed_pins": ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_MODEL", 7],
+                             "tool_input": {"subagent_type": "general-purpose", "prompt": LOOKUP, "description": "d"}})
+        self.assertNotIn("deny", out or {})
 
     def mark(self, tool_use_id: str) -> Path:
         """What the mod's tool.call hook writes for an Agent call it routes when the agent spawns."""
@@ -7480,19 +7529,20 @@ class MinTier(Sandbox):
         unknown = self.decide("no-such-agent", LOOKUP)
         self.assertEqual((unknown["action"], unknown["model"]), ("keep", None))
         self.assertIn("definition wasn't found", unknown["reason"])
+        # A model the environment sets below the floor is raised like the call's own, or refused where no call moves it.
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku")
         env = self.decide("general-purpose", BUILD)
-        self.assertEqual((env["action"], env["model"]), ("keep", None))
+        self.assertEqual((env["action"], env["model"]), ("rewrite", "sonnet"))
         self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL sets the model", env["reason"])
         self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
         forced = self.decide("general-purpose", BUILD)
-        self.assertIsNone(forced["model"])
-        self.assertIn("pinned by CLAUDE_CODE_SUBAGENT_MODEL_FORCE", forced["reason"])
+        self.assertEqual((forced["action"], forced["model"]), ("deny", None))
+        self.assertIn("below the min_tier the user set (sonnet)", forced["reason"])
         del os.environ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]
         self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="haiku")
         stage = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "kind": "workflow",
                                "tool_input": {"subagent_type": "stage", "prompt": LOOKUP}})
-        self.assertNotEqual((stage or {}).get("model"), "sonnet")
+        self.assertIn("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on haiku", stage["deny"])
 
     def test_a_parent_the_router_can_see_is_raised_like_it_is_lowered_under_a_cap(self):
         self.agent("heir", "inherit")

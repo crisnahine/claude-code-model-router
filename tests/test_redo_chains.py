@@ -223,9 +223,8 @@ class Walk:
         return next(iter(runs.values())) if len(set(runs.values())) == 1 else str(runs)
 
     def held(self, check, where: str, run: Run) -> bool:
-        # The force pin outranks the cap by design: the user pinned the model.
-        cap = self.opts.cap
-        return check(self.forced or not cap or not self.reg.stronger(run.model, cap), f"[max_tier] {where}, over {cap}")
+        cap = self.opts.cap or self.top()
+        return check(not cap or not self.reg.stronger(run.model, cap), f"[max_tier] {where}, over {cap}")
 
     def recorded(self, check, where: str, run: Run, record: dict) -> bool:
         climbs_from = (record.get("model"), router.ran_at(record) if cfg.Level.parse(record.get("level")) else None)
@@ -259,7 +258,7 @@ AGENTS = ([Setup(s, cap, agent=agent) for agent in ("reader", "writer", "heir") 
 # The environment walk, smaller: each variable on a weak and a strong session with no cap, and under a Sonnet cap
 # on the strong one; then the session's level away from the default.
 ENVS = ([Setup(s, None, env) for env in ENV_CASES for s in ("haiku", "opus")]
-        + [Setup("opus", "sonnet", env) for env in ENV_CASES]
+        + [Setup("opus", "sonnet", env) for env in ENV_CASES if env != ENV_CASES[-1]]  # forced above the cap: refused
         + [Setup(s, None, (), effort) for s in ("haiku", "opus") for effort in ("low", "xhigh")])
 
 

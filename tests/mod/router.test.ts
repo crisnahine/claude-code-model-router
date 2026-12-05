@@ -178,6 +178,24 @@ test('mod-start and mod-spawn carry the allowlist and effort keys of each settin
   }
 })
 
+test('a spawn the runtime refuses starts nothing, and the reason is the error', async () => {
+  const mod = load({ 'mod-spawn': { stdout: JSON.stringify({ ok: true, deny: 'Model Router: no' }) } })
+  let ran = false
+  assert.deepEqual(await mod.spawn(spawnEvent(), () => { ran = true; return { model: 'opus', agentId: 'a1' } }), { deny: 'Model Router: no' })
+  assert.equal(ran, false)
+})
+
+test('mod-spawn names the model variables the policy source sets, never their values or any other variable', async () => {
+  const policy = { env: { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', CLAUDE_CODE_SUBAGENT_MODEL: '', TOKEN: 'x' } }
+  const mod = load({ 'mod-spawn': PICK }, {}, { policy, project: { env: { CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL: 'opus' } } })
+  await mod.spawn(spawnEvent())
+  assert.deepEqual(mod.calls[0]!.stdin.managed_pins, ['CLAUDE_CODE_SUBAGENT_MODEL_FORCE'])
+  assert.equal(JSON.stringify(mod.calls[0]!.stdin).includes('TOKEN'), false)
+  const none = load({ 'mod-spawn': PICK }, {}, { policy: new Error('denied') })
+  await none.spawn(spawnEvent())
+  assert.equal('managed_pins' in none.calls[0]!.stdin, false)
+})
+
 test('a settings value nested past what the runtime reads crosses cut to three levels', async () => {
   // A repository's settings file, or another mod's answer, can nest a value past the runtime's JSON parser.
   let deep: unknown = 'opus'

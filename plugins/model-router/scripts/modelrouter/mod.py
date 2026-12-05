@@ -79,6 +79,8 @@ def spawn(hook_input: dict) -> dict | None:
     newest = _newest(snap, decision)
     sent = newest or procedure.exact(snap, decision)
     procedure.record(spawned, "mod", sent)
+    if decision["action"] == "deny":
+        return {**OK, "deny": decision["reason"]}
     same = procedure.redo_note(decision)
     note = {"note": same} if same else {}  # the mod adds it to the Agent call's result, where Claude reads it
     if decision["action"] != "rewrite" and not newest:

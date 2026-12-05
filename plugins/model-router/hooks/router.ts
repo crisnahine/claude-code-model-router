@@ -7,6 +7,8 @@ const KEPT = 500
 const SETTINGS_MS = 2000
 const SOURCES: readonly SettingsSource[] = ['policy', 'user', 'project', 'local', 'flag']
 const KEYS = ['availableModels', 'deniedModels', 'availableModelsMatch', 'modelOverrides', 'maxEffortLevel', 'modelSettings', 'effortLevel']
+// The model variables no call can move; the runtime keeps one managed settings set even outside max_tier or min_tier.
+const PINS = ['CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL']
 const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
 // The max_tier and min_tier ladder, weakest first, for a call the runtime didn't answer; NAMES are other names a family answers to.
 const TIERS: readonly string[] = ['haiku', 'sonnet', 'opus', 'fable']
@@ -37,7 +39,7 @@ const BATCH = 8
 // What the runtime answers: `note` is for Claude after the Agent call's result, `rules` is the session note for the
 // Agent tool's description, and mod-start's `delegate` holds the delegation texts.
 type Answer = {
-  model?: string; effort?: ModelEffort; note?: unknown; rules?: unknown; workflow_rules?: unknown; delegate?: unknown
+  model?: string; effort?: ModelEffort; note?: unknown; deny?: unknown; rules?: unknown; workflow_rules?: unknown; delegate?: unknown
   line?: unknown; text?: unknown; reply?: unknown; routing?: unknown; question?: unknown; header?: unknown; options?: unknown
 } | null
 // Each `after` characters the main conversation's own work calls move get `note`; with `deny`, the next call is refused.
@@ -131,8 +133,9 @@ function shallow(value: unknown, depth = 3): unknown {
 }
 
 type Layers = Record<string, Record<string, unknown>>
-// Each source's newest answer, the reads not answered yet, and the sources that once missed SETTINGS_MS.
-type Reads = { latest: Layers; out: Set<SettingsSource>; slow: Set<SettingsSource> }
+// Each source's newest answer, the reads not answered yet, the sources that once missed SETTINGS_MS, and which of PINS
+// the policy source's env sets: only the names cross to the runtime.
+type Reads = { latest: Layers; out: Set<SettingsSource>; slow: Set<SettingsSource>; managed?: string[] }
 
 // Only these keys cross to the runtime. A source whose read fails is left out, and the runtime keeps what it last sent or reads its file.
 // A source still out after two seconds is read without waiting from then on, so its answer goes with a later command. Never throws.
@@ -148,8 +151,11 @@ async function modelSettings($: EngineInterface, reads: Reads): Promise<Layers |
           const found = (await $.settings.read({ source })) as Record<string, unknown>
           reads.latest[source] = Object.fromEntries(KEYS.filter(key => key in found)
             .map(key => [key, shallow(key === 'modelSettings' ? effortFields(found[key]) : found[key])]))
+          const env = found.env as Record<string, unknown> | undefined
+          if (source === 'policy') reads.managed = PINS.filter(name => typeof env?.[name] === 'string' && env[name] !== '')
         } catch {
           delete reads.latest[source]
+          if (source === 'policy') reads.managed = undefined
         } finally {
           reads.out.delete(source)
           pending.delete(source)
@@ -729,6 +735,7 @@ export const register: Register = (on, options) => {
         parent_agent_id: e.parentAgentId,
         parent_model: e.parentModel,
         ...(sessionEffort ? { session_effort: sessionEffort } : {}),
+        ...(reads.managed?.length ? { managed_pins: reads.managed } : {}),
         kind: e.workflow ? 'workflow' : e.isTeammate ? 'teammate' : 'subagent',
         // A workflow's id is shared by all of its agents, so it can't tell one route from another.
         ...(e.tool_use_id && !e.workflow ? { tool_use_id: e.tool_use_id } : {}),
@@ -744,6 +751,8 @@ export const register: Register = (on, options) => {
       let reply = await ask($, opts, 'mod-spawn', facts)
       if (reply === undefined) reply = await ask($, opts, 'mod-spawn', facts)
       const pick = heard(reply)
+      // A pin outside the cap or floor that no call can move: nothing starts, and the reason is the Agent tool's error.
+      if (typeof pick?.deny === 'string' && pick.deny) return counter.begun(delegated, { deny: pick.deny })
       if (typeof pick?.note === 'string' && e.tool_use_id) remember(notes, e.tool_use_id, pick.note)
       // Without an answer neither path routed this call, so only the cap and the floor can still be held, and only while routing.
       const model = pick ? pick.model : cap(e.model)
