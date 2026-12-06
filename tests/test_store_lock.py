@@ -88,15 +88,20 @@ class DataFolderThatCannotBeMade(Sandbox):
         for name in ("session-start", "mod-end", "post-agent", "stop"):
             self.assertEqual(run_cli(hook_input, name)[0], 0, name)
 
-    def test_only_a_folder_that_cannot_be_made_lets_a_change_go_unsaved(self):
+    def test_a_lock_that_cannot_be_opened_lets_a_change_go_unsaved_and_an_error_under_the_lock_still_raises(self):
         blocker = Path(self.tmp.name) / "a-file"
         blocker.write_text("")
         changes = []
         data, status = store.try_update(blocker / "sub" / "state.json", lambda data: changes.append(data.update(a=1)))
         self.assertEqual((data, status, len(changes)), ({"a": 1}, "unreadable", 1))
-        with mock.patch.object(store, "locked", side_effect=PermissionError(errno.EACCES, "denied")), \
-                self.assertRaises(PermissionError):
-            store.try_update(self.data / "state.json", lambda data: data.update(a=1))
+        with mock.patch.object(store, "locked", side_effect=PermissionError(errno.EACCES, "denied")):
+            self.assertEqual(store.try_update(self.data / "state.json", lambda data: data.update(a=1)), ({"a": 1}, "unreadable"))
+        self.assertFalse((self.data / "state.json").exists())
+
+        def fails(data: dict) -> None:
+            raise PermissionError(errno.EACCES, "denied")
+        with self.assertRaises(PermissionError):
+            store.try_update(self.data / "state.json", fails)
 
 
 class WhenTheDiskIsFull(Sandbox):

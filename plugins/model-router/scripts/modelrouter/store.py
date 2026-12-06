@@ -415,10 +415,10 @@ def try_update(path: Path, change: Callable[[dict], Any], durable: bool = True,
         data = _read_state(path, durable)[0]
         change(data)
         return data, "busy"
-    except (FileNotFoundError, NotADirectoryError):
+    except OSError:
         if entered:
             raise
-        data = _read_state(path, durable)[0]  # no folder to hold the lock file in
+        data = _read_state(path, durable)[0]  # no lock file can be opened: no folder, or one that can't be written
         change(data)
         return data, "unreadable"
 

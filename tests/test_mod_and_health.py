@@ -719,6 +719,52 @@ class HooksOnlyTable(Sandbox):
                     given = sum(json.dumps(self.table())[1:-1] in out for out in outs)
                     self.assertEqual(given, 0 if locked == self.data else 1)
 
+    @unittest.skipIf(sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0, "needs POSIX modes that bind the writer")
+    def test_state_that_cannot_be_locked_breaks_no_entry_point_still_routes_and_gives_no_table(self):
+        def hook(name: str, hook_input: dict) -> str:
+            stdin = io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode()), encoding="utf-8")
+            with mock.patch.object(sys, "stdin", stdin), redirect_stdout(io.StringIO()) as out, \
+                    redirect_stderr(io.StringIO()):
+                self.assertEqual(cli.main([name]), 0, name)
+            text = out.getvalue()
+            if text.strip():
+                json.loads(text)
+            return text
+
+        def every(session_id: str) -> list[str]:
+            call = {**self.call("general-purpose", LOOKUP, session_id), "tool_use_id": "tu1", "kind": "reminder"}
+            # mod-start's answer offers the mod a table; only what a hook adds after a call reaches Claude.
+            outs = [hook(name, {**call, "tool_response": {"status": "completed"}}) for name in hooks.HANDLERS][1:]
+            outs += [hook("post-agent", {**call, "tool_use_id": f"tu{n}", "tool_response": {"status": "completed"}})
+                     for n in range(2, 5)]
+            outs += [hook(name, {"session_id": session_id, "tool_name": tool, "tool_input": {"file_path": "a.py"}})
+                     for name, tool in (("post-workflow", "Workflow"), ("post-edit", "Edit"), ("post-workflow", "Workflow"))]
+            return outs
+
+        routed = hook("pre-agent", self.call("general-purpose", LOOKUP, "writable"))
+        self.assertIn("updatedInput", routed)
+        for setup in ("locks", "folder"):
+            with self.subTest(setup=setup):
+                if setup == "locks":
+                    every("first")
+                    locks = list(self.data.glob("*.flock"))
+                    self.assertTrue([path for path in locks if path.name == "briefs.json.flock"])
+                    for path in locks:
+                        path.chmod(0o400)
+                else:
+                    for path in self.data.iterdir():
+                        if path.is_file():
+                            path.unlink()
+                    self.data.chmod(0o500)
+                try:
+                    outs = every("ro-" + setup)
+                    self.assertEqual(hook("pre-agent", self.call("general-purpose", LOOKUP, "ro2-" + setup)), routed)
+                finally:
+                    self.data.chmod(0o700)
+                    for path in self.data.glob("*.flock"):
+                        path.chmod(0o600)
+                self.assertEqual(sum(json.dumps(self.table())[1:-1] in out for out in outs), 0)
+
     def test_a_table_owed_again_that_fails_to_build_stays_owed_and_comes_with_the_next_result(self):
         self.assertIn(self.table(), self.context(self.workflow()))
         self.switch("claude-opus-5-5", "claude-fable-5-2")
