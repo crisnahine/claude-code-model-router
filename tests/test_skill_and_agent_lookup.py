@@ -61,6 +61,13 @@ class SkippedAgentFiles(Sandbox):
             (folder / "probe.md").write_text(f"---\nname: probe\ndescription: does a job\nmodel: {value}\n---\nbody\n")
             self.assertEqual(agents.parse(folder / "probe.md", "project")["model"], value, value)
 
+    def test_a_quoted_model_with_an_escaped_quote_is_no_model_rather_than_a_wrong_one(self):
+        folder = self.project / ".claude" / "agents"
+        folder.mkdir(parents=True)
+        for value in ("'it''s'", "'a''b' # c", '"a\\"b # c"', '"a\\" # b"'):
+            (folder / "probe.md").write_text(f"---\nname: probe\ndescription: does a job\nmodel: {value}\n---\nbody\n")
+            self.assertIsNone(agents.parse(folder / "probe.md", "project")["model"], value)
+
     def test_a_hash_is_a_comment_only_after_a_blank_and_outside_quotes(self):
         folder = self.project / ".claude" / "agents"
         folder.mkdir(parents=True)

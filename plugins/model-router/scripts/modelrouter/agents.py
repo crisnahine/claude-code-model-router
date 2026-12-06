@@ -21,13 +21,17 @@ HEAD_CHARS = 6000  # a file is read to 4 times this many bytes
 
 
 def _field(block: str, name: str) -> str | None:
-    """A plain or quoted scalar on the key's own line, or None when it is empty or a quote is left open."""
+    """A plain or quoted scalar on the key's own line, or None when it is empty, a quote is left open or it has an escape."""
     found = re.search(r"^%s:(.*)$" % re.escape(name), block, re.M)
     value = _uncomment(found.group(1)) if found else ""
     if value[:1] in ("'", '"'):
         if len(value) < 2 or value[-1] != value[0]:
             return None
-        value = value[1:-1].strip()
+        inner = value[1:-1]
+        # YAML's '' and \ escapes are not decoded here, so the value is unknown rather than wrong.
+        if value[0] in inner or "\\" in inner:
+            return None
+        value = inner.strip()
     return value or None
 
 
