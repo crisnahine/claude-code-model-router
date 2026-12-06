@@ -4966,6 +4966,15 @@ WARM_STUB = STREAM_STUB.replace(
     'if os.environ.get("STUB_WARM_FAILS") and "Reply with the word ok." in sys.argv:\n'
     '    print(json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True, "total_cost_usd": 0.002}))\n'
     '    sys.exit(1)\n'
+    'warmed = sum("Reply with the word ok." in line for line in open(os.environ["STUB_LOG"]))\n'
+    'if "Reply with the word ok." in sys.argv and warmed <= int(os.environ.get("STUB_WARM_LIMITED", "0")):\n'
+    '    print(json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True, "api_error_status": 529,\n'
+    '                      "result": "API Error: 529 overloaded", "total_cost_usd": 0.001}))\n'
+    '    sys.exit(1)\n'
+    'if os.environ.get("STUB_WARM_CREDIT") and "Reply with the word ok." in sys.argv:\n'
+    '    print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "api_error_status": 400,\n'
+    '                      "result": "Credit balance is too low", "total_cost_usd": 0}))\n'
+    '    sys.exit(1)\n'
     'Path(os.environ["STUB_SEEN"]).write_text(', 1)
 
 
@@ -5077,6 +5086,30 @@ class WarmUp(unittest.TestCase):
             code, _, err, calls = self.main("--configs", "defaults-plain", "--max-total", "3", env={"STUB_HANG": "1"})
         self.assertEqual((code, len(calls)), (2, 1))
         self.assertIn("timed out", err)
+        self.assertFalse(self.out.exists())
+
+    def test_a_rate_limited_or_overloaded_warm_up_pauses_and_is_retried_with_each_try_paid_once(self):
+        pauses: list[float] = []
+        with unittest.mock.patch.object(run.time, "sleep", pauses.append):
+            code, out, err, calls = self.main("--configs", "defaults-plain", "--max-total", "3",
+                                              env={"STUB_WARM_LIMITED": "2"})
+        self.assertEqual(code, 0)
+        self.assertEqual([run.WARM_PROMPT in argv for argv in calls], [True, True, True, False])
+        self.assertEqual(len([p for p in pauses if p >= run.LIMIT_PAUSE]), 2)
+        self.assertEqual(err.count("warm-up of defaults-plain on sonnet: rate or usage limited, pausing"), 2)
+        warm = self.rows(self.out.with_name("out.jsonl.warm"))
+        self.assertEqual([r["total_cost_usd"] for r in warm], [0.001, 0.001, 0.01])
+        self.assertIn("warm-up defaults-plain sonnet: $0.0100, total $0.0120", out)
+        self.assertIn("total $0.0220", out)  # and the run's $0.01 once
+        self.assertEqual(len(self.rows(self.out)), 1)
+
+    def test_a_warm_up_the_account_cannot_pay_for_stops_the_process_before_any_run(self):
+        with unittest.mock.patch.object(run.time, "sleep") as sleep:
+            code, _, err, calls = self.main("--configs", "defaults-plain", "--max-total", "3",
+                                            env={"STUB_WARM_CREDIT": "1"})
+        self.assertEqual((code, len(calls)), (2, 1))
+        sleep.assert_not_called()
+        self.assertIn("Credit balance", err)
         self.assertFalse(self.out.exists())
 
 

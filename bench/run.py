@@ -917,9 +917,10 @@ WARM_BUDGET = 0.25  # --max-budget-usd for a warm-up, or --budget when that is l
 WARM_TIMEOUT = 300  # seconds before a warm-up is killed, or --timeout when that is shorter
 
 
-def warm_up(config: dict, options: dict) -> tuple[float, str | None]:
+def warm_up(config: dict, options: dict) -> tuple[float, str | None, str | None]:
     """One session of the arm's own flags, plugin copy and settings, on a prompt that needs no tool, so the arm's first
-    recorded run finds the shared prompt prefix cached. Returns its cost, and why it failed or None."""
+    recorded run finds the shared prompt prefix cached. Returns its cost, why it failed or None, and the refusal reason
+    a real run would get."""
     scratch = Path(tempfile.mkdtemp(dir=runs_folder()))
     budget = min(WARM_BUDGET, options["budget"])
 
@@ -933,7 +934,7 @@ def warm_up(config: dict, options: dict) -> tuple[float, str | None]:
         try:
             stdout, stderr, code = run_claude(cmd, scratch / "work", env, min(WARM_TIMEOUT, options["timeout"]), {})
         except subprocess.TimeoutExpired:
-            return priced(), "timed out"
+            return priced(), "timed out", None
         except BaseException as exc:
             exc.cost = priced()  # paid for, so main still records it
             raise
@@ -942,8 +943,10 @@ def warm_up(config: dict, options: dict) -> tuple[float, str | None]:
         if not isinstance(cost, (int, float)):
             cost = priced()
         if code != 0 or result.get("is_error") or result.get("subtype") != "success":
-            return cost, f"exit {code}, {result.get('subtype') or 'no result'}: {stderr.strip()[-200:]}"
-        return cost, None
+            said = (str(result.get("result") or "") or stderr).strip()[-200:]
+            return cost, f"exit {code}, {result.get('subtype') or 'no result'}: {said}", refusal(
+                {**result, "exit_code": code, "answer": result.get("result"), "stderr": stderr, "total_cost_usd": cost})
+        return cost, None, None
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
@@ -1229,20 +1232,25 @@ def _round(argv: list[str] | None) -> int:
             print(f"skipped {skipped} runs already in the results", file=sys.stderr)
         arms = {(config["id"], config.get("model", args.model)): config for _, _, config in todo} if args.warm else {}
         for (name, model), config in arms.items():
-            if not can_start(spent, args.budget, args.max_total):
-                print(f"stopped: ${spent:.4f} spent, cap ${args.max_total}", file=sys.stderr)
-                return 1
-            started = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-            try:
-                cost, error = warm_up(config, options)
-            except BaseException as exc:
-                cost, error = getattr(exc, "cost", 0.0), f"stopped: {exc!r}"
-                raise
-            finally:
-                rowfile.append(warm, {"batch": batch, "config": name, "model": model, "started_at": started,
-                                      "total_cost_usd": cost, "error": error})
-            spent += cost
-            print(f"warm-up {name} {model}: ${cost:.4f}, total ${spent:.4f}")
+            for attempt in range(LIMIT_RETRIES + 1):
+                if not can_start(spent, args.budget, args.max_total):
+                    print(f"stopped: ${spent:.4f} spent, cap ${args.max_total}", file=sys.stderr)
+                    return 1
+                started = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+                try:
+                    cost, error, reason = warm_up(config, options)
+                except BaseException as exc:
+                    cost, error = getattr(exc, "cost", 0.0), f"stopped: {exc!r}"
+                    raise
+                finally:
+                    rowfile.append(warm, {"batch": batch, "config": name, "model": model, "started_at": started,
+                                          "total_cost_usd": cost, "error": error})
+                spent += cost
+                print(f"warm-up {name} {model}: ${cost:.4f}, total ${spent:.4f}")
+                if reason is None or reason in NO_RETRY or attempt == LIMIT_RETRIES:
+                    break
+                print(f"warm-up of {name} on {model}: rate or usage limited, pausing", file=sys.stderr)
+                time.sleep(LIMIT_PAUSE * 2 ** attempt)
             if error:
                 print(f"stopped: the warm-up of {name} on {model} failed ({error}), so its first run would start on a "
                       "cold prompt cache and the arms would not compare; this process recorded no run", file=sys.stderr)
