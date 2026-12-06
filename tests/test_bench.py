@@ -1183,7 +1183,7 @@ class Runner(unittest.TestCase):
                 with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()), \
                         unittest.mock.patch.dict("os.environ", AUTH):
                     got = run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults", "--first-run", "1",
-                                    "--max-total", "3", "--claude", *stub(tmp, LOGIN_STUB), "--out", str(out)])
+                                    "--max-total", "3", "--no-warm", "--claude", *stub(tmp, LOGIN_STUB), "--out", str(out)])
                 self.assertEqual(got, code)
                 if code:
                     self.assertEqual(out.read_text(encoding="utf-8"), before)
@@ -1363,7 +1363,7 @@ class Runner(unittest.TestCase):
             with unittest.mock.patch.dict("os.environ", env), contextlib.redirect_stdout(io.StringIO()), \
                     contextlib.redirect_stderr(io.StringIO()):
                 code = run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults", "--runs", "2",
-                                 "--max-total", "3", "--claude", "claude", "--out", str(out)])
+                                 "--max-total", "3", "--no-warm", "--claude", "claude", "--out", str(out)])
             rows = [json.loads(line) for line in out.read_text().splitlines()]
             self.assertEqual(os.readlink(bin_ / "claude"), str(Path(tmp) / "claude-2"))
         self.assertEqual(code, 0)
@@ -1384,7 +1384,7 @@ class Runner(unittest.TestCase):
             temp.mkdir()
             env = {**os.environ, **AUTH, "STUB_CHILD": str(child), "STUB_CWD": str(cwd), "TMPDIR": str(temp)}
             runner = subprocess.Popen([sys.executable, str(run.BENCH / "run.py"), "--tasks", "lookup-retry-limit",
-                                       "--configs", "defaults", "--max-total", "3", "--claude", *stub(tmp, ORPHAN_STUB),
+                                       "--configs", "defaults", "--max-total", "3", "--no-warm", "--claude", *stub(tmp, ORPHAN_STUB),
                                        "--out", str(out)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             deadline = time.monotonic() + 30 * SLOWDOWN
             while time.monotonic() < deadline:
@@ -2636,7 +2636,7 @@ class Stopped(unittest.TestCase):
                     unittest.mock.patch.object(run, "RUNS", runs), \
                     (unittest.mock.patch.multiple(run, **patches) if patches else contextlib.nullcontext()), \
                     self.assertRaises(error):
-                run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults", "--runs", "1", "--max-total", "3",
+                run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults", "--runs", "1", "--max-total", "3", "--no-warm",
                           "--claude", *stub(tmp, SESSION_STUB), "--out", str(out), *argv])
             rows = [json.loads(line) for line in out.read_text().splitlines()] if out.exists() else []
             sessions = list((home / "projects").iterdir()) if (home / "projects").exists() else []
@@ -2814,7 +2814,7 @@ class Limits(unittest.TestCase):
             with unittest.mock.patch.dict("os.environ", {**env, **AUTH}), \
                     unittest.mock.patch.object(run.time, "sleep", pauses.append):
                 code = run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults", "--runs", "1",
-                                 "--max-total", "3", *spend, "--claude", *claude, "--out", str(out)])
+                                 "--max-total", "3", "--no-warm", *spend, "--claude", *claude, "--out", str(out)])
             read = lambda p: [json.loads(line) for line in p.read_text().splitlines()] if p.exists() else []  # noqa: E731
             self.assertEqual(sorted(p.name for p in Path(tmp).glob("*.jsonl")), ["out.jsonl"] if out.exists() else [])
             # subprocess also calls time.sleep in short steps while it waits on a slow child.
@@ -2968,7 +2968,7 @@ class Limits(unittest.TestCase):
                     unittest.mock.patch.object(run.time, "sleep", pauses.append):
                 # Seed 0 never puts three haiku-high runs in a row, so the streak of errors stays under the stop.
                 code = run.main(["--tasks", "lookup-retry-limit", "--configs", *configs, "--runs", str(runs),
-                                 "--seed", "0", "--max-total", "3", "--claude", *claude, "--out", str(out)])
+                                 "--seed", "0", "--max-total", "3", "--no-warm", "--claude", *claude, "--out", str(out)])
             read = lambda p: [json.loads(line) for line in p.read_text().splitlines()] if p.exists() else []  # noqa: E731
             return code, read(out), read(Path(tmp) / "limited" / "out.jsonl"), [p for p in pauses if p >= run.LIMIT_PAUSE]
 
@@ -2976,7 +2976,7 @@ class Limits(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "out.jsonl"
             argv = ["--tasks", "lookup-retry-limit", "--configs", "defaults", "--runs", str(run.API_ERROR_STOP + 1),
-                    "--max-total", "9", "--claude", *stub(tmp, CREDIT_STUB), "--out", str(out)]
+                    "--max-total", "9", "--no-warm", "--claude", *stub(tmp, CREDIT_STUB), "--out", str(out)]
             limited = Path(tmp) / "limited" / "out.jsonl"
             for again in (1, 2):
                 with unittest.mock.patch.dict("os.environ", AUTH), contextlib.redirect_stderr(io.StringIO()) as err:
@@ -4521,7 +4521,7 @@ class Harness(unittest.TestCase):
         with unittest.mock.patch.dict("os.environ", AUTH), contextlib.redirect_stdout(io.StringIO()), \
                 contextlib.redirect_stderr(io.StringIO()) as err:
             code = run.main(["--tasks", "lookup-retry-limit", "--configs", *configs, "--runs", runs,
-                             "--max-total", "99", "--claude", *stub(self.dir, source), "--out", str(out)])
+                             "--max-total", "99", "--no-warm", "--claude", *stub(self.dir, source), "--out", str(out)])
         limited = [json.loads(line) for line in (self.dir / "limited" / out.name).read_text().splitlines()]
         return code, out.exists(), limited, err.getvalue()
 
@@ -4740,7 +4740,7 @@ class RunEdges(unittest.TestCase):
         with unittest.mock.patch.dict("os.environ", {"STUB_SEEN": str(seen), **AUTH}), patch, \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
             try:
-                code = run.main(["--max-total", "3", "--claude", *stub(self.dir, STREAM_STUB), "--out", str(out),
+                code = run.main(["--max-total", "3", "--no-warm", "--claude", *stub(self.dir, STREAM_STUB), "--out", str(out),
                                  *argv])
             except SystemExit as exc:
                 code = exc.code
@@ -4956,6 +4956,128 @@ class RunEdges(unittest.TestCase):
                 self.assertIn("can't write", err)
         readme = (ROOT / "bench" / "README.md").read_text(encoding="utf-8")
         self.assertNotIn("$TMPDIR", readme)
+
+
+# STREAM_STUB that logs each call's argv, and fails the warm-up when STUB_WARM_FAILS is set.
+WARM_STUB = STREAM_STUB.replace(
+    'Path(os.environ["STUB_SEEN"]).write_text(',
+    'with open(os.environ["STUB_LOG"], "a") as log:\n'
+    '    log.write(json.dumps(sys.argv[1:]) + "\\n")\n'
+    'if os.environ.get("STUB_WARM_FAILS") and "Reply with the word ok." in sys.argv:\n'
+    '    print(json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True, "total_cost_usd": 0.002}))\n'
+    '    sys.exit(1)\n'
+    'Path(os.environ["STUB_SEEN"]).write_text(', 1)
+
+
+class WarmUp(unittest.TestCase):
+    """The request before an arm's first run that fills the prompt cache, so no recorded run pays for it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.out = self.dir / "out.jsonl"
+        self.log = self.dir / "log.jsonl"
+
+    def main(self, *argv, env=None):
+        environ = {"STUB_SEEN": str(self.dir / "seen.json"), "STUB_LOG": str(self.log), **AUTH, **(env or {})}
+        with unittest.mock.patch.dict("os.environ", environ), contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            try:
+                code = run.main(["--tasks", "lookup-retry-limit", "--claude", *stub(self.dir, WARM_STUB),
+                                 "--out", str(self.out), *argv])
+            except SystemExit as exc:
+                code = exc.code
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
+        return code, out.getvalue(), err.getvalue(), calls
+
+    def rows(self, path):
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    @staticmethod
+    def shape(argv):
+        """A call's argv without what differs from run to run: the prompt, the budget and the settings with its folder."""
+        kept, skip = [], False
+        for word in argv:
+            if not skip:
+                kept.append(word)
+            skip = word in ("-p", "--max-budget-usd", "--settings")
+        return kept
+
+    def test_one_warm_up_per_arm_and_model_runs_before_any_run_with_a_real_runs_flags_and_writes_no_row(self):
+        code, out, _, calls = self.main("--configs", "plugin-plain", "defaults-plain", "--runs", "2",
+                                        "--max-total", "9", "--seed", "1")
+        self.assertEqual(code, 0)
+        prompts = [argv[argv.index("-p") + 1] for argv in calls]
+        self.assertEqual(prompts[:2], [run.WARM_PROMPT] * 2)
+        self.assertNotIn(run.WARM_PROMPT, prompts[2:])
+        self.assertEqual(len(prompts), 6)
+        # The stub loads no plugin, so the router's runs are set aside; a row for every run, none for a warm-up.
+        rows = self.rows(self.out) + self.rows(self.dir / "limited" / "out.jsonl")
+        self.assertEqual(sorted((r["config"], r["run"]) for r in rows),
+                         [(c, n) for c in ("defaults-plain", "plugin-plain") for n in (0, 1)])
+        # Each warm-up has the flags of its arm's runs: model, plugin copy and allowed tools.
+        for warm in calls[:2]:
+            real = next(argv for argv in calls[2:] if ("--plugin-dir" in argv) == ("--plugin-dir" in warm))
+            self.assertEqual(self.shape(warm), self.shape(real))
+            self.assertEqual(warm[warm.index("--max-budget-usd") + 1], str(min(run.WARM_BUDGET, 0.5)))
+        warm = self.rows(self.out.with_name("out.jsonl.warm"))
+        self.assertEqual(sorted((r["config"], r["model"], r["total_cost_usd"], r["error"]) for r in warm),
+                         [("defaults-plain", "sonnet", 0.01, None), ("plugin-plain", "sonnet", 0.01, None)])
+        self.assertEqual(len([line for line in out.splitlines() if line.startswith("warm-up ")]), 2)
+        self.assertIn("warm-up plugin-plain sonnet: $0.0100", out)
+        # A second process for the same rows has nothing left to run, so it warms nothing.
+        code, _, err, again = self.main("--configs", "defaults-plain", "--runs", "2", "--max-total", "9", "--seed", "1")
+        self.assertEqual((code, len(again)), (0, 6))
+        self.assertIn("skipped 2 runs", err)
+
+    def test_an_arm_that_sets_its_own_model_gets_its_own_warm_up(self):
+        arms = self.dir / "arms.json"
+        arms.write_text(json.dumps([{"id": "plain-haiku", "prompt": "plain", "model": "haiku"}]))
+        code, _, _, calls = self.main("--extra-configs", str(arms), "--configs", "defaults-plain", "plain-haiku",
+                                      "--max-total", "9")
+        self.assertEqual(code, 0)
+        warm = [argv[argv.index("--model") + 1] for argv in calls if run.WARM_PROMPT in argv]
+        self.assertEqual(sorted(warm), ["haiku", "sonnet"])
+
+    def test_the_warm_up_counts_toward_max_total(self):
+        # $1 has room for one $0.50 run, but not once the warm-up's cent is spent.
+        code, _, err, calls = self.main("--configs", "defaults-plain", "--budget", "0.5", "--max-total", "1")
+        self.assertEqual(code, 1)
+        self.assertEqual([run.WARM_PROMPT in argv for argv in calls], [True])
+        self.assertIn("stopped: $0.0100 spent", err)
+        self.assertEqual(self.rows(self.out), [])
+        # Warm-ups already on record count as well, as the rows do.
+        self.out.with_name("out.jsonl.warm").write_text(json.dumps({"total_cost_usd": 0.9}) + "\n")
+        code, _, err, _ = self.main("--configs", "defaults-plain", "--budget", "0.05", "--max-total", "1")
+        self.assertEqual(code, 1)
+
+    def test_no_warm_skips_it(self):
+        code, out, _, calls = self.main("--configs", "defaults-plain", "--max-total", "3", "--no-warm")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn(run.WARM_PROMPT, calls[0])
+        self.assertNotIn("warm-up", out)
+        self.assertFalse(self.out.with_name("out.jsonl.warm").exists())
+
+    def test_a_failed_warm_up_stops_the_process_before_any_run_and_its_spend_is_on_record(self):
+        code, _, err, calls = self.main("--configs", "plugin-plain", "defaults-plain", "--max-total", "3",
+                                        env={"STUB_WARM_FAILS": "1"})
+        self.assertEqual(code, 2)
+        self.assertEqual([run.WARM_PROMPT in argv for argv in calls], [True])
+        self.assertIn("warm-up", err)
+        self.assertIn("cold", err)
+        self.assertFalse(self.out.exists())
+        [warm] = self.rows(self.out.with_name("out.jsonl.warm"))
+        self.assertEqual(warm["total_cost_usd"], 0.002)
+        self.assertTrue(warm["error"])
+        # One that times out stops it too.
+        self.log.unlink()
+        with unittest.mock.patch.object(run, "WARM_TIMEOUT", 1):
+            code, _, err, calls = self.main("--configs", "defaults-plain", "--max-total", "3", env={"STUB_HANG": "1"})
+        self.assertEqual((code, len(calls)), (2, 1))
+        self.assertIn("timed out", err)
+        self.assertFalse(self.out.exists())
 
 
 if __name__ == "__main__":

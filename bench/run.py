@@ -912,6 +912,42 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
     return row
 
 
+WARM_PROMPT = "Reply with the word ok."
+WARM_BUDGET = 0.25  # --max-budget-usd for a warm-up, or --budget when that is lower
+WARM_TIMEOUT = 300  # seconds before a warm-up is killed, or --timeout when that is shorter
+
+
+def warm_up(config: dict, options: dict) -> tuple[float, str | None]:
+    """One session of the arm's own flags, plugin copy and settings, on a prompt that needs no tool, so the arm's first
+    recorded run finds the shared prompt prefix cached. Returns its cost, and why it failed or None."""
+    scratch = Path(tempfile.mkdtemp(dir=runs_folder()))
+    budget = min(WARM_BUDGET, options["budget"])
+
+    def priced() -> float:
+        cost = transcript_cost(session_dir(env))
+        return budget if cost is None else cost
+    try:
+        (scratch / "work").mkdir()
+        cmd, env = command(WARM_PROMPT, config, {**options, "budget": budget, "config_dir": str(scratch / "config"),
+                                                 "scratch": str(scratch)}, dict(os.environ))
+        try:
+            stdout, stderr, code = run_claude(cmd, scratch / "work", env, min(WARM_TIMEOUT, options["timeout"]), {})
+        except subprocess.TimeoutExpired:
+            return priced(), "timed out"
+        except BaseException as exc:
+            exc.cost = priced()  # paid for, so main still records it
+            raise
+        result = read_stream(stdout)[1]
+        cost = result.get("total_cost_usd")
+        if not isinstance(cost, (int, float)):
+            cost = priced()
+        if code != 0 or result.get("is_error") or result.get("subtype") != "success":
+            return cost, f"exit {code}, {result.get('subtype') or 'no result'}: {stderr.strip()[-200:]}"
+        return cost, None
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
 def _denial(d: dict) -> dict:
     tool_input = d.get("tool_input")
     text = tool_input.get("command") if isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str) \
@@ -1078,6 +1114,8 @@ def _round(argv: list[str] | None) -> int:
     parser.add_argument("--claude", nargs="+", default=["claude"], help="the claude command as an argv prefix")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--keep", type=Path, help="copy each run's scratch folder and transcripts here")
+    parser.add_argument("--no-warm", dest="warm", action="store_false",
+                        help="skip the one unrecorded request per arm and model that fills the prompt cache first")
     args = parser.parse_args(argv)
     if not can_start(0, args.budget, args.max_total):
         parser.error(f"--max-total {args.max_total:g} is below twice --budget {args.budget:g}, so no run can start; "
@@ -1132,9 +1170,10 @@ def _round(argv: list[str] | None) -> int:
             print("warning: bench/ or plugins/ has uncommitted changes, and the page gives no verdict on rows from "
                   "uncommitted code (`bench_dirty`)", file=sys.stderr)
         limited = args.out.parent / "limited" / args.out.name
+        warm = args.out.with_name(f"{args.out.name}.warm")  # not *.jsonl, so the page never reads it as runs
         # A run is paid for before its row is written, so every place a row or a kept run goes must take a write first.
         try:
-            for target in (args.out, limited):
+            for target in (args.out, limited, warm):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 new = not target.exists()
                 with target.open("a", encoding="utf-8"):
@@ -1147,6 +1186,8 @@ def _round(argv: list[str] | None) -> int:
             parser.error(f"can't write the results or --keep: {exc}")
         try:
             before, aside = (rowfile.read(path, check_schema=False) if path.is_file() else [] for path in (args.out, limited))
+            warmed = [json.loads(line) for line in warm.read_text(encoding="utf-8").splitlines()
+                      if line.strip()] if warm.is_file() else []
         except ValueError as exc:
             parser.error(f"can't read the rows already in the results: {exc}")
         # The same command after a stop goes on from there: a run on record is skipped, but not one the bench stopped
@@ -1156,7 +1197,7 @@ def _round(argv: list[str] | None) -> int:
                    and r.get("task_revision") == revision.get(r.get("task"))]
         done = {(r.get("run"), r.get("task"), r.get("config")) for r in counted}
         paid = set(rowfile.credentials(before))  # the credentials on record; a run's `auth` is known only after it runs
-        spent, errors, streaks = sum(r.get("total_cost_usd") or 0 for r in before + aside), 0, {}
+        spent, errors, streaks = sum(r.get("total_cost_usd") or 0 for r in before + aside + warmed), 0, {}
         todo = [(n, task, config) for n, task, config in schedule(tasks, configs, args.runs, args.first_run, seed)
                 if (n, task["id"], config["id"]) not in done]
         # The page gives no verdict over two Claude Code versions or two plugin builds, so a rerun mustn't mix them.
@@ -1186,6 +1227,26 @@ def _round(argv: list[str] | None) -> int:
         skipped = args.runs * len(tasks) * len(configs) - len(todo)
         if skipped:
             print(f"skipped {skipped} runs already in the results", file=sys.stderr)
+        arms = {(config["id"], config.get("model", args.model)): config for _, _, config in todo} if args.warm else {}
+        for (name, model), config in arms.items():
+            if not can_start(spent, args.budget, args.max_total):
+                print(f"stopped: ${spent:.4f} spent, cap ${args.max_total}", file=sys.stderr)
+                return 1
+            started = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+            try:
+                cost, error = warm_up(config, options)
+            except BaseException as exc:
+                cost, error = getattr(exc, "cost", 0.0), f"stopped: {exc!r}"
+                raise
+            finally:
+                rowfile.append(warm, {"batch": batch, "config": name, "model": model, "started_at": started,
+                                      "total_cost_usd": cost, "error": error})
+            spent += cost
+            print(f"warm-up {name} {model}: ${cost:.4f}, total ${spent:.4f}")
+            if error:
+                print(f"stopped: the warm-up of {name} on {model} failed ({error}), so its first run would start on a "
+                      "cold prompt cache and the arms would not compare; this process recorded no run", file=sys.stderr)
+                return 2
         for run_index, task, config in todo:
             begin = time.time()
             for attempt in range(LIMIT_RETRIES + 1):
