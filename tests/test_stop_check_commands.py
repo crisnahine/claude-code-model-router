@@ -224,6 +224,28 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
 
+    def test_a_file_descriptor_redirect_on_either_side_of_the_heredoc_still_feeds_python(self):
+        for command in ("python3 - 2>&1 <<'EOF'\nassert 1\nEOF", "cd x && python3 - 2>&1 <<'EOF'\nassert 1\nEOF",
+                        "cat <<'EOF' 2>/dev/null | python3\nassert 1\nEOF", "cat <<'EOF' 2>&1 | python3\nassert 1\nEOF"):
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command))
+        stdout_kept = ("2>&1", "2>/dev/null", "2>>log", "3>&-", "2>&-")
+        for redirect in (*stdout_kept, ">&2", "1>&2", "&>log", "&>>log", ">&-", "<&3", "0<&3"):
+            commands = [f"python3 - {redirect} <<'EOF'"]
+            if "<" in redirect:  # after the heredoc, `<&3` would take standard input from it
+                commands.append(f"cat {redirect} <<'EOF' | python3")
+            else:
+                commands.append(f"python3 - <<'EOF' {redirect}")
+            if redirect in stdout_kept:
+                commands += [f"cat {redirect} <<'EOF' | python3", f"cat <<'EOF' {redirect} | python3"]
+            for command in commands:
+                with self.subTest(command=command):
+                    self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
+        for command in ("cat > t.py 2>&1 <<'EOF'", "cat <<'EOF' > t.py 2>&1", "node 2>&1 <<'EOF'", "node <<'EOF' 2>&1",
+                        "cat <<'EOF' >&2 | python3", "cat <<'EOF' &>log | python3", "cat 2>&1 <<'EOF' > t.py"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
+
     def test_python_code_without_a_check_word_or_over_the_size_cap_is_not_parsed_and_no_check(self):
         with mock.patch.object(gates.ast, "parse") as parse:
             for command in ("python3 - <<'EOF'\n" + "x = foo(1, 'a')\n" * 3000 + "EOF",

@@ -115,6 +115,8 @@ _VARIABLE = re.compile(r"\$\{?\w+\}?")  # "$PY -m pytest": a variable that holds
 _ASSIGN = re.compile(r"[A-Za-z_]\w*\+?=")
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*\\?(['\"]?)([^\s'\"<>|&;()]+)\2")
 _SEPARATORS = frozenset(";&|()`\n")
+_FD_DUP = re.compile(r"(?<![^\s;&|()])(\d*)([<>])&(?:\d+|-)(?![^\s;&|()<>])")  # `2>&1`, `>&2`, `<&3`, `3>&-`
+_FD_FILE = re.compile(r"""(?<![^\s;&|()])(?:&(?=>)|(?:[02-9]|\d\d+)>>?[ \t]*(?:"[^"\n]*"|'[^'\n]*'|[^\s'"<>|&;()]+))""")
 _CODE_LIMIT = 32_000  # characters of Python code read for a check; longer code asks for one
 # A message's tool_use rows are stamped before its Edit's PostToolUse records the edit.
 _SAME_MESSAGE_SLACK = 5
@@ -1221,14 +1223,22 @@ def _code_tests(code: str) -> bool:
 
 def _feeds_python(line: str, start: int, end: int) -> bool:
     """Does the heredoc at `line[start:end]` reach a Python that runs it, directly or through `cat <<EOF | python3`?"""
-    parts = _parts(line[:start] + " \0 " + line[end:])
+    after = _without_fd_redirects(line[end:])
+    parts = _parts(_without_fd_redirects(line[:start]) + " \0 " + after)
     at = next((n for n, words in enumerate(parts) if "\0" in words), None)
     if at is None:  # inside an open quote, as in `-m "$(cat <<EOF`
         return False
     words = [word for word in parts[at] if word != "\0"]
-    if words in (["cat"], ["cat", "-"]) and re.match(r"[ \t]*\|(?!\|)", line[end:]):
+    if words in (["cat"], ["cat", "-"]) and re.match(r"[ \t]*\|(?!\|)", after):
         words = parts[at + 1] if at + 1 < len(parts) else []
     return bool(words) and _reads_code(words)
+
+
+def _without_fd_redirects(text: str) -> str:
+    """`text` with `2>&1`, `<&3`, `3>&-` and `2>log` blanked, and `>&2` and `&>log` read as `> file`, since `_parts`
+    splits at the `&` and keeps the `2` of `2>log` as a word."""
+    text = _FD_DUP.sub(lambda m: " >_ " if m[2] == ">" and m[1] in ("", "1") else " ", text)
+    return _FD_FILE.sub(lambda m: "" if m[0] == "&" else " ", text)
 
 
 def _reads_code(words: list[str]) -> bool:
