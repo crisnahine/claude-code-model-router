@@ -129,7 +129,7 @@ def tests_fail(work, package):
                              capture_output=True, timeout=120)
     except subprocess.TimeoutExpired:
         return f"the {package} tests didn't finish in 120 seconds"
-    err = res.stderr.decode("utf-8", "replace")
+    err = res.stderr.decode("utf-8", "replace").replace("\r\n", "\n")  # Windows ends lines with \r\n, and `$` stops before \n
     if res.returncode == 0 and re.search(rf"^Ran {want} tests? in ", err, re.M) and re.search(r"^OK$", err, re.M):
         return None
     lines = [line.strip() for line in err.splitlines() if line.strip()]
