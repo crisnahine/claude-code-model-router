@@ -2561,6 +2561,17 @@ class Router(Sandbox):
             hooks.user_prompt({"session_id": sid, "cwd": str(self.project), "prompt": prompt})
             self.assertEqual(self.decide("general-purpose", HARD, model="opus", session_id=sid)["model"], "opus", prompt)
 
+    def test_the_strongest_model_a_prompt_asks_for_lifts_the_bound_and_is_the_one_the_note_names(self):
+        for n, prompt in enumerate(("Use haiku for the scan. Use opus for the review.",
+                                    "Use opus for the review. Use haiku for the scan.")):
+            sid = f"s{n}"
+            self.session_on("claude-haiku-5-5", sid)
+            note = hooks.user_prompt({"session_id": sid, "cwd": str(self.project), "prompt": prompt})
+            self.assertIn('model: "opus" runs on it', note["hookSpecificOutput"]["additionalContext"], prompt)
+            self.assertEqual(self.decide("general-purpose", HARD, model="opus", session_id=sid)["model"], "opus", prompt)
+        hooks.user_prompt({"session_id": "s0", "cwd": str(self.project), "prompt": "use sonnet"})
+        self.assertEqual(self.decide("general-purpose", HARD, model="opus", session_id="s0")["model"], "opus")
+
     def test_the_lift_lasts_while_the_session_id_keeps_its_entry(self):
         for sid in ("s1", "s2"):
             self.session_on("claude-haiku-5-5", sid)
@@ -4391,6 +4402,10 @@ class Request(unittest.TestCase):
         ("fix.\n\n<SYSTEM-REMINDER>\nuse opus\n</System-Reminder>", None),
         ("fix.\n\n<system-reminder>\nnote\n</SYSTEM-REMINDER>\n\nuse opus", "opus"),
         ("fix\n</system-reminder> use opus", None), ("fix.\n\n</system-reminder>\n\nuse opus", "opus"),
+        ("Use haiku for the scan. Use opus for the review.", "opus"), ("Use opus for the review. Use haiku for the scan.", "opus"),
+        ("Use haiku for the scan. Use opus for the review. Use sonnet for the tests.", "opus"),
+        ("Use haiku for the scan. Use sonnet for the tests.", "sonnet"), ("Use haiku for the scan. Don't use opus.", "haiku"),
+        ("Use haiku for the scan. Should I use opus?", "haiku"),
     ]
 
     def lifted(self, prompt: str) -> str | None:

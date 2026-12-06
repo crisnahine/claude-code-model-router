@@ -35,28 +35,34 @@ _FOLLOW = ("for", "to", "on", "here", "now", "please", "and", "then", "instead",
 
 
 def named_model(reg: Registry, prompt: str) -> str | None:
-    """A model the user may be asking for ("use opus"); ordinary words too, so it only prompts Claude to decide."""
-    return _find(reg, (prompt or "").lower(), "use|using|with|on|via|to")
+    """A model the user may be asking for: the one their own words ask for ("use opus"), else one ordinary words name, so
+    it only prompts Claude to decide."""
+    return asked_model(reg, prompt) or _find(reg, (prompt or "").lower(), "use|using|with|on|via|to")
 
 
 def asked_model(reg: Registry, prompt: str) -> str | None:
-    """A model the person's own words ask for, which lifts the session bound: a sentence that starts with "use" and the
-    model's name, after at most one "please", and doesn't end with a question mark. What follows the name is limited
-    (see _asks)."""
+    """The strongest model the person's own words ask for, which lifts the session bound: a sentence that starts with "use"
+    and the model's name, after at most one "please", and doesn't end with a question mark. What follows the name is
+    limited (see _asks)."""
     names = _names(reg)
-    if not names:
-        return None
-    text = _without_machine_blocks((prompt or "").lower().replace("\x00", " "))
+    found = _asked(names, prompt or "") if names else ()
+    return max(found, key=reg.strength) if found else None
+
+
+# The prompt hook reads one prompt for the bound and again for its note.
+@functools.lru_cache(maxsize=2)
+def _asked(names: str, prompt: str) -> tuple[str, ...]:
+    text = _without_machine_blocks(prompt.lower().replace("\x00", " "))
     for pattern in _NOT_OWN:
         text = pattern.sub("\x00", text)
-    asks, start = _asks(names), 0
+    asks, start, found = _asks(names), 0, []
     for end in [*_END.finditer(text), None]:
         # endpos makes the sentence's end the end of the text the pattern sees.
-        found = asks.match(text, start, end.start() if end else len(text))
-        if found and not (end and end.group().startswith("?")):
-            return found["model"]
+        match = asks.match(text, start, end.start() if end else len(text))
+        if match and not (end and end.group().startswith("?")):
+            found.append(match["model"])
         start = end.end() if end else start
-    return None
+    return tuple(found)
 
 
 def _without_machine_blocks(text: str) -> str:
