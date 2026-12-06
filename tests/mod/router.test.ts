@@ -1737,6 +1737,34 @@ test('the note given after two asks with no answer sends one last ask that it we
   assert.deepEqual(last, [{ session_id: 's1', kind: 'reminder', gave: 'alone' }])
 })
 
+test('after two asks with no answer, a new note later in the session asks the runtime again from the first ask', async () => {
+  const mod = load({ ...asDelegate({ after: UNIT, note: NOTE, deny: DENY, alone: 'alone' }),
+    'mod-delegate': [...Array(6).fill(FAILED.exit!), NOTED] })
+  await mod.sessionStart({ source: 'startup' })
+  // A held note waits out each refusal and is asked again after the agent starts; the third call after one gives it.
+  for (let round = 0; round < 3; round++) {
+    assert.deepEqual(contexts(await runWork(mod, 2)), [round === 2 ? ['alone'] : undefined, undefined])
+    await mod.spawn(spawnEvent({ tool_use_id: `tu${round}` }))
+  }
+  assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
+  await idle()
+  assert.deepEqual(hints(mod).filter(h => h.kind === 'reminder').map(h => [h.retry, h.gave]),
+    [[undefined, undefined], [true, undefined], [undefined, 'alone'], [undefined, undefined]])
+})
+
+test('after a note is given, the count of asks with no answer starts again', async () => {
+  const mod = load({ ...asDelegate({ after: UNIT, note: NOTE, deny: DENY, alone: 'alone' }),
+    'mod-delegate': [FAILED.exit!, FAILED.exit!, NOTED, FAILED.exit!, FAILED.exit!, FAILED.exit!, NOTED] })
+  await mod.sessionStart({ source: 'startup' })
+  const given = []
+  for (let round = 0; round < 4; round++) {
+    given.push(...contexts(await runWork(mod, 2)))
+    await mod.spawn(spawnEvent({ tool_use_id: `tu${round}` }))
+  }
+  assert.deepEqual(given, [undefined, undefined, [NOTE], undefined, undefined, undefined, [NOTE], undefined])
+  assert.deepEqual(hints(mod).filter(h => h.kind === 'reminder').map(h => h.retry), [undefined, true, undefined, true])
+})
+
 test('a note given with the table leaves a mark for the settings hooks, and one given without it leaves none', async () => {
   const ALONE = { stdout: JSON.stringify({ ok: true, noted: 'saved', table: false }) }
   const marks = async (replies: Reply[], times: number) => {
