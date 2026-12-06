@@ -114,6 +114,7 @@ _PYTHON = re.compile(r"py(?:thon[\d.]*)?")  # `py` is the Windows launcher
 _VARIABLE = re.compile(r"\$\{?\w+\}?")  # "$PY -m pytest": a variable that holds the interpreter
 _ASSIGN = re.compile(r"[A-Za-z_]\w*\+?=")
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*\\?(['\"]?)([^\s'\"<>|&;()]+)\2")
+_BASH_ESCAPE = re.compile(r"\\([\\$`\n])|\$[({]|`")  # what bash rewrites in an unquoted heredoc's body
 _SEPARATORS = frozenset(";&|()`\n")
 _FD_DUP = re.compile(r"(?<![^\s;&|()])(\d*)([<>])&(?:\d+|-)(?![^\s;&|()<>])")  # `2>&1`, `>&2`, `<&3`, `3>&-`
 _FD_FILE = re.compile(r"""(?<![^\s;&|()])(?:&(?=>)|(?:[02-9]|\d\d+)>>?[ \t]*(?:"[^"\n]*"|'[^'\n]*'|[^\s'"<>|&;()]+))""")
@@ -1009,18 +1010,21 @@ def _without_heredocs(command: str, runs: bool = False) -> str:
     open_: list[str] = []
     code: list[str] | None = None
     defined, read = False, 0  # whether a function definition stands before, in the kept lines read up to `read`
+    joined = False  # whether the line before ended in an unquoted heredoc's backslash, which joins this one to it
     for line in command.split("\n"):
         if waiting:
-            dash, delimiter, _ = waiting[0]
-            line = (line.lstrip("\t") if dash else line).rstrip("\r")
+            dash, delimiter, quoted, _ = waiting[0]
+            line = (line.lstrip("\t") if dash and not joined else line).rstrip("\r")
             # Inside `$(...)` the closing parenthesis can follow the delimiter, and the command goes on after it.
-            if line != delimiter and not ("(" in open_ and line.startswith(delimiter + ")")):
+            if joined or (line != delimiter and not ("(" in open_ and line.startswith(delimiter + ")"))):
+                joined = not quoted and (len(line) - len(line.rstrip("\\"))) % 2 == 1
                 if code is not None:
                     code.append(line)
                 continue
             waiting.pop(0)
             if code is not None:
-                kept.append(f"python -c '{_CHECKED}'" if _code_tests("\n".join(code)) else "")  # so the code is read once
+                body = "\n".join(code) if quoted else _unquoted(code)
+                kept.append(f"python -c '{_CHECKED}'" if body and _code_tests(body) else "")  # so the code is read once
                 code = None
             line = line[len(delimiter):]
             if waiting or not line:
@@ -1032,16 +1036,16 @@ def _without_heredocs(command: str, runs: bool = False) -> str:
                               for j in [_unwrap(words, _find(words, 0, 0, _known))] if j < len(words)):
             waiting = opened
             if runs and len(opened) == 1 and not defined:  # a heredoc after a definition counts as never run
-                defined = any(_DEFINES.search(_bare(seen)) for seen in [*kept[read:-1], line[:opened[0][2][0]]])
+                defined = any(_DEFINES.search(_bare(seen)) for seen in [*kept[read:-1], line[:opened[0][3][0]]])
                 read = len(kept) - 1
-            code = [] if runs and len(opened) == 1 and not defined and _feeds_python(line, *opened[0][2]) else None
+            code = [] if runs and len(opened) == 1 and not defined and _feeds_python(line, *opened[0][3]) else None
     return "\n".join(kept)
 
 
-def _heredocs(line: str, open_: list[str]) -> list[tuple[str, str, tuple[int, int]]]:
-    """The heredocs a line opens as (dash, delimiter, span): a `<<` outside quotes, comments and arithmetic. `open_`
-    holds the quotes and parentheses still open, carried from line to line."""
-    found: list[tuple[str, str, tuple[int, int]]] = []
+def _heredocs(line: str, open_: list[str]) -> list[tuple[str, str, bool, tuple[int, int]]]:
+    """The heredocs a line opens as (dash, delimiter, whether the tag is quoted, span): a `<<` outside quotes, comments
+    and arithmetic. `open_` holds the quotes and parentheses still open, carried from line to line."""
+    found: list[tuple[str, str, bool, tuple[int, int]]] = []
     j = 0
     while j < len(line):
         c, top = line[j], open_[-1] if open_ else ""
@@ -1071,7 +1075,8 @@ def _heredocs(line: str, open_: list[str]) -> list[tuple[str, str, tuple[int, in
         elif c == "#" and (j == 0 or line[j - 1] in " \t;&|()"):
             break
         elif m := _HEREDOC.match(line, j):
-            found.append((m.group(1), m.group(3), m.span()))
+            quoted = bool(m[2]) or "\\" in m[0] or line[m.end():m.end() + 1] in ("'", '"', "\\")  # `E"O"F` is quoted
+            found.append((m[1], m[3], quoted, m.span()))
             j = m.end()
             continue
         j += 1
@@ -1252,6 +1257,16 @@ def _code_tests(code: str) -> bool:
         if isinstance(func, ast.Name) and func.id in names:
             return True
     return False
+
+
+def _unquoted(lines: list[str]) -> str | None:
+    """An unquoted heredoc's body as bash passes it on: `\\\\`, `\\$` and a backslash before a backtick become their
+    second character and a backslash-newline goes. None when a backtick, `$(` or `${` is left, whose output is
+    unknown; a `$name` is kept, as expanding one almost never breaks the code."""
+    body = "\n".join(lines)
+    if any(not m[1] for m in _BASH_ESCAPE.finditer(body)):
+        return None
+    return _BASH_ESCAPE.sub(lambda m: m[1].strip("\n"), body)
 
 
 def _feeds_python(line: str, start: int, end: int) -> bool:

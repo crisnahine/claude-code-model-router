@@ -226,6 +226,27 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
 
+    def test_an_unquoted_heredoc_is_read_as_bash_rewrites_its_backslashes_and_one_with_a_substitution_is_no_check(self):
+        lone = "\nassert '\\\\' == chr(92)\nEOF"  # bash passes on `'\'`, which Python refuses
+        for command in ("python3 - <<'EOF'" + lone, 'python3 - <<"EOF"' + lone, "python3 - <<\\EOF" + lone,
+                        "cat <<'EOF' | python3" + lone, "python3 - <<EOF\nassert '\\\\\\\\' == chr(92)\nEOF",
+                        "python3 - <<EOF\nassert '\\$HOME' == chr(36) + 'HOME'\nEOF",
+                        "python3 - <<EOF\nimport os\nassert os.environ['HOME'] == '$HOME'\nEOF",
+                        "python3 - <<EOF\nassert '\\$(date)' and '\\`x\\`' and '\\${x}'\nEOF",
+                        "python3 - <<'EOF'\nassert '$(date)' and '`x`' and '${x}'\nEOF",
+                        "python3 - <<EOF\nassert \\\n1\nEOF"):
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command))
+        for command in ("python3 - <<EOF" + lone, "cat <<EOF | python3" + lone, "python3 - <<-EOF" + lone,
+                        "python3 - <<EOF\nassert '$(date)'\nEOF", "python3 - <<EOF\nassert '`date`'\nEOF",
+                        "python3 - <<EOF\nassert '${HOME}'\nEOF", "python3 - <<EOF\nassert '\\\\$(date)'\nEOF",
+                        "python3 - <<EOF\nassert 1\\\nEOF\npytest\nEOF"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
+        for tag, quoted in (("EOF", False), ("'EOF'", True), ('"EOF"', True), ("\\EOF", True), ('E"O"F', True)):
+            with self.subTest(tag=tag):
+                self.assertEqual(gates._heredocs("python3 - <<" + tag, [])[0][2], quoted)
+
     def test_a_file_descriptor_redirect_on_either_side_of_the_heredoc_still_feeds_python(self):
         for command in ("python3 - 2>&1 <<'EOF'\nassert 1\nEOF", "cd x && python3 - 2>&1 <<'EOF'\nassert 1\nEOF",
                         "cat <<'EOF' 2>/dev/null | python3\nassert 1\nEOF", "cat <<'EOF' 2>&1 | python3\nassert 1\nEOF"):
