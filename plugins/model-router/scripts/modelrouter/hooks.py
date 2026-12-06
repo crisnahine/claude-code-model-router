@@ -187,7 +187,8 @@ def user_prompt(hook_input: dict) -> dict | None:
     spawn.named(snap, prompt)
     # A background agent's report comes back as this prompt.
     early = _early(hook_input, snap.options) if isinstance(prompt, str) and prompt.lstrip().startswith("<task-notification>") else None
-    said = " ".join(part for part in (_told(hook_input, snap.options), early, _named(hook_input, snap, prompt)) if part)
+    named = _named(hook_input, snap, prompt)
+    said = " ".join(part for part in (_told(hook_input, snap.options), early, named) if part)
     return _context("UserPromptSubmit", said) if said else None
 
 
@@ -510,11 +511,11 @@ def post_edit(hook_input: dict) -> dict | None:
 
 def stop(hook_input: dict) -> dict | None:
     snap = settings.Snapshot(hook_input)
-    # A note no prompt or result carried comes here, so the turn doesn't end without it.
-    told = _told(hook_input, snap.options)
     ask = gates.before_stop(hook_input, snap.options)
     if ask:
         ledger.gate(hook_input.get("session_id"), "verify")
+    # A note no prompt or result carried comes here, taken last so a slow or failed check leaves it waiting.
+    told = _told(hook_input, snap.options)
     said = " ".join(part for part in (told, ask) if part)
     return _context("Stop", said) if said else None
 

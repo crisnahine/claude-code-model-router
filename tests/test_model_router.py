@@ -4335,6 +4335,20 @@ class Hooks(Sandbox):
         self.assertIsNone(hooks.agent_started({k: v for k, v in start.items() if k != "agent_type"}))
         self.assertIsNone(hooks.agent_started({**start, "agent_type": "model-router:implementer"}))
 
+    def test_a_hook_that_fails_before_it_answers_leaves_the_waiting_notes_for_the_next_one(self):
+        from support import run_hook
+        prompt = {"session_id": "s1", "hook_event_name": "UserPromptSubmit", "cwd": str(self.project)}
+        for name, module, patched, hook_input in (
+                ("stop", gates, "before_stop", {"session_id": "s1", "hook_event_name": "Stop", "cwd": str(self.project)}),
+                ("user-prompt", gates, "unchecked_at_return", {**prompt, "prompt": "<task-notification>done</task-notification>"}),
+                ("user-prompt", hooks, "_named", {**prompt, "prompt": "use opus for this"})):
+            with self.subTest(hook=name, patched=patched):
+                self.assertTrue(edit_record.keep_note("s1", "a1", "an agent's shell changed a.py"))
+                with mock.patch.object(module, patched, side_effect=RuntimeError("slow check")):
+                    run_hook(name, hook_input)
+                self.assertEqual(edit_record.load("s1").waiting(), ["an agent's shell changed a.py"])
+                self.assertEqual(edit_record.take_notes("s1"), "an agent's shell changed a.py")
+
     def test_explore_and_plan_agents_get_the_note_on_assumptions_and_no_check_rule(self):
         for gate in ("true", "false"):
             self.options(routing_mode="auto", verify_gate=gate)
