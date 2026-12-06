@@ -773,7 +773,9 @@ export const register: Register = (on, options) => {
       return done
     }
     const text = answer?.table === false && alone ? alone : note
-    const confirm = { kind: 'given', id, ...(text === note ? { table: true } : {}), ...(modelFor ? { model: modelFor } : {}) }
+    // Named for the session the note went to, so a resend after /clear counts nothing in the new one.
+    const confirm = { kind: 'given', id, ...(sentFor ? { session_id: sentFor } : {}), ...(text === note ? { table: true } : {}),
+      ...(modelFor ? { model: modelFor } : {}) }
     const send = () => ask($, opts, 'mod-delegate', confirm)
     confirming = landed().then(async () => {
       if (await send() === undefined) unconfirmed = send

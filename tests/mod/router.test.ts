@@ -1819,6 +1819,28 @@ test('a note the runtime says is owed at mod-start comes with the next Agent or 
   }
 })
 
+test("a confirm sent once more after /clear names the session the note was given in, never the new one", async () => {
+  const mod = load(asDelegate({ after: UNIT, note: NOTE }))
+  await mod.sessionStart({ source: 'startup' })
+  await mod.start(mainTurn)
+  const run = mod.$.process.run
+  let fail = true
+  mod.$.process.run = async (argv: readonly string[], init: any) => {
+    if (JSON.parse(init.stdin).kind === 'given' && fail) {
+      fail = false
+      return { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+    }
+    return run(argv, init)
+  }
+  assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
+  await idle()
+  await mod.end({ reason: 'clear', sessionId: 's1' })
+  mod.engine.session = 's2'
+  await mod.start(mainTurn)
+  await idle()
+  assert.deepEqual(confirms(mod).map(c => c.session_id), ['s1'])
+})
+
 test('a note given or never asked for adds nothing to an Agent or Workflow result and asks nothing at a turn', async () => {
   const mod = load(asDelegate({ after: UNIT, note: NOTE, deny: DENY }))
   await mod.sessionStart({ source: 'startup' })
