@@ -1239,6 +1239,9 @@ def _feeds_python(line: str, start: int, end: int) -> bool:
     if at is None:  # inside an open quote, as in `-m "$(cat <<EOF`
         return False
     words = [word for word in parts[at] if word != "\0"]
+    # A later input redirect, `<in`, `<&3` (read as `<_`) or `<<<x`, wins over the heredoc; `<(...)` is a file name.
+    if re.search(r"(?<!\d)<(?!\()|(?<!\S)0<", re.split(r"[;&|)\n`]|\$\(", after)[0]):
+        return False
     # Any redirect between the heredoc and the pipe, or `>` before it, takes cat's input or output elsewhere.
     if (words in (["cat"], ["cat", "-"]) and re.match(r"[ \t]*\|(?!\|)", after)
             and ">" not in re.split(r"[;&|()\n]", before)[-1]):

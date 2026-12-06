@@ -260,6 +260,17 @@ class CheckCommands(Sandbox):
                 self.assertFalse(gates.is_check(f"cat <<'EOF' {redirect} | python3\nassert 1\nEOF"))
                 self.assertTrue(gates.is_check(f"cat {redirect} <<'EOF' | python3\nassert 1\nEOF"))
 
+    def test_a_later_input_redirect_on_python_takes_its_input_from_elsewhere(self):
+        for command in ("python3 - <<EOF <&3", "python3 - <<EOF 0<&3", "python3 - <<EOF <in", "python3 - <<EOF 0<in",
+                        "python3 - <<EOF <<<x", "cat <<EOF <in | python3"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
+        for command in ("python3 - <<EOF 2>&1", "python3 - <<EOF >log", "python3 - <<EOF <(true)", "python3 - <<EOF 3<in",
+                        "python3 - <<EOF 3<&0", "python3 - <<EOF; cat <in", "python3 - <<EOF | grep x <in",
+                        "python3 - <<EOF $(cat <in)", "python3 - <<EOF `cat <in`"):
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
+
     def test_python_code_of_nul_characters_is_no_check(self):
         for command in ("python -c '\0'", "python3 - <<EOF\n\0\nEOF", "cat <<EOF | python3\n\0\nEOF",
                         "python3 -c 'assert\0 1'"):
