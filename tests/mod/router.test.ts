@@ -1702,6 +1702,21 @@ test('a held note is asked again and given in the form the runtime names then', 
   assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', 'reminder'])
 })
 
+test("a held note's id goes with the ask for the new model's texts, in a call or at a turn", async () => {
+  for (const at of ['call', 'turn']) {
+    const mod = load({ 'mod-start': [asDelegate({ after: UNIT, note: NOTE })['mod-start']!, asDelegate({ after: UNIT, note: 'fresh' })['mod-start']!],
+      'mod-delegate': [FAILED.busy!, NOTED] })
+    await mod.sessionStart({ source: 'startup' })
+    await mod.start(mainTurn)
+    assert.deepEqual(contexts(await runWork(mod, 1)), [undefined])
+    mod.ui.model = 'claude-opus-5-5'
+    if (at === 'turn') await mod.start(mainTurn)
+    assert.deepEqual(contexts(await runWork(mod, 1)), [['fresh']], at)
+    const starts = mod.calls.filter(c => c.command === 'mod-start').map(c => c.stdin.id)
+    assert.deepEqual(starts, [undefined, hints(mod)[0]!.id], at)
+  }
+})
+
 test('every ask for one note carries its id, and the next note a new one', async () => {
   const mod = load({ ...asDelegate({ after: UNIT, note: NOTE, alone: 'alone' }), 'mod-delegate': [FAILED.busy!, NOTED] })
   await mod.sessionStart({ source: 'startup' })

@@ -266,8 +266,10 @@ def mod_start(hook_input: dict) -> dict:
     told = store.load_entry(_BRIEFS, hook_input.get("session_id"))
     if isinstance(hook_input.get("session_id"), str):
         store.mutate_entry(_BRIEFS, hook_input["session_id"], lambda entry: entry.update(mod=LEAVES_TABLE))
-    if told.get("note") is True and "deny" not in delegate:
-        return answer  # with no refusal to follow, one note is the session's
+    asked = told.get("note_ask")
+    owed = isinstance(asked, dict) and isinstance(hook_input.get("id"), str) and asked.get("id") == hook_input["id"]
+    if told.get("note") is True and "deny" not in delegate and not owed:
+        return answer  # with no refusal to follow, one note is the session's, unless its answer never reached the mod
     return {**answer, "delegate": delegate}
 
 

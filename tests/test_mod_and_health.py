@@ -1160,6 +1160,13 @@ class HooksOnlyTable(Sandbox):
                     self.assertIn(self.table_on(O), self.context(self.workflow(session_id)))
                     self.assertIsNone(self.workflow(session_id))
 
+    def test_a_mod_start_with_the_id_of_the_note_recorded_last_gets_the_texts_again(self):
+        self.options(delegation="on")
+        self.modded("s1")
+        self.assertEqual(self.note(id="n1")["noted"], "saved")
+        start = lambda **extra: hooks.HANDLERS["mod-start"]({"session_id": "s1", "model": "claude-fable-5-2", **extra})  # noqa: E731
+        self.assertEqual(["delegate" in start(), "delegate" in start(id="n2"), "delegate" in start(id="n1")], [False, False, True])
+
     def test_with_no_refusal_to_follow_a_second_note_is_refused_and_a_repeat_of_the_first_never(self):
         self.options(delegation="on")
         self.modded("s1")

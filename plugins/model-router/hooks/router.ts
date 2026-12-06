@@ -192,10 +192,10 @@ function pinFacts(pins: Reads['pins']): Record<string, string[] | boolean> {
 }
 
 // The settings layers and the session's model, as session.start and, after /clear or /model, turn.start send them, and the
-// runtime's answer. Never throws, like ask.
-async function sendLayers($: EngineInterface, opts: Record<string, string>, reads: Reads, model?: string): Promise<Answer | undefined> {
+// runtime's answer, with the id of a note still owed so its texts come again. Never throws, like ask.
+async function sendLayers($: EngineInterface, opts: Record<string, string>, reads: Reads, model?: string, id?: string): Promise<Answer | undefined> {
   const layers = await modelSettings($, reads)
-  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...(model ? { model } : {}), ...await runsAs($) })
+  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...(model ? { model } : {}), ...(id ? { id } : {}), ...await runsAs($) })
 }
 
 // The agent the session itself runs as (--agent, or a teammate in a pane of its own): the runtime tells no such
@@ -691,7 +691,7 @@ export const register: Register = (on, options) => {
     const model = await sessionModel($)
     if (model !== undefined && model !== modelFor) {
       modelFor = model
-      started(await sendLayers($, opts, reads, model))
+      started(await sendLayers($, opts, reads, model, noteId))
       if (!counter.delegate) return done
       delegate = counter.delegate
     }
@@ -876,7 +876,7 @@ export const register: Register = (on, options) => {
         }
         sentFor = id
         modelFor = model
-        started(await sendLayers($, opts, reads, model))
+        started(await sendLayers($, opts, reads, model, noteId))
         refresh($, opts, live)
       }
     } else if (!agentEffort.has(e.agentId)) {
