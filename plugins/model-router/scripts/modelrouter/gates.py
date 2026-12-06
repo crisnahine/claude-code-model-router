@@ -1232,21 +1232,23 @@ def _code_tests(code: str) -> bool:
 
 def _feeds_python(line: str, start: int, end: int) -> bool:
     """Does the heredoc at `line[start:end]` reach a Python that runs it, directly or through `cat <<EOF | python3`?"""
-    after = _without_fd_redirects(line[end:])
-    parts = _parts(_without_fd_redirects(line[:start]) + " \0 " + after)
+    before, after = _without_fd_redirects(line[:start]), _without_fd_redirects(line[end:])
+    parts = _parts(before + " \0 " + after)
     at = next((n for n, words in enumerate(parts) if "\0" in words), None)
     if at is None:  # inside an open quote, as in `-m "$(cat <<EOF`
         return False
     words = [word for word in parts[at] if word != "\0"]
-    if words in (["cat"], ["cat", "-"]) and re.match(r"[ \t]*\|(?!\|)", after):
+    # Any redirect between the heredoc and the pipe, or `>` before it, takes cat's input or output elsewhere.
+    if (words in (["cat"], ["cat", "-"]) and re.match(r"[ \t]*\|(?!\|)", after)
+            and ">" not in re.split(r"[;&|()\n]", before)[-1]):
         words = parts[at + 1] if at + 1 < len(parts) else []
     return bool(words) and _reads_code(words)
 
 
 def _without_fd_redirects(text: str) -> str:
-    """`text` with `2>&1`, `<&3`, `3>&-` and `2>log` blanked, and `>&2` and `&>log` read as `> file`, since `_parts`
-    splits at the `&` and keeps the `2` of `2>log` as a word."""
-    text = _FD_DUP.sub(lambda m: " >_ " if m[2] == ">" and m[1] in ("", "1") else " ", text)
+    """`text` with `2>&1`, `3<&0`, `3>&-` and `2>log` blanked, and `>&2`, `<&3` and `&>log` read as `> file` and
+    `< file`, since `_parts` splits at the `&` and keeps the `2` of `2>log` as a word."""
+    text = _FD_DUP.sub(lambda m: f" {m[2]}_ " if m[1] in ("", "1" if m[2] == ">" else "0") else " ", text)
     return _FD_FILE.sub(lambda m: "" if m[0] == "&" else " ", text)
 
 

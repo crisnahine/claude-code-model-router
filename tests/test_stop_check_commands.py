@@ -246,6 +246,20 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
 
+    def test_cat_whose_output_leaves_the_pipe_or_whose_input_is_redirected_after_the_heredoc_feeds_no_python(self):
+        for redirect in ("2>&1", "2>/dev/null", ">log", "&>log"):  # Python's own output: it still runs the code
+            for command in (f"python3 - {redirect} <<'EOF'", f"python3 - <<'EOF' {redirect}"):
+                with self.subTest(command=command):
+                    self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
+        for redirect in (">&2", "1>&2", ">out", "1>out", ">>out", "&>log", "&>>log", ">&-"):
+            for command in (f"cat {redirect} <<'EOF' | python3", f"cat <<'EOF' {redirect} | python3"):
+                with self.subTest(command=command):
+                    self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
+        for redirect in ("<&3", "0<&3", "<in"):
+            with self.subTest(redirect=redirect):
+                self.assertFalse(gates.is_check(f"cat <<'EOF' {redirect} | python3\nassert 1\nEOF"))
+                self.assertTrue(gates.is_check(f"cat {redirect} <<'EOF' | python3\nassert 1\nEOF"))
+
     def test_python_code_without_a_check_word_or_over_the_size_cap_is_not_parsed_and_no_check(self):
         with mock.patch.object(gates.ast, "parse") as parse:
             for command in ("python3 - <<'EOF'\n" + "x = foo(1, 'a')\n" * 3000 + "EOF",
