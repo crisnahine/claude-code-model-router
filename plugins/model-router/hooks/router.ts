@@ -634,8 +634,15 @@ export const register: Register = (on, options) => {
   let gave: string | undefined
   // One message to the runtime at a time, in the order sent, so a confirm still on its way lands before the next ask.
   let queue: Promise<unknown> = Promise.resolve()
+  // A confirm that got no answer goes once more, ahead of the next message, a turn's start or a main Agent or Workflow call.
+  let unconfirmed: (() => Promise<unknown>) | undefined
   const inOrder = <T>(send: () => Promise<T>): Promise<T> => {
-    const sent = queue.then(send)
+    const sent = queue.then(async () => {
+      const again = unconfirmed
+      unconfirmed = undefined
+      await again?.()
+      return send()
+    })
     queue = sent.catch(() => undefined)
     return sent
   }
@@ -675,6 +682,7 @@ export const register: Register = (on, options) => {
     // Another mod's `$.tool.call` runs through this hook with no agent id, and is not the conversation's own work.
     const own = e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine'
     const fetches = e.tool === 'Agent' && e.subagent_type === FETCHER
+    if (own && unconfirmed && (e.tool === 'Agent' || e.tool === 'Workflow')) await inOrder(async () => undefined)
     if (own && unheard && unheard <= ASKS && (fetches || WORK.includes(e.tool)) && (live.routingOn ?? routing(opts))) {
       modelFor = await sessionModel($)
       started(await inOrder(() => sendLayers($, opts, reads, modelFor)))
@@ -744,7 +752,10 @@ export const register: Register = (on, options) => {
     }
     const text = answer?.table === false && alone ? alone : note
     const confirm = { kind: 'given', id, ...(text === note ? { table: true } : {}), ...(modelFor ? { model: modelFor } : {}) }
-    void inOrder(() => ask($, opts, 'mod-delegate', confirm))
+    const send = () => ask($, opts, 'mod-delegate', confirm)
+    void inOrder(async () => {
+      if (await send() === undefined) unconfirmed = send
+    })
     gave = id
     unrecorded = 0
     noteId = undefined
@@ -901,6 +912,7 @@ export const register: Register = (on, options) => {
         started(await inOrder(() => sendLayers($, opts, reads, model)))
         refresh($, opts, live)
       }
+      if (unconfirmed) await inOrder(async () => undefined)
       // A held note's ask with no answer is sent again, so the runtime records it before the turn's first result.
       const held = noteId
       if (owing && held && counter.delegate && !dropped && unrecorded < ASKS && (live.routingOn ?? routing(opts))) {

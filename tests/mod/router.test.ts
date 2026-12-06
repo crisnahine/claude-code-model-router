@@ -1711,6 +1711,31 @@ test('two calls due at once give one note under one id, and the confirms name it
   assert.ok(ids.length >= 2 && ids.every(id => typeof id === 'string' && id === ids[0]), JSON.stringify(ids))
 })
 
+test('a confirm with no answer goes once more at the next turn or before the next Agent or Workflow call runs', async () => {
+  for (const at of ['turn', 'Agent', 'Workflow']) {
+    const mod = load(asDelegate({ after: UNIT, note: NOTE, deny: DENY }))
+    await mod.sessionStart({ source: 'startup' })
+    await mod.start(mainTurn)
+    const run = mod.$.process.run
+    let fail = true
+    mod.$.process.run = async (argv: readonly string[], init: any) => {
+      if (JSON.parse(init.stdin).kind === 'given' && fail) {
+        fail = false
+        return { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+      }
+      return run(argv, init)
+    }
+    assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]], at)
+    await idle()
+    let before = -1
+    if (at === 'turn') await mod.start(mainTurn)
+    else await mod.work(at === 'Agent' ? AGENT : WORKFLOW, (e: object) => { before = confirms(mod).length; return PLAIN })
+    await idle()
+    assert.equal(confirms(mod).length, 1, at)
+    if (at !== 'turn') assert.equal(before, 1, at)
+  }
+})
+
 test('a note whose ask got no answer is asked again at the next turn and given with the next Agent or Workflow result', async () => {
   for (const call of [AGENT, WORKFLOW]) {
     const mod = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': [FAILED.exit!, NOTED] })
@@ -1736,7 +1761,7 @@ test('a note given or never asked for adds nothing to an Agent or Workflow resul
   assert.equal(hints(mod).length, 1)
 })
 
-test('a confirm that fails or throws leaves the note given and the next call running', async () => {
+test('a confirm that fails or throws leaves the note given, goes once more before the next call, and never again', async () => {
   for (const fails of ['exit', 'throw']) {
     const mod = load(asDelegate({ after: UNIT, note: NOTE }))
     await mod.sessionStart({ source: 'startup' })
@@ -1748,8 +1773,9 @@ test('a confirm that fails or throws leaves the note given and the next call run
       if (fails === 'throw') throw new Error('refused by another mod')
       return { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
     }
-    assert.deepEqual(contexts(await runWork(mod, 2)), [[NOTE], undefined], fails)
-    assert.equal(tried, 1, fails)
+    assert.deepEqual(contexts(await runWork(mod, 3)), [[NOTE], undefined, undefined], fails)
+    await mod.start(mainTurn)
+    assert.equal(tried, 2, fails)
   }
 })
 
