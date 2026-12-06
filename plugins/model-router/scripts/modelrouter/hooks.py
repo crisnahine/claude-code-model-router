@@ -328,6 +328,8 @@ def mod_delegate(hook_input: dict) -> dict:
                 refused.append(True)
                 return
             given = entry.get("table_for", _UNSAID)
+            if known and entry.get("table") is True and not isinstance(given, str) and not entry.get("retable"):
+                given = model  # a table given with no model named reads as given for the session's model
             # The switch rule's compare: the table given last reads the same as this one.
             if _had(entry) and (given is not _UNSAID and (given == model or _built(hook_input, snap, given) == mine) if known
                                 else given is _UNSAID and not entry.get("retable")):

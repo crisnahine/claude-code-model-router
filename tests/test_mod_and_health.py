@@ -1196,6 +1196,22 @@ class HooksOnlyTable(Sandbox):
         self.assertIn(self.table_on("claude-opus-5-5"), self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5")))
 
 
+    def test_a_table_given_with_no_model_named_reads_as_given_for_the_sessions_model(self):
+        # What 0.2.7 wrote for a delegating session, and a `table_for` that is not a model name.
+        for value in ("missing", None, [1], {"a": 1}, 5):
+            with self.subTest(table_for=value):
+                session_id = f"old-{type(value).__name__}"
+                self.modded(session_id)
+                store.mutate_entry("briefs", session_id, lambda entry: entry.update(
+                    {"table": True, **({} if value == "missing" else {"table_for": value})}))
+                self.assertIsNone(self.workflow(session_id))
+                self.assertEqual(self.note(session_id), {"ok": True, "noted": "saved", "table": False})
+                self.assertIsNone(self.workflow(session_id))
+                self.switch("claude-opus-5-5", "claude-fable-5-2", session_id)
+                self.assertEqual(self.context(self.workflow(session_id)), self.table_on("claude-fable-5-2") + "\n" + self.STAGES)
+                self.assertIsNone(self.workflow(session_id))
+
+
 class StatusRouting(Sandbox):
     def test_a_routing_value_that_is_not_text_asks_for_no_switch(self):
         for routing in (["on"], {"on": True}, 1, None):
