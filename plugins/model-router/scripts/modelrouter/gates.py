@@ -122,9 +122,9 @@ _PLAIN = re.compile(r"(?:[^\\'\"`$(#]|\$(?!\()|(?<=[^ \t\n;&|()])#)+")
 # An input redirect, with the descriptor it names when a number or a `{name}` stands alone before it; `{fd}<&-` fails
 # with no `$fd`, so it reads as one of 0. `<<<`, `<<` and `<>` go with their descriptor.
 _INPUT_REDIRECT = re.compile(r"(?:(?<!\S)(\d+|\{[A-Za-z_]\w*\}(?!<&-)))?<(?:<<?|>)?(?!\()")
-# What may follow cat's heredoc: its `-`, the end of a `( ... )` or `{ ...; }` it is alone in, a pipe, then `tee`s.
-_CAT_PIPE = re.compile(r"[ \t]*(?:-[ \t]*)?(?:(\)|;[ \t]*[)}])[ \t]*)?\|(?!\|)"
-                       r"((?:[ \t]*tee(?:[ \t]+[^\s;&|<>()`$'\"\\]+)*[ \t]*\|(?!\|))*)")
+# What may follow cat's heredoc: its `-`, the end of a `( ... )` or `{ ...; }` it is alone in, a pipe or `|&`, then `tee`s.
+_CAT_PIPE = re.compile(r"[ \t]*(?:-[ \t]*)?(?:(\)|;[ \t]*[)}])[ \t]*)?\|(?:&|(?!\|))"
+                       r"((?:[ \t]*tee(?:[ \t]+[^\s;&|<>()`$'\"\\]+)*[ \t]*\|(?:&|(?!\|)))*)")
 # `f()` or `function f`: a function definition, whose body runs only when called.
 _DEFINES = re.compile(r"(?:^|[\s;&|(){}])[^\s;&|()<>=$`{}]+[ \t]*\([ \t]*\)|(?:^|[;&|(){}])[ \t]*function[ \t]+[^\s;&|()<>]")
 _CODE_LIMIT = 32_000  # characters of Python code read for a check; longer code asks for one

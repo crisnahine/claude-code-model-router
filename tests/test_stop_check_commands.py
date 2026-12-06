@@ -340,6 +340,16 @@ class CheckCommands(Sandbox):
                 self.assertEqual(gates.is_check(head + "x\nassert 1\nEOF"), fed)
                 self.assertLess(time.process_time() - start, 5)
 
+    def test_cat_piped_with_its_errors_reads_as_any_pipe(self):
+        for command in ("cat <<'EOF' |& python3", "cat <<'EOF' |& tee x |& python3", "cat <<'EOF' | tee x |& python3",
+                        "( cat <<'EOF' ) |& python3"):
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
+        for command in ("cat <<'EOF' |& python3 </dev/null", "cat <<'EOF' |& tee x |& python3 <in",
+                        "cat <<'EOF' |& tee x | grep y |& python3", "cat <<'EOF' |& python3 0<&3"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
+
     def test_cat_piped_to_a_python_whose_input_is_redirected_or_inside_a_function_definition_feeds_no_python(self):
         for command in ("cat <<EOF | python3 <in", "cat <<EOF | python3 - <in", "cat <<EOF | tee x | python3 <in",
                         "cat <<EOF | python3 0<&3", "( cat <<EOF ) | python3 <<<x", "f() ( cat <<EOF ) | python3",
