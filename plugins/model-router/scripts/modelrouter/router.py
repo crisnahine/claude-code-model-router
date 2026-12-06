@@ -67,11 +67,13 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     if not values:
         return out
     # Every set of them left out, so a value that lowers still counts when another would raise.
-    base = out
+    base, unset_top = out, None
     for size in range(len(values), 0, -1):
         for left_out in combinations(values, size):
             one = _decide(*_without(facts, reg, settings, list(left_out)))
-            if one["action"] != "deny" and _above(reg, base, one, facts.usable):
+            if unset_top is None:  # the call without any of them: an effort it sets is never left to the session's
+                unset_top = one["effort"] is not None
+            if one["action"] != "deny" and _above(reg, base, one, facts.usable, unset_top):
                 base = one
     if base is out:
         return out
@@ -98,9 +100,10 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     return base
 
 
-def _above(reg: Registry, out: Decision, than: Decision, usable: list) -> bool:
+def _above(reg: Registry, out: Decision, than: Decision, usable: list, unset_top: bool) -> bool:
     """Whether `out` runs on a stronger trusted model than `than`, or on the same one at more effort. A call `than`
-    leaves on a model not known yet may run on the weakest usable one."""
+    leaves on a model not known yet may run on the weakest usable one. An effort left unset runs at the session's,
+    which can be any: with `unset_top` it counts above every set one, else as Claude Code's default."""
     runs, would = out["model"] or out["was"], than["model"] or than["was"]
     if runs not in reg.models or not reg.models[runs].trusted:
         return False
@@ -110,6 +113,8 @@ def _above(reg: Registry, out: Decision, than: Decision, usable: list) -> bool:
         return False
     if runs != would:
         return reg.stronger(runs, would)
+    if unset_top and (out["effort"] is None or than["effort"] is None):
+        return than["effort"] is not None
     return above(out["effort"], ran_at({"effort": than["effort"]}))
 
 

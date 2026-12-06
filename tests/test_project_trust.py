@@ -194,7 +194,9 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
                 pins = self.project_value(kind, "haiku", "lookup")
                 d = self.decided("x", pins)
                 self.assertEqual(d["model"] or d["was"], "haiku")
-                self.assertNotIn("before the session's model is known", d["reason"])
+                self.assertIsNotNone(d["effort"])
+                # The variable alone leaves the effort to Claude Code, which can be the session's, so the call's is set.
+                self.assertEqual("before the session's model is known" in d["reason"], kind == "variable")
                 (self.project / ".claude" / "model-router.json").unlink(missing_ok=True)
                 os.environ.pop(self.VAR, None)
 
@@ -233,6 +235,25 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
                             if not session_model:
                                 self.assertIn(f"pins worker to {pin}, and without the project's values it runs on {base}", d["reason"])
                                 self.assertIn("unset CLAUDE_CODE_SUBAGENT_MODEL", d["reason"])
+
+    def test_a_projects_forced_pin_on_the_model_the_call_gets_without_it_sets_that_calls_effort(self):
+        self.agent("worker")
+
+        def decided(model: str, pins: tuple = ()) -> dict:
+            hook_input = {**self.call("worker", BUILD, model=model), "project_pins": list(pins)}
+            snap = settings.Snapshot(hook_input)
+            return router.decide(spawn.facts(hook_input, snap), snap.registry, snap.options)
+
+        for model in ("haiku", "opus"):
+            with self.subTest(model=model):
+                os.environ.pop("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", None)
+                os.environ.pop(self.VAR, None)
+                without = decided(model)
+                self.assertEqual((without["model"], without["effort"]), (model, "medium" if model == "haiku" else "high"))
+                self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", **{self.VAR: model})
+                d = decided(model, ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", self.VAR))
+                self.assertEqual((d["model"] or d["was"], d["effort"]), (model, without["effort"]))
+                self.assertIn("before the session's model is known", d["reason"])
 
     def test_the_users_own_agent_file_runs_as_named(self):
         self.agent("worker", "fable", folder=self.home / "agents")
