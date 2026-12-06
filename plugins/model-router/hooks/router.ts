@@ -632,6 +632,13 @@ export const register: Register = (on, options) => {
   let unrecorded = 0
   let noteId: string | undefined
   let gave: string | undefined
+  // One message to the runtime at a time, in the order sent, so a confirm still on its way lands before the next ask.
+  let queue: Promise<unknown> = Promise.resolve()
+  const inOrder = <T>(send: () => Promise<T>): Promise<T> => {
+    const sent = queue.then(send)
+    queue = sent.catch(() => undefined)
+    return sent
+  }
   // mod-start answers lost in a row: the texts are asked for again with the next call, up to ASKS, and the next turn.
   let unheard = 0
   // The runtime refused the note: with no refusal to follow, the session had its one note already.
@@ -670,7 +677,7 @@ export const register: Register = (on, options) => {
     const fetches = e.tool === 'Agent' && e.subagent_type === FETCHER
     if (own && unheard && unheard <= ASKS && (fetches || WORK.includes(e.tool)) && (live.routingOn ?? routing(opts))) {
       modelFor = await sessionModel($)
-      started(await sendLayers($, opts, reads, modelFor))
+      started(await inOrder(() => sendLayers($, opts, reads, modelFor)))
     }
     let delegate = counter.delegate
     if (!own || !delegate || !(fetches || WORK.includes(e.tool)) || !(live.routingOn ?? routing(opts))) return next(e)
@@ -700,7 +707,7 @@ export const register: Register = (on, options) => {
     const model = await sessionModel($)
     if (model !== undefined && model !== modelFor) {
       modelFor = model
-      started(await sendLayers($, opts, reads, model))
+      started(await inOrder(() => sendLayers($, opts, reads, model)))
       owing = unheard > 0
       if (!counter.delegate) return done
       delegate = counter.delegate
@@ -716,9 +723,11 @@ export const register: Register = (on, options) => {
     const given = (text: string) => ({ ...done, context: [...(Array.isArray(done.context) ? done.context : []), text] })
     // Whole: the table a second time costs less than no table at all.
     const whole = unrecorded >= ASKS
-    noteId ??= Math.random().toString(36).slice(2)
-    const answer = whole ? undefined
-      : await ask($, opts, 'mod-delegate', { kind: 'reminder', id: noteId, ...(gave ? { gave } : {}), ...(modelFor ? { model: modelFor } : {}) })
+    const id = (noteId ??= Math.random().toString(36).slice(2))
+    const asked = { kind: 'reminder', id, ...(gave ? { gave } : {}), ...(modelFor ? { model: modelFor } : {}) }
+    const answer = whole ? undefined : await inOrder(() => ask($, opts, 'mod-delegate', asked))
+    // Another call due at the same time gave this note while this one waited.
+    if (gave === id) return done
     const noted = answer?.noted
     if (noted === 'refused') {
       dropped = true
@@ -732,8 +741,9 @@ export const register: Register = (on, options) => {
       return done
     }
     const text = answer?.table === false && alone ? alone : note
-    void ask($, opts, 'mod-delegate', { kind: 'given', id: noteId, ...(text === note ? { table: true } : {}), ...(modelFor ? { model: modelFor } : {}) })
-    gave = noteId
+    const confirm = { kind: 'given', id, ...(text === note ? { table: true } : {}), ...(modelFor ? { model: modelFor } : {}) }
+    void inOrder(() => ask($, opts, 'mod-delegate', confirm))
+    gave = id
     unrecorded = 0
     noteId = undefined
     return given(text)
@@ -743,7 +753,7 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     sentFor = await sessionId($) ?? sentFor
     modelFor = await sessionModel($)
-    started(await sendLayers($, opts, reads, modelFor))
+    started(await inOrder(() => sendLayers($, opts, reads, modelFor)))
     live.interactive = e.isInteractive === true
     if (live.interactive) {
       try {
@@ -780,7 +790,7 @@ export const register: Register = (on, options) => {
       const answer = await ask($, opts, 'mod-status', { routing: words, ...(live.setup ? { setup: live.setup } : {}) })
       shown($, live, answer)
       // A session that started with routing off was sent no table and no delegation.
-      if (live.routingOn && !was) started(await sendLayers($, opts, reads, modelFor))
+      if (live.routingOn && !was) started(await inOrder(() => sendLayers($, opts, reads, modelFor)))
       text = typeof answer?.reply === 'string' ? answer.reply
         : `Routing is unchanged: ${answer === null ? NO_PYTHON : 'the runtime did not answer.'}`
     } else if (words === 'check on' || words === 'check off') {
@@ -886,7 +896,7 @@ export const register: Register = (on, options) => {
         }
         sentFor = id
         modelFor = model
-        started(await sendLayers($, opts, reads, model))
+        started(await inOrder(() => sendLayers($, opts, reads, model)))
         refresh($, opts, live)
       }
     } else if (!agentEffort.has(e.agentId)) {

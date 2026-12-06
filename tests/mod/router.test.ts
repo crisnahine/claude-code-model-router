@@ -1674,6 +1674,43 @@ test('a note given is confirmed with its id and model, not waited on, and the ne
   assert.deepEqual(confirms(mod).map(c => [c.id, c.model]), [[first!.id, 'claude-sonnet-5-5'], [second!.id, 'claude-sonnet-5-5']])
 })
 
+test('a confirm still on its way holds the next ask and the next mod-start until it lands', async () => {
+  for (const next of ['ask', 'mod-start']) {
+    const mod = load(asDelegate({ after: UNIT, note: NOTE, deny: DENY }))
+    await mod.sessionStart({ source: 'startup' })
+    await mod.start(mainTurn)
+    const run = mod.$.process.run
+    let release = (): void => {}
+    const held = new Promise<void>(resolve => { release = resolve })
+    mod.$.process.run = async (argv: readonly string[], init: any) => {
+      if (JSON.parse(init.stdin).kind === 'given') await held
+      return run(argv, init)
+    }
+    assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]], next)
+    await mod.spawn(spawnEvent())
+    if (next === 'mod-start') mod.ui.model = 'claude-opus-5-5'
+    let done = false
+    const after = (next === 'ask' ? mod.work(CALL) : mod.start(mainTurn)).finally(() => { done = true })
+    await idle()
+    assert.equal(done, false, next)
+    release()
+    await after
+    await idle()
+    const sent = mod.calls.filter(c => c.command !== 'mod-spawn').map(c => c.stdin.kind ?? c.command)
+    assert.deepEqual(sent, ['mod-start', 'reminder', 'given', next === 'ask' ? 'reminder' : 'mod-start', ...next === 'ask' ? ['given'] : []], next)
+  }
+})
+
+test('two calls due at once give one note under one id, and the confirms name it', async () => {
+  const mod = load(asDelegate({ after: UNIT, note: NOTE }))
+  await mod.sessionStart({ source: 'startup' })
+  const both = await Promise.all([mod.work(CALL), mod.work(CALL)])
+  await idle()
+  assert.equal(both.filter(done => done.context?.[0] === NOTE).length, 1)
+  const ids = [...hints(mod), ...confirms(mod)].map(h => h.id)
+  assert.ok(ids.length >= 2 && ids.every(id => typeof id === 'string' && id === ids[0]), JSON.stringify(ids))
+})
+
 test('a confirm that fails or throws leaves the note given and the next call running', async () => {
   for (const fails of ['exit', 'throw']) {
     const mod = load(asDelegate({ after: UNIT, note: NOTE }))

@@ -331,9 +331,11 @@ def mod_delegate(hook_input: dict) -> dict:
         return note_id is not None and isinstance(asked, dict) and asked.get("id") == note_id and (ours(entry) or asked.get("given") is True)
     if kind == "given":
         def given(entry: dict) -> None:
+            asked = entry.get("note_ask")
             if ours(entry):
-                entry["note_ask"] = {"id": note_id, "given": True}
-            elif hook_input.get("table") is True and _had(entry) and not same(entry):
+                entry["note_ask"] = {"id": note_id, "given": True, **({"gave": asked["gave"]} if "gave" in asked else {})}
+            elif hook_input.get("table") is True and _had(entry) and not same(entry) \
+                    and not (isinstance(asked, dict) and asked.get("gave") == note_id):
                 # A table no claim records, as a note given whole after asks never recorded, is owed again.
                 entry.pop("table_for", None)
                 entry["retable"] = True
@@ -385,7 +387,8 @@ def mod_delegate(hook_input: dict) -> dict:
         if note_id is None:
             entry.pop("note_ask", None)
         else:
-            entry["note_ask"] = {"id": note_id, "table": not alone, **({"model": model} if known else {}), "was": was,
+            entry["note_ask"] = {"id": note_id, "table": not alone, **({"model": model} if known else {}),
+                                 **({"gave": gave} if gave is not None else {}), "was": was,
                                  "set": {key: entry[key] for key in _CLAIM if key in entry}}
     saved = store.mutate_entry(_BRIEFS, session_id, noted)
     if saved == "saved" and again:

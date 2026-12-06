@@ -1224,6 +1224,20 @@ class HooksOnlyTable(Sandbox):
                 self.assertEqual(self.note(session_id, id="n2", gave=confirm["id"])["table"], confirm.get("table") is True)
                 self.assertIsNone(self.workflow(session_id))
 
+    def test_a_late_confirm_of_the_note_the_next_ask_named_as_given_changes_nothing(self):
+        self.options(delegation="strict")
+        for lands in ("after the next confirm", "before the next confirm"):
+            with self.subTest(lands=lands):
+                session_id = f"late-{lands}"
+                self.modded(session_id)
+                self.note(session_id, id="n1")
+                self.assertEqual(self.note(session_id, id="n2", gave="n1")["table"], False)
+                if lands == "after the next confirm":
+                    self.given(session_id, id="n2")
+                self.given(session_id, id="n1", table=True)
+                self.given(session_id, id="n2")
+                self.assertIsNone(self.workflow(session_id))
+
     def test_a_repeat_whose_record_lands_after_the_first_read_still_gets_the_recorded_answer(self):
         self.modded("s1")
         self.note(id="n1")
