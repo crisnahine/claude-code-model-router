@@ -3301,7 +3301,8 @@ print(" ".join(blocked) or "nothing")
             for form in (home, linked):
                 env = {"HOME": str(form), "USERPROFILE": str(form)}
                 with self.subTest(home=form.name), unittest.mock.patch.dict("os.environ", env):
-                    denied = {os.path.expanduser(f["path"]) for f in settings if f["mode"] == "deny"}
+                    # Claude Code expands the `~/` rule itself; normpath gives Windows' backslashes to the slashes it keeps.
+                    denied = {os.path.normpath(os.path.expanduser(f["path"])) for f in settings if f["mode"] == "deny"}
                     for name in names:
                         self.assertIn(str(form / ".config" / "model-router-bench" / name), denied)
 
