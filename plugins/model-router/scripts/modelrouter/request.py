@@ -13,7 +13,7 @@ _NEGATION = re.compile(r"(?:\bnot|n't|\bnever|\bwithout|\binstead of|\bavoid|\bn
 # Each runs to its own end or the prompt's, so none backtracks.
 _NOT_OWN = [re.compile(p, re.S | re.M) for p in (
     rf"<({MACHINE_TAG_NAMES})\b.*?(?:</\1\s*>|\Z)",
-    r"<pasted_content\b.*?(?:</pasted_content[^>]*>|\Z)",
+    r"<pasted_content\b.*?(?:</pasted_content[^<>]*>|\Z)",
     r"(?=[`~])(`{3,}|~{3,}).*?(?:\1|\Z)",
     r"`[^`]*(?:`|\Z)",
     r"^(?: {4}|\t)[^\n]*",

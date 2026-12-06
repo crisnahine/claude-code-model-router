@@ -4401,6 +4401,30 @@ class Request(unittest.TestCase):
             self.lifted(text)
             self.assertLess(time.perf_counter() - start, 0.5 * SLOWDOWN, text[:20])
 
+    def test_every_long_shape_is_read_in_linear_time(self):
+        def run(unit: str, tail: str = "", n: int = 200000) -> str:
+            return (unit * (n // len(unit) + 1))[: n - len(tail)] + tail
+        shapes = [run(u, t) for u, t in (
+            (".", "x"), ("!", "x"), ("?", "x"), (".!", "x"), (". ", "x"), ("use ", "opus x"), ("use", "x"), ("`", "x"),
+            ("```x", "x"), ("`a", "x"), ("~~~ ", "x"), ("<", "x"), ("<system-reminder", "x"), ("<command-", "x"),
+            ("<system-reminder>", "x"), ("<a-b>", "x"), ("\n", "x"), ("\n ", "x"), (" \nx", "x"), ("/", "x"),
+            ("\n/", "x"), (" '", "x"), ("'a", "x"), ('"', "x"), ("a/", " x"), ("\n>", "x"), ("\n    ", "x"),
+            ("please ", "use opus x"), ("please, ", "use opus x"), ("use the ", "x"), ("4.", "x"), ("\x00", "x"),
+            ("not use opus ", "x"), ("using ", "x"), (".`<!?/\n'\" use ", "x"), ("<pasted_content", "x"),
+            ("<a-b>x</a-b>", "y"), ("<a-b c>", ""), ("<a-b><c-d>", ""), ("'\"", ""), (" 'a\n", ""),
+            (". use", ""), ("?use opus", ""), ("\n\nuse opus ver", ""))]
+        shapes += ["use" + " " * 199992 + "opus x", "use opus" + "\t" * 199990 + "x", "x " + run("<system-reminder>", "x"),
+                   "x <system-reminder>" + run("</system-reminder ", "x"), "x <command-" + "a" * 200000,
+                   "x " + run("<a-b c>"), "<a-b>" + run("</a-b "), "x " + run("```~~~"), "x ```" + run(" `` "),
+                   "x <pasted_content>" + run("</pasted_content"), "fix it <pasted_content>" + run("</pasted_content"),
+                   "<pasted_content>" + run("</pasted_content"), "x <pasted_content>" + run('</pasted_content id="x"')]
+        for text in shapes:
+            start = time.perf_counter()
+            intake.is_user_prompt(text)
+            request.asked_model(cfg.shipped(), text)
+            request.named_model(cfg.shipped(), text)
+            self.assertLess(time.perf_counter() - start, 0.5 * SLOWDOWN, repr(text[:30]))
+
     def test_a_prompt_of_200000_characters_is_read_without_backtracking(self):
         # A linear read takes about 25 ms here, a backtracking one far over the 1 s bound.
         text = ("Fix the parser so it reads every line. " * 5200)[:199990] + " use opus"
