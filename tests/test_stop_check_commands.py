@@ -826,7 +826,9 @@ class PassedThroughRedo(Sandbox):
         finished("Parser change")
         task = calls.task({"description": "Parser change"})
         first = hooks.pre_agent(call("Redo: parser change"))["hookSpecificOutput"]["updatedInput"]
-        self.assertEqual((first["model"], first["effort"]), ("sonnet", "medium"))
+        self.assertEqual((first["model"], first["effort"]), ("sonnet", "high"))
+        row = self.ledger()[-1]
+        self.assertEqual((row["model"], row["effort"]), (first["model"], first["effort"]))
         self.next_message()
         self.assertIsNone(hooks.pre_agent(call("Redo: parser change")))  # the rewrite was refused: passed through
         row = self.ledger()[-1]
