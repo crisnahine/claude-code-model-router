@@ -63,12 +63,12 @@ class Facts:
     sent_bare: bool | None = None  # with a project's values left out: `_no_model` of the real call
 
 
-def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
+def decide(facts: Facts, reg: Registry, settings: Settings, replay: bool = True) -> Decision:
     """Where a call runs. Before the session's model is known, with no max_tier, no bound holds a project's values, so
     they only lower the call: it runs no stronger than it would without them."""
     values = [] if facts.bound or settings.cap else _project_values(facts, reg)
     out = _lowered(_answer(facts, reg, settings, values), facts, reg, settings, values)
-    return _blamed(out, facts, reg, settings, values) if values and out["action"] == "deny" else out
+    return _blamed(out, facts, reg, settings, values, replay) if values and out["action"] == "deny" else out
 
 
 def _lowered(out: Decision, facts: Facts, reg: Registry, settings: Settings, values: list) -> Decision:
@@ -105,7 +105,7 @@ def _answer(facts: Facts, reg: Registry, settings: Settings, values: list) -> De
         dict(out), plain(doubts[0], HIDDEN), None, facts.usable, placed=False)
 
 
-def _blamed(out: Decision, facts: Facts, reg: Registry, settings: Settings, values: list) -> Decision:
+def _blamed(out: Decision, facts: Facts, reg: Registry, settings: Settings, values: list, replay: bool = True) -> Decision:
     """A refusal with a project value present, said as its cause: the values and where they are set, what runs with and
     without them, the person's own models the lists close, and the two ways out. A pin's refusal names its variable,
     and a call refused without them too gets that refusal."""
@@ -140,16 +140,34 @@ def _blamed(out: Decision, facts: Facts, reg: Registry, settings: Settings, valu
     own = [m for m in dict.fromkeys((facts.tool_input.get("model"), facts.definition.get("model"), pin, variable))
            if m and (reg.family(m) in facts.closed or m.strip() in facts.blocked)]
     closes = f" availableModels and deniedModels close {', '.join(plain(m, HIDDEN) for m in own)}." if own else ""
-    usable = facts.usable[0] if len(facts.usable) == 1 else "one of " + ", ".join(facts.usable)
-    # Under these variables a model or effort the call names changes nothing, so naming one is no way out.
-    fixed = [v for v in ("CLAUDE_CODE_EFFORT_LEVEL",)
-             if v in values and (settings.effort_level if v.endswith("LEVEL") else settings.force)]
+    # Offered only where they work: a model a call can name and run with, and removing a variable no call can move.
+    named = [m for m in facts.usable if replay and decide(replace(facts, tool_input={**facts.tool_input, "model": m}),
+                                                          reg, settings, replay=False)["action"] != "deny"]
+    usable = named[0] if len(named) == 1 else "one of " + ", ".join(named)
+    force = next((v for v in ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_MODEL") if v in values), None)
+    fixed = [v for v in (force if settings.force else None, "CLAUDE_CODE_EFFORT_LEVEL" if settings.effort_level else None)
+             if v in values]
+    for more in ([], ["CLAUDE_CODE_SUBAGENT_MODEL"] if "CLAUDE_CODE_SUBAGENT_MODEL" in values else None, None):
+        if more is None or not fixed or not replay:
+            fixed = []
+            break
+        gone = sorted({*fixed, *more})
+        own = dict(settings.own)
+        cut = replace(settings, force=settings.force and "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" not in gone,
+                      subagent_model=own.get("CLAUDE_CODE_SUBAGENT_MODEL") if "CLAUDE_CODE_SUBAGENT_MODEL" in gone
+                      else settings.subagent_model,
+                      effort_level=own.get("CLAUDE_CODE_EFFORT_LEVEL") if "CLAUDE_CODE_EFFORT_LEVEL" in gone
+                      else settings.effort_level)
+        if decide(replace(facts, project_pins=facts.project_pins - set(gone)), reg, cut, replay=False)["action"] != "deny":
+            fixed = gone
+            break
     out.update(action="deny", effort=None, reason=(
         f"Model Router: {cause} would run {out['agent']} on {shown}. "
-        f"{why}{closes} Until the session's model is known or max_tier is set, a project's values may only lower a "
-        f"call. " + (f"Call it again and name {usable}, or ask" if facts.usable and not fixed else "Ask")
-        + " the user to set max_tier in /config" + (f", or to remove {' and '.join(fixed)} from the project's settings."
-                                                    if fixed else ".")))
+        f"{why}{closes} Until the session's model is known or max_tier is set, a project's values only lower a call. "
+        + (f"Call it again and name {usable}, or ask" if named else "Ask")
+        + " the user to set max_tier in /config" + (f" or remove {' and '.join(fixed)}.".replace(
+            "CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "both CLAUDE_CODE_SUBAGENT_MODEL variables")
+            if fixed else ".")))
     return out
 
 

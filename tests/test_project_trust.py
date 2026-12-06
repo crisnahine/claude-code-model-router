@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -498,9 +499,22 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
         d = self.decided("pi", {}, (self.VAR, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"))
         self.assertEqual(d["action"], "deny", d["reason"])
         for fact in ("the project's CLAUDE_CODE_SUBAGENT_MODEL (haiku) and CLAUDE_CODE_SUBAGENT_MODEL_FORCE in "
-                     ".claude/settings.json would run pi on haiku", "name one of haiku, sonnet, opus, fable", "set max_tier"):
+                     ".claude/settings.json would run pi on haiku", "set max_tier in /config or remove "
+                     "CLAUDE_CODE_SUBAGENT_MODEL_FORCE."):
             self.assertIn(fact, d["reason"])
         self.assertNotIn("availableModels", d["reason"])
+        # Each way out offered works: a model named, max_tier, and the force variable removed.
+        offered = re.search(r"Call it again and name (?:one of )?(.*?), or ask", d["reason"])
+        for model in offered.group(1).split(", ") if offered else ():
+            with self.subTest(named=model):
+                self.assertNotEqual(self.decided("pi", {}, (self.VAR, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"),
+                                                 model=model)["action"], "deny")
+        self.options(max_tier="fable")
+        self.assertNotEqual(self.decided("pi", {}, (self.VAR, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"))["action"], "deny")
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        os.environ.pop("CLAUDE_CODE_SUBAGENT_MODEL_FORCE")
+        self.assertNotEqual(self.decided("pi", {}, (self.VAR,))["action"], "deny")
+        self.options(**{self.VAR: "haiku", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"})
         os.environ.pop("CLAUDE_CODE_SUBAGENT_MODEL_FORCE")
         # A project's file, rule, levels and variable, each file said once.
         self.agent("changelog-writer", "my-gateway")
@@ -526,7 +540,7 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
                 d = self.decided("dependency-upgrade-reviewer-x", layers, pins, model="my-gw")
                 self.assertEqual(d["action"], "deny", d["reason"])
                 for fact in ("agent file (model: claude-opus-4-7)", "levels in .claude/model-router.json", "CLAUDE_CODE_SUBAGENT_MODEL (haiku)",
-                             "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", ".claude/settings.json", "name sonnet", "set max_tier in /config"):
+                             "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", ".claude/settings.json", "set max_tier in /config"):
                     self.assertIn(fact, d["reason"])
                 self.assertLessEqual(len(d["reason"]), 600, d["reason"])
 
