@@ -1598,6 +1598,20 @@ test("the first Agent or Workflow call of the main conversation gets the table o
   }
 })
 
+test('the call the table goes with is marked for the settings hooks before it runs, and no other call is', async () => {
+  for (const first of [AGENT, { ...WORKFLOW, tool_use_id: 'tw1' }]) {
+    const mod = await delegating({ after: 100 * UNIT, note: NOTE, table: TABLE })
+    let before: unknown
+    await mod.work(first, () => { before = mod.writes.map(w => w[0]); return PLAIN })
+    assert.deepEqual(before, [`/tmp/x/mod-calls/${first.tool_use_id}.table`])
+    await mod.work(AGENT)
+    assert.equal(mod.writes.length, 1)
+  }
+  const odd = await delegating({ after: 100 * UNIT, note: NOTE, table: TABLE })
+  assert.deepEqual((await odd.work({ ...AGENT, tool_use_id: '../x' })).context, [TABLE])
+  assert.deepEqual(odd.writes, [])
+})
+
 test('a session given the delegation note gets no table after it, since the note carries the table', async () => {
   const mod = await delegating({ after: UNIT, note: NOTE, deny: DENY, table: TABLE })
   assert.deepEqual((await mod.work(CALL)).context, [NOTE])

@@ -676,6 +676,8 @@ export const register: Register = (on, options) => {
         }
       }
       const table = delegate?.table
+      // Tells the settings hooks of this call that this mod gives the table with it.
+      if (table && typeof e.tool_use_id === 'string' && PLAIN_ID.test(e.tool_use_id)) await mark($, `${e.tool_use_id}.table`)
       const done = await next(e)
       if (!table || !done || done.deny !== undefined || done.isError) {
         if (table && counter.delegate === taken) counter.delegate = delegate

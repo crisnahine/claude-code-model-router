@@ -425,6 +425,46 @@ class HooksOnlyTable(Sandbox):
         self.assertIsNone(self.workflow())
         self.assertNotIn(self.table(), self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5")))
 
+    def test_a_mod_that_still_answers_keeps_the_table_to_itself_long_after_its_start(self):
+        result = {"resolvedModel": "claude-haiku-5-5", "status": "completed", "totalTokens": 1}
+        for sign in ("table-mark", "spawn", "usage"):
+            with self.subTest(sign=sign):
+                session_id = "live-" + sign
+                self.session_on("claude-opus-5-5", session_id)
+                hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": "claude-opus-5-5"})
+                self.advance(600)
+                if sign == "table-mark":  # the mod gives the table with this call and leaves its mark before it runs
+                    (self.data / "mod-calls").mkdir(parents=True, exist_ok=True)
+                    (self.data / "mod-calls" / "tw1.table").write_text("")
+                elif sign == "spawn":
+                    hooks.HANDLERS["mod-spawn"]({**self.call("general-purpose", LOOKUP, session_id), "tool_use_id": "tu9"})
+                else:
+                    hooks.HANDLERS["mod-usage"]({"session_id": session_id, "agent_id": "a1"})
+                self.assertIsNone(self.workflow(session_id, tool_use_id="tw1"))
+                self.assertFalse((self.data / "mod-calls" / "tw1.table").exists())
+                hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "table", "model": "claude-opus-5-5"})
+                self.advance(600)
+                self.assertIsNone(self.workflow(session_id))
+                self.assertNotIn(self.table_on("claude-opus-5-5"), self.context(
+                    hooks.post_agent({**self.call("general-purpose", LOOKUP, session_id), "tool_response": result})))
+        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 3)
+
+    def test_a_mod_that_stops_answering_after_its_start_leaves_the_table_to_the_next_agent_or_workflow_result(self):
+        result = {"resolvedModel": "claude-haiku-5-5", "status": "completed", "totalTokens": 1}
+        for name, give in (("workflow", self.workflow),
+                           ("agent", lambda s: hooks.post_agent({**self.call("general-purpose", LOOKUP, s),
+                                                                 "tool_response": result}))):
+            with self.subTest(name):
+                session_id = "dead-" + name
+                self.session_on("claude-opus-5-5", session_id)
+                hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": "claude-opus-5-5"})
+                self.advance(hooks.MOD_FRESH)
+                self.assertIsNone(self.edit(session_id))  # an edit leaves the table to the mod's first call
+                self.assertEqual(self.context(give(session_id)), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
+                self.assertNotIn(self.table_on("claude-opus-5-5"), self.context(give(session_id)))
+                self.assertIsNone(self.workflow(session_id))
+        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 2)
+
     def test_a_mod_mark_from_an_earlier_run_does_not_hold_the_table_back_when_the_mod_is_gone(self):
         brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
                  "their potential.")
@@ -466,6 +506,7 @@ class HooksOnlyTable(Sandbox):
                     self.assertIn("table", json.loads(answers["mod-start"])["delegate"])  # the mod holds it in memory
                     self.assertEqual(answers["session-start"], "")
                     self.assertEqual(self.compact(session_id), "")  # the mod sends no mod-start here
+                    hooks.HANDLERS["mod-usage"]({"session_id": session_id, "agent_id": "a1"})  # and still answers
                     self.assertIsNone(self.edit(session_id))
                     self.assertIsNone(self.workflow(session_id))
                     self.assertNotIn(self.table_on("claude-opus-5-5"), self.agent_result(session_id))

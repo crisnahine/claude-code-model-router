@@ -26,7 +26,8 @@ DELEGATE_AFTER = 100000
 DELEGATE_AFTER_ACTED = 2 * DELEGATE_AFTER
 # One call counts for this at most, so a few long reads alone don't reach the count.
 DELEGATE_EACH = 4000
-# Seconds a mod-start mark counts as this run's at a SessionStart, which can run before or after the mod's mod-start.
+# Seconds a mod mark counts as this run's at a SessionStart, which can run before or after the mod's mod-start, and as
+# a mod still answering at an Agent or Workflow result.
 MOD_FRESH = 60
 _KEEP, _UNSAID = object(), object()  # for `table_for`: leave it as it is, or drop it as not known
 _DELEGATE = ("With Model Router this session coordinates and agents do the work. Agents run on the cheapest model that fits "
@@ -315,15 +316,18 @@ def mod_delegate(hook_input: dict) -> dict:
     return mod.OK
 
 
-def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[object], str]) -> str | None:
+def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[object], str], edit: bool = False) -> str | None:
     """Without the mod a delegating session gets no note, so its first Agent, Workflow or edit call the settings hooks
-    see gives `text(model)` for the session's model, once; None once the mod has answered this session or the session
-    has had the table or the note."""
+    see gives `text(model)` for the session's model, once; None once the session has had the table or the note, or
+    while the mod answers this session. An edit waits for the mod's first Agent or Workflow call; at that call's result
+    a mod that gives the table with it, or answered under MOD_FRESH seconds ago, keeps it."""
     session_id = hook_input.get("session_id")
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input) or hook_input.get("agent_id"):
         return None
     told = store.load_entry(_BRIEFS, session_id)
-    if told.get("mod") or told.get("table") or told.get("note"):
+    if told.get("table") or told.get("note"):
+        return None
+    if told.get("mod") and (edit or mod.tabled(hook_input.get("tool_use_id")) or _answers(told)):
         return None
     model = _model(hook_input)
     given = text(model)  # before the mark, so a build that fails or times out leaves the table for the next hook
@@ -419,12 +423,26 @@ def _recompacted(session_id: object) -> None:
             _tell(session_id, "retable", built_for=_UNSAID, again=True)  # owed even when it is the table given last
 
 
+def _answers(told: dict) -> bool:
+    """Whether the mod's mark is under MOD_FRESH seconds old; one dated after now is from before the clock stepped back."""
+    return 0 <= store.now() - store.stamp(told.get("mod")) < MOD_FRESH
+
+
+def _heard(session_id: object) -> None:
+    """The mod answered for this session, so its mark is dated now while the table is still owed."""
+    if not isinstance(session_id, str) or not session_id:
+        return
+    told = store.load_entry(_BRIEFS, session_id)
+    if told.get("mod") and not told.get("table") and not told.get("note"):
+        store.mutate_entry(_BRIEFS, session_id, lambda entry: entry.update(mod=store.now()) if entry.get("mod") else None)
+
+
 def _unmod(session_id: object) -> None:
     """Clears the mod's mark left by an earlier run, so a session whose mod doesn't load now gets the table from the
     settings hooks; a mark this run's mod-start wrote is under MOD_FRESH seconds old and stays. A mark dated after now
     is from before the clock stepped back, so an earlier run's."""
     def stale(entry: dict) -> bool:
-        return bool(entry.get("mod")) and not 0 <= store.now() - store.stamp(entry.get("mod")) < MOD_FRESH
+        return bool(entry.get("mod")) and not _answers(entry)
 
     if isinstance(session_id, str) and session_id and stale(store.load_entry(_BRIEFS, session_id)):
         store.mutate_entry(_BRIEFS, session_id, lambda entry: entry.pop("mod", None) if stale(entry) else None,
@@ -442,7 +460,13 @@ def pre_agent(hook_input: dict) -> dict | None:
 def mod_spawn(hook_input: dict) -> dict | None:
     """A spawn left as it is still answers OK, so an empty answer means the runtime didn't run and the mod holds the cap;
     a spawn whose input didn't parse gets one too."""
+    _heard(hook_input.get("session_id"))
     return (mod.spawn(hook_input) or mod.OK) if cfg.tool_input(hook_input) else None
+
+
+def mod_usage(hook_input: dict) -> dict:
+    _heard(hook_input.get("session_id"))
+    return mod.usage(hook_input)
 
 
 def _outcome(kind: str, hook_input: dict, reg: Registry, **fields: Any) -> calls.Outcome:
@@ -617,7 +641,7 @@ def post_workflow(hook_input: dict) -> dict | None:
 def post_edit(hook_input: dict) -> dict | None:
     gates.note_edit(hook_input)
     snap = settings.Snapshot(hook_input)
-    table = _unmodded(hook_input, snap, lambda model: _table_now(hook_input, snap, model) + "\n" + _BRIEF)
+    table = _unmodded(hook_input, snap, lambda model: _table_now(hook_input, snap, model) + "\n" + _BRIEF, edit=True)
     return _context("PostToolUse", table) if table else None
 
 
@@ -698,7 +722,7 @@ def model_switch(hook_input: dict) -> dict | None:
 
 
 HANDLERS = {
-    "mod-start": mod_start, "mod-delegate": mod_delegate, "mod-spawn": mod_spawn, "mod-usage": mod.usage,
+    "mod-start": mod_start, "mod-delegate": mod_delegate, "mod-spawn": mod_spawn, "mod-usage": mod_usage,
     "mod-status": mod.status, "mod-check": mod.check, "mod-end": mod.end,
     "session-start": session_start, "user-prompt": user_prompt, "pre-agent": pre_agent,
     "post-agent": post_agent, "agent-failed": agent_failed, "agent-started": agent_started, "agent-stopped": agent_stopped,
