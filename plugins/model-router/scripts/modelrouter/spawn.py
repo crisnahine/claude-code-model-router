@@ -42,11 +42,10 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     level = hook_input.get("session_effort") or (effort.get("level") if isinstance(effort, dict) else None)
     session_effort = level if not hook_input.get("agent_id") and level in EFFORTS else None
     workflow = hook_input.get("kind") == "workflow"
-    usable, listed = _usable(tool_input, definition, snap)
-    found = router.Facts(agent=agent, tool_input=tool_input, usable=usable,
+    found = router.Facts(agent=agent, tool_input=tool_input, usable=_usable(tool_input, definition, snap),
                          definition=definition, parent=parent, teammate=teammate, workflow=workflow,
                          session_effort=session_effort, effort_caps=caps, lagging=snap.lagging, managed=managed,
-                         policy_unread=unread, project_pins=project, bound=bound, listed=listed, session=main,
+                         policy_unread=unread, project_pins=project, bound=bound, session=main,
                          asked=asked)
     # A workflow stage is never redone: its script decides what runs again, and a fan-out needs one model and effort.
     if workflow or not calls.marked_redo(tool_input):
@@ -130,10 +129,9 @@ def named(snap: settings.Snapshot, prompt: object) -> None:
         pass
 
 
-def _usable(tool_input: dict, definition: dict | None, snap: settings.Snapshot) -> tuple[list, str | None]:
+def _usable(tool_input: dict, definition: dict | None, snap: settings.Snapshot) -> list:
     """The usable models, plus the family of the exact ID that will run when only the lists close it and they permit the
-    ID (a Mythos ID for Fable, which Claude Code runs as named); and that family when a list no project's file writes
-    names the ID, so the session bound doesn't hold it."""
+    ID (a Mythos ID for Fable, which Claude Code runs as named). It opens nothing more: the session bound still holds it."""
     reg, usable, cap, floor = snap.registry, snap.usable, snap.options.cap, snap.options.floor
     named = tool_input.get("model") or (definition or {}).get("model")
     family = reg.family(named)
@@ -142,8 +140,8 @@ def _usable(tool_input: dict, definition: dict | None, snap: settings.Snapshot) 
             and not (cap and reg.stronger(family, cap)) and not (floor and reg.stronger(floor, family))
             and snap.allowed.lists_permit(reg, family, named)
             and snap.health.healthy(named)):
-        return reg.by_strength([*usable, family]), family if snap.allowed.owner_names(reg, family, named) else None
-    return usable, None
+        return reg.by_strength([*usable, family])
+    return usable
 
 
 def _inherited(run: dict, hook_input: dict) -> dict:

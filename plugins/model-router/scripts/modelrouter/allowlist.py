@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from . import store
 from .config import EFFORTS, current, project_dir, version
@@ -120,7 +120,6 @@ class Allowlist:
     effort_caps: tuple[dict, ...] = ()  # each source's maxEffortLevel and modelSettings caps
     provider: str | None = None  # settings.provider: whether a blocked alias moves to a permitted version
     efforts: tuple[tuple[str, dict], ...] = ()  # each source and its layer, in PRECEDENCE order
-    owned: tuple[str, ...] | None = None  # the allow entries of the managed, user and --settings sources, no project's
 
     def permitted(self, reg: Registry, sendable: frozenset = frozenset()) -> set[str]:
         """Registry models the lists leave open; an allow entry matches its family (claude-opus-4-6 permits opus)."""
@@ -154,11 +153,6 @@ class Allowlist:
             return False
         # A deny entry catches the request with and without the suffix; one written with it blocks that variant only.
         return self.deny is None or not any(names(map(str.lower, self.deny), True, asked) for asked in (model_id, bare))
-
-    def owner_names(self, reg: Registry, name: str, model_id: str) -> bool:
-        """Whether the lists let the full ID `model_id` run and a list no project's file writes names it."""
-        return (self.owned is not None and self.lists_permit(reg, name, model_id)
-                and replace(self, allow=self.owned).lists_permit(reg, name, model_id))
 
     def permits_id(self, reg: Registry, name: str, model_id: str) -> bool:
         """Whether the full ID of family `name` may run: not ruled out by the lists or by
@@ -209,7 +203,6 @@ def from_layers(layers: dict, provider: str | None = None) -> Allowlist:
         return None if found is None else tuple(found)
     deny = policy.get("deniedModels")
     return Allowlist(allow=joined(SOURCES[1:]), deny=None if deny is None else tuple(deny), exact=exact,
-                     owned=joined(("user", "flag")),
                      overrides=any(layer.get("modelOverrides") for layer in layers.values()),
                      effort_caps=tuple(layer for layer in layers.values()
                                        if "maxEffortLevel" in layer or "modelSettings" in layer),

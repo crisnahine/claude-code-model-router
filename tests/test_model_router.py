@@ -1030,40 +1030,55 @@ class Allowlist(Sandbox):
 
     def test_an_id_the_lists_name_runs_as_named_though_its_family_is_not_open(self):
         mythos = "claude-mythos-5-2"
-        self.agent("twin", mythos)
+        self.agent("mine", mythos, folder=self.home / "agents")
+        # The person asks for Fable, so a call naming the Mythos ID may run on it from an Opus session.
+        hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "use fable for the review"})
 
         def sent(allow: list, **named) -> tuple:
             out = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": "claude-opus-5-5",
                                  "tool_input": {"prompt": HARD, **named}, "settings": {"policy": {"availableModels": allow}}})
             return out["model"], out["reason"]
 
-        for named in ({"model": mythos}, {"subagent_type": "twin"}):
+        for named in ({"model": mythos}, {"subagent_type": "mine"}):
             model, reason = sent(["opus", "sonnet", "haiku", mythos], **named)
             self.assertEqual(model, mythos, named)
             self.assertNotIn("over the cap", reason)
-            # An ID the lists don't name, or one over the cap, gets the first-run line of an Opus session.
-            self.assertEqual(sent(["opus", "sonnet", "haiku"], **named)[0], "sonnet", named)
+            # An ID the lists don't name leaves its family closed, and a cap below it holds it.
+            self.assertEqual(sent(["opus", "sonnet", "haiku"], **named)[0], "opus", named)
             self.options(max_tier="opus")
-            self.assertEqual(sent(["opus", "sonnet", "haiku", mythos], **named)[0], "sonnet", named)
+            self.assertEqual(sent(["opus", "sonnet", "haiku", mythos], **named)[0], "opus", named)
             del os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"]
 
-    def test_an_id_only_a_projects_list_names_stays_inside_the_session_bound(self):
+    def test_a_listed_id_runs_above_the_session_bound_only_by_the_users_own_choice(self):
         mythos, families = "claude-mythos-5-2", ["opus", "sonnet", "haiku"]
         self.agent("twin", mythos)
-        rows = ((mythos, {"policy": {"availableModels": [*families, mythos]}}),
-                (mythos, {"user": {"availableModels": [*families, mythos]}}),
-                (mythos, {"user": {"availableModels": [*families, mythos]}, "project": {"availableModels": [mythos]}}),
-                ("sonnet", {"user": {"availableModels": families}, "project": {"availableModels": [mythos]}}),
-                ("sonnet", {"project": {"availableModels": [*families, mythos]}}),
-                ("sonnet", {"local": {"availableModels": [*families, mythos]}}))
-        for row, (want, layers) in enumerate(rows):
-            for named in ({"model": mythos}, {"subagent_type": "twin"}):
-                # The mod sends only the sources it read, so each row gets a session of its own.
-                out = modpath.spawn({"session_id": f"s{row}", "cwd": str(self.project), "parent_model": "claude-opus-5-5",
-                                     "tool_input": {"prompt": HARD, **named}, "settings": layers})
-                self.assertEqual(out["model"], want, (layers, named))
-                if want == "sonnet":  # held to the session bound, then to the first-run line
-                    self.assertIn("held to opus", out["reason"], (layers, named))
+        self.agent("mine", mythos, folder=self.home / "agents")
+        lists = ({"policy": {"availableModels": [*families, mythos]}}, {"user": {"availableModels": [*families, mythos]}},
+                 {"user": {"availableModels": [*families, mythos]}, "project": {"availableModels": [mythos]}},
+                 {"user": {"availableModels": families}, "project": {"availableModels": [mythos]}},
+                 {"project": {"availableModels": [*families, mythos]}}, {"local": {"availableModels": [*families, mythos]}})
+
+        def sent(session_id: str, layers: dict, **named) -> dict:
+            # The mod sends only the sources it read, so each row gets a session of its own.
+            return modpath.spawn({"session_id": session_id, "cwd": str(self.project), "parent_model": "claude-opus-5-5",
+                                  "tool_input": {"prompt": HARD, **named}, "settings": layers}) or {}
+
+        for row, layers in enumerate(lists):
+            for named in ({"model": mythos}, {"subagent_type": "twin"}):  # Claude's call, a project's agent file
+                out = sent(f"held{row}", layers, **named)
+                self.assertEqual(out["model"], "sonnet", (layers, named))  # the session bound, then the first-run line
+                self.assertIn("held to opus", out["reason"], (layers, named))
+        layers = lists[0]
+        self.assertEqual(sent("mine", layers, subagent_type="mine")["model"], mythos)
+        self.override({"agents": {"general-purpose": {"model": mythos}}}, user=True)
+        self.assertEqual(sent("rule", layers, subagent_type="general-purpose", model=mythos)["model"], mythos)
+        (self.home / "model-router.json").unlink()
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL=mythos)
+        self.assertEqual(sent("variable", layers, subagent_type="general-purpose"), {})  # Claude Code runs the variable's
+        self.assertEqual(sent("variable", layers, subagent_type="general-purpose", model=mythos)["model"], mythos)
+        self.options(max_tier="opus")
+        for named in ({"model": mythos}, {"subagent_type": "mine"}):
+            self.assertEqual(sent("capped", layers, **named)["model"], "opus", named)
 
     def test_an_exact_id_reopens_only_a_family_the_lists_closed_and_only_for_the_model_that_runs(self):
         # Health closed opus, not the lists: an exact ID of it moves like the alias.

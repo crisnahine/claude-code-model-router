@@ -52,7 +52,6 @@ class Facts:
     policy_unread: bool = False  # the mod couldn't read managed settings, so a pin may be theirs
     project_pins: frozenset = frozenset()  # the model variables a project's settings set and managed ones don't
     bound: str | None = None  # with no max_tier, the session's model, or a stronger one the person named or min_tier sets
-    listed: str | None = None  # the family of an exact ID the call runs that a list no project's file writes names
     session: str | None = None  # the main session's model, None when not known
     asked: str | None = None  # the strongest model the person's prompt asked for this session (`spawn.named`)
 
@@ -353,12 +352,12 @@ def _version(reg: Registry, named: object, final: str | None) -> str | None:
 
 def _top(reg: Registry, facts: Facts, rule: Rule, pinned: str | None, env_default: str | None, pick: Level | None,
          inherits: bool) -> str | None:
-    """With no max_tier, the strongest model a call may run on: `facts.bound`, or what an exact ID the user's or the
-    managed lists name, an agent from outside the project, the user's rule, CLAUDE_CODE_SUBAGENT_MODEL from outside the
-    project's settings or the router's own level would run it on without a project's file, if stronger. None with a cap."""
+    """With no max_tier, the strongest model a call may run on: `facts.bound`, or what an agent from outside the project,
+    the user's rule, CLAUDE_CODE_SUBAGENT_MODEL from outside the project's settings or the router's own level would run it
+    on without a project's file, if stronger. None with a cap."""
     if not facts.bound:
         return None
-    own = (facts.bound, facts.listed, None if (facts.definition or {}).get("source") == "project" else pinned, reg.family(rule.model),
+    own = (facts.bound, None if (facts.definition or {}).get("source") == "project" else pinned, reg.family(rule.model),
            None if "CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins else env_default, facts.parent if inherits else None,
            _trusted(reg, rule.level), _trusted(reg, pick), _trusted(reg, Level.standard) if facts.teammate else None)
     return max((m for m in own if m), key=reg.strength)
@@ -368,15 +367,15 @@ def _first(reg: Registry, facts: Facts, rule: Rule, pinned: str | None, env_defa
            inherits: bool) -> str | None:
     """The strongest model a call's first run may get: the strongest usable one weaker than the session's model, or a
     stronger one the person chose (their prompt, their rule or levels, an agent file of theirs, CLAUDE_CODE_SUBAGENT_MODEL
-    from outside the project's settings, an exact ID the user's or the managed lists name). None when that weaker model is
-    the registry's weakest or there is none, or the session's model isn't known."""
+    from outside the project's settings). None when that weaker model is the registry's weakest or there is none, or the
+    session's model isn't known."""
     main = facts.session
     under = [n for n in facts.usable if reg.models[n].trusted and reg.stronger(main, n)] if main in reg.models else []
     weakest = min((n for n in reg.models if reg.models[n].trusted), key=reg.strength, default=None)
     if not under or not reg.stronger(max(under, key=reg.strength), weakest):
         return None
     theirs = (facts.definition or {}).get("source") == "user"
-    own = (max(under, key=reg.strength), facts.listed, reg.family(facts.asked), reg.family(rule.model),
+    own = (max(under, key=reg.strength), reg.family(facts.asked), reg.family(rule.model),
            _trusted(reg, rule.level), _trusted(reg, pick), _trusted(reg, Level.standard) if facts.teammate else None,
            pinned if theirs else None, facts.parent if inherits and theirs else None,
            None if "CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins else env_default)
