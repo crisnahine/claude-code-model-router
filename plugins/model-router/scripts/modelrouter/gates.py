@@ -1240,6 +1240,7 @@ def _code_tests(code: str) -> bool:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             tree = ast.parse(code)
+            compile(tree, "<check>", "exec", dont_inherit=True)  # a top-level `return` parses, but never runs
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return False
     names = set(tools)

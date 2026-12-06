@@ -354,6 +354,14 @@ class CheckCommands(Sandbox):
                 self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
         self.assertTrue(gates.is_check("python3 - <<EOF\nassert 1\nEOF\nf() { :; }"))
 
+    def test_python_code_that_parses_but_does_not_compile_is_no_check(self):
+        for code in ("import asyncio\nawait asyncio.sleep(0)", "return 1", "break", "continue", "nonlocal q",
+                     "def f(a, a): pass"):
+            for command in (f"python3 - <<'EOF'\n{code}\nassert 1\nEOF", f"python3 -c '{code}\nassert 1'"):
+                with self.subTest(command=command):
+                    self.assertFalse(gates.is_check(command))
+        self.assertTrue(gates.is_check("python3 - <<'EOF'\nasync def f():\n    await g()\nassert 1\nEOF"))
+
     def test_python_code_of_nul_characters_is_no_check(self):
         for command in ("python -c '\0'", "python3 - <<EOF\n\0\nEOF", "cat <<EOF | python3\n\0\nEOF",
                         "python3 -c 'assert\0 1'"):
