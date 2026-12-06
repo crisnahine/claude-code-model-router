@@ -5103,6 +5103,17 @@ class WarmUp(unittest.TestCase):
         self.assertIn("total $0.0220", out)  # and the run's $0.01 once
         self.assertEqual(len(self.rows(self.out)), 1)
 
+    def test_a_warm_up_still_limited_when_its_retries_run_out_says_so_and_stops_before_any_run(self):
+        with unittest.mock.patch.object(run.time, "sleep"):
+            code, _, err, calls = self.main("--configs", "defaults-plain", "--max-total", "3",
+                                            env={"STUB_WARM_LIMITED": "99"})
+        tries = run.LIMIT_RETRIES + 1
+        self.assertEqual((code, len(calls)), (2, tries))
+        [last] = err.strip().splitlines()[-1:]
+        self.assertIn(f"the retries ran out after {tries} tries; the last met a rate limit or an overload", last)
+        self.assertIn(self.rows(self.out.with_name("out.jsonl.warm"))[-1]["error"], last)
+        self.assertFalse(self.out.exists())
+
     def test_a_warm_up_the_account_cannot_pay_for_stops_the_process_before_any_run(self):
         with unittest.mock.patch.object(run.time, "sleep") as sleep:
             code, _, err, calls = self.main("--configs", "defaults-plain", "--max-total", "3",

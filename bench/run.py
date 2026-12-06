@@ -1252,6 +1252,9 @@ def _round(argv: list[str] | None) -> int:
                 print(f"warm-up of {name} on {model}: rate or usage limited, pausing", file=sys.stderr)
                 time.sleep(LIMIT_PAUSE * 2 ** attempt)
             if error:
+                if reason is not None and reason not in NO_RETRY:
+                    met = "a dropped connection" if reason == "network" else "a rate limit or an overload"
+                    error = f"the retries ran out after {attempt + 1} tries; the last met {met}: {error}"
                 print(f"stopped: the warm-up of {name} on {model} failed ({error}), so its first run would start on a "
                       "cold prompt cache and the arms would not compare; this process recorded no run", file=sys.stderr)
                 return 2
