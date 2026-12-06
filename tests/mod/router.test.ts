@@ -1701,6 +1701,64 @@ test('a confirm still on its way holds the next ask and the next mod-start until
   }
 })
 
+// The mod's 8 s launcher time limit, scaled down: its clock, its time limits and a hanging runtime all run at this scale.
+const LIMIT = 100
+async function hanging(work: (hangs: (mod: ReturnType<typeof load>, down: () => boolean) => void) => Promise<void>) {
+  const now = Date.now
+  const from = now()
+  Date.now = () => from + (now() - from) * 8000 / LIMIT
+  try {
+    await work((mod, down) => {
+      const run = mod.$.process.run
+      mod.$.process.run = async (argv: readonly string[], init: any) => {
+        if (!down()) return run(argv, init)
+        await new Promise(resolve => setTimeout(resolve, init.timeoutMs * LIMIT / 8000))
+        return { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+      }
+      const after = mod.$.clock.after
+      mod.$.clock.after = (ms: number, fn: () => void) => after(ms * LIMIT / 8000, fn)
+    })
+  } finally {
+    Date.now = now
+  }
+}
+// How long `work` took, in launcher time limits.
+const timed = async (work: Promise<unknown>) => {
+  const from = performance.now()
+  await work
+  return (performance.now() - from) / LIMIT
+}
+
+test('with the runtime hanging, parallel calls wait side by side, no longer than one call alone', () => hanging(async hangs => {
+  const waits: number[] = []
+  for (const k of [1, 10]) {
+    const mod = load(asDelegate({ after: UNIT, note: NOTE }))
+    hangs(mod, () => true)
+    await mod.sessionStart({ source: 'startup' })
+    const each = await Promise.all(Array.from({ length: k }, () => timed(mod.work(CALL))))
+    waits.push(Math.max(...each))
+  }
+  assert.ok(waits[1]! < waits[0]! + 0.5, JSON.stringify(waits))
+}))
+
+test('with a confirm hanging and the model switched, no call or turn waits longer than two launcher time limits', () => hanging(async hangs => {
+  for (const owed of [false, true]) {
+    const mod = load(asDelegate({ after: UNIT, note: NOTE, deny: DENY }))
+    await mod.sessionStart({ source: 'startup' })
+    await mod.start(mainTurn)
+    let down = false
+    hangs(mod, () => down)
+    assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
+    down = true
+    if (owed) await mod.spawn(spawnEvent())
+    mod.ui.model = 'claude-opus-5-5'
+    const waits: number[] = []
+    for (const call of [CALL, CALL, AGENT, CALL]) waits.push(await timed(mod.work(call)))
+    waits.push(await timed(mod.start(mainTurn)))
+    assert.ok(waits.every(wait => wait < 2.3), JSON.stringify(waits))
+  }
+}))
+
 test('two calls due at once give one note under one id, and the confirms name it', async () => {
   const mod = load(asDelegate({ after: UNIT, note: NOTE }))
   await mod.sessionStart({ source: 'startup' })

@@ -38,8 +38,10 @@ const FETCHER = 'web-fetch'
 const ROUNDS = 5
 // Most refusals one round holds, so the refusals end even if no request is ever seen.
 const BATCH = 8
-// Asks for a note's record that got no answer or a busy lock before the note goes unrecorded; each ask can wait 8 s.
+// Asks for a note's record that got no answer or a busy lock before the note goes unrecorded.
 const ASKS = 2
+// The longest a message to the runtime waits, counting its wait for a confirm still on its way.
+const ASK_MS = 8000
 
 // `note` is for Claude after an Agent call's result; mod-start's `delegate` holds the delegation texts.
 type Answer = {
@@ -67,20 +69,39 @@ function optionEnv(options: PluginOptions): Record<string, string> {
 }
 
 // The runtime's answer (every command answers at least { ok: true }), null when no Python ran, or undefined when
-// the round trip failed. Never throws, so a failed round trip leaves the rest of its hook to run.
-async function ask($: EngineInterface, options: Record<string, string>, command: string, payload: object): Promise<Answer | undefined> {
+// the round trip failed. Never throws, so a failed round trip leaves the rest of its hook to run. Sent only once
+// `after` settles, and unsent when it is still out at the time limit.
+async function ask($: EngineInterface, options: Record<string, string>, command: string, payload: object,
+  after?: Promise<unknown>): Promise<Answer | undefined> {
   try {
+    const by = Date.now() + ASK_MS
+    if (after && !await within($, after, ASK_MS)) return undefined
     const env = { ...(await $.process.hookEnv()), ...options }
     const run = await $.process.run(['sh', `${$.plugin.root}/scripts/model-router.sh`, command], {
       stdin: JSON.stringify({ session_id: env.CLAUDE_CODE_SESSION_ID, ...payload }),
       env,
-      timeoutMs: 8000,
+      timeoutMs: Math.max(1, by - Date.now()),
     })
     if (run.exitCode !== 0) return undefined
     return run.stdout.trim() ? JSON.parse(run.stdout) as Answer : null
   } catch {
     return undefined
   }
+}
+
+// Whether `wait` settles within `ms`; with no clock, whether it settles at all. Never throws.
+async function within($: EngineInterface, wait: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: { cancel?: () => void } | undefined
+  const late = new Promise<boolean>(resolve => {
+    try {
+      timer = $.clock.after(ms, () => resolve(false))
+    } catch {}
+  })
+  const settled = await Promise.race([wait.then(() => true, () => true), late])
+  try {
+    timer?.cancel?.()
+  } catch {}
+  return settled
 }
 
 // An empty file a settings hook takes (scripts/modelrouter/mod.py): `<id>` stands the fallback down for the call, and
@@ -194,9 +215,10 @@ function pinFacts(pins: Reads['pins']): Record<string, string[] | boolean> {
 
 // The settings layers and the session's model, as session.start and, after /clear or /model, turn.start send them, and the
 // runtime's answer. Never throws, like ask.
-async function sendLayers($: EngineInterface, opts: Record<string, string>, reads: Reads, model?: string): Promise<Answer | undefined> {
+async function sendLayers($: EngineInterface, opts: Record<string, string>, reads: Reads, model: string | undefined,
+  after: Promise<unknown>): Promise<Answer | undefined> {
   const layers = await modelSettings($, reads)
-  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...(model ? { model } : {}), ...await runsAs($) })
+  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...(model ? { model } : {}), ...await runsAs($) }, after)
 }
 
 // The agent the session itself runs as (--agent, or a teammate in a pane of its own): the runtime tells no such
@@ -633,20 +655,16 @@ export const register: Register = (on, options) => {
   let unrecorded = 0
   let noteId: string | undefined
   let gave: string | undefined
-  // One message to the runtime at a time, in the order sent, so a confirm still on its way lands before the next ask.
-  let queue: Promise<unknown> = Promise.resolve()
-  // A confirm that got no answer goes once more, ahead of the next message, a turn's start or a main Agent or Workflow call.
+  // A confirm on its way, and its one resend: the next ask or mod-start goes only once it lands, so the runtime counts
+  // the note first. Asks never wait for each other. A confirm that got no answer goes once more, ahead of the next
+  // message, a turn's start or a main Agent or Workflow call.
+  let confirming: Promise<unknown> = Promise.resolve()
   let unconfirmed: (() => Promise<unknown>) | undefined
-  const inOrder = <T>(send: () => Promise<T>): Promise<T> => {
-    const sent = queue.then(async () => {
-      const again = unconfirmed
-      unconfirmed = undefined
-      await again?.()
-      return send()
-    })
-    queue = sent.catch(() => undefined)
-    return sent
-  }
+  const landed = (): Promise<unknown> => (confirming = confirming.then(() => {
+    const again = unconfirmed
+    unconfirmed = undefined
+    return again?.()
+  }))
   // mod-start answers lost in a row: the texts are asked for again with the next call, up to ASKS, and the next turn.
   let unheard = 0
   // The runtime refused the note: with no refusal to follow, the session had its one note already.
@@ -685,10 +703,11 @@ export const register: Register = (on, options) => {
     // Another mod's `$.tool.call` runs through this hook with no agent id, and is not the conversation's own work.
     const own = e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine'
     const fetches = e.tool === 'Agent' && e.subagent_type === FETCHER
-    if (own && unconfirmed && (e.tool === 'Agent' || e.tool === 'Workflow')) await inOrder(async () => undefined)
-    if (own && unheard && unheard <= ASKS && (fetches || WORK.includes(e.tool)) && (live.routingOn ?? routing(opts))) {
+    const relayers = own && !!unheard && unheard <= ASKS && (fetches || WORK.includes(e.tool)) && (live.routingOn ?? routing(opts))
+    if (own && unconfirmed && !relayers && (e.tool === 'Agent' || e.tool === 'Workflow')) await within($, landed(), ASK_MS)
+    if (relayers) {
       modelFor = await sessionModel($)
-      started(await inOrder(() => sendLayers($, opts, reads, modelFor)))
+      started(await sendLayers($, opts, reads, modelFor, landed()))
     }
     let delegate = counter.delegate
     // A held note also comes with the next Agent or Workflow result, which counts for nothing and is never refused.
@@ -720,7 +739,7 @@ export const register: Register = (on, options) => {
     const model = await sessionModel($)
     if (model !== undefined && model !== modelFor) {
       modelFor = model
-      started(await inOrder(() => sendLayers($, opts, reads, model)))
+      started(await sendLayers($, opts, reads, model, landed()))
       owing = unheard > 0
       if (!counter.delegate) return done
       delegate = counter.delegate
@@ -738,7 +757,7 @@ export const register: Register = (on, options) => {
     const whole = unrecorded >= ASKS
     const id = (noteId ??= Math.random().toString(36).slice(2))
     const asked = { kind: 'reminder', id, ...(gave ? { gave } : {}), ...(modelFor ? { model: modelFor } : {}) }
-    const answer = whole ? undefined : await inOrder(() => ask($, opts, 'mod-delegate', asked))
+    const answer = whole ? undefined : await ask($, opts, 'mod-delegate', asked, landed())
     // Another call due at the same time gave this note while this one waited.
     if (gave === id) return done
     const noted = answer?.noted
@@ -756,7 +775,7 @@ export const register: Register = (on, options) => {
     const text = answer?.table === false && alone ? alone : note
     const confirm = { kind: 'given', id, ...(text === note ? { table: true } : {}), ...(modelFor ? { model: modelFor } : {}) }
     const send = () => ask($, opts, 'mod-delegate', confirm)
-    void inOrder(async () => {
+    confirming = landed().then(async () => {
       if (await send() === undefined) unconfirmed = send
     })
     gave = id
@@ -769,7 +788,7 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     sentFor = await sessionId($) ?? sentFor
     modelFor = await sessionModel($)
-    started(await inOrder(() => sendLayers($, opts, reads, modelFor)))
+    started(await sendLayers($, opts, reads, modelFor, landed()))
     live.interactive = e.isInteractive === true
     if (live.interactive) {
       try {
@@ -806,7 +825,7 @@ export const register: Register = (on, options) => {
       const answer = await ask($, opts, 'mod-status', { routing: words, ...(live.setup ? { setup: live.setup } : {}) })
       shown($, live, answer)
       // A session that started with routing off was sent no table and no delegation.
-      if (live.routingOn && !was) started(await inOrder(() => sendLayers($, opts, reads, modelFor)))
+      if (live.routingOn && !was) started(await sendLayers($, opts, reads, modelFor, landed()))
       text = typeof answer?.reply === 'string' ? answer.reply
         : `Routing is unchanged: ${answer === null ? NO_PYTHON : 'the runtime did not answer.'}`
     } else if (words === 'check on' || words === 'check off') {
@@ -912,15 +931,15 @@ export const register: Register = (on, options) => {
         }
         sentFor = id
         modelFor = model
-        started(await inOrder(() => sendLayers($, opts, reads, model)))
+        started(await sendLayers($, opts, reads, model, landed()))
         refresh($, opts, live)
       }
-      if (unconfirmed) await inOrder(async () => undefined)
+      if (unconfirmed) await within($, landed(), ASK_MS)
       // A held note's ask with no answer is sent again, so the runtime records it before the turn's first result.
       const held = noteId
       if (owing && held && counter.delegate && !dropped && unrecorded < ASKS && (live.routingOn ?? routing(opts))) {
         const asked = { kind: 'reminder', id: held, ...(gave ? { gave } : {}), ...(modelFor ? { model: modelFor } : {}) }
-        const answer = await inOrder(() => ask($, opts, 'mod-delegate', asked))
+        const answer = await ask($, opts, 'mod-delegate', asked, landed())
         if (answer?.noted === 'refused') dropped = true
         else if (answer === undefined || answer?.noted === 'busy') unrecorded++
       }
