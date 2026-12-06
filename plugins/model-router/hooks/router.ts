@@ -700,10 +700,18 @@ export const register: Register = (on, options) => {
     const done = result && counter.paid(result)
     if (!done || done.deny !== undefined) return done
     if (!counter.moves(Math.min(sent + (typeof done.text === 'string' ? done.text.length : 0), each), acts(e)) || !(await canStartAgent($))) return done
+    // The note carries the table, which names the session's model, and that can change inside a turn as above.
+    const model = await sessionModel($)
+    if (model !== undefined && model !== modelFor) {
+      modelFor = model
+      started(await sendLayers($, opts, reads, model))
+      if (!counter.delegate) return done
+      delegate = counter.delegate
+    }
     // Read before the delegate is cleared below, since the bar in force is read from it.
     const note = counter.raised && delegate.acted_note ? delegate.acted_note : delegate.note
-    // The note carries the table. With no refusal to follow, one note is the session's.
-    if (!deny) counter.delegate = undefined
+    // With no refusal to follow, one note is the session's.
+    if (!delegate.deny) counter.delegate = undefined
     else if (counter.delegate?.table) counter.delegate = untabled(counter.delegate)
     void ask($, opts, 'mod-delegate', { kind: 'reminder' })
     return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }

@@ -531,6 +531,24 @@ test("a table held while the session's model changes inside a turn is asked for 
   assert.deepEqual(mod.calls.filter(c => c.command === 'mod-start').map(c => c.stdin.model), ['claude-sonnet-5-5', 'claude-opus-5-5'])
 })
 
+test("a delegation note held while the session's model changes inside a turn is asked for again and given for the new model", async () => {
+  const fresh = { after: UNIT, note: 'the note for Opus', deny: 'the refusal for Opus' }
+  const mod = load({ 'mod-start': [asDelegate({ after: UNIT, note: NOTE, deny: DENY })['mod-start']!,
+    asDelegate(fresh)['mod-start']!] })
+  await mod.sessionStart({ source: 'startup' })
+  await mod.start(mainTurn)
+  mod.ui.model = 'claude-opus-5-5' // a fallback, or plan mode under opusplan, with no new turn
+  assert.deepEqual((await mod.work(CALL)).context, [fresh.note])
+  assert.deepEqual(mod.calls.filter(c => c.command === 'mod-start').map(c => c.stdin.model), ['claude-sonnet-5-5', 'claude-opus-5-5'])
+  assert.equal((await mod.work(CALL)).deny, fresh.deny)
+})
+
+test('a delegation note held for the model the session still runs on is given with no second ask', async () => {
+  const mod = await delegating({ after: UNIT, note: NOTE })
+  assert.deepEqual((await mod.work(CALL)).context, [NOTE])
+  assert.equal(mod.calls.filter(c => c.command === 'mod-start').length, 1)
+})
+
 test('a table held for the model the session still runs on is given with no second ask', async () => {
   const mod = await delegating({ after: 100 * UNIT, note: NOTE, table: TABLE })
   assert.deepEqual((await mod.work(AGENT)).context, [TABLE])
