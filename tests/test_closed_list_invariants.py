@@ -148,13 +148,13 @@ def broken(call: Call) -> list:
     if out["action"] == "deny" and "leave nothing open" in out["reason"]:
         if "open here: " not in out["reason"]:
             bad.append("refusal names no open model")
-        if not call.cap and not call.session and router.claude_code_runs(
+        if not call.cap and not call.session and not call.project and call.agent != "project" and router.claude_code_runs(
                 REG, None, found.definition, env.subagent_model, env.force, frozenset(call.closed)) == router.SESSION:
             bad.append("refused though the session's model would run it")
     if not everything and not env.force and out["action"] != "deny":
         if sent(out, found.tool_input) in call.closed:
             bad.append("A: a closed model is sent")
-        if router._on_session(out) and call.named and sent(out, found.tool_input) is not None:
+        if router.sends_none(out) and call.named and sent(out, found.tool_input) is not None:
             bad.append("A: a caller's model stays on a call sent to the session's model")
     within = [m for m in found.usable if not (call.session and not call.cap and stronger(m, call.session))]
     if "left as it is" in out["reason"] and within:

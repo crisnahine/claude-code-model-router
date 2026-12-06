@@ -57,12 +57,110 @@ class Facts:
     bound: str | None = None  # with no max_tier, the session's model, or a stronger one the person named or min_tier sets
     session: str | None = None  # the main session's model, None when not known
     asked: str | None = None  # the strongest model the person's prompt asked for this session (`spawn.named`)
-    sent_bare: str | None = None  # with a project's values left out: `_no_model` of the real call
+    sent_bare: bool | None = None  # with a project's values left out: `_no_model` of the real call
 
 
 def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     """Where a call runs. Before the session's model is known, with no max_tier, no bound holds a project's values, so
     they only lower the call: it runs no stronger than it would without them."""
+    out = _held(facts, reg, settings)
+    if (facts.bound or settings.cap or settings.mode != "auto" or facts.definition is None or out["action"] == "deny"
+            or facts.closed >= set(reg.models)):
+        return out
+    return _guarded(out, facts, reg, settings)
+
+
+def _guarded(out: Decision, facts: Facts, reg: Registry, settings: Settings) -> Decision:
+    """With no bound known, an answer goes out only if what Claude Code runs for it is open, no stronger and at no more
+    effort than without a project's values, and no stronger a named model than with the lists open. Else the answer
+    without the project's values goes, naming what it runs where they would decide, else the call is refused."""
+    values = _project_values(facts, reg)
+    if not (values or facts.closed):
+        return out
+    bare_facts, bare_reg, bare_settings = _without(facts, reg, settings, values)
+    world = (replace(bare_facts, sent_bare=None), bare_reg, bare_settings)
+    bare = _decide(*world) if values else out
+    without = _ran(bare, *world)
+    opened = replace(facts, usable=reg.by_strength({*facts.usable, *(n for n in facts.closed if not _bounds(reg, settings, n))}),
+                     closed=frozenset(), listed=frozenset(), sent_bare=None)
+    found: list = []
+
+    def wide() -> tuple | None:
+        """What runs with the lists open, worked out once and only when needed."""
+        if not found:
+            found.append(_ran(decide(opened, reg, settings), opened, reg, settings))
+        return found[0]
+    broke = _breaks(out, facts, reg, settings, values, without, wide)
+    if not broke:
+        return out
+    runs, safe = _shown(_ran(out, facts, reg, settings)[0]), dict(bare) if values else None
+    if safe and safe["action"] != "deny" and (alone := _ran(safe, facts, reg, settings)[0]) != without[0]:
+        # Sent as it is, the project's file or variable would decide, so the call names the model it runs without them.
+        safe = (dict(safe, action="rewrite", model=without[0], was=alone if alone in reg.models else None,
+                     source="router", version=None) if without[0] in facts.usable else None)
+    if safe and safe["action"] == "deny":
+        return safe
+    if safe and not (broke := _breaks(safe, facts, reg, settings, values, without, wide)):
+        note = (f"a project's files would run {facts.agent} on {runs}, held to {_shown(without[0])}: before the session's "
+                "model is known and with no max_tier set, a project's files only lower a call")
+        safe.update(held=f"{safe['held']}; {note}" if safe["held"] else note, reason=f"{safe['reason']}; {note}")
+        return safe
+    out = dict(out)
+    if broke == "C":
+        out.update(action="deny", effort=None, reason=(
+            f"Model Router: a project's files would run {facts.agent} on {runs}, and without them it runs on "
+            f"{_shown(without[0])}: before the session's model is known and with no max_tier set, a project's files only "
+            "lower a call, so this agent can't start. Ask the user to set max_tier in /config."))
+        return out
+    closed = next((m for m in ((wide() or (None,))[0], facts.tool_input.get("model"), out["was"])
+                   if reg.family(m) in facts.closed), None)
+    return _refused(out, reg.family(closed), None, facts.usable)
+
+
+def _ran(answer: Decision, facts: Facts, reg: Registry, settings: Settings) -> tuple | None:
+    """The model and effort Claude Code runs `answer` on, an unset effort as None; None for a refusal."""
+    if answer["action"] == "deny":
+        return None
+    sent = answer["model"] or (None if sends_none(answer) else facts.tool_input.get("model"))
+    return (_runs(reg, facts, settings, sent),
+            runs_at(answer["effort"], facts.tool_input, facts.definition, settings, facts.teammate))
+
+
+def _breaks(answer: Decision, facts: Facts, reg: Registry, settings: Settings, values: list, without: tuple | None,
+            wide) -> str:
+    """Which rule what runs for `answer` breaks: "A" it sends or runs a closed model, "C" it runs above the call without
+    a project's values, "D" a stronger named model than with the lists open; "" none."""
+    ran = _ran(answer, facts, reg, settings)
+    if ran is None:
+        return ""
+    sent = answer["model"] or (None if sends_none(answer) else facts.tool_input.get("model"))
+    if (not settings.force and reg.family(sent) in facts.closed) or ran[0] in facts.closed:
+        return "A"
+    if values and (without is None or _over(reg, ran, without)):
+        return "C"
+    if facts.closed and ran[0] != SESSION and (opened := wide()) and _over(reg, ran, opened, effort=False):
+        return "D"
+    return ""
+
+
+def _over(reg: Registry, ran: tuple, than: tuple, effort: bool = True) -> bool:
+    """Whether `ran` may be above `than`: a stronger model, or any other model where either is one the registry can't
+    place (the session's before it is known, a name outside it, a model only a project vouches for), or on the same
+    model an effort that isn't the same or lower, unset counting as unknown."""
+    (model, level), (other, other_level) = ran, than
+    if model != other:
+        placed = all(m in reg.models and reg.models[m].trusted for m in (model, other))
+        return not (placed and reg.stronger(other, model))
+    return effort and level != other_level and not (level in EFFORTS and other_level in EFFORTS
+                                                    and EFFORTS.index(level) < EFFORTS.index(other_level))
+
+
+def _shown(model: str | None) -> str:
+    return "the session's model" if model == SESSION else plain(model or "", HIDDEN)
+
+
+def _held(facts: Facts, reg: Registry, settings: Settings) -> Decision:
+    """The answer, held where a project's values would raise it to what the call runs without them."""
     out = _decide(facts, reg, settings)
     # Lists that close every model leave the call as it is, so no project value moves it.
     values = ([] if facts.bound or settings.cap or out["action"] == "deny" or facts.closed >= set(reg.models)
@@ -79,7 +177,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
                 bare, unset_top = one, one["effort"] is not None
             # A call refused without them is refused with them too, and one on the session's model names none.
             if base["action"] != "deny" and (one["action"] == "deny" or _above(reg, base, one, facts.usable, unset_top)
-                                             or (_on_session(one) and (base["model"] or base["was"]))):
+                                             or (sends_none(one) and (base["model"] or base["was"]))):
                 base, world = one, held
     if base is out:
         return _bare_effort(out, bare)
@@ -89,7 +187,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
                            "the session's model is known and with no max_tier set, a project's files only lower a call")
         return base
     without = ((f"{would} at {base['effort']}" if would == runs else would) if would else "the session's model"
-               if _on_session(base) else "the model it inherits, not known yet")
+               if sends_none(base) else "the model it inherits, not known yet")
     note = (f"a project's files would run {facts.agent} on {runs}, held to {without}: before the session's model is known "
             "and with no max_tier set, a project's files only lower a call")
     pin = ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE" if settings.force else
@@ -269,7 +367,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         if _projects_above(out, reg, facts, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent", model,
                            "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
             return out
-        if model in facts.closed and not (settings.cap or facts.bound) and _no_model(reg, facts, settings) == SESSION:
+        if model in facts.closed and not (settings.cap or facts.bound) and _no_model(reg, facts, settings):
             level = ladder.rung(reg, model, named_effort)
             effort = None if decided or not level else ladder.effort(reg, level)
             return _session_model(out, facts, model, effort, level,
@@ -407,10 +505,9 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     if (reg.models[target].trusted and reg.stronger(clamped, low)
             and ((limit and reg.stronger(clamped, limit)) or not (limit or settings.cap))):
         if low in facts.closed:
-            runs = "" if limit or settings.cap else _no_model(reg, facts, settings)
-            if runs:
+            if not (limit or settings.cap) and _no_model(reg, facts, settings):
                 effort = None if decided or unseen else ladder.effort_on(reg, level, low)
-                return _session_model(out, facts, low, effort, level, why, held, runs)
+                return _session_model(out, facts, low, effort, level, why, held)
             return _refused(out, low, _bound_text(settings, limit), usable)
         why += (f"; no usable model is at or under {low}" + (" or the bound" if limit else " and no bound is known")
                 + f", so the call names {low}")
@@ -487,11 +584,10 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
         if not known and reg.stronger(final, low):
             final, fallback = low, f"; no usable model is at or under {low} and no bound is known, so the call names {low}"
     elif final not in usable or (reg.stronger(final, model) and not known):
-        runs = "" if known or final not in usable else _no_model(reg, facts, settings)
-        if runs:
+        if not known and final in usable and _no_model(reg, facts, settings):
             out["escalated_from"] = done_level
             return _session_model(out, facts, model, effort if free else None, ladder.rung(reg, model, effort),
-                                  f"a redo of {came} ({ran} at {at}): {how}", held, runs)
+                                  f"a redo of {came} ({ran} at {at}): {how}", held)
         return _refused(out, model, _bound_text(settings, out["bound"] if bound else None), facts.usable)
     elif reg.stronger(final, model):
         effort = _below(before)  # a model step from the run it redoes
@@ -558,13 +654,11 @@ def _refused(out: Decision, model: str | None, bound: str | None, usable: list) 
     return out
 
 
-def _no_model(reg: Registry, facts: Facts, settings: Settings) -> str:
-    """What the call runs on sent with no model, where the router may send it so: the session's model, or the agent's
-    own model outside the registry, which a call naming none is left to; "" otherwise."""
+def _no_model(reg: Registry, facts: Facts, settings: Settings) -> bool:
+    """Whether the call sent with no model runs on the session's model."""
     if facts.sent_bare is not None:
         return facts.sent_bare
-    runs, own = _runs(reg, facts, settings, None), (facts.definition or {}).get("model")
-    return runs if runs == SESSION or (runs and runs == own and not reg.family(own)) else ""
+    return _runs(reg, facts, settings, None) == SESSION
 
 
 def _runs(reg: Registry, facts: Facts, settings: Settings, model: object = "") -> str | None:
@@ -593,28 +687,20 @@ def claude_code_runs(reg: Registry, model: str | None, definition: dict, variabl
 
 
 ON_SESSION = "so this runs on the session's model"
-ON_OWN = "so this runs on the model the agent's file names"
 
 
 def _session_model(out: Decision, facts: Facts, model: str, effort: str | None, level: Level | None, why: str,
-                   held: str, runs: str = SESSION, pin: bool = False) -> Decision:
-    """With no bound known, the session's model is still within it, so the call goes with no model and runs there, or
-    on the agent's own model outside the registry, as a call naming none would."""
-    where = ON_SESSION if runs == SESSION else f"{ON_OWN} ({plain(runs, HIDDEN)})"
+                   held: str, pin: bool = False) -> Decision:
+    """With no bound known, the session's model is still within it, so the call goes with no model and runs there."""
     out.update(action="rewrite" if effort or facts.tool_input.get("model") else "keep", model=None, was=facts.parent, effort=effort, level=level,
                source="router", version=None, reason=f"{why}; availableModels and deniedModels close {model}"
-               + ("" if pin else " and leave nothing open at or under it") + f", {where}{held}")
+               + ("" if pin else " and leave nothing open at or under it") + f", {ON_SESSION}{held}")
     return out
 
 
-def _on_session(decision: Decision) -> bool:
-    return decision["action"] != "deny" and decision["model"] is None and ON_SESSION in decision["reason"]
-
-
 def sends_none(decision: Decision) -> bool:
-    """The answer takes any model off the call, so it runs where a call naming none does."""
-    return _on_session(decision) or (decision["action"] != "deny" and decision["model"] is None
-                                     and ON_OWN in decision["reason"])
+    """The answer takes any model off the call, so it runs on the session's model."""
+    return decision["action"] != "deny" and decision["model"] is None and ON_SESSION in decision["reason"]
 
 
 def drops_model(decision: Decision, tool_input: dict) -> bool:
