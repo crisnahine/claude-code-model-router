@@ -318,6 +318,12 @@ class Shipped(unittest.TestCase):
         self.assertEqual(re.findall(r"\d{1,3}(?:,\d{3})+", text),
                          [f"{n:,}" for n in (hooks.DELEGATE_AFTER, hooks.DELEGATE_AFTER_ACTED, hooks.DELEGATE_EACH)])
 
+    def test_the_sites_delegation_option_names_the_lines_the_mod_uses(self):
+        page = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+        row = re.search(r"<tr><td><code>delegation</code></td>.*?</tr>", page).group(0)
+        self.assertEqual(re.findall(r"\d{1,3}(?:,\d{3})+", row),
+                         [f"{n:,}" for n in (hooks.DELEGATE_AFTER, hooks.DELEGATE_AFTER_ACTED)])
+
     def test_agent_stopped_runs_before_the_next_step(self):
         data = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))
         stop = [h for g in data["hooks"]["SubagentStop"] for h in g["hooks"] if h["args"][1] == "agent-stopped"]
