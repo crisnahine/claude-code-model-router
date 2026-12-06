@@ -305,8 +305,10 @@ def mod_delegate(hook_input: dict) -> dict:
         if isinstance(kind, str) else None
     if row:
         ledger.gate(hook_input.get("session_id"), row)
-    if kind in ("reminder", "table"):
-        _tell(hook_input.get("session_id"), "note" if kind == "reminder" else "table")
+    if kind == "reminder":
+        _tell(hook_input.get("session_id"), "note", settles="retable")  # the note carries the table
+    elif kind == "table":
+        _tell(hook_input.get("session_id"), "table")
     return mod.OK
 
 
@@ -350,13 +352,16 @@ def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
     return given
 
 
-def _tell(session_id: object, key: str) -> bool:
-    """Marks in the session's record that Claude got `key`; True when this call marked it and the write was saved."""
+def _tell(session_id: object, key: str, settles: str | None = None) -> bool:
+    """Marks in the session's record that Claude got `key`, and clears `settles` in the same write; True when this call
+    marked `key` and the write was saved."""
     if not isinstance(session_id, str) or not session_id:
         return False
     fresh = []
 
     def mark(entry: dict) -> None:
+        if settles:
+            entry.pop(settles, None)
         if not entry.get(key):
             entry[key] = True
             fresh.append(True)

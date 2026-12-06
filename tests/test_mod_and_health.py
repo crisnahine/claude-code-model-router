@@ -476,6 +476,33 @@ class HooksOnlyTable(Sandbox):
                     self.assertEqual(self.context(self.workflow(session_id)), table)
                     self.assertIsNone(self.workflow(session_id))
 
+    def test_the_delegation_note_after_a_compaction_settles_the_table_owed_so_the_next_result_gives_none(self):
+        for delegation in ("strict", "on"):
+            with self.subTest(delegation=delegation):
+                self.options(delegation=delegation)
+                session_id = "note-" + delegation
+                start = {"session_id": session_id, "source": "startup", "cwd": str(self.project), "model": "claude-opus-5-5"}
+                run_hook("session-start", start)
+                run_hook("mod-start", start)
+                run_hook("mod-delegate", {"session_id": session_id, "kind": "table"})
+                self.compact(session_id)
+                run_hook("mod-delegate", {"session_id": session_id, "kind": "reminder"})  # the note carries the table
+                self.assertNotIn("retable", store.load_entry("briefs", session_id))
+                self.assertNotIn(self.table_on("claude-opus-5-5"), self.agent_result(session_id))
+                self.assertIsNone(self.workflow(session_id))
+
+    def test_a_table_owed_after_a_compaction_comes_first_and_the_note_after_it_still_carries_its_own(self):
+        self.options(delegation="strict")
+        start = {"session_id": "s1", "source": "startup", "cwd": str(self.project), "model": "claude-opus-5-5"}
+        run_hook("session-start", start)
+        run_hook("mod-start", start)
+        run_hook("mod-delegate", {"session_id": "s1", "kind": "table"})
+        self.compact("s1")
+        self.assertEqual(self.agent_result("s1"), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
+        run_hook("mod-delegate", {"session_id": "s1", "kind": "reminder"})
+        self.assertNotIn(self.table_on("claude-opus-5-5"), self.agent_result("s1"))
+        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table", "table", "delegate"])
+
     def test_a_compaction_before_any_table_gives_only_the_first_one(self):
         self.compact("s1")
         self.assertEqual(self.context(self.workflow()), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
