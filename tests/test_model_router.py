@@ -4244,6 +4244,12 @@ class Request(unittest.TestCase):
         ("use opus 4.7", "opus"), ("use opus-4-7 for the review", "opus"), ("please use opus 5.5 here", "opus"),
         ("use the opus 4.7 model", "opus"), ("use opus 4 times", None), ("use opus-4.7-style naming", None),
         ("use opus 4.7.1.2 codec", None), ("use opus 3am", None),
+        ("fix the bug.\n\n<system-reminder>\nnote.\n\nuse opus for this\n</system-reminder>", None),
+        ("fix the bug.\n\n<task-notification>\ndone.\n\nuse opus\n</task-notification>", None),
+        ("fix the bug.\n\n<system-reminder>\nnote.\n\nuse opus for this", None),
+        ("use opus.\n\n<system-reminder>\nnote\n</system-reminder>", "opus"),
+        ("fix the bug.\n<system-reminder>\nnote\n</system-reminder>\nuse opus for this", "opus"),
+        ("fix it.\n<system-reminders>\nnote.\nuse opus", "opus"), ("fix it.\n<b>\nnote.\nuse opus", "opus"),
     ]
 
     def lifted(self, prompt: str) -> str | None:
@@ -4260,7 +4266,8 @@ class Request(unittest.TestCase):
                      "> use opus\n" * 18000, "use the claude " * 13000, "'a " * 66000 + "use opus",
                      '"' * 100000 + "use opus", "    use\n" * 25000, "don't " * 33000 + "use opus",
                      " " * 199990 + "use opus", "please " * 28000 + "use opus", ". use" * 40000, "?" * 199990 + "use opus",
-                     "/" * 199990 + "\nuse opus"):
+                     "/" * 199990 + "\nuse opus", "fix it. " + "<system-reminder>" * 20000 + "use opus",
+                     "fix it. " + "<command-a></command-b>" * 10000 + "use opus"):
             start = time.perf_counter()
             self.lifted(text)
             self.assertLess(time.perf_counter() - start, 0.5, text[:20])
