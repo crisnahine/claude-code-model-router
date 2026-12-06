@@ -43,6 +43,7 @@ const ASKS = 2
 // `note` is for Claude after an Agent call's result; mod-start's `delegate` holds the delegation texts.
 type Answer = {
   model?: string; effort?: ModelEffort; note?: unknown; deny?: unknown; delegate?: unknown; noted?: unknown; table?: unknown
+  drop_model?: true
   line?: unknown; text?: unknown; reply?: unknown; routing?: unknown; question?: unknown; header?: unknown; options?: unknown
 } | null
 // `acted` replaces `after` once a call has acted; one call counts for `each` at most. `alone` is the note without the table.
