@@ -65,42 +65,47 @@ class Facts:
 def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     """Where a call runs. Before the session's model is known, with no max_tier, no bound holds a project's values, so
     they only lower the call: it runs no stronger than it would without them."""
-    out = _held(facts, reg, settings)
+    values = [] if facts.bound or settings.cap else _project_values(facts, reg)
+    out = _held(facts, reg, settings, values)
     if (facts.bound or settings.cap or settings.mode != "auto" or facts.definition is None or out["action"] == "deny"
             or facts.closed >= set(reg.models)):
         return out
+    # With no project value and nothing closed, the answer is its own project-free and lists-open answer, and runs nothing closed.
+    if not (values or facts.closed or facts.blocked or facts.doubtful):
+        return out
     if not facts.doubtful:
-        return _guarded(out, facts, reg, settings)
+        return _guarded(out, facts, reg, settings, values)
     # A name the lists may block is read blocked and permitted, each with the other's: an answer must hold under all.
     doubts = sorted(facts.doubtful)
     readings = [replace(facts, blocked=facts.blocked | set(some), doubtful=frozenset())
                 for size in range(len(doubts) + 1) for some in combinations(doubts, size)]
-    tried = [out, *(_guarded(out, read, reg, settings) for read in readings)]
-    held = next((t for t in tried if t["action"] != "deny" and all(_guarded(t, read, reg, settings) is t for read in readings)),
-                None)
+    tried = [out, *(_guarded(out, read, reg, settings, values) for read in readings)]
+    held = next((t for t in tried if t["action"] != "deny"
+                 and all(_guarded(t, read, reg, settings, values) is t for read in readings)), None)
     return held or next((t for t in tried if t["action"] == "deny"), None) or _refused(
         dict(out), plain(doubts[0], HIDDEN), None, facts.usable)
 
 
-def _guarded(out: Decision, facts: Facts, reg: Registry, settings: Settings) -> Decision:
+def _guarded(out: Decision, facts: Facts, reg: Registry, settings: Settings, values: list) -> Decision:
     """With no bound known, an answer goes out only if what Claude Code runs for it is open, no stronger and at no more
     effort than without a project's values, and no stronger a named model than with the lists open. Else the answer
     without the project's values goes, naming what it runs where they would decide, else the call is refused."""
-    values = _project_values(facts, reg)
     # With no project value, a call left as sent runs what it runs without the plugin, and Claude Code runs nothing closed.
     if not (values or facts.closed or facts.blocked) or not values and out["action"] == "keep":
         return out
-    bare_facts, bare_reg, bare_settings = _without(facts, reg, settings, values)
-    world = (replace(bare_facts, sent_bare=None), bare_reg, bare_settings)
-    bare = _decide(*world) if values else out
-    without = _ran(bare, *world)
-    opened = replace(facts, usable=reg.by_strength({*facts.usable, *(n for n in facts.closed if not _bounds(reg, settings, n))}),
-                     closed=frozenset(), blocked=frozenset(), listed=frozenset(), sent_bare=None)
+    bare = without = None
+    if values:
+        world = _without(facts, reg, settings, values, alone=True)
+        bare = _decide(*world)
+        without = _ran(bare, *world)
     found: list = []
 
     def wide() -> tuple | None:
         """What runs with the lists open, worked out once and only when needed."""
         if not found:
+            usable = reg.by_strength({*facts.usable, *(n for n in facts.closed if not _bounds(reg, settings, n))})
+            opened = replace(facts, usable=usable, closed=frozenset(), blocked=frozenset(), doubtful=frozenset(),
+                             listed=frozenset(), sent_bare=None)
             found.append(_ran(decide(opened, reg, settings), opened, reg, settings))
         return found[0]
     broke = _breaks(out, facts, reg, settings, values, without, wide)
@@ -178,13 +183,11 @@ def _shown(model: str | None) -> str:
     return "the session's model" if model == SESSION else plain(model or "", HIDDEN)
 
 
-def _held(facts: Facts, reg: Registry, settings: Settings) -> Decision:
-    """The answer, held where a project's values would raise it to what the call runs without them."""
+def _held(facts: Facts, reg: Registry, settings: Settings, values: list) -> Decision:
+    """The answer, held where the project's `values` would raise it to what the call runs without them."""
     out = _decide(facts, reg, settings)
     # Lists that close every model leave the call as it is, so no project value moves it.
-    values = ([] if facts.bound or settings.cap or out["action"] == "deny" or facts.closed >= set(reg.models)
-              else _project_values(facts, reg))
-    if not values:
+    if not values or out["action"] == "deny" or facts.closed >= set(reg.models):
         return out
     # Every set of them left out, so a value that lowers still counts when another would raise.
     base, unset_top, bare, world = out, None, None, None
@@ -277,9 +280,11 @@ def _project_values(facts: Facts, reg: Registry) -> list:
              *(["levels"] if reg.levels != reg.trusted_levels else [])] + sorted(facts.project_pins))
 
 
-def _without(facts: Facts, reg: Registry, settings: Settings, values: list) -> tuple:
-    """The call's facts, registry and settings as they stand without those project values."""
-    sent_bare = _no_model(reg, facts, settings)
+def _without(facts: Facts, reg: Registry, settings: Settings, values: list, alone: bool = False) -> tuple:
+    """The call's facts, registry and settings as they stand without those project values; `alone`, as a call of its
+    own, not judged on the real call's facts."""
+    redo = facts.earlier and not facts.on_record
+    sent_bare = None if alone and not redo else _no_model(reg, facts, settings)
     rule = reg.rules.get(facts.agent)
     if "rule" in values:
         reg = replace(reg, rules={**reg.rules, facts.agent: replace(rule, suggested=None, floor=None)})
@@ -295,14 +300,14 @@ def _without(facts: Facts, reg: Registry, settings: Settings, values: list) -> t
     # A call sent with no model still meets the project's file and variable at Claude Code.
     facts = replace(facts, definition=definition, project_pins=facts.project_pins - set(values),
                     sent_bare=sent_bare)
-    if facts.earlier and not facts.on_record:
+    if redo:
         # A redo with no run on record redoes what the call runs at unmarked, which these values helped decide.
         plain = _decide(replace(facts, earlier=None), reg, settings)
         model = plain["model"] or plain["was"]
         effort = (runs_at(plain["effort"], facts.tool_input, definition, settings, facts.teammate)
                   or (facts.session_effort if model and model == facts.parent else None))
         facts = replace(facts, earlier={**facts.earlier, "level": plain["level"], "model": model, "effort": effort}
-                        if plain["level"] else None)
+                        if plain["level"] else None, sent_bare=None if alone else sent_bare)
     return facts, reg, settings
 
 
