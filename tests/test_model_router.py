@@ -1260,6 +1260,13 @@ class Allowlist(Sandbox):
                 self.assertIn("open here: sonnet, opus, fable", out["reason"])
                 self.assertNotEqual(router.claude_code_runs(self.config, None, agent, var, False, facts.closed),
                                     router.SESSION)
+        # Held to the user's CLAUDE_CODE_SUBAGENT_MODEL, the call names it, or the project's file would run.
+        agent = {"source": "project", "name": "mine", "model": "fable", "inherits": False, "effort": None}
+        facts = router.Facts(agent="mine", tool_input={"prompt": HARD, "description": "x"},
+                             usable=self.config.available(None, table=health.Health()), definition=agent)
+        out = router.decide(facts, self.config, settings.Settings(subagent_model="sonnet"))
+        self.assertEqual((out["action"], out["model"], out["was"]), ("rewrite", "sonnet", "fable"))
+        self.assertIn("would run mine on fable, held to sonnet", out["reason"])
 
     def test_a_listed_id_runs_above_the_session_bound_only_by_the_users_own_choice(self):
         mythos, families = "claude-mythos-5-2", ["opus", "sonnet", "haiku"]

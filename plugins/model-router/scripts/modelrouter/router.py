@@ -70,16 +70,17 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     if not values:
         return out
     # Every set of them left out, so a value that lowers still counts when another would raise.
-    base, unset_top, bare = out, None, None
+    base, unset_top, bare, world = out, None, None, None
     for size in range(len(values), 0, -1):
         for left_out in combinations(values, size):
-            one = _decide(*_without(facts, reg, settings, list(left_out)))
+            held = _without(facts, reg, settings, list(left_out))
+            one = _decide(*held)
             if bare is None:  # the call without any of them: an effort it sets is never left to the session's
                 bare, unset_top = one, one["effort"] is not None
             # A call refused without them is refused with them too, and one on the session's model names none.
             if base["action"] != "deny" and (one["action"] == "deny" or _above(reg, base, one, facts.usable, unset_top)
                                              or (_on_session(one) and (base["model"] or base["was"]))):
-                base = one
+                base, world = one, held
     if base is out:
         return _bare_effort(out, bare)
     runs, would = out["model"] or out["was"], base["model"] or base["was"]
@@ -106,6 +107,16 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             f"settings only lower a call, and no call moves the pin, so this agent can't start. Ask the user to unset {var} "
             "in this folder's settings, or to set max_tier in /config."))
         return out
+    # An answer that names no model meets the project's file and variable at Claude Code, so it names the model.
+    alone, meant = _runs(reg, facts, settings), _runs(world[1], world[0], world[2])
+    if base["model"] is None and not _on_session(base) and alone != meant:
+        if meant not in facts.usable:
+            base.update(action="deny", effort=None, reason=(
+                f"Model Router: a project's files would run {facts.agent} on {alone}, and without them it runs on {without}, "
+                "which no call can name here: before the session's model is known and with no max_tier set, a project's "
+                "files only lower a call, so this agent can't start. Ask the user to set max_tier in /config."))
+            return base
+        base.update(action="rewrite", model=meant, was=alone if alone in reg.models else None, source="router")
     base.update(held=f"{base['held']}; {note}" if base["held"] else note, reason=f"{base['reason']}; {note}")
     return _bare_effort(base, bare)
 
@@ -547,8 +558,14 @@ def _to_session(reg: Registry, facts: Facts, settings: Settings) -> bool:
     if (definition is None or (facts.workflow and settings.workflow_model)
             or (definition.get("source") == "builtin" and facts.agent in ("Explore", "Plan"))):
         return False  # the workflow pin or a built-in's own model would run, not the session's
-    return claude_code_runs(reg, None, {"name": facts.agent, **definition}, settings.subagent_model, settings.force,
-                            facts.closed) == SESSION
+    return _runs(reg, facts, settings, None) == SESSION
+
+
+def _runs(reg: Registry, facts: Facts, settings: Settings, model: object = "") -> str | None:
+    """What Claude Code runs this call on when it carries `model`, by default the caller's; None with no definition."""
+    return None if facts.definition is None else claude_code_runs(
+        reg, facts.tool_input.get("model") if model == "" else model, {"name": facts.agent, **facts.definition},
+        settings.subagent_model, settings.force, facts.closed, settings.workflow_model if facts.workflow else None)
 
 
 SESSION = "session"
