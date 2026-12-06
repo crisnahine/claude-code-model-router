@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -556,6 +557,19 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
         # A project's rule that does apply, with the call refused without it too: the lists are still the cause.
         self.override({"agents": {"gw": {"model": "fable"}}})
         self.assertEqual(self.decided("gw", layers, model="haiku")["reason"], d["reason"])
+
+    def test_a_refusal_whose_project_values_do_not_apply_to_the_call_is_left_as_it_is(self):
+        # A workflow pin outside a workflow and the effort variable for a teammate name no cause, so nothing is blamed.
+        self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="fable", CLAUDE_CODE_SUBAGENT_EFFORT="max")
+        hook_input = {**self.call("general-purpose", BUILD, description="x"),
+                      "project_pins": ["CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_EFFORT"]}
+        snap = settings.Snapshot(hook_input)
+        facts = replace(spawn.facts(hook_input, snap), teammate=True)
+        values = ["CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_EFFORT"]
+        out = dict(router.decide(facts, snap.registry, snap.options), action="deny", reason="Model Router: refused.")
+        self.assertEqual(router._cause(facts, snap.options, values), "")
+        self.assertEqual(router._blamed(dict(out), facts, snap.registry, snap.options, values)["reason"],
+                         "Model Router: refused.")
 
     def test_a_refusal_on_the_same_model_with_and_without_a_projects_values_says_what_differs(self):
         self.agent("gw", "my-gw")
