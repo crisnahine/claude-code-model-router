@@ -71,31 +71,45 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     for size in range(len(values), 0, -1):
         for left_out in combinations(values, size):
             one = _decide(*_without(facts, reg, settings, list(left_out)))
-            if (one["action"] != "deny" and (base is out or (one["model"] or one["was"]) in reg.models)
-                    and _above(reg, base, one)):
+            if one["action"] != "deny" and _above(reg, base, one, facts.usable):
                 base = one
     if base is out:
         return out
     runs, would = out["model"] or out["was"], base["model"] or base["was"]
-    note = (f"a project's files would run {facts.agent} on {runs}, held to " + (would or "what it runs on without them")
-            + ": before the session's model is known and with no max_tier set, a project's files only lower a call")
-    if out["model"] is None and out["action"] == "rewrite" and facts.project_pins:
-        # No call moves the force or workflow pin, so the spawn is refused, as above the session bound.
+    without = (f"{would} at {base['effort']}" if would == runs else would) if would else "the model it inherits, not known yet"
+    note = (f"a project's files would run {facts.agent} on {runs}, held to {without}: before the session's model is known "
+            "and with no max_tier set, a project's files only lower a call")
+    pin = ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE" if settings.force else
+           "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL" if facts.workflow and settings.workflow_model
+           and not facts.tool_input.get("model") else None)
+    if pin and out["model"] is None:
+        if would == runs:  # more effort on the same model, which a call still sets under the pin
+            out.update(action="rewrite", effort=base["effort"], source="router", reason=f"{out['reason']}; {note}",
+                       held=f"{out['held']}; {note}" if out["held"] else note)
+            return out
+        var = "CLAUDE_CODE_SUBAGENT_MODEL" if pin.endswith("FORCE") and pin not in facts.project_pins else pin
         out.update(action="deny", effort=None, reason=(
-            f"Model Router: {note}, and no call moves the pin, so this agent can't start. Ask the user to unset the "
-            "project's model variable, or to set max_tier in /config."))
+            f"Model Router: {var} in this folder's settings pins {facts.agent} to {runs}, and without the project's "
+            f"values it runs on {without}: before the session's model is known and with no max_tier set, a project's "
+            f"settings only lower a call, and no call moves the pin, so this agent can't start. Ask the user to unset {var} "
+            "in this folder's settings, or to set max_tier in /config."))
         return out
     base.update(held=f"{base['held']}; {note}" if base["held"] else note, reason=f"{base['reason']}; {note}")
     return base
 
 
-def _above(reg: Registry, out: Decision, than: Decision) -> bool:
-    """Whether `out` runs on a stronger trusted model than `than`, or on the same one at more effort."""
+def _above(reg: Registry, out: Decision, than: Decision, usable: list) -> bool:
+    """Whether `out` runs on a stronger trusted model than `than`, or on the same one at more effort. A call `than`
+    leaves on a model not known yet may run on the weakest usable one."""
     runs, would = out["model"] or out["was"], than["model"] or than["was"]
     if runs not in reg.models or not reg.models[runs].trusted:
         return False
+    if would is None:
+        return bool(usable) and reg.stronger(runs, min(usable, key=reg.strength))
+    if would not in reg.models:
+        return False
     if runs != would:
-        return not would or reg.stronger(runs, would)
+        return reg.stronger(runs, would)
     return above(out["effort"], ran_at({"effort": than["effort"]}))
 
 
@@ -117,10 +131,21 @@ def _without(facts: Facts, reg: Registry, settings: Settings, values: list) -> t
         reg = replace(reg, levels=reg.trusted_levels)
     settings = replace(settings,
                        subagent_model=None if "CLAUDE_CODE_SUBAGENT_MODEL" in values else settings.subagent_model,
-                       force=settings.force and "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" not in values,
+                       # A project's force variable means nothing without its model variable, so both go together.
+                       force=settings.force and "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" not in values and not (
+                           "CLAUDE_CODE_SUBAGENT_MODEL" in values and "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" in facts.project_pins),
                        workflow_model=None if "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL" in values else settings.workflow_model)
     definition = {**facts.definition, "model": None} if "file" in values else facts.definition
-    return replace(facts, definition=definition, project_pins=facts.project_pins - set(values)), reg, settings
+    facts = replace(facts, definition=definition, project_pins=facts.project_pins - set(values))
+    if facts.earlier and not facts.on_record:
+        # A redo with no run on record redoes what the call runs at unmarked, which these values helped decide.
+        plain = _decide(replace(facts, earlier=None), reg, settings)
+        model = plain["model"] or plain["was"]
+        effort = (runs_at(plain["effort"], facts.tool_input, definition, settings, facts.teammate)
+                  or (facts.session_effort if model and model == facts.parent else None))
+        facts = replace(facts, earlier={**facts.earlier, "level": plain["level"], "model": model, "effort": effort}
+                        if plain["level"] else None)
+    return facts, reg, settings
 
 
 def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:

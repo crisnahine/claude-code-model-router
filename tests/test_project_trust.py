@@ -206,6 +206,34 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
         self.assertIn("no call moves the pin", d["reason"])
         self.assertNotEqual(self.decided("x")["action"], "deny")  # the user's own pin
 
+    def test_a_projects_forced_pin_at_or_under_the_call_without_it_runs_and_one_above_is_refused_truly(self):
+        self.agent("worker")
+        pins = ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", self.VAR)
+        order = ["haiku", "sonnet", "opus", "fable"]
+        for session_model in (None, "sonnet"):
+            if session_model:
+                self.session_on(session_model)
+            for description in ("x", "Redo: x"):
+                os.environ.pop("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", None)
+                os.environ.pop(self.VAR, None)
+                d = self.decided(description)
+                base = d["model"] or d["was"]
+                self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
+                for pin in order:
+                    self.options(**{self.VAR: pin})
+                    with self.subTest(session=session_model, description=description, pin=pin):
+                        d = self.decided(description, pins)
+                        line = session_model or base
+                        if order.index(pin) <= order.index(line):
+                            self.assertNotEqual(d["action"], "deny", d["reason"])
+                            self.assertEqual(d["model"] or d["was"], pin)
+                        else:
+                            self.assertEqual(d["action"], "deny")
+                            self.assertIn(pin, d["reason"])
+                            if not session_model:
+                                self.assertIn(f"pins worker to {pin}, and without the project's values it runs on {base}", d["reason"])
+                                self.assertIn("unset CLAUDE_CODE_SUBAGENT_MODEL", d["reason"])
+
     def test_the_users_own_agent_file_runs_as_named(self):
         self.agent("worker", "fable", folder=self.home / "agents")
         for description in ("x", "Redo: x"):
