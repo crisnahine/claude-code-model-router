@@ -414,13 +414,15 @@ def post_agent(hook_input: dict) -> dict | None:
     if returned.note == calls.SWAPPED:
         notes.append(f"Model Router: this agent switched models mid-run ({outcome.models_used[0]} to "
                      f"{outcome.models_used[-1]}), so its result needs a check before it is relied on.")
-    if not launched:
-        # An agent that ran in the foreground: what its shell changed, and that nothing checked it, come beside its result.
-        notes += [part for part in (_told(hook_input, snap.options), _early(hook_input, snap.options)) if part]
+    # An agent that ran in the foreground: what its shell changed, and that nothing checked it, come beside its result.
+    early = None if launched else _early(hook_input, snap.options)
+    table = None
     if outcome.agent not in ("web-fetch", "fork"):
         table = _unmodded(hook_input, snap, lambda: _table_now(hook_input, snap) + "\n" + _stages(snap.options)) \
             or _retable(hook_input, snap)
-        notes += [table] if table else []
+    # Taken last, so a slow or failed step above leaves the notes waiting.
+    told = None if launched else _told(hook_input, snap.options)
+    notes += [part for part in (told, early, table) if part]
     if notes:
         return _context("PostToolUse", " ".join(notes))
     return _context("PostToolUse", _TOLD) if _briefed(hook_input, snap.options, outcome) else None

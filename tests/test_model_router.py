@@ -4478,6 +4478,19 @@ class Hooks(Sandbox):
                 self.assertEqual(edit_record.load("s1").waiting(), ["an agent's shell changed a.py"])
                 self.assertEqual(edit_record.take_notes("s1"), "an agent's shell changed a.py")
 
+    def test_a_post_agent_step_that_fails_before_it_answers_leaves_the_waiting_note_for_the_next_result(self):
+        from support import run_hook
+        result = {**self.call("general-purpose", LOOKUP), "hook_event_name": "PostToolUse",
+                  "tool_response": {"resolvedModel": "claude-haiku-5-5", "status": "completed"}}
+        for module, patched in ((gates, "unchecked_at_return"), (hooks, "_unmodded"), (hooks, "_retable")):
+            with self.subTest(patched=patched):
+                self.assertTrue(edit_record.keep_note("s1", "a1", "an agent's shell changed a.py"))
+                with mock.patch.object(module, patched, side_effect=RuntimeError("slow step")):
+                    run_hook("post-agent", result)
+                self.assertEqual(edit_record.load("s1").waiting(), ["an agent's shell changed a.py"])
+                self.assertIn("an agent's shell changed a.py", run_hook("post-agent", result))
+                self.assertNotIn("an agent's shell changed a.py", run_hook("post-agent", result))
+
     def test_explore_and_plan_agents_get_the_note_on_assumptions_and_no_check_rule(self):
         for gate in ("true", "false"):
             self.options(routing_mode="auto", verify_gate=gate)
