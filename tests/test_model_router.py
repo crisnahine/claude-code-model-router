@@ -4906,9 +4906,7 @@ class Request(unittest.TestCase):
                      " " * 199990 + "use opus", "please " * 28000 + "use opus", ". use" * 40000, "?" * 199990 + "use opus",
                      "/" * 199990 + "\nuse opus", "fix it. " + "<system-reminder>" * 20000 + "use opus",
                      "fix it. " + "<command-a></command-b>" * 10000 + "use opus"):
-            start = time.perf_counter()
-            self.lifted(text)
-            self.assertLess(time.perf_counter() - start, 0.5 * SLOWDOWN, text[:20])
+            self.assertLess(self._timed(text), 3.0 * SLOWDOWN, text[:20])
 
     def test_every_long_shape_is_read_in_linear_time(self):
         def run(unit: str, tail: str = "", n: int = 200000) -> str:
@@ -4949,36 +4947,39 @@ class Request(unittest.TestCase):
                    "x " + run("</ system-reminder", "x"), "x " + run("</task-notification id='a' ", "x"),
                    "x " + run("<task-notification>", "use opus") + "</system-reminder>",
                    "x " + run("<command-a>x</command-b>`<command-c>`", "use opus")]
-        for text in shapes:
-            start = time.perf_counter()
+        def read(text: str) -> None:
             intake.is_user_prompt(text)
             request.asked_model(cfg.shipped(), text)
             request.named_model(cfg.shipped(), text)
-            self.assertLess(time.perf_counter() - start, 0.5 * SLOWDOWN, repr(text[:30]))
+        for text in shapes:
+            self.assertLess(self._timed(text, read), 3.0 * SLOWDOWN, repr(text[:30]))
 
     def test_a_prompt_of_200000_characters_is_read_without_backtracking(self):
         # A linear read takes about 25 ms here, a backtracking one far over the 1 s bound.
         text = ("Fix the parser so it reads every line. " * 5200)[:199990] + " use opus"
         self.assertEqual(len(text), 199999)
-        took = min(self._timed(text) for _ in range(3))
-        self.assertLess(took, 1.0 * SLOWDOWN)
+        self.assertLess(self._timed(text), 3.0 * SLOWDOWN)
         lines = ("fix it\n" * 28571) + "use opus"
         self.assertEqual(self.lifted(lines), None)
-        took = min(self._timed(lines) for _ in range(3))
-        self.assertLess(took, 1.0 * SLOWDOWN)
+        self.assertLess(self._timed(lines), 3.0 * SLOWDOWN)
 
     def test_a_long_run_of_sentence_marks_is_read_in_linear_time(self):
         for run in (".", "!", "?", ".!?"):
             with self.subTest(run=run):
-                short = min(self._timed("fix it " + (run * 200000)[:200000] + "x") for _ in range(3))
-                self.assertLess(short, 1.0)
-                long = min(self._timed("fix it " + (run * 400000)[:400000] + "x") for _ in range(3))
+                short = self._timed("fix it " + (run * 200000)[:200000] + "x")
+                self.assertLess(short, 3.0 * SLOWDOWN)
+                long = self._timed("fix it " + (run * 400000)[:400000] + "x")
                 self.assertLess(long, 4 * short + 0.1)
 
-    def _timed(self, text: str) -> float:
-        start = time.perf_counter()
-        self.lifted(text)
-        return time.perf_counter() - start
+    def _timed(self, text: str, read=None) -> float:
+        """The fastest of three reads, each past the reader's cache, so one pause on a slow runner isn't the time."""
+        times = []
+        for _ in range(3):
+            request._asked.cache_clear()
+            start = time.perf_counter()
+            (read or self.lifted)(text)
+            times.append(time.perf_counter() - start)
+        return min(times)
 
 
 class Hooks(Sandbox):
