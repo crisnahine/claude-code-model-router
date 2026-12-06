@@ -837,7 +837,7 @@ class Analysis(unittest.TestCase):
             analyze.main([str(p) for p in sorted(res.glob("*.jsonl"))] + ["--out", str(out)])
             page = out.read_text(encoding="utf-8")
         self.assertIn("4 run(s) are set aside, outside the results, because the API stopped serving them, before or "
-                      "during the task: 2 lost the network, 1 hit a rate limit, a usage limit or a 5xx server error, "
+                      "during the task: 2 lost the network, 1 hit a rate, session or weekly limit or a 5xx server error, "
                       "1 got an account error (a bad or revoked key, no credit, a spend limit or a model the account can't use), whatever was "
                       f"spent. By configuration: `defaults` 1 for ${cost:.2f}, `plugin` 3 for ${3 * cost:.2f}. 2 of them "
                       "were run again later", page)
@@ -2803,7 +2803,7 @@ class AgentCosts(unittest.TestCase):
 
 
 class Limits(unittest.TestCase):
-    """A rate or usage limit pauses the bench and retries the run; it is never recorded as a failed task."""
+    """A rate, session or weekly limit pauses the bench and retries the run; it is never recorded as a failed task."""
 
     def bench(self, limited: int, cost: str = "0.001", *spend: str) -> tuple[int, list[dict], list[dict], list[float]]:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2833,6 +2833,16 @@ class Limits(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(rows, [])
         self.assertEqual(len(limited), run.LIMIT_RETRIES + 1)
+
+    def test_the_messages_of_a_retried_run_name_what_its_reason_covers(self):
+        for reason, met in (("limit", "a rate, session or weekly limit, an overload or another error that clears on a retry"),
+                            ("network", "a network failure")):
+            with self.subTest(reason=reason), unittest.mock.patch("sys.stderr", new_callable=io.StringIO) as err, \
+                    unittest.mock.patch.object(run, "refusal", return_value=reason):
+                self.assertEqual(self.bench(limited=99)[0], 2)
+            self.assertEqual(err.getvalue().count(f"lookup-retry-limit defaults met {met}; pausing"), run.LIMIT_RETRIES)
+            self.assertIn(f"stopped: lookup-retry-limit defaults still met {met} after {run.LIMIT_RETRIES} pauses, $",
+                          err.getvalue())
 
     def test_a_retry_never_starts_past_the_total_cap(self):
         code, rows, limited, pauses = self.bench(99, "0.5", "--budget", "0.5", "--max-total", "1")

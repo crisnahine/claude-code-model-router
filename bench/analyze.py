@@ -571,7 +571,7 @@ def _notes(results: Results) -> list[str]:
         again = sum(any(o["task"] == r["task"] and o["config"] == r["config"] and o["started_at"] > r["started_at"]
                         for o in rows) for r in aside)
         parts = [f"{reasons.count('network')} lost the network"] * ("network" in reasons) + \
-                [f"{reasons.count('limit')} hit a rate limit, a usage limit or a 5xx server error"] * ("limit" in reasons) + \
+                [f"{reasons.count('limit')} hit a rate, session or weekly limit or a 5xx server error"] * ("limit" in reasons) + \
                 [f"{reasons.count('api_error')} got an account error (a bad or revoked key, no credit, a spend limit "
                  "or a model the account can't use), whatever was spent"] * ("api_error" in reasons) + \
                 [f"{reasons.count('api_rejected')} had a request the API rejected with a 4xx status, at no cost"] \

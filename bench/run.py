@@ -1080,6 +1080,12 @@ NO_RETRY = {"api_error": "the API refused the account", "api_rejected": "the API
             "router_silent": "the router logged no spawn though a subagent ran"}
 
 
+def retried(reason: str | None) -> str:
+    """What a set-aside reason a pause can fix covers, as the messages of a retry say it."""
+    return ("a network failure" if reason == "network"
+            else "a rate, session or weekly limit, an overload or another error that clears on a retry")
+
+
 def _finite_above_zero(text: str) -> float:
     try:
         value = float(text)
@@ -1247,8 +1253,7 @@ def _round(argv: list[str] | None) -> int:
                                           "total_cost_usd": cost, "error": error})
                 spent += cost
                 print(f"warm-up {name} {model}: ${cost:.4f}, total ${spent:.4f}")
-                met = ("a network failure" if reason == "network"
-                       else "a rate, session or weekly limit, an overload or another error that clears on a retry")
+                met = retried(reason)
                 if reason is None or reason in NO_RETRY or attempt == LIMIT_RETRIES:
                     break
                 print(f"warm-up of {name} on {model} met {met}; pausing", file=sys.stderr)
@@ -1286,10 +1291,10 @@ def _round(argv: list[str] | None) -> int:
                 if reason in NO_RETRY:
                     break
                 if attempt == LIMIT_RETRIES:
-                    print(f"stopped: still rate or usage limited after {LIMIT_RETRIES} pauses, "
-                          f"${spent:.4f} spent", file=sys.stderr)
+                    print(f"stopped: {task['id']} {config['id']} still met {retried(reason)} after {LIMIT_RETRIES} "
+                          f"pauses, ${spent:.4f} spent", file=sys.stderr)
                     return 2
-                print(f"{task['id']} {config['id']}: rate or usage limited, pausing", file=sys.stderr)
+                print(f"{task['id']} {config['id']} met {retried(reason)}; pausing", file=sys.stderr)
                 time.sleep(LIMIT_PAUSE * 2 ** attempt)
             if row.get("limited_reason") in NO_RETRY:
                 errors += 1
