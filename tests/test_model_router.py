@@ -1069,16 +1069,15 @@ class Allowlist(Sandbox):
         # A level's own model: lookup runs on haiku, so with haiku closed it has nothing under it and goes up one.
         self.assertEqual(sent(["fable", "opus", "sonnet"], subagent_type="reader")["model"], "sonnet")
         self.assertEqual(sent(["fable", "opus", "haiku"], fable)["model"], "haiku")  # standard's sonnet
-        # Nothing at or under the bound is usable: the call names the bound's model and Claude Code's own fallback applies.
+        # Nothing at or under it and nothing above it within the bound is usable: the spawn is refused.
         out = sent(["fable"], model="opus")
-        self.assertEqual(out["model"], "opus")
-        self.assertIn("no usable model is at or under opus", out["reason"])
+        self.assertNotIn("model", out)
+        self.assertIn("close opus, and leave nothing open at or under it or above it up to opus", out["deny"])
         # With the session's model unknown no bound is known, so the next model up doesn't run either.
         out = modpath.spawn({"session_id": "s5", "cwd": str(self.project), "tool_input": {"prompt": HARD, "model": "haiku"},
                              "settings": {"policy": {"availableModels": ["sonnet"]}}}) or {}
-        self.assertEqual(out["model"], "haiku")
-        self.assertIn("Claude Code's own fallback applies", out["reason"])
-        # A redo of a run on a model the lists now close climbs to the next usable one under the bound, else stays on it.
+        self.assertIn("close haiku, and leave nothing open at or under it, so", out["deny"])
+        # A redo of a run on a model the lists now close climbs to the next usable one under the bound, else is refused.
         def redo(usable: list, closed: str = "sonnet", session: str | None = "opus", effort: str = "low") -> dict:
             facts = router.Facts(agent="general-purpose", tool_input={"prompt": HARD, "description": "Redo: x"},
                                  usable=usable, definition={"source": "builtin", "model": None}, parent=session,
@@ -1086,7 +1085,7 @@ class Allowlist(Sandbox):
                                  earlier={"model": "sonnet", "level": "standard", "effort": effort})
             return router.decide(facts, self.config, settings.Settings())
         self.assertEqual(redo(["haiku", "opus", "fable"])["model"], "opus")
-        self.assertEqual(redo(["fable"])["model"], "sonnet")
+        self.assertEqual(redo(["fable"])["action"], "deny")
         # With no bound known, a redo climbs past no closed model: here it stays on sonnet.
         self.assertEqual(redo(["haiku", "sonnet", "fable"], "opus", None, "high")["model"], "sonnet")
 
@@ -1097,20 +1096,20 @@ class Allowlist(Sandbox):
                                  session=session, bound=session, closed=frozenset(self.config.models) - set(usable),
                                  earlier={"model": ran, "level": "standard", "effort": effort})
             return router.decide(facts, self.config, settings.Settings())
-        for usable, ran, runs in ((["haiku"], "sonnet", "haiku"), (["sonnet"], "opus", "sonnet"),
-                                  (["haiku", "sonnet"], "opus", "sonnet")):
+        # The step from a run at high is the next model, which gives way to the strongest usable one under it.
+        for usable, ran, step, runs in ((["haiku"], "sonnet", "opus", "haiku"), (["sonnet"], "opus", "fable", "sonnet"),
+                                        (["haiku", "sonnet"], "opus", "fable", "sonnet")):
             with self.subTest(usable=usable, ran=ran):
                 out = redo(usable, ran)
-                self.assertEqual(out["model"], runs)
-                self.assertIn(f"don't allow {ran} here, so it runs on {runs}, the strongest usable model under it",
+                self.assertEqual((out["model"], out["effort"]), (runs, "xhigh"))
+                self.assertIn(f"don't allow {step} here, so it runs on {runs}, the strongest usable model under it",
                               out["reason"])
         # An effort step on a closed model is no step, so with a stronger one usable inside the bound the redo climbs to it.
         self.assertEqual(redo(["haiku", "opus"], "sonnet", "opus", effort="low")["model"], "opus")
-        # Nothing usable at or under it and no bound known: the call names it and Claude Code's fallback runs it.
+        # Nothing usable at or under it and no bound known: the spawn is refused.
         out = redo(["opus"], "haiku")
-        self.assertEqual(out["model"], "haiku")
-        self.assertIn("no usable model is at or under haiku", out["reason"])
-        self.assertIn("Claude Code's own fallback applies", out["reason"])
+        self.assertEqual(out["action"], "deny")
+        self.assertIn("close sonnet, and leave nothing open at or under it, so", out["reason"])
         # The user's own agent file raises the bound, so with nothing usable under the named model the next one up runs.
         self.agent("mine", "sonnet", folder=self.home / "agents")
         out = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": "claude-haiku-4-5",
@@ -1133,7 +1132,7 @@ class Allowlist(Sandbox):
         # usable, session, first run of sonnet, redo of a sonnet run at medium
         for usable, session, first, again in (
                 (["haiku", "opus", "fable"], None, ("haiku", "high"), ("haiku", "high")),
-                (["opus", "fable"], None, ("sonnet", "high"), ("sonnet", "high")),
+                (["opus", "fable"], None, ("sonnet", None), (None, None)),  # refused
                 ([], None, ("sonnet", None), (None, None)),
                 (["haiku", "opus", "fable"], "opus", ("haiku", "high"), ("opus", "medium")),
                 (["opus", "fable"], "opus", ("opus", "high"), ("opus", "medium")),
@@ -1143,17 +1142,53 @@ class Allowlist(Sandbox):
                     out = call(usable, session, redo)
                     self.assertEqual((out["model"] or out["was"], out["effort"]), want)
         out = call(["haiku", "opus"], None, True)
-        self.assertIn("so this redo runs on haiku, below the sonnet run it redoes", out["reason"])
-        out = call(["opus"], None, True)
-        self.assertIn("no usable model is at or under sonnet and no bound is known", out["reason"])
-        self.assertIn("Claude Code's own fallback applies", out["reason"])
-        self.assertNotIn("or the bound", call(["opus"], None, False)["reason"])
-        # Opus is usable, so the reason says why the climb stops below it.
-        for usable in (["haiku", "opus"], ["opus"]):
-            out = call(usable, None, True, "haiku", "high")
-            self.assertEqual((out["model"], out["effort"]), ("haiku", "xhigh"))
-            self.assertNotIn("no stronger model is usable", out["reason"])
-            self.assertIn("the climb stops at sonnet, which the lists close, as no bound is known", out["reason"])
+        self.assertIn("with no bound known a closed model never moves a redo up", out["reason"])
+        for redo in (True, False):
+            out = call(["opus"], None, redo)
+            self.assertEqual(out["action"], "deny")
+            self.assertIn("close sonnet, and leave nothing open at or under it, so", out["reason"])
+        # Opus is usable, but the step is sonnet, which the lists close, so the redo stays on haiku one effort step up.
+        out = call(["haiku", "opus"], None, True, "haiku", "high")
+        self.assertEqual((out["model"], out["effort"]), ("haiku", "xhigh"))
+        self.assertIn("don't allow sonnet here, so it runs on haiku", out["reason"])
+        self.assertEqual(call(["opus"], None, True, "haiku", "high")["action"], "deny")
+
+    def test_a_closed_model_with_nothing_usable_for_it_is_refused_never_left_to_claude_codes_fallback(self):
+        def call(closed: tuple, session: str | None = None, cap: str | None = None, named: str | None = None,
+                 definition: dict | None = None, redo: tuple | None = None, env: settings.Settings | None = None,
+                 pins: frozenset = frozenset()) -> dict:
+            env = env or settings.Settings()
+            env = dataclasses.replace(env, cap=cap)
+            usable = [m for m in self.config.available(cap, table=health.Health()) if m not in closed]
+            tool_input = {"prompt": HARD, "description": "Redo: x" if redo else "x", **({"model": named} if named else {})}
+            facts = router.Facts(agent="general-purpose", tool_input=tool_input, usable=usable, closed=frozenset(closed),
+                                 definition=definition or {"source": "builtin", "model": None}, parent=session,
+                                 session=session, bound=None if cap else session, project_pins=pins,
+                                 earlier={"model": redo[0], "level": "standard", "effort": redo[1]} if redo else None)
+            return router.decide(facts, self.config, env)
+
+        project_var = frozenset({"CLAUDE_CODE_SUBAGENT_MODEL"})
+        out = call(("haiku",), named="haiku", env=settings.Settings(subagent_model="fable"), pins=project_var)
+        self.assertEqual(out["action"], "deny")
+        self.assertIn("close haiku", out["reason"])
+        self.assertIn("name a model they leave open", out["reason"])
+        fable_file = {"source": "project", "name": "general-purpose", "model": "fable", "inherits": False}
+        out = call(("haiku", "sonnet", "opus"), cap="opus", definition=fable_file)
+        self.assertEqual(out["action"], "deny")
+        self.assertIn("up to opus", out["reason"])
+        self.assertNotIn("leave no registry model open", out["reason"])
+        out = call(("haiku", "sonnet", "opus", "fable"), definition=fable_file)
+        self.assertEqual(out["action"], "keep")
+        self.assertIn("leave no registry model open", out["reason"])
+        # Lists that allow only the session's model run every call on it.
+        only_opus = ("haiku", "sonnet", "fable")
+        for named in (None, "haiku", "sonnet", "opus"):
+            for redo in (None, ("opus", "low"), ("opus", "high"), ("sonnet", "medium")):
+                with self.subTest(named=named, redo=redo):
+                    out = call(only_opus, "opus", named=named, redo=redo)
+                    self.assertEqual(out["model"] or out["was"], "opus", out["reason"])
+        out = call(("sonnet",), "opus", redo=("sonnet", "low"))
+        self.assertEqual((out["model"], out["effort"]), ("opus", "medium"))
 
     def test_a_listed_id_runs_above_the_session_bound_only_by_the_users_own_choice(self):
         mythos, families = "claude-mythos-5-2", ["opus", "sonnet", "haiku"]

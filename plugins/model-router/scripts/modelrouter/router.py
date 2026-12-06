@@ -73,11 +73,16 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             one = _decide(*_without(facts, reg, settings, list(left_out)))
             if unset_top is None:  # the call without any of them: an effort it sets is never left to the session's
                 unset_top = one["effort"] is not None
-            if one["action"] != "deny" and _above(reg, base, one, facts.usable, unset_top):
+            # A call refused without them is refused with them too.
+            if base["action"] != "deny" and (one["action"] == "deny" or _above(reg, base, one, facts.usable, unset_top)):
                 base = one
     if base is out:
         return out
     runs, would = out["model"] or out["was"], base["model"] or base["was"]
+    if base["action"] == "deny":
+        base["reason"] += (f"; a project's files would run {facts.agent} on {runs or 'the model it inherits'}, and before "
+                           "the session's model is known and with no max_tier set, a project's files only lower a call")
+        return base
     without = (f"{would} at {base['effort']}" if would == runs else would) if would else "the model it inherits, not known yet"
     note = (f"a project's files would run {facts.agent} on {runs}, held to {without}: before the session's model is known "
             "and with no max_tier set, a project's files only lower a call")
@@ -181,8 +186,10 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         out["reason"] = f"routing is {settings.mode}"
         return out
     if not usable:
-        out["reason"] = "availableModels and deniedModels leave no registry model open here, so the call is left as it is"
-        return out
+        if facts.closed >= set(reg.models):
+            out["reason"] = "availableModels and deniedModels leave no registry model open here, so the call is left as it is"
+            return out
+        return _refused(out, out["was"] or settings.cap, _bound_text(settings, None))
     rule = reg.rules.get(agent) or Rule()
     if rule.route is False:
         out["reason"] = "a rule in model-router.json leaves this agent alone"
@@ -208,7 +215,8 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         if env_model and _projects_above(out, reg, facts, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", env_model,
                                          "CLAUDE_CODE_SUBAGENT_MODEL"):
             return out
-        kept = _outside(out, reg, settings, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", model, _kept_by(facts, pins))
+        kept = _outside(out, reg, settings, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", model, _kept_by(facts, pins),
+                        facts.closed)
         if not isinstance(kept, str):
             return kept
         level = ladder.rung(reg, model, named_effort)
@@ -231,7 +239,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
                            "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
             return out
         kept = _outside(out, reg, settings, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent", model,
-                        _kept_by(facts, {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"}))
+                        _kept_by(facts, {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"}), facts.closed)
         if not isinstance(kept, str):
             return kept
         level = out["level"] = ladder.rung(reg, model, named_effort)
@@ -286,7 +294,8 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             outside = _bounds(reg, settings, env_default)
             if outside and "CLAUDE_CODE_SUBAGENT_MODEL" in facts.managed:
                 why += f", {outside}, and managed settings set it, so it is kept"
-            elif outside or (project_var and any(m and reg.stronger(env_default, m) for m in (top, first))):
+            elif (outside or env_default in facts.closed
+                  or (project_var and any(m and reg.stronger(env_default, m) for m in (top, first)))):
                 target, source = env_default, "router"  # a call's model outranks the variable, so the router can move it
     level = ladder.rung(reg, target or out["was"], named_effort)
     if target is None and why:
@@ -355,13 +364,14 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
              else rule.model if source == "rule" else None)
     clamped = reg.clamp(target, usable)
     limit = min((m for m in (top, first) if m), key=reg.strength, default=None)
-    # With nothing usable at or under it (or the floor), the next usable model up runs only inside a known bound; past it the
-    # call names its model, and Claude Code runs a subagent model the lists close on the session's (sub-agents.md).
+    # With nothing usable at or under it (or the floor), the next usable model up runs only inside a known bound.
     low = settings.floor if settings.floor and reg.stronger(settings.floor, target) else target
     if (reg.models[target].trusted and reg.stronger(clamped, low)
             and ((limit and reg.stronger(clamped, limit)) or not (limit or settings.cap))):
+        if low in facts.closed:
+            return _refused(out, low, _bound_text(settings, limit))
         why += (f"; no usable model is at or under {low}" + (" or the bound" if limit else " and no bound is known")
-                + f", so the call names {low} and Claude Code's own fallback applies")
+                + f", so the call names {low}")
         clamped = low
     within = [n for n in usable if not reg.stronger(n, limit)] if limit else usable
     final = reg.past_lag(clamped, within, facts.lagging) if chosen else clamped
@@ -405,41 +415,49 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
     # A run that sent no effort was on a model that takes none, so only a stronger model is a step up.
     gains = free and not done.get("no_effort") and above(capped(up, facts.effort_caps.get(ran))[0], before)
     usable, bounded = facts.usable, ""
+    # The step is taken as if the lists were open, then a model they close gives way like a first run's.
+    opened = reg.by_strength({*usable, *(n for n in facts.closed if not _bounds(reg, settings, n))})
     if bound:
         top = out["bound"] = ran if reg.stronger(ran, bound) else bound
         usable = [n for n in usable if not reg.stronger(n, top)]
+        opened = [n for n in opened if not reg.stronger(n, top)]
         if any(reg.models[n].trusted and reg.stronger(n, top) for n in facts.usable):
             bounded = f"; with no max_tier set, a redo climbs no higher than {top}"
-    stronger = next((n for n in usable if reg.models[n].trusted and reg.stronger(n, ran)), None)
     known = bool(bound or settings.cap)
-    # With no bound known, a redo climbs past no model it can't use.
-    stop = None if known or not stronger else min(
-        (n for n in reg.models if reg.models[n].trusted and reg.stronger(n, ran) and reg.stronger(stronger, n)),
-        key=reg.strength, default=None)
-    stronger = None if stop else stronger
+    stronger = next((n for n in opened if reg.models[n].trusted and reg.stronger(n, ran)), None)
+    own = up if gains else None if done.get("no_effort") else before  # what a redo left on `ran` runs at
     # A nested run at its parent's effort (`spawn._inherited`) may already have run at the step up.
     if gains and not done.get("inherited") and EFFORTS.index(before) < EFFORTS.index("high") and (
-            ran in usable or not stronger or not known):
+            ran in opened or not stronger):
         model, effort, how = ran, up, f"one effort step up on {ran}"
     elif stronger:
         model, effort, how = stronger, _below(before), f"the next stronger model, {stronger}"
     else:
-        model, effort = ran, up if gains else None if done.get("no_effort") else before
-        how = (f"the climb stops at {stop}, which the lists close, as no bound is known" if stop
-               else "no stronger model is usable") + (", so it runs one effort step up" if gains
-                                                       else f", and {ran} gets no more effort" if free else "")
-    final, fallback = reg.clamp(model, usable), ""
-    if not known:
-        # With no bound known a redo runs no higher than its own step or the floor: with nothing usable at or under that, the
-        # model is named, and Claude Code's own fallback runs it (sub-agents.md).
+        model, effort = ran, own
+        how = "no stronger model is usable" + (", so it runs one effort step up" if gains
+                                                else f", and {ran} gets no more effort" if free else "")
+    final, fallback, shown = reg.clamp(model, usable) if usable else model, "", None
+    if model not in facts.closed:
         low = settings.floor if settings.floor and reg.stronger(settings.floor, model) else model
-        if reg.stronger(final, low):
-            final = low
-            fallback = f"; no usable model is at or under {low} and no bound is known, so the call names {low} and Claude Code's own fallback applies"
-        elif reg.stronger(ran, final) and model == ran:
-            fallback = (f"; with no bound known a model the lists close never moves a call up, so this redo runs on {final}, "
-                        f"below the {ran} run it redoes")
-    clamp_note = _moved(reg, settings, model, final, facts.closed) + fallback + bounded
+        if not known and reg.stronger(final, low):
+            final, fallback = low, f"; no usable model is at or under {low} and no bound is known, so the call names {low}"
+    elif final not in usable or (reg.stronger(final, model) and not known):
+        return _refused(out, model, _bound_text(settings, out["bound"] if bound else None))
+    elif reg.stronger(final, model):
+        effort = _below(before)  # a model step from the run it redoes
+    else:
+        if not reg.stronger(final, ran) and own in EFFORTS and (effort not in EFFORTS or above(own, effort)):
+            effort = own  # at or under the run it redoes, the redo gets at least that run's own step
+        if not (reg.stronger(final, ran) or (final == ran and above(effort, before))):
+            # With a bound known, the weakest usable model above the run it redoes takes over.
+            climb = next((n for n in usable if reg.models[n].trusted and reg.stronger(n, ran)), None) if known else None
+            if climb:
+                fallback = f"; that is no stronger than the {ran} run it redoes, so it runs on {climb}, the next one up"
+                shown, final, effort = final, climb, _below(before)
+            else:
+                fallback = f"; availableModels and deniedModels leave nothing stronger than {ran} open" + (
+                    " within the bound" if known else ", and with no bound known a closed model never moves a redo up")
+    clamp_note = _moved(reg, settings, model, shown or final, facts.closed) + fallback + bounded
     if model != ran and reg.past_lag(final, usable, facts.lagging) != final:
         # The next model is the router's own pick, so it passes over a family whose alias runs an older model.
         clamp_note += f"; {final}'s alias runs an older model here"
@@ -448,7 +466,7 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
     effort, floor_note = _session_floor(effort if free else kept, final, facts)
     effort, capped_note = capped(effort, facts.effort_caps.get(final))
     # The session's effort floor can lift a kept effort, which is a step too.
-    out["no_step"] = not stronger and final == ran and not (effort and above(effort, before))
+    out["no_step"] = final == ran and not (effort and above(effort, before))
     came = "the run that came back before" if facts.on_record else "the run it would get unmarked"
     at = "its parent's effort" if done.get("inherited") else "no effort" if done.get("no_effort") else before
     named = (facts.tool_input.get("model") or (rule.model if reg.family(rule.model) else None)
@@ -474,6 +492,22 @@ def _moved(reg: Registry, settings: Settings, target: str, final: str, closed: f
                 "the next one up, as nothing usable is at or under it")
              if target in closed and not (cap and reg.stronger(target, cap)) else f"; {target} is over the cap or unavailable here")
     return moved + (f"; the floor the user set ({floor}) could not be held" if short else "")
+
+
+def _bound_text(settings: Settings, limit: str | None) -> str | None:
+    return (f"{settings.cap}, the max_tier the user set" if settings.cap
+            else f"{limit}, the most this call may run on" if limit else None)
+
+
+def _refused(out: Decision, model: str | None, bound: str | None) -> Decision:
+    """A model the lists close, with nothing usable at or under it and none above it within the bound: Claude Code would
+    run it on another model (sub-agents.md), so the spawn is refused."""
+    closes = f"close {model}, and leave nothing open at or under it" if model else "leave nothing open"
+    out.update(action="deny", effort=None, reason=(
+        f"Model Router: availableModels and deniedModels {closes}" + (f" or above it up to {bound}" if bound else "")
+        + f", so {out['agent']} can't start. Call it again and name a model they leave open, or ask the user to open one "
+        "in availableModels or deniedModels."))
+    return out
 
 
 def _floor_lifts(reg: Registry, rule: Rule, floor: Level, level: Level | None, runs_on: str | None, usable: list) -> bool:
@@ -548,9 +582,15 @@ def _kept_by(facts: Facts, pins: set) -> str:
 
 
 def _outside(out: Decision, reg: Registry, settings: Settings, pin: str, scope: str, model: str | None,
-             kept_by: str) -> Decision | str:
+             kept_by: str, closed: frozenset = frozenset()) -> Decision | str:
     """No call can move a pin, so one outside the cap or floor refuses the spawn, unless `kept_by` says why it stays:
-    then the clause for the reason."""
+    then the clause for the reason. One on a model the lists close always refuses it, since Claude Code would run
+    another model."""
+    if model in closed:
+        out.update(action="deny", was=model, reason=(
+            f"Model Router: {pin} runs every {scope} on {model}, which availableModels and deniedModels close, so this "
+            f"agent can't start. Ask the user to unset {pin} or to open {model} in availableModels or deniedModels."))
+        return out
     where = _bounds(reg, settings, model)
     if not where:
         return ""

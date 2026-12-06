@@ -139,9 +139,11 @@ def _usable(tool_input: dict, definition: dict | None, snap: settings.Snapshot, 
     ID (a Mythos ID for Fable, which Claude Code runs as named), and the families the lists close for what runs. It opens
     nothing more: the session bound still holds it."""
     reg, usable, cap, floor = snap.registry, snap.usable, snap.options.cap, snap.options.floor
-    # As the router reads them: the call's model, the user's rule's (a project's is only `suggested`), the agent's own.
+    # As the router reads them: the call's model, the user's rule's (a project's is only `suggested`), the agent's own,
+    # then CLAUDE_CODE_SUBAGENT_MODEL.
     rule = reg.rules.get(agent) or Rule()
-    named = tool_input.get("model") or (rule.model if reg.family(rule.model) else None) or (definition or {}).get("model")
+    named = (tool_input.get("model") or (rule.model if reg.family(rule.model) else None) or (definition or {}).get("model")
+             or snap.options.subagent_model)
     family = reg.family(named)
     closed = frozenset(reg.models) - snap.allowed.permitted(reg, snap.sendable)
     if family in closed and named.lower() != family and snap.allowed.lists_permit(reg, family, named):
