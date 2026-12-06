@@ -445,8 +445,9 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         # This pin wins over the model a mod sets, so it is kept like the one above.
         model = reg.family(settings.workflow_model)
         # Claude Code runs a closed pin's call on the session's model, which is fine wherever that is within the bound.
-        within = (facts.bound and facts.session and facts.session not in facts.closed
-                  and not reg.stronger(facts.session, facts.bound) and not _bounds(reg, settings, facts.session))
+        bound = facts.bound or settings.cap
+        within = (bound and facts.session and facts.session not in facts.closed
+                  and not reg.stronger(facts.session, bound) and not _bounds(reg, settings, facts.session))
         if model in facts.closed and (within or not (settings.cap or facts.bound)) and _no_model(reg, facts, settings):
             level = ladder.rung(reg, facts.session if within else model, named_effort)
             effort = None if decided or not level else ladder.effort(reg, level)

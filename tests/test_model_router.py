@@ -6,6 +6,7 @@ import dataclasses
 import datetime
 import io
 import importlib.util
+import itertools
 import json
 import ntpath
 import os
@@ -1339,6 +1340,27 @@ class Allowlist(Sandbox):
         # Where Claude Code falls to a variable above the bound instead, the pin still refuses the spawn.
         out, _, _ = call("sonnet", usable=("haiku", "sonnet"))
         self.assertEqual(out["action"], "deny", out["reason"])
+
+    def test_a_workflow_pin_the_lists_close_runs_on_the_session_model_where_that_is_open_and_within_max_tier(self):
+        builtin = {"source": "builtin", "name": "general-purpose", "model": None, "effort": None}
+        order = ["haiku", "sonnet", "opus", "fable"]
+        for cap, session in itertools.product(("opus", "sonnet", "haiku"), order):
+            with self.subTest(cap=cap, session=session):
+                usable = [m for m in ("sonnet",) if order.index(m) <= order.index(cap)]
+                facts = router.Facts(agent="general-purpose", tool_input={"prompt": LOOKUP, "description": "x"},
+                                     usable=usable, closed=frozenset({"haiku", "opus", "fable"}), definition=builtin,
+                                     workflow=True, parent=session, session=session)
+                env = settings.Settings(cap=cap, workflow_model="fable")
+                out = router.decide(facts, self.config, env)
+                ran = router._ran(out, facts, self.config, env)
+                if session == "sonnet" and cap != "haiku":
+                    self.assertEqual((ran or (None,))[0], router.SESSION, out["reason"])
+                else:
+                    self.assertEqual(out["action"], "deny", out["reason"])
+                if ran:
+                    self.assertTrue(router.sends_none(out), out["reason"])
+                    self.assertNotIn(session, facts.closed)
+                    self.assertLessEqual(order.index(session), order.index(cap))
 
     def test_with_no_bound_known_an_answer_runs_nothing_stronger_than_without_a_projects_values_or_with_the_lists_open(self):
         floor = dataclasses.replace(self.config, rules={"mine": Rule(floor=Level.complex)})
