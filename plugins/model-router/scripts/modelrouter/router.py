@@ -339,7 +339,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         return out
     if redo:
         return _redo(out, facts, reg, settings, done, done_level, free, keeps, held, top, rule)
-    unnamed = (_unnamed(reg, top, first, usable, facts.session) if target is None and pick == Level.standard and not (
+    unnamed = (_unnamed(reg, top, first, facts.session) if target is None and pick == Level.standard and not (
         decided or facts.teammate or facts.workflow or (floor and pick < floor)) else None)
     if target is None and pick:
         level, source, chosen = pick, "router", True
@@ -671,11 +671,11 @@ def _first(reg: Registry, facts: Facts, rule: Rule, pinned: str | None, env_defa
     return max((m for m in own if m), key=reg.strength)
 
 
-def _unnamed(reg: Registry, top: str | None, first: str | None, usable: list, session: str | None) -> str | None:
-    """The shipped model for an unnamed call on standard, in a session on a stronger model, when it is usable and no
-    stronger than a bound; else None."""
+def _unnamed(reg: Registry, top: str | None, first: str | None, session: str | None) -> str | None:
+    """The shipped model for an unnamed call on standard, in a session on a stronger model and within a bound; else
+    None."""
     model = reg.select(reg.unnamed.needs, reg.by_strength()) if reg.unnamed else None
-    if not model or session not in reg.models or not reg.stronger(session, model) or reg.clamp(model, usable) != model:
+    if not model or session not in reg.models or not reg.stronger(session, model):
         return None
     return None if any(reg.stronger(model, m) for m in (top, first) if m) else model
 
