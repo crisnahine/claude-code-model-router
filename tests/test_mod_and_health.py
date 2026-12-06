@@ -1319,6 +1319,32 @@ class HooksOnlyTable(Sandbox):
                         self.assertEqual(self.context(self.workflow(session_id)), self.table_on(O) + "\n" + self.STAGES)
                     self.assertIsNone(self.workflow(session_id))
 
+    def test_a_late_confirm_after_two_switches_owes_the_table_only_when_the_session_lacks_the_last_one_given(self):
+        O, S = "claude-opus-5-5", "claude-sonnet-5-5"
+        for delegation in ("strict", "on"):
+            for had in (False, True):
+                for compacted in (False, True):
+                    for back in (False, True):
+                        with self.subTest(delegation=delegation, had=had, compacted=compacted, back=back):
+                            self.options(delegation=delegation)
+                            session_id = f"rows-{delegation}-{had}-{compacted}-{back}"
+                            self.modded(session_id)
+                            if had:
+                                self.assertTrue(self.context(self.workflow(session_id)))
+                            self.switch(O, S, session_id)
+                            self.assertIs(self.note(session_id, id="n1", model=S)["table"], True)
+                            self.switch(S, O, session_id)
+                            now = S if back else O
+                            if back:
+                                self.switch(O, S, session_id)
+                            if compacted:
+                                self.compact(session_id, model=now)
+                            self.given(session_id, id="n1", table=True, model=S)
+                            owed = compacted or not back
+                            self.assertEqual(self.context(self.workflow(session_id)),
+                                             self.table_on(now) + "\n" + self.STAGES if owed else "")
+                            self.assertIsNone(self.workflow(session_id))
+
     def test_a_late_confirm_counts_the_table_the_note_carried_when_it_names_another_model_than_the_claim(self):
         O, S = "claude-opus-5-5", "claude-sonnet-5-5"
         self.options(delegation="strict")
