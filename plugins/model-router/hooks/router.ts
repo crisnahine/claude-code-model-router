@@ -680,10 +680,12 @@ export const register: Register = (on, options) => {
       started(await inOrder(() => sendLayers($, opts, reads, modelFor)))
     }
     let delegate = counter.delegate
-    if (!own || !delegate || !(fetches || WORK.includes(e.tool)) || !(live.routingOn ?? routing(opts))) return next(e)
+    // A held note also comes with the next Agent or Workflow result, which counts for nothing and is never refused.
+    const handsOff = own && owing && !fetches && (e.tool === 'Agent' || e.tool === 'Workflow')
+    if (!own || !delegate || !(handsOff || fetches || WORK.includes(e.tool)) || !(live.routingOn ?? routing(opts))) return next(e)
     const { each = Infinity, deny, fetch } = delegate
     // An agent can start or an Agent call fail during the wait, so the count is read again after it.
-    if (deny && counter.mayRefuse() && await canStartAgent($) && counter.mayRefuse()) {
+    if (!handsOff && deny && counter.mayRefuse() && await canStartAgent($) && counter.mayRefuse()) {
       const struck = counter.strike()
       if (struck === 'deny') {
         void ask($, opts, 'mod-delegate', { kind: 'deny' })
@@ -694,9 +696,9 @@ export const register: Register = (on, options) => {
     }
     const sent = JSON.stringify(e).length
     const result = await next(e)
-    const done = result && counter.paid(result)
+    const done = handsOff ? result : result && counter.paid(result)
     if (!done || done.deny !== undefined) return done
-    const due = counter.moves(Math.min(sent + (typeof done.text === 'string' ? done.text.length : 0), each), acts(e))
+    const due = !handsOff && counter.moves(Math.min(sent + (typeof done.text === 'string' ? done.text.length : 0), each), acts(e))
     const retry = owing
     owing = false
     if (dropped || !(due || retry) || !(await canStartAgent($))) {
@@ -898,6 +900,14 @@ export const register: Register = (on, options) => {
         modelFor = model
         started(await inOrder(() => sendLayers($, opts, reads, model)))
         refresh($, opts, live)
+      }
+      // A held note's ask with no answer is sent again, so the runtime records it before the turn's first result.
+      const held = noteId
+      if (owing && held && counter.delegate && !dropped && unrecorded < ASKS && (live.routingOn ?? routing(opts))) {
+        const asked = { kind: 'reminder', id: held, ...(gave ? { gave } : {}), ...(modelFor ? { model: modelFor } : {}) }
+        const answer = await inOrder(() => ask($, opts, 'mod-delegate', asked))
+        if (answer?.noted === 'refused') dropped = true
+        else if (answer === undefined || answer.noted === 'busy') unrecorded++
       }
     } else if (!agentEffort.has(e.agentId)) {
       const [want, ...others] = inFlight.get(e.text) ?? []

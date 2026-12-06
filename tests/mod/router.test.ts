@@ -1711,6 +1711,31 @@ test('two calls due at once give one note under one id, and the confirms name it
   assert.ok(ids.length >= 2 && ids.every(id => typeof id === 'string' && id === ids[0]), JSON.stringify(ids))
 })
 
+test('a note whose ask got no answer is asked again at the next turn and given with the next Agent or Workflow result', async () => {
+  for (const call of [AGENT, WORKFLOW]) {
+    const mod = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': [FAILED.exit!, NOTED] })
+    await mod.sessionStart({ source: 'startup' })
+    await mod.start(mainTurn)
+    assert.deepEqual(contexts(await runWork(mod, 1)), [undefined], call.tool)
+    await mod.start(mainTurn)
+    assert.equal(hints(mod).length, 2, call.tool)
+    assert.deepEqual((await mod.work(call)).context, [NOTE], call.tool)
+    assert.deepEqual(contexts(await runWork(mod, 2)), [undefined, undefined], call.tool)
+    await idle()
+    const ids = [...hints(mod), ...confirms(mod)].map(h => h.id)
+    assert.deepEqual([ids.length, new Set(ids).size], [4, 1], call.tool)
+  }
+})
+
+test('a note given or never asked for adds nothing to an Agent or Workflow result and asks nothing at a turn', async () => {
+  const mod = load(asDelegate({ after: UNIT, note: NOTE, deny: DENY }))
+  await mod.sessionStart({ source: 'startup' })
+  assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
+  await mod.start(mainTurn)
+  for (const call of [AGENT, WORKFLOW]) assert.equal((await mod.work(call)).context, undefined)
+  assert.equal(hints(mod).length, 1)
+})
+
 test('a confirm that fails or throws leaves the note given and the next call running', async () => {
   for (const fails of ['exit', 'throw']) {
     const mod = load(asDelegate({ after: UNIT, note: NOTE }))
