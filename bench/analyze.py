@@ -526,12 +526,15 @@ def _split(every: list[dict], tasks: list[dict]) -> tuple[list[dict], list[dict]
 
 
 def load(paths: list[Path]) -> Results:
-    """Everything the page is built from, read once whatever the order and repeats of `paths`; a row on the current
-        revision that another check graded stops it, since the check changed without a raise of the task's revision."""
+    """Everything the page is built from, read once whatever the order and repeats of `paths`, and only from them: a
+        row with a `limited_reason` is set aside. A row on the current revision that another check graded stops it,
+        since the check changed without a raise of the task's revision."""
     files = sorted({p.resolve() for p in paths})
     tasks = run.load_tasks()
     configs = run.load_configs()
-    rows, stale, broken = _split(_jsonl(files), tasks)
+    every = _jsonl(files)
+    aside = [row for row in every if row.get("limited_reason") is not None]
+    rows, stale, broken = _split([row for row in every if row.get("limited_reason") is None], tasks)
     today = {t["id"]: run.check_hash(t["dir"] / "check.py") for t in tasks}
     moved = sorted({(r["task"], str((r.get("grade") or {}).get("check_hash"))) for r in rows + broken
                     if r["task"] in today and (r.get("grade") or {}).get("check_hash") != today[r["task"]]})
@@ -539,7 +542,6 @@ def load(paths: list[Path]) -> Results:
         raise SystemExit("rows on a task's current revision were graded by another check; raise its revision in "
                          "task.json if the change can change a run's outcome: " + "; ".join(
                              f"`{task}`: a row graded by check {got}, today's is {today[task]}" for task, got in moved))
-    aside = [row for folder in sorted({f.parent for f in files}) for row in _jsonl((folder / "limited").glob("*.jsonl"))]
     return Results(files, rows, stale, broken, aside, configs, tasks, router_ids(configs))
 
 

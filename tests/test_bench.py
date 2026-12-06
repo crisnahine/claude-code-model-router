@@ -575,8 +575,10 @@ class Analysis(unittest.TestCase):
             line = json.dumps({"task": "t", "config": "plugin", "started_at": "2026-11-22T10:00:00+00:00",
                                "limited_reason": "network", "schema": run.ROW_SCHEMA})
             (path.parent / "limited" / "a.jsonl").write_text(line + "\n", encoding="utf-8")
-            results = analyze.load([path, path.parent / ".." / path.parent.name / path.name])
-        self.assertEqual(len(results.files), 1)
+            aside = path.parent / "limited" / "a.jsonl"
+            results = analyze.load([path, path.parent / ".." / path.parent.name / path.name, aside,
+                                    path.parent / ".." / path.parent.name / "limited" / "a.jsonl"])
+        self.assertEqual(len(results.files), 2)
         self.assertEqual(len(results.aside), 1)
 
     def test_the_task_list_comes_from_the_rows(self):
@@ -629,7 +631,7 @@ class Analysis(unittest.TestCase):
             limited.mkdir()
             (limited / path.name).write_text(json.dumps({"task": "t", "limited_reason": "limit"}) + "\n", encoding="utf-8")
             with self.assertRaises(SystemExit) as raised:
-                analyze.load([path])
+                analyze.load([path, limited / path.name])
             self.assertIn(f"{(limited / path.name).resolve()}:1", str(raised.exception))
         self.assertEqual(full_row()["schema"], run.ROW_SCHEMA)  # what the runner writes is never refused
 
@@ -784,13 +786,29 @@ class Analysis(unittest.TestCase):
                 (res / "limited" / "a-bugfix-2026-11-22.jsonl").write_text(
                     "".join(json.dumps(dict(lost, limited_reason=r)) + "\n" for r in reasons))
                 out = Path(tmp) / "page.md"
-                analyze.main([str(res / "a-bugfix-2026-11-22.jsonl"), "--out", str(out)])
+                analyze.main([str(res / "a-bugfix-2026-11-22.jsonl"), str(res / "limited" / "a-bugfix-2026-11-22.jsonl"),
+                              "--out", str(out)])
                 page = out.read_text(encoding="utf-8")
             self.assertIn(f"{len(reasons)} run(s) are set aside, outside the results, because the API stopped serving "
                           "them, before or during the task: ", page)
             self.assertIn(want, page)
             self.assertNotIn("task: .", page)
             self.assertNotIn(", ,", page)
+
+    def test_the_page_reads_set_aside_rows_only_from_the_files_it_is_given(self):
+        base = full_row(task="bugfix-median", main_model="sonnet", **{"class": "bugfix"})
+        with tempfile.TemporaryDirectory() as tmp:
+            res = Path(tmp) / "results"
+            (res / "limited").mkdir(parents=True)
+            given, aside, out = res / "a.jsonl", res / "limited" / "a.jsonl", Path(tmp) / "page.md"
+            given.write_text(json.dumps(dict(base, config="plugin")) + "\n")
+            alone = analyze.build_page(analyze.load([given]))
+            aside.write_text(json.dumps(dict(base, config="plugin", limited_reason="network")) + "\n")
+            self.assertEqual(analyze.build_page(analyze.load([given])), alone)
+            self.assertEqual(analyze.main([str(given), "--out", str(out)]), 0)
+            self.assertEqual(analyze.main([str(given), "--out", str(out), "--check"]), 0)
+            self.assertEqual(len(analyze.load([given, aside]).aside), 1)
+            self.assertIn("1 run(s) are set aside", analyze.build_page(analyze.load([given, aside])))
 
     def test_the_page_names_set_aside_runs_agent_spend_and_batches(self):
         base = full_row(task="bugfix-median", main_model="sonnet", started_at="2026-11-22T10:00:00+00:00",
@@ -812,7 +830,7 @@ class Analysis(unittest.TestCase):
                    dict(lost, task="bugfix-pagination", limited_reason="plugin_not_loaded"),
                    dict(lost, task="bugfix-pagination", limited_reason="router_silent")])
             out = Path(tmp) / "page.md"
-            analyze.main([str(p) for p in sorted(res.glob("*.jsonl"))] + ["--out", str(out)])
+            analyze.main([str(p) for p in sorted(res.glob("**/*.jsonl"))] + ["--out", str(out)])
             page = out.read_text(encoding="utf-8")
         self.assertIn("4 run(s) are set aside, outside the results, because the API stopped serving them, before or "
                       "during the task: 2 lost the network, 1 hit a rate, session or weekly limit or a 5xx server error, "
