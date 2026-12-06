@@ -146,6 +146,8 @@ def session_start(hook_input: dict) -> dict | None:
     store.sweep()
     if hook_input.get("source") != "compact":  # a compaction keeps the run, and with it the mod or its absence
         _unmod(hook_input.get("session_id"))
+    elif options.mode == "auto" and _delegating(options, hook_input):
+        _recompacted(hook_input.get("session_id"))
     note, notices = None, []
     if options.mode == "auto":
         if not _delegating(options, hook_input):
@@ -328,7 +330,8 @@ def _table_now(hook_input: dict, snap: settings.Snapshot, model: object = None) 
 
 
 def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
-    """The table once more, with the main conversation's first Agent or Workflow result after a model switch changed it."""
+    """The table once more, with the main conversation's first Agent or Workflow result after a model switch changed it
+    or a compaction."""
     session_id = hook_input.get("session_id")
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input) or hook_input.get("agent_id") \
             or not isinstance(session_id, str) or not store.load_entry(_BRIEFS, session_id).get("retable"):
@@ -357,6 +360,15 @@ def _tell(session_id: object, key: str) -> bool:
             entry[key] = True
             fresh.append(True)
     return store.mutate_entry(_BRIEFS, session_id, mark) == "saved" and bool(fresh)
+
+
+def _recompacted(session_id: object) -> None:
+    """A compaction's summary may drop the table, so a session that had it or the note is owed it once more; one that
+    never had it gets its first one as before."""
+    if isinstance(session_id, str) and session_id:
+        told = store.load_entry(_BRIEFS, session_id)
+        if told.get("table") or told.get("note"):
+            _tell(session_id, "retable")
 
 
 def _unmod(session_id: object) -> None:

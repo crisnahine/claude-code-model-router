@@ -424,7 +424,15 @@ class HooksOnlyTable(Sandbox):
         hooks.session_start({"session_id": "s1", "source": "resume", "cwd": str(self.project)})
         self.assertEqual(self.context(self.edit()), self.table() + "\n" + brief)
 
-    def test_a_compaction_gives_no_second_table_whichever_start_hook_runs_first(self):
+    def compact(self, session_id: str, model: str = "claude-opus-5-5", **extra) -> str:
+        self.advance(hooks.MOD_FRESH + 1)  # a compaction comes long after the run's mod-start
+        return run_hook("session-start", {"session_id": session_id, "source": "compact", "cwd": str(self.project),
+                                          "model": model, **extra})
+
+    def agent_result(self, session_id: str) -> str:
+        return self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5", session_id=session_id))
+
+    def test_a_compaction_leaves_the_table_the_mod_holds_to_the_mod_whichever_start_hook_runs_first(self):
         for delegation in ("strict", "on"):
             for mod_first in (False, True):
                 with self.subTest(delegation=delegation, mod_first=mod_first):
@@ -436,17 +444,76 @@ class HooksOnlyTable(Sandbox):
                     answers = {name: run_hook(name, start) for name in (first, second)}
                     self.assertIn("table", json.loads(answers["mod-start"])["delegate"])  # the mod holds it in memory
                     self.assertEqual(answers["session-start"], "")
-                    for given_by_the_mod in (False, True):
-                        if given_by_the_mod:
-                            run_hook("mod-delegate", {"session_id": session_id, "kind": "table"})
-                        self.advance(hooks.MOD_FRESH + 1)  # a compaction comes long after the run's mod-start
-                        run_hook("session-start", {**start, "source": "compact"})  # the mod sends no mod-start here
-                        self.assertIsNone(self.edit(session_id))
-                        self.assertIsNone(self.workflow(session_id))
-                        self.assertNotIn(self.table(), self.context(
-                            self.done("general-purpose", LOOKUP, "claude-haiku-5-5", session_id=session_id)))
-        # One table row per session, the mod's own.
-        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 4)
+                    self.assertEqual(self.compact(session_id), "")  # the mod sends no mod-start here
+                    self.assertIsNone(self.edit(session_id))
+                    self.assertIsNone(self.workflow(session_id))
+                    self.assertNotIn(self.table_on("claude-opus-5-5"), self.agent_result(session_id))
+        self.assertEqual([row for row in self.ledger() if row.get("event") == "gate"], [])
+
+    def test_a_compaction_gives_the_table_once_more_with_the_next_agent_or_workflow_result_on_both_paths(self):
+        table = self.table_on("claude-opus-5-5") + "\n" + self.STAGES
+        for delegation in ("strict", "on"):
+            for given in ("hooks", "mod-table", "mod-note"):
+                with self.subTest(delegation=delegation, given=given):
+                    self.options(delegation=delegation)
+                    session_id = f"{delegation}-{given}"
+                    start = {"session_id": session_id, "source": "startup", "cwd": str(self.project),
+                             "model": "claude-opus-5-5"}
+                    run_hook("session-start", start)
+                    if given == "hooks":
+                        self.assertEqual(self.context(self.workflow(session_id)), table)
+                    else:
+                        run_hook("mod-start", start)
+                        run_hook("mod-delegate", {"session_id": session_id,
+                                                  "kind": "table" if given == "mod-table" else "reminder"})
+                    for _ in range(2):  # two compactions in a row owe one table
+                        self.assertEqual(self.compact(session_id), "")
+                    self.assertIsNone(self.edit(session_id))
+                    self.assertEqual(self.agent_result(session_id), table)
+                    self.assertNotIn(table, self.agent_result(session_id))
+                    self.assertIsNone(self.workflow(session_id))
+                    self.compact(session_id)
+                    self.assertEqual(self.context(self.workflow(session_id)), table)
+                    self.assertIsNone(self.workflow(session_id))
+
+    def test_a_compaction_before_any_table_gives_only_the_first_one(self):
+        self.compact("s1")
+        self.assertEqual(self.context(self.workflow()), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
+        self.assertIsNone(self.workflow())
+        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"])
+
+    def test_a_compaction_right_after_a_switch_gives_one_table_for_the_new_model(self):
+        for mod in (False, True):
+            with self.subTest(mod=mod):
+                session_id = f"switch-{mod}"
+                if mod:
+                    run_hook("mod-start", {"session_id": session_id, "model": "claude-opus-5-5"})
+                    run_hook("mod-delegate", {"session_id": session_id, "kind": "table"})
+                else:
+                    self.session_on("claude-opus-5-5", session_id)
+                    self.assertIn(self.table_on("claude-opus-5-5"), self.context(self.workflow(session_id)))
+                self.assertEqual(run_hook("model-switch", {"session_id": session_id, "cwd": str(self.project),
+                                                           "from_model": "claude-opus-5-5",
+                                                           "to_model": "claude-fable-5-2", "source": "command"}), "")
+                self.assertEqual(self.compact(session_id, "claude-fable-5-2"), "")
+                self.assertEqual(self.agent_result(session_id), self.table_on("claude-fable-5-2") + "\n" + self.STAGES)
+                self.assertIsNone(self.workflow(session_id))
+
+    def test_a_session_that_had_the_table_at_its_start_gets_it_once_per_compaction_from_the_start_hook(self):
+        brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
+                 "their potential.")
+        for options, extra in (({"delegation": "off"}, {}),
+                               ({"CLAUDE_CODE_SUBAGENT_MODEL": "haiku", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}, {}),
+                               ({"delegation": "strict"}, {"agent_type": "researcher"})):
+            with self.subTest(options=options, extra=extra):
+                self.options(**options)
+                session_id = "start-" + "-".join(options)
+                for _ in range(2):
+                    out = json.loads(self.compact(session_id, **extra))
+                    self.assertEqual(out["hookSpecificOutput"]["additionalContext"].count(brief), 1)
+                    self.assertIsNone(self.workflow(session_id, **extra))
+                    self.assertIsNone(self.edit(session_id, **extra))
+                    self.assertNotIn(brief, self.agent_result(session_id))
 
     def switch(self, was: str, now: str, session_id: str = "s1", **extra) -> dict | None:
         self.session_on(was, session_id)
