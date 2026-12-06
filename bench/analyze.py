@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import json
 import math
 import random
 import re
@@ -461,12 +462,43 @@ def render_sessions(parts: list[tuple], meta: dict, routers: frozenset[str]) -> 
     return "\n".join([meta.get("header", "# Benchmarks"), "", *body, meta.get("body", "")]).rstrip() + "\n"
 
 
+def _problem(row: dict) -> str | None:
+    """What makes a row one the page can't count, else None. A row set aside need not say how it ran."""
+    cost = row.get("total_cost_usd")
+    if "total_cost_usd" in row and (type(cost) not in (int, float) or not math.isfinite(cost) or cost < 0):
+        return f"total_cost_usd {json.dumps(cost)} is not a finite number of dollars, 0 or more"
+    if row.get("limited_reason") is None:
+        missing = [f"`{k}`" for k in ("run", "config", "passed", "total_cost_usd") if k not in row]
+        if missing:
+            return f"no {', '.join(missing)}"
+    return None
+
+
 def _jsonl(paths) -> list[dict]:
-    """The rows of each file, refusing a row an older harness wrote: its fields can't be read the same way."""
+    """The rows of each file, refusing a row an older harness wrote (its fields can't be read the same way), an empty
+    file, a row with no run number, config, pass or cost, a cost that is not a finite number of dollars, and a second
+    row of one run of a task on the same revision, model and configuration."""
+    found, seen = [], {}
     try:
-        return [row for p in sorted(paths) for row in rowfile.read(p, check_schema=True)]
+        for p in sorted(paths):
+            rows = rowfile.read(p, check_schema=True)
+            if not rows:
+                raise SystemExit(f"{p}: no rows; remove the file or run its round")
+            numbers = [n for n, line in enumerate(Path(p).read_bytes().decode("utf-8-sig").splitlines(), 1) if line.strip()]
+            for number, row in zip(numbers, rows):
+                problem = _problem(row)
+                if problem:
+                    raise SystemExit(f"{p}:{number}: {problem}")
+                if row.get("limited_reason") is None and (row.get("grade") or {}).get("verdict") != "stopped":
+                    key = (row.get("main_model"), row["task"], row.get("task_revision", 1), row["config"], row["run"])
+                    if key in seen:
+                        raise SystemExit(f"{p}:{number}: a second row of task `{key[1]}`, config `{key[3]}`, run {key[4]} "
+                                         f"on model `{key[0]}`, revision {key[2]}; the first is at {seen[key]}")
+                    seen[key] = f"{p}:{number}"
+            found += rows
     except rowfile.RowError as exc:
         raise SystemExit(str(exc)) from None
+    return found
 
 
 @dataclass(frozen=True)

@@ -4,7 +4,7 @@ Measures Model Router's cost per solved task and pass rate against Claude Code w
 
 - `tasks/<id>/`: one task each ([Adding a task](#adding-a-task)). `configs.json`: the configurations. `rounds.json`: more configurations, for small rounds ([Configurations](#configurations)). `prices.json`: list prices by model.
 - `run.py`: runs tasks under configurations with `claude -p`, grades each run and appends one JSON row per run to `--out`. `--help` lists its options.
-- `analyze.py`: writes `docs/BENCHMARKS.md` from the rows it is given. A row below `run.ROW_SCHEMA` (3) stops it, naming the file and line.
+- `analyze.py`: writes `docs/BENCHMARKS.md` from the rows it is given. A row below `run.ROW_SCHEMA` (3) stops it, naming the file and line. So do an empty file, a second row of one run, a row with no `run`, `config`, `passed` or `total_cost_usd`, and a negative or non-finite cost.
 - `round.py`: reads the rows of one small round and compares each arm with a control arm ([Configurations](#configurations)).
 - `overhead.py`: hook time, mod path and state growth, with no paid call: `python3 bench/overhead.py [--runs 30] [--calls 1000] [--json]`.
 - `results/`: the `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which git ignores.

@@ -48,7 +48,7 @@ def full_row(**changes):
         carries today's revision and check hash, as a run of it would."""
     result = json.loads(FIXTURE.read_text(encoding="utf-8"))
     row = dict(run.record(Recorder.task, Recorder.config, Recorder.options, result,
-                          Recorder.facts), **changes)
+                          Recorder.facts), run=0, **changes)
     task = next((t for t in run.load_tasks() if t["id"] == row["task"]), None)
     if task and "task_revision" not in changes:
         row["task_revision"] = task.get("revision", 1)
@@ -61,8 +61,8 @@ def graded_today(row):
 
 
 def rows(config, cls, costs, passes, task=None, **extra):
-    return [{"config": config, "class": cls, "task": task or f"{cls}-1", "total_cost_usd": c, "passed": p,
-             "schema": run.ROW_SCHEMA, **extra} for c, p in zip(costs, passes)]
+    return [{"config": config, "class": cls, "task": task or f"{cls}-1", "total_cost_usd": c, "passed": p, "run": n,
+             "schema": run.ROW_SCHEMA, **extra} for n, (c, p) in enumerate(zip(costs, passes))]
 
 
 def spread(config, cls, tasks, runs, cost, solved=None, **extra):
@@ -373,7 +373,7 @@ class Analysis(unittest.TestCase):
                 dict(base, config="plugin", budget_usd=0.5)]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a.jsonl"
-            path.write_text("".join(json.dumps(r) + "\n" for r in data), encoding="utf-8")
+            path.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)), encoding="utf-8")
             page = analyze.build_page(analyze.load([path]))
         self.assertIn("- Budget cap of a run (`--budget`, recorded as `budget_usd`): $0.50 in 1 run; $2.00 in 2 runs.", page)
         self.assertIn("--budget <usd> --max-total <usd>", page)
@@ -385,7 +385,7 @@ class Analysis(unittest.TestCase):
                 dict(base, config="plugin")]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a.jsonl"
-            path.write_text("".join(json.dumps(r) + "\n" for r in data), encoding="utf-8")
+            path.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)), encoding="utf-8")
             page = analyze.build_page(analyze.load([path]))
         self.assertIn("- 1 run(s) here ran on a machine with managed settings files or a macOS plist", page)
 
@@ -397,7 +397,7 @@ class Analysis(unittest.TestCase):
                 dict(older, config="defaults"), dict(base, config="plugin", stopped_by="budget"), dict(base, config="plugin")]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a.jsonl"
-            path.write_text("".join(json.dumps(r) + "\n" for r in data), encoding="utf-8")
+            path.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)), encoding="utf-8")
             loaded = analyze.load([path])
             page = analyze.build_page(loaded)
         self.assertEqual([(r["config"], r["passed"], r.get("stopped_by")) for r in loaded.rows],
@@ -601,7 +601,8 @@ class Analysis(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             a, out = self.page_args(tmp)
             b = a.with_name("b-lookup-2026-11-22.jsonl")
-            b.write_text(a.read_text(encoding="utf-8").replace("0.3", "0.35").replace("0.1", "0.15"), encoding="utf-8")
+            later = a.read_text(encoding="utf-8").replace("0.3", "0.35").replace("0.1", "0.15").splitlines()
+            b.write_text("".join(json.dumps(dict(r, run=r["run"] + 10)) + "\n" for r in map(json.loads, later)), encoding="utf-8")
             pages = []
             for argv in ([b, a], [a, b], [a, b, a]):
                 analyze.main([*map(str, argv), "--out", str(out)])
@@ -631,6 +632,32 @@ class Analysis(unittest.TestCase):
                 analyze.load([path])
             self.assertIn(f"{(limited / path.name).resolve()}:1", str(raised.exception))
         self.assertEqual(full_row()["schema"], run.ROW_SCHEMA)  # what the runner writes is never refused
+
+    def test_a_bad_row_or_an_empty_file_stops_the_build_and_the_check_naming_its_file_and_line(self):
+        def drop(field):
+            return lambda r: {k: v for k, v in r.items() if k != field}
+        cases = {"duplicate": (lambda r: r, "a second row of task `lookup-1`, config `plugin`, run 0"),
+                 "nan": (lambda r: dict(r, total_cost_usd=float("nan")), "total_cost_usd NaN"),
+                 "infinite": (lambda r: dict(r, total_cost_usd=float("inf")), "total_cost_usd Infinity"),
+                 "negative": (lambda r: dict(r, total_cost_usd=-1.0), "total_cost_usd -1.0"),
+                 "text cost": (lambda r: dict(r, total_cost_usd="0.1"), 'total_cost_usd "0.1"'),
+                 "no run": (drop("run"), "no `run`"), "no passed": (drop("passed"), "no `passed`"),
+                 "no cost": (drop("total_cost_usd"), "no `total_cost_usd`"), "no config": (drop("config"), "no `config`")}
+        with tempfile.TemporaryDirectory() as tmp:
+            path, out = self.page_args(tmp)
+            good = path.read_text(encoding="utf-8")
+            first = json.loads(good.splitlines()[0])
+            for name, (change, said) in {**cases, "empty": (None, "no rows")}.items():
+                bad = path.with_name("bad.jsonl")
+                bad.write_text("" if change is None else json.dumps(change(first)) + "\n", encoding="utf-8")
+                for check in ((), ("--check",)):
+                    with self.subTest(name, check=check), self.assertRaises(SystemExit) as raised:
+                        analyze.main([str(path), str(bad), "--out", str(out), *check])
+                    message = str(raised.exception)
+                    self.assertTrue(message.startswith(f"{bad.resolve()}{'' if change is None else ':1'}: "), message)
+                    self.assertIn(said, message)
+                    self.assertNotIn("\n", message)
+                    self.assertFalse(out.exists())
 
     def test_with_no_rows_the_page_is_short_and_says_no_round_is_recorded(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -680,7 +707,7 @@ class Analysis(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "results"
             res.mkdir()
-            (res / "a-bugfix-2026-11-22.jsonl").write_text("".join(json.dumps(r) + "\n" for r in sonnet + opus))
+            (res / "a-bugfix-2026-11-22.jsonl").write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(sonnet + opus)))
             out = Path(tmp) / "page.md"
             analyze.main([str(res / "a-bugfix-2026-11-22.jsonl"), "--out", str(out)])
             page = out.read_text(encoding="utf-8")
@@ -726,7 +753,7 @@ class Analysis(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "results"
             res.mkdir()
-            (res / "a-bugfix-2026-11-22.jsonl").write_text("".join(json.dumps(r) + "\n" for r in router + plain))
+            (res / "a-bugfix-2026-11-22.jsonl").write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(router + plain)))
             out = Path(tmp) / "page.md"
             analyze.main([str(res / "a-bugfix-2026-11-22.jsonl"), "--out", str(out)])
             page = out.read_text(encoding="utf-8")
@@ -773,7 +800,7 @@ class Analysis(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "results"
             (res / "limited").mkdir(parents=True)
-            write = lambda path, items: path.write_text("".join(json.dumps(r) + "\n" for r in items))  # noqa: E731
+            write = lambda path, items: path.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(items)))  # noqa: E731
             write(res / "old-bugfix-2026-11-22.jsonl", [dict(base, config="defaults", batch="old")] * 3)
             write(res / "new-bugfix-2026-11-22.jsonl", [dict(base, config="plugin", task="bugfix-median", batch="new",
                   agent_costs={"main": 0.03, "model-router:implementer": 0.01})] * 2)
@@ -819,7 +846,7 @@ class Analysis(unittest.TestCase):
                 dict(older, config="plugin"), dict(older, config="haiku-high"), dict(warm, config="haiku-high")]
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "a-bugfix-2026-11-22.jsonl"
-            res.write_text("".join(json.dumps(r) + "\n" for r in data))
+            res.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)))
             page = analyze.build_page(analyze.load([res]))
         line = next(line for line in page.splitlines() if line.startswith("- Input tokens read from the prompt cache"))
         self.assertIn("`defaults` 67% (2 runs)", line)  # 80 of 120
@@ -3510,7 +3537,7 @@ class Grading(unittest.TestCase):
 
     def test_analyze_sets_aside_a_run_whose_check_broke_or_that_the_bench_stopped(self):
         good = full_row(config="defaults", task="design-rate-limiter", passed=True, **{"class": "design"})
-        bad = dict(good, passed=False, total_cost_usd=0.25, grade=dict(good["grade"], verdict="broken", reason="NameError: x"))
+        bad = dict(good, run=1, passed=False, total_cost_usd=0.25, grade=dict(good["grade"], verdict="broken", reason="NameError: x"))
         stopped = dict(good, task="design-event-partitions", passed=False, total_cost_usd=0.5,
                        grade=dict(good["grade"], verdict="stopped", reason="the bench stopped before the check finished"))
         with tempfile.TemporaryDirectory() as tmp:
@@ -3557,7 +3584,11 @@ class Pilot(unittest.TestCase):
 
     def test_the_page_names_the_plugin_version_and_the_cache_it_ran_in(self):
         # Rows of a 0.2.0 build in two overlapping batches, two priced from transcripts, `defaults` partly on Haiku.
-        page = analyze.build_page(analyze.load([ROOT / "tests" / "fixtures" / "bench-page-rows.jsonl"]))
+        lines = (ROOT / "tests" / "fixtures" / "bench-page-rows.jsonl").read_text(encoding="utf-8").splitlines()
+        with tempfile.TemporaryDirectory() as tmp:
+            numbered = Path(tmp) / "rows.jsonl"
+            numbered.write_text("".join(json.dumps(dict(json.loads(line), run=n)) + "\n" for n, line in enumerate(lines)))
+            page = analyze.build_page(analyze.load([numbered]))
         self.assertIn("loaded version 0.2.0 at tag `v0.2.0` (`plugin_hash` `681fdbd5003be897`)", page)
         self.assertIn("the account's prompt cache is warm across runs", page)
         self.assertIn("by batch: b1 (4), b2 (4)", page)
@@ -3590,7 +3621,7 @@ class Pilot(unittest.TestCase):
             path, _ = Analysis.page_args(tmp)
             data = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
             data = [dict(r, prompt="plain") if r["config"] == "plugin" or i == 2 else r for i, r in enumerate(data)]
-            path.write_bytes("".join(json.dumps(r) + "\n" for r in data).encode("utf-8"))
+            path.write_bytes("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)).encode("utf-8"))
             page = analyze.build_page(analyze.load([path]))
         line = next(line for line in page.splitlines() if line.startswith("- Prompt, by configuration"))
         self.assertIn("`defaults` rows disagree: told to delegate (`delegate`) in 1 run, the brief alone (`plain`) in "
@@ -4105,7 +4136,7 @@ class DelegationTasks(unittest.TestCase):
                 row("redo-failing-check", "defaults", False, 1, shape="redo")]
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "a-2026-11-24.jsonl"
-            res.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            res.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(rows)))
             out = Path(tmp) / "page.md"
             analyze.main([str(res), "--out", str(out)])
             page = out.read_text(encoding="utf-8")
