@@ -657,16 +657,27 @@ export const register: Register = (on, options) => {
     // Another mod's `$.tool.call` runs through this hook with no agent id, and is not the conversation's own work.
     const own = e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine'
     const fetches = e.tool === 'Agent' && e.subagent_type === FETCHER
-    const delegate = counter.delegate
-    const table = delegate?.table
-    if (own && delegate && table && (e.tool === 'Workflow' || (e.tool === 'Agent' && !fetches && e.subagent_type !== 'fork'))
+    let delegate = counter.delegate
+    if (own && delegate?.table && (e.tool === 'Workflow' || (e.tool === 'Agent' && !fetches && e.subagent_type !== 'fork'))
       && (live.routingOn ?? routing(opts))) {
       // Taken before the call runs, so a second Agent call of the same message doesn't get it too.
-      const taken = untabled(delegate)
+      let taken: Delegate | undefined = untabled(delegate)
       counter.delegate = taken
+      // A fallback or a plan-mode model can change the session's model inside a turn, and the table names it.
+      const model = await sessionModel($)
+      if (model !== undefined && model !== modelFor) {
+        modelFor = model
+        started(await sendLayers($, opts, reads, model))
+        if (counter.delegate !== taken) {
+          delegate = counter.delegate
+          taken = delegate && untabled(delegate)
+          counter.delegate = taken
+        }
+      }
+      const table = delegate?.table
       const done = await next(e)
-      if (!done || done.deny !== undefined || done.isError) {
-        if (counter.delegate === taken) counter.delegate = delegate
+      if (!table || !done || done.deny !== undefined || done.isError) {
+        if (table && counter.delegate === taken) counter.delegate = delegate
         return done
       }
       void ask($, opts, 'mod-delegate', { kind: 'table' })

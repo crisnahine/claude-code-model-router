@@ -518,6 +518,25 @@ test("after the session's model changes, the next main-loop turn asks again with
   assert.deepEqual((await mod.work(CALL)).context, [fresh.note])
 })
 
+test("a table held while the session's model changes inside a turn is asked for again and given for the new model", async () => {
+  const fresh = { after: 100 * UNIT, note: 'the note for Opus', table: 'the table for Opus' }
+  const mod = load({ 'mod-start': [asDelegate({ after: 100 * UNIT, note: NOTE, table: TABLE })['mod-start']!,
+    asDelegate(fresh)['mod-start']!] })
+  await mod.sessionStart({ source: 'startup' })
+  await mod.start(mainTurn)
+  mod.ui.model = 'claude-opus-5-5' // a fallback, or plan mode under opusplan, with no new turn
+  assert.deepEqual((await mod.work(AGENT)).context, [fresh.table])
+  assert.equal((await mod.work(WORKFLOW)).context, undefined)
+  await mod.start(mainTurn)
+  assert.deepEqual(mod.calls.filter(c => c.command === 'mod-start').map(c => c.stdin.model), ['claude-sonnet-5-5', 'claude-opus-5-5'])
+})
+
+test('a table held for the model the session still runs on is given with no second ask', async () => {
+  const mod = await delegating({ after: 100 * UNIT, note: NOTE, table: TABLE })
+  assert.deepEqual((await mod.work(AGENT)).context, [TABLE])
+  assert.deepEqual(mod.calls.filter(c => c.command === 'mod-start').length, 1)
+})
+
 test('a model that fails to read sends no model and asks nothing again', async () => {
   const mod = load()
   mod.$.session.model = async () => { throw new Error('no model here') }
