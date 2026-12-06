@@ -251,7 +251,7 @@ def mod_start(hook_input: dict) -> dict:
     snap = settings.Snapshot(hook_input)
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input):
         return answer
-    top = spawn.first_top(hook_input, snap)
+    top = spawn.first_top(hook_input, snap, hook_input.get("model"))  # the mod sends the model the session runs on now
     delegate = _delegate(snap.options, snap.registry, *top)
     told = store.load_entry(_BRIEFS, hook_input.get("session_id"))
     if not told.get("mod"):
@@ -316,8 +316,25 @@ def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[], str]
     return text()
 
 
-def _table_now(hook_input: dict, snap: settings.Snapshot) -> str:
-    return _table(snap.options, snap.registry, *spawn.first_top(hook_input, snap))
+def _table_now(hook_input: dict, snap: settings.Snapshot, model: object = None) -> str:
+    return _table(snap.options, snap.registry, *spawn.first_top(hook_input, snap, model))
+
+
+def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
+    """The table once more, with the main conversation's first Agent or Workflow result after a model switch changed it."""
+    session_id = hook_input.get("session_id")
+    if snap.options.mode != "auto" or not _delegating(snap.options, hook_input) or hook_input.get("agent_id") \
+            or not isinstance(session_id, str) or not store.load_entry(_BRIEFS, session_id).get("retable"):
+        return None
+    taken = []
+
+    def take(entry: dict) -> None:
+        if entry.pop("retable", None):
+            taken.append(True)
+    if store.mutate_entry(_BRIEFS, session_id, take) != "saved" or not taken:
+        return None
+    ledger.gate(session_id, "table")
+    return _table_now(hook_input, snap) + "\n" + _stages(snap.options)
 
 
 def _tell(session_id: object, key: str) -> bool:
@@ -393,7 +410,8 @@ def post_agent(hook_input: dict) -> dict | None:
         # An agent that ran in the foreground: what its shell changed, and that nothing checked it, come beside its result.
         notes += [part for part in (_told(hook_input, snap.options), _early(hook_input, snap.options)) if part]
     if outcome.agent not in ("web-fetch", "fork"):
-        table = _unmodded(hook_input, snap, lambda: _table_now(hook_input, snap) + "\n" + _stages(snap.options))
+        table = _unmodded(hook_input, snap, lambda: _table_now(hook_input, snap) + "\n" + _stages(snap.options)) \
+            or _retable(hook_input, snap)
         notes += [table] if table else []
     if notes:
         return _context("PostToolUse", " ".join(notes))
@@ -481,7 +499,7 @@ _CHECK = ("A change to code that can be run, built or type-checked counts as don
 _ASK = (_PRINCIPLE + " The report says what was assumed where the brief left a choice open, so the next brief can settle it.")
 _START = _CHECK + " " + _ASK
 _TOLD = "Model Router: an agent starts from its brief alone. " + _PRINCIPLE
-_BRIEFS = "briefs"  # per session: whether the main conversation has been told _TOLD, the table or the delegation note
+_BRIEFS = "briefs"  # per session: whether the main conversation was told _TOLD, the table or the note, or is owed the table again
 
 
 def agent_started(hook_input: dict) -> dict | None:
@@ -514,7 +532,8 @@ def _briefed(hook_input: dict, options: settings.Settings, outcome: calls.Outcom
 
 def post_workflow(hook_input: dict) -> dict | None:
     snap = settings.Snapshot(hook_input)
-    table = _unmodded(hook_input, snap, lambda: _table_now(hook_input, snap) + "\n" + _stages(snap.options))
+    table = _unmodded(hook_input, snap, lambda: _table_now(hook_input, snap) + "\n" + _stages(snap.options)) \
+        or _retable(hook_input, snap)
     return _context("PostToolUse", table) if table else None
 
 
@@ -537,7 +556,22 @@ def stop(hook_input: dict) -> dict | None:
 
 
 def model_switch(hook_input: dict) -> dict | None:
-    session.record(hook_input.get("session_id"), hook_input.get("to_model"))
+    """Records the session's new model. When that changes the table's text, a session that got the table at its start gets
+    the new one here, and a delegating session that has had the table or the note gets it with its next Agent or Workflow
+    result."""
+    session_id = hook_input.get("session_id")
+    snap = settings.Snapshot(hook_input)
+    auto = snap.options.mode == "auto"
+    was = _table_now(hook_input, snap, hook_input.get("from_model")) if auto else None
+    session.record(session_id, hook_input.get("to_model"))
+    now = _table_now(hook_input, snap, hook_input.get("to_model")) if auto else None
+    if was == now:
+        return None
+    if not _delegating(snap.options, hook_input):
+        return _context("PostModelSwitch", now)
+    told = store.load_entry(_BRIEFS, session_id)
+    if told.get("table") or told.get("note"):
+        _tell(session_id, "retable")
     return None
 
 

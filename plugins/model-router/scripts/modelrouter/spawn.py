@@ -217,13 +217,13 @@ def naming(hook_input: dict, snap: settings.Snapshot, model: str, common: tuple)
             for agent in dict.fromkeys(["general-purpose", *ours, *ruled])}
 
 
-def first_top(hook_input: dict, snap: settings.Snapshot) -> tuple[str | None, bool]:
+def first_top(hook_input: dict, snap: settings.Snapshot, model: object = None) -> tuple[str | None, bool]:
     """What a first call of the main conversation naming the strongest usable model runs on now, which the table names no
-    model above, and whether that is under the session's model; None when the session's model isn't known. Writes
-    nothing."""
+    model above, and whether that is under the session's model (`model`, else the recorded one); None when the session's
+    model isn't known. Writes nothing."""
     reg = snap.registry
     # The recorded model alone: a hook that reads the transcript reads it once.
-    recorded = store.load_entry("sessions", hook_input.get("session_id")).get("model")
+    recorded = model if reg.family(model) else store.load_entry("sessions", hook_input.get("session_id")).get("model")
     if not reg.family(recorded):
         return None, False  # before `snap.usable`, so a session with no recorded model reads no allowlist or health
     trusted = [n for n in snap.usable if reg.models[n].trusted]

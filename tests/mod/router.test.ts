@@ -502,6 +502,30 @@ test('after /clear, the first main-loop turn sends the settings layers again, un
     ['mod-start', 's1', { deniedModels: ['opus'] }], ['mod-start', 's2', { deniedModels: ['opus'] }]])
 })
 
+test("after the session's model changes, the next main-loop turn asks again with the new model and takes its delegation texts", async () => {
+  const fresh = { after: 1, note: 'the note for Opus', table: 'the table for Opus' }
+  const mod = load({ 'mod-start': [asDelegate({ after: 100 * UNIT, note: NOTE, table: TABLE })['mod-start']!,
+    asDelegate(fresh)['mod-start']!] })
+  await mod.sessionStart({ source: 'startup' })
+  await mod.start(mainTurn)
+  mod.ui.model = 'claude-opus-5-5'
+  await mod.start({ turnId: 'ta', agentId: 'a1', text: 'p' }) // a subagent's turn reads no model
+  await mod.start(mainTurn)
+  await mod.start(mainTurn)
+  assert.deepEqual(mod.calls.map(c => [c.command, c.stdin.session_id, c.stdin.model]), [
+    ['mod-start', 's1', 'claude-sonnet-5-5'], ['mod-start', 's1', 'claude-opus-5-5']])
+  assert.deepEqual((await mod.work(AGENT)).context, [fresh.table])
+  assert.deepEqual((await mod.work(CALL)).context, [fresh.note])
+})
+
+test('a model that fails to read sends no model and asks nothing again', async () => {
+  const mod = load()
+  mod.$.session.model = async () => { throw new Error('no model here') }
+  await mod.sessionStart({ source: 'startup' })
+  await mod.start(mainTurn)
+  assert.deepEqual(mod.calls.map(c => [c.command, 'model' in c.stdin]), [['mod-start', false]])
+})
+
 test('a clear forgets the session the layers went to, and no other end does', async () => {
   const mod = load()
   await mod.sessionStart({ source: 'startup' })
@@ -1326,6 +1350,7 @@ const NO_EFFORT = "Model Router could not read this session's model, so it did n
 const NO_CONFIRM = "Model Router could not read this session's model, so it could not confirm the change. Check /model and /effort."
 
 // A session check whose model reads (the check's own, the pick's, then one after each command) fail when `failing` says so.
+// Read 1 of the session's model is session.start's, for the delegation texts, and read 2 the session check's.
 async function pickWithFailedReads(failing: number[], answers: string[], reply: object = QUESTION) {
   const mod = load({ 'mod-status': STATUS, 'mod-check': { stdout: JSON.stringify({ ok: true, ...reply }) } })
   mod.ui.answer = async () => answers.shift()!
@@ -1341,33 +1366,33 @@ async function pickWithFailedReads(failing: number[], answers: string[], reply: 
 }
 
 test('a model read that fails before the switch still runs /model, and the effort is not set after a switch that cannot be confirmed', async () => {
-  const mod = await pickWithFailedReads([2], ['Opus (Recommended)', 'xhigh'])
-  assert.deepEqual(mod.ui.ran, [{ command: 'model', args: 'opus' }])
-  assert.deepEqual(mod.ui.toasts, [NO_EFFORT])
-})
-
-test('a model read that fails after /model leaves the effort unset and says so once', async () => {
   const mod = await pickWithFailedReads([3], ['Opus (Recommended)', 'xhigh'])
   assert.deepEqual(mod.ui.ran, [{ command: 'model', args: 'opus' }])
   assert.deepEqual(mod.ui.toasts, [NO_EFFORT])
 })
 
+test('a model read that fails after /model leaves the effort unset and says so once', async () => {
+  const mod = await pickWithFailedReads([4], ['Opus (Recommended)', 'xhigh'])
+  assert.deepEqual(mod.ui.ran, [{ command: 'model', args: 'opus' }])
+  assert.deepEqual(mod.ui.toasts, [NO_EFFORT])
+})
+
 test('a model read that fails after the last command leaves one line saying the change could not be confirmed', async () => {
-  const both = await pickWithFailedReads([4], ['Opus (Recommended)', 'xhigh'])
+  const both = await pickWithFailedReads([5], ['Opus (Recommended)', 'xhigh'])
   assert.deepEqual(both.ui.ran, [{ command: 'model', args: 'opus' }, { command: 'effort', args: 'xhigh' }])
   assert.deepEqual(both.ui.toasts, [NO_CONFIRM])
   const only = { question: 'Which model?', header: 'Model Router', options: [{ label: 'Opus', family: 'opus', model: 'opus', done: 'This session is now on Opus.' }] }
-  const model = await pickWithFailedReads([3], ['Opus'], only)
+  const model = await pickWithFailedReads([4], ['Opus'], only)
   assert.deepEqual(model.ui.ran, [{ command: 'model', args: 'opus' }])
   assert.deepEqual(model.ui.toasts, [NO_CONFIRM])
 })
 
 test('a pick with no model command is not held back by a failed read: /effort runs, and a failed read after it says it could not confirm', async () => {
   const answers = () => ['Sonnet (at high effort or higher)', 'high (Recommended)']
-  const before = await pickWithFailedReads([2], answers())
+  const before = await pickWithFailedReads([3], answers())
   assert.deepEqual(before.ui.ran, [{ command: 'effort', args: 'high' }])
   assert.deepEqual(before.ui.toasts, ['This session is now on Sonnet at high.'])
-  const after = await pickWithFailedReads([3], answers())
+  const after = await pickWithFailedReads([4], answers())
   assert.deepEqual(after.ui.ran, [{ command: 'effort', args: 'high' }])
   assert.deepEqual(after.ui.toasts, [NO_CONFIRM])
 })

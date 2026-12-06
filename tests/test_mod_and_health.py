@@ -328,6 +328,14 @@ class ModStartRules(Sandbox):
         self.assertEqual(json.loads(run_hook("mod-delegate", {"session_id": "s1", "kind": "deny"})), {"ok": True})
         self.assertEqual(ledger.read()[-1]["kind"], "delegate-deny")
 
+    def test_mod_start_builds_its_texts_for_the_model_the_mod_sends(self):
+        self.session_on("claude-opus-5-5")  # the switch hook may not have recorded the new model yet
+        answer = hooks.HANDLERS["mod-start"]({"session_id": "s1", "model": "claude-fable-5-2"})
+        table = hooks._table_now({"session_id": "s1"}, settings.Snapshot({"session_id": "s1"}), "claude-fable-5-2")
+        self.assertIn("- opus at high: a judgment call", table)
+        self.assertEqual(answer["delegate"]["table"], table + "\n" + hooks._stages(settings.resolve(cfg.load())))
+        self.assertIn("\n" + table + "\n", answer["delegate"]["note"])
+
     def test_mod_start_answers_no_table_for_a_workflow_scripts_stages(self):
         # A stage that names no model runs on its agent's own model or at the level its tools put it.
         for env in ({}, {"CLAUDE_CODE_SUBAGENT_MODEL": "haiku"}, {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "haiku"},
@@ -410,6 +418,62 @@ class HooksOnlyTable(Sandbox):
         self.assertIsNone(self.edit())
         self.assertIsNone(self.workflow())
         self.assertNotIn(self.table(), self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5")))
+
+    def switch(self, was: str, now: str, session_id: str = "s1", **extra) -> dict | None:
+        self.session_on(was, session_id)
+        return hooks.HANDLERS["model-switch"]({"session_id": session_id, "cwd": str(self.project), "from_model": was,
+                                               "to_model": now, **extra})
+
+    def table_on(self, model: str) -> str:
+        return hooks._table_now({"session_id": "s1"}, settings.Snapshot({"session_id": "s1"}), model)
+
+    def test_a_switch_that_changes_the_table_gives_it_again_with_the_next_agent_or_workflow_result_on_both_paths(self):
+        self.assertNotEqual(self.table_on("claude-opus-5-5"), self.table_on("claude-sonnet-5-5"))
+        for mod, was, now, after in ((False, "claude-opus-5-5", "claude-fable-5-2", self.done),
+                                     (False, "claude-fable-5-2", "claude-opus-5-5", self.workflow),
+                                     (True, "claude-opus-5-5", "claude-sonnet-5-5", self.done),
+                                     (True, "claude-sonnet-5-5", "claude-opus-5-5", self.workflow)):
+            with self.subTest(mod=mod, was=was, now=now):
+                session_id = f"{mod}-{was}-{now}"
+                give = (lambda: self.done("general-purpose", LOOKUP, "claude-haiku-5-5", session_id=session_id)) \
+                    if after == self.done else (lambda: self.workflow(session_id))
+                self.session_on(was, session_id)
+                if mod:
+                    hooks.HANDLERS["mod-start"]({"session_id": session_id})
+                    hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "table"})
+                else:
+                    self.assertIn(self.table_on(was), self.context(give()))
+                self.assertIsNone(self.switch(was, now, session_id))
+                self.assertIsNone(self.edit(session_id))
+                self.assertEqual(self.context(give()), self.table_on(now) + "\n" + self.STAGES)
+                self.assertNotIn("names neither", self.context(give()))
+
+    def test_a_switch_after_the_delegation_note_gives_the_table_again_and_one_before_any_table_gives_nothing_extra(self):
+        hooks.HANDLERS["mod-start"]({"session_id": "s1"})
+        hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "reminder"})
+        self.switch("claude-opus-5-5", "claude-fable-5-2")
+        self.assertEqual(self.context(self.workflow()), self.table_on("claude-fable-5-2") + "\n" + self.STAGES)
+        self.switch("claude-opus-5-5", "claude-fable-5-2", "s2")  # no table yet, and the first one is built on Fable
+        self.assertEqual(self.context(self.workflow("s2")), self.table_on("claude-fable-5-2") + "\n" + self.STAGES)
+        self.assertIsNone(self.workflow("s2"))
+
+    def test_a_switch_that_leaves_the_table_as_it_was_gives_nothing(self):
+        self.assertIn(self.table(), self.context(self.workflow()))
+        self.assertIsNone(self.switch("claude-opus-5-5", "claude-opus-5-5[1m]"))
+        self.assertIsNone(self.workflow())
+        self.options(delegation="off")
+        self.assertIsNone(self.switch("claude-opus-5-5", "claude-opus-5-5[1m]"))
+        self.options(delegation="strict", CLAUDE_CODE_SUBAGENT_MODEL="haiku", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
+        self.assertIsNone(self.switch("claude-opus-5-5", "claude-sonnet-5-5"))  # the forced table names no model
+
+    def test_a_session_that_had_the_table_at_its_start_gets_the_new_one_from_the_switch(self):
+        for options, extra in (({"delegation": "off"}, {}), ({"delegation": "strict"}, {"agent_type": "researcher"})):
+            with self.subTest(options=options, extra=extra):
+                self.options(**options)
+                out = self.switch("claude-opus-5-5", "claude-fable-5-2", **extra)
+                self.assertEqual(out["hookSpecificOutput"],
+                                 {"hookEventName": "PostModelSwitch", "additionalContext": self.table_on("claude-fable-5-2")})
+                self.assertIsNone(self.workflow(**extra))
 
     def test_no_table_for_a_session_that_had_it_at_its_start_a_subagent_a_fork_or_routing_off(self):
         self.options(delegation="off")

@@ -15,7 +15,7 @@ Warm p50 milliseconds per call (30 calls a run, mean of 3 runs), each through `s
 | Command | 3.9.6 | 3.13 |
 | :- | -: | -: |
 | Each of the ten settings hooks that were measured | 69 to 72 | 53 to 56 |
-| `mod-start`, at the mod's `session.start` and the first main-loop turn after `/clear`, `/resume` or `/branch` | 69 | 54 |
+| `mod-start`, at the mod's `session.start` and the first main-loop turn after `/clear`, `/resume`, `/branch` or a change of the session's model | 69 | 54 |
 | `mod-spawn`, at `agent.spawn` | 71 | 55 |
 | `agent-started`, at each agent's start or resume (`SubagentStart`) | not measured yet | not measured yet |
 | `mod-usage`, at each subagent turn's `turn.complete` | 69 | 54 |

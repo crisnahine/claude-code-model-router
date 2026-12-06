@@ -1,6 +1,7 @@
 {
   "mod-start": {
     "session_id": "s1",
+    "model": "claude-sonnet-5-5",
     "settings": {
       "policy": {},
       "user": {

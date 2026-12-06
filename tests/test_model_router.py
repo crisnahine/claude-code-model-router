@@ -8365,7 +8365,7 @@ class MinTier(Sandbox):
             self.assertIn("within the user's cap", self.note())
 
     def note(self) -> str:
-        return hooks.mod_start({"session_id": "s1", "model": "claude-sonnet-5-5"})["delegate"]["note"]
+        return hooks.mod_start({"session_id": "s1"})["delegate"]["note"]
 
     def test_every_note_with_a_floor_stays_within_the_budget(self):
         for floor in ("sonnet", "opus", "fable"):

@@ -188,10 +188,11 @@ function pinFacts(pins: Reads['pins']): Record<string, string[] | boolean> {
   }
 }
 
-// The settings layers, as session.start and, after /clear, turn.start send them, and the runtime's answer. Never throws, like ask.
-async function sendLayers($: EngineInterface, opts: Record<string, string>, reads: Reads): Promise<Answer | undefined> {
+// The settings layers and the session's model, as session.start and, after /clear or /model, turn.start send them, and the
+// runtime's answer. Never throws, like ask.
+async function sendLayers($: EngineInterface, opts: Record<string, string>, reads: Reads, model?: string): Promise<Answer | undefined> {
   const layers = await modelSettings($, reads)
-  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...await runsAs($) })
+  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...(model ? { model } : {}), ...await runsAs($) })
 }
 
 // The agent the session itself runs as (--agent, or a teammate in a pane of its own): the runtime tells no such
@@ -208,6 +209,15 @@ async function runsAs($: EngineInterface): Promise<{ agent_type?: string }> {
 async function sessionId($: EngineInterface): Promise<string | undefined> {
   try {
     return await $.session.id()
+  } catch {
+    return undefined
+  }
+}
+
+async function sessionModel($: EngineInterface): Promise<string | undefined> {
+  try {
+    const model = await $.session.model()
+    return typeof model === 'string' && model ? model : undefined
   } catch {
     return undefined
   }
@@ -608,8 +618,9 @@ export const register: Register = (on, options) => {
   // their pick and next() returning keep the effort each got (null for none); the first request takes it only if all agree.
   const inFlight = new Map<string, (Want | null)[]>()
   const notes = new Map<string, string>()
-  // The session id the settings layers last went to.
+  // The session id the settings layers last went to, and the session's model then, which the delegation texts name.
   let sentFor: string | undefined
+  let modelFor: string | undefined
   const live: Live = { interactive: false, refreshing: false, stale: false, turned: false, working: false }
   // The cap and the floor alone, for a call no path routed, and only while routing.
   const cap = (model: string | undefined): string | undefined =>
@@ -690,7 +701,8 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const done = await next(e)
     sentFor = await sessionId($) ?? sentFor
-    started(await sendLayers($, opts, reads))
+    modelFor = await sessionModel($)
+    started(await sendLayers($, opts, reads, modelFor))
     live.interactive = e.isInteractive === true
     if (live.interactive) {
       try {
@@ -727,7 +739,7 @@ export const register: Register = (on, options) => {
       const answer = await ask($, opts, 'mod-status', { routing: words, ...(live.setup ? { setup: live.setup } : {}) })
       shown($, live, answer)
       // A session that started with routing off was sent no table and no delegation.
-      if (live.routingOn && !was) started(await sendLayers($, opts, reads))
+      if (live.routingOn && !was) started(await sendLayers($, opts, reads, modelFor))
       text = typeof answer?.reply === 'string' ? answer.reply
         : `Routing is unchanged: ${answer === null ? NO_PYTHON : 'the runtime did not answer.'}`
     } else if (words === 'check on' || words === 'check off') {
@@ -818,11 +830,14 @@ export const register: Register = (on, options) => {
     if (e.agentId === undefined) {
       counter.restart()
       live.turned = live.working = true
-      // session.start doesn't fire after /clear, so the new session's first turn sends the layers.
+      // session.start doesn't fire after /clear, so the new session's first turn sends the layers, and after /model
+      // the first turn gets delegation texts built for the new model.
       const id = await sessionId($)
-      if (id !== undefined && id !== sentFor) {
+      const model = await sessionModel($)
+      if (id !== undefined && (id !== sentFor || (model !== undefined && model !== modelFor))) {
         sentFor = id
-        started(await sendLayers($, opts, reads))
+        modelFor = model
+        started(await sendLayers($, opts, reads, model))
         refresh($, opts, live)
       }
     } else if (!agentEffort.has(e.agentId)) {
