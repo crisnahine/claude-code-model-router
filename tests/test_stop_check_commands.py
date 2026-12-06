@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import io
 import itertools
 import json
 import os
 import re
+import warnings
 from pathlib import Path
 from unittest import mock
 
@@ -210,6 +212,30 @@ class CheckCommands(Sandbox):
                         "python3 script.py <<EOF\nassert 1\nEOF", "python3 -m json.tool <<EOF\nassert 1\nEOF"):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
+
+    def test_python_code_without_a_check_word_or_over_the_size_cap_is_not_parsed_and_no_check(self):
+        with mock.patch.object(gates.ast, "parse") as parse:
+            for command in ("python3 - <<'EOF'\n" + "x = foo(1, 'a')\n" * 3000 + "EOF",
+                            "python3 - <<'EOF'\n" + "x = 1\n" * 40000 + "assert x\nEOF",
+                            "python3 -c 'print(1)'", "python3 -c 'x = 1\n" + "y = 2\n" * 6000 + "assert x'"):
+                with self.subTest(command=command[:40]):
+                    self.assertFalse(gates.is_check(command))
+        parse.assert_not_called()
+
+    def test_code_that_runs_the_parser_out_of_memory_or_depth_is_no_check_and_a_later_check_still_counts(self):
+        self.assertTrue(gates.is_check("python3 -c 'assert " + "-" * 10000 + "1'; pytest"))
+        for error in (MemoryError, RecursionError):
+            with self.subTest(error=error), mock.patch.object(gates.ast, "parse", side_effect=error), \
+                    mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                self.assertFalse(gates.is_check("python3 -c 'assert 1'"))
+                self.assertTrue(gates.is_check("python3 -c 'assert 1' && pytest"))
+                self.assertEqual(err.getvalue(), "")
+
+    def test_parsing_code_with_an_invalid_escape_shows_no_warning(self):
+        with warnings.catch_warnings(record=True) as shown:
+            warnings.simplefilter("always")
+            self.assertTrue(gates.is_check("python3 -c 'assert \"\\d\"'"))
+        self.assertEqual([str(w.message) for w in shown], [])
 
 class StopCheck(Sandbox):
     def setUp(self):

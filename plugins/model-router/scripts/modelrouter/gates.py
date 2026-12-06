@@ -13,6 +13,7 @@ import shlex
 import stat
 import sys
 import time
+import warnings
 from pathlib import Path
 from typing import Iterator, NamedTuple
 
@@ -114,6 +115,7 @@ _VARIABLE = re.compile(r"\$\{?\w+\}?")  # "$PY -m pytest": a variable that holds
 _ASSIGN = re.compile(r"[A-Za-z_]\w*\+?=")
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*\\?(['\"]?)([^\s'\"<>|&;()]+)\2")
 _SEPARATORS = frozenset(";&|()`\n")
+_CODE_LIMIT = 32_000  # characters of Python code read for a check; longer code asks for one
 # A message's tool_use rows are stamped before its Edit's PostToolUse records the edit.
 _SAME_MESSAGE_SLACK = 5
 _RUN_BUDGET = 100000  # path names one hook run may have resolved, over all the commands it reads
@@ -990,7 +992,7 @@ def _without_heredocs(command: str, runs: bool = False) -> str:
                 continue
             waiting.pop(0)
             if code is not None:
-                kept.append("python -c " + shlex.quote("\n".join(code)))
+                kept.append("python -c 'assert 1'" if _code_tests("\n".join(code)) else "")  # so the code is read once
                 code = None
             line = line[len(delimiter):]
             if waiting or not line:
@@ -1189,11 +1191,15 @@ def _script_runs_check(words: list[str], i: int) -> bool:
 
 def _code_tests(code: str) -> bool:
     """Does Python code given on a command line assert, or call unittest, pytest or doctest? `assert True` counts."""
-    try:
-        tree = ast.parse(code)
-    except (SyntaxError, ValueError, RecursionError):
-        return False
     tools = {"unittest", "pytest", "doctest"}
+    if len(code) > _CODE_LIMIT or not any(word in code for word in ("assert", *tools)):
+        return False
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse(code)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return False
     names = set(tools)
     for node in ast.walk(tree):
         if isinstance(node, ast.Assert):
