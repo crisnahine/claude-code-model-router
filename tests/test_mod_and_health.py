@@ -416,6 +416,14 @@ class HooksOnlyTable(Sandbox):
                 self.assertEqual(self.context(self.edit(session_id)), self.table() + "\n" + brief)
                 self.assertIsNone(self.edit(session_id))
 
+    def test_a_mod_mark_dated_after_the_clock_counts_as_an_earlier_runs(self):
+        brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
+                 "their potential.")
+        hooks.HANDLERS["mod-start"]({"session_id": "s1"})
+        self.advance(-3600)  # the clock stepped back since that run
+        hooks.session_start({"session_id": "s1", "source": "resume", "cwd": str(self.project)})
+        self.assertEqual(self.context(self.edit()), self.table() + "\n" + brief)
+
     def test_a_compaction_gives_no_second_table_whichever_start_hook_runs_first(self):
         for delegation in ("strict", "on"):
             for mod_first in (False, True):

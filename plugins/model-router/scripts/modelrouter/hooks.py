@@ -359,9 +359,10 @@ def _tell(session_id: object, key: str) -> bool:
 
 def _unmod(session_id: object) -> None:
     """Clears the mod's mark left by an earlier run, so a session whose mod doesn't load now gets the table from the
-    settings hooks; a mark this run's mod-start wrote is under MOD_FRESH seconds old and stays."""
+    settings hooks; a mark this run's mod-start wrote is under MOD_FRESH seconds old and stays. A mark dated after now
+    is from before the clock stepped back, so an earlier run's."""
     def stale(entry: dict) -> bool:
-        return bool(entry.get("mod")) and store.now() - store.stamp(entry.get("mod")) >= MOD_FRESH
+        return bool(entry.get("mod")) and not 0 <= store.now() - store.stamp(entry.get("mod")) < MOD_FRESH
 
     if isinstance(session_id, str) and session_id and stale(store.load_entry(_BRIEFS, session_id)):
         store.mutate_entry(_BRIEFS, session_id, lambda entry: entry.pop("mod", None) if stale(entry) else None,
