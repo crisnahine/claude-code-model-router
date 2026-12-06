@@ -1167,6 +1167,20 @@ class HooksOnlyTable(Sandbox):
         start = lambda **extra: hooks.HANDLERS["mod-start"]({"session_id": "s1", "model": "claude-fable-5-2", **extra})  # noqa: E731
         self.assertEqual(["delegate" in start(), "delegate" in start(id="n2"), "delegate" in start(id="n1")], [False, False, True])
 
+    def test_a_repeated_id_after_a_compaction_and_the_result_after_it_give_the_table_once(self):
+        for delegation in ("strict", "on"):
+            for between in ("nothing", "result"):
+                with self.subTest(delegation=delegation, between=between):
+                    self.options(delegation=delegation)
+                    session_id = f"compact-{delegation}-{between}"
+                    self.modded(session_id)
+                    self.note(session_id, id="n1")
+                    self.compact(session_id)
+                    if between == "result":
+                        self.assertTrue(self.context(self.workflow(session_id)))
+                    self.assertEqual(self.note(session_id, id="n1")["table"], between == "nothing")
+                    self.assertIsNone(self.workflow(session_id))
+
     def test_a_note_the_mod_gave_whole_records_the_table_it_carried(self):
         O, S = "claude-opus-5-5", "claude-sonnet-5-5"
         for delegation in ("strict", "on"):

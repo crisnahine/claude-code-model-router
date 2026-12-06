@@ -330,8 +330,11 @@ def mod_delegate(hook_input: dict) -> dict:
             return isinstance(other, str) and len(other) <= MODEL_CHARS and (other == model or _built(hook_input, snap, other) == mine)
 
         def kept(entry: dict) -> bool:
-            """Whether the repeated note's answer still holds: its table reads as this ask's, and no switch moved off it."""
+            """Whether the repeated note's answer still holds: its table reads as this ask's, no switch moved off it, and no
+            compaction left the table owed."""
             was, switched = entry["note_ask"].get("model"), entry.get("switched")
+            if entry.get("retable"):
+                return False
             if not known:
                 return was is None
             return reads_same(was) and (not isinstance(switched, str) or reads_same(switched))
@@ -468,6 +471,8 @@ def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
         if not (same if given == had else given == model):
             entry["table_for"] = model
             taken.append(True)
+            if isinstance(entry.get("note_ask"), dict):
+                entry["note_ask"]["table"] = False  # a repeat of the note's ask now goes without it
     if store.mutate_entry(_BRIEFS, session_id, take) != "saved" or not taken:
         return None
     ledger.gate(session_id, "table")
