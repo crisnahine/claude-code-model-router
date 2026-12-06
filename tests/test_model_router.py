@@ -1651,7 +1651,7 @@ class RoutingEvals(Sandbox):
             settings_file = (Path(folder) / "settings.py").read_text(encoding="utf-8")
         self.assertGreater(len(settings_file), 2 * hooks.DELEGATE_EACH)
         self.assertEqual(settings_file.count("DEFAULT_TIMEOUT = 30\n"), 1)
-        self.assertEqual(hooks.DELEGATE_EACH * 4, hooks.DELEGATE_AFTER)
+        self.assertEqual(hooks.DELEGATE_EACH * 25, hooks.DELEGATE_AFTER)
         self.assertEqual(hooks.DELEGATE_AFTER * 2, hooks.DELEGATE_AFTER_ACTED)
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "needs a POSIX sh to run the fixture")

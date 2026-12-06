@@ -20,7 +20,7 @@ _PICKED = "at the level its tools put it"
 _SUCH = "a design, a review, a rewrite"
 
 # The line for the delegation note, and under strict the refusal: characters moved with no agent started.
-DELEGATE_AFTER = 16000
+DELEGATE_AFTER = 100000
 # The same once a call has edited a file or run code: what the session read is spent, so a hand-off saves less.
 DELEGATE_AFTER_ACTED = 2 * DELEGATE_AFTER
 # One call counts for this at most, so a few long reads alone don't reach the count.

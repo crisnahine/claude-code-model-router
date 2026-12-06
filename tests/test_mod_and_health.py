@@ -276,30 +276,30 @@ class ModStartRules(Sandbox):
         table = hooks._table(settings.resolve(cfg.load()), cfg.load())
         brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
                  "their potential.")
-        moved = "Model Router: this session's own tool calls have moved 16,000 characters or more with no agent started. "
-        acted_moved = "Model Router: this session's own tool calls have moved 32,000 characters or more with no agent started. "
+        moved = "Model Router: this session's own tool calls have moved 100,000 characters or more with no agent started. "
+        acted_moved = "Model Router: this session's own tool calls have moved 200,000 characters or more with no agent started. "
         refuses = " From here, reads, searches, edits and commands are refused until an agent starts."
         stages = "In a Workflow script, each `agent()` stage names `model` and `effort` by the same table."
         note = moved + hooks._DELEGATE + refuses + "\n" + table + "\n" + stages + "\n" + brief
         acted_note = acted_moved + hooks._DELEGATE + refuses + "\n" + table + "\n" + stages + "\n" + brief
         first = table + "\n" + stages
-        deny = ("Model Router (delegation: strict): this session's own tool calls have moved 16,000 characters or more "
+        deny = ("Model Router (delegation: strict): this session's own tool calls have moved 100,000 characters or more "
                 "with no agent started (a fork or the web-fetch agent does not count as one), so this one is refused. Hand this "
                 "work to an agent now: once one starts, tool calls run here again.")
-        acted_deny = deny.replace("16,000", "32,000")
+        acted_deny = deny.replace("100,000", "200,000")
         lifted = "Model Router (delegation: strict): the refusals are off now, so tool calls run here."
         fetch = ("A page the web-fetch agent reads counts as this session's own read. Give the page to another agent, "
                  "which can fetch it itself.")
         ask = lambda: hooks.HANDLERS["mod-start"]({"session_id": "s1"})  # noqa: E731
-        self.assertEqual(ask()["delegate"], {"after": 16000, "acted": 32000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch,
+        self.assertEqual(ask()["delegate"], {"after": 100000, "acted": 200000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch,
                                              "table": first, "acted_note": acted_note, "acted_deny": acted_deny})
         self.options(delegation="on")
-        self.assertEqual(ask()["delegate"], {"after": 16000, "acted": 32000, "each": 4000,
+        self.assertEqual(ask()["delegate"], {"after": 100000, "acted": 200000, "each": 4000,
                                              "note": moved + hooks._DELEGATE + "\n" + table + "\n" + stages + "\n" + brief,
                                              "table": first,
                                              "acted_note": acted_moved + hooks._DELEGATE + "\n" + table + "\n" + stages + "\n" + brief})
         self.options(delegation="nonsense")
-        self.assertEqual(ask()["delegate"], {"after": 16000, "acted": 32000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch,
+        self.assertEqual(ask()["delegate"], {"after": 100000, "acted": 200000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch,
                                              "table": first, "acted_note": acted_note, "acted_deny": acted_deny})
         self.options(delegation="off")
         self.assertNotIn("delegate", ask())

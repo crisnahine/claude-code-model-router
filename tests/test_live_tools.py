@@ -66,14 +66,17 @@ class ScriptedModel(unittest.TestCase):
         self.assertEqual(live_probe.answer(self.body(live_probe.MARK, results=1))[1]["text"], "Done.")
 
     def test_the_refusal_prompt_has_the_main_conversation_pass_the_line_then_start_an_agent_then_call_again(self):
-        steps = [live_probe.answer(self.body(live_probe.REFUSE, results=n))[1] for n in range(8)]
-        self.assertEqual([step.get("name") for step in steps], ["Bash"] * 5 + ["Agent", "Bash", None])
-        self.assertEqual([step["input"]["command"] for step in steps[:4]], [live_probe.BIG] * 4)
+        full = live_probe.FULL
+        self.assertEqual(full, 25)
+        steps = [live_probe.answer(self.body(live_probe.REFUSE, results=n))[1] for n in range(full + 4)]
+        self.assertEqual([step.get("name") for step in steps], ["Bash"] * (full + 1) + ["Agent", "Bash", None])
+        self.assertEqual([step["input"]["command"] for step in steps[:full]], [live_probe.BIG] * full)
         self.assertGreater(len(live_probe.BIG), hooks.DELEGATE_EACH)  # each call counts in full, and FULL of them reach the count
-        self.assertEqual(live_probe.FULL * hooks.DELEGATE_EACH, hooks.DELEGATE_AFTER)
-        self.assertIn(live_probe.MARK, steps[5]["input"]["prompt"])
-        self.assertEqual(steps[6]["input"]["command"], f"echo {live_probe.AFTER}")
-        self.assertEqual(steps[7]["text"], "All done.")
+        self.assertEqual(full * hooks.DELEGATE_EACH, hooks.DELEGATE_AFTER)
+        self.assertLess((full - 1) * hooks.DELEGATE_EACH, hooks.DELEGATE_AFTER)
+        self.assertIn(live_probe.MARK, steps[full + 1]["input"]["prompt"])
+        self.assertEqual(steps[full + 2]["input"]["command"], f"echo {live_probe.AFTER}")
+        self.assertEqual(steps[full + 3]["text"], "All done.")
         _, block, _ = live_probe.answer(self.body(live_probe.REFUSE, tools=[{"name": "Agent"}, {"name": "PowerShell"}]))
         self.assertEqual(block["name"], "PowerShell")
 
@@ -103,7 +106,7 @@ class RefusalVerdicts(unittest.TestCase):
         return {"who": who, "result": result}
 
     def checks(self, back=None, gates=None, agent=True, rows=None, agent_first=False):
-        back = ['"' + "x" * 400] * 4 + [json.dumps(f"{live_probe.REFUSED}: this one is refused."), "[]", json.dumps(live_probe.AFTER)] \
+        back = ['"' + "x" * 400] * live_probe.FULL + [json.dumps(f"{live_probe.REFUSED}: this one is refused."), "[]", json.dumps(live_probe.AFTER)] \
             if back is None else back
         asked, started = [self.request(text) for text in back], [self.request(None, "agent")] if agent else []
         live_probe.seen[:] = started + asked if agent_first else asked + started
@@ -117,7 +120,7 @@ class RefusalVerdicts(unittest.TestCase):
         self.assertEqual(self.checks(), [True] * 5)
 
     def test_a_next_call_that_ran_fails_the_refusal_agent_and_ledger_checks(self):
-        back = ['"' + "x" * 400] * 5 + ["[]", json.dumps(live_probe.AFTER)]
+        back = ['"' + "x" * 400] * (live_probe.FULL + 1) + ["[]", json.dumps(live_probe.AFTER)]
         self.assertEqual(self.checks(back, gates=["delegate"]), [True, False, False, False, True])
 
     def test_an_agent_that_started_before_the_refusal_fails_the_agent_check(self):

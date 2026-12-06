@@ -2,7 +2,7 @@
 fails unless the plugin's hooks did their work. No model is called and nothing is spent.
 
 The endpoint has the main conversation start a `model-router:implementer` agent that writes a file through its shell, so
-the launcher, the mod and the hooks are checked on the real binary. A second pass moves 16,000 characters with the main
+the launcher, the mod and the hooks are checked on the real binary. A second pass moves 100,000 characters with the main
 session's own shell calls, which only read, and checks that the next call is refused until an agent starts; a last pass offers PowerShell in
 place of Bash where it is installed. Run from the repository root, with `claude` on PATH:
 python3 tools/live_probe.py
@@ -28,7 +28,7 @@ EARLY_MAIN = "no check has run on what the agent changed"
 COMMANDS = {"Bash": "echo x > made.txt", "PowerShell": "Set-Content -Path made.txt -Value made"}
 STRICT = json.dumps({"pluginConfigs": {"model-router@inline": {"options": {"delegation": "strict"}}}})
 REFUSE, BIG, REFUSED, AFTER = "REFUSAL-PASS-4417", "echo " + "x" * 4500, "Model Router (delegation: strict)", "ran-after-agent"
-FULL = 4  # calls of BIG, each counted at 4,000 characters, that reach the 16,000 where the plugin refuses the next one
+FULL = 25  # calls of BIG, each counted at 4,000 characters, that reach the 100,000 where the plugin refuses the next one
 SESSION_TIMEOUT, VERSION_TIMEOUT = 300, 30  # seconds for one session and for one `claude --version`
 seen: list = []
 

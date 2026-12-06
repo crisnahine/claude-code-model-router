@@ -317,7 +317,7 @@ DELEGATION = ("With Model Router this session coordinates and agents do the work
               "message when the parts touch different files. Each brief gives the goal, the files, what done means, the "
               "check to run and how long a report to send back. An agent's report is a claim: work no check ran on gets a "
               "review by a second agent before it counts. A workflow stage or a teammate counts as an agent.")
-MOVED = "Model Router: this session's own tool calls have moved 16,000 characters or more with no agent started. "
+MOVED = "Model Router: this session's own tool calls have moved 100,000 characters or more with no agent started. "
 REFUSAL = " From here, reads, searches, edits and commands are refused until an agent starts."
 BRIEF = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
          "their potential.")
@@ -388,7 +388,7 @@ class Notes(Sandbox):
 
     def test_only_strict_adds_the_refusal_sentence_and_the_refusal_texts(self):
         self.assertTrue(table_only().startswith("Model Router keeps the `model` and `effort`"))
-        self.assertEqual(hooks.DELEGATE_AFTER, 16000)
+        self.assertEqual(hooks.DELEGATE_AFTER, 100000)
         self.assertIn(REFUSAL, note(delegation="strict"))
         self.assertNotIn("refused", note(delegation="on"))
         self.assertEqual(note(), note(delegation="strict"))
@@ -399,8 +399,8 @@ class Notes(Sandbox):
             self.assertEqual(sent["note"], note(delegation=delegation))
 
     def test_the_delegation_notes_keep_their_length(self):
-        self.assertEqual(len(note(delegation="strict")), 1924)
-        self.assertEqual(len(note(delegation="on")), 1842)
+        self.assertEqual(len(note(delegation="strict")), 1925)
+        self.assertEqual(len(note(delegation="on")), 1843)
 
     def test_with_on_a_session_given_the_note_gets_no_count_again_and_with_strict_it_keeps_its_count(self):
         for delegation, again in (("on", False), ("strict", True)):
