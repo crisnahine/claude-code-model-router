@@ -40,7 +40,7 @@ const BATCH = 8
 
 // `note` is for Claude after an Agent call's result; mod-start's `delegate` holds the delegation texts.
 type Answer = {
-  model?: string; effort?: ModelEffort; note?: unknown; deny?: unknown; delegate?: unknown
+  model?: string; effort?: ModelEffort; note?: unknown; deny?: unknown; delegate?: unknown; noted?: unknown
   line?: unknown; text?: unknown; reply?: unknown; routing?: unknown; question?: unknown; header?: unknown; options?: unknown
 } | null
 // `acted` replaces `after` once a call has acted; one call counts for `each` at most.
@@ -623,6 +623,10 @@ export const register: Register = (on, options) => {
   const cap = (model: string | undefined): string | undefined =>
     (live.routingOn ?? routing(opts)) ? heldTo(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER, opts.CLAUDE_PLUGIN_OPTION_MIN_TIER) : undefined
   const counter = delegationCounter()
+  // A note whose record failed: asked again with the next call that runs, and given once recorded.
+  let owing = false
+  // The runtime refused the note, since the settings hooks gave the table it carries first.
+  let dropped = false
   // A fork runs on the session's own model, so it is no delegation, and neither is a page read or another mod's spawn.
   const delegates = (e: { fork?: boolean; parentAgentId?: string; subagentType?: string }, next: { origin?: { plugin?: string } }): boolean =>
     !e.fork && e.parentAgentId === undefined && e.subagentType !== FETCHER && (next.origin?.plugin ?? 'engine') === 'engine'
@@ -671,7 +675,13 @@ export const register: Register = (on, options) => {
     const result = await next(e)
     const done = result && counter.paid(result)
     if (!done || done.deny !== undefined) return done
-    if (!counter.moves(Math.min(sent + (typeof done.text === 'string' ? done.text.length : 0), each), acts(e)) || !(await canStartAgent($))) return done
+    const due = counter.moves(Math.min(sent + (typeof done.text === 'string' ? done.text.length : 0), each), acts(e))
+    const retry = owing
+    owing = false
+    if (dropped || !(due || retry) || !(await canStartAgent($))) {
+      owing ||= retry
+      return done
+    }
     // The note carries the table, which names the session's model, and that can change inside a turn as above.
     const model = await sessionModel($)
     if (model !== undefined && model !== modelFor) {
@@ -684,9 +694,16 @@ export const register: Register = (on, options) => {
     const note = counter.raised && delegate.acted_note ? delegate.acted_note : delegate.note
     // With no refusal to follow, one note is the session's.
     if (!delegate.deny) counter.delegate = undefined
-    // Recorded before Claude reads it, so no settings hook gives the table the note carries after it.
-    await ask($, opts, 'mod-delegate', { kind: 'reminder', ...(modelFor ? { model: modelFor } : {}) })
-    return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }
+    // Given only once recorded, so no settings hook gives the table the note carries after it.
+    const noted = (await ask($, opts, 'mod-delegate', { kind: 'reminder', ...(modelFor ? { model: modelFor } : {}) }))?.noted
+    if (noted === 'saved') return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }
+    if (noted === 'refused') {
+      dropped = true
+    } else {
+      owing = true
+      counter.delegate ??= delegate
+    }
+    return done
   }).catch(($, e, next) => next(e))
 
   on('session.start', async ($, e, next) => {
@@ -829,6 +846,7 @@ export const register: Register = (on, options) => {
       const id = await sessionId($)
       const model = await sessionModel($)
       if (id !== undefined && (id !== sentFor || (model !== undefined && model !== modelFor))) {
+        if (id !== sentFor) owing = dropped = false
         sentFor = id
         modelFor = model
         started(await sendLayers($, opts, reads, model))

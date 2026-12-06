@@ -707,7 +707,8 @@ class Notes(Sandbox):
                     self.assertNotIn("table", sent)
                     self.assertIn(table_only() + "\n" + STAGES, sent["note"])
                     if note_first:
-                        self.assertEqual(hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "reminder"}), {"ok": True})
+                        self.assertEqual(hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "reminder"}),
+                                         {"ok": True, "noted": "saved"})
                     results = [hooks.HANDLERS["post-workflow"]({"session_id": session_id, "cwd": str(self.project),
                                                                 "tool_name": "Workflow"}) for _ in range(2)]
                     self.assertEqual([out and out["hookSpecificOutput"]["additionalContext"] for out in results],

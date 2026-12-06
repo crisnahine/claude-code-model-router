@@ -314,7 +314,7 @@ class ModStartRules(Sandbox):
         send = lambda **fields: hooks.HANDLERS["mod-delegate"]({"session_id": "s1", **fields})  # noqa: E731
         for kind, row in (("reminder", "delegate"), ("deny", "delegate-deny"), ("lifted", "delegate-lifted")):
             before = len(ledger.read())
-            self.assertEqual(send(kind=kind), {"ok": True})
+            self.assertEqual(send(kind=kind), {"ok": True, **({"noted": "saved"} if kind == "reminder" else {})})
             rows = ledger.read()
             self.assertEqual(len(rows), before + 1)
             self.assertEqual({k: rows[-1][k] for k in ("event", "session", "kind")},
@@ -324,6 +324,26 @@ class ModStartRules(Sandbox):
             self.assertEqual(send(kind=junk), {"ok": True}, junk)
         self.assertEqual(hooks.HANDLERS["mod-delegate"]({"session_id": "s1"}), {"ok": True})
         self.assertEqual(len(ledger.read()), written)
+
+    def test_a_note_is_refused_once_the_hooks_gave_the_table_and_a_failed_record_says_why(self):
+        send = lambda session_id, **fields: hooks.HANDLERS["mod-delegate"](  # noqa: E731
+            {"session_id": session_id, "kind": "reminder", "model": "claude-opus-5-5", **fields})
+        rows = lambda: [r["kind"] for r in ledger.read() if r.get("event") == "gate"]  # noqa: E731
+        for session_id in ("s1", "s2"):
+            self.session_on("claude-opus-5-5", session_id)
+            hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": "claude-opus-5-5", "leaves_table": True})
+        self.assertTrue(hooks.post_agent({**self.call("general-purpose", LOOKUP), "tool_response": {"status": "completed"}}))
+        for _ in range(2):
+            self.assertEqual(send("s1"), {"ok": True, "noted": "refused"})
+        self.assertIsNot(store.load_entry("briefs", "s1").get("note"), True)
+        self.assertEqual(rows(), ["table"])
+        self.assertEqual([send("s2"), send("s2")], [{"ok": True, "noted": "saved"}] * 2)  # under strict it comes again
+        self.assertEqual(rows(), ["table", "delegate", "delegate"])
+        self.assertNotIn("Model Router keeps", str(self.done("general-purpose", LOOKUP, "claude-haiku-5-5", session_id="s2")))
+        for failed in ("busy", "unreadable"):
+            with mock.patch.object(store, "mutate_entry", return_value=failed):
+                self.assertEqual(send("s3"), {"ok": True, "noted": failed})
+        self.assertEqual(rows(), ["table", "delegate", "delegate"])
 
     def test_mod_delegate_runs_from_the_command_line(self):
         self.assertEqual(json.loads(run_hook("mod-delegate", {"session_id": "s1", "kind": "deny"})), {"ok": True})
@@ -544,7 +564,7 @@ class HooksOnlyTable(Sandbox):
                     self.assertEqual(self.context(self.workflow(session_id)), table)
                     self.assertIsNone(self.workflow(session_id))
 
-    def test_the_delegation_note_after_a_compaction_settles_the_table_owed_so_the_next_result_gives_none(self):
+    def test_after_the_hooks_table_a_compaction_owes_the_table_to_the_next_result_and_the_note_is_refused(self):
         for delegation in ("strict", "on"):
             with self.subTest(delegation=delegation):
                 self.options(delegation=delegation)
@@ -555,12 +575,11 @@ class HooksOnlyTable(Sandbox):
                 run_hook("mod-start", start)
                 self.assertIn(self.table_on("claude-opus-5-5"), self.context(self.workflow(session_id)))
                 self.compact(session_id)
-                run_hook("mod-delegate", {"session_id": session_id, "kind": "reminder"})  # the note carries the table
-                self.assertNotIn("retable", store.load_entry("briefs", session_id))
-                self.assertNotIn(self.table_on("claude-opus-5-5"), self.agent_result(session_id))
+                self.assertIn('"refused"', run_hook("mod-delegate", {"session_id": session_id, "kind": "reminder"}))
+                self.assertIn(self.table_on("claude-opus-5-5"), self.agent_result(session_id))
                 self.assertIsNone(self.workflow(session_id))
 
-    def test_a_table_owed_after_a_compaction_comes_first_and_the_note_after_it_still_carries_its_own(self):
+    def test_a_table_owed_after_a_compaction_comes_first_and_the_note_after_it_is_refused(self):
         self.options(delegation="strict")
         start = {"session_id": "s1", "source": "startup", "cwd": str(self.project), "model": "claude-opus-5-5",
                  "leaves_table": True}
@@ -569,9 +588,9 @@ class HooksOnlyTable(Sandbox):
         self.assertIn(self.table_on("claude-opus-5-5"), self.context(self.workflow()))
         self.compact("s1")
         self.assertEqual(self.agent_result("s1"), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
-        run_hook("mod-delegate", {"session_id": "s1", "kind": "reminder"})
+        self.assertIn('"refused"', run_hook("mod-delegate", {"session_id": "s1", "kind": "reminder"}))
         self.assertNotIn(self.table_on("claude-opus-5-5"), self.agent_result("s1"))
-        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table", "table", "delegate"])
+        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table", "table"])
 
     def test_a_compaction_before_any_table_gives_only_the_first_one(self):
         self.compact("s1")

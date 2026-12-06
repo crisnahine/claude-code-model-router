@@ -13,6 +13,8 @@ type Call = { command: string; argv: readonly string[]; stdin: any; env: Record<
 const same = <T>(e: T): T => e
 // What the runtime answers to the commands that set nothing (scripts/modelrouter/mod.py OK).
 const RAN: Reply = { stdout: JSON.stringify({ ok: true }) }
+// What the runtime answers to a note it recorded.
+const NOTED: Reply = { stdout: JSON.stringify({ ok: true, noted: 'saved' }) }
 
 function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOptions = {}, settings: Record<string, object | Error> = {}) {
   const hooks: Record<string, Hook> = {}
@@ -110,7 +112,7 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
         }
         const command = argv[2] ?? ''
         calls.push({ command, argv, stdin: JSON.parse(init.stdin), env: init.env })
-        const given = replies[command] ?? RAN
+        const given = replies[command] ?? (command === 'mod-delegate' ? NOTED : RAN)
         // A list answers one call each, and its last entry every call after.
         const reply = Array.isArray(given) ? (given.length > 1 ? given.shift()! : given[0]) : given
         return { exitCode: reply.exitCode ?? 0, stdout: reply.stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
@@ -1592,7 +1594,7 @@ test('an Agent or Workflow call of the main conversation comes back as sent, wit
   assert.deepEqual([mod.writes, mod.calls.map(c => c.command)], [[], ['mod-start']])
 })
 
-test('the note reaches Claude only once the runtime has answered its mod-delegate, and still comes when that fails', async () => {
+test('the note reaches Claude only once the runtime has recorded it', async () => {
   const mod = await delegating({ after: UNIT, note: NOTE })
   let release = (): void => {}
   const held = new Promise<void>(resolve => { release = resolve })
@@ -1607,9 +1609,62 @@ test('the note reaches Claude only once the runtime has answered its mod-delegat
   assert.equal(done, false)
   release()
   assert.deepEqual([(await given).context, hints(mod).map(h => h.kind)], [[NOTE], ['reminder']])
-  const failing = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': { exitCode: 1, stdout: '' } })
-  await failing.sessionStart({ source: 'startup' })
-  assert.deepEqual((await failing.work(CALL)).context, [NOTE])
+})
+
+const FAILED: Record<string, Reply> = { exit: { exitCode: 1, stdout: '' }, none: { stdout: '' }, busy: { stdout: JSON.stringify({ ok: true, noted: 'busy' }) },
+  unreadable: { stdout: JSON.stringify({ ok: true, noted: 'unreadable' }) }, old: RAN, junk: { stdout: 'not json' } }
+
+test('a note whose record fails is held and asked again with the next call, which gives it once recorded', async () => {
+  for (const [why, reply] of Object.entries(FAILED)) {
+    const mod = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': [reply, NOTED] })
+    await mod.sessionStart({ source: 'startup' })
+    assert.deepEqual(contexts(await runWork(mod, 5)), [undefined, [NOTE], undefined, undefined, undefined], why)
+    assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', 'reminder'], why)
+  }
+})
+
+test('under `strict` a held note waits out the refusals and comes with the first call after an agent starts', async () => {
+  const mod = load({ ...asDelegate({ after: 2 * UNIT, note: NOTE, deny: DENY }), 'mod-delegate': [FAILED.busy!, NOTED] })
+  await mod.sessionStart({ source: 'startup' })
+  assert.deepEqual(await runWork(mod, 3), [PLAIN, PLAIN, { deny: DENY }])
+  await mod.spawn(spawnEvent())
+  assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
+  assert.equal(hints(mod).filter(h => h.kind === 'reminder').length, 2)
+})
+
+test('a note the runtime refuses is dropped for good, and the call still comes back', async () => {
+  const refused = { stdout: JSON.stringify({ ok: true, noted: 'refused' }) }
+  for (const first of [[refused], [FAILED.busy!, refused]]) {
+    const mod = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': [...first, NOTED] })
+    await mod.sessionStart({ source: 'startup' })
+    assert.deepEqual(await runWork(mod, 4), Array(4).fill(PLAIN))
+    assert.equal(hints(mod).length, first.length)
+  }
+  const strict = load({ ...asDelegate({ after: 2 * UNIT, note: NOTE, deny: DENY }), 'mod-delegate': [refused, NOTED] })
+  await strict.sessionStart({ source: 'startup' })
+  assert.deepEqual(await runWork(strict, 3), [PLAIN, PLAIN, { deny: DENY }])
+  await strict.spawn(spawnEvent())
+  assert.deepEqual(await runWork(strict, 2), [PLAIN, PLAIN])
+  assert.deepEqual(hints(strict).map(h => h.kind), ['reminder', 'deny'])
+})
+
+test('a note held in one session is not asked for in the session a /clear starts', async () => {
+  const mod = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': [FAILED.busy!, NOTED] })
+  await mod.sessionStart({ source: 'startup' })
+  assert.equal((await mod.work(CALL)).context, undefined)
+  mod.engine.session = 's2'
+  await mod.start(mainTurn)
+  assert.deepEqual(contexts(await runWork(mod, 2)), [[NOTE], undefined])
+  assert.deepEqual(hints(mod).map(h => [h.session_id, h.owed]), [['s1', undefined], ['s2', undefined]])
+})
+
+test('a held note is asked again once per call, so no call waits on more than one record', async () => {
+  const mod = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': FAILED.busy! })
+  await mod.sessionStart({ source: 'startup' })
+  for (let i = 1; i <= 3; i++) {
+    assert.equal((await mod.work(CALL)).context, undefined)
+    assert.equal(hints(mod).length, i)
+  }
 })
 
 test('with no refusal (`on`) the note comes once: not at a further multiple, a new turn or after an agent starts', async () => {
@@ -2718,10 +2773,10 @@ test('a failed answer to mod-start keeps the delegation it had', async () => {
   assert.deepEqual(contexts(await runWork(mod, 2)), [undefined, [NOTE]])
 })
 
-test('a mod-delegate that throws holds up no call', async () => {
+test('a mod-delegate that throws holds up no call and fails none', async () => {
   const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
   mod.$.process.run = async () => { throw new Error('refused by another mod') }
-  assert.deepEqual(contexts(await runWork(mod, 2)), [undefined, [NOTE]])
+  assert.deepEqual(await runWork(mod, 2), [PLAIN, PLAIN])
   assert.deepEqual(await mod.work(CALL), { deny: DENY })
 })
 

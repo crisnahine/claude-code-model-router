@@ -297,12 +297,12 @@ def _delegate(options: settings.Settings, reg: Registry, top: str | None = None,
 
 
 def mod_delegate(hook_input: dict) -> dict:
-    """The mod is about to give the delegation note, refused a call until an agent starts, or ended the refusals: one
-    ledger row. The note carries the table, and the mod waits for this answer before it gives the note, so a settings
-    hook that has not given the table by then gives none after it."""
+    """The mod wants to give the delegation note, refused a call until an agent starts, or ended the refusals: one
+    ledger row. The note carries the table, so the mod gives it only when `noted` is "saved": a settings hook that has
+    not given the table by then gives none after it. A note is "refused" once the settings hooks gave the table first,
+    since it carries the same table, and any other answer leaves it owed."""
     kind = hook_input.get("kind")
-    row = {"reminder": "delegate", "deny": "delegate-deny", "lifted": "delegate-lifted"}.get(kind) \
-        if isinstance(kind, str) else None
+    row = {"deny": "delegate-deny", "lifted": "delegate-lifted"}.get(kind) if isinstance(kind, str) else None
     session_id = hook_input.get("session_id")
     if row:
         ledger.gate(session_id, row)
@@ -310,8 +310,12 @@ def mod_delegate(hook_input: dict) -> dict:
         model, snap = hook_input.get("model"), settings.Snapshot(hook_input)
         known = isinstance(model, str) and len(model) <= MODEL_CHARS and snap.registry.family(model)
         mine = _built(hook_input, snap, model) if known else None
+        refused = []
 
         def noted(entry: dict) -> None:
+            if entry.get("table") is True and entry.get("note") is not True:
+                refused.append(True)
+                return
             entry["note"] = True
             if known:
                 entry["table_for"] = model
@@ -323,7 +327,10 @@ def mod_delegate(hook_input: dict) -> dict:
                 entry["retable"] = True
             else:
                 entry.pop("retable", None)
-        store.mutate_entry(_BRIEFS, session_id, noted)
+        saved = store.mutate_entry(_BRIEFS, session_id, noted)
+        if saved == "saved" and not refused:
+            ledger.gate(session_id, "delegate")
+        return {**mod.OK, "noted": "refused" if refused else saved}
     return mod.OK
 
 
