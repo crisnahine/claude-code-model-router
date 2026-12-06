@@ -234,15 +234,19 @@ class CheckCommands(Sandbox):
                         "python3 - <<EOF\nimport os\nassert os.environ['HOME'] == '$HOME'\nEOF",
                         "python3 - <<EOF\nassert '\\$(date)' and '\\`x\\`' and '\\${x}'\nEOF",
                         "python3 - <<'EOF'\nassert '$(date)' and '`x`' and '${x}'\nEOF",
-                        "python3 - <<EOF\nassert \\\n1\nEOF"):
+                        "python3 - <<EOF\nassert \\\n1\nEOF", "python3 - <<-EOF\n\tassert 1 if\\\n\tTrue else 0\n\tEOF",
+                        "python3 - <<-EOF\n\t\\\n\tassert 1\n\tEOF", "python3 - <<EOF\n\\\n\\\nassert 1\nEOF"):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
         for command in ("python3 - <<EOF" + lone, "cat <<EOF | python3" + lone, "python3 - <<-EOF" + lone,
                         "python3 - <<EOF\nassert '$(date)'\nEOF", "python3 - <<EOF\nassert '`date`'\nEOF",
                         "python3 - <<EOF\nassert '${HOME}'\nEOF", "python3 - <<EOF\nassert '\\\\$(date)'\nEOF",
-                        "python3 - <<EOF\nassert 1\\\nEOF\npytest\nEOF"):
+                        "python3 - <<EOF\nassert 1\\\nEOF\npytest\nEOF", "python3 - <<EOF\n\\\nEOF\nassert 1\nEOF",
+                        "python3 - <<-EOF\n\t\\\n\tEOF\nassert 1\nEOF"):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
+        # A line that is only a backslash joins nothing to the line after it, so that line can end the heredoc.
+        self.assertTrue(gates._heredoc_writes({"cwd": str(self.project)}, "cat > /outside/a <<EOF\n\\\nEOF\ncat > notes.md <<X\nX"))
         for tag, quoted in (("EOF", False), ("'EOF'", True), ('"EOF"', True), ("\\EOF", True), ('E"O"F', True)):
             with self.subTest(tag=tag):
                 self.assertEqual(gates._heredocs("python3 - <<" + tag, [])[0][2], quoted)

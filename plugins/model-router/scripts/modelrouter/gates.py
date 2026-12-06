@@ -1027,6 +1027,8 @@ def _without_heredocs(command: str, runs: bool = False) -> str:
         if waiting:
             dash, delimiter, quoted, _ = waiting[0]
             line = (line.lstrip("\t") if dash and not joined else line).rstrip("\r")
+            if line == "\\" and not quoted and not joined:  # bash drops it and reads the next line as a new one
+                continue
             # Inside `$(...)` the closing parenthesis can follow the delimiter, and the command goes on after it.
             if joined or (line != delimiter and not ("(" in open_ and line.startswith(delimiter + ")"))):
                 joined = not quoted and (len(line) - len(line.rstrip("\\"))) % 2 == 1
