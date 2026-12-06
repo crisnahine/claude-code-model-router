@@ -56,6 +56,13 @@ def _within(options: settings.Settings) -> str:
     return f"within the user's {_bound(options)}" if options.cap else "up to this session's model"
 
 
+def _yours(options: settings.Settings) -> str:
+    """The same bound, in a notice to the user."""
+    if options.cap:
+        return f"within your {_bound(options)}"
+    return "up to this session's model" + (", no weaker than your floor" if options.floor else "")
+
+
 def _rows(reg: Registry, efforts: bool, floor: str | None) -> str:
     """One line per kind of work: the level's model as it runs under the floor, and its effort unless the environment
     sets every effort."""
@@ -137,12 +144,12 @@ def session_start(hook_input: dict) -> dict | None:
             notices.append(
                 f"CLAUDE_CODE_SUBAGENT_MODEL_FORCE pins every subagent to {pin or 'one model'}, "
                 "so Model Router sets only their effort. Without it, an agent call would run on the model it names, "
-                f"within your {_bound(options)}.")
+                f"{_yours(options)}.")
         elif options.subagent_model:
             notices.append(
                 f"CLAUDE_CODE_SUBAGENT_MODEL {f'is {pin}' if pin else 'is set'}, so an agent call that names no model "
                 f"runs on its agent's own model or {pin or 'the one it sets'}. Model Router keeps the model a call names, "
-                f"within your {_bound(options)}.")
+                f"{_yours(options)}.")
         if options.workflow_model:
             notices.append(f"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on "
                            f"{cfg.plain(options.workflow_model, 'one model')} when its script names no model, so the "

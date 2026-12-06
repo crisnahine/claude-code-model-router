@@ -4503,10 +4503,16 @@ class Hooks(Sandbox):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
         out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-opus-5-5"})
         self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL is sonnet, so an agent call that names no model runs on its agent's "
-                      "own model or sonnet. Model Router keeps the model a call names, within your cap.",
+                      "own model or sonnet. Model Router keeps the model a call names, up to this session's model.",
                       out["systemMessage"])
         self.assertNotIn("hookSpecificOutput", out)
         self.assertIn("names neither runs on its agent's own model or CLAUDE_CODE_SUBAGENT_MODEL.", self.delegation_note())
+        self.options(max_tier="opus")
+        out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-opus-5-5"})
+        self.assertIn("Model Router keeps the model a call names, within your cap.", out["systemMessage"])
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", max_tier="")
+        out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-opus-5-5"})
+        self.assertIn("would run on the model it names, up to this session's model.", out["systemMessage"])
 
     def test_notices_for_the_user_are_shown_to_the_user_when_a_session_opens(self):
         # systemMessage is "shown to the user" and additionalContext is for Claude (hooks.md, JSON output).

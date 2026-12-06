@@ -146,7 +146,7 @@ def _envs(path: Path) -> list[dict] | None:
         return None
     try:
         if path.suffix == ".plist":
-            import plistlib  # here, not at the top: its import costs every hook start about 10 ms
+            import plistlib  # here, not at the top, so a hook that reads no plist never loads it
             data = plistlib.loads(raw)
         else:
             data = store.loads(raw, parse_int=store.short_int)
