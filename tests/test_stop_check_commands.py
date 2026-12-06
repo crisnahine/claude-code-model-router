@@ -474,6 +474,21 @@ class CheckCommands(Sandbox):
                 self.assertTrue(gates.is_check("python3 -c 'assert 1' && pytest"))
                 self.assertEqual(err.getvalue(), "")
 
+    def test_code_too_deep_to_compile_is_an_ordinary_answer_with_no_reader_report(self):
+        def nested(depth, read):
+            return read() if not depth else nested(depth - 1, read)
+
+        long_sum = "assert " + "1+" * 15000 + "1"
+        with mock.patch.object(gates, "_report") as report:
+            for depth in (0, 400):
+                with self.subTest(depth=depth):
+                    self.assertIn(nested(depth, lambda: gates.is_check(f"python3 - <<'EOF'\n{long_sum}\nEOF")), (True, False))
+                    self.assertTrue(nested(depth, lambda: gates.is_check(f"python3 -c '{long_sum}'; pytest")))
+            for error in (SyntaxError, ValueError, RecursionError, MemoryError):
+                with self.subTest(error=error), mock.patch.object(gates, "compile", create=True, side_effect=error):
+                    self.assertFalse(gates.is_check("python3 -c 'assert 1'"))
+            report.assert_not_called()
+
     def test_parsing_code_with_an_invalid_escape_shows_no_warning(self):
         with warnings.catch_warnings(record=True) as shown:
             warnings.simplefilter("always")
