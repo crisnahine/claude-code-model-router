@@ -453,11 +453,12 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
         rules=_rules(base.get("agents") or {}, mine.get("agents") or {}, theirs.get("agents") or {}, held),
         problems=tuple(problems),
         held=tuple(held),
-        unnamed=_unnamed(base, mine, trusted[Level.standard], levels[Level.standard], problems),
+        unnamed=_unnamed(base, mine, trusted[Level.standard], levels[Level.standard], project_levels, problems),
     )
 
 
-def _unnamed(base: dict, mine: dict, own: LevelSpec, project: LevelSpec, problems: list[str]) -> LevelSpec | None:
+def _unnamed(base: dict, mine: dict, own: LevelSpec, project: LevelSpec, theirs: dict,
+             problems: list[str]) -> LevelSpec | None:
     """The shipped model and effort for a call the router puts on standard with nothing named: None once your file
     moves standard, and a project's raise of standard only raises it."""
     raw = base.get("unnamed")
@@ -469,9 +470,10 @@ def _unnamed(base: dict, mine: dict, own: LevelSpec, project: LevelSpec, problem
     shipped = _levels(base.get("levels") or {}, [])[Level.standard]
     if (mine.get("levels") or {}).get(Level.standard.value) or own != shipped or project.needs > raw["needs"]:
         return None
-    effort = raw["effort"]
-    if project.effort != own.effort and project.effort in EFFORTS:
-        effort = max(effort, project.effort, key=EFFORTS.index)
+    effort, spec = raw["effort"], theirs.get(Level.standard.value)
+    asked = spec.get("effort") if isinstance(spec, dict) else None
+    if asked in EFFORTS:
+        effort = max(effort, asked, key=EFFORTS.index)
     return LevelSpec(float(raw["needs"]), effort)
 
 
