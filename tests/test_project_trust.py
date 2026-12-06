@@ -200,6 +200,20 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
                 (self.project / ".claude" / "model-router.json").unlink(missing_ok=True)
                 os.environ.pop(self.VAR, None)
 
+    def test_a_projects_value_on_the_model_the_call_gets_without_it_takes_that_calls_effort_unset_included(self):
+        self.options(**{self.VAR: "haiku"})  # the user's own variable, which leaves the effort to the session's
+        self.agent("worker")
+        without = self.decided("x")
+        self.assertEqual((without["model"] or without["was"], without["effort"]), ("haiku", None))
+        for kind in ("agent file", "rule model", "rule level"):
+            with self.subTest(kind=kind):
+                self.project_value(kind, "haiku", "lookup")
+                d = self.decided("x")
+                self.assertEqual((d["model"] or d["was"], d["effort"]), ("haiku", None), d["reason"])
+                self.assertEqual(d["action"], "keep")
+                self.agent("worker")
+                (self.project / ".claude" / "model-router.json").unlink(missing_ok=True)
+
     def test_a_projects_forced_pin_above_the_call_without_it_refuses_the_spawn(self):
         self.agent("worker")
         self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", **{self.VAR: "fable"})

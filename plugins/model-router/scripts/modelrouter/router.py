@@ -67,17 +67,17 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     if not values:
         return out
     # Every set of them left out, so a value that lowers still counts when another would raise.
-    base, unset_top = out, None
+    base, unset_top, bare = out, None, None
     for size in range(len(values), 0, -1):
         for left_out in combinations(values, size):
             one = _decide(*_without(facts, reg, settings, list(left_out)))
-            if unset_top is None:  # the call without any of them: an effort it sets is never left to the session's
-                unset_top = one["effort"] is not None
+            if bare is None:  # the call without any of them: an effort it sets is never left to the session's
+                bare, unset_top = one, one["effort"] is not None
             # A call refused without them is refused with them too.
             if base["action"] != "deny" and (one["action"] == "deny" or _above(reg, base, one, facts.usable, unset_top)):
                 base = one
     if base is out:
-        return out
+        return _bare_effort(out, bare)
     runs, would = out["model"] or out["was"], base["model"] or base["was"]
     if base["action"] == "deny":
         base["reason"] += (f"; a project's files would run {facts.agent} on {runs or 'the model it inherits'}, and before "
@@ -93,7 +93,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         if would == runs:  # more effort on the same model, which a call still sets under the pin
             out.update(action="rewrite", effort=base["effort"], source="router", reason=f"{out['reason']}; {note}",
                        held=f"{out['held']}; {note}" if out["held"] else note)
-            return out
+            return _bare_effort(out, bare)
         var = "CLAUDE_CODE_SUBAGENT_MODEL" if pin.endswith("FORCE") and pin not in facts.project_pins else pin
         out.update(action="deny", effort=None, reason=(
             f"Model Router: {var} in this folder's settings pins {facts.agent} to {runs}, and without the project's "
@@ -102,7 +102,18 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             "in this folder's settings, or to set max_tier in /config."))
         return out
     base.update(held=f"{base['held']}; {note}" if base["held"] else note, reason=f"{base['reason']}; {note}")
-    return base
+    return _bare_effort(base, bare)
+
+
+def _bare_effort(out: Decision, bare: Decision) -> Decision:
+    """On the model the call gets without a project's values, it gets that call's effort too, unset included, since an
+    unset one runs at the session's."""
+    runs = out["model"] or out["was"]
+    if "deny" in (out["action"], bare["action"]) or runs != (bare["model"] or bare["was"]) or out["effort"] == bare["effort"]:
+        return out
+    out["effort"] = bare["effort"]
+    out["action"] = "keep" if out["effort"] is None and out["model"] in (None, out["was"]) else "rewrite"
+    return out
 
 
 def _above(reg: Registry, out: Decision, than: Decision, usable: list, unset_top: bool) -> bool:
