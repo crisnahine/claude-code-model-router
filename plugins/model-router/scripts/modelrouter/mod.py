@@ -6,7 +6,7 @@ import re
 import time
 from pathlib import Path
 
-from . import allowlist, calls, ladder, ledger, report, session, settings, store
+from . import allowlist, calls, ladder, ledger, report, router, session, settings, store
 from . import config as cfg
 from . import spawn as procedure
 
@@ -88,7 +88,10 @@ def spawn(hook_input: dict) -> dict | None:
     note = {"note": same} if same else {}  # the mod adds it to the Agent call's result, where Claude reads it
     if decision["action"] != "rewrite" and not newest:
         return {**OK, **note} if note else None
-    return {"model": sent or decision["model"], "effort": decision["effort"], "reason": decision["reason"], **note}
+    # A null model alone means "keep the caller's", so the call that must run on the session's model says so.
+    drop = {"drop_model": True} if router._on_session(decision) and spawned.facts.tool_input.get("model") else {}
+    return {"model": sent or decision["model"], "effort": decision["effort"], "reason": decision["reason"], **note,
+            **drop}
 
 
 def _newest(snap: settings.Snapshot, decision: dict) -> str | None:

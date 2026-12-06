@@ -790,19 +790,22 @@ export const register: Register = (on, options) => {
       if (typeof pick?.note === 'string' && e.tool_use_id) remember(notes, e.tool_use_id, pick.note)
       // Without an answer neither path routed this call, so only the cap and the floor can still be held, and only while routing.
       const model = pick ? pick.model : cap(e.model)
+      // The runtime's "no model": the call runs on the session's model. The key stays, set to undefined, since the
+      // engine keeps a key a hook leaves out.
+      const drop = pick?.drop_model === true
       const mine: Want | null = pick?.effort ? { effort: pick.effort, raiseOnly: !!e.workflow } : null
       const efforts = inFlight.get(e.prompt) ?? []
       efforts.push(mine)
       inFlight.set(e.prompt, efforts)
       try {
-        const spawned = counter.begun(delegated, await next(model ? { ...e, model } : e))
+        const spawned = counter.begun(delegated, await next(drop ? { ...e, model: undefined } : model ? { ...e, model } : e))
         if (mine && spawned.agentId) remember(agentEffort, spawned.agentId, mine)
         if (spawned.agentId && e.workflow && e.subagentType) remember(agentType, spawned.agentId, e.subagentType)
         // A call with no id would test as the text "undefined", which is a plain id.
         const call = typeof e.tool_use_id === 'string' && !e.workflow && PLAIN_ID.test(e.tool_use_id) ? e.tool_use_id : undefined
         if (spawned.agentId && call) remember(agentCall, spawned.agentId, call)
         // A run on the model another mod moved it to is no substitution for the one this mod sent.
-        if (call && movedOn(next.trace, model || e.model)) {
+        if (call && movedOn(next.trace, drop ? undefined : model || e.model)) {
           await mark($, `${call}.moved`)
         }
         refresh($, opts, live)

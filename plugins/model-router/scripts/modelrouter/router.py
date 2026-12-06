@@ -548,7 +548,7 @@ ON_SESSION = "so this runs on the session's model"
 def _session_model(out: Decision, facts: Facts, model: str, effort: str | None, level: Level | None, why: str,
                    held: str) -> Decision:
     """With no bound known, the session's model is still within it, so the call goes with no model and runs there."""
-    out.update(action="rewrite" if effort else "keep", model=None, was=facts.parent, effort=effort, level=level,
+    out.update(action="rewrite" if effort or facts.tool_input.get("model") else "keep", model=None, was=facts.parent, effort=effort, level=level,
                source="router", version=None, reason=f"{why}; availableModels and deniedModels close {model} and leave "
                f"nothing open at or under it, {ON_SESSION}{held}")
     return out

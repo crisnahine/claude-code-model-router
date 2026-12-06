@@ -1176,6 +1176,12 @@ class Allowlist(Sandbox):
                         decision = spawn.decide(hook_input, settings.Snapshot(hook_input)).decision
                         self.assertIn("leave nothing open at or under it, so this runs on the session's model",
                                       decision["reason"])
+                        # A model the caller named is taken off the call on both paths, never left for Claude Code.
+                        self.assertEqual(out.get("drop_model"), True if "model" in call else None)
+                        routed = fallback.route(hook_input, settings.Snapshot(hook_input))
+                        if "model" in call:
+                            self.assertNotIn("model", routed["hookSpecificOutput"]["updatedInput"])
+                            self.assertIn("no model", routed["hookSpecificOutput"]["additionalContext"])
                 self.assertEqual(sent(session, allow, model="opus")["model"], "opus")
         # The agent's own open model or CLAUDE_CODE_SUBAGENT_MODEL would run in place of the session's, so it is refused.
         out = sent("my-gateway-model", ["sonnet"], subagent_type="mine", model="haiku")

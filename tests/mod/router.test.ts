@@ -165,6 +165,16 @@ test('a spawn passes the pick model to next', async () => {
   assert.deepEqual(mod.calls.map(c => c.argv), [['sh', '/plugin/scripts/model-router.sh', 'mod-spawn']])
 })
 
+test("a spawn the runtime sends with no model drops the caller's model, and an effort-only pick keeps it", async () => {
+  const drop = load({ 'mod-spawn': { stdout: JSON.stringify({ model: null, effort: 'high', drop_model: true, reason: 'closed' }) } })
+  let seen: any
+  await drop.spawn(spawnEvent({ model: 'opus' }), (e: any) => { seen = e; return { model: 'sonnet', agentId: 'a1' } })
+  assert.equal('model' in seen && seen.model === undefined, true)
+  const keep = load({ 'mod-spawn': { stdout: JSON.stringify({ model: null, effort: 'high', reason: 'effort' }) } })
+  await keep.spawn(spawnEvent({ model: 'opus' }), (e: any) => { seen = e; return { model: 'opus', agentId: 'a1' } })
+  assert.equal(seen.model, 'opus')
+})
+
 test('mod-start and mod-spawn carry the allowlist and effort keys of each settings source, and only the effort fields of modelSettings', async () => {
   const policy = { availableModels: ['opus'], maxEffortLevel: 'high', effortLevel: 'medium',
     modelSettings: { 'claude-opus-5-5': { maxEffortLevel: 'max', effortLevel: 'high' } } }
