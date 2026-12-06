@@ -1,6 +1,6 @@
 ---
-description: From a Sonnet session, an Agent call naming Sonnet at effort high for release notes written to a brief that settles the approach runs on Haiku at high, the strongest model under the session's. Without the plugin it runs on Sonnet as named.
-expected_outcome: "model haiku, effort high"
+description: From a Sonnet session, an Agent call naming Sonnet at effort high for release notes written to a brief that settles the approach runs on Sonnet at high as named, since a first run is never held down to Haiku. Without the plugin it runs on Sonnet as named too.
+expected_outcome: "model sonnet, effort high"
 tags: [routing, quality, any-work]
 model: sonnet
 max_turns: 4

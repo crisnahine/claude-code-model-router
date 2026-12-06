@@ -368,10 +368,12 @@ def _first(reg: Registry, facts: Facts, rule: Rule, pinned: str | None, env_defa
            inherits: bool) -> str | None:
     """The strongest model a call's first run may get: the strongest usable one weaker than the session's model, or a
     stronger one the person chose (their prompt, their rule or levels, an agent file of theirs, CLAUDE_CODE_SUBAGENT_MODEL
-    from outside the project's settings). None when no usable model is weaker, or the session's model isn't known."""
+    from outside the project's settings). None when that weaker model is the registry's weakest or there is none, or the
+    session's model isn't known."""
     main = facts.session
     under = [n for n in facts.usable if reg.models[n].trusted and reg.stronger(main, n)] if main in reg.models else []
-    if not under:
+    weakest = min((n for n in reg.models if reg.models[n].trusted), key=reg.strength, default=None)
+    if not under or not reg.stronger(max(under, key=reg.strength), weakest):
         return None
     theirs = (facts.definition or {}).get("source") == "user"
     own = (max(under, key=reg.strength), reg.family(facts.asked), reg.family(rule.model), _trusted(reg, rule.level),

@@ -84,9 +84,10 @@ def _delegating(options: settings.Settings, hook_input: dict) -> bool:
     return options.delegation != "off" and not options.force and not hook_input.get("agent_type")
 
 
-def _table(options: settings.Settings, reg: Registry, top: str | None = None) -> str:
+def _table(options: settings.Settings, reg: Registry, top: str | None = None, line: bool = False) -> str:
     """The level rule for Claude, written as facts since the Agent tool sets `effort` only when asked, from the registry
-    so a rules file that moves a level moves the note; `top` is the most a first run gets here (`spawn.first_top`)."""
+    so a rules file that moves a level moves the note; `top` is the most a first run gets here, and `line` whether that is
+    under the session's model (`spawn.first_top`)."""
     redo = ("A redo after a failed check or a gap in the report keeps its `description` with \"Redo:\" in front "
             "and runs {above}.")
     # CLAUDE_CODE_EFFORT_LEVEL wins over a call's effort (sub-agents.md), and either variable keeps a redo's effort.
@@ -110,12 +111,14 @@ def _table(options: settings.Settings, reg: Registry, top: str | None = None) ->
         return (lead + f" Model Router keeps the `effort` a call names, by the work: {plain}."
                 + ("" if options.subagent_effort else " " + redo.format(above="one effort step higher")))
     held = f"up to {top}" if top else ""
+    # With no line under the session's model, an agent file's own model can run above `top`.
+    own = held if line else ""
     if options.subagent_model:
         # The cap and the floor don't move CLAUDE_CODE_SUBAGENT_MODEL, only a model the agent names.
-        within = f", {held}," if held else ", within the limits," if options.floor else ", capped," if options.cap else ""
+        within = f", {own}," if own else ", within the limits," if options.floor else ", capped," if options.cap else ""
         neither = f"its agent's own model{within} or CLAUDE_CODE_SUBAGENT_MODEL"
     else:
-        within = f", {held}" if held else f", within the {_bound(options)}" if options.cap or options.floor else ""
+        within = f", {own}" if own else f", within the {_bound(options)}" if options.cap or options.floor else ""
         neither = f"its agent's own model, else {_PICKED}{within}"
     if fixed:
         lead, efforts = (f"Model Router keeps the `model` an Agent call names, {held or _within(options)}. {fixed} "
@@ -142,7 +145,7 @@ def session_start(hook_input: dict) -> dict | None:
     note, notices = None, []
     if options.mode == "auto":
         if not _delegating(options, hook_input):
-            note = _table(options, snap.registry, spawn.first_top(hook_input, snap)) + "\n" + _BRIEF
+            note = _table(options, snap.registry, *spawn.first_top(hook_input, snap)) + "\n" + _BRIEF
         pin = cfg.plain(options.subagent_model, None)
         if options.force:
             notices.append(
@@ -249,23 +252,23 @@ def mod_start(hook_input: dict) -> dict:
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input):
         return answer
     top = spawn.first_top(hook_input, snap)
-    delegate = _delegate(snap.options, snap.registry, top)
+    delegate = _delegate(snap.options, snap.registry, *top)
     told = store.load_entry(_BRIEFS, hook_input.get("session_id"))
     if not told.get("mod"):
         _tell(hook_input.get("session_id"), "mod")  # the settings hooks leave the table to the mod from here
     if told.get("note") and "deny" not in delegate:
         return answer  # with no refusal to follow, one note is the session's
     if not told.get("table") and not told.get("note"):
-        delegate["table"] = _table(snap.options, snap.registry, top) + "\n" + _stages(snap.options)
+        delegate["table"] = _table(snap.options, snap.registry, *top) + "\n" + _stages(snap.options)
     return {**answer, "delegate": delegate}
 
 
-def _delegate(options: settings.Settings, reg: Registry, top: str | None = None) -> dict:
+def _delegate(options: settings.Settings, reg: Registry, top: str | None = None, line: bool = False) -> dict:
     """What the mod needs to total the characters of tool calls with no agent started, and the texts it gives: the note
     and, under strict, the refusal, each naming the bar in force (`after`, or `acted` once a call has acted). It uses the
     texts as given."""
     strict = options.delegation == "strict"
-    rest = "\n" + _table(options, reg, top) + "\n" + _stages(options) + "\n" + _BRIEF
+    rest = "\n" + _table(options, reg, top, line) + "\n" + _stages(options) + "\n" + _BRIEF
 
     def at(bar: int) -> dict:
         moved = f"this session's own tool calls have moved {bar:,} characters or more with no agent started"
@@ -314,7 +317,7 @@ def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[], str]
 
 
 def _table_now(hook_input: dict, snap: settings.Snapshot) -> str:
-    return _table(snap.options, snap.registry, spawn.first_top(hook_input, snap))
+    return _table(snap.options, snap.registry, *spawn.first_top(hook_input, snap))
 
 
 def _tell(session_id: object, key: str) -> bool:

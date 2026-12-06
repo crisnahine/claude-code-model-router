@@ -1570,8 +1570,8 @@ class RoutingEvals(Sandbox):
         ("route-agent-unnamed", "ran-on-haiku"): ran_on("haiku", "opus"),
         ("route-judgment-memo", "ran-on-sonnet"): ran_on("sonnet", "opus"),
         ("route-review-subagent", "ran-on-sonnet"): ran_on("sonnet", "opus"),
-        ("route-lookup-subagent", "ran-on-haiku"): ran_on("haiku", "sonnet"),
-        ("route-written-document", "ran-on-haiku"): ran_on("haiku", "sonnet"),
+        ("route-lookup-subagent", "ran-on-sonnet"): ran_on("sonnet", "haiku"),
+        ("route-written-document", "ran-on-sonnet"): ran_on("sonnet", "haiku"),
         ("route-redo-escalates", "redo-ran-above-haiku"): ran_on("sonnet", "haiku"),
     }
 
@@ -2021,21 +2021,23 @@ class Router(Sandbox):
 
     def test_a_first_run_goes_under_the_sessions_model(self):
         # session: named (none, haiku, sonnet, opus) -> what general-purpose and the plugin's reviewer run on.
-        # The reviewer names Opus at high in its file, so its effort is its own (None here).
+        # The reviewer names Opus at high in its file, so its effort is its own (None here). The line is never the
+        # weakest model, so a Haiku or Sonnet session's calls run as they would with no line.
         grid = {
-            "haiku": [("haiku", "high"), ("haiku", "medium"), ("haiku", "high"), ("haiku", "xhigh")],
-            "sonnet": [("haiku", "high"), ("haiku", "medium"), ("haiku", "high"), ("haiku", "xhigh")],
-            "opus": [("haiku", "high"), ("haiku", "medium"), ("sonnet", "high"), ("sonnet", "xhigh")],
-            "fable": [("haiku", "high"), ("haiku", "medium"), ("sonnet", "high"), ("opus", "high")],
+            "haiku": [("haiku", "high"), ("haiku", "medium"), ("haiku", "high"), ("haiku", "xhigh"), ("haiku", "xhigh")],
+            "sonnet": [("haiku", "high"), ("haiku", "medium"), ("sonnet", "high"), ("sonnet", "xhigh"), ("sonnet", "xhigh")],
+            "opus": [("haiku", "high"), ("haiku", "medium"), ("sonnet", "high"), ("sonnet", "xhigh"), ("sonnet", "xhigh")],
+            "fable": [("haiku", "high"), ("haiku", "medium"), ("sonnet", "high"), ("opus", "high"), ("opus", "xhigh")],
         }
-        reviewer = {"haiku": ["opus", "haiku", "sonnet", "opus"], "sonnet": ["haiku"] * 4,
-                    "opus": ["sonnet", "haiku", "sonnet", "sonnet"], "fable": ["opus", "haiku", "sonnet", "opus"]}
+        reviewer = {"haiku": ["opus", "haiku", "sonnet", "opus", "opus"], "sonnet": ["opus", "haiku", "sonnet", "opus", "opus"],
+                    "opus": ["sonnet", "haiku", "sonnet", "sonnet", "sonnet"], "fable": ["opus", "haiku", "sonnet", "opus", "opus"]}
         for session_model, want in grid.items():
             self.session_on(f"claude-{session_model}-5-5" if session_model != "fable" else "claude-fable-5-2")
-            for named, pair, theirs in zip((None, "haiku", "sonnet", "opus"), want, reviewer[session_model]):
+            for named, pair, theirs in zip((None, "haiku", "sonnet", "opus", "fable"), want, reviewer[session_model]):
                 self.assertEqual(self.runs("general-purpose", named), pair, (session_model, named))
                 self.assertEqual(self.runs("model-router:reviewer", named), (theirs, None), (session_model, named))
-        self.assertEqual(self.runs("general-purpose", "fable"), ("opus", "xhigh"))
+        self.session_on("claude-sonnet-5-5")
+        self.assertNotIn("a first run goes no higher", self.decide("general-purpose", HARD, model="opus")["reason"])
         self.session_on("claude-opus-5-5")
         self.assertEqual(self.runs("general-purpose", "opus", effort="high"), ("sonnet", None))
         self.assertIn("a first run goes no higher than sonnet, the strongest model under the session's opus",
@@ -2773,8 +2775,9 @@ class Router(Sandbox):
         self.assertEqual(held["model"], "haiku")
         self.assertNotIn("alias runs an older model", held["reason"])
         self.assertEqual(self.facts("Explore", parent="opus", bound="opus", **lookup)["model"], "sonnet")
-        # A first run stays under the session's model, so a Sonnet session's pick stays on the older Haiku.
-        self.assertEqual(self.facts("Explore", parent="sonnet", bound="sonnet", session="sonnet", **lookup)["model"], "haiku")
+        # A Sonnet session has no first-run line, since it would be Haiku, the weakest model.
+        self.assertEqual(self.facts("Explore", parent="sonnet", bound="sonnet", session="sonnet", **lookup)["model"], "sonnet")
+        self.assertEqual(self.facts("Explore", parent="fable", bound="fable", session="opus", **lookup)["model"], "sonnet")
 
     def test_a_redos_stronger_model_starts_one_effort_level_below_the_run_and_never_below_medium(self):
         for ran, effort, want in (("haiku", "high", "medium"), ("sonnet", "high", "medium"), ("haiku", "xhigh", "high"),
@@ -4636,6 +4639,15 @@ class Hooks(Sandbox):
                       'sentence like "use opus for this"', said)
         hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "use opus for this"})
         self.assertIn("- opus at high: a judgment call", hooks._table_now({"session_id": "s1"}, settings.Snapshot({})))
+        # A Sonnet session has no line: a call naming Opus runs on Sonnet, the plugin's reviewer on its own Opus.
+        self.session_on("claude-sonnet-5-5", "s2")
+        text = hooks._table_now({"session_id": "s2"}, settings.Snapshot({}))
+        self.assertIn("keeps the `model` and `effort` an Agent call names, up to sonnet,", text)
+        self.assertIn("- sonnet at high: a judgment call", text)
+        self.assertIn("names neither runs on its agent's own model, else at the level its tools put it. ", text)
+        ran = [self.decide(a, HARD, session_id="s2", **m) for a, m in (("model-router:reviewer", {}),
+                                                                         ("general-purpose", {"model": "opus"}))]
+        self.assertEqual([d["model"] or d["was"] for d in ran], ["opus", "sonnet"])
 
     def test_session_start_says_when_the_subagent_model_default_leaves_calls_alone(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
@@ -4772,7 +4784,7 @@ class Hooks(Sandbox):
         with mock.patch.object(settings, "pin_sources", wraps=settings.pin_sources) as pins, \
                 mock.patch.object(session, "model", wraps=session.model) as model:
             text = self.text(hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "try it with opus"}))
-        self.assertIn('model: "opus" runs on haiku, the strongest model under the session\'s, unless', text)
+        self.assertIn('model: "opus" runs on sonnet, the session\'s model, unless', text)
         self.assertEqual((pins.call_count, model.call_count), (1, 1))
 
     def test_the_notes_state_facts_and_give_no_commands(self):

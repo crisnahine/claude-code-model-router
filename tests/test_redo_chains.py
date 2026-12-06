@@ -233,9 +233,12 @@ class Walk:
         return check(not cap or not self.reg.stronger(run.model, cap), f"[max_tier] {where}, over {cap}")
 
     def under(self, check, where: str, run: Run) -> bool:
-        """A first run goes under the session's model wherever a usable model is, unless a pin fixes the model."""
+        """A first run goes under the session's model wherever a usable model above the registry's weakest is, unless a
+        pin fixes the model."""
         lower = [n for n in self.usable if self.reg.models[n].trusted and self.reg.stronger(self.setup.session, n)]
-        return check(self.forced or not lower or self.reg.stronger(self.setup.session, run.model),
+        weakest = min((n for n in self.reg.models if self.reg.models[n].trusted), key=self.reg.strength)
+        held = lower and self.reg.stronger(max(lower, key=self.reg.strength), weakest)
+        return check(self.forced or not held or self.reg.stronger(self.setup.session, run.model),
                      f"[first run under the session] {where}")
 
     def recorded(self, check, where: str, run: Run, record: dict) -> bool:
@@ -341,7 +344,8 @@ class RedoChainCases(Sandbox):
         self.assertEqual(self.chain(Setup("opus"), ("opus", "high"), *[(None, None)] * 2),
                          ["sonnet@high", "opus@medium", "opus@high"])
         self.assertEqual(self.chain(Setup("opus"), ("sonnet", "medium"), (None, None)), ["sonnet@medium", "sonnet@high"])
-        self.assertEqual(self.chain(Setup("sonnet"), *[("opus", "high")] * 3), ["haiku@high", "sonnet@high", "sonnet@xhigh"])
+        # A Sonnet session has no line, which would be Haiku, the weakest model.
+        self.assertEqual(self.chain(Setup("sonnet"), *[("opus", "high")] * 3), ["sonnet@high", "sonnet@xhigh", "sonnet@max"])
         self.assertEqual(self.chain(Setup("haiku"), ("haiku", "high"), ("haiku", "high")), ["haiku@high", "haiku@xhigh"])
 
     def test_under_a_haiku_cap_a_redo_climbs_to_max_and_stays(self):

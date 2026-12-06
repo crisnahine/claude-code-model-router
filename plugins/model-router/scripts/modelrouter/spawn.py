@@ -217,20 +217,22 @@ def naming(hook_input: dict, snap: settings.Snapshot, model: str, common: tuple)
             for agent in dict.fromkeys(["general-purpose", *ours, *ruled])}
 
 
-def first_top(hook_input: dict, snap: settings.Snapshot) -> str | None:
+def first_top(hook_input: dict, snap: settings.Snapshot) -> tuple[str | None, bool]:
     """What a first call of the main conversation naming the strongest usable model runs on now, which the table names no
-    model above; None when the session's model isn't known. Writes nothing."""
+    model above, and whether that is under the session's model; None when the session's model isn't known. Writes
+    nothing."""
     reg = snap.registry
     trusted = [n for n in snap.usable if reg.models[n].trusted]
     # The recorded model alone: a hook that reads the transcript reads it once.
     recorded = store.load_entry("sessions", hook_input.get("session_id")).get("model")
     if not trusted or not reg.family(recorded):
-        return None
+        return None, False
     main = {**{k: v for k, v in hook_input.items() if k not in ("agent_id", "transcript_path")}, "parent_model": recorded}
     common = shared(main, snap)
     call = {"subagent_type": "general-purpose", "model": max(trusted, key=reg.strength), "prompt": "", "description": ""}
     decision = decide({**main, "tool_input": call}, snap, common).decision
-    return decision["model"] or decision["was"]
+    top = decision["model"] or decision["was"]
+    return top, reg.stronger(reg.family(recorded), top)
 
 
 def record(spawned: Spawn, via: str, newest: str | None = None) -> None:
