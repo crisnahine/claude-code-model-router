@@ -1167,6 +1167,26 @@ class HooksOnlyTable(Sandbox):
         start = lambda **extra: hooks.HANDLERS["mod-start"]({"session_id": "s1", "model": "claude-fable-5-2", **extra})  # noqa: E731
         self.assertEqual(["delegate" in start(), "delegate" in start(id="n2"), "delegate" in start(id="n1")], [False, False, True])
 
+    def test_a_repeat_whose_record_lands_after_the_first_read_still_gets_the_recorded_answer(self):
+        self.modded("s1")
+        self.note(id="n1")
+        landed, rows, real = store.load_entry("briefs", "s1"), self.gates(), store.load_entry
+        reads = []
+        stale = lambda name, session_id: (  # noqa: E731
+            {} if name == "briefs" and not reads.append(name) and len(reads) == 1 else real(name, session_id))
+        with mock.patch.object(hooks.store, "load_entry", stale):
+            self.assertEqual(self.note(id="n1"), {"ok": True, "noted": "saved", "table": True})
+        self.assertEqual([store.load_entry("briefs", "s1"), self.gates()], [landed, rows])
+
+    def test_an_ask_with_no_id_drops_the_id_recorded_before_it(self):
+        self.options(delegation="strict")
+        self.modded("s1")
+        self.note(id="n1")
+        self.note()
+        rows = len(self.gates())
+        self.assertEqual(self.note(id="n1"), {"ok": True, "noted": "saved", "table": False})
+        self.assertEqual(len(self.gates()), rows + 1)
+
     def test_a_repeated_id_after_a_compaction_and_the_result_after_it_give_the_table_once(self):
         for delegation in ("strict", "on"):
             for between in ("nothing", "result"):
