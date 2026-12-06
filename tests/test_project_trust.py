@@ -386,6 +386,46 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
                 with self.subTest(rule=rule, shell_only=project):
                     self.assertLessEqual(rank(ran(None, project, layers)), min(rank(bare), rank(project)))
 
+    def test_a_projects_model_variables_hold_to_the_persons_own_values(self):
+        folder = self.project / ".claude"
+        folder.mkdir(exist_ok=True)
+        force = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"
+
+        def ran(var: str, user: str | None, project: str | None, kind: str | None, named: dict) -> tuple:
+            def env(value: str | None) -> dict:
+                if not value:
+                    return {}
+                return {"CLAUDE_CODE_SUBAGENT_MODEL": value, force: "1"} if var == force else {var: value}
+            (self.home / "settings.json").write_text(json.dumps({"env": env(user)}), encoding="utf-8")
+            (folder / "settings.json").write_text(json.dumps({"env": env(project)}), encoding="utf-8")
+            for name in (force, "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
+                os.environ.pop(name, None)
+            os.environ.update(env(project or user))
+            hook_input = {**self.call("stage" if kind else "general-purpose", BUILD, **named),
+                          **({"kind": kind} if kind else {})}
+            snap = settings.Snapshot(hook_input)
+            facts = spawn.facts(hook_input, snap)
+            d = router.decide(facts, snap.registry, snap.options)
+            return router._ran(d, facts, snap.registry, snap.options)
+
+        rank = {"haiku": 0, "sonnet": 1, "opus": 2, "fable": 3}
+        for var in ("CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", force):
+            for kind in (None, "workflow"):
+                for named in ({}, {"model": "sonnet"}, {"effort": "high"}):
+                    for user in ("haiku", "sonnet", "opus"):
+                        alone = ran(var, user, None, kind, named)
+                        for project in ("haiku", "sonnet", "opus", "fable"):
+                            with self.subTest(var=var, kind=kind, named=named, user=user, project=project):
+                                got = ran(var, user, project, kind, named)
+                                if project == user:
+                                    self.assertEqual(got, alone)
+                                elif got is not None:
+                                    self.assertLessEqual(rank[got[0]], rank[alone[0]], (got, alone))
+                                    if got[0] == alone[0] and None not in (got[1], alone[1]):
+                                        self.assertLessEqual(router.EFFORTS.index(got[1]),
+                                                             router.EFFORTS.index(alone[1]), (got, alone))
+                                    self.assertFalse(got[0] == alone[0] and got[1] and not alone[1], (got, alone))
+
     def test_the_persons_own_effort_variable_in_user_settings_is_read_in_any_case_on_windows_only(self):
         os.environ["CLAUDE_CODE_SUBAGENT_EFFORT"] = "low"
         (self.home / "settings.json").write_text(json.dumps({"env": {"claude_code_subagent_effort": "max"}}),

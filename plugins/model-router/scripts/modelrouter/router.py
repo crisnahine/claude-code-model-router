@@ -9,7 +9,7 @@ from typing import Literal, Mapping, Optional, TypedDict
 from . import agents, ladder
 from .config import DEFAULT_EFFORT, EFFORTS, HIDDEN, Level, plain
 from .registry import Registry, Rule
-from .settings import Settings
+from .settings import Settings, truthy
 
 
 Action = Literal["keep", "rewrite", "deny"]
@@ -408,16 +408,20 @@ def _without(facts: Facts, reg: Registry, settings: Settings, values: list, alon
         reg = replace(reg, rules={**reg.rules, facts.agent: replace(rule, suggested=None, floor=None)})
     if "levels" in values:
         reg = replace(reg, levels=reg.trusted_levels)
+    # Without a project's variable the person's own value from user settings applies, if any.
+    own = dict(settings.own)
     settings = replace(settings,
-                       subagent_model=None if "CLAUDE_CODE_SUBAGENT_MODEL" in values else settings.subagent_model,
+                       subagent_model=own.get("CLAUDE_CODE_SUBAGENT_MODEL")
+                       if "CLAUDE_CODE_SUBAGENT_MODEL" in values else settings.subagent_model,
                        # A project's force variable means nothing without its model variable, so both go together.
-                       force=settings.force and "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" not in values and not (
-                           "CLAUDE_CODE_SUBAGENT_MODEL" in values and "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" in facts.project_pins),
-                       workflow_model=None if "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL" in values else settings.workflow_model,
-                       # Without a project's effort variable the person's own value from user settings applies, if any.
-                       subagent_effort=dict(settings.own).get("CLAUDE_CODE_SUBAGENT_EFFORT")
+                       force=truthy(own.get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE")) if "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" in values
+                       or ("CLAUDE_CODE_SUBAGENT_MODEL" in values and "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" in facts.project_pins)
+                       else settings.force,
+                       workflow_model=own.get("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL")
+                       if "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL" in values else settings.workflow_model,
+                       subagent_effort=own.get("CLAUDE_CODE_SUBAGENT_EFFORT")
                        if "CLAUDE_CODE_SUBAGENT_EFFORT" in values else settings.subagent_effort,
-                       effort_level=dict(settings.own).get("CLAUDE_CODE_EFFORT_LEVEL")
+                       effort_level=own.get("CLAUDE_CODE_EFFORT_LEVEL")
                        if "CLAUDE_CODE_EFFORT_LEVEL" in values else settings.effort_level)
     definition = {**facts.definition, "model": None, "inherits": False} if "file" in values else facts.definition
     definition = {**definition, "effort": None} if "effort" in values else definition
