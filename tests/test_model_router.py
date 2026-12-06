@@ -4276,6 +4276,14 @@ class Request(unittest.TestCase):
         took = min(self._timed(lines) for _ in range(3))
         self.assertLess(took, 1.0)
 
+    def test_a_long_run_of_sentence_marks_is_read_in_linear_time(self):
+        for run in (".", "!", "?", ".!?"):
+            with self.subTest(run=run):
+                short = min(self._timed("fix it " + (run * 200000)[:200000] + "x") for _ in range(3))
+                self.assertLess(short, 1.0)
+                long = min(self._timed("fix it " + (run * 400000)[:400000] + "x") for _ in range(3))
+                self.assertLess(long, 4 * short + 0.1)
+
     def _timed(self, text: str) -> float:
         start = time.perf_counter()
         self.lifted(text)

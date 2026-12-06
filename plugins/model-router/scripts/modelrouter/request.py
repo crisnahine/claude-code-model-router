@@ -23,7 +23,8 @@ _NOT_OWN = [re.compile(p, re.S | re.M) for p in (
 )]
 
 # A sentence ends at a question mark, at a full stop or exclamation mark before a space, or at a blank line.
-_END = re.compile(r"(?=[?.!\n])(?:\?+|[.!]+(?=\s|\Z)|\n(?:[ \t\r]*\n)+)")
+# A run of "." or "!" is tried from its first mark only, so a long run before a letter is read once.
+_END = re.compile(r"(?=[?.!\n])(?:\?+|(?<![.!])[.!]+(?=\s|\Z)|\n(?:[ \t\r]*\n)+)")
 # Inside a sentence a line break is a space. NUL stands for removed text, so removal never makes a blank line.
 _GAP = r"[ \t\r\n\x00]"
 # Words that may follow a lifting sentence's model name, after whitespace.
