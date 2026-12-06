@@ -1232,7 +1232,8 @@ class Allowlist(Sandbox):
         out = call(("haiku",), named="haiku", env=settings.Settings(subagent_model="fable"), pins=project_var)
         self.assertEqual(out["action"], "deny")
         self.assertIn("close haiku", out["reason"])
-        self.assertIn("name a model they leave open", out["reason"])
+        self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL (fable) in this folder's .claude/settings.json", out["reason"])
+        self.assertIn("Call it again and name", out["reason"])
         fable_file = {"source": "project", "name": "general-purpose", "model": "fable", "inherits": False}
         out = call(("haiku", "sonnet", "opus"), cap="opus", definition=fable_file)
         self.assertEqual(out["action"], "deny")
@@ -1263,8 +1264,8 @@ class Allowlist(Sandbox):
                 env = settings.Settings(subagent_model=var)
                 out = router.decide(facts, self.config, env)
                 self.assertEqual(out["action"], "deny", out["reason"])
-                self.assertIn("close haiku, and leave nothing open at or under it", out["reason"])
-                self.assertIn("open here: sonnet, opus, fable", out["reason"])
+                self.assertIn(f"would run mine on {model or var}", out["reason"])
+                self.assertIn("name one of sonnet, opus, fable, or ask the user to set max_tier", out["reason"])
                 self.assertNotEqual(router.claude_code_runs(self.config, None, agent, var, False, facts.closed),
                                     router.SESSION)
         # Held to the user's CLAUDE_CODE_SUBAGENT_MODEL, the call names it, or the project's file would run.
@@ -1349,7 +1350,8 @@ class Allowlist(Sandbox):
                 out = router.decide(facts, floor, settings.Settings())
                 self.assertEqual(out["action"], "deny", out["reason"])
                 self.assertIn("close haiku", out["reason"])
-                self.assertIn("open here: opus, fable", out["reason"])
+                self.assertIn("the project's rule for mine", out["reason"])
+                self.assertIn("name one of opus, fable", out["reason"])
                 # With the lists open the call runs haiku, so no gateway model the registry can't place takes its place.
                 self.assertEqual(router.decide(facts, self.config, settings.Settings())["action"], "deny")
 

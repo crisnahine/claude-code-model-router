@@ -67,6 +67,11 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     """Where a call runs. Before the session's model is known, with no max_tier, no bound holds a project's values, so
     they only lower the call: it runs no stronger than it would without them."""
     values = [] if facts.bound or settings.cap else _project_values(facts, reg)
+    out = _answer(facts, reg, settings, values)
+    return _blamed(out, facts, reg, settings, values) if values and out["action"] == "deny" else out
+
+
+def _answer(facts: Facts, reg: Registry, settings: Settings, values: list) -> Decision:
     out = _held(facts, reg, settings, values)
     if (facts.bound or settings.cap or settings.mode != "auto" or facts.definition is None or out["action"] == "deny"
             or facts.closed >= set(reg.models)):
@@ -84,7 +89,49 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     held = next((t for t in tried if t["action"] != "deny"
                  and all(_guarded(t, read, reg, settings, values) is t for read in readings)), None)
     return held or next((t for t in tried if t["action"] == "deny"), None) or _refused(
-        dict(out), plain(doubts[0], HIDDEN), None, facts.usable)
+        dict(out), plain(doubts[0], HIDDEN), None, facts.usable, placed=False)
+
+
+def _blamed(out: Decision, facts: Facts, reg: Registry, settings: Settings, values: list) -> Decision:
+    """A refusal with a project value present, said as its cause: the values and where they are set, what runs with and
+    without them, the person's own models the lists close, and the two ways out. A pin's refusal names its variable."""
+    if out["reason"].startswith("Model Router: CLAUDE_CODE_"):
+        return out
+    world = _without(facts, reg, settings, values, alone=True)
+    bare = _decide(*world)
+    if bare["action"] == "deny":
+        why = ("Without them the call has no open model at or under the one it would run on, and before the session's "
+               "model is known the router moves no call up.")
+    else:
+        alone = _ran(bare, *world)[0]
+        why = f"Without them it runs on {_shown(alone)}{'' if _nameable(reg, facts, alone) else ', which no call can name here'}."
+    variable, pin = settings.subagent_model, settings.workflow_model if facts.workflow else None
+    own = [m for m in dict.fromkeys((facts.tool_input.get("model"), facts.definition.get("model"), pin, variable))
+           if m and (reg.family(m) in facts.closed or m.strip() in facts.blocked)]
+    closes = f" availableModels and deniedModels close {', '.join(plain(m, HIDDEN) for m in own)}." if own else ""
+    usable = facts.usable[0] if len(facts.usable) == 1 else "one of " + ", ".join(facts.usable)
+    out.update(action="deny", effort=None, reason=(
+        f"Model Router: {_cause(facts, settings, values)} would run {out['agent']} on {_shown(_runs(reg, facts, settings))}. "
+        f"{why}{closes} Before the session's model is known and with no max_tier set, a project's values only lower a "
+        f"call, so this agent can't start. " + (f"Call it again and name {usable}, or ask" if facts.usable else "Ask")
+        + " the user to set max_tier in /config."))
+    return out
+
+
+def _cause(facts: Facts, settings: Settings, values: list) -> str:
+    """The project's values, each by where it is set."""
+    definition, name = facts.definition or {}, facts.agent
+    model = "inherit" if definition.get("inherits") else plain(str(definition.get("model")), HIDDEN)
+    pins = {"CLAUDE_CODE_SUBAGENT_MODEL": settings.subagent_model, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": settings.workflow_model}
+    # A pin that doesn't apply to this call isn't its cause: force without the model variable, a workflow pin elsewhere.
+    unused = {*([] if settings.force else ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]),
+              *([] if facts.workflow else ["CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"])}
+    parts = [*([f"the project's agent file {name} (model: {model})"] if "file" in values else []),
+             *([f"the project's rule for {name} in .claude/model-router.json"] if "rule" in values else []),
+             *(["the project's levels in .claude/model-router.json"] if "levels" in values else []),
+             *(f"{v}{f' ({plain(pins[v], HIDDEN)})' if pins.get(v) else ''} in this folder's .claude/settings.json"
+               for v in values if v.startswith("CLAUDE_CODE_") and v not in unused)]
+    return " and ".join(parts) if len(parts) < 3 else ", ".join(parts[:-1]) + " and " + parts[-1]
 
 
 def _guarded(out: Decision, facts: Facts, reg: Registry, settings: Settings, values: list) -> Decision:
@@ -136,7 +183,8 @@ def _guarded(out: Decision, facts: Facts, reg: Registry, settings: Settings, val
         return out
     shut = next((m for m in ((wide() or (None,))[0], facts.tool_input.get("model"), out["was"], facts.definition.get("model"))
                  if m and (reg.family(m) in facts.closed or m.strip() in facts.blocked)), None)
-    return _refused(out, reg.family(shut) or (plain(shut, HIDDEN) if shut else None), None, facts.usable)
+    return _refused(out, reg.family(shut) or (plain(shut, HIDDEN) if shut else None), None, facts.usable,
+                    placed=not shut or bool(reg.family(shut)))
 
 
 def _nameable(reg: Registry, facts: Facts, model: str | None) -> bool:
@@ -677,10 +725,11 @@ def _bound_text(settings: Settings, limit: str | None) -> str | None:
             else f"{limit}, the most this call may run on" if limit else None)
 
 
-def _refused(out: Decision, model: str | None, bound: str | None, usable: list) -> Decision:
+def _refused(out: Decision, model: str | None, bound: str | None, usable: list, placed: bool = True) -> Decision:
     """A model the lists close, with nothing usable at or under it and none above it within the bound: Claude Code would
-    run it on another model (sub-agents.md), so the spawn is refused, naming the models a call can name instead."""
-    closes = f"close {model}, and leave nothing open at or under it" if model else "leave nothing open"
+    run it on another model (sub-agents.md), so the spawn is refused, naming the models a call can name instead. A name
+    outside the registry has no models under it, so for one the text says only that the lists block it."""
+    closes = (f"close {model}, and leave nothing open at or under it" if placed else f"block {model}") if model else "leave nothing open"
     out.update(action="deny", effort=None, reason=(
         f"Model Router: availableModels and deniedModels {closes}" + (f" or above it up to {bound}" if bound else "")
         + f", so {out['agent']} can't start (open here: {', '.join(usable) or 'none'}). Call it again and name a model "

@@ -321,6 +321,36 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
         d = self.decided("gw", {"policy": {"deniedModels": ["my"]}})
         self.assertEqual((d["action"], d["model"]), ("keep", None), d["reason"])
 
+    def test_a_refusal_a_project_value_causes_names_it_what_the_lists_close_and_both_ways_out(self):
+        self.agent("pa", "opus")
+        self.options(**{self.VAR: "haiku"})
+        d = self.decided("pa", {"user": {"availableModels": ["opus", "fable"]}})
+        self.assertEqual(d["action"], "deny", d["reason"])
+        for fact in ("the project's agent file pa (model: opus) would run pa on opus",
+                     "Without them it runs on the session's model, which no call can name here.",
+                     "availableModels and deniedModels close haiku.", "name one of opus, fable", "set max_tier in /config"):
+            self.assertIn(fact, d["reason"])
+        # Its own file below the lists with the user's variable closed too: what runs without them is a model to name.
+        self.agent("ph", "haiku")
+        self.options(**{self.VAR: "fable"})
+        d = self.decided("ph", {"user": {"availableModels": ["sonnet", "my-gateway-model"]}})
+        for fact in ("the project's agent file ph (model: haiku) would run ph on the session's model.",
+                     "Without them it runs on sonnet.", "close haiku, fable.", "name sonnet, or ask", "set max_tier"):
+            self.assertIn(fact, d["reason"])
+        # A project's variable with no list: the variable and its file are named, and no list.
+        self.agent("pi", "inherit")
+        self.options(**{self.VAR: "haiku", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"})
+        d = self.decided("pi", {}, (self.VAR, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"))
+        self.assertEqual(d["action"], "deny", d["reason"])
+        for fact in ("CLAUDE_CODE_SUBAGENT_MODEL (haiku) in this folder's .claude/settings.json", "would run pi on haiku",
+                     "name one of haiku, sonnet, opus, fable", "set max_tier"):
+            self.assertIn(fact, d["reason"])
+        self.assertNotIn("availableModels", d["reason"])
+        os.environ.pop("CLAUDE_CODE_SUBAGENT_MODEL_FORCE")
+        # A name outside the registry is said to be blocked, with nothing claimed under it.
+        text = router._refused({"agent": "gw"}, "my-gateway-model", None, ["haiku"], placed=False)["reason"]
+        self.assertIn("availableModels and deniedModels block my-gateway-model, so gw can't start (open here: haiku)", text)
+
     def test_an_allowlist_that_leaves_one_family_open_puts_the_session_on_it(self):
         self.options(**{self.VAR: "fable"})
         for named in (None, "haiku", "sonnet", "fable"):
