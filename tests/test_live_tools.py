@@ -469,14 +469,18 @@ class KillTree(unittest.TestCase):
 class ProbeExit(unittest.TestCase):
     """run_pass with a fake claude that leaves what a passing session leaves, and exits with the given code."""
 
-    def fake(self, code: int):
+    # The order and fields of a real 2.1.337 session's rows: the table goes out with the first Agent call.
+    GATES = ("table", "verify-early", "report", "verify")
+
+    def fake(self, code: int, gates=GATES):
         def run(argv, **kwargs):
             if "--version" in argv:
                 return subprocess.CompletedProcess(argv, 0, "2.1.332 (Claude Code)", "")
             data = Path(kwargs["env"]["CLAUDE_CONFIG_DIR"]) / "plugins" / "data"
             data.mkdir(parents=True)
-            rows = [{"event": "spawn", "via": "mod", "model": "haiku"}] + [{"event": "gate", "kind": kind}
-                                                                          for kind in ("report", "verify", "verify-early")]
+            gate = [{"ts": "2026-12-05T10:00:00+00:00", "event": "gate", "session": "s1", "kind": kind} for kind in gates]
+            rows = gate[:1] + [{"ts": "2026-12-05T10:00:00+00:00", "event": "spawn", "via": "mod", "session": "s1",
+                                "model": "haiku"}] + gate[1:]
             (data / "ledger.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             Path(kwargs["cwd"], "made.txt").write_text("x\n", encoding="utf-8")
             base = {"model": "x", "effort": None, "asked": False, "told": False, "early": False, "numbered": False,
@@ -488,9 +492,9 @@ class ProbeExit(unittest.TestCase):
             return subprocess.CompletedProcess(argv, code, "", "")
         return run
 
-    def probe(self, code: int) -> tuple[int, str]:
+    def probe(self, code: int, gates=GATES) -> tuple[int, str]:
         out = io.StringIO()
-        run = self.fake(code)
+        run = self.fake(code, gates)
         with unittest.mock.patch.object(live_probe, "run_limited", lambda argv, timeout, **kwargs: (run(argv, **kwargs), False)), \
                 contextlib.redirect_stdout(out):
             return live_probe.run_pass("claude", 1, "Bash"), out.getvalue()
@@ -498,6 +502,12 @@ class ProbeExit(unittest.TestCase):
     def test_a_session_that_exits_zero_passes_with_ten_pass_lines(self):
         code, out = self.probe(0)
         self.assertEqual((code, out.count("PASS "), out.count("FAIL ")), (0, 10, 0), out)
+
+    def test_the_gate_check_wants_one_table_row_and_one_row_for_each_ask(self):
+        asks = ("verify-early", "report", "verify")
+        for gates, passed in [(self.GATES, True), (("table",) + self.GATES, False), (asks, False)]:
+            code, out = self.probe(0, gates)
+            self.assertEqual((code, "PASS the ledger has a gate row for each ask" in out), (0 if passed else 1, passed), out)
 
     def test_a_session_that_exits_nonzero_after_every_check_passed_fails_the_probe(self):
         code, out = self.probe(1)

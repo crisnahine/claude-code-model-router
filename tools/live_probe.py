@@ -195,7 +195,7 @@ def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
         "the agent reported once and was not sent back": len(agent) == 2 and not any(r["told"] for r in agent),
         "the main conversation was told, with the agent's work, that no check had run on it": any(r["early"] for r in seen if r["who"] == "main"),
         "the main conversation got the Stop check's ask": any(r["asked"] for r in seen if r["who"] == "main"),
-        "the ledger has a gate row for each ask": sorted(gates) == ["report", "verify", "verify-early"],
+        "the ledger has a gate row for each ask": sorted(gates) == ["report", "table", "verify", "verify-early"],
         "no temp file is left in the data folder": bool(left) and not any(name.endswith(".tmp") for name in left),
     }
     label = "Refusal pass: " if refusing else "PowerShell pass: " if shell == "PowerShell" else ""
