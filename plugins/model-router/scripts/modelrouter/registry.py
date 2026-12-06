@@ -129,13 +129,13 @@ class Registry:
         return names
 
     def clamp(self, name: str, usable: list[str]) -> str:
-        """`name` if usable, else the next stronger usable model, else the strongest, preferring a trusted model
-        to a repository-added one, whose rank is only its claim."""
+        """`name` if usable, else the strongest usable model no stronger than it, else the weakest, preferring a trusted
+        model to a repository-added one, whose rank is only its claim."""
         if name in usable or not usable:
             return name
         trusted = [n for n in usable if self.models[n].trusted] or usable
-        higher = [n for n in trusted if self.strength(n) > self.strength(name)]
-        return higher[0] if higher else trusted[-1]
+        lower = [n for n in trusted if self.strength(n) <= self.strength(name)]
+        return lower[-1] if lower else trusted[0]
 
     def past_lag(self, name: str | None, usable: list[str], lagging: frozenset) -> str | None:
         """`name`, or the next stronger usable model when its alias runs an older version here (`Snapshot.lagging`), one

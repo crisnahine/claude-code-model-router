@@ -218,7 +218,7 @@ Without the mod, the router rewrites the Agent call's `model` and `effort` and t
 
 ### Organization allowlists
 
-The mod reads `availableModels`, `deniedModels` and `maxEffortLevel` from your settings, so the router never picks a blocked model or sets an effort past the cap. If the lists leave no registry model open, the call runs as it is. Without the mod, only Claude Code enforces them.
+The mod reads `availableModels`, `deniedModels` and `maxEffortLevel` from your settings, so the router never picks a blocked model or sets an effort past the cap. If the lists leave no registry model open, the call runs as it is. A model they close, or one routed around, runs on the strongest usable model under it, never a stronger one. Only with none under it does the next one up run, inside the session bound or `max_tier`; past them, or before the session's model is known, the call keeps its model and Claude Code runs it on the session's model. Without the mod, only Claude Code enforces them.
 
 ### Third-party providers
 

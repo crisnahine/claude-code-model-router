@@ -817,11 +817,12 @@ class Registry(Sandbox):
         self.assertEqual(self.config.available(cap="sonnet"), ["haiku", "sonnet"])
         self.assertEqual(self.config.available()[-1], "fable")
 
-    def test_clamp_steps_up_and_steps_down_only_when_nothing_stronger_is_left(self):
+    def test_clamp_steps_down_and_steps_up_only_when_nothing_weaker_is_left(self):
         self.assertEqual(self.config.clamp("opus", ["haiku", "opus"]), "opus")
-        self.assertEqual(self.config.clamp("sonnet", ["haiku", "opus", "fable"]), "opus")
-        self.assertEqual(self.config.clamp("haiku", ["sonnet", "opus"]), "sonnet")
-        self.assertEqual(self.config.clamp("fable", ["haiku", "sonnet"]), "sonnet")  # a cap, or all stronger ones out
+        self.assertEqual(self.config.clamp("sonnet", ["haiku", "opus", "fable"]), "haiku")
+        self.assertEqual(self.config.clamp("opus", ["haiku", "sonnet", "fable"]), "sonnet")
+        self.assertEqual(self.config.clamp("haiku", ["sonnet", "opus"]), "sonnet")  # a floor, or all weaker ones out
+        self.assertEqual(self.config.clamp("fable", ["haiku", "sonnet"]), "sonnet")
 
     def test_project_can_add_a_model_but_not_rerank_or_slip_under_the_cap(self):
         self.override({"models": {"saga": {"strength": 0.5, "cost": 9}, "fable": {"strength": 0}}})
@@ -1024,7 +1025,7 @@ class Allowlist(Sandbox):
         self.assertEqual(self.permitted(policy={"deniedModels": ["mythos"]}), every)
 
         def sent(named: str) -> str:
-            return modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": "claude-opus-5-5",
+            return modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": fable,
                                   "tool_input": {"prompt": HARD, "model": named},
                                   "settings": {"policy": {"availableModels": ["fable"]}}})["model"]
         self.assertEqual((sent(mythos), sent(fable)), ("fable", fable))
@@ -1049,6 +1050,49 @@ class Allowlist(Sandbox):
             self.options(max_tier="opus")
             self.assertEqual(sent(["opus", "sonnet", "haiku", mythos], **named)[0], "opus", named)
             del os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"]
+
+    def test_a_model_the_lists_close_falls_to_the_strongest_usable_one_under_it_never_above(self):
+        self.agent("pinned", "opus")
+        self.agent("mine", "opus", folder=self.home / "agents")
+        self.agent("reader", extra="tools: Read, Grep\n")
+        self.override({"agents": {"ruled": {"model": "claude-opus-4-7"}}}, user=True)
+        self.agent("ruled")
+
+        def sent(allow: list, session: str = "claude-opus-5-5", description: str = "x", **named) -> dict:
+            return modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": session,
+                                  "tool_input": {"prompt": HARD, "description": description, **named},
+                                  "settings": {"policy": {"availableModels": allow}}}) or {}
+
+        no_opus, fable = ["fable", "sonnet", "haiku"], "claude-fable-5-2"
+        for named in ({"model": "opus"}, {"subagent_type": "ruled"}, {"subagent_type": "pinned"}, {"subagent_type": "mine"}):
+            for session in ("claude-opus-5-5", fable):
+                with self.subTest(named=named, session=session):
+                    out = sent(no_opus, session, **named)
+                    self.assertEqual(out["model"], "sonnet")
+                    self.assertIn("don't allow opus here", out["reason"])
+        # A level's own model: lookup runs on haiku, so with haiku closed it has nothing under it and goes up one.
+        self.assertEqual(sent(["fable", "opus", "sonnet"], subagent_type="reader")["model"], "sonnet")
+        self.assertEqual(sent(["fable", "opus", "haiku"], fable)["model"], "haiku")  # standard's sonnet
+        # Nothing at or under the bound is usable: the call names the bound's model and Claude Code's own fallback applies.
+        out = sent(["fable"], model="opus")
+        self.assertEqual(out["model"], "opus")
+        self.assertIn("no usable model is at or under opus", out["reason"])
+        # With the session's model unknown no bound is known, so the next model up doesn't run either.
+        out = modpath.spawn({"session_id": "s5", "cwd": str(self.project), "tool_input": {"prompt": HARD, "model": "haiku"},
+                             "settings": {"policy": {"availableModels": ["sonnet"]}}}) or {}
+        self.assertEqual(out["model"], "haiku")
+        self.assertIn("Claude Code's own fallback applies", out["reason"])
+        # A redo of a run on a model the lists now close climbs to the next usable one under the bound, else stays on it.
+        def redo(usable: list, closed: str = "sonnet", session: str | None = "opus", effort: str = "low") -> dict:
+            facts = router.Facts(agent="general-purpose", tool_input={"prompt": HARD, "description": "Redo: x"},
+                                 usable=usable, definition={"source": "builtin", "model": None}, parent=session,
+                                 session=session, bound=session, closed=frozenset({closed}),
+                                 earlier={"model": "sonnet", "level": "standard", "effort": effort})
+            return router.decide(facts, self.config, settings.Settings())
+        self.assertEqual(redo(["haiku", "opus", "fable"])["model"], "opus")
+        self.assertEqual(redo(["fable"])["model"], "sonnet")
+        # With no bound known, a redo climbs past no closed model: here it stays on sonnet.
+        self.assertEqual(redo(["haiku", "sonnet", "fable"], "opus", None, "high")["model"], "sonnet")
 
     def test_a_listed_id_runs_above_the_session_bound_only_by_the_users_own_choice(self):
         mythos, families = "claude-mythos-5-2", ["opus", "sonnet", "haiku"]
@@ -1130,7 +1174,7 @@ class Allowlist(Sandbox):
         # Health closed opus, not the lists: an exact ID of it moves like the alias.
         self.route_around("opus")
         for named in ("claude-opus-5-5", "opus[1m]", "best"):
-            self.assertEqual(self.decide("general-purpose", HARD, model=named)["model"], "fable", named)
+            self.assertEqual(self.decide("general-purpose", HARD, model=named)["model"], "sonnet", named)
         # The call's model runs, not the agent's: an agent file's permitted ID opens nothing for a call naming another.
         mythos = "claude-mythos-5-2"
         self.agent("twin", mythos)
@@ -1326,6 +1370,7 @@ class Allowlist(Sandbox):
     def test_the_engine_layers_hold_for_the_whole_session(self):
         modpath.start({"session_id": "s1", "settings": {"policy": {"availableModels": ["sonnet"]}}})
         self.assertEqual(allowlist.read("s1").permitted(self.config), {"sonnet"})
+        self.session_on("claude-opus-5-5")
         self.assertEqual(self.decide("general-purpose", LOOKUP, model="haiku")["model"], "sonnet")  # a later hook of the session
 
     def test_with_no_engine_read_no_list_applies_and_settings_files_are_never_read(self):
@@ -2236,17 +2281,18 @@ class Router(Sandbox):
         d = self.decide("general-purpose", LOOKUP, model="fable")
         self.assertEqual((d["action"], d["model"], d["effort"]), ("rewrite", "sonnet", "xhigh"))
 
-    def test_a_named_model_that_is_routed_around_goes_up_and_down_only_when_nothing_stronger_is_left(self):
+    def test_a_named_model_that_is_routed_around_goes_down_and_up_only_when_nothing_weaker_is_left(self):
         self.options(max_tier="fable")
         self.session_on("claude-haiku-5-5")
         self.route_around("opus")
-        self.assertEqual(self.decide("general-purpose", HARD, model="opus")["model"], "fable")
-        self.route_around("fable")
         d = self.decide("general-purpose", HARD, model="opus")
         self.assertEqual((d["model"], d["effort"]), ("sonnet", "xhigh"))
+        self.assertIn("opus is over the cap or unavailable here", d["reason"])
         self.route_around("sonnet")
         self.agent("pinned", "opus")
         self.assertEqual(self.decide("pinned", LOOKUP)["model"], "haiku")
+        self.route_around("haiku")
+        self.assertEqual(self.decide("pinned", LOOKUP)["model"], "fable")
 
     def test_a_pin_a_rule_and_a_call_the_cap_lowers_all_get_the_extra_step(self):
         self.options(max_tier="sonnet")
@@ -7864,10 +7910,10 @@ class SecurityClaims(Sandbox):
         hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "Use opus for the review."})
         for name in ("opus", "haiku", "opus", "haiku"):
             health.failed(name, "model not found")
-        self.assertEqual(self.decide("general-purpose", HARD, model="opus")["model"], "fable")
-        self.assertEqual(self.decide("general-purpose", LOOKUP, model="haiku")["model"], "sonnet")
-        self.route_around("fable")
-        self.assertEqual(self.decide("general-purpose", HARD, model="opus")["model"], "sonnet")  # nothing stronger left
+        self.assertEqual(self.decide("general-purpose", HARD, model="opus")["model"], "sonnet")
+        self.assertEqual(self.decide("general-purpose", LOOKUP, model="haiku")["model"], "sonnet")  # nothing weaker left
+        self.route_around("sonnet")
+        self.assertEqual(self.decide("general-purpose", HARD, model="opus")["model"], "opus")
 
     def test_a_named_model_held_under_an_opus_session_never_falls_to_a_project_model(self):
         self.override({"models": {"saga": {"strength": 2.5}, "tiny": {"strength": 1.5}}})
@@ -8671,13 +8717,18 @@ class MinTier(Sandbox):
         self.session_on("claude-opus-5-5")
         self.assertIsNone(self.pre("heir", LOOKUP))
 
-    def test_an_unhealthy_sonnet_sends_the_call_to_the_next_stronger_model(self):
+    def test_an_unhealthy_sonnet_sends_the_call_to_the_next_stronger_model_inside_the_bound(self):
         self.options(min_tier="sonnet")
         self.route_around("sonnet")
+        # No session model is known, so no bound is: the call names the floor's model.
+        self.assertEqual(self.decide("general-purpose", LOOKUP, model="haiku")["model"], "sonnet")
+        self.session_on("claude-opus-5-5")
         d = self.decide("general-purpose", LOOKUP, model="haiku")
         self.assertEqual((d["model"], d["level"]), ("opus", "lookup"))
         self.assertIn("raised to opus for the floor the user set (sonnet)", d["reason"])
         self.assertEqual(self.decide("general-purpose", BUILD)["model"], "opus")
+        self.session_on("claude-haiku-5-5")
+        self.assertEqual(self.decide("general-purpose", BUILD)["model"], "sonnet")
 
     def test_with_nothing_at_or_above_the_floor_usable_routing_falls_back_and_says_so(self):
         self.options(min_tier="sonnet")

@@ -259,6 +259,13 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
              else rule.model if source == "rule" else None)
     clamped = reg.clamp(target, usable)
     limit = min((m for m in (top, first) if m), key=reg.strength, default=None)
+    # With nothing usable at or under it (or the floor), the next usable model up runs only inside a known bound; past it the
+    # call names its model, and Claude Code runs a subagent model the lists close on the session's (sub-agents.md).
+    low = settings.floor if settings.floor and reg.stronger(settings.floor, target) else target
+    if (reg.models[target].trusted and reg.stronger(clamped, low)
+            and ((limit and reg.stronger(clamped, limit)) or not (limit or settings.cap))):
+        why += f"; no usable model is at or under {low} or the bound, so the call names {low} and Claude Code's own fallback applies"
+        clamped = low
     within = [n for n in usable if not reg.stronger(n, limit)] if limit else usable
     final = reg.past_lag(clamped, within, facts.lagging) if chosen else clamped
     out["version"] = _version(reg, named, final)
@@ -298,12 +305,17 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
     usable, bounded = facts.usable, ""
     if bound:
         top = out["bound"] = ran if reg.stronger(ran, bound) else bound
-        usable = [n for n in usable if not reg.stronger(n, top)] or usable
+        usable = [n for n in usable if not reg.stronger(n, top)]
         if any(reg.models[n].trusted and reg.stronger(n, top) for n in facts.usable):
             bounded = f"; with no max_tier set, a redo climbs no higher than {top}"
     stronger = next((n for n in usable if reg.models[n].trusted and reg.stronger(n, ran)), None)
+    known = bool(bound or settings.cap)
+    if stronger and not known and any(
+            reg.models[n].trusted and reg.stronger(n, ran) and reg.stronger(stronger, n) for n in reg.models):
+        stronger = None  # with no bound known, a redo climbs past no model it can't use
     # A nested run at its parent's effort (`spawn._inherited`) may already have run at the step up.
-    if gains and not done.get("inherited") and EFFORTS.index(before) < EFFORTS.index("high"):
+    if gains and not done.get("inherited") and EFFORTS.index(before) < EFFORTS.index("high") and (
+            ran in usable or not stronger or not known):
         model, effort, how = ran, up, f"one effort step up on {ran}"
     elif stronger:
         model, effort, how = stronger, _below(before), f"the next stronger model, {stronger}"
@@ -312,6 +324,12 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
         how = "no stronger model is usable" + (", so it runs one effort step up" if gains
                                                else f", and {ran} gets no more effort" if free else "")
     final = reg.clamp(model, usable)
+    if not known:
+        # With no bound known a redo runs no higher than its own step or the floor and no lower than the run it redoes: a
+        # model it can't use is named, and Claude Code's own fallback runs it (sub-agents.md).
+        low = settings.floor if settings.floor and reg.stronger(settings.floor, model) else model
+        if reg.stronger(final, low) or (model == ran and reg.stronger(ran, final)):
+            final = low
     clamp_note = _moved(reg, settings, model, final, facts.closed) + bounded
     if model != ran and reg.past_lag(final, usable, facts.lagging) != final:
         # The next model is the router's own pick, so it passes over a family whose alias runs an older model.
