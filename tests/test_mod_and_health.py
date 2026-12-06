@@ -389,6 +389,15 @@ class HooksOnlyTable(Sandbox):
         self.assertIsNone(self.edit())
         self.assertNotIn(self.table(), self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5")))
 
+    def test_a_table_that_fails_to_build_is_not_marked_given_and_comes_with_the_next_hook(self):
+        with mock.patch.object(hooks, "_table_now", side_effect=RuntimeError("cut short")):
+            with self.assertRaises(RuntimeError):
+                self.workflow()
+        self.assertNotIn("table", store.load_entry("briefs", "s1"))
+        self.assertEqual(self.context(self.workflow()), self.table() + "\n" + self.STAGES)
+        self.assertIsNone(self.workflow())
+        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"])
+
     def test_a_session_the_mod_answered_gets_its_table_from_the_mod_alone(self):
         hooks.HANDLERS["mod-start"]({"session_id": "s1"})
         self.assertIsNone(self.edit())

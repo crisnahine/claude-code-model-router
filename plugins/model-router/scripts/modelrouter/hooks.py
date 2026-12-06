@@ -314,10 +314,13 @@ def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[], str]
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input) or hook_input.get("agent_id"):
         return None
     told = store.load_entry(_BRIEFS, session_id)
-    if told.get("mod") or told.get("table") or told.get("note") or not _tell(session_id, "table"):
+    if told.get("mod") or told.get("table") or told.get("note"):
+        return None
+    given = text()  # before the mark, so a build that fails or times out leaves the table for the next hook
+    if not _tell(session_id, "table"):
         return None
     ledger.gate(session_id, "table")
-    return text()
+    return given
 
 
 def _table_now(hook_input: dict, snap: settings.Snapshot, model: object = None) -> str:
