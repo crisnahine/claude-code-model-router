@@ -1094,6 +1094,37 @@ class Allowlist(Sandbox):
         # With no bound known, a redo climbs past no closed model: here it stays on sonnet.
         self.assertEqual(redo(["haiku", "sonnet", "fable"], "opus", None, "high")["model"], "sonnet")
 
+    def test_a_closed_model_is_named_only_with_nothing_usable_under_it_and_the_reason_says_what_runs(self):
+        def redo(usable: list, ran: str, session: str | None = None, effort: str = "high") -> dict:
+            facts = router.Facts(agent="general-purpose", tool_input={"prompt": HARD, "description": "Redo: x"},
+                                 usable=usable, definition={"source": "builtin", "model": None}, parent=session,
+                                 session=session, bound=session, closed=frozenset(self.config.models) - set(usable),
+                                 earlier={"model": ran, "level": "standard", "effort": effort})
+            return router.decide(facts, self.config, settings.Settings())
+        for usable, ran, runs in ((["haiku"], "sonnet", "haiku"), (["sonnet"], "opus", "sonnet"),
+                                  (["haiku", "sonnet"], "opus", "sonnet")):
+            with self.subTest(usable=usable, ran=ran):
+                out = redo(usable, ran)
+                self.assertEqual(out["model"], runs)
+                self.assertIn(f"don't allow {ran} here, so it runs on {runs}, the strongest usable model under it",
+                              out["reason"])
+        # An effort step on a closed model is no step, so with a stronger one usable the redo climbs to it.
+        self.assertEqual(redo(["haiku", "opus"], "sonnet", effort="low")["model"], "opus")
+        # Nothing usable at or under it and no bound known: the call names it and Claude Code's fallback runs it.
+        out = redo(["opus"], "haiku")
+        self.assertEqual(out["model"], "haiku")
+        self.assertIn("no usable model is at or under haiku", out["reason"])
+        self.assertIn("Claude Code's own fallback applies", out["reason"])
+        # The user's own agent file raises the bound, so with nothing usable under the named model the next one up runs.
+        self.agent("mine", "sonnet", folder=self.home / "agents")
+        out = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": "claude-haiku-4-5",
+                             "tool_input": {"prompt": HARD, "subagent_type": "mine", "model": "haiku"},
+                             "settings": {"policy": {"availableModels": ["sonnet"]}}}) or {}
+        self.assertEqual(out["model"], "sonnet")
+        self.assertIn("don't allow haiku here, so it runs on sonnet, the next one up, as nothing usable is at or under it",
+                      out["reason"])
+        self.assertIn("inside the bound, sonnet, which the user's own agent file sets", out["reason"])
+
     def test_a_listed_id_runs_above_the_session_bound_only_by_the_users_own_choice(self):
         mythos, families = "claude-mythos-5-2", ["opus", "sonnet", "haiku"]
         self.agent("twin", mythos)

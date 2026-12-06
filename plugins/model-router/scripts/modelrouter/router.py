@@ -369,6 +369,11 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         out["held"] = f"{out['held']}; {note}" if out["held"] else note
         held += f"; {note}"
     why += _moved(reg, settings, clamped if project_id else target, clamped, facts.closed)
+    if limit and reg.models[target].trusted and reg.stronger(clamped, target):
+        own = {pinned if (definition or {}).get("source") != "project" else None: "the user's own agent file",
+               reg.family(rule.model): "the user's own rule", None if project_var else env_default: "CLAUDE_CODE_SUBAGENT_MODEL"}
+        by = own.get(limit) if limit != facts.bound else None
+        why += f", inside the bound, {limit}" + (f", which {by} sets" if by else "")
     if final != clamped:
         why += f"; {clamped}'s alias runs an older model here"
     # Effort is set whenever nobody chose it: on current models it is the cheaper lever for quality.
@@ -406,7 +411,7 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
         stronger = None  # with no bound known, a redo climbs past no model it can't use
     # A nested run at its parent's effort (`spawn._inherited`) may already have run at the step up.
     if gains and not done.get("inherited") and EFFORTS.index(before) < EFFORTS.index("high") and (
-            ran in usable or not stronger or not known):
+            ran in usable or not stronger):
         model, effort, how = ran, up, f"one effort step up on {ran}"
     elif stronger:
         model, effort, how = stronger, _below(before), f"the next stronger model, {stronger}"
@@ -414,14 +419,15 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
         model, effort = ran, up if gains else None if done.get("no_effort") else before
         how = "no stronger model is usable" + (", so it runs one effort step up" if gains
                                                else f", and {ran} gets no more effort" if free else "")
-    final = reg.clamp(model, usable)
+    final, fallback = reg.clamp(model, usable), ""
     if not known:
-        # With no bound known a redo runs no higher than its own step or the floor and no lower than the run it redoes: a
-        # model it can't use is named, and Claude Code's own fallback runs it (sub-agents.md).
+        # With no bound known a redo runs no higher than its own step or the floor: with nothing usable at or under that, the
+        # model is named, and Claude Code's own fallback runs it (sub-agents.md).
         low = settings.floor if settings.floor and reg.stronger(settings.floor, model) else model
-        if reg.stronger(final, low) or (model == ran and reg.stronger(ran, final)):
+        if reg.stronger(final, low):
             final = low
-    clamp_note = _moved(reg, settings, model, final, facts.closed) + bounded
+            fallback = f"; no usable model is at or under {low} and no bound is known, so the call names {low} and Claude Code's own fallback applies"
+    clamp_note = _moved(reg, settings, model, final, facts.closed) + fallback + bounded
     if model != ran and reg.past_lag(final, usable, facts.lagging) != final:
         # The next model is the router's own pick, so it passes over a family whose alias runs an older model.
         clamp_note += f"; {final}'s alias runs an older model here"
@@ -451,7 +457,9 @@ def _moved(reg: Registry, settings: Settings, target: str, final: str, closed: f
     short = bool(floor) and reg.stronger(floor, final)
     if floor and not short and reg.stronger(floor, target):
         return f"; raised to the floor the user set ({floor})" if final == floor else f"; raised to {final} for the floor the user set ({floor})"
-    moved = ("" if final == target else f"; availableModels and deniedModels don't allow {target} here"
+    moved = ("" if final == target else f"; availableModels and deniedModels don't allow {target} here, so it runs on {final}, "
+             + ("the strongest usable model under it" if reg.stronger(target, final) else
+                "the next one up, as nothing usable is at or under it")
              if target in closed and not (cap and reg.stronger(target, cap)) else f"; {target} is over the cap or unavailable here")
     return moved + (f"; the floor the user set ({floor}) could not be held" if short else "")
 
