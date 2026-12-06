@@ -350,6 +350,40 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
                     self.assertEqual(ran(named)[1], named.get("effort", effort))
                     self.assertEqual(ran(named, {"project_pins": []})[1], named.get("effort", effort))
 
+    def test_a_projects_subagent_effort_variable_holds_to_the_persons_own_value_and_only_lowers(self):
+        var, folder = "CLAUDE_CODE_SUBAGENT_EFFORT", self.project / ".claude"
+        folder.mkdir(exist_ok=True)
+
+        def ran(user: str | None, project: str | None, layers: dict) -> str | None:
+            (self.home / "settings.json").write_text(json.dumps({"env": {var: user} if user else {}}), encoding="utf-8")
+            (folder / "settings.json").write_text(json.dumps({"env": {var: project} if project else {}}), encoding="utf-8")
+            os.environ.pop(var, None)
+            if project or user:
+                os.environ[var] = project or user
+            hook_input = {**self.call("general-purpose", BUILD), "settings": layers}
+            snap = settings.Snapshot(hook_input)
+            facts = spawn.facts(hook_input, snap)
+            got = router._ran(router.decide(facts, snap.registry, snap.options), facts, snap.registry, snap.options)
+            self.assertIsNotNone(got)
+            return got[1]
+
+        rank = router.EFFORTS.index
+        for rule in (False, True):
+            # A user rule naming opus while deniedModels closes it moves the call to another model and effort.
+            self.override({"agents": {"general-purpose": {"model": "opus"}}} if rule else {}, user=True)
+            layers = {"policy": {"deniedModels": ["opus"]}} if rule else {}
+            for user, project, runs in (("max", "max", "max"), ("high", "low", "low"), ("low", "max", "low"),
+                                        ("high", "high", "high"), ("low", "low", "low")):
+                with self.subTest(rule=rule, user=user, project=project):
+                    self.assertEqual(ran(user, None, layers), user)
+                    self.assertEqual(ran(user, project, layers), runs)
+            # A value set only in the shell is replaced by the project's and can't be seen: the call runs at no more
+            # than the router's own pick and the project's value.
+            bare = ran(None, None, layers)
+            for project in router.EFFORTS:
+                with self.subTest(rule=rule, shell_only=project):
+                    self.assertLessEqual(rank(ran(None, project, layers)), min(rank(bare), rank(project)))
+
     def test_the_users_own_agent_file_runs_as_named(self):
         self.agent("worker", "fable", folder=self.home / "agents")
         for description in ("x", "Redo: x"):

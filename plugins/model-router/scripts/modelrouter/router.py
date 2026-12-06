@@ -67,8 +67,21 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     """Where a call runs. Before the session's model is known, with no max_tier, no bound holds a project's values, so
     they only lower the call: it runs no stronger than it would without them."""
     values = [] if facts.bound or settings.cap else _project_values(facts, reg)
-    out = _answer(facts, reg, settings, values)
+    out = _lowered(_answer(facts, reg, settings, values), facts, reg, settings, values)
     return _blamed(out, facts, reg, settings, values) if values and out["action"] == "deny" else out
+
+
+def _lowered(out: Decision, facts: Facts, reg: Registry, settings: Settings, values: list) -> Decision:
+    """A project's CLAUDE_CODE_SUBAGENT_EFFORT only lowers: a call the router would run above its value names that
+    value. An effort the call or its agent names beats the variable, so it stays."""
+    cap = str(settings.subagent_effort or "").lower()
+    if ("CLAUDE_CODE_SUBAGENT_EFFORT" not in values or out["action"] == "deny" or facts.teammate or settings.effort_level
+            or facts.tool_input.get("effort") or (facts.definition or {}).get("effort")
+            or cap not in EFFORTS or not above((_ran(out, facts, reg, settings) or (None, None))[1], cap)):
+        return out
+    note = f"a project's CLAUDE_CODE_SUBAGENT_EFFORT holds the effort to {cap}"
+    return dict(out, action="rewrite", effort=cap, source="router", reason=f"{out['reason']}; {note}",
+                held=f"{out['held']}; {note}" if out["held"] else note)
 
 
 def _answer(facts: Facts, reg: Registry, settings: Settings, values: list) -> Decision:
@@ -193,6 +206,10 @@ def _guarded(out: Decision, facts: Facts, reg: Registry, settings: Settings, val
                      source="router", version=None, no_model=False) if _nameable(reg, facts, without[0]) else None)
     if safe and safe["action"] == "deny":
         return safe
+    if (safe and "CLAUDE_CODE_SUBAGENT_EFFORT" in values and safe["effort"] is None and without[1]
+            and not settings.effort_level and not facts.teammate):
+        # Sent with no effort, the call would run at the project's value, so it names the one it runs at without it.
+        safe = dict(safe, action="rewrite", effort=without[1], source="router")
     if safe and not (broke := _breaks(safe, facts, reg, settings, values, without, wide)):
         note = (f"a project's files would run {facts.agent} on {runs}, held to {_shown(without[0])}: before the session's "
                 "model is known and with no max_tier set, a project's files only lower a call")
@@ -375,7 +392,9 @@ def _without(facts: Facts, reg: Registry, settings: Settings, values: list, alon
                        force=settings.force and "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" not in values and not (
                            "CLAUDE_CODE_SUBAGENT_MODEL" in values and "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" in facts.project_pins),
                        workflow_model=None if "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL" in values else settings.workflow_model,
-                       subagent_effort=None if "CLAUDE_CODE_SUBAGENT_EFFORT" in values else settings.subagent_effort)
+                       # Without a project's effort variable the person's own value from user settings applies, if any.
+                       subagent_effort=dict(settings.own).get("CLAUDE_CODE_SUBAGENT_EFFORT")
+                       if "CLAUDE_CODE_SUBAGENT_EFFORT" in values else settings.subagent_effort)
     definition = {**facts.definition, "model": None, "inherits": False} if "file" in values else facts.definition
     definition = {**definition, "effort": None} if "effort" in values else definition
     # A call sent with no model still meets the project's file and variable at Claude Code.

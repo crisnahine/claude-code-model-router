@@ -46,6 +46,7 @@ class Settings:
     subagent_effort: str | None = None  # CLAUDE_CODE_SUBAGENT_EFFORT
     workflow_model: str | None = None  # CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL, which pins every workflow agent's model
     effort_level: str | None = None  # CLAUDE_CODE_EFFORT_LEVEL
+    own: tuple = ()  # (name, value) for each of PINS set here that the person's user settings `env` sets
     agent_teams: bool = False  # CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS
     provider: str | None = None  # the provider the CLAUDE_CODE_USE_<NAME> switches select: None is the Anthropic API
 
@@ -94,6 +95,15 @@ PINS = ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUD
 ANY_CASE = os.name == "nt"  # Windows reads an environment variable's name without case
 # A /cd keeps each earlier folder's project env live, so a session's newest working folders stay project folders.
 FOLDERS_KEPT = 20
+
+
+def own_values(read: dict | None = None) -> tuple:
+    """The variables in PINS set here that the person's user settings `env` sets, with that value: what a call runs with
+    where a project's settings replace them."""
+    live = [name for name in PINS if os.environ.get(name)]
+    envs = _sections(store.claude_home() / "settings.json", "env", read) if live else None
+    return tuple((name, value) for name in live for env in envs or () for value in _values(env, name)[-1:]
+                 if isinstance(value, str))
 
 
 def folders(session_id: str | None, entry: dict | None = None) -> list[str]:
@@ -248,6 +258,7 @@ def resolve(reg: Registry | None = None, session_id: str | None = None, project:
         subagent_effort=env("CLAUDE_CODE_SUBAGENT_EFFORT"),
         workflow_model=env("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"),
         effort_level=env("CLAUDE_CODE_EFFORT_LEVEL"),
+        own=own_values(read),
         agent_teams=truthy(env("CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS")),
         # A host that manages the provider ignores these switches in settings files, and its alias table isn't documented.
         provider=UNKNOWN if env("CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST")
