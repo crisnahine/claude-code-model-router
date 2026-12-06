@@ -974,7 +974,7 @@ def _parts(command: str) -> list[list[str]]:
 
 def _without_heredocs(command: str, runs: bool = False) -> str:
     """The command without the lines a heredoc feeds to a program, unless that program is a shell; with `runs`, a shell
-    that runs them, and code fed to Python's standard input as a `python -c` line."""
+    that runs them, and a heredoc a Python runs as code becomes `python -c 'assert 1'` when that code is a check."""
     if "<<" not in command:
         return command
     kept: list[str] = []
@@ -983,7 +983,7 @@ def _without_heredocs(command: str, runs: bool = False) -> str:
     code: list[str] | None = None
     for line in command.split("\n"):
         if waiting:
-            dash, delimiter = waiting[0]
+            dash, delimiter, _ = waiting[0]
             line = (line.lstrip("\t") if dash else line).rstrip("\r")
             # Inside `$(...)` the closing parenthesis can follow the delimiter, and the command goes on after it.
             if line != delimiter and not ("(" in open_ and line.startswith(delimiter + ")")):
@@ -1003,14 +1003,14 @@ def _without_heredocs(command: str, runs: bool = False) -> str:
         if opened and not any(_base(words[j]) in _SHELLS and not (runs and _noexec(words, j)) for words in parts
                               for j in [_unwrap(words, _find(words, 0, 0, _known))] if j < len(words)):
             waiting = opened
-            code = [] if runs and len(opened) == 1 and any(map(_reads_code, parts)) else None
+            code = [] if runs and len(opened) == 1 and _feeds_python(line, *opened[0][2]) else None
     return "\n".join(kept)
 
 
-def _heredocs(line: str, open_: list[str]) -> list[tuple[str, str]]:
-    """The heredocs a line opens as (dash, delimiter): a `<<` outside quotes, comments and arithmetic. `open_` holds
-    the quotes and parentheses still open, carried from line to line."""
-    found: list[tuple[str, str]] = []
+def _heredocs(line: str, open_: list[str]) -> list[tuple[str, str, tuple[int, int]]]:
+    """The heredocs a line opens as (dash, delimiter, span): a `<<` outside quotes, comments and arithmetic. `open_`
+    holds the quotes and parentheses still open, carried from line to line."""
+    found: list[tuple[str, str, tuple[int, int]]] = []
     j = 0
     while j < len(line):
         c, top = line[j], open_[-1] if open_ else ""
@@ -1040,7 +1040,7 @@ def _heredocs(line: str, open_: list[str]) -> list[tuple[str, str]]:
         elif c == "#" and (j == 0 or line[j - 1] in " \t;&|()"):
             break
         elif m := _HEREDOC.match(line, j):
-            found.append((m.group(1), m.group(3)))
+            found.append((m.group(1), m.group(3), m.span()))
             j = m.end()
             continue
         j += 1
@@ -1135,7 +1135,9 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
             letters, longs = _INLINE["python" if python else name]
             while k < len(words) and words[k].startswith("-") and len(words[k]) > 1:
                 flag, k = words[k], k + 1
-                if flag in longs or (not flag.startswith("--") and flag[-1] in letters):
+                # In `-Wc` the `c` is the value of `-W`.
+                if flag in longs or (not flag.startswith("--") and flag[-1] in letters
+                                     and not (python and re.search(r"[WXm]", flag[1:-1]))):
                     return python and flag[-1] == "c" and k < len(words) and _code_tests(words[k])
                 if name == "node" and flag == "--test":
                     return not _prints(words[k:])
@@ -1215,6 +1217,18 @@ def _code_tests(code: str) -> bool:
         if isinstance(func, ast.Name) and func.id in names:
             return True
     return False
+
+
+def _feeds_python(line: str, start: int, end: int) -> bool:
+    """Does the heredoc at `line[start:end]` reach a Python that runs it, directly or through `cat <<EOF | python3`?"""
+    parts = _parts(line[:start] + " \0 " + line[end:])
+    at = next((n for n, words in enumerate(parts) if "\0" in words), None)
+    if at is None:  # inside an open quote, as in `-m "$(cat <<EOF`
+        return False
+    words = [word for word in parts[at] if word != "\0"]
+    if words in (["cat"], ["cat", "-"]) and re.match(r"[ \t]*\|(?!\|)", line[end:]):
+        words = parts[at + 1] if at + 1 < len(parts) else []
+    return bool(words) and _reads_code(words)
 
 
 def _reads_code(words: list[str]) -> bool:

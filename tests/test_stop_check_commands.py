@@ -213,6 +213,17 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
 
+    def test_a_heredoc_counts_only_when_the_command_that_takes_it_is_a_python_reading_code(self):
+        for command in ("cat <<EOF | python3 -\nassert 1\nEOF", "cat <<'EOF' | python3\nassert 1\nEOF",
+                        "python3 - <<EOF > out.txt\nassert 1\nEOF", "<<EOF python3\nassert 1\nEOF"):
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command))
+        for command in ("node <<'EOF' && python3 --version\nassert(1)\nEOF", "cat <<EOF > t.py && python3\nassert 1\nEOF",
+                        "cat <<EOF && python3 -\nassert 1\nEOF", "cat <<EOF > t.py | python3\nassert 1\nEOF",
+                        "python3 -Wc 'assert 1'"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
+
     def test_python_code_without_a_check_word_or_over_the_size_cap_is_not_parsed_and_no_check(self):
         with mock.patch.object(gates.ast, "parse") as parse:
             for command in ("python3 - <<'EOF'\n" + "x = foo(1, 'a')\n" * 3000 + "EOF",
