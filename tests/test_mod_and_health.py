@@ -1238,6 +1238,26 @@ class HooksOnlyTable(Sandbox):
                 self.given(session_id, id="n2")
                 self.assertIsNone(self.workflow(session_id))
 
+    def test_a_confirm_that_lands_after_a_mod_start_counts_the_note_unless_its_text_went_out_again(self):
+        O = "claude-opus-5-5"
+        for delegation in ("strict", "on"):
+            for between in ("nothing", "result", "compaction", "another id"):
+                with self.subTest(delegation=delegation, between=between):
+                    self.options(delegation=delegation)
+                    session_id = f"restart-{delegation}-{between}"
+                    self.modded(session_id)
+                    self.note(session_id, id="n1")
+                    hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": O})
+                    if between == "result":
+                        self.assertTrue(self.context(self.workflow(session_id)))
+                    elif between == "compaction":
+                        self.compact(session_id)
+                    self.given(session_id, id="n9" if between == "another id" else "n1", table=True)
+                    counted = between == "nothing"
+                    self.assertEqual(self.workflow(session_id) is None, between in ("nothing", "result"), between)
+                    started = hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": O})
+                    self.assertEqual("delegate" in started, delegation == "strict" or not counted)
+
     def test_a_repeat_whose_record_lands_after_the_first_read_still_gets_the_recorded_answer(self):
         self.modded("s1")
         self.note(id="n1")
