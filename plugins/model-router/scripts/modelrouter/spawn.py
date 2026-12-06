@@ -112,10 +112,10 @@ def _one_family(snap: settings.Snapshot) -> str | None:
 
 
 def _pin_sources(hook_input: dict, snap: settings.Snapshot) -> tuple[frozenset, frozenset, bool]:
-    """The model variables managed settings set, those a project's set and managed ones don't, and whether managed
+    """The model and effort variables managed settings set, those a project's set and managed ones don't, and whether managed
     settings went unread: as the mod read the settings sources, else from the files (`settings.pin_sources`)."""
     def names(value: object) -> frozenset:
-        return frozenset(p for p in value if isinstance(p, str)) if isinstance(value, list) else frozenset()
+        return frozenset(p for p in value if p in settings.PINS) if isinstance(value, list) else frozenset()
     sent = [hook_input.get(key) for key in ("managed_pins", "project_pins", "policy_unread")]
     mod = isinstance(sent[1], list)
     # The mod reads only the folder the session is in now.

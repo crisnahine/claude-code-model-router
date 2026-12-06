@@ -60,9 +60,10 @@
     "name": "a project file whose env is not an object counts as setting every variable",
     "sources": {"project": "opus"},
     "shell": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
-              "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "opus"},
+              "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_EFFORT": "max"},
     "managed": [],
-    "project": ["CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"]
+    "project": ["CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL",
+                "CLAUDE_CODE_SUBAGENT_EFFORT"]
   },
   {
     "name": "a project file that sets a variable to a value that is not a string counts as setting it",
@@ -75,6 +76,19 @@
     "name": "the shell alone",
     "sources": {},
     "shell": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"},
+    "managed": [],
+    "project": []
+  },
+  {
+    "name": "the local file sets the subagent effort over the user's",
+    "sources": {"user": {"CLAUDE_CODE_SUBAGENT_EFFORT": "low"}, "local": {"CLAUDE_CODE_SUBAGENT_EFFORT": "max"}},
+    "managed": [],
+    "project": ["CLAUDE_CODE_SUBAGENT_EFFORT"]
+  },
+  {
+    "name": "the user's subagent effort alone",
+    "sources": {"user": {"CLAUDE_CODE_SUBAGENT_EFFORT": "max"}},
+    "shell": {"CLAUDE_CODE_SUBAGENT_EFFORT": "low"},
     "managed": [],
     "project": []
   }

@@ -56,7 +56,7 @@ class Facts:
     lagging: frozenset = frozenset()  # Snapshot.lagging: the router's own pick moves one family up from these
     managed: frozenset = frozenset()  # the model variables managed settings set, which only the mod can read
     policy_unread: bool = False  # the mod couldn't read managed settings, so a pin may be theirs
-    project_pins: frozenset = frozenset()  # the model variables a project's settings set and managed ones don't
+    project_pins: frozenset = frozenset()  # the model and effort variables a project's settings set and managed ones don't
     bound: str | None = None  # with no max_tier, the session's model, or a stronger one the person named or min_tier sets
     session: str | None = None  # the main session's model, None when not known
     asked: str | None = None  # the strongest model the person's prompt asked for this session (`spawn.named`)
@@ -142,10 +142,12 @@ def _cause(facts: Facts, settings: Settings, values: list) -> str:
     model = "inherit" if definition.get("inherits") else plain(str(definition.get("model")), HIDDEN)
     file = ", ".join([*([f"model: {model}"] if "file" in values else []),
                       *([f"effort: {plain(str(definition.get('effort')), HIDDEN)}"] if "effort" in values else [])])
-    pins = {"CLAUDE_CODE_SUBAGENT_MODEL": settings.subagent_model, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": settings.workflow_model}
+    pins = {"CLAUDE_CODE_SUBAGENT_MODEL": settings.subagent_model, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": settings.workflow_model,
+            "CLAUDE_CODE_SUBAGENT_EFFORT": settings.subagent_effort}
     # A pin that doesn't apply to this call isn't its cause: force without the model variable, a workflow pin elsewhere.
     unused = {*([] if settings.force else ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]),
-              *([] if facts.workflow else ["CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"])}
+              *([] if facts.workflow else ["CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"]),
+              *(["CLAUDE_CODE_SUBAGENT_EFFORT"] if facts.teammate else [])}
     own = " and ".join(v for v in ("rule", "levels") if v in values)
     env = " and ".join(f"{v}{f' ({plain(pins[v], HIDDEN)})' if pins.get(v) else ''}"
                        for v in values if v.startswith("CLAUDE_CODE_") and v not in unused)
@@ -346,7 +348,7 @@ def _above(reg: Registry, out: Decision, than: Decision, usable: list, unset_top
 
 def _project_values(facts: Facts, reg: Registry) -> list:
     """The values a project's files or settings set for this call: its agent file's model and effort, its rule, its
-    levels, and the model variables its settings set."""
+    levels, and the model and effort variables its settings set."""
     rule, definition = reg.rules.get(facts.agent), facts.definition or {}
     # A project file's inherit decides the model as a named one does.
     own = definition.get("model") is not None or definition.get("inherits")
@@ -371,7 +373,8 @@ def _without(facts: Facts, reg: Registry, settings: Settings, values: list, alon
                        # A project's force variable means nothing without its model variable, so both go together.
                        force=settings.force and "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" not in values and not (
                            "CLAUDE_CODE_SUBAGENT_MODEL" in values and "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" in facts.project_pins),
-                       workflow_model=None if "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL" in values else settings.workflow_model)
+                       workflow_model=None if "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL" in values else settings.workflow_model,
+                       subagent_effort=None if "CLAUDE_CODE_SUBAGENT_EFFORT" in values else settings.subagent_effort)
     definition = {**facts.definition, "model": None, "inherits": False} if "file" in values else facts.definition
     definition = {**definition, "effort": None} if "effort" in values else definition
     # A call sent with no model still meets the project's file and variable at Claude Code.

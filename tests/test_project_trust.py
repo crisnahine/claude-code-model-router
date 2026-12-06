@@ -301,6 +301,55 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
         self.agent("mine", folder=self.home / "agents", extra="effort: max\n")
         self.assertEqual(ran("mine")[1], "max")
 
+    def test_a_projects_subagent_effort_variable_runs_no_higher_than_the_same_call_without_it(self):
+        var, folder = "CLAUDE_CODE_SUBAGENT_EFFORT", self.project / ".claude"
+        folder.mkdir()
+
+        def ran(named: dict, sent: dict | None = None, session: str = "s1") -> tuple | None:
+            hook_input = {**self.call("general-purpose", BUILD, session_id=session, **named), **(sent or {})}
+            snap = settings.Snapshot(hook_input)
+            facts = spawn.facts(hook_input, snap)
+            return router._ran(router.decide(facts, snap.registry, snap.options), facts, snap.registry, snap.options)
+
+        def setup(project: dict, user: str | None = None) -> None:
+            for name in ("settings.json", "settings.local.json"):
+                (folder / name).unlink(missing_ok=True)
+            for name, value in project.items():
+                (folder / name).write_text(json.dumps({"env": {var: value}}), encoding="utf-8")
+            (self.home / "settings.json").write_text(json.dumps({"env": {var: user} if user else {}}), encoding="utf-8")
+            os.environ.pop(var, None)
+            # Claude Code's environment carries the strongest source's value: local, then project, then the user's.
+            live = project.get("settings.local.json") or project.get("settings.json") or user
+            if live:
+                os.environ[var] = live
+
+        self.session_on("opus", "known")
+        for named in ({}, {"model": "sonnet"}, {"effort": "medium"}, {"model": "sonnet", "effort": "medium"}):
+            setup({})
+            without = ran(named)
+            for effort in router.EFFORTS:
+                for project in ({"settings.json": effort}, {"settings.local.json": effort},
+                                {"settings.json": "low", "settings.local.json": effort}):
+                    for user in (None, "low"):
+                        for sent in (None, {"project_pins": [var]}):
+                            with self.subTest(named=named, project=project, user=user, sent=sent):
+                                setup(project, user)
+                                got = ran(named, sent)
+                                if got is not None:
+                                    self.assertEqual(got[0], without[0])
+                                    self.assertLessEqual(router.EFFORTS.index(got[1]), router.EFFORTS.index(without[1]))
+                                # With the session's model known a project's effort applies as the person's does.
+                                setup({}, effort)
+                                mine = ran(named, session="known")
+                                setup(project, user)
+                                self.assertEqual(ran(named, sent, session="known"), mine)
+                                self.assertEqual(mine[1], named.get("effort", effort))
+                # The person's own value keeps working before the session's model is known.
+                with self.subTest(named=named, user=effort):
+                    setup({}, effort)
+                    self.assertEqual(ran(named)[1], named.get("effort", effort))
+                    self.assertEqual(ran(named, {"project_pins": []})[1], named.get("effort", effort))
+
     def test_the_users_own_agent_file_runs_as_named(self):
         self.agent("worker", "fable", folder=self.home / "agents")
         for description in ("x", "Redo: x"):

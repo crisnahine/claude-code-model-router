@@ -89,7 +89,8 @@ def switch(session_id: str | None, mode: str) -> None:
     store.mutate_entry(SWITCHES, session_id, apply, max_age=SWITCH_KEPT, patient=True)
 
 
-PINS = ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL")
+PINS = ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL",
+        "CLAUDE_CODE_SUBAGENT_EFFORT")
 ANY_CASE = os.name == "nt"  # Windows reads an environment variable's name without case
 # A /cd keeps each earlier folder's project env live, so a session's newest working folders stay project folders.
 FOLDERS_KEPT = 20
@@ -102,7 +103,7 @@ def folders(session_id: str | None, entry: dict | None = None) -> list[str]:
 
 
 def pin_sources(starts: list, read: dict | None = None) -> tuple[frozenset, frozenset, bool]:
-    """The model variables set here that a managed settings file sets to that value, those a project's file in the
+    """The model and effort variables set here that a managed settings file sets to that value, those a project's file in the
     project folders of any of `starts` sets (or can't be read) and managed ones don't, and whether a managed file couldn't
     be read; the rest are the user's. `read` keeps the files one hook run has read."""
     live = {name: os.environ[name] for name in PINS if os.environ.get(name)}
