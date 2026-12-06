@@ -1887,7 +1887,7 @@ test('after two asks with no answer, a new note later in the session asks the ru
   }
   assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
   await idle()
-  const ids = hints(mod).filter(h => h.kind === 'reminder' && !h.whole).map(h => h.id)
+  const ids = hints(mod).filter(h => h.kind === 'reminder').map(h => h.id)
   assert.equal(ids.length, 3)
   assert.equal(ids[1], ids[0])
   assert.notEqual(ids[2], ids[0])
