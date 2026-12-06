@@ -252,24 +252,42 @@ def handed_back(tail: str | None) -> bool:
     return False
 
 
+def _row_model(row: object) -> str | None:
+    """The model a main-thread row names: an assistant reply's, the `model` attachment's or the main thread's API request's."""
+    if not isinstance(row, dict) or row.get("isSidechain"):
+        return None  # a subagent's row, in versions that keep those in the same file
+    kind, model = row.get("type"), None
+    if kind == "attachment":
+        found = row.get("attachment")
+        found = found.get("identity") if isinstance(found, dict) and found.get("type") == "model" else None
+        model = found.get("modelId") if isinstance(found, dict) else None
+    elif kind == "api-request":
+        # A subagent's request names its querySource "agent:...".
+        source = row.get("querySource")
+        main = isinstance(source, str) and (source == "sdk" or source.startswith("repl_main_thread"))
+        params = row.get("params") if main else None
+        model = params.get("model") if isinstance(params, dict) else None
+    else:
+        message = row.get("message")
+        model = message.get("model") if isinstance(message, dict) else None
+    return model if isinstance(model, str) and model and not model.startswith("<") else None
+
+
 def from_transcript(transcript_path: object) -> tuple[str | None, float | None]:
-    """The model of the newest main-thread assistant message, read from the file's tail, and
-    when it was written (None when its timestamp doesn't parse)."""
+    """The model the newest main-thread row names (a reply, the `model` attachment or an API request), read from the
+    file's tail, and when it was written (None when its timestamp doesn't parse)."""
     tail = transcript_tail(transcript_path, 512 * 1024)
     if tail is None:
         return None, None
     for line in reversed(tail.split("\n")):
-        if '"assistant"' not in line or '"model"' not in line:
+        if '"model' not in line or not any(kind in line for kind in ('"assistant"', '"attachment"', '"api-request"')):
             continue
         try:
             row = store.loads(line)
         except ValueError:
             continue
-        if not isinstance(row, dict) or row.get("isSidechain"):
-            continue  # a subagent's message, in versions that keep those in the same file
-        message = row.get("message")
-        model = message.get("model") if isinstance(message, dict) else None
-        if isinstance(model, str) and model and not model.startswith("<"):
+        model = _row_model(row)
+        if model:
             try:
                 at = _dt.datetime.fromisoformat(str(row.get("timestamp", "")).replace("Z", "+00:00")).timestamp()
             except ValueError:
@@ -279,8 +297,8 @@ def from_transcript(transcript_path: object) -> tuple[str | None, float | None]:
 
 
 def model(session_id: str | None, transcript_path: object = None) -> str | None:
-    """Best effort: the newer of the transcript's last main-thread reply and what SessionStart or PostModelSwitch
-    recorded, so a /model switch counts before the new model replies; a reply with no readable time wins."""
+    """Best effort: the newer of the transcript's newest main-thread model row and what SessionStart or PostModelSwitch
+    recorded, so a /model switch counts before the new model replies; a row with no readable time wins."""
     seen, at = from_transcript(transcript_path)
     entry = store.load_entry("sessions", session_id)
     recorded = entry.get("model")
