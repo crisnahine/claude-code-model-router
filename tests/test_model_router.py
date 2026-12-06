@@ -1080,7 +1080,7 @@ class Allowlist(Sandbox):
         self.assertIn("close opus, and leave nothing open at or under it or above it up to opus", out["deny"])
         # With the session's model unknown no bound is known, so the next model up doesn't run: the session's model does.
         out = modpath.spawn({"session_id": "s5", "cwd": str(self.project), "tool_input": {"prompt": HARD, "model": "haiku"},
-                             "settings": {"policy": {"availableModels": ["sonnet"]}}}) or {}
+                             "settings": {"policy": {"availableModels": ["sonnet", "opus"]}}}) or {}
         self.assertIsNone(out["model"])
         self.assertIn("close haiku and leave nothing open at or under it, so this runs on the session's model", out["reason"])
         # A redo of a run on a model the lists now close climbs to the next usable one under the bound, else is refused.
@@ -1169,7 +1169,8 @@ class Allowlist(Sandbox):
                                   "settings": {"user": {"availableModels": allow}}}) or {}
 
         for session in ("my-gateway-model", ""):
-            for allow in (["opus"], ["opus", "my-gateway-model"]):
+            # A list naming one family alone puts a session not on record on it, so the bound is known.
+            for allow in (["opus"] if session else ["opus", "fable"], ["opus", "my-gateway-model"]):
                 for call in ({}, {"model": "haiku"}, {"model": "sonnet"}, {"subagent_type": "model-router:scout"},
                              {"subagent_type": "model-router:scout", "model": "sonnet"}):
                     with self.subTest(session=session, allow=allow, call=call):
@@ -1188,6 +1189,7 @@ class Allowlist(Sandbox):
                             self.assertNotIn("model", routed["hookSpecificOutput"]["updatedInput"])
                             self.assertIn("no model", routed["hookSpecificOutput"]["additionalContext"])
                 self.assertEqual(sent(session, allow, model="opus")["model"], "opus")
+        self.assertEqual(sent("", ["opus"], model="haiku")["model"], "opus")
         # The agent's own open model or CLAUDE_CODE_SUBAGENT_MODEL would run in place of the session's, so it is refused.
         out = sent("my-gateway-model", ["sonnet"], subagent_type="mine", model="haiku")
         self.assertIn("close haiku, and leave nothing open at or under it", out["deny"])
@@ -1368,7 +1370,7 @@ class Allowlist(Sandbox):
         self.assertEqual(router.decide(facts, self.config, settings.Settings(subagent_model="haiku"))["action"], "keep")
         # Through the spawn path: an allowlist that doesn't list the agent's own model blocks it, one that does lets it run.
         self.agent("mine", "my-gateway-model", folder=self.home / "agents")
-        for allow, blocks in ((["fable"], True), (["fable", "My-Gateway-Model"], False), (["fable", "my-gateway"], False)):
+        for allow, blocks in ((["fable", "opus"], True), (["fable", "My-Gateway-Model"], False), (["fable", "my-gateway"], False)):
             with self.subTest(allow=allow):
                 out = modpath.spawn({"session_id": "s9", "cwd": str(self.project), "parent_model": "",
                                      "tool_input": {**tool_input, "subagent_type": "mine"},

@@ -314,6 +314,26 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
         d = self.decided("gw", {"policy": {"deniedModels": ["my-gateway-model"]}}, (self.VAR,))
         self.assertEqual(d["action"], "deny", d["reason"])
 
+    def test_an_allowlist_that_leaves_one_family_open_puts_the_session_on_it(self):
+        self.options(**{self.VAR: "fable"})
+        for named in (None, "haiku", "sonnet", "fable"):
+            with self.subTest(named=named):
+                d = self.decided("general-purpose", {"user": {"availableModels": ["fable"]}}, (self.VAR,),
+                                 **({"model": named} if named else {}))
+                self.assertNotEqual(d["action"], "deny", d["reason"])
+                self.assertEqual(d["model"] or d["was"], "fable", d["reason"])
+        hook_input = {**self.call("general-purpose", BUILD), "settings": {"user": {"availableModels": ["claude-fable-5"]}}}
+        snap = settings.Snapshot(hook_input)
+        found = spawn.facts(hook_input, snap)
+        self.assertEqual((found.session, found.parent, found.bound), ("fable", "fable", "fable"))
+        # Two families open, a name the registry can't place, a mode alias or a deny list alone leave it unknown.
+        for layers in ({"user": {"availableModels": ["fable", "opus"]}}, {"user": {"availableModels": ["fable", "corp-llm"]}},
+                       {"user": {"availableModels": ["opusplan"]}}, {"policy": {"deniedModels": ["haiku", "sonnet", "opus"]}}):
+            with self.subTest(layers=layers):
+                hook_input = {**self.call("general-purpose", BUILD), "settings": layers}
+                found = spawn.facts(hook_input, settings.Snapshot(hook_input))
+                self.assertEqual((found.session, found.bound), (None, None))
+
 
 class ProjectModelNames(Sandbox):
     def test_a_model_only_the_project_adds_is_not_read_out_of_the_prompt(self):

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 
-from . import agents, calls, intake, ledger, request, router, session, settings, store
+from . import agents, allowlist, calls, intake, ledger, request, router, session, settings, store
 from . import config as cfg
 from .allowlist import Allowlist
 from .config import EFFORTS, Level
@@ -86,11 +86,29 @@ def shared(hook_input: dict, snap: settings.Snapshot) -> tuple:
         # we can't see. Unknown means the pick is always written onto the call.
         parent = None
     else:
-        parent = reg.family(session.model(session_id, hook_input.get("transcript_path")))
-    main = reg.family(session.model(session_id, hook_input.get("transcript_path"))) if hook_input.get("agent_id") else parent
+        parent = _main(snap, session.model(session_id, hook_input.get("transcript_path")))
+    main = _main(snap, session.model(session_id, hook_input.get("transcript_path"))) if hook_input.get("agent_id") else parent
     asked = reg.family(store.load_entry(settings.SWITCHES, session_id).get("named")) if isinstance(session_id, str) else None
     return (parent, _pin_sources(hook_input, snap), None if snap.options.cap else session_bound(snap, main, asked), main,
             asked)
+
+
+def _main(snap: settings.Snapshot, model: str | None) -> str | None:
+    """The main session's family: the model on record, else the one family availableModels leaves it; a model on record
+    the registry can't place stays unknown."""
+    return snap.registry.family(model) if model else _one_family(snap)
+
+
+def _one_family(snap: settings.Snapshot) -> str | None:
+    """The registry family the main session runs when availableModels names that one alone, each entry by its name or a
+    Claude ID: the list binds the session's model too, and a blocked one is refused or replaced at startup with the
+    default (model-config.md, Restrict model selection), so the session runs a model the list permits."""
+    reg, lists = snap.registry, snap.allowed
+    bare = [e.strip().lower().split("[")[0] for e in lists.allow or ()]
+    if not bare or any(e in allowlist.MODE_ALIASES or not (e in reg.models or re.search(r"(^|[./:])claude-", e)) for e in bare):
+        return None
+    found = {reg.family(e) for e in bare} - {e.strip().lower() for e in lists.deny or ()}
+    return next(iter(found)) if len(found) == 1 and None not in found and reg.models[next(iter(found))].trusted else None
 
 
 def _pin_sources(hook_input: dict, snap: settings.Snapshot) -> tuple[frozenset, frozenset, bool]:
