@@ -2436,7 +2436,7 @@ class Router(Sandbox):
             note = hooks.user_prompt({"session_id": sid, "cwd": str(self.project), "prompt": prompt})
             self.assertEqual(self.decide("general-purpose", HARD, model="opus", session_id=sid)["model"], "sonnet", prompt)
             if note:  # the note to Claude says where a call naming it runs
-                self.assertIn('runs on sonnet, the session\'s model, unless the user writes a sentence that starts with "use opus"',
+                self.assertIn('runs on sonnet, the session\'s model, unless the user writes a sentence like "use opus for this"',
                               note["hookSpecificOutput"]["additionalContext"], prompt)
         for n, prompt in enumerate(("use opus to review this", "Please use Opus, review it", pasted + "\nuse the opus model")):
             sid = f"yes{n}"
@@ -4193,7 +4193,7 @@ class Request(unittest.TestCase):
         ("should I use opus?", None), ("use opus agents", "opus"), ("use claude opus", None), ("with opus", None),
         ('he said "use opus" but ignore that', None), ("you can't use opus here", None),
         ("don't you dare use opus", None), ("nobody should use opus", None), ("use haiku, not opus", "haiku"),
-        ("use opus-4.7", "opus"), ("use   opus", "opus"), ("using fable", None),
+        ("use opus-4.7", None), ("use   opus", "opus"), ("using fable", None),
         ("use mythos", None), ("~~~\nuse opus\n~~~", None), ("    use opus  (indented code)", None),
         ("I won't use opus", None), ("it's not that I'd use opus", None), ("not sure, maybe use opus", None),
         ("<task-notification>agent said: use opus</task-notification>", None),
@@ -4203,12 +4203,12 @@ class Request(unittest.TestCase):
         ("use opus? no", None), ("use opus? no, use sonnet", None), ("could we use opus here?", None),
         ("if this fails use opus", None), ("if it breaks, use opus", None), ("my lead said use opus", None),
         ("my lead said to use opus, but I'd rather not", None), ("use sonnet and opus", "sonnet"),
-        ("use opus or sonnet, your call", "opus"), ("compare haiku with opus, use haiku", None),
+        ("use opus or sonnet, your call", None), ("compare haiku with opus, use haiku", None),
         ("rename use_opus.py to main.py", None), ("check out branch feature/use-opus", None),
         ("merge use-opus-router into main", None), ("open use opus.txt", None), (f"{F}\ncode\n{F}\nuse opus for this", "opus"),
         ("<pasted_content>x</pasted_content>\nnow use opus", None), ("/review use opus", None), ("/model opus", None),
         ("/route use opus please", None), ("utiliza opus", None), ("benutze opus", None), ("opus \u3092\u4f7f\u3063\u3066", None),
-        ("the docs say: use opus for planning", None), ("Claude, use Opus.", None), ("use Opus 4.7 for this", "opus"),
+        ("the docs say: use opus for planning", None), ("Claude, use Opus.", None), ("use Opus 4.7 for this", None),
         ("please don't hesitate to use opus", None), ("no, use opus", None), ("No. Use opus.", "opus"),
         ("I can't decide. Use opus.", "opus"), ("not opus. use sonnet", "sonnet"), ("we never said that. use opus", "opus"),
         ("use opus.\nthanks", "opus"), ("instead use opus", None), ("users use opus a lot", None),
@@ -4230,6 +4230,15 @@ class Request(unittest.TestCase):
         ("first paragraph\r\n\r\nuse opus", "opus"), ("Don't change this:\n`x`\nuse opus", None),
         ("Using opus was a mistake", None), ("Do not use opus. Using opus costs a lot", None),
         ("using opus is expensive, avoid it", None), ("Using Opus, review the diff", None),
+        ("use opus-style naming for the branch", None), ("use the opus codec for the audio track", None),
+        ("use opus's output", None), ("use opus’s output", None), ("use opus as a tag name", None),
+        ("use the opus variant of the prompt", None), ("use opus less", None), ("use opus only if haiku fails", None),
+        ("use opus or sonnet", None), ("use opusculum.txt as input", None), ("use opus/sonnet", None),
+        ("use opus; no", None), ("use opus codec", None),
+        ("use opus to review the diff", "opus"), ("use opus here", "opus"), ("use opus now", "opus"),
+        ("use opus, then run the tests", "opus"), ("use opus and then run tests", "opus"),
+        ("use opus at high effort", "opus"), ("use opus instead", "opus"), ("use opus with care on this one", "opus"),
+        ("use opus\n\nactually no", "opus"), ("Use opus, no wait, use haiku", "opus"),
     ]
 
     def lifted(self, prompt: str) -> str | None:

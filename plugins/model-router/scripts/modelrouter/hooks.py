@@ -216,7 +216,7 @@ def _named(hook_input: dict, snap: settings.Snapshot, prompt: object) -> str | N
         what = ("the session's model" if final == parent else "the min_tier the user set" if final == options.floor
                 else "the model the user's prompt asked for" if final == bound
                 else "the most the user's own settings allow it")
-        runs = f"runs on {final}, {what}, unless the user writes a sentence that starts with \"use {wanted}\""
+        runs = f"runs on {final}, {what}, unless the user writes a sentence like \"use {wanted} for this\""
         others: dict = {}
         for agent, model in sorted(calls_on.items()):
             if model != final:

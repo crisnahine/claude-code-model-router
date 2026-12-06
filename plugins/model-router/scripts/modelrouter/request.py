@@ -26,6 +26,8 @@ _NOT_OWN = [re.compile(p, re.S | re.M) for p in (
 _END = re.compile(r"(?=[?.!\n])(?:\?+|[.!]+(?=\s|\Z)|\n(?:[ \t\r]*\n)+)")
 # Inside a sentence a line break is a space. NUL stands for removed text, so removal never makes a blank line.
 _GAP = r"[ \t\r\n\x00]"
+# Words that may follow a lifting sentence's model name, after whitespace.
+_FOLLOW = ("for", "to", "on", "here", "now", "please", "and", "then", "instead", "at", "with")
 
 
 def named_model(reg: Registry, prompt: str) -> str | None:
@@ -35,7 +37,8 @@ def named_model(reg: Registry, prompt: str) -> str | None:
 
 def asked_model(reg: Registry, prompt: str) -> str | None:
     """A model the person's own words ask for, which lifts the session bound: a sentence that starts with "use" and the
-    model's name, after at most one "please", and doesn't end with a question mark."""
+    model's name, after at most one "please", and doesn't end with a question mark. What follows the name is limited
+    (see _asks)."""
     names = _names(reg)
     if not names:
         return None
@@ -44,7 +47,8 @@ def asked_model(reg: Registry, prompt: str) -> str | None:
         text = pattern.sub("\x00", text)
     asks, start = _asks(names), 0
     for end in [*_END.finditer(text), None]:
-        found = asks.match(text, start)
+        # endpos makes the sentence's end the end of the text the pattern sees.
+        found = asks.match(text, start, end.start() if end else len(text))
         if found and not (end and end.group().startswith("?")):
             return found["model"]
         start = end.end() if end else start
@@ -54,7 +58,12 @@ def asked_model(reg: Registry, prompt: str) -> str | None:
 @functools.lru_cache(maxsize=8)
 def _asks(names: str) -> re.Pattern:
     g = _GAP
-    return re.compile(rf"{g}*(?:please(?:{g}*,)?{g}+)?use{g}+(?:the{g}+)?(?P<model>{names})\b(?!\.\w)")
+    follow = "|".join(_FOLLOW)
+    # The name ends the sentence, or a comma follows it, or a follow word does after whitespace.
+    return re.compile(
+        rf"{g}*(?:please(?:{g}*,)?{g}+)?use{g}+(?:the{g}+)?(?P<model>{names})"
+        rf"(?:{g}+(?:model|agent|agents|subagent|subagents))?"
+        rf"(?=,|{g}*\Z|{g}+(?:{follow})(?=,|{g}|\Z))")
 
 
 def _names(reg: Registry) -> str:
