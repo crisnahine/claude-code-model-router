@@ -268,9 +268,13 @@ def mod_start(hook_input: dict) -> dict:
     if isinstance(hook_input.get("session_id"), str):
         store.mutate_entry(_BRIEFS, hook_input["session_id"],
                            lambda entry: _unclaim(entry, moved=False) or entry.update(mod=LEAVES_TABLE))
-    if store.load_entry(_BRIEFS, hook_input.get("session_id")).get("note") is True and "deny" not in delegate:
+    entry = store.load_entry(_BRIEFS, hook_input.get("session_id"))
+    if entry.get("note") is True and "deny" not in delegate:
         return answer  # with no refusal to follow, one note is the session's
-    return {**answer, "delegate": delegate}
+    # A voided claim no confirm followed: a mod that restarted lost the note it held, so the next one gives it.
+    asked = entry.get("note_ask")
+    owed = isinstance(asked, dict) and isinstance(asked.get("void"), dict)
+    return {**answer, "delegate": delegate, **({"owed": True} if owed else {})}
 
 
 def _delegate(options: settings.Settings, reg: Registry, top: str | None = None, line: bool = False,

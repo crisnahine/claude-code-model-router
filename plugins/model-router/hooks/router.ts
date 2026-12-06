@@ -43,7 +43,7 @@ const ASKS = 2
 // `note` is for Claude after an Agent call's result; mod-start's `delegate` holds the delegation texts.
 type Answer = {
   model?: string; effort?: ModelEffort; note?: unknown; deny?: unknown; delegate?: unknown; noted?: unknown; table?: unknown
-  drop_model?: true
+  drop_model?: true; owed?: unknown
   line?: unknown; text?: unknown; reply?: unknown; routing?: unknown; question?: unknown; header?: unknown; options?: unknown
 } | null
 // `acted` replaces `after` once a call has acted; one call counts for `each` at most. `alone` is the note without the table.
@@ -657,6 +657,8 @@ export const register: Register = (on, options) => {
     const answer = heard(reply)
     unheard = reply === undefined ? unheard + 1 : 0
     if (answer || reply === undefined) counter.delegate = answer ? delegation(answer.delegate) : undefined
+    // A note an earlier copy of this mod held and never confirmed is owed: given with the next call that runs.
+    if (answer?.owed === true && counter.delegate && !dropped) owing = true
   }
 
   const calling = (e: { agentId?: string; subagent_type?: string }, next: { origin?: { plugin?: string } }): boolean =>

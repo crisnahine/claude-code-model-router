@@ -1752,6 +1752,15 @@ test('a note whose ask got no answer is asked again at the next turn and given w
   }
 })
 
+test('a note the runtime says is owed at mod-start comes with the next Agent or Workflow result', async () => {
+  for (const call of [AGENT, WORKFLOW]) {
+    const mod = load({ 'mod-start': { stdout: JSON.stringify({ ok: true, owed: true, delegate: { after: UNIT, note: NOTE } }) } })
+    await mod.sessionStart({ source: 'startup' })
+    assert.deepEqual((await mod.work(call)).context, [NOTE], call.tool)
+    assert.equal((await mod.work(call)).context, undefined, call.tool)
+  }
+})
+
 test('a note given or never asked for adds nothing to an Agent or Workflow result and asks nothing at a turn', async () => {
   const mod = load(asDelegate({ after: UNIT, note: NOTE, deny: DENY }))
   await mod.sessionStart({ source: 'startup' })

@@ -1297,6 +1297,19 @@ class HooksOnlyTable(Sandbox):
         self.given(id="n2", table=True, model=S)
         self.assertEqual(self.context(self.workflow()), self.table_on(S) + "\n" + self.STAGES)
 
+    def test_a_mod_start_says_a_note_is_owed_while_the_last_claim_it_voided_has_no_confirm(self):
+        O = "claude-opus-5-5"
+        for delegation in ("strict", "on"):
+            with self.subTest(delegation=delegation):
+                self.options(delegation=delegation)
+                session_id = f"owed-{delegation}"
+                self.modded(session_id)
+                self.note(session_id, id="n1")
+                for _ in range(2):
+                    self.assertIs(hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": O}).get("owed"), True)
+                self.given(session_id, id="n1", table=True)
+                self.assertNotIn("owed", hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": O}))
+
     def test_a_note_given_whole_with_the_table_the_session_has_leaves_no_table_owed(self):
         O, S = "claude-opus-5-5", "claude-sonnet-5-5"
         for delegation in ("strict", "on"):
