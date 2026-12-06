@@ -919,7 +919,7 @@ export const register: Register = (on, options) => {
         const asked = { kind: 'reminder', id: held, ...(gave ? { gave } : {}), ...(modelFor ? { model: modelFor } : {}) }
         const answer = await inOrder(() => ask($, opts, 'mod-delegate', asked))
         if (answer?.noted === 'refused') dropped = true
-        else if (answer === undefined || answer.noted === 'busy') unrecorded++
+        else if (answer === undefined || answer?.noted === 'busy') unrecorded++
       }
     } else if (!agentEffort.has(e.agentId)) {
       const [want, ...others] = inFlight.get(e.text) ?? []
