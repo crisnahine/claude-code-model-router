@@ -94,24 +94,25 @@ def _answer(facts: Facts, reg: Registry, settings: Settings, values: list) -> De
 
 def _blamed(out: Decision, facts: Facts, reg: Registry, settings: Settings, values: list) -> Decision:
     """A refusal with a project value present, said as its cause: the values and where they are set, what runs with and
-    without them, the person's own models the lists close, and the two ways out. A pin's refusal names its variable."""
-    if out["reason"].startswith("Model Router: CLAUDE_CODE_"):
+    without them, the person's own models the lists close, and the two ways out. A pin's refusal names its variable,
+    and a call refused without them too gets that refusal."""
+    cause = _cause(facts, settings, values)
+    if out["reason"].startswith("Model Router: CLAUDE_CODE_") or not cause:
         return out
     world = _without(facts, reg, settings, values, alone=True)
     bare = _decide(*world)
     if bare["action"] == "deny":
-        why = ("Without them the call has no open model at or under the one it would run on, and before the session's "
-               "model is known the router moves no call up.")
-    else:
-        alone = _ran(bare, *world)[0]
-        why = f"Without them it runs on {_shown(alone)}{'' if _nameable(reg, facts, alone) else ', which no call can name here'}."
+        out.update(action="deny", effort=None, reason=bare["reason"])
+        return out
+    alone = _ran(bare, *world)[0]
+    why = f"Without them it runs on {_shown(alone)}{'' if _nameable(reg, facts, alone) else ', which no call can name here'}."
     variable, pin = settings.subagent_model, settings.workflow_model if facts.workflow else None
     own = [m for m in dict.fromkeys((facts.tool_input.get("model"), facts.definition.get("model"), pin, variable))
            if m and (reg.family(m) in facts.closed or m.strip() in facts.blocked)]
     closes = f" availableModels and deniedModels close {', '.join(plain(m, HIDDEN) for m in own)}." if own else ""
     usable = facts.usable[0] if len(facts.usable) == 1 else "one of " + ", ".join(facts.usable)
     out.update(action="deny", effort=None, reason=(
-        f"Model Router: {_cause(facts, settings, values)} would run {out['agent']} on {_shown(_runs(reg, facts, settings))}. "
+        f"Model Router: {cause} would run {out['agent']} on {_shown(_runs(reg, facts, settings))}. "
         f"{why}{closes} Before the session's model is known and with no max_tier set, a project's values only lower a "
         f"call, so this agent can't start. " + (f"Call it again and name {usable}, or ask" if facts.usable else "Ask")
         + " the user to set max_tier in /config."))
@@ -119,18 +120,19 @@ def _blamed(out: Decision, facts: Facts, reg: Registry, settings: Settings, valu
 
 
 def _cause(facts: Facts, settings: Settings, values: list) -> str:
-    """The project's values, each by where it is set."""
-    definition, name = facts.definition or {}, facts.agent
+    """The project's values, by the file that sets them."""
+    definition = facts.definition or {}
     model = "inherit" if definition.get("inherits") else plain(str(definition.get("model")), HIDDEN)
     pins = {"CLAUDE_CODE_SUBAGENT_MODEL": settings.subagent_model, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": settings.workflow_model}
     # A pin that doesn't apply to this call isn't its cause: force without the model variable, a workflow pin elsewhere.
     unused = {*([] if settings.force else ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]),
               *([] if facts.workflow else ["CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"])}
-    parts = [*([f"the project's agent file {name} (model: {model})"] if "file" in values else []),
-             *([f"the project's rule for {name} in .claude/model-router.json"] if "rule" in values else []),
-             *(["the project's levels in .claude/model-router.json"] if "levels" in values else []),
-             *(f"{v}{f' ({plain(pins[v], HIDDEN)})' if pins.get(v) else ''} in this folder's .claude/settings.json"
-               for v in values if v.startswith("CLAUDE_CODE_") and v not in unused)]
+    own = " and ".join(v for v in ("rule", "levels") if v in values)
+    env = " and ".join(f"{v}{f' ({plain(pins[v], HIDDEN)})' if pins.get(v) else ''}"
+                       for v in values if v.startswith("CLAUDE_CODE_") and v not in unused)
+    parts = [*([f"the project's agent file (model: {model})"] if "file" in values else []),
+             *([f"the project's {own} in .claude/model-router.json"] if own else []),
+             *([f"{env} in this folder's .claude/settings.json"] if env else [])]
     return " and ".join(parts) if len(parts) < 3 else ", ".join(parts[:-1]) + " and " + parts[-1]
 
 

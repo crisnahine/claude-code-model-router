@@ -1350,8 +1350,10 @@ class Allowlist(Sandbox):
                 out = router.decide(facts, floor, settings.Settings())
                 self.assertEqual(out["action"], "deny", out["reason"])
                 self.assertIn("close haiku", out["reason"])
-                self.assertIn("the project's rule for mine", out["reason"])
-                self.assertIn("name one of opus, fable", out["reason"])
+                # The user's own file is refused without the project's rule too, so the lists are the cause.
+                for fact in (("the project's rule in .claude/model-router.json", "name one of opus, fable") if source == "project"
+                             else ("so mine can't start (open here: opus, fable)",)):
+                    self.assertIn(fact, out["reason"])
                 # With the lists open the call runs haiku, so no gateway model the registry can't place takes its place.
                 self.assertEqual(router.decide(facts, self.config, settings.Settings())["action"], "deny")
 

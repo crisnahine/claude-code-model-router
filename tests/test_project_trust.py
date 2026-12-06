@@ -338,7 +338,7 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
         self.options(**{self.VAR: "haiku"})
         d = self.decided("pa", {"user": {"availableModels": ["opus", "fable"]}})
         self.assertEqual(d["action"], "deny", d["reason"])
-        for fact in ("the project's agent file pa (model: opus) would run pa on opus",
+        for fact in ("the project's agent file (model: opus) would run pa on opus",
                      "Without them it runs on the session's model, which no call can name here.",
                      "availableModels and deniedModels close haiku.", "name one of opus, fable", "set max_tier in /config"):
             self.assertIn(fact, d["reason"])
@@ -346,7 +346,7 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
         self.agent("ph", "haiku")
         self.options(**{self.VAR: "fable"})
         d = self.decided("ph", {"user": {"availableModels": ["sonnet", "my-gateway-model"]}})
-        for fact in ("the project's agent file ph (model: haiku) would run ph on the session's model.",
+        for fact in ("the project's agent file (model: haiku) would run ph on the session's model.",
                      "Without them it runs on sonnet.", "close haiku, fable.", "name sonnet, or ask", "set max_tier"):
             self.assertIn(fact, d["reason"])
         # A project's variable with no list: the variable and its file are named, and no list.
@@ -354,14 +354,35 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
         self.options(**{self.VAR: "haiku", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"})
         d = self.decided("pi", {}, (self.VAR, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"))
         self.assertEqual(d["action"], "deny", d["reason"])
-        for fact in ("CLAUDE_CODE_SUBAGENT_MODEL (haiku) in this folder's .claude/settings.json", "would run pi on haiku",
-                     "name one of haiku, sonnet, opus, fable", "set max_tier"):
+        for fact in ("CLAUDE_CODE_SUBAGENT_MODEL (haiku) and CLAUDE_CODE_SUBAGENT_MODEL_FORCE in this folder's "
+                     ".claude/settings.json would run pi on haiku", "name one of haiku, sonnet, opus, fable", "set max_tier"):
             self.assertIn(fact, d["reason"])
         self.assertNotIn("availableModels", d["reason"])
         os.environ.pop("CLAUDE_CODE_SUBAGENT_MODEL_FORCE")
+        # A project's file, rule, levels and variable, each file said once.
+        self.agent("changelog-writer", "my-gateway")
+        self.override({"agents": {"changelog-writer": {"model": "fable"}}, "levels": {"complex": {"effort": "max"}}})
+        d = self.decided("changelog-writer", {"policy": {"deniedModels": ["my"]}}, (self.VAR,), model="my-gateway")
+        self.assertEqual(d["action"], "deny", d["reason"])
+        self.assertIn("the project's agent file (model: my-gateway), the project's rule and levels in .claude/model-router.json "
+                      "and CLAUDE_CODE_SUBAGENT_MODEL (haiku) in this folder's .claude/settings.json would run", d["reason"])
+        self.assertLess(len(d["reason"]), 600, d["reason"])
         # A name outside the registry is said to be blocked, with nothing claimed under it.
         text = router._refused({"agent": "gw"}, "my-gateway-model", None, ["haiku"], placed=False)["reason"]
         self.assertIn("availableModels and deniedModels block my-gateway-model, so gw can't start (open here: haiku)", text)
+
+    def test_a_refusal_no_project_value_causes_is_the_lists_own(self):
+        self.agent("gw", "my-gw", folder=self.home / "agents")
+        self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="fable")  # a workflow pin, and gw is no workflow agent
+        layers = {"user": {"availableModels": ["opus", "MY-GW"]}}
+        d = self.decided("gw", layers, ("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL",), model="haiku")
+        self.assertEqual(d["action"], "deny", d["reason"])
+        os.environ.pop("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL")
+        self.assertEqual(d["reason"], self.decided("gw", layers, model="haiku")["reason"])
+        self.assertTrue(d["reason"].startswith("Model Router: availableModels and deniedModels close haiku"), d["reason"])
+        # A project's rule that does apply, with the call refused without it too: the lists are still the cause.
+        self.override({"agents": {"gw": {"model": "fable"}}})
+        self.assertEqual(self.decided("gw", layers, model="haiku")["reason"], d["reason"])
 
     def test_an_allowlist_that_leaves_one_family_open_puts_the_session_on_it(self):
         self.options(**{self.VAR: "fable"})
