@@ -312,17 +312,19 @@ def mod_delegate(hook_input: dict) -> dict:
     return mod.OK
 
 
-def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[], str]) -> str | None:
+def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[object], str]) -> str | None:
     """Without the mod a delegating session gets no note, so its first Agent, Workflow or edit call the settings hooks
-    see gives `text()`, once; None once the mod has answered this session or the session has had the table or the note."""
+    see gives `text(model)` for the session's model, once; None once the mod has answered this session or the session
+    has had the table or the note."""
     session_id = hook_input.get("session_id")
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input) or hook_input.get("agent_id"):
         return None
     told = store.load_entry(_BRIEFS, session_id)
     if told.get("mod") or told.get("table") or told.get("note"):
         return None
-    given = text()  # before the mark, so a build that fails or times out leaves the table for the next hook
-    if not _tell(session_id, "table"):
+    model = _model(hook_input)
+    given = text(model)  # before the mark, so a build that fails or times out leaves the table for the next hook
+    if not _tell(session_id, "table", unless=lambda entry: _moved(entry, told, model)):
         return None
     ledger.gate(session_id, "table")
     return given
@@ -332,9 +334,15 @@ def _table_now(hook_input: dict, snap: settings.Snapshot, model: object = None) 
     return _table(snap.options, snap.registry, *spawn.first_top(hook_input, snap, model))
 
 
-def _table_read(hook_input: dict, snap: settings.Snapshot) -> str:
-    """The table for the session's model as the router reads it: the newer of the transcript and the record."""
-    return _table_now(hook_input, snap, session.model(hook_input.get("session_id"), hook_input.get("transcript_path")))
+def _model(hook_input: dict) -> str | None:
+    """The session's model as the router reads it: the newer of the transcript and the record."""
+    return session.model(hook_input.get("session_id"), hook_input.get("transcript_path"))
+
+
+def _moved(entry: dict, told: dict, model: object) -> bool:
+    """Whether a switch recorded since `told` was read names a model other than `model`, so a table built for it is
+    stale and stays owed."""
+    return entry.get("switched") != told.get("switched") and entry.get("switched") != model
 
 
 def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
@@ -342,14 +350,18 @@ def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
     or a compaction."""
     session_id = hook_input.get("session_id")
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input) or hook_input.get("agent_id") \
-            or not isinstance(session_id, str) or not store.load_entry(_BRIEFS, session_id).get("retable"):
+            or not isinstance(session_id, str):
         return None
+    told = store.load_entry(_BRIEFS, session_id)
+    if not told.get("retable"):
+        return None
+    model = _model(hook_input)
     # Built before the mark is cleared, so a build that fails or times out leaves the table owed.
-    given = _table_read(hook_input, snap) + "\n" + _stages(snap.options)
+    given = _table_now(hook_input, snap, model) + "\n" + _stages(snap.options)
     taken = []
 
     def take(entry: dict) -> None:
-        if entry.pop("retable", None):
+        if not _moved(entry, told, model) and entry.pop("retable", None):
             taken.append(True)
     if store.mutate_entry(_BRIEFS, session_id, take) != "saved" or not taken:
         return None
@@ -357,14 +369,17 @@ def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
     return given
 
 
-def _tell(session_id: object, key: str, settles: str | None = None) -> bool:
-    """Marks in the session's record that Claude got `key`, and clears `settles` in the same write; True when this call
-    marked `key` and the write was saved."""
+def _tell(session_id: object, key: str, settles: str | None = None,
+          unless: Callable[[dict], bool] | None = None) -> bool:
+    """Marks in the session's record that Claude got `key`, and clears `settles` in the same write, unless `unless`
+    holds for the record under the lock; True when this call marked `key` and the write was saved."""
     if not isinstance(session_id, str) or not session_id:
         return False
     fresh = []
 
     def mark(entry: dict) -> None:
+        if unless and unless(entry):
+            return
         if settles:
             entry.pop(settles, None)
         if not entry.get(key):
@@ -448,7 +463,7 @@ def post_agent(hook_input: dict) -> dict | None:
     early = None if launched else _early(hook_input, snap.options)
     table = None
     if outcome.agent not in ("web-fetch", "fork"):
-        table = _unmodded(hook_input, snap, lambda: _table_read(hook_input, snap) + "\n" + _stages(snap.options)) \
+        table = _unmodded(hook_input, snap, lambda model: _table_now(hook_input, snap, model) + "\n" + _stages(snap.options)) \
             or _retable(hook_input, snap)
     # Taken last, so a slow or failed step above leaves the notes waiting.
     told = None if launched else _told(hook_input, snap.options)
@@ -572,7 +587,7 @@ def _briefed(hook_input: dict, options: settings.Settings, outcome: calls.Outcom
 
 def post_workflow(hook_input: dict) -> dict | None:
     snap = settings.Snapshot(hook_input)
-    table = _unmodded(hook_input, snap, lambda: _table_read(hook_input, snap) + "\n" + _stages(snap.options)) \
+    table = _unmodded(hook_input, snap, lambda model: _table_now(hook_input, snap, model) + "\n" + _stages(snap.options)) \
         or _retable(hook_input, snap)
     return _context("PostToolUse", table) if table else None
 
@@ -580,7 +595,7 @@ def post_workflow(hook_input: dict) -> dict | None:
 def post_edit(hook_input: dict) -> dict | None:
     gates.note_edit(hook_input)
     snap = settings.Snapshot(hook_input)
-    table = _unmodded(hook_input, snap, lambda: _table_read(hook_input, snap) + "\n" + _BRIEF)
+    table = _unmodded(hook_input, snap, lambda model: _table_now(hook_input, snap, model) + "\n" + _BRIEF)
     return _context("PostToolUse", table) if table else None
 
 
@@ -647,9 +662,14 @@ def model_switch(hook_input: dict) -> dict | None:
     if not _delegating(snap.options, hook_input):
         _table_for(session_id, hook_input.get("to_model"))
         return _context("PostModelSwitch", now)
-    told = store.load_entry(_BRIEFS, session_id)
-    if told.get("table") or told.get("note"):
-        _tell(session_id, "retable")
+    to = hook_input.get("to_model")
+
+    def switched(entry: dict) -> None:
+        entry["switched"] = to  # under the lock, so a table path marking at the same time sees one or the other
+        if entry.get("table") or entry.get("note"):
+            entry["retable"] = True
+    if isinstance(session_id, str) and session_id:
+        store.mutate_entry(_BRIEFS, session_id, switched)
     return None
 
 

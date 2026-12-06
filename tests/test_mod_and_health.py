@@ -621,6 +621,54 @@ class HooksOnlyTable(Sandbox):
         self.options(delegation="strict", CLAUDE_CODE_SUBAGENT_MODEL="haiku", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
         self.assertIsNone(self.switch("claude-opus-5-5", "claude-sonnet-5-5"))  # the forced table names no model
 
+    def landing(self, session_id: str, was: str, now: str):
+        """The first table build runs a switch from `was` to `now` after its text is built, before the hook marks it."""
+        real, fired = hooks._table_now, []
+
+        def build(hook_input: dict, snap: settings.Snapshot, model: object = None) -> str:
+            text = real(hook_input, snap, model)
+            if not fired:
+                fired.append(True)
+                hooks.HANDLERS["model-switch"]({"session_id": session_id, "cwd": str(self.project), "from_model": was,
+                                                "to_model": now, "source": "command"})
+            return text
+        return mock.patch.object(hooks, "_table_now", build)
+
+    def test_a_switch_that_lands_while_the_first_table_is_built_gives_the_new_models_table_on_every_path(self):
+        brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
+                 "their potential.")
+        result = {"resolvedModel": "claude-haiku-5-5", "status": "completed", "totalTokens": 1}
+        for name, give in (("edit", self.edit), ("workflow", self.workflow),
+                           ("agent", lambda s: hooks.post_agent({**self.call("general-purpose", LOOKUP, s),
+                                                                 "tool_response": result}))):
+            with self.subTest(name):
+                session_id, opus = "w-" + name, self.table_on("claude-opus-5-5")
+                self.session_on("claude-opus-5-5", session_id)
+                with self.landing(session_id, "claude-opus-5-5", "claude-fable-5-2"):
+                    self.assertNotIn(opus, self.context(give(session_id)))
+                self.assertIn(self.table_on("claude-fable-5-2") + "\n" + (brief if name == "edit" else self.STAGES),
+                              self.context(give(session_id)))
+                self.assertNotIn(self.table_on("claude-fable-5-2"), self.context(give(session_id)))
+        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 3)
+
+    def test_a_switch_that_lands_while_a_table_owed_again_is_built_gives_the_newest_models_table(self):
+        self.session_on("claude-opus-5-5")
+        self.assertIn(self.table_on("claude-opus-5-5"), self.context(self.workflow()))
+        self.switch("claude-opus-5-5", "claude-fable-5-2")
+        with self.landing("s1", "claude-fable-5-2", "claude-opus-5-5"):
+            self.assertIsNone(self.workflow())
+        self.assertEqual(self.context(self.workflow()), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
+        self.assertIsNone(self.workflow())
+
+    def test_a_switch_that_leaves_the_table_as_it_was_while_it_is_built_gives_it_once(self):
+        self.session_on("claude-opus-5-5")
+        table = self.table_on("claude-opus-5-5") + "\n" + self.STAGES
+        with self.landing("s1", "claude-opus-5-5", "claude-opus-5-5[1m]"):
+            self.assertEqual(self.context(self.workflow()), table)
+        self.assertIsNone(self.workflow())
+        self.assertIsNone(self.edit())
+        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"])
+
     def test_a_session_that_had_the_table_at_its_start_gets_the_new_one_from_the_switch(self):
         for options, extra in (({"delegation": "off"}, {}), ({"delegation": "strict"}, {"agent_type": "researcher"})):
             with self.subTest(options=options, extra=extra):
