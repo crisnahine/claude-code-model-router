@@ -940,7 +940,9 @@ def is_check(command: str, rewrite=None, depth: int = 0) -> bool:
     if depth > _NESTING:
         return False
     parts = _parts(_without_heredocs(command, True))
-    for words in rewrite(parts) if rewrite else parts:
+    for n, words in enumerate(rewrite(parts) if rewrite else parts):
+        if n % 1024 == 1023 and not _charge(0):  # a long command read past the hook run's budget: the rest is no check
+            return False
         if words[0] == "set" and _noexec(words, 0):  # the shell reads what follows and runs none of it
             return False
         if _runs_check(words, _find(words, 0, 0, _known), rewrite, depth):
@@ -1540,13 +1542,18 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
 
 def _check_started_in(hook_input: dict, tail: str, since: float) -> float:
     """When the last check command that ran after `since` started, in a transcript's tail. 0 for none."""
-    checks = {}
-    for stamp, block in _stamped(tail, '"command"'):
+    # Newest first: once the hook run's budget is spent, the commands left unread are the oldest, and count as no check.
+    for stamp, block in reversed(list(_stamped(tail, '"command"'))):
         command = (block.get("input") or {}).get("command") if isinstance(block.get("input"), dict) else None
-        if stamp >= since - _SAME_MESSAGE_SLACK and isinstance(command, str) and _project_check(
-                hook_input, command, block.get("name") == "PowerShell"):
-            checks[block["id"] if isinstance(block.get("id"), str) else None] = stamp
-    return max((checks[call] for call in set(checks) - transcript.rows(tail).refused(set(checks))), default=0.0)
+        if stamp < since - _SAME_MESSAGE_SLACK or not isinstance(command, str):
+            continue
+        if not _charge(0):
+            break
+        call = block["id"] if isinstance(block.get("id"), str) else None
+        if _project_check(hook_input, command, block.get("name") == "PowerShell") \
+                and not transcript.rows(tail).refused({call}):
+            return stamp
+    return 0.0
 
 
 def unverified_edit(hook_input: dict) -> str | None:

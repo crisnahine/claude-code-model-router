@@ -250,10 +250,10 @@ class HookRunBudget(Sandbox):
         check = self.bash("sh run_checks.sh", "t2")
         self.assertIsNone(self.stop_after_edit(check))
         self.assertIsNone(self.stop_after_edit(walk, check))
-        # The walk spends the run's names, so the script after it has an unknown folder and is no check.
+        # The newest command is read first: the walk spends the run's names, so the script before it goes unread.
         with mock.patch.object(gates, "_RUN_BUDGET", 200):
             self.assertIsNone(self.stop_after_edit(check))
-            self.assertIsNotNone(self.stop_after_edit(walk, check))
+            self.assertIsNotNone(self.stop_after_edit(check, walk))
 
     def test_a_write_target_past_the_budget_of_the_hook_run_is_a_write(self):
         hook = {"cwd": str(self.project)}

@@ -429,6 +429,20 @@ class StopCheck(Sandbox):
         self.assertIsNone(self.edit_then_stop(self.bash("pytest -q"), self.result(refused),
                                               self.bash("pytest -q", "toolu_2")))
 
+    def test_the_newest_commands_are_read_first_and_none_past_the_runs_time(self):
+        with mock.patch.object(gates, "_RUN_SECONDS", -1):
+            self.assertIsNotNone(self.edit_then_stop(self.bash("pytest -q")))
+        long = "true; " * 1024 + "pytest"
+        self.assertTrue(gates.is_check(long))
+        with mock.patch.object(gates, "_run_left", gates._RUN_BUDGET), mock.patch.object(gates, "_run_until", 0.0):
+            self.assertTrue(gates.is_check("pytest"))
+            self.assertFalse(gates.is_check(long))
+        slow = "python3 - <<EOF" + "$(" * 100_000 + "x\nassert 1\nEOF"
+        rows = [self.bash(slow, f"toolu_{n}") for n in range(40)] + [self.bash("pytest -q", "toolu_40")]
+        start = time.process_time()
+        self.assertIsNone(self.edit_then_stop(*rows))
+        self.assertLess(time.process_time() - start, 3)
+
     def test_a_check_nested_past_the_stack_is_no_check_and_the_stop_still_asks(self):
         for shell in ("cmd /c ", "pwsh -c ", "bash -c "):
             for tool in ("Bash", "PowerShell"):
