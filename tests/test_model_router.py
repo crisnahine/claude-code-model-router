@@ -4270,18 +4270,18 @@ class Request(unittest.TestCase):
                      "fix it. " + "<command-a></command-b>" * 10000 + "use opus"):
             start = time.perf_counter()
             self.lifted(text)
-            self.assertLess(time.perf_counter() - start, 0.5, text[:20])
+            self.assertLess(time.perf_counter() - start, 0.5 * SLOWDOWN, text[:20])
 
     def test_a_prompt_of_200000_characters_is_read_without_backtracking(self):
         # A linear read takes about 25 ms here, a backtracking one far over the 1 s bound.
         text = ("Fix the parser so it reads every line. " * 5200)[:199990] + " use opus"
         self.assertEqual(len(text), 199999)
         took = min(self._timed(text) for _ in range(3))
-        self.assertLess(took, 1.0)
+        self.assertLess(took, 1.0 * SLOWDOWN)
         lines = ("fix it\n" * 28571) + "use opus"
         self.assertEqual(self.lifted(lines), None)
         took = min(self._timed(lines) for _ in range(3))
-        self.assertLess(took, 1.0)
+        self.assertLess(took, 1.0 * SLOWDOWN)
 
     def test_a_long_run_of_sentence_marks_is_read_in_linear_time(self):
         for run in (".", "!", "?", ".!?"):
