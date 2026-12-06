@@ -86,7 +86,7 @@ CHECKS = [
 MENTIONS = [
     # heredoc lines and quoted text
     COMMIT, PR_BODY, "cat > Makefile <<'EOF'\ntest:\n\tpytest -q\nEOF", "cat > f <<-EOF\n\tpytest\n\tEOF",
-    "python3 - <<'PY'\nimport pytest\npytest.main()\nPY", "git commit -m \"fix; pytest passes\"",
+    "git commit -m \"fix; pytest passes\"",
     "echo \"run pytest && npm test\"", "sh -c 'echo pytest'", "# pytest -q",
     "git commit -m \"$(cat <<EOF\npytest passes\nEOF)\"", "nix-shell --run 'echo pytest'", "op run -- echo pytest",
     "git checkout -- tests/test_api.py", "command -v pytest",
@@ -129,6 +129,36 @@ MENTIONS = [
     # a known miss: the tool's name comes from a command substitution
     "$(which pytest) -q",
 ]
+# Python one-liners sessions ran on the code they had just edited, as they ran them.
+ASSERTING_ONE_LINERS = [
+    "python3 -c \"\nfrom stats import median\nassert median([3]) == 3\nassert median([3,1,2]) == 2\nassert median([4,1,3,2]) "
+    "== 2.5\nassert median([1,2]) == 1.5\nassert median([10,20,30,40,50,60]) == 35\nprint('ok')\"",
+    "python3 -I -c \"\nimport sys; sys.path.insert(0, '.')\nfrom stats import median\nassert median([3]) == 3\nassert "
+    "median([3, 1, 2]) == 2\nassert median([4, 1, 3, 2]) == 2.5\nassert median([1, 2]) == 1.5\nassert median([5, 1, 9, 7, "
+    "3]) == 5\nprint('ok')\n\"",
+    "python3 -c \"\nfrom money import allocate\nassert allocate(100,[1,1,1])==[34,33,33]\nassert allocate(-100,[1,1,1])"
+    "==[-34,-33,-33]\nassert allocate(5,[3,0,2])==[3,0,2]\nassert allocate(10,[2,1])==[7,3]\nimport random\nfor _ in "
+    "range(20000):\n    ws=[random.randint(0,9) for _ in range(random.randint(1,6))]\n    if sum(ws)==0: continue\n    "
+    "t=random.randint(-10**6,10**6)\n    assert sum(allocate(t,ws))==t\nfor bad in ([],[1,-1],[0,0],[1.5],[True], (1,2)):"
+    "\n    try: allocate(10,bad); raise SystemExit(f'no error for {bad}')\n    except ValueError: pass\nprint('ok')\n\"",
+    "python3 -c \"\nfrom durations import parse_duration as p\nfor t,e in [('1h30m',5400),('1d',86400),('2d3h4m5s',183845),"
+    "('0s',0),('45s',45),('007m',420)]:\n    assert p(t)==e,(t,p(t))\nfor t in ['','1','h','1m1h','1h1h','1h 30m',' 1h',"
+    "'-1h','+1h','1.5h','1h\\n','1H','١h','1x','1hh']:\n    try: p(t); print('NO ERROR', repr(t))\n    except "
+    "ValueError: pass\nprint('ok')\"",
+    "PYTHONPATH=. python3 -c '\nimport random\nfrom money import allocate\nassert allocate(100,[1,1,1])==[34,33,33]\nassert "
+    "allocate(-100,[1,1,1])==[-34,-33,-33]\nassert allocate(5,[3,0,2])==[3,0,2]\nassert allocate(10,[2,1])==[7,3]\nassert "
+    "allocate(0,[1,2])==[0,0]\nfor _ in range(20000):\n    w=[random.randint(0,9) for _ in range(random.randint(1,6))]\n"
+    "    if sum(w)==0: continue\n    t=random.randint(-10**6,10**6)\n    assert sum(allocate(t,w))==t\nassert "
+    "sum(allocate(10**20+1,[1,1,1]))==10**20+1\nfor bad in ([],[0,0],[-1,2],[1.5,1],(1,2),[True,1]):\n    try: "
+    "allocate(10,bad); print(\"no error\",bad)\n    except ValueError: pass\nfrom invoice import per_person\n"
+    "print(per_person(100,{\"a\":1,\"b\":1,\"c\":1}))\nprint(\"ok\")'",
+    "python3 -I -c '\nimport sys; sys.path.insert(0,\".\")\nfrom durations import parse_duration as p\nok={\"1h30m\":5400,"
+    "\"1d\":86400,\"0s\":0,\"2d3h4m5s\":183845,\"45s\":45,\"10m\":600}\nfor k,v in ok.items(): assert p(k)==v,(k,p(k))\nfor "
+    "bad in [\"\",\"h\",\"1\",\"1h1h\",\"1m1h\",\"1h 30m\",\"-1h\",\"+1h\",\"1.5h\",\"1H\",\"1h\\n\",\" 1h\",\"١h\","
+    "\"1w\",\"1hm\",None]:\n    try: p(bad); print(\"FAIL\",repr(bad))\n    except ValueError: pass\nprint(\"ok\")'",
+]
+PRINTING_ONE_LINER = ("python3 -I -c \"\nimport sys; sys.path.insert(0,'.')\nfrom stats import median\nprint(median([3,1,2]), "
+                      "median([4,1,3,2]), median([5]))\"")
 
 
 class CheckCommands(Sandbox):
@@ -160,6 +190,26 @@ class CheckCommands(Sandbox):
             self.assertFalse(gates._project_check(hook, "python /c/verify.py", True))
             self.assertTrue(gates._heredoc_writes(hook, "cd /c && cat > a.md <<EOF\nhi\nEOF"))
             self.assertFalse(gates._heredoc_writes(hook, "Set-Location /c\n@'\nhi\n'@ | Set-Content a.md", True))
+
+    def test_python_code_on_the_command_line_that_asserts_or_runs_tests_is_a_check_even_assert_true(self):
+        for command in (*ASSERTING_ONE_LINERS, "python3 -c 'assert True'", "py -c \"assert 1\"", "python3.12 -Bc 'assert x'",
+                        "uv run python -c 'assert f()'", ".venv/bin/python -c 'import unittest; unittest.main()'",
+                        "poetry run python3 -c 'import doctest, m; doctest.testmod(m)'",
+                        "python3 -c 'from pytest import main; main([\"-q\"])'",
+                        "python3 -m py_compile a.py && python3 -c 'from a import f\nassert f() == 1'",
+                        "python3 - <<'EOF'\nfrom a import f\nassert f() == 1\nEOF", "python3 <<EOF\nassert 1\nEOF",
+                        "cd src && python3 -I - <<'PY'\nimport pytest\npytest.main()\nPY"):
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command))
+                self.assertTrue(gates._project_check({"cwd": str(self.project)}, command))
+
+    def test_python_code_on_the_command_line_that_only_prints_or_an_assert_in_quotes_is_no_check(self):
+        for command in (PRINTING_ONE_LINER, "python3 -c 'import pytest'", "python3 -c 'print(\"assert x\")'",
+                        "echo \"assert x\"", "echo 'python3 -c \"assert 1\"'", "python3 -c 'assert'",
+                        "python3 - <<'PY'\nprint(1)\nPY", "cat > a.py <<'EOF'\nassert 1\nEOF", "python3 -c",
+                        "python3 script.py <<EOF\nassert 1\nEOF", "python3 -m json.tool <<EOF\nassert 1\nEOF"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
 
 class StopCheck(Sandbox):
     def setUp(self):
@@ -220,6 +270,16 @@ class StopCheck(Sandbox):
     def at(self, row: dict, seconds: float) -> dict:
         """The row, stamped `seconds` from the test clock."""
         return {**row, "timestamp": datetime.datetime.fromtimestamp(self.clock + seconds, datetime.timezone.utc).isoformat()}
+
+    def test_an_asserting_python_one_liner_after_the_edit_ends_the_ask_and_one_before_it_or_a_printing_one_does_not(self):
+        for command in ASSERTING_ONE_LINERS:
+            with self.subTest(command=command[:40]):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(self.edit_then_stop(self.bash(command)))
+                store.drop_entry("edits", "s1")
+                self.assertIsNotNone(self.edit_then_stop(self.at(self.bash(command), -60)))
+        store.drop_entry("edits", "s1")
+        self.assertIsNotNone(self.edit_then_stop(self.bash(PRINTING_ONE_LINER)))
 
     def test_a_file_the_main_conversation_wrote_through_a_heredoc_is_its_edit(self):
         page = self.at(self.bash("cat > docs/SETTINGS.md <<'EOF'\n# Settings\nEOF"), -5)

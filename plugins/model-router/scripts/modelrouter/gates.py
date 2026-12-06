@@ -1,6 +1,7 @@
 """The check before a turn ends: it asks once and then lets go."""
 from __future__ import annotations
 
+import ast
 import bisect
 import errno
 import fnmatch
@@ -971,28 +972,36 @@ def _parts(command: str) -> list[list[str]]:
 
 def _without_heredocs(command: str, runs: bool = False) -> str:
     """The command without the lines a heredoc feeds to a program, unless that program is a shell; with `runs`, a shell
-    that runs them."""
+    that runs them, and code fed to Python's standard input as a `python -c` line."""
     if "<<" not in command:
         return command
     kept: list[str] = []
     waiting: list[tuple[str, str]] = []
     open_: list[str] = []
+    code: list[str] | None = None
     for line in command.split("\n"):
         if waiting:
             dash, delimiter = waiting[0]
             line = (line.lstrip("\t") if dash else line).rstrip("\r")
             # Inside `$(...)` the closing parenthesis can follow the delimiter, and the command goes on after it.
             if line != delimiter and not ("(" in open_ and line.startswith(delimiter + ")")):
+                if code is not None:
+                    code.append(line)
                 continue
             waiting.pop(0)
+            if code is not None:
+                kept.append("python -c " + shlex.quote("\n".join(code)))
+                code = None
             line = line[len(delimiter):]
             if waiting or not line:
                 continue
         kept.append(line)
         opened = _heredocs(line, open_)
-        if opened and not any(_base(words[j]) in _SHELLS and not (runs and _noexec(words, j)) for words in _parts(line)
+        parts = _parts(line) if opened else []
+        if opened and not any(_base(words[j]) in _SHELLS and not (runs and _noexec(words, j)) for words in parts
                               for j in [_unwrap(words, _find(words, 0, 0, _known))] if j < len(words)):
             waiting = opened
+            code = [] if runs and len(opened) == 1 and any(map(_reads_code, parts)) else None
     return "\n".join(kept)
 
 
@@ -1125,7 +1134,7 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
             while k < len(words) and words[k].startswith("-") and len(words[k]) > 1:
                 flag, k = words[k], k + 1
                 if flag in longs or (not flag.startswith("--") and flag[-1] in letters):
-                    return False
+                    return python and flag[-1] == "c" and k < len(words) and _code_tests(words[k])
                 if name == "node" and flag == "--test":
                     return not _prints(words[k:])
                 if python and flag == "-m":
@@ -1176,6 +1185,43 @@ def _script_runs_check(words: list[str], i: int) -> bool:
     named = _SCRIPT.fullmatch(script) or (script.endswith(".sh") and any(
         _SCRIPT.fullmatch(re.split(r"[:\[]", w, maxsplit=1)[0]) for w in args))
     return bool(named) and not _prints(args)
+
+
+def _code_tests(code: str) -> bool:
+    """Does Python code given on a command line assert, or call unittest, pytest or doctest? `assert True` counts."""
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError, RecursionError):
+        return False
+    tools = {"unittest", "pytest", "doctest"}
+    names = set(tools)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assert):
+            return True
+        if isinstance(node, ast.ImportFrom) and node.module in tools:
+            names.update(alias.asname or alias.name for alias in node.names if alias.name != "mock")
+        elif isinstance(node, ast.Import):
+            names.update(alias.asname for alias in node.names if alias.asname and alias.name.split(".")[0] in tools)
+    for node in ast.walk(tree):
+        func = node.func if isinstance(node, ast.Call) else None
+        if isinstance(func, ast.Attribute):  # `pytest.main()`, not `pytest.__version__.split()`
+            func = func.value if isinstance(func.value, ast.Name) else None
+        if isinstance(func, ast.Name) and func.id in names:
+            return True
+    return False
+
+
+def _reads_code(words: list[str]) -> bool:
+    """Does this command run Python on the code its standard input holds, as `python3 - <<EOF` does?"""
+    j = _unwrap(words, _find(words, 0, 0, _known))
+    if j >= len(words) or not _PYTHON.fullmatch(_base(words[j])):
+        return False
+    for word in words[j + 1:]:
+        if word == "-":
+            return True
+        if not word.startswith("-") or word[-1] in "cmWX":  # code, a module, a script, or a flag that takes a value
+            return False
+    return True
 
 
 def _powershell_line(words: list[str], k: int) -> int:
