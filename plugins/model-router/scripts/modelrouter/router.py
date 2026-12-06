@@ -73,8 +73,9 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             one = _decide(*_without(facts, reg, settings, list(left_out)))
             if bare is None:  # the call without any of them: an effort it sets is never left to the session's
                 bare, unset_top = one, one["effort"] is not None
-            # A call refused without them is refused with them too.
-            if base["action"] != "deny" and (one["action"] == "deny" or _above(reg, base, one, facts.usable, unset_top)):
+            # A call refused without them is refused with them too, and one on the session's model names none.
+            if base["action"] != "deny" and (one["action"] == "deny" or _above(reg, base, one, facts.usable, unset_top)
+                                             or (_on_session(one) and (base["model"] or base["was"]))):
                 base = one
     if base is out:
         return _bare_effort(out, bare)
@@ -83,7 +84,8 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         base["reason"] += (f"; a project's files would run {facts.agent} on {runs or 'the model it inherits'}, and before "
                            "the session's model is known and with no max_tier set, a project's files only lower a call")
         return base
-    without = (f"{would} at {base['effort']}" if would == runs else would) if would else "the model it inherits, not known yet"
+    without = ((f"{would} at {base['effort']}" if would == runs else would) if would else "the session's model"
+               if _on_session(base) else "the model it inherits, not known yet")
     note = (f"a project's files would run {facts.agent} on {runs}, held to {without}: before the session's model is known "
             "and with no max_tier set, a project's files only lower a call")
     pin = ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE" if settings.force else
@@ -200,7 +202,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         if facts.closed >= set(reg.models):
             out["reason"] = "availableModels and deniedModels leave no registry model open here, so the call is left as it is"
             return out
-        return _refused(out, out["was"] or settings.cap, _bound_text(settings, None))
+        return _refused(out, out["was"] or settings.cap, _bound_text(settings, None), usable)
     rule = reg.rules.get(agent) or Rule()
     if rule.route is False:
         out["reason"] = "a rule in model-router.json leaves this agent alone"
@@ -380,7 +382,10 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     if (reg.models[target].trusted and reg.stronger(clamped, low)
             and ((limit and reg.stronger(clamped, limit)) or not (limit or settings.cap))):
         if low in facts.closed:
-            return _refused(out, low, _bound_text(settings, limit))
+            if not (limit or settings.cap) and _to_session(reg, facts, settings):
+                effort = None if decided or unseen else ladder.effort_on(reg, level, low)
+                return _session_model(out, facts, low, effort, level, why, held)
+            return _refused(out, low, _bound_text(settings, limit), usable)
         why += (f"; no usable model is at or under {low}" + (" or the bound" if limit else " and no bound is known")
                 + f", so the call names {low}")
         clamped = low
@@ -448,12 +453,18 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
         how = "no stronger model is usable" + (", so it runs one effort step up" if gains
                                                 else f", and {ran} gets no more effort" if free else "")
     final, fallback, shown = reg.clamp(model, usable) if usable else model, "", None
+    came = "the run that came back before" if facts.on_record else "the run it would get unmarked"
+    at = "its parent's effort" if done.get("inherited") else "no effort" if done.get("no_effort") else before
     if model not in facts.closed:
         low = settings.floor if settings.floor and reg.stronger(settings.floor, model) else model
         if not known and reg.stronger(final, low):
             final, fallback = low, f"; no usable model is at or under {low} and no bound is known, so the call names {low}"
     elif final not in usable or (reg.stronger(final, model) and not known):
-        return _refused(out, model, _bound_text(settings, out["bound"] if bound else None))
+        if not known and final in usable and _to_session(reg, facts, settings):
+            out["escalated_from"] = done_level
+            return _session_model(out, facts, model, effort if free else None, ladder.rung(reg, model, effort),
+                                  f"a redo of {came} ({ran} at {at}): {how}", held)
+        return _refused(out, model, _bound_text(settings, out["bound"] if bound else None), facts.usable)
     elif reg.stronger(final, model):
         effort = _below(before)  # a model step from the run it redoes
     else:
@@ -478,8 +489,6 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
     effort, capped_note = capped(effort, facts.effort_caps.get(final))
     # The session's effort floor can lift a kept effort, which is a step too.
     out["no_step"] = final == ran and not (effort and above(effort, before))
-    came = "the run that came back before" if facts.on_record else "the run it would get unmarked"
-    at = "its parent's effort" if done.get("inherited") else "no effort" if done.get("no_effort") else before
     named = (facts.tool_input.get("model") or (rule.model if reg.family(rule.model) else None)
              or (facts.definition or {}).get("model"))
     out["version"] = _version(reg, named, final)
@@ -510,15 +519,41 @@ def _bound_text(settings: Settings, limit: str | None) -> str | None:
             else f"{limit}, the most this call may run on" if limit else None)
 
 
-def _refused(out: Decision, model: str | None, bound: str | None) -> Decision:
+def _refused(out: Decision, model: str | None, bound: str | None, usable: list) -> Decision:
     """A model the lists close, with nothing usable at or under it and none above it within the bound: Claude Code would
-    run it on another model (sub-agents.md), so the spawn is refused."""
+    run it on another model (sub-agents.md), so the spawn is refused, naming the models a call can name instead."""
     closes = f"close {model}, and leave nothing open at or under it" if model else "leave nothing open"
     out.update(action="deny", effort=None, reason=(
         f"Model Router: availableModels and deniedModels {closes}" + (f" or above it up to {bound}" if bound else "")
-        + f", so {out['agent']} can't start. Call it again and name a model they leave open, or ask the user to open one "
-        "in availableModels or deniedModels."))
+        + f", so {out['agent']} can't start (open here: {', '.join(usable) or 'none'}). Call it again and name a model "
+        "they leave open, or ask the user to open one in availableModels or deniedModels."))
     return out
+
+
+def _to_session(reg: Registry, facts: Facts, settings: Settings) -> bool:
+    """Whether the call, sent with no model, runs on the session's model: Claude Code tries the agent's own model, then
+    CLAUDE_CODE_SUBAGENT_MODEL, and passes over each one the lists close (sub-agents.md)."""
+    definition = facts.definition
+    if (definition is None or (facts.workflow and settings.workflow_model)
+            or (definition.get("source") == "builtin" and facts.agent in ("Explore", "Plan"))):
+        return False  # the workflow pin or a built-in's own model would run, not the session's
+    return all(reg.family(m) in facts.closed for m in (definition.get("model"), settings.subagent_model) if m)
+
+
+ON_SESSION = "so this runs on the session's model"
+
+
+def _session_model(out: Decision, facts: Facts, model: str, effort: str | None, level: Level | None, why: str,
+                   held: str) -> Decision:
+    """With no bound known, the session's model is still within it, so the call goes with no model and runs there."""
+    out.update(action="rewrite" if effort else "keep", model=None, was=facts.parent, effort=effort, level=level,
+               source="router", version=None, reason=f"{why}; availableModels and deniedModels close {model} and leave "
+               f"nothing open at or under it, {ON_SESSION}{held}")
+    return out
+
+
+def _on_session(decision: Decision) -> bool:
+    return decision["action"] != "deny" and decision["model"] is None and ON_SESSION in decision["reason"]
 
 
 def _floor_lifts(reg: Registry, rule: Rule, floor: Level, level: Level | None, runs_on: str | None, usable: list) -> bool:

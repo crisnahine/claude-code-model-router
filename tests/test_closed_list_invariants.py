@@ -1,12 +1,21 @@
 """What the router may send when availableModels and deniedModels close models, held over a seeded sample of calls:
 sessions, max_tier, every set of closed models, the model a call names, agents from every source, a project's settings,
-the user's own values, first runs and redos."""
+the user's own values, first runs and redos.
+
+(A) The router never sends a model the lists close.
+(B) Nothing the router names is above the bound.
+(C) With no bound known, a value a project controls never makes the router name a stronger model or higher effort than
+the call gets with every project value removed, and never turns a named model into no model unless the lists leave
+nothing usable at or under the choice: the session's model is the cap, and a project's lists may send a call to it.
+(D) With no bound known, closing models never makes the router name a stronger model than the same call with the lists
+open."""
 from __future__ import annotations
 
 import collections
 import dataclasses
 import itertools
 import random
+import re
 import unittest
 
 from support import Level, Rule, cfg, health, ladder, router, settings
@@ -110,7 +119,14 @@ def broken(call: Call) -> list:
     everything = set(call.closed) >= set(ORDER)  # the one state the router steps aside in
     if out["action"] == "deny" and not any(m in out["reason"] for m in ORDER):
         bad.append("refusal names no model")
-    sent = out["model"] if out["action"] == "rewrite" else out["was"]
+    if out["action"] == "deny" and "leave nothing open" in out["reason"]:
+        if "open here: " not in out["reason"]:
+            bad.append("refusal names no open model")
+        # Claude Code would try these, then the session's model, which is within an unknown bound.
+        tried = (found.definition.get("model"), env.subagent_model)
+        if not call.cap and not call.session and not any(m and m not in call.closed for m in tried):
+            bad.append("refused though the session's model would run it")
+    sent =out["model"] if out["action"] == "rewrite" else out["was"]
     named = call.named or found.definition.get("model") or env.subagent_model or reg.rules.get(found.agent, Rule()).model
     if out["action"] != "deny" and sent in call.closed and not everything and (out["action"] == "rewrite" or named):
         bad.append("A: a closed model is sent")
@@ -132,20 +148,28 @@ def broken(call: Call) -> list:
         bad += [f"C: a project value {k}" for k in raised(out, bare, found.usable)]
     if unknown and call.closed:
         opened = router.decide(*facts(call, ())[:3])
-        bad += [f"D: closed lists {k}" for k in raised(out, opened, found.usable) if "effort" not in k]
+        bad += [f"D: closed lists {k}" for k in raised(out, opened, found.usable, named_only=True) if "effort" not in k]
     return bad
 
 
-def raised(out: dict, than: dict, usable: list) -> list:
+def on_session(decision: dict, usable: list) -> bool:
+    """The call goes with no model because the lists leave nothing usable at or under the model it would name."""
+    found = re.search(r"close (\w+) and leave nothing open at or under it, so this runs on the session's model",
+                      decision["reason"])
+    return bool(found) and not any(not stronger(m, found[1]) for m in usable)
+
+
+def raised(out: dict, than: dict, usable: list, named_only: bool = False) -> list:
     """How `out` runs above `than`: a stronger model, a model where `than` inherits one not known yet (above the weakest
-    usable), none known where `than` has one, or more effort on the same model, set where `than` leaves it unset."""
+    usable), no model where `than` names one and the lists leave something usable under `out`'s choice, or more effort on
+    the same model, set where `than` leaves it unset. With `named_only`, no model is never above a named one."""
     if than["action"] == "deny":
         return []
     runs, would = runs_on(out), runs_on(than)
     if would is None:
         return ["sets a model"] if runs and usable and stronger(runs, min(usable, key=ORDER.index)) else []
     if runs is None:
-        return ["leaves the model unknown"]
+        return [] if named_only or on_session(out, usable) else ["leaves the model unknown"]
     if stronger(runs, would):
         return ["raises the model"]
     if runs == would and out["effort"] and (than["effort"] is None or EFFORTS.index(out["effort"]) > EFFORTS.index(than["effort"])):

@@ -1073,10 +1073,11 @@ class Allowlist(Sandbox):
         out = sent(["fable"], model="opus")
         self.assertNotIn("model", out)
         self.assertIn("close opus, and leave nothing open at or under it or above it up to opus", out["deny"])
-        # With the session's model unknown no bound is known, so the next model up doesn't run either.
+        # With the session's model unknown no bound is known, so the next model up doesn't run: the session's model does.
         out = modpath.spawn({"session_id": "s5", "cwd": str(self.project), "tool_input": {"prompt": HARD, "model": "haiku"},
                              "settings": {"policy": {"availableModels": ["sonnet"]}}}) or {}
-        self.assertIn("close haiku, and leave nothing open at or under it, so", out["deny"])
+        self.assertIsNone(out["model"])
+        self.assertIn("close haiku and leave nothing open at or under it, so this runs on the session's model", out["reason"])
         # A redo of a run on a model the lists now close climbs to the next usable one under the bound, else is refused.
         def redo(usable: list, closed: str = "sonnet", session: str | None = "opus", effort: str = "low") -> dict:
             facts = router.Facts(agent="general-purpose", tool_input={"prompt": HARD, "description": "Redo: x"},
@@ -1106,10 +1107,10 @@ class Allowlist(Sandbox):
                               out["reason"])
         # An effort step on a closed model is no step, so with a stronger one usable inside the bound the redo climbs to it.
         self.assertEqual(redo(["haiku", "opus"], "sonnet", "opus", effort="low")["model"], "opus")
-        # Nothing usable at or under it and no bound known: the spawn is refused.
+        # Nothing usable at or under it and no bound known: the redo goes with no model, on the session's.
         out = redo(["opus"], "haiku")
-        self.assertEqual(out["action"], "deny")
-        self.assertIn("close sonnet, and leave nothing open at or under it, so", out["reason"])
+        self.assertEqual((out["action"], out["model"]), ("rewrite", None))
+        self.assertIn("close sonnet and leave nothing open at or under it, so this runs on the session's model", out["reason"])
         # The user's own agent file raises the bound, so with nothing usable under the named model the next one up runs.
         self.agent("mine", "sonnet", folder=self.home / "agents")
         out = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": "claude-haiku-4-5",
@@ -1132,7 +1133,7 @@ class Allowlist(Sandbox):
         # usable, session, first run of sonnet, redo of a sonnet run at medium
         for usable, session, first, again in (
                 (["haiku", "opus", "fable"], None, ("haiku", "high"), ("haiku", "high")),
-                (["opus", "fable"], None, ("sonnet", None), (None, None)),  # refused
+                (["opus", "fable"], None, (None, "high"), (None, "high")),  # the session's model
                 ([], None, ("sonnet", None), (None, None)),
                 (["haiku", "opus", "fable"], "opus", ("haiku", "high"), ("opus", "medium")),
                 (["opus", "fable"], "opus", ("opus", "high"), ("opus", "medium")),
@@ -1145,13 +1146,54 @@ class Allowlist(Sandbox):
         self.assertIn("with no bound known a closed model never moves a redo up", out["reason"])
         for redo in (True, False):
             out = call(["opus"], None, redo)
-            self.assertEqual(out["action"], "deny")
-            self.assertIn("close sonnet, and leave nothing open at or under it, so", out["reason"])
+            self.assertEqual((out["action"], out["model"]), ("rewrite", None))
+            self.assertIn("close sonnet and leave nothing open at or under it, so this runs on the session's model",
+                          out["reason"])
         # Opus is usable, but the step is sonnet, which the lists close, so the redo stays on haiku one effort step up.
         out = call(["haiku", "opus"], None, True, "haiku", "high")
         self.assertEqual((out["model"], out["effort"]), ("haiku", "xhigh"))
         self.assertIn("don't allow sonnet here, so it runs on haiku", out["reason"])
-        self.assertEqual(call(["opus"], None, True, "haiku", "high")["action"], "deny")
+        self.assertEqual(call(["opus"], None, True, "haiku", "high")["model"], None)
+
+    def test_with_no_bound_known_a_closed_model_with_nothing_open_under_it_runs_on_the_sessions_model(self):
+        self.agent("mine", "sonnet", folder=self.home / "agents")
+
+        def sent(session: str, allow: list, **call) -> dict:
+            return modpath.spawn({"session_id": "s7", "cwd": str(self.project), "parent_model": session,
+                                  "tool_input": {"prompt": HARD, "description": "x", **call},
+                                  "settings": {"user": {"availableModels": allow}}}) or {}
+
+        for session in ("my-gateway-model", ""):
+            for allow in (["opus"], ["opus", "my-gateway-model"]):
+                for call in ({}, {"model": "haiku"}, {"model": "sonnet"}, {"subagent_type": "model-router:scout"},
+                             {"subagent_type": "model-router:scout", "model": "sonnet"}):
+                    with self.subTest(session=session, allow=allow, call=call):
+                        out = sent(session, allow, **call)
+                        self.assertNotIn("deny", out)
+                        self.assertIsNone(out.get("model"))
+                        hook_input = {"session_id": "s7", "cwd": str(self.project), "parent_model": session,
+                                      "tool_input": {"prompt": HARD, "description": "x", **call}}
+                        decision = spawn.decide(hook_input, settings.Snapshot(hook_input)).decision
+                        self.assertIn("leave nothing open at or under it, so this runs on the session's model",
+                                      decision["reason"])
+                self.assertEqual(sent(session, allow, model="opus")["model"], "opus")
+        # The agent's own open model or CLAUDE_CODE_SUBAGENT_MODEL would run in place of the session's, so it is refused.
+        out = sent("my-gateway-model", ["sonnet"], subagent_type="mine", model="haiku")
+        self.assertIn("close haiku, and leave nothing open at or under it", out["deny"])
+        self.assertIn("open here: sonnet", out["deny"])
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus")
+        out = sent("my-gateway-model", ["opus"], model="haiku")
+        self.assertIn("open here: opus", out["deny"])
+        # A variable on a closed model gives way to the session's model too.
+        self.assertNotIn("deny", sent("my-gateway-model", ["fable"], model="haiku"))
+        # A redo of a closed run with nothing open under it runs on the session's model as well.
+        facts = router.Facts(agent="general-purpose", tool_input={"prompt": HARD, "description": "Redo: x"},
+                             usable=["opus"], definition={"source": "builtin", "model": None},
+                             closed=frozenset({"haiku", "sonnet", "fable"}),
+                             earlier={"model": "haiku", "level": "standard", "effort": "high"})
+        out = router.decide(facts, self.config, settings.Settings())
+        self.assertEqual((out["action"], out["model"]), ("rewrite", None))
+        self.assertIn("close sonnet and leave nothing open at or under it, so this runs on the session's model", out["reason"])
 
     def test_a_closed_model_with_nothing_usable_for_it_is_refused_never_left_to_claude_codes_fallback(self):
         def call(closed: tuple, session: str | None = None, cap: str | None = None, named: str | None = None,
