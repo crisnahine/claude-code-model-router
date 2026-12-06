@@ -31,7 +31,7 @@ def _field(block: str, name: str) -> str | None:
     return value or None
 
 
-_NULL_MODEL = re.compile(r"^model:[ \t]*(?:(?i:null)|~)[ \t\r]*(?:#.*)?$", re.M)  # YAML null, unquoted: no model
+_NULL_MODEL = re.compile(r"^model:[ \t]*(?:(?i:null)|~)(?:[ \t]+#.*)?[ \t\r]*$", re.M)  # YAML null, unquoted: no model
 # A tool entry as sub-agents.md writes them: Read, Bash(git status), mcp__github__*, Agent(worker, researcher).
 _TOOL = re.compile(r"[A-Za-z_*][\w*.-]*(?:\(.*\))?")
 _NOT_TEXT = re.compile(r"(?i)null|~|true|false|yes|no|on|off|[-+.\d]+")  # scalars YAML reads as no string

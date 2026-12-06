@@ -54,6 +54,13 @@ class SkippedAgentFiles(Sandbox):
             found = agents.parse(folder / "probe.md", "project")
             self.assertEqual((found["model"], found["inherits"]), (model, False), value)
 
+    def test_a_hash_stuck_to_null_makes_the_model_text_not_no_model(self):
+        folder = self.project / ".claude" / "agents"
+        folder.mkdir(parents=True)
+        for value in ("null#x", "~#x", "Null#x"):
+            (folder / "probe.md").write_text(f"---\nname: probe\ndescription: does a job\nmodel: {value}\n---\nbody\n")
+            self.assertEqual(agents.parse(folder / "probe.md", "project")["model"], value, value)
+
     def test_a_hash_is_a_comment_only_after_a_blank_and_outside_quotes(self):
         folder = self.project / ".claude" / "agents"
         folder.mkdir(parents=True)
