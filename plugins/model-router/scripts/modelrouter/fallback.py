@@ -111,7 +111,7 @@ def _guard(session_id: str | None, spawned: spawn.Spawn, call: object = None, tr
 def _rewritten_input(tool_input: dict, decision: router.Decision, kept: str | None = None) -> dict:
     """The whole call as it should run: Claude Code replaces the input, it doesn't merge."""
     updated = dict(tool_input)
-    if router._on_session(decision):
+    if router.sends_none(decision):
         updated.pop("model", None)
     elif decision.get("model") and not kept:
         updated["model"] = decision["model"]
@@ -123,7 +123,7 @@ def _rewritten_input(tool_input: dict, decision: router.Decision, kept: str | No
 def _note(decision: router.Decision, kept: str | None = None) -> str:
     """One line for Claude, delivered with the agent's result."""
     effort = f" at {decision['effort']} effort" if decision.get("effort") else ""
-    if router._on_session(decision):
+    if router.sends_none(decision):
         what = f"call to no model{effort}"
     elif decision.get("model") and not kept:
         what = f"model to {decision['model']}{effort}"

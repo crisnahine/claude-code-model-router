@@ -124,7 +124,7 @@ def sent(decision: dict, tool_input: dict) -> str | None:
     """The model the call carries to Claude Code: the answer's, else the caller's unless the answer takes it off."""
     if decision["action"] == "rewrite" and decision["model"]:
         return decision["model"]
-    if decision["action"] == "rewrite" and router._on_session(decision):
+    if decision["action"] == "rewrite" and router.sends_none(decision):
         return None
     return tool_input.get("model")
 

@@ -1261,12 +1261,52 @@ class Allowlist(Sandbox):
                 self.assertNotEqual(router.claude_code_runs(self.config, None, agent, var, False, facts.closed),
                                     router.SESSION)
         # Held to the user's CLAUDE_CODE_SUBAGENT_MODEL, the call names it, or the project's file would run.
+
         agent = {"source": "project", "name": "mine", "model": "fable", "inherits": False, "effort": None}
         facts = router.Facts(agent="mine", tool_input={"prompt": HARD, "description": "x"},
                              usable=self.config.available(None, table=health.Health()), definition=agent)
         out = router.decide(facts, self.config, settings.Settings(subagent_model="sonnet"))
         self.assertEqual((out["action"], out["model"], out["was"]), ("rewrite", "sonnet", "fable"))
         self.assertIn("would run mine on fable, held to sonnet", out["reason"])
+
+    def test_with_no_bound_known_a_call_is_refused_only_where_a_call_with_no_model_would_not_run_on_the_sessions(self):
+        def call(agent: str, definition: dict, named: str | None = None, env: settings.Settings = settings.Settings(),
+                 workflow: bool = False) -> dict:
+            tool_input = {"prompt": HARD, "description": "x", **({"model": named} if named else {})}
+            facts = router.Facts(agent=agent, tool_input=tool_input, usable=["opus"], definition=definition,
+                                 closed=frozenset({"haiku", "sonnet", "fable"}), workflow=workflow)
+            return router.decide(facts, self.config, env)
+
+        opus = settings.Settings(subagent_model="opus")
+        # Explore and Plan run on the session's model, which CLAUDE_CODE_SUBAGENT_MODEL alone doesn't move.
+        for agent in ("Explore", "Plan"):
+            for named in (None, "haiku"):
+                for env in (settings.Settings(), opus):
+                    with self.subTest(agent=agent, named=named, env=env):
+                        out = call(agent, {"source": "builtin", "name": agent, "model": None, "effort": None}, named, env)
+                        self.assertNotEqual(out["action"], "deny", out["reason"])
+                        self.assertIsNone(out["model"])
+                        self.assertTrue(router.sends_none(out))
+        # An agent that says inherit runs on the session's model whatever the variable names.
+        inherit = {"source": "user", "name": "mine", "model": None, "inherits": True, "effort": None}
+        out = call("mine", inherit, "haiku", opus)
+        self.assertEqual((out["action"], out["model"]), ("rewrite", None), out["reason"])
+        self.assertIn("so this runs on the session's model", out["reason"])
+        # An agent whose own model is outside the registry runs on it, as a call with no model is left to.
+        gateway = {"source": "user", "name": "mine", "model": "my-gateway-model", "inherits": False, "effort": None}
+        self.assertEqual(call("mine", gateway)["action"], "keep")
+        out = call("mine", gateway, "haiku")
+        self.assertEqual((out["action"], out["model"]), ("rewrite", None), out["reason"])
+        self.assertTrue(router.sends_none(out))
+        self.assertIn("so this runs on the model the agent's file names", out["reason"])
+        # A workflow pin the lists close falls to CLAUDE_CODE_SUBAGENT_MODEL, else to the session's model.
+        builtin = {"source": "builtin", "name": "general-purpose", "model": None, "effort": None}
+        out = call("general-purpose", builtin, env=settings.Settings(workflow_model="haiku"), workflow=True)
+        self.assertNotEqual(out["action"], "deny", out["reason"])
+        self.assertIn("so this runs on the session's model", out["reason"])
+        out = call("general-purpose", builtin, env=settings.Settings(workflow_model="haiku", subagent_model="opus"),
+                   workflow=True)
+        self.assertEqual(out["action"], "deny")
 
     def test_a_listed_id_runs_above_the_session_bound_only_by_the_users_own_choice(self):
         mythos, families = "claude-mythos-5-2", ["opus", "sonnet", "haiku"]
