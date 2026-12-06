@@ -1,6 +1,6 @@
 """Turn bench results into docs/BENCHMARKS.md: pass rate (exact 95% binomial interval) and cost per solved task
 (95% bootstrap interval) for each task class and configuration, and one verdict per baseline from paired per-task
-differences, withheld when the runs can't support one. The rows under results/pilot/ get a plain table each.
+differences, withheld when the runs can't support one.
 
   python3 bench/analyze.py bench/results/*.jsonl --out docs/BENCHMARKS.md
   python3 bench/analyze.py bench/results/*.jsonl --out docs/BENCHMARKS.md --check
@@ -9,14 +9,13 @@ from __future__ import annotations
 
 import argparse
 import glob
-import json
 import math
 import random
 import re
 import sys
 from collections import Counter
 from datetime import datetime, timedelta
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
@@ -31,8 +30,6 @@ from modelrouter import config as mrconfig  # noqa: E402
 from overhead import percentile  # noqa: E402
 
 RESULTS = BENCH / "results"
-PILOT = RESULTS / "pilot"  # exploratory rounds: shown on the page, never judged
-ROUNDS = BENCH / "decision-rounds.md"  # hand-written write-up of the small rounds, added to the page as it is
 MIN_RUNS = 10  # fewer runs of either of the split pair than this and a class isn't read as saturated
 ALPHA = 0.05  # the 95% intervals, and the one-sided level of the exact comparisons
 MARGIN = 0.10  # the non-inferiority margin on pass rate, fixed before any judged run
@@ -482,9 +479,6 @@ class Results:
     configs: list[dict]
     tasks: list[dict]
     routers: frozenset[str]
-    pilot: list = field(default_factory=list)
-    pilot_notes: dict = field(default_factory=dict)
-    rounds: str = ""
 
 
 def router_ids(configs: list[dict]) -> frozenset[str]:
@@ -745,9 +739,8 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "python3 bench/analyze.py bench/results/*.jsonl --out docs/BENCHMARKS.md",
         "```", ""]
     if not rows:
-        none = ("No judged round has been recorded yet. The exploratory rounds are at the end of this page."
-                if results.pilot else "No round has been recorded yet.")
-        return {"header": f"# Benchmarks\n\nCost and quality of Model Router against Claude Code without it. {none}",
+        return {"header": "# Benchmarks\n\nCost and quality of Model Router against Claude Code without it. "
+                          "No round has been recorded yet.",
                 "body": "\n".join([*read, "## Configurations", "",
                                    *[f"- `{c['id']}`: {c['description']}" for c in results.configs], "",
                                    "## Commands", "", *commands])}
@@ -903,69 +896,12 @@ def _page(results: Results, summary: list[dict]) -> dict:
     return {"header": header, "body": body}
 
 
-def _exploratory(rows: list[dict], notes: dict, tasks: list[dict]) -> list[str]:
-    """A table per exploratory batch, oldest first, of what each configuration solved and cost with nothing judged,
-        leaving out what the judged tables leave out."""
-    batches: dict[str, list[dict]] = {}
-    for r in sorted(rows, key=lambda r: r.get("started_at") or ""):
-        batches.setdefault(r.get("batch") or "unnamed", []).append(r)
-    out = ["## Exploratory rounds", "",
-           "Small rounds run to choose tasks and settings. They get no verdict: each has too few runs of a "
-           "configuration for one, and a router configuration here may run the plugin from another commit. A run "
-           "the harness stopped, by the timeout or the budget cap, counts as failed whatever its files held. As in "
-           "the judged tables, runs on an earlier revision of a task, runs whose pass check broke and runs the bench "
-           "stopped before their check finished are left out.", ""]
-    for name, every in batches.items():
-        runs, stale, broken = _split(every, tasks)
-        models = ", ".join(f"`{m}`" for m in sorted({r.get("main_model") or "unknown" for r in every}))
-        out += [f"### `{name}`: {len(runs)} runs on {every[0].get('started_at', '')[:10]}, "
-                f"${sum(r['total_cost_usd'] for r in runs):.2f}, session on {models}", ""]
-        if isinstance(notes.get(name), str):
-            out += [notes[name], ""]
-        left = [f"{len(stale)} run(s) (${sum(r['total_cost_usd'] for r in stale):.2f}) on an earlier revision of "
-                + ", ".join(f"`{t}`" for t in sorted({r["task"] for r in stale})) + f" ({_per_config(stale)})"] if stale else []
-        for verdict, what in (("broken", "whose pass check broke"),
-                              ("stopped", "the bench stopped before their check finished")):
-            some = [r for r in broken if r["grade"]["verdict"] == verdict]
-            left += [f"{len(some)} run(s) (${sum(r['total_cost_usd'] for r in some):.2f}) {what} ({_per_config(some)})"] if some else []
-        if left:
-            out += ["Left out of the table: " + (", ".join(left[:-1]) + " and " if len(left) > 1 else "") + left[-1]
-                    + ".", ""]
-        out += ["| Configuration | Runs | Solved | Stopped | Cost per run | Plugin commit |",
-                "| :- | -: | -: | :- | -: | :- |"] if runs else []
-        cells: dict[str, list[dict]] = {}
-        for r in runs:
-            cells.setdefault(r["config"], []).append(r)
-        for config, cell in sorted(cells.items(), key=lambda kv: -sum(r["total_cost_usd"] for r in kv[1]) / len(kv[1])):
-            # A row says whether the plugin loaded only where its configuration loads one.
-            ran = {str(r.get("bench_commit") or "")[:7]
-                   for r in cell if r.get("plugin_loaded") is not None}
-            commit = ", ".join(f"`{c}`" for c in sorted(ran) if c)
-            out.append(f"| `{config}` | {len(cell)} | {sum(bool(r['passed']) for r in cell)} | {_stops(cell)} | "
-                       f"${sum(r['total_cost_usd'] for r in cell) / len(cell):.3f} | {commit} |")
-        out.append("")
-    return out
-
-
-def pilot_rows() -> tuple[list[dict], dict]:
-    """The rows under PILOT and the note each batch carries in its notes.json."""
-    try:
-        notes = json.loads((PILOT / "notes.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        notes = {}
-    return _jsonl(sorted(PILOT.glob("*.jsonl"))), notes if isinstance(notes, dict) else {}
-
-
 def build_page(results: Results, router: str | None = None, current: str | None = None) -> str:
     parts = sessions(results, router)
     summary = [row for part in parts for row in part[2] + ([part[3]] if part[3] else [])]
     kept = bool(current and current.startswith(HEAD_START) and HEAD_END in current)
     head = current.split(HEAD_END, 1)[0] + HEAD_END if kept else ""
     page = head + render_sessions(parts, _page(results, summary), results.routers)
-    if results.pilot:
-        page = page.rstrip("\n") + "\n\n" + "\n".join(_exploratory(results.pilot, results.pilot_notes, results.tasks)).rstrip("\n") + "\n"
-    if results.rounds.strip():
-        page = page.rstrip("\n") + "\n\n" + results.rounds.strip("\n") + "\n"
     return page
 
 
@@ -990,12 +926,6 @@ def main(argv: list[str] | None = None) -> int:
         current = None
     # A shell passes a pattern that matched no file as it is.
     results = load([Path(p) for arg in args.results for p in (glob.glob(arg) or ([] if re.search(r"[*?[]", arg) else [arg]))])
-    pilot, notes = pilot_rows()
-    try:
-        rounds = ROUNDS.read_text(encoding="utf-8").replace("\r\n", "\n")
-    except OSError:
-        rounds = ""
-    results = replace(results, pilot=pilot, pilot_notes=notes, rounds=rounds)
     if not args.check:
         # Bytes, so Windows text mode doesn't turn the page's line endings to CRLF.
         args.out.write_bytes(build_page(results, args.router, current).encode("utf-8"))
