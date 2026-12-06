@@ -1244,6 +1244,23 @@ class Allowlist(Sandbox):
         out = call(("sonnet",), "opus", redo=("sonnet", "low"))
         self.assertEqual((out["model"], out["effort"]), ("opus", "medium"))
 
+    def test_no_model_is_sent_where_a_projects_file_or_variable_would_run_in_place_of_the_sessions_model(self):
+        project_var = frozenset({"CLAUDE_CODE_SUBAGENT_MODEL"})
+        for model, var, pins in (("opus", None, frozenset()), ("sonnet", None, frozenset()), (None, "opus", project_var),
+                                 ("fable", "haiku", project_var)):
+            with self.subTest(model=model, var=var):
+                agent = {"source": "project", "name": "mine", "model": model, "inherits": False, "effort": None}
+                usable = [m for m in self.config.available(None, table=health.Health()) if m != "haiku"]
+                facts = router.Facts(agent="mine", tool_input={"prompt": HARD, "description": "x"}, usable=usable,
+                                     closed=frozenset({"haiku"}), definition=agent, project_pins=pins)
+                env = settings.Settings(subagent_model=var)
+                out = router.decide(facts, self.config, env)
+                self.assertEqual(out["action"], "deny", out["reason"])
+                self.assertIn("close haiku, and leave nothing open at or under it", out["reason"])
+                self.assertIn("open here: sonnet, opus, fable", out["reason"])
+                self.assertNotEqual(router.claude_code_runs(self.config, None, agent, var, False, facts.closed),
+                                    router.SESSION)
+
     def test_a_listed_id_runs_above_the_session_bound_only_by_the_users_own_choice(self):
         mythos, families = "claude-mythos-5-2", ["opus", "sonnet", "haiku"]
         self.agent("twin", mythos)

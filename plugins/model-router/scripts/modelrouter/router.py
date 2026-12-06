@@ -57,6 +57,7 @@ class Facts:
     bound: str | None = None  # with no max_tier, the session's model, or a stronger one the person named or min_tier sets
     session: str | None = None  # the main session's model, None when not known
     asked: str | None = None  # the strongest model the person's prompt asked for this session (`spawn.named`)
+    sent_bare: bool | None = None  # with a project's values left out: the real call with no model runs on the session's
 
 
 def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
@@ -149,6 +150,7 @@ def _project_values(facts: Facts, reg: Registry) -> list:
 
 def _without(facts: Facts, reg: Registry, settings: Settings, values: list) -> tuple:
     """The call's facts, registry and settings as they stand without those project values."""
+    sent_bare = _to_session(reg, facts, settings)
     rule = reg.rules.get(facts.agent)
     if "rule" in values:
         reg = replace(reg, rules={**reg.rules, facts.agent: replace(rule, suggested=None, floor=None)})
@@ -161,7 +163,9 @@ def _without(facts: Facts, reg: Registry, settings: Settings, values: list) -> t
                            "CLAUDE_CODE_SUBAGENT_MODEL" in values and "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" in facts.project_pins),
                        workflow_model=None if "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL" in values else settings.workflow_model)
     definition = {**facts.definition, "model": None} if "file" in values else facts.definition
-    facts = replace(facts, definition=definition, project_pins=facts.project_pins - set(values))
+    # A call sent with no model still meets the project's file and variable at Claude Code.
+    facts = replace(facts, definition=definition, project_pins=facts.project_pins - set(values),
+                    sent_bare=sent_bare)
     if facts.earlier and not facts.on_record:
         # A redo with no run on record redoes what the call runs at unmarked, which these values helped decide.
         plain = _decide(replace(facts, earlier=None), reg, settings)
@@ -536,13 +540,33 @@ def _refused(out: Decision, model: str | None, bound: str | None, usable: list) 
 
 
 def _to_session(reg: Registry, facts: Facts, settings: Settings) -> bool:
-    """Whether the call, sent with no model, runs on the session's model: Claude Code tries the agent's own model, then
-    CLAUDE_CODE_SUBAGENT_MODEL, and passes over each one the lists close (sub-agents.md)."""
+    """Whether the call, sent with no model, runs on the session's model."""
+    if facts.sent_bare is not None:
+        return facts.sent_bare
     definition = facts.definition
     if (definition is None or (facts.workflow and settings.workflow_model)
             or (definition.get("source") == "builtin" and facts.agent in ("Explore", "Plan"))):
         return False  # the workflow pin or a built-in's own model would run, not the session's
-    return all(reg.family(m) in facts.closed for m in (definition.get("model"), settings.subagent_model) if m)
+    return claude_code_runs(reg, None, {"name": facts.agent, **definition}, settings.subagent_model, settings.force,
+                            facts.closed) == SESSION
+
+
+SESSION = "session"
+
+
+def claude_code_runs(reg: Registry, model: str | None, definition: dict, variable: str | None, force: bool,
+                     closed: frozenset, pin: str | None = None) -> str:
+    """The model Claude Code runs a subagent on (sub-agents.md, Choose a model): forced, CLAUDE_CODE_SUBAGENT_MODEL;
+    else the call's model, a workflow pin, the agent's own (inherit is the session's), then the variable. A model the
+    lists close gives way to the variable, then to the session's. A name outside the registry comes back as it is."""
+    variable = None if (variable or "").lower() in ("", "inherit") else variable
+    builtin = definition.get("source") == "builtin" and definition.get("name") in ("Explore", "Plan")
+    order = ([variable] if force else [model] if builtin
+             else [model, pin, SESSION if definition.get("inherits") else definition.get("model"), variable])
+    asked = next((m for m in order if m), SESSION)
+    if asked == SESSION or reg.family(asked) not in closed:
+        return reg.family(asked) or asked
+    return SESSION if variable is None or reg.family(variable) in closed else reg.family(variable) or variable
 
 
 ON_SESSION = "so this runs on the session's model"
