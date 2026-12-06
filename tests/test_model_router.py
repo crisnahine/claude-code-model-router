@@ -1103,6 +1103,22 @@ class Allowlist(Sandbox):
         self.assertEqual(out["model"], "sonnet")  # the session bound, then the first-run line
         self.assertIn("held to opus", out["reason"])
 
+    def test_a_redo_sends_the_exact_id_the_users_rule_or_the_call_names(self):
+        mythos, allow = "claude-mythos-5-2", ["opus", "sonnet", "haiku", "claude-mythos-5-2"]
+
+        def sent(session_id: str, session: str, description: str, **named) -> dict:
+            return modpath.spawn({"session_id": session_id, "cwd": str(self.project), "parent_model": session,
+                                  "tool_input": {"subagent_type": "general-purpose", "prompt": HARD,
+                                                 "description": description, **named},
+                                  "settings": {"policy": {"availableModels": allow}}}) or {}
+
+        self.assertEqual(sent("called", mythos, "Redo: x", model=mythos)["model"], mythos)
+        self.override({"agents": {"general-purpose": {"model": mythos}}}, user=True)
+        for session in ("claude-opus-5-5", mythos):
+            for description in ("x", "Redo: x"):
+                with self.subTest(session=session, description=description):
+                    self.assertEqual(sent(f"{session}-{description}", session, description)["model"], mythos)
+
     def test_an_exact_id_reopens_only_a_family_the_lists_closed_and_only_for_the_model_that_runs(self):
         # Health closed opus, not the lists: an exact ID of it moves like the alias.
         self.route_around("opus")

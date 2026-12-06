@@ -197,7 +197,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         out.update(level=level, reason=why + held)
         return out
     if redo:
-        return _redo(out, facts, reg, settings, done, done_level, free, keeps, held, top)
+        return _redo(out, facts, reg, settings, done, done_level, free, keeps, held, top, rule)
     if target is None and pick:
         level, source, chosen = pick, "router", True
         why = f"no model is named, and this agent {'only reads' if reads else 'can change files'}: {pick}"
@@ -277,7 +277,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
 
 
 def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: dict, done_level: Level, free: bool,
-          keeps: bool, held: str, bound: str | None = None) -> Decision:
+          keeps: bool, held: str, bound: str | None, rule: Rule) -> Decision:
     """A marked redo climbs from the run it redoes: one effort step up on the same model while that run's effort was
     below high, else the next stronger usable model one level below it (not below medium), else one more step, at most
     max."""
@@ -316,7 +316,9 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
     out["no_step"] = not stronger and final == ran and not (effort and above(effort, before))
     came = "the run that came back before" if facts.on_record else "the run it would get unmarked"
     at = "its parent's effort" if done.get("inherited") else "no effort" if done.get("no_effort") else before
-    out["version"] = _version(reg, facts.tool_input.get("model") or (facts.definition or {}).get("model"), final)
+    named = (facts.tool_input.get("model") or (rule.model if reg.family(rule.model) else None)
+             or (facts.definition or {}).get("model"))
+    out["version"] = _version(reg, named, final)
     out.update(model=final, source="router", level=ladder.rung(reg, final, effort), escalated_from=done_level,
                reason=f"a redo of {came} ({ran} at {at}): {how}"
                + ("" if free else ", at the effort the environment sets") + clamp_note + floor_note + capped_note + held)
