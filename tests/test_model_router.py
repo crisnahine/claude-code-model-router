@@ -7273,6 +7273,13 @@ class MachineReadable(Sandbox):
         self.assertIn({"model": "claude-haiku-5-5", "runs": 0, "run_tokens": 1000}, models)
         self.assertIn("| claude-haiku-5-5 | 0 | 1,000 |", self.out("usage"))
 
+    def test_a_null_token_count_in_a_usage_row_counts_as_zero(self):
+        store.append_ledger({"event": "usage", "agent_id": "a1", "agent": "general-purpose", "running": True,
+                             "cost_usd": None, "models": [{"model": "claude-haiku-5-5", "input_tokens": None,
+                                                           "output_tokens": 5, "cache_read_input_tokens": None,
+                                                           "cache_creation_input_tokens": None}]})
+        self.assertEqual(self.json_out("usage", "30")["models"], [{"model": "claude-haiku-5-5", "runs": 0, "run_tokens": 5}])
+
     def test_usage_counts_redos_by_the_level_they_climbed_from(self):
         self.session_on("claude-sonnet-5-5")
         self.pre("general-purpose", BUILD, model="sonnet", description="parser change")
