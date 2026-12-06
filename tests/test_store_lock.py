@@ -17,7 +17,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from support import SCRIPTS, Sandbox, calls, cli, fallback, gates, held, hooks, report, settings, spawn, store
+from support import SCRIPTS, SLOWDOWN, Sandbox, calls, cli, fallback, gates, held, hooks, report, settings, spawn, store
 from modelrouter import edit_record
 
 _HOLD = ("import sys; sys.path.insert(0, sys.argv[1])\n"
@@ -497,7 +497,12 @@ class TheSandboxItself(unittest.TestCase):
         folder = Path(box.tmp.name).resolve()
         mirror = Path(pwd.getpwuid(os.getuid()).pw_dir, ".cache", "model-router", "pycache", *folder.parts[1:])
         self.addCleanup(shutil.rmtree, mirror, True)
-        (mirror / "scripts").mkdir(parents=True)
+        launcher = Path(box.tmp.name) / "plugin" / "scripts"
+        shutil.copytree(SCRIPTS, launcher, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        # -B: the launcher keeps its bytecode in the real home only when Python is told not to write it.
+        subprocess.run([sys.executable, "-B", str(launcher / "model-router.py"), "usage"], env=os.environ.copy(),
+                       capture_output=True, timeout=60 * SLOWDOWN, check=True)
+        self.assertTrue(any(mirror.rglob("*.pyc")), "the launcher kept no bytecode, so there is nothing to remove")
         box.tearDown()
         box.doCleanups()
         self.assertFalse(mirror.exists())
