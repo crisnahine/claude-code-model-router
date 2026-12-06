@@ -1796,6 +1796,56 @@ test('a confirm with no answer goes once more at the next turn or before the nex
   }
 })
 
+test('an Agent or Workflow call made while a confirm is on its way runs once it lands, so its result meets the note counted', async () => {
+  for (const call of [AGENT, WORKFLOW]) {
+    const mod = load(asDelegate({ after: UNIT, note: NOTE, deny: DENY }))
+    await mod.sessionStart({ source: 'startup' })
+    await mod.start(mainTurn)
+    const order: string[] = []
+    const run = mod.$.process.run
+    let release = (): void => {}
+    const held = new Promise<void>(resolve => { release = resolve })
+    mod.$.process.run = async (argv: readonly string[], init: any) => {
+      const kind = JSON.parse(init.stdin).kind
+      if (kind === 'given') await held
+      const done = await run(argv, init)
+      if (kind) order.push(kind)
+      return done
+    }
+    assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]], call.tool)
+    const after = mod.work(call, () => { order.push(call.tool); return PLAIN })
+    await idle()
+    assert.deepEqual(order, ['reminder'], call.tool)
+    release()
+    await after
+    assert.deepEqual(order, ['reminder', 'given', call.tool], call.tool)
+  }
+})
+
+test('an Agent or Workflow call with no confirm on its way waits on no message the mod sends', async () => {
+  for (const call of [AGENT, WORKFLOW]) {
+    const mod = load(asDelegate({ after: UNIT, note: NOTE, deny: DENY }))
+    await mod.sessionStart({ source: 'startup' })
+    await mod.start(mainTurn)
+    assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]], call.tool)
+    await idle()
+    const order: string[] = []
+    const run = mod.$.process.run
+    let release = (): void => {}
+    const held = new Promise<void>(resolve => { release = resolve })
+    mod.$.process.run = async (argv: readonly string[], init: any) => {
+      await held
+      order.push(JSON.parse(init.stdin).kind ?? argv[2])
+      return run(argv, init)
+    }
+    const after = mod.work(call, () => { order.push(call.tool); return PLAIN })
+    await idle()
+    assert.deepEqual(order, [call.tool], call.tool)
+    release()
+    await after
+  }
+})
+
 test('a note whose ask got no answer is asked again at the next turn and given with the next Agent or Workflow result', async () => {
   for (const call of [AGENT, WORKFLOW]) {
     const mod = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': [FAILED.exit!, NOTED] })

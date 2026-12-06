@@ -704,7 +704,8 @@ export const register: Register = (on, options) => {
     const own = e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine'
     const fetches = e.tool === 'Agent' && e.subagent_type === FETCHER
     const relayers = own && !!unheard && unheard <= ASKS && (fetches || WORK.includes(e.tool)) && (live.routingOn ?? routing(opts))
-    if (own && unconfirmed && !relayers && (e.tool === 'Agent' || e.tool === 'Workflow')) await within($, landed(), ASK_MS)
+    // The result's hooks may give the table, so a confirm on its way lands first; with none, this waits on nothing.
+    if (own && !relayers && (e.tool === 'Agent' || e.tool === 'Workflow')) await within($, landed(), ASK_MS)
     if (relayers) {
       modelFor = await sessionModel($)
       started(await sendLayers($, opts, reads, modelFor, landed()))
