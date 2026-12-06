@@ -38,7 +38,9 @@ def policy(snap: settings.Snapshot) -> str:
              "level's effort when nobody chose one. A call that names none runs on its agent's own model (the parent's, for "
              "`inherit`), else on "
              "CLAUDE_CODE_SUBAGENT_MODEL when it is set, else at the level its tools put it: lookup for an agent "
-             "that can't edit, write or run commands, standard for any other, raised to a rule's level.", "",
+             "that can't edit, write or run commands, standard for any other, raised to a rule's level."
+             + (" A subagent call at standard that names no effort either runs on Sonnet at medium when Sonnet is open "
+                "and within the bound." if reg.unnamed else ""), "",
              "| Level | Model | Effort |", "| :- | :- | :- |"]
     for level in cfg.LEVELS:
         pick = snap.pick(level)

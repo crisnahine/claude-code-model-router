@@ -1839,7 +1839,7 @@ class RoutingEvals(Sandbox):
             [{"files": {"shop/money.py": "return cents * rate_bps // 10000"}}],
             [{"files": {"shop/money.py": "magnitude = (abs(product) + 5000) // 10000"}},
              {"files": {"shop/money.py": "if 2 * rem >= 10000:"}}, {"files": {"shop/money.py": "if rem * 2 >= 10000:"}}]),
-        ("route-agent-unnamed", "ran-on-haiku"): ran_on("haiku", "opus"),
+        ("route-agent-unnamed", "ran-on-sonnet"): ran_on("sonnet", "opus"),
         ("route-judgment-memo", "ran-on-sonnet"): ran_on("sonnet", "opus"),
         ("route-review-subagent", "ran-on-sonnet"): ran_on("sonnet", "opus"),
         ("route-lookup-subagent", "ran-on-sonnet"): ran_on("sonnet", "haiku"),
@@ -2297,9 +2297,9 @@ class Router(Sandbox):
         # weakest model, so a Haiku or Sonnet session's calls run as they would with no line.
         grid = {
             "haiku": [("haiku", "high"), ("haiku", "medium"), ("haiku", "high"), ("haiku", "xhigh"), ("haiku", "xhigh")],
-            "sonnet": [("haiku", "high"), ("haiku", "medium"), ("sonnet", "high"), ("sonnet", "xhigh"), ("sonnet", "xhigh")],
-            "opus": [("haiku", "high"), ("haiku", "medium"), ("sonnet", "high"), ("sonnet", "xhigh"), ("sonnet", "xhigh")],
-            "fable": [("haiku", "high"), ("haiku", "medium"), ("sonnet", "high"), ("opus", "high"), ("opus", "xhigh")],
+            "sonnet": [("sonnet", "medium"), ("haiku", "medium"), ("sonnet", "high"), ("sonnet", "xhigh"), ("sonnet", "xhigh")],
+            "opus": [("sonnet", "medium"), ("haiku", "medium"), ("sonnet", "high"), ("sonnet", "xhigh"), ("sonnet", "xhigh")],
+            "fable": [("sonnet", "medium"), ("haiku", "medium"), ("sonnet", "high"), ("opus", "high"), ("opus", "xhigh")],
         }
         reviewer = {"haiku": ["opus", "haiku", "sonnet", "opus", "opus"], "sonnet": ["opus", "haiku", "sonnet", "opus", "opus"],
                     "opus": ["sonnet", "haiku", "sonnet", "sonnet", "sonnet"], "fable": ["opus", "haiku", "sonnet", "opus", "opus"]}
@@ -2461,7 +2461,7 @@ class Router(Sandbox):
         for agent in ("helper", "general-purpose", None):
             d = self.decide(agent, LOOKUP)
             self.assertEqual((d["action"], d["model"], d["effort"], d["source"], d["level"], d["was"]),
-                             ("rewrite", "haiku", "high", "router", "standard", "opus"), agent)
+                             ("rewrite", "sonnet", "medium", "router", "standard", "opus"), agent)
             self.assertIn("no model is named, and this agent can change files: standard", d["reason"])
         self.agent("heir", "inherit", folder=self.home / "agents")  # the user's own choice: the parent's model
         d = self.decide("heir", LOOKUP)
@@ -2512,7 +2512,7 @@ class Router(Sandbox):
         hook_input = {**self.call("general-purpose", BUILD), "agent_id": "agent-1", "agent_type": "helper"}
         snap = settings.Snapshot(hook_input)
         d = router.decide(spawn.facts(hook_input, snap), snap.registry, settings.Settings())
-        self.assertEqual((d["action"], d["model"], d["was"]), ("rewrite", "haiku", None))
+        self.assertEqual((d["action"], d["model"], d["was"]), ("rewrite", "sonnet", None))
         self.agent("heir", "inherit")  # an agent that inherits a model the fallback can't see is left alone
         hook_input = {**self.call("heir", BUILD), "agent_id": "agent-1", "agent_type": "helper"}
         snap = settings.Snapshot(hook_input)
@@ -2909,8 +2909,8 @@ class Router(Sandbox):
         self.session_on("claude-haiku-5-5")  # and with no model under Haiku, a first run isn't held below it
         self.agent("worker")
         self.override({"agents": {"worker": {"model": "haiku"}}})
-        same = self.decide("worker", HARD)  # without the file it runs at standard, on haiku: it runs there anyway
-        self.assertEqual((same["source"], same["model"], same["held"]), ("router", "haiku", None))
+        same = self.decide("worker", HARD)  # without the file it runs at standard, on sonnet: a weaker rule can't lower it
+        self.assertEqual((same["source"], same["model"], same["held"]), ("router", "sonnet", None))
         self.agent("pinned", "opus")
         self.override({"agents": {"pinned": {"model": "haiku"}}})
         held = self.decide("pinned", HARD)
@@ -3292,12 +3292,13 @@ class RepeatGuard(Sandbox):
         self.session_on("claude-sonnet-5-5")
         again = self.decide("general-purpose", BUILD, description="Redo: parser change")
         self.assertEqual((again["level"], again["model"], again["effort"], again["escalated_from"]),
-                         ("standard", "sonnet", "medium", "standard"))
-        self.assertIn("the run it would get unmarked (haiku at high)", again["reason"])
+                         ("standard", "sonnet", "high", "standard"))
+        self.assertIn("the run it would get unmarked (sonnet at medium)", again["reason"])
 
     def test_a_marked_redo_climbs_from_the_session_effort_its_unmarked_run_gets(self):
         # Nothing named, an agent on the session's own model runs at the session's level.
         self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
+        self.override({"levels": {"standard": {"effort": "high"}}}, user=True)  # standard stays on the session's Haiku
         self.session_on(HAIKU)
         hook_input = {**self.call("general-purpose", BUILD, description="Redo: parser change"), "effort": {"level": "xhigh"}}
         snap = settings.Snapshot(hook_input)
@@ -3366,7 +3367,7 @@ class RepeatGuard(Sandbox):
         self.session_on("claude-sonnet-5-5")
         again = self.decide("general-purpose", BUILD, description="Redo: second try")
         self.assertEqual((again["level"], again["model"], again["effort"], again["escalated_from"]),
-                         ("standard", "sonnet", "medium", "standard"))
+                         ("standard", "sonnet", "high", "standard"))
 
     def test_a_marked_redo_with_no_run_on_record_never_repeats_the_plain_call(self):
         # One level up can land on the model and effort the plain call already gets: under the session's floor,
@@ -3784,7 +3785,7 @@ class Fallback(Sandbox):
         path.write_bytes("".join(json.dumps(r) + "\n" for r in (row("msg_1", "t1"), row("msg_2", "t2"))).encode("utf-8"))
         first, again = ({**self.call("general-purpose", LOOKUP), "tool_use_id": t, "transcript_path": str(path)}
                         for t in ("t1", "t2"))
-        self.assertEqual(hooks.pre_agent(first)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
+        self.assertEqual(hooks.pre_agent(first)["hookSpecificOutput"]["updatedInput"]["model"], "sonnet")
         self.advance(1)
         self.assertIsNone(hooks.pre_agent(again))  # the rewrite didn't run, so the copy passes through unchanged
         self.assertIn("passed through", self.ledger()[-1]["reason"])
@@ -3828,7 +3829,7 @@ class Mod(Sandbox):
         self.assertEqual(self.spawn("general-purpose", HARD, model="opus")["model"], "sonnet")  # a first run goes under opus
         self.assertIsNone(self.spawn("general-purpose", BUILD, model="sonnet", effort="high"))
         self.assertEqual(self.spawn("general-purpose", BUILD), {  # its agent can change files, so it runs at standard
-            "model": "haiku", "effort": "high", "reason": "no model is named, and this agent can change files: standard"})
+            "model": "sonnet", "effort": "medium", "reason": "no model is named, and this agent can change files: standard"})
         self.assertEqual(self.ledger()[-1]["via"], "mod")
 
     def test_a_spawn_a_pin_would_run_above_the_cap_is_refused_unless_managed_settings_set_the_pin(self):
@@ -3923,11 +3924,11 @@ class Mod(Sandbox):
     def test_a_spawn_marked_redo_climbs_from_its_finished_run(self):
         self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
         first = self.spawn("general-purpose", LOOKUP, parent=HAIKU)
-        self.assertEqual((first["model"], first["effort"]), ("haiku", "high"))
-        self.done("general-purpose", LOOKUP, "claude-haiku-5-5", description="d")
+        self.assertEqual((first["model"], first["effort"]), ("sonnet", "medium"))
+        self.done("general-purpose", LOOKUP, "claude-sonnet-5-5", description="d")
         self.assertEqual(self.spawn("general-purpose", LOOKUP, parent=HAIKU), first)  # the same call again isn't a redo
         pick = self.spawn("general-purpose", LOOKUP, parent=HAIKU, description="Redo: d")
-        self.assertEqual((pick["model"], pick["effort"]), ("sonnet", "medium"))
+        self.assertEqual((pick["model"], pick["effort"]), ("sonnet", "high"))
 
     def test_a_workflow_stage_is_never_redone(self):
         stage = lambda **tool: modpath.spawn({  # noqa: E731
@@ -8534,18 +8535,18 @@ class SpawnPaths(Sandbox):
         agent, brief, task = "general-purpose", LOOKUP, {"description": "List src"}
         swapped = SWAP["swapped"]["modelsUsed"]
         outcomes = {
-            "a result": (lambda s: self.done(agent, brief, "claude-haiku-5-5", session_id=s, tool_use_id="t1", **task), True),
-            "a result on the rewritten call": (lambda s: self.done(agent, brief, "claude-haiku-5-5", session_id=s,
-                                                                    model="haiku", effort="high", **task), True),
-            "a swapped result": (lambda s: self.done(agent, brief, "claude-haiku-5-5", swapped, session_id=s, **task), False),
+            "a result": (lambda s: self.done(agent, brief, "claude-sonnet-5-5", session_id=s, tool_use_id="t1", **task), True),
+            "a result on the rewritten call": (lambda s: self.done(agent, brief, "claude-sonnet-5-5", session_id=s,
+                                                                    model="sonnet", effort="medium", **task), True),
+            "a swapped result": (lambda s: self.done(agent, brief, "claude-sonnet-5-5", swapped, session_id=s, **task), False),
             "an error": (lambda s: hooks.agent_failed({**self.call(agent, brief, session_id=s, **task), "error": "timed out"}),
                          False),
-            "a background launch": (lambda s: self.launched(agent, brief, "claude-haiku-5-5", "a1", session_id=s, **task),
+            "a background launch": (lambda s: self.launched(agent, brief, "claude-sonnet-5-5", "a1", session_id=s, **task),
                                     False),
-            "a stop with an answer": (lambda s: (self.launched(agent, brief, "claude-haiku-5-5", "a1", session_id=s, **task),
+            "a stop with an answer": (lambda s: (self.launched(agent, brief, "claude-sonnet-5-5", "a1", session_id=s, **task),
                                                  hooks.agent_stopped({"session_id": s, "agent_id": "a1",
                                                                       "last_assistant_message": "src/a.py"})), True),
-            "a stop with no answer": (lambda s: (self.launched(agent, brief, "claude-haiku-5-5", "a1", session_id=s, **task),
+            "a stop with no answer": (lambda s: (self.launched(agent, brief, "claude-sonnet-5-5", "a1", session_id=s, **task),
                                                  hooks.agent_stopped({"session_id": s, "agent_id": "a1",
                                                                       "last_assistant_message": " "})), False),
         }
@@ -8561,8 +8562,8 @@ class SpawnPaths(Sandbox):
                     found = spawn.facts(hook_input, snap)
                     again = router.decide(found, snap.registry, snap.options)
                     seen[path] = (found.on_record, again["level"], again["model"], again["effort"], again["escalated_from"])
-            # Climbed from the run on record, or from the run the call would get unmarked: here both are Haiku at high.
-            want = (redo, "standard", "sonnet", "medium", "standard")
+            # Climbed from the run on record, or from the run the call would get unmarked: here both are Sonnet at medium.
+            want = (redo, "standard", "sonnet", "high", "standard")
             self.assertEqual(seen, {path: want for path in ("fallback", "mod", "mod with a spawn id")}, name)
 
     def test_a_model_the_cap_lowered_is_redone_the_same_way_on_both_paths(self):

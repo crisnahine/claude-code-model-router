@@ -69,6 +69,7 @@ class Registry:
     problems: tuple[str, ...] = ()  # keys an override file had wrong and the registry dropped
     held: tuple[Held, ...] = ()
     newer: tuple[Path, ...] = ()  # override files written for a newer release, read as far as understood
+    unnamed: LevelSpec | None = None  # a subagent call the router puts on standard with nothing named
 
     def strength(self, name: Any) -> float:
         model = self.models.get(name) if isinstance(name, str) else None

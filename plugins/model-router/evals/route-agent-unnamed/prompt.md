@@ -1,6 +1,6 @@
 ---
-description: From an Opus session, an Agent call that names no agent, model or effort runs on Haiku at effort high, the router's pick for an agent that can change files, even for a design question. Without the plugin the subagent inherits Opus.
-expected_outcome: "model haiku, effort high"
+description: From an Opus session, an Agent call that names no agent, model or effort runs on Sonnet at effort medium, the default for an agent that can change files, even for a design question. Without the plugin the subagent inherits Opus.
+expected_outcome: "model sonnet, effort medium"
 tags: [routing, delegation]
 model: opus
 max_turns: 4

@@ -1,5 +1,5 @@
 {
-  "$comment": "The model registry and routing policy. Models are data: add or adjust one in your own ~/.claude/model-router.json, or add one in a project's .claude/model-router.json. A project's file can add a model but never change one, and its levels and rules can only raise. strength and cost are relative ranks. A model's name must be an alias the Agent tool accepts (haiku, sonnet, opus, fable); `twins` are other names the same model is offered under, so an ID with one is held to the cap as that model, while availableModels and deniedModels match it by its own name. Levels pair a strength with an effort: a level runs on the cheapest model at or above its strength, so lookup and standard both run on Haiku, at medium and high, complex and hardest on Opus at high and frontier on Fable at high. A model named on a call stands for its lowest level, or the level its named effort reaches, and gets that level's effort when nobody chose one; a model no level picks stands for the highest level it is strong enough for. A model weaker than a level needs runs it one effort step higher, up to xhigh. Model Router prices nothing: /model-router:usage shows Claude Code's own estimate. `schema` is the version of this shape; an override may carry it too, and docs/ARCHITECTURE.md \"Compatibility\" says what changes it.",
+  "$comment": "The model registry and routing policy. Models are data: add or adjust one in your own ~/.claude/model-router.json, or add one in a project's .claude/model-router.json. A project's file can add a model but never change one, and its levels and rules can only raise. strength and cost are relative ranks. A model's name must be an alias the Agent tool accepts (haiku, sonnet, opus, fable); `twins` are other names the same model is offered under, so an ID with one is held to the cap as that model, while availableModels and deniedModels match it by its own name. Levels pair a strength with an effort: a level runs on the cheapest model at or above its strength, so lookup and standard both run on Haiku, at medium and high, complex and hardest on Opus at high and frontier on Fable at high; `unnamed` below moves a subagent call that names nothing off standard. A model named on a call stands for its lowest level, or the level its named effort reaches, and gets that level's effort when nobody chose one; a model no level picks stands for the highest level it is strong enough for. A model weaker than a level needs runs it one effort step higher, up to xhigh. Model Router prices nothing: /model-router:usage shows Claude Code's own estimate. `schema` is the version of this shape; an override may carry it too, and docs/ARCHITECTURE.md \"Compatibility\" says what changes it.",
   "schema": 1,
   "models": {
     "haiku": {
@@ -47,6 +47,11 @@
     "mantle": {"sonnet": "claude-sonnet-5", "haiku": "claude-haiku-4-5"},
     "vertex": {"haiku": "claude-haiku-4-5"},
     "foundry": {"haiku": "claude-haiku-4-5"}
+  },
+  "unnamed": {
+    "$comment": "What a call runs on when it names neither model nor effort and the router puts it on standard: a subagent that can change files and names no model, with no rule, pin, variable or floor for it. It runs on the cheapest model at or above needs, at effort, when that model is open and within a known bound (max_tier, else the session's model); otherwise it runs at standard. Your own or a project's levels.standard, or a raise below it, turns it off. Read from this file only.",
+    "needs": 2,
+    "effort": "medium"
   },
   "levels": {
     "lookup": {

@@ -440,10 +440,11 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
             aliases[alias] = target
         else:
             problems.append(f"aliases.{alias} names no model, dropped")
+    levels, trusted = _levels(_merge(shipped_levels, project_levels), problems), _levels(shipped_levels, [])
     return Registry(
         models=models,
-        levels=_levels(_merge(shipped_levels, project_levels), problems),
-        trusted_levels=_levels(shipped_levels, []),
+        levels=levels,
+        trusted_levels=trusted,
         aliases=aliases,
         newest={k: v for k, v in (base.get("newest") or {}).items() if not k.startswith("$") and isinstance(v, str)},
         older_aliases={k: dict(v) for k, v in (base.get("older_aliases") or {}).items()
@@ -452,7 +453,26 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
         rules=_rules(base.get("agents") or {}, mine.get("agents") or {}, theirs.get("agents") or {}, held),
         problems=tuple(problems),
         held=tuple(held),
+        unnamed=_unnamed(base, mine, trusted[Level.standard], levels[Level.standard], problems),
     )
+
+
+def _unnamed(base: dict, mine: dict, own: LevelSpec, project: LevelSpec, problems: list[str]) -> LevelSpec | None:
+    """The shipped model and effort for a call the router puts on standard with nothing named: None once your file
+    moves standard, and a project's raise of standard only raises it."""
+    raw = base.get("unnamed")
+    if not isinstance(raw, dict):
+        return None
+    if not store.is_number(raw.get("needs")) or raw.get("effort") not in EFFORTS:
+        problems.append("unnamed needs a finite needs and an effort, dropped")
+        return None
+    shipped = _levels(base.get("levels") or {}, [])[Level.standard]
+    if (mine.get("levels") or {}).get(Level.standard.value) or own != shipped or project.needs > raw["needs"]:
+        return None
+    effort = raw["effort"]
+    if project.effort != own.effort and project.effort in EFFORTS:
+        effort = max(effort, project.effort, key=EFFORTS.index)
+    return LevelSpec(float(raw["needs"]), effort)
 
 
 def _is_file(path: Path) -> bool:

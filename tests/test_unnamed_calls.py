@@ -119,7 +119,8 @@ class UnnamedCalls(Sandbox):
                                    "no model is named, and this agent can change files: standard")):
             with self.subTest(agent):
                 out = self.pre(agent, BRIEF)
-                self.assertEqual((out["updatedInput"]["model"], out["updatedInput"]["effort"]), self.at(level))
+                sent = ("sonnet", "medium") if level == Level.standard else self.at(level)
+                self.assertEqual((out["updatedInput"]["model"], out["updatedInput"]["effort"]), sent)
                 row = self.ledger()[-1]
                 self.assertEqual((row["action"], row["level"], row["source"]), ("rewrite", level, "router"))
                 self.assertTrue(row["reason"].startswith(why), row["reason"])
@@ -128,7 +129,7 @@ class UnnamedCalls(Sandbox):
     def test_the_pick_never_reads_the_brief(self):
         for brief in (LOOKUP, "investigate why auth is flaky and redesign it across every service"):
             d = self.decide("writer", brief)
-            self.assertEqual((d["model"], d["effort"], d["level"]), (*self.at(Level.standard), "standard"), brief)
+            self.assertEqual((d["model"], d["effort"], d["level"]), ("sonnet", "medium", "standard"), brief)
 
     def test_a_model_from_anywhere_else_wins_over_the_pick(self):
         self.agent("pinned", "sonnet", extra=READER)
@@ -227,8 +228,8 @@ class UnnamedCalls(Sandbox):
         self.assertEqual((again["model"], again["effort"], again["escalated_from"]), ("haiku", "high", "lookup"))
         self.assertIn("(haiku at medium): one effort step up on haiku", again["reason"])
         unmarked = self.decide("writer", BRIEF, description="Redo: parser fix")  # nothing on record
-        self.assertEqual((unmarked["model"], unmarked["effort"], unmarked["escalated_from"]), ("sonnet", "medium", "standard"))
-        self.assertIn("the run it would get unmarked (haiku at high)", unmarked["reason"])
+        self.assertEqual((unmarked["model"], unmarked["effort"], unmarked["escalated_from"]), ("sonnet", "high", "standard"))
+        self.assertIn("the run it would get unmarked (sonnet at medium)", unmarked["reason"])
 
     def test_explain_shows_the_pick(self):
         snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
@@ -236,6 +237,133 @@ class UnnamedCalls(Sandbox):
         self.assertIn("Level: **lookup**", text)
         self.assertIn("Why: no model is named, and this agent only reads: lookup.", text)
         self.assertIn("else at the level its tools put it", self.out("policy"))
+
+
+class SonnetForUnnamedWork(Sandbox):
+    """A call that names neither model nor effort, on an agent that can change files and names no model, runs on Sonnet
+    at medium when Sonnet is open and within a known bound."""
+
+    SESSIONS = {"haiku": HAIKU, "sonnet": "claude-sonnet-5-5", "opus": OPUS, "fable": "claude-fable-5-2", None: None}
+    SONNET, HAIKU_HIGH = ("sonnet", "medium"), ("haiku", "high")
+    # session: what a first run gets with max_tier unset, haiku, sonnet, opus
+    TABLE = {"haiku": (HAIKU_HIGH, HAIKU_HIGH, SONNET, SONNET),
+             "sonnet": (SONNET, HAIKU_HIGH, SONNET, SONNET),
+             "opus": (SONNET, HAIKU_HIGH, SONNET, SONNET),
+             "fable": (SONNET, HAIKU_HIGH, SONNET, SONNET),
+             None: (HAIKU_HIGH, HAIKU_HIGH, SONNET, SONNET)}
+
+    def setUp(self):
+        super().setUp()
+        self.agent("writer")
+        self.agent("reader", extra=READER)
+
+    def picked(self, agent: str = "writer", session_id: str = "s1", **extra) -> tuple:
+        d = self.decide(agent, BRIEF, session_id=session_id, **extra)
+        return d["model"], d["effort"]
+
+    def test_each_session_and_max_tier(self):
+        for n, (session, row) in enumerate(self.TABLE.items()):
+            for tier, expected in zip((None, "haiku", "sonnet", "opus"), row):
+                with self.subTest(session=session, max_tier=tier):
+                    os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
+                    if tier:
+                        self.options(max_tier=tier)
+                    sid = f"t{n}"
+                    if self.SESSIONS[session]:
+                        self.session_on(self.SESSIONS[session], sid)
+                    d = self.decide("writer", BRIEF, session_id=sid)
+                    self.assertEqual((d["model"], d["effort"], d["level"], d["source"]), (*expected, "standard", "router"))
+
+    def test_the_hook_and_the_mod_send_it(self):
+        self.session_on(OPUS)
+        out = self.pre("general-purpose", BRIEF)
+        self.assertEqual((out["updatedInput"]["model"], out["updatedInput"]["effort"]), self.SONNET)
+        answer = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": OPUS, "kind": "subagent",
+                                "tool_input": {"subagent_type": "writer", "prompt": BRIEF}})
+        self.assertEqual((answer["model"], answer["effort"]), self.SONNET)
+
+    def test_a_users_standard_level_is_kept(self):
+        self.session_on(OPUS)
+        for level, expected in (({"effort": "high"}, self.HAIKU_HIGH), ({"needs": 1}, self.HAIKU_HIGH),
+                                ({"effort": "low"}, ("haiku", "low")), ({"needs": 2}, ("sonnet", "high")),
+                                ({"needs": 3}, ("opus", "high"))):
+            with self.subTest(level):
+                self.override({"levels": {"standard": level}}, user=True)
+                self.assertEqual(self.picked(), expected)
+        self.override({"levels": {"lookup": {"needs": 2}}}, user=True)  # a raise below lifts standard with it
+        self.assertEqual(self.picked(), ("sonnet", "high"))
+
+    def test_a_projects_standard_level_only_raises_it(self):
+        self.session_on(OPUS)
+        for level, expected in (({"needs": 2}, self.SONNET), ({"effort": "xhigh"}, ("sonnet", "xhigh")),
+                                ({"needs": 3}, ("sonnet", "xhigh"))):
+            with self.subTest(level):
+                self.override({"levels": {"standard": level}})
+                self.assertEqual(self.picked(), expected)
+
+    def test_sonnet_closed_by_the_lists_leaves_haiku_at_high(self):
+        self.session_on(OPUS)
+        modpath.start({"session_id": "s1", "settings": {"user": {"availableModels": ["haiku", "opus", "fable"]}}})
+        self.assertEqual(self.picked(), self.HAIKU_HIGH)
+
+    def test_only_a_model_or_only_an_effort_keeps_the_fill_in(self):
+        self.session_on(OPUS)
+        self.assertEqual(self.picked(model="haiku"), ("haiku", "medium"))
+        self.assertEqual(self.picked(model="sonnet"), ("sonnet", "high"))
+        self.assertEqual(self.picked(effort="medium"), ("haiku", None))
+        self.agent("steady", extra="effort: low\n")
+        self.assertEqual(self.picked("steady"), ("haiku", None))
+
+    def test_a_rule_a_pin_or_the_variable_wins(self):
+        self.session_on(OPUS)
+        self.override({"agents": {"writer": {"level": "standard"}}}, user=True)  # a level only raises the pick
+        self.assertEqual(self.picked(), self.SONNET)
+        self.override({"agents": {"writer": {"level": "complex"}}}, user=True)
+        self.assertEqual(self.picked(), ("opus", "high"))
+        self.override({"agents": {"writer": {"model": "haiku"}}}, user=True)
+        self.assertEqual(self.picked(), ("haiku", "medium"))
+        self.override({}, user=True)
+        for project, expected in (({"level": "standard"}, self.SONNET), ({"model": "haiku"}, self.SONNET),
+                                  ({"model": "sonnet"}, ("sonnet", "high")), ({"level": "complex"}, ("sonnet", "xhigh"))):
+            with self.subTest(project=project):  # a project's rule never runs the call weaker
+                self.override({"agents": {"writer": project}})
+                self.assertEqual(self.picked(), expected)
+        self.override({})
+        self.agent("pinned", "haiku")
+        self.assertEqual(self.picked("pinned"), ("haiku", "medium"))
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku")
+        self.assertEqual(self.picked()[0], None)
+
+    def test_readers_teammates_workflow_stages_and_the_plugins_agents_are_unchanged(self):
+        self.session_on(OPUS)
+        self.assertEqual(self.picked("reader"), ("haiku", "medium"))
+        for agent in ("writer", "reader"):
+            answer = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": OPUS,
+                                    "kind": "teammate", "tool_input": {"subagent_type": agent, "prompt": BRIEF}})
+            self.assertEqual((answer["model"], answer["effort"]), self.HAIKU_HIGH, agent)
+        stage = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": OPUS, "kind": "workflow",
+                               "tool_input": {"subagent_type": "stage", "prompt": BRIEF}})
+        self.assertEqual((stage["model"], stage["effort"]), self.HAIKU_HIGH)
+        for role in ("implementer", "verifier", "scout", "reviewer", "architect"):
+            with self.subTest(role):
+                d = self.decide(f"model-router:{role}", BRIEF)
+                self.assertEqual(d["source"], "pin")
+                self.assertNotEqual((d["model"], d["effort"]), self.SONNET)
+
+    def test_a_redo_climbs_from_sonnet_at_medium(self):
+        self.session_on(OPUS)
+        self.pre("writer", BRIEF, description="Fix quoting")
+        self.done("writer", BRIEF, "claude-sonnet-5-5", description="Fix quoting")
+        steps = []
+        for _ in range(2):
+            out = self.pre("writer", BRIEF, description="Redo: fix quoting")["updatedInput"]
+            steps.append((out["model"], out.get("effort")))
+            self.done("writer", BRIEF, f"claude-{out['model']}-5-5", description="Redo: fix quoting")
+        self.assertEqual(steps[0], ("sonnet", "high"))
+        self.assertEqual(steps[1][0], "opus")
+        unmarked = self.decide("writer", BRIEF, description="Redo: parser fix")  # nothing on record
+        self.assertEqual((unmarked["model"], unmarked["effort"]), ("sonnet", "high"))
+        self.assertIn("the run it would get unmarked (sonnet at medium)", unmarked["reason"])
 
 
 class UnnamedCallNotes(Sandbox):

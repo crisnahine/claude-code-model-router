@@ -318,6 +318,8 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         return out
     if redo:
         return _redo(out, facts, reg, settings, done, done_level, free, keeps, held, top, rule)
+    unnamed = (_unnamed(reg, settings, top, first, usable) if target is None and pick == Level.standard and not (
+        decided or facts.teammate or facts.workflow or (floor and pick < floor)) else None)
     if target is None and pick:
         level, source, chosen = pick, "router", True
         why = f"no model is named, and this agent {'only reads' if reads else 'can change files'}: {pick}"
@@ -326,7 +328,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         if floor and pick < floor:
             level, source = floor, "rule"
             why += f"; a rule in model-router.json raises it to {floor}"
-        target = ladder.model_for(reg, level)
+        target = unnamed or ladder.model_for(reg, level)
     elif target is None:
         # The agent inherits: Claude Code's own order applies, the parent's model, held and raised like any agent's own.
         runs_on = out["was"]
@@ -411,7 +413,8 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     if final != clamped:
         why += f"; {clamped}'s alias runs an older model here"
     # Effort is set whenever nobody chose it: on current models it is the cheaper lever for quality.
-    effort = None if decided or unseen else ladder.effort_on(reg, level, final)
+    effort = (None if decided or unseen else reg.unnamed.effort if unnamed and final == unnamed
+              else ladder.effort_on(reg, level, final))
     effort, floor_note = _session_floor(effort, final, facts)
     effort, capped_note = capped(effort, facts.effort_caps.get(final))
     out.update(model=final, source=source, level=level, reason=why + floor_note + capped_note + held)
@@ -605,6 +608,15 @@ def _first(reg: Registry, facts: Facts, rule: Rule, pinned: str | None, env_defa
            pinned if theirs else None, facts.parent if inherits and theirs else None,
            None if "CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins else env_default)
     return max((m for m in own if m), key=reg.strength)
+
+
+def _unnamed(reg: Registry, settings: Settings, top: str | None, first: str | None, usable: list) -> str | None:
+    """The shipped model for an unnamed call on standard, when it is usable and a known bound holds it; else None."""
+    model = reg.select(reg.unnamed.needs, reg.by_strength()) if reg.unnamed else None
+    limits = [m for m in (top, first) if m]
+    if not model or not (limits or settings.cap) or reg.clamp(model, usable) != model:
+        return None
+    return None if any(reg.stronger(model, m) for m in limits) else model
 
 
 def _trusted(reg: Registry, level: Level | None) -> str | None:
