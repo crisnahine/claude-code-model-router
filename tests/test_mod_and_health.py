@@ -437,9 +437,10 @@ class HooksOnlyTable(Sandbox):
                     (self.data / "mod-calls").mkdir(parents=True, exist_ok=True)
                     (self.data / "mod-calls" / "tw1.table").write_text("")
                 elif sign == "spawn":
-                    hooks.HANDLERS["mod-spawn"]({**self.call("general-purpose", LOOKUP, session_id), "tool_use_id": "tu9"})
+                    hooks.HANDLERS["mod-spawn"]({**self.call("general-purpose", LOOKUP, session_id), "tool_use_id": "tu9",
+                                                 "holds_table": True})
                 else:
-                    hooks.HANDLERS["mod-usage"]({"session_id": session_id, "agent_id": "a1"})
+                    hooks.HANDLERS["mod-usage"]({"session_id": session_id, "agent_id": "a1", "holds_table": True})
                 self.assertIsNone(self.workflow(session_id, tool_use_id="tw1"))
                 self.assertFalse((self.data / "mod-calls" / "tw1.table").exists())
                 hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "table", "model": "claude-opus-5-5"})
@@ -464,6 +465,19 @@ class HooksOnlyTable(Sandbox):
                 self.assertNotIn(self.table_on("claude-opus-5-5"), self.context(give(session_id)))
                 self.assertIsNone(self.workflow(session_id))
         self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 2)
+
+    def test_a_mod_that_holds_no_table_does_not_keep_it_back_however_often_it_answers(self):
+        for holds in (False, None, "yes"):
+            with self.subTest(holds=holds):
+                session_id = f"empty-{holds}"
+                self.session_on("claude-opus-5-5", session_id)
+                hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": "claude-opus-5-5"})  # its reply is lost
+                for _ in range(3):
+                    self.advance(hooks.MOD_FRESH / 2)
+                    hooks.HANDLERS["mod-spawn"]({**self.call("general-purpose", LOOKUP, session_id), "holds_table": holds})
+                    hooks.HANDLERS["mod-usage"]({"session_id": session_id, "agent_id": "a1", "holds_table": holds})
+                self.assertEqual(self.context(self.workflow(session_id)), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
+                self.assertIsNone(self.workflow(session_id))
 
     def test_a_mod_mark_from_an_earlier_run_does_not_hold_the_table_back_when_the_mod_is_gone(self):
         brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
@@ -506,7 +520,7 @@ class HooksOnlyTable(Sandbox):
                     self.assertIn("table", json.loads(answers["mod-start"])["delegate"])  # the mod holds it in memory
                     self.assertEqual(answers["session-start"], "")
                     self.assertEqual(self.compact(session_id), "")  # the mod sends no mod-start here
-                    hooks.HANDLERS["mod-usage"]({"session_id": session_id, "agent_id": "a1"})  # and still answers
+                    hooks.HANDLERS["mod-usage"]({"session_id": session_id, "agent_id": "a1", "holds_table": True})  # and holds it
                     self.assertIsNone(self.edit(session_id))
                     self.assertIsNone(self.workflow(session_id))
                     self.assertNotIn(self.table_on("claude-opus-5-5"), self.agent_result(session_id))

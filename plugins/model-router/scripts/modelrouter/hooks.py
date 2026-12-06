@@ -430,9 +430,11 @@ def _answers(told: dict) -> bool:
     return 0 <= store.now() - store.stamp(told.get("mod")) < MOD_FRESH
 
 
-def _heard(session_id: object) -> None:
-    """The mod answered for this session, so its mark is dated now while the table is still owed."""
-    if not isinstance(session_id, str) or not session_id:
+def _heard(hook_input: dict) -> None:
+    """The mod says it still holds the table or the note to give, so its mark is dated now while the table is owed; one
+    that holds neither leaves its mark to age, and the table to the settings hooks."""
+    session_id = hook_input.get("session_id")
+    if hook_input.get("holds_table") is not True or not isinstance(session_id, str) or not session_id:
         return
     told = store.load_entry(_BRIEFS, session_id)
     if told.get("mod") and not told.get("table") and not told.get("note"):
@@ -462,12 +464,12 @@ def pre_agent(hook_input: dict) -> dict | None:
 def mod_spawn(hook_input: dict) -> dict | None:
     """A spawn left as it is still answers OK, so an empty answer means the runtime didn't run and the mod holds the cap;
     a spawn whose input didn't parse gets one too."""
-    _heard(hook_input.get("session_id"))
+    _heard(hook_input)
     return (mod.spawn(hook_input) or mod.OK) if cfg.tool_input(hook_input) else None
 
 
 def mod_usage(hook_input: dict) -> dict:
-    _heard(hook_input.get("session_id"))
+    _heard(hook_input)
     return mod.usage(hook_input)
 
 

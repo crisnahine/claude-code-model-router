@@ -40,7 +40,8 @@
       "project": {},
       "local": {},
       "flag": {}
-    }
+    },
+    "holds_table": false
   },
   "mod-usage": {
     "session_id": "s1",
@@ -70,7 +71,8 @@
     "ran": {
       "model": "claude-haiku-5-5",
       "effort": "low"
-    }
+    },
+    "holds_table": false
   },
   "mod-status": {
     "session_id": "s1",

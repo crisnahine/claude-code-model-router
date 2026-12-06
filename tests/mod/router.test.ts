@@ -888,7 +888,7 @@ test("a subagent's turn end sends Claude Code's own figures for it, and the main
   mod.engine.rateLimits = [{ kind: 'five_hour', percentUsed: 5 }]
   await mod.complete(completeEvent({ agentId: 'a1', usage: TURN }))
   await mod.complete(completeEvent({ agentId: 'a2' })) // listed, with nothing counted yet
-  const sent = { session_id: 's1', agent_id: 'a1', subagent_type: 'Explore', models: [opus, haiku], cost: { usd: 6 } }
+  const sent = { session_id: 's1', agent_id: 'a1', subagent_type: 'Explore', models: [opus, haiku], cost: { usd: 6 }, holds_table: false }
   assert.deepEqual(mod.calls.map(c => c.stdin), [sent, sent, { ...sent, subscription: true }])
 })
 
@@ -901,7 +901,7 @@ test("a routed subagent's turn end says what its last request carried, for the A
     await mod.complete(completeEvent({ agentId: 'a7', usage: TURN }))
     return mod.calls.map(c => c.stdin)
   }
-  const plain = { session_id: 's1', agent_id: 'a7', usage: TURN }
+  const plain = { session_id: 's1', agent_id: 'a7', usage: TURN, holds_table: false }
   assert.deepEqual(await sent({ at: 1, model: 'claude-opus-5-5', effort: 'high' }),
     [{ ...plain, tool_use_id: 'tu7', ran: { model: 'claude-opus-5-5', effort: 'high' } }])
   // No effort sent is a fact; a number is an internal budget, and no request yet says nothing.
@@ -920,7 +920,7 @@ test("a subagent's figures and the setup it ran at still reach the runtime when 
   mod.calls.length = 0
   await mod.complete(completeEvent({ agentId: 'a7', usage: TURN }))
   assert.deepEqual(mod.calls.map(c => c.stdin), [{ session_id: 's1', agent_id: 'a7', subagent_type: 'general-purpose', models: [opus], cost: { usd: 1 },
-    tool_use_id: 'tu7', ran: { model: 'claude-opus-5-5', effort: 'high' } }])
+    tool_use_id: 'tu7', ran: { model: 'claude-opus-5-5', effort: 'high' }, holds_table: false }])
 })
 
 test("a subagent's figures still reach the runtime when the usage read comes back with no plan windows", async () => {
@@ -932,7 +932,7 @@ test("a subagent's figures still reach the runtime when the usage read comes bac
   mod.calls.length = 0
   await mod.complete(completeEvent({ agentId: 'a7', usage: TURN }))
   assert.deepEqual(mod.calls.map(c => c.stdin), [{ session_id: 's1', agent_id: 'a7', subagent_type: 'general-purpose', models: [opus], cost: { usd: 1 },
-    tool_use_id: 'tu7', ran: { model: 'claude-opus-5-5', effort: 'high' } }])
+    tool_use_id: 'tu7', ran: { model: 'claude-opus-5-5', effort: 'high' }, holds_table: false }])
 })
 
 test('plugin options reach the CLI env', async () => {
@@ -997,8 +997,8 @@ test("a workflow agent, which Claude Code doesn't list, sends its turn's tokens 
   await mod.complete(completeEvent({ turnId: 'ts', agentId: 's1', usage: TURN }))
   const sent = mod.calls.filter(c => c.command === 'mod-usage').map(c => c.stdin)
   assert.deepEqual(sent, [
-    { session_id: 's1', agent_id: 'w1', subagent_type: 'workflow-subagent', usage: TURN },
-    { session_id: 's1', agent_id: 's1', subagent_type: 'general-purpose', models: [TURN], cost: { usd: 1 } },
+    { session_id: 's1', agent_id: 'w1', subagent_type: 'workflow-subagent', usage: TURN, holds_table: false },
+    { session_id: 's1', agent_id: 's1', subagent_type: 'general-purpose', models: [TURN], cost: { usd: 1 }, holds_table: false },
   ])
 })
 
@@ -1582,7 +1582,7 @@ test('with no delegate key, 20 work calls in a row add nothing and refuse nothin
 
 const TABLE = 'Here every Agent call names a model and an effort, by the work.'
 const AGENT = { tool: 'Agent', tool_use_id: 'tu1', subagent_type: 'general-purpose', prompt: 'p', description: 'd' }
-const WORKFLOW = { tool: 'Workflow', script: "await agent('p')" }
+const WORKFLOW = { tool: 'Workflow', tool_use_id: 'tw1', script: "await agent('p')" }
 
 test("the first Agent or Workflow call of the main conversation gets the table once, as context, and runs as sent", async () => {
   for (const first of [AGENT, WORKFLOW]) {
@@ -1599,7 +1599,7 @@ test("the first Agent or Workflow call of the main conversation gets the table o
 })
 
 test('the call the table goes with is marked for the settings hooks before it runs, and no other call is', async () => {
-  for (const first of [AGENT, { ...WORKFLOW, tool_use_id: 'tw1' }]) {
+  for (const first of [AGENT, WORKFLOW]) {
     const mod = await delegating({ after: 100 * UNIT, note: NOTE, table: TABLE })
     let before: unknown
     await mod.work(first, () => { before = mod.writes.map(w => w[0]); return PLAIN })
@@ -1607,9 +1607,6 @@ test('the call the table goes with is marked for the settings hooks before it ru
     await mod.work(AGENT)
     assert.equal(mod.writes.length, 1)
   }
-  const odd = await delegating({ after: 100 * UNIT, note: NOTE, table: TABLE })
-  assert.deepEqual((await odd.work({ ...AGENT, tool_use_id: '../x' })).context, [TABLE])
-  assert.deepEqual(odd.writes, [])
 })
 
 test('a table call whose run throws leaves the table for the next call, with nothing marked given', async () => {
@@ -1645,6 +1642,41 @@ test("a fork, the web-fetch agent, a subagent's call, another mod's call or a ca
   assert.deepEqual((await mod.work(AGENT)).context, [TABLE])
   await idle()
   assert.deepEqual(hints(mod).map(h => h.kind), ['table'])
+})
+
+test('mod-spawn and mod-usage say whether the mod still holds the table, until the runtime has its mod-delegate', async () => {
+  const held = (mod: ReturnType<typeof load>) => mod.calls.filter(c => c.command === 'mod-spawn' || c.command === 'mod-usage')
+    .map(c => c.stdin.holds_table)
+  const tell = async (mod: ReturnType<typeof load>) => {
+    await mod.spawn(spawnEvent())
+    await mod.complete(completeEvent({ agentId: 'a1', usage: TURN }))
+  }
+  for (const [delegated, after] of [[RAN, false], [{ exitCode: 1, stdout: '' }, true]] as const) {
+    const mod = load({ ...asDelegate({ after: 100 * UNIT, note: NOTE, table: TABLE }), 'mod-delegate': delegated })
+    await mod.sessionStart({ source: 'startup' })
+    await tell(mod)
+    await mod.work(AGENT, async () => { await tell(mod); return PLAIN })
+    await idle()
+    await tell(mod)
+    assert.deepEqual(held(mod), [true, true, true, true, after, after])
+  }
+  const lost = load({ 'mod-start': { exitCode: 1, stdout: '' } })
+  await lost.sessionStart({ source: 'startup' })
+  await tell(lost)
+  assert.deepEqual(held(lost), [false, false])
+})
+
+test('a table call the mod cannot mark leaves the table to the settings hooks', async () => {
+  for (const first of [AGENT, { ...AGENT, tool_use_id: '../x' }]) {
+    const mod = await delegating({ after: 100 * UNIT, note: NOTE, table: TABLE })
+    mod.$.fs.write = async () => { throw new Error('read-only') }
+    assert.equal((await mod.work(first)).context, undefined)
+    assert.equal((await mod.work(AGENT)).context, undefined)
+    await mod.spawn(spawnEvent())
+    await idle()
+    assert.deepEqual(hints(mod), [])
+    assert.equal(mod.calls.find(c => c.command === 'mod-spawn')!.stdin.holds_table, false)
+  }
 })
 
 test('with routing off, or with no table in the answer, an Agent call gets nothing', async () => {
@@ -2874,5 +2906,5 @@ test('a session whose info cannot be read still starts as a main session, and a 
   await mod.complete(completeEvent({ agentId: 'a1', usage: TURN }))
   assert.equal(mod.calls[0]!.stdin.agent_type, undefined)
   assert.deepEqual(mod.calls.map(c => c.command), ['mod-start', 'mod-usage'])
-  assert.deepEqual(mod.calls[1]!.stdin, { session_id: 's1', agent_id: 'a1', usage: TURN })
+  assert.deepEqual(mod.calls[1]!.stdin, { session_id: 's1', agent_id: 'a1', usage: TURN, holds_table: false })
 })

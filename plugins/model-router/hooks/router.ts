@@ -627,6 +627,11 @@ export const register: Register = (on, options) => {
   const cap = (model: string | undefined): string | undefined =>
     (live.routingOn ?? routing(opts)) ? heldTo(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER, opts.CLAUDE_PLUGIN_OPTION_MIN_TIER) : undefined
   const counter = delegationCounter()
+  // Tables taken by a call still running, and tables and notes given whose mod-delegate has had no answer.
+  let unsettled = 0
+  // Whether this mod still gives the table: the settings hooks hold it back only while mod-spawn and mod-usage say so.
+  const holdsTable = (): boolean => !!counter.delegate?.table || unsettled > 0
+  const settle = (reply: Promise<Answer | undefined>): void => { void reply.then(answer => { if (answer) unsettled-- }) }
   // A fork runs on the session's own model, so it is no delegation, and neither is a page read or another mod's spawn.
   const delegates = (e: { fork?: boolean; parentAgentId?: string; subagentType?: string }, next: { origin?: { plugin?: string } }): boolean =>
     !e.fork && e.parentAgentId === undefined && e.subagentType !== FETCHER && (next.origin?.plugin ?? 'engine') === 'engine'
@@ -676,10 +681,17 @@ export const register: Register = (on, options) => {
         }
       }
       const table = delegate?.table
-      // Tells the settings hooks of this call that this mod gives the table with it.
-      if (table && typeof e.tool_use_id === 'string' && PLAIN_ID.test(e.tool_use_id)) await mark($, `${e.tool_use_id}.table`)
+      // Tells the settings hooks of this call that this mod gives the table with it; a call it can't mark leaves the table to them.
+      if (table && !(typeof e.tool_use_id === 'string' && PLAIN_ID.test(e.tool_use_id) && await mark($, `${e.tool_use_id}.table`))) {
+        return next(e)
+      }
+      if (table) unsettled++
       // A call that is refused, fails or throws leaves the table for the next one.
-      const keep = (): void => { if (table && counter.delegate === taken) counter.delegate = delegate }
+      const keep = (): void => {
+        if (!table) return
+        unsettled--
+        if (counter.delegate === taken) counter.delegate = delegate
+      }
       let done
       try {
         done = await next(e)
@@ -691,7 +703,7 @@ export const register: Register = (on, options) => {
         keep()
         return done
       }
-      void ask($, opts, 'mod-delegate', { kind: 'table', ...(modelFor ? { model: modelFor } : {}) })
+      settle(ask($, opts, 'mod-delegate', { kind: 'table', ...(modelFor ? { model: modelFor } : {}) }))
       return told(done, table)
     }
     if (!own || !delegate || !(fetches || WORK.includes(e.tool)) || !(live.routingOn ?? routing(opts))) return next(e)
@@ -724,7 +736,8 @@ export const register: Register = (on, options) => {
     // With no refusal to follow, one note is the session's.
     if (!delegate.deny) counter.delegate = undefined
     else if (counter.delegate?.table) counter.delegate = untabled(counter.delegate)
-    void ask($, opts, 'mod-delegate', { kind: 'reminder', ...(modelFor ? { model: modelFor } : {}) })
+    unsettled++
+    settle(ask($, opts, 'mod-delegate', { kind: 'reminder', ...(modelFor ? { model: modelFor } : {}) }))
     return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }
   }).catch(($, e, next) => next(e))
 
@@ -809,6 +822,7 @@ export const register: Register = (on, options) => {
         parent_model: e.parentModel,
         ...(sessionEffort ? { session_effort: sessionEffort } : {}),
         ...pinFacts(reads.pins),
+        holds_table: holdsTable(),
         kind: e.workflow ? 'workflow' : e.isTeammate ? 'teammate' : 'subagent',
         // A workflow's id is shared by all of its agents, so it can't tell one route from another.
         ...(e.tool_use_id && !e.workflow ? { tool_use_id: e.tool_use_id } : {}),
@@ -909,7 +923,7 @@ export const register: Register = (on, options) => {
     const figures = listed?.figures ?? (e.usage ? { ...(type ? { subagent_type: type } : {}), usage: e.usage } : undefined)
     const call = agentCall.get(e.agentId)
     const ran = call && listed?.ran ? { tool_use_id: call, ran: listed.ran } : undefined
-    if (figures || ran) heard(await ask($, opts, 'mod-usage', { agent_id: e.agentId, ...figures, ...ran }))
+    if (figures || ran) heard(await ask($, opts, 'mod-usage', { agent_id: e.agentId, ...figures, ...ran, holds_table: holdsTable() }))
     return done
   }).catch(($, e, next) => next(e))
 }
