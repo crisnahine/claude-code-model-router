@@ -219,6 +219,12 @@ class SessionCheck(Sandbox):
         with mock.patch.object(session, "_argv", return_value=None):  # unreadable: what the mod sent stands
             self.assertIn("This session is on Opus at low.", session.check(snapshot("sent"), OPUS, launched="low")["question"])
 
+    def test_the_mod_check_reads_no_launch_effort_from_the_mod(self):
+        # Opus at medium asks nothing; a level the mod read from a command line would have made it ask.
+        with mock.patch.object(session, "_argv", return_value=None):
+            self.assertEqual(hooks.HANDLERS["mod-check"]({"session_id": "s1", "model": OPUS, "launch_effort": "low"}),
+                             {"ok": True})
+
     def test_the_arguments_are_read_on_linux_and_macos_only(self):
         with mock.patch.object(session.sys, "platform", "linux"), \
                 mock.patch("builtins.open", mock.mock_open(read_data=b"claude\0--effort\0high\0")) as opened:

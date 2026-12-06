@@ -982,17 +982,15 @@ test('a session that runs as an agent says so to the runtime at its start and at
     assert.equal(mod.calls.find(c => c.command === command)!.stdin.agent_type, 'model-router:implementer', command)
 })
 
-test('an effort flag at launch reaches the session check, and nothing else of the command line does', async () => {
-  for (const [launched, effort] of [['claude --model sonnet --effort xhigh "fix the --effort low bug"', 'xhigh'],
-    ['claude --effort=max', 'max'], ['claude --effort ultracode', 'xhigh'], ['claude --effort', undefined],
-    ['claude "say --effortless things"', undefined], [undefined, undefined],
-    ['claude --append-system-prompt "never pass --effort max to tools"', 'max']] as const) { // a known miss: the quotes are gone
+test('the session check reads no command line: it starts no ps and sends no launch effort', async () => {
+  for (const launched of ['claude --model sonnet --effort xhigh', undefined]) {
     const mod = load({ 'mod-status': STATUS, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
     mod.ui.launched = launched
     await mod.sessionStart(START)
     await idle()
     const sent = mod.calls.find(c => c.command === 'mod-check')!.stdin
-    assert.deepEqual(sent, { session_id: 's1', model: 'claude-sonnet-5-5', locked: false, ...(effort ? { launch_effort: effort } : {}) }, String(launched))
+    assert.deepEqual(sent, { session_id: 's1', model: 'claude-sonnet-5-5', locked: false }, String(launched))
+    assert.equal(mod.ui.ps, 0, String(launched))
   }
 })
 

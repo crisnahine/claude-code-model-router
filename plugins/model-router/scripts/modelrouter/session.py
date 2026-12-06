@@ -173,7 +173,7 @@ def _model_choice(snap: settings.Snapshot, family: str | None, name: str, launch
 
 def check(snap: settings.Snapshot, model: object, locked: bool = False, launched: object = None) -> dict:
     """The session check for a session that starts below the recommended setups, or {} to ask nothing; `locked` means
-    managed settings own session_check, and `launched` is a --effort level the mod read, used where the arguments of the
+    managed settings own session_check, and `launched` is a --effort level, used only where the arguments of the
     Claude Code process CLAUDE_PID names can't be read here."""
     reg, options, session_id = snap.registry, snap.options, snap.session_id
     if not isinstance(session_id, str) or not isinstance(model, str) or options.mode != "auto" or options.session_check == "off":
