@@ -286,7 +286,6 @@ class ModStartRules(Sandbox):
         stages = "In a Workflow script, each `agent()` stage names `model` and `effort` by the same table."
         note = moved + hooks._DELEGATE + refuses + "\n" + table + "\n" + stages + "\n" + brief
         acted_note = acted_moved + hooks._DELEGATE + refuses + "\n" + table + "\n" + stages + "\n" + brief
-        first = table + "\n" + stages
         deny = ("Model Router (delegation: strict): this session's own tool calls have moved 100,000 characters or more "
                 "with no agent started (a fork or the web-fetch agent does not count as one), so this one is refused. Hand this "
                 "work to an agent now: once one starts, tool calls run here again.")
@@ -296,15 +295,14 @@ class ModStartRules(Sandbox):
                  "which can fetch it itself.")
         ask = lambda: hooks.HANDLERS["mod-start"]({"session_id": "s1"})  # noqa: E731
         self.assertEqual(ask()["delegate"], {"after": 100000, "acted": 200000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch,
-                                             "table": first, "acted_note": acted_note, "acted_deny": acted_deny})
+                                             "acted_note": acted_note, "acted_deny": acted_deny})
         self.options(delegation="on")
         self.assertEqual(ask()["delegate"], {"after": 100000, "acted": 200000, "each": 4000,
                                              "note": moved + hooks._DELEGATE + "\n" + table + "\n" + stages + "\n" + brief,
-                                             "table": first,
                                              "acted_note": acted_moved + hooks._DELEGATE + "\n" + table + "\n" + stages + "\n" + brief})
         self.options(delegation="nonsense")
         self.assertEqual(ask()["delegate"], {"after": 100000, "acted": 200000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch,
-                                             "table": first, "acted_note": acted_note, "acted_deny": acted_deny})
+                                             "acted_note": acted_note, "acted_deny": acted_deny})
         self.options(delegation="off")
         self.assertNotIn("delegate", ask())
         self.options(delegation="strict", CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
@@ -312,9 +310,9 @@ class ModStartRules(Sandbox):
         self.options(routing_mode="off")
         self.assertEqual(ask(), {"ok": True})
 
-    def test_mod_delegate_writes_one_gate_row_for_a_reminder_the_table_a_refusal_or_its_end_and_nothing_else(self):
+    def test_mod_delegate_writes_one_gate_row_for_a_reminder_a_refusal_or_its_end_and_nothing_else(self):
         send = lambda **fields: hooks.HANDLERS["mod-delegate"]({"session_id": "s1", **fields})  # noqa: E731
-        for kind, row in (("reminder", "delegate"), ("table", "table"), ("deny", "delegate-deny"), ("lifted", "delegate-lifted")):
+        for kind, row in (("reminder", "delegate"), ("deny", "delegate-deny"), ("lifted", "delegate-lifted")):
             before = len(ledger.read())
             self.assertEqual(send(kind=kind), {"ok": True})
             rows = ledger.read()
@@ -322,7 +320,7 @@ class ModStartRules(Sandbox):
             self.assertEqual({k: rows[-1][k] for k in ("event", "session", "kind")},
                              {"event": "gate", "session": "s1", "kind": row})
         written = len(ledger.read())
-        for junk in ("nonsense", "", None, ["reminder"], {"a": 1}, 7):
+        for junk in ("table", "nonsense", "", None, ["reminder"], {"a": 1}, 7):
             self.assertEqual(send(kind=junk), {"ok": True}, junk)
         self.assertEqual(hooks.HANDLERS["mod-delegate"]({"session_id": "s1"}), {"ok": True})
         self.assertEqual(len(ledger.read()), written)
@@ -336,7 +334,6 @@ class ModStartRules(Sandbox):
         answer = hooks.HANDLERS["mod-start"]({"session_id": "s1", "model": "claude-fable-5-2"})
         table = hooks._table_now({"session_id": "s1"}, settings.Snapshot({"session_id": "s1"}), "claude-fable-5-2")
         self.assertIn("- opus at high: a judgment call", table)
-        self.assertEqual(answer["delegate"]["table"], table + "\n" + hooks._stages(settings.resolve(cfg.load())))
         self.assertIn("\n" + table + "\n", answer["delegate"]["note"])
 
     def test_mod_start_answers_no_table_for_a_workflow_scripts_stages(self):
@@ -421,146 +418,106 @@ class HooksOnlyTable(Sandbox):
                 self.assertEqual(self.context(given("u-" + name, transcript_path=str(path) + ".none")),
                                  self.table() + "\n" + after)
 
-    def test_a_session_the_mod_answered_gets_its_table_from_the_mod_alone(self):
-        hooks.HANDLERS["mod-start"]({"session_id": "s1"})
-        self.assertIsNone(self.edit())
-        self.assertIsNone(self.workflow())
-        self.assertNotIn(self.table(), self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5")))
+    def mod_start(self, session_id: str = "s1", **extra) -> dict:
+        return hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": "claude-opus-5-5", "leaves_table": True, **extra})
 
-    def test_a_mod_that_still_answers_keeps_the_table_to_itself_long_after_its_start(self):
-        result = {"resolvedModel": "claude-haiku-5-5", "status": "completed", "totalTokens": 1}
-        for sign in ("table-mark", "spawn", "usage"):
-            with self.subTest(sign=sign):
-                session_id = "live-" + sign
-                self.session_on("claude-opus-5-5", session_id)
-                hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": "claude-opus-5-5"})
-                self.advance(600)
-                if sign == "table-mark":  # the mod gives the table with this call and leaves its mark before it runs
-                    (self.data / "mod-calls").mkdir(parents=True, exist_ok=True)
-                    (self.data / "mod-calls" / "tw1.table").write_text("")
-                elif sign == "spawn":
-                    hooks.HANDLERS["mod-spawn"]({**self.call("general-purpose", LOOKUP, session_id), "tool_use_id": "tu9",
-                                                 "holds_table": True})
-                else:
-                    hooks.HANDLERS["mod-usage"]({"session_id": session_id, "agent_id": "a1", "holds_table": True})
-                self.assertIsNone(self.workflow(session_id, tool_use_id="tw1"))
-                self.assertFalse((self.data / "mod-calls" / "tw1.table").exists())
-                hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "table", "model": "claude-opus-5-5"})
-                self.advance(600)
-                self.assertIsNone(self.workflow(session_id))
-                self.assertNotIn(self.table_on("claude-opus-5-5"), self.context(
-                    hooks.post_agent({**self.call("general-purpose", LOOKUP, session_id), "tool_response": result})))
-        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 3)
-
-    def test_a_mod_that_stops_answering_after_its_start_leaves_the_table_to_the_next_agent_or_workflow_result(self):
+    def test_with_the_mod_the_first_agent_or_workflow_result_gets_the_table_however_long_after_the_mods_start(self):
         result = {"resolvedModel": "claude-haiku-5-5", "status": "completed", "totalTokens": 1}
         for name, give in (("workflow", self.workflow),
                            ("agent", lambda s: hooks.post_agent({**self.call("general-purpose", LOOKUP, s),
                                                                  "tool_response": result}))):
-            with self.subTest(name):
-                session_id = "dead-" + name
-                self.session_on("claude-opus-5-5", session_id)
-                hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": "claude-opus-5-5"})
-                self.advance(hooks.MOD_FRESH)
-                self.assertIsNone(self.edit(session_id))  # an edit leaves the table to the mod's first call
-                self.assertEqual(self.context(give(session_id)), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
-                self.assertNotIn(self.table_on("claude-opus-5-5"), self.context(give(session_id)))
-                self.assertIsNone(self.workflow(session_id))
-        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 2)
+            for later in (0, 600):  # a live mod, and one that stopped right after its start
+                with self.subTest(name, later=later):
+                    session_id = f"{name}-{later}"
+                    self.session_on("claude-opus-5-5", session_id)
+                    self.assertNotIn("table", self.mod_start(session_id).get("delegate", {}))
+                    self.advance(later)
+                    self.assertIsNone(self.edit(session_id))  # with the mod, the note carries it
+                    self.assertEqual(self.context(give(session_id)), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
+                    self.assertNotIn(self.table_on("claude-opus-5-5"), self.context(give(session_id)))
+                    self.assertIsNone(self.workflow(session_id))
+        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 4)
 
-    def test_a_workflow_that_ends_while_the_mod_gives_the_table_with_another_call_gets_none_however_long_it_ran(self):
+    def test_a_mod_from_an_earlier_release_gives_the_table_itself_so_the_settings_hooks_give_none(self):
         result = {"resolvedModel": "claude-haiku-5-5", "status": "completed", "totalTokens": 1}
         self.session_on("claude-opus-5-5")
-        hooks.HANDLERS["mod-start"]({"session_id": "s1", "model": "claude-opus-5-5"})
-        (self.data / "mod-calls").mkdir(parents=True, exist_ok=True)
-        for call in ("tu1", "tw1"):  # the Agent call the mod gives the table with, and a Workflow call beside it
-            (self.data / "mod-calls" / f"{call}.table").write_text("")
-        hooks.HANDLERS["mod-spawn"]({**self.call("general-purpose", LOOKUP), "tool_use_id": "tu1", "holds_table": True})
-        self.advance(hooks.MOD_FRESH + 1)  # the Workflow starts no agent, so the mod sends nothing while it runs
-        self.assertIsNone(self.workflow(tool_use_id="tw1"))
-        self.assertNotIn(self.table_on("claude-opus-5-5"), self.context(
-            hooks.post_agent({**self.call("general-purpose", LOOKUP), "tool_use_id": "tu1", "tool_response": result})))
-        hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "table", "model": "claude-opus-5-5"})
-        self.advance(hooks.MOD_FRESH + 1)
-        self.assertIsNone(self.workflow(tool_use_id="tw2"))
+        self.mod_start(leaves_table=None)
+        self.assertTrue(store.is_number(store.load_entry("briefs", "s1")["mod"]))
+        for later in (0, 600):
+            self.advance(later)
+            self.assertIsNone(self.edit())
+            self.assertIsNone(self.workflow())
+            self.assertNotIn(self.table_on("claude-opus-5-5"), self.context(
+                hooks.post_agent({**self.call("general-purpose", LOOKUP), "tool_response": result})))
+        hooks.session_start({"session_id": "s1", "source": "resume", "cwd": str(self.project)})
+        self.mod_start()  # the next run's mod is this release's
+        self.assertIn(self.table_on("claude-opus-5-5"), self.context(self.workflow()))
         self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"])
 
-    def test_a_mod_that_holds_no_table_does_not_keep_it_back_however_often_it_answers(self):
-        for holds in (False, None, "yes"):
-            with self.subTest(holds=holds):
-                session_id = f"empty-{holds}"
-                self.session_on("claude-opus-5-5", session_id)
-                hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": "claude-opus-5-5"})  # its reply is lost
-                for _ in range(3):
-                    self.advance(hooks.MOD_FRESH / 2)
-                    hooks.HANDLERS["mod-spawn"]({**self.call("general-purpose", LOOKUP, session_id), "holds_table": holds})
-                    hooks.HANDLERS["mod-usage"]({"session_id": session_id, "agent_id": "a1", "holds_table": holds})
-                self.assertEqual(self.context(self.workflow(session_id)), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
-                self.assertIsNone(self.workflow(session_id))
-
-    def test_a_mod_mark_from_an_earlier_run_does_not_hold_the_table_back_when_the_mod_is_gone(self):
-        brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
-                 "their potential.")
+    def test_a_mod_record_from_an_earlier_run_leaves_the_first_result_the_table_in_a_run_without_the_mod(self):
         for source in ("resume", "clear", "startup", "fork"):
             with self.subTest(source=source):
                 session_id = "s-" + source
-                hooks.HANDLERS["mod-start"]({"session_id": session_id})  # an earlier run where the mod answered
-                self.advance(hooks.MOD_FRESH + 1)
+                self.mod_start(session_id)
                 hooks.session_start({"session_id": session_id, "source": source, "cwd": str(self.project)})
-                self.assertEqual(self.context(self.edit(session_id)), self.table() + "\n" + brief)
                 self.assertIsNone(self.edit(session_id))
+                self.assertEqual(self.context(self.workflow(session_id)), self.table() + "\n" + self.STAGES)
+                self.assertIsNone(self.workflow(session_id))
 
-    def test_a_mod_mark_dated_after_the_clock_counts_as_an_earlier_runs(self):
-        brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
-                 "their potential.")
-        hooks.HANDLERS["mod-start"]({"session_id": "s1"})
-        self.advance(-3600)  # the clock stepped back since that run
-        hooks.session_start({"session_id": "s1", "source": "resume", "cwd": str(self.project)})
-        self.assertEqual(self.context(self.edit()), self.table() + "\n" + brief)
+    def test_a_corrupt_record_value_gives_the_table_once_and_breaks_nothing(self):
+        for key in ("table", "note", "retable", "table_for", "mod"):
+            for value in ([1], {"a": 1}, 5, "x" * 5_000_000, None, False):
+                with self.subTest(key=key, kind=type(value).__name__):
+                    session_id = f"{key}-{type(value).__name__}-{bool(value)}"
+                    self.session_on("claude-opus-5-5", session_id)
+                    store.mutate_entry("briefs", session_id, lambda entry: entry.update({key: value}))
+                    given = [bool(self.context(self.workflow(session_id))) for _ in range(3)]
+                    if key == "mod" and value == 5:  # the time an earlier release's mod wrote: that mod gives it
+                        self.assertEqual(given, [False] * 3)
+                    else:
+                        self.assertEqual(given, [True, False, False])
 
     def compact(self, session_id: str, model: str = "claude-opus-5-5", **extra) -> str:
-        self.advance(hooks.MOD_FRESH + 1)  # a compaction comes long after the run's mod-start
         return run_hook("session-start", {"session_id": session_id, "source": "compact", "cwd": str(self.project),
                                           "model": model, **extra})
 
     def agent_result(self, session_id: str) -> str:
         return self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5", session_id=session_id))
 
-    def test_a_compaction_leaves_the_table_the_mod_holds_to_the_mod_whichever_start_hook_runs_first(self):
+    def test_with_the_mod_a_compaction_before_any_table_leaves_it_to_the_first_result_whichever_start_hook_runs_first(self):
         for delegation in ("strict", "on"):
             for mod_first in (False, True):
                 with self.subTest(delegation=delegation, mod_first=mod_first):
                     self.options(delegation=delegation)
                     session_id = f"{delegation}-{mod_first}"
                     start = {"session_id": session_id, "source": "startup", "cwd": str(self.project),
-                             "model": "claude-opus-5-5"}
+                             "model": "claude-opus-5-5", "leaves_table": True}
                     first, second = ("mod-start", "session-start") if mod_first else ("session-start", "mod-start")
                     answers = {name: run_hook(name, start) for name in (first, second)}
-                    self.assertIn("table", json.loads(answers["mod-start"])["delegate"])  # the mod holds it in memory
+                    self.assertNotIn("table", json.loads(answers["mod-start"])["delegate"])
                     self.assertEqual(answers["session-start"], "")
                     self.assertEqual(self.compact(session_id), "")  # the mod sends no mod-start here
-                    hooks.HANDLERS["mod-usage"]({"session_id": session_id, "agent_id": "a1", "holds_table": True})  # and holds it
                     self.assertIsNone(self.edit(session_id))
-                    self.assertIsNone(self.workflow(session_id))
+                    self.assertEqual(self.context(self.workflow(session_id)), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
                     self.assertNotIn(self.table_on("claude-opus-5-5"), self.agent_result(session_id))
-        self.assertEqual([row for row in self.ledger() if row.get("event") == "gate"], [])
+        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 4)
 
     def test_a_compaction_gives_the_table_once_more_with_the_next_agent_or_workflow_result_on_both_paths(self):
         table = self.table_on("claude-opus-5-5") + "\n" + self.STAGES
         for delegation in ("strict", "on"):
-            for given in ("hooks", "mod-table", "mod-note"):
+            for given in ("hooks", "mod", "mod-note"):
                 with self.subTest(delegation=delegation, given=given):
                     self.options(delegation=delegation)
                     session_id = f"{delegation}-{given}"
                     start = {"session_id": session_id, "source": "startup", "cwd": str(self.project),
-                             "model": "claude-opus-5-5"}
+                             "model": "claude-opus-5-5", "leaves_table": True}
                     run_hook("session-start", start)
-                    if given == "hooks":
-                        self.assertEqual(self.context(self.workflow(session_id)), table)
-                    else:
+                    if given != "hooks":
                         run_hook("mod-start", start)
-                        run_hook("mod-delegate", {"session_id": session_id,
-                                                  "kind": "table" if given == "mod-table" else "reminder"})
+                    if given == "mod-note":
+                        run_hook("mod-delegate", {"session_id": session_id, "kind": "reminder"})
+                    else:
+                        self.assertEqual(self.context(self.workflow(session_id)), table)
                     for _ in range(2):  # two compactions in a row owe one table
                         self.assertEqual(self.compact(session_id), "")
                     self.assertIsNone(self.edit(session_id))
@@ -576,10 +533,11 @@ class HooksOnlyTable(Sandbox):
             with self.subTest(delegation=delegation):
                 self.options(delegation=delegation)
                 session_id = "note-" + delegation
-                start = {"session_id": session_id, "source": "startup", "cwd": str(self.project), "model": "claude-opus-5-5"}
+                start = {"session_id": session_id, "source": "startup", "cwd": str(self.project), "model": "claude-opus-5-5",
+                         "leaves_table": True}
                 run_hook("session-start", start)
                 run_hook("mod-start", start)
-                run_hook("mod-delegate", {"session_id": session_id, "kind": "table"})
+                self.assertIn(self.table_on("claude-opus-5-5"), self.context(self.workflow(session_id)))
                 self.compact(session_id)
                 run_hook("mod-delegate", {"session_id": session_id, "kind": "reminder"})  # the note carries the table
                 self.assertNotIn("retable", store.load_entry("briefs", session_id))
@@ -588,10 +546,11 @@ class HooksOnlyTable(Sandbox):
 
     def test_a_table_owed_after_a_compaction_comes_first_and_the_note_after_it_still_carries_its_own(self):
         self.options(delegation="strict")
-        start = {"session_id": "s1", "source": "startup", "cwd": str(self.project), "model": "claude-opus-5-5"}
+        start = {"session_id": "s1", "source": "startup", "cwd": str(self.project), "model": "claude-opus-5-5",
+                 "leaves_table": True}
         run_hook("session-start", start)
         run_hook("mod-start", start)
-        run_hook("mod-delegate", {"session_id": "s1", "kind": "table"})
+        self.assertIn(self.table_on("claude-opus-5-5"), self.context(self.workflow()))
         self.compact("s1")
         self.assertEqual(self.agent_result("s1"), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
         run_hook("mod-delegate", {"session_id": "s1", "kind": "reminder"})
@@ -608,12 +567,10 @@ class HooksOnlyTable(Sandbox):
         for mod in (False, True):
             with self.subTest(mod=mod):
                 session_id = f"switch-{mod}"
+                self.session_on("claude-opus-5-5", session_id)
                 if mod:
-                    run_hook("mod-start", {"session_id": session_id, "model": "claude-opus-5-5"})
-                    run_hook("mod-delegate", {"session_id": session_id, "kind": "table"})
-                else:
-                    self.session_on("claude-opus-5-5", session_id)
-                    self.assertIn(self.table_on("claude-opus-5-5"), self.context(self.workflow(session_id)))
+                    self.mod_start(session_id)
+                self.assertIn(self.table_on("claude-opus-5-5"), self.context(self.workflow(session_id)))
                 self.assertEqual(run_hook("model-switch", {"session_id": session_id, "cwd": str(self.project),
                                                            "from_model": "claude-opus-5-5",
                                                            "to_model": "claude-fable-5-2", "source": "command"}), "")
@@ -657,10 +614,8 @@ class HooksOnlyTable(Sandbox):
                     if after == self.done else (lambda: self.workflow(session_id))
                 self.session_on(was, session_id)
                 if mod:
-                    hooks.HANDLERS["mod-start"]({"session_id": session_id})
-                    hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "table"})
-                else:
-                    self.assertIn(self.table_on(was), self.context(give()))
+                    self.mod_start(session_id)
+                self.assertIn(self.table_on(was), self.context(give()))
                 self.assertIsNone(self.switch(was, now, session_id))
                 self.assertIsNone(self.edit(session_id))
                 self.assertEqual(self.context(give()), self.table_on(now) + "\n" + self.STAGES)
@@ -672,9 +627,9 @@ class HooksOnlyTable(Sandbox):
                 session_id = f"unknown-{mod}"
                 switch = lambda to: hooks.HANDLERS["model-switch"](  # noqa: E731
                     {"session_id": session_id, "cwd": str(self.project), "to_model": to})
-                if mod:
-                    hooks.HANDLERS["mod-start"]({"session_id": session_id})
-                    hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "table"})
+                if mod:  # the note, sent with no model
+                    hooks.HANDLERS["mod-start"]({"session_id": session_id, "leaves_table": True})
+                    hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "reminder"})
                     self.assertFalse("table_for" in store.load_entry("briefs", session_id))
                 else:
                     self.assertEqual(self.context(self.workflow(session_id)), self.table() + "\n" + self.STAGES)
@@ -700,16 +655,15 @@ class HooksOnlyTable(Sandbox):
             for mod in (False, True):
                 with self.subTest(locked=locked.name, mode=oct(mode), mod=mod):
                     session_id = f"{locked.name}-{mode}-{mod}"
-                    holds = locked == self.data  # a mod that can't mark its call holds no table
-                    call = {**self.call("general-purpose", LOOKUP, session_id), "tool_use_id": "tu1", "holds_table": holds}
+                    call = {**self.call("general-purpose", LOOKUP, session_id), "tool_use_id": "tu1"}
                     if mod:
-                        hook("mod-start", {"session_id": session_id})
-                        self.advance(hooks.MOD_FRESH + 1)
+                        hook("mod-start", {"session_id": session_id, "leaves_table": True})
                     marks.mkdir(parents=True, exist_ok=True)
                     locked.chmod(mode)
                     try:
                         outs = [hook(name, hook_input) for name, hook_input in (
-                            ("session-start", {"session_id": session_id, "source": "resume"}), ("mod-spawn", call), ("mod-usage", {"session_id": session_id, "agent_id": "a1", "holds_table": holds}),
+                            ("session-start", {"session_id": session_id, "source": "resume"}), ("mod-spawn", call),
+                            ("mod-usage", {"session_id": session_id, "agent_id": "a1"}),
                             ("pre-agent", call), ("post-agent", {**call, "tool_response": {"status": "completed"}}),
                             ("post-workflow", {"session_id": session_id, "tool_name": "Workflow", "tool_use_id": "tw1"}),
                             ("post-edit", {"session_id": session_id, "tool_name": "Edit", "tool_input": {"file_path": "a.py"}}),
@@ -726,15 +680,12 @@ class HooksOnlyTable(Sandbox):
             with mock.patch.object(sys, "stdin", stdin), redirect_stdout(io.StringIO()) as out, \
                     redirect_stderr(io.StringIO()):
                 self.assertEqual(cli.main([name]), 0, name)
-            text = out.getvalue()
-            if text.strip():
-                json.loads(text)
-            return text
+            json.loads(out.getvalue() or "{}")
+            return out.getvalue()
 
         def every(session_id: str) -> list[str]:
             call = {**self.call("general-purpose", LOOKUP, session_id), "tool_use_id": "tu1", "kind": "reminder"}
-            # mod-start's answer offers the mod a table; only what a hook adds after a call reaches Claude.
-            outs = [hook(name, {**call, "tool_response": {"status": "completed"}}) for name in hooks.HANDLERS][1:]
+            outs = [hook(name, {**call, "tool_response": {"status": "completed"}}) for name in hooks.HANDLERS]
             outs += [hook("post-agent", {**call, "tool_use_id": f"tu{n}", "tool_response": {"status": "completed"}})
                      for n in range(2, 5)]
             outs += [hook(name, {"session_id": session_id, "tool_name": tool, "tool_input": {"file_path": "a.py"}})
@@ -763,7 +714,8 @@ class HooksOnlyTable(Sandbox):
                     self.data.chmod(0o700)
                     for path in self.data.glob("*.flock"):
                         path.chmod(0o600)
-                self.assertEqual(sum(json.dumps(self.table())[1:-1] in out for out in outs), 0)
+                added = [json.loads(out or "{}").get("hookSpecificOutput", {}).get("additionalContext") or "" for out in outs]
+                self.assertEqual(sum(self.table() in text for text in added), 0)
 
     def test_a_table_owed_again_that_fails_to_build_stays_owed_and_comes_with_the_next_result(self):
         self.assertIn(self.table(), self.context(self.workflow()))
@@ -784,6 +736,16 @@ class HooksOnlyTable(Sandbox):
         self.switch("claude-opus-5-5", "claude-fable-5-2", "s2")  # no table yet, and the first one is built on Fable
         self.assertEqual(self.context(self.workflow("s2")), self.table_on("claude-fable-5-2") + "\n" + self.STAGES)
         self.assertIsNone(self.workflow("s2"))
+
+    def test_a_note_built_before_a_switch_it_had_not_seen_leaves_the_new_models_table_owed(self):
+        self.session_on("claude-haiku-5-5")
+        self.assertIn(self.table_on("claude-haiku-5-5"), self.context(self.workflow()))
+        self.switch("claude-haiku-5-5", "claude-opus-5-5")
+        hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "reminder", "model": "claude-haiku-5-5"})
+        self.assertEqual(self.context(self.workflow()), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
+        self.assertIsNone(self.workflow())
+        hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "reminder", "model": "claude-opus-5-5"})
+        self.assertIsNone(self.workflow())
 
     def test_a_switch_that_leaves_the_table_as_it_was_gives_nothing(self):
         self.assertIn(self.table(), self.context(self.workflow()))
@@ -872,13 +834,13 @@ class HooksOnlyTable(Sandbox):
                 self.assertNotIn("retable", store.load_entry("briefs", session_id))
                 for _ in range(2):
                     self.assertIsNone(self.workflow(session_id))
-        with self.subTest(first="mod"):
-            self.session_on("claude-haiku-5-5", "first-mod")
-            hooks.HANDLERS["mod-start"]({"session_id": "first-mod", "model": "claude-haiku-5-5"})
-            self.between("first-mod", "claude-haiku-5-5", "claude-opus-5-5", lambda: hooks.HANDLERS["mod-delegate"](
-                {"session_id": "first-mod", "kind": "table", "model": "claude-opus-5-5"}))
-            self.assertNotIn("retable", store.load_entry("briefs", "first-mod"))
-            self.assertIsNone(self.workflow("first-mod"))
+        with self.subTest(first="note"):
+            self.session_on("claude-haiku-5-5", "first-note")
+            self.mod_start("first-note")
+            self.between("first-note", "claude-haiku-5-5", "claude-opus-5-5", lambda: hooks.HANDLERS["mod-delegate"](
+                {"session_id": "first-note", "kind": "reminder", "model": "claude-opus-5-5"}))
+            self.assertNotIn("retable", store.load_entry("briefs", "first-note"))
+            self.assertIsNone(self.workflow("first-note"))
         for name in ("workflow", "agent"):
             with self.subTest(again=name):
                 session_id, give = "again-" + name, self.gives(name)
@@ -921,12 +883,12 @@ class HooksOnlyTable(Sandbox):
                 store.mutate_entry("briefs", session_id, lambda entry: entry.update(table_for=value, retable=True))
                 self.assertIn(self.table_on("claude-fable-5-2"), self.context(self.workflow(session_id)))
                 self.assertIsNone(self.workflow(session_id))
-                hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "table", "model": value})
+                hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "reminder", "model": value})
                 self.assertIsNone(self.workflow(session_id))
 
     def test_a_long_string_the_mod_sends_is_stored_nowhere(self):
         long = "opus" * 1_000_000
-        send = lambda model: hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "table", "model": model})  # noqa: E731
+        send = lambda model: hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "reminder", "model": model})  # noqa: E731
         send("opus" * 32)
         self.assertEqual(store.load_entry("briefs", "s1")["table_for"], "opus" * 32)
         send(long)
@@ -962,7 +924,6 @@ class HooksOnlyTable(Sandbox):
         what SessionStart and the restore gave."""
         start = {"session_id": session_id, "cwd": str(self.project), **extra}
         restore = {**start, "from_model": startup, "to_model": restored, "source": "resume"}
-        self.advance(hooks.MOD_FRESH + 1)
         if restore_first:
             switched = run_hook("model-switch", restore)
             return run_hook("session-start", {**start, "source": "resume", "model": restored}), switched

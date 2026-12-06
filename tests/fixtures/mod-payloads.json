@@ -13,7 +13,8 @@
       "project": {},
       "local": {},
       "flag": {}
-    }
+    },
+    "leaves_table": true
   },
   "mod-spawn": {
     "session_id": "s1",
@@ -40,8 +41,7 @@
       "project": {},
       "local": {},
       "flag": {}
-    },
-    "holds_table": false
+    }
   },
   "mod-usage": {
     "session_id": "s1",
@@ -71,8 +71,7 @@
     "ran": {
       "model": "claude-haiku-5-5",
       "effort": "low"
-    },
-    "holds_table": false
+    }
   },
   "mod-status": {
     "session_id": "s1",
@@ -90,11 +89,6 @@
     "session_id": "s1"
   },
   "mod-delegate": [
-    {
-      "session_id": "s1",
-      "kind": "table",
-      "model": "claude-sonnet-5-5"
-    },
     {
       "session_id": "s1",
       "kind": "reminder",

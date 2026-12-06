@@ -26,9 +26,8 @@ DELEGATE_AFTER = 100000
 DELEGATE_AFTER_ACTED = 2 * DELEGATE_AFTER
 # One call counts for this at most, so a few long reads alone don't reach the count.
 DELEGATE_EACH = 4000
-# Seconds a mod mark counts as this run's at a SessionStart, which can run before or after the mod's mod-start, and as
-# a mod still answering at an Agent or Workflow result.
-MOD_FRESH = 60
+# The session's `mod` from a mod that leaves the table to the settings hooks; an earlier release's mod wrote the time.
+LEAVES_TABLE = "leaves-table"
 MODEL_CHARS = 128  # the longest model name kept from the mod
 _KEEP, _UNSAID = object(), object()  # for `table_for`: leave it as it is, or drop it as not known
 _DELEGATE = ("With Model Router this session coordinates and agents do the work. Agents run on the cheapest model that fits "
@@ -147,9 +146,7 @@ def session_start(hook_input: dict) -> dict | None:
     options = snap.options
     session.record(hook_input.get("session_id"), hook_input.get("model"))
     store.sweep()
-    if hook_input.get("source") != "compact":  # a compaction keeps the run, and with it the mod or its absence
-        _unmod(hook_input.get("session_id"))
-    elif options.mode == "auto" and _delegating(options, hook_input):
+    if hook_input.get("source") == "compact" and options.mode == "auto" and _delegating(options, hook_input):
         _recompacted(hook_input.get("session_id"))
     note, notices = None, []
     if options.mode == "auto":
@@ -255,8 +252,8 @@ def _stages(options: settings.Settings) -> str:
 
 
 def mod_start(hook_input: dict) -> dict:
-    """The mod's session start: for a delegating session, what the mod needs to give the delegation note, and the table
-    for its first Agent or Workflow call while the session has had neither."""
+    """The mod's session start: for a delegating session, what the mod needs to give the delegation note. The session's
+    record says the mod runs, so an edit leaves the table to the note."""
     answer = mod.start(hook_input)
     snap = settings.Snapshot(hook_input)
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input):
@@ -264,12 +261,11 @@ def mod_start(hook_input: dict) -> dict:
     top = spawn.first_top(hook_input, snap, hook_input.get("model"))  # the mod sends the model the session runs on now
     delegate = _delegate(snap.options, snap.registry, *top)
     told = store.load_entry(_BRIEFS, hook_input.get("session_id"))
-    if isinstance(hook_input.get("session_id"), str):  # the settings hooks leave the table to the mod from here
-        store.mutate_entry(_BRIEFS, hook_input["session_id"], lambda entry: entry.update(mod=store.now()))
-    if told.get("note") and "deny" not in delegate:
+    if isinstance(hook_input.get("session_id"), str):
+        kind = LEAVES_TABLE if hook_input.get("leaves_table") is True else store.now()
+        store.mutate_entry(_BRIEFS, hook_input["session_id"], lambda entry: entry.update(mod=kind))
+    if told.get("note") is True and "deny" not in delegate:
         return answer  # with no refusal to follow, one note is the session's
-    if not told.get("table") and not told.get("note"):
-        delegate["table"] = _table(snap.options, snap.registry, *top) + "\n" + _stages(snap.options)
     return {**answer, "delegate": delegate}
 
 
@@ -301,39 +297,50 @@ def _delegate(options: settings.Settings, reg: Registry, top: str | None = None,
 
 
 def mod_delegate(hook_input: dict) -> dict:
-    """The mod gave the delegation note or the table, refused a call until an agent starts, or ended the refusals: one
-    ledger row. The session's record keeps the note or the table from coming again after a resume or a compaction."""
+    """The mod is about to give the delegation note, refused a call until an agent starts, or ended the refusals: one
+    ledger row. The note carries the table, and the mod waits for this answer before it gives the note, so a settings
+    hook that has not given the table by then gives none after it."""
     kind = hook_input.get("kind")
-    row = {"reminder": "delegate", "table": "table", "deny": "delegate-deny", "lifted": "delegate-lifted"}.get(kind) \
+    row = {"reminder": "delegate", "deny": "delegate-deny", "lifted": "delegate-lifted"}.get(kind) \
         if isinstance(kind, str) else None
+    session_id = hook_input.get("session_id")
     if row:
-        ledger.gate(hook_input.get("session_id"), row)
-    if kind in ("reminder", "table"):
-        model = hook_input.get("model")
-        # The note carries the table.
-        _tell(hook_input.get("session_id"), "note" if kind == "reminder" else "table",
-              settles="retable" if kind == "reminder" else None,
-              built_for=model if isinstance(model, str) and len(model) <= MODEL_CHARS and cfg.load(hook_input).family(model)
-              else _UNSAID, again=True)
+        ledger.gate(session_id, row)
+    if kind == "reminder" and isinstance(session_id, str) and session_id:
+        model, snap = hook_input.get("model"), settings.Snapshot(hook_input)
+        known = isinstance(model, str) and len(model) <= MODEL_CHARS and snap.registry.family(model)
+        mine = _built(hook_input, snap, model) if known else None
+
+        def noted(entry: dict) -> None:
+            entry["note"] = True
+            if known:
+                entry["table_for"] = model
+            else:
+                entry.pop("table_for", None)
+            switched = entry.get("switched")
+            # A switch the mod had not seen when it built the note leaves the table owed for the new model.
+            if known and isinstance(switched, str) and switched != model and _built(hook_input, snap, switched) != mine:
+                entry["retable"] = True
+            else:
+                entry.pop("retable", None)
+        store.mutate_entry(_BRIEFS, session_id, noted)
     return mod.OK
 
 
 def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[object], str], edit: bool = False) -> str | None:
-    """Without the mod a delegating session gets no note, so its first Agent, Workflow or edit call the settings hooks
-    see gives `text(model)` for the session's model, once; None once the session has had the table or the note, or
-    while the mod answers this session. An edit waits for the mod's first Agent or Workflow call; at that call's result
-    a mod that gives the table with it, or answered under MOD_FRESH seconds ago, keeps it."""
+    """A delegating session's first table, `text(model)` for the session's model, with the first Agent or Workflow
+    result the settings hooks see, or with an edit where no mod runs (with the mod, the note carries it). Marking
+    `table` under the lock is the claim, so one hook gives it. None once the session has had the table or the note, and
+    while a mod from an earlier release, which gives the table itself, runs (its `mod` is a time)."""
     session_id = hook_input.get("session_id")
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input) or hook_input.get("agent_id"):
         return None
     told = store.load_entry(_BRIEFS, session_id)
-    if told.get("table") or told.get("note"):
-        return None
-    if told.get("mod") and (edit or mod.tabled(hook_input.get("tool_use_id")) or _answers(told)):
+    if _had(told) or store.is_number(told.get("mod")) or (told.get("mod") and edit):
         return None
     model = _model(hook_input)
     given = text(model)  # before the mark, so a build that fails or times out leaves the table for the next hook
-    if not _tell(session_id, "table", unless=lambda entry: _moved(entry, told, model), built_for=model):
+    if not _tell(session_id, "table", unless=lambda entry: _had(entry) or _moved(entry, told, model), built_for=model):
         return None
     ledger.gate(session_id, "table")
     return given
@@ -390,12 +397,11 @@ def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
     return table + "\n" + _stages(snap.options)
 
 
-def _tell(session_id: object, key: str, settles: str | None = None, unless: Callable[[dict], bool] | None = None,
-          built_for: object = _KEEP, again: bool = False) -> bool:
-    """Marks in the session's record that Claude got `key`, and clears `settles` in the same write, unless `unless`
-    holds for the record under the lock; True when this call marked `key` and the write was saved. `built_for` is the
-    model the table given was built for (`table_for`), _UNSAID when unknown; `again` says Claude got `key` even when it
-    was marked already."""
+def _tell(session_id: object, key: str, unless: Callable[[dict], bool] | None = None, built_for: object = _KEEP,
+          again: bool = False) -> bool:
+    """Marks in the session's record that Claude got `key`, unless `unless` holds for the record under the lock; True
+    when this call marked `key` and the write was saved. `built_for` is the model the table given was built for
+    (`table_for`), _UNSAID when unknown; `again` says Claude got `key` even when it was marked already."""
     if not isinstance(session_id, str) or not session_id:
         return False
     fresh = []
@@ -403,14 +409,12 @@ def _tell(session_id: object, key: str, settles: str | None = None, unless: Call
     def mark(entry: dict) -> None:
         if unless and unless(entry):
             return
-        if settles:
-            entry.pop(settles, None)
-        if not entry.get(key) or again:
+        if entry.get(key) is not True or again:
             if built_for is _UNSAID:
                 entry.pop("table_for", None)
             elif built_for is not _KEEP:
                 entry["table_for"] = built_for
-        if not entry.get(key):
+        if entry.get(key) is not True:
             entry[key] = True
             fresh.append(True)
     return store.mutate_entry(_BRIEFS, session_id, mark) == "saved" and bool(fresh)
@@ -420,37 +424,13 @@ def _recompacted(session_id: object) -> None:
     """A compaction's summary may drop the table, so a session that had it or the note is owed it once more; one that
     never had it gets its first one as before."""
     if isinstance(session_id, str) and session_id:
-        told = store.load_entry(_BRIEFS, session_id)
-        if told.get("table") or told.get("note"):
+        if _had(store.load_entry(_BRIEFS, session_id)):
             _tell(session_id, "retable", built_for=_UNSAID, again=True)  # owed even when it is the table given last
 
 
-def _answers(told: dict) -> bool:
-    """Whether the mod's mark is under MOD_FRESH seconds old; one dated after now is from before the clock stepped back."""
-    return 0 <= store.now() - store.stamp(told.get("mod")) < MOD_FRESH
-
-
-def _heard(hook_input: dict) -> None:
-    """The mod says it still holds the table or the note to give, so its mark is dated now while the table is owed; one
-    that holds neither leaves its mark to age, and the table to the settings hooks."""
-    session_id = hook_input.get("session_id")
-    if hook_input.get("holds_table") is not True or not isinstance(session_id, str) or not session_id:
-        return
-    told = store.load_entry(_BRIEFS, session_id)
-    if told.get("mod") and not told.get("table") and not told.get("note"):
-        store.mutate_entry(_BRIEFS, session_id, lambda entry: entry.update(mod=store.now()) if entry.get("mod") else None)
-
-
-def _unmod(session_id: object) -> None:
-    """Clears the mod's mark left by an earlier run, so a session whose mod doesn't load now gets the table from the
-    settings hooks; a mark this run's mod-start wrote is under MOD_FRESH seconds old and stays. A mark dated after now
-    is from before the clock stepped back, so an earlier run's."""
-    def stale(entry: dict) -> bool:
-        return bool(entry.get("mod")) and not _answers(entry)
-
-    if isinstance(session_id, str) and session_id and stale(store.load_entry(_BRIEFS, session_id)):
-        store.mutate_entry(_BRIEFS, session_id, lambda entry: entry.pop("mod", None) if stale(entry) else None,
-                           patient=True)
+def _had(entry: dict) -> bool:
+    """Whether the session got the table or the note; a value other than true is no record."""
+    return entry.get("table") is True or entry.get("note") is True
 
 
 def pre_agent(hook_input: dict) -> dict | None:
@@ -464,13 +444,7 @@ def pre_agent(hook_input: dict) -> dict | None:
 def mod_spawn(hook_input: dict) -> dict | None:
     """A spawn left as it is still answers OK, so an empty answer means the runtime didn't run and the mod holds the cap;
     a spawn whose input didn't parse gets one too."""
-    _heard(hook_input)
     return (mod.spawn(hook_input) or mod.OK) if cfg.tool_input(hook_input) else None
-
-
-def mod_usage(hook_input: dict) -> dict:
-    _heard(hook_input)
-    return mod.usage(hook_input)
 
 
 def _outcome(kind: str, hook_input: dict, reg: Registry, **fields: Any) -> calls.Outcome:
@@ -718,7 +692,7 @@ def model_switch(hook_input: dict) -> dict | None:
         entry["switched"] = to  # under the lock, so a table path marking at the same time sees one or the other
         given = entry.get("table_for", _UNSAID)
         # A table given since `had` was read was built for the model the session ran on then.
-        if (entry.get("table") or entry.get("note")) and not (last == now if given == had else given == to):
+        if _had(entry) and not (last == now if given == had else given == to):
             entry["retable"] = True
     if isinstance(session_id, str) and session_id:
         store.mutate_entry(_BRIEFS, session_id, switched)
@@ -726,7 +700,7 @@ def model_switch(hook_input: dict) -> dict | None:
 
 
 HANDLERS = {
-    "mod-start": mod_start, "mod-delegate": mod_delegate, "mod-spawn": mod_spawn, "mod-usage": mod_usage,
+    "mod-start": mod_start, "mod-delegate": mod_delegate, "mod-spawn": mod_spawn, "mod-usage": mod.usage,
     "mod-status": mod.status, "mod-check": mod.check, "mod-end": mod.end,
     "session-start": session_start, "user-prompt": user_prompt, "pre-agent": pre_agent,
     "post-agent": post_agent, "agent-failed": agent_failed, "agent-started": agent_started, "agent-stopped": agent_stopped,

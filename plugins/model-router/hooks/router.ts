@@ -43,8 +43,8 @@ type Answer = {
   model?: string; effort?: ModelEffort; note?: unknown; deny?: unknown; delegate?: unknown
   line?: unknown; text?: unknown; reply?: unknown; routing?: unknown; question?: unknown; header?: unknown; options?: unknown
 } | null
-// `acted` replaces `after` once a call has acted; one call counts for `each` at most, and `table` goes with the first agent call.
-type Delegate = { after: number; acted?: number; each?: number; note: string; deny?: string; fetch?: string; lifted?: string; table?: string;
+// `acted` replaces `after` once a call has acted; one call counts for `each` at most.
+type Delegate = { after: number; acted?: number; each?: number; note: string; deny?: string; fetch?: string; lifted?: string;
   acted_note?: string; acted_deny?: string }
 // One question of the session check; each choice may lead to the next (`then`) and says what picking it does.
 type Step = { question: string; header?: string; options: Choice[] }
@@ -192,7 +192,9 @@ function pinFacts(pins: Reads['pins']): Record<string, string[] | boolean> {
 // runtime's answer. Never throws, like ask.
 async function sendLayers($: EngineInterface, opts: Record<string, string>, reads: Reads, model?: string): Promise<Answer | undefined> {
   const layers = await modelSettings($, reads)
-  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...(model ? { model } : {}), ...await runsAs($) })
+  // `leaves_table`: the settings hooks give the table, which an earlier release's mod gave itself.
+  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...(model ? { model } : {}), ...await runsAs($),
+    leaves_table: true })
 }
 
 // The agent the session itself runs as (--agent, or a teammate in a pane of its own): the runtime tells no such
@@ -437,19 +439,13 @@ const whole = (value: unknown): value is number => typeof value === 'number' && 
 
 function delegation(raw: unknown): Delegate | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const { after, acted, each, note, deny, fetch, lifted, table, acted_note, acted_deny } = raw as Record<string, unknown>
+  const { after, acted, each, note, deny, fetch, lifted, acted_note, acted_deny } = raw as Record<string, unknown>
   if (!whole(after) || typeof note !== 'string') return undefined
   return { after, note, ...(whole(acted) ? { acted } : {}), ...(whole(each) ? { each } : {}),
     ...(typeof deny === 'string' && deny ? { deny } : {}), ...(typeof fetch === 'string' && fetch ? { fetch } : {}),
-    ...(typeof lifted === 'string' && lifted ? { lifted } : {}), ...(typeof table === 'string' && table ? { table } : {}),
+    ...(typeof lifted === 'string' && lifted ? { lifted } : {}),
     ...(typeof acted_note === 'string' && acted_note ? { acted_note } : {}),
     ...(typeof acted_deny === 'string' && acted_deny ? { acted_deny } : {}) }
-}
-
-function untabled(delegate: Delegate): Delegate {
-  const rest = { ...delegate }
-  delete rest.table
-  return rest
 }
 
 function told<T extends { deny?: string; context?: readonly string[] }>(done: T, text: string): T {
@@ -627,11 +623,6 @@ export const register: Register = (on, options) => {
   const cap = (model: string | undefined): string | undefined =>
     (live.routingOn ?? routing(opts)) ? heldTo(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER, opts.CLAUDE_PLUGIN_OPTION_MIN_TIER) : undefined
   const counter = delegationCounter()
-  // Tables taken by a call still running, and tables and notes given whose mod-delegate has had no answer.
-  let unsettled = 0
-  // Whether this mod still gives the table: the settings hooks hold it back only while mod-spawn and mod-usage say so.
-  const holdsTable = (): boolean => !!counter.delegate?.table || unsettled > 0
-  const settle = (reply: Promise<Answer | undefined>): void => { void reply.then(answer => { if (answer) unsettled-- }) }
   // A fork runs on the session's own model, so it is no delegation, and neither is a page read or another mod's spawn.
   const delegates = (e: { fork?: boolean; parentAgentId?: string; subagentType?: string }, next: { origin?: { plugin?: string } }): boolean =>
     !e.fork && e.parentAgentId === undefined && e.subagentType !== FETCHER && (next.origin?.plugin ?? 'engine') === 'engine'
@@ -664,53 +655,6 @@ export const register: Register = (on, options) => {
     const own = e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine'
     const fetches = e.tool === 'Agent' && e.subagent_type === FETCHER
     let delegate = counter.delegate
-    const tabling = own && (e.tool === 'Workflow' || (e.tool === 'Agent' && !fetches && e.subagent_type !== 'fork'))
-      && (live.routingOn ?? routing(opts))
-    // A table given with another call may not be recorded yet, so this call's settings hooks are told to leave it too.
-    if (tabling && !delegate?.table && unsettled > 0 && typeof e.tool_use_id === 'string' && PLAIN_ID.test(e.tool_use_id)) {
-      await mark($, `${e.tool_use_id}.table`)
-    }
-    if (tabling && delegate?.table) {
-      // Taken before the call runs, so a second Agent call of the same message doesn't get it too.
-      let taken: Delegate | undefined = untabled(delegate)
-      counter.delegate = taken
-      // A fallback or a plan-mode model can change the session's model inside a turn, and the table names it.
-      const model = await sessionModel($)
-      if (model !== undefined && model !== modelFor) {
-        modelFor = model
-        started(await sendLayers($, opts, reads, model))
-        if (counter.delegate !== taken) {
-          delegate = counter.delegate
-          taken = delegate && untabled(delegate)
-          counter.delegate = taken
-        }
-      }
-      const table = delegate?.table
-      // Tells the settings hooks of this call that this mod gives the table with it; a call it can't mark leaves the table to them.
-      if (table && !(typeof e.tool_use_id === 'string' && PLAIN_ID.test(e.tool_use_id) && await mark($, `${e.tool_use_id}.table`))) {
-        return next(e)
-      }
-      if (table) unsettled++
-      // A call that is refused, fails or throws leaves the table for the next one.
-      const keep = (): void => {
-        if (!table) return
-        unsettled--
-        if (counter.delegate === taken) counter.delegate = delegate
-      }
-      let done
-      try {
-        done = await next(e)
-      } catch (err) {
-        keep()
-        throw err
-      }
-      if (!table || !done || done.deny !== undefined || done.isError) {
-        keep()
-        return done
-      }
-      settle(ask($, opts, 'mod-delegate', { kind: 'table', ...(modelFor ? { model: modelFor } : {}) }))
-      return told(done, table)
-    }
     if (!own || !delegate || !(fetches || WORK.includes(e.tool)) || !(live.routingOn ?? routing(opts))) return next(e)
     const { each = Infinity, deny, fetch } = delegate
     // An agent can start or an Agent call fail during the wait, so the count is read again after it.
@@ -740,9 +684,8 @@ export const register: Register = (on, options) => {
     const note = counter.raised && delegate.acted_note ? delegate.acted_note : delegate.note
     // With no refusal to follow, one note is the session's.
     if (!delegate.deny) counter.delegate = undefined
-    else if (counter.delegate?.table) counter.delegate = untabled(counter.delegate)
-    unsettled++
-    settle(ask($, opts, 'mod-delegate', { kind: 'reminder', ...(modelFor ? { model: modelFor } : {}) }))
+    // Recorded before Claude reads it, so no settings hook gives the table the note carries after it.
+    await ask($, opts, 'mod-delegate', { kind: 'reminder', ...(modelFor ? { model: modelFor } : {}) })
     return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }
   }).catch(($, e, next) => next(e))
 
@@ -827,7 +770,6 @@ export const register: Register = (on, options) => {
         parent_model: e.parentModel,
         ...(sessionEffort ? { session_effort: sessionEffort } : {}),
         ...pinFacts(reads.pins),
-        holds_table: holdsTable(),
         kind: e.workflow ? 'workflow' : e.isTeammate ? 'teammate' : 'subagent',
         // A workflow's id is shared by all of its agents, so it can't tell one route from another.
         ...(e.tool_use_id && !e.workflow ? { tool_use_id: e.tool_use_id } : {}),
@@ -928,7 +870,7 @@ export const register: Register = (on, options) => {
     const figures = listed?.figures ?? (e.usage ? { ...(type ? { subagent_type: type } : {}), usage: e.usage } : undefined)
     const call = agentCall.get(e.agentId)
     const ran = call && listed?.ran ? { tool_use_id: call, ran: listed.ran } : undefined
-    if (figures || ran) heard(await ask($, opts, 'mod-usage', { agent_id: e.agentId, ...figures, ...ran, holds_table: holdsTable() }))
+    if (figures || ran) heard(await ask($, opts, 'mod-usage', { agent_id: e.agentId, ...figures, ...ran }))
     return done
   }).catch(($, e, next) => next(e))
 }

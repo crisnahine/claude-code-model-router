@@ -10,8 +10,7 @@ from . import allowlist, calls, ladder, ledger, report, session, settings, store
 from . import config as cfg
 from . import spawn as procedure
 
-# hooks/router.ts writes an empty file here per Agent call it routes at spawn, `<id>.moved` for one a later mod moved, and
-# `<id>.table` for the call it gives the table with
+# hooks/router.ts writes an empty file here per Agent call it routes at spawn, and `<id>.moved` for one a later mod moved
 MARKS = "mod-calls"
 MARK_KEPT = 86400
 _PLAIN_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -41,11 +40,6 @@ def _take(tool_use_id: object, suffix: str = "") -> bool:
 def routes(tool_use_id: object) -> bool:
     """Whether the mod's tool.call hook marked this Agent call, so its spawn hook routes it."""
     return _take(tool_use_id)
-
-
-def tabled(tool_use_id: object) -> bool:
-    """Whether the mod gives the table with this Agent or Workflow call: it marks `<id>.table` before the call runs."""
-    return _take(tool_use_id, ".table")
 
 
 def moved(tool_use_id: object) -> bool:

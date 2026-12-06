@@ -698,17 +698,20 @@ class Notes(Sandbox):
                 # A resume starts the mod again: under `on` the note was the session's one.
                 self.assertEqual("delegate" in hooks.mod_start({"session_id": session_id}), again)
 
-    def test_a_delegating_session_gets_the_table_once_with_its_first_agent_call_and_never_after_the_note(self):
+    def test_a_delegating_session_gets_the_table_once_from_its_first_result_and_never_after_the_note(self):
         for delegation in ("strict", "on"):
             with self.subTest(delegation=delegation):
                 self.options(delegation=delegation)
-                for session_id, kind in (("t-" + delegation, "table"), ("n-" + delegation, "reminder")):
-                    sent = hooks.mod_start({"session_id": session_id})["delegate"]
-                    self.assertEqual(sent["table"], table_only() + "\n" + STAGES)
-                    self.assertIn(sent["table"], sent["note"])
-                    self.assertEqual(hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": kind}), {"ok": True})
-                    # A resume or a compaction starts the mod again: the session's record keeps the table from coming back.
-                    self.assertNotIn("table", hooks.mod_start({"session_id": session_id}).get("delegate", {}))
+                for session_id, note_first in (("t-" + delegation, False), ("n-" + delegation, True)):
+                    sent = hooks.mod_start({"session_id": session_id, "leaves_table": True})["delegate"]
+                    self.assertNotIn("table", sent)
+                    self.assertIn(table_only() + "\n" + STAGES, sent["note"])
+                    if note_first:
+                        self.assertEqual(hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "reminder"}), {"ok": True})
+                    results = [hooks.HANDLERS["post-workflow"]({"session_id": session_id, "cwd": str(self.project),
+                                                                "tool_name": "Workflow"}) for _ in range(2)]
+                    self.assertEqual([out and out["hookSpecificOutput"]["additionalContext"] for out in results],
+                                     [None if note_first else table_only() + "\n" + STAGES, None])
         self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"],
                          ["table", "delegate", "table", "delegate"])
         self.options(delegation="off")
