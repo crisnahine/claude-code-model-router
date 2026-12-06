@@ -86,10 +86,10 @@ def spawn(hook_input: dict) -> dict | None:
         return {**OK, "deny": decision["reason"]}
     same = procedure.redo_note(decision)
     note = {"note": same} if same else {}  # the mod adds it to the Agent call's result, where Claude reads it
-    if decision["action"] != "rewrite" and not newest:
+    # A null model alone means "keep the caller's", so a call that must go with none says so.
+    drop = {"drop_model": True} if router.drops_model(decision, spawned.facts.tool_input) else {}
+    if decision["action"] != "rewrite" and not newest and not drop:
         return {**OK, **note} if note else None
-    # A null model alone means "keep the caller's", so the call that must run on the session's model says so.
-    drop = {"drop_model": True} if router.sends_none(decision) and spawned.facts.tool_input.get("model") else {}
     return {"model": sent or decision["model"], "effort": decision["effort"], "reason": decision["reason"], **note,
             **drop}
 

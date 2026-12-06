@@ -1308,6 +1308,31 @@ class Allowlist(Sandbox):
                    workflow=True)
         self.assertEqual(out["action"], "deny")
 
+    def test_a_callers_model_comes_off_a_call_sent_with_none_whatever_else_the_answer_sets(self):
+        hook_input = {"session_id": "s8", "cwd": str(self.project), "parent_model": "my-gateway-model",
+                      "tool_input": {"prompt": HARD, "description": "x", "model": "haiku"},
+                      "settings": {"user": {"availableModels": ["opus"]}}}
+        decide = router.decide
+
+        def bare(*args) -> dict:  # the same answer with nothing else to set
+            out = decide(*args)
+            return {**out, "action": "keep", "effort": None} if router.sends_none(out) else out
+
+        for answer in (decide, bare):
+            with self.subTest(answer=answer.__name__), mock.patch.object(router, "decide", answer):
+                out = modpath.spawn(dict(hook_input)) or {}
+                self.assertEqual((out.get("model"), out.get("drop_model")), (None, True))
+                routed = fallback.route(dict(hook_input), settings.Snapshot(hook_input))
+                self.assertNotIn("model", routed["hookSpecificOutput"]["updatedInput"])
+        # Under the force pin an effort-only redo names no model and keeps the caller's, which Claude Code ignores.
+        facts = router.Facts(agent="general-purpose", tool_input={"prompt": HARD, "description": "Redo: x", "model": "haiku"},
+                             usable=["haiku", "sonnet", "opus"], definition={"source": "builtin", "model": None},
+                             earlier={"model": "sonnet", "level": "standard", "effort": "low"})
+        out = router.decide(facts, self.config, settings.Settings(subagent_model="sonnet", force=True))
+        self.assertEqual((out["action"], out["model"]), ("rewrite", None))
+        self.assertFalse(router.drops_model(out, facts.tool_input))
+        self.assertEqual(fallback._rewritten_input(facts.tool_input, out)["model"], "haiku")
+
     def test_a_listed_id_runs_above_the_session_bound_only_by_the_users_own_choice(self):
         mythos, families = "claude-mythos-5-2", ["opus", "sonnet", "haiku"]
         self.agent("twin", mythos)

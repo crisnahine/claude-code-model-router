@@ -617,6 +617,11 @@ def sends_none(decision: Decision) -> bool:
                                      and ON_OWN in decision["reason"])
 
 
+def drops_model(decision: Decision, tool_input: dict) -> bool:
+    """Both paths take the caller's model off the call, whatever else the answer sets."""
+    return bool(tool_input.get("model")) and sends_none(decision)
+
+
 def _floor_lifts(reg: Registry, rule: Rule, floor: Level, level: Level | None, runs_on: str | None, usable: list) -> bool:
     """Whether a rule's level moves a call on the parent's model: the user's wherever the call stands below it, a
     project's only when its model is stronger than the call's (with that unknown, when no registry model is), so it

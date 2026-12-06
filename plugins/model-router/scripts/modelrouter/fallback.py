@@ -23,7 +23,7 @@ def route(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     kept = spawn.exact(snap, decision)
     spawn.record(spawned, "fallback", kept)
     same = spawn.redo_note(decision)
-    if decision["action"] == "rewrite":
+    if decision["action"] == "rewrite" or router.drops_model(decision, cfg.tool_input(hook_input)):
         # A rewrite auto mode denies gets no result, so it stays pending and the next copy counts as refused.
         try:
             remember(session_id, spawned.key, decision, call)
