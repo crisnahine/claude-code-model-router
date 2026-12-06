@@ -5,6 +5,8 @@ import io
 import json
 import os
 import re
+import sys
+import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
@@ -646,6 +648,59 @@ class HooksOnlyTable(Sandbox):
                 self.assertIsNone(self.edit(session_id))
                 self.assertEqual(self.context(give()), self.table_on(now) + "\n" + self.STAGES)
                 self.assertNotIn("names neither", self.context(give()))
+
+    def test_a_table_given_while_no_model_is_known_comes_again_once_for_the_model_a_switch_names(self):
+        for mod in (False, True):
+            with self.subTest(mod=mod):
+                session_id = f"unknown-{mod}"
+                switch = lambda to: hooks.HANDLERS["model-switch"](  # noqa: E731
+                    {"session_id": session_id, "cwd": str(self.project), "to_model": to})
+                if mod:
+                    hooks.HANDLERS["mod-start"]({"session_id": session_id})
+                    hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "table"})
+                    self.assertFalse("table_for" in store.load_entry("briefs", session_id))
+                else:
+                    self.assertEqual(self.context(self.workflow(session_id)), self.table() + "\n" + self.STAGES)
+                    self.assertIsNone(store.load_entry("briefs", session_id)["table_for"])
+                given = []
+                for to in ("gpt-9", "claude-opus-5-5", "claude-opus-5-5", "gpt-9"):
+                    self.assertIsNone(switch(to))
+                    given += [self.context(self.workflow(session_id)), self.context(self.workflow(session_id))]
+                self.assertEqual(given, ["", "", self.table_on("claude-opus-5-5") + "\n" + self.STAGES, "", "", "",
+                                         self.table() + "\n" + self.STAGES, ""])
+
+    @unittest.skipIf(sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0, "needs POSIX modes that bind the reader")
+    def test_a_state_or_marks_folder_that_cannot_be_written_or_listed_breaks_no_hook_and_gives_the_table_once_at_most(self):
+        def hook(name: str, hook_input: dict) -> str:
+            stdin = io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode()), encoding="utf-8")
+            with mock.patch.object(sys, "stdin", stdin), redirect_stdout(io.StringIO()) as out, \
+                    redirect_stderr(io.StringIO()):
+                self.assertEqual(cli.main([name]), 0, name)
+            return json.dumps(json.loads(out.getvalue() or "{}").get("hookSpecificOutput", {}).get("additionalContext"))
+
+        marks = self.data / "mod-calls"
+        for locked, mode in ((marks, 0), (marks, 0o500), (self.data, 0o500)):
+            for mod in (False, True):
+                with self.subTest(locked=locked.name, mode=oct(mode), mod=mod):
+                    session_id = f"{locked.name}-{mode}-{mod}"
+                    holds = locked == self.data  # a mod that can't mark its call holds no table
+                    call = {**self.call("general-purpose", LOOKUP, session_id), "tool_use_id": "tu1", "holds_table": holds}
+                    if mod:
+                        hook("mod-start", {"session_id": session_id})
+                        self.advance(hooks.MOD_FRESH + 1)
+                    marks.mkdir(parents=True, exist_ok=True)
+                    locked.chmod(mode)
+                    try:
+                        outs = [hook(name, hook_input) for name, hook_input in (
+                            ("session-start", {"session_id": session_id, "source": "resume"}), ("mod-spawn", call), ("mod-usage", {"session_id": session_id, "agent_id": "a1", "holds_table": holds}),
+                            ("pre-agent", call), ("post-agent", {**call, "tool_response": {"status": "completed"}}),
+                            ("post-workflow", {"session_id": session_id, "tool_name": "Workflow", "tool_use_id": "tw1"}),
+                            ("post-edit", {"session_id": session_id, "tool_name": "Edit", "tool_input": {"file_path": "a.py"}}),
+                            ("post-workflow", {"session_id": session_id, "tool_name": "Workflow", "tool_use_id": "tw2"}))]
+                    finally:
+                        locked.chmod(0o700)
+                    given = sum(json.dumps(self.table())[1:-1] in out for out in outs)
+                    self.assertEqual(given, 0 if locked == self.data else 1)
 
     def test_a_table_owed_again_that_fails_to_build_stays_owed_and_comes_with_the_next_result(self):
         self.assertIn(self.table(), self.context(self.workflow()))

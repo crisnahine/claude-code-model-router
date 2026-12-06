@@ -31,7 +31,10 @@ def _take(tool_use_id: object, suffix: str = "") -> bool:
     except FileNotFoundError:
         return False
     except OSError:
-        return mark.is_file()
+        try:
+            return mark.is_file()
+        except OSError:  # the folder can't be read either
+            return False
     return True
 
 
