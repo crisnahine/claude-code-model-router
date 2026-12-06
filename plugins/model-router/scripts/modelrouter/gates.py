@@ -116,7 +116,7 @@ _ASSIGN = re.compile(r"[A-Za-z_]\w*\+?=")
 _HEREDOC = re.compile(r"""(?<!<)<<(?!<)(-?)[ \t]*((?:[^\s'"\\<>|&;()]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+)""")
 _TAG_QUOTE = re.compile(r"""'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)""")  # a heredoc tag's quotes and backslashes, which bash drops
 # A pipe with no command after it, or a `<` with a pipe for its file, is a syntax error, so nothing in the command runs.
-_EMPTY_PIPE = re.compile(r"(?<![\\|])\|(?:&|(?![&|]))\s*(?:[|&;)]|$)|(?<![<\\])<\s*\|")
+_EMPTY_PIPE = re.compile(r"(?<![\\|])\|(?:&|(?![&|]))\s*(?:[|&;)]|!(?!\S)|$)|(?<![<\\])<\s*\|")
 _BASH_ESCAPE = re.compile(r"\\([\\$`\n])|\$[({]|`")  # what bash rewrites in an unquoted heredoc's body
 _SEPARATORS = frozenset(";&|()`\n")
 _FD_DUP = re.compile(r"(?<![^\s;&|()])(\d*)([<>])&(?:\d+|-)(?![^\s;&|()<>])")  # `2>&1`, `>&2`, `<&3`, `3>&-`
@@ -955,7 +955,10 @@ def is_check(command: str, rewrite=None, depth: int = 0) -> bool:
     if depth > _NESTING:
         return False
     kept = _without_heredocs(command, True)
-    if "|" in kept and _EMPTY_PIPE.search(_bare(kept)):
+    # The pipe that ends a heredoc's line takes the command after the heredoc, not the code the heredoc stands for.
+    if "|" in kept and _EMPTY_PIPE.search(_bare(kept.replace(f"python -c '{_CHECKED}'", ""))):
+        return False
+    if ")" in kept and _stray_close(_bare(kept, nested=False)):
         return False
     parts = _parts(kept)
     for n, words in enumerate(rewrite(parts) if rewrite else parts):
@@ -966,6 +969,12 @@ def is_check(command: str, rewrite=None, depth: int = 0) -> bool:
         if _runs_check(words, _find(words, 0, 0, _known), rewrite, depth):
             return True
     return False
+
+
+def _stray_close(bare: str) -> bool:
+    """Does a `)` close nothing, a syntax error that runs nothing in zsh? `bare` has its groups taken out; a `case`
+    pattern's `)` and one in `${x%)}` are no error."""
+    return ")" in re.sub(r"\\.|\$\{[^}]*\}", "", bare) and not re.search(r"(?<![\w-])case(?![\w-])", bare)
 
 
 def _parts(command: str) -> list[list[str]]:

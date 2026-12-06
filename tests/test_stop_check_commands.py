@@ -294,6 +294,22 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
 
+    def test_a_stray_closing_parenthesis_a_pipe_after_a_heredoc_with_nothing_after_it_and_a_piped_bang_are_no_check(self):
+        for command in ("pytest -q)", "true; pytest -q)", "(pytest -q))", "pytest -q\n)", "pytest; )", "python3 - <<EOF)\nassert 1\nEOF",
+                        "python3 - <<'EOF' |\nassert 1\nEOF", "python3 - <<'EOF' |\nassert 1\nEOF\n\n# note\n",
+                        "echo | ! pytest", "pytest | ! cat", "pytest |& ! cat", "pytest | !\tcat"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
+        for command in ("(pytest -q)", "x=$(pytest -q)", "case x in x) pytest;; esac", "case x in (x) pytest;; esac",
+                        "case x in\n x)\n pytest\n ;;\nesac", "(( 1 )) && pytest", 'echo ")"; pytest', "echo \\); pytest",
+                        "python3 - <<'EOF'\nassert 1\nprint(')')\nEOF", "python3 -c \"assert 1; print(')')\"", "pytest |\n cat",
+                        "python3 - <<'EOF' |\nassert 1\nEOF\ncat", "f() { :; }; pytest", "[[ x =~ ^(a|x)$ ]] && pytest",
+                        "echo $((1+2)); pytest", "diff <(echo a) <(echo a) && pytest", "! pytest | cat", "x=\"$(echo ')')\"; pytest",
+                        "pytest # )", "$(echo true) && pytest", "echo ${x%)}; pytest", "pytest | !cat", "x=$(cat <<'EOF'\nhi\nEOF\n); pytest",
+                        "x=$(cat <<'EOF'\nhi\nEOF); pytest", "(cd web && pytest)"):
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command))
+
     def test_a_file_descriptor_redirect_on_either_side_of_the_heredoc_still_feeds_python(self):
         for command in ("python3 - 2>&1 <<'EOF'\nassert 1\nEOF", "cd x && python3 - 2>&1 <<'EOF'\nassert 1\nEOF",
                         "cat <<'EOF' 2>/dev/null | python3\nassert 1\nEOF", "cat <<'EOF' 2>&1 | python3\nassert 1\nEOF"):
