@@ -202,9 +202,9 @@ A check is a test runner, linter or type checker run through Bash or PowerShell 
 
 ### What the Stop check's reader can't count
 
-The reader reads each command as bash runs it. Claude Code's Bash tool can run your own shell, such as zsh on macOS; where zsh runs a command differently, the reader takes the answer that asks, with the exceptions below.
+The reader reads each command as bash runs it. Claude Code's Bash tool can run your own shell, such as zsh on macOS. Where zsh runs a command differently, the reader takes the answer that asks, with the exceptions below.
 
-A heredoc's tag is the whole word after `<<`, without its quotes, so `<<E"O"F` ends at a line that reads `EOF`. A heredoc with an unquoted tag (`<<EOF`) is read as bash passes it on: `\\` becomes `\`, a line that ends in `\` after other text joins the next line, so the next line can't end the heredoc, and a line that is only `\` is dropped. This holds for every unquoted heredoc, the ones that write a file (`cat > notes.md <<EOF`) too.
+A heredoc's tag is the whole word after `<<`, without its quotes, so `<<E"O"F` ends at a line that reads `EOF`. A heredoc with an unquoted tag (`<<EOF`) is read as bash passes it on. There `\\` becomes `\`, and a line that is only `\` is dropped. A line that ends in `\` after other text joins the next line, so the next line can't end the heredoc. This holds for every unquoted heredoc, the ones that write a file (`cat > notes.md <<EOF`) too.
 
 Some code still counts in ways that are easy to miss:
 
@@ -218,20 +218,20 @@ These read as no check, so the Stop check asks, even where Python may have run t
 - The hook reads code with the Python it runs on, the first `python3` or `python` on PATH, so code in newer syntax, such as `match` on Python 3.9, is no check.
 - A shell function defined earlier in the same command stops a heredoc's Python from counting, even when the heredoc sits outside the function's body, as in `cleanup() { rm -rf x; }; python3 - <<EOF`.
 - Python started in an unusual way: `-c $'...'`, `-c'code'` written as one word, `python3 /dev/stdin <<EOF`, an interpreter named through a variable (`$PY - <<EOF`), or an option with a value before the `-` (`python3 -W ignore - <<EOF`).
-- Code that reaches Python through other commands: `cat <<EOF | sed ... | python3`, `sudo cat` or `env FOO=1 cat` piped to Python, `(cd sub && cat <<EOF) | python3`, `{ python3 -; } <<EOF`, `-c "$(cat <<EOF ...)"` and `echo ... | python3`.
+- Code that reaches Python through other commands: `cat <<EOF | sed ... | python3`, `sudo cat` or `env FOO=1 cat` piped to Python, and `(cd sub && cat <<EOF) | python3`. So do `{ python3 -; } <<EOF`, `-c "$(cat <<EOF ...)"` and `echo ... | python3`.
 - Two heredocs on one line, a here-string (`<<<`), and code over 32,000 characters.
-- A heredoc whose command a later `<file` or `0<file` gives other input, or that has text such as `${x#<}` after its tag, which reads as one.
-- A heredoc taken by a command that a pipe also feeds, such as `echo hi | python3 - <<EOF`, since zsh reads the piped text first. A pipe into a group feeds the group, so `echo hi | { python3 - <<EOF; }` and `echo hi | ( python3 - <<EOF )` still count.
-- A heredoc whose tag has a `$` right before a quote, as in `<<$'EOF'` or `<<$"EOF"`, since bash drops that `$` and zsh keeps it before `"`, so the shells end it at different lines. Nothing on the lines after it counts either.
-- A command with a pipe that has nothing after it, such as `pytest |`, `cat <<EOF | | python3` or `python3 - <<EOF |` with nothing after the heredoc's end line, or a pipe into `!`, as in `pytest | ! cat`, which is a syntax error that runs nothing.
+- A heredoc whose command a later `<file` or `0<file` gives other input. Text after the tag with a `<` in it, such as `${x#<}`, reads as such a `<file`.
+- A heredoc taken by a command that a pipe also feeds, such as `echo hi | python3 - <<EOF`, since zsh reads the piped text first. A `{ }` or `( )` group the pipe feeds still counts, as in `echo hi | { python3 - <<EOF; }`.
+- A heredoc whose tag has a `$` right before a quote, such as `<<$'EOF'` or `<<$"EOF"`. bash and zsh end it at different lines, so nothing on the lines below the tag counts either.
+- A pipe with nothing after it, a syntax error that runs nothing, as in `pytest |`, `cat <<EOF | | python3`, or `python3 - <<EOF |` with nothing after the heredoc's end line. So is a pipe into `!`, as in `pytest | ! cat`.
 
-Two shapes are read as one shell runs them where another differs: `|&` reads as a pipe, as bash 4 and later and zsh read it, but the macOS `/bin/bash` 3.2 refuses it, so a command such as `cat <<EOF |& python3` counts there though nothing ran. Under `<<-`, after a line that is only `\`, the reader strips the next line's tabs as bash does, where zsh keeps them.
+Two shapes are read as one shell runs them where another differs. `|&` reads as a pipe, as bash 4 and later and zsh read it. The macOS `/bin/bash` 3.2 refuses it, so `cat <<EOF |& python3` counts there though nothing ran. Under `<<-`, after a line that is only `\`, the reader strips the next line's tabs as bash does, where zsh keeps them.
 
-What the reader can't see, so the Stop check asks:
+What the reader can't see:
 
-- Commands older than the last 1 MiB of the transcript.
-- Whether the shell refuses a command for a syntax error, such as a stray `)` in `pytest -q)`, so such a command can still read as a check.
-- Commands past the hook run's budget. The reader starts at the newest command and stops once it has resolved 100,000 path names over all the commands it reads, or about 2 seconds after the hook started. A path costs its separators plus one, with 3 times the project folder's path added for a heredoc's write target. A named tool such as `pytest` still counts when it ran after the commands that used up the budget, in the main conversation and in a subagent alike.
+- Commands older than the last 1 MiB of the transcript, which are no check.
+- Commands past the hook run's budget, which are no check too. The reader starts at the newest command and stops once it has resolved 100,000 path names over all the commands it reads, or about 2 seconds after the hook started. A path costs its separators plus one, with 3 times the project folder's path added for a heredoc's write target. A named tool such as `pytest` still counts when it ran after the commands that used up the budget, in the main conversation and in a subagent alike. A tool call ID that two transcript rows share is read once, from its newest row.
+- Whether the shell refuses a command for a syntax error, such as the stray `)` in `pytest -q)`. Such a command can still count as a check.
 
 ## Workflows
 

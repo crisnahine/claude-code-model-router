@@ -45,12 +45,10 @@ This release closes ways a subagent could run outside `max_tier` and `min_tier`,
 - At an agent's stop the Stop check reads the agent's commands newest first, before anything else spends the hook run's budget, so a `pytest` that ran after the commands that used up the budget counts there too, as it does in the main conversation.
 - A heredoc's tag is the whole word after `<<` without its quotes, so `<<E"O"F` and `<<'X Y'` end where bash ends them, where a line `E` used to end the first early.
 - A heredoc line that is only `\` is dropped, as bash does, so the line after it can end the heredoc and, under `<<-`, loses its tabs.
-- A command with a pipe that has nothing after it, such as `pytest |` or `cat <<EOF | | python3`, is a syntax error that runs nothing, and is now no check.
-- A heredoc taken by a command that a pipe also feeds, such as `echo hi | python3 - <<EOF`, is no check, since zsh, the default shell on macOS, reads the piped text first.
-- A heredoc taken by a command inside a `{ ...; }` group that a pipe feeds, such as `echo hi | { python3 - <<EOF; }`, counts again, as the `( ... )` form does.
+- A command with a pipe that has nothing after it, such as `pytest |`, `cat <<EOF | | python3` or a pipe that ends a heredoc's line with nothing after the heredoc's end line, or with a pipe into `!` as in `pytest | ! cat`, is a syntax error that runs nothing, and is now no check.
+- A heredoc taken by a command that a pipe also feeds, such as `echo hi | python3 - <<EOF`, is no check, since zsh, the default shell on macOS, reads the piped text first, while a `{ }` or `( )` group the pipe feeds still counts.
 - A heredoc whose tag has a `$` right before a quote, such as `<<$'EOF'` or `<<$"EOF"`, is no check, nor is anything on the lines after it, since bash and zsh end it at different lines.
-- A pipe at the end of a heredoc's line with nothing after the heredoc's end line, and a pipe into `!` as in `pytest | ! cat`, are syntax errors that run nothing, and are now no check.
-- When two transcript rows share one tool call ID, the Stop check reads that call from its newest row, where an older row's check could stand for a later command.
+- When two transcript rows share one tool call ID, the Stop check reads that call from its newest row, at an agent's stop and at the main conversation's, where an older row's check could stand for a later command.
 - The Stop check no longer counts Python code that parses but that Python refuses to compile, such as a top-level `await`, `return` or `break` or a repeated argument name, since none of it runs.
 - A heredoc fed to Python still counts after an input redirect of a descriptor other than 0, such as `{fd}<other.py`, `{fd}<&0` or `3<<<x`, which leaves the heredoc as Python's input; it used to read as no check.
 - A heredoc piped from `cat` with `|&` is read as one piped with `|`, so a later input redirect on the Python, as in `cat <<EOF |& python3 </dev/null`, now makes it no check, and `cat <<EOF |& tee x |& python3` counts.
