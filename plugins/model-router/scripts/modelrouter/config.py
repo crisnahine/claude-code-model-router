@@ -441,7 +441,7 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
         else:
             problems.append(f"aliases.{alias} names no model, dropped")
     levels, trusted = _levels(_merge(shipped_levels, project_levels), problems), _levels(shipped_levels, [])
-    unnamed = _unnamed(user_file.get("unnamed") if isinstance(user_file, dict) else None, base, mine,
+    unnamed = _unnamed(user_file.get("unnamed") if isinstance(user_file, dict) else None, base, mine, models,
                        trusted[Level.standard], levels[Level.standard], project_levels, problems)
     return Registry(
         models=models,
@@ -459,8 +459,8 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
     )
 
 
-def _unnamed(raw: Any, base: dict, mine: dict, own: LevelSpec, project: LevelSpec, theirs: dict,
-             problems: list[str]) -> LevelSpec | None:
+def _unnamed(raw: Any, base: dict, mine: dict, models: dict[str, Model], own: LevelSpec, project: LevelSpec,
+             theirs: dict, problems: list[str]) -> LevelSpec | None:
     """Your own file's model and effort for a call the router puts on standard with nothing named: None when unset,
     once your file moves standard or a project raises its needs; a project's standard effort only raises it."""
     if raw is None:
@@ -470,6 +470,11 @@ def _unnamed(raw: Any, base: dict, mine: dict, own: LevelSpec, project: LevelSpe
         return None
     if not store.is_number(raw.get("needs")) or raw.get("effort") not in EFFORTS:
         problems.append(f"{USER_FILE}: unnamed needs a finite needs and an effort, dropped")
+        return None
+    strengths = [model.strength for model in models.values()]
+    if strengths and not min(strengths) <= raw["needs"] <= max(strengths):
+        problems.append(f"{USER_FILE}: unnamed needs {raw['needs']:g} is outside the model strengths "
+                        f"{min(strengths):g} to {max(strengths):g}, dropped")
         return None
     shipped = _levels(base.get("levels") or {}, [])[Level.standard]
     if (mine.get("levels") or {}).get(Level.standard.value) or own != shipped or project.needs > shipped.needs:

@@ -327,6 +327,22 @@ class UnnamedValues(Sandbox):
                 self.assertEqual(len(reg.problems), 1)
                 self.assertIn("unnamed", reg.problems[0])
 
+    def test_a_needs_outside_the_model_strengths_is_dropped_with_one_line(self):
+        for needs in (99, 0, -1):
+            with self.subTest(needs=needs):
+                reg = self.registry({"needs": needs, "effort": "medium"})
+                self.assertIsNone(reg.unnamed)
+                self.assertEqual(len(reg.problems), 1)
+                self.assertIn("unnamed", reg.problems[0])
+
+    def test_the_weakest_and_the_strongest_model_strengths_are_kept(self):
+        strengths = sorted(m.strength for m in cfg.shipped().models.values())
+        for needs in (strengths[0], strengths[-1]):
+            with self.subTest(needs=needs):
+                reg = self.registry({"needs": needs, "effort": "medium"})
+                self.assertIsNotNone(reg.unnamed)
+                self.assertEqual(reg.problems, ())
+
     def test_an_absent_or_null_value_adds_no_line(self):
         for user in ({}, {"unnamed": None}):
             with self.subTest(user=user):
