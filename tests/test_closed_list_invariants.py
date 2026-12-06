@@ -3,10 +3,12 @@ sessions, max_tier, every set of closed models, the model a call names, agents f
 the user's own values, first runs and redos.
 
 (A) The router never sends a model the lists close.
-(B) Nothing the router names is above the bound.
-(C) With no bound known, a value a project controls never makes the router name a stronger model or higher effort than
-the call gets with every project value removed, and never turns a named model into no model unless the lists leave
-nothing usable at or under the choice: the session's model is the cap, and a project's lists may send a call to it.
+(B) Nothing the router names is above the bound: max_tier, else the session's model, which the user's own choices (their
+rule, an agent file of theirs or a plugin's, their CLAUDE_CODE_SUBAGENT_MODEL) and a redo's run raise to their own model.
+(C) With no bound known, a value a project controls never makes the router name a stronger model than the call gets with
+every project value removed, nor any other effort on the same model, unset included, and never turns a named model into
+no model unless the lists leave nothing usable at or under the choice: the session's model is the cap, and a project's
+lists may send a call to it.
 (D) With no bound known, closing models never makes the router name a stronger model than the same call with the lists
 open."""
 from __future__ import annotations
@@ -146,6 +148,8 @@ def broken(call: Call) -> list:
     if unknown and (call.project or call.agent == "project"):
         bare = router.decide(*facts(call, call.closed, project=False, asks=asks)[:3])
         bad += [f"C: a project value {k}" for k in raised(out, bare, found.usable)]
+        if bare["action"] != "deny" and runs == runs_on(bare) and out["effort"] != bare["effort"]:
+            bad.append("C: a project value changes the effort on the same model")
     if unknown and call.closed:
         opened = router.decide(*facts(call, ())[:3])
         bad += [f"D: closed lists {k}" for k in raised(out, opened, found.usable, named_only=True) if "effort" not in k]
