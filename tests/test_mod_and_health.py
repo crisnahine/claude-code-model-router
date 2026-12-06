@@ -1291,6 +1291,18 @@ class HooksOnlyTable(Sandbox):
                 if delegation == "strict":
                     self.assertEqual(self.note(session_id, id="n10", gave="n9", model=S)["table"], False)
 
+    def test_a_late_confirm_naming_an_older_table_leaves_the_sessions_table_owed(self):
+        O, S = "claude-opus-5-5", "claude-sonnet-5-5"
+        self.options(delegation="strict")
+        self.modded("s1")
+        self.note(id="n1")
+        self.given(id="n1", table=True)
+        self.switch(O, S)
+        self.assertIn(self.table_on(S), self.context(self.workflow()))
+        self.given(id="n0", table=True, model=O)
+        self.switch(S, O)
+        self.assertIn(self.table_on(O), self.context(self.workflow()))
+
     def test_a_repeat_whose_record_lands_after_the_first_read_still_gets_the_recorded_answer(self):
         self.modded("s1")
         self.note(id="n1")
