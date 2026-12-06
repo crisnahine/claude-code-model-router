@@ -99,6 +99,9 @@ def _guarded(out: Decision, facts: Facts, reg: Registry, settings: Settings, val
         world = _without(facts, reg, settings, values, alone=True)
         bare = _decide(*world)
         without = _ran(bare, *world)
+        # Left as sent with and without them and running the same, the call runs what it runs without the plugin.
+        if out["action"] == bare["action"] == "keep" and _ran(out, facts, reg, settings) == without:
+            return out
     found: list = []
 
     def wide() -> tuple | None:

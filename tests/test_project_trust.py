@@ -314,6 +314,13 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
         d = self.decided("gw", {"policy": {"deniedModels": ["my-gateway-model"]}}, (self.VAR,))
         self.assertEqual(d["action"], "deny", d["reason"])
 
+    def test_where_a_projects_rule_moves_nothing_that_runs_the_call_goes_as_sent(self):
+        self.agent("gw", "my-gw", folder=self.home / "agents")
+        self.options(**{self.VAR: "haiku"})
+        self.override({"agents": {"gw": {"model": "fable"}}})
+        d = self.decided("gw", {"policy": {"deniedModels": ["my"]}})
+        self.assertEqual((d["action"], d["model"]), ("keep", None), d["reason"])
+
     def test_an_allowlist_that_leaves_one_family_open_puts_the_session_on_it(self):
         self.options(**{self.VAR: "fable"})
         for named in (None, "haiku", "sonnet", "fable"):
