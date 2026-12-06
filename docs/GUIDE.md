@@ -232,6 +232,7 @@ What the reader can't see:
 - Commands older than the last 1 MiB of the transcript, which are no check.
 - Commands past the hook run's budget, which are no check too. The reader starts at the newest command and stops once it has resolved 100,000 path names over all the commands it reads, or about 2 seconds after the hook started. A path costs its separators plus one, with 3 times the project folder's path added for a heredoc's write target. A named tool such as `pytest` still counts when it ran after the commands that used up the budget, in the main conversation and in a subagent alike. A tool call ID that two transcript rows share is read once, from its newest row.
 - Whether the shell refuses a command for a syntax error, such as the stray `)` in `pytest -q)`. Such a command can still count as a check.
+- A command written with Windows line ends is read as if it had Unix line ends, so a line the shell refuses because of the carriage return can still read as a check.
 
 ## Workflows
 
