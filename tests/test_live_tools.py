@@ -364,6 +364,12 @@ class LiveProbeLimits(unittest.TestCase):
         _, _, calls, _ = self.go(set())
         self.assertEqual([call.timeouts for call in calls], [[live_probe.SESSION_TIMEOUT], [live_probe.VERSION_TIMEOUT]])
 
+    def test_the_local_endpoint_starts_without_a_reverse_lookup(self):
+        with unittest.mock.patch("socket.getfqdn", side_effect=AssertionError("reverse lookup")), \
+                unittest.mock.patch.object(live_probe.shutil, "which", return_value="claude"), \
+                unittest.mock.patch.object(live_probe, "run_pass", return_value=0), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(live_probe.main(), 0)
+
     def test_a_version_call_that_hangs_is_killed_and_shown_as_unknown(self):
         _, out, calls, killed = self.go({"version"})
         self.assertIn("Claude Code unknown", out)

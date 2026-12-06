@@ -179,7 +179,7 @@ def main() -> int:
             print("No credential: set CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY or the ANTHROPIC_* federation variables.")
             return 1
         return run(claude, args, given)
-    server = live_probe.ThreadingHTTPServer(("127.0.0.1", 0), live_probe.Endpoint)
+    server = live_probe.LocalServer(("127.0.0.1", 0), live_probe.Endpoint)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         return run(claude, args, {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{server.server_address[1]}",

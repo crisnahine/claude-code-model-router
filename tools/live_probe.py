@@ -15,6 +15,7 @@ import os
 import platform
 import re
 import shutil
+import socketserver
 import sys
 import tempfile
 import threading
@@ -151,6 +152,13 @@ class Endpoint(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+class LocalServer(ThreadingHTTPServer):
+    def server_bind(self) -> None:
+        # HTTPServer's own does a reverse DNS lookup of the host, which a local endpoint has no use for and which can stall.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
     """One session with `shell` as the agent's shell, and the prompt that has the main conversation pass the line where
     strict delegation refuses when `refusing`; prints the header and a line per check, and returns the exit code."""
@@ -247,7 +255,7 @@ def main() -> int:
     if not claude:
         print("claude is not on PATH")
         return 2
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Endpoint)
+    server = LocalServer(("127.0.0.1", 0), Endpoint)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         codes = [run_pass(claude, server.server_address[1], "Bash"), run_pass(claude, server.server_address[1], "Bash", refusing=True)]
