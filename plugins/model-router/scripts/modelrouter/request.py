@@ -76,26 +76,29 @@ def _asked(names: str, prompt: str) -> tuple[str, ...]:
 
 
 def _without_machine_blocks(text: str) -> str:
-    """Each block Claude Code wraps in its own tags, at any depth, becomes NUL; an unclosed one runs to the prompt's end.
-    Outside a block, a tag in a code span or a fence is text."""
-    parts, depth, total, kept_from, at = [], {}, 0, 0, 0
+    """Text in Claude Code's own tags becomes NUL: for each tag name, from its first opening tag to its last closing tag,
+    or to the prompt's end when none follows, so text inside can't end it early. Outside a block, a tag in a code span or
+    a fence is text."""
+    last = {tag["close"].lower(): tag.end() for tag in _MACHINE_TAG.finditer(text) if tag["close"]}
+    parts, kept_from, at, end, inside = [], 0, 0, 0, False
     while True:
-        tag = (_MACHINE_TAG if total else _CODE_OR_TAG).search(text, at)
+        if inside and at >= end:
+            parts.append("\x00")
+            kept_from, inside = end, False
+        tag = _MACHINE_TAG.search(text, at, end) if inside else _CODE_OR_TAG.search(text, at)
         if not tag:
-            break
-        at, closing, opening = tag.end(), (tag["close"] or "").lower(), (tag["open"] or "").lower()
-        if opening:
-            if not total:
+            if not inside:
+                break
+            at = end
+            continue
+        at = tag.end()
+        if tag["open"]:
+            if not inside:
                 parts.append(text[kept_from:tag.start()])
-            depth[opening] = depth.get(opening, 0) + 1
-            total += 1
-        elif depth.get(closing):
-            depth[closing] -= 1
-            total -= 1
-            if not total:
-                parts.append("\x00")
-                kept_from = tag.end()
-    parts.append("\x00" if total else text[kept_from:])
+                inside = True
+            close = last.get(tag["open"].lower(), 0)
+            end = max(end, close if close > at else len(text))
+    parts.append(text[kept_from:])
     return "".join(parts)
 
 
