@@ -384,6 +384,8 @@ def _bare(command: str, powershell: bool = False, nested: bool = True) -> str:
                 inside.pop()
         elif char in "'\"" or char == "`" and not nested:
             inside.append(char)
+            if not nested:  # quoted text glues to a digit after it: `'a'3<in` is the word a3, then `<in`
+                out.append("_")
         elif char == "(":
             inside.append(char)
             if keep:

@@ -274,12 +274,15 @@ class CheckCommands(Sandbox):
 
     def test_a_quoted_or_escaped_less_than_is_no_input_redirect_and_one_past_a_substitution_or_quoted_separator_is(self):
         for command in ("python3 - <<EOF '<in'", 'python3 - <<EOF "<"', "python3 - <<EOF \\<in", "python3 - <<EOF '<'x",
-                        'python3 - <<EOF "$(cat <in)"', "python3 - <<EOF $((1<2))", "python3 - <<EOF 10<in"):
+                        'python3 - <<EOF "$(cat <in)"', "python3 - <<EOF $((1<2))", "python3 - <<EOF 10<in",
+                        "python3 - <<EOF 'a' 3<in"):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
         for command in ("python3 - <<EOF $(true) <in", "python3 - <<EOF `true` <in", "python3 - <<EOF 'a)b' <in",
                         "python3 - <<EOF 'a;b' <in", 'python3 - <<EOF "a|b" <in', "python3 - <<EOF \\; <in",
-                        "python3 - <<EOF x0<in", "python3 - <<EOF a1<in", "python3 - <<EOF 00<in"):
+                        "python3 - <<EOF x0<in", "python3 - <<EOF a1<in", "python3 - <<EOF 00<in",
+                        "python3 - <<EOF 'a'3<in", 'python3 - <<EOF "a"3<in', "python3 - <<EOF $'a'3<in",
+                        "cat <<EOF | python3 - 'a'3<in"):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
 
