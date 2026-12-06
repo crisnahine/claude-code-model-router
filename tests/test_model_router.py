@@ -2909,8 +2909,8 @@ class Router(Sandbox):
         self.session_on("claude-haiku-5-5")  # and with no model under Haiku, a first run isn't held below it
         self.agent("worker")
         self.override({"agents": {"worker": {"model": "haiku"}}})
-        same = self.decide("worker", HARD)  # without the file it runs at standard, on sonnet: a weaker rule can't lower it
-        self.assertEqual((same["source"], same["model"], same["held"]), ("router", "sonnet", None))
+        same = self.decide("worker", HARD)  # without the file it runs at standard, on haiku: it runs there anyway
+        self.assertEqual((same["source"], same["model"], same["held"]), ("router", "haiku", None))
         self.agent("pinned", "opus")
         self.override({"agents": {"pinned": {"model": "haiku"}}})
         held = self.decide("pinned", HARD)
@@ -3924,11 +3924,11 @@ class Mod(Sandbox):
     def test_a_spawn_marked_redo_climbs_from_its_finished_run(self):
         self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
         first = self.spawn("general-purpose", LOOKUP, parent=HAIKU)
-        self.assertEqual((first["model"], first["effort"]), ("sonnet", "medium"))
-        self.done("general-purpose", LOOKUP, "claude-sonnet-5-5", description="d")
+        self.assertEqual((first["model"], first["effort"]), ("haiku", "high"))
+        self.done("general-purpose", LOOKUP, "claude-haiku-5-5", description="d")
         self.assertEqual(self.spawn("general-purpose", LOOKUP, parent=HAIKU), first)  # the same call again isn't a redo
         pick = self.spawn("general-purpose", LOOKUP, parent=HAIKU, description="Redo: d")
-        self.assertEqual((pick["model"], pick["effort"]), ("sonnet", "high"))
+        self.assertEqual((pick["model"], pick["effort"]), ("sonnet", "medium"))
 
     def test_a_workflow_stage_is_never_redone(self):
         stage = lambda **tool: modpath.spawn({  # noqa: E731
@@ -8535,18 +8535,18 @@ class SpawnPaths(Sandbox):
         agent, brief, task = "general-purpose", LOOKUP, {"description": "List src"}
         swapped = SWAP["swapped"]["modelsUsed"]
         outcomes = {
-            "a result": (lambda s: self.done(agent, brief, "claude-sonnet-5-5", session_id=s, tool_use_id="t1", **task), True),
-            "a result on the rewritten call": (lambda s: self.done(agent, brief, "claude-sonnet-5-5", session_id=s,
-                                                                    model="sonnet", effort="medium", **task), True),
-            "a swapped result": (lambda s: self.done(agent, brief, "claude-sonnet-5-5", swapped, session_id=s, **task), False),
+            "a result": (lambda s: self.done(agent, brief, "claude-haiku-5-5", session_id=s, tool_use_id="t1", **task), True),
+            "a result on the rewritten call": (lambda s: self.done(agent, brief, "claude-haiku-5-5", session_id=s,
+                                                                    model="haiku", effort="high", **task), True),
+            "a swapped result": (lambda s: self.done(agent, brief, "claude-haiku-5-5", swapped, session_id=s, **task), False),
             "an error": (lambda s: hooks.agent_failed({**self.call(agent, brief, session_id=s, **task), "error": "timed out"}),
                          False),
-            "a background launch": (lambda s: self.launched(agent, brief, "claude-sonnet-5-5", "a1", session_id=s, **task),
+            "a background launch": (lambda s: self.launched(agent, brief, "claude-haiku-5-5", "a1", session_id=s, **task),
                                     False),
-            "a stop with an answer": (lambda s: (self.launched(agent, brief, "claude-sonnet-5-5", "a1", session_id=s, **task),
+            "a stop with an answer": (lambda s: (self.launched(agent, brief, "claude-haiku-5-5", "a1", session_id=s, **task),
                                                  hooks.agent_stopped({"session_id": s, "agent_id": "a1",
                                                                       "last_assistant_message": "src/a.py"})), True),
-            "a stop with no answer": (lambda s: (self.launched(agent, brief, "claude-sonnet-5-5", "a1", session_id=s, **task),
+            "a stop with no answer": (lambda s: (self.launched(agent, brief, "claude-haiku-5-5", "a1", session_id=s, **task),
                                                  hooks.agent_stopped({"session_id": s, "agent_id": "a1",
                                                                       "last_assistant_message": " "})), False),
         }
@@ -8562,8 +8562,8 @@ class SpawnPaths(Sandbox):
                     found = spawn.facts(hook_input, snap)
                     again = router.decide(found, snap.registry, snap.options)
                     seen[path] = (found.on_record, again["level"], again["model"], again["effort"], again["escalated_from"])
-            # Climbed from the run on record, or from the run the call would get unmarked: here both are Sonnet at medium.
-            want = (redo, "standard", "sonnet", "high", "standard")
+            # Climbed from the run on record, or from the run the call would get unmarked: here both are Haiku at high.
+            want = (redo, "standard", "sonnet", "medium", "standard")
             self.assertEqual(seen, {path: want for path in ("fallback", "mod", "mod with a spawn id")}, name)
 
     def test_a_model_the_cap_lowered_is_redone_the_same_way_on_both_paths(self):

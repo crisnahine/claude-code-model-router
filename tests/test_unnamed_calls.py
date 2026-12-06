@@ -241,16 +241,16 @@ class UnnamedCalls(Sandbox):
 
 class SonnetForUnnamedWork(Sandbox):
     """A call that names neither model nor effort, on an agent that can change files and names no model, runs on Sonnet
-    at medium when Sonnet is open and within a known bound."""
+    at medium in a session on Sonnet or a stronger model, when Sonnet is open and within max_tier."""
 
     SESSIONS = {"haiku": HAIKU, "sonnet": "claude-sonnet-5-5", "opus": OPUS, "fable": "claude-fable-5-2", None: None}
     SONNET, HAIKU_HIGH = ("sonnet", "medium"), ("haiku", "high")
     # session: what a first run gets with max_tier unset, haiku, sonnet, opus
-    TABLE = {"haiku": (HAIKU_HIGH, HAIKU_HIGH, SONNET, SONNET),
+    TABLE = {"haiku": (HAIKU_HIGH, HAIKU_HIGH, HAIKU_HIGH, HAIKU_HIGH),
              "sonnet": (SONNET, HAIKU_HIGH, SONNET, SONNET),
              "opus": (SONNET, HAIKU_HIGH, SONNET, SONNET),
              "fable": (SONNET, HAIKU_HIGH, SONNET, SONNET),
-             None: (HAIKU_HIGH, HAIKU_HIGH, SONNET, SONNET)}
+             None: (HAIKU_HIGH, HAIKU_HIGH, HAIKU_HIGH, HAIKU_HIGH)}
 
     def setUp(self):
         super().setUp()

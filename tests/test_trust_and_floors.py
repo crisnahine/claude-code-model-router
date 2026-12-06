@@ -45,7 +45,7 @@ class ProjectNamesMatchOnlyExactly(Sandbox):
             self.options(max_tier="fable")
             self.assertIsNone(self.spawn(), name)
             self.options(max_tier="opus")
-            self.assertEqual(self.spawn("general-purpose", parent=ARN)["model"], "sonnet", name)  # the unnamed default
+            self.assertEqual(self.spawn("general-purpose", parent=ARN)["model"], "haiku", name)  # its own level's
             self.assertIsNone(self.ledger()[-1]["was"], name)
 
     def test_a_project_model_still_runs_when_named_exactly(self):
