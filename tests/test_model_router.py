@@ -4858,8 +4858,8 @@ class Request(unittest.TestCase):
 class Hooks(Sandbox):
     def setUp(self):
         super().setUp()
-        for session_id in ("s1", "s2"):  # sessions the mod answered, so the settings hooks give no table (HooksOnlyTable)
-            hooks._tell(session_id, "mod")
+        for session_id in ("s1", "s2"):  # sessions the mod gave the table, so the settings hooks give none (HooksOnlyTable)
+            store.mutate_entry("briefs", session_id, lambda entry: entry.update(mod=store.now(), table=True))
 
     PRINCIPLE = "For AI models, clear instructions are the exact key to unlocking their potential."
     CHECK = ("A change to code that can be run, built or type-checked counts as done only once a real check that exercises it "
