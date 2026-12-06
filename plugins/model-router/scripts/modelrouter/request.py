@@ -12,11 +12,11 @@ _NEGATION = re.compile(r"(?:\bnot|n't|\bnever|\bwithout|\binstead of|\bavoid|\bn
 
 _TAGS = rf"</(?P<close>{MACHINE_TAG_NAMES})\s*>|<(?P<open>{MACHINE_TAG_NAMES})(?![\w-])"
 _MACHINE_TAG = re.compile(_TAGS)
-# Outside a block a tag in code is the person writing about it. A span ends on its line and a fence before a line that
-# opens a block, so a person's unclosed backtick or fence can't hide where Claude Code's own block starts.
-_LINE_OPENS = rf"^[ \t]*<(?:{MACHINE_TAG_NAMES})(?![\w-])"
-_CODE_OR_TAG = re.compile(rf"(`{{3,}}|~{{3,}})(?:(?!{_LINE_OPENS}).)*?(?:\1|(?={_LINE_OPENS})|\Z)|`[^`\n]*`|{_TAGS}",
-                          re.S | re.M)
+# Outside a block, inline code holding one tag alone is the person naming it. Any other code ends before a tag that opens
+# a block, so a person's unclosed backtick or fence can't hide where Claude Code's own block starts.
+_OPEN = rf"<(?:{MACHINE_TAG_NAMES})(?![\w-])"
+_CODE_OR_TAG = re.compile(rf"(`{{3,}}|~{{3,}})(?:(?!{_OPEN}).)*?(?:\1|(?={_OPEN})|\Z)"
+                          rf"|` *</?(?:{MACHINE_TAG_NAMES}) *> *`|`(?:(?!{_OPEN})[^`\n])*`|{_TAGS}", re.S)
 
 # Each runs to its own end or the prompt's, so none backtracks.
 _NOT_OWN = [re.compile(p, re.S | re.M) for p in (
