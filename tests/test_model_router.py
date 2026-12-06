@@ -4034,10 +4034,10 @@ class NewestOnProviders(Sandbox):
     NEWEST = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}
 
     def spawn(self, prompt: str, agent: str = "general-purpose", tool_use_id: str | None = None,
-              **extra) -> tuple[dict | None, dict]:
+              parent: str = "claude-opus-5-5", **extra) -> tuple[dict | None, dict]:
         if agent == "general-purpose":  # Claude names the model each brief needs
             extra.setdefault("model", {LOOKUP: "haiku", BUILD: "sonnet", HARDEST: "opus"}[prompt])
-        hook_input = {"session_id": "s1", "parent_model": "claude-opus-5-5",
+        hook_input = {"session_id": "s1", "parent_model": parent,
                       "kind": "subagent", **({"tool_use_id": tool_use_id} if tool_use_id else {}),
                       "tool_input": {"subagent_type": agent, "prompt": prompt, "description": "d", **extra}}
         return modpath.spawn(hook_input), hook_input
@@ -4062,14 +4062,15 @@ class NewestOnProviders(Sandbox):
             with mock.patch.dict(os.environ, {f"CLAUDE_CODE_USE_{provider.upper()}": "1"}):
                 for family, prompt in (("opus", HARDEST), ("sonnet", BUILD), ("haiku", LOOKUP)):
                     want = self.NEWEST[family] if family in lagging else family
-                    self.assertEqual(self.model(prompt), want, (provider, family))
+                    # From a Fable session a first run naming Opus runs on Opus.
+                    self.assertEqual(self.model(prompt, parent="claude-fable-5-2"), want, (provider, family))
         self.assertEqual((self.model(LOOKUP), self.model(BUILD)), ("haiku", "sonnet"))  # the Anthropic API
 
     def test_mantle_keeps_its_alias_row_but_sends_no_newer_id_and_moves_no_pick(self):
         # Mantle serves only a subset of versions and no page lists claude-sonnet-5-5 or claude-haiku-5-5 among them.
         os.environ["CLAUDE_CODE_USE_MANTLE"] = "1"
         for family, prompt in (("opus", HARDEST), ("sonnet", BUILD), ("haiku", LOOKUP)):
-            self.assertEqual(self.model(prompt), family)
+            self.assertEqual(self.model(prompt, parent="claude-fable-5-2"), family)
         snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
         self.assertEqual((snap.sendable, snap.lagging), (frozenset(), frozenset()))
         self.assertEqual([snap.pick(level).model for level in (Level.lookup, Level.standard)], ["haiku", "haiku"])
@@ -7459,7 +7460,7 @@ class JsonOutputs(Sandbox):
         health.ran("fable", "claude-opus-5-5", "opus", forced=False)
         health.ran("haiku", "claude-haiku-5-5", "haiku", forced=False)
         modpath.start({"session_id": "s1", "settings": {"user": {"availableModels": ["haiku", "sonnet", "opus", "fable", "swift"]}}})
-        self.session_on("claude-opus-5-5")
+        self.session_on("claude-fable-5-2")  # so a first run that names or rises to Opus runs on it
         for agent, brief, ran in (("general-purpose", LOOKUP, "claude-haiku-5-5"), ("ruled", BUILD, "claude-sonnet-5-5"),
                                   ("slow", LOOKUP, "claude-opus-5-5"), ("general-purpose", HARD, "claude-opus-5-5")):
             named = {"model": "opus"} if brief == HARD else {}
@@ -7554,6 +7555,8 @@ class SecurityClaims(Sandbox):
     def test_a_named_model_that_cant_run_never_falls_to_a_project_model(self):
         self.override({"models": {"saga": {"strength": 2.5}, "tiny": {"strength": 1.5}}})
         self.session_on("claude-opus-5-5")
+        # The person asks for Opus, so the first-run line leaves the fallback to the clamp.
+        hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "Use opus for the review."})
         for name in ("opus", "haiku", "opus", "haiku"):
             health.failed(name, "model not found")
         self.assertEqual(self.decide("general-purpose", HARD, model="opus")["model"], "fable")
