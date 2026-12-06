@@ -110,13 +110,14 @@ class ScriptedModel(unittest.TestCase):
 class RefusalVerdicts(unittest.TestCase):
     """refusal_checks() on the requests a refusing session leaves, and on the smallest change that fails each check."""
 
+    TABLE = f"{live_probe.TABLE} an Agent call names, up to sonnet.\n- haiku at medium: finding\nA \"Redo:\" keeps it."
     TOLD = json.dumps([{"role": "user", "content": [{"type": "tool_result", "content": "x"},
-                                                    {"type": "text", "text": f"Model Router: {live_probe.NOTE}\n{live_probe.TABLE}"}]}])
+                                                    {"type": "text", "text": f"Model Router: {live_probe.NOTE}\n{TABLE}"}]}])
 
     def request(self, result, who="main", told=""):
-        return {"who": who, "result": result, **live_probe.delegation_told(told)}
+        return {"who": who, "result": result, "carried": told, **live_probe.delegation_told(told)}
 
-    def checks(self, back=None, gates=None, agent=True, rows=None, agent_first=False, told=None):
+    def checks(self, back=None, gates=None, agent=True, rows=None, agent_first=False, told=None, table=TABLE):
         back = ['"' + "x" * 400] * live_probe.FULL + [json.dumps(f"{live_probe.REFUSED}: this one is refused."), "[]", json.dumps(live_probe.AFTER)] \
             if back is None else back
         told = [self.TOLD] if told is None else told
@@ -128,14 +129,14 @@ class RefusalVerdicts(unittest.TestCase):
         if rows is None:
             rows = [{"event": "gate", "kind": kind} for kind in (["delegate", "delegate-deny"] if gates is None else gates)]
             rows += [{"event": "spawn"}] if agent else []
-        return list(live_probe.refusal_checks(rows).values())
+        return list(live_probe.refusal_checks(rows, table).values())
 
-    def test_a_session_that_was_refused_once_and_went_on_passes_all_seven(self):
-        self.assertEqual(self.checks(), [True] * 7)
+    def test_a_session_that_was_refused_once_and_went_on_passes_all_eight(self):
+        self.assertEqual(self.checks(), [True] * 8)
 
     def test_a_next_call_that_ran_fails_the_refusal_agent_and_ledger_checks(self):
         back = ['"' + "x" * 400] * (live_probe.FULL + 1) + ["[]", json.dumps(live_probe.AFTER)]
-        self.assertEqual(self.checks(back, gates=["delegate"]), [True, False, False, False, True, True, True])
+        self.assertEqual(self.checks(back, gates=["delegate"]), [True, False, False, False, True, True, True, True])
 
     def test_an_agent_that_started_before_the_refusal_fails_the_agent_check(self):
         self.assertEqual(self.checks(agent_first=True)[3], False)
@@ -157,11 +158,14 @@ class RefusalVerdicts(unittest.TestCase):
 
     def test_requests_that_never_carry_the_model_table_fail_the_table_check(self):
         lacking = json.dumps([{"role": "user", "content": [{"type": "text", "text": f"Model Router: {live_probe.NOTE}"}]}])
-        self.assertEqual(self.checks(told=[lacking])[5:], [False, True])
-        self.assertEqual(self.checks(told=[""])[5:], [False, False])
+        self.assertEqual(self.checks(told=[lacking])[5:], [False, True, False])
+        self.assertEqual(self.checks(told=[""])[5:], [False, False, False])
 
     def test_a_note_given_twice_fails_the_once_checks(self):
-        self.assertEqual(self.checks(told=[self.TOLD, self.TOLD + self.TOLD])[5:], [False, False])
+        self.assertEqual(self.checks(told=[self.TOLD, self.TOLD + self.TOLD])[5:], [False, False, True])
+
+    def test_a_table_built_for_another_model_fails_only_the_model_check(self):
+        self.assertEqual(self.checks(table=self.TABLE.replace("up to sonnet", "up to haiku"))[5:], [True, True, False])
 
 
 class RefusalTexts(Sandbox):
@@ -170,6 +174,16 @@ class RefusalTexts(Sandbox):
         note = hooks.HANDLERS["mod-start"]({"session_id": "s1"})["delegate"]["note"]
         transcript = json.dumps([{"role": "user", "content": [{"type": "text", "text": note}]}])
         self.assertEqual(live_probe.delegation_told(transcript), {"tables": 1, "notes": 1})
+
+    def test_the_table_the_probe_builds_is_the_one_in_the_note_for_the_same_model_only(self):
+        self.options(delegation="strict")
+        note = hooks.HANDLERS["mod-start"]({"session_id": "s1", "model": "claude-opus-5-5"})["delegate"]["note"]
+        carried = json.dumps([{"role": "user", "content": [{"type": "tool_result", "content": json.dumps(note)}]}])
+        built = {model: live_probe.table_for(model, dict(os.environ), str(self.data), str(self.project))
+                 for model in ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2")}
+        self.assertEqual(len(set(built.values())), 3)
+        self.assertEqual({model: live_probe.built_for(carried, table) for model, table in built.items()},
+                         {"claude-opus-5-5": True, "claude-sonnet-5-5": False, "claude-fable-5-2": False})
 
 
 class LiveCheckEvents(unittest.TestCase):

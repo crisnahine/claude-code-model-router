@@ -13,17 +13,19 @@ import glob
 import json
 import os
 import platform
+import re
 import shutil
 import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 
 from headless import run_limited, session_env, sigterm_exits
 
 PLUGIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "model-router")
 sys.path.insert(0, os.path.join(PLUGIN, "scripts"))
-from modelrouter import hooks  # noqa: E402
+from modelrouter import hooks, settings  # noqa: E402
 
 MARK = "SUBTASK-MARKER-7731"
 TOLD_MAIN, ASKED_MAIN = "these project files changed and no file tool wrote them", "an agent changed project files"
@@ -99,6 +101,21 @@ def delegation_told(text: str) -> dict:
     return {"tables": text.count(TABLE), "notes": text.count(NOTE)}
 
 
+def table_for(model: object, env: dict, data: str | None, work: str) -> str:
+    """The table the hooks build for a delegating session on `model`, read under the probe session's environment and
+    data folder."""
+    with mock.patch.dict(os.environ, {**env, "CLAUDE_PROJECT_DIR": work, **({"CLAUDE_PLUGIN_DATA": data} if data else {})},
+                         clear=True):
+        return hooks._table_now({"session_id": "live-probe"}, settings.Snapshot({"session_id": "live-probe", "cwd": work}), model)
+
+
+def built_for(text: str, table: str) -> bool:
+    """Whether a request carries `table`: each run of it between characters JSON escapes, so the text matches however many
+    strings a request nests it in."""
+    pieces = [piece for piece in re.split(r"[^\x20-\x21\x23-\x5b\x5d-\x7e]+", table) if piece]
+    return bool(pieces) and all(piece in text for piece in pieces)
+
+
 class Endpoint(BaseHTTPRequestHandler):
     def log_message(self, *args: object) -> None:
         pass
@@ -120,7 +137,7 @@ class Endpoint(BaseHTTPRequestHandler):
         seen.append({"who": who, "model": body.get("model"), "effort": (body.get("output_config") or {}).get("effort"),
                      "asked": ASKED_MAIN in text, "told": TOLD_MAIN in text, "early": EARLY_MAIN in text, "numbered": "`made.txt` during the 1st" in text,
                      "hands_out": "Agent" in tools, "shells": [name for name in tools if name in ("Bash", "PowerShell")],
-                     "result": returned(body), **delegation_told(text)})
+                     "result": returned(body), "carried": text if TABLE in text else "", **delegation_told(text)})
         if body.get("stream"):
             return self.send("text/event-stream", events(body.get("model"), block, stop, len(seen)))
         self.send("application/json", json.dumps({
@@ -161,12 +178,14 @@ def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
         wrote = os.path.exists(os.path.join(work, "made.txt"))
         found = glob.glob(os.path.join(home, "**", "made.txt"), recursive=True)
         version = run_limited([claude, "--version"], VERSION_TIMEOUT, env=env)[0].stdout.strip() or "unknown"
+        model = next((row["model"] for row in seen if row["who"] == "main"), None)
+        table = table_for(model, env, os.path.dirname(ledgers[0]) if ledgers else None, work) if refusing else ""
     finally:
         shutil.rmtree(home, ignore_errors=True)
     agent = [row for row in seen if row["who"] == "agent"]
     spawn = next((row for row in rows if row.get("event") == "spawn"), {})
     gates = [row.get("kind") for row in rows if row.get("event") == "gate"]
-    checks = refusal_checks(rows) if refusing else {
+    checks = refusal_checks(rows, table) if refusing else {
         f"the agent's {shell} wrote the file": wrote,
         "the agent ran on Haiku at high": bool(agent) and "haiku" in str(agent[0]["model"]) and agent[0]["effort"] == "high",
         "the agent has no Agent tool to hand its work on with": bool(agent) and not any(row["hands_out"] for row in agent),
@@ -198,8 +217,9 @@ def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
     return 1 if crashed or not all(checks.values()) else 0
 
 
-def refusal_checks(rows: list) -> dict:
-    """What the refusal pass must show: the session's results as the scripted model was sent them, and the ledger's rows."""
+def refusal_checks(rows: list, table: str) -> dict:
+    """What the refusal pass must show: the session's results as the scripted model was sent them, the ledger's rows, and
+    that the table it got is `table`, the one built for the session's model."""
     main = [row for row in seen if row["who"] == "main"]
     back = [str(row["result"]) for row in main]
     delegate = sorted(row.get("kind") for row in rows if row.get("event") == "gate" and str(row.get("kind")).startswith("delegate"))
@@ -217,6 +237,8 @@ def refusal_checks(rows: list) -> dict:
         # A request carries the whole conversation, so the most any one carries is how many times each was given.
         "the model table reached the main conversation once": max((row.get("tables", 0) for row in main), default=0) == 1,
         "the delegation note reached it once": max((row.get("notes", 0) for row in main), default=0) == 1,
+        "the table it got is the one built for the session's model":
+            any(built_for(row.get("carried", ""), table) for row in main),
     }
 
 
