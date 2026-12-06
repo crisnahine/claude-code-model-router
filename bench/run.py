@@ -882,11 +882,13 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
         if options.get("transcripts") and (not graded.passed or denied) and session_dir(env).is_dir():
             transcripts = Path(options["transcripts"]) / scratch.name
             shutil.copytree(session_dir(env), transcripts, symlinks=True)
+            rowfile.redact_files(transcripts)
         if options.get("keep"):
             target = Path(options["keep"]) / scratch.name
             shutil.copytree(scratch, target, symlinks=True)
             if session_dir(env).is_dir():
                 shutil.copytree(session_dir(env), target / "session", symlinks=True)
+            rowfile.redact_files(target)
             kept = target
     except BaseException as exc:
         stopped = exc

@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT / "bench" / "tasks"))
 import analyze  # noqa: E402
 import overhead  # noqa: E402
 import passcheck  # noqa: E402
+import rowfile  # noqa: E402
 import run  # noqa: E402
 from support import SLOWDOWN  # noqa: E402
 
@@ -2647,6 +2648,59 @@ class Stopped(unittest.TestCase):
         rows, scratch, sessions = self.stop(OSError, "--keep", str(Path("<tmp>") / "read-only"))
         self.assertEqual([(r["grade"]["verdict"], r["total_cost_usd"], "kept" in r) for r in rows], [("pass", 0.01, False)])
         self.assertEqual((scratch, sessions), ([], []))
+
+
+SECRET_STUB = '''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+if "--version" in sys.argv:
+    print("9.9.9 (stub)"); sys.exit(0)
+key = "sk-ant-FAKE123"
+folder = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / os.environ["CLAUDE_CODE_PROJECT_DIR_NAME"]
+folder.mkdir(parents=True)
+(folder / "s1.jsonl").write_text(json.dumps({"type": "assistant", "text": "transcript " + key}) + "\\n")
+Path("NOTES.md").write_text("work file " + key + "\\n")
+print("stderr line " + key, file=sys.stderr)
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "answer " + key,
+                  "total_cost_usd": 0.01, "modelUsage": {}}))
+sys.exit(1)
+'''
+
+
+class Secrets(unittest.TestCase):
+    """No file the bench writes holds an Anthropic key, nor the credential it was started with."""
+
+    def test_a_key_in_the_answer_stderr_work_files_and_transcripts_is_saved_nowhere(self):
+        token = "dummy-oauth-value-4242"
+        with tempfile.TemporaryDirectory() as tmp:
+            results, keep = Path(tmp) / "results", Path(tmp) / "keep"
+            with unittest.mock.patch.dict("os.environ", {"CLAUDE_CODE_OAUTH_TOKEN": token}), \
+                    unittest.mock.patch.object(run, "RUNS", Path(tmp) / "runs"):
+                argv = ["--tasks", "lookup-retry-limit", "--configs", "defaults", "--max-total", "3",
+                        "--claude", *stub(tmp, SECRET_STUB), "--out", str(results / "r.jsonl"), "--keep", str(keep)]
+                self.assertEqual(run.main(argv), 2)  # the warm-up exits 1 too, and its row names the reply
+                self.assertEqual(run.main([*argv, "--no-warm"]), 0)
+            self.assertIn("[key]", (results / "r.jsonl.warm").read_text())
+            row = json.loads((results / "r.jsonl").read_text())
+            self.assertEqual((row["exit_code"], row["answer"], row["final_answer"]["files"]["NOTES.md"]),
+                             (1, "answer [key]", "work file [key]\n"))
+            self.assertIn("stderr line [key]", row["stderr"])
+            saved = [p for p in Path(tmp).rglob("*") if p.is_file() and p.name != "stub.py"]
+            self.assertTrue(any("transcripts" in p.parts for p in saved) and any("keep" in p.parts for p in saved))
+            for path in saved:
+                with self.subTest(path=path.relative_to(tmp)):
+                    data = path.read_bytes()
+                    self.assertNotIn(b"sk-ant-", data)
+                    self.assertNotIn(token.encode(), data)
+
+    def test_a_key_anywhere_in_a_row_is_blanked_and_a_row_without_one_is_written_as_before(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plain, keyed = Path(tmp) / "plain.jsonl", Path(tmp) / "keyed.jsonl"
+            row = full_row()
+            rowfile.append(plain, row)
+            self.assertEqual(plain.read_text(encoding="utf-8"), json.dumps(row, sort_keys=True) + "\n")
+            rowfile.append(keyed, {"a": ["x sk-ant-FAKE123 y", {"b": "sk-ant-FAKE456"}], "sk-ant-FAKE789": 1})
+            self.assertEqual(json.loads(keyed.read_text()), {"a": ["x [key] y", {"b": "[key]"}], "[key]": 1})
 
 
 class SuiteCoverage(unittest.TestCase):

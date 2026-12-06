@@ -3,9 +3,35 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 SCHEMA = 3  # a row's schema says which harness wrote it; a reader that checks refuses a row below this
+
+
+KEY = re.compile(r"sk-ant-[A-Za-z0-9_-]+")
+
+
+def redact(value):
+    """`value` with every Anthropic key or token in it, in nested strings, bytes and keys too, written `[key]`."""
+    if isinstance(value, str):
+        return KEY.sub("[key]", value)
+    if isinstance(value, bytes):
+        return re.sub(KEY.pattern.encode(), b"[key]", value)
+    if isinstance(value, dict):
+        return {redact(k): redact(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [redact(v) for v in value]
+    return value
+
+
+def redact_files(folder: Path) -> None:
+    """Blank every key in every file under `folder`, which the bench copied there to keep."""
+    for path in Path(folder).rglob("*"):
+        if path.is_file() and not path.is_symlink():
+            data = path.read_bytes()
+            if (clean := redact(data)) != data:
+                path.write_bytes(clean)
 
 
 class RowError(ValueError):
@@ -20,7 +46,7 @@ def append(path: Path, row: dict) -> None:
             fh.seek(-1, os.SEEK_END)
             torn = fh.read(1) != b"\n"  # a run killed mid-write; the new row must not join its line
     with path.open("a", encoding="utf-8", newline="\n") as fh:  # LF on Windows too: other machines read these files
-        fh.write("\n" * torn + json.dumps(row, sort_keys=True) + "\n")
+        fh.write("\n" * torn + json.dumps(redact(row), sort_keys=True) + "\n")
 
 
 def read(path: Path, *, check_schema: bool) -> list[dict]:
