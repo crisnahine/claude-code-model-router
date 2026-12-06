@@ -251,6 +251,13 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
         self.assertTrue(gates.is_check("python3 - <<-EOF\n\t\\\r\n\tassert 1\r\nEOF\n"))  # nor does it join the next line
+        # The tag word keeps a carriage return after it, and only a line with the same ending ends the heredoc.
+        for command, ran in (("python3 - <<EOF\r\nassert 1\r\nEOF\r\n", True), ("python3 - <<'EOF'\r\nassert 1\r\nEOF\r\n", True),
+                             ("python3 - <<EOF\nassert 1\r\nEOF\r\n", False), ("python3 - <<-EOF\r\nassert 1\r\nEOF\n", False),
+                             ("python3 - <<EOF\r\nassert 1\r\nEOF", False)):
+            with self.subTest(command=command):
+                self.assertEqual(gates.is_check(command), ran)
+        self.assertFalse(gates._heredoc_writes({"cwd": str(self.project)}, "cat > /outside/a <<EOF\r\nhi\r\nEOF\ncat > notes.md <<X\r\nX\r\n"))
         # A line that is only a backslash joins nothing to the line after it, so that line can end the heredoc.
         self.assertTrue(gates._heredoc_writes({"cwd": str(self.project)}, "cat > /outside/a <<EOF\n\\\nEOF\ncat > notes.md <<X\nX"))
         for tag, quoted in (("EOF", False), ("'EOF'", True), ('"EOF"', True), ("\\EOF", True), ('E"O"F', True)):

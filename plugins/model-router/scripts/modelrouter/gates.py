@@ -1037,7 +1037,7 @@ def _without_heredocs(command: str, runs: bool = False) -> str:
                 continue
             raw, line = line, line.rstrip("\r")
             # Inside `$(...)` the closing parenthesis can follow the delimiter, and the command goes on after it.
-            if joined or (line != delimiter and not ("(" in open_ and line.startswith(delimiter + ")"))):
+            if joined or (raw != delimiter and not ("(" in open_ and raw.startswith(delimiter + ")"))):
                 joined = not quoted and (len(raw) - len(raw.rstrip("\\"))) % 2 == 1
                 if code is not None:
                     code.append(line)
@@ -1047,7 +1047,7 @@ def _without_heredocs(command: str, runs: bool = False) -> str:
                 body = "\n".join(code) if quoted else _unquoted(code)
                 kept.append(f"python -c '{_CHECKED}'" if body and _code_tests(body) else "")  # so the code is read once
                 code = None
-            line = line[len(delimiter):]
+            line = raw[len(delimiter):]
             if waiting or not line:
                 continue
         kept.append(line)
@@ -1104,6 +1104,8 @@ def _heredocs(line: str, open_: list[str]) -> list[tuple[str, str, bool, tuple[i
             # A `$` before a quote: bash drops it, zsh keeps it before `"`, so no line is read as its end.
             if re.search(r"\$['\"]", _TAG_QUOTE.sub(lambda q: q[0][0], m[2]) + line[m.end():m.end() + 1]):
                 tag = "\n"
+            if tag != "\n" and line.startswith("\r", m.end()):  # the shell's tag word keeps a carriage return after it
+                tag += "\r"
             found.append((m[1], tag, quoted, m.span()))
             j = m.end()
             continue
