@@ -10,8 +10,7 @@ from . import allowlist, calls, ladder, ledger, report, router, session, setting
 from . import config as cfg
 from . import spawn as procedure
 
-# hooks/router.ts writes an empty file here per Agent call it routes at spawn, `<id>.moved` for one a later mod moved,
-# and `<session id>.noted` once it gave a delegation note with the table
+# hooks/router.ts writes an empty file here per Agent call it routes at spawn, and `<id>.moved` for one a later mod moved
 MARKS = "mod-calls"
 MARK_KEPT = 86400
 _PLAIN_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -46,11 +45,6 @@ def routes(tool_use_id: object) -> bool:
 def moved(tool_use_id: object) -> bool:
     """Whether a mod later in the chain moved this call's spawn to another family than the one this mod sent."""
     return _take(tool_use_id, ".moved")
-
-
-def noted(session_id: object) -> bool:
-    """Whether the mod gave the session's delegation note with the table since the note claimed it."""
-    return _take(session_id, ".noted")
 
 
 def _sweep() -> None:

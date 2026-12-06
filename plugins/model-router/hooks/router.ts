@@ -626,8 +626,10 @@ export const register: Register = (on, options) => {
     (live.routingOn ?? routing(opts)) ? heldTo(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER, opts.CLAUDE_PLUGIN_OPTION_MIN_TIER) : undefined
   const counter = delegationCounter()
   // A note whose record failed: asked again with the next call that runs, and given once recorded or after ASKS asks.
+  // Each ask for one note carries its id, so the runtime answers an ask whose first try it recorded the same way.
   let owing = false
   let unrecorded = 0
+  let noteId: string | undefined
   // The runtime refused the note: with no refusal to follow, the session had its one note already.
   let dropped = false
   // A fork runs on the session's own model, so it is no delegation, and neither is a page read or another mod's spawn.
@@ -702,16 +704,14 @@ export const register: Register = (on, options) => {
     // Given only once recorded, so no settings hook gives the table the note carries after it; the runtime says
     // whether the session has this table already, and then it goes without it.
     const given = (text: string) => ({ ...done, context: [...(Array.isArray(done.context) ? done.context : []), text] })
-    // Unrecorded, the table stays owed to the settings hooks, so the note goes without it.
+    // Whole: the table a second time costs less than no table at all.
     if (unrecorded >= ASKS) {
       unrecorded = 0
-      // An ask that landed claimed the table, so the runtime is told it is still owed; nothing waits on this.
-      if (alone) void ask($, opts, 'mod-delegate', { kind: 'reminder', gave: 'alone' })
-      return given(alone ?? note)
+      noteId = undefined
+      return given(note)
     }
-    // A retry is the same ask, so a record its first ask left gets the same answer.
-    const answer = await ask($, opts, 'mod-delegate', { kind: 'reminder', ...(modelFor ? { model: modelFor } : {}),
-      ...(unrecorded ? { retry: true } : {}) })
+    noteId ??= Math.random().toString(36).slice(2)
+    const answer = await ask($, opts, 'mod-delegate', { kind: 'reminder', id: noteId, ...(modelFor ? { model: modelFor } : {}) })
     const noted = answer?.noted
     if (noted === 'refused') {
       dropped = true
@@ -725,10 +725,8 @@ export const register: Register = (on, options) => {
       return done
     }
     unrecorded = 0
-    if (answer?.table === false && alone) return given(alone)
-    // Tells the settings hooks the note's table reached Claude; without the mark they give it with the next result.
-    if (noted === 'saved' && sentFor && PLAIN_ID.test(sentFor)) void mark($, `${sentFor}.noted`)
-    return given(note)
+    noteId = undefined
+    return given(answer?.table === false && alone ? alone : note)
   }).catch(($, e, next) => next(e))
 
   on('session.start', async ($, e, next) => {
@@ -874,6 +872,7 @@ export const register: Register = (on, options) => {
         if (id !== sentFor) {
           owing = dropped = false
           unrecorded = 0
+          noteId = undefined
         }
         sentFor = id
         modelFor = model

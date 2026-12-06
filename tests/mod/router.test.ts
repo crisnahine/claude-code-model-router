@@ -563,7 +563,7 @@ test('a model that fails to read sends no model and asks nothing again', async (
   held.$.session.model = async () => { throw new Error('no model here') }
   await held.sessionStart({ source: 'startup' })
   assert.deepEqual((await held.work(CALL)).context, [NOTE])
-  assert.deepEqual(hints(held), [{ session_id: 's1', kind: 'reminder' }])
+  assert.deepEqual(hints(held).map(({ id, ...hint }) => hint), [{ session_id: 's1', kind: 'reminder' }])
 })
 
 test('a clear forgets the session the layers went to, and no other end does', async () => {
@@ -1543,7 +1543,9 @@ test('each payload the mod sends matches its fixture', async () => {
   await idle()
   await mod.end({ reason: 'clear', sessionId: payloads['mod-end'].session_id, resume: {} })
   const sent: Record<string, unknown> = Object.fromEntries(mod.calls.map(c => [c.command, c.stdin]))
-  sent['mod-delegate'] = mod.calls.filter(c => c.command === 'mod-delegate').map(c => c.stdin)
+  // The note's id is random, so only its kind is checked.
+  sent['mod-delegate'] = mod.calls.filter(c => c.command === 'mod-delegate')
+    .map(c => ({ ...c.stdin, ...(typeof c.stdin.id === 'string' ? { id: 'n1' } : {}) }))
   assert.deepEqual(sent, payloads)
 })
 
@@ -1636,18 +1638,14 @@ test('a note whose record no ask would change is given at once, as the answer na
   }
 })
 
-test('after two asks with no record the note is given on the next call without the table, and asked for no more', async () => {
+test('after two asks with no record the note is given whole on the next call, and asked for no more', async () => {
   for (const [why, reply] of Object.entries(FAILED)) {
     const mod = load({ ...asDelegate({ after: UNIT, note: NOTE, alone: 'alone' }), 'mod-delegate': reply })
     await mod.sessionStart({ source: 'startup' })
-    assert.deepEqual(contexts(await runWork(mod, 5)), [undefined, undefined, ['alone'], undefined, undefined], why)
+    assert.deepEqual(contexts(await runWork(mod, 5)), [undefined, undefined, [NOTE], undefined, undefined], why)
     await idle()
-    assert.deepEqual(hints(mod).map(h => h.gave ?? h.kind), ['reminder', 'reminder', 'alone'], why)
+    assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', 'reminder'], why)
   }
-  // With no form without the table, the note as given.
-  const old = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': FAILED.exit! })
-  await old.sessionStart({ source: 'startup' })
-  assert.deepEqual(contexts(await runWork(old, 3)), [undefined, undefined, [NOTE]])
 })
 
 test('under `strict` a held note waits out the refusals and comes with the first call after an agent starts', async () => {
@@ -1704,52 +1702,38 @@ test('a held note is asked again and given in the form the runtime names then', 
   assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', 'reminder'])
 })
 
-test('an ask made while a note is held says it is a retry, and the note comes in the form its answer names', async () => {
-  const answered = (table: boolean) => ({ stdout: JSON.stringify({ ok: true, noted: 'saved', table }) })
-  for (const [held, table, given] of [[FAILED.exit!, true, NOTE], [FAILED.exit!, false, 'alone'], [FAILED.busy!, true, NOTE]] as const) {
-    const mod = load({ ...asDelegate({ after: UNIT, note: NOTE, alone: 'alone' }), 'mod-delegate': [held, answered(table)] })
-    await mod.sessionStart({ source: 'startup' })
-    assert.deepEqual(contexts(await runWork(mod, 3)), [undefined, [given], undefined])
-    assert.deepEqual(hints(mod).map(h => h.retry), [undefined, true])
-  }
-  // A later note, once an agent started, is a first ask again.
+test('every ask for one note carries its id, and the next note a new one', async () => {
+  const mod = load({ ...asDelegate({ after: UNIT, note: NOTE, alone: 'alone' }), 'mod-delegate': [FAILED.busy!, NOTED] })
+  await mod.sessionStart({ source: 'startup' })
+  assert.deepEqual(contexts(await runWork(mod, 3)), [undefined, [NOTE], undefined])
+  const ids = hints(mod).map(h => h.id)
+  assert.equal(ids.length, 2)
+  assert.ok(typeof ids[0] === 'string' && ids[0].length > 0 && ids[0].length <= 128)
+  assert.equal(ids[1], ids[0])
   const strict = load(asDelegate({ after: UNIT, note: NOTE, deny: DENY }))
   await strict.sessionStart({ source: 'startup' })
   assert.deepEqual(contexts(await runWork(strict, 1)), [[NOTE]])
   await strict.spawn(spawnEvent())
   assert.deepEqual(contexts(await runWork(strict, 1)), [[NOTE]])
-  assert.deepEqual(hints(strict).map(h => [h.kind, h.retry]), [['reminder', undefined], ['reminder', undefined]])
-})
-
-test('the note given after two asks with no answer sends one last ask that it went without the table, and waits on nothing', async () => {
-  const mod = load({ ...asDelegate({ after: UNIT, note: NOTE, alone: 'alone' }), 'mod-delegate': FAILED.exit! })
-  await mod.sessionStart({ source: 'startup' })
-  assert.deepEqual(contexts(await runWork(mod, 2)), [undefined, undefined])
-  const run = mod.$.process.run
-  const last: any[] = []
-  mod.$.process.run = async (argv: readonly string[], init: any) => {
-    if (argv[2] !== 'mod-delegate') return run(argv, init)
-    last.push(JSON.parse(init.stdin))
-    return new Promise(() => {})
-  }
-  assert.deepEqual(contexts(await runWork(mod, 2)), [['alone'], undefined])
-  await idle()
-  assert.deepEqual(last, [{ session_id: 's1', kind: 'reminder', gave: 'alone' }])
+  const [first, second] = hints(strict).map(h => h.id)
+  assert.ok(typeof first === 'string' && typeof second === 'string' && first !== second)
 })
 
 test('after two asks with no answer, a new note later in the session asks the runtime again from the first ask', async () => {
   const mod = load({ ...asDelegate({ after: UNIT, note: NOTE, deny: DENY, alone: 'alone' }),
-    'mod-delegate': [...Array(6).fill(FAILED.exit!), NOTED] })
+    'mod-delegate': [...Array(5).fill(FAILED.exit!), NOTED] })
   await mod.sessionStart({ source: 'startup' })
   // A held note waits out each refusal and is asked again after the agent starts; the third call after one gives it.
   for (let round = 0; round < 3; round++) {
-    assert.deepEqual(contexts(await runWork(mod, 2)), [round === 2 ? ['alone'] : undefined, undefined])
+    assert.deepEqual(contexts(await runWork(mod, 2)), [round === 2 ? [NOTE] : undefined, undefined])
     await mod.spawn(spawnEvent({ tool_use_id: `tu${round}` }))
   }
   assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
   await idle()
-  assert.deepEqual(hints(mod).filter(h => h.kind === 'reminder').map(h => [h.retry, h.gave]),
-    [[undefined, undefined], [true, undefined], [undefined, 'alone'], [undefined, undefined]])
+  const ids = hints(mod).filter(h => h.kind === 'reminder').map(h => h.id)
+  assert.equal(ids.length, 3)
+  assert.equal(ids[1], ids[0])
+  assert.notEqual(ids[2], ids[0])
 })
 
 test('after a note is given, the count of asks with no answer starts again', async () => {
@@ -1762,21 +1746,21 @@ test('after a note is given, the count of asks with no answer starts again', asy
     await mod.spawn(spawnEvent({ tool_use_id: `tu${round}` }))
   }
   assert.deepEqual(given, [undefined, undefined, [NOTE], undefined, undefined, undefined, [NOTE], undefined])
-  assert.deepEqual(hints(mod).filter(h => h.kind === 'reminder').map(h => h.retry), [undefined, true, undefined, true])
+  const ids = hints(mod).filter(h => h.kind === 'reminder').map(h => h.id)
+  assert.equal(ids.length, 4)
+  assert.deepEqual([ids[1], ids[3]], [ids[0], ids[2]])
+  assert.notEqual(ids[2], ids[0])
 })
 
-test('a note given with the table leaves a mark for the settings hooks, and one given without it leaves none', async () => {
-  const ALONE = { stdout: JSON.stringify({ ok: true, noted: 'saved', table: false }) }
-  const marks = async (replies: Reply[], times: number) => {
-    const mod = load({ ...asDelegate({ after: UNIT, note: NOTE, alone: 'alone' }), 'mod-delegate': replies })
-    await mod.sessionStart({ source: 'startup' })
-    await runWork(mod, times)
-    await idle()
-    return mod.writes
-  }
-  assert.deepEqual(await marks([NOTED], 2), [['/tmp/x/mod-calls/s1.noted', '']])
-  assert.deepEqual(await marks([FAILED.exit!, NOTED], 3), [['/tmp/x/mod-calls/s1.noted', '']])
-  for (const replies of [[ALONE], [FAILED.exit!], [SETTLED.unreadable!]]) assert.deepEqual(await marks(replies, 3), [])
+test('a /clear drops the held note and its id, so the new session asks with a new one', async () => {
+  const mod = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': [FAILED.busy!, NOTED] })
+  await mod.sessionStart({ source: 'startup' })
+  assert.deepEqual(contexts(await runWork(mod, 1)), [undefined])
+  mod.engine.session = 's2'
+  await mod.start(mainTurn)
+  assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
+  const [held, fresh] = hints(mod).map(h => h.id)
+  assert.ok(typeof held === 'string' && typeof fresh === 'string' && held !== fresh)
 })
 
 test('a note refused in one session is still given in the session a /clear starts', async () => {
@@ -1846,7 +1830,7 @@ test('the delegate note reaches Claude on the call that crosses after, as given'
   const mod = await delegating({ after: 6 * UNIT, note: NOTE })
   assert.deepEqual(contexts(await runWork(mod, 12)), [...Array(5).fill(undefined), [NOTE], ...Array(6).fill(undefined)])
   await idle()
-  assert.deepEqual(hints(mod), [{ session_id: 's1', kind: 'reminder', model: 'claude-sonnet-5-5' }])
+  assert.deepEqual(hints(mod).map(({ id, ...hint }) => hint), [{ session_id: 's1', kind: 'reminder', model: 'claude-sonnet-5-5' }])
   // UNIT is 17: the totals run 17, 34, 51, so 42 is crossed at 51.
   assert.equal(UNIT, 17)
   const between = await delegating({ after: 42, note: NOTE })

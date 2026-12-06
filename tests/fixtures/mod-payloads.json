@@ -91,6 +91,7 @@
     {
       "session_id": "s1",
       "kind": "reminder",
+      "id": "n1",
       "model": "claude-sonnet-5-5"
     }
   ]

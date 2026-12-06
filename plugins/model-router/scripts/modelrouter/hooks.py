@@ -29,8 +29,6 @@ DELEGATE_EACH = 4000
 # The session's `mod` once the mod answered its start: the note will carry the table, so an edit gives none.
 LEAVES_TABLE = "leaves-table"
 MODEL_CHARS = 128  # the longest model name kept from the mod
-# The mod waits 8 s for mod-delegate's answer, so a claim this young may still reach Claude in its note.
-NOTE_WAIT = 10
 _KEEP, _UNSAID = object(), object()  # for `table_for`: leave it as it is, or drop it as not known
 _DELEGATE = ("With Model Router this session coordinates and agents do the work. Agents run on the cheapest model that fits "
              "their work, and what they read stays out of this context. This replaces the Agent tool's own advice on when "
@@ -303,28 +301,54 @@ def mod_delegate(hook_input: dict) -> dict:
     ledger row. The mod gives the note only when `noted` is "saved", and without the table when `table` is false: the
     session has the table for this model already. A note that carries it claims it, so a settings hook that has not
     given the table by then gives none after it. With no refusal to follow, a second note is "refused"; any other
-    answer leaves it owed. A `retry` of a recorded note gets the answer its first ask got and changes nothing, and
-    `gave: "alone"` says the note went out without the table, which a claim then leaves owed."""
+    answer leaves it owed. An ask with the `id` of the note recorded last is that note asked again, whose answer was
+    lost: while its table reads as it did, it gets the answer that note got and writes nothing; after a switch that
+    changed the table it is answered for the new table, never refused, and writes no ledger row."""
     kind = hook_input.get("kind")
     row = {"deny": "delegate-deny", "lifted": "delegate-lifted"}.get(kind) if isinstance(kind, str) else None
     session_id = hook_input.get("session_id")
     if row:
         ledger.gate(session_id, row)
-    if kind == "reminder" and isinstance(session_id, str) and session_id and hook_input.get("gave") == "alone":
-        store.mutate_entry(_BRIEFS, session_id, lambda entry: _settle(entry, session_id))
-    elif kind == "reminder" and isinstance(session_id, str) and session_id:
+    if kind == "reminder" and isinstance(session_id, str) and session_id:
         model, snap = hook_input.get("model"), settings.Snapshot(hook_input)
         known = isinstance(model, str) and len(model) <= MODEL_CHARS and snap.registry.family(model)
         mine = _built(hook_input, snap, model) if known else None
-        refused, alone, again = [], [], []
+        note_id = hook_input.get("id")
+        note_id = note_id if isinstance(note_id, str) and 0 < len(note_id) <= MODEL_CHARS else None
+
+        def repeat(entry: dict) -> bool:
+            asked = entry.get("note_ask")
+            return note_id is not None and entry.get("note") is True and isinstance(asked, dict) and asked.get("id") == note_id
+
+        def reads_same(other: object) -> bool:
+            return isinstance(other, str) and len(other) <= MODEL_CHARS and (other == model or _built(hook_input, snap, other) == mine)
+
+        def kept(entry: dict) -> bool:
+            """Whether the repeated note's answer still holds: its table reads as this ask's, and no switch moved off it."""
+            was, switched = entry["note_ask"].get("model"), entry.get("switched")
+            if not known:
+                return was is None
+            return reads_same(was) and (not isinstance(switched, str) or reads_same(switched))
+
+        recorded = store.load_entry(_BRIEFS, session_id)
+        if repeat(recorded) and kept(recorded):
+            return {**mod.OK, "noted": "saved", "table": recorded["note_ask"].get("table") is True}
+        refused, alone, again, repeated = [], [], [], []
 
         def noted(entry: dict) -> None:
-            if hook_input.get("retry") is True and entry.get("note") is True:
-                again.append(True)
-                if entry.get("asked") is not True:
-                    alone.append(True)
-                return
-            if entry.get("note") is True and snap.options.delegation != "strict":
+            if repeat(entry):
+                if kept(entry):
+                    again.append(entry["note_ask"].get("table") is True)
+                    return
+                repeated.append(True)
+                asked = entry["note_ask"]
+                # The table its first ask claimed never reached Claude, so the record names the one given before it.
+                if asked.get("table") is True and "model" in asked and entry.get("table_for") == asked["model"]:
+                    if isinstance(asked.get("before"), str):
+                        entry["table_for"] = asked["before"]
+                    else:
+                        entry.pop("table_for", None)
+            elif entry.get("note") is True and snap.options.delegation != "strict":
                 refused.append(True)
                 return
             given = entry.get("table_for", _UNSAID)
@@ -334,27 +358,29 @@ def mod_delegate(hook_input: dict) -> dict:
             if _had(entry) and (given is not _UNSAID and (given == model or _built(hook_input, snap, given) == mine) if known
                                 else given is _UNSAID and not entry.get("retable")):
                 alone.append(True)
-                entry.pop("asked", None)
             else:
-                # What the claim changes, so a note that never carried the table can be undone.
-                entry["claimed"] = {**{k: entry[k] for k in ("table", "table_for", "retable") if k in entry
-                                       and not (isinstance(entry[k], str) and len(entry[k]) > MODEL_CHARS)},
-                                    "at": store.now(), **({"claim": model} if known else {})}
-                entry["table"] = entry["asked"] = True
-                mod.noted(session_id)  # a mark left from an earlier note says nothing of this one
+                before = entry.get("table_for")
+                entry["table"] = True
                 if known:
                     entry["table_for"] = model
                 else:
                     entry.pop("table_for", None)
             entry["note"] = True
+            if note_id is None:
+                entry.pop("note_ask", None)
+            else:
+                entry["note_ask"] = {"id": note_id, "table": not alone, **({"model": model} if known else {}),
+                                     **({"before": before} if not alone and isinstance(before, str) and len(before) <= MODEL_CHARS else {})}
             switched = entry.get("switched")
             # A switch the mod had not seen when it built the note leaves the table owed for the new model.
-            if known and isinstance(switched, str) and switched != model and _built(hook_input, snap, switched) != mine:
+            if known and isinstance(switched, str) and not reads_same(switched):
                 entry["retable"] = True
             else:
                 entry.pop("retable", None)
         saved = store.mutate_entry(_BRIEFS, session_id, noted)
-        if saved == "saved" and not refused and not again:
+        if saved == "saved" and again:
+            return {**mod.OK, "noted": "saved", "table": again[0]}
+        if saved == "saved" and not refused and not repeated:
             ledger.gate(session_id, "delegate")
         if refused:
             return {**mod.OK, "noted": "refused"}
@@ -420,9 +446,6 @@ def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
             or not isinstance(session_id, str):
         return None
     told = store.load_entry(_BRIEFS, session_id)
-    if "claimed" in told:
-        store.mutate_entry(_BRIEFS, session_id, lambda entry: _settle(entry, session_id, NOTE_WAIT))
-        told = store.load_entry(_BRIEFS, session_id)
     if not told.get("retable"):
         return None
     model = _model(hook_input)
@@ -487,28 +510,6 @@ def pre_agent(hook_input: dict) -> dict | None:
     if not cfg.tool_input(hook_input):
         return None  # an input that didn't parse: updatedInput would replace the call with only a model
     return fallback.route(hook_input, settings.Snapshot(hook_input, sends_ids=False))
-
-
-def _settle(entry: dict, session_id: str, wait: float = 0) -> None:
-    """Settles a note's claim of the table. The mod marks a note it gave with the table; with no mark, once the claim is
-    `wait` seconds old, the note went out without it or never, so the record goes back to what it was before the claim
-    and the table is owed to the next Agent or Workflow result, which gives it unless the table given last reads the
-    same."""
-    before, given = entry.get("claimed"), mod.noted(session_id)
-    if not given and isinstance(before, dict) and store.now() - store.stamp(before.get("at")) < wait:
-        return
-    entry.pop("claimed", None)
-    entry.pop("asked", None)
-    if given or not isinstance(before, dict):
-        return
-    if entry.get("table_for", _UNSAID) == before.get("claim", _UNSAID):  # nothing has moved it since the claim
-        if "table_for" in before:
-            entry["table_for"] = before["table_for"]
-        else:
-            entry.pop("table_for", None)
-    # A record from before `table_for` was kept names no table to compare, and owes none.
-    if before.get("table") is not True or "table_for" in before or before.get("retable"):
-        entry["retable"] = True
 
 
 def mod_spawn(hook_input: dict) -> dict | None:
