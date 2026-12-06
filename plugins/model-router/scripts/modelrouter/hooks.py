@@ -320,6 +320,7 @@ def mod_delegate(hook_input: dict) -> dict:
         mine = _built(hook_input, snap, model) if known else None
         note_id = hook_input.get("id")
         note_id = note_id if isinstance(note_id, str) and 0 < len(note_id) <= MODEL_CHARS else None
+        whole = hook_input.get("whole") is True  # the mod gave the note with its table, after asks with no answer
 
         def repeat(entry: dict) -> bool:
             asked = entry.get("note_ask")
@@ -353,14 +354,14 @@ def mod_delegate(hook_input: dict) -> dict:
                         entry["table_for"] = asked["before"]
                     else:
                         entry.pop("table_for", None)
-            elif entry.get("note") is True and snap.options.delegation != "strict":
+            elif entry.get("note") is True and snap.options.delegation != "strict" and not whole:
                 refused.append(True)
                 return
             given = entry.get("table_for", _UNSAID)
             if known and entry.get("table") is True and not isinstance(given, str) and not entry.get("retable"):
                 given = model  # a table given with no model named reads as given for the session's model
             # The switch rule's compare: the table given last reads the same as this one.
-            if _had(entry) and (given is not _UNSAID and (given == model or _built(hook_input, snap, given) == mine) if known
+            if not whole and _had(entry) and (given is not _UNSAID and (given == model or _built(hook_input, snap, given) == mine) if known
                                 else given is _UNSAID and not entry.get("retable")):
                 alone.append(True)
             else:
@@ -385,7 +386,7 @@ def mod_delegate(hook_input: dict) -> dict:
         saved = store.mutate_entry(_BRIEFS, session_id, noted)
         if saved == "saved" and again:
             return {**mod.OK, "noted": "saved", "table": again[0]}
-        if saved == "saved" and not refused and not repeated:
+        if saved == "saved" and not refused and not repeated and not whole:
             ledger.gate(session_id, "delegate")
         if refused:
             return {**mod.OK, "noted": "refused"}

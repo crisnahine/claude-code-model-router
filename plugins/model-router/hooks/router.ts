@@ -704,10 +704,11 @@ export const register: Register = (on, options) => {
     // Given only once recorded, so no settings hook gives the table the note carries after it; the runtime says
     // whether the session has this table already, and then it goes without it.
     const given = (text: string) => ({ ...done, context: [...(Array.isArray(done.context) ? done.context : []), text] })
-    // Whole: the table a second time costs less than no table at all.
+    // Whole: the table a second time costs less than no table at all. The runtime hears which table it carried.
     if (unrecorded >= ASKS) {
       unrecorded = 0
       noteId = undefined
+      void ask($, opts, 'mod-delegate', { kind: 'reminder', whole: true, ...(modelFor ? { model: modelFor } : {}) })
       return given(note)
     }
     noteId ??= Math.random().toString(36).slice(2)

@@ -1167,6 +1167,22 @@ class HooksOnlyTable(Sandbox):
         start = lambda **extra: hooks.HANDLERS["mod-start"]({"session_id": "s1", "model": "claude-fable-5-2", **extra})  # noqa: E731
         self.assertEqual(["delegate" in start(), "delegate" in start(id="n2"), "delegate" in start(id="n1")], [False, False, True])
 
+    def test_a_note_the_mod_gave_whole_records_the_table_it_carried(self):
+        O, S = "claude-opus-5-5", "claude-sonnet-5-5"
+        for delegation in ("strict", "on"):
+            with self.subTest(delegation=delegation):
+                self.options(delegation=delegation)
+                session_id = f"whole-{delegation}"
+                self.modded(session_id)
+                self.note(session_id, id="n1")
+                self.switch(O, S, session_id)
+                rows = self.gates()
+                self.assertEqual(self.note(session_id, whole=True, model=S)["noted"], "saved")
+                self.assertEqual(self.gates(), rows)
+                self.assertIsNone(self.workflow(session_id))
+                self.switch(S, O, session_id)
+                self.assertEqual(self.context(self.workflow(session_id)), self.table_on(O) + "\n" + self.STAGES)
+
     def test_with_no_refusal_to_follow_a_second_note_is_refused_and_a_repeat_of_the_first_never(self):
         self.options(delegation="on")
         self.modded("s1")

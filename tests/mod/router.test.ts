@@ -1638,13 +1638,15 @@ test('a note whose record no ask would change is given at once, as the answer na
   }
 })
 
-test('after two asks with no record the note is given whole on the next call, and asked for no more', async () => {
+test('after two asks with no record the note is given whole on the next call, which tells the runtime so and asks no more', async () => {
   for (const [why, reply] of Object.entries(FAILED)) {
     const mod = load({ ...asDelegate({ after: UNIT, note: NOTE, alone: 'alone' }), 'mod-delegate': reply })
     await mod.sessionStart({ source: 'startup' })
     assert.deepEqual(contexts(await runWork(mod, 5)), [undefined, undefined, [NOTE], undefined, undefined], why)
     await idle()
-    assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', 'reminder'], why)
+    assert.deepEqual(hints(mod).map(h => [h.kind, h.whole, typeof h.id, h.model]),
+      [['reminder', undefined, 'string', 'claude-sonnet-5-5'], ['reminder', undefined, 'string', 'claude-sonnet-5-5'],
+        ['reminder', true, 'undefined', 'claude-sonnet-5-5']], why)
   }
 })
 
@@ -1745,7 +1747,7 @@ test('after two asks with no answer, a new note later in the session asks the ru
   }
   assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
   await idle()
-  const ids = hints(mod).filter(h => h.kind === 'reminder').map(h => h.id)
+  const ids = hints(mod).filter(h => h.kind === 'reminder' && !h.whole).map(h => h.id)
   assert.equal(ids.length, 3)
   assert.equal(ids[1], ids[0])
   assert.notEqual(ids[2], ids[0])
