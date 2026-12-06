@@ -290,6 +290,14 @@ class CheckCommands(Sandbox):
                 self.assertTrue(gates.is_check(heredoc))
                 self.assertTrue(gates.is_check(f"python3 -c 'assert 1{' ' * (limit - 8)}'"))
 
+    def test_no_code_is_parsed_once_the_hook_runs_time_is_spent(self):
+        with mock.patch.object(gates, "_run_left", gates._RUN_BUDGET), mock.patch.object(gates, "_run_until", 0.0), \
+                mock.patch.object(gates.ast, "parse") as parse:
+            self.assertFalse(gates._code_tests("assert 1"))
+            self.assertFalse(gates.is_check("python3 -c 'assert 1'"))
+            self.assertTrue(gates.is_check("pytest"))
+        parse.assert_not_called()
+
     def test_code_that_runs_the_parser_out_of_memory_or_depth_is_no_check_and_a_later_check_still_counts(self):
         self.assertTrue(gates.is_check("python3 -c 'assert " + "-" * 10000 + "1'; pytest"))
         for error in (MemoryError, RecursionError):

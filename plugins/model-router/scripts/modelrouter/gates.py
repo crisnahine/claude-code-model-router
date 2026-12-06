@@ -1205,7 +1205,7 @@ def _code_tests(code: str) -> bool:
     tools = {"unittest", "pytest", "doctest"}
     if code == _CHECKED:
         return True
-    if len(code) > _code_left or not any(word in code for word in ("assert", *tools)):
+    if len(code) > _code_left or not any(word in code for word in ("assert", *tools)) or not _charge(0):
         return False
     _code_left -= len(code)
     try:
