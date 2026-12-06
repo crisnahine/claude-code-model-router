@@ -1326,6 +1326,42 @@ class Allowlist(Sandbox):
                 # With the lists open the call runs haiku, so no gateway model the registry can't place takes its place.
                 self.assertEqual(router.decide(facts, self.config, settings.Settings())["action"], "deny")
 
+    def test_an_allowlist_blocks_a_model_outside_the_registry_it_does_not_list(self):
+        gateway = {"source": "user", "name": "mine", "model": "my-gateway-model", "inherits": False, "effort": None}
+        closed, blocked = frozenset({"haiku", "sonnet", "opus"}), frozenset({"my-gateway-model"})
+        self.assertEqual(router.claude_code_runs(self.config, None, gateway, None, False, closed, blocked=blocked),
+                         router.SESSION)
+        self.assertEqual(router.claude_code_runs(self.config, None, gateway, "fable", False, closed, blocked=blocked), "fable")
+        self.assertEqual(router.claude_code_runs(self.config, None, {**gateway, "model": None}, "my-gateway-model", False,
+                                                 closed, blocked=blocked), router.SESSION)
+        tool_input = {"prompt": HARD, "description": "x", "model": "haiku"}
+        for pins in (frozenset(), frozenset({"CLAUDE_CODE_SUBAGENT_MODEL"})):
+            with self.subTest(pins=pins):
+                facts = router.Facts(agent="mine", tool_input=tool_input, usable=["fable"], closed=closed, blocked=blocked,
+                                     definition=gateway, project_pins=pins)
+                out = router.decide(facts, self.config, settings.Settings(subagent_model="fable" if pins else None))
+                if pins:  # the project's fable would run where the session's model runs without it
+                    self.assertEqual(out["action"], "deny", out["reason"])
+                else:
+                    self.assertTrue(router.sends_none(out), out["reason"])
+                    self.assertIn("so this runs on the session's model", out["reason"])
+        # A deny list that names it blocks it too, so the variable runs where the lists open would run the gateway model.
+        facts = router.Facts(agent="mine", tool_input={"prompt": HARD, "description": "x"},
+                             usable=["haiku", "sonnet", "opus", "fable"], blocked=blocked, definition=gateway)
+        self.assertEqual(router.decide(facts, self.config, settings.Settings(subagent_model="haiku"))["action"], "deny")
+        # Through the spawn path: an allowlist that doesn't list the agent's own model blocks it, one that does lets it run.
+        self.agent("mine", "my-gateway-model", folder=self.home / "agents")
+        for allow, blocks in ((["fable"], True), (["fable", "My-Gateway-Model"], False), (["fable", "my-gateway"], False)):
+            with self.subTest(allow=allow):
+                out = modpath.spawn({"session_id": "s9", "cwd": str(self.project), "parent_model": "",
+                                     "tool_input": {**tool_input, "subagent_type": "mine"},
+                                     "settings": {"user": {"availableModels": allow}}}) or {}
+                if blocks:
+                    self.assertNotIn("deny", out)
+                    self.assertEqual((out.get("model"), out.get("drop_model")), (None, True))
+                else:  # the gateway model would run where haiku runs with the lists open
+                    self.assertIn("close haiku", out["deny"])
+
     def test_a_callers_model_comes_off_a_call_sent_with_none_whatever_else_the_answer_sets(self):
         hook_input = {"session_id": "s8", "cwd": str(self.project), "parent_model": "my-gateway-model",
                       "tool_input": {"prompt": HARD, "description": "x", "model": "haiku"},

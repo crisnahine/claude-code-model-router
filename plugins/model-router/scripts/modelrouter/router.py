@@ -40,6 +40,7 @@ class Facts:
     tool_input: dict
     usable: list  # registry.available for this project and cap
     closed: frozenset = frozenset()  # families availableModels and deniedModels close for the model that would run
+    blocked: frozenset = frozenset()  # names outside the registry the lists block, in lower case
     listed: frozenset = frozenset()  # a closed family whose exact ID a project's rule names and the lists permit
     definition: dict | None = None  # agents.find, or the engine's stand-in for its own agents
     parent: str | None = None  # the model an agent without one inherits, when known
@@ -75,14 +76,14 @@ def _guarded(out: Decision, facts: Facts, reg: Registry, settings: Settings) -> 
     effort than without a project's values, and no stronger a named model than with the lists open. Else the answer
     without the project's values goes, naming what it runs where they would decide, else the call is refused."""
     values = _project_values(facts, reg)
-    if not (values or facts.closed):
+    if not (values or facts.closed or facts.blocked):
         return out
     bare_facts, bare_reg, bare_settings = _without(facts, reg, settings, values)
     world = (replace(bare_facts, sent_bare=None), bare_reg, bare_settings)
     bare = _decide(*world) if values else out
     without = _ran(bare, *world)
     opened = replace(facts, usable=reg.by_strength({*facts.usable, *(n for n in facts.closed if not _bounds(reg, settings, n))}),
-                     closed=frozenset(), listed=frozenset(), sent_bare=None)
+                     closed=frozenset(), blocked=frozenset(), listed=frozenset(), sent_bare=None)
     found: list = []
 
     def wide() -> tuple | None:
@@ -112,9 +113,9 @@ def _guarded(out: Decision, facts: Facts, reg: Registry, settings: Settings) -> 
             f"{_shown(without[0])}: before the session's model is known and with no max_tier set, a project's files only "
             "lower a call, so this agent can't start. Ask the user to set max_tier in /config."))
         return out
-    closed = next((m for m in ((wide() or (None,))[0], facts.tool_input.get("model"), out["was"])
-                   if reg.family(m) in facts.closed), None)
-    return _refused(out, reg.family(closed), None, facts.usable)
+    shut = next((m for m in ((wide() or (None,))[0], facts.tool_input.get("model"), out["was"], facts.definition.get("model"))
+                 if m and (reg.family(m) in facts.closed or m.lower() in facts.blocked)), None)
+    return _refused(out, reg.family(shut) or (plain(shut, HIDDEN) if shut else None), None, facts.usable)
 
 
 def _ran(answer: Decision, facts: Facts, reg: Registry, settings: Settings) -> tuple | None:
@@ -138,7 +139,7 @@ def _breaks(answer: Decision, facts: Facts, reg: Registry, settings: Settings, v
         return "A"
     if values and (without is None or _over(reg, ran, without)):
         return "C"
-    if facts.closed and ran[0] != SESSION and (opened := wide()) and _over(reg, ran, opened, effort=False):
+    if (facts.closed or facts.blocked) and ran[0] != SESSION and (opened := wide()) and _over(reg, ran, opened, effort=False):
         return "D"
     return ""
 
@@ -421,6 +422,9 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         elif own_model and not pinned:
             # An agent file can come with a repository, so only a plain name is shown back.
             why = f"the agent names a model outside the registry ({plain(own_model, HIDDEN)})"
+            if own_model.lower() in facts.blocked:
+                why += (", which availableModels and deniedModels block, so it runs on "
+                        + _shown(_runs(reg, facts, settings, None)))
         elif pinned:
             target, source, why = pinned, "pin", "the agent names its own model"
         elif env_default:
@@ -665,25 +669,29 @@ def _runs(reg: Registry, facts: Facts, settings: Settings, model: object = "") -
     """What Claude Code runs this call on when it carries `model`, by default the caller's; None with no definition."""
     return None if facts.definition is None else claude_code_runs(
         reg, facts.tool_input.get("model") if model == "" else model, {"name": facts.agent, **facts.definition},
-        settings.subagent_model, settings.force, facts.closed, settings.workflow_model if facts.workflow else None)
+        settings.subagent_model, settings.force, facts.closed, settings.workflow_model if facts.workflow else None,
+        facts.blocked)
 
 
 SESSION = "session"
 
 
 def claude_code_runs(reg: Registry, model: str | None, definition: dict, variable: str | None, force: bool,
-                     closed: frozenset, pin: str | None = None) -> str:
+                     closed: frozenset, pin: str | None = None, blocked: frozenset = frozenset()) -> str:
     """The model Claude Code runs a subagent on (sub-agents.md, Choose a model): forced, CLAUDE_CODE_SUBAGENT_MODEL;
     else the call's model, a workflow pin, the agent's own (inherit is the session's), then the variable. A model the
-    lists close gives way to the variable, then to the session's. A name outside the registry comes back as it is."""
+    lists close, or a name outside the registry they block, gives way to the variable, then to the session's."""
     variable = None if (variable or "").lower() in ("", "inherit") else variable
     builtin = definition.get("source") == "builtin" and definition.get("name") in ("Explore", "Plan")
     order = ([variable] if force else [model] if builtin
              else [model, pin, SESSION if definition.get("inherits") else definition.get("model"), variable])
     asked = next((m for m in order if m), SESSION)
-    if asked == SESSION or reg.family(asked) not in closed:
+
+    def shut(name: str) -> bool:
+        return reg.family(name) in closed if reg.family(name) else name.lower() in blocked
+    if asked == SESSION or not shut(asked):
         return reg.family(asked) or asked
-    return SESSION if variable is None or reg.family(variable) in closed else reg.family(variable) or variable
+    return SESSION if variable is None or shut(variable) else reg.family(variable) or variable
 
 
 ON_SESSION = "so this runs on the session's model"

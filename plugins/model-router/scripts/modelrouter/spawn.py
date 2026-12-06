@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 
 from . import agents, calls, intake, ledger, request, router, session, settings, store
 from . import config as cfg
+from .allowlist import Allowlist
 from .config import EFFORTS, Level
 from .registry import Registry, Rule
 
@@ -47,7 +48,9 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     family = reg.family(suggested)
     listed = frozenset({family} if family in closed and suggested.lower() != family
                        and snap.allowed.lists_permit(reg, family, suggested) else ())
-    found = router.Facts(agent=agent, tool_input=tool_input, usable=usable, closed=closed, listed=listed,
+    blocked = _blocked(reg, snap.allowed, ((definition or {}).get("model"), snap.options.subagent_model,
+                                           snap.options.workflow_model))
+    found = router.Facts(agent=agent, tool_input=tool_input, usable=usable, closed=closed, blocked=blocked, listed=listed,
                          definition=definition, parent=parent, teammate=teammate, workflow=workflow,
                          session_effort=session_effort, effort_caps=caps, lagging=snap.lagging, managed=managed,
                          policy_unread=unread, project_pins=project, bound=bound, session=main,
@@ -132,6 +135,18 @@ def named(snap: settings.Snapshot, prompt: object) -> None:
         store.mutate_entry(settings.SWITCHES, snap.session_id, keep, max_age=settings.SWITCH_KEPT, patient=True)
     except OSError:
         pass
+
+
+def _blocked(reg: Registry, lists: Allowlist, names: tuple) -> frozenset:
+    """The names outside the registry the lists block (model-config.md, Restrict model selection): availableModels any
+    it doesn't list, an entry matching the name or, unless the match is exact, a prefix of it that a hyphen ends;
+    deniedModels only those it lists. Case is ignored, so a doubtful name counts as permitted and runs as named."""
+    found = {n.strip().lower() for n in names if isinstance(n, str) and n.strip() and not reg.family(n)} - {"inherit"}
+
+    def listed(name: str, entries: tuple, prefix: bool) -> bool:
+        return any(e == name or prefix and name.startswith(e + "-") for e in (e.strip().lower() for e in entries))
+    return frozenset(n for n in found if (lists.allow is not None and not listed(n, lists.allow, not lists.exact))
+                     or (lists.deny is not None and listed(n, lists.deny, False)))
 
 
 def _usable(tool_input: dict, definition: dict | None, snap: settings.Snapshot, agent: str) -> tuple[list, frozenset]:
