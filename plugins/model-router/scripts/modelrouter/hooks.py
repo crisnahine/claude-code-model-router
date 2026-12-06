@@ -332,6 +332,11 @@ def _table_now(hook_input: dict, snap: settings.Snapshot, model: object = None) 
     return _table(snap.options, snap.registry, *spawn.first_top(hook_input, snap, model))
 
 
+def _table_read(hook_input: dict, snap: settings.Snapshot) -> str:
+    """The table for the session's model as the router reads it: the newer of the transcript and the record."""
+    return _table_now(hook_input, snap, session.model(hook_input.get("session_id"), hook_input.get("transcript_path")))
+
+
 def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
     """The table once more, with the main conversation's first Agent or Workflow result after a model switch changed it
     or a compaction."""
@@ -340,7 +345,7 @@ def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
             or not isinstance(session_id, str) or not store.load_entry(_BRIEFS, session_id).get("retable"):
         return None
     # Built before the mark is cleared, so a build that fails or times out leaves the table owed.
-    given = _table_now(hook_input, snap) + "\n" + _stages(snap.options)
+    given = _table_read(hook_input, snap) + "\n" + _stages(snap.options)
     taken = []
 
     def take(entry: dict) -> None:
@@ -443,7 +448,7 @@ def post_agent(hook_input: dict) -> dict | None:
     early = None if launched else _early(hook_input, snap.options)
     table = None
     if outcome.agent not in ("web-fetch", "fork"):
-        table = _unmodded(hook_input, snap, lambda: _table_now(hook_input, snap) + "\n" + _stages(snap.options)) \
+        table = _unmodded(hook_input, snap, lambda: _table_read(hook_input, snap) + "\n" + _stages(snap.options)) \
             or _retable(hook_input, snap)
     # Taken last, so a slow or failed step above leaves the notes waiting.
     told = None if launched else _told(hook_input, snap.options)
@@ -567,7 +572,7 @@ def _briefed(hook_input: dict, options: settings.Settings, outcome: calls.Outcom
 
 def post_workflow(hook_input: dict) -> dict | None:
     snap = settings.Snapshot(hook_input)
-    table = _unmodded(hook_input, snap, lambda: _table_now(hook_input, snap) + "\n" + _stages(snap.options)) \
+    table = _unmodded(hook_input, snap, lambda: _table_read(hook_input, snap) + "\n" + _stages(snap.options)) \
         or _retable(hook_input, snap)
     return _context("PostToolUse", table) if table else None
 
@@ -575,7 +580,7 @@ def post_workflow(hook_input: dict) -> dict | None:
 def post_edit(hook_input: dict) -> dict | None:
     gates.note_edit(hook_input)
     snap = settings.Snapshot(hook_input)
-    table = _unmodded(hook_input, snap, lambda: _table_now(hook_input, snap) + "\n" + _BRIEF)
+    table = _unmodded(hook_input, snap, lambda: _table_read(hook_input, snap) + "\n" + _BRIEF)
     return _context("PostToolUse", table) if table else None
 
 

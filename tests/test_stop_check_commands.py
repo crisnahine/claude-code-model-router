@@ -343,9 +343,17 @@ class StopCheck(Sandbox):
                 self.assertIsNone(self.stop_after(*(self.at(row, -5) if row is rows[0] else row for row in rows)))
 
     def test_the_stop_check_reads_the_transcript_once(self):
-        with mock.patch.object(session, "transcript_tail", wraps=session.transcript_tail) as read:
+        stop, reads = hooks.stop, []
+
+        def counted(hook_input: dict) -> dict | None:
+            # The edit hook before it reads the transcript for its own table.
+            with mock.patch.object(session, "transcript_tail", wraps=session.transcript_tail) as read:
+                out = stop(hook_input)
+            reads.append(read.call_count)
+            return out
+        with mock.patch.object(hooks, "stop", counted):
             self.assertIsNone(self.edit_then_stop(self.bash("pytest -q"), self.result("1 passed", error=False)))
-        self.assertEqual(read.call_count, 1)
+        self.assertEqual(reads, [1])
 
     def test_a_transcript_line_nested_past_the_parsers_limit_is_skipped(self):
         # An MCP tool's structured result is whatever its server sent, and every marker is on this line.

@@ -6,6 +6,7 @@ import json
 import os
 import re
 from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest import mock
 
 from support import LOOKUP, PLUGIN, Sandbox, cfg, cli, health, hooks, ledger, modpath, run_hook, session, settings, spawn, store
@@ -397,6 +398,26 @@ class HooksOnlyTable(Sandbox):
         self.assertEqual(self.context(self.workflow()), self.table() + "\n" + self.STAGES)
         self.assertIsNone(self.workflow())
         self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"])
+
+    def test_a_session_with_no_recorded_model_gets_the_table_of_the_model_its_transcript_names(self):
+        brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
+                 "their potential.")
+        path = Path(self.tmp.name) / "main.jsonl"
+        path.write_text(json.dumps({"type": "user", "message": {"role": "user", "content": "go"}}) + "\n" + json.dumps(
+            {"type": "attachment", "isSidechain": False, "timestamp": "2099-01-01T00:00:00Z",
+             "attachment": {"type": "model", "identity": {"modelId": "claude-haiku-5-5"}}}) + "\n")
+        haiku = self.table_on("claude-haiku-5-5")
+        self.assertNotEqual(haiku, self.table())
+        result = {"resolvedModel": "claude-haiku-5-5", "status": "completed", "totalTokens": 1}
+        for name, given in (("edit", lambda s, **t: self.edit(s, **t)), ("workflow", lambda s, **t: self.workflow(s, **t)),
+                            ("agent", lambda s, **t: hooks.post_agent({**self.call("general-purpose", LOOKUP, s), **t,
+                                                                      "tool_response": result}))):
+            with self.subTest(name):
+                after = brief if name == "edit" else self.STAGES
+                self.assertEqual(self.context(given("t-" + name, transcript_path=str(path))), haiku + "\n" + after)
+                # A transcript that names no model yet gives the table for an unknown model.
+                self.assertEqual(self.context(given("u-" + name, transcript_path=str(path) + ".none")),
+                                 self.table() + "\n" + after)
 
     def test_a_session_the_mod_answered_gets_its_table_from_the_mod_alone(self):
         hooks.HANDLERS["mod-start"]({"session_id": "s1"})
