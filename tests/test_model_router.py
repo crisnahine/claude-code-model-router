@@ -1379,6 +1379,58 @@ class Allowlist(Sandbox):
                 else:  # the gateway model would run where haiku runs with the lists open
                     self.assertIn("close haiku", out["deny"])
 
+    def test_a_name_outside_the_registry_is_blocked_by_a_prefix_in_either_list_and_in_doubt_where_the_page_is_silent(self):
+        def read(allow, deny, name: str = "corp-llm-large", exact: bool = False) -> str:
+            blocked, doubtful = spawn._blocked(self.config, allowlist.Allowlist(allow, deny, exact, False), (name,))
+            return "blocked" if blocked else "doubt" if doubtful else "open"
+
+        cases = [
+            # deniedModels alone: a prefix that a hyphen ends blocks, as in availableModels.
+            (None, ("corp-llm-large",), "blocked"), (None, ("corp-llm",), "blocked"), (None, ("corp",), "blocked"),
+            (None, ("corp-llm-lar",), "open"), (None, ("other",), "open"), (None, ("Corp-LLM",), "doubt"),
+            (None, ("corp-llm-large[1m]",), "doubt"),
+            # availableModels alone, an empty one and one naming only the gateway name included.
+            ((), None, "blocked"), (("fable",), None, "blocked"), (("corp-llm-large",), None, "open"),
+            (("corp-llm",), None, "open"), (("corp-llm-lar",), None, "blocked"), (("CORP-LLM",), None, "doubt"),
+            (("corp-llm-large[1m]",), None, "doubt"),
+            # Both: a deny entry blocks what the allowlist permits.
+            (("corp-llm",), ("corp-llm-large",), "blocked"), (("corp",), ("corp-llm",), "blocked"),
+            (("corp-llm",), ("Corp-LLM-Large",), "doubt"), (("Corp-LLM",), ("corp",), "blocked"),
+            (("fable", "corp-llm"), ("other",), "open"),
+        ]
+        for allow, deny, want in cases:
+            with self.subTest(allow=allow, deny=deny):
+                self.assertEqual(read(allow, deny), want)
+        # A suffix, a date or a provider's ID on the name.
+        self.assertEqual(read(None, ("corp-llm-large",), "corp-llm-large[1m]"), "doubt")
+        self.assertEqual(read(None, ("corp-llm",), "corp-llm-large[1m]"), "blocked")
+        self.assertEqual(read(None, ("corp-llm-large",), "vendor/corp-llm-large"), "doubt")
+        self.assertEqual(read(None, ("corp-llm-large",), "corp-llm-large@20260101"), "doubt")
+        self.assertEqual(read(None, ("corp-llm-large",), "corp-llm-large-20260101"), "blocked")
+        self.assertEqual(read(("corp-llm-large",), None, "corp-llm-large-20260101", exact=True), "open")
+        self.assertEqual(read(("corp-llm",), None, "corp-llm-large", exact=True), "doubt")
+        self.assertEqual(read(("vendor/corp-llm-large",), None, "corp-llm-large"), "doubt")
+        # Names that differ in letter case alone are read apart.
+        lists = allowlist.Allowlist(None, ("corp-llm-large",), False, False)
+        self.assertEqual(spawn._blocked(self.config, lists, ("corp-llm-large", "CORP-LLM-LARGE")),
+                         (frozenset({"corp-llm-large"}), frozenset({"CORP-LLM-LARGE"})))
+        # Where no reading is in doubt, it is the reading the lists give Claude IDs.
+        for allow, deny, want in cases:
+            if want != "doubt":
+                lists = allowlist.Allowlist(allow, deny, False, False)
+                self.assertEqual(want == "blocked", not lists.lists_permit(self.config, None, "corp-llm-large"), (allow, deny))
+
+    def test_with_no_bound_known_an_answer_holds_whichever_way_a_name_in_doubt_is_read(self):
+        gateway = {"source": "user", "name": "gw", "model": "corp-llm-large", "inherits": False, "effort": None}
+        for blocked, doubtful in ((frozenset({"corp-llm-large"}), frozenset()), (frozenset(), frozenset({"corp-llm-large"}))):
+            with self.subTest(blocked=blocked):
+                facts = router.Facts(agent="gw", tool_input={"prompt": HARD, "description": "x"},
+                                     usable=["haiku", "sonnet", "opus", "fable"], blocked=blocked, doubtful=doubtful,
+                                     definition=gateway, project_pins=frozenset({"CLAUDE_CODE_SUBAGENT_MODEL"}))
+                # Blocked, the project's fable runs where the session's model runs without it.
+                out = router.decide(facts, self.config, settings.Settings(subagent_model="fable"))
+                self.assertEqual(out["action"], "deny", out["reason"])
+
     def test_a_callers_model_comes_off_a_call_sent_with_none_whatever_else_the_answer_sets(self):
         hook_input = {"session_id": "s8", "cwd": str(self.project), "parent_model": "my-gateway-model",
                       "tool_input": {"prompt": HARD, "description": "x", "model": "haiku"},

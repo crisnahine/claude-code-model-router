@@ -2,6 +2,7 @@
 (ledger row and route), with the path free to adjust between."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 
 from . import agents, calls, intake, ledger, request, router, session, settings, store
@@ -48,9 +49,10 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     family = reg.family(suggested)
     listed = frozenset({family} if family in closed and suggested.lower() != family
                        and snap.allowed.lists_permit(reg, family, suggested) else ())
-    blocked = _blocked(reg, snap.allowed, ((definition or {}).get("model"), snap.options.subagent_model,
-                                           snap.options.workflow_model))
-    found = router.Facts(agent=agent, tool_input=tool_input, usable=usable, closed=closed, blocked=blocked, listed=listed,
+    blocked, doubtful = _blocked(reg, snap.allowed, ((definition or {}).get("model"), snap.options.subagent_model,
+                                                     snap.options.workflow_model))
+    found = router.Facts(agent=agent, tool_input=tool_input, usable=usable, closed=closed, blocked=blocked,
+                         doubtful=doubtful, listed=listed,
                          definition=definition, parent=parent, teammate=teammate, workflow=workflow,
                          session_effort=session_effort, effort_caps=caps, lagging=snap.lagging, managed=managed,
                          policy_unread=unread, project_pins=project, bound=bound, session=main,
@@ -137,16 +139,27 @@ def named(snap: settings.Snapshot, prompt: object) -> None:
         pass
 
 
-def _blocked(reg: Registry, lists: Allowlist, names: tuple) -> frozenset:
-    """The names outside the registry the lists block (model-config.md, Restrict model selection): availableModels any
-    it doesn't list, an entry matching the name or, unless the match is exact, a prefix of it that a hyphen ends;
-    deniedModels only those it lists. Case is ignored, so a doubtful name counts as permitted and runs as named."""
-    found = {n.strip().lower() for n in names if isinstance(n, str) and n.strip() and not reg.family(n)} - {"inherit"}
+def _blocked(reg: Registry, lists: Allowlist, names: tuple) -> tuple[frozenset, frozenset]:
+    """The names outside the registry the lists block, and those they may block, as named (model-config.md, Restrict
+    model selection; Block specific models or versions). An entry matches the name or a prefix of it that a hyphen ends,
+    in deniedModels as in availableModels, where an exact match takes the name and its dated ID only. The page doesn't
+    say how letter case, a suffix such as [1m] or a provider's ID around an entry match, so those leave a name in doubt."""
+    found = {n.strip() for n in names if isinstance(n, str) and n.strip() and not reg.family(n)} - {"inherit"}
 
-    def listed(name: str, entries: tuple, prefix: bool) -> bool:
-        return any(e == name or prefix and name.startswith(e + "-") for e in (e.strip().lower() for e in entries))
-    return frozenset(n for n in found if (lists.allow is not None and not listed(n, lists.allow, not lists.exact))
-                     or (lists.deny is not None and listed(n, lists.deny, False)))
+    def page(entry: str, name: str, prefix: bool) -> bool:
+        return name == entry or name.startswith(entry + "-") and bool(prefix or re.fullmatch(r"\d{8}", name[len(entry) + 1:]))
+
+    def maybe(entry: str, name: str) -> bool:
+        e, n = (s.lower().split("[")[0] for s in (entry, name))
+        return bool(e and n) and any(re.search(rf"{start}{re.escape(a)}($|[-@:._/])", b)
+                                     for a, b, start in ((e, n, "(^|[./:])"), (n, e, "[./:]")))
+    allow, deny = lists.allow or (), lists.deny or ()
+    # Blocked under every reading: no entry may permit it, or one surely denies it; under some: the reverse.
+    sure = {n for n in found if (lists.allow is not None and not any(maybe(e, n) for e in allow))
+            or any(page(e, n, True) for e in deny)}
+    some = {n for n in found if (lists.allow is not None and not any(page(e, n, not lists.exact) for e in allow))
+            or any(maybe(e, n) for e in deny)}
+    return frozenset(sure), frozenset(some - sure)
 
 
 def _usable(tool_input: dict, definition: dict | None, snap: settings.Snapshot, agent: str) -> tuple[list, frozenset]:

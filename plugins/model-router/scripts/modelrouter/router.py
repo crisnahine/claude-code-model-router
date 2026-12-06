@@ -40,7 +40,8 @@ class Facts:
     tool_input: dict
     usable: list  # registry.available for this project and cap
     closed: frozenset = frozenset()  # families availableModels and deniedModels close for the model that would run
-    blocked: frozenset = frozenset()  # names outside the registry the lists block, in lower case
+    blocked: frozenset = frozenset()  # names outside the registry the lists block, as named
+    doubtful: frozenset = frozenset()  # names outside the registry the lists may block, as the page leaves it open
     listed: frozenset = frozenset()  # a closed family whose exact ID a project's rule names and the lists permit
     definition: dict | None = None  # agents.find, or the engine's stand-in for its own agents
     parent: str | None = None  # the model an agent without one inherits, when known
@@ -68,7 +69,17 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     if (facts.bound or settings.cap or settings.mode != "auto" or facts.definition is None or out["action"] == "deny"
             or facts.closed >= set(reg.models)):
         return out
-    return _guarded(out, facts, reg, settings)
+    if not facts.doubtful:
+        return _guarded(out, facts, reg, settings)
+    # A name the lists may block is read blocked and permitted, each with the other's: an answer must hold under all.
+    doubts = sorted(facts.doubtful)
+    readings = [replace(facts, blocked=facts.blocked | set(some), doubtful=frozenset())
+                for size in range(len(doubts) + 1) for some in combinations(doubts, size)]
+    tried = [out, *(_guarded(out, read, reg, settings) for read in readings)]
+    held = next((t for t in tried if t["action"] != "deny" and all(_guarded(t, read, reg, settings) is t for read in readings)),
+                None)
+    return held or next((t for t in tried if t["action"] == "deny"), None) or _refused(
+        dict(out), plain(doubts[0], HIDDEN), None, facts.usable)
 
 
 def _guarded(out: Decision, facts: Facts, reg: Registry, settings: Settings) -> Decision:
@@ -114,7 +125,7 @@ def _guarded(out: Decision, facts: Facts, reg: Registry, settings: Settings) -> 
             "lower a call, so this agent can't start. Ask the user to set max_tier in /config."))
         return out
     shut = next((m for m in ((wide() or (None,))[0], facts.tool_input.get("model"), out["was"], facts.definition.get("model"))
-                 if m and (reg.family(m) in facts.closed or m.lower() in facts.blocked)), None)
+                 if m and (reg.family(m) in facts.closed or m.strip() in facts.blocked)), None)
     return _refused(out, reg.family(shut) or (plain(shut, HIDDEN) if shut else None), None, facts.usable)
 
 
@@ -428,7 +439,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         elif own_model and not pinned:
             # An agent file can come with a repository, so only a plain name is shown back.
             why = f"the agent names a model outside the registry ({plain(own_model, HIDDEN)})"
-            if own_model.lower() in facts.blocked:
+            if own_model.strip() in facts.blocked:
                 why += (", which availableModels and deniedModels block, so it runs on "
                         + _shown(_runs(reg, facts, settings, None)))
         elif pinned:
@@ -694,7 +705,7 @@ def claude_code_runs(reg: Registry, model: str | None, definition: dict, variabl
     asked = next((m for m in order if m), SESSION)
 
     def shut(name: str) -> bool:
-        return reg.family(name) in closed if reg.family(name) else name.lower() in blocked
+        return reg.family(name) in closed if reg.family(name) else name.strip() in blocked
     if asked == SESSION or not shut(asked):
         return reg.family(asked) or asked
     return SESSION if variable is None or shut(variable) else reg.family(variable) or variable

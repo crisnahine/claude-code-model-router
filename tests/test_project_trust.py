@@ -276,6 +276,33 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
             self.assertEqual(d["model"] or d["was"], "fable", description)
 
 
+class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
+    """availableModels and deniedModels with no bound known, through the spawn path."""
+    VAR = "CLAUDE_CODE_SUBAGENT_MODEL"
+
+    def decided(self, agent: str, layers: dict, pins: tuple = (), **named) -> dict:
+        hook_input = {**self.call(agent, BUILD, description="x", **named), "project_pins": list(pins),
+                      "settings": layers}
+        snap = settings.Snapshot(hook_input)
+        return router.decide(spawn.facts(hook_input, snap), snap.registry, snap.options)
+
+    def test_a_deny_entry_blocks_a_gateway_name_it_is_a_prefix_of_so_a_projects_variable_cannot_take_over(self):
+        self.agent("gw", "corp-llm-large", folder=self.home / "agents")
+        self.options(**{self.VAR: "fable"})
+        for deny in (["corp-llm-large"], ["corp-llm"], ["corp"], ["Corp-LLM"], ["corp-llm-large[1m]"]):
+            with self.subTest(deny=deny):
+                d = self.decided("gw", {"policy": {"deniedModels": deny}}, (self.VAR,))
+                self.assertEqual(d["action"], "deny", d["reason"])
+        # The project's variable naming the agent's model in other letter case may run where the agent's is blocked.
+        self.options(**{self.VAR: "CORP-LLM-LARGE"})
+        d = self.decided("gw", {"policy": {"deniedModels": ["corp-llm-large"]}}, (self.VAR,))
+        self.assertEqual(d["action"], "deny", d["reason"])
+        self.options(**{self.VAR: "fable"})
+        # A deny entry that is no prefix ending at a hyphen leaves it open, so the agent's own model runs.
+        d = self.decided("gw", {"policy": {"deniedModels": ["corp-llm-lar"]}}, (self.VAR,))
+        self.assertEqual((d["action"], d["model"]), ("keep", None), d["reason"])
+
+
 class ProjectModelNames(Sandbox):
     def test_a_model_only_the_project_adds_is_not_read_out_of_the_prompt(self):
         self.override({"models": {"this": {"strength": 1}, "best": {"strength": 9}}})
