@@ -6433,7 +6433,7 @@ class SubagentChecks(Sandbox):
                 (self.project / ".gitignore").write_text("\n".join(rules) + "\n")
                 listed = subprocess.run(["git", "-C", str(self.project), "ls-files", "-o", "--exclude-standard"],
                                         capture_output=True, text=True, check=True).stdout.split()
-                scanned = gates._scan(self.project.resolve(), 0, time.time() + 5)
+                scanned = gates._scan(self.project.resolve(), 0, time.time() + 5 * SLOWDOWN)
                 self.assertEqual(sorted(os.path.relpath(path, self.project.resolve()).replace(os.sep, "/") for _, path, _ in scanned),
                                  sorted(file for file in listed if file != ".gitignore"))
 
@@ -8885,7 +8885,7 @@ def _mod_types() -> Path | None:
     if not claude:
         return None
     try:
-        version = subprocess.run([claude, "--version"], capture_output=True, text=True, timeout=20).stdout.split()[0]
+        version = subprocess.run([claude, "--version"], capture_output=True, text=True, timeout=20 * SLOWDOWN).stdout.split()[0]
     except (OSError, subprocess.SubprocessError, IndexError):
         return None
     roots = {Path(tempfile.gettempdir()), Path("/tmp"), Path("/private/tmp")}

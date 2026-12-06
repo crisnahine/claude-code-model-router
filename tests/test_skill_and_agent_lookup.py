@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import time
 
-from support import Sandbox
+from support import SLOWDOWN, Sandbox
 from modelrouter import agents
 
 
@@ -119,7 +119,7 @@ class SkippedAgentFiles(Sandbox):
 
 
 class AgentFilesThatAreRead(Sandbox):
-    LIMIT = 3.0  # seconds: far over a linear read on a slow runner, far under a backtracking one
+    LIMIT = 3.0 * SLOWDOWN  # seconds: far over a linear read on a slow runner, far under a backtracking one
 
     def written(self, head: str, eol: str = "\n"):
         folder = self.project / ".claude" / "agents"

@@ -1270,7 +1270,7 @@ class Runner(unittest.TestCase):
         start = time.monotonic()
         with unittest.mock.patch.object(run, "GRACE", 0.5):
             run.end_session(proc)
-        self.assertEqual(proc.wait(timeout=10), -signal.SIGKILL)
+        self.assertEqual(proc.wait(timeout=10 * SLOWDOWN), -signal.SIGKILL)
         self.assertGreaterEqual(time.monotonic() - start, 0.5)
 
     @unittest.skipIf(os.name == "nt", "taskkill ends the tree at once, with no grace")

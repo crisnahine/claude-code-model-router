@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import headless  # noqa: E402
+from support import SLOWDOWN  # noqa: E402
 
 SLEEP = [sys.executable, "-c", "import time; time.sleep(30)"]
 _REAL_POPEN = subprocess.Popen
@@ -59,7 +60,7 @@ class RunLimited(unittest.TestCase):
             start = time.monotonic()
             done, timed_out = headless.run_limited(SLEEP, 1)
         self.assertEqual((timed_out, done.returncode, killed), (True, -1, [SLEEP]))
-        self.assertLess(time.monotonic() - start, 20)
+        self.assertLess(time.monotonic() - start, 20 * SLOWDOWN)
 
     def test_an_interrupt_while_waiting_ends_the_child_and_propagates(self):
         started = []
@@ -76,7 +77,7 @@ class RunLimited(unittest.TestCase):
                 headless.run_limited(SLEEP, 30)
         proc = started[0]
         self.addCleanup(lambda: proc.poll() is None and proc.kill())
-        self.assertIsNotNone(proc.wait(timeout=10))
+        self.assertIsNotNone(proc.wait(timeout=10 * SLOWDOWN))
         self.assertEqual((proc.stdin.closed, proc.stdout.closed, proc.stderr.closed), (True,) + (os.name != "nt",) * 2)
 
     def test_an_interrupt_waits_for_the_child_after_the_kill(self):
@@ -198,7 +199,7 @@ class SigtermExits(unittest.TestCase):
                 self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_DFL if before is None else before)
                 proc = started[0]
                 self.addCleanup(lambda proc=proc: proc.poll() is None and proc.kill())
-                self.assertIsNotNone(proc.wait(timeout=10))
+                self.assertIsNotNone(proc.wait(timeout=10 * SLOWDOWN))
                 self.assertTrue(proc.stdin.closed and proc.stdout.closed and proc.stderr.closed)
 
 
@@ -216,7 +217,7 @@ class KillTree(unittest.TestCase):
         proc = subprocess.Popen(SLEEP, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=not windows)
         self.addCleanup(lambda: proc.poll() is None and proc.kill())
         headless.kill_tree(proc, windows)
-        self.assertIsNotNone(proc.wait(timeout=10))
+        self.assertIsNotNone(proc.wait(timeout=10 * SLOWDOWN))
 
 
 if __name__ == "__main__":

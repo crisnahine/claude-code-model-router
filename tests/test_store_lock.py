@@ -229,7 +229,7 @@ class StoreLock(Sandbox):
             # B is descheduled after it decides the lock is dead and before it removes it.
             if self_path == lock and threading.current_thread().name == "B" and not parked[0]:
                 parked[0] = True
-                a_inside.wait(5)
+                a_inside.wait(5 * SLOWDOWN)
             return real_unlink(self_path, *args, **kwargs)
 
         guard = threading.Lock()
@@ -273,7 +273,7 @@ class StoreLock(Sandbox):
                                   text=True, env={**os.environ})
         self.assertEqual(holder.stdout.readline().strip(), "ready")
         holder.kill()
-        holder.wait(timeout=30)
+        holder.wait(timeout=30 * SLOWDOWN)
         holder.stdout.close()
         self.assertEqual(store.try_update(self.data / "state.json", lambda data: data.update(a=1))[1], "saved")
         self.assertEqual(store.load_state_file(self.data / "state.json"), {"a": 1})

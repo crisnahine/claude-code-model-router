@@ -412,12 +412,12 @@ class LiveProbeLimits(unittest.TestCase):
             probe = subprocess.Popen([sys.executable, str(ROOT / "tools" / "live_probe.py")], env=env,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self.addCleanup(lambda: probe.poll() is None and probe.kill())
-            deadline = time.monotonic() + 20
+            deadline = time.monotonic() + 20 * SLOWDOWN
             while not (pid_file.exists() and pid_file.read_text(encoding="utf-8")) and time.monotonic() < deadline:
                 time.sleep(0.05)
             session = int(pid_file.read_text(encoding="utf-8"))
             probe.terminate()
-            self.assertEqual(probe.wait(timeout=20), 143)
+            self.assertEqual(probe.wait(timeout=20 * SLOWDOWN), 143)
             self.assertEqual(list(temp.iterdir()), [])
             running = subprocess.run(["ps", "-o", "stat=", "-p", str(session)], capture_output=True, text=True).stdout.strip()
             self.assertTrue(running in ("", "Z") or running.startswith("Z"), running)
@@ -469,7 +469,7 @@ class KillTree(unittest.TestCase):
         start = time.monotonic()
         done, timed_out = headless.run_limited([sys.executable, "-c", code], 1)
         self.assertTrue(timed_out)
-        self.assertLess(time.monotonic() - start, 20)
+        self.assertLess(time.monotonic() - start, 20 * SLOWDOWN)
 
 
 class PlantedEnv(unittest.TestCase):

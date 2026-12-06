@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import Sandbox, gates, hooks, store
+from support import SLOWDOWN, Sandbox, gates, hooks, store
 
 NO_CHECK = [
     "ruff clean", "ruff rule E501", "ruff linter", "ruff config", "ruff version", "bash -n scripts/test.sh", "bash -n",
@@ -489,7 +489,7 @@ class ScanRules(Sandbox):
 
     def scanned(self) -> list:
         root = self.project.resolve()
-        return sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in gates._scan(root, 0, time.time() + 5))
+        return sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in gates._scan(root, 0, time.time() + 5 * SLOWDOWN))
 
     def test_case_folding_follows_the_repositorys_core_ignorecase(self):
         self.write({".gitignore": "out/\n", "Out/page.js": "x", "docs/API.md": "x"})

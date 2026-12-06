@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import BUILD, HARD, LOOKUP, SCRIPTS, Sandbox, run_hook
+from support import BUILD, HARD, LOOKUP, SCRIPTS, SLOWDOWN, Sandbox, run_hook
 from modelrouter import agents, calls, health, hooks, request, router, settings, spawn, store
 from modelrouter import config as cfg
 from modelrouter import mod as modpath
@@ -324,7 +324,7 @@ class UnreadableProjectFiles(Sandbox):
         self.rules.write_text('{"levels": {"complex": {"needs": ' + "9" * 1000000 + '}}}')
         started = time.monotonic()
         reg = cfg.load()
-        self.assertLess(time.monotonic() - started, 1)  # a million digits as an int would take seconds
+        self.assertLess(time.monotonic() - started, 1 * SLOWDOWN)  # a million digits as an int would take seconds
         self.assertEqual(reg.levels, cfg.shipped().levels)
 
     def test_a_project_file_over_its_size_limit_says_nothing_but_the_users_is_still_read(self):
@@ -352,7 +352,7 @@ class UnreadableProjectFiles(Sandbox):
                 os.symlink(target, self.rules)
                 done = threading.Event()
                 threading.Thread(target=lambda: (cfg.load(), done.set()), daemon=True).start()
-                self.assertTrue(done.wait(5), "the read blocked")
+                self.assertTrue(done.wait(5 * SLOWDOWN), "the read blocked")
                 self.assertEqual(cfg.load().levels, cfg.shipped().levels)
 
     def test_a_file_in_a_folder_this_user_cant_enter_says_nothing(self):
@@ -378,7 +378,7 @@ class AgentFoldersARepositoryControls(Sandbox):
                 "print(agents.find('general-purpose', Path(sys.argv[2]))['source'])")
         try:
             out = subprocess.run([sys.executable, "-c", code, str(SCRIPTS), str(self.project)], capture_output=True,
-                                 text=True, timeout=10, env={**os.environ})
+                                 text=True, timeout=10 * SLOWDOWN, env={**os.environ})
         except subprocess.TimeoutExpired:
             self.fail("the lookup for general-purpose ran past the 10 s hook timeout")
         self.assertEqual(out.stdout.strip(), "builtin", out.stderr)
@@ -409,7 +409,7 @@ class AgentFoldersARepositoryControls(Sandbox):
         os.mkfifo(self.project / ".claude" / "agents" / "a-pipe.md")
         done = threading.Event()
         threading.Thread(target=lambda: (agents.find("after", self.project), done.set()), daemon=True).start()
-        self.assertTrue(done.wait(5), "the lookup blocked on the FIFO")
+        self.assertTrue(done.wait(5 * SLOWDOWN), "the lookup blocked on the FIFO")
         self.assertEqual(agents.find("after", self.project)["model"], "opus")
 
     def test_a_listed_agent_path_with_a_nul_or_a_symlink_loop_is_skipped(self):

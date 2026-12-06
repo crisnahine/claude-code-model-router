@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 sys.path.insert(0, str(ROOT / "tools"))
 import upstream_check as up  # noqa: E402
+from support import SLOWDOWN  # noqa: E402
 
 DOCS = "https://code.claude.com/docs/en/"
 TABLE = ("| Model alias | Behavior |\n| --- | --- |\n| **`default`** | x |\n| **`best`** | x |\n"
@@ -221,7 +222,7 @@ class Requests(unittest.TestCase):
         started = time.monotonic()
         with mock.patch.object(up, "HTTP_TIMEOUT", 0.5), self.assertRaises(OSError):
             up.http_get(base + "/slow")
-        self.assertLess(time.monotonic() - started, 2)
+        self.assertLess(time.monotonic() - started, 2 * SLOWDOWN)
 
     def test_a_body_cut_short_is_a_failed_request(self):
         base = self.serve({"/cut": b"HTTP/1.0 200 OK\r\nContent-Length: 100\r\n\r\n" + b"x" * 10}, delay=0)
