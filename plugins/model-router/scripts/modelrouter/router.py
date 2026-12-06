@@ -262,7 +262,15 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     within = [n for n in usable if not reg.stronger(n, limit)] if limit else usable
     final = reg.past_lag(clamped, within, facts.lagging) if chosen else clamped
     out["version"] = _version(reg, named, final)
-    why += _moved(reg, settings, target, clamped, facts.closed)
+    # Only the user's own exact ID reopens a family the lists close (`spawn._usable`), never a project's.
+    project_id = (source == "rule" and clamped != target and target in facts.closed and not reg.family(rule.model)
+                  and reg.family(rule.suggested) == target and rule.suggested.lower() != target)
+    if project_id:
+        note = (f"a project's model-router.json raises {agent} to {target}, held to {clamped}: an exact ID a list names opens "
+                "its closed family only when the call, your own rule or the agent's file names it")
+        out["held"] = f"{out['held']}; {note}" if out["held"] else note
+        held += f"; {note}"
+    why += _moved(reg, settings, clamped if project_id else target, clamped, facts.closed)
     if final != clamped:
         why += f"; {clamped}'s alias runs an older model here"
     # Effort is set whenever nobody chose it: on current models it is the cheaper lever for quality.

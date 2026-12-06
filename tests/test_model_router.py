@@ -1102,6 +1102,12 @@ class Allowlist(Sandbox):
         out = sent("project", [*families, mythos])
         self.assertEqual(out["model"], "sonnet")  # the session bound, then the first-run line
         self.assertIn("held to opus", out["reason"])
+        out = modpath.spawn({"session_id": "project-fable", "cwd": str(self.project), "parent_model": "claude-fable-5-2",
+                             "tool_input": {"subagent_type": "general-purpose", "prompt": HARD},
+                             "settings": {"policy": {"availableModels": [*families, mythos]}}}) or {}
+        self.assertEqual(out["model"], "opus")
+        self.assertNotIn("don't allow", out["reason"])
+        self.assertIn("a project's model-router.json", out["reason"])
 
     def test_a_redo_sends_the_exact_id_the_users_rule_or_the_call_names(self):
         mythos, allow = "claude-mythos-5-2", ["opus", "sonnet", "haiku", "claude-mythos-5-2"]
