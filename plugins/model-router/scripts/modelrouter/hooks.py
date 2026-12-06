@@ -367,6 +367,15 @@ def mod_delegate(hook_input: dict) -> dict:
                         else:
                             entry.pop("table_for", None)
                             entry["retable"] = True
+                    elif not unchanged and known and hook_input.get("table") is True and not void.get("compacted"):
+                        # A note given whole carried the table last given, owed again unless the session's model now,
+                        # or with no switch the record's own table, reads the same.
+                        now = entry.get("switched", entry.get("table_for"))
+                        entry["table_for"] = model
+                        if isinstance(now, str) and (now == model or _built(hook_input, snap, now) == _built(hook_input, snap, model)):
+                            entry.pop("retable", None)
+                        else:
+                            entry["retable"] = True
                 entry["note_ask"] = {"id": note_id, "given": True}
             elif hook_input.get("table") is True and _had(entry) and not same(entry) \
                     and not (isinstance(asked, dict) and note_id in (asked.get("id"), asked.get("gave"))):

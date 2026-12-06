@@ -1345,6 +1345,33 @@ class HooksOnlyTable(Sandbox):
                                              self.table_on(now) + "\n" + self.STAGES if owed else "")
                             self.assertIsNone(self.workflow(session_id))
 
+    def test_a_note_given_whole_after_a_void_and_a_switch_is_the_table_the_session_has_last(self):
+        O, S = "claude-opus-5-5", "claude-sonnet-5-5"
+        for delegation in ("strict", "on"):
+            for whole, back in ((S, True), (S, False), (O, False), (O, True)):
+                with self.subTest(delegation=delegation, whole=whole, back=back):
+                    self.options(delegation=delegation)
+                    session_id = f"whole-void-{delegation}-{whole}-{back}"
+                    self.modded(session_id)
+                    self.assertTrue(self.context(self.workflow(session_id)))
+                    self.assertIs(self.note(session_id, id="n1", model=O)["table"], False)
+                    self.switch(O, S, session_id)
+                    self.given(session_id, id="n1", table=True, model=whole)
+                    now = O if back else S
+                    if back:
+                        self.switch(S, O, session_id)
+                    self.assertEqual(self.context(self.workflow(session_id)),
+                                     "" if whole == now else self.table_on(now) + "\n" + self.STAGES)
+                    self.assertIsNone(self.workflow(session_id))
+        with self.subTest(between="a mod-start and the hooks' table"):
+            self.options(delegation="strict")
+            self.modded("whole-restart")
+            self.assertIs(self.note("whole-restart", id="n1", model=O)["table"], True)
+            hooks.HANDLERS["mod-start"]({"session_id": "whole-restart", "model": O})
+            self.assertTrue(self.context(self.workflow("whole-restart")))
+            self.given("whole-restart", id="n1", table=True, model=O)
+            self.assertIsNone(self.workflow("whole-restart"))
+
     def test_a_late_confirm_counts_the_table_the_note_carried_when_it_names_another_model_than_the_claim(self):
         O, S = "claude-opus-5-5", "claude-sonnet-5-5"
         self.options(delegation="strict")
