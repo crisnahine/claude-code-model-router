@@ -2408,10 +2408,10 @@ class HardTasks(unittest.TestCase):
         self.assertEqual(graded.verdict, "fail", graded.reason)
         self.assertTrue(graded.reason.startswith("too slow: reports.render on 20,000 rows takes"), graded.reason)
 
-    def graded_copy(self, replace, after_helper=""):
-        """The report task's solution graded by a copy of its check with each `replace` old text swapped for its new
-        one, and `after_helper` run right after the check loads passcheck."""
-        task = self.tasks()["perf-nlogn-rewrite"]
+    def graded_copy(self, replace, after_helper="", task_id="perf-nlogn-rewrite"):
+        """A task's solution, the report task's by default, graded by a copy of its check with each `replace` old text
+        swapped for its new one, and `after_helper` run right after the check loads passcheck."""
+        task = self.tasks()[task_id]
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "tasks" / task["dir"].name
             shutil.copytree(task["dir"], folder, ignore=shutil.ignore_patterns("wrong", "right", "__pycache__"))
@@ -2451,6 +2451,28 @@ class HardTasks(unittest.TestCase):
             "passcheck.probe = _probe\n")
         graded = self.graded_copy({"HANG = 100": "HANG = 1"}, wrap)
         self.assertEqual((graded.verdict, graded.reason), ("pass", "solved"))
+
+    @unittest.skipIf(sys.platform == "win32", "Windows reports no CPU time for children, so there the check reads the wall clock")
+    def test_the_migrate_check_limits_the_big_exports_cpu_time_not_its_wall_time(self):
+        # After the big export's probe, one copy of the check finds 1,000 more seconds on the wall clock and the other
+        # 1,000 more of its children's CPU time; nothing waits.
+        jump = (
+            "_real_probe, _real_clock, _real_times, _late = passcheck.probe, time.perf_counter, os.times, {}\n\n\n"
+            "def _probe(folder, script, payload, timeout=45):\n"
+            "    got = _real_probe(folder, script, payload, timeout)\n"
+            "    if timeout == HANG:\n"
+            "        _late[KIND] = 1000\n"
+            "    return got\n\n\n"
+            "def _times():\n"
+            "    t = _real_times()\n"
+            "    return type(t)((t[0], t[1], t[2] + _late.get('cpu', 0), t[3], t[4]))\n\n\n"
+            "passcheck.probe, os.times = _probe, _times\n"
+            "time.perf_counter = lambda: _real_clock() + _late.get('wall', 0)\n")
+        wall = self.graded_copy({}, jump.replace("KIND", "'wall'"), "migrate-ledger-v3")
+        self.assertEqual((wall.verdict, wall.reason), ("pass", "solved"))
+        cpu = self.graded_copy({}, jump.replace("KIND", "'cpu'"), "migrate-ledger-v3")
+        self.assertEqual(cpu.verdict, "fail", cpu.reason)
+        self.assertRegex(cpu.reason, r"^too slow: [\d,]+ lines took \d+ seconds, over 40$")
 
     def test_the_report_check_pins_the_solution_it_times_against(self):
         import hashlib
