@@ -78,6 +78,8 @@ def project_levels(snap: settings.Snapshot) -> dict:
     """For each registry model a project's effortLevel or modelSettings sets the session's level on, as the mod read the
     settings sources, that level and the one it has without the project's files (None where nothing else sets one)."""
     reg, found = snap.registry, snap.allowed.efforts
+    if not any(layer for _, layer in found):
+        found = allowlist.from_layers(settings.effort_layers(snap.project, snap.read)).efforts
     both, own = (Allowlist(None, None, False, False, efforts=tuple(e for e in found if keep(e[0])))
                  for keep in (lambda s: True, lambda s: s not in ("local", "project")))
     return {n: (w, o) for n in reg.models for i in [snap.runs_as(n)]

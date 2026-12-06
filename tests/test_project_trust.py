@@ -450,6 +450,29 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
         self.options(max_tier="fable")
         self.assertIsNone(ran("xhigh", "project", {}, {}))
 
+    def test_with_hooks_only_a_projects_effort_level_key_is_read_from_its_settings_files(self):
+        self.agent("inh", "inherit", folder=self.home / "agents")
+        (self.project / ".claude").mkdir(exist_ok=True)
+
+        def ran(project: str | None, place: str, user: dict, pick: str | None = None) -> str | None:
+            (self.home / "settings.json").write_text(json.dumps(user), encoding="utf-8")
+            for name in ("settings.json", "settings.local.json"):
+                (self.project / ".claude" / name).write_text(
+                    json.dumps({"effortLevel": project} if project and name == place else {}), encoding="utf-8")
+            hook_input = {**self.call("inh", BUILD), **({"effort": {"level": pick}} if pick else {})}
+            snap = settings.Snapshot(hook_input)
+            facts = spawn.facts(hook_input, snap)
+            return router._ran(router.decide(facts, snap.registry, snap.options), facts, snap.registry, snap.options)[1]
+
+        per = {"modelSettings": {m: {"effortLevel": "low"} for m in ("haiku", "sonnet", "opus", "fable")}}
+        with mock.patch.object(settings, "MANAGED_SETTINGS", ()):
+            for place in ("settings.json", "settings.local.json"):
+                self.assertEqual(ran("high", place, {}), "medium", place)
+                self.assertEqual(ran("high", place, per), "low", place)
+                self.assertIsNone(ran("low", place, {}), place)
+                self.assertIsNone(ran("high", place, {}, pick="low"), place)
+            self.assertIsNone(ran(None, "settings.json", per))
+
     def test_a_level_the_person_picks_in_the_session_beats_a_projects_effort_level_key(self):
         self.agent("inh", "inherit", folder=self.home / "agents")
         self.agent("son", "sonnet", folder=self.home / "agents")

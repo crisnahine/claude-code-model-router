@@ -8716,10 +8716,11 @@ class SpawnPaths(Sandbox):
             run_hook("pre-agent", self.call("general-purpose", BUILD, model="haiku"))
             self.assertEqual(self.ledger()[-1]["model"], "haiku")
 
-    def test_options_read_no_settings_file_when_none_is_set_and_each_file_once_a_run(self):
+    def test_with_a_known_bound_and_no_option_set_no_settings_file_is_read_and_each_file_once_a_run(self):
         (self.project / ".claude").mkdir()
         (self.project / ".claude" / "settings.json").write_text(json.dumps({"env": {
             "CLAUDE_PLUGIN_OPTION_MIN_TIER": "fable", "CLAUDE_CODE_SUBAGENT_MODEL": "opus"}}), encoding="utf-8")
+        self.session_on(HAIKU)
         with mock.patch.object(settings, "_read", side_effect=AssertionError("reads no settings file")):
             settings.resolve(cfg.load())
             self.decide("general-purpose", BUILD)

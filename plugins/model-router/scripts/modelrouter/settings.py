@@ -163,6 +163,19 @@ def _set_by_project(starts: list, live: dict, read: dict | None) -> set:
     return project
 
 
+def effort_layers(project: Path, read: dict | None = None) -> dict:
+    """The settings sources' effort keys as the files hold them, the nearest project folder's for a project source, for a
+    hook the mod sent no sources to."""
+    user = os.path.realpath(store.claude_home())
+    folders = [f / ".claude" for f in cfg.project_folders(project) if os.path.realpath(f / ".claude") != user]
+    paths = {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
+             "local": [f / "settings.local.json" for f in folders], "project": [f / "settings.json" for f in folders]}
+    return {source: next(({k: d[k] for k in ("effortLevel", "modelSettings") if k in d}
+                          for p in found for d in reversed(_read(p, read) or [])
+                          if isinstance(d, dict) and ("effortLevel" in d or "modelSettings" in d)), {})
+            for source, found in paths.items()}
+
+
 def _values(env: dict, name: str) -> list:
     return [v for k, v in env.items() if k.upper() == name] if ANY_CASE else [env[name]] if name in env else []
 
