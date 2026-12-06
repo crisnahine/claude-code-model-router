@@ -386,6 +386,14 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
                 with self.subTest(rule=rule, shell_only=project):
                     self.assertLessEqual(rank(ran(None, project, layers)), min(rank(bare), rank(project)))
 
+    def test_the_persons_own_effort_variable_in_user_settings_is_read_in_any_case_on_windows_only(self):
+        os.environ["CLAUDE_CODE_SUBAGENT_EFFORT"] = "low"
+        (self.home / "settings.json").write_text(json.dumps({"env": {"claude_code_subagent_effort": "max"}}),
+                                                 encoding="utf-8")
+        for windows, own in ((True, (("CLAUDE_CODE_SUBAGENT_EFFORT", "max"),)), (False, ())):
+            with self.subTest(windows=windows), mock.patch.object(settings, "ANY_CASE", windows):
+                self.assertEqual(settings.own_values({}), own)
+
     def test_a_projects_effort_level_variable_above_the_call_without_it_refuses_the_spawn(self):
         var, folder = "CLAUDE_CODE_EFFORT_LEVEL", self.project / ".claude"
         folder.mkdir(exist_ok=True)

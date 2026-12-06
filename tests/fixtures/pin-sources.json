@@ -94,6 +94,21 @@
     "project": []
   },
   {
+    "name": "on Windows a project file names an effort variable in another case",
+    "platform": "windows",
+    "sources": {"project": {"claude_code_subagent_effort": "max", "Claude_Code_Effort_Level": "max"}},
+    "shell": {"CLAUDE_CODE_SUBAGENT_EFFORT": "max", "CLAUDE_CODE_EFFORT_LEVEL": "max"},
+    "managed": [],
+    "project": ["CLAUDE_CODE_SUBAGENT_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL"]
+  },
+  {
+    "name": "elsewhere an effort variable named in another case is another variable",
+    "sources": {"project": {"claude_code_subagent_effort": "max", "Claude_Code_Effort_Level": "max"}},
+    "shell": {"CLAUDE_CODE_SUBAGENT_EFFORT": "max", "CLAUDE_CODE_EFFORT_LEVEL": "max"},
+    "managed": [],
+    "project": []
+  },
+  {
     "name": "the project file sets the effort level over the user's",
     "sources": {"user": {"CLAUDE_CODE_EFFORT_LEVEL": "low"}, "project": {"CLAUDE_CODE_EFFORT_LEVEL": "max"}},
     "managed": [],
