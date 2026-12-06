@@ -10,9 +10,10 @@ from .registry import Registry
 _NEGATION = re.compile(r"(?:\bnot|n't|\bnever|\bwithout|\binstead of|\bavoid|\bno)\s+(?:\w+\s+){0,3}$")
 
 
+_MACHINE_TAG = re.compile(rf"</({MACHINE_TAG_NAMES})\s*>|<({MACHINE_TAG_NAMES})\b")
+
 # Each runs to its own end or the prompt's, so none backtracks.
 _NOT_OWN = [re.compile(p, re.S | re.M) for p in (
-    rf"<({MACHINE_TAG_NAMES})\b.*?(?:</\1\s*>|\Z)",
     r"<pasted_content\b.*?(?:</pasted_content[^<>]*>|\Z)",
     r"(?=[`~])(`{3,}|~{3,}).*?(?:\1|\Z)",
     r"`[^`]*(?:`|\Z)",
@@ -45,7 +46,7 @@ def asked_model(reg: Registry, prompt: str) -> str | None:
     names = _names(reg)
     if not names:
         return None
-    text = (prompt or "").lower().replace("\x00", " ")
+    text = _without_machine_blocks((prompt or "").lower().replace("\x00", " "))
     for pattern in _NOT_OWN:
         text = pattern.sub("\x00", text)
     asks, start = _asks(names), 0
@@ -56,6 +57,26 @@ def asked_model(reg: Registry, prompt: str) -> str | None:
             return found["model"]
         start = end.end() if end else start
     return None
+
+
+def _without_machine_blocks(text: str) -> str:
+    """Each block Claude Code wraps in its own tags, at any depth, becomes NUL; an unclosed one runs to the prompt's end."""
+    parts, depth, total, kept_from = [], {}, 0, 0
+    for tag in _MACHINE_TAG.finditer(text):
+        closing, opening = tag.groups()
+        if opening:
+            if not total:
+                parts.append(text[kept_from:tag.start()])
+            depth[opening] = depth.get(opening, 0) + 1
+            total += 1
+        elif depth.get(closing):
+            depth[closing] -= 1
+            total -= 1
+            if not total:
+                parts.append("\x00")
+                kept_from = tag.end()
+    parts.append("\x00" if total else text[kept_from:])
+    return "".join(parts)
 
 
 @functools.lru_cache(maxsize=8)

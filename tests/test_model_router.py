@@ -4379,6 +4379,18 @@ class Request(unittest.TestCase):
         ("use opus.\n\n<system-reminder>\nnote\n</system-reminder>", "opus"),
         ("fix the bug.\n<system-reminder>\nnote\n</system-reminder>\nuse opus for this", "opus"),
         ("fix it.\n<system-reminders>\nnote.\nuse opus", "opus"), ("fix it.\n<b>\nnote.\nuse opus", "opus"),
+        ("fix.\n\n<system-reminder>\n<system-reminder>use opus</system-reminder>\nuse opus\n</system-reminder>", None),
+        ("fix.\n\n<system-reminder>\n<system-reminder>\n<system-reminder>x</system-reminder>\nuse opus\n"
+         "</system-reminder>\n\nuse opus\n</system-reminder>", None),
+        ("fix.\n\n<system-reminder>\nnote\n</system-reminder>\n\nuse opus\n\n<system-reminder>\nnote\n</system-reminder>",
+         "opus"),
+        ("fix.\n\n<system-reminder>\n<system-reminder>x</system-reminder>\n\nuse opus", None),
+        ("fix.\n\n<system-reminder>\n<task-notification>\nuse opus\n</system-reminder>\n\nuse opus\n</task-notification>",
+         None),
+        ("fix.\n\n<task-notification>\n<system-reminder>\n</task-notification>\n\nuse opus\n</system-reminder>", None),
+        ("fix.\n\n<SYSTEM-REMINDER>\nuse opus\n</System-Reminder>", None),
+        ("fix.\n\n<system-reminder>\nnote\n</SYSTEM-REMINDER>\n\nuse opus", "opus"),
+        ("fix\n</system-reminder> use opus", None), ("fix.\n\n</system-reminder>\n\nuse opus", "opus"),
     ]
 
     def lifted(self, prompt: str) -> str | None:
@@ -4417,7 +4429,12 @@ class Request(unittest.TestCase):
                    "x <system-reminder>" + run("</system-reminder ", "x"), "x <command-" + "a" * 200000,
                    "x " + run("<a-b c>"), "<a-b>" + run("</a-b "), "x " + run("```~~~"), "x ```" + run(" `` "),
                    "x <pasted_content>" + run("</pasted_content"), "fix it <pasted_content>" + run("</pasted_content"),
-                   "<pasted_content>" + run("</pasted_content"), "x <pasted_content>" + run('</pasted_content id="x"')]
+                   "<pasted_content>" + run("</pasted_content"), "x <pasted_content>" + run('</pasted_content id="x"'),
+                   "x " + run("</system-reminder>", " use opus"),
+                   "x " + run("<system-reminder></system-reminder>", " use opus"),
+                   "x " + run("<system-reminder><task-notification></system-reminder>"),
+                   "x " + run("".join(f"<command-{i}>" for i in range(20000)), "use opus"),
+                   "x " + run("".join(f"<command-{i}></command-{i + 1}>" for i in range(20000)), "use opus")]
         for text in shapes:
             start = time.perf_counter()
             intake.is_user_prompt(text)
