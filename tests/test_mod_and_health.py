@@ -669,6 +669,63 @@ class HooksOnlyTable(Sandbox):
         self.assertIsNone(self.edit())
         self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"])
 
+    def between(self, session_id: str, was: str, now: str, give):
+        """A switch from `was` to `now` whose write of the session's record waits until `give()`, run after the switch
+        recorded the new model, has read it and returned; gives back what `give()` returned."""
+        real, out = store.mutate_entry, []
+
+        def write(name: str, key: object, change, *args, **kwargs):
+            if name == "briefs" and not out:
+                out.append(None)
+                out[0] = give()
+            return real(name, key, change, *args, **kwargs)
+        with mock.patch.object(store, "mutate_entry", write):
+            hooks.HANDLERS["model-switch"]({"session_id": session_id, "cwd": str(self.project), "from_model": was,
+                                            "to_model": now, "source": "command"})
+        return out[0]
+
+    def gives(self, name: str):
+        result = {"resolvedModel": "claude-haiku-5-5", "status": "completed", "totalTokens": 1}
+        return {"edit": self.edit, "workflow": self.workflow,
+                "agent": lambda s: hooks.post_agent({**self.call("general-purpose", LOOKUP, s), "tool_response": result})}[name]
+
+    def test_a_table_given_between_a_switchs_record_and_its_write_is_not_given_again(self):
+        for name in ("edit", "workflow", "agent"):
+            with self.subTest(first=name):
+                session_id, give = "first-" + name, self.gives(name)
+                self.session_on("claude-haiku-5-5", session_id)
+                out = self.between(session_id, "claude-haiku-5-5", "claude-opus-5-5", lambda: give(session_id))
+                self.assertIn(self.table_on("claude-opus-5-5"), self.context(out))
+                self.assertNotIn("retable", store.load_entry("briefs", session_id))
+                for _ in range(2):
+                    self.assertIsNone(self.workflow(session_id))
+        for name in ("workflow", "agent"):
+            with self.subTest(again=name):
+                session_id, give = "again-" + name, self.gives(name)
+                self.session_on("claude-opus-5-5", session_id)
+                self.assertIn(self.table_on("claude-opus-5-5"), self.context(self.workflow(session_id)))
+                self.switch("claude-opus-5-5", "claude-fable-5-2", session_id)
+                out = self.between(session_id, "claude-fable-5-2", "claude-sonnet-5-5", lambda: give(session_id))
+                self.assertIn(self.table_on("claude-sonnet-5-5"), self.context(out))
+                for _ in range(2):
+                    self.assertIsNone(self.workflow(session_id))
+
+    def test_a_table_for_value_that_is_not_a_model_gives_one_table_and_no_more(self):
+        for value in ([1], {"a": 1}, 5, "x" * 5_000_000, None):
+            with self.subTest(kind=type(value).__name__):
+                session_id = f"odd-{type(value).__name__}"
+                self.session_on("claude-opus-5-5", session_id)
+                self.assertIn(self.table_on("claude-opus-5-5"), self.context(self.workflow(session_id)))
+                store.mutate_entry("briefs", session_id, lambda entry: entry.update(table_for=value))
+                self.switch("claude-opus-5-5", "claude-fable-5-2", session_id)
+                self.assertIn(self.table_on("claude-fable-5-2"), self.context(self.workflow(session_id)))
+                self.assertIsNone(self.workflow(session_id))
+                store.mutate_entry("briefs", session_id, lambda entry: entry.update(table_for=value, retable=True))
+                self.assertIn(self.table_on("claude-fable-5-2"), self.context(self.workflow(session_id)))
+                self.assertIsNone(self.workflow(session_id))
+                hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "table", "model": value})
+                self.assertIsNone(self.workflow(session_id))
+
     def test_a_session_that_had_the_table_at_its_start_gets_the_new_one_from_the_switch(self):
         for options, extra in (({"delegation": "off"}, {}), ({"delegation": "strict"}, {"agent_type": "researcher"})):
             with self.subTest(options=options, extra=extra):

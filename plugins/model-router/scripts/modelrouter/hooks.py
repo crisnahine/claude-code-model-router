@@ -28,6 +28,7 @@ DELEGATE_AFTER_ACTED = 2 * DELEGATE_AFTER
 DELEGATE_EACH = 4000
 # Seconds a mod-start mark counts as this run's at a SessionStart, which can run before or after the mod's mod-start.
 MOD_FRESH = 60
+_KEEP, _UNSAID = object(), object()  # for `table_for`: leave it as it is, or drop it as not known
 _DELEGATE = ("With Model Router this session coordinates and agents do the work. Agents run on the cheapest model that fits "
              "their work, and what they read stays out of this context. This replaces the Agent tool's own advice on when "
              "to spawn: hand to an agent whatever takes more than two tool calls (a search or a read across files, a "
@@ -305,10 +306,12 @@ def mod_delegate(hook_input: dict) -> dict:
         if isinstance(kind, str) else None
     if row:
         ledger.gate(hook_input.get("session_id"), row)
-    if kind == "reminder":
-        _tell(hook_input.get("session_id"), "note", settles="retable")  # the note carries the table
-    elif kind == "table":
-        _tell(hook_input.get("session_id"), "table")
+    if kind in ("reminder", "table"):
+        model = hook_input.get("model")
+        # The note carries the table.
+        _tell(hook_input.get("session_id"), "note" if kind == "reminder" else "table",
+              settles="retable" if kind == "reminder" else None,
+              built_for=model if cfg.load(hook_input).family(model) else _UNSAID, again=True)
     return mod.OK
 
 
@@ -324,10 +327,16 @@ def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[object]
         return None
     model = _model(hook_input)
     given = text(model)  # before the mark, so a build that fails or times out leaves the table for the next hook
-    if not _tell(session_id, "table", unless=lambda entry: _moved(entry, told, model)):
+    if not _tell(session_id, "table", unless=lambda entry: _moved(entry, told, model), built_for=model):
         return None
     ledger.gate(session_id, "table")
     return given
+
+
+def _built(hook_input: dict, snap: settings.Snapshot, model: object) -> str:
+    """The table a session on `model` got; a model the registry doesn't know got the table that names no model."""
+    return _table(snap.options, snap.registry, *(spawn.first_top(hook_input, snap, model) if snap.registry.family(model)
+                                                 else (None, False)))
 
 
 def _table_now(hook_input: dict, snap: settings.Snapshot, model: object = None) -> str:
@@ -362,6 +371,7 @@ def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
 
     def take(entry: dict) -> None:
         if not _moved(entry, told, model) and entry.pop("retable", None):
+            entry["table_for"] = model
             taken.append(True)
     if store.mutate_entry(_BRIEFS, session_id, take) != "saved" or not taken:
         return None
@@ -369,10 +379,12 @@ def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
     return given
 
 
-def _tell(session_id: object, key: str, settles: str | None = None,
-          unless: Callable[[dict], bool] | None = None) -> bool:
+def _tell(session_id: object, key: str, settles: str | None = None, unless: Callable[[dict], bool] | None = None,
+          built_for: object = _KEEP, again: bool = False) -> bool:
     """Marks in the session's record that Claude got `key`, and clears `settles` in the same write, unless `unless`
-    holds for the record under the lock; True when this call marked `key` and the write was saved."""
+    holds for the record under the lock; True when this call marked `key` and the write was saved. `built_for` is the
+    model the table given was built for (`table_for`), _UNSAID when unknown; `again` says Claude got `key` even when it
+    was marked already."""
     if not isinstance(session_id, str) or not session_id:
         return False
     fresh = []
@@ -382,6 +394,11 @@ def _tell(session_id: object, key: str, settles: str | None = None,
             return
         if settles:
             entry.pop(settles, None)
+        if not entry.get(key) or again:
+            if built_for is _UNSAID:
+                entry.pop("table_for", None)
+            elif built_for is not _KEEP:
+                entry["table_for"] = built_for
         if not entry.get(key):
             entry[key] = True
             fresh.append(True)
@@ -394,7 +411,7 @@ def _recompacted(session_id: object) -> None:
     if isinstance(session_id, str) and session_id:
         told = store.load_entry(_BRIEFS, session_id)
         if told.get("table") or told.get("note"):
-            _tell(session_id, "retable")
+            _tell(session_id, "retable", built_for=_UNSAID, again=True)  # owed even when it is the table given last
 
 
 def _unmod(session_id: object) -> None:
@@ -626,9 +643,7 @@ def _restored(hook_input: dict, snap: settings.Snapshot) -> str | None:
     if "table_for" not in told:
         return None
     had = told["table_for"]
-    # A model the registry doesn't know got the table that names no model.
-    was = _table(snap.options, snap.registry, *(spawn.first_top(hook_input, snap, had) if snap.registry.family(had)
-                                                else (None, False)))
+    was = _built(hook_input, snap, had)
     now = _table_now(hook_input, snap, model)
     if was == now:
         return None
@@ -663,10 +678,14 @@ def model_switch(hook_input: dict) -> dict | None:
         _table_for(session_id, hook_input.get("to_model"))
         return _context("PostModelSwitch", now)
     to = hook_input.get("to_model")
+    had = store.load_entry(_BRIEFS, session_id).get("table_for", _UNSAID)
+    last = None if had is _UNSAID else _built(hook_input, snap, had)
 
     def switched(entry: dict) -> None:
         entry["switched"] = to  # under the lock, so a table path marking at the same time sees one or the other
-        if entry.get("table") or entry.get("note"):
+        given = entry.get("table_for", _UNSAID)
+        # A table given since `had` was read was built for the model the session ran on then.
+        if (entry.get("table") or entry.get("note")) and not (last == now if given == had else given == to):
             entry["retable"] = True
     if isinstance(session_id, str) and session_id:
         store.mutate_entry(_BRIEFS, session_id, switched)
