@@ -10,7 +10,13 @@ from .registry import Registry
 _NEGATION = re.compile(r"(?:\bnot|n't|\bnever|\bwithout|\binstead of|\bavoid|\bno)\s+(?:\w+\s+){0,3}$")
 
 
-_MACHINE_TAG = re.compile(rf"</({MACHINE_TAG_NAMES})\s*>|<({MACHINE_TAG_NAMES})\b")
+_TAGS = rf"</(?P<close>{MACHINE_TAG_NAMES})\s*>|<(?P<open>{MACHINE_TAG_NAMES})\b"
+_MACHINE_TAG = re.compile(_TAGS)
+# Outside a block a tag in code is the person writing about it. A span ends on its line and a fence before a line that
+# opens a block, so a person's unclosed backtick or fence can't hide where Claude Code's own block starts.
+_LINE_OPENS = rf"^[ \t]*<(?:{MACHINE_TAG_NAMES})\b"
+_CODE_OR_TAG = re.compile(rf"(`{{3,}}|~{{3,}})(?:(?!{_LINE_OPENS}).)*?(?:\1|(?={_LINE_OPENS})|\Z)|`[^`\n]*`|{_TAGS}",
+                          re.S | re.M)
 
 # Each runs to its own end or the prompt's, so none backtracks.
 _NOT_OWN = [re.compile(p, re.S | re.M) for p in (
@@ -66,10 +72,14 @@ def _asked(names: str, prompt: str) -> tuple[str, ...]:
 
 
 def _without_machine_blocks(text: str) -> str:
-    """Each block Claude Code wraps in its own tags, at any depth, becomes NUL; an unclosed one runs to the prompt's end."""
-    parts, depth, total, kept_from = [], {}, 0, 0
-    for tag in _MACHINE_TAG.finditer(text):
-        closing, opening = tag.groups()
+    """Each block Claude Code wraps in its own tags, at any depth, becomes NUL; an unclosed one runs to the prompt's end.
+    Outside a block, a tag in a code span or a fence is text."""
+    parts, depth, total, kept_from, at = [], {}, 0, 0, 0
+    while True:
+        tag = (_MACHINE_TAG if total else _CODE_OR_TAG).search(text, at)
+        if not tag:
+            break
+        at, closing, opening = tag.end(), tag["close"], tag["open"]
         if opening:
             if not total:
                 parts.append(text[kept_from:tag.start()])

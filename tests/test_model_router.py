@@ -4428,6 +4428,13 @@ class Request(unittest.TestCase):
         ("fix.\n\n<SYSTEM-REMINDER>\nuse opus\n</System-Reminder>", None),
         ("fix.\n\n<system-reminder>\nnote\n</SYSTEM-REMINDER>\n\nuse opus", "opus"),
         ("fix\n</system-reminder> use opus", None), ("fix.\n\n</system-reminder>\n\nuse opus", "opus"),
+        ("The hook adds a `<system-reminder>` block. Use opus.", "opus"),
+        ("Run `<command-name>` first. Use opus.", "opus"),
+        (f"See:\n{F}\nx <system-reminder>\n{F}\n\nUse opus.", "opus"),
+        ("The tag `<system-reminder>use opus</system-reminder>` shows. Fix it.", None),
+        ("fix `a\n<system-reminder>\nb ` c.\n\nuse opus.\n</system-reminder>", None),
+        (f"fix it\n{F}\ncode\n\n<system-reminder>\n{F}\nuse opus.\n</system-reminder>", None),
+        ("What does <system-reminder> mean? Use opus.", None),
         ("Use haiku for the scan. Use opus for the review.", "opus"), ("Use opus for the review. Use haiku for the scan.", "opus"),
         ("Use haiku for the scan. Use opus for the review. Use sonnet for the tests.", "opus"),
         ("Use haiku for the scan. Use sonnet for the tests.", "sonnet"), ("Use haiku for the scan. Don't use opus.", "haiku"),
@@ -4440,7 +4447,8 @@ class Request(unittest.TestCase):
 
     def test_only_a_sentence_that_starts_with_use_and_a_model_lifts_the_bound(self):
         for prompt, want in self.LIFTS:
-            self.assertEqual(self.lifted(prompt), want, prompt)
+            with self.subTest(prompt=prompt):
+                self.assertEqual(self.lifted(prompt), want)
 
     def test_a_long_prompt_is_read_in_linear_time(self):
         for text in (("lorem ipsum dolor sit amet " * 8000)[:200000] + " use opus", "use" + " " * 199990 + "x",
@@ -4465,7 +4473,8 @@ class Request(unittest.TestCase):
             ("please ", "use opus x"), ("please, ", "use opus x"), ("use the ", "x"), ("4.", "x"), ("\x00", "x"),
             ("not use opus ", "x"), ("using ", "x"), (".`<!?/\n'\" use ", "x"), ("<pasted_content", "x"),
             ("<a-b>x</a-b>", "y"), ("<a-b c>", ""), ("<a-b><c-d>", ""), ("'\"", ""), (" 'a\n", ""),
-            (". use", ""), ("?use opus", ""), ("\n\nuse opus ver", ""))]
+            (". use", ""), ("?use opus", ""), ("\n\nuse opus ver", ""), ("`<system-reminder>`", "x"),
+            ("```\n<system-reminder>\n", "x"), ("`a\n<system-reminder>", "x"), ("~~~\n\n", "x"), ("`<a-b>` ", "x"))]
         shapes += ["use" + " " * 199992 + "opus x", "use opus" + "\t" * 199990 + "x", "x " + run("<system-reminder>", "x"),
                    "x <system-reminder>" + run("</system-reminder ", "x"), "x <command-" + "a" * 200000,
                    "x " + run("<a-b c>"), "<a-b>" + run("</a-b "), "x " + run("```~~~"), "x ```" + run(" `` "),
@@ -4475,7 +4484,9 @@ class Request(unittest.TestCase):
                    "x " + run("<system-reminder></system-reminder>", " use opus"),
                    "x " + run("<system-reminder><task-notification></system-reminder>"),
                    "x " + run("".join(f"<command-{i}>" for i in range(20000)), "use opus"),
-                   "x " + run("".join(f"<command-{i}></command-{i + 1}>" for i in range(20000)), "use opus")]
+                   "x " + run("".join(f"<command-{i}></command-{i + 1}>" for i in range(20000)), "use opus"),
+                   "x ```" + run("\n\t<command-", "x"), "x ~~~" + run("\n <system-reminde", "x"),
+                   "x ```" + run(" `<system-reminder>`\n", "x")]
         for text in shapes:
             start = time.perf_counter()
             intake.is_user_prompt(text)
