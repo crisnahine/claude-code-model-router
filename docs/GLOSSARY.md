@@ -34,6 +34,8 @@ The project's own words, and the code behind each.
 
 **Fallback path**: `PreToolUse` on `Agent`, which rewrites `model` and `effort` through `updatedInput` for a call the mod didn't mark (`fallback.route`).
 
+**First-run line**: the strongest model a call that is no redo runs on: the strongest trusted usable model under the session's model, raised by the user's own choices (a model the prompt asked for, the user's rule, an agent file from the user's folder, `CLAUDE_CODE_SUBAGENT_MODEL` from outside the project, the router's pick level) and held under `max_tier`; none when the session's model is unknown or has no model under it (`router._first`, `Facts.session`, `Facts.asked`). The table names no model above it (`spawn.first_top`).
+
 **Floor**: the `min_tier` option, the mirror of the cap. Every model the router keeps or sets is raised to it, at the same level and effort (`Registry.available`), except a fork's and a `CLAUDE_CODE_SUBAGENT_MODEL` managed settings set. A force or workflow pin below it refuses the spawn, unless managed settings set it, or couldn't be read and no project's settings set it. A model ID the registry can't place in a family is left as it is. A cap weaker than the floor wins, and the floor is ignored (`Settings.floor_ignored`).
 
 **Headless launch helpers**: what the live probe and the live check share to start a Claude Code session: an environment with none of the person's Claude, Anthropic or eval settings, and a time limit that ends the session's whole process tree (`tools/headless.py`). Outside Windows, a SIGTERM ends the session and removes its temporary home the same way an interrupt does (`sigterm_exits`).
