@@ -183,7 +183,7 @@ python3 bench/analyze.py bench/results/*.jsonl --out docs/BENCHMARKS.md
 
 Defined in `bench/configs.json` but not run here: `plugin-plain`, `defaults-plain`.
 
-Not covered yet: a prompt cache held cold or warm on purpose, since the account's cache is warm across runs; and router overhead per spawn and per turn.
+Not covered yet: a prompt cache held cold on purpose, since the account's cache is warm across runs, or held warm for the prompts of subagents and for a run that starts more than about five minutes after the request before it; and router overhead per spawn and per turn.
 
 ## Exploratory rounds
 

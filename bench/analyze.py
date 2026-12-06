@@ -896,8 +896,9 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "Not covered yet: "
         + (f"the {' and '.join([', '.join(uncovered[:-1]), uncovered[-1]] if len(uncovered) > 1 else uncovered)} "
            f"shape{'s' * (len(uncovered) > 1)}; " if uncovered else "")
-        + "a prompt cache held cold or warm on purpose, since the account's cache is warm across runs; and router "
-        "overhead per spawn and per turn.",
+        + "a prompt cache held cold on purpose, since the account's cache is warm across runs, or held warm for the "
+        "prompts of subagents and for a run that starts more than about five minutes after the request before it; and "
+        "router overhead per spawn and per turn.",
     ])
     return {"header": header, "body": body}
 
