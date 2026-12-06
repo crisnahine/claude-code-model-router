@@ -1606,16 +1606,41 @@ test('the note reaches Claude only once the runtime has recorded it', async () =
   assert.deepEqual([(await given).context, hints(mod).map(h => h.kind)], [[NOTE], ['reminder']])
 })
 
-const FAILED: Record<string, Reply> = { exit: { exitCode: 1, stdout: '' }, none: { stdout: '' }, busy: { stdout: JSON.stringify({ ok: true, noted: 'busy' }) },
-  unreadable: { stdout: JSON.stringify({ ok: true, noted: 'unreadable' }) }, old: RAN, junk: { stdout: 'not json' } }
+// No answer, or a lock that was busy: the record may land on the next ask.
+const FAILED: Record<string, Reply> = { exit: { exitCode: 1, stdout: '' }, busy: { stdout: JSON.stringify({ ok: true, noted: 'busy' }) },
+  junk: { stdout: 'not json' } }
+// An answer that no later ask would change: no runtime, a store it can't read, or one that records nothing.
+const SETTLED: Record<string, Reply> = { none: { stdout: '' }, unreadable: { stdout: JSON.stringify({ ok: true, noted: 'unreadable' }) }, old: RAN }
 
-test('a note whose record fails is held and asked again with the next call, which gives it once recorded', async () => {
+test('a note with no answer or a busy record is held once and asked again with the next call, which gives it once recorded', async () => {
   for (const [why, reply] of Object.entries(FAILED)) {
     const mod = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': [reply, NOTED] })
     await mod.sessionStart({ source: 'startup' })
     assert.deepEqual(contexts(await runWork(mod, 5)), [undefined, [NOTE], undefined, undefined, undefined], why)
     assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', 'reminder'], why)
   }
+})
+
+test('a note whose record no ask would change is given at once, as the answer names it', async () => {
+  for (const [why, reply] of Object.entries(SETTLED)) {
+    const mod = load({ ...asDelegate({ after: UNIT, note: NOTE, alone: 'alone' }), 'mod-delegate': [reply, NOTED] })
+    await mod.sessionStart({ source: 'startup' })
+    assert.deepEqual(contexts(await runWork(mod, 4)), [[NOTE], undefined, undefined, undefined], why)
+    assert.deepEqual(hints(mod).map(h => h.kind), ['reminder'], why)
+  }
+})
+
+test('after two asks with no record the note is given on the next call without the table, and asked for no more', async () => {
+  for (const [why, reply] of Object.entries(FAILED)) {
+    const mod = load({ ...asDelegate({ after: UNIT, note: NOTE, alone: 'alone' }), 'mod-delegate': reply })
+    await mod.sessionStart({ source: 'startup' })
+    assert.deepEqual(contexts(await runWork(mod, 5)), [undefined, undefined, ['alone'], undefined, undefined], why)
+    assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', 'reminder'], why)
+  }
+  // With no form without the table, the note as given.
+  const old = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': FAILED.exit! })
+  await old.sessionStart({ source: 'startup' })
+  assert.deepEqual(contexts(await runWork(old, 3)), [undefined, undefined, [NOTE]])
 })
 
 test('under `strict` a held note waits out the refusals and comes with the first call after an agent starts', async () => {
@@ -1685,7 +1710,7 @@ test('a note held in one session is not asked for in the session a /clear starts
 test('a held note is asked again once per call, so no call waits on more than one record', async () => {
   const mod = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': FAILED.busy! })
   await mod.sessionStart({ source: 'startup' })
-  for (let i = 1; i <= 3; i++) {
+  for (let i = 1; i <= 2; i++) {
     assert.equal((await mod.work(CALL)).context, undefined)
     assert.equal(hints(mod).length, i)
   }

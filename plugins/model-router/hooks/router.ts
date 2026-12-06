@@ -37,6 +37,8 @@ const FETCHER = 'web-fetch'
 const ROUNDS = 5
 // Most refusals one round holds, so the refusals end even if no request is ever seen.
 const BATCH = 8
+// Asks for a note's record that got no answer or a busy lock before the note goes unrecorded; each ask can wait 8 s.
+const ASKS = 2
 
 // `note` is for Claude after an Agent call's result; mod-start's `delegate` holds the delegation texts.
 type Answer = {
@@ -622,8 +624,9 @@ export const register: Register = (on, options) => {
   const cap = (model: string | undefined): string | undefined =>
     (live.routingOn ?? routing(opts)) ? heldTo(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER, opts.CLAUDE_PLUGIN_OPTION_MIN_TIER) : undefined
   const counter = delegationCounter()
-  // A note whose record failed: asked again with the next call that runs, and given once recorded.
+  // A note whose record failed: asked again with the next call that runs, and given once recorded or after ASKS asks.
   let owing = false
+  let unrecorded = 0
   // The runtime refused the note: with no refusal to follow, the session had its one note already.
   let dropped = false
   // A fork runs on the session's own model, so it is no delegation, and neither is a page read or another mod's spawn.
@@ -697,18 +700,27 @@ export const register: Register = (on, options) => {
     if (!delegate.deny) counter.delegate = undefined
     // Given only once recorded, so no settings hook gives the table the note carries after it; the runtime says
     // whether the session has this table already, and then it goes without it.
+    const given = (text: string) => ({ ...done, context: [...(Array.isArray(done.context) ? done.context : []), text] })
+    // Unrecorded, the table stays owed to the settings hooks, so the note goes without it.
+    if (unrecorded >= ASKS) {
+      unrecorded = 0
+      return given(alone ?? note)
+    }
     const answer = await ask($, opts, 'mod-delegate', { kind: 'reminder', ...(modelFor ? { model: modelFor } : {}) })
     const noted = answer?.noted
-    if (noted === 'saved') {
-      return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), answer?.table === false && alone ? alone : note] }
-    }
     if (noted === 'refused') {
       dropped = true
-    } else {
+      return done
+    }
+    // Only no answer or a busy lock can change on the next ask.
+    if (answer === undefined || noted === 'busy') {
+      unrecorded++
       owing = true
       counter.delegate ??= delegate
+      return done
     }
-    return done
+    unrecorded = 0
+    return given(answer?.table === false && alone ? alone : note)
   }).catch(($, e, next) => next(e))
 
   on('session.start', async ($, e, next) => {
@@ -851,7 +863,10 @@ export const register: Register = (on, options) => {
       const id = await sessionId($)
       const model = await sessionModel($)
       if (id !== undefined && (id !== sentFor || (model !== undefined && model !== modelFor))) {
-        if (id !== sentFor) owing = dropped = false
+        if (id !== sentFor) {
+          owing = dropped = false
+          unrecorded = 0
+        }
         sentFor = id
         modelFor = model
         started(await sendLayers($, opts, reads, model))
