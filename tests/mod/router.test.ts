@@ -1697,6 +1697,32 @@ test('a held note is asked again and given in the form the runtime names then', 
   assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', 'reminder'])
 })
 
+test('a note refused in one session is still given in the session a /clear starts', async () => {
+  const refused = { stdout: JSON.stringify({ ok: true, noted: 'refused' }) }
+  const mod = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': [refused, NOTED] })
+  await mod.sessionStart({ source: 'startup' })
+  assert.equal((await mod.work(CALL)).context, undefined)
+  mod.engine.session = 's2'
+  await mod.start(mainTurn)
+  assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
+})
+
+test('a note held in one session is not given early, or unrecorded, in the session a /clear starts', async () => {
+  const mod = load({ ...asDelegate({ after: 2 * UNIT, note: NOTE }), 'mod-delegate': [FAILED.busy!, NOTED] })
+  await mod.sessionStart({ source: 'startup' })
+  assert.deepEqual(contexts(await runWork(mod, 2)), [undefined, undefined])
+  mod.engine.session = 's2'
+  await mod.start(mainTurn)
+  assert.deepEqual(contexts(await runWork(mod, 2)), [undefined, [NOTE]])
+  const capped = load({ ...asDelegate({ after: UNIT, note: NOTE, alone: 'alone' }), 'mod-delegate': [FAILED.busy!, FAILED.busy!, NOTED] })
+  await capped.sessionStart({ source: 'startup' })
+  assert.deepEqual(contexts(await runWork(capped, 2)), [undefined, undefined])
+  capped.engine.session = 's2'
+  await capped.start(mainTurn)
+  assert.deepEqual(contexts(await runWork(capped, 1)), [[NOTE]])
+  assert.equal(hints(capped).length, 3)
+})
+
 test('a note held in one session is not asked for in the session a /clear starts', async () => {
   const mod = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': [FAILED.busy!, NOTED] })
   await mod.sessionStart({ source: 'startup' })
