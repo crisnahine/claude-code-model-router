@@ -243,8 +243,9 @@ class CheckCommands(Sandbox):
                         "python3 - <<EOF\nassert '${HOME}'\nEOF", "python3 - <<EOF\nassert '\\\\$(date)'\nEOF",
                         "python3 - <<EOF\nassert 1\\\nEOF\npytest\nEOF", "python3 - <<EOF\n\\\nEOF\nassert 1\nEOF",
                         "python3 - <<-EOF\n\t\\\n\tEOF\nassert 1\nEOF"):
-            with self.subTest(command=command):
+            with self.subTest(command=command), mock.patch.object(gates, "_report") as report:
                 self.assertFalse(gates.is_check(command))
+                report.assert_not_called()  # the rule answers, not the reader's catch-all
         # A line that is only a backslash joins nothing to the line after it, so that line can end the heredoc.
         self.assertTrue(gates._heredoc_writes({"cwd": str(self.project)}, "cat > /outside/a <<EOF\n\\\nEOF\ncat > notes.md <<X\nX"))
         for tag, quoted in (("EOF", False), ("'EOF'", True), ('"EOF"', True), ("\\EOF", True), ('E"O"F', True)):
@@ -316,8 +317,9 @@ class CheckCommands(Sandbox):
     def test_a_later_input_redirect_on_python_takes_its_input_from_elsewhere(self):
         for command in ("python3 - <<EOF <&3", "python3 - <<EOF 0<&3", "python3 - <<EOF <in", "python3 - <<EOF 0<in",
                         "python3 - <<EOF <<<x", "cat <<EOF <in | python3"):
-            with self.subTest(command=command):
+            with self.subTest(command=command), mock.patch.object(gates, "_report") as report:
                 self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
+                report.assert_not_called()
         for command in ("python3 - <<EOF 2>&1", "python3 - <<EOF >log", "python3 - <<EOF <(true)", "python3 - <<EOF 3<in",
                         "python3 - <<EOF 3<&0", "python3 - <<EOF; cat <in", "python3 - <<EOF | grep x <in",
                         "python3 - <<EOF $(cat <in)", "python3 - <<EOF `cat <in`"):
@@ -420,8 +422,9 @@ class CheckCommands(Sandbox):
         for code in ("import asyncio\nawait asyncio.sleep(0)", "return 1", "break", "continue", "nonlocal q",
                      "def f(a, a): pass"):
             for command in (f"python3 - <<'EOF'\n{code}\nassert 1\nEOF", f"python3 -c '{code}\nassert 1'"):
-                with self.subTest(command=command):
+                with self.subTest(command=command), mock.patch.object(gates, "_report") as report:
                     self.assertFalse(gates.is_check(command))
+                    report.assert_not_called()
         self.assertTrue(gates.is_check("python3 - <<'EOF'\nasync def f():\n    await g()\nassert 1\nEOF"))
 
     def test_python_code_of_nul_characters_is_no_check(self):
