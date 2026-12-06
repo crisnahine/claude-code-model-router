@@ -570,10 +570,14 @@ def stop(hook_input: dict) -> dict | None:
 
 
 def model_switch(hook_input: dict) -> dict | None:
-    """Records the session's new model. When that changes the table's text, a session that got the table at its start gets
-    the new one here, and a delegating session that has had the table or the note gets it with its next Agent or Workflow
-    result."""
+    """Records the session's new model. When a switch (`/model`, a picker, the SDK, a fallback or a plan-mode model)
+    changes the table's text, a session that got the table at its start gets the new one here, and a delegating session
+    that has had the table or the note gets it with its next Agent or Workflow result. A resume restores the model the
+    conversation ran on, which its table was built for, so it only records it."""
     session_id = hook_input.get("session_id")
+    if hook_input.get("source") == "resume":
+        session.record(session_id, hook_input.get("to_model"))
+        return None
     snap = settings.Snapshot(hook_input)
     auto = snap.options.mode == "auto"
     was = _table_now(hook_input, snap, hook_input.get("from_model")) if auto else None

@@ -8,7 +8,7 @@ import re
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
-from support import LOOKUP, PLUGIN, Sandbox, cfg, cli, health, hooks, ledger, modpath, run_hook, settings, spawn, store
+from support import LOOKUP, PLUGIN, Sandbox, cfg, cli, health, hooks, ledger, modpath, run_hook, session, settings, spawn, store
 
 BEDROCK_403 = ("Agent terminated early due to an API error: AWS authentication failed · enable the model for your "
                "account and region in the Amazon Bedrock console · API Error: 403 You don't have access to the "
@@ -494,6 +494,30 @@ class HooksOnlyTable(Sandbox):
                 self.assertEqual(out["hookSpecificOutput"],
                                  {"hookEventName": "PostModelSwitch", "additionalContext": self.table_on("claude-fable-5-2")})
                 self.assertIsNone(self.workflow(**extra))
+
+    def test_a_resume_that_restores_the_model_records_it_and_gives_no_table(self):
+        for delegation in ("off", "strict", "on"):
+            with self.subTest(delegation=delegation):
+                self.options(delegation=delegation)
+                session_id = "r-" + delegation
+                if delegation != "off":
+                    self.assertIn(self.table(), self.context(self.workflow(session_id)))
+                self.assertIsNone(self.switch("claude-opus-5-5", "claude-fable-5-2", session_id, source="resume"))
+                self.assertEqual(session.model(session_id), "claude-fable-5-2")
+                self.assertIsNone(self.workflow(session_id))
+
+    def test_a_switch_from_a_command_a_picker_the_sdk_or_claude_code_itself_gives_the_new_table(self):
+        for source in ("command", "picker", "sdk", "auto", None):
+            with self.subTest(source=source):
+                extra = {"source": source} if source else {}
+                self.options(delegation="off")
+                out = self.switch("claude-opus-5-5", "claude-fable-5-2", f"off-{source}", **extra)
+                self.assertEqual(self.context(out), self.table_on("claude-fable-5-2"))
+                self.options(delegation="strict")
+                session_id = f"strict-{source}"
+                self.assertIn(self.table(), self.context(self.workflow(session_id)))
+                self.assertIsNone(self.switch("claude-opus-5-5", "claude-fable-5-2", session_id, **extra))
+                self.assertEqual(self.context(self.workflow(session_id)), self.table_on("claude-fable-5-2") + "\n" + self.STAGES)
 
     def test_no_table_for_a_session_that_had_it_at_its_start_a_subagent_a_fork_or_routing_off(self):
         self.options(delegation="off")
