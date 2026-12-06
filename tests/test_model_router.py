@@ -7564,6 +7564,13 @@ class SecurityClaims(Sandbox):
         self.assertEqual(config.newest, {k: v for k, v in cfg.base_config()["newest"].items() if k[0] != "$"})
         self.assertEqual(config.problems, ())
 
+    def test_the_page_names_the_only_variables_the_mod_reads_from_a_settings_env(self):
+        router = (PLUGIN / "hooks" / "router.ts").read_text(encoding="utf-8")
+        pins = re.findall(r"'(\w+)'", re.search(r"^const PINS = \[(.*)\]$", router, re.M).group(1))
+        page = (ROOT / "docs" / "SECURITY.md").read_text(encoding="utf-8")
+        claim = re.search(r"From each source's `env` it keeps only which of (.*?) the block sets", page).group(1)
+        self.assertEqual(sorted(re.findall(r"`(\w+)`", claim)), sorted(pins))
+
     def test_a_project_model_cannot_take_a_trusted_name_or_count_under_a_cap(self):
         self.override({"models": {"opus-fast": {"strength": 9}, "pus": {"strength": 9}, "saga": {"strength": 0.1}}})
         config = cfg.load()
