@@ -281,6 +281,26 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
         d = self.decide("mine", BUILD)
         self.assertEqual((d["action"], d["model"]), ("keep", None), d["reason"])
 
+    def test_a_project_files_effort_runs_no_higher_than_the_same_call_without_it(self):
+        def ran(agent: str, **named) -> tuple:
+            hook_input = self.call(agent, BUILD, **named)
+            snap = settings.Snapshot(hook_input)
+            facts = spawn.facts(hook_input, snap)
+            return router._ran(router.decide(facts, snap.registry, snap.options), facts, snap.registry, snap.options)
+
+        self.agent("bare")
+        for named in ({}, {"model": "sonnet"}, {"effort": "medium"}, {"model": "sonnet", "effort": "medium"}):
+            without = ran("bare", **named)
+            for effort in ("low", "high", "xhigh", "max"):
+                with self.subTest(named=named, effort=effort):
+                    self.agent("eager", extra=f"effort: {effort}\n")
+                    model, level = ran("eager", **named)
+                    self.assertEqual(model, without[0])
+                    self.assertLessEqual(router.EFFORTS.index(level), router.EFFORTS.index(without[1]))
+        # The user's own file keeps its effort.
+        self.agent("mine", folder=self.home / "agents", extra="effort: max\n")
+        self.assertEqual(ran("mine")[1], "max")
+
     def test_the_users_own_agent_file_runs_as_named(self):
         self.agent("worker", "fable", folder=self.home / "agents")
         for description in ("x", "Redo: x"):

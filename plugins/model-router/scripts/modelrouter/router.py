@@ -140,6 +140,8 @@ def _cause(facts: Facts, settings: Settings, values: list) -> str:
     """The project's values, by the file that sets them."""
     definition = facts.definition or {}
     model = "inherit" if definition.get("inherits") else plain(str(definition.get("model")), HIDDEN)
+    file = ", ".join([*([f"model: {model}"] if "file" in values else []),
+                      *([f"effort: {plain(str(definition.get('effort')), HIDDEN)}"] if "effort" in values else [])])
     pins = {"CLAUDE_CODE_SUBAGENT_MODEL": settings.subagent_model, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": settings.workflow_model}
     # A pin that doesn't apply to this call isn't its cause: force without the model variable, a workflow pin elsewhere.
     unused = {*([] if settings.force else ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]),
@@ -147,7 +149,7 @@ def _cause(facts: Facts, settings: Settings, values: list) -> str:
     own = " and ".join(v for v in ("rule", "levels") if v in values)
     env = " and ".join(f"{v}{f' ({plain(pins[v], HIDDEN)})' if pins.get(v) else ''}"
                        for v in values if v.startswith("CLAUDE_CODE_") and v not in unused)
-    parts = [*([f"the project's agent file (model: {model})"] if "file" in values else []),
+    parts = [*([f"the project's agent file ({file})"] if file else []),
              *([f"the project's {own} in .claude/model-router.json"] if own else []),
              *([f"{env} in this folder's .claude/settings.json"] if env else [])]
     return " and ".join(parts) if len(parts) < 3 else ", ".join(parts[:-1]) + " and " + parts[-1]
@@ -343,12 +345,13 @@ def _above(reg: Registry, out: Decision, than: Decision, usable: list, unset_top
 
 
 def _project_values(facts: Facts, reg: Registry) -> list:
-    """The values a project's files or settings set for this call: its agent file's model, its rule, its levels, and
-    the model variables its settings set."""
+    """The values a project's files or settings set for this call: its agent file's model and effort, its rule, its
+    levels, and the model variables its settings set."""
     rule, definition = reg.rules.get(facts.agent), facts.definition or {}
     # A project file's inherit decides the model as a named one does.
     own = definition.get("model") is not None or definition.get("inherits")
-    return ([*(["file"] if definition.get("source") == "project" and own else []),
+    project = definition.get("source") == "project"
+    return ([*(["file"] if project and own else []), *(["effort"] if project and definition.get("effort") else []),
              *(["rule"] if rule is not None and (rule.suggested or rule.floor) else []),
              *(["levels"] if reg.levels != reg.trusted_levels else [])] + sorted(facts.project_pins))
 
@@ -370,6 +373,7 @@ def _without(facts: Facts, reg: Registry, settings: Settings, values: list, alon
                            "CLAUDE_CODE_SUBAGENT_MODEL" in values and "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" in facts.project_pins),
                        workflow_model=None if "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL" in values else settings.workflow_model)
     definition = {**facts.definition, "model": None, "inherits": False} if "file" in values else facts.definition
+    definition = {**definition, "effort": None} if "effort" in values else definition
     # A call sent with no model still meets the project's file and variable at Claude Code.
     facts = replace(facts, definition=definition, project_pins=facts.project_pins - set(values),
                     sent_bare=sent_bare)
