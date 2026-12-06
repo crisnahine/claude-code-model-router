@@ -432,7 +432,7 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
     for _, call, block, _, command in reversed(commands):
         if not _charge(0):
             break
-        if isinstance(block.get("id"), str):
+        if isinstance(block.get("id"), str) and call not in read:  # a repeated id keeps its newest row's reading
             read[call] = _project_check(hook_input, command, block.get("name") == "PowerShell")
     for stamp, call, block, given, command in commands:
         if not read.get(call) and (given.get("run_in_background") is True
