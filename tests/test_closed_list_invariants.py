@@ -115,7 +115,7 @@ def facts(call: Call, lists: tuple, project: bool = True, asks: bool | None = No
     left out. A redo of a call that asks for more than the run it redoes runs as named, as `spawn.facts` decides."""
     agent = definition(call.agent, call.agent_model)
     if not project and call.agent == "project":
-        agent["model"] = None  # `inherit` stays: the router doesn't count it as a project's value
+        agent["model"], agent["inherits"] = None, False
     rule = Rule(model=call.own_model if call.own == "rule" else None,
                 suggested=call.project_model if project and call.project == "rule" else None,
                 floor=Level.complex if project and call.project == "level" else None)
@@ -266,7 +266,7 @@ def read(call: Call, found: router.Facts, env: settings.Settings, out: dict, ask
     runs, bad = what_runs(out, found, env, call.lists, doubts), []
     if runs and runs[0] != SESSION and shut(runs[0], call.lists, doubts):
         bad.append("A: a closed model runs")
-    project = call.project or call.agent == "project" and call.agent_model not in (None, "inherit")
+    project = call.project or call.agent == "project" and call.agent_model is not None
     bare = None
     if unknown and project:
         bare_facts, bare_reg, bare_env, _ = facts(call, call.lists, project=False, asks=asks)

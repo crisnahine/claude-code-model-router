@@ -327,7 +327,9 @@ def _project_values(facts: Facts, reg: Registry) -> list:
     """The values a project's files or settings set for this call: its agent file's model, its rule, its levels, and
     the model variables its settings set."""
     rule, definition = reg.rules.get(facts.agent), facts.definition or {}
-    return ([*(["file"] if definition.get("source") == "project" and definition.get("model") is not None else []),
+    # A project file's inherit decides the model as a named one does.
+    own = definition.get("model") is not None or definition.get("inherits")
+    return ([*(["file"] if definition.get("source") == "project" and own else []),
              *(["rule"] if rule is not None and (rule.suggested or rule.floor) else []),
              *(["levels"] if reg.levels != reg.trusted_levels else [])] + sorted(facts.project_pins))
 
@@ -348,7 +350,7 @@ def _without(facts: Facts, reg: Registry, settings: Settings, values: list, alon
                        force=settings.force and "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" not in values and not (
                            "CLAUDE_CODE_SUBAGENT_MODEL" in values and "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" in facts.project_pins),
                        workflow_model=None if "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL" in values else settings.workflow_model)
-    definition = {**facts.definition, "model": None} if "file" in values else facts.definition
+    definition = {**facts.definition, "model": None, "inherits": False} if "file" in values else facts.definition
     # A call sent with no model still meets the project's file and variable at Claude Code.
     facts = replace(facts, definition=definition, project_pins=facts.project_pins - set(values),
                     sent_bare=sent_bare)

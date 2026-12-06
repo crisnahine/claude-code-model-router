@@ -269,6 +269,18 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
                 self.assertEqual((d["model"] or d["was"], d["effort"]), (model, without["effort"]))
                 self.assertIn("before the session's model is known", d["reason"])
 
+    def test_a_project_file_that_says_inherit_runs_no_stronger_than_the_same_call_without_it(self):
+        self.agent("bare")
+        without = self.decide("bare", BUILD)
+        self.agent("heir", "inherit")
+        d = self.decide("heir", BUILD)
+        self.assertEqual((d["action"], d["model"], d["effort"]), ("rewrite", without["model"], without["effort"]), d["reason"])
+        self.assertFalse(router.sends_none(d))
+        # The user's own file saying inherit still runs on the session's model.
+        self.agent("mine", "inherit", folder=self.home / "agents")
+        d = self.decide("mine", BUILD)
+        self.assertEqual((d["action"], d["model"]), ("keep", None), d["reason"])
+
     def test_the_users_own_agent_file_runs_as_named(self):
         self.agent("worker", "fable", folder=self.home / "agents")
         for description in ("x", "Redo: x"):
@@ -338,7 +350,7 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
                      "Without them it runs on sonnet.", "close haiku, fable.", "name sonnet, or ask", "set max_tier"):
             self.assertIn(fact, d["reason"])
         # A project's variable with no list: the variable and its file are named, and no list.
-        self.agent("pi", "inherit")
+        self.agent("pi", "inherit", folder=self.home / "agents")
         self.options(**{self.VAR: "haiku", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"})
         d = self.decided("pi", {}, (self.VAR, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"))
         self.assertEqual(d["action"], "deny", d["reason"])

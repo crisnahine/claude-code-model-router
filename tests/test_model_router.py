@@ -9302,8 +9302,8 @@ class MinTier(Sandbox):
         self.assertEqual(again["permissionDecision"], "deny")
         self.assertIn('subagents run no weaker than sonnet by the user', again["permissionDecisionReason"])
         self.assertIn('model: "sonnet"', again["permissionDecisionReason"])
-        # An agent whose model the router can't see is passed through, not denied.
-        self.agent("heir", "inherit")
+        # An agent of the user's whose model the router can't see is passed through, not denied.
+        self.agent("heir", "inherit", folder=self.home / "agents")
         self.assertIsNone(self.pre("heir", LOOKUP))
 
     def test_the_delegation_note_shows_the_models_a_call_runs_on(self):
