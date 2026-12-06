@@ -4435,6 +4435,8 @@ class Request(unittest.TestCase):
         ("fix `a\n<system-reminder>\nb ` c.\n\nuse opus.\n</system-reminder>", None),
         (f"fix it\n{F}\ncode\n\n<system-reminder>\n{F}\nuse opus.\n</system-reminder>", None),
         ("What does <system-reminder> mean? Use opus.", None),
+        ("<system-reminder-x>a</system-reminder-x> Use opus.", "opus"),
+        ("Fix it.\n<task-notification-log>\n\nUse opus.", "opus"), ("Fix it.\n<system-reminder\nuse opus.", None),
         ("Use haiku for the scan. Use opus for the review.", "opus"), ("Use opus for the review. Use haiku for the scan.", "opus"),
         ("Use haiku for the scan. Use opus for the review. Use sonnet for the tests.", "opus"),
         ("Use haiku for the scan. Use sonnet for the tests.", "sonnet"), ("Use haiku for the scan. Don't use opus.", "haiku"),

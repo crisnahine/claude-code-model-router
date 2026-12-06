@@ -9,7 +9,7 @@ DELIVERED_TAGS = ("<teammate-message", "<cross-session-message")
 PASTED = "<pasted_content"
 # Framings Claude Code wraps around turns nobody typed: task notices, command and `!` echoes, hook context. Observed.
 MACHINE_TAG_NAMES = r"task-notification|command-[\w-]+|bash-[\w-]+|local-command-[\w-]+|system-reminder"
-MACHINE_TAG = re.compile(rf"<(?:{MACHINE_TAG_NAMES})\b")
+MACHINE_TAG = re.compile(rf"<(?:{MACHINE_TAG_NAMES})(?![\w-])")
 # Only hyphenated tag names count as framing: a person's XML prompt (<task>, <instructions>) has plain names.
 # Each element ends at its first closing tag and a name ends where the tag's does, so a failed match never rescans.
 ELEMENTS = re.compile(r"(?:\s*<([A-Za-z0-9_]{1,32}(?:-\w{1,32}){1,8})(?![\w-])[^>]*>(?:(?!</\1\s*>).)*</\1\s*>)+\s*", re.S)

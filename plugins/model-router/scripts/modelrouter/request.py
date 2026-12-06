@@ -10,11 +10,11 @@ from .registry import Registry
 _NEGATION = re.compile(r"(?:\bnot|n't|\bnever|\bwithout|\binstead of|\bavoid|\bno)\s+(?:\w+\s+){0,3}$")
 
 
-_TAGS = rf"</(?P<close>{MACHINE_TAG_NAMES})\s*>|<(?P<open>{MACHINE_TAG_NAMES})\b"
+_TAGS = rf"</(?P<close>{MACHINE_TAG_NAMES})\s*>|<(?P<open>{MACHINE_TAG_NAMES})(?![\w-])"
 _MACHINE_TAG = re.compile(_TAGS)
 # Outside a block a tag in code is the person writing about it. A span ends on its line and a fence before a line that
 # opens a block, so a person's unclosed backtick or fence can't hide where Claude Code's own block starts.
-_LINE_OPENS = rf"^[ \t]*<(?:{MACHINE_TAG_NAMES})\b"
+_LINE_OPENS = rf"^[ \t]*<(?:{MACHINE_TAG_NAMES})(?![\w-])"
 _CODE_OR_TAG = re.compile(rf"(`{{3,}}|~{{3,}})(?:(?!{_LINE_OPENS}).)*?(?:\1|(?={_LINE_OPENS})|\Z)|`[^`\n]*`|{_TAGS}",
                           re.S | re.M)
 
