@@ -8,6 +8,7 @@ import itertools
 import json
 import os
 import re
+import time
 import warnings
 from pathlib import Path
 from unittest import mock
@@ -284,6 +285,14 @@ class CheckCommands(Sandbox):
                         "{ cat <<EOF ) | python3", "( cat <<EOF; } | python3"):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
+
+    def test_a_long_run_of_blanks_after_a_heredoc_reads_in_linear_time(self):
+        for head, fed in (("python3 - <<EOF" + " " * 100_000, True), ("python3 - <<EOF" + "\t" * 100_000, True),
+                          ("cat <<EOF - " + " " * 100_000, False), ("cat <<EOF ;" + "\t" * 100_000, False)):
+            with self.subTest(head=head[:12]):
+                start = time.process_time()
+                self.assertEqual(gates.is_check(head + "x\nassert 1\nEOF"), fed)
+                self.assertLess(time.process_time() - start, 5)
 
     def test_python_code_of_nul_characters_is_no_check(self):
         for command in ("python -c '\0'", "python3 - <<EOF\n\0\nEOF", "cat <<EOF | python3\n\0\nEOF",

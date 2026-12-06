@@ -118,7 +118,7 @@ _SEPARATORS = frozenset(";&|()`\n")
 _FD_DUP = re.compile(r"(?<![^\s;&|()])(\d*)([<>])&(?:\d+|-)(?![^\s;&|()<>])")  # `2>&1`, `>&2`, `<&3`, `3>&-`
 _FD_FILE = re.compile(r"""(?<![^\s;&|()])(?:&(?=>)|(?:[02-9]|\d\d+)>>?[ \t]*(?:"[^"\n]*"|'[^'\n]*'|[^\s'"<>|&;()]+))""")
 # What may follow cat's heredoc: its `-`, the end of a `( ... )` or `{ ...; }` it is alone in, a pipe, then `tee`s.
-_CAT_PIPE = re.compile(r"[ \t]*(?:-[ \t]*)?(\)|;[ \t]*[)}])?[ \t]*\|(?!\|)"
+_CAT_PIPE = re.compile(r"[ \t]*(?:-[ \t]*)?(?:(\)|;[ \t]*[)}])[ \t]*)?\|(?!\|)"
                        r"((?:[ \t]*tee(?:[ \t]+[^\s;&|<>()`$'\"\\]+)*[ \t]*\|(?!\|))*)")
 _CODE_LIMIT = 32_000  # characters of Python code read for a check; longer code asks for one
 _code_left = _CODE_LIMIT  # what is left of it in one `is_check` call, over all the code its command line holds
