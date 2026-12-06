@@ -452,7 +452,8 @@ class LinkResolving(Sandbox):
         gates._resolved.cache_clear()
         with mock.patch.object(os, "name", "nt"), mock.patch.object(os, "path", ntpath), \
                 mock.patch.object(ntpath, "realpath", realpath), mock.patch.object(os, "lstat", lstat), \
-                mock.patch.object(os, "stat", stat_):
+                mock.patch.object(os, "stat", stat_), \
+                mock.patch.object(ntpath, "lexists", lambda path: path in links or path in names):  # 3.13 asks the disk itself
             yield
         gates._resolved.cache_clear()
 
