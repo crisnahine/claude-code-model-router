@@ -460,7 +460,7 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
 def _unnamed(base: dict, mine: dict, own: LevelSpec, project: LevelSpec, theirs: dict,
              problems: list[str]) -> LevelSpec | None:
     """The shipped model and effort for a call the router puts on standard with nothing named: None once your file
-    moves standard, and a project's raise of standard only raises it."""
+    moves standard or a project raises its needs; a project's standard effort only raises it."""
     raw = base.get("unnamed")
     if not isinstance(raw, dict):
         return None
@@ -468,7 +468,7 @@ def _unnamed(base: dict, mine: dict, own: LevelSpec, project: LevelSpec, theirs:
         problems.append("unnamed needs a finite needs and an effort, dropped")
         return None
     shipped = _levels(base.get("levels") or {}, [])[Level.standard]
-    if (mine.get("levels") or {}).get(Level.standard.value) or own != shipped or project.needs > raw["needs"]:
+    if (mine.get("levels") or {}).get(Level.standard.value) or own != shipped or project.needs > shipped.needs:
         return None
     effort, spec = raw["effort"], theirs.get(Level.standard.value)
     asked = spec.get("effort") if isinstance(spec, dict) else None

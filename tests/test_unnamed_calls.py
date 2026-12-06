@@ -295,7 +295,7 @@ class SonnetForUnnamedWork(Sandbox):
 
     def test_a_projects_standard_level_only_raises_it(self):
         self.session_on(OPUS)
-        for level, expected in (({"needs": 2}, self.SONNET), ({"needs": 2, "effort": "high"}, ("sonnet", "high")),
+        for level, expected in (({"needs": 2}, ("sonnet", "high")), ({"needs": 2, "effort": "high"}, ("sonnet", "high")),
                                 ({"effort": "high"}, ("sonnet", "high")), ({"effort": "low"}, self.SONNET),
                                 ({"effort": "xhigh"}, ("sonnet", "xhigh")), ({"needs": 3}, ("sonnet", "xhigh"))):
             with self.subTest(level):
