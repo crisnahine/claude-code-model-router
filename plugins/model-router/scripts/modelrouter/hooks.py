@@ -343,7 +343,7 @@ def mod_delegate(hook_input: dict) -> dict:
                             entry[key] = void["before"][key]
                         else:
                             entry.pop(key, None)
-                    if void.get("moved") and _had(entry):
+                    if void.get("moved") and not _had(void["left"]):
                         entry.pop("table_for", None)
                         entry["retable"] = True
                 else:

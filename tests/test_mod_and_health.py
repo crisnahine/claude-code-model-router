@@ -1275,6 +1275,16 @@ class HooksOnlyTable(Sandbox):
                 self.assertEqual(self.context(self.workflow(session_id)), self.table_on(now) + "\n" + self.STAGES)
                 self.assertNotIn("delegate", hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": now}))
 
+    def test_a_confirm_that_lands_after_the_table_a_compaction_owed_came_gives_it_no_third_time(self):
+        self.options(delegation="strict")
+        self.modded("s1")
+        self.assertTrue(self.context(self.workflow()))
+        self.assertEqual(self.note(id="n1")["table"], False)
+        self.compact("s1")
+        self.assertTrue(self.context(self.workflow()))
+        self.given(id="n1")
+        self.assertIsNone(self.workflow())
+
     def test_a_note_given_whole_with_the_table_the_session_has_leaves_no_table_owed(self):
         O, S = "claude-opus-5-5", "claude-sonnet-5-5"
         for delegation in ("strict", "on"):
