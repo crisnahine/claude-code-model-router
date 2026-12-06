@@ -4102,6 +4102,13 @@ class NewestOnProviders(Sandbox):
                     self.assertEqual(self.model(prompt, parent="claude-fable-5-2"), want, (provider, family))
         self.assertEqual((self.model(LOOKUP), self.model(BUILD)), ("haiku", "sonnet"))  # the Anthropic API
 
+    def test_from_an_opus_session_a_first_run_naming_opus_is_sent_as_each_providers_sonnet(self):
+        for provider in (None, "mantle", *self.LAGS):
+            env = {f"CLAUDE_CODE_USE_{provider.upper()}": "1"} if provider else {}
+            with self.subTest(provider=provider), mock.patch.dict(os.environ, env):
+                want = self.NEWEST["sonnet"] if "sonnet" in self.LAGS.get(provider, ()) else "sonnet"
+                self.assertEqual(self.model(HARDEST), want)
+
     def test_mantle_keeps_its_alias_row_but_sends_no_newer_id_and_moves_no_pick(self):
         # Mantle serves only a subset of versions and no page lists claude-sonnet-5-5 or claude-haiku-5-5 among them.
         os.environ["CLAUDE_CODE_USE_MANTLE"] = "1"
@@ -7672,6 +7679,15 @@ class SecurityClaims(Sandbox):
         self.assertEqual(self.decide("general-purpose", LOOKUP, model="haiku")["model"], "sonnet")
         self.route_around("fable")
         self.assertEqual(self.decide("general-purpose", HARD, model="opus")["model"], "sonnet")  # nothing stronger left
+
+    def test_a_named_model_held_under_an_opus_session_never_falls_to_a_project_model(self):
+        self.override({"models": {"saga": {"strength": 2.5}, "tiny": {"strength": 1.5}}})
+        self.session_on("claude-opus-5-5")
+        self.assertEqual(self.decide("general-purpose", HARD, model="opus")["model"], "sonnet")
+        for unusable in (("opus", "haiku"), ("sonnet",)):
+            self.route_around(*unusable)
+            with self.subTest(unusable=unusable):
+                self.assertIn(self.decide("general-purpose", HARD, model="opus")["model"], cfg.shipped().models)
 
     def test_a_redo_the_effort_cap_holds_never_moves_to_a_project_model(self):
         self.override({"models": {"saga": {"strength": 3.5}, "titan": {"strength": 5}}})
