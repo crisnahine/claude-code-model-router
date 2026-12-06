@@ -270,62 +270,87 @@ def _quality(cells: dict, runs: list[dict]) -> dict:
     return {**out, "saturated": False, "reason": f"{seen}, so `{weak}` solved fewer and these tasks tell models apart"}
 
 
+def _wall(router: str, by: dict[str, list[dict]], verdicts: dict) -> str:
+    """The median wall time a run of the router and of each baseline it was judged against, and which are faster."""
+    def median(runs: list[dict]) -> float | None:
+        secs = [r["wall_ms"] / 1000 for r in runs if isinstance(r.get("wall_ms"), (int, float))]
+        return percentile(secs, 0.5) if secs else None
+    mine, theirs = median(by[router]), {b: median(by[b]) for b in sorted(verdicts)}
+    if mine is None:
+        return "wall time not recorded, and the verdict does not weigh it"
+    told = [f"`{b}` {s:.0f} s" for b, s in theirs.items() if s is not None]
+    slower = [f"`{b}`" for b, s in theirs.items() if s is not None and mine > s]
+    return (f"median wall time a run `{router}` {mine:.0f} s, " + ", ".join(told) + f"; `{router}` is "
+            + (f"slower than {' and '.join(slower)}" if slower else "not slower than any of them")
+            + ", and the verdict does not weigh wall time")
+
+
 def _summary(cls: str, runs: list[dict], *, routers: frozenset[str], router: str, draws: int, seed: int,
-             session: str) -> dict:
-    """One row of a table: each configuration's cell and the router's verdict against each baseline."""
+             session: str, exclude: frozenset[str] = frozenset()) -> dict:
+    """One row of a table: each configuration's cell and the router's verdict against each baseline but those in
+    `exclude`. On the all-tasks row each baseline is judged on the tasks both it and the router ran."""
     configs = sorted({r["config"] for r in runs}, key=lambda c: (c != router, c))
     by = {c: [r for r in runs if r["config"] == c] for c in configs}
     # One generator per cell and per pair, so draws never depend on which other cells are in the page.
     cells = {c: _cell(by[c], random.Random(f"{seed}/{session}/{cls}/{c}"), draws) for c in configs}
     # A router variant (any configuration that loads the plugin) is a rival build, never a baseline.
-    base = [c for c in configs if c != router and c not in routers]
+    base = [c for c in configs if c != router and c not in routers and c not in exclude]
     verdicts = {}
 
-    def judge(b: str, theirs: list[dict]) -> tuple:
-        pass_ci, cost_ci, fewer = _paired(by[router], theirs, random.Random(f"{seed}/{session}/{cls}/{router}/{b}"), draws)
-        solved = [x for side in (by[router], theirs) for x in (sum(bool(r["passed"]) for r in side), len(side))]
+    def judge(b: str, ours: list[dict], theirs: list[dict]) -> tuple:
+        pass_ci, cost_ci, fewer = _paired(ours, theirs, random.Random(f"{seed}/{session}/{cls}/{router}/{b}"), draws)
+        solved = [x for side in (ours, theirs) for x in (sum(bool(r["passed"]) for r in side), len(side))]
         return (*_judge(pass_ci, cost_ci, fewer, tuple(solved)), pass_ci, cost_ci)
 
     for b in base if router in cells else []:
-        why = _refusal(router, by[router], b, by[b])
+        ours, theirs, over = by[router], by[b], ""
+        if cls == ALL:
+            both = {r["task"] for r in ours} & {r["task"] for r in theirs}
+            if not both:
+                continue
+            ours, theirs = [r for r in ours if r["task"] in both], [r for r in theirs if r["task"] in both]
+            over = f"over the {len(both)} task{'s' * (len(both) != 1)} both ran: "
+        why = _refusal(router, ours, b, theirs)
         if why:
-            verdicts[b] = {"verdict": "REFUSED", "reason": why}
+            verdicts[b] = {"verdict": "REFUSED", "reason": over + why}
             continue
-        code, reason, pass_ci, cost_ci = judge(b, by[b])
-        stopped = [r for r in by[b] if r.get("stopped_by")]
+        code, reason, pass_ci, cost_ci = judge(b, ours, theirs)
+        stopped = [r for r in theirs if r.get("stopped_by")]
         # A cap or timeout that stopped the baseline must not hand the router its verdict; a LOSE can't get worse.
         if stopped and code != "LOSE":
-            again = judge(b, [dict(r, passed=True) if r.get("stopped_by") else r for r in by[b]])[0]
+            again = judge(b, ours, [dict(r, passed=True) if r.get("stopped_by") else r for r in theirs])[0]
             if again != code:
-                verdicts[b] = {"verdict": "REFUSED", "reason": f"{len(stopped)} of `{b}`'s {len(by[b])} runs were "
+                verdicts[b] = {"verdict": "REFUSED", "reason": f"{over}{len(stopped)} of `{b}`'s {len(theirs)} runs were "
                                f"stopped by the harness ({_stops(stopped)}); counted as solved, the verdict would be "
                                f"{LABELS[again]}, so the stopped runs decide it"}
                 continue
-        verdicts[b] = {"verdict": code, "reason": reason, "pass_ci": pass_ci, "cost_ci": tuple(map(_finite, cost_ci))}
+        verdicts[b] = {"verdict": code, "reason": over + reason, "pass_ci": pass_ci,
+                       "cost_ci": tuple(map(_finite, cost_ci))}
     status = _status(verdicts)
     # A rank is a cost claim, which a row with no verdict can't support.
     rank = 1 + sum(_key(cells[b]) < _key(cells[router]) for b in base) \
         if router in cells and base and status != "REFUSED" else None
     return {"class": cls, "configs": cells, "verdicts": verdicts, "status": status, "rank": rank,
-            "reason": "no router or baseline runs" if not verdicts else _verdict_text(verdicts),
+            "reason": "no router or baseline runs" if not verdicts else
+            f"{_verdict_text(verdicts)}; {_wall(router, by, verdicts)}",
             "quality": _quality(cells, runs)}
 
 
 def summarize(rows: list[dict], *, routers: frozenset[str], router: str = "plugin", draws: int = 2000,
-              seed: int = 0, session: str = "") -> list[dict]:
+              seed: int = 0, session: str = "", exclude: frozenset[str] = frozenset()) -> list[dict]:
     """One row per task class."""
     order = {name: i for i, name in enumerate(run.CLASSES)}
     return [_summary(cls, [r for r in rows if r["class"] == cls], routers=routers, router=router, draws=draws,
-                     seed=seed, session=session)
+                     seed=seed, session=session, exclude=exclude)
             for cls in sorted({r["class"] for r in rows}, key=lambda c: (order.get(c, len(order)), c))]
 
 
 def overall(rows: list[dict], *, routers: frozenset[str], router: str = "plugin", draws: int = 2000,
-            seed: int = 0, session: str = "") -> dict | None:
+            seed: int = 0, session: str = "", exclude: frozenset[str] = frozenset()) -> dict | None:
     """One row over every task in a table, the tasks of all its classes resampled together, so a plan with one task
     per class can still show the margin."""
     return _summary(ALL, rows, routers=routers, router=router, draws=draws, seed=seed,
-                    session=session) if rows else None
+                    session=session, exclude=exclude) if rows else None
 
 
 def _verdict_text(verdicts: dict) -> str:
@@ -358,20 +383,35 @@ def _table(summary: list[dict]) -> list[str]:
     return [*lines, "", *[f"- {row['class']}: {row['reason']}." for row in summary]]
 
 
-def sessions(results: Results, router: str | None = None) -> list[tuple[str, str, list[dict], dict | None, list[dict]]]:
+def pairs(configs: list[dict]) -> dict[str, str]:
+    """Each judged router's own baseline: the configuration without the plugin that differs from it in nothing else."""
+    def rest(c: dict) -> dict:
+        return {k: v for k, v in c.items() if k not in ("id", "description", "plugin", "judged", "patch")}
+    return {c["id"]: b["id"] for c in configs if c.get("judged")
+            for b in configs if not b.get("plugin") and rest(b) == rest(c)}
+
+
+def sessions(results: Results, router: str | None = None) -> list[tuple]:
     """One summary per session model, since a configuration costs differently on each, with its class rows and its all-
         tasks row; its router is `router`, or else the first configuration configs.json marks `judged` that has rows in
-        that session's group."""
+        that session's group. Each other judged router whose own baseline has rows there gets its verdicts too. A
+        router is never judged against another judged router's own baseline."""
     groups: dict[str, list[dict]] = {}
     for r in results.rows:
         groups.setdefault(r.get("main_model") or "unknown", []).append(r)
     judged = [c["id"] for c in results.configs if c.get("judged")]
+    own = pairs(results.configs)
     out = []
     for model, group in sorted(groups.items()):
         ran = {r["config"] for r in group}
         chosen = router or next((c for c in judged if c in ran), judged[0] if judged else "plugin")
-        kwargs = {"routers": results.routers, "router": chosen, "session": model}
-        out.append((model, chosen, summarize(group, **kwargs), overall(group, **kwargs), group))
+        extra = [] if router else [c for c in judged if c != chosen and c in ran and own.get(c) in ran]
+
+        def judge(name: str) -> tuple:
+            kwargs = {"routers": results.routers, "router": name, "session": model,
+                      "exclude": frozenset(b for r, b in own.items() if r != name)}
+            return summarize(group, **kwargs), overall(group, **kwargs)
+        out.append((model, chosen, *judge(chosen), group, [(name, *judge(name)) for name in extra]))
     return out
 
 
@@ -453,12 +493,15 @@ def _metrics(summary: list[dict], rows: list[dict], routers: frozenset[str]) -> 
 
 def render_sessions(parts: list[tuple], meta: dict, routers: frozenset[str]) -> str:
     body = []
-    for model, router, summary, every, rows in parts:
+    for model, router, summary, every, rows, extra in parts:
         rows_here = summary + ([every] if every else [])
         body += [f"## Results: session model `{model}`", "",
                  f"Every run here had `{model}` as its session model; router: `{router}`.", "",
-                 *_table(rows_here), "", *_quality_lines(rows_here), "",
-                 *_metrics(summary, rows, routers), ""]
+                 *_table(rows_here), ""]
+        for name, more, more_every in extra:
+            body += [f"Verdicts for `{name}`, by the same rule:", "",
+                     *[f"- {row['class']}: {row['reason']}." for row in more + ([more_every] if more_every else [])], ""]
+        body += [*_quality_lines(rows_here), "", *_metrics(summary, rows, routers), ""]
     return "\n".join([meta.get("header", "# Benchmarks"), "", *body, meta.get("body", "")]).rstrip() + "\n"
 
 

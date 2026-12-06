@@ -127,6 +127,38 @@ class Analysis(unittest.TestCase):
         no_haiku = judged(("plugin-plain", "defaults-plain", "defaults"))["quality"]["reason"]
         self.assertTrue(no_haiku.startswith("`haiku-high` didn't run, so"), no_haiku)
 
+    def page_of(self, data):
+        configs = run.load_configs()
+        results = analyze.Results([], [dict(r, main_model="m") for r in data], [], [], [], configs, run.load_tasks(),
+                                  analyze.router_ids(configs))
+        return analyze.render_sessions(analyze.sessions(results), {}, results.routers)
+
+    def test_each_router_is_judged_against_its_own_baseline_and_the_page_says_when_it_is_slower(self):
+        arms = {"plugin-plain": (0.10, 20000), "defaults-plain": (0.50, 20000), "plugin": (0.10, 90000),
+                "defaults": (0.50, 30000), "haiku-high": (0.05, 20000)}
+        page = self.page_of([r for c, (usd, ms) in arms.items() for r in spread(c, "lookup", 6, 12, usd, wall_ms=ms)])
+        first = next(line for line in page.splitlines() if line.startswith("- lookup: "))
+        self.assertIn("WIN against `defaults-plain`", first)
+        self.assertNotIn("against `defaults` (", first)
+        self.assertIn("the verdict does not weigh wall time", first)
+        second = page.split("Verdicts for `plugin`")[1]
+        lookup = next(line for line in second.splitlines() if line.startswith("- lookup: "))
+        self.assertIn("WIN against `defaults` (", lookup)
+        self.assertNotIn("`defaults-plain`", lookup)
+        self.assertIn("median wall time a run `plugin` 90 s, `defaults` 30 s", lookup)
+        self.assertIn("`plugin` is slower than `defaults` and `haiku-high`, and the verdict does not weigh wall time", lookup)
+
+    def test_the_all_tasks_verdict_of_a_pair_counts_only_the_tasks_both_arms_ran(self):
+        data = (spread("plugin", "lookup", 6, 12, 0.10) + spread("defaults", "lookup", 6, 12, 0.50)
+                + rows("plugin", "bugfix", [0.1] * 12, [True] * 12, task="bugfix-x"))
+        every = next(line for line in self.page_of(data).splitlines() if line.startswith("- all tasks: "))
+        self.assertIn("WIN against `defaults` (over the 6 tasks both ran: ", every)
+
+    def test_a_pair_with_no_rows_prints_nothing(self):
+        page = self.page_of(spread("plugin", "lookup", 6, 12, 0.10) + spread("defaults", "lookup", 6, 12, 0.50))
+        self.assertNotIn("Verdicts for", page)
+        self.assertNotIn("plain", page)
+
     def test_a_win_needs_cost_below_and_the_pass_rate_within_the_margin(self):
         v = self.verdict(spread("plugin", "lookup", 6, 12, 0.10) + spread("defaults", "lookup", 6, 12, 0.50))
         self.assertEqual(v["verdict"], "WIN")
@@ -259,7 +291,7 @@ class Analysis(unittest.TestCase):
         parts = {part[0]: part for part in analyze.sessions(results)}
         self.assertEqual({model: part[1] for model, part in parts.items()}, {OPUS: "plugin", fable: "plugin-plain"})
         self.assertEqual(set(parts[OPUS][3]["verdicts"]), {"defaults", "haiku-high"})
-        self.assertEqual(set(parts[fable][3]["verdicts"]), {"defaults-plain", "defaults", "haiku-high"})
+        self.assertEqual(set(parts[fable][3]["verdicts"]), {"defaults-plain", "haiku-high"})  # `defaults` is `plugin`'s own baseline
 
     def test_behind_beyond_noise_loses_however_cheap(self):
         v = self.verdict(rows("plugin", "lookup", [0.01] * 10, [True] * 2 + [False] * 8)
