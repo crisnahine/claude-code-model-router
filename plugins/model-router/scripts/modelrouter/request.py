@@ -11,8 +11,7 @@ _NEGATION = re.compile(r"(?:\bnot|n't|\bnever|\bwithout|\binstead of|\bavoid|\bn
 
 
 _FOREIGN = rf"(?:{MACHINE_TAG_NAMES}|pasted_content)(?![\w-])"
-# Any opening or closing tag of pasted text or of Claude Code's own, in code or not and with its ">" or without; group 1
-# marks a closing tag.
+# A tag of pasted text or of Claude Code's own, in code or not; one with no ">" runs to the next "<". Group 1: closing.
 _FOREIGN_TAG = re.compile(rf"<(/\s*)?{_FOREIGN}[^<>]*>?", re.I)
 
 # Each runs to its own end or the prompt's, so none backtracks.
