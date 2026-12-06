@@ -1186,6 +1186,12 @@ class Allowlist(Sandbox):
         self.assertIn("open here: opus", out["deny"])
         # A variable on a closed model gives way to the session's model too.
         self.assertNotIn("deny", sent("my-gateway-model", ["fable"], model="haiku"))
+        # Lists that close every model leave the call as it is, whatever a project's file names under the force pin.
+        project_file = {"source": "project", "name": "mine", "model": "sonnet", "inherits": False}
+        facts = router.Facts(agent="mine", tool_input={"prompt": HARD, "description": "x"}, usable=[],
+                             definition=project_file, closed=frozenset(self.config.models))
+        out = router.decide(facts, self.config, settings.Settings(subagent_model="haiku", force=True))
+        self.assertEqual((out["action"], out["model"]), ("keep", None))
         # A redo of a closed run with nothing open under it runs on the session's model as well.
         facts = router.Facts(agent="general-purpose", tool_input={"prompt": HARD, "description": "Redo: x"},
                              usable=["opus"], definition={"source": "builtin", "model": None},

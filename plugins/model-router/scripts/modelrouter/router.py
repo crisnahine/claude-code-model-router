@@ -63,7 +63,9 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     """Where a call runs. Before the session's model is known, with no max_tier, no bound holds a project's values, so
     they only lower the call: it runs no stronger than it would without them."""
     out = _decide(facts, reg, settings)
-    values = [] if facts.bound or settings.cap or out["action"] == "deny" else _project_values(facts, reg)
+    # Lists that close every model leave the call as it is, so no project value moves it.
+    values = ([] if facts.bound or settings.cap or out["action"] == "deny" or facts.closed >= set(reg.models)
+              else _project_values(facts, reg))
     if not values:
         return out
     # Every set of them left out, so a value that lowers still counts when another would raise.
