@@ -447,7 +447,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         return out
     if redo:
         return _redo(out, facts, reg, settings, done, done_level, free, keeps, held, top, rule)
-    unnamed = (_unnamed(reg, top, first, facts.session) if target is None and pick == Level.standard and not (
+    unnamed = (_unnamed(reg, facts.session) if target is None and pick == Level.standard and not (
         decided or facts.teammate or facts.workflow or (floor and pick < floor)) else None)
     if target is None and pick:
         level, source, chosen = pick, "router", True
@@ -771,7 +771,7 @@ def _first(reg: Registry, facts: Facts, rule: Rule, pinned: str | None, env_defa
     return max((m for m in own if m), key=reg.strength)
 
 
-def _unnamed(reg: Registry, top: str | None, first: str | None, session: str | None) -> str | None:
+def _unnamed(reg: Registry, session: str | None) -> str | None:
     """The shipped model for an unnamed call on standard, in a session on a stronger model; else None. The cap and the
     lists hold it like any pick."""
     model = reg.select(reg.unnamed.needs, reg.by_strength()) if reg.unnamed else None
