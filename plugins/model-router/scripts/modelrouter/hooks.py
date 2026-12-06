@@ -25,6 +25,8 @@ DELEGATE_AFTER = 100000
 DELEGATE_AFTER_ACTED = 2 * DELEGATE_AFTER
 # One call counts for this at most, so a few long reads alone don't reach the count.
 DELEGATE_EACH = 4000
+# Seconds a mod-start mark counts as this run's at a SessionStart, which can run before or after the mod's mod-start.
+MOD_FRESH = 60
 _DELEGATE = ("With Model Router this session coordinates and agents do the work. Agents run on the cheapest model that fits "
              "their work, and what they read stays out of this context. This replaces the Agent tool's own advice on when "
              "to spawn: hand to an agent whatever takes more than two tool calls (a search or a read across files, a "
@@ -141,7 +143,8 @@ def session_start(hook_input: dict) -> dict | None:
     options = snap.options
     session.record(hook_input.get("session_id"), hook_input.get("model"))
     store.sweep()
-    _untell(hook_input.get("session_id"), "mod")  # the mod marks it again if it loads this time
+    if hook_input.get("source") != "compact":  # a compaction keeps the run, and with it the mod or its absence
+        _unmod(hook_input.get("session_id"))
     note, notices = None, []
     if options.mode == "auto":
         if not _delegating(options, hook_input):
@@ -254,8 +257,8 @@ def mod_start(hook_input: dict) -> dict:
     top = spawn.first_top(hook_input, snap, hook_input.get("model"))  # the mod sends the model the session runs on now
     delegate = _delegate(snap.options, snap.registry, *top)
     told = store.load_entry(_BRIEFS, hook_input.get("session_id"))
-    if not told.get("mod"):
-        _tell(hook_input.get("session_id"), "mod")  # the settings hooks leave the table to the mod from here
+    if isinstance(hook_input.get("session_id"), str):  # the settings hooks leave the table to the mod from here
+        store.mutate_entry(_BRIEFS, hook_input["session_id"], lambda entry: entry.update(mod=store.now()))
     if told.get("note") and "deny" not in delegate:
         return answer  # with no refusal to follow, one note is the session's
     if not told.get("table") and not told.get("note"):
@@ -350,10 +353,15 @@ def _tell(session_id: object, key: str) -> bool:
     return store.mutate_entry(_BRIEFS, session_id, mark) == "saved" and bool(fresh)
 
 
-def _untell(session_id: object, key: str) -> None:
-    """Clears a mark left by an earlier run, so a session whose mod doesn't load now gets the table from the settings hooks."""
-    if isinstance(session_id, str) and session_id and store.load_entry(_BRIEFS, session_id).get(key):
-        store.mutate_entry(_BRIEFS, session_id, lambda entry: entry.pop(key, None), patient=True)
+def _unmod(session_id: object) -> None:
+    """Clears the mod's mark left by an earlier run, so a session whose mod doesn't load now gets the table from the
+    settings hooks; a mark this run's mod-start wrote is under MOD_FRESH seconds old and stays."""
+    def stale(entry: dict) -> bool:
+        return bool(entry.get("mod")) and store.now() - store.stamp(entry.get("mod")) >= MOD_FRESH
+
+    if isinstance(session_id, str) and session_id and stale(store.load_entry(_BRIEFS, session_id)):
+        store.mutate_entry(_BRIEFS, session_id, lambda entry: entry.pop("mod", None) if stale(entry) else None,
+                           patient=True)
 
 
 def pre_agent(hook_input: dict) -> dict | None:

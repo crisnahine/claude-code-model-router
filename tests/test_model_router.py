@@ -324,6 +324,10 @@ class Shipped(unittest.TestCase):
         self.assertEqual(re.findall(r"\d{1,3}(?:,\d{3})+", row),
                          [f"{n:,}" for n in (hooks.DELEGATE_AFTER, hooks.DELEGATE_AFTER_ACTED)])
 
+    def test_the_architecture_page_names_the_age_of_a_stale_mod_mark(self):
+        text = (ROOT / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"(\d+) seconds old \(`hooks\.MOD_FRESH`\)", text), [str(hooks.MOD_FRESH)])
+
     def test_agent_stopped_runs_before_the_next_step(self):
         data = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))
         stop = [h for g in data["hooks"]["SubagentStop"] for h in g["hooks"] if h["args"][1] == "agent-stopped"]
