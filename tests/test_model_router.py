@@ -4701,7 +4701,7 @@ class Request(unittest.TestCase):
         ("The hook adds a `<system-reminder>` block. Use opus.", None),
         ("Run `<command-name>` first. Use opus.", None), ("Close it with ` </system-reminder> `. Use opus.", None),
         ("The hook adds a `<system-reminder>` block. Use opus.\n\n<system-reminder>\nx\n</system-reminder>", None),
-        ("Close `<system-reminder>` with `</system-reminder>`. Use opus.", None),
+        ("Close `<system-reminder>` with `</system-reminder>`. Use opus.", "opus"),
         ("fix `<system-reminder>` use fable.\n</system-reminder>", None), ("See `<pasted_content>`. Use opus.", None),
         (f"See:\n{F}\nx <system-reminder>\n{F}\n\nUse opus.", None),
         (f"fix it {F}\nx <system-reminder>{F}\n\nuse fable.\n\nok</system-reminder>", None),
@@ -4786,7 +4786,12 @@ class Request(unittest.TestCase):
                              ("please use " + paste + "x" + end + "opus.", None),
                              ("please use " + paste + "x" + end + " opus.", None),
                              ("please use <system-reminder>hook</system-reminder> opus.", None),
-                             ("Use haiku " + paste + "x" + end + " Use opus.", "opus")):
+                             ("Use haiku " + paste + "x" + end + " Use opus.", "opus"),
+                             # A backtick that touches a tag goes with it, so it opens no code span after.
+                             ("Close it with `</system-reminder>`. Use opus.", "opus"),
+                             ("Strip `<pasted_content>` and `</pasted_content>` blocks. Use opus.", "opus"),
+                             ("Use opus. ``<pasted_content>``x", "opus"),
+                             ("Close it with ` </system-reminder> `. Use opus.", None)):
             with self.subTest(prompt=prompt):
                 self.assertEqual(request.asked_model(cfg.shipped(), prompt), want)
 
@@ -4831,7 +4836,8 @@ class Request(unittest.TestCase):
                 i += 1
         if not kinds:
             return (prompt,)
-        return (pieces[0], prompt[at:]) if kinds[-1] == "close" else (pieces[0],)
+        before = pieces[0].rstrip("`")
+        return (before, prompt[at:].lstrip("`")) if kinds[-1] == "close" else (before,)
 
     def test_only_the_words_before_the_first_block_and_after_the_last_are_the_persons(self):
         F = self.F
@@ -4875,10 +4881,11 @@ class Request(unittest.TestCase):
                     counts["lifts"] += got == "opus"
                 # The mirror: words before the first tag always lift, and words after the last only when it closes. A
                 # backtick or quote the person leaves open runs to the end of its text, so these use plain tags and tight text.
+                # A fence that touches the last tag loses its first backticks with it, so its closing one runs to the end.
                 first, last = (rng.choice((opening, closing))(rng).strip("`") for _ in "ab")
                 bare = "".join(rng.choice(tight) for _ in range(rng.randint(0, 3))) + first + middle(rng) + last + after
                 for text, own_place in (("Use opus.\n\n" + bare, True),
-                                        (bare + "\n\nUse opus.", last.startswith("</"))):
+                                        (bare + "\n\nUse opus.", last.startswith("</") and not after.startswith("`"))):
                     counts["mirror"] += request.asked_model(cfg.shipped(), text) != ("opus" if own_place else None)
         self.assertEqual(counts["mirror"], 0, counts)
         self.assertGreater(counts["lifts"], 2000, counts)
