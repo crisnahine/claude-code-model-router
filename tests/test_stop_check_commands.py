@@ -294,9 +294,8 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
 
-    def test_a_stray_closing_parenthesis_a_pipe_after_a_heredoc_with_nothing_after_it_and_a_piped_bang_are_no_check(self):
-        for command in ("pytest -q)", "true; pytest -q)", "(pytest -q))", "pytest -q\n)", "pytest; )", "python3 - <<EOF)\nassert 1\nEOF",
-                        "python3 - <<'EOF' |\nassert 1\nEOF", "python3 - <<'EOF' |\nassert 1\nEOF\n\n# note\n",
+    def test_a_pipe_after_a_heredoc_with_nothing_after_it_and_a_piped_bang_are_no_check(self):
+        for command in ("python3 - <<'EOF' |\nassert 1\nEOF", "python3 - <<'EOF' |\nassert 1\nEOF\n\n# note\n",
                         "echo | ! pytest", "pytest | ! cat", "pytest |& ! cat", "pytest | !\tcat"):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
@@ -308,6 +307,14 @@ class CheckCommands(Sandbox):
                         "pytest # )", "$(echo true) && pytest", "echo ${x%)}; pytest", "pytest | !cat", "x=$(cat <<'EOF'\nhi\nEOF\n); pytest",
                         "x=$(cat <<'EOF'\nhi\nEOF); pytest", "(cd web && pytest)"):
             with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command))
+
+    def test_a_case_group_or_nested_arithmetic_still_counts_and_many_open_braces_get_an_answer(self):
+        for command in ("(case x in x) pytest -q;; esac)", "(\n case x in\n x) pytest -q ;;\n esac\n)",
+                        "(case x in a) echo 1;; esac); pytest -q", "pytest -q && echo $((2*(3+4)))",
+                        'os=$(case "$(uname)" in Darwin) echo mac;; *) echo linux;; esac); pytest -q',
+                        "pytest " + "${a" * 20000 + ")"):
+            with self.subTest(command=command[:60]):
                 self.assertTrue(gates.is_check(command))
 
     def test_a_file_descriptor_redirect_on_either_side_of_the_heredoc_still_feeds_python(self):

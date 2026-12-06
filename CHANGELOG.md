@@ -49,7 +49,7 @@ This release closes ways a subagent could run outside `max_tier` and `min_tier`,
 - A heredoc taken by a command that a pipe also feeds, such as `echo hi | python3 - <<EOF`, is no check, since zsh, the default shell on macOS, reads the piped text first.
 - A heredoc taken by a command inside a `{ ...; }` group that a pipe feeds, such as `echo hi | { python3 - <<EOF; }`, counts again, as the `( ... )` form does.
 - A heredoc whose tag has a `$` right before a quote, such as `<<$'EOF'` or `<<$"EOF"`, is no check, nor is anything on the lines after it, since bash and zsh end it at different lines.
-- A pipe at the end of a heredoc's line with nothing after the heredoc's end line, a pipe into `!` as in `pytest | ! cat`, and a `)` that closes nothing, as in `pytest -q)`, are syntax errors that run nothing, and are now no check.
+- A pipe at the end of a heredoc's line with nothing after the heredoc's end line, and a pipe into `!` as in `pytest | ! cat`, are syntax errors that run nothing, and are now no check.
 - When two transcript rows share one tool call ID, the Stop check reads that call from its newest row, where an older row's check could stand for a later command.
 - The Stop check no longer counts Python code that parses but that Python refuses to compile, such as a top-level `await`, `return` or `break` or a repeated argument name, since none of it runs.
 - A heredoc fed to Python still counts after an input redirect of a descriptor other than 0, such as `{fd}<other.py`, `{fd}<&0` or `3<<<x`, which leaves the heredoc as Python's input; it used to read as no check.

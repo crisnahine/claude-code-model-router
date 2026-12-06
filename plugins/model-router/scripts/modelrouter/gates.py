@@ -958,8 +958,6 @@ def is_check(command: str, rewrite=None, depth: int = 0) -> bool:
     # The pipe that ends a heredoc's line takes the command after the heredoc, not the code the heredoc stands for.
     if "|" in kept and _EMPTY_PIPE.search(_bare(kept.replace(f"python -c '{_CHECKED}'", ""))):
         return False
-    if ")" in kept and _stray_close(_bare(kept, nested=False)):
-        return False
     parts = _parts(kept)
     for n, words in enumerate(rewrite(parts) if rewrite else parts):
         if n % 1024 == 1023 and not _charge(0):  # a long command read past the hook run's budget: the rest is no check
@@ -969,12 +967,6 @@ def is_check(command: str, rewrite=None, depth: int = 0) -> bool:
         if _runs_check(words, _find(words, 0, 0, _known), rewrite, depth):
             return True
     return False
-
-
-def _stray_close(bare: str) -> bool:
-    """Does a `)` close nothing, a syntax error that runs nothing in zsh? `bare` has its groups taken out; a `case`
-    pattern's `)` and one in `${x%)}` are no error."""
-    return ")" in re.sub(r"\\.|\$\{[^}]*\}", "", bare) and not re.search(r"(?<![\w-])case(?![\w-])", bare)
 
 
 def _parts(command: str) -> list[list[str]]:

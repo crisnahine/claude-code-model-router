@@ -224,13 +224,13 @@ These read as no check, so the Stop check asks, even where Python may have run t
 - A heredoc taken by a command that a pipe also feeds, such as `echo hi | python3 - <<EOF`, since zsh reads the piped text first. A pipe into a group feeds the group, so `echo hi | { python3 - <<EOF; }` and `echo hi | ( python3 - <<EOF )` still count.
 - A heredoc whose tag has a `$` right before a quote, as in `<<$'EOF'` or `<<$"EOF"`, since bash drops that `$` and zsh keeps it before `"`, so the shells end it at different lines. Nothing on the lines after it counts either.
 - A command with a pipe that has nothing after it, such as `pytest |`, `cat <<EOF | | python3` or `python3 - <<EOF |` with nothing after the heredoc's end line, or a pipe into `!`, as in `pytest | ! cat`, which is a syntax error that runs nothing.
-- A command with a `)` that closes nothing, such as `pytest -q)`, unless the word `case` is in it. zsh runs none of such a command, and bash none of the line the `)` is on.
 
 Two shapes are read as one shell runs them where another differs: `|&` reads as a pipe, as bash 4 and later and zsh read it, but the macOS `/bin/bash` 3.2 refuses it, so a command such as `cat <<EOF |& python3` counts there though nothing ran. Under `<<-`, after a line that is only `\`, the reader strips the next line's tabs as bash does, where zsh keeps them.
 
 What the reader can't see, so the Stop check asks:
 
 - Commands older than the last 1 MiB of the transcript.
+- Whether the shell refuses a command for a syntax error, such as a stray `)` in `pytest -q)`, so such a command can still read as a check.
 - Commands past the hook run's budget. The reader starts at the newest command and stops once it has resolved 100,000 path names over all the commands it reads, or about 2 seconds after the hook started. A path costs its separators plus one, with 3 times the project folder's path added for a heredoc's write target. A named tool such as `pytest` still counts when it ran after the commands that used up the budget, in the main conversation and in a subagent alike.
 
 ## Workflows
