@@ -380,6 +380,17 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
 
+    def test_a_heredoc_taken_by_a_command_that_a_pipe_also_feeds_is_no_check(self):
+        # zsh reads the piped text first and the heredoc after it, so the code may never run.
+        for command in ("echo hi | python3 - <<'EOF'", "echo hi |& python3 - <<'EOF'", "echo hi | cat <<'EOF' | python3",
+                        "echo hi | python3 - 2>&1 <<'EOF'", "x=1; echo hi | FOO=1 python3 <<'EOF'"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
+        for command in ("python3 - <<'EOF' | tee log", "false || python3 - <<'EOF'", "echo hi | grep h; python3 - <<'EOF'",
+                        "cd x && cat <<'EOF' | python3", "echo '|' && python3 - <<'EOF'"):
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
+
     def test_cat_piped_to_a_python_whose_input_is_redirected_or_inside_a_function_definition_feeds_no_python(self):
         for command in ("cat <<EOF | python3 <in", "cat <<EOF | python3 - <in", "cat <<EOF | tee x | python3 <in",
                         "cat <<EOF | python3 0<&3", "( cat <<EOF ) | python3 <<<x", "f() ( cat <<EOF ) | python3",
