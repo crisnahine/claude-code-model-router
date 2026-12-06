@@ -353,7 +353,7 @@ def mod_delegate(hook_input: dict) -> dict:
                     # no table or note owes the table now.
                     entry.update({key: True for key in ("note", "table") if void["before"].get(key) is True})
                     if unchanged and not _had(void["left"]) and _had(entry):
-                        built = void["before"].get("table_for")
+                        built = model if known and hook_input.get("table") is True else void["before"].get("table_for")
                         if isinstance(built, str) and not void.get("compacted"):
                             # Only switches came since: the note's table is the last one given, owed again unless the
                             # session is back on a model whose table reads the same.

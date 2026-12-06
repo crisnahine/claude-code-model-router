@@ -1319,6 +1319,17 @@ class HooksOnlyTable(Sandbox):
                         self.assertEqual(self.context(self.workflow(session_id)), self.table_on(O) + "\n" + self.STAGES)
                     self.assertIsNone(self.workflow(session_id))
 
+    def test_a_late_confirm_counts_the_table_the_note_carried_when_it_names_another_model_than_the_claim(self):
+        O, S = "claude-opus-5-5", "claude-sonnet-5-5"
+        self.options(delegation="strict")
+        self.modded("s1")
+        self.note(id="n1", model=O)
+        self.switch(O, S)
+        self.given(id="n1", table=True, model=S)
+        self.switch(S, O)
+        self.assertEqual(self.context(self.workflow()), self.table_on(O) + "\n" + self.STAGES)
+        self.assertIsNone(self.workflow())
+
     def test_a_compaction_between_a_switch_back_and_a_late_confirm_leaves_the_table_owed(self):
         O, S = "claude-opus-5-5", "claude-sonnet-5-5"
         self.options(delegation="on")
