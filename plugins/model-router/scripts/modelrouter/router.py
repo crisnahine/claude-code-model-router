@@ -2,7 +2,8 @@
 user's cap and what is usable; reads no state and never changes the agent."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from itertools import combinations
 from typing import Literal, Mapping, Optional, TypedDict
 
 from . import agents, ladder
@@ -59,6 +60,70 @@ class Facts:
 
 
 def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
+    """Where a call runs. Before the session's model is known, with no max_tier, no bound holds a project's values, so
+    they only lower the call: it runs no stronger than it would without them."""
+    out = _decide(facts, reg, settings)
+    values = [] if facts.bound or settings.cap or out["action"] == "deny" else _project_values(facts, reg)
+    if not values:
+        return out
+    # Every set of them left out, so a value that lowers still counts when another would raise.
+    base = out
+    for size in range(len(values), 0, -1):
+        for left_out in combinations(values, size):
+            one = _decide(*_without(facts, reg, settings, list(left_out)))
+            if (one["action"] != "deny" and (base is out or (one["model"] or one["was"]) in reg.models)
+                    and _above(reg, base, one)):
+                base = one
+    if base is out:
+        return out
+    runs, would = out["model"] or out["was"], base["model"] or base["was"]
+    note = (f"a project's files would run {facts.agent} on {runs}, held to " + (would or "what it runs on without them")
+            + ": before the session's model is known and with no max_tier set, a project's files only lower a call")
+    if out["model"] is None and out["action"] == "rewrite" and facts.project_pins:
+        # No call moves the force or workflow pin, so the spawn is refused, as above the session bound.
+        out.update(action="deny", effort=None, reason=(
+            f"Model Router: {note}, and no call moves the pin, so this agent can't start. Ask the user to unset the "
+            "project's model variable, or to set max_tier in /config."))
+        return out
+    base.update(held=f"{base['held']}; {note}" if base["held"] else note, reason=f"{base['reason']}; {note}")
+    return base
+
+
+def _above(reg: Registry, out: Decision, than: Decision) -> bool:
+    """Whether `out` runs on a stronger trusted model than `than`, or on the same one at more effort."""
+    runs, would = out["model"] or out["was"], than["model"] or than["was"]
+    if runs not in reg.models or not reg.models[runs].trusted:
+        return False
+    if runs != would:
+        return not would or reg.stronger(runs, would)
+    return above(out["effort"], ran_at({"effort": than["effort"]}))
+
+
+def _project_values(facts: Facts, reg: Registry) -> list:
+    """The values a project's files or settings set for this call: its agent file's model, its rule, its levels, and
+    the model variables its settings set."""
+    rule, definition = reg.rules.get(facts.agent), facts.definition or {}
+    return ([*(["file"] if definition.get("source") == "project" and definition.get("model") is not None else []),
+             *(["rule"] if rule is not None and (rule.suggested or rule.floor) else []),
+             *(["levels"] if reg.levels != reg.trusted_levels else [])] + sorted(facts.project_pins))
+
+
+def _without(facts: Facts, reg: Registry, settings: Settings, values: list) -> tuple:
+    """The call's facts, registry and settings as they stand without those project values."""
+    rule = reg.rules.get(facts.agent)
+    if "rule" in values:
+        reg = replace(reg, rules={**reg.rules, facts.agent: replace(rule, suggested=None, floor=None)})
+    if "levels" in values:
+        reg = replace(reg, levels=reg.trusted_levels)
+    settings = replace(settings,
+                       subagent_model=None if "CLAUDE_CODE_SUBAGENT_MODEL" in values else settings.subagent_model,
+                       force=settings.force and "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" not in values,
+                       workflow_model=None if "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL" in values else settings.workflow_model)
+    definition = {**facts.definition, "model": None} if "file" in values else facts.definition
+    return replace(facts, definition=definition, project_pins=facts.project_pins - set(values)), reg, settings
+
+
+def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     tool_input, agent, definition, usable = facts.tool_input, facts.agent, facts.definition, facts.usable
     out: Decision = {"agent": agent, "action": "keep", "model": None, "effort": None, "level": None,
                      "source": None, "was": None, "reason": "", "repeat_of": None, "escalated_from": facts.redoes,

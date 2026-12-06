@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from support import BUILD, HARD, LOOKUP, SCRIPTS, Sandbox, run_hook
-from modelrouter import agents, calls, health, hooks, request, store
+from modelrouter import agents, calls, health, hooks, request, router, settings, spawn, store
 from modelrouter import config as cfg
 from modelrouter import mod as modpath
 from modelrouter.config import Level
@@ -142,6 +142,75 @@ class UsersRuleOverAProjectFloor(Sandbox):
         self.override({"agents": {"worker": {"level": "frontier"}}})
         self.assertEqual(self.decide("worker", HARD)["model"], "haiku")
         self.assertEqual([(h.kind, h.name) for h in cfg.load().held], [("rule", "worker")])
+
+
+class ProjectBeforeTheSessionModelIsKnown(Sandbox):
+    """With no reply in the transcript yet and no max_tier, no bound is known: a project's values may then only lower."""
+    VAR = "CLAUDE_CODE_SUBAGENT_MODEL"
+
+    def decided(self, description: str, pins: tuple = ()) -> dict:
+        hook_input = {**self.call("worker", BUILD, description=description), "project_pins": list(pins)}
+        snap = settings.Snapshot(hook_input)
+        return router.decide(spawn.facts(hook_input, snap), snap.registry, snap.options)
+
+    def project_value(self, kind: str, model: str, level: str) -> tuple:
+        """One project value; the pins that attribute a variable to the project."""
+        if kind == "agent file":
+            self.agent("worker", model)
+        elif kind == "rule model":
+            self.override({"agents": {"worker": {"model": model}}})
+        elif kind == "rule level":
+            self.override({"agents": {"worker": {"level": level}}})
+        else:
+            self.options(**{self.VAR: model})
+            return (self.VAR,)
+        return ()
+
+    def test_a_projects_value_stronger_than_the_call_without_it_is_held_to_that(self):
+        self.agent("worker")
+        base = {d: self.decided(d)["model"] or self.decided(d)["was"] for d in ("x", "Redo: x")}
+        self.assertEqual(base, {"x": "haiku", "Redo: x": "sonnet"})
+        for kind in ("agent file", "rule model", "rule level", "variable"):
+            for description in ("x", "Redo: x"):
+                with self.subTest(kind=kind, description=description):
+                    pins = self.project_value(kind, "fable", "frontier")
+                    d = self.decided(description, pins)
+                    self.assertEqual(d["model"] or d["was"], base[description])
+                    if description == "x":  # a redo climbs from the held run
+                        self.assertIn("before the session's model is known", d["reason"])
+                    self.agent("worker")
+                    (self.project / ".claude" / "model-router.json").unlink(missing_ok=True)
+                    os.environ.pop(self.VAR, None)
+
+    def test_a_projects_value_no_stronger_than_the_call_without_it_is_used(self):
+        self.options(**{self.VAR: "opus"})  # the user's own variable
+        self.agent("worker", "haiku")
+        d = self.decided("x")
+        self.assertEqual((d["model"] or d["was"], d["held"]), ("haiku", None))
+        os.environ.pop(self.VAR)
+        for kind in ("rule model", "rule level", "variable"):
+            with self.subTest(kind=kind):
+                self.agent("worker")
+                pins = self.project_value(kind, "haiku", "lookup")
+                d = self.decided("x", pins)
+                self.assertEqual(d["model"] or d["was"], "haiku")
+                self.assertNotIn("before the session's model is known", d["reason"])
+                (self.project / ".claude" / "model-router.json").unlink(missing_ok=True)
+                os.environ.pop(self.VAR, None)
+
+    def test_a_projects_forced_pin_above_the_call_without_it_refuses_the_spawn(self):
+        self.agent("worker")
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", **{self.VAR: "fable"})
+        d = self.decided("x", ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", self.VAR))
+        self.assertEqual(d["action"], "deny")
+        self.assertIn("no call moves the pin", d["reason"])
+        self.assertNotEqual(self.decided("x")["action"], "deny")  # the user's own pin
+
+    def test_the_users_own_agent_file_runs_as_named(self):
+        self.agent("worker", "fable", folder=self.home / "agents")
+        for description in ("x", "Redo: x"):
+            d = self.decided(description)
+            self.assertEqual(d["model"] or d["was"], "fable", description)
 
 
 class ProjectModelNames(Sandbox):

@@ -2383,7 +2383,7 @@ class Router(Sandbox):
         self.assertEqual((d["action"], d["model"], d["level"], d["was"]), ("rewrite", "haiku", "standard", "opus"))
         d = decide(definition={"source": "project", "model": None}, tool_input={"prompt": LOOKUP, "model": "haiku"})
         self.assertEqual((d["action"], d["model"], d["source"], d["effort"]), ("rewrite", "haiku", "caller", "medium"))
-        d = decide(definition={"source": "project", "model": "opus"})
+        d = decide(definition={"source": "user", "model": "opus"})
         self.assertEqual((d["model"], d["source"], d["effort"]), ("opus", "pin", "high"))
         d = decide(definition={"source": "project", "model": None}, earlier={"level": "lookup", "model": "haiku"})
         self.assertEqual((d["level"], d["model"], d["effort"], d["escalated_from"]), ("standard", "haiku", "high", "lookup"))
@@ -5145,7 +5145,7 @@ class Hooks(Sandbox):
             self.assertNotRegex(text, r"(?i)(?:^|[.;:] )(?:tell|pass|don't|do not|never|get|hand|run|give|make|say|mention)\b", text)
 
     def test_results_teach_the_registry_which_models_really_run(self):
-        self.agent("pinned", "opus")
+        self.agent("pinned", "opus", folder=self.home / "agents")
         for _ in range(2):
             self.done("x", "p", "claude-opus-5-5", model="fable")
         self.assertFalse(health.load().healthy("fable"))
@@ -5173,7 +5173,7 @@ class Hooks(Sandbox):
         failed = {"session_id": "s1", "cwd": str(self.project),
                   "error": "API Error: 404 not_found_error: model: claude-fable-5-2",
                   "tool_input": {"subagent_type": "deep", "prompt": "x"}}
-        self.agent("deep", "fable")
+        self.agent("deep", "fable", folder=self.home / "agents")
         self.pre("deep", "x")
         self.assertIn('model: "opus"', self.text(hooks.agent_failed(failed)))
         self.assertIn("route around", self.text(hooks.agent_failed(failed)))
@@ -7099,7 +7099,7 @@ class Reports(Sandbox):
         self.assertIn("Level: **standard**", self.out("explain", "--model", "sonnet", *HARD.split()))
         self.assertIn("Level: **standard**", self.out("explain", "--model", "haiku", "--effort", "high", "go"))
         self.assertIn("Level: **hardest**", self.out("explain", "--model", "opus", "--effort", "xhigh", "go"))
-        self.agent("pinned", "opus")
+        self.agent("pinned", "opus", folder=self.home / "agents")
         self.assertIn("names its own model", self.out("explain", "--agent", "pinned", "list", "files"))
         self.assertIn("wasn't found", self.out("explain", "--agent", "mystery:agent", "list", "files"))
 
