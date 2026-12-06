@@ -353,7 +353,8 @@ class CheckCommands(Sandbox):
     def test_cat_piped_to_a_python_whose_input_is_redirected_or_inside_a_function_definition_feeds_no_python(self):
         for command in ("cat <<EOF | python3 <in", "cat <<EOF | python3 - <in", "cat <<EOF | tee x | python3 <in",
                         "cat <<EOF | python3 0<&3", "( cat <<EOF ) | python3 <<<x", "f() ( cat <<EOF ) | python3",
-                        "f () { cat <<EOF; } | python3"):
+                        "f () { cat <<EOF; } | python3", "arr=() ( cat <<EOF ) | python3", '"f"() ( cat <<EOF ) | python3',
+                        "$f() { cat <<EOF; } | python3"):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
         for command in ("cat <<EOF | python3 2>&1", "cat <<EOF | python3 >log", "cat <<EOF | python3 - 3<in",
