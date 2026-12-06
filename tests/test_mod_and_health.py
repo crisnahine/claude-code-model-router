@@ -1238,7 +1238,7 @@ class HooksOnlyTable(Sandbox):
                 self.given(session_id, id="n2")
                 self.assertIsNone(self.workflow(session_id))
 
-    def test_a_confirm_that_lands_after_a_mod_start_counts_the_note_unless_its_text_went_out_again(self):
+    def test_a_confirm_that_lands_after_a_mod_start_counts_the_note_and_owes_only_what_came_since(self):
         O = "claude-opus-5-5"
         for delegation in ("strict", "on"):
             for between in ("nothing", "result", "compaction", "another id"):
@@ -1253,10 +1253,27 @@ class HooksOnlyTable(Sandbox):
                     elif between == "compaction":
                         self.compact(session_id)
                     self.given(session_id, id="n9" if between == "another id" else "n1", table=True)
-                    counted = between == "nothing"
+                    counted = between != "another id"
                     self.assertEqual(self.workflow(session_id) is None, between in ("nothing", "result"), between)
                     started = hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": O})
                     self.assertEqual("delegate" in started, delegation == "strict" or not counted)
+
+    def test_a_confirm_that_lands_after_a_switch_or_compaction_counts_the_note_and_leaves_the_table_owed(self):
+        O, S = "claude-opus-5-5", "claude-sonnet-5-5"
+        self.options(delegation="on")
+        for contact in ("switch", "compaction"):
+            with self.subTest(contact=contact):
+                session_id = f"late-{contact}"
+                self.modded(session_id)
+                self.note(session_id, id="n1")
+                now = S if contact == "switch" else O
+                if contact == "switch":
+                    self.switch(O, S, session_id)
+                else:
+                    self.compact(session_id)
+                self.given(session_id, id="n1", table=True)
+                self.assertEqual(self.context(self.workflow(session_id)), self.table_on(now) + "\n" + self.STAGES)
+                self.assertNotIn("delegate", hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": now}))
 
     def test_a_note_given_whole_with_the_table_the_session_has_leaves_no_table_owed(self):
         O, S = "claude-opus-5-5", "claude-sonnet-5-5"

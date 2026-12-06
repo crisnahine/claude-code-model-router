@@ -267,7 +267,7 @@ def mod_start(hook_input: dict) -> dict:
     delegate = _delegate(snap.options, snap.registry, *top, snap=snap)
     if isinstance(hook_input.get("session_id"), str):
         store.mutate_entry(_BRIEFS, hook_input["session_id"],
-                           lambda entry: _unclaim(entry, keep=True) or entry.update(mod=LEAVES_TABLE))
+                           lambda entry: _unclaim(entry, moved=False) or entry.update(mod=LEAVES_TABLE))
     if store.load_entry(_BRIEFS, hook_input.get("session_id")).get("note") is True and "deny" not in delegate:
         return answer  # with no refusal to follow, one note is the session's
     return {**answer, "delegate": delegate}
@@ -336,11 +336,19 @@ def mod_delegate(hook_input: dict) -> dict:
             if ours(entry):
                 entry["note_ask"] = {"id": note_id, "given": True, **({"gave": asked["gave"]} if "gave" in asked else {})}
             elif _voided(entry, note_id):
-                for key in _CLAIM:
-                    if key in asked["void"]["before"]:
-                        entry[key] = asked["void"]["before"][key]
-                    else:
-                        entry.pop(key, None)
+                void = asked["void"]
+                if _fields(entry) == _fields(void["left"]):
+                    for key in _CLAIM:
+                        if key in void["before"]:
+                            entry[key] = void["before"][key]
+                        else:
+                            entry.pop(key, None)
+                    if void.get("moved") and _had(entry):
+                        entry.pop("table_for", None)
+                        entry["retable"] = True
+                else:
+                    # The note was given; what the record gave or owed since stays.
+                    entry.update({key: True for key in ("note", "table") if void["before"].get(key) is True})
                 entry["note_ask"] = {"id": note_id, "given": True}
             elif hook_input.get("table") is True and _had(entry) and not same(entry) \
                     and not (isinstance(asked, dict) and note_id in (asked.get("id"), asked.get("gave"))):
@@ -427,22 +435,21 @@ def _fields(values: dict) -> dict:
 
 
 def _voided(entry: dict, note_id: object) -> bool:
-    """Whether a mod-start voided `note_id`'s claim and the record has given none of its fields out since."""
+    """Whether `note_id`'s claim is the one voided last."""
     asked = entry.get("note_ask")
     void = asked.get("void") if isinstance(asked, dict) and asked.get("id") == note_id else None
-    return isinstance(void, dict) and isinstance(void.get("before"), dict) and isinstance(void.get("left"), dict) \
-        and _fields(entry) == _fields(void["left"])
+    return isinstance(void, dict) and isinstance(void.get("before"), dict) and isinstance(void.get("left"), dict)
 
 
-def _unclaim(entry: dict, keep: bool = False) -> None:
+def _unclaim(entry: dict, moved: bool = True) -> None:
     """Voids a claim the mod has not confirmed: each field it set that nothing changed since goes back to what it was.
     The note's table may have reached Claude, so a session that had a table is owed it again, built for no model known.
-    The id stays, so the same note asked again writes no second ledger row. With `keep` (a mod-start, which a confirm
-    sent before it can follow), the fields before and after the void stay too, so that confirm can still count."""
+    The id stays, so the same note asked again writes no second ledger row, and so do the fields before and after the
+    void (`void`), so a confirm that lands later still counts the note; `moved` says a switch or compaction came since."""
     asked = entry.get("note_ask")
     if not _claimed(entry):
-        if isinstance(asked, dict) and not keep:
-            asked.pop("void", None)
+        if moved and isinstance(asked, dict) and isinstance(asked.get("void"), dict):
+            asked["void"]["moved"] = True
         return
     before = {key: entry[key] for key in _CLAIM if key in entry}
     owed = asked.get("table") is True and entry.get("table_for", _UNSAID) == asked["set"].get("table_for", _UNSAID)
@@ -455,14 +462,15 @@ def _unclaim(entry: dict, keep: bool = False) -> None:
     if owed and _had(entry):
         entry.pop("table_for", None)
         entry["retable"] = True
-    entry["note_ask"] = {"id": asked.get("id")}
-    if keep:
-        entry["note_ask"]["void"] = {"before": before, "left": {key: entry[key] for key in _CLAIM if key in entry}}
+    entry["note_ask"] = {"id": asked.get("id"), "void": {"before": before, "left": {key: entry[key] for key in _CLAIM
+                                                                                     if key in entry},
+                                                         **({"moved": True} if moved else {})}}
 
 
 def _void(session_id: object) -> None:
     asked = store.load_entry(_BRIEFS, session_id).get("note_ask") if isinstance(session_id, str) and session_id else None
-    if isinstance(asked, dict) and ("void" in asked or isinstance(asked.get("was"), dict)):
+    if isinstance(asked, dict) and (isinstance(asked.get("void"), dict) and not asked["void"].get("moved")
+                                    or isinstance(asked.get("was"), dict)):
         store.mutate_entry(_BRIEFS, session_id, _unclaim)
 
 
