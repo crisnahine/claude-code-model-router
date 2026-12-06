@@ -23,7 +23,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest import mock
 
 from support import (BUILD, FIXTURES, HAIKU, HARD, LOOKUP, Level, LevelSpec, Model, PLUGIN, ROOT, Rule, SCRIPT,
-                     SCRIPTS, Sandbox, SkillLineSandbox, agents, allowlist, calls, cfg, cli, fallback, frontmatter,
+                     SCRIPTS, SLOWDOWN, Sandbox, SkillLineSandbox, agents, allowlist, calls, cfg, cli, fallback, frontmatter,
                      gates, grader, health, held, hooks, intake, ladder, ledger, modpath, passes, report, request,
                      router, session, settings, spawn, store, tokens)
 from modelrouter import edit_record
@@ -442,7 +442,7 @@ class Intake(Sandbox):
         for text in ("<" + "a" * 80_000, "<" + "a-" * 40_000, "<" + "a-b" * 27_000):
             started = time.monotonic()
             self.assertTrue(intake.is_user_prompt(text))
-            self.assertLess(time.monotonic() - started, 0.5, text[:8])
+            self.assertLess(time.monotonic() - started, 0.5 * SLOWDOWN, text[:8])
 
     def test_a_long_prompt_of_markup_with_hyphenated_tags_is_read_quickly(self):
         item = '<mat-list-item class="row">\n  <span>Item text here</span>\n</mat-list-item>\n'
@@ -450,7 +450,7 @@ class Intake(Sandbox):
         self.assertGreater(len(text), 99_000)
         started = time.monotonic()
         self.assertTrue(intake.is_user_prompt(text))
-        self.assertLess(time.monotonic() - started, 0.5)
+        self.assertLess(time.monotonic() - started, 0.5 * SLOWDOWN)
 
 
 class Store(Sandbox):
@@ -596,15 +596,19 @@ class Store(Sandbox):
                 "from modelrouter import store\n"
                 "store.owner = sys.argv[2]\n"
                 "store.LOCK_WAIT_SECONDS = 60\n"  # the second worker may start much later on a slow machine
-                "print('ready', flush=True)\n"
+                "nap = store.time.sleep\n"
+                "def waiting(seconds):\n"  # said at the first wait on the lock
+                "    store.time.sleep = nap\n"
+                "    print('waiting', flush=True)\n"
+                "    nap(seconds)\n"
+                "store.time.sleep = waiting\n"
                 "store.mutate_entry('sample', 's1', lambda entry: entry.update({sys.argv[2]: 1}))\n")
         store.owner = "holder"
         with store.locked(store.data_dir() / "sample.json"):
             workers = [subprocess.Popen([sys.executable, "-c", code, str(SCRIPTS), name], stdout=subprocess.PIPE,
                                         text=True, env={**os.environ}) for name in ("a", "b")]
             for worker in workers:
-                self.assertEqual(worker.stdout.readline().strip(), "ready")
-            time.sleep(0.1)  # both are now waiting on the lock this test holds
+                self.assertEqual(worker.stdout.readline().strip(), "waiting")
         for worker in workers:
             worker.communicate(timeout=60)
             self.assertEqual(worker.returncode, 0)
@@ -625,7 +629,7 @@ class Store(Sandbox):
             store.append_ledger({"event": "spawn"})
             store.owner = "mine"
             store.update_entry("sample", "s1", n=3)
-        self.assertLess(time.monotonic() - started, 2)
+        self.assertLess(time.monotonic() - started, 2 * SLOWDOWN)
         self.assertEqual(path.read_bytes(), before)
         self.assertFalse(store.ledger_path().exists())
         self.assertEqual(store.lock_counts()["sample.json"]["skipped"], 3)
@@ -650,15 +654,26 @@ class Store(Sandbox):
         path.write_text("".join(json.dumps({"n": i, "pad": "x" * 20}) + "\n" for i in range(100)))
         real = store.write_atomic
 
+        held_by_trim, try_lock = threading.Event(), store._try_lock
+
+        def trying(handle):
+            try:
+                try_lock(handle)
+            except store._HELD:
+                held_by_trim.set()
+                raise
+
         def slow_trim(target, text):
             racer = threading.Thread(target=store.append_ledger, args=({"event": "racer"},))
             racer.start()
-            time.sleep(0.2)  # another hook appends between the trim's read and its replace
+            # Another hook appends between the trim's read and its replace: it waits on the lock, or ends if it took none.
+            while not held_by_trim.is_set() and racer.is_alive():
+                time.sleep(0.01)
             real(target, text)
             self.racer = racer
 
         with mock.patch.object(store, "LEDGER_MAX_BYTES", path.stat().st_size), \
-                mock.patch.object(store, "write_atomic", slow_trim):
+                mock.patch.object(store, "write_atomic", slow_trim), mock.patch.object(store, "_try_lock", trying):
             store.append_ledger({"event": "spawn"})
         self.racer.join()
         self.assertIn("racer", [row.get("event") for row in ledger.read()])
@@ -5153,14 +5168,14 @@ class SubagentChecks(Sandbox):
         self.changed({"docs/PAGE.md": "2099-01-01T00:30:00Z"})
         started = time.monotonic()
         self.agent_stops("c1", self.WRITER, ("Bash", "echo '${'" + " #x" * 120000, "00:01"))
-        self.assertLess(time.monotonic() - started, 5)
+        self.assertLess(time.monotonic() - started, 5 * SLOWDOWN)
         self.assertNotIn("docs/PAGE.md", self.told or "")
 
     def test_a_long_run_of_receive_job_after_a_job_is_read_in_linear_time(self):
         self.changed({"docs/PAGE.md": "2099-01-01T00:30:00Z"})
         started = time.monotonic()
         self.agent_stops("c1", self.WRITER, ("PowerShell", "Start-Job;" + "x=receive-job" * 7700, "00:01"))
-        self.assertLess(time.monotonic() - started, 5)
+        self.assertLess(time.monotonic() - started, 5 * SLOWDOWN)
         self.assertIn("docs/PAGE.md", self.told or "")
 
     def test_a_long_run_of_invoke_command_is_read_in_linear_time(self):
@@ -5169,14 +5184,14 @@ class SubagentChecks(Sandbox):
             self.changed({"docs/PAGE.md": "2099-01-01T00:30:00Z"})
             started = time.monotonic()
             self.agent_stops(f"c{n}", self.WRITER, ("PowerShell", command, "00:01"))
-            self.assertLess(time.monotonic() - started, 5, command[:20])
+            self.assertLess(time.monotonic() - started, 5 * SLOWDOWN, command[:20])
             self.assertEqual("docs/PAGE.md" in (self.told or ""), left, command[:20])
 
     def test_a_long_run_of_start_process_is_read_in_linear_time(self):
         self.changed({"docs/PAGE.md": "2099-01-01T00:30:00Z"})
         started = time.monotonic()
         self.agent_stops("c1", self.WRITER, ("PowerShell", "x=saps a " * 11100, "00:01"))
-        self.assertLess(time.monotonic() - started, 5)
+        self.assertLess(time.monotonic() - started, 5 * SLOWDOWN)
         self.assertIn("docs/PAGE.md", self.told or "")
 
     def moves_then_a_check_script(self, tool: str, cases: tuple, before=None) -> None:
@@ -5188,7 +5203,7 @@ class SubagentChecks(Sandbox):
                 before()
             started = time.monotonic()
             stopped = hooks.stop(self.agent_stops(f"c{n}", self.WRITER, (tool, "python3 tools/codegen.py"), (tool, command)))
-            self.assertLess(time.monotonic() - started, 5, command[:30])
+            self.assertLess(time.monotonic() - started, 5 * SLOWDOWN, command[:30])
             if covered is not None:
                 self.assertEqual(stopped is None, covered, command[:30])
 
@@ -5243,7 +5258,7 @@ class SubagentChecks(Sandbox):
         store.drop_entry("edits", "s1")
         started = time.monotonic()
         stopped = hooks.stop(self.shell_agent_stops(command, tool=tool))
-        self.assertLess(time.monotonic() - started, 5, command[:30])
+        self.assertLess(time.monotonic() - started, 5 * SLOWDOWN, command[:30])
         return "model-router:reviewer" in json.dumps(stopped)
 
     def test_one_deep_move_then_thousands_of_redirect_targets_is_read_in_bounded_time(self):
@@ -5444,7 +5459,7 @@ class SubagentChecks(Sandbox):
                                                   + "**/" * 20000 + "x\n" + "*a" * 20000 + "\n" + "a/**/" * 40 + "b\n")
         started = time.monotonic()
         self.agent_stops("a3", self.WRITER, self.HELPER)
-        self.assertLess(time.monotonic() - started, 2)
+        self.assertLess(time.monotonic() - started, 2 * SLOWDOWN)
         self.assertTrue(self.told)
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "needs a named pipe")
@@ -5601,13 +5616,13 @@ class SubagentChecks(Sandbox):
         calls = {f"call{n}": (n * 10.0, n * 10.0 + 5) for n in range(3000)}
         files = [(29995.0, str(self.project.resolve() / "src" / f"f{n}.ts"), 10) for n in range(20000)]
         shell = gates._Shell("", calls, ["call7"], 0.0, files, True, 0.0, 0.0, 0.0, None)
-        began = time.time()
+        began = time.monotonic()
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project.resolve())}):
             self.assertEqual(gates._wrote_unchecked({"session_id": "s1", "agent_id": "a3"}, shell), 29995.0)
             ask = gates._unnamed({"session_id": "s1", "agent_id": "a3"}, shell)
         self.assertIn("`src/f0.ts` during the 3000th", ask)
         self.assertIn("and 19992 more", ask)
-        self.assertLess(time.time() - began, 5)
+        self.assertLess(time.monotonic() - began, 5 * SLOWDOWN)
 
     def test_what_an_agents_shell_changed_in_its_worktree_under_the_project_is_noted(self):
         self.changed({".claude/worktrees/agent-a3/docs/PAGE.md": self.DURING, ".claude/settings.local.json": self.DURING})

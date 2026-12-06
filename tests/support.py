@@ -32,6 +32,8 @@ LOOKUP = "list the files under src"
 BUILD = "implement the parser change"
 HARD = "fix the auth migration across every service"
 HAIKU = "claude-haiku-5-5"
+# Multiplies every limit on how long work may take, for a loaded machine; docs/TESTING.md says how to set it.
+SLOWDOWN = max(1.0, float(os.environ.get("MODEL_ROUTER_TEST_SLOWDOWN") or 1))
 
 
 def frontmatter(path: Path) -> dict:

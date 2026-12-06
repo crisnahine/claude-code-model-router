@@ -30,6 +30,7 @@ import analyze  # noqa: E402
 import overhead  # noqa: E402
 import passcheck  # noqa: E402
 import run  # noqa: E402
+from support import SLOWDOWN  # noqa: E402
 
 
 def gradable_tasks():
@@ -38,8 +39,6 @@ def gradable_tasks():
 
 
 OPUS = "claude-opus-5-5"
-# Multiplies every limit here on how long work may take, for a loaded machine; docs/TESTING.md says how to set it.
-SLOWDOWN = max(1.0, float(os.environ.get("MODEL_ROUTER_TEST_SLOWDOWN") or 1))
 GRADE_GUARD = run.GRADE_TIMEOUT * SLOWDOWN  # only stops a check that hangs, so a slow machine never fails a right answer
 
 
