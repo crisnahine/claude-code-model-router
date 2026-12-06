@@ -389,14 +389,17 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     if facts.workflow and settings.workflow_model and not tool_input.get("model"):
         # This pin wins over the model a mod sets, so it is kept like the one above.
         model = reg.family(settings.workflow_model)
-        if _projects_above(out, reg, facts, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent", model,
-                           "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
-            return out
-        if model in facts.closed and not (settings.cap or facts.bound) and _no_model(reg, facts, settings):
-            level = ladder.rung(reg, model, named_effort)
+        # Claude Code runs a closed pin's call on the session's model, which is fine wherever that is within the bound.
+        within = (facts.bound and facts.session and facts.session not in facts.closed
+                  and not reg.stronger(facts.session, facts.bound) and not _bounds(reg, settings, facts.session))
+        if model in facts.closed and (within or not (settings.cap or facts.bound)) and _no_model(reg, facts, settings):
+            level = ladder.rung(reg, facts.session if within else model, named_effort)
             effort = None if decided or not level else ladder.effort(reg, level)
             return _session_model(out, facts, model, effort, level,
                                   f"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on {model}", "", pin=True)
+        if _projects_above(out, reg, facts, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent", model,
+                           "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
+            return out
         kept = _outside(out, reg, settings, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent", model,
                         _kept_by(facts, {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"}), facts.closed)
         if not isinstance(kept, str):
@@ -720,7 +723,7 @@ def claude_code_runs(reg: Registry, model: str | None, definition: dict, variabl
 
 def _session_model(out: Decision, facts: Facts, model: str, effort: str | None, level: Level | None, why: str,
                    held: str, pin: bool = False) -> Decision:
-    """With no bound known, the session's model is still within it, so the call goes with no model and runs there."""
+    """The session's model is within the bound, known or not, so the call goes with no model and runs there."""
     out.update(action="rewrite" if effort or facts.tool_input.get("model") else "keep", model=None, was=facts.parent, effort=effort, level=level,
                source="router", version=None, no_model=True, reason=f"{why}; availableModels and deniedModels close {model}"
                + ("" if pin else " and leave nothing open at or under it") + f", so this runs on the session's model{held}")

@@ -1314,6 +1314,31 @@ class Allowlist(Sandbox):
                    workflow=True)
         self.assertEqual(out["action"], "deny")
 
+    def test_a_workflow_pin_the_lists_close_runs_on_the_session_model_where_that_is_within_the_bound(self):
+        builtin = {"source": "builtin", "name": "general-purpose", "model": None, "effort": None}
+
+        def call(variable=None, pins=frozenset(), usable=("haiku",)):
+            facts = router.Facts(agent="general-purpose", tool_input={"prompt": LOOKUP, "description": "x"},
+                                 usable=list(usable), closed=frozenset({"haiku", "sonnet", "opus", "fable"}) - set(usable),
+                                 definition=builtin, workflow=True, parent="haiku", session="haiku", bound="haiku",
+                                 project_pins=pins)
+            env = settings.Settings(workflow_model="fable", subagent_model=variable)
+            return router.decide(facts, self.config, env), facts, env
+        for pins in (frozenset(), frozenset({"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"})):
+            with self.subTest(pins=pins):
+                out, facts, env = call(pins=pins)
+                self.assertNotEqual(out["action"], "deny", out["reason"])
+                self.assertEqual(router._ran(out, facts, self.config, env)[0], router.SESSION)
+                self.assertIn("so this runs on the session's model", out["reason"])
+        # A session's model the lists close too isn't somewhere the call may run.
+        facts = router.Facts(agent="general-purpose", tool_input={"prompt": LOOKUP, "description": "x"}, usable=["sonnet"],
+                             closed=frozenset({"haiku", "opus", "fable"}), definition=builtin, workflow=True,
+                             parent="haiku", session="haiku", bound="haiku")
+        self.assertEqual(router.decide(facts, self.config, settings.Settings(workflow_model="fable"))["action"], "deny")
+        # Where Claude Code falls to a variable above the bound instead, the pin still refuses the spawn.
+        out, _, _ = call("sonnet", usable=("haiku", "sonnet"))
+        self.assertEqual(out["action"], "deny", out["reason"])
+
     def test_with_no_bound_known_an_answer_runs_nothing_stronger_than_without_a_projects_values_or_with_the_lists_open(self):
         floor = dataclasses.replace(self.config, rules={"mine": Rule(floor=Level.complex)})
         for source in ("user", "project"):
