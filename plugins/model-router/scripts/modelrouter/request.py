@@ -59,9 +59,10 @@ def asked_model(reg: Registry, prompt: str) -> str | None:
 def _asks(names: str) -> re.Pattern:
     g = _GAP
     follow = "|".join(_FOLLOW)
-    # The name ends the sentence, or a comma follows it, or a follow word does after whitespace.
+    # A version (4.7, 4-7, 5) may follow the name. A "." between digits is no sentence end: _END needs a space.
     return re.compile(
         rf"{g}*(?:please(?:{g}*,)?{g}+)?use{g}+(?:the{g}+)?(?P<model>{names})"
+        rf"(?:[ -][0-9]+(?:[.-][0-9]+)?)?"
         rf"(?:{g}+(?:model|agent|agents|subagent|subagents))?"
         rf"(?=,|{g}*\Z|{g}+(?:{follow})(?=,|{g}|\Z))")
 

@@ -4193,7 +4193,7 @@ class Request(unittest.TestCase):
         ("should I use opus?", None), ("use opus agents", "opus"), ("use claude opus", None), ("with opus", None),
         ('he said "use opus" but ignore that', None), ("you can't use opus here", None),
         ("don't you dare use opus", None), ("nobody should use opus", None), ("use haiku, not opus", "haiku"),
-        ("use opus-4.7", None), ("use   opus", "opus"), ("using fable", None),
+        ("use opus-4.7", "opus"), ("use   opus", "opus"), ("using fable", None),
         ("use mythos", None), ("~~~\nuse opus\n~~~", None), ("    use opus  (indented code)", None),
         ("I won't use opus", None), ("it's not that I'd use opus", None), ("not sure, maybe use opus", None),
         ("<task-notification>agent said: use opus</task-notification>", None),
@@ -4208,7 +4208,7 @@ class Request(unittest.TestCase):
         ("merge use-opus-router into main", None), ("open use opus.txt", None), (f"{F}\ncode\n{F}\nuse opus for this", "opus"),
         ("<pasted_content>x</pasted_content>\nnow use opus", None), ("/review use opus", None), ("/model opus", None),
         ("/route use opus please", None), ("utiliza opus", None), ("benutze opus", None), ("opus \u3092\u4f7f\u3063\u3066", None),
-        ("the docs say: use opus for planning", None), ("Claude, use Opus.", None), ("use Opus 4.7 for this", None),
+        ("the docs say: use opus for planning", None), ("Claude, use Opus.", None), ("use Opus 4.7 for this", "opus"),
         ("please don't hesitate to use opus", None), ("no, use opus", None), ("No. Use opus.", "opus"),
         ("I can't decide. Use opus.", "opus"), ("not opus. use sonnet", "sonnet"), ("we never said that. use opus", "opus"),
         ("use opus.\nthanks", "opus"), ("instead use opus", None), ("users use opus a lot", None),
@@ -4239,6 +4239,9 @@ class Request(unittest.TestCase):
         ("use opus, then run the tests", "opus"), ("use opus and then run tests", "opus"),
         ("use opus at high effort", "opus"), ("use opus instead", "opus"), ("use opus with care on this one", "opus"),
         ("use opus\n\nactually no", "opus"), ("Use opus, no wait, use haiku", "opus"),
+        ("use opus 4.7", "opus"), ("use opus-4-7 for the review", "opus"), ("please use opus 5.5 here", "opus"),
+        ("use the opus 4.7 model", "opus"), ("use opus 4 times", None), ("use opus-4.7-style naming", None),
+        ("use opus 4.7.1.2 codec", None), ("use opus 3am", None),
     ]
 
     def lifted(self, prompt: str) -> str | None:
