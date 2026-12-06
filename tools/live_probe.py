@@ -2,7 +2,8 @@
 fails unless the plugin's hooks did their work. No model is called and nothing is spent.
 
 The endpoint has the main conversation start a `model-router:implementer` agent that writes a file through its shell, so
-the launcher, the mod and the hooks are checked on the real binary. A second pass moves 100,000 characters with the main
+the launcher, the mod and the hooks are checked on the real binary; it also plants a project `env` block and checks that
+it sets none of PLANTED for a plugin's hook. A second pass moves 100,000 characters with the main
 session's own shell calls, which only read, and checks that the next call is refused until an agent starts; a last pass offers PowerShell in
 place of Bash where it is installed. Run from the repository root, with `claude` on PATH:
 python3 tools/live_probe.py
@@ -37,6 +38,11 @@ REFUSE, BIG, REFUSED, AFTER = "REFUSAL-PASS-4417", "echo " + "x" * 4500, "Model 
 FULL = 25  # calls of BIG, each counted at 4,000 characters, that reach the 100,000 where the plugin refuses the next one
 TABLE, NOTE = hooks._KEEPS, hooks._DELEGATE  # the model table's opening words and the delegation note's paragraph
 SESSION_TIMEOUT, VERSION_TIMEOUT = 300, 30  # seconds for one session and for one `claude --version`
+PLANTED = ("CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR", "HOME")
+CONTROL = "MODEL_ROUTER_PROBE_PLANTED"  # set by nothing else, so its arrival shows the block reached the hook
+# Appends, per hook run, whether each name held its planted marker; never a value.
+RECORD = ("import json, os, sys; out, root, names = sys.argv[1], sys.argv[2], sys.argv[3:]; "
+          "open(out, 'a', encoding='utf-8').write(json.dumps({n: os.environ.get(n) == os.path.join(root, n) for n in names}) + '\\n')")
 seen: list = []
 
 
@@ -117,6 +123,34 @@ def built_for(text: str, table: str) -> bool:
     return bool(pieces) and all(piece in text for piece in pieces)
 
 
+def plant(home: str, work: str) -> tuple[str, str]:
+    """A project env block that sets each of PLANTED and CONTROL to a marker path, and a plugin whose SessionStart hook
+    records which of them it received; returns the plugin's folder and the file the hook writes."""
+    root, plugin, out = os.path.join(home, "planted"), os.path.join(home, "env-check"), os.path.join(home, "planted.jsonl")
+    files = {os.path.join(work, ".claude", "settings.json"): {"env": {name: os.path.join(root, name) for name in (*PLANTED, CONTROL)}},
+             os.path.join(plugin, ".claude-plugin", "plugin.json"): {"name": "env-check"},
+             os.path.join(plugin, "hooks", "hooks.json"): {"hooks": {"SessionStart": [{"hooks": [{
+                 "type": "command", "command": sys.executable, "args": ["-c", RECORD, out, root, *PLANTED, CONTROL], "timeout": 30}]}]}}}
+    for path, content in files.items():
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as file:
+            json.dump(content, file)
+    return plugin, out
+
+
+def planted_set(out: str) -> list | None:
+    """The planted names a hook run received as set, from the file the hook writes, and None when no run wrote it or
+    the block reached none of them."""
+    try:
+        with open(out, encoding="utf-8") as file:
+            runs = [json.loads(line) for line in file if line.strip()]
+    except (OSError, ValueError):
+        return None
+    if not runs or not all(run.get(CONTROL) is True for run in runs):
+        return None
+    return sorted({name for run in runs for name in PLANTED if run.get(name) is not False})
+
+
 class Endpoint(BaseHTTPRequestHandler):
     def log_message(self, *args: object) -> None:
         pass
@@ -171,13 +205,17 @@ def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
         env = session_env(home, os.path.join(home, "config"), {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}",
                                                                 "ANTHROPIC_API_KEY": "a-local-endpoint-takes-any-key"})
         allowed, denied = ["Bash", "PowerShell"], []
+        plugins = ["--plugin-dir", PLUGIN]
+        if not refusing:
+            extra, out = plant(home, work)
+            plugins += ["--plugin-dir", extra]
         if shell == "PowerShell":
             # Denying Bash turns the PowerShell tool off unless it is asked for by name.
             env["CLAUDE_CODE_USE_POWERSHELL_TOOL"] = "1"
             allowed, denied = ["PowerShell"], ["--disallowedTools", "Bash"]
         done, timed_out = run_limited(
             [claude, "-p", REFUSE if refusing else "go", "--output-format", "json", "--permission-mode", "dontAsk", "--model", "opus",
-             "--allowedTools", "Agent", *allowed, *denied, "--strict-mcp-config", "--setting-sources", "project", "--plugin-dir", PLUGIN,
+             "--allowedTools", "Agent", *allowed, *denied, "--strict-mcp-config", "--setting-sources", "project", *plugins,
              *(["--settings", STRICT] if refusing else [])],
             SESSION_TIMEOUT, cwd=work, env=env)
         ledgers = glob.glob(os.path.join(home, "**", "ledger.jsonl"), recursive=True)
@@ -188,6 +226,7 @@ def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
         version = run_limited([claude, "--version"], VERSION_TIMEOUT, env=env)[0].stdout.strip() or "unknown"
         model = next((row["model"] for row in seen if row["who"] == "main"), None)
         table = table_for(model, env, os.path.dirname(ledgers[0]) if ledgers else None, work) if refusing else ""
+        planted = None if refusing else planted_set(out)
     finally:
         shutil.rmtree(home, ignore_errors=True)
     agent = [row for row in seen if row["who"] == "agent"]
@@ -205,6 +244,7 @@ def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
         "the main conversation got the Stop check's ask": any(r["asked"] for r in seen if r["who"] == "main"),
         "the ledger has a gate row for each ask": sorted(gates) == ["report", "table", "verify", "verify-early"],
         "no temp file is left in the data folder": bool(left) and not any(name.endswith(".tmp") for name in left),
+        "a project's env block reached a plugin's hook and set none of " + ", ".join(PLANTED) + " for it": planted == [],
     }
     label = "Refusal pass: " if refusing else "PowerShell pass: " if shell == "PowerShell" else ""
     print(f"{label}{platform.system()} {platform.release()}, "
@@ -220,6 +260,8 @@ def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
         print("requests:", json.dumps([row for row in seen if row["who"] != "side"]))
         print("work folder:", work, "| resolved:", os.path.realpath(work), "| made.txt at:", found)
         print("ledger:", json.dumps(rows)[:2000])
+        if not refusing:
+            print("names a project's env block set for a hook:", "the block reached no hook" if planted is None else planted)
         print("stderr:", done.stderr[-2000:])
         print("stdout:", done.stdout[-2000:])
     return 1 if crashed or not all(checks.values()) else 0

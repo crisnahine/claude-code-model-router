@@ -25,7 +25,7 @@ import headless  # noqa: E402
 import live_check  # noqa: E402
 import live_probe  # noqa: E402
 from modelrouter import hooks  # noqa: E402
-from support import Sandbox  # noqa: E402
+from support import SLOWDOWN, Sandbox  # noqa: E402
 
 
 _REAL_RUN, _REAL_POPEN = subprocess.run, subprocess.Popen
@@ -472,6 +472,54 @@ class KillTree(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 20)
 
 
+class PlantedEnv(unittest.TestCase):
+    """The project env block and the hook the probe plants, run as Claude Code runs the hook, with no claude binary."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        self.work = os.path.join(self.home, "work")
+        self.plugin, self.out = live_probe.plant(self.home, self.work)
+
+    def hook(self, names: tuple, control: bool = True) -> None:
+        """One run of the planted hook with `names` (and the control when `control`) set to the block's values."""
+        with open(os.path.join(self.work, ".claude", "settings.json"), encoding="utf-8") as file:
+            block = json.load(file)["env"]
+        with open(os.path.join(self.plugin, "hooks", "hooks.json"), encoding="utf-8") as file:
+            hook = json.load(file)["hooks"]["SessionStart"][0]["hooks"][0]
+        env = {"PATH": os.environ.get("PATH", ""), "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+               **{name: block[name] for name in names}, **({live_probe.CONTROL: block[live_probe.CONTROL]} if control else {})}
+        subprocess.run([hook["command"], *hook["args"]], env=env, check=True, capture_output=True, timeout=60 * SLOWDOWN)
+
+    def test_the_block_sets_every_planted_name_and_the_control_to_a_marker_of_its_own(self):
+        with open(os.path.join(self.work, ".claude", "settings.json"), encoding="utf-8") as file:
+            block = json.load(file)["env"]
+        self.assertEqual(sorted(block), sorted((*live_probe.PLANTED, live_probe.CONTROL)))
+        self.assertEqual(len(set(block.values())), len(block))
+
+    def test_a_hook_that_received_only_the_control_sets_no_planted_name(self):
+        self.hook(())
+        self.assertEqual(live_probe.planted_set(self.out), [])
+
+    def test_each_planted_name_a_hook_received_is_named(self):
+        for name in live_probe.PLANTED:
+            with self.subTest(name=name):
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(self.out)
+                self.hook((name,))
+                self.assertEqual(live_probe.planted_set(self.out), [name])
+
+    def test_one_run_that_received_a_name_fails_the_session_though_another_did_not(self):
+        self.hook(())
+        self.hook(("HOME",))
+        self.assertEqual(live_probe.planted_set(self.out), ["HOME"])
+
+    def test_a_block_that_reached_no_hook_or_no_hook_run_is_none(self):
+        self.assertIsNone(live_probe.planted_set(self.out))
+        self.hook(live_probe.PLANTED, control=False)
+        self.assertIsNone(live_probe.planted_set(self.out))
+
+
 class ProbeExit(unittest.TestCase):
     """run_pass with a fake claude that leaves what a passing session leaves, and exits with the given code."""
 
@@ -489,6 +537,9 @@ class ProbeExit(unittest.TestCase):
                                 "model": "haiku"}] + gate[1:]
             (data / "ledger.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             Path(kwargs["cwd"], "made.txt").write_text("x\n", encoding="utf-8")
+            received = {name: name in self.received for name in live_probe.PLANTED}
+            Path(kwargs["cwd"]).parent.joinpath("planted.jsonl").write_text(
+                json.dumps({**received, live_probe.CONTROL: True}) + "\n", encoding="utf-8")
             base = {"model": "x", "effort": None, "asked": False, "told": False, "early": False, "numbered": False,
                     "hands_out": False, "shells": ["Bash"], "result": None}
             live_probe.seen += [
@@ -498,6 +549,8 @@ class ProbeExit(unittest.TestCase):
             return subprocess.CompletedProcess(argv, code, "", "")
         return run
 
+    received: tuple = ()
+
     def probe(self, code: int, gates=GATES) -> tuple[int, str]:
         out = io.StringIO()
         run = self.fake(code, gates)
@@ -505,9 +558,15 @@ class ProbeExit(unittest.TestCase):
                 contextlib.redirect_stdout(out):
             return live_probe.run_pass("claude", 1, "Bash"), out.getvalue()
 
-    def test_a_session_that_exits_zero_passes_with_ten_pass_lines(self):
+    def test_a_session_that_exits_zero_passes_with_eleven_pass_lines(self):
         code, out = self.probe(0)
-        self.assertEqual((code, out.count("PASS "), out.count("FAIL ")), (0, 10, 0), out)
+        self.assertEqual((code, out.count("PASS "), out.count("FAIL ")), (0, 11, 0), out)
+
+    def test_a_planted_name_a_hook_received_fails_the_probe_and_is_named(self):
+        self.received = ("CLAUDE_CONFIG_DIR",)
+        code, out = self.probe(0)
+        self.assertEqual((code, out.count("FAIL ")), (1, 1), out)
+        self.assertIn("names a project's env block set for a hook: ['CLAUDE_CONFIG_DIR']", out)
 
     def test_the_gate_check_wants_one_table_row_and_one_row_for_each_ask(self):
         asks = ("verify-early", "report", "verify")
@@ -517,7 +576,7 @@ class ProbeExit(unittest.TestCase):
 
     def test_a_session_that_exits_nonzero_after_every_check_passed_fails_the_probe(self):
         code, out = self.probe(1)
-        self.assertEqual((code, out.count("PASS ")), (1, 10), out)
+        self.assertEqual((code, out.count("PASS ")), (1, 11), out)
         self.assertIn("FAIL claude exited with code 1", out)
 
 
