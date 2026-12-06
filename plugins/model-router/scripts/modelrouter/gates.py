@@ -119,7 +119,9 @@ _SEPARATORS = frozenset(";&|()`\n")
 _FD_DUP = re.compile(r"(?<![^\s;&|()])(\d*)([<>])&(?:\d+|-)(?![^\s;&|()<>])")  # `2>&1`, `>&2`, `<&3`, `3>&-`
 _FD_FILE = re.compile(r"""(?<![^\s;&|()])(?:&(?=>)|(?:[02-9]|\d\d+)>>?[ \t]*(?:"[^"\n]*"|'[^'\n]*'|[^\s'"<>|&;()]+))""")
 _PLAIN = re.compile(r"(?:[^\\'\"`$(#]|\$(?!\()|(?<=[^ \t\n;&|()])#)+")
-_INPUT_REDIRECT = re.compile(r"(?:(?<!\S)(\d+))?<(?!\()")  # with the file descriptor it names, if a number stands alone
+# An input redirect, with the descriptor it names when a number or a `{name}` stands alone before it; `{fd}<&-` fails
+# with no `$fd`, so it reads as one of 0. `<<<`, `<<` and `<>` go with their descriptor.
+_INPUT_REDIRECT = re.compile(r"(?:(?<!\S)(\d+|\{[A-Za-z_]\w*\}(?!<&-)))?<(?:<<?|>)?(?!\()")
 # What may follow cat's heredoc: its `-`, the end of a `( ... )` or `{ ...; }` it is alone in, a pipe, then `tee`s.
 _CAT_PIPE = re.compile(r"[ \t]*(?:-[ \t]*)?(?:(\)|;[ \t]*[)}])[ \t]*)?\|(?!\|)"
                        r"((?:[ \t]*tee(?:[ \t]+[^\s;&|<>()`$'\"\\]+)*[ \t]*\|(?!\|))*)")
@@ -1297,10 +1299,10 @@ def _feeds_python(line: str, start: int, end: int) -> bool:
 
 def _redirects_input(text: str) -> bool:
     """Does the simple command that goes on in `text` take its input from a redirect: `<in`, `0<in`, `<&3` (read as
-    `<_`) or `<<<x`? A quoted or escaped `<`, one inside a substitution, `3<in` and `<(...)` are none."""
+    `<_`) or `<<<x`? A quoted or escaped `<`, one inside a substitution, `3<in`, `{fd}<in` and `<(...)` are none."""
     if "<" not in text:
         return False
-    rest = re.split(r"[;&|)\n]", re.sub(r"\\.", "_", _bare(text, nested=False), flags=re.S))[0]
+    rest = re.split(r"[;|)\n]|(?<![<>])&", re.sub(r"\\.", "_", _bare(text, nested=False), flags=re.S))[0]
     return any(not fd or not fd.strip("0") for fd in _INPUT_REDIRECT.findall(rest))
 
 

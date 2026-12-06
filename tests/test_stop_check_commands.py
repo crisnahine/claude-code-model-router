@@ -294,6 +294,16 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
 
+    def test_an_input_redirect_of_a_named_or_numbered_descriptor_other_than_0_leaves_the_heredoc_as_input(self):
+        for redirect in ("{fd}<in", "{x_1}<in", "{fd}<&0", "{fd}<<<x", "3<<<x", "{fd}<>in", "3<>in"):
+            for command in (f"python3 - <<'EOF' {redirect}", f"cat <<'EOF' | python3 - {redirect}"):
+                with self.subTest(command=command):
+                    self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
+        for redirect in ("{1}<in", "a{fd}<in", "{fd}<&-", "0<>in", "<>in", "<<<x", "0<<<x"):
+            for command in (f"python3 - <<'EOF' {redirect}", f"cat <<'EOF' | python3 - {redirect}"):
+                with self.subTest(command=command):
+                    self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
+
     def test_a_quoted_or_escaped_less_than_is_no_input_redirect_and_one_past_a_substitution_or_quoted_separator_is(self):
         for command in ("python3 - <<EOF '<in'", 'python3 - <<EOF "<"', "python3 - <<EOF \\<in", "python3 - <<EOF '<'x",
                         'python3 - <<EOF "$(cat <in)"', "python3 - <<EOF $((1<2))", "python3 - <<EOF 10<in",
