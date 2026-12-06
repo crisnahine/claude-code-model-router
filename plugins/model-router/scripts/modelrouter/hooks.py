@@ -327,11 +327,13 @@ def mod_delegate(hook_input: dict) -> dict:
     return mod.OK
 
 
-def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[object], str], edit: bool = False) -> str | None:
+def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[object], str], edit: bool = False,
+              brief: bool = False) -> str | None:
     """A delegating session's first table, `text(model)` for the session's model, with the first Agent or Workflow
     result the settings hooks see, or with an edit where no mod runs (with the mod, the note carries it). Marking
     `table` under the lock is the claim, so one hook gives it. None once the session has had the table or the note, and
-    while a mod from an earlier release, which gives the table itself, runs (its `mod` is a time)."""
+    while a mod from an earlier release, which gives the table itself, runs (its `mod` is a time). With `brief`, the
+    sentence that an agent starts from its brief alone goes ahead of it, marked in the same write."""
     session_id = hook_input.get("session_id")
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input) or hook_input.get("agent_id"):
         return None
@@ -340,10 +342,19 @@ def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[object]
         return None
     model = _model(hook_input)
     given = text(model)  # before the mark, so a build that fails or times out leaves the table for the next hook
-    if not _tell(session_id, "table", unless=lambda entry: _had(entry) or _moved(entry, told, model), built_for=model):
+    briefed = []
+
+    def unless(entry: dict) -> bool:
+        if _had(entry) or _moved(entry, told, model):
+            return True
+        if brief and not entry.get("told"):
+            entry["told"] = True
+            briefed.append(True)
+        return False
+    if not _tell(session_id, "table", unless=unless, built_for=model):
         return None
     ledger.gate(session_id, "table")
-    return given
+    return _TOLD + " " + given if briefed else given
 
 
 def _built(hook_input: dict, snap: settings.Snapshot, model: object) -> str:
@@ -487,8 +498,8 @@ def post_agent(hook_input: dict) -> dict | None:
     early = None if launched else _early(hook_input, snap.options)
     table = None
     if outcome.agent not in ("web-fetch", "fork"):
-        table = _unmodded(hook_input, snap, lambda model: _table_now(hook_input, snap, model) + "\n" + _stages(snap.options)) \
-            or _retable(hook_input, snap)
+        table = _unmodded(hook_input, snap, lambda model: _table_now(hook_input, snap, model) + "\n" + _stages(snap.options),
+                          brief=not notes and not early) or _retable(hook_input, snap)
     # Taken last, so a slow or failed step above leaves the notes waiting.
     told = None if launched else _told(hook_input, snap.options)
     notes += [part for part in (told, early, table) if part]

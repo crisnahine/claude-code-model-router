@@ -348,6 +348,8 @@ class ModStartRules(Sandbox):
 class HooksOnlyTable(Sandbox):
     """Without the mod a delegating session gets no delegation note, so the settings hooks give it the table once."""
     STAGES = "In a Workflow script, each `agent()` stage names `model` and `effort` by the same table."
+    TOLD = ("Model Router: an agent starts from its brief alone. For AI models, clear instructions are the exact key to "
+            "unlocking their potential. ")
 
     def context(self, out: dict | None) -> str:
         return out["hookSpecificOutput"]["additionalContext"] if out else ""
@@ -368,13 +370,25 @@ class HooksOnlyTable(Sandbox):
             with self.subTest(delegation=delegation):
                 self.options(delegation=delegation)
                 first = self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5", session_id="a-" + delegation))
-                self.assertEqual(first, self.table() + "\n" + self.STAGES)
+                self.assertEqual(first, self.TOLD + self.table() + "\n" + self.STAGES)
                 self.assertNotIn(self.table(), self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5",
                                                                       session_id="a-" + delegation)))
                 self.assertIsNone(self.workflow("a-" + delegation))
                 self.assertEqual(self.context(self.workflow("w-" + delegation)), self.table() + "\n" + self.STAGES)
                 self.assertIsNone(self.workflow("w-" + delegation))
         self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 4)
+
+    def test_the_first_agent_result_carries_the_brief_sentence_with_the_table_with_or_without_the_mod(self):
+        for with_mod in (False, True):
+            with self.subTest(with_mod=with_mod):
+                session_id = f"m-{with_mod}"
+                self.session_on("claude-opus-5-5", session_id)
+                if with_mod:
+                    self.mod_start(session_id)
+                seen = [self.agent_result(session_id) for _ in range(3)]
+                self.assertEqual(seen, [self.TOLD + self.table_on("claude-opus-5-5") + "\n" + self.STAGES, "", ""])
+        self.assertIn(self.table(), self.context(self.workflow("w")))
+        self.assertEqual(self.agent_result("w"), self.TOLD.strip())  # a Workflow result carries no sentence, so the first Agent one does
 
     def test_a_workflow_call_reaches_its_own_settings_hook(self):
         groups = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["PostToolUse"]
@@ -413,10 +427,11 @@ class HooksOnlyTable(Sandbox):
                                                                       "tool_response": result}))):
             with self.subTest(name):
                 after = brief if name == "edit" else self.STAGES
-                self.assertEqual(self.context(given("t-" + name, transcript_path=str(path))), haiku + "\n" + after)
+                told = self.TOLD if name == "agent" else ""
+                self.assertEqual(self.context(given("t-" + name, transcript_path=str(path))), told + haiku + "\n" + after)
                 # A transcript that names no model yet gives the table for an unknown model.
                 self.assertEqual(self.context(given("u-" + name, transcript_path=str(path) + ".none")),
-                                 self.table() + "\n" + after)
+                                 told + self.table() + "\n" + after)
 
     def mod_start(self, session_id: str = "s1", **extra) -> dict:
         return hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": "claude-opus-5-5", "leaves_table": True, **extra})
@@ -433,7 +448,8 @@ class HooksOnlyTable(Sandbox):
                     self.assertNotIn("table", self.mod_start(session_id).get("delegate", {}))
                     self.advance(later)
                     self.assertIsNone(self.edit(session_id))  # with the mod, the note carries it
-                    self.assertEqual(self.context(give(session_id)), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
+                    told = self.TOLD if name == "agent" else ""
+                    self.assertEqual(self.context(give(session_id)), told + self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
                     self.assertNotIn(self.table_on("claude-opus-5-5"), self.context(give(session_id)))
                     self.assertIsNone(self.workflow(session_id))
         self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 4)
