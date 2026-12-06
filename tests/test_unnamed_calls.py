@@ -341,9 +341,26 @@ class UnnamedValues(Sandbox):
         self.assertIsNone(reg.unnamed)
         self.assertEqual(reg.problems, (f"{cfg.USER_FILE}: unnamed needs 5 is outside the model strengths 1 to 4, dropped",))
 
-    def test_the_weakest_and_the_strongest_model_strengths_are_kept(self):
+    def test_a_needs_only_the_strongest_model_meets_is_dropped_with_one_line(self):
+        for needs in (4, 3.5):
+            with self.subTest(needs=needs):
+                reg = self.registry({"needs": needs, "effort": "medium"})
+                self.assertIsNone(reg.unnamed)
+                self.assertEqual(reg.problems, (f"{cfg.USER_FILE}: unnamed needs {needs:g} runs on fable, the strongest "
+                                                "model, so no session is above it, dropped",))
+
+    def test_a_bad_effort_line_names_the_efforts(self):
+        reg = self.registry({"needs": 2, "effort": "nope"})
+        self.assertEqual(reg.problems, (f"{cfg.USER_FILE}: unnamed effort is not one of low, medium, high, xhigh, max, "
+                                        "dropped",))
+
+    def test_an_extra_key_is_ignored_with_no_line_as_under_levels_and_agents(self):
+        reg = self.registry({**UNNAMED, "model": "opus"})
+        self.assertEqual((reg.unnamed.needs, reg.unnamed.effort, reg.problems), (2, "medium", ()))
+
+    def test_the_weakest_and_the_second_strongest_model_strengths_are_kept(self):
         strengths = sorted(m.strength for m in cfg.shipped().models.values())
-        for needs in (strengths[0], strengths[-1]):
+        for needs in (strengths[0], strengths[-2]):
             with self.subTest(needs=needs):
                 reg = self.registry({"needs": needs, "effort": "medium"})
                 self.assertIsNotNone(reg.unnamed)
