@@ -285,7 +285,8 @@ class HookRunBudget(Sandbox):
         for older, newer, found in ((row("16:40", "pytest -q"), row("20:00", "ls"), 0.0),
                                     (row("19:10", "pytest -q"), row("20:00", "ls"), 0.0),
                                     (row("16:40", "pytest -q"), row("20:00", "ls", "PowerShell"), 0.0),
-                                    (row("16:40", "ls"), row("20:00", "pytest -q", "PowerShell"), 1200.0)):
+                                    (row("16:40", "ls"), row("20:00", "pytest -q", "PowerShell"), 1200.0),
+                                    (row("20:00", "pytest -q"), row("16:40", "ls"), 0.0)):  # the newer row has the older stamp
             tail = older + "\n" + newer + "\n"
             with self.subTest(newer=newer):
                 self.assertEqual(gates._one_run(lambda: gates._check_started_in(hook, tail, 1100, gates._shell(hook, tail).read))(), found)

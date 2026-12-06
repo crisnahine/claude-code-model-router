@@ -1591,11 +1591,13 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
     """When the last check command that ran after `since` started, in a transcript's tail. 0 for none. `read` holds what
     this hook run already read, by call."""
     # Newest first: once the hook run's budget is spent, the commands left unread are the oldest, and count as no check.
-    found = []
+    rows = []
     for stamp, block in _stamped(tail, '"command"'):
         command = block["input"].get("command") if isinstance(block.get("input"), dict) else None
-        if stamp >= since - _SAME_MESSAGE_SLACK and isinstance(command, str):
-            found.append((stamp, block, command, block["id"] if isinstance(block.get("id"), str) else None))
+        if isinstance(command, str) and command.strip():
+            rows.append((stamp, block, command, block["id"] if isinstance(block.get("id"), str) else None))
+    last = {call: i for i, (*_, call) in enumerate(rows)}  # a repeated id is read from its newest row only, whatever its stamp
+    found = [row for i, row in enumerate(rows) if row[0] >= since - _SAME_MESSAGE_SLACK and (row[3] is None or last[row[3]] == i)]
     refused = transcript.rows(tail).refused({call for *_, call in found})  # one scan of the tail for every command
     read = dict(read or {})
     for stamp, block, command, call in reversed(found):
@@ -1607,8 +1609,6 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
             break
         if call not in refused and _project_check(hook_input, command, block.get("name") == "PowerShell"):
             return stamp
-        if call is not None:  # a repeated id keeps its newest row's reading
-            read[call] = False
     return 0.0
 
 
