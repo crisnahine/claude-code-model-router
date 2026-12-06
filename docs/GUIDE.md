@@ -221,8 +221,10 @@ These read as no check, so the Stop check asks, even where Python may have run t
 - Code that reaches Python through other commands: `cat <<EOF | sed ... | python3`, `sudo cat` or `env FOO=1 cat` piped to Python, `(cd sub && cat <<EOF) | python3`, `{ python3 -; } <<EOF`, `-c "$(cat <<EOF ...)"` and `echo ... | python3`.
 - Two heredocs on one line, a here-string (`<<<`), and code over 32,000 characters.
 - A heredoc whose command a later `<file` or `0<file` gives other input, or that has text such as `${x#<}` after its tag, which reads as one.
-- A heredoc taken by a command that a pipe also feeds, such as `echo hi | python3 - <<EOF`, since zsh reads the piped text first.
-- A command with a pipe that has nothing after it, such as `pytest |` or `cat <<EOF | | python3`, which is a syntax error that runs nothing.
+- A heredoc taken by a command that a pipe also feeds, such as `echo hi | python3 - <<EOF`, since zsh reads the piped text first. A pipe into a group feeds the group, so `echo hi | { python3 - <<EOF; }` and `echo hi | ( python3 - <<EOF )` still count.
+- A heredoc whose tag has a `$` right before a quote, as in `<<$'EOF'` or `<<$"EOF"`, since bash drops that `$` and zsh keeps it before `"`, so the shells end it at different lines. Nothing on the lines after it counts either.
+- A command with a pipe that has nothing after it, such as `pytest |`, `cat <<EOF | | python3` or `python3 - <<EOF |` with nothing after the heredoc's end line, or a pipe into `!`, as in `pytest | ! cat`, which is a syntax error that runs nothing.
+- A command with a `)` that closes nothing, such as `pytest -q)`, unless the word `case` is in it. zsh runs none of such a command, and bash none of the line the `)` is on.
 
 Two shapes are read as one shell runs them where another differs: `|&` reads as a pipe, as bash 4 and later and zsh read it, but the macOS `/bin/bash` 3.2 refuses it, so a command such as `cat <<EOF |& python3` counts there though nothing ran. Under `<<-`, after a line that is only `\`, the reader strips the next line's tabs as bash does, where zsh keeps them.
 
