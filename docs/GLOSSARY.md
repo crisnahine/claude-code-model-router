@@ -66,7 +66,7 @@ The project's own words, and the code behind each.
 
 **Override file**: a rules file: `~/.claude/model-router.json`, trusted in full, or a project's `.claude/model-router.json`, which only raises, merged over `config/models.json` (`config.build`).
 
-**Patient write**: a state write that waits `store.LOCK_RETRY_SECONDS` more for its lock before it is skipped: clearing a pending rewrite or a launched agent, and a routing switch (`store.locked`).
+**Patient write**: a state write that waits `store.LOCK_RETRY_SECONDS` more for its lock before it is skipped: clearing a pending rewrite, a launched agent or a session's `mod` mark, and a routing switch (`store.locked`).
 
 **Pick**: the cheapest usable model for a level and its effort there (`ladder.pick`), as `policy` lists it.
 

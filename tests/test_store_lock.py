@@ -423,7 +423,8 @@ class HookBudgets(unittest.TestCase):
 
     # Per hook: patient writes, other locked writes, file scans (each up to gates._SCAN_SECONDS), counted along every
     # path the hook can take. A lock added on one of these paths must be added here.
-    COUNTED = {"post-agent": (1, 6, 0), "agent-failed": (1, 2, 0), "agent-stopped": (1, 5, 2), "user-prompt": (1, 3, 0)}
+    COUNTED = {"post-agent": (1, 8, 0), "agent-failed": (1, 2, 0), "agent-stopped": (1, 5, 2), "user-prompt": (1, 3, 0),
+               "session-start": (1, 1, 0)}
     START = 0.5  # Python start, imports and reading the transcript tail
     MARGIN = 2.0
 
