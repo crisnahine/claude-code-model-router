@@ -298,5 +298,38 @@ class ClosedListInvariants(unittest.TestCase):
         self.assertEqual(dict(counts), {}, "\n".join(f"{k}: {v}" for k, v in examples.items()))
 
 
+def refusal(cap: str, closed: frozenset, session: str, named: str | None = None, effort: str | None = None) -> dict:
+    """A general-purpose call under max_tier `cap` with `closed` the families the lists close."""
+    tool_input = {"subagent_type": "general-purpose", "prompt": "x", "description": "x",
+                  **({"model": named} if named else {}), **({"effort": effort} if effort else {})}
+    usable = [m for m in REG.available(cap, table=health.Health()) if m not in closed]
+    found = router.Facts(agent="general-purpose", tool_input=tool_input, usable=usable, closed=frozenset(closed),
+                         definition={"source": "builtin", "name": "general-purpose", "model": None, "effort": None},
+                         parent=session, session=session)
+    return router.decide(found, REG, settings.Settings(cap=cap))
+
+
+class CapRefusals(unittest.TestCase):
+    def test_a_refusal_names_a_true_cause_and_ways_out_that_work(self):
+        counts = collections.Counter()
+        for cap, session, size in itertools.product(ORDER, ORDER, range(1, len(ORDER))):
+            for opened in itertools.combinations(ORDER, size):
+                closed = frozenset(ORDER) - set(opened)
+                for named, effort in [(None, None), (None, "high"), *((m, None) for m in ORDER)]:
+                    out = refusal(cap, closed, session, named, effort)
+                    if out["action"] != "deny":
+                        continue
+                    text, where = out["reason"], (cap, opened, session, named, effort)
+                    self.assertLessEqual(len(text), 600, where)
+                    counts[f"max_tier is {cap}," in text] += 1
+                    self.assertTrue(all(stronger(m, cap) for m in opened), where)
+                    self.assertIn(f"leave open only models above it ({', '.join(opened)})", text, where)
+                    self.assertNotEqual(refusal(opened[0], closed, session, named, effort)["action"], "deny", where)
+                    self.assertNotEqual(refusal(cap, closed - {cap}, session, named, effort)["action"], "deny", where)
+        self.assertEqual(dict(counts), {True: 264})
+        out = refusal("haiku", frozenset({"haiku", "sonnet"}), "opus")
+        self.assertIn("max_tier is haiku, and availableModels and deniedModels leave open only models above it (opus, fable)", out["reason"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1238,7 +1238,8 @@ class Allowlist(Sandbox):
         fable_file = {"source": "project", "name": "general-purpose", "model": "fable", "inherits": False}
         out = call(("haiku", "sonnet", "opus"), cap="opus", definition=fable_file)
         self.assertEqual(out["action"], "deny")
-        self.assertIn("up to opus", out["reason"])
+        self.assertIn("max_tier is opus, and availableModels and deniedModels leave open only models above it (fable)",
+                      out["reason"])
         self.assertNotIn("leave no registry model open", out["reason"])
         out = call(("haiku", "sonnet", "opus", "fable"), definition=fable_file)
         self.assertEqual(out["action"], "keep")

@@ -501,6 +501,14 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         if facts.closed >= set(reg.models):
             out["reason"] = "availableModels and deniedModels leave no registry model open here, so the call is left as it is"
             return out
+        opened = [m for m in reg.by_strength() if m not in facts.closed]
+        if settings.cap and all(reg.stronger(m, settings.cap) for m in opened):
+            out.update(action="deny", effort=None, reason=(
+                f"Model Router: max_tier is {settings.cap}, and availableModels and deniedModels leave open only "
+                f"models above it ({', '.join(opened)}), so {agent} can't start. Ask the user to raise max_tier to "
+                f"{opened[0]} or higher in /config, or to open a model at or under {settings.cap} in availableModels "
+                "or deniedModels."))
+            return out
         return _refused(out, out["was"] or settings.cap, _bound_text(settings, None), usable)
     rule = reg.rules.get(agent) or Rule()
     if rule.route is False:
