@@ -465,5 +465,35 @@ class ClaudeHomeWhenHooksLoseTheConfigFolder(Sandbox):
         self.assertEqual(self.home_for("", None), Path.home() / ".claude")
 
 
+class TheSandboxItself(unittest.TestCase):
+    """A sandboxed test reads none of the caller's Claude settings and leaves nothing in the user's real folders."""
+
+    def test_no_claude_anthropic_or_eval_variable_of_the_caller_reaches_it(self):
+        outside = {"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "1", "CLAUDE_CODE_SOMETHING_NEW": "1",
+                   "ANTHROPIC_MODEL": "x", "EVAL_MODEL_ROUTER_DELEGATION": "off"}
+        with mock.patch.dict(os.environ, outside):
+            box = Sandbox()
+            box.setUp()
+            try:
+                seen = {n for n in os.environ if n.startswith(("CLAUDE_", "ANTHROPIC_", "EVAL_MODEL_ROUTER_"))}
+            finally:
+                box.tearDown()
+                box.doCleanups()
+            self.assertEqual(seen, set(box.env))
+
+    @unittest.skipIf(sys.platform == "win32", "the launcher keeps no bytecode of its own on Windows")
+    def test_bytecode_a_launcher_run_left_for_its_folder_is_removed(self):
+        import pwd
+        import shutil
+        box = Sandbox()
+        box.setUp()
+        folder = Path(box.tmp.name).resolve()
+        mirror = Path(pwd.getpwuid(os.getuid()).pw_dir, ".cache", "model-router", "pycache", *folder.parts[1:])
+        self.addCleanup(shutil.rmtree, mirror, True)
+        (mirror / "scripts").mkdir(parents=True)
+        box.tearDown()
+        box.doCleanups()
+        self.assertFalse(mirror.exists())
+
 if __name__ == "__main__":
     unittest.main()
