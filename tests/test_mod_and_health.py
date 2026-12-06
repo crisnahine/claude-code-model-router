@@ -699,6 +699,13 @@ class HooksOnlyTable(Sandbox):
                 self.assertNotIn("retable", store.load_entry("briefs", session_id))
                 for _ in range(2):
                     self.assertIsNone(self.workflow(session_id))
+        with self.subTest(first="mod"):
+            self.session_on("claude-haiku-5-5", "first-mod")
+            hooks.HANDLERS["mod-start"]({"session_id": "first-mod", "model": "claude-haiku-5-5"})
+            self.between("first-mod", "claude-haiku-5-5", "claude-opus-5-5", lambda: hooks.HANDLERS["mod-delegate"](
+                {"session_id": "first-mod", "kind": "table", "model": "claude-opus-5-5"}))
+            self.assertNotIn("retable", store.load_entry("briefs", "first-mod"))
+            self.assertIsNone(self.workflow("first-mod"))
         for name in ("workflow", "agent"):
             with self.subTest(again=name):
                 session_id, give = "again-" + name, self.gives(name)

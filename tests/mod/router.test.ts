@@ -529,6 +529,8 @@ test("a table held while the session's model changes inside a turn is asked for 
   assert.equal((await mod.work(WORKFLOW)).context, undefined)
   await mod.start(mainTurn)
   assert.deepEqual(mod.calls.filter(c => c.command === 'mod-start').map(c => c.stdin.model), ['claude-sonnet-5-5', 'claude-opus-5-5'])
+  await idle()
+  assert.deepEqual(hints(mod), [{ session_id: 's1', kind: 'table', model: 'claude-opus-5-5' }])
 })
 
 test("a delegation note held while the session's model changes inside a turn is asked for again and given for the new model", async () => {
@@ -561,6 +563,12 @@ test('a model that fails to read sends no model and asks nothing again', async (
   await mod.sessionStart({ source: 'startup' })
   await mod.start(mainTurn)
   assert.deepEqual(mod.calls.map(c => [c.command, 'model' in c.stdin]), [['mod-start', false]])
+  const held = load(asDelegate({ after: 100 * UNIT, note: NOTE, table: TABLE }))
+  held.$.session.model = async () => { throw new Error('no model here') }
+  await held.sessionStart({ source: 'startup' })
+  assert.deepEqual((await held.work(AGENT)).context, [TABLE])
+  await idle()
+  assert.deepEqual(hints(held), [{ session_id: 's1', kind: 'table' }])
 })
 
 test('a clear forgets the session the layers went to, and no other end does', async () => {
@@ -1586,7 +1594,7 @@ test("the first Agent or Workflow call of the main conversation gets the table o
     assert.equal((await mod.work(AGENT)).context, undefined)
     assert.equal((await mod.work(WORKFLOW)).context, undefined)
     await idle()
-    assert.deepEqual(hints(mod), [{ session_id: 's1', kind: 'table' }])
+    assert.deepEqual(hints(mod), [{ session_id: 's1', kind: 'table', model: 'claude-sonnet-5-5' }])
   }
 })
 
@@ -1647,7 +1655,7 @@ test('the delegate note reaches Claude on the call that crosses after, as given'
   const mod = await delegating({ after: 6 * UNIT, note: NOTE })
   assert.deepEqual(contexts(await runWork(mod, 12)), [...Array(5).fill(undefined), [NOTE], ...Array(6).fill(undefined)])
   await idle()
-  assert.deepEqual(hints(mod), [{ session_id: 's1', kind: 'reminder' }])
+  assert.deepEqual(hints(mod), [{ session_id: 's1', kind: 'reminder', model: 'claude-sonnet-5-5' }])
   // UNIT is 17: the totals run 17, 34, 51, so 42 is crossed at 51.
   assert.equal(UNIT, 17)
   const between = await delegating({ after: 42, note: NOTE })

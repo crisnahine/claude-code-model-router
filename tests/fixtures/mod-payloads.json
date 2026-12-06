@@ -89,6 +89,7 @@
   },
   "mod-delegate": {
     "session_id": "s1",
-    "kind": "reminder"
+    "kind": "reminder",
+    "model": "claude-sonnet-5-5"
   }
 }

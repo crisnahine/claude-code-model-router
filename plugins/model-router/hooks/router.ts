@@ -618,7 +618,8 @@ export const register: Register = (on, options) => {
   // their pick and next() returning keep the effort each got (null for none); the first request takes it only if all agree.
   const inFlight = new Map<string, (Want | null)[]>()
   const notes = new Map<string, string>()
-  // The session id the settings layers last went to, and the session's model then, which the delegation texts name.
+  // The session id the settings layers last went to, and the session's model then, which the delegation texts name and
+  // mod-delegate sends, so a later model switch can tell whether the table changed.
   let sentFor: string | undefined
   let modelFor: string | undefined
   const live: Live = { interactive: false, refreshing: false, stale: false, turned: false, working: false }
@@ -680,7 +681,7 @@ export const register: Register = (on, options) => {
         if (table && counter.delegate === taken) counter.delegate = delegate
         return done
       }
-      void ask($, opts, 'mod-delegate', { kind: 'table' })
+      void ask($, opts, 'mod-delegate', { kind: 'table', ...(modelFor ? { model: modelFor } : {}) })
       return told(done, table)
     }
     if (!own || !delegate || !(fetches || WORK.includes(e.tool)) || !(live.routingOn ?? routing(opts))) return next(e)
@@ -713,7 +714,7 @@ export const register: Register = (on, options) => {
     // With no refusal to follow, one note is the session's.
     if (!delegate.deny) counter.delegate = undefined
     else if (counter.delegate?.table) counter.delegate = untabled(counter.delegate)
-    void ask($, opts, 'mod-delegate', { kind: 'reminder' })
+    void ask($, opts, 'mod-delegate', { kind: 'reminder', ...(modelFor ? { model: modelFor } : {}) })
     return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }
   }).catch(($, e, next) => next(e))
 
