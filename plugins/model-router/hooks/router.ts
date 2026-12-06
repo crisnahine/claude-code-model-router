@@ -678,9 +678,17 @@ export const register: Register = (on, options) => {
       const table = delegate?.table
       // Tells the settings hooks of this call that this mod gives the table with it.
       if (table && typeof e.tool_use_id === 'string' && PLAIN_ID.test(e.tool_use_id)) await mark($, `${e.tool_use_id}.table`)
-      const done = await next(e)
+      // A call that is refused, fails or throws leaves the table for the next one.
+      const keep = (): void => { if (table && counter.delegate === taken) counter.delegate = delegate }
+      let done
+      try {
+        done = await next(e)
+      } catch (err) {
+        keep()
+        throw err
+      }
       if (!table || !done || done.deny !== undefined || done.isError) {
-        if (table && counter.delegate === taken) counter.delegate = delegate
+        keep()
         return done
       }
       void ask($, opts, 'mod-delegate', { kind: 'table', ...(modelFor ? { model: modelFor } : {}) })

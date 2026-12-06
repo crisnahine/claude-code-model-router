@@ -1612,6 +1612,17 @@ test('the call the table goes with is marked for the settings hooks before it ru
   assert.deepEqual(odd.writes, [])
 })
 
+test('a table call whose run throws leaves the table for the next call, with nothing marked given', async () => {
+  for (const first of [AGENT, WORKFLOW]) {
+    const mod = await delegating({ after: 100 * UNIT, note: NOTE, table: TABLE })
+    await assert.rejects(async () => mod.work(first, () => { throw new Error('cut short') }), /cut short/)
+    assert.deepEqual((await mod.work(AGENT)).context, [TABLE], first.tool)
+    assert.equal((await mod.work(AGENT)).context, undefined)
+    await idle()
+    assert.deepEqual(hints(mod).map(h => h.kind), ['table'])
+  }
+})
+
 test('a session given the delegation note gets no table after it, since the note carries the table', async () => {
   const mod = await delegating({ after: UNIT, note: NOTE, deny: DENY, table: TABLE })
   assert.deepEqual((await mod.work(CALL)).context, [NOTE])
