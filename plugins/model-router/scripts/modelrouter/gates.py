@@ -117,6 +117,9 @@ _HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*\\?(['\"]?)([^\s'\"<>|&;()]+)\2")
 _SEPARATORS = frozenset(";&|()`\n")
 _FD_DUP = re.compile(r"(?<![^\s;&|()])(\d*)([<>])&(?:\d+|-)(?![^\s;&|()<>])")  # `2>&1`, `>&2`, `<&3`, `3>&-`
 _FD_FILE = re.compile(r"""(?<![^\s;&|()])(?:&(?=>)|(?:[02-9]|\d\d+)>>?[ \t]*(?:"[^"\n]*"|'[^'\n]*'|[^\s'"<>|&;()]+))""")
+# What may follow cat's heredoc: its `-`, the end of a `( ... )` or `{ ...; }` it is alone in, a pipe, then `tee`s.
+_CAT_PIPE = re.compile(r"[ \t]*(?:-[ \t]*)?(\)|;[ \t]*[)}])?[ \t]*\|(?!\|)"
+                       r"((?:[ \t]*tee(?:[ \t]+[^\s;&|<>()`$'\"\\]+)*[ \t]*\|(?!\|))*)")
 _CODE_LIMIT = 32_000  # characters of Python code read for a check; longer code asks for one
 _code_left = _CODE_LIMIT  # what is left of it in one `is_check` call, over all the code its command line holds
 _CHECKED = "\0"  # the code a heredoc's code that is a check reads as, so it is not parsed or counted twice
@@ -1243,9 +1246,15 @@ def _feeds_python(line: str, start: int, end: int) -> bool:
     if re.search(r"(?<!\d)<(?!\()|(?<!\S)0<", re.split(r"[;&|)\n`]|\$\(", after)[0]):
         return False
     # Any redirect between the heredoc and the pipe, or `>` before it, takes cat's input or output elsewhere.
-    if (words in (["cat"], ["cat", "-"]) and re.match(r"[ \t]*\|(?!\|)", after)
+    opens = "{" if words[:1] == ["{"] else "(" if re.search(r"(?<![$<>])\([^;&|()\n]*$", before) else ""
+    pipe = _CAT_PIPE.match(after)
+    group = pipe and pipe[1] and pipe[1][-1]
+    cat = words[group == "}":]
+    cat = cat[_find(cat, 0, 0, _known):]
+    if (pipe and cat in (["cat"], ["cat", "-"]) and (not group or group == {"(": ")", "{": "}"}.get(opens))
             and ">" not in re.split(r"[;&|()\n]", before)[-1]):
-        words = parts[at + 1] if at + 1 < len(parts) else []
+        n = at + 1 + (group == "}") + pipe[2].count("|")
+        words = parts[n] if n < len(parts) else []
     return bool(words) and _reads_code(words)
 
 

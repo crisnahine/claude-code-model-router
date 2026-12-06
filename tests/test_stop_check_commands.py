@@ -271,6 +271,20 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
 
+    def test_cat_after_an_assignment_in_a_group_with_its_dash_or_through_tee_still_feeds_python(self):
+        for command in ("FOO=1 cat <<EOF | python3", "( cat <<EOF ) | python3", "{ cat <<EOF; } | python3",
+                        "cat <<EOF -|python3", "cat <<EOF | tee x | python3", "cat <<EOF | tee -a x | tee y | python3",
+                        "(cat <<EOF; ) | python3"):
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
+        for command in ("FOO=1 cat <<EOF > t.py | python3", "( cat <<EOF > t.py ) | python3",
+                        "{ cat <<EOF > t.py; } | python3", "cat <<EOF - > t.py | python3",
+                        "cat <<EOF | tee x | grep assert | python3", "cat <<EOF | tee x > t.py | python3",
+                        "( echo x; cat <<EOF ) | python3", "{ echo x; cat <<EOF; } | python3", "x $( cat <<EOF ) | python3",
+                        "{ cat <<EOF ) | python3", "( cat <<EOF; } | python3"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
+
     def test_python_code_of_nul_characters_is_no_check(self):
         for command in ("python -c '\0'", "python3 - <<EOF\n\0\nEOF", "cat <<EOF | python3\n\0\nEOF",
                         "python3 -c 'assert\0 1'"):
