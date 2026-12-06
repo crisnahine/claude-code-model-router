@@ -649,6 +649,24 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
         text = router._refused({"agent": "gw"}, "my-gateway-model", None, ["haiku"], placed=False)["reason"]
         self.assertIn("availableModels and deniedModels block my-gateway-model, so gw can't start (open here: haiku)", text)
 
+    def test_a_refusal_offers_no_removal_the_persons_own_value_still_refuses(self):
+        force = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"
+        reg = cfg.shipped()
+        definition = {"source": "project", "name": "pa", "model": "opus", "effort": "high"}
+
+        def decided(pins: frozenset) -> dict:
+            own = (("CLAUDE_CODE_SUBAGENT_MODEL", "haiku"), (force, "1"))
+            options = settings.Settings(subagent_model="haiku", force=True, own=own)
+            facts = router.Facts(agent="pa", tool_input={"subagent_type": "pa", "prompt": "x", "model": "sonnet"},
+                                 usable=list(reg.models), definition=definition, project_pins=pins)
+            return router.decide(facts, reg, options)
+
+        d = decided(frozenset({force}))
+        self.assertEqual(d["action"], "deny", d["reason"])
+        # The person's user settings set the force variable too, so removing the project's leaves the call refused.
+        self.assertEqual(decided(frozenset())["action"], "deny")
+        self.assertNotIn(f"remove {force}", d["reason"])
+
     def test_the_longest_refusal_a_projects_values_cause_stays_within_600_characters(self):
         effort = "CLAUDE_CODE_SUBAGENT_EFFORT"
         self.agent("dependency-upgrade-reviewer-x", "claude-opus-4-7")

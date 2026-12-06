@@ -183,7 +183,8 @@ def _blamed(out: Decision, facts: Facts, reg: Registry, settings: Settings, valu
             break
         gone = sorted({*fixed, *more})
         own = dict(settings.own)
-        cut = replace(settings, force=settings.force and "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" not in gone,
+        cut = replace(settings, force=truthy(own.get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE"))
+                      if "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" in gone else settings.force,
                       subagent_model=own.get("CLAUDE_CODE_SUBAGENT_MODEL") if "CLAUDE_CODE_SUBAGENT_MODEL" in gone
                       else settings.subagent_model,
                       effort_level=own.get("CLAUDE_CODE_EFFORT_LEVEL") if "CLAUDE_CODE_EFFORT_LEVEL" in gone
