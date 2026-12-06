@@ -1275,6 +1275,40 @@ class HooksOnlyTable(Sandbox):
                 self.assertEqual(self.context(self.workflow(session_id)), self.table_on(now) + "\n" + self.STAGES)
                 self.assertNotIn("delegate", hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": now}))
 
+    def test_a_confirm_that_lands_around_a_switch_and_back_gives_the_notes_table_no_second_time(self):
+        O, S = "claude-opus-5-5", "claude-sonnet-5-5"
+        for delegation in ("strict", "on"):
+            for order in (("switch", "given", "back"), ("switch", "back", "given"), ("switch", "given", "result", "back")):
+                with self.subTest(delegation=delegation, order=order):
+                    self.options(delegation=delegation)
+                    session_id = f"back-{delegation}-{'-'.join(order)}"
+                    self.modded(session_id)
+                    self.note(session_id, id="n1", model=O)
+                    for step in order:
+                        if step == "switch":
+                            self.switch(O, S, session_id)
+                        elif step == "back":
+                            self.switch(S, O, session_id)
+                        elif step == "given":
+                            self.given(session_id, id="n1", table=True, model=O)
+                        else:
+                            self.assertEqual(self.context(self.workflow(session_id)), self.table_on(S) + "\n" + self.STAGES)
+                    if "result" in order:
+                        self.assertEqual(self.context(self.workflow(session_id)), self.table_on(O) + "\n" + self.STAGES)
+                    self.assertIsNone(self.workflow(session_id))
+
+    def test_a_compaction_between_a_switch_back_and_a_late_confirm_leaves_the_table_owed(self):
+        O, S = "claude-opus-5-5", "claude-sonnet-5-5"
+        self.options(delegation="on")
+        self.modded("s1")
+        self.note(id="n1", model=O)
+        self.switch(O, S)
+        self.switch(S, O)
+        self.compact("s1")
+        self.given(id="n1", table=True, model=O)
+        self.assertEqual(self.context(self.workflow()), self.table_on(O) + "\n" + self.STAGES)
+        self.assertIsNone(self.workflow())
+
     def test_a_confirm_that_lands_after_the_table_a_compaction_owed_came_gives_it_no_third_time(self):
         self.options(delegation="strict")
         self.modded("s1")

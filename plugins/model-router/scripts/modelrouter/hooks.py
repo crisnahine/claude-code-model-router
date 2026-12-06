@@ -151,7 +151,7 @@ def session_start(hook_input: dict) -> dict | None:
     session.record(hook_input.get("session_id"), hook_input.get("model"))
     store.sweep()
     if hook_input.get("source") == "compact" and options.mode == "auto" and _delegating(options, hook_input):
-        _void(hook_input.get("session_id"))
+        _void(hook_input.get("session_id"), compacted=True)
         _recompacted(hook_input.get("session_id"))
     note, notices = None, []
     if options.mode == "auto":
@@ -353,8 +353,20 @@ def mod_delegate(hook_input: dict) -> dict:
                     # no table or note owes the table now.
                     entry.update({key: True for key in ("note", "table") if void["before"].get(key) is True})
                     if unchanged and not _had(void["left"]) and _had(entry):
-                        entry.pop("table_for", None)
-                        entry["retable"] = True
+                        built = void["before"].get("table_for")
+                        if isinstance(built, str) and not void.get("compacted"):
+                            # Only switches came since: the note's table is the last one given, owed again unless the
+                            # session is back on a model whose table reads the same.
+                            entry["table_for"] = built
+                            switched = entry.get("switched")
+                            if isinstance(switched, str) and (switched == built or _built(hook_input, snap, switched)
+                                                              == _built(hook_input, snap, built)):
+                                entry.pop("retable", None)
+                            else:
+                                entry["retable"] = True
+                        else:
+                            entry.pop("table_for", None)
+                            entry["retable"] = True
                 entry["note_ask"] = {"id": note_id, "given": True}
             elif hook_input.get("table") is True and _had(entry) and not same(entry) \
                     and not (isinstance(asked, dict) and note_id in (asked.get("id"), asked.get("gave"))):
@@ -447,15 +459,16 @@ def _voided(entry: dict, note_id: object) -> bool:
     return isinstance(void, dict) and isinstance(void.get("before"), dict) and isinstance(void.get("left"), dict)
 
 
-def _unclaim(entry: dict, moved: bool = True) -> None:
+def _unclaim(entry: dict, moved: bool = True, compacted: bool = False) -> None:
     """Voids a claim the mod has not confirmed: each field it set that nothing changed since goes back to what it was.
     The note's table may have reached Claude, so a session that had a table is owed it again, built for no model known.
     The id stays, so the same note asked again writes no second ledger row, and so do the fields before and after the
-    void (`void`), so a confirm that lands later still counts the note; `moved` says a switch or compaction came since."""
+    void (`void`), so a confirm that lands later still counts the note; `moved` says a switch or compaction came since,
+    `compacted` a compaction."""
     asked = entry.get("note_ask")
     if not _claimed(entry):
         if moved and isinstance(asked, dict) and isinstance(asked.get("void"), dict):
-            asked["void"]["moved"] = True
+            asked["void"].update({"moved": True, **({"compacted": True} if compacted else {})})
         return
     before = {key: entry[key] for key in _CLAIM if key in entry}
     owed = asked.get("table") is True and entry.get("table_for", _UNSAID) == asked["set"].get("table_for", _UNSAID)
@@ -470,14 +483,16 @@ def _unclaim(entry: dict, moved: bool = True) -> None:
         entry["retable"] = True
     entry["note_ask"] = {"id": asked.get("id"), "void": {"before": before, "left": {key: entry[key] for key in _CLAIM
                                                                                      if key in entry},
-                                                         **({"moved": True} if moved else {})}}
+                                                         **({"moved": True} if moved else {}),
+                                                         **({"compacted": True} if compacted else {})}}
 
 
-def _void(session_id: object) -> None:
+def _void(session_id: object, compacted: bool = False) -> None:
     asked = store.load_entry(_BRIEFS, session_id).get("note_ask") if isinstance(session_id, str) and session_id else None
-    if isinstance(asked, dict) and (isinstance(asked.get("void"), dict) and not asked["void"].get("moved")
+    void = asked.get("void") if isinstance(asked, dict) else None
+    if isinstance(asked, dict) and (isinstance(void, dict) and not (void.get("moved") and (void.get("compacted") or not compacted))
                                     or isinstance(asked.get("was"), dict)):
-        store.mutate_entry(_BRIEFS, session_id, _unclaim)
+        store.mutate_entry(_BRIEFS, session_id, lambda entry: _unclaim(entry, compacted=compacted))
 
 
 def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[object], str], edit: bool = False,
