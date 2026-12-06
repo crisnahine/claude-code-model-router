@@ -269,7 +269,7 @@ def _note_work(hook_input: dict, shell: _Shell) -> float:
         return 0.0
     edited = record.edited_at
     # A reviewer's read counts when it follows a message from the main conversation no earlier than 5 s before the edit.
-    if (_check_started_in(hook_input, shell.tail or "", edited) or _reviews(hook_input.get("agent_type"))
+    if (_check_started_in(hook_input, shell.tail or "", edited, shell.read) or _reviews(hook_input.get("agent_type"))
             and _read_since(shell.tail, _told_at(shell.tail, edited - _SAME_MESSAGE_SLACK, shell.started))):
         edit_record.note_checked_up_to(session_id, edited)
     return 0.0
@@ -290,6 +290,7 @@ class _Shell(NamedTuple):
     unseen: float  # a change before this is from the part of a long transcript that wasn't read. 0 when all was.
     covers: float  # when the latest shell call this scan covers started, or 0 when a later hook must scan again
     found: float | None  # what an earlier hook's scan of these same calls found, when this hook made none
+    read: dict | None = None  # whether each call this hook read is a check, by call
 
 
 def _keep_scan(hook_input: dict, shell: _Shell, wrote: float) -> None:
@@ -415,7 +416,7 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
         whole = os.path.getsize(os.path.expanduser(str(transcript_path or ""))) <= _TAIL
     except (OSError, ValueError):
         whole = False
-    heredoc, calls, checks, background = 0.0, {}, [], set()
+    heredoc, calls, read, background, commands = 0.0, {}, {}, set(), []
     for stamp, block in _stamped(tail, '"command"'):
         given = block.get("input") if isinstance(block.get("input"), dict) else {}
         command = given.get("command")
@@ -423,9 +424,16 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
             continue
         call = block["id"] if isinstance(block.get("id"), str) else f"#{len(calls)}"
         calls[call] = stamp
-        if isinstance(block.get("id"), str) and _project_check(hook_input, command, block.get("name") == "PowerShell"):
-            checks.append(call)
-        elif given.get("run_in_background") is True or _detaches(command, block.get("name") == "PowerShell"):
+        commands.append((stamp, call, block, given, command))
+    # Checks are read first and newest first, as the main conversation's are, before the reads below spend the budget.
+    for _, call, block, _, command in reversed(commands):
+        if not _charge(0):
+            break
+        if isinstance(block.get("id"), str):
+            read[call] = _project_check(hook_input, command, block.get("name") == "PowerShell")
+    for stamp, call, block, given, command in commands:
+        if not read.get(call) and (given.get("run_in_background") is True
+                                   or _detaches(command, block.get("name") == "PowerShell")):
             background.add(call)
         if _heredoc_writes(hook_input, command, block.get("name") == "PowerShell"):
             heredoc = max(heredoc, stamp)
@@ -438,9 +446,10 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
     agent, latest = hook_input.get("agent_id"), round(max(calls.values(), default=0.0), 3)
     found = None if background else edit_record.load(hook_input.get("session_id")).scan_found(agent, latest)
     scan = bool(calls and started and found is None)
+    checks = [call for call in calls if read.get(call)]
     return _Shell(tail, ran, checks, heredoc, _changed_on_disk(hook_input, started) if scan else [], whole, started,
                   0.0 if whole or not calls else min(calls.values()),
-                  latest if scan and not background and isinstance(agent, str) else 0.0, found)
+                  latest if scan and not background and isinstance(agent, str) else 0.0, found, read)
 
 
 def _by_shell(record: edit_record.EditRecord, shell: _Shell, unseen: bool = False) -> list:
@@ -480,7 +489,7 @@ def _wrote_unchecked(hook_input: dict, shell: _Shell) -> float:
     checking = _spans((shell.ran[call][0] - _COARSE, shell.ran[call][1]) for call in shell.checks)
     wrote = record.newest_shell_write(shell.heredoc, (at for at, _, _ in _by_shell(record, shell, unseen=True)),
                                       lambda at: _within(at, checking))
-    return 0.0 if not wrote or _check_started_in(hook_input, shell.tail or "", wrote + _SAME_MESSAGE_SLACK) else wrote
+    return 0.0 if not wrote or _check_started_in(hook_input, shell.tail or "", wrote + _SAME_MESSAGE_SLACK, shell.read) else wrote
 
 
 @_one_run
@@ -1558,8 +1567,9 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
     return is_check(command, without_own)
 
 
-def _check_started_in(hook_input: dict, tail: str, since: float) -> float:
-    """When the last check command that ran after `since` started, in a transcript's tail. 0 for none."""
+def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | None = None) -> float:
+    """When the last check command that ran after `since` started, in a transcript's tail. 0 for none. `read` holds what
+    this hook run already read, by call."""
     # Newest first: once the hook run's budget is spent, the commands left unread are the oldest, and count as no check.
     found = []
     for stamp, block in _stamped(tail, '"command"'):
@@ -1567,7 +1577,12 @@ def _check_started_in(hook_input: dict, tail: str, since: float) -> float:
         if stamp >= since - _SAME_MESSAGE_SLACK and isinstance(command, str):
             found.append((stamp, block, command, block["id"] if isinstance(block.get("id"), str) else None))
     refused = transcript.rows(tail).refused({call for *_, call in found})  # one scan of the tail for every command
+    read = read or {}
     for stamp, block, command, call in reversed(found):
+        if call in read:
+            if read[call] and call not in refused:
+                return stamp
+            continue
         if not _charge(0):
             break
         if call not in refused and _project_check(hook_input, command, block.get("name") == "PowerShell"):

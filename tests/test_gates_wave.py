@@ -255,6 +255,28 @@ class HookRunBudget(Sandbox):
             self.assertIsNone(self.stop_after_edit(check))
             self.assertIsNotNone(self.stop_after_edit(check, walk))
 
+    def stop_after_agent(self, *rows: dict):
+        store.drop_entry("edits", "s1")
+        self.advance(10)
+        hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "agent_id": "a1",
+                         "tool_input": {"file_path": str(self.project / "src" / "parser.py")}})
+        main = self.transcript()
+        with contextlib.redirect_stderr(io.StringIO()):
+            hooks.agent_stopped({"session_id": "s1", "cwd": str(self.project), "agent_id": "a1",
+                                 "agent_type": "general-purpose", "agent_transcript_path": self.transcript(*rows),
+                                 "transcript_path": main, "last_assistant_message": "done"})
+        return hooks.stop({"session_id": "s1", "cwd": str(self.project), "transcript_path": main})
+
+    def test_an_agents_commands_are_read_newest_first_as_the_main_conversations_are(self):
+        walk = self.bash("cd a/b/c/d/e/f/g/h; " * 20 + "echo hi", "t1")
+        check = self.bash("pytest -q", "t2")
+        with mock.patch.object(gates, "_RUN_BUDGET", 200):
+            self.assertIsNone(self.stop_after_agent(walk, check))
+            self.assertIsNotNone(self.stop_after_agent(check, walk))
+            for rows in ([check], [walk, check], [check, walk], [walk, check, walk]):
+                with self.subTest(rows=[row["message"]["content"][0]["id"] for row in rows]):
+                    self.assertEqual(self.stop_after_agent(*rows) is None, self.stop_after_edit(*rows) is None)
+
     def test_a_write_target_past_the_budget_of_the_hook_run_is_a_write(self):
         hook = {"cwd": str(self.project)}
         write = "cat > /outside/a.md <<EOF\nhi\nEOF"
