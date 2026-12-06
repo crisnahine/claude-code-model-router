@@ -450,6 +450,31 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
         self.options(max_tier="fable")
         self.assertIsNone(ran("xhigh", "project", {}, {}))
 
+    def test_a_level_the_person_picks_in_the_session_beats_a_projects_effort_level_key(self):
+        self.agent("inh", "inherit", folder=self.home / "agents")
+        self.agent("son", "sonnet", folder=self.home / "agents")
+
+        def ran(agent: str, pick: str | None, policy: dict | None = None) -> str | None:
+            layers = {"user": {}, "project": {"effortLevel": "high"}, "local": {}, **({"policy": policy} if policy else {})}
+            hook_input = {**self.call(agent, BUILD), "settings": layers, **({"session_effort": pick} if pick else {})}
+            snap = settings.Snapshot(hook_input)
+            facts = spawn.facts(hook_input, snap)
+            return router._ran(router.decide(facts, snap.registry, snap.options), facts, snap.registry, snap.options)[1]
+
+        # On the session's model a picked level beats settings, so the call runs at it as it does without the project.
+        for pick in ("low", "xhigh", "max"):
+            self.assertIsNone(ran("inh", pick), pick)
+        # The same level as the project's may be the project's, and with none sent the call is held as before.
+        for pick in ("high", None):
+            self.assertEqual(ran("inh", pick), "medium", pick)
+        # A level the project's key sets, held by maxEffortLevel, is still the project's.
+        self.assertEqual(ran("inh", "medium", {"maxEffortLevel": "medium"}), "medium")
+        # A named model may not be the session's, where the pick doesn't apply, so it names no more than either.
+        self.options(routing_mode="off")
+        self.assertEqual(ran("son", "low"), "low")
+        self.assertEqual(ran("son", "xhigh"), "medium")
+        self.assertIsNone(ran("inh", "low"))
+
     def test_the_persons_own_effort_variable_in_user_settings_is_read_in_any_case_on_windows_only(self):
         os.environ["CLAUDE_CODE_SUBAGENT_EFFORT"] = "low"
         (self.home / "settings.json").write_text(json.dumps({"env": {"claude_code_subagent_effort": "max"}}),

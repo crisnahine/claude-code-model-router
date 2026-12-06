@@ -89,15 +89,23 @@ def _lowered(out: Decision, facts: Facts, reg: Registry, settings: Settings, val
 
 def _level_held(out: Decision, facts: Facts, reg: Registry, settings: Settings) -> Decision:
     """A project's effortLevel only lowers: a call left to the session's level, which it sets, names the level it runs
-    at without the project, the person's own saved one, else the router's pick up to the model's default."""
+    at without the project, the person's own saved one, else the router's pick up to the model's default. A session
+    level that isn't the project's was picked, which beats settings on the session's model (model-config.md)."""
     ran = _ran(out, facts, reg, settings) if facts.project_levels and facts.definition is not None else None
     if ran is None or ran[1] is not None or facts.agent == "fork":
         return out
     level = Level.parse(out["level"])
     pick = ladder.effort(reg, level) if level else None
-    held = [(w, o or (pick if pick in EFFORTS[:EFFORTS.index(DEFAULT_EFFORT)] else DEFAULT_EFFORT))
+    held = [(m, w, o or (pick if pick in EFFORTS[:EFFORTS.index(DEFAULT_EFFORT)] else DEFAULT_EFFORT))
             for m in ([ran[0]] if ran[0] in reg.models else reg.models) for w, o in [facts.project_levels.get(m, (None, None))]]
-    held = [(w, o) for w, o in held if above(w, o)]
+    held = [(m, w, o) for m, w, o in held if above(w, o)]
+    chose = facts.session_effort
+    if chose in EFFORTS and all(chose not in (w, capped(w, facts.effort_caps.get(m))[0]) for m, w, _ in held):
+        if ran[0] == SESSION:
+            return out
+        # A named model may not be the session's, where the picked level doesn't apply.
+        held = [(m, w, min(o, chose, key=EFFORTS.index)) for m, w, o in held]
+    held = [(w, o) for _, w, o in held]
     if not held:
         return out
     effort, at = min((o for _, o in held), key=EFFORTS.index), max((w for w, _ in held), key=EFFORTS.index)
