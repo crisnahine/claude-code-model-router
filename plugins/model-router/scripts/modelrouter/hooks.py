@@ -152,6 +152,7 @@ def session_start(hook_input: dict) -> dict | None:
     if options.mode == "auto":
         if not _delegating(options, hook_input):
             note = _table(options, snap.registry, *spawn.first_top(hook_input, snap)) + "\n" + _BRIEF
+            _table_for(hook_input.get("session_id"), store.load_entry("sessions", hook_input.get("session_id")).get("model"))
         pin = cfg.plain(options.subagent_model, None)
         if options.force:
             notices.append(
@@ -584,15 +585,48 @@ def stop(hook_input: dict) -> dict | None:
     return _context("Stop", said) if said else None
 
 
+def _table_for(session_id: object, model: object) -> None:
+    """Marks in the session's record the model the table it got at its start or from a switch was built for."""
+    if isinstance(session_id, str) and session_id:
+        store.mutate_entry(_BRIEFS, session_id, lambda entry: entry.update(table_for=model))
+
+
+def _restored(hook_input: dict, snap: settings.Snapshot) -> str | None:
+    """For a session that gets the table at its start, the restored model's table when it differs from the one the
+    session got last, which a SessionStart that ran first built for the model the session started on."""
+    session_id, model = hook_input.get("session_id"), hook_input.get("to_model")
+    if snap.options.mode != "auto" or _delegating(snap.options, hook_input) or not isinstance(session_id, str):
+        return None
+    told = store.load_entry(_BRIEFS, session_id)
+    if "table_for" not in told:
+        return None
+    had = told["table_for"]
+    # A model the registry doesn't know got the table that names no model.
+    was = _table(snap.options, snap.registry, *(spawn.first_top(hook_input, snap, had) if snap.registry.family(had)
+                                                else (None, False)))
+    now = _table_now(hook_input, snap, model)
+    if was == now:
+        return None
+    moved = []
+
+    def move(entry: dict) -> None:
+        if entry.get("table_for") == had:
+            entry["table_for"] = model
+            moved.append(True)
+    return now if store.mutate_entry(_BRIEFS, session_id, move) == "saved" and moved else None
+
+
 def model_switch(hook_input: dict) -> dict | None:
     """Records the session's new model. When a switch (`/model`, a picker, the SDK, a fallback or a plan-mode model)
     changes the table's text, a session that got the table at its start gets the new one here, and a delegating session
     that has had the table or the note gets it with its next Agent or Workflow result. A resume restores the model the
-    conversation ran on, which its table was built for, so it only records it."""
+    conversation ran on: a delegating session's table was built for it, and a session that got the table at its start
+    gets the restored model's table here when its last one differs."""
     session_id = hook_input.get("session_id")
     if hook_input.get("source") == "resume":
         session.record(session_id, hook_input.get("to_model"))
-        return None
+        restored = _restored(hook_input, settings.Snapshot(hook_input))
+        return _context("PostModelSwitch", restored) if restored else None
     snap = settings.Snapshot(hook_input)
     auto = snap.options.mode == "auto"
     was = _table_now(hook_input, snap, hook_input.get("from_model")) if auto else None
@@ -601,6 +635,7 @@ def model_switch(hook_input: dict) -> dict | None:
     if was == now:
         return None
     if not _delegating(snap.options, hook_input):
+        _table_for(session_id, hook_input.get("to_model"))
         return _context("PostModelSwitch", now)
     told = store.load_entry(_BRIEFS, session_id)
     if told.get("table") or told.get("note"):

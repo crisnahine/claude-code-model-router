@@ -48,7 +48,7 @@ After 1,000 routed calls through the real hook functions, half the sessions on e
 | `allowlist.json`, `edits.json`, `sessions.json` | 5,510, 4,757, 2,902 | 200 sessions. In `edits.json` a session keeps at most 100 file-tool writes, 100 noted agents, 20 scanned agents and 6,000 characters of lines not yet given, 2,338,601 bytes with all 200 sessions full |
 | `pending.json` | 800 | 200 sessions, 100 calls each |
 | `state.json` | 383 | one entry per model or failed full ID, in a table per provider |
-| `briefs.json` | 2,201 to 2,206 in three runs on 2026-12-05 at `8323189e` | 200 sessions, the flags `told`, `table`, `note` and `retable`, the time of the last `mod-start` (`mod`), and the time each entry was written |
+| `briefs.json` | 2,201 to 2,206 in three runs on 2026-12-05 at `8323189e` | 200 sessions, the flags `told`, `table`, `note` and `retable`, the model `table_for` (only for a session that gets the table at its start), the time of the last `mod-start` (`mod`), and the time each entry was written |
 
 The script also lowers the caps and runs past them twice. Every file stayed bounded, and `OverheadBench.test_the_overhead_bench_reports_every_hook_and_state_file` holds `ledger.jsonl` and `state.json` to it. A spawn takes one lock per file it writes: 2 through the mod, 3 without it (`SpawnPaths.test_a_spawn_takes_one_lock_per_state_file_it_writes`).
 

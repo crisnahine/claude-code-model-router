@@ -419,12 +419,12 @@ class PatientWrites(Sandbox):
 
 
 class HookBudgets(unittest.TestCase):
-    """Each settings hook that makes a patient write declares a timeout above its worst case with every lock contended."""
+    """Each settings hook counted here declares a timeout above its worst case with every lock contended."""
 
     # Per hook: patient writes, other locked writes, file scans (each up to gates._SCAN_SECONDS), counted along every
     # path the hook can take. A lock added on one of these paths must be added here.
     COUNTED = {"post-agent": (1, 8, 0), "agent-failed": (1, 2, 0), "agent-stopped": (1, 5, 2), "user-prompt": (1, 3, 0),
-               "session-start": (1, 1, 0)}
+               "session-start": (1, 2, 0), "model-switch": (0, 2, 0)}
     START = 0.5  # Python start, imports and reading the transcript tail
     MARGIN = 2.0
 

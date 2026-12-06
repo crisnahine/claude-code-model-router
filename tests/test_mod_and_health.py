@@ -593,6 +593,70 @@ class HooksOnlyTable(Sandbox):
                 self.assertEqual(session.model(session_id), "claude-fable-5-2")
                 self.assertIsNone(self.workflow(session_id))
 
+    def resume(self, session_id: str, startup: str, restored: str, restore_first: bool, **extra) -> tuple[str, str]:
+        """A resume that starts on `startup` and restores `restored`, the hooks run through the launcher in either order:
+        what SessionStart and the restore gave."""
+        start = {"session_id": session_id, "cwd": str(self.project), **extra}
+        restore = {**start, "from_model": startup, "to_model": restored, "source": "resume"}
+        self.advance(hooks.MOD_FRESH + 1)
+        if restore_first:
+            switched = run_hook("model-switch", restore)
+            return run_hook("session-start", {**start, "source": "resume", "model": restored}), switched
+        started = run_hook("session-start", {**start, "source": "resume", "model": startup})
+        return started, run_hook("model-switch", restore)
+
+    def test_a_resume_leaves_a_session_that_gets_the_table_at_its_start_with_the_table_of_the_model_it_runs_on(self):
+        brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
+                 "their potential.")
+        for name, options, extra in (("off", {"delegation": "off"}, {}),
+                                     ("teammate", {"delegation": "strict"}, {"agent_type": "researcher"}),
+                                     ("forced", {"CLAUDE_CODE_SUBAGENT_MODEL": "haiku",
+                                                 "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}, {})):
+            self.options(**options)
+            for restored in ("claude-sonnet-5-5", "claude-opus-5-5[1m]"):
+                differs = self.table_on("claude-opus-5-5") != self.table_on(restored)
+                self.assertEqual(differs, name != "forced" and restored == "claude-sonnet-5-5")  # the forced table names no model
+                for restore_first in (False, True):
+                    with self.subTest(name=name, restored=restored, restore_first=restore_first):
+                        session_id = f"{name}-{restored}-{restore_first}"
+                        start = {"session_id": session_id, "cwd": str(self.project), **extra}
+                        self.assertEqual(self.context(json.loads(run_hook("session-start", {
+                            **start, "source": "startup", "model": "claude-opus-5-5"}))),
+                            self.table_on("claude-opus-5-5") + "\n" + brief)
+                        switched = run_hook("model-switch", {**start, "from_model": "claude-opus-5-5", "to_model": restored,
+                                                             "source": "command"})
+                        self.assertEqual(self.context(json.loads(switched)) if switched else None,
+                                         self.table_on(restored) if differs else None)
+                        started, restore = self.resume(session_id, "claude-opus-5-5", restored, restore_first, **extra)
+                        given = [self.context(json.loads(out)) for out in (started, restore) if out]
+                        if restore_first:
+                            self.assertEqual((restore, given), ("", [self.table_on(restored) + "\n" + brief]))
+                        elif differs:
+                            self.assertEqual(given, [self.table_on("claude-opus-5-5") + "\n" + brief, self.table_on(restored)])
+                        else:
+                            self.assertEqual((restore, given), ("", [self.table_on(restored) + "\n" + brief]))
+                        self.assertEqual(self.resume(session_id, "claude-opus-5-5", restored, False, **extra)[1] == "",
+                                         not differs)  # each resume's start gives the startup model's table again
+                        self.assertEqual(run_hook("model-switch", {**start, "from_model": restored, "to_model": restored,
+                                                                   "source": "resume"}), "")
+                        self.assertIsNone(self.workflow(session_id, **extra))
+
+    def test_a_resume_restore_in_a_delegating_session_gives_nothing_and_owes_no_table_in_either_order(self):
+        for delegation in ("strict", "on"):
+            for restore_first in (False, True):
+                with self.subTest(delegation=delegation, restore_first=restore_first):
+                    self.options(delegation=delegation)
+                    session_id = f"{delegation}-{restore_first}"
+                    start = {"session_id": session_id, "cwd": str(self.project)}
+                    run_hook("session-start", {**start, "source": "startup", "model": "claude-opus-5-5"})
+                    self.assertIn(self.table_on("claude-opus-5-5"), self.context(self.workflow(session_id)))
+                    run_hook("model-switch", {**start, "from_model": "claude-opus-5-5", "to_model": "claude-sonnet-5-5",
+                                              "source": "command"})
+                    self.assertEqual(self.context(self.workflow(session_id)), self.table_on("claude-sonnet-5-5") + "\n" + self.STAGES)
+                    self.assertEqual(self.resume(session_id, "claude-opus-5-5", "claude-sonnet-5-5", restore_first), ("", ""))
+                    self.assertNotIn("retable", store.load_entry("briefs", session_id))
+                    self.assertIsNone(self.workflow(session_id))
+
     def test_a_switch_from_a_command_a_picker_the_sdk_or_claude_code_itself_gives_the_new_table(self):
         for source in ("command", "picker", "sdk", "auto", None):
             with self.subTest(source=source):
