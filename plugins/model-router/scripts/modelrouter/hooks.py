@@ -337,18 +337,20 @@ def mod_delegate(hook_input: dict) -> dict:
                 entry["note_ask"] = {"id": note_id, "given": True, **({"gave": asked["gave"]} if "gave" in asked else {})}
             elif _voided(entry, note_id):
                 void = asked["void"]
-                if _fields(entry) == _fields(void["left"]):
+                unchanged = _fields(entry) == _fields(void["left"])
+                if unchanged and not void.get("moved"):
                     for key in _CLAIM:
                         if key in void["before"]:
                             entry[key] = void["before"][key]
                         else:
                             entry.pop(key, None)
-                    if void.get("moved") and not _had(void["left"]):
+                else:
+                    # The note was given; what the record gave or owed since stays, and a switch or compaction that met
+                    # no table or note owes the table now.
+                    entry.update({key: True for key in ("note", "table") if void["before"].get(key) is True})
+                    if unchanged and not _had(void["left"]) and _had(entry):
                         entry.pop("table_for", None)
                         entry["retable"] = True
-                else:
-                    # The note was given; what the record gave or owed since stays.
-                    entry.update({key: True for key in ("note", "table") if void["before"].get(key) is True})
                 entry["note_ask"] = {"id": note_id, "given": True}
             elif hook_input.get("table") is True and _had(entry) and not same(entry) \
                     and not (isinstance(asked, dict) and note_id in (asked.get("id"), asked.get("gave"))):

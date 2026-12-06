@@ -1285,6 +1285,18 @@ class HooksOnlyTable(Sandbox):
         self.given(id="n1")
         self.assertIsNone(self.workflow())
 
+    def test_a_confirm_that_lands_after_a_compaction_leaves_the_table_it_owed(self):
+        O, S = "claude-opus-5-5", "claude-sonnet-5-5"
+        self.options(delegation="strict")
+        self.modded("s1")
+        self.note(id="n1")
+        self.given(id="n1", table=True)
+        self.switch(O, S)
+        self.assertEqual(self.note(id="n2", gave="n1", model=S)["table"], True)
+        self.compact("s1", model=S)
+        self.given(id="n2", table=True, model=S)
+        self.assertEqual(self.context(self.workflow()), self.table_on(S) + "\n" + self.STAGES)
+
     def test_a_note_given_whole_with_the_table_the_session_has_leaves_no_table_owed(self):
         O, S = "claude-opus-5-5", "claude-sonnet-5-5"
         for delegation in ("strict", "on"):
