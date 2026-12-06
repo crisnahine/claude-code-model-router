@@ -24,6 +24,7 @@ import headless  # noqa: E402
 import live_check  # noqa: E402
 import live_probe  # noqa: E402
 from modelrouter import hooks  # noqa: E402
+from support import Sandbox  # noqa: E402
 
 
 _REAL_RUN, _REAL_POPEN = subprocess.run, subprocess.Popen
@@ -102,13 +103,19 @@ class ScriptedModel(unittest.TestCase):
 class RefusalVerdicts(unittest.TestCase):
     """refusal_checks() on the requests a refusing session leaves, and on the smallest change that fails each check."""
 
-    def request(self, result, who="main"):
-        return {"who": who, "result": result}
+    TOLD = json.dumps([{"role": "user", "content": [{"type": "tool_result", "content": "x"},
+                                                    {"type": "text", "text": f"Model Router: {live_probe.NOTE}\n{live_probe.TABLE}"}]}])
 
-    def checks(self, back=None, gates=None, agent=True, rows=None, agent_first=False):
+    def request(self, result, who="main", told=""):
+        return {"who": who, "result": result, **live_probe.delegation_told(told)}
+
+    def checks(self, back=None, gates=None, agent=True, rows=None, agent_first=False, told=None):
         back = ['"' + "x" * 400] * live_probe.FULL + [json.dumps(f"{live_probe.REFUSED}: this one is refused."), "[]", json.dumps(live_probe.AFTER)] \
             if back is None else back
-        asked, started = [self.request(text) for text in back], [self.request(None, "agent")] if agent else []
+        told = [self.TOLD] if told is None else told
+        asked = [self.request(text, told=told[min(i, len(told) - 1)] if i >= live_probe.FULL - 1 else "")
+                 for i, text in enumerate(back)]
+        started = [self.request(None, "agent")] if agent else []
         live_probe.seen[:] = started + asked if agent_first else asked + started
         self.addCleanup(live_probe.seen.clear)
         if rows is None:
@@ -116,12 +123,12 @@ class RefusalVerdicts(unittest.TestCase):
             rows += [{"event": "spawn"}] if agent else []
         return list(live_probe.refusal_checks(rows).values())
 
-    def test_a_session_that_was_refused_once_and_went_on_passes_all_five(self):
-        self.assertEqual(self.checks(), [True] * 5)
+    def test_a_session_that_was_refused_once_and_went_on_passes_all_seven(self):
+        self.assertEqual(self.checks(), [True] * 7)
 
     def test_a_next_call_that_ran_fails_the_refusal_agent_and_ledger_checks(self):
         back = ['"' + "x" * 400] * (live_probe.FULL + 1) + ["[]", json.dumps(live_probe.AFTER)]
-        self.assertEqual(self.checks(back, gates=["delegate"]), [True, False, False, False, True])
+        self.assertEqual(self.checks(back, gates=["delegate"]), [True, False, False, False, True, True, True])
 
     def test_an_agent_that_started_before_the_refusal_fails_the_agent_check(self):
         self.assertEqual(self.checks(agent_first=True)[3], False)
@@ -135,11 +142,27 @@ class RefusalVerdicts(unittest.TestCase):
 
     def test_a_call_that_stayed_refused_after_the_agent_fails_the_last_check(self):
         refusal = json.dumps(f"{live_probe.REFUSED}: this one is refused.")
-        self.assertEqual(self.checks(['"' + "x" * 400] * 4 + [refusal] * 3)[-1], False)
+        self.assertEqual(self.checks(['"' + "x" * 400] * 4 + [refusal] * 3)[4], False)
 
     def test_no_agent_fails_the_agent_check_and_two_refusals_fail_the_ledger_check(self):
         self.assertEqual(self.checks(agent=False)[3], False)
         self.assertEqual(self.checks(gates=["delegate", "delegate-deny", "delegate-deny"])[2], False)
+
+    def test_requests_that_never_carry_the_model_table_fail_the_table_check(self):
+        lacking = json.dumps([{"role": "user", "content": [{"type": "text", "text": f"Model Router: {live_probe.NOTE}"}]}])
+        self.assertEqual(self.checks(told=[lacking])[5:], [False, True])
+        self.assertEqual(self.checks(told=[""])[5:], [False, False])
+
+    def test_a_note_given_twice_fails_the_once_checks(self):
+        self.assertEqual(self.checks(told=[self.TOLD, self.TOLD + self.TOLD])[5:], [False, False])
+
+
+class RefusalTexts(Sandbox):
+    def test_the_note_the_mod_gives_under_strict_carries_the_table_and_its_paragraph_once(self):
+        self.options(delegation="strict")
+        note = hooks.HANDLERS["mod-start"]({"session_id": "s1"})["delegate"]["note"]
+        transcript = json.dumps([{"role": "user", "content": [{"type": "text", "text": note}]}])
+        self.assertEqual(live_probe.delegation_told(transcript), {"tables": 1, "notes": 1})
 
 
 class LiveCheckEvents(unittest.TestCase):

@@ -18,6 +18,7 @@ def _context(event: str, text: str) -> dict:
 _HARD = "a judgment call with an open approach or no check to run"
 _PICKED = "at the level its tools put it"
 _SUCH = "a design, a review, a rewrite"
+_KEEPS = "Model Router keeps the `model`"  # how every table outside the force pin opens
 
 # The line for the delegation note, and under strict the refusal: characters moved with no agent started.
 DELEGATE_AFTER = 100000
@@ -123,11 +124,11 @@ def _table(options: settings.Settings, reg: Registry, top: str | None = None, li
         within = f", {own}" if own else f", within the {_bound(options)}" if options.cap or options.floor else ""
         neither = f"its agent's own model, else {_PICKED}{within}"
     if fixed:
-        lead, efforts = (f"Model Router keeps the `model` an Agent call names, {held or _within(options)}. {fixed} "
+        lead, efforts = (f"{_KEEPS} an Agent call names, {held or _within(options)}. {fixed} "
                          "Here every Agent call names a model, by the work:\n"), False
     else:
         fills = "" if options.subagent_effort else ", and fills in `effort` when a call names only a model"
-        lead, efforts = (f"Model Router keeps the `model` and `effort` an Agent call names, "
+        lead, efforts = (f"{_KEEPS} and `effort` an Agent call names, "
                          f"{held or _within(options)}{fills}. Here every Agent call names both, by the work:\n"), True
     above = ("on a stronger model than the run it redoes" if fixed or options.subagent_effort
              else "above the run it redoes, effort before model")

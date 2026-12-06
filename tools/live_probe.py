@@ -22,6 +22,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from headless import run_limited, session_env, sigterm_exits
 
 PLUGIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "model-router")
+sys.path.insert(0, os.path.join(PLUGIN, "scripts"))
+from modelrouter import hooks  # noqa: E402
+
 MARK = "SUBTASK-MARKER-7731"
 TOLD_MAIN, ASKED_MAIN = "these project files changed and no file tool wrote them", "an agent changed project files"
 EARLY_MAIN = "no check has run on what the agent changed"
@@ -29,6 +32,7 @@ COMMANDS = {"Bash": "echo x > made.txt", "PowerShell": "Set-Content -Path made.t
 STRICT = json.dumps({"pluginConfigs": {"model-router@inline": {"options": {"delegation": "strict"}}}})
 REFUSE, BIG, REFUSED, AFTER = "REFUSAL-PASS-4417", "echo " + "x" * 4500, "Model Router (delegation: strict)", "ran-after-agent"
 FULL = 25  # calls of BIG, each counted at 4,000 characters, that reach the 100,000 where the plugin refuses the next one
+TABLE, NOTE = hooks._KEEPS, hooks._DELEGATE  # the model table's opening words and the delegation note's paragraph
 SESSION_TIMEOUT, VERSION_TIMEOUT = 300, 30  # seconds for one session and for one `claude --version`
 seen: list = []
 
@@ -90,6 +94,11 @@ def returned(body: dict) -> str | None:
     return None
 
 
+def delegation_told(text: str) -> dict:
+    """How many times a request's messages carry the model table and the delegation note, as the hooks write them."""
+    return {"tables": text.count(TABLE), "notes": text.count(NOTE)}
+
+
 class Endpoint(BaseHTTPRequestHandler):
     def log_message(self, *args: object) -> None:
         pass
@@ -111,7 +120,7 @@ class Endpoint(BaseHTTPRequestHandler):
         seen.append({"who": who, "model": body.get("model"), "effort": (body.get("output_config") or {}).get("effort"),
                      "asked": ASKED_MAIN in text, "told": TOLD_MAIN in text, "early": EARLY_MAIN in text, "numbered": "`made.txt` during the 1st" in text,
                      "hands_out": "Agent" in tools, "shells": [name for name in tools if name in ("Bash", "PowerShell")],
-                     "result": returned(body)})
+                     "result": returned(body), **delegation_told(text)})
         if body.get("stream"):
             return self.send("text/event-stream", events(body.get("model"), block, stop, len(seen)))
         self.send("application/json", json.dumps({
@@ -205,6 +214,9 @@ def refusal_checks(rows: list) -> dict:
         "an agent started after the refusal": refused is not None and started is not None and refused < started
             and "delegate-deny" in delegate and any(row.get("event") == "spawn" for row in rows),
         "the shell call after the agent started ran": any(AFTER in text and REFUSED not in text for text in back),
+        # A request carries the whole conversation, so the most any one carries is how many times each was given.
+        "the model table reached the main conversation once": max((row.get("tables", 0) for row in main), default=0) == 1,
+        "the delegation note reached it once": max((row.get("notes", 0) for row in main), default=0) == 1,
     }
 
 
