@@ -11,7 +11,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from support import LOOKUP, PLUGIN, Sandbox, cfg, cli, health, hooks, ledger, modpath, run_hook, session, settings, spawn, store
+from support import LOOKUP, PLUGIN, Sandbox, cfg, cli, health, hooks, ledger, mod_noted, modpath, run_hook, session, settings, spawn, store
 
 BEDROCK_403 = ("Agent terminated early due to an API error: AWS authentication failed · enable the model for your "
                "account and region in the Amazon Bedrock console · API Error: 403 You don't have access to the "
@@ -316,7 +316,7 @@ class ModStartRules(Sandbox):
         self.assertEqual(ask(), {"ok": True})
 
     def test_mod_delegate_writes_one_gate_row_for_a_reminder_a_refusal_or_its_end_and_nothing_else(self):
-        send = lambda **fields: hooks.HANDLERS["mod-delegate"]({"session_id": "s1", **fields})  # noqa: E731
+        send = lambda **fields: mod_noted({"session_id": "s1", **fields})  # noqa: E731
         for kind, row in (("reminder", "delegate"), ("deny", "delegate-deny"), ("lifted", "delegate-lifted")):
             before = len(ledger.read())
             self.assertEqual(send(kind=kind), {"ok": True, **({"noted": "saved", "table": True} if kind == "reminder" else {})})
@@ -327,11 +327,11 @@ class ModStartRules(Sandbox):
         written = len(ledger.read())
         for junk in ("table", "nonsense", "", None, ["reminder"], {"a": 1}, 7):
             self.assertEqual(send(kind=junk), {"ok": True}, junk)
-        self.assertEqual(hooks.HANDLERS["mod-delegate"]({"session_id": "s1"}), {"ok": True})
+        self.assertEqual(mod_noted({"session_id": "s1"}), {"ok": True})
         self.assertEqual(len(ledger.read()), written)
 
     def test_a_note_after_the_hooks_table_goes_without_it_and_one_before_any_table_carries_and_claims_it(self):
-        send = lambda session_id, model="claude-opus-5-5": hooks.HANDLERS["mod-delegate"](  # noqa: E731
+        send = lambda session_id, model="claude-opus-5-5": mod_noted(  # noqa: E731
             {"session_id": session_id, "kind": "reminder", "model": model})
         rows = lambda: [r["kind"] for r in ledger.read() if r.get("event") == "gate"]  # noqa: E731
         for session_id in ("s1", "s2"):
@@ -358,18 +358,18 @@ class ModStartRules(Sandbox):
         self.assertTrue(hooks.post_agent({**self.call("general-purpose", LOOKUP), "tool_response": {"status": "completed"}}))
         switch("claude-opus-5-5", "claude-haiku-5-5")
         self.assertTrue(store.load_entry("briefs", "s1").get("retable"))
-        answer = hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "reminder", "model": "claude-haiku-5-5"})
+        answer = mod_noted({"session_id": "s1", "kind": "reminder", "model": "claude-haiku-5-5"})
         self.assertEqual(answer, {"ok": True, "noted": "saved", "table": True})
         entry = store.load_entry("briefs", "s1")
         self.assertEqual([entry.get("table_for"), entry.get("retable")], ["claude-haiku-5-5", None])
         self.assertNotIn("Model Router keeps", str(self.done("general-purpose", LOOKUP, "claude-haiku-5-5")))
         # A switch whose table reads the same owes nothing.
         switch("claude-haiku-5-5", "claude-haiku-5-5[1m]")
-        self.assertEqual(hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "reminder", "model": "claude-haiku-5-5[1m]"}),
+        self.assertEqual(mod_noted({"session_id": "s1", "kind": "reminder", "model": "claude-haiku-5-5[1m]"}),
                          {"ok": True, "noted": "saved", "table": False})
 
     def test_with_no_refusal_to_follow_a_second_note_is_refused_and_a_failed_record_says_why(self):
-        send = lambda session_id: hooks.HANDLERS["mod-delegate"](  # noqa: E731
+        send = lambda session_id: mod_noted(  # noqa: E731
             {"session_id": session_id, "kind": "reminder", "model": "claude-opus-5-5"})
         self.options(delegation="on")
         self.session_on("claude-opus-5-5")
@@ -605,6 +605,7 @@ class HooksOnlyTable(Sandbox):
                 answer = json.loads(run_hook("mod-delegate", {"session_id": session_id, "kind": "reminder",
                                                               "model": "claude-opus-5-5"}))
                 self.assertEqual(answer, {"ok": True, "noted": "saved", "table": True})
+                self.given(session_id)
                 self.assertNotIn(self.table_on("claude-opus-5-5"), self.agent_result(session_id))
                 self.assertIsNone(self.workflow(session_id))
 
@@ -693,7 +694,7 @@ class HooksOnlyTable(Sandbox):
                     {"session_id": session_id, "cwd": str(self.project), "to_model": to})
                 if mod:  # the note, sent with no model
                     hooks.HANDLERS["mod-start"]({"session_id": session_id})
-                    hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "reminder"})
+                    mod_noted({"session_id": session_id, "kind": "reminder"})
                     self.assertFalse("table_for" in store.load_entry("briefs", session_id))
                 else:
                     self.assertEqual(self.context(self.workflow(session_id)), self.table() + "\n" + self.STAGES)
@@ -794,7 +795,7 @@ class HooksOnlyTable(Sandbox):
 
     def test_a_switch_after_the_delegation_note_gives_the_table_again_and_one_before_any_table_gives_nothing_extra(self):
         hooks.HANDLERS["mod-start"]({"session_id": "s1"})
-        hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "reminder"})
+        mod_noted({"session_id": "s1", "kind": "reminder"})
         self.switch("claude-opus-5-5", "claude-fable-5-2")
         self.assertEqual(self.context(self.workflow()), self.table_on("claude-fable-5-2") + "\n" + self.STAGES)
         self.switch("claude-opus-5-5", "claude-fable-5-2", "s2")  # no table yet, and the first one is built on Fable
@@ -805,10 +806,10 @@ class HooksOnlyTable(Sandbox):
         self.session_on("claude-haiku-5-5")
         self.assertIn(self.table_on("claude-haiku-5-5"), self.context(self.workflow()))
         self.switch("claude-haiku-5-5", "claude-opus-5-5")
-        hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "reminder", "model": "claude-haiku-5-5"})
+        mod_noted({"session_id": "s1", "kind": "reminder", "model": "claude-haiku-5-5"})
         self.assertEqual(self.context(self.workflow()), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
         self.assertIsNone(self.workflow())
-        hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "reminder", "model": "claude-opus-5-5"})
+        mod_noted({"session_id": "s1", "kind": "reminder", "model": "claude-opus-5-5"})
         self.assertIsNone(self.workflow())
 
     def test_a_switch_that_leaves_the_table_as_it_was_gives_nothing(self):
@@ -901,7 +902,7 @@ class HooksOnlyTable(Sandbox):
         with self.subTest(first="note"):
             self.session_on("claude-haiku-5-5", "first-note")
             self.mod_start("first-note")
-            self.between("first-note", "claude-haiku-5-5", "claude-opus-5-5", lambda: hooks.HANDLERS["mod-delegate"](
+            self.between("first-note", "claude-haiku-5-5", "claude-opus-5-5", lambda: mod_noted(
                 {"session_id": "first-note", "kind": "reminder", "model": "claude-opus-5-5"}))
             self.assertNotIn("retable", store.load_entry("briefs", "first-note"))
             self.assertIsNone(self.workflow("first-note"))
@@ -947,12 +948,12 @@ class HooksOnlyTable(Sandbox):
                 store.mutate_entry("briefs", session_id, lambda entry: entry.update(table_for=value, retable=True))
                 self.assertIn(self.table_on("claude-fable-5-2"), self.context(self.workflow(session_id)))
                 self.assertIsNone(self.workflow(session_id))
-                hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "reminder", "model": value})
+                mod_noted({"session_id": session_id, "kind": "reminder", "model": value})
                 self.assertIsNone(self.workflow(session_id))
 
     def test_a_long_string_the_mod_sends_is_stored_nowhere(self):
         long = "opus" * 1_000_000
-        send = lambda model: hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "reminder", "model": model})  # noqa: E731
+        send = lambda model: mod_noted({"session_id": "s1", "kind": "reminder", "model": model})  # noqa: E731
         send("opus" * 32)
         self.assertEqual(store.load_entry("briefs", "s1")["table_for"], "opus" * 32)
         send(long)
@@ -1074,6 +1075,125 @@ class HooksOnlyTable(Sandbox):
         # None of those calls marked the session, so the first one that counts still gets the table.
         self.options(delegation="strict", routing_mode="auto")
         self.assertIn(self.table(), self.context(self.workflow()))
+
+    def note(self, session_id: str = "s1", **extra) -> dict:
+        return hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "reminder", "model": "claude-opus-5-5", **extra})
+
+    def given(self, session_id: str = "s1") -> None:
+        """What hooks/router.ts writes once it gave a note with the table."""
+        mark = self.data / modpath.MARKS / f"{session_id}.noted"
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.write_text("")
+
+    def record(self, session_id: str = "s1") -> dict:
+        return {k: v for k, v in store.load_entry("briefs", session_id).items() if k != "_at"}
+
+    def gates(self) -> list:
+        return [row["kind"] for row in self.ledger() if row.get("event") == "gate"]
+
+    def modded(self, session_id: str) -> None:
+        self.session_on("claude-opus-5-5", session_id)
+        hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": "claude-opus-5-5"})
+
+    def test_a_retry_after_an_ask_that_landed_gets_the_same_answer_and_changes_nothing(self):
+        for delegation in ("strict", "on"):
+            with self.subTest(delegation=delegation):
+                self.options(delegation=delegation)
+                full, alone = f"full-{delegation}", f"alone-{delegation}"
+                self.modded(full)
+                self.assertEqual(self.note(full), {"ok": True, "noted": "saved", "table": True})
+                landed, rows = self.record(full), self.gates()
+                for _ in range(2):
+                    self.assertEqual(self.note(full, retry=True), {"ok": True, "noted": "saved", "table": True})
+                self.assertEqual([self.record(full), self.gates()], [landed, rows])
+                self.modded(alone)
+                self.assertTrue(self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5", session_id=alone)))
+                self.assertEqual(self.note(alone), {"ok": True, "noted": "saved", "table": False})
+                landed = self.record(alone)
+                self.assertEqual(self.note(alone, retry=True), {"ok": True, "noted": "saved", "table": False})
+                self.assertEqual(self.record(alone), landed)
+
+    def test_a_retry_when_nothing_was_recorded_is_a_first_ask(self):
+        for delegation in ("strict", "on"):
+            with self.subTest(delegation=delegation):
+                self.options(delegation=delegation)
+                self.modded(delegation)
+                self.assertEqual(self.note(delegation, retry=True), {"ok": True, "noted": "saved", "table": True})
+                self.assertEqual({k: self.record(delegation).get(k) for k in ("note", "table", "table_for")},
+                                 {"note": True, "table": True, "table_for": "claude-opus-5-5"})
+                self.assertEqual(self.gates()[-1], "delegate")
+                self.assertEqual(self.note(delegation), {"ok": True, "noted": "saved", "table": False}
+                                 if delegation == "strict" else {"ok": True, "noted": "refused"})
+
+    def test_a_note_given_without_its_table_after_a_landed_claim_leaves_the_table_to_the_next_result_once(self):
+        for delegation in ("strict", "on"):
+            for after in (self.done, self.workflow):
+                with self.subTest(delegation=delegation, after=after.__name__):
+                    self.options(delegation=delegation)
+                    session_id = f"{delegation}-{after.__name__}"
+                    self.modded(session_id)
+                    self.note(session_id)
+                    self.assertEqual(self.note(session_id, gave="alone"), {"ok": True})
+                    self.assertIsNone(self.edit(session_id))
+                    result = lambda: self.context(after("general-purpose", LOOKUP, "claude-haiku-5-5", session_id=session_id)  # noqa: E731
+                                                  if after == self.done else after(session_id))
+                    self.assertIn(self.table_on("claude-opus-5-5"), result())
+                    self.assertNotIn(self.table_on("claude-opus-5-5"), result())
+                    # Only a retry answers for the note that landed, and the table is the hooks' now.
+                    self.assertEqual(self.note(session_id, retry=True), {"ok": True, "noted": "saved", "table": False})
+
+    def test_a_note_given_without_its_table_when_none_was_recorded_changes_nothing(self):
+        self.modded("s1")
+        before = self.record()
+        self.assertEqual(self.note(gave="alone"), {"ok": True})
+        self.assertEqual([self.record(), self.gates()], [before, []])
+        self.assertEqual(self.context(self.workflow()), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
+        self.assertIsNone(self.workflow())
+
+    def test_with_no_refusal_to_follow_a_second_genuine_note_is_still_refused_and_a_retry_never(self):
+        self.options(delegation="on")
+        self.modded("s1")
+        self.note()
+        self.assertEqual(self.note(), {"ok": True, "noted": "refused"})
+        self.given()
+        self.assertNotIn(self.table_on("claude-opus-5-5"), self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5")))
+        self.assertEqual([self.note(), self.note(retry=True)], [{"ok": True, "noted": "refused"},
+                                                                 {"ok": True, "noted": "saved", "table": False}])
+        self.assertEqual(self.gates(), ["delegate"])
+
+    def test_the_first_agent_or_workflow_result_after_a_note_that_claimed_the_table_settles_the_claim(self):
+        for given in (True, False):
+            for after in (self.done, self.workflow):
+                with self.subTest(given=given, after=after.__name__):
+                    session_id = f"settle-{given}-{after.__name__}"
+                    result = lambda: self.context(after("general-purpose", LOOKUP, "claude-haiku-5-5", session_id=session_id)  # noqa: E731
+                                                  if after == self.done else after(session_id))
+                    self.modded(session_id)
+                    self.given(session_id)  # a mark from before the note says nothing of it
+                    self.note(session_id)
+                    if given:
+                        self.given(session_id)
+                    else:  # an answer still on its way may yet bring the note with the table
+                        self.assertNotIn(self.table_on("claude-opus-5-5"), result())
+                        self.advance(hooks.NOTE_WAIT)
+                    # With no mark, the claim may be a note that never went out: a reload, or every answer lost.
+                    self.assertEqual(self.table_on("claude-opus-5-5") in result(), not given)
+                    self.assertNotIn(self.table_on("claude-opus-5-5"), result())
+                    self.assertFalse((self.data / modpath.MARKS / f"{session_id}.noted").exists())
+        real = store.mutate_entry
+        written = []
+        with mock.patch.object(store, "mutate_entry", lambda name, *a, **k: written.append(name) or real(name, *a, **k)):
+            self.workflow("settle-True-workflow")  # a settled record is only read
+        self.assertNotIn("briefs", written)
+
+    def test_a_reload_between_a_landed_ask_and_its_retry_still_brings_the_table(self):
+        # The new mod asks with no retry: under strict the reminder goes alone, and the next result gives the table.
+        self.modded("s1")
+        self.note()
+        hooks.HANDLERS["mod-start"]({"session_id": "s1", "model": "claude-opus-5-5"})
+        self.assertEqual(self.note(), {"ok": True, "noted": "saved", "table": False})
+        self.advance(hooks.NOTE_WAIT)
+        self.assertIn(self.table_on("claude-opus-5-5"), self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5")))
 
 
 class StatusRouting(Sandbox):

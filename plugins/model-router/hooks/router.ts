@@ -705,9 +705,13 @@ export const register: Register = (on, options) => {
     // Unrecorded, the table stays owed to the settings hooks, so the note goes without it.
     if (unrecorded >= ASKS) {
       unrecorded = 0
+      // An ask that landed claimed the table, so the runtime is told it is still owed; nothing waits on this.
+      if (alone) void ask($, opts, 'mod-delegate', { kind: 'reminder', gave: 'alone' })
       return given(alone ?? note)
     }
-    const answer = await ask($, opts, 'mod-delegate', { kind: 'reminder', ...(modelFor ? { model: modelFor } : {}) })
+    // A retry is the same ask, so a record its first ask left gets the same answer.
+    const answer = await ask($, opts, 'mod-delegate', { kind: 'reminder', ...(modelFor ? { model: modelFor } : {}),
+      ...(unrecorded ? { retry: true } : {}) })
     const noted = answer?.noted
     if (noted === 'refused') {
       dropped = true
@@ -721,7 +725,10 @@ export const register: Register = (on, options) => {
       return done
     }
     unrecorded = 0
-    return given(answer?.table === false && alone ? alone : note)
+    if (answer?.table === false && alone) return given(alone)
+    // Tells the settings hooks the note's table reached Claude; without the mark they give it with the next result.
+    if (noted === 'saved' && sentFor && PLAIN_ID.test(sentFor)) void mark($, `${sentFor}.noted`)
+    return given(note)
   }).catch(($, e, next) => next(e))
 
   on('session.start', async ($, e, next) => {

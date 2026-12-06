@@ -65,6 +65,16 @@ def tokens(model: str, output: int = 0, **counts: int) -> dict:
             "cache_read_input_tokens": counts.get("cache_read", 0), "cache_creation_input_tokens": counts.get("cache_write", 0)}
 
 
+def mod_noted(hook_input: dict) -> dict:
+    """The mod asking for a note and giving it as the answer names: one given with the table leaves its mark."""
+    answer = hooks.HANDLERS["mod-delegate"](hook_input)
+    if answer.get("noted") == "saved" and answer.get("table") is True:
+        mark = store.data_dir() / modpath.MARKS / f"{hook_input['session_id']}.noted"
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.write_text("")
+    return answer
+
+
 def run_hook(name: str, hook_input: dict) -> str:
     """A hook as the launcher runs it: JSON on stdin, and cli.main catching what a handler raises."""
     stdin = io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode()), encoding="utf-8")

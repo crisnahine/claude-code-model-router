@@ -13,7 +13,7 @@ import warnings
 from pathlib import Path
 from unittest import mock
 
-from support import BUILD, Sandbox, calls, cfg, gates, health, hooks, session, settings, spawn, store
+from support import BUILD, Sandbox, calls, cfg, gates, health, hooks, mod_noted, session, settings, spawn, store
 from modelrouter import mod as modpath
 from modelrouter import transcript
 
@@ -760,7 +760,7 @@ class Notes(Sandbox):
                     self.assertNotIn("table", sent)
                     self.assertIn(table_only() + "\n" + STAGES, sent["note"])
                     if note_first:
-                        self.assertEqual(hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "reminder"}),
+                        self.assertEqual(mod_noted({"session_id": session_id, "kind": "reminder"}),
                                          {"ok": True, "noted": "saved", "table": True})
                     results = [hooks.HANDLERS["post-workflow"]({"session_id": session_id, "cwd": str(self.project),
                                                                 "tool_name": "Workflow"}) for _ in range(2)]
