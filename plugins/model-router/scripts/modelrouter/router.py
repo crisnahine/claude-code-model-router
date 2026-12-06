@@ -52,6 +52,7 @@ class Facts:
     policy_unread: bool = False  # the mod couldn't read managed settings, so a pin may be theirs
     project_pins: frozenset = frozenset()  # the model variables a project's settings set and managed ones don't
     bound: str | None = None  # with no max_tier, the session's model, or a stronger one the person named or min_tier sets
+    listed: str | None = None  # the family of an exact ID the call runs that a list no project's file writes names
 
 
 def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
@@ -342,15 +343,15 @@ def _version(reg: Registry, named: object, final: str | None) -> str | None:
 
 def _top(reg: Registry, facts: Facts, rule: Rule, pinned: str | None, env_default: str | None, pick: Level | None,
          inherits: bool) -> str | None:
-    """With no max_tier, the strongest model a call may run on: `facts.bound`, or what an agent from outside the project,
-    the user's rule, CLAUDE_CODE_SUBAGENT_MODEL from outside the project's settings or the router's own level would run
-    it on without a project's file, if stronger. None with a cap."""
+    """With no max_tier, the strongest model a call may run on: `facts.bound`, or what an exact ID the user's or the
+    managed lists name, an agent from outside the project, the user's rule, CLAUDE_CODE_SUBAGENT_MODEL from outside the
+    project's settings or the router's own level would run it on without a project's file, if stronger. None with a cap."""
     if not facts.bound:
         return None
 
     def trusted(level: Level) -> str | None:
         return reg.select(reg.trusted_levels[level].needs, reg.by_strength())
-    own = (facts.bound, None if (facts.definition or {}).get("source") == "project" else pinned, reg.family(rule.model),
+    own = (facts.bound, facts.listed, None if (facts.definition or {}).get("source") == "project" else pinned, reg.family(rule.model),
            None if "CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins else env_default, facts.parent if inherits else None,
            trusted(rule.level) if rule.level else None, trusted(pick) if pick else None,
            trusted(Level.standard) if facts.teammate else None)

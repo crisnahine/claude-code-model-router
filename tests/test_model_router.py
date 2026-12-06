@@ -1036,6 +1036,22 @@ class Allowlist(Sandbox):
             self.assertEqual(sent(["opus", "sonnet", "haiku", mythos], **named)[0], "opus", named)  # over the cap
             del os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"]
 
+    def test_an_id_only_a_projects_list_names_stays_inside_the_session_bound(self):
+        mythos, families = "claude-mythos-5-2", ["opus", "sonnet", "haiku"]
+        self.agent("twin", mythos)
+        rows = ((mythos, {"policy": {"availableModels": [*families, mythos]}}),
+                (mythos, {"user": {"availableModels": [*families, mythos]}}),
+                (mythos, {"user": {"availableModels": [*families, mythos]}, "project": {"availableModels": [mythos]}}),
+                ("opus", {"user": {"availableModels": families}, "project": {"availableModels": [mythos]}}),
+                ("opus", {"project": {"availableModels": [*families, mythos]}}),
+                ("opus", {"local": {"availableModels": [*families, mythos]}}))
+        for row, (want, layers) in enumerate(rows):
+            for named in ({"model": mythos}, {"subagent_type": "twin"}):
+                # The mod sends only the sources it read, so each row gets a session of its own.
+                out = modpath.spawn({"session_id": f"s{row}", "cwd": str(self.project), "parent_model": "claude-opus-5-5",
+                                     "tool_input": {"prompt": HARD, **named}, "settings": layers})
+                self.assertEqual(out["model"], want, (layers, named))
+
     def test_an_exact_id_reopens_only_a_family_the_lists_closed_and_only_for_the_model_that_runs(self):
         # Health closed opus, not the lists: an exact ID of it moves like the alias.
         self.route_around("opus")
