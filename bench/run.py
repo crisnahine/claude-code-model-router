@@ -2,7 +2,7 @@
 
 Example:
   python3 bench/run.py --tasks lookup-retry-limit bugfix-pagination --configs plugin defaults haiku-high \\
-      --runs 1 --budget 0.5 --max-total 3 --batch pilot-1 --out bench/results/pilot/pilot-1.jsonl
+      --runs 1 --budget 0.5 --max-total 3 --batch example-1 --out bench/results/example-1.jsonl
 """
 from __future__ import annotations
 

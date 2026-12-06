@@ -1,7 +1,7 @@
 """Read one round's rows and compare each candidate arm with the control arm.
 
 Example:
-  python3 bench/round.py ~/.config/model-router-bench/results/rounds/r4.jsonl --control plugin-plain
+  python3 bench/round.py ~/.config/model-router-bench/results/rounds/<round>.jsonl --control plugin-plain
 """
 from __future__ import annotations
 

@@ -26,7 +26,7 @@ Facts, each with its source:
 - [Glossary](https://raw.githubusercontent.com/crisnahine/claude-code-model-router/main/docs/GLOSSARY.md): the project's own words
 - [Security](https://raw.githubusercontent.com/crisnahine/claude-code-model-router/main/docs/SECURITY.md): what is stored and who can influence routing
 - [Performance](https://raw.githubusercontent.com/crisnahine/claude-code-model-router/main/docs/PERFORMANCE.md): hook time, state on disk and the context the plugin adds
-- [Benchmarks](https://raw.githubusercontent.com/crisnahine/claude-code-model-router/main/docs/BENCHMARKS.md): how the benchmark runs and judges, the judged tables and the exploratory rounds
+- [Benchmarks](https://raw.githubusercontent.com/crisnahine/claude-code-model-router/main/docs/BENCHMARKS.md): how the benchmark runs and judges, and the judged tables
 
 ## Optional
 

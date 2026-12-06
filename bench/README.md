@@ -4,10 +4,10 @@ Measures Model Router's cost per solved task and pass rate against Claude Code w
 
 - `tasks/<id>/`: one task each ([Adding a task](#adding-a-task)). `configs.json`: the configurations. `rounds.json`: more configurations, for small rounds ([Configurations](#configurations)). `prices.json`: list prices by model.
 - `run.py`: runs tasks under configurations with `claude -p`, grades each run and appends one JSON row per run to `--out`. `--help` lists its options.
-- `analyze.py`: writes `docs/BENCHMARKS.md` from the rows, and ends it with `decision-rounds.md`, the hand-written section on the small rounds. A row below `run.ROW_SCHEMA` (3) stops it, naming the file and line.
+- `analyze.py`: writes `docs/BENCHMARKS.md` from the rows it is given. A row below `run.ROW_SCHEMA` (3) stops it, naming the file and line.
 - `round.py`: reads the rows of one small round and compares each arm with a control arm ([Configurations](#configurations)).
 - `overhead.py`: hook time, mod path and state growth, with no paid call: `python3 bench/overhead.py [--runs 30] [--calls 1000] [--json]`.
-- `results/`: the `*.jsonl` rows the page judges, `pilot/` for exploratory rounds with a note per batch in `pilot/notes.json`, `limited/` for runs set aside, and `transcripts/`, which git ignores.
+- `results/`: the `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which git ignores.
 
 ## What a run is
 
@@ -49,7 +49,7 @@ Before any run, each `run.py` process starts one unrecorded warm-up session for 
 - `plugin-complex-sonnet-high`: the `complex` level and the `architect` and `reviewer` agents on Sonnet at `high`.
 - `s-opus-medium`, `s-sonnet-medium`, `s-sonnet-high`, `s-sonnet-xhigh`, `s-sonnet-max`: the plugin, with the session on that model at that effort.
 
-Three rounds have run on arms from this file, and [docs/BENCHMARKS.md](../docs/BENCHMARKS.md#decision-rounds) has their tables, rules and commands. A patch applies to `plugins/model-router` as it is on disk when the round starts, uncommitted edits included, so an arm whose file has changed since its `old` text was written stops the round; `tests/test_bench.py` checks that each patch still matches. The session note follows the level table by itself, but other text names a level's model and effort, so an arm that moves a level patches each of them too: the table, the `$comment` and the models' `use_for` in `config/models.json`, the agent files, step 6 of `agents/architect.md` and the route skill's table. Otherwise a session reading the old text would name the control's model. Rows of a round go outside `results/`, such as `~/.config/model-router-bench/results/rounds/<round>.jsonl`, since `analyze.py` doesn't know these ids.
+The arms in this file run as small rounds, and their rows stay out of the page. A patch applies to `plugins/model-router` as it is on disk when the round starts, uncommitted edits included, so an arm whose file has changed since its `old` text was written stops the round; `tests/test_bench.py` checks that each patch still matches. The session note follows the level table by itself, but other text names a level's model and effort, so an arm that moves a level patches each of them too: the table, the `$comment` and the models' `use_for` in `config/models.json`, the agent files, step 6 of `agents/architect.md` and the route skill's table. Otherwise a session reading the old text would name the control's model. Rows of a round go outside `results/`, such as `~/.config/model-router-bench/results/rounds/<round>.jsonl`, since `analyze.py` doesn't know these ids.
 
 `round.py` reads those rows and compares each arm with the control named by `--control`:
 
@@ -92,8 +92,6 @@ python3 bench/run.py --tasks rootcause-cart --configs plugin --runs 2 --seed 1 -
     --max-total 4 --model claude-opus-5-5 --out "$HOME/mrb-smoke/smoke.jsonl" --keep "$HOME/mrb-smoke/keep"
 ```
 
-Rows under `results/pilot/` get no verdict: the page shows each batch as an exploratory round, leaving out what the judged tables leave out and saying how many.
-
 ### The judged plan
 
 This plan is fixed before any judged run. Each batch is read once, when all its runs are in, since every look is another chance for noise to pass. Both batches ran on 2026-11-25, and [docs/BENCHMARKS.md](../docs/BENCHMARKS.md) has the result.
@@ -129,7 +127,7 @@ To stop a batch, send its processes SIGTERM (`pkill -f bench/run.py`): each kill
 Each session model gets a table of its own, and the verdicts read are each table's `all tasks` rows; a class row has too few tasks to reach WIN, so it is read for a LOSE only. Read each `all tasks` row with its line under "Do the tasks tell models apart": on a saturated row a WIN is a cost result and says nothing about quality. At 5 runs of each of 16 tasks, every run solved, the router's pass rate minus a baseline's has a 95% interval of about minus 9 to plus 9 points, so a WIN and a cost LOSE can both fire; at 2 runs it is about minus 15 to plus 15, and neither could. Batch 2's 4 tasks at 5 runs give about minus 18 to plus 18: it can show a pass-rate LOSE, never a WIN or a cost LOSE (`tests/test_bench.py`). Each outcome is reported this way:
 
 - WIN against `defaults` and `haiku-high`: Model Router is cheaper per solved task than Claude Code with no plugin told to delegate and than every subagent forced onto Haiku, at a pass rate shown no more than 10 points behind each.
-- WIN against one, cost LOSE against the other: cheaper per solved task than the first and dearer than the second, at a pass rate shown no more than 10 points behind each. Against `haiku-high`, the outcome the exploratory rounds point to, it is reported as no difference shown: forcing every subagent onto Haiku costs less per solved task, at a pass rate not shown 10 points worse.
+- WIN against one, cost LOSE against the other: cheaper per solved task than the first and dearer than the second, at a pass rate shown no more than 10 points behind each. Against `haiku-high`, it is reported as no difference shown: forcing every subagent onto Haiku costs less per solved task, at a pass rate not shown 10 points worse.
 - LOSE on pass rate against either: Model Router solves fewer tasks than that baseline, whatever it costs.
 - No difference shown against a baseline: no cost or quality claim against it, and never "as good as".
 - No verdict: the reason the page gives, and no claim.
