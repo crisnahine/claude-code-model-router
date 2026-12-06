@@ -1433,6 +1433,24 @@ class Allowlist(Sandbox):
                 out = router.decide(facts, self.config, settings.Settings(subagent_model="fable"))
                 self.assertEqual(out["action"], "deny", out["reason"])
 
+    def test_a_call_goes_with_no_model_by_the_answers_own_field_never_by_its_reason_text(self):
+        tool_input = {"prompt": HARD, "description": "x", "model": "haiku"}
+        facts = router.Facts(agent="general-purpose", tool_input=tool_input, usable=["opus"],
+                             closed=frozenset({"haiku", "sonnet", "fable"}),
+                             definition={"source": "builtin", "name": "general-purpose", "model": None, "effort": None})
+        out = router.decide(facts, self.config, settings.Settings())
+        self.assertEqual((out["action"], out["model"], out["no_model"]), ("rewrite", None, True))
+        self.assertTrue(router.drops_model(out, tool_input))
+        # The same words in a reason, with the field unset, take no model off.
+        self.assertFalse(router.sends_none({**out, "no_model": False}))
+        # A refused rewrite that comes back is passed through with the caller's model.
+        hook_input = {"session_id": "s8", "cwd": str(self.project), "tool_input": tool_input}
+        spawned = spawn.Spawn(hook_input, settings.Snapshot(hook_input), "k", facts, dict(out))
+        with mock.patch.object(fallback, "refused", return_value={"model": "opus"}):
+            fallback._guard("s8", spawned)
+        self.assertEqual((spawned.decision["action"], spawned.decision["no_model"]), ("keep", False))
+        self.assertEqual(fallback._rewritten_input(tool_input, spawned.decision)["model"], "haiku")
+
     def test_a_callers_model_comes_off_a_call_sent_with_none_whatever_else_the_answer_sets(self):
         hook_input = {"session_id": "s8", "cwd": str(self.project), "parent_model": "my-gateway-model",
                       "tool_input": {"prompt": HARD, "description": "x", "model": "haiku"},

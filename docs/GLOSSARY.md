@@ -10,7 +10,7 @@ The project's own words, and the code behind each.
 
 **Agent rule**: a rules file's `model`, `level` or `route: false` for one agent (`registry.Rule`). A project's rule only raises.
 
-**Allowlist**: the registry models `availableModels` and `deniedModels` leave open, from the settings layers the mod sends (`allowlist.Allowlist`). A name outside the registry is blocked when `availableModels` doesn't list it or a `deniedModels` entry is the name or a prefix of it that a hyphen ends (`Facts.blocked`); a match the docs don't settle, such as one in letter case alone, leaves it in doubt (`Facts.doubtful`).
+**Allowlist**: the registry models `availableModels` and `deniedModels` leave open, from the settings layers the mod sends (`allowlist.Allowlist`). A name outside the registry is blocked when no `availableModels` entry is the name or a prefix of it that a hyphen ends, or a `deniedModels` entry is the name or a prefix of it that a hyphen ends (`Facts.blocked`); a match the docs don't settle, such as one in letter case alone, leaves it in doubt (`Facts.doubtful`).
 
 **Call**: one request to start an agent: a subagent, a teammate or a workflow stage. Its key hashes the agent type and the prompt (`calls.identify`).
 

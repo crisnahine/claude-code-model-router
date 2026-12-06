@@ -31,6 +31,7 @@ class Decision(TypedDict):
     held: Optional[str]  # what a project's rule asked for that this call didn't take, and why
     no_step: bool  # a redo with nothing stronger usable and no effort to gain: it runs as the run it redoes did
     bound: Optional[str]  # with no max_tier, the strongest model this call may run on, as `_top` and `_redo` held it
+    no_model: bool  # the call goes out with no model, any the caller named taken off, and runs on the session's model
 
 
 @dataclass(frozen=True)
@@ -115,7 +116,7 @@ def _guarded(out: Decision, facts: Facts, reg: Registry, settings: Settings, val
     if safe and safe["action"] != "deny" and (alone := _ran(safe, facts, reg, settings)[0]) != without[0]:
         # Sent as it is, the project's file or variable would decide, so the call names the model it runs without them.
         safe = (dict(safe, action="rewrite", model=without[0], was=alone if alone in reg.models else None,
-                     source="router", version=None) if _nameable(reg, facts, without[0]) else None)
+                     source="router", version=None, no_model=False) if _nameable(reg, facts, without[0]) else None)
     if safe and safe["action"] == "deny":
         return safe
     if safe and not (broke := _breaks(safe, facts, reg, settings, values, without, wide)):
@@ -315,7 +316,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     tool_input, agent, definition, usable = facts.tool_input, facts.agent, facts.definition, facts.usable
     out: Decision = {"agent": agent, "action": "keep", "model": None, "effort": None, "level": None,
                      "source": None, "was": None, "reason": "", "repeat_of": None, "escalated_from": facts.redoes,
-                     "version": None, "held": None, "no_step": False, "bound": None}
+                     "version": None, "held": None, "no_step": False, "bound": None, "no_model": False}
     if agent == "fork":
         out["reason"] = "a fork runs on its conversation's model"
         return out
@@ -717,21 +718,18 @@ def claude_code_runs(reg: Registry, model: str | None, definition: dict, variabl
     return SESSION if variable is None or shut(variable) else reg.family(variable) or variable
 
 
-ON_SESSION = "so this runs on the session's model"
-
-
 def _session_model(out: Decision, facts: Facts, model: str, effort: str | None, level: Level | None, why: str,
                    held: str, pin: bool = False) -> Decision:
     """With no bound known, the session's model is still within it, so the call goes with no model and runs there."""
     out.update(action="rewrite" if effort or facts.tool_input.get("model") else "keep", model=None, was=facts.parent, effort=effort, level=level,
-               source="router", version=None, reason=f"{why}; availableModels and deniedModels close {model}"
-               + ("" if pin else " and leave nothing open at or under it") + f", {ON_SESSION}{held}")
+               source="router", version=None, no_model=True, reason=f"{why}; availableModels and deniedModels close {model}"
+               + ("" if pin else " and leave nothing open at or under it") + f", so this runs on the session's model{held}")
     return out
 
 
 def sends_none(decision: Decision) -> bool:
     """The answer takes any model off the call, so it runs on the session's model."""
-    return decision["action"] != "deny" and decision["model"] is None and ON_SESSION in decision["reason"]
+    return decision["action"] != "deny" and decision["model"] is None and decision.get("no_model", False)
 
 
 def drops_model(decision: Decision, tool_input: dict) -> bool:

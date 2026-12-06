@@ -194,11 +194,11 @@ def stronger(a: str, b: str) -> bool:
 
 
 def sent(decision: dict, tool_input: dict) -> str | None:
-    """The model the call carries to Claude Code: the answer's, none where the answer says the call runs on the
-    session's model, else the caller's."""
+    """The model the call carries to Claude Code: the answer's, none where the answer sends it with none, else the
+    caller's."""
     if decision["action"] == "rewrite" and decision["model"]:
         return decision["model"]
-    if decision["model"] is None and "so this runs on the session's model" in decision["reason"]:
+    if decision["model"] is None and decision["no_model"]:
         return None
     return tool_input.get("model")
 
