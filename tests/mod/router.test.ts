@@ -1548,7 +1548,7 @@ test('each payload the mod sends matches its fixture', async () => {
   // The note's id is random, so only its kind is checked.
   sent['mod-delegate'] = hints(mod).map(c => ({ ...c, ...(typeof c.id === 'string' ? { id: 'n1' } : {}) }))
   assert.deepEqual(confirms(mod).map(c => ({ ...c, id: typeof c.id })),
-    [{ session_id: 's1', kind: 'given', id: 'string', model: 'claude-sonnet-5-5' }])
+    [{ session_id: 's1', kind: 'given', id: 'string', table: true, model: 'claude-sonnet-5-5' }])
   assert.deepEqual(sent, payloads)
 })
 
@@ -1650,7 +1650,7 @@ test('after two asks with no record the note is given whole on the next call, wh
     await idle()
     const [first, second] = hints(mod)
     assert.deepEqual([hints(mod).length, second!.id], [2, first!.id], why)
-    assert.deepEqual(confirms(mod), [{ session_id: 's1', kind: 'given', id: first!.id, model: 'claude-sonnet-5-5' }], why)
+    assert.deepEqual(confirms(mod), [{ session_id: 's1', kind: 'given', id: first!.id, table: true, model: 'claude-sonnet-5-5' }], why)
   }
 })
 
@@ -1714,6 +1714,17 @@ test('a note the runtime refuses is dropped for good, and the call still comes b
   await strict.spawn(spawnEvent())
   assert.deepEqual(await runWork(strict, 2), [PLAIN, PLAIN])
   assert.deepEqual(hints(strict).map(h => h.kind), ['reminder', 'deny'])
+})
+
+test("a note's confirm says whether it carried the table", async () => {
+  const answered = (table: boolean) => ({ stdout: JSON.stringify({ ok: true, noted: 'saved', table }) })
+  for (const table of [true, false]) {
+    const mod = load({ ...asDelegate({ after: UNIT, note: NOTE, alone: 'alone' }), 'mod-delegate': answered(table) })
+    await mod.sessionStart({ source: 'startup' })
+    await runWork(mod, 1)
+    await idle()
+    assert.deepEqual(confirms(mod).map(c => c.table), [table ? true : undefined])
+  }
 })
 
 test('the note comes in the form the runtime names: without the table when it answers that the table was given', async () => {

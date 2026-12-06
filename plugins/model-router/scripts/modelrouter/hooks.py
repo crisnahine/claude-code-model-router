@@ -328,8 +328,15 @@ def mod_delegate(hook_input: dict) -> dict:
         asked = entry.get("note_ask")
         return note_id is not None and isinstance(asked, dict) and asked.get("id") == note_id and (ours(entry) or asked.get("given") is True)
     if kind == "given":
-        if note_id is not None and ours(store.load_entry(_BRIEFS, session_id)):
-            store.mutate_entry(_BRIEFS, session_id, lambda entry: ours(entry) and entry.update(note_ask={"id": note_id, "given": True}))
+        def given(entry: dict) -> None:
+            if ours(entry):
+                entry["note_ask"] = {"id": note_id, "given": True}
+            elif hook_input.get("table") is True and _had(entry) and not same(entry):
+                # A table no claim records, as a note given whole after asks never recorded, is owed again.
+                entry.pop("table_for", None)
+                entry["retable"] = True
+        if note_id is not None:
+            store.mutate_entry(_BRIEFS, session_id, given)
         return mod.OK
     recorded = store.load_entry(_BRIEFS, session_id)
     if same(recorded):

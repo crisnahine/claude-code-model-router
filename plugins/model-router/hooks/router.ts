@@ -731,11 +731,12 @@ export const register: Register = (on, options) => {
       counter.delegate ??= delegate
       return done
     }
-    void ask($, opts, 'mod-delegate', { kind: 'given', id: noteId, ...(modelFor ? { model: modelFor } : {}) })
+    const text = answer?.table === false && alone ? alone : note
+    void ask($, opts, 'mod-delegate', { kind: 'given', id: noteId, ...(text === note ? { table: true } : {}), ...(modelFor ? { model: modelFor } : {}) })
     gave = noteId
     unrecorded = 0
     noteId = undefined
-    return given(answer?.table === false && alone ? alone : note)
+    return given(text)
   }).catch(($, e, next) => next(e))
 
   on('session.start', async ($, e, next) => {
