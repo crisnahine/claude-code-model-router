@@ -1080,6 +1080,29 @@ class Allowlist(Sandbox):
         for named in ({"model": mythos}, {"subagent_type": "mine"}):
             self.assertEqual(sent("capped", layers, **named)["model"], "opus", named)
 
+    def test_the_users_rule_naming_an_exact_id_is_their_choice_of_that_id(self):
+        mythos, families = "claude-mythos-5-2", ["opus", "sonnet", "haiku"]
+
+        def sent(session_id: str, allow: list) -> dict:
+            return modpath.spawn({"session_id": session_id, "cwd": str(self.project), "parent_model": "claude-opus-5-5",
+                                  "tool_input": {"subagent_type": "general-purpose", "prompt": HARD},
+                                  "settings": {"policy": {"availableModels": allow}}}) or {}
+
+        self.override({"agents": {"general-purpose": {"model": mythos}}}, user=True)
+        self.assertEqual(sent("listed", [*families, mythos])["model"], mythos)
+        out = sent("unlisted", families)
+        self.assertEqual(out["model"], "opus")
+        self.assertIn("availableModels and deniedModels don't allow fable", out["reason"])
+        self.assertNotIn("over the cap", out["reason"])
+        self.options(max_tier="opus")
+        self.assertEqual(sent("capped", [*families, mythos])["model"], "opus")
+        del os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"]
+        (self.home / "model-router.json").unlink()
+        self.override({"agents": {"general-purpose": {"model": mythos}}})
+        out = sent("project", [*families, mythos])
+        self.assertEqual(out["model"], "sonnet")  # the session bound, then the first-run line
+        self.assertIn("held to opus", out["reason"])
+
     def test_an_exact_id_reopens_only_a_family_the_lists_closed_and_only_for_the_model_that_runs(self):
         # Health closed opus, not the lists: an exact ID of it moves like the alias.
         self.route_around("opus")

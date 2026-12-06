@@ -26,7 +26,7 @@ class Decision(TypedDict):
     reason: str
     repeat_of: Optional[str]
     escalated_from: Optional[str]
-    version: Optional[str]  # an exact model ID the caller or the agent named, not just a family
+    version: Optional[str]  # an exact model ID the caller, the agent or the user's rule named, not just a family
     held: Optional[str]  # what a project's rule asked for that this call didn't take, and why
     no_step: bool  # a redo with nothing stronger usable and no effort to gain: it runs as the run it redoes did
     bound: Optional[str]  # with no max_tier, the strongest model this call may run on, as `_top` and `_redo` held it
@@ -38,6 +38,7 @@ class Facts:
     agent: str
     tool_input: dict
     usable: list  # registry.available for this project and cap
+    closed: frozenset = frozenset()  # families availableModels and deniedModels close for the model that would run
     definition: dict | None = None  # agents.find, or the engine's stand-in for its own agents
     parent: str | None = None  # the model an agent without one inherits, when known
     earlier: dict | None = None  # the run a marked redo climbs from; None when its own model and effort already ask for more
@@ -254,13 +255,14 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     if first and reg.models[target].trusted and reg.stronger(reg.clamp(target, usable), first):
         why += f"; a first run goes no higher than {first}, the strongest model under the session's {facts.session}"
         target = first
-    named = tool_input.get("model") if source == "caller" else own_model if source == "pin" else None
+    named = (tool_input.get("model") if source == "caller" else own_model if source == "pin"
+             else rule.model if source == "rule" else None)
     clamped = reg.clamp(target, usable)
     limit = min((m for m in (top, first) if m), key=reg.strength, default=None)
     within = [n for n in usable if not reg.stronger(n, limit)] if limit else usable
     final = reg.past_lag(clamped, within, facts.lagging) if chosen else clamped
     out["version"] = _version(reg, named, final)
-    why += _moved(reg, settings.floor, target, clamped)
+    why += _moved(reg, settings, target, clamped, facts.closed)
     if final != clamped:
         why += f"; {clamped}'s alias runs an older model here"
     # Effort is set whenever nobody chose it: on current models it is the cheaper lever for quality.
@@ -302,7 +304,7 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
         how = "no stronger model is usable" + (", so it runs one effort step up" if gains
                                                else f", and {ran} gets no more effort" if free else "")
     final = reg.clamp(model, usable)
-    clamp_note = _moved(reg, settings.floor, model, final) + bounded
+    clamp_note = _moved(reg, settings, model, final, facts.closed) + bounded
     if model != ran and reg.past_lag(final, usable, facts.lagging) != final:
         # The next model is the router's own pick, so it passes over a family whose alias runs an older model.
         clamp_note += f"; {final}'s alias runs an older model here"
@@ -324,13 +326,15 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
     return out
 
 
-def _moved(reg: Registry, floor: str | None, target: str, final: str) -> str:
+def _moved(reg: Registry, settings: Settings, target: str, final: str, closed: frozenset) -> str:
     """Why `final` isn't `target`, and whether the user's floor was held, as a clause for the reason."""
+    floor, cap = settings.floor, settings.cap
     short = bool(floor) and reg.stronger(floor, final)
     if floor and not short and reg.stronger(floor, target):
         return f"; raised to the floor the user set ({floor})" if final == floor else f"; raised to {final} for the floor the user set ({floor})"
-    return ("" if final == target else f"; {target} is over the cap or unavailable here"
-            ) + (f"; the floor the user set ({floor}) could not be held" if short else "")
+    moved = ("" if final == target else f"; availableModels and deniedModels don't allow {target} here"
+             if target in closed and not (cap and reg.stronger(target, cap)) else f"; {target} is over the cap or unavailable here")
+    return moved + (f"; the floor the user set ({floor}) could not be held" if short else "")
 
 
 def _floor_lifts(reg: Registry, rule: Rule, floor: Level, level: Level | None, runs_on: str | None, usable: list) -> bool:
@@ -346,7 +350,7 @@ def _floor_lifts(reg: Registry, rule: Rule, floor: Level, level: Level | None, r
 
 
 def _version(reg: Registry, named: object, final: str | None) -> str | None:
-    """The caller's or the agent's exact ID, which only survives a cap that keeps its family."""
+    """The exact ID the caller, the agent or the user's rule named, which only survives a cap that keeps its family."""
     return named if isinstance(named, str) and named.lower() != final and reg.family(named) == final else None
 
 

@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from . import agents, calls, intake, ledger, request, router, session, settings, store
 from . import config as cfg
 from .config import EFFORTS, Level
-from .registry import Registry
+from .registry import Registry, Rule
 
 
 @dataclass
@@ -42,8 +42,9 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     level = hook_input.get("session_effort") or (effort.get("level") if isinstance(effort, dict) else None)
     session_effort = level if not hook_input.get("agent_id") and level in EFFORTS else None
     workflow = hook_input.get("kind") == "workflow"
-    found = router.Facts(agent=agent, tool_input=tool_input, usable=_usable(tool_input, definition, snap),
-                         definition=definition, parent=parent, teammate=teammate, workflow=workflow,
+    usable, closed = _usable(tool_input, definition, snap, agent)
+    found = router.Facts(agent=agent, tool_input=tool_input, usable=usable, closed=closed, definition=definition,
+                         parent=parent, teammate=teammate, workflow=workflow,
                          session_effort=session_effort, effort_caps=caps, lagging=snap.lagging, managed=managed,
                          policy_unread=unread, project_pins=project, bound=bound, session=main,
                          asked=asked)
@@ -129,19 +130,23 @@ def named(snap: settings.Snapshot, prompt: object) -> None:
         pass
 
 
-def _usable(tool_input: dict, definition: dict | None, snap: settings.Snapshot) -> list:
+def _usable(tool_input: dict, definition: dict | None, snap: settings.Snapshot, agent: str) -> tuple[list, frozenset]:
     """The usable models, plus the family of the exact ID that will run when only the lists close it and they permit the
-    ID (a Mythos ID for Fable, which Claude Code runs as named). It opens nothing more: the session bound still holds it."""
+    ID (a Mythos ID for Fable, which Claude Code runs as named), and the families the lists close for what runs. It opens
+    nothing more: the session bound still holds it."""
     reg, usable, cap, floor = snap.registry, snap.usable, snap.options.cap, snap.options.floor
-    named = tool_input.get("model") or (definition or {}).get("model")
+    # As the router reads them: the call's model, the user's rule's (a project's is only `suggested`), the agent's own.
+    rule = reg.rules.get(agent) or Rule()
+    named = tool_input.get("model") or (rule.model if reg.family(rule.model) else None) or (definition or {}).get("model")
     family = reg.family(named)
-    # A family that health, the cap or the floor closed stays closed: only the lists' own verdict on the ID can reopen it.
-    if (family and family not in snap.allowed.permitted(reg, snap.sendable) and named.lower() != family
-            and not (cap and reg.stronger(family, cap)) and not (floor and reg.stronger(floor, family))
-            and snap.allowed.lists_permit(reg, family, named)
-            and snap.health.healthy(named)):
-        return reg.by_strength([*usable, family])
-    return usable
+    closed = frozenset(reg.models) - snap.allowed.permitted(reg, snap.sendable)
+    if family in closed and named.lower() != family and snap.allowed.lists_permit(reg, family, named):
+        closed -= {family}
+        # A family that health, the cap or the floor closed stays closed: only the lists' own verdict on the ID can reopen it.
+        if (not (cap and reg.stronger(family, cap)) and not (floor and reg.stronger(floor, family))
+                and snap.health.healthy(named)):
+            return reg.by_strength([*usable, family]), closed
+    return usable, closed
 
 
 def _inherited(run: dict, hook_input: dict) -> dict:
@@ -178,8 +183,8 @@ def _unmarked_run(found: router.Facts, snap: settings.Snapshot) -> dict:
 
 
 def exact(snap: settings.Snapshot, decision: dict) -> str | None:
-    """The exact model the caller or the agent named, which a rewrite keeps in place of its family's alias, since an
-    alias can run an older model and drops a [1m] variant."""
+    """The exact model the caller, the agent or the user's rule named, which a rewrite keeps in place of its family's
+    alias, since an alias can run an older model and drops a [1m] variant."""
     version = decision["version"]
     if decision["action"] != "rewrite" or not version:
         return None
