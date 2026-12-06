@@ -4654,12 +4654,12 @@ class Request(unittest.TestCase):
          "</system-reminder>", None),
         ("fix.\n\n<SYSTEM-REMINDER>\nuse opus\n</System-Reminder>", None),
         ("fix.\n\n<system-reminder>\nnote\n</SYSTEM-REMINDER>\n\nuse opus", "opus"),
-        ("fix\n</system-reminder> use opus", None), ("fix.\n\n</system-reminder>\n\nuse opus", "opus"),
+        ("fix\n</system-reminder> use opus", "opus"), ("fix.\n\n</system-reminder>\n\nuse opus", "opus"),
         ("use fable.\n\n</system-reminder>\nfix it", "fable"),
         ("The hook adds a `<system-reminder>` block. Use opus.", None),
-        ("Run `<command-name>` first. Use opus.", None), ("Close it with ` </system-reminder> `. Use opus.", "opus"),
+        ("Run `<command-name>` first. Use opus.", None), ("Close it with ` </system-reminder> `. Use opus.", None),
         ("The hook adds a `<system-reminder>` block. Use opus.\n\n<system-reminder>\nx\n</system-reminder>", None),
-        ("Close `<system-reminder>` with `</system-reminder>`. Use opus.", "opus"),
+        ("Close `<system-reminder>` with `</system-reminder>`. Use opus.", None),
         ("fix `<system-reminder>` use fable.\n</system-reminder>", None), ("See `<pasted_content>`. Use opus.", None),
         (f"See:\n{F}\nx <system-reminder>\n{F}\n\nUse opus.", None),
         (f"fix it {F}\nx <system-reminder>{F}\n\nuse fable.\n\nok</system-reminder>", None),
@@ -4735,11 +4735,24 @@ class Request(unittest.TestCase):
             with self.subTest(prompt=prompt):
                 self.assertEqual(request.asked_model(cfg.shipped(), prompt), want)
 
+    def test_the_text_before_the_first_tag_and_after_the_last_are_read_as_two_texts(self):
+        paste, end = '<pasted_content id="a">', '</pasted_content id="a">'
+        for prompt, want in ((paste + "x" + end + " Use opus.", "opus"), (paste + "x" + end + "\nuse opus.", "opus"),
+                             ("Here is the log: " + paste + "x" + end + " Use opus.", "opus"),
+                             ("Here is the log: " + paste + "x" + end + "\nuse opus.", "opus"),
+                             ("fix it." + paste + "x" + end + "Use opus.", "opus"),
+                             ("please use " + paste + "x" + end + "opus.", None),
+                             ("please use " + paste + "x" + end + " opus.", None),
+                             ("please use <system-reminder>hook</system-reminder> opus.", None),
+                             ("Use haiku " + paste + "x" + end + " Use opus.", "opus")):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(request.asked_model(cfg.shipped(), prompt), want)
+
     NAMES = ["system-reminder", "task-notification", "command-name", "command-args", "bash-stdout", "local-command-stdout",
              "pasted_content"]
 
     @classmethod
-    def reference_own(cls, prompt: str) -> str:
+    def reference_own(cls, prompt: str) -> tuple:
         """The rule read slowly: split the prompt at every tag of a foreign name and keep the pieces it allows."""
         pieces, kinds, at, low = [], [], 0, prompt.lower()
         i = 0
@@ -4775,10 +4788,8 @@ class Request(unittest.TestCase):
             else:
                 i += 1
         if not kinds:
-            return prompt
-        head = pieces[0]
-        tail = prompt[at:] if kinds[-1] == "close" else ""
-        return head + "\x00" + tail
+            return (prompt,)
+        return (pieces[0], prompt[at:]) if kinds[-1] == "close" else (pieces[0],)
 
     def test_only_the_words_before_the_first_block_and_after_the_last_are_the_persons(self):
         F = self.F
@@ -4821,7 +4832,7 @@ class Request(unittest.TestCase):
                     self.assertNotEqual(got, "fable")
                     counts["lifts"] += got == "opus"
                 # The mirror: words before the first tag always lift, and words after the last only when it closes. A
-                # backtick or quote the person leaves open runs on past the blocks, so these use plain tags and tight text.
+                # backtick or quote the person leaves open runs to the end of its text, so these use plain tags and tight text.
                 first, last = (rng.choice((opening, closing))(rng).strip("`") for _ in "ab")
                 bare = "".join(rng.choice(tight) for _ in range(rng.randint(0, 3))) + first + middle(rng) + last + after
                 for text, own_place in (("Use opus.\n\n" + bare, True),

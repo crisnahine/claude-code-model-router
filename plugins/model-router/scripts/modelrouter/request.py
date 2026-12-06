@@ -11,7 +11,8 @@ _NEGATION = re.compile(r"(?:\bnot|n't|\bnever|\bwithout|\binstead of|\bavoid|\bn
 
 
 _FOREIGN = rf"(?:{MACHINE_TAG_NAMES}|pasted_content)(?![\w-])"
-# Any opening or closing tag of pasted text or of Claude Code's own, in code or not; group 1 marks a closing tag.
+# Any opening or closing tag of pasted text or of Claude Code's own, in code or not and with its ">" or without; group 1
+# marks a closing tag.
 _FOREIGN_TAG = re.compile(rf"<(/\s*)?{_FOREIGN}[^<>]*>?", re.I)
 
 # Each runs to its own end or the prompt's, so none backtracks.
@@ -53,28 +54,31 @@ def asked_model(reg: Registry, prompt: str) -> str | None:
 # The prompt hook reads one prompt for the bound and again for its note.
 @functools.lru_cache(maxsize=2)
 def _asked(names: str, prompt: str) -> tuple[str, ...]:
-    text = _own(prompt.replace("\x00", " ")).lower()
-    for pattern in _NOT_OWN:
-        text = pattern.sub("\x00", text)
-    asks, start, found = _asks(names), 0, []
-    for end in [*_END.finditer(text), None]:
-        # endpos makes the sentence's end the end of the text the pattern sees.
-        match = asks.match(text, start, end.start() if end else len(text))
-        if match and not (end and end.group().startswith("?")):
-            found.append(match["model"])
-        start = end.end() if end else start
+    asks, found = _asks(names), []
+    for text in _own(prompt.replace("\x00", " ")):
+        text = text.lower()
+        for pattern in _NOT_OWN:
+            text = pattern.sub("\x00", text)
+        start = 0
+        for end in [*_END.finditer(text), None]:
+            # endpos makes the sentence's end the end of the text the pattern sees.
+            match = asks.match(text, start, end.start() if end else len(text))
+            if match and not (end and end.group().startswith("?")):
+                found.append(match["model"])
+            start = end.end() if end else start
     return tuple(found)
 
 
-def _own(text: str) -> str:
-    """The person's own text: what stands before the first tag of Claude Code's own or pasted text, whatever its kind,
-    and after the last when it closes a block; the rest becomes NUL. Nothing between the two counts, whatever it holds."""
+def _own(text: str) -> tuple[str, ...]:
+    """The person's own text, as separate texts: what stands before the first tag of Claude Code's own or pasted text,
+    whatever its kind, and what stands after the last when it closes a block. Nothing between the two counts, whatever
+    it holds."""
     first = last = None
     for last in _FOREIGN_TAG.finditer(text):
         first = first or last
     if last is None:
-        return text
-    return text[:first.start()] + "\x00" + (text[last.end():] if last[1] is not None else "")
+        return (text,)
+    return (text[:first.start()], text[last.end():]) if last[1] is not None else (text[:first.start()],)
 
 
 @functools.lru_cache(maxsize=8)
