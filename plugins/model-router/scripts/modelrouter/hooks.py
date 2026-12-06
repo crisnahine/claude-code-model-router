@@ -356,7 +356,7 @@ def _moved(entry: dict, told: dict, model: object) -> bool:
 
 def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
     """The table once more, with the main conversation's first Agent or Workflow result after a model switch changed it
-    or a compaction."""
+    or a compaction; a table owed after switches that end on the table given last is dropped, and nothing given."""
     session_id = hook_input.get("session_id")
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input) or hook_input.get("agent_id") \
             or not isinstance(session_id, str):
@@ -366,17 +366,22 @@ def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
         return None
     model = _model(hook_input)
     # Built before the mark is cleared, so a build that fails or times out leaves the table owed.
-    given = _table_now(hook_input, snap, model) + "\n" + _stages(snap.options)
+    table = _table_now(hook_input, snap, model)
+    had = told.get("table_for", _UNSAID)
+    same = had is not _UNSAID and _built(hook_input, snap, had) == table
     taken = []
 
     def take(entry: dict) -> None:
-        if not _moved(entry, told, model) and entry.pop("retable", None):
+        if _moved(entry, told, model) or not entry.pop("retable", None):
+            return
+        given = entry.get("table_for", _UNSAID)
+        if not (same if given == had else given == model):
             entry["table_for"] = model
             taken.append(True)
     if store.mutate_entry(_BRIEFS, session_id, take) != "saved" or not taken:
         return None
     ledger.gate(session_id, "table")
-    return given
+    return table + "\n" + _stages(snap.options)
 
 
 def _tell(session_id: object, key: str, settles: str | None = None, unless: Callable[[dict], bool] | None = None,

@@ -655,9 +655,9 @@ class HooksOnlyTable(Sandbox):
         self.session_on("claude-opus-5-5")
         self.assertIn(self.table_on("claude-opus-5-5"), self.context(self.workflow()))
         self.switch("claude-opus-5-5", "claude-fable-5-2")
-        with self.landing("s1", "claude-fable-5-2", "claude-opus-5-5"):
+        with self.landing("s1", "claude-fable-5-2", "claude-sonnet-5-5"):
             self.assertIsNone(self.workflow())
-        self.assertEqual(self.context(self.workflow()), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
+        self.assertEqual(self.context(self.workflow()), self.table_on("claude-sonnet-5-5") + "\n" + self.STAGES)
         self.assertIsNone(self.workflow())
 
     def test_a_switch_that_leaves_the_table_as_it_was_while_it_is_built_gives_it_once(self):
@@ -709,6 +709,24 @@ class HooksOnlyTable(Sandbox):
                 self.assertIn(self.table_on("claude-sonnet-5-5"), self.context(out))
                 for _ in range(2):
                     self.assertIsNone(self.workflow(session_id))
+
+    def test_a_switch_there_and_back_with_no_result_between_gives_nothing(self):
+        haiku, opus = self.table_on("claude-haiku-5-5"), self.table_on("claude-opus-5-5")
+        self.session_on("claude-haiku-5-5")
+        self.assertIn(haiku, self.context(self.workflow()))
+        self.switch("claude-haiku-5-5", "claude-opus-5-5")
+        self.assertIn(opus, self.context(self.workflow()))
+        self.switch("claude-opus-5-5", "claude-haiku-5-5")
+        self.switch("claude-haiku-5-5", "claude-opus-5-5")
+        self.switch("claude-opus-5-5", "claude-haiku-5-5")
+        self.assertIn(haiku, self.context(self.workflow()))
+        self.switch("claude-haiku-5-5", "claude-opus-5-5")
+        self.switch("claude-opus-5-5", "claude-haiku-5-5")
+        self.assertIsNone(self.workflow())
+        self.switch("claude-haiku-5-5", "claude-fable-5-2")
+        self.switch("claude-fable-5-2", "claude-haiku-5-5[1m]")  # the same text as Haiku's
+        self.assertIsNone(self.workflow())
+        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 3)
 
     def test_a_table_for_value_that_is_not_a_model_gives_one_table_and_no_more(self):
         for value in ([1], {"a": 1}, 5, "x" * 5_000_000, None):
