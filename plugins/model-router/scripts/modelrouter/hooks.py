@@ -269,24 +269,25 @@ def mod_start(hook_input: dict) -> dict:
 
 
 def _delegate(options: settings.Settings, reg: Registry, top: str | None = None, line: bool = False) -> dict:
-    """What the mod needs to total the characters of tool calls with no agent started, and the texts it gives: the note
-    and, under strict, the refusal, each naming the bar in force (`after`, or `acted` once a call has acted). It uses the
-    texts as given."""
+    """What the mod needs to total the characters of tool calls with no agent started, and the texts it gives: the note,
+    the note without the table (`alone`) and, under strict, the refusal, each naming the bar in force (`after`, or
+    `acted` once a call has acted). It uses the texts as given."""
     strict = options.delegation == "strict"
-    rest = "\n" + _table(options, reg, top, line) + "\n" + _stages(options) + "\n" + _BRIEF
+    table = "\n" + _table(options, reg, top, line) + "\n" + _stages(options)
 
     def at(bar: int) -> dict:
         moved = f"this session's own tool calls have moved {bar:,} characters or more with no agent started"
-        note = f"Model Router: {moved}. " + _DELEGATE + (_REFUSES if strict else "") + rest
+        head = f"Model Router: {moved}. " + _DELEGATE + (_REFUSES if strict else "")
+        note = {"note": head + table + "\n" + _BRIEF, "alone": head + "\n" + _BRIEF}
         if not strict:
-            return {"note": note}
-        return {"note": note, "deny": f"Model Router (delegation: strict): {moved} (a fork or the web-fetch agent does not count "
+            return note
+        return {**note, "deny": f"Model Router (delegation: strict): {moved} (a fork or the web-fetch agent does not count "
                                       "as one), so this one is refused. Hand this work to an agent now: once one starts, tool "
                                       "calls run here again."}
 
     after, acted = at(DELEGATE_AFTER), at(DELEGATE_AFTER_ACTED)
     return {"after": DELEGATE_AFTER, "acted": DELEGATE_AFTER_ACTED, "each": DELEGATE_EACH, "note": after["note"],
-            "acted_note": acted["note"],
+            "acted_note": acted["note"], "alone": after["alone"], "acted_alone": acted["alone"],
             **({"deny": after["deny"], "acted_deny": acted["deny"],
                 "lifted": "Model Router (delegation: strict): the refusals are off now, so tool calls run here.",
                 # Added to the refusal of a page read through the built-in web-fetch agent, which is no hand-off.
@@ -297,9 +298,10 @@ def _delegate(options: settings.Settings, reg: Registry, top: str | None = None,
 
 def mod_delegate(hook_input: dict) -> dict:
     """The mod wants to give the delegation note, refused a call until an agent starts, or ended the refusals: one
-    ledger row. The note carries the table, so the mod gives it only when `noted` is "saved": a settings hook that has
-    not given the table by then gives none after it. A note is "refused" once the settings hooks gave the table first,
-    since it carries the same table, and any other answer leaves it owed."""
+    ledger row. The mod gives the note only when `noted` is "saved", and without the table when `table` is false: the
+    session has the table for this model already. A note that carries it claims it, so a settings hook that has not
+    given the table by then gives none after it. With no refusal to follow, a second note is "refused"; any other
+    answer leaves it owed."""
     kind = hook_input.get("kind")
     row = {"deny": "delegate-deny", "lifted": "delegate-lifted"}.get(kind) if isinstance(kind, str) else None
     session_id = hook_input.get("session_id")
@@ -309,17 +311,24 @@ def mod_delegate(hook_input: dict) -> dict:
         model, snap = hook_input.get("model"), settings.Snapshot(hook_input)
         known = isinstance(model, str) and len(model) <= MODEL_CHARS and snap.registry.family(model)
         mine = _built(hook_input, snap, model) if known else None
-        refused = []
+        refused, alone = [], []
 
         def noted(entry: dict) -> None:
-            if entry.get("table") is True and entry.get("note") is not True:
+            if entry.get("note") is True and snap.options.delegation != "strict":
                 refused.append(True)
                 return
-            entry["note"] = True
-            if known:
-                entry["table_for"] = model
+            given = entry.get("table_for", _UNSAID)
+            # The switch rule's compare: the table given last reads the same as this one.
+            if _had(entry) and (given is not _UNSAID and (given == model or _built(hook_input, snap, given) == mine) if known
+                                else given is _UNSAID and not entry.get("retable")):
+                alone.append(True)
             else:
-                entry.pop("table_for", None)
+                entry["table"] = True
+                if known:
+                    entry["table_for"] = model
+                else:
+                    entry.pop("table_for", None)
+            entry["note"] = True
             switched = entry.get("switched")
             # A switch the mod had not seen when it built the note leaves the table owed for the new model.
             if known and isinstance(switched, str) and switched != model and _built(hook_input, snap, switched) != mine:
@@ -329,7 +338,9 @@ def mod_delegate(hook_input: dict) -> dict:
         saved = store.mutate_entry(_BRIEFS, session_id, noted)
         if saved == "saved" and not refused:
             ledger.gate(session_id, "delegate")
-        return {**mod.OK, "noted": "refused" if refused else saved}
+        if refused:
+            return {**mod.OK, "noted": "refused"}
+        return {**mod.OK, "noted": saved, **({"table": not alone} if saved == "saved" else {})}
     return mod.OK
 
 

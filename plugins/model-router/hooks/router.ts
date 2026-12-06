@@ -40,12 +40,12 @@ const BATCH = 8
 
 // `note` is for Claude after an Agent call's result; mod-start's `delegate` holds the delegation texts.
 type Answer = {
-  model?: string; effort?: ModelEffort; note?: unknown; deny?: unknown; delegate?: unknown; noted?: unknown
+  model?: string; effort?: ModelEffort; note?: unknown; deny?: unknown; delegate?: unknown; noted?: unknown; table?: unknown
   line?: unknown; text?: unknown; reply?: unknown; routing?: unknown; question?: unknown; header?: unknown; options?: unknown
 } | null
-// `acted` replaces `after` once a call has acted; one call counts for `each` at most.
+// `acted` replaces `after` once a call has acted; one call counts for `each` at most. `alone` is the note without the table.
 type Delegate = { after: number; acted?: number; each?: number; note: string; deny?: string; fetch?: string; lifted?: string;
-  acted_note?: string; acted_deny?: string }
+  acted_note?: string; acted_deny?: string; alone?: string; acted_alone?: string }
 // One question of the session check; each choice may lead to the next (`then`) and says what picking it does.
 type Step = { question: string; header?: string; options: Choice[] }
 type Choice = { label: string; family?: string; model?: string; effort?: string; check?: string; done?: string; then?: Step }
@@ -437,13 +437,14 @@ const whole = (value: unknown): value is number => typeof value === 'number' && 
 
 function delegation(raw: unknown): Delegate | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const { after, acted, each, note, deny, fetch, lifted, acted_note, acted_deny } = raw as Record<string, unknown>
+  const { after, acted, each, note, deny, fetch, lifted, acted_note, acted_deny, alone, acted_alone } = raw as Record<string, unknown>
   if (!whole(after) || typeof note !== 'string') return undefined
   return { after, note, ...(whole(acted) ? { acted } : {}), ...(whole(each) ? { each } : {}),
     ...(typeof deny === 'string' && deny ? { deny } : {}), ...(typeof fetch === 'string' && fetch ? { fetch } : {}),
     ...(typeof lifted === 'string' && lifted ? { lifted } : {}),
     ...(typeof acted_note === 'string' && acted_note ? { acted_note } : {}),
-    ...(typeof acted_deny === 'string' && acted_deny ? { acted_deny } : {}) }
+    ...(typeof acted_deny === 'string' && acted_deny ? { acted_deny } : {}),
+    ...(typeof alone === 'string' && alone ? { alone } : {}), ...(typeof acted_alone === 'string' && acted_alone ? { acted_alone } : {}) }
 }
 
 function told<T extends { deny?: string; context?: readonly string[] }>(done: T, text: string): T {
@@ -623,7 +624,7 @@ export const register: Register = (on, options) => {
   const counter = delegationCounter()
   // A note whose record failed: asked again with the next call that runs, and given once recorded.
   let owing = false
-  // The runtime refused the note, since the settings hooks gave the table it carries first.
+  // The runtime refused the note: with no refusal to follow, the session had its one note already.
   let dropped = false
   // A fork runs on the session's own model, so it is no delegation, and neither is a page read or another mod's spawn.
   const delegates = (e: { fork?: boolean; parentAgentId?: string; subagentType?: string }, next: { origin?: { plugin?: string } }): boolean =>
@@ -689,12 +690,18 @@ export const register: Register = (on, options) => {
       delegate = counter.delegate
     }
     // Read before the delegate is cleared below, since the bar in force is read from it.
-    const note = counter.raised && delegate.acted_note ? delegate.acted_note : delegate.note
+    const raised = counter.raised && !!delegate.acted_note
+    const note = raised ? delegate.acted_note! : delegate.note
+    const alone = raised ? delegate.acted_alone : delegate.alone
     // With no refusal to follow, one note is the session's.
     if (!delegate.deny) counter.delegate = undefined
-    // Given only once recorded, so no settings hook gives the table the note carries after it.
-    const noted = (await ask($, opts, 'mod-delegate', { kind: 'reminder', ...(modelFor ? { model: modelFor } : {}) }))?.noted
-    if (noted === 'saved') return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), note] }
+    // Given only once recorded, so no settings hook gives the table the note carries after it; the runtime says
+    // whether the session has this table already, and then it goes without it.
+    const answer = await ask($, opts, 'mod-delegate', { kind: 'reminder', ...(modelFor ? { model: modelFor } : {}) })
+    const noted = answer?.noted
+    if (noted === 'saved') {
+      return { ...done, context: [...(Array.isArray(done.context) ? done.context : []), answer?.table === false && alone ? alone : note] }
+    }
     if (noted === 'refused') {
       dropped = true
     } else {

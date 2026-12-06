@@ -1643,6 +1643,35 @@ test('a note the runtime refuses is dropped for good, and the call still comes b
   assert.deepEqual(hints(strict).map(h => h.kind), ['reminder', 'deny'])
 })
 
+test('the note comes in the form the runtime names: without the table when it answers that the table was given', async () => {
+  const ALONE = 'A lot of work here. Give the next part to an agent.'
+  const ACTED_ALONE = 'A lot of work here, with edits. Give the next part to an agent.'
+  const answered = (fields: object) => ({ stdout: JSON.stringify({ ok: true, noted: 'saved', ...fields }) })
+  const cases: [object, string][] = [[{ table: false }, ALONE], [{ table: true }, NOTE], [{}, NOTE], [{ table: 'no' }, NOTE]]
+  for (const [fields, given] of cases) {
+    const mod = load({ ...asDelegate({ after: UNIT, note: NOTE, alone: ALONE }), 'mod-delegate': answered(fields) })
+    await mod.sessionStart({ source: 'startup' })
+    assert.deepEqual(contexts(await runWork(mod, 2)), [[given], undefined], JSON.stringify(fields))
+  }
+  const acted = load({ ...asDelegate({ after: 30, acted: 60, each: 10, note: NOTE, acted_note: ACTED_NOTE, alone: ALONE,
+    acted_alone: ACTED_ALONE }), 'mod-delegate': answered({ table: false }) })
+  await acted.sessionStart({ source: 'startup' })
+  assert.deepEqual(contexts(await runWork(acted, 6, {}, 'Edit')), [undefined, undefined, undefined, undefined, undefined, [ACTED_ALONE]])
+  // No form without the table from an older runtime: the note as given.
+  const old = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': answered({ table: false }) })
+  await old.sessionStart({ source: 'startup' })
+  assert.deepEqual(contexts(await runWork(old, 1)), [[NOTE]])
+})
+
+test('a held note is asked again and given in the form the runtime names then', async () => {
+  const ALONE = 'A lot of work here. Give the next part to an agent.'
+  const mod = load({ ...asDelegate({ after: UNIT, note: NOTE, alone: ALONE }),
+    'mod-delegate': [FAILED.busy!, { stdout: JSON.stringify({ ok: true, noted: 'saved', table: false }) }] })
+  await mod.sessionStart({ source: 'startup' })
+  assert.deepEqual(contexts(await runWork(mod, 3)), [undefined, [ALONE], undefined])
+  assert.deepEqual(hints(mod).map(h => h.kind), ['reminder', 'reminder'])
+})
+
 test('a note held in one session is not asked for in the session a /clear starts', async () => {
   const mod = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': [FAILED.busy!, NOTED] })
   await mod.sessionStart({ source: 'startup' })

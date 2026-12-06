@@ -687,6 +687,9 @@ class Notes(Sandbox):
     def test_the_delegation_notes_keep_their_length(self):
         self.assertEqual(len(note(delegation="strict")), 1925)
         self.assertEqual(len(note(delegation="on")), 1843)
+        alone = lambda delegation: (self.options(delegation=delegation),  # noqa: E731
+                                    hooks.mod_start({"session_id": "s1"})["delegate"]["alone"])[1]
+        self.assertEqual([len(alone("strict")), len(alone("on"))], [1143, 1061])
 
     def test_with_on_a_session_given_the_note_gets_no_count_again_and_with_strict_it_keeps_its_count(self):
         for delegation, again in (("on", False), ("strict", True)):
@@ -708,7 +711,7 @@ class Notes(Sandbox):
                     self.assertIn(table_only() + "\n" + STAGES, sent["note"])
                     if note_first:
                         self.assertEqual(hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "reminder"}),
-                                         {"ok": True, "noted": "saved"})
+                                         {"ok": True, "noted": "saved", "table": True})
                     results = [hooks.HANDLERS["post-workflow"]({"session_id": session_id, "cwd": str(self.project),
                                                                 "tool_name": "Workflow"}) for _ in range(2)]
                     self.assertEqual([out and out["hookSpecificOutput"]["additionalContext"] for out in results],
