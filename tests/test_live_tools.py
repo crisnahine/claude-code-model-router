@@ -43,6 +43,9 @@ def only_claude(fake, real):
 class ScriptedModel(unittest.TestCase):
     TOOLS = [{"name": "Agent"}, {"name": "Bash"}]
 
+    def test_the_planted_names_cover_what_path_home_reads_on_windows(self):
+        self.assertLessEqual({"HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH"}, set(live_probe.PLANTED))
+
     def body(self, first: str, *, results: int = 0, tools=None) -> dict:
         messages = [{"role": "user", "content": first}]
         messages += [{"role": "user", "content": [{"type": "tool_result", "content": "ok"}]}] * results

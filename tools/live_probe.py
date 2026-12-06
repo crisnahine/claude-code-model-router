@@ -38,7 +38,8 @@ REFUSE, BIG, REFUSED, AFTER = "REFUSAL-PASS-4417", "echo " + "x" * 4500, "Model 
 FULL = 25  # calls of BIG, each counted at 4,000 characters, that reach the 100,000 where the plugin refuses the next one
 TABLE, NOTE = hooks._KEEPS, hooks._DELEGATE  # the model table's opening words and the delegation note's paragraph
 SESSION_TIMEOUT, VERSION_TIMEOUT = 300, 30  # seconds for one session and for one `claude --version`
-PLANTED = ("CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR", "HOME")
+PLANTED = ("CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR", "HOME", "USERPROFILE",
+           "HOMEDRIVE", "HOMEPATH")
 CONTROL = "MODEL_ROUTER_PROBE_PLANTED"  # set by nothing else, so its arrival shows the block reached the hook
 # Appends, per hook run, whether each name held its planted marker; never a value.
 RECORD = ("import json, os, sys; out, root, names = sys.argv[1], sys.argv[2], sys.argv[3:]; "
