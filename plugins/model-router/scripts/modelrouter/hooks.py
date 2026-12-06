@@ -125,6 +125,9 @@ def _table(options: settings.Settings, reg: Registry, top: str | None = None, li
     else:
         within = f", {own}" if own else f", within the {_bound(options)}" if options.cap or options.floor else ""
         neither = f"its agent's own model, else {_PICKED}{within}"
+        if reg.unnamed:
+            model = reg.select(reg.unnamed.needs, reg.by_strength())
+            neither += f" ({model} at {reg.unnamed.effort} at standard, in a session on a stronger model)"
     if fixed:
         lead, efforts = (f"{_KEEPS} an Agent call names, {held or _within(options)}. {fixed} "
                          "Here every Agent call names a model, by the work:\n"), False

@@ -787,8 +787,8 @@ def _first(reg: Registry, facts: Facts, rule: Rule, pinned: str | None, env_defa
 
 
 def _unnamed(reg: Registry, session: str | None) -> str | None:
-    """The shipped model for an unnamed call on standard, in a session on a stronger model; else None. The cap and the
-    lists hold it like any pick."""
+    """Your `unnamed` setting's model for an unnamed call on standard, in a session on a stronger model; else None.
+    The cap and the lists hold it like any pick."""
     model = reg.select(reg.unnamed.needs, reg.by_strength()) if reg.unnamed else None
     if not model or session not in reg.models or not reg.stronger(session, model):
         return None

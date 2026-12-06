@@ -453,19 +453,19 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
         rules=_rules(base.get("agents") or {}, mine.get("agents") or {}, theirs.get("agents") or {}, held),
         problems=tuple(problems),
         held=tuple(held),
-        unnamed=_unnamed(base, mine, trusted[Level.standard], levels[Level.standard], project_levels, problems),
+        unnamed=_unnamed(user_file.get("unnamed") if isinstance(user_file, dict) else None, base, mine,
+                         trusted[Level.standard], levels[Level.standard], project_levels, problems),
     )
 
 
-def _unnamed(base: dict, mine: dict, own: LevelSpec, project: LevelSpec, theirs: dict,
+def _unnamed(raw: Any, base: dict, mine: dict, own: LevelSpec, project: LevelSpec, theirs: dict,
              problems: list[str]) -> LevelSpec | None:
-    """The shipped model and effort for a call the router puts on standard with nothing named: None once your file
-    moves standard or a project raises its needs; a project's standard effort only raises it."""
-    raw = base.get("unnamed")
+    """Your own file's model and effort for a call the router puts on standard with nothing named: None when unset,
+    once your file moves standard or a project raises its needs; a project's standard effort only raises it."""
     if not isinstance(raw, dict):
         return None
     if not store.is_number(raw.get("needs")) or raw.get("effort") not in EFFORTS:
-        problems.append("unnamed needs a finite needs and an effort, dropped")
+        problems.append(f"{USER_FILE}: unnamed needs a finite needs and an effort, dropped")
         return None
     shipped = _levels(base.get("levels") or {}, [])[Level.standard]
     if (mine.get("levels") or {}).get(Level.standard.value) or own != shipped or project.needs > shipped.needs:

@@ -2071,7 +2071,7 @@ class RoutingEvals(Sandbox):
             [{"files": {"shop/money.py": "return cents * rate_bps // 10000"}}],
             [{"files": {"shop/money.py": "magnitude = (abs(product) + 5000) // 10000"}},
              {"files": {"shop/money.py": "if 2 * rem >= 10000:"}}, {"files": {"shop/money.py": "if rem * 2 >= 10000:"}}]),
-        ("route-agent-unnamed", "ran-on-sonnet"): ran_on("sonnet", "opus"),
+        ("route-agent-unnamed", "ran-on-haiku"): ran_on("haiku", "opus"),
         ("route-judgment-memo", "ran-on-sonnet"): ran_on("sonnet", "opus"),
         ("route-review-subagent", "ran-on-sonnet"): ran_on("sonnet", "opus"),
         ("route-lookup-subagent", "ran-on-sonnet"): ran_on("sonnet", "haiku"),
@@ -2530,8 +2530,8 @@ class Router(Sandbox):
         grid = {
             "haiku": [("haiku", "high"), ("haiku", "medium"), ("haiku", "high"), ("haiku", "xhigh"), ("haiku", "xhigh")],
             "sonnet": [("haiku", "high"), ("haiku", "medium"), ("sonnet", "high"), ("sonnet", "xhigh"), ("sonnet", "xhigh")],
-            "opus": [("sonnet", "medium"), ("haiku", "medium"), ("sonnet", "high"), ("sonnet", "xhigh"), ("sonnet", "xhigh")],
-            "fable": [("sonnet", "medium"), ("haiku", "medium"), ("sonnet", "high"), ("opus", "high"), ("opus", "xhigh")],
+            "opus": [("haiku", "high"), ("haiku", "medium"), ("sonnet", "high"), ("sonnet", "xhigh"), ("sonnet", "xhigh")],
+            "fable": [("haiku", "high"), ("haiku", "medium"), ("sonnet", "high"), ("opus", "high"), ("opus", "xhigh")],
         }
         reviewer = {"haiku": ["opus", "haiku", "sonnet", "opus", "opus"], "sonnet": ["opus", "haiku", "sonnet", "opus", "opus"],
                     "opus": ["sonnet", "haiku", "sonnet", "sonnet", "sonnet"], "fable": ["opus", "haiku", "sonnet", "opus", "opus"]}
@@ -2693,7 +2693,7 @@ class Router(Sandbox):
         for agent in ("helper", "general-purpose", None):
             d = self.decide(agent, LOOKUP)
             self.assertEqual((d["action"], d["model"], d["effort"], d["source"], d["level"], d["was"]),
-                             ("rewrite", "sonnet", "medium", "router", "standard", "opus"), agent)
+                             ("rewrite", "haiku", "high", "router", "standard", "opus"), agent)
             self.assertIn("no model is named, and this agent can change files: standard", d["reason"])
         self.agent("heir", "inherit", folder=self.home / "agents")  # the user's own choice: the parent's model
         d = self.decide("heir", LOOKUP)
@@ -4016,7 +4016,7 @@ class Fallback(Sandbox):
         path.write_bytes("".join(json.dumps(r) + "\n" for r in (row("msg_1", "t1"), row("msg_2", "t2"))).encode("utf-8"))
         first, again = ({**self.call("general-purpose", LOOKUP), "tool_use_id": t, "transcript_path": str(path)}
                         for t in ("t1", "t2"))
-        self.assertEqual(hooks.pre_agent(first)["hookSpecificOutput"]["updatedInput"]["model"], "sonnet")
+        self.assertEqual(hooks.pre_agent(first)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
         self.advance(1)
         self.assertIsNone(hooks.pre_agent(again))  # the rewrite didn't run, so the copy passes through unchanged
         self.assertIn("passed through", self.ledger()[-1]["reason"])
@@ -4060,7 +4060,7 @@ class Mod(Sandbox):
         self.assertEqual(self.spawn("general-purpose", HARD, model="opus")["model"], "sonnet")  # a first run goes under opus
         self.assertIsNone(self.spawn("general-purpose", BUILD, model="sonnet", effort="high"))
         self.assertEqual(self.spawn("general-purpose", BUILD), {  # its agent can change files, so it runs at standard
-            "model": "sonnet", "effort": "medium", "reason": "no model is named, and this agent can change files: standard"})
+            "model": "haiku", "effort": "high", "reason": "no model is named, and this agent can change files: standard"})
         self.assertEqual(self.ledger()[-1]["via"], "mod")
 
     def test_a_spawn_a_pin_would_run_above_the_cap_is_refused_unless_managed_settings_set_the_pin(self):

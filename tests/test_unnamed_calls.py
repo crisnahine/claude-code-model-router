@@ -119,8 +119,7 @@ class UnnamedCalls(Sandbox):
                                    "no model is named, and this agent can change files: standard")):
             with self.subTest(agent):
                 out = self.pre(agent, BRIEF)
-                sent = ("sonnet", "medium") if level == Level.standard else self.at(level)
-                self.assertEqual((out["updatedInput"]["model"], out["updatedInput"]["effort"]), sent)
+                self.assertEqual((out["updatedInput"]["model"], out["updatedInput"]["effort"]), self.at(level))
                 row = self.ledger()[-1]
                 self.assertEqual((row["action"], row["level"], row["source"]), ("rewrite", level, "router"))
                 self.assertTrue(row["reason"].startswith(why), row["reason"])
@@ -129,7 +128,7 @@ class UnnamedCalls(Sandbox):
     def test_the_pick_never_reads_the_brief(self):
         for brief in (LOOKUP, "investigate why auth is flaky and redesign it across every service"):
             d = self.decide("writer", brief)
-            self.assertEqual((d["model"], d["effort"], d["level"]), ("sonnet", "medium", "standard"), brief)
+            self.assertEqual((d["model"], d["effort"], d["level"]), (*self.at(Level.standard), "standard"), brief)
 
     def test_a_model_from_anywhere_else_wins_over_the_pick(self):
         self.agent("pinned", "sonnet", extra=READER)
@@ -228,8 +227,8 @@ class UnnamedCalls(Sandbox):
         self.assertEqual((again["model"], again["effort"], again["escalated_from"]), ("haiku", "high", "lookup"))
         self.assertIn("(haiku at medium): one effort step up on haiku", again["reason"])
         unmarked = self.decide("writer", BRIEF, description="Redo: parser fix")  # nothing on record
-        self.assertEqual((unmarked["model"], unmarked["effort"], unmarked["escalated_from"]), ("sonnet", "high", "standard"))
-        self.assertIn("the run it would get unmarked (sonnet at medium)", unmarked["reason"])
+        self.assertEqual((unmarked["model"], unmarked["effort"], unmarked["escalated_from"]), ("sonnet", "medium", "standard"))
+        self.assertIn("the run it would get unmarked (haiku at high)", unmarked["reason"])
 
     def test_explain_shows_the_pick(self):
         snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
@@ -239,12 +238,85 @@ class UnnamedCalls(Sandbox):
         self.assertIn("else at the level its tools put it", self.out("policy"))
 
 
-class SonnetForUnnamedWork(Sandbox):
-    """A call that names neither model nor effort, on an agent that can change files and names no model, runs on Sonnet
-    at medium in a session on a model stronger than Sonnet, when Sonnet is open and within max_tier."""
+SESSIONS = {"haiku": HAIKU, "sonnet": "claude-sonnet-5-5", "opus": OPUS, "fable": "claude-fable-5-2", None: None}
+SONNET, HAIKU_HIGH = ("sonnet", "medium"), ("haiku", "high")
+UNNAMED = {"needs": 2, "effort": "medium"}
 
-    SESSIONS = {"haiku": HAIKU, "sonnet": "claude-sonnet-5-5", "opus": OPUS, "fable": "claude-fable-5-2", None: None}
-    SONNET, HAIKU_HIGH = ("sonnet", "medium"), ("haiku", "high")
+
+def first_runs(test: Sandbox, table: dict) -> None:
+    for n, (session, row) in enumerate(table.items()):
+        for tier, expected in zip((None, "haiku", "sonnet", "opus"), row):
+            with test.subTest(session=session, max_tier=tier):
+                os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
+                if tier:
+                    test.options(max_tier=tier)
+                sid = f"t{n}"
+                if SESSIONS[session]:
+                    test.session_on(SESSIONS[session], sid)
+                d = test.decide("writer", BRIEF, session_id=sid)
+                test.assertEqual((d["model"], d["effort"], d["level"], d["source"]), (*expected, "standard", "router"))
+
+
+def redo_chain(test: Sandbox, sid: str = "s1") -> list:
+    """The first run of an unnamed call and the three redos after it."""
+    steps = []
+    for description in ("Fix quoting", *["Redo: fix quoting"] * 3):
+        out = test.pre("writer", BRIEF, description=description, session_id=sid)["updatedInput"]
+        steps.append((out["model"], out.get("effort")))
+        test.done("writer", BRIEF, f"claude-{out['model']}-5-5", description=description, session_id=sid)
+    return steps
+
+
+def note(test: Sandbox) -> str:
+    return hooks.mod_start({"session_id": "s1", "cwd": str(test.project)})["delegate"]["note"]
+
+
+class UnnamedAsShipped(Sandbox):
+    """With no `unnamed` setting, a call that names neither runs at standard in every session."""
+
+    def setUp(self):
+        super().setUp()
+        self.agent("writer")
+
+    def test_each_session_and_max_tier_runs_at_standard(self):
+        first_runs(self, {session: (HAIKU_HIGH,) * 4 for session in SESSIONS})
+
+    def test_a_redo_climbs_from_standard(self):
+        for n, session in enumerate((OPUS, "claude-fable-5-2")):
+            with self.subTest(session=session):
+                self.session_on(session, f"r{n}")
+                self.assertEqual(redo_chain(self, f"r{n}"), [HAIKU_HIGH, SONNET, ("sonnet", "high"), ("opus", "medium")])
+
+    def test_the_shipped_registry_has_no_setting_and_an_odd_one_is_none(self):
+        self.assertNotIn("unnamed", cfg.base_config())
+        for value in (None, "medium", [], {"needs": "x", "effort": "medium"}, {"needs": 2, "effort": "turbo"},
+                      {"needs": 2}):
+            with self.subTest(value=value):
+                self.override({"unnamed": value}, user=True)
+                self.assertIsNone(settings.Snapshot({"session_id": "s1", "cwd": str(self.project)}).registry.unnamed)
+        self.assertNotIn("unnamed", self.out("policy"))
+        self.assertNotIn("sonnet at medium", note(self).lower())
+
+    def test_a_projects_setting_changes_nothing(self):
+        self.session_on(OPUS)
+        for user in ({}, {"unnamed": UNNAMED}):
+            without = self.decide("writer", BRIEF)
+            for value in ({"needs": 4, "effort": "max"}, {"needs": 3, "effort": "xhigh"}, UNNAMED):
+                with self.subTest(user=user, value=value):
+                    self.override(user, user=True)
+                    self.override({"unnamed": value})
+                    d = self.decide("writer", BRIEF)
+                    self.assertEqual((d["model"], d["effort"]), (without["model"], without["effort"]))
+                    self.override({})
+            self.override({"unnamed": UNNAMED}, user=True)
+
+
+class UnnamedSetting(Sandbox):
+    """With the user's own `unnamed` setting, a call that names neither model nor effort, on an agent that can change
+    files and names no model, runs on Sonnet at medium in a session on a model stronger than Sonnet, when Sonnet is open
+    and within max_tier."""
+
+    SESSIONS, SONNET, HAIKU_HIGH = SESSIONS, SONNET, HAIKU_HIGH
     # session: what a first run gets with max_tier unset, haiku, sonnet, opus
     TABLE = {"haiku": (HAIKU_HIGH, HAIKU_HIGH, HAIKU_HIGH, HAIKU_HIGH),
              "sonnet": (HAIKU_HIGH, HAIKU_HIGH, HAIKU_HIGH, HAIKU_HIGH),
@@ -256,23 +328,19 @@ class SonnetForUnnamedWork(Sandbox):
         super().setUp()
         self.agent("writer")
         self.agent("reader", extra=READER)
+        self.mine()
+
+    def mine(self, **values) -> None:
+        self.override({"unnamed": UNNAMED, **values}, user=True)
 
     def picked(self, agent: str = "writer", session_id: str = "s1", **extra) -> tuple:
         d = self.decide(agent, BRIEF, session_id=session_id, **extra)
         return d["model"], d["effort"]
 
     def test_each_session_and_max_tier(self):
-        for n, (session, row) in enumerate(self.TABLE.items()):
-            for tier, expected in zip((None, "haiku", "sonnet", "opus"), row):
-                with self.subTest(session=session, max_tier=tier):
-                    os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
-                    if tier:
-                        self.options(max_tier=tier)
-                    sid = f"t{n}"
-                    if self.SESSIONS[session]:
-                        self.session_on(self.SESSIONS[session], sid)
-                    d = self.decide("writer", BRIEF, session_id=sid)
-                    self.assertEqual((d["model"], d["effort"], d["level"], d["source"]), (*expected, "standard", "router"))
+        first_runs(self, self.TABLE)
+        self.assertIn("on sonnet at medium in a session on a model stronger than sonnet", self.out("policy"))
+        self.assertIn("sonnet at medium at standard, in a session on a stronger model", note(self))
 
     def test_the_hook_and_the_mod_send_it(self):
         self.session_on(OPUS)
@@ -288,9 +356,9 @@ class SonnetForUnnamedWork(Sandbox):
                                 ({"effort": "low"}, ("haiku", "low")), ({"needs": 2}, ("sonnet", "high")),
                                 ({"needs": 3}, ("opus", "high"))):
             with self.subTest(level):
-                self.override({"levels": {"standard": level}}, user=True)
+                self.mine(levels={"standard": level})
                 self.assertEqual(self.picked(), expected)
-        self.override({"levels": {"lookup": {"needs": 2}}}, user=True)  # a raise below lifts standard with it
+        self.mine(levels={"lookup": {"needs": 2}})  # a raise below lifts standard with it
         self.assertEqual(self.picked(), ("sonnet", "high"))
 
     def test_a_projects_standard_level_only_raises_it(self):
@@ -317,13 +385,13 @@ class SonnetForUnnamedWork(Sandbox):
 
     def test_a_rule_a_pin_or_the_variable_wins(self):
         self.session_on(OPUS)
-        self.override({"agents": {"writer": {"level": "standard"}}}, user=True)  # a level only raises the pick
+        self.mine(agents={"writer": {"level": "standard"}})  # a level only raises the pick
         self.assertEqual(self.picked(), self.SONNET)
-        self.override({"agents": {"writer": {"level": "complex"}}}, user=True)
+        self.mine(agents={"writer": {"level": "complex"}})
         self.assertEqual(self.picked(), ("opus", "high"))
-        self.override({"agents": {"writer": {"model": "haiku"}}}, user=True)
+        self.mine(agents={"writer": {"model": "haiku"}})
         self.assertEqual(self.picked(), ("haiku", "medium"))
-        self.override({}, user=True)
+        self.mine()
         for project, expected in (({"level": "standard"}, self.SONNET), ({"model": "haiku"}, self.SONNET),
                                   ({"model": "sonnet"}, ("sonnet", "high")), ({"level": "complex"}, ("sonnet", "xhigh"))):
             with self.subTest(project=project):  # a project's rule never runs the call weaker
