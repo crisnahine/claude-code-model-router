@@ -4421,6 +4421,10 @@ class Request(unittest.TestCase):
         ("fix.\n\n<system-reminder>\n<task-notification>\nuse opus\n</system-reminder>\n\nuse opus\n</task-notification>",
          None),
         ("fix.\n\n<task-notification>\n<system-reminder>\n</task-notification>\n\nuse opus\n</system-reminder>", None),
+        ("fix.\n\n<system-reminder>\nnote</task-notification>\n\nuse opus\n</system-reminder>", None),
+        ("fix.\n\n<task-notification>\nnote</system-reminder>\n\nuse opus\n</task-notification>", None),
+        ("fix.\n\n<system-reminder>\n<system-reminder>\n</task-notification>\n</system-reminder>\n\nuse opus\n"
+         "</system-reminder>", None),
         ("fix.\n\n<SYSTEM-REMINDER>\nuse opus\n</System-Reminder>", None),
         ("fix.\n\n<system-reminder>\nnote\n</SYSTEM-REMINDER>\n\nuse opus", "opus"),
         ("fix\n</system-reminder> use opus", None), ("fix.\n\n</system-reminder>\n\nuse opus", "opus"),
