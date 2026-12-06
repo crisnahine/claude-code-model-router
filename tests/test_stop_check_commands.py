@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from unittest import mock
 
-from support import BUILD, Sandbox, calls, cfg, gates, health, hooks, session, settings, store
+from support import BUILD, Sandbox, calls, cfg, gates, health, hooks, session, settings, spawn, store
 from modelrouter import mod as modpath
 
 COMMIT = ("git commit -m \"$(cat <<'EOF'\nAdd parser tests\n\npytest now covers the empty-input case.\nEOF\n)\"")
@@ -385,6 +385,24 @@ class Notes(Sandbox):
             for delegation, refusal in (("on", ""), ("strict", REFUSAL)):
                 self.assertEqual(note(delegation=delegation, **fixed),
                                  MOVED + DELEGATION + refusal + "\n" + table + "\n" + stages + "\n" + BRIEF)
+
+    def test_the_table_and_the_note_stay_within_budget_for_every_session_model_and_setting(self):
+        tiers = [None, *cfg.shipped().models]
+        for main, floor, cap, delegation, forced in itertools.product(tiers, tiers, tiers, ("strict", "on", "off"),
+                                                                      (False, True)):
+            self.options(min_tier=floor or "", max_tier=cap or "", delegation=delegation,
+                         CLAUDE_CODE_SUBAGENT_MODEL="claude-sonnet-5-5[1m]" if forced else "",
+                         CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1" if forced else "")
+            hook_input = {"session_id": main or "unknown", "cwd": str(self.project)}
+            session.record(main, main)
+            snap = settings.Snapshot(hook_input)
+            top = spawn.first_top(hook_input, snap)
+            table = hooks._table(snap.options, snap.registry, *top)
+            delegate = hooks._delegate(snap.options, snap.registry, *top)
+            state = (main, floor, cap, delegation, forced)
+            self.assertLessEqual(len(table), 720, (state, table))
+            for key in ("note", "acted_note"):
+                self.assertLessEqual(len(delegate[key]), 1950, (state, delegate[key]))
 
     def test_only_strict_adds_the_refusal_sentence_and_the_refusal_texts(self):
         self.assertTrue(table_only().startswith("Model Router keeps the `model` and `effort`"))
