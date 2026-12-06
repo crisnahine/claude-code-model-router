@@ -4403,6 +4403,14 @@ class ModPayloads(Sandbox):
         self.assertEqual([r["model"] for r in self.ledger() if r["event"] == "model_error"], ["claude-haiku-5-5"] * 2)
         self.assertTrue(health.load("foundry").healthy("haiku"))
 
+    def test_delegate_marks_what_each_payload_gave_and_the_model_it_was_built_for(self):
+        for payload in self.payloads["mod-delegate"]:
+            self.assertEqual(hooks.HANDLERS["mod-delegate"](payload), {"ok": True})
+            entry = store.load_entry("briefs", "s1")
+            self.assertEqual((entry.get({"table": "table", "reminder": "note"}[payload["kind"]]), entry.get("table_for")),
+                             (True, payload["model"]))
+        self.assertEqual([p["kind"] for p in self.payloads["mod-delegate"]], ["table", "reminder"])
+
     def test_usage_is_logged_for_its_agent(self):
         modpath.usage(self.payloads["mod-usage"])
         row = self.ledger()[-1]

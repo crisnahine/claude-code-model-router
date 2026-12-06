@@ -89,9 +89,16 @@
   "mod-end": {
     "session_id": "s1"
   },
-  "mod-delegate": {
-    "session_id": "s1",
-    "kind": "reminder",
-    "model": "claude-sonnet-5-5"
-  }
+  "mod-delegate": [
+    {
+      "session_id": "s1",
+      "kind": "table",
+      "model": "claude-sonnet-5-5"
+    },
+    {
+      "session_id": "s1",
+      "kind": "reminder",
+      "model": "claude-sonnet-5-5"
+    }
+  ]
 }

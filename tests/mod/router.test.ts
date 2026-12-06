@@ -1523,12 +1523,14 @@ test('each platform call that throws leaves routing intact', async () => {
 })
 
 test('each payload the mod sends matches its fixture', async () => {
-  const mod = load(asDelegate({ after: 1, note: NOTE }), {}, payloads['mod-start'].settings)
+  const mod = load(asDelegate({ after: 1, note: NOTE, table: TABLE }), {}, payloads['mod-start'].settings)
   const spawn = payloads['mod-spawn']
   const usage = payloads['mod-usage']
   mod.ui.rows[0].isLocked = payloads['mod-check'].locked
   mod.ui.model = payloads['mod-check'].model
   await mod.sessionStart(START)
+  await idle()
+  await mod.work(AGENT)
   await idle()
   await mod.work({ tool: 'Read' })
   await mod.toolCall({ tool: 'Agent', tool_use_id: 'tu1', effort: spawn.tool_input.effort })
@@ -1545,7 +1547,9 @@ test('each payload the mod sends matches its fixture', async () => {
   await mod.complete(completeEvent({ turnId: 't3', usage: TURN }))
   await idle()
   await mod.end({ reason: 'clear', sessionId: payloads['mod-end'].session_id, resume: {} })
-  assert.deepEqual(Object.fromEntries(mod.calls.map(c => [c.command, c.stdin])), payloads)
+  const sent: Record<string, unknown> = Object.fromEntries(mod.calls.map(c => [c.command, c.stdin]))
+  sent['mod-delegate'] = mod.calls.filter(c => c.command === 'mod-delegate').map(c => c.stdin)
+  assert.deepEqual(sent, payloads)
 })
 
 const NOTE = 'That was a lot of work in this conversation. Give the next part to an agent.'
