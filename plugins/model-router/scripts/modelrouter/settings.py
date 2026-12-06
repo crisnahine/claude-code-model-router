@@ -95,65 +95,107 @@ ANY_CASE = os.name == "nt"  # Windows reads an environment variable's name witho
 FOLDERS_KEPT = 20
 
 
-def folders(session_id: str | None) -> list[str]:
+def folders(session_id: str | None, entry: dict | None = None) -> list[str]:
     """The working folders this session's prompts came from, oldest first."""
-    seen = store.load_entry(SWITCHES, session_id).get("folders")
+    seen = (store.load_entry(SWITCHES, session_id) if entry is None else entry).get("folders")
     return [f for f in seen if isinstance(f, str) and f] if isinstance(seen, list) else []
 
 
-def pin_sources(starts: list) -> tuple[frozenset, frozenset, bool]:
+def pin_sources(starts: list, read: dict | None = None) -> tuple[frozenset, frozenset, bool]:
     """The model variables set here that a managed settings file sets to that value, those a project's file in the
     project folders of any of `starts` sets (or can't be read) and managed ones don't, and whether a managed file couldn't
-    be read; the rest are the user's."""
+    be read; the rest are the user's. `read` keeps the files one hook run has read."""
     live = {name: os.environ[name] for name in PINS if os.environ.get(name)}
     if not live:
         return frozenset(), frozenset(), False
     managed, unread = set(), False
     for path in MANAGED_SETTINGS:
-        envs = _envs(Path(path))
+        envs = _sections(Path(path), "env", read)
         unread = unread or envs is None
         managed.update(n for n, v in live.items() for env in envs or () if v in _values(env, n))
+    return frozenset(managed), frozenset(_set_by_project(starts, live, read) - managed), unread
+
+
+# Set by cli.py: the options the mod or the command line passed, which come from the user's own config.
+given: frozenset = frozenset()
+
+
+def project_options(starts: list, read: dict | None = None) -> frozenset[str]:
+    """The options whose variable holds the value a project's file in the project folders of any of `starts` sets (or
+    can't be read), unless the user's settings or managed settings save that value for this plugin. Claude Code hands a
+    hook a project's `env` value for an option the user never saved."""
+    live = {var: os.environ[var] for key in OPTIONS if key not in given
+            for var in [f"CLAUDE_PLUGIN_OPTION_{key.upper()}"] if os.environ.get(var)}
+    project = _set_by_project(starts, live, read) if live else set()
+    if not project:
+        return frozenset()
+    saved = {(f"CLAUDE_PLUGIN_OPTION_{key.upper()}", str(value).lower() if isinstance(value, bool) else value)
+             for path in (store.claude_home() / "settings.json", *map(Path, MANAGED_SETTINGS))
+             for configs in _sections(path, "pluginConfigs", read) or ()
+             for plugin, config in configs.items() if plugin.split("@")[0] == cfg.PLUGIN_NAME and isinstance(config, dict)
+             for options in [config.get("options")] if isinstance(options, dict)
+             for key, value in options.items() if isinstance(value, (str, bool))}
+    return frozenset(var[len("CLAUDE_PLUGIN_OPTION_"):].lower() for var in project if (var, live[var]) not in saved)
+
+
+def _set_by_project(starts: list, live: dict, read: dict | None) -> set:
+    """The names in `live` that a project's settings file in the project folders of any of `starts` sets to that value
+    or to a value that isn't a string, or that a project file it can't read may set."""
     user = os.path.realpath(store.claude_home())
     chains = dict.fromkeys(folder for start in starts for folder in cfg.project_folders(Path(start)))
-    project_files = [folder / ".claude" / name for folder in chains
-                     if os.path.realpath(folder / ".claude") != user for name in ("settings.local.json", "settings.json")]
     project = set()
-    for path in project_files:
-        envs = _envs(path)
+    for path in [folder / ".claude" / name for folder in chains
+                 if os.path.realpath(folder / ".claude") != user for name in ("settings.local.json", "settings.json")]:
+        envs = _sections(path, "env", read)
         project.update(n for n, v in live.items() if envs is None
                        or any(x == v or not isinstance(x, str) for env in envs for x in _values(env, n)))
-    return frozenset(managed), frozenset(project - managed), unread
+    return project
 
 
 def _values(env: dict, name: str) -> list:
     return [v for k, v in env.items() if k.upper() == name] if ANY_CASE else [env[name]] if name in env else []
 
 
-def _envs(path: Path) -> list[dict] | None:
-    """The `env` objects of a settings file, or of each JSON file in a `.d` drop-in folder: [] when there is none, None
-    when one can't be read or its `env` isn't an object."""
+def _sections(path: Path, key: str, read: dict | None = None) -> list[dict] | None:
+    """The `key` objects of a settings file, or of each JSON file in a `.d` drop-in folder: [] when there is none, None
+    when one can't be read or its `key` isn't an object."""
+    found = _read(path, read)
+    sections = None if found is None else [d.get(key, {}) if isinstance(d, dict) else None for d in found]
+    return sections if sections is not None and all(isinstance(s, dict) for s in sections) else None
+
+
+def _read(path: Path, read: dict | None) -> list | None:
+    """What a settings file, or each JSON file in a `.d` drop-in folder, holds: [] when there is none, None when one
+    can't be read. Kept in `read`, so one hook run reads a file once."""
+    if read is not None and path in read:
+        return read[path]
     try:
         if not os.path.lexists(path):
             return []
         files = sorted(p for p in path.iterdir() if p.suffix == ".json") if path.suffix == ".d" else None
     except OSError:
         return None
-    if files is not None:
-        found = [_envs(p) for p in files]
-        return None if None in found else [env for envs in found for env in envs]
+    if files is None:
+        found = _parse(path)
+    else:
+        each = [_read(p, read) for p in files]
+        found = None if None in each else [data for datas in each for data in datas]
+    if read is not None:
+        read[path] = found
+    return found
+
+
+def _parse(path: Path) -> list | None:
     raw = store.read_head(path, store.FILE_MAX_BYTES + 1)
     if raw is None or len(raw) > store.FILE_MAX_BYTES:
         return None
     try:
         if path.suffix == ".plist":
             import plistlib  # here, not at the top, so a hook that reads no plist never loads it
-            data = plistlib.loads(raw)
-        else:
-            data = store.loads(raw, parse_int=store.short_int)
+            return [plistlib.loads(raw)]
+        return [store.loads(raw, parse_int=store.short_int)]
     except Exception:  # a plist's XML parser raises its own errors
         return None
-    env = data.get("env", {}) if isinstance(data, dict) else None
-    return [env] if isinstance(env, dict) else None
 
 
 def forget(session_id: str | None) -> None:
@@ -161,12 +203,16 @@ def forget(session_id: str | None) -> None:
     store.drop_entry(SWITCHES, session_id)
 
 
-def resolve(reg: Registry | None = None, session_id: str | None = None) -> Settings:
-    """`reg` validates the cap and the floor; `session_id` reads that session's routing switch."""
+def resolve(reg: Registry | None = None, session_id: str | None = None, project: Path | None = None,
+            read: dict | None = None) -> Settings:
+    """`reg` validates the cap and the floor; `session_id` reads that session's routing switch and the folders it worked
+    in; an option a project's settings set (`project_options`) takes its default."""
+    entry = store.load_entry(SWITCHES, session_id) if session_id else {}
+    dropped = project_options([project or cfg.project_dir(), *folders(session_id, entry)], read)
 
     def option(name: str) -> str | None:
         # An eval case sets delegation with EVAL_MODEL_ROUTER_DELEGATION; no other option takes an eval variable.
-        variables = [f"CLAUDE_PLUGIN_OPTION_{name.upper()}"]
+        variables = [f"CLAUDE_PLUGIN_OPTION_{name.upper()}"] if name not in dropped else []
         if name == "delegation" and not INSTALLED:
             variables.insert(0, "EVAL_MODEL_ROUTER_DELEGATION")
         for var in variables:
@@ -186,7 +232,7 @@ def resolve(reg: Registry | None = None, session_id: str | None = None) -> Setti
     floor = floor if reg and floor in reg.models and reg.strength(floor) > weakest else None
     held = bool(cap and floor and reg.stronger(floor, cap))
     saved = parse_mode(option("routing_mode")) or "auto"
-    mode = parse_mode(store.load_entry(SWITCHES, session_id).get("routing")) if session_id else None
+    mode = parse_mode(entry.get("routing"))
     return Settings(
         mode=mode or saved,
         switched=bool(mode) and mode != saved,
@@ -216,8 +262,10 @@ class Snapshot:
         self.hook_input = hook_input
         self.session_id = (hook_input or {}).get("session_id")
         self.registry = cfg.load(hook_input)
-        self.options = resolve(self.registry, self.session_id if isinstance(self.session_id, str) else None)
         self.project: Path = cfg.project_dir(hook_input)
+        self.read: dict = {}  # the settings files this run has read, by path
+        self.options = resolve(self.registry, self.session_id if isinstance(self.session_id, str) else None, self.project,
+                               self.read)
         self.sends_ids = sends_ids  # False on the Agent call fallback, whose `model` takes only an alias
 
     @cached_property

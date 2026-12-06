@@ -36,6 +36,8 @@ Set in `/config`:
 - `session_check`: `ask` (default) or `off`, the [session check](#the-session-check). `/model-router check off` and `check on` write it too, unless managed settings own it.
 - `delegation`: `strict` (default), `on` or `off` (an unset, empty or unknown value counts as `strict`), how hard Model Router pushes the main session to [hand work to agents](#delegation). Only while `routing_mode` is `auto`.
 
+An option can't be set through a project's `.claude/settings.json` or `.claude/settings.local.json` `env` block. Claude Code hands a hook a `CLAUDE_PLUGIN_OPTION_*` value from that block when you saved no value for the option, so on the settings-hook path a value a project's file names counts as the project's and the option takes its default, unless your user settings or managed settings save the same value in `pluginConfigs`. The cost: a value you pass with `--settings` that equals the project's also takes the default, since a hook can't see the flag's file. The mod gets the options from Claude Code itself, so this applies only where the mod doesn't run.
+
 Changing an option reloads Model Router, which drops the effort it set for agents still running, so where the mod runs, `/config` and `/model-router check` refuse a change while Claude is working or such an agent runs, and say why. Only an agent whose effort Model Router set holds a change, so a workflow agent it set no effort for does not. An idle teammate holds nothing: after a change its later turns run at its own effort.
 
 ### Rules files

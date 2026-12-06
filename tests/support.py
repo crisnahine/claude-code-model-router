@@ -100,6 +100,7 @@ class Sandbox(unittest.TestCase):
     def tearDown(self):
         store.set_clock(None)
         store.owner = None
+        settings.given = frozenset()
         self.patch.stop()
         self.tmp.cleanup()
 

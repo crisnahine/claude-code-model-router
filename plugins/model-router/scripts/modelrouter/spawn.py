@@ -93,7 +93,7 @@ def _pin_sources(hook_input: dict, snap: settings.Snapshot) -> tuple[frozenset, 
     mod = isinstance(sent[1], list)
     # The mod reads only the folder the session is in now.
     earlier = [f for f in settings.folders(hook_input.get("session_id")) if f != str(snap.project)]
-    files = settings.pin_sources(earlier if mod else [snap.project, *earlier]) if earlier or not mod else None
+    files = settings.pin_sources(earlier if mod else [snap.project, *earlier], snap.read) if earlier or not mod else None
     if any(value is not None for value in sent):
         managed, unread = names(sent[0]), sent[2] is True
     else:

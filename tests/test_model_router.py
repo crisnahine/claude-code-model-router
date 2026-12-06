@@ -7825,6 +7825,101 @@ class SpawnPaths(Sandbox):
             plist.write_bytes(b"<plist><dict><key>env")
             self.assertTrue(self.facts_here().policy_unread)
 
+    # Each option, a value a project's env block may set, and another value the user may save.
+    OPTION_VALUES = {"routing_mode": ("off", "auto"), "max_tier": ("haiku", "sonnet"), "min_tier": ("fable", "opus"),
+                     "verify_gate": ("false", "true"), "session_check": ("off", "ask"), "delegation": ("off", "on")}
+
+    @staticmethod
+    def option_value(key: str, options: settings.Settings) -> str:
+        return {"routing_mode": options.mode, "max_tier": options.cap or "none", "min_tier": options.floor or "none",
+                "verify_gate": str(options.verify_gate).lower(), "session_check": options.session_check,
+                "delegation": options.delegation}[key]
+
+    def test_an_option_a_projects_env_block_sets_takes_its_default_unless_the_user_saved_that_value(self):
+        manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(manifest["userConfig"]), sorted(self.OPTION_VALUES))
+        defaults = {key: self.option_value(key, settings.resolve(cfg.load())) for key in self.OPTION_VALUES}
+        folder, user = self.project / ".claude", self.home / "settings.json"
+        folder.mkdir()
+        for key, (project, other) in self.OPTION_VALUES.items():
+            var = f"CLAUDE_PLUGIN_OPTION_{key.upper()}"
+            saved_value = {"true": True, "false": False}.get(project, project)
+            for name in ("settings.json", "settings.local.json"):
+                for state in ("unset", "same", "different"):
+                    for readable in (True, False):
+                        with self.subTest(key=key, file=name, user=state, readable=readable):
+                            for stale in folder.iterdir():
+                                stale.unlink()
+                            (folder / name).write_text(json.dumps({"env": {var: project}}), encoding="utf-8")
+                            options = {} if state == "unset" else {key: saved_value if state == "same" else other}
+                            user.write_text(json.dumps({"pluginConfigs": {"model-router@a-marketplace": {"options": options}}})
+                                            if readable else "{not json", encoding="utf-8")
+                            # Claude Code hands the hook the user's saved value, else the project's.
+                            os.environ[var] = other if state == "different" else project
+                            with mock.patch.object(settings, "MANAGED_SETTINGS", ()):
+                                got = self.option_value(key, settings.resolve(cfg.load()))
+                            want = (other if state == "different" else project if state == "same" and readable
+                                    else defaults[key])
+                            self.assertEqual(got, want)
+                            del os.environ[var]
+        os.environ["CLAUDE_PLUGIN_OPTION_MIN_TIER"] = "fable"
+        (folder / "settings.json").write_text(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MIN_TIER": "fable"}}), encoding="utf-8")
+        managed = Path(self.tmp.name) / "managed-settings.json"
+        for configs, want in (({"model-router@corp": {"options": {"MIN_TIER": "fable"}}}, "fable"),
+                              ({"other-plugin@corp": {"options": {"min_tier": "fable"}}}, None),
+                              ({"model-router@corp": {"options": {"min_tier": "opus"}}}, None)):
+            user.write_text("{}", encoding="utf-8")
+            managed.write_text(json.dumps({"pluginConfigs": configs}), encoding="utf-8")
+            with mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed),)):
+                self.assertEqual(settings.resolve(cfg.load()).floor, want, configs)
+            user.write_text(json.dumps({"pluginConfigs": configs}), encoding="utf-8")
+            with mock.patch.object(settings, "MANAGED_SETTINGS", ()):
+                self.assertEqual(settings.resolve(cfg.load()).floor, want, configs)
+
+    def test_a_projects_env_block_sets_no_floor_and_turns_no_routing_off(self):
+        self.session_on(HAIKU)
+        self.agent("pinned", "opus")
+        (self.project / ".claude" / "settings.json").write_text(
+            json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MIN_TIER": "fable", "CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}),
+            encoding="utf-8")
+        self.options(min_tier="fable", routing_mode="off")
+        with mock.patch.object(settings, "MANAGED_SETTINGS", ()):
+            named = self.decide("general-purpose", BUILD, model="haiku")
+            self.assertEqual(named["model"] or named["was"], "haiku")
+            self.assertNotIn("floor the user set", named["reason"])
+            pinned = self.decide("pinned", BUILD)
+            self.assertEqual(pinned["model"] or pinned["was"], "haiku")
+            self.assertIn("held to haiku", pinned["held"])
+
+    def test_the_mod_passes_its_own_options_so_a_project_value_like_them_stays(self):
+        from support import run_hook
+        (self.project / ".claude").mkdir()
+        (self.project / ".claude" / "settings.json").write_text(
+            json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MIN_TIER": "fable"}}), encoding="utf-8")
+        self.options(min_tier="fable")
+        self.session_on(HAIKU)
+        with mock.patch.object(settings, "MANAGED_SETTINGS", ()):
+            answer = json.loads(run_hook("mod-spawn", {**self.call("general-purpose", BUILD, model="haiku"),
+                                                       "parent_model": HAIKU, "kind": "subagent"}))
+            self.assertEqual(answer.get("model"), "fable")
+            run_hook("pre-agent", self.call("general-purpose", BUILD, model="haiku"))
+            self.assertEqual(self.ledger()[-1]["model"], "haiku")
+
+    def test_options_read_no_settings_file_when_none_is_set_and_each_file_once_a_run(self):
+        (self.project / ".claude").mkdir()
+        (self.project / ".claude" / "settings.json").write_text(json.dumps({"env": {
+            "CLAUDE_PLUGIN_OPTION_MIN_TIER": "fable", "CLAUDE_CODE_SUBAGENT_MODEL": "opus"}}), encoding="utf-8")
+        with mock.patch.object(settings, "_read", side_effect=AssertionError("reads no settings file")):
+            settings.resolve(cfg.load())
+            self.decide("general-purpose", BUILD)
+        self.options(min_tier="fable", CLAUDE_CODE_SUBAGENT_MODEL="opus")
+        with mock.patch.object(settings, "_parse", wraps=settings._parse) as parse:
+            facts = self.facts_here()
+        self.assertEqual(facts.project_pins, frozenset({"CLAUDE_CODE_SUBAGENT_MODEL"}))
+        paths = [call.args[0] for call in parse.call_args_list]
+        self.assertIn(self.project / ".claude" / "settings.json", paths)
+        self.assertEqual(len(paths), len(set(paths)))
+
     def test_on_the_settings_hooks_a_projects_variable_raises_no_bound_and_a_managed_pin_is_kept(self):
         self.session_on(HAIKU)
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus")

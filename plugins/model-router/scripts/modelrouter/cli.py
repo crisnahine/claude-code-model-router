@@ -102,10 +102,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.data_dir and "${" not in args.data_dir:
         os.environ["CLAUDE_PLUGIN_DATA"] = args.data_dir
     # Skills pass options as flags from ${user_config.KEY}, since the Bash tool doesn't carry CLAUDE_PLUGIN_OPTION_<KEY>.
+    given = set(settings.OPTIONS) if args.cmd.startswith("mod-") else set()  # the mod passes its register() options
     for key in settings.OPTIONS:
         value = getattr(args, key, None)
         if value and "${" not in value:  # an unsubstituted ${user_config.KEY} leaves the option at its default
             os.environ[f"CLAUDE_PLUGIN_OPTION_{key.upper()}"] = value
+            given.add(key)
+    settings.given = frozenset(given)
 
     if args.cmd in hooks.HANDLERS:
         try:
