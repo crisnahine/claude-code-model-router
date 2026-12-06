@@ -335,6 +335,12 @@ class UnnamedValues(Sandbox):
                 self.assertEqual(len(reg.problems), 1)
                 self.assertIn("unnamed", reg.problems[0])
 
+    def test_a_projects_model_does_not_widen_the_range(self):
+        self.override({"models": {"corp-llm-large": {"strength": 5}}})
+        reg = self.registry({"needs": 5, "effort": "medium"})
+        self.assertIsNone(reg.unnamed)
+        self.assertEqual(reg.problems, (f"{cfg.USER_FILE}: unnamed needs 5 is outside the model strengths 1 to 4, dropped",))
+
     def test_the_weakest_and_the_strongest_model_strengths_are_kept(self):
         strengths = sorted(m.strength for m in cfg.shipped().models.values())
         for needs in (strengths[0], strengths[-1]):

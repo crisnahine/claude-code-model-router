@@ -471,7 +471,7 @@ def _unnamed(raw: Any, base: dict, mine: dict, models: dict[str, Model], own: Le
     if not store.is_number(raw.get("needs")) or raw.get("effort") not in EFFORTS:
         problems.append(f"{USER_FILE}: unnamed needs a finite needs and an effort, dropped")
         return None
-    strengths = [model.strength for model in models.values()]
+    strengths = [model.strength for model in models.values() if model.trusted]
     if strengths and not min(strengths) <= raw["needs"] <= max(strengths):
         problems.append(f"{USER_FILE}: unnamed needs {raw['needs']:g} is outside the model strengths "
                         f"{min(strengths):g} to {max(strengths):g}, dropped")
