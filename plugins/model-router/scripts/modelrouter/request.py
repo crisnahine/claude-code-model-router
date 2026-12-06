@@ -28,7 +28,7 @@ _NOT_OWN = [re.compile(p, re.S | re.M) for p in (
     r"^[ \t]*/[^\n]*",
     r"[\"\u201c][^\"\u201d]*(?:[\"\u201d]|\Z)",
     r"['\u2018](?<!\w.)[^\n]*?(?:['\u2019](?!\w)|$)",
-    r"(?<!\S)\S*[/\\]\S*",
+    r"(?<!\S)\S*[/\\](?:\S*[^\s.!?])?",
 )]
 
 # A sentence ends at a question mark, at a full stop or exclamation mark before a space, or at a blank line.

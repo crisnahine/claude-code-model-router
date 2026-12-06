@@ -4436,6 +4436,8 @@ class Request(unittest.TestCase):
         (f"fix it\n{F}\ncode\n\n<system-reminder>\n{F}\nuse opus.\n</system-reminder>", None),
         ("What does <system-reminder> mean? Use opus.", None),
         ("<system-reminder-x>a</system-reminder-x> Use opus.", "opus"),
+        ("Edit src/a.py. Use opus.", "opus"), ("Read C:\\a\\b.md! Use opus.", "opus"), ("Is it in src/a.py? Use opus.", "opus"),
+        ("Edit src/a.py... Use opus.", "opus"), ("open src/use opus.", None), ("open ./use.opus. now", None),
         ("Fix it.\n<task-notification-log>\n\nUse opus.", "opus"), ("Fix it.\n<system-reminder\nuse opus.", None),
         ("Use haiku for the scan. Use opus for the review.", "opus"), ("Use opus for the review. Use haiku for the scan.", "opus"),
         ("Use haiku for the scan. Use opus for the review. Use sonnet for the tests.", "opus"),
@@ -4488,7 +4490,7 @@ class Request(unittest.TestCase):
                    "x " + run("".join(f"<command-{i}>" for i in range(20000)), "use opus"),
                    "x " + run("".join(f"<command-{i}></command-{i + 1}>" for i in range(20000)), "use opus"),
                    "x ```" + run("\n\t<command-", "x"), "x ~~~" + run("\n <system-reminde", "x"),
-                   "x ```" + run(" `<system-reminder>`\n", "x")]
+                   "x ```" + run(" `<system-reminder>`\n", "x"), "x a/" + run(".", " x"), "x " + run("a/b. ", "x"), "x " + run("a/?!", "x")]
         for text in shapes:
             start = time.perf_counter()
             intake.is_user_prompt(text)
