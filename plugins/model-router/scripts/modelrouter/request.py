@@ -71,14 +71,18 @@ def _asked(names: str, prompt: str) -> tuple[str, ...]:
 def _own(text: str) -> tuple[str, ...]:
     """The person's own text, as separate texts: what stands before the first tag of Claude Code's own or pasted text,
     whatever its kind, and what stands after the last when it closes a block. Nothing between the two counts, whatever
-    it holds, and a backtick run that touches a tag goes with it."""
+    it holds, and a backtick run next to a tag, blanks between them or not, goes with it."""
     first = last = None
     for last in _FOREIGN_TAG.finditer(text):
         first = first or last
     if last is None:
         return (text,)
-    before = text[:first.start()].rstrip("`")
-    return (before, text[last.end():].lstrip("`")) if last[1] is not None else (before,)
+    before = _BEFORE_TAG.sub("", text[:first.start()])
+    return (before, _AFTER_TAG.sub("", text[last.end():])) if last[1] is not None else (before,)
+
+
+_BEFORE_TAG = re.compile(r"`+[ \t]*\Z")
+_AFTER_TAG = re.compile(r"\A[ \t]*`+")
 
 
 @functools.lru_cache(maxsize=8)

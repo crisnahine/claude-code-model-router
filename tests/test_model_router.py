@@ -4801,7 +4801,7 @@ class Request(unittest.TestCase):
         ("fix\n</system-reminder> use opus", "opus"), ("fix.\n\n</system-reminder>\n\nuse opus", "opus"),
         ("use fable.\n\n</system-reminder>\nfix it", "fable"),
         ("The hook adds a `<system-reminder>` block. Use opus.", None),
-        ("Run `<command-name>` first. Use opus.", None), ("Close it with ` </system-reminder> `. Use opus.", None),
+        ("Run `<command-name>` first. Use opus.", None), ("Close it with ` </system-reminder> `. Use opus.", "opus"),
         ("The hook adds a `<system-reminder>` block. Use opus.\n\n<system-reminder>\nx\n</system-reminder>", None),
         ("Close `<system-reminder>` with `</system-reminder>`. Use opus.", "opus"),
         ("fix `<system-reminder>` use fable.\n</system-reminder>", None), ("See `<pasted_content>`. Use opus.", None),
@@ -4893,7 +4893,10 @@ class Request(unittest.TestCase):
                              ("Close it with `</system-reminder>`. Use opus.", "opus"),
                              ("Strip `<pasted_content>` and `</pasted_content>` blocks. Use opus.", "opus"),
                              ("Use opus. ``<pasted_content>``x", "opus"),
-                             ("Close it with ` </system-reminder> `. Use opus.", None)):
+                             # Blanks between the backticks and the tag go with them too.
+                             ("Close it with ` </system-reminder> `. Use opus.", "opus"),
+                             ("Here is the tag ` </system-reminder> ` and then `use fable` there.", None),
+                             ("Here is the tag `` </pasted_content>\t`` and then\n`use fable`", None)):
             with self.subTest(prompt=prompt):
                 self.assertEqual(request.asked_model(cfg.shipped(), prompt), want)
 
@@ -4938,8 +4941,12 @@ class Request(unittest.TestCase):
                 i += 1
         if not kinds:
             return (prompt,)
-        before = pieces[0].rstrip("`")
-        return (before, prompt[at:].lstrip("`")) if kinds[-1] == "close" else (before,)
+        before, after = pieces[0], prompt[at:]
+        if before.rstrip(" \t").endswith("`"):
+            before = before.rstrip(" \t").rstrip("`")
+        if after.lstrip(" \t").startswith("`"):
+            after = after.lstrip(" \t").lstrip("`")
+        return (before, after) if kinds[-1] == "close" else (before,)
 
     def test_only_the_words_before_the_first_block_and_after_the_last_are_the_persons(self):
         F = self.F
