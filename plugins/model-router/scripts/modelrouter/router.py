@@ -87,7 +87,8 @@ def _guarded(out: Decision, facts: Facts, reg: Registry, settings: Settings) -> 
     effort than without a project's values, and no stronger a named model than with the lists open. Else the answer
     without the project's values goes, naming what it runs where they would decide, else the call is refused."""
     values = _project_values(facts, reg)
-    if not (values or facts.closed or facts.blocked):
+    # With no project value, a call left as sent runs what it runs without the plugin, and Claude Code runs nothing closed.
+    if not (values or facts.closed or facts.blocked) or not values and out["action"] == "keep":
         return out
     bare_facts, bare_reg, bare_settings = _without(facts, reg, settings, values)
     world = (replace(bare_facts, sent_bare=None), bare_reg, bare_settings)

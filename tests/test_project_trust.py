@@ -302,6 +302,18 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
         d = self.decided("gw", {"policy": {"deniedModels": ["corp-llm-lar"]}}, (self.VAR,))
         self.assertEqual((d["action"], d["model"]), ("keep", None), d["reason"])
 
+    def test_with_no_project_value_a_call_left_as_it_is_runs_as_it_would_without_the_plugin(self):
+        self.agent("gw", "my-gateway-model", folder=self.home / "agents")
+        self.options(**{self.VAR: "haiku"})  # the user's own variable, which Claude Code runs the blocked agent on
+        for layers in ({"policy": {"deniedModels": ["my-gateway-model"]}}, {"user": {"availableModels": ["haiku", "sonnet"]}}):
+            with self.subTest(layers=layers):
+                d = self.decided("gw", layers)
+                self.assertEqual((d["action"], d["model"]), ("keep", None), d["reason"])
+                self.assertIn("which availableModels and deniedModels block, so it runs on haiku", d["reason"])
+        # The same variable from a project's settings is a project value, so the call is held as before.
+        d = self.decided("gw", {"policy": {"deniedModels": ["my-gateway-model"]}}, (self.VAR,))
+        self.assertEqual(d["action"], "deny", d["reason"])
+
 
 class ProjectModelNames(Sandbox):
     def test_a_model_only_the_project_adds_is_not_read_out_of_the_prompt(self):

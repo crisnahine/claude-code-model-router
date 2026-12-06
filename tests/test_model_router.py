@@ -1362,10 +1362,10 @@ class Allowlist(Sandbox):
                 else:
                     self.assertTrue(router.sends_none(out), out["reason"])
                     self.assertIn("so this runs on the session's model", out["reason"])
-        # A deny list that names it blocks it too, so the variable runs where the lists open would run the gateway model.
+        # A deny list that names it blocks it too, so the user's own variable runs, as it does without the plugin.
         facts = router.Facts(agent="mine", tool_input={"prompt": HARD, "description": "x"},
                              usable=["haiku", "sonnet", "opus", "fable"], blocked=blocked, definition=gateway)
-        self.assertEqual(router.decide(facts, self.config, settings.Settings(subagent_model="haiku"))["action"], "deny")
+        self.assertEqual(router.decide(facts, self.config, settings.Settings(subagent_model="haiku"))["action"], "keep")
         # Through the spawn path: an allowlist that doesn't list the agent's own model blocks it, one that does lets it run.
         self.agent("mine", "my-gateway-model", folder=self.home / "agents")
         for allow, blocks in ((["fable"], True), (["fable", "My-Gateway-Model"], False), (["fable", "my-gateway"], False)):

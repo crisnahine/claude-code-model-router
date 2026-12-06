@@ -12,7 +12,8 @@ rule, an agent file of theirs or a plugin's, their CLAUDE_CODE_SUBAGENT_MODEL) a
 value removed, nor on the same model a higher effort or one that is set where the other is not; the session's model and
 a model outside the registry compare equal only to themselves.
 (D) With no bound known, closing models never makes a named model run that is stronger than what runs with the lists
-open, or, where either is outside the registry, other than it.
+open, or, where either is outside the registry, other than it. A call with no project value that the router leaves as
+it is runs what it runs without the plugin, so D doesn't hold it.
 Where the page doesn't say whether a list entry matches a name outside the registry (letter case, a suffix, a provider's
 ID around the entry), each invariant holds whichever way Claude Code reads it."""
 from __future__ import annotations
@@ -265,14 +266,15 @@ def read(call: Call, found: router.Facts, env: settings.Settings, out: dict, ask
     runs, bad = what_runs(out, found, env, call.lists, doubts), []
     if runs and runs[0] != SESSION and shut(runs[0], call.lists, doubts):
         bad.append("A: a closed model runs")
-    if unknown and (call.project or call.agent == "project" and call.agent_model not in (None, "inherit")):
+    project = call.project or call.agent == "project" and call.agent_model not in (None, "inherit")
+    if unknown and project:
         bare_facts, bare_reg, bare_env, _ = facts(call, call.lists, project=False, asks=asks)
         would = what_runs(router.decide(bare_facts, bare_reg, bare_env), bare_facts, bare_env, call.lists, doubts)
         if would is None:
             bad.append("C: runs where it is refused without the project's values")
         elif above(runs, would):
             bad.append("C: a project value raises the model" if runs[0] != would[0] else "C: a project value raises the effort")
-    if unknown and call.lists != OPEN and runs[0] != SESSION:
+    if unknown and call.lists != OPEN and runs[0] != SESSION and (project or out["action"] != "keep"):
         open_facts, open_reg, open_env, _ = facts(call, OPEN)
         would = what_runs(router.decide(open_facts, open_reg, open_env), open_facts, open_env, OPEN)
         if would and above(runs, would, effort=False):
