@@ -29,6 +29,7 @@ DELEGATE_EACH = 4000
 # Seconds a mod mark counts as this run's at a SessionStart, which can run before or after the mod's mod-start, and as
 # a mod still answering at an Agent or Workflow result.
 MOD_FRESH = 60
+MODEL_CHARS = 128  # the longest model name kept from the mod
 _KEEP, _UNSAID = object(), object()  # for `table_for`: leave it as it is, or drop it as not known
 _DELEGATE = ("With Model Router this session coordinates and agents do the work. Agents run on the cheapest model that fits "
              "their work, and what they read stays out of this context. This replaces the Agent tool's own advice on when "
@@ -312,7 +313,8 @@ def mod_delegate(hook_input: dict) -> dict:
         # The note carries the table.
         _tell(hook_input.get("session_id"), "note" if kind == "reminder" else "table",
               settles="retable" if kind == "reminder" else None,
-              built_for=model if cfg.load(hook_input).family(model) else _UNSAID, again=True)
+              built_for=model if isinstance(model, str) and len(model) <= MODEL_CHARS and cfg.load(hook_input).family(model)
+              else _UNSAID, again=True)
     return mod.OK
 
 

@@ -792,6 +792,19 @@ class HooksOnlyTable(Sandbox):
                 hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "table", "model": value})
                 self.assertIsNone(self.workflow(session_id))
 
+    def test_a_long_string_the_mod_sends_is_stored_nowhere(self):
+        long = "opus" * 1_000_000
+        send = lambda model: hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "table", "model": model})  # noqa: E731
+        send("opus" * 32)
+        self.assertEqual(store.load_entry("briefs", "s1")["table_for"], "opus" * 32)
+        send(long)
+        self.assertFalse("table_for" in store.load_entry("briefs", "s1"))
+        hooks.HANDLERS["mod-start"]({"session_id": "s1", "settings": {"policy": {"availableModelsMatch": long}}})
+        hooks.HANDLERS["mod-usage"]({"session_id": "s1", "agent_id": long, "usage": {"model": "claude-haiku-5-5"}})
+        stored = [path.read_text(encoding="utf-8") for path in self.data.rglob("*") if path.is_file()]
+        self.assertTrue(stored)
+        self.assertFalse([text for text in stored if "opus" * 33 in text])
+
     def test_a_session_that_had_the_table_at_its_start_gets_the_new_one_from_the_switch(self):
         for options, extra in (({"delegation": "off"}, {}), ({"delegation": "strict"}, {"agent_type": "researcher"})):
             with self.subTest(options=options, extra=extra):
