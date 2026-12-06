@@ -8141,7 +8141,7 @@ class MinTier(Sandbox):
 
     def test_the_delegation_note_shows_the_models_a_call_runs_on(self):
         base = self.note()
-        self.assertIn("within the user's cap, and fills in", base)
+        self.assertIn("names, up to this session's model, and fills in", base)
         self.options(min_tier="sonnet")
         note = self.note()
         for line in ("- sonnet at medium: finding, reading and listing\n",
@@ -8149,7 +8149,7 @@ class MinTier(Sandbox):
                      "- opus at high: a judgment call with an open approach or no check to run (a design, a review, a rewrite)\n"):
             self.assertIn(line, note)
         self.assertNotIn("haiku", note)
-        self.assertIn("within the user's limits, and fills in", note)
+        self.assertIn("names, up to this session's model, and fills in", note)
         self.assertIn("else at the level its tools put it, within the limits.", note)
         self.options(max_tier="opus")
         self.assertIn("within the user's limits", self.note())
@@ -8159,7 +8159,7 @@ class MinTier(Sandbox):
         self.assertIn("- opus at high: writing and fixing", note)
         self.assertIn("- opus at high: a judgment call", note)
         self.assertNotIn("sonnet", note)
-        # With a cap alone, or nothing set, the wording is what it was.
+        # With a cap alone, the wording names the cap.
         for env in ({"min_tier": "none"}, {"min_tier": "none", "max_tier": "opus"}):
             self.options(**env)
             self.assertIn("within the user's cap", self.note())

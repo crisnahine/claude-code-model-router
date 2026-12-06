@@ -399,8 +399,8 @@ class Notes(Sandbox):
             self.assertEqual(sent["note"], note(delegation=delegation))
 
     def test_the_delegation_notes_keep_their_length(self):
-        self.assertEqual(len(note(delegation="strict")), 1919)
-        self.assertEqual(len(note(delegation="on")), 1837)
+        self.assertEqual(len(note(delegation="strict")), 1924)
+        self.assertEqual(len(note(delegation="on")), 1842)
 
     def test_with_on_a_session_given_the_note_gets_no_count_again_and_with_strict_it_keeps_its_count(self):
         for delegation, again in (("on", False), ("strict", True)):

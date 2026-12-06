@@ -50,6 +50,12 @@ def _bound(options: settings.Settings) -> str:
     return "limits" if options.floor else "cap"
 
 
+def _within(options: settings.Settings) -> str:
+    """What holds a model a call names, in the table's wording: with no cap, the session's model, unless the user lifts
+    it, which the note on a model the prompt names says."""
+    return f"within the user's {_bound(options)}" if options.cap else "up to this session's model"
+
+
 def _rows(reg: Registry, efforts: bool, floor: str | None) -> str:
     """One line per kind of work: the level's model as it runs under the floor, and its effort unless the environment
     sets every effort."""
@@ -102,12 +108,12 @@ def _table(options: settings.Settings, reg: Registry) -> str:
     else:
         neither = f"its agent's own model, else {_PICKED}{f', within the {_bound(options)}' if options.cap or options.floor else ''}"
     if fixed:
-        lead, efforts = (f"Model Router keeps the `model` an Agent call names, within the user's {_bound(options)}. {fixed} "
+        lead, efforts = (f"Model Router keeps the `model` an Agent call names, {_within(options)}. {fixed} "
                          "Here every Agent call names a model, by the work:\n"), False
     else:
         fills = "" if options.subagent_effort else ", and fills in `effort` when a call names only a model"
-        lead, efforts = (f"Model Router keeps the `model` and `effort` an Agent call names, within the user's "
-                         f"{_bound(options)}{fills}. Here every Agent call names both, by the work:\n"), True
+        lead, efforts = (f"Model Router keeps the `model` and `effort` an Agent call names, "
+                         f"{_within(options)}{fills}. Here every Agent call names both, by the work:\n"), True
     above = ("on a stronger model than the run it redoes" if fixed or options.subagent_effort
              else "above the run it redoes, effort before model")
     return f"{lead}{_rows(reg, efforts, options.floor)}A call that names neither runs on {neither}. " + redo.format(above=above)
