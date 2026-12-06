@@ -117,6 +117,8 @@ _HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*\\?(['\"]?)([^\s'\"<>|&;()]+)\2")
 _SEPARATORS = frozenset(";&|()`\n")
 _FD_DUP = re.compile(r"(?<![^\s;&|()])(\d*)([<>])&(?:\d+|-)(?![^\s;&|()<>])")  # `2>&1`, `>&2`, `<&3`, `3>&-`
 _FD_FILE = re.compile(r"""(?<![^\s;&|()])(?:&(?=>)|(?:[02-9]|\d\d+)>>?[ \t]*(?:"[^"\n]*"|'[^'\n]*'|[^\s'"<>|&;()]+))""")
+_PLAIN = re.compile(r"(?:[^\\'\"`$(#]|\$(?!\()|(?<=[^ \t\n;&|()])#)+")
+_INPUT_REDIRECT = re.compile(r"(?:(?<!\S)(\d+))?<(?!\()")  # with the file descriptor it names, if a number stands alone
 # What may follow cat's heredoc: its `-`, the end of a `( ... )` or `{ ...; }` it is alone in, a pipe, then `tee`s.
 _CAT_PIPE = re.compile(r"[ \t]*(?:-[ \t]*)?(?:(\)|;[ \t]*[)}])[ \t]*)?\|(?!\|)"
                        r"((?:[ \t]*tee(?:[ \t]+[^\s;&|<>()`$'\"\\]+)*[ \t]*\|(?!\|))*)")
@@ -346,19 +348,25 @@ def _detaches(command: str, powershell: bool = False) -> bool:
                            for _, rest in reaps.findall(bare, jobs[0].end()))
 
 
-def _bare(command: str, powershell: bool = False) -> str:
+def _bare(command: str, powershell: bool = False, nested: bool = True) -> str:
     """The command with its quoted text and arithmetic taken out; a `$(...)` inside double quotes is a command again, and
-    in PowerShell a bare `((` is two groups."""
+    in PowerShell a bare `((` is two groups. Without `nested`, the text of a `$(...)`, `(...)` or backticks goes too."""
     out, inside, i, escaped = [], [], 0, -1  # `inside` holds each quote, `$(` and `(` still open
     # A `#` inside `${...}` is no comment: the nearest of `${` and `}` before it tells whether one is open.
     braces = [(m.start(), m.group() == "${") for m in re.finditer(r"\$\{|\}", command)] if "#" in command else []
     while i < len(command):
+        if not nested and not inside and (plain := _PLAIN.match(command, i)):  # a run of text no branch below reads
+            out.append(plain.group())
+            i = plain.end()
+            continue
         char, top = command[i], inside[-1] if inside else ""
-        if top == "'":
-            if char == "'":
+        keep = nested or not inside
+        if top in ("'", "`"):
+            if char == top:
                 inside.pop()
         elif char == "\\" or (char == "`" and powershell):
-            out.append("" if top == '"' else command[i:i + 2])
+            if keep:
+                out.append("" if top == '"' else command[i:i + 2])
             escaped, i = i + 2, i + 1
         elif (char == "#" and top != '"' and i != escaped and (not i or command[i - 1] in " \t\n;&|()")
               and (not (at := bisect.bisect_left(braces, (i,))) or not braces[at - 1][1])):
@@ -374,15 +382,17 @@ def _bare(command: str, powershell: bool = False) -> str:
         elif top == '"':
             if char == '"':
                 inside.pop()
-        elif char in "'\"":
+        elif char in "'\"" or char == "`" and not nested:
             inside.append(char)
         elif char == "(":
             inside.append(char)
-            out.append(char)
+            if keep:
+                out.append(char)
         elif char == ")" and top in ("$(", "("):
             inside.pop()
-            out.append(char)
-        else:
+            if keep:
+                out.append(char)
+        elif keep:
             out.append(char)
         i += 1
     return "".join(out)
@@ -1242,8 +1252,7 @@ def _feeds_python(line: str, start: int, end: int) -> bool:
     if at is None:  # inside an open quote, as in `-m "$(cat <<EOF`
         return False
     words = [word for word in parts[at] if word != "\0"]
-    # A later input redirect, `<in`, `<&3` (read as `<_`) or `<<<x`, wins over the heredoc; `<(...)` is a file name.
-    if re.search(r"(?<!\d)<(?!\()|(?<!\S)0<", re.split(r"[;&|)\n`]|\$\(", after)[0]):
+    if _redirects_input(after):  # a later input redirect wins over the heredoc
         return False
     # Any redirect between the heredoc and the pipe, or `>` before it, takes cat's input or output elsewhere.
     opens = "{" if words[:1] == ["{"] else "(" if re.search(r"(?<![$<>])\([^;&|()\n]*$", before) else ""
@@ -1256,6 +1265,15 @@ def _feeds_python(line: str, start: int, end: int) -> bool:
         n = at + 1 + (group == "}") + pipe[2].count("|")
         words = parts[n] if n < len(parts) else []
     return bool(words) and _reads_code(words)
+
+
+def _redirects_input(text: str) -> bool:
+    """Does the simple command that goes on in `text` take its input from a redirect: `<in`, `0<in`, `<&3` (read as
+    `<_`) or `<<<x`? A quoted or escaped `<`, one inside a substitution, `3<in` and `<(...)` are none."""
+    if "<" not in text:
+        return False
+    rest = re.split(r"[;&|)\n]", re.sub(r"\\.", "_", _bare(text, nested=False), flags=re.S))[0]
+    return any(not fd or not fd.strip("0") for fd in _INPUT_REDIRECT.findall(rest))
 
 
 def _without_fd_redirects(text: str) -> str:

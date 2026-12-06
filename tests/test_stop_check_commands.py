@@ -272,6 +272,17 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
 
+    def test_a_quoted_or_escaped_less_than_is_no_input_redirect_and_one_past_a_substitution_or_quoted_separator_is(self):
+        for command in ("python3 - <<EOF '<in'", 'python3 - <<EOF "<"', "python3 - <<EOF \\<in", "python3 - <<EOF '<'x",
+                        'python3 - <<EOF "$(cat <in)"', "python3 - <<EOF $((1<2))", "python3 - <<EOF 10<in"):
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
+        for command in ("python3 - <<EOF $(true) <in", "python3 - <<EOF `true` <in", "python3 - <<EOF 'a)b' <in",
+                        "python3 - <<EOF 'a;b' <in", 'python3 - <<EOF "a|b" <in', "python3 - <<EOF \\; <in",
+                        "python3 - <<EOF x0<in", "python3 - <<EOF a1<in", "python3 - <<EOF 00<in"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
+
     def test_cat_after_an_assignment_in_a_group_with_its_dash_or_through_tee_still_feeds_python(self):
         for command in ("FOO=1 cat <<EOF | python3", "( cat <<EOF ) | python3", "{ cat <<EOF; } | python3",
                         "cat <<EOF -|python3", "cat <<EOF | tee x | python3", "cat <<EOF | tee -a x | tee y | python3",
