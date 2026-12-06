@@ -150,7 +150,7 @@ What this gives up. The line is measured only for Opus sessions. A session's fir
 
 Each model stands for its lowest level; Haiku named at `high` or above stands for `standard`, and Opus named above `high` stands for `hardest`. No shipped level picks Sonnet: a call that names Sonnet stands for `standard`, and Sonnet also runs as the redo of a Haiku run.
 
-A subagent call that names neither a model nor an effort, on an agent that can change files and names no model, runs at `standard`. An optional `unnamed` setting in your own `~/.claude/model-router.json`, such as `{"unnamed": {"needs": 2, "effort": "medium"}}`, runs such a call on the cheapest model at `needs` (here Sonnet) at that effort in a session on a stronger model, when that model is open and within `max_tier`; its redos climb from there. It is for someone who wants those calls to finish sooner and accepts a higher cost per call; your own `levels.standard` turns it off, and a project's file can't set it.
+A subagent call that names neither a model nor an effort, on an agent that can change files and names no model, runs at `standard`. An optional `unnamed` setting in your own `~/.claude/model-router.json`, such as `{"unnamed": {"needs": 2, "effort": "medium"}}`, runs such a call on the cheapest model at `needs` (here Sonnet) at that effort in a session on a stronger model, when `max_tier`, `min_tier`, `availableModels` and `deniedModels` leave that model open; anywhere else the call runs at `standard`, as if the setting were absent. Its redos climb from there. It is for someone who wants those calls to finish sooner and accepts a higher cost per call; your own `levels.standard` turns it off, and a project's file can't set it.
 
 | Level | Model | Effort |
 | :- | :- | :- |

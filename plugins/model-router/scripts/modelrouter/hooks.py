@@ -89,10 +89,11 @@ def _delegating(options: settings.Settings, hook_input: dict) -> bool:
     return options.delegation != "off" and not options.force and not hook_input.get("agent_type")
 
 
-def _table(options: settings.Settings, reg: Registry, top: str | None = None, line: bool = False) -> str:
+def _table(options: settings.Settings, reg: Registry, top: str | None = None, line: bool = False,
+           snap: settings.Snapshot | None = None) -> str:
     """The level rule for Claude, written as facts since the Agent tool sets `effort` only when asked, from the registry
     so a rules file that moves a level moves the note; `top` is the most a first run gets here, and `line` whether that is
-    under the session's model (`spawn.first_top`)."""
+    under the session's model (`spawn.first_top`), and `snap` what says whether the `unnamed` setting's model is usable."""
     redo = ("A redo after a failed check or a gap in the report keeps its `description` with \"Redo:\" in front "
             "and runs {above}.")
     # CLAUDE_CODE_EFFORT_LEVEL wins over a call's effort (sub-agents.md), and either variable keeps a redo's effort.
@@ -125,8 +126,8 @@ def _table(options: settings.Settings, reg: Registry, top: str | None = None, li
     else:
         within = f", {own}" if own else f", within the {_bound(options)}" if options.cap or options.floor else ""
         neither = f"its agent's own model, else {_PICKED}{within}"
-        if reg.unnamed:
-            model = reg.select(reg.unnamed.needs, reg.by_strength())
+        model = reg.select(reg.unnamed.needs, reg.by_strength()) if reg.unnamed else None
+        if model and (snap is None or model in snap.usable):
             neither += f" ({model} at {reg.unnamed.effort} at standard, in a session on a stronger model)"
     if fixed:
         lead, efforts = (f"{_KEEPS} an Agent call names, {held or _within(options)}. {fixed} "
@@ -155,7 +156,7 @@ def session_start(hook_input: dict) -> dict | None:
     note, notices = None, []
     if options.mode == "auto":
         if not _delegating(options, hook_input):
-            note = _table(options, snap.registry, *spawn.first_top(hook_input, snap)) + "\n" + _BRIEF
+            note = _table(options, snap.registry, *spawn.first_top(hook_input, snap), snap=snap) + "\n" + _BRIEF
             _table_for(hook_input.get("session_id"), store.load_entry("sessions", hook_input.get("session_id")).get("model"))
         pin = cfg.plain(options.subagent_model, None)
         if options.force:
@@ -263,7 +264,7 @@ def mod_start(hook_input: dict) -> dict:
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input):
         return answer
     top = spawn.first_top(hook_input, snap, hook_input.get("model"))  # the mod sends the model the session runs on now
-    delegate = _delegate(snap.options, snap.registry, *top)
+    delegate = _delegate(snap.options, snap.registry, *top, snap=snap)
     if isinstance(hook_input.get("session_id"), str):
         store.mutate_entry(_BRIEFS, hook_input["session_id"], lambda entry: _unclaim(entry) or entry.update(mod=LEAVES_TABLE))
     if store.load_entry(_BRIEFS, hook_input.get("session_id")).get("note") is True and "deny" not in delegate:
@@ -271,12 +272,13 @@ def mod_start(hook_input: dict) -> dict:
     return {**answer, "delegate": delegate}
 
 
-def _delegate(options: settings.Settings, reg: Registry, top: str | None = None, line: bool = False) -> dict:
+def _delegate(options: settings.Settings, reg: Registry, top: str | None = None, line: bool = False,
+              snap: settings.Snapshot | None = None) -> dict:
     """What the mod needs to total the characters of tool calls with no agent started, and the texts it gives: the note,
     the note without the table (`alone`) and, under strict, the refusal, each naming the bar in force (`after`, or
     `acted` once a call has acted). It uses the texts as given."""
     strict = options.delegation == "strict"
-    table = "\n" + _table(options, reg, top, line) + "\n" + _stages(options)
+    table = "\n" + _table(options, reg, top, line, snap) + "\n" + _stages(options)
 
     def at(bar: int) -> dict:
         moved = f"this session's own tool calls have moved {bar:,} characters or more with no agent started"
@@ -461,11 +463,11 @@ def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[object]
 def _built(hook_input: dict, snap: settings.Snapshot, model: object) -> str:
     """The table a session on `model` got; a model the registry doesn't know got the table that names no model."""
     return _table(snap.options, snap.registry, *(spawn.first_top(hook_input, snap, model) if snap.registry.family(model)
-                                                 else (None, False)))
+                                                 else (None, False)), snap=snap)
 
 
 def _table_now(hook_input: dict, snap: settings.Snapshot, model: object = None) -> str:
-    return _table(snap.options, snap.registry, *spawn.first_top(hook_input, snap, model))
+    return _table(snap.options, snap.registry, *spawn.first_top(hook_input, snap, model), snap=snap)
 
 
 def _model(hook_input: dict) -> str | None:

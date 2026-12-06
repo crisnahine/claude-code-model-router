@@ -421,6 +421,44 @@ class UnnamedSetting(Sandbox):
         modpath.start({"session_id": "s1", "settings": {"user": {"availableModels": ["haiku", "opus", "fable"]}}})
         self.assertEqual(self.picked(), self.HAIKU_HIGH)
 
+    def standard_where(self, value: dict, session: str, lists: dict | None = None, **options) -> tuple:
+        """A call the cap or the lists would move off the setting's model gets what it gets with no setting."""
+        self.options(**options)
+        self.session_on(session)
+        if lists:
+            modpath.start({"session_id": "s1", "settings": lists})
+        self.override({}, user=True)
+        without = self.picked()
+        self.mine(unnamed=value)
+        self.assertEqual(self.picked(), without)
+        return without
+
+    def test_a_cap_under_the_settings_model_runs_the_call_at_standard(self):
+        self.assertEqual(self.standard_where({"needs": 3, "effort": "low"}, "claude-fable-5-2", max_tier="sonnet"),
+                         self.HAIKU_HIGH)
+        self.assertNotIn("Your `unnamed` setting runs", self.out("policy"))
+        self.assertIn("Your `unnamed` setting names opus, which isn't usable here, so a subagent call that names "
+                      "neither model nor effort runs at standard.", self.out("policy"))
+        self.assertNotIn("opus at low", note(self))
+        self.assertEqual(self.standard_where(UNNAMED, OPUS, max_tier="haiku"), self.HAIKU_HIGH)
+
+    def test_sonnet_denied_runs_the_call_at_standard(self):
+        self.assertEqual(self.standard_where(UNNAMED, OPUS, {"policy": {"deniedModels": ["sonnet"]}}),
+                         self.HAIKU_HIGH)
+        self.assertNotIn("sonnet at medium", note(self))
+
+    def test_opus_left_out_of_available_models_runs_the_call_at_standard(self):
+        self.assertEqual(self.standard_where({"needs": 3, "effort": "low"}, "claude-fable-5-2",
+                                             {"user": {"availableModels": ["haiku", "sonnet"]}}), self.HAIKU_HIGH)
+
+    def test_the_settings_model_open_in_opus_and_fable_sessions(self):
+        for session in (OPUS, "claude-fable-5-2"):
+            with self.subTest(session=session):
+                self.session_on(session)
+                self.assertEqual(self.picked(), self.SONNET)
+        self.mine(unnamed={"needs": 3, "effort": "low"})
+        self.assertIn("(opus at low at standard, in a session on a stronger model)", note(self))
+
     def test_only_a_model_or_only_an_effort_keeps_the_fill_in(self):
         self.session_on(OPUS)
         self.assertEqual(self.picked(model="haiku"), ("haiku", "medium"))

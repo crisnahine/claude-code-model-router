@@ -29,14 +29,16 @@ def _floor(options: settings.Settings) -> str:
     return f" Floor: **{options.floor}**." if options.floor else ""
 
 
-def _unnamed(reg: registry.Registry) -> str:
+def _unnamed(reg: registry.Registry, usable: list[str]) -> str:
     """Where your own `unnamed` setting runs a call that names nothing, when it is set."""
     if not reg.unnamed:
         return ""
     model = reg.select(reg.unnamed.needs, reg.by_strength())
+    if model not in usable:
+        return (f" Your `unnamed` setting names {model}, which isn't usable here, so a subagent call that names neither "
+                "model nor effort runs at standard.")
     return (f" Your `unnamed` setting runs a subagent call at standard that names no effort either on {model} at "
-            f"{reg.unnamed.effort} in a session on a model stronger than {model}, when {model} is open and within the "
-            "cap; elsewhere it runs at standard.")
+            f"{reg.unnamed.effort} in a session on a model stronger than {model}.")
 
 
 def policy(snap: settings.Snapshot) -> str:
@@ -49,7 +51,7 @@ def policy(snap: settings.Snapshot) -> str:
              "`inherit`), else on "
              "CLAUDE_CODE_SUBAGENT_MODEL when it is set, else at the level its tools put it: lookup for an agent "
              "that can't edit, write or run commands, standard for any other, raised to a rule's level."
-             + _unnamed(reg), "",
+             + _unnamed(reg, usable), "",
              "| Level | Model | Effort |", "| :- | :- | :- |"]
     for level in cfg.LEVELS:
         pick = snap.pick(level)
