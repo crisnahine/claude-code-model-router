@@ -3341,8 +3341,10 @@ print(" ".join(blocked) or "nothing")
                     names |= {p.stem if p.is_file() else p.name for p in (task["dir"] / folder).iterdir()
                               if p.suffix == ".py" or p.is_dir()}
         names = {n for n in names if n.isidentifier()} - {"__pycache__"}  # `.claude` can't be imported
-        res = subprocess.run([sys.executable, "-I", "-c", "import importlib.util, sys; "
-                              "print([n for n in sys.argv[1:] if importlib.util.find_spec(n)])", *sorted(names)],
+        # A namespace hit (a bare folder such as Windows Python's libs\) never wins over a module or regular package.
+        res = subprocess.run([sys.executable, "-I", "-c", "import importlib.util, sys; print([n for n in sys.argv[1:] "
+                              "if (s := importlib.util.find_spec(n)) and s.origin not in (None, 'namespace')])",
+                              *sorted(names)],
                              capture_output=True, text=True)
         self.assertEqual(res.stdout.strip(), "[]")
 
