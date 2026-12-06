@@ -477,6 +477,17 @@ class HooksOnlyTable(Sandbox):
                 self.assertEqual(self.context(give()), self.table_on(now) + "\n" + self.STAGES)
                 self.assertNotIn("names neither", self.context(give()))
 
+    def test_a_table_owed_again_that_fails_to_build_stays_owed_and_comes_with_the_next_result(self):
+        self.assertIn(self.table(), self.context(self.workflow()))
+        self.switch("claude-opus-5-5", "claude-fable-5-2")
+        with mock.patch.object(hooks, "_table_now", side_effect=RuntimeError("cut short")):
+            with self.assertRaises(RuntimeError):
+                self.workflow()
+        self.assertTrue(store.load_entry("briefs", "s1").get("retable"))
+        self.assertEqual(self.context(self.workflow()), self.table_on("claude-fable-5-2") + "\n" + self.STAGES)
+        self.assertIsNone(self.workflow())
+        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 2)
+
     def test_a_switch_after_the_delegation_note_gives_the_table_again_and_one_before_any_table_gives_nothing_extra(self):
         hooks.HANDLERS["mod-start"]({"session_id": "s1"})
         hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "reminder"})

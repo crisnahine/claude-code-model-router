@@ -333,6 +333,8 @@ def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input) or hook_input.get("agent_id") \
             or not isinstance(session_id, str) or not store.load_entry(_BRIEFS, session_id).get("retable"):
         return None
+    # Built before the mark is cleared, so a build that fails or times out leaves the table owed.
+    given = _table_now(hook_input, snap) + "\n" + _stages(snap.options)
     taken = []
 
     def take(entry: dict) -> None:
@@ -341,7 +343,7 @@ def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
     if store.mutate_entry(_BRIEFS, session_id, take) != "saved" or not taken:
         return None
     ledger.gate(session_id, "table")
-    return _table_now(hook_input, snap) + "\n" + _stages(snap.options)
+    return given
 
 
 def _tell(session_id: object, key: str) -> bool:
