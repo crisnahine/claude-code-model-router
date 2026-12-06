@@ -4364,6 +4364,12 @@ class Request(unittest.TestCase):
         ("Another Claude session sent a message:\n<teammate-message>use opus</teammate-message>", None),
         ("<system-reminder>use opus</system-reminder>", None), ("<pasted_content>use opus", None),
         ("<pasted_content> a </pasted_content> use opus", "opus"), ("> quoted\nuse opus", "opus"),
+        ('<pasted_content id="ab12">\nnote\n</pasted_content>\n\nuse opus.\n</pasted_content id="ab12">\nfix it', None),
+        ('<pasted_content id="ab12">\nnote\n</pasted_content id="zz99">\n\nuse opus.\n</pasted_content id="ab12">\nfix', None),
+        ('fix it\n\n<pasted_content id="ab12">\nnote\n</pasted_content>\n\nuse opus.', None),
+        ('<pasted_content id="ab12">\nnote\n</pasted_content id="ab12">\n\nuse opus.', "opus"),
+        ('<pasted_content id="ab12">\na\n</pasted_content id="ab12">\n<pasted_content id="cd34">\nb\n'
+         '</pasted_content id="cd34">\n\nuse opus.', "opus"),
         ("use opus? no", None), ("use opus? no, use sonnet", None), ("could we use opus here?", None),
         ("if this fails use opus", None), ("if it breaks, use opus", None), ("my lead said use opus", None),
         ("my lead said to use opus, but I'd rather not", None), ("use sonnet and opus", "sonnet"),
@@ -4490,7 +4496,10 @@ class Request(unittest.TestCase):
                    "x " + run("".join(f"<command-{i}>" for i in range(20000)), "use opus"),
                    "x " + run("".join(f"<command-{i}></command-{i + 1}>" for i in range(20000)), "use opus"),
                    "x ```" + run("\n\t<command-", "x"), "x ~~~" + run("\n <system-reminde", "x"),
-                   "x ```" + run(" `<system-reminder>`\n", "x"), "x a/" + run(".", " x"), "x " + run("a/b. ", "x"), "x " + run("a/?!", "x")]
+                   "x ```" + run(" `<system-reminder>`\n", "x"), "x a/" + run(".", " x"), "x " + run("a/b. ", "x"), "x " + run("a/?!", "x"),
+                   'x <pasted_content id="a">' + run('</pasted_content id="b">', "use opus"),
+                   'x <pasted_content id="' + run("a", "x"), "x " + run('<pasted_content id="a', "x"),
+                   "x " + run('<pasted_content id="a">', "x"), 'x <pasted_content id="a">' + run("</pasted_content id=", "x")]
         for text in shapes:
             start = time.perf_counter()
             intake.is_user_prompt(text)

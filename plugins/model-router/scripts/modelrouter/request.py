@@ -20,7 +20,9 @@ _CODE_OR_TAG = re.compile(rf"(`{{3,}}|~{{3,}})(?:(?!{_LINE_OPENS}).)*?(?:\1|(?={
 
 # Each runs to its own end or the prompt's, so none backtracks.
 _NOT_OWN = [re.compile(p, re.S | re.M) for p in (
-    r"<pasted_content\b.*?(?:</pasted_content[^<>]*>|\Z)",
+    # A block whose opening tag carries an id ends only at a closing tag with the same id, which pasted text can't guess.
+    r'<pasted_content(?:[ \t]+id="([^"<>\n]*)"[ \t]*>.*?(?:</pasted_content[ \t]+id="\1"[ \t]*>|\Z)'
+    r"|\b.*?(?:</pasted_content[^<>]*>|\Z))",
     r"(?=[`~])(`{3,}|~{3,}).*?(?:\1|\Z)",
     r"`[^`]*(?:`|\Z)",
     r"^(?: {4}|\t)[^\n]*",
