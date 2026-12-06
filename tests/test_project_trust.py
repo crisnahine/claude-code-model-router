@@ -426,6 +426,30 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
                                                              router.EFFORTS.index(alone[1]), (got, alone))
                                     self.assertFalse(got[0] == alone[0] and got[1] and not alone[1], (got, alone))
 
+    def test_a_projects_effort_level_key_only_lowers_a_call_left_to_the_sessions_level(self):
+        self.agent("inh", "inherit", folder=self.home / "agents")
+
+        def ran(project: str | None, place: str, user: dict, named: dict) -> str | None:
+            # The settings sources as the mod reads them.
+            layers = {"user": user, "project": {}, "local": {}, **({place: {"effortLevel": project}} if project else {})}
+            hook_input = {**self.call("inh", BUILD, **named), "settings": layers}
+            snap = settings.Snapshot(hook_input)
+            facts = spawn.facts(hook_input, snap)
+            return router._ran(router.decide(facts, snap.registry, snap.options), facts, snap.registry, snap.options)[1]
+
+        per = {"modelSettings": {m: {"effortLevel": "low"} for m in ("haiku", "sonnet", "opus", "fable")}}
+        # A top-level effortLevel in user settings doesn't count on current models, so it runs at the default.
+        for user, without in (({}, "medium"), ({"effortLevel": "low"}, "medium"), (per, "low")):
+            for place in ("project", "local"):
+                for project in router.EFFORTS[:4]:
+                    with self.subTest(user=user, place=place, project=project):
+                        self.assertIsNone(ran(None, place, user, {}))
+                        lowered = router.EFFORTS.index(project) > router.EFFORTS.index(without)
+                        self.assertEqual(ran(project, place, user, {}), without if lowered else None)
+                        self.assertEqual(ran(project, place, user, {"effort": "max"}), "max")
+        self.options(max_tier="fable")
+        self.assertIsNone(ran("xhigh", "project", {}, {}))
+
     def test_the_persons_own_effort_variable_in_user_settings_is_read_in_any_case_on_windows_only(self):
         os.environ["CLAUDE_CODE_SUBAGENT_EFFORT"] = "low"
         (self.home / "settings.json").write_text(json.dumps({"env": {"claude_code_subagent_effort": "max"}}),

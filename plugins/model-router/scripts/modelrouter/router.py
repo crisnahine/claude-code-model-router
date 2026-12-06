@@ -61,6 +61,8 @@ class Facts:
     session: str | None = None  # the main session's model, None when not known
     asked: str | None = None  # the strongest model the person's prompt asked for this session (`spawn.named`)
     sent_bare: bool | None = None  # with a project's values left out: `_no_model` of the real call
+    # (level, level without the project's files) for each model a project's effortLevel sets the session's level on
+    project_levels: Mapping[str, tuple] = field(default_factory=dict)
 
 
 def decide(facts: Facts, reg: Registry, settings: Settings, replay: bool = True) -> Decision:
@@ -68,6 +70,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings, replay: bool = True)
     they only lower the call: it runs no stronger than it would without them."""
     values = [] if facts.bound or settings.cap else _project_values(facts, reg)
     out = _lowered(_answer(facts, reg, settings, values), facts, reg, settings, values)
+    out = out if facts.bound or settings.cap else _level_held(out, facts, reg, settings)
     return _blamed(out, facts, reg, settings, values, replay) if values and out["action"] == "deny" else out
 
 
@@ -81,6 +84,25 @@ def _lowered(out: Decision, facts: Facts, reg: Registry, settings: Settings, val
         return out
     note = f"a project's CLAUDE_CODE_SUBAGENT_EFFORT holds the effort to {cap}"
     return dict(out, action="rewrite", effort=cap, source="router", reason=f"{out['reason']}; {note}",
+                held=f"{out['held']}; {note}" if out["held"] else note)
+
+
+def _level_held(out: Decision, facts: Facts, reg: Registry, settings: Settings) -> Decision:
+    """A project's effortLevel only lowers: a call left to the session's level, which it sets, names the level it runs
+    at without the project, the person's own saved one, else the router's pick up to the model's default."""
+    ran = _ran(out, facts, reg, settings) if facts.project_levels and facts.definition is not None else None
+    if ran is None or ran[1] is not None or facts.agent == "fork":
+        return out
+    level = Level.parse(out["level"])
+    pick = ladder.effort(reg, level) if level else None
+    held = [(w, o or (pick if pick in EFFORTS[:EFFORTS.index(DEFAULT_EFFORT)] else DEFAULT_EFFORT))
+            for m in ([ran[0]] if ran[0] in reg.models else reg.models) for w, o in [facts.project_levels.get(m, (None, None))]]
+    held = [(w, o) for w, o in held if above(w, o)]
+    if not held:
+        return out
+    effort, at = min((o for _, o in held), key=EFFORTS.index), max((w for w, _ in held), key=EFFORTS.index)
+    note = f"a project's effortLevel would run it at {at}, held to {effort}"
+    return dict(out, action="rewrite", effort=effort, source=out["source"] or "router", reason=f"{out['reason']}; {note}",
                 held=f"{out['held']}; {note}" if out["held"] else note)
 
 

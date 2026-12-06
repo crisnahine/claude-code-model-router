@@ -56,7 +56,7 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
                          definition=definition, parent=parent, teammate=teammate, workflow=workflow,
                          session_effort=session_effort, effort_caps=caps, lagging=snap.lagging, managed=managed,
                          policy_unread=unread, project_pins=project, bound=bound, session=main,
-                         asked=asked)
+                         asked=asked, project_levels={} if bound or snap.options.cap else project_levels(snap))
     # A workflow stage is never redone: its script decides what runs again, and a fan-out needs one model and effort.
     if workflow or not calls.marked_redo(tool_input):
         return found
@@ -72,6 +72,16 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
         return replace(found, earlier=earlier)
     named = _unmarked_run(found, snap)
     return replace(found, earlier=_inherited(named, hook_input), on_record=False) if named["level"] else found
+
+
+def project_levels(snap: settings.Snapshot) -> dict:
+    """For each registry model a project's effortLevel or modelSettings sets the session's level on, as the mod read the
+    settings sources, that level and the one it has without the project's files (None where nothing else sets one)."""
+    reg, found = snap.registry, snap.allowed.efforts
+    both, own = (Allowlist(None, None, False, False, efforts=tuple(e for e in found if keep(e[0])))
+                 for keep in (lambda s: True, lambda s: s not in ("local", "project")))
+    return {n: (w, o) for n in reg.models for i in [snap.runs_as(n)]
+            for w, o in [(both.saved_effort(reg, n, i), own.saved_effort(reg, n, i))] if w != o}
 
 
 def shared(hook_input: dict, snap: settings.Snapshot) -> tuple:
