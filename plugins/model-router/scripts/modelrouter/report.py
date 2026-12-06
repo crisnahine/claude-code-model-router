@@ -238,6 +238,9 @@ def _runs(rows: list[dict]) -> dict[str, dict]:
     return runs
 
 
+_UNREPORTED = "background (not reported)"
+
+
 def usage_data(days: int, exact: bool = False) -> dict:
     """What the ledger shows for the last `days` days in the `model-router.usage/2` shape; dollars round to six places
     unless `exact`, which the table uses."""
@@ -263,7 +266,7 @@ def usage_data(days: int, exact: bool = False) -> dict:
     by_model: dict[str, dict] = {}
     for r in rows:
         if r.get("event") == "result":
-            model = str(r.get("resolved_model") or "background (not reported)")
+            model = str(r.get("resolved_model") or _UNREPORTED)
             a = row(r.get("agent"))
             a["ran_on"][model] = a["ran_on"].get(model, 0) + 1
             m = by_model.setdefault(model, {"model": model, "runs": 0, "run_tokens": None})
@@ -274,11 +277,12 @@ def usage_data(days: int, exact: bool = False) -> dict:
         # A workflow agent has no result row, so its first turn says what it ran on.
         if not run.get("running") and run.get("agent") and used:
             a = row(run["agent"])
-            model = str(used[0].get("model"))
+            model = str(used[0].get("model") or _UNREPORTED)
             a["ran_on"][model] = a["ran_on"].get(model, 0) + 1
         for m in used:
             # A background or workflow run has no result row naming its model, so its tokens can name one alone.
-            found = by_model.setdefault(str(m.get("model")), {"model": str(m.get("model")), "runs": 0, "run_tokens": None})
+            model = str(m.get("model") or _UNREPORTED)
+            found = by_model.setdefault(model, {"model": model, "runs": 0, "run_tokens": None})
             found["run_tokens"] = (found["run_tokens"] or 0) + sum(int(m.get(k) or 0) for k in ledger.TOKENS)
     spend: dict[str, dict] = {}
     unknown, no_estimate, subscription = set(), set(), False

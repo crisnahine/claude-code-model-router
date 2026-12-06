@@ -7287,6 +7287,14 @@ class MachineReadable(Sandbox):
                                                            "cache_creation_input_tokens": None}]})
         self.assertEqual(self.json_out("usage", "30")["models"], [{"model": "claude-haiku-5-5", "runs": 0, "run_tokens": 5}])
 
+    def test_a_usage_row_whose_model_is_null_counts_under_the_label_for_no_reported_model(self):
+        store.append_ledger({"event": "usage", "agent_id": "w1", "agent": "stage",
+                             "models": [{"model": None, "input_tokens": 7, "output_tokens": 3}]})
+        data = self.json_out("usage", "30")
+        self.assertEqual(data["models"], [{"model": "background (not reported)", "runs": 0, "run_tokens": 10}])
+        self.assertEqual([a["ran_on"] for a in data["agents"]], [{"background (not reported)": 1}])
+        self.assertNotIn("None", self.out("usage"))
+
     def test_usage_counts_redos_by_the_level_they_climbed_from(self):
         self.session_on("claude-sonnet-5-5")
         self.pre("general-purpose", BUILD, model="sonnet", description="parser change")
