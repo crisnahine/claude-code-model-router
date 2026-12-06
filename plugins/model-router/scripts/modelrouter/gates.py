@@ -1256,6 +1256,8 @@ def _feeds_python(line: str, start: int, end: int) -> bool:
         return False
     # Any redirect between the heredoc and the pipe, or `>` before it, takes cat's input or output elsewhere.
     opens = "{" if words[:1] == ["{"] else "(" if re.search(r"(?<![$<>])\([^;&|()\n]*$", before) else ""
+    if re.search(r"\(\s*\)\s*[({][^;&|()\n]*$", before):  # `f() ( cat <<EOF )` only defines a function
+        opens = ""
     pipe = _CAT_PIPE.match(after)
     group = pipe and pipe[1] and pipe[1][-1]
     cat = words[group == "}":]
@@ -1263,7 +1265,7 @@ def _feeds_python(line: str, start: int, end: int) -> bool:
     if (pipe and cat in (["cat"], ["cat", "-"]) and (not group or group == {"(": ")", "{": "}"}.get(opens))
             and ">" not in re.split(r"[;&|()\n]", before)[-1]):
         n = at + 1 + (group == "}") + pipe[2].count("|")
-        words = parts[n] if n < len(parts) else []
+        words = parts[n] if n < len(parts) and not _redirects_input(after[pipe.end():]) else []
     return bool(words) and _reads_code(words)
 
 
