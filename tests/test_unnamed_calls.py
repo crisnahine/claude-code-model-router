@@ -311,6 +311,36 @@ class UnnamedAsShipped(Sandbox):
             self.override({"unnamed": UNNAMED}, user=True)
 
 
+class UnnamedValues(Sandbox):
+    """A malformed `unnamed` value is dropped with one problem line that names the setting."""
+
+    def registry(self, value: object):
+        self.override({"unnamed": value}, user=True)
+        return settings.Snapshot({"session_id": "s1", "cwd": str(self.project)}).registry
+
+    def test_a_value_that_is_not_an_object_or_is_malformed_is_dropped_with_one_line(self):
+        for value in ("x", [1], 3, True, {}, {"needs": 2}, {"effort": "medium"}, {"needs": "2", "effort": "medium"},
+                      {"needs": 2, "effort": "nope"}, {"needs": True, "effort": "medium"}):
+            with self.subTest(value=value):
+                reg = self.registry(value)
+                self.assertIsNone(reg.unnamed)
+                self.assertEqual(len(reg.problems), 1)
+                self.assertIn("unnamed", reg.problems[0])
+
+    def test_an_absent_or_null_value_adds_no_line(self):
+        for user in ({}, {"unnamed": None}):
+            with self.subTest(user=user):
+                self.override(user, user=True)
+                reg = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)}).registry
+                self.assertIsNone(reg.unnamed)
+                self.assertEqual(reg.problems, ())
+
+    def test_a_well_formed_value_is_set_with_no_line(self):
+        reg = self.registry(UNNAMED)
+        self.assertIsNotNone(reg.unnamed)
+        self.assertEqual(reg.problems, ())
+
+
 class UnnamedSetting(Sandbox):
     """With the user's own `unnamed` setting, a call that names neither model nor effort, on an agent that can change
     files and names no model, runs on Sonnet at medium in a session on a model stronger than Sonnet, when Sonnet is open

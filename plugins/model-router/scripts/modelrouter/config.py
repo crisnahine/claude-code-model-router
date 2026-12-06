@@ -441,6 +441,8 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
         else:
             problems.append(f"aliases.{alias} names no model, dropped")
     levels, trusted = _levels(_merge(shipped_levels, project_levels), problems), _levels(shipped_levels, [])
+    unnamed = _unnamed(user_file.get("unnamed") if isinstance(user_file, dict) else None, base, mine,
+                       trusted[Level.standard], levels[Level.standard], project_levels, problems)
     return Registry(
         models=models,
         levels=levels,
@@ -453,8 +455,7 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
         rules=_rules(base.get("agents") or {}, mine.get("agents") or {}, theirs.get("agents") or {}, held),
         problems=tuple(problems),
         held=tuple(held),
-        unnamed=_unnamed(user_file.get("unnamed") if isinstance(user_file, dict) else None, base, mine,
-                         trusted[Level.standard], levels[Level.standard], project_levels, problems),
+        unnamed=unnamed,
     )
 
 
@@ -462,7 +463,10 @@ def _unnamed(raw: Any, base: dict, mine: dict, own: LevelSpec, project: LevelSpe
              problems: list[str]) -> LevelSpec | None:
     """Your own file's model and effort for a call the router puts on standard with nothing named: None when unset,
     once your file moves standard or a project raises its needs; a project's standard effort only raises it."""
+    if raw is None:
+        return None
     if not isinstance(raw, dict):
+        problems.append(f"{USER_FILE}: unnamed must be an object with needs and effort, dropped")
         return None
     if not store.is_number(raw.get("needs")) or raw.get("effort") not in EFFORTS:
         problems.append(f"{USER_FILE}: unnamed needs a finite needs and an effort, dropped")
