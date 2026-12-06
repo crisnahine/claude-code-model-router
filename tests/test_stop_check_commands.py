@@ -826,7 +826,7 @@ class PassedThroughRedo(Sandbox):
         finished("Parser change")
         task = calls.task({"description": "Parser change"})
         first = hooks.pre_agent(call("Redo: parser change"))["hookSpecificOutput"]["updatedInput"]
-        self.assertEqual((first["model"], first["effort"]), ("sonnet", "high"))
+        self.assertEqual((first["model"], first["effort"]), ("sonnet", "medium"))
         row = self.ledger()[-1]
         self.assertEqual((row["model"], row["effort"]), (first["model"], first["effort"]))
         self.next_message()
