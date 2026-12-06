@@ -8,6 +8,7 @@ import io
 import json
 import ntpath
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -78,6 +79,12 @@ class ScriptedModel(unittest.TestCase):
         self.assertIn(live_probe.MARK, steps[full + 1]["input"]["prompt"])
         self.assertEqual(steps[full + 2]["input"]["command"], f"echo {live_probe.AFTER}")
         self.assertEqual(steps[full + 3]["text"], "All done.")
+
+    def test_the_testing_page_names_the_shell_calls_the_refusal_pass_makes(self):
+        row = re.search(r"^\| Live probe \| `python3 tools/live_probe\.py` \|.*$",
+                        (ROOT / "docs" / "TESTING.md").read_text(encoding="utf-8"), re.M).group(0)
+        self.assertEqual(re.findall(r"the (\S+) shell calls of ([\d,]+) counted characters", row),
+                         [(str(live_probe.FULL), f"{hooks.DELEGATE_EACH:,}")])
         _, block, _ = live_probe.answer(self.body(live_probe.REFUSE, tools=[{"name": "Agent"}, {"name": "PowerShell"}]))
         self.assertEqual(block["name"], "PowerShell")
 
