@@ -49,7 +49,7 @@
     "foundry": {"haiku": "claude-haiku-4-5"}
   },
   "unnamed": {
-    "$comment": "What a call runs on when it names neither model nor effort and the router puts it on standard: a subagent that can change files and names no model, with no rule, pin, variable or floor for it. In a session on a model stronger than Sonnet it runs on the cheapest model at or above needs (Sonnet), at effort, when that model is open and within max_tier; elsewhere it runs at standard, on Haiku at high. Your own levels.standard, or a raise below it, turns it off; a project's levels.standard only raises it. Read from this file only.",
+    "$comment": "What a call runs on when it names neither model nor effort and the router puts it on standard: a subagent that can change files and names no model, with no rule, pin, variable or floor for it. In a session on a model stronger than Sonnet it runs on the cheapest model at or above needs (Sonnet), at effort, when that model is open and within max_tier; elsewhere it runs at standard, which is Haiku at high unless the lists or settings move it. Your own levels.standard, or a raise below it, turns it off; a project's levels.standard only raises it. Read from this file only.",
     "needs": 2,
     "effort": "medium"
   },

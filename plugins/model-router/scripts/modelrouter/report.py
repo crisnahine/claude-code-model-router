@@ -40,8 +40,8 @@ def policy(snap: settings.Snapshot) -> str:
              "CLAUDE_CODE_SUBAGENT_MODEL when it is set, else at the level its tools put it: lookup for an agent "
              "that can't edit, write or run commands, standard for any other, raised to a rule's level."
              + (" A subagent call at standard that names no effort either runs on Sonnet at medium in a session on a "
-                "model stronger than Sonnet, when Sonnet is open and within the cap; elsewhere it runs at standard, on "
-                "Haiku at high." if reg.unnamed else ""), "",
+                "model stronger than Sonnet, when Sonnet is open and within the cap; elsewhere it runs at standard, "
+                "which is Haiku at high unless the lists or settings move it." if reg.unnamed else ""), "",
              "| Level | Model | Effort |", "| :- | :- | :- |"]
     for level in cfg.LEVELS:
         pick = snap.pick(level)
