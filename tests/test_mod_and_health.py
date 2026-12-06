@@ -431,6 +431,7 @@ class HooksOnlyTable(Sandbox):
                     for given_by_the_mod in (False, True):
                         if given_by_the_mod:
                             run_hook("mod-delegate", {"session_id": session_id, "kind": "table"})
+                        self.advance(hooks.MOD_FRESH + 1)  # a compaction comes long after the run's mod-start
                         run_hook("session-start", {**start, "source": "compact"})  # the mod sends no mod-start here
                         self.assertIsNone(self.edit(session_id))
                         self.assertIsNone(self.workflow(session_id))
