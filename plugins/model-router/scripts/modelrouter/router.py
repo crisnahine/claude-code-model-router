@@ -53,6 +53,8 @@ class Facts:
     project_pins: frozenset = frozenset()  # the model variables a project's settings set and managed ones don't
     bound: str | None = None  # with no max_tier, the session's model, or a stronger one the person named or min_tier sets
     listed: str | None = None  # the family of an exact ID the call runs that a list no project's file writes names
+    session: str | None = None  # the main session's model, None when not known
+    asked: str | None = None  # the strongest model the person's prompt asked for this session (`spawn.named`)
 
 
 def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
@@ -173,6 +175,8 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
                            else f"{asked}, and the model the call would run on isn't known")
     held = f"; {out['held']}" if out["held"] else ""
     top = out["bound"] = _top(reg, facts, rule, pinned, env_default, pick, inherits)
+    first = None if redo or facts.redoes else _first(reg, facts, rule, pinned, env_default, pick, inherits)
+    project_var = "CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins
     if target is None and not redo:  # a redo always climbs, so `_redo` holds it to the cap and the floor
         if definition is None:
             why = "this agent's definition wasn't found, so it is left alone"
@@ -186,7 +190,7 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             outside = _bounds(reg, settings, env_default)
             if outside and "CLAUDE_CODE_SUBAGENT_MODEL" in facts.managed:
                 why += f", {outside}, and managed settings set it, so it is kept"
-            elif outside or ("CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins and top and reg.stronger(env_default, top)):
+            elif outside or (project_var and any(m and reg.stronger(env_default, m) for m in (top, first))):
                 target, source = env_default, "router"  # a call's model outranks the variable, so the router can move it
     level = ladder.rung(reg, target or out["was"], named_effort)
     if target is None and why:
@@ -224,6 +228,8 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             # Inherit names no level, so the model the cap leaves runs at its own level.
             level = ladder.rung(reg, reg.clamp(runs_on, usable), named_effort)
             target, source, why = runs_on, "router", f"the agent's definition says inherit, and the parent's {runs_on}"
+        elif runs_on and first and reg.stronger(runs_on, first):
+            target, source, why = runs_on, "router", f"the agent's definition says inherit, the parent's {runs_on}"
         else:
             out.update(level=level, reason="the agent's definition says inherit, so it runs on "
                        + (f"the parent's model, {runs_on}" if runs_on else "Claude Code's own choice") + held)
@@ -246,9 +252,13 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             out["held"] = f"{out['held']}; {note}" if out["held"] else note
             held += f"; {note}"
         target = top
+    if first and reg.models[target].trusted and reg.stronger(reg.clamp(target, usable), first):
+        why += f"; a first run goes no higher than {first}, the strongest model under the session's {facts.session}"
+        target = first
     named = tool_input.get("model") if source == "caller" else own_model if source == "pin" else None
     clamped = reg.clamp(target, usable)
-    within = [n for n in usable if not reg.stronger(n, top)] if top else usable
+    limit = min((m for m in (top, first) if m), key=reg.strength, default=None)
+    within = [n for n in usable if not reg.stronger(n, limit)] if limit else usable
     final = reg.past_lag(clamped, within, facts.lagging) if chosen else clamped
     out["version"] = _version(reg, named, final)
     why += _moved(reg, settings.floor, target, clamped)
@@ -348,14 +358,32 @@ def _top(reg: Registry, facts: Facts, rule: Rule, pinned: str | None, env_defaul
     project's settings or the router's own level would run it on without a project's file, if stronger. None with a cap."""
     if not facts.bound:
         return None
-
-    def trusted(level: Level) -> str | None:
-        return reg.select(reg.trusted_levels[level].needs, reg.by_strength())
     own = (facts.bound, facts.listed, None if (facts.definition or {}).get("source") == "project" else pinned, reg.family(rule.model),
            None if "CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins else env_default, facts.parent if inherits else None,
-           trusted(rule.level) if rule.level else None, trusted(pick) if pick else None,
-           trusted(Level.standard) if facts.teammate else None)
+           _trusted(reg, rule.level), _trusted(reg, pick), _trusted(reg, Level.standard) if facts.teammate else None)
     return max((m for m in own if m), key=reg.strength)
+
+
+def _first(reg: Registry, facts: Facts, rule: Rule, pinned: str | None, env_default: str | None, pick: Level | None,
+           inherits: bool) -> str | None:
+    """The strongest model a call's first run may get: the strongest usable one weaker than the session's model, or a
+    stronger one the person chose (their prompt, their rule or levels, an agent file of theirs, CLAUDE_CODE_SUBAGENT_MODEL
+    from outside the project's settings). None when no usable model is weaker, or the session's model isn't known."""
+    main = facts.session
+    under = [n for n in facts.usable if reg.models[n].trusted and reg.stronger(main, n)] if main in reg.models else []
+    if not under:
+        return None
+    theirs = (facts.definition or {}).get("source") == "user"
+    own = (max(under, key=reg.strength), reg.family(facts.asked), reg.family(rule.model), _trusted(reg, rule.level),
+           _trusted(reg, pick), _trusted(reg, Level.standard) if facts.teammate else None,
+           pinned if theirs else None, facts.parent if inherits and theirs else None,
+           None if "CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins else env_default)
+    return max((m for m in own if m), key=reg.strength)
+
+
+def _trusted(reg: Registry, level: Level | None) -> str | None:
+    """The model `level` runs on without a project's file."""
+    return reg.select(reg.trusted_levels[level].needs, reg.by_strength()) if level else None
 
 
 def _bounds(reg: Registry, settings: Settings, model: str | None) -> str:

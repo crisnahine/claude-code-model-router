@@ -77,7 +77,7 @@ class ProjectFloorsOnAnUnknownModel(Sandbox):
     def test_a_floor_that_can_only_raise_still_applies(self):
         self.options(max_tier="fable")  # with a cap set, a project's raise isn't held to the session's model
         self.override({"agents": {"Plan": {"level": "frontier"}}})
-        self.assertEqual(self.spawn("Plan")["model"], "fable")
+        self.assertEqual(self.spawn("Plan", parent="haiku")["model"], "fable")  # no model is under Haiku to hold it to
         self.override({"agents": {"Plan": {"level": "complex"}}}, user=True)
         self.override({})
         self.assertEqual(self.spawn("Plan")["model"], "opus")  # the user's own floor is trusted
@@ -89,8 +89,8 @@ class ProjectNeedsKeepANamedModelsRung(Sandbox):
         self.agent("deep", "opus", folder=self.home / "agents")
         for levels in ({"standard": {"needs": 3}}, {"complex": {"needs": 4}}):
             self.override({"levels": levels})
-            named = modpath.spawn(mod_input(self.project, "general-purpose", parent="sonnet", model="opus"))
-            pinned = modpath.spawn(mod_input(self.project, "deep", parent="sonnet"))
+            named = modpath.spawn(mod_input(self.project, "general-purpose", parent="haiku", model="opus"))
+            pinned = modpath.spawn(mod_input(self.project, "deep", parent="haiku"))
             for answer in (named, pinned):
                 self.assertEqual(answer["model"], "opus", levels)
                 self.assertGreaterEqual(EFFORTS.index(answer["effort"]), EFFORTS.index("high"), levels)
@@ -98,7 +98,7 @@ class ProjectNeedsKeepANamedModelsRung(Sandbox):
     def test_a_needs_raise_still_lifts_a_named_model_through_a_floor(self):
         self.options(max_tier="fable")  # with a cap set, a project's raise isn't held to the session's model
         self.override({"levels": {"standard": {"needs": 3}}, "agents": {"general-purpose": {"level": "standard"}}})
-        answer = modpath.spawn(mod_input(self.project, "general-purpose", parent="sonnet", model="sonnet"))
+        answer = modpath.spawn(mod_input(self.project, "general-purpose", parent="haiku", model="sonnet"))
         self.assertEqual(answer["model"], "opus")
 
 
@@ -198,11 +198,11 @@ class ProjectFloorsSayWhyTheyDidNothing(Sandbox):
     def test_a_project_floor_raises_a_call_naming_no_model_so_nothing_is_held(self):
         # Such a call runs at its agent's own level, which the router knows, so a project's floor always applies.
         self.override({"agents": {"Plan": {"level": "complex"}}})
-        self.assertEqual(modpath.spawn(mod_input(self.project, "Plan"))["model"], "opus")
+        self.assertEqual(modpath.spawn(mod_input(self.project, "Plan"))["model"], "sonnet")  # under the session's opus
         self.assertEqual((self.ledger()[-1]["source"], "held" in self.ledger()[-1]), ("rule", False))
         self.options(max_tier="sonnet")
         self.override({"agents": {"general-purpose": {"level": "hardest"}}})
-        answer = modpath.spawn(mod_input(self.project, "general-purpose", parent="sonnet"))
+        answer = modpath.spawn(mod_input(self.project, "general-purpose", parent="haiku"))
         self.assertEqual((answer["model"], answer["effort"]), ("sonnet", "xhigh"))  # the cap holds the raise
         self.assertNotIn("held", self.ledger()[-1])
         self.override({"agents": {"general-purpose": {"level": "lookup"}}})
@@ -214,7 +214,7 @@ class WorkflowStagesWriteNoRoute(Sandbox):
     PROMPT = "audit the auth module for the token refresh bug"
 
     def spawn(self, kind: str, prompt: str, description: str, tid: str | None = None, **tool_input):
-        hook_input = mod_input(self.project, "general-purpose", prompt, parent="claude-sonnet-5-5",
+        hook_input = mod_input(self.project, "general-purpose", prompt, parent="claude-haiku-5-5",
                                session_effort="medium", kind=kind, description=description, **tool_input)
         return hooks.HANDLERS["mod-spawn"]({**hook_input, **({"tool_use_id": tid} if tid else {})})
 

@@ -369,7 +369,7 @@ class Notes(Sandbox):
         self.session_on("claude-opus-5-5")
         text = self.delegation_note()
         self.assertIn("A call that names neither runs on its agent's own model, else at the level its tools put it, "
-                      "within the cap.", text)
+                      "up to haiku.", text)
         self.assertEqual(self.decide("general-purpose", "list src")["model"], "haiku")
         self.assertIn("its agent's own model, capped, or CLAUDE_CODE_SUBAGENT_MODEL.",
                       note(cap="haiku", subagent_model="opus"))

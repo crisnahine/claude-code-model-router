@@ -121,7 +121,7 @@ class ExactModelKept(Sandbox):
                  ({"CLAUDE_CODE_USE_FOUNDRY": "1"}, "claude-opus-5-5", {"claude-haiku-4-5": "my-haiku"})]
         for n, (env, pinned, overrides) in enumerate(cases):
             with self.subTest(pinned=pinned, overrides=overrides), mock.patch.dict(os.environ, env):
-                self.agent("pinned", pinned)
+                self.agent("pinned", pinned, folder=self.home / "agents")
                 answer = self.spawn("pinned", f"o{n}", settings={"user": {"modelOverrides": overrides}})
                 self.assertEqual(answer["model"], pinned)
                 self.assertNotIn("model", self.pre("pinned", "design the store", session_id=f"o{n}")["updatedInput"])
@@ -241,6 +241,7 @@ class RedoWithNothingHigher(Sandbox):
 
     def test_a_copy_the_repeat_guard_passes_through_says_nothing(self):
         self.session_on("claude-fable-5-2")  # Fable is inside the session bound
+        hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "prompt": "use fable for this"})
         self.run_once("Draft it", ran_as="claude-fable-5-5", model="fable", effort="max")
         self.assertIn("the strongest model and the most effort usable here", self.pre("general-purpose", LOOKUP, description="Redo: draft it",
                                                    model="fable", effort="max")["additionalContext"])

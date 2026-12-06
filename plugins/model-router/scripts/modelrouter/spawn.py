@@ -29,7 +29,7 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
         # The engine makes these agents: a workflow stage, or a teammate role with no file
         # of its own. Neither names a model unless the script or the call does.
         definition = {"name": agent, "source": hook_input["kind"], "model": None}
-    parent, (managed, project, unread), bound = common or shared(hook_input, snap)
+    parent, (managed, project, unread), bound, main, asked = common or shared(hook_input, snap)
     # The mod says so. On the fallback, a named call from the main conversation without `isolation` launches
     # as a teammate only when agent teams are on (agent-teams.md); under -p it never does, which a hook can't see.
     name = tool_input.get("name")
@@ -46,25 +46,29 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     found = router.Facts(agent=agent, tool_input=tool_input, usable=usable,
                          definition=definition, parent=parent, teammate=teammate, workflow=workflow,
                          session_effort=session_effort, effort_caps=caps, lagging=snap.lagging, managed=managed,
-                         policy_unread=unread, project_pins=project, bound=bound, listed=listed)
+                         policy_unread=unread, project_pins=project, bound=bound, listed=listed, session=main,
+                         asked=asked)
     # A workflow stage is never redone: its script decides what runs again, and a fan-out needs one model and effort.
     if workflow or not calls.marked_redo(tool_input):
         return found
     task = calls.task(tool_input)
     earlier = calls.last_run(hook_input.get("session_id"), task) if task else None
     earlier = _inherited(earlier, hook_input) if earlier else None
-    named = _unmarked_run(found, snap)
-    if earlier and _asks_more(reg, named, earlier):
-        return replace(found, redoes=Level.parse(earlier.get("level")))  # the caller picked a stronger lever itself
-    # Claude names a model on every call, the redo included, so the same one named again must not repeat the run.
     if earlier:
+        # A redo is no first run, so what it names is weighed as a redo would run it.
+        redoes = replace(found, redoes=Level.parse(earlier.get("level")))
+        if _asks_more(reg, _unmarked_run(redoes, snap), earlier):
+            return redoes  # the caller picked a stronger lever itself
+        # Claude names a model on every call, the redo included, so the same one named again must not repeat the run.
         return replace(found, earlier=earlier)
+    named = _unmarked_run(found, snap)
     return replace(found, earlier=_inherited(named, hook_input), on_record=False) if named["level"] else found
 
 
 def shared(hook_input: dict, snap: settings.Snapshot) -> tuple:
-    """What every call one hook run decides has in common: the parent's model, the pin sources and the session bound."""
-    reg = snap.registry
+    """What every call one hook run decides has in common: the parent's model, the pin sources, the session bound, the
+    main session's model and the model the person's prompt asked for."""
+    reg, session_id = snap.registry, hook_input.get("session_id")
     if hook_input.get("parent_model"):
         # A mod's spawn event names the parent's effective model exactly, nested or not.
         parent = reg.family(hook_input["parent_model"])
@@ -73,8 +77,11 @@ def shared(hook_input: dict, snap: settings.Snapshot) -> tuple:
         # we can't see. Unknown means the pick is always written onto the call.
         parent = None
     else:
-        parent = reg.family(session.model(hook_input.get("session_id"), hook_input.get("transcript_path")))
-    return parent, _pin_sources(hook_input, snap), None if snap.options.cap else session_bound(hook_input, snap, parent)
+        parent = reg.family(session.model(session_id, hook_input.get("transcript_path")))
+    main = reg.family(session.model(session_id, hook_input.get("transcript_path"))) if hook_input.get("agent_id") else parent
+    asked = reg.family(store.load_entry(settings.SWITCHES, session_id).get("named")) if isinstance(session_id, str) else None
+    return (parent, _pin_sources(hook_input, snap), None if snap.options.cap else session_bound(snap, main, asked), main,
+            asked)
 
 
 def _pin_sources(hook_input: dict, snap: settings.Snapshot) -> tuple[frozenset, frozenset, bool]:
@@ -94,13 +101,11 @@ def _pin_sources(hook_input: dict, snap: settings.Snapshot) -> tuple[frozenset, 
     return managed, ((names(sent[1]) if mod else frozenset()) | (files[1] if files else frozenset())) - managed, unread
 
 
-def session_bound(hook_input: dict, snap: settings.Snapshot, parent: str | None) -> str | None:
-    """The main session's model, or a stronger one the person's prompt named (`named`) or `min_tier` sets; None when the
-    session's model isn't known."""
-    reg, session_id = snap.registry, hook_input.get("session_id")
-    top = reg.family(session.model(session_id, hook_input.get("transcript_path"))) if hook_input.get("agent_id") else parent
-    asked = store.load_entry(settings.SWITCHES, session_id).get("named") if isinstance(session_id, str) else None
-    for other in (reg.family(asked), snap.options.floor):
+def session_bound(snap: settings.Snapshot, top: str | None, asked: str | None) -> str | None:
+    """The main session's model `top`, or a stronger one the person's prompt named (`named`) or `min_tier` sets; None when
+    the session's model isn't known."""
+    reg = snap.registry
+    for other in (asked, snap.options.floor):
         if top and other and reg.stronger(other, top):
             top = other
     return top
@@ -210,6 +215,22 @@ def naming(hook_input: dict, snap: settings.Snapshot, model: str, common: tuple)
     return {agent: decide({**hook_input, "tool_input": {"subagent_type": agent, "model": model, "prompt": "",
                                                          "description": ""}}, snap, common).decision
             for agent in dict.fromkeys(["general-purpose", *ours, *ruled])}
+
+
+def first_top(hook_input: dict, snap: settings.Snapshot) -> str | None:
+    """What a first call of the main conversation naming the strongest usable model runs on now, which the table names no
+    model above; None when the session's model isn't known. Writes nothing."""
+    reg = snap.registry
+    trusted = [n for n in snap.usable if reg.models[n].trusted]
+    # The recorded model alone: a hook that reads the transcript reads it once.
+    recorded = store.load_entry("sessions", hook_input.get("session_id")).get("model")
+    if not trusted or not reg.family(recorded):
+        return None
+    main = {**{k: v for k, v in hook_input.items() if k not in ("agent_id", "transcript_path")}, "parent_model": recorded}
+    common = shared(main, snap)
+    call = {"subagent_type": "general-purpose", "model": max(trusted, key=reg.strength), "prompt": "", "description": ""}
+    decision = decide({**main, "tool_input": call}, snap, common).decision
+    return decision["model"] or decision["was"]
 
 
 def record(spawned: Spawn, via: str, newest: str | None = None) -> None:

@@ -159,7 +159,7 @@ class ModSpawnElsewhere(Sandbox):
         self.agent("scout", "opus")
         other = Path(self.tmp.name) / "elsewhere"
         other.mkdir()
-        out = modpath.spawn({"session_id": "s1", "cwd": str(other), "parent_model": "claude-opus-5-5",
+        out = modpath.spawn({"session_id": "s1", "cwd": str(other), "parent_model": "claude-fable-5-2",
                              "kind": "subagent", "tool_input": {"subagent_type": "scout", "prompt": "list files"}})
         self.assertEqual(out["model"], "opus")
 

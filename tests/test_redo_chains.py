@@ -200,6 +200,7 @@ class Walk:
                 where = f"{self.setup} | {p} | first {first} -> ran {run}"
                 self.held(check, where, run)
                 self.recorded(check, where, run, record)
+                self.under(check, where, run)
             stack = [({p: (starts[p][3], starts[p][0]) for p in self.paths}, [f"first {first} -> {self.show(starts)}"])]
             while stack:
                 state, chain = stack.pop()
@@ -230,6 +231,12 @@ class Walk:
     def held(self, check, where: str, run: Run) -> bool:
         cap = self.opts.cap or self.top()
         return check(not cap or not self.reg.stronger(run.model, cap), f"[max_tier] {where}, over {cap}")
+
+    def under(self, check, where: str, run: Run) -> bool:
+        """A first run goes under the session's model wherever a usable model is, unless a pin fixes the model."""
+        lower = [n for n in self.usable if self.reg.models[n].trusted and self.reg.stronger(self.setup.session, n)]
+        return check(self.forced or not lower or self.reg.stronger(self.setup.session, run.model),
+                     f"[first run under the session] {where}")
 
     def recorded(self, check, where: str, run: Run, record: dict) -> bool:
         climbs_from = (record.get("model"), router.ran_at(record) if cfg.Level.parse(record.get("level")) else None)
@@ -326,6 +333,17 @@ class RedoChainCases(Sandbox):
         self.assertEqual(self.chain(Setup("opus"), ("haiku", "high"), ("haiku", "xhigh"), ("haiku", "xhigh")),
                          ["haiku@high", "haiku@xhigh", "sonnet@high"])
 
+    def test_a_first_run_goes_under_the_sessions_model_and_its_redo_climbs_from_there(self):
+        # A redo is no first run: naming the session's model runs as named, and naming nothing climbs, effort first.
+        self.assertEqual(self.chain(Setup("opus"), *[("opus", "high")] * 4),
+                         ["sonnet@high", "opus@high", "opus@xhigh", "opus@max"])
+        self.assertEqual(self.chain(Setup("opus"), ("opus", None), ("opus", None)), ["sonnet@xhigh", "opus@high"])
+        self.assertEqual(self.chain(Setup("opus"), ("opus", "high"), *[(None, None)] * 2),
+                         ["sonnet@high", "opus@medium", "opus@high"])
+        self.assertEqual(self.chain(Setup("opus"), ("sonnet", "medium"), (None, None)), ["sonnet@medium", "sonnet@high"])
+        self.assertEqual(self.chain(Setup("sonnet"), *[("opus", "high")] * 3), ["haiku@high", "sonnet@high", "sonnet@xhigh"])
+        self.assertEqual(self.chain(Setup("haiku"), ("haiku", "high"), ("haiku", "high")), ["haiku@high", "haiku@xhigh"])
+
     def test_under_a_haiku_cap_a_redo_climbs_to_max_and_stays(self):
         self.assertEqual(self.chain(Setup("opus", "haiku"), *[(None, None)] * 5),
                          ["haiku@high", "haiku@xhigh", "haiku@max", "haiku@max=", "haiku@max="])
@@ -357,9 +375,9 @@ class RedoChainCases(Sandbox):
         self.mod_run("t1", "Parser fix", {"model": IDS["opus"], "effort": "low"}, model="opus", effort="medium")
         self.assertEqual(self.mod_run("t2", "Redo: parser fix", None, model="opus", effort="medium"), modpath.OK)
         # With nothing observed, the record from the spawn holds medium, and the same call climbs one step.
-        self.mod_run("t3", "Other fix", None, model="opus", effort="medium")
-        redo = self.mod_run("t4", "Redo: other fix", None, model="opus", effort="medium")
-        self.assertEqual((redo["model"], redo["effort"]), ("opus", "high"))
+        self.mod_run("t3", "Other fix", None, model="sonnet", effort="medium")
+        redo = self.mod_run("t4", "Redo: other fix", None, model="sonnet", effort="medium")
+        self.assertEqual((redo["model"], redo["effort"]), ("sonnet", "high"))
 
     def test_a_run_that_sent_no_effort_is_redone_on_a_stronger_model(self):
         # On a provider where haiku is Haiku 4.5, which takes no effort, an effort step gains nothing.

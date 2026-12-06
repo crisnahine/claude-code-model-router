@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Any
+from typing import Any, Callable
 
 from . import calls, edit_record, fallback, gates, health, intake, ladder, ledger, mod, request, session, settings, spawn, store
 from . import config as cfg
@@ -63,14 +63,15 @@ def _yours(options: settings.Settings) -> str:
     return "up to this session's model" + (", no weaker than your floor" if options.floor else "")
 
 
-def _rows(reg: Registry, efforts: bool, floor: str | None) -> str:
-    """One line per kind of work: the level's model as it runs under the floor, and its effort unless the environment
-    sets every effort."""
+def _rows(reg: Registry, efforts: bool, floor: str | None, top: str | None = None) -> str:
+    """One line per kind of work: the level's model as it runs under the floor and no higher than `top`, and its effort
+    unless the environment sets every effort."""
     open_to = [n for n in reg.by_strength() if not floor or not reg.stronger(floor, n)]
 
     def model(level: cfg.Level) -> str | None:
         found = ladder.model_for(reg, level)
-        return reg.clamp(found, open_to) if found else None
+        found = reg.clamp(found, open_to) if found else None
+        return top if top and reg.stronger(found, top) else found
 
     at = {level: (model(level), ladder.effort(reg, level)) for level, _ in _WORK}
     return "".join(f"- {at[level][0]}{f' at {at[level][1]}' if efforts and at[level][1] else ''}: {what}\n"
@@ -83,9 +84,9 @@ def _delegating(options: settings.Settings, hook_input: dict) -> bool:
     return options.delegation != "off" and not options.force and not hook_input.get("agent_type")
 
 
-def _table(options: settings.Settings, reg: Registry) -> str:
+def _table(options: settings.Settings, reg: Registry, top: str | None = None) -> str:
     """The level rule for Claude, written as facts since the Agent tool sets `effort` only when asked, from the registry
-    so a rules file that moves a level moves the note."""
+    so a rules file that moves a level moves the note; `top` is the most a first run gets here (`spawn.first_top`)."""
     redo = ("A redo after a failed check or a gap in the report keeps its `description` with \"Redo:\" in front "
             "and runs {above}.")
     # CLAUDE_CODE_EFFORT_LEVEL wins over a call's effort (sub-agents.md), and either variable keeps a redo's effort.
@@ -108,22 +109,25 @@ def _table(options: settings.Settings, reg: Registry) -> str:
         plain = "; ".join(f"{effort} for {' and '.join(whats)}" for effort, whats in groups)
         return (lead + f" Model Router keeps the `effort` a call names, by the work: {plain}."
                 + ("" if options.subagent_effort else " " + redo.format(above="one effort step higher")))
+    held = f"up to {top}" if top else ""
     if options.subagent_model:
         # The cap and the floor don't move CLAUDE_CODE_SUBAGENT_MODEL, only a model the agent names.
-        neither = (f"its agent's own model{', within the limits,' if options.floor else ', capped,' if options.cap else ''}"
-                   " or CLAUDE_CODE_SUBAGENT_MODEL")
+        within = f", {held}," if held else ", within the limits," if options.floor else ", capped," if options.cap else ""
+        neither = f"its agent's own model{within} or CLAUDE_CODE_SUBAGENT_MODEL"
     else:
-        neither = f"its agent's own model, else {_PICKED}{f', within the {_bound(options)}' if options.cap or options.floor else ''}"
+        within = f", {held}" if held else f", within the {_bound(options)}" if options.cap or options.floor else ""
+        neither = f"its agent's own model, else {_PICKED}{within}"
     if fixed:
-        lead, efforts = (f"Model Router keeps the `model` an Agent call names, {_within(options)}. {fixed} "
+        lead, efforts = (f"Model Router keeps the `model` an Agent call names, {held or _within(options)}. {fixed} "
                          "Here every Agent call names a model, by the work:\n"), False
     else:
         fills = "" if options.subagent_effort else ", and fills in `effort` when a call names only a model"
         lead, efforts = (f"Model Router keeps the `model` and `effort` an Agent call names, "
-                         f"{_within(options)}{fills}. Here every Agent call names both, by the work:\n"), True
+                         f"{held or _within(options)}{fills}. Here every Agent call names both, by the work:\n"), True
     above = ("on a stronger model than the run it redoes" if fixed or options.subagent_effort
              else "above the run it redoes, effort before model")
-    return f"{lead}{_rows(reg, efforts, options.floor)}A call that names neither runs on {neither}. " + redo.format(above=above)
+    return (f"{lead}{_rows(reg, efforts, options.floor, top)}A call that names neither runs on {neither}. "
+            + redo.format(above=above))
 
 
 def session_start(hook_input: dict) -> dict | None:
@@ -138,7 +142,7 @@ def session_start(hook_input: dict) -> dict | None:
     note, notices = None, []
     if options.mode == "auto":
         if not _delegating(options, hook_input):
-            note = _table(options, snap.registry) + "\n" + _BRIEF
+            note = _table(options, snap.registry, spawn.first_top(hook_input, snap)) + "\n" + _BRIEF
         pin = cfg.plain(options.subagent_model, None)
         if options.force:
             notices.append(
@@ -203,12 +207,14 @@ def _named(hook_input: dict, snap: settings.Snapshot, prompt: object) -> str | N
     common = spawn.shared(hook_input, snap)
     calls_on = {agent: d["model"] or d["was"] for agent, d in spawn.naming(hook_input, snap, wanted, common).items()}
     final, clamped = calls_on["general-purpose"], reg.clamp(wanted, snap.usable)
-    parent, _, bound = common  # a prompt never comes from inside a subagent, so this is the session's model
+    parent, _, bound, *_ = common  # a prompt never comes from inside a subagent, so this is the session's model
+    under = "the strongest model under the session's"  # where a first run goes (`router._first`)
+    unless = f"unless the user writes a sentence like \"use {wanted} for this\""
     if not options.cap and final != clamped:
         what = ("the session's model" if final == parent else "the min_tier the user set" if final == options.floor
                 else "the model the user's prompt asked for" if final == bound
-                else "the most the user's own settings allow it")
-        runs = f"runs on {final}, {what}, unless the user writes a sentence like \"use {wanted} for this\""
+                else under if parent and reg.stronger(parent, final) else "the most the user's own settings allow it")
+        runs = f"runs on {final}, {what}, {unless}"
         others: dict = {}
         for agent, model in sorted(calls_on.items()):
             if model != final:
@@ -218,6 +224,8 @@ def _named(hook_input: dict, snap: settings.Snapshot, prompt: object) -> str | N
             runs += f". For {names} it runs on {model}"
     elif final == wanted:
         runs = "runs on it, and Model Router keeps it"
+    elif reg.stronger(clamped, final):
+        runs = f"runs on {final}, {under}, {unless}"
     elif options.cap and reg.stronger(wanted, options.cap):
         runs = (f"runs within the cap the user set, {options.cap}" if final == options.cap
                 else f"runs on {final}, within the cap the user set ({options.cap})")
@@ -240,23 +248,24 @@ def mod_start(hook_input: dict) -> dict:
     snap = settings.Snapshot(hook_input)
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input):
         return answer
-    delegate = _delegate(snap.options, snap.registry)
+    top = spawn.first_top(hook_input, snap)
+    delegate = _delegate(snap.options, snap.registry, top)
     told = store.load_entry(_BRIEFS, hook_input.get("session_id"))
     if not told.get("mod"):
         _tell(hook_input.get("session_id"), "mod")  # the settings hooks leave the table to the mod from here
     if told.get("note") and "deny" not in delegate:
         return answer  # with no refusal to follow, one note is the session's
     if not told.get("table") and not told.get("note"):
-        delegate["table"] = _table(snap.options, snap.registry) + "\n" + _stages(snap.options)
+        delegate["table"] = _table(snap.options, snap.registry, top) + "\n" + _stages(snap.options)
     return {**answer, "delegate": delegate}
 
 
-def _delegate(options: settings.Settings, reg: Registry) -> dict:
+def _delegate(options: settings.Settings, reg: Registry, top: str | None = None) -> dict:
     """What the mod needs to total the characters of tool calls with no agent started, and the texts it gives: the note
     and, under strict, the refusal, each naming the bar in force (`after`, or `acted` once a call has acted). It uses the
     texts as given."""
     strict = options.delegation == "strict"
-    rest = "\n" + _table(options, reg) + "\n" + _stages(options) + "\n" + _BRIEF
+    rest = "\n" + _table(options, reg, top) + "\n" + _stages(options) + "\n" + _BRIEF
 
     def at(bar: int) -> dict:
         moved = f"this session's own tool calls have moved {bar:,} characters or more with no agent started"
@@ -291,9 +300,9 @@ def mod_delegate(hook_input: dict) -> dict:
     return mod.OK
 
 
-def _unmodded(hook_input: dict, snap: settings.Snapshot, text: str) -> str | None:
+def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[], str]) -> str | None:
     """Without the mod a delegating session gets no note, so its first Agent, Workflow or edit call the settings hooks
-    see gives `text`, once; None once the mod has answered this session or the session has had the table or the note."""
+    see gives `text()`, once; None once the mod has answered this session or the session has had the table or the note."""
     session_id = hook_input.get("session_id")
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input) or hook_input.get("agent_id"):
         return None
@@ -301,7 +310,11 @@ def _unmodded(hook_input: dict, snap: settings.Snapshot, text: str) -> str | Non
     if told.get("mod") or told.get("table") or told.get("note") or not _tell(session_id, "table"):
         return None
     ledger.gate(session_id, "table")
-    return text
+    return text()
+
+
+def _table_now(hook_input: dict, snap: settings.Snapshot) -> str:
+    return _table(snap.options, snap.registry, spawn.first_top(hook_input, snap))
 
 
 def _tell(session_id: object, key: str) -> bool:
@@ -377,7 +390,7 @@ def post_agent(hook_input: dict) -> dict | None:
         # An agent that ran in the foreground: what its shell changed, and that nothing checked it, come beside its result.
         notes += [part for part in (_told(hook_input, snap.options), _early(hook_input, snap.options)) if part]
     if outcome.agent not in ("web-fetch", "fork"):
-        table = _unmodded(hook_input, snap, _table(snap.options, snap.registry) + "\n" + _stages(snap.options))
+        table = _unmodded(hook_input, snap, lambda: _table_now(hook_input, snap) + "\n" + _stages(snap.options))
         notes += [table] if table else []
     if notes:
         return _context("PostToolUse", " ".join(notes))
@@ -498,14 +511,14 @@ def _briefed(hook_input: dict, options: settings.Settings, outcome: calls.Outcom
 
 def post_workflow(hook_input: dict) -> dict | None:
     snap = settings.Snapshot(hook_input)
-    table = _unmodded(hook_input, snap, _table(snap.options, snap.registry) + "\n" + _stages(snap.options))
+    table = _unmodded(hook_input, snap, lambda: _table_now(hook_input, snap) + "\n" + _stages(snap.options))
     return _context("PostToolUse", table) if table else None
 
 
 def post_edit(hook_input: dict) -> dict | None:
     gates.note_edit(hook_input)
     snap = settings.Snapshot(hook_input)
-    table = _unmodded(hook_input, snap, _table(snap.options, snap.registry) + "\n" + _BRIEF)
+    table = _unmodded(hook_input, snap, lambda: _table_now(hook_input, snap) + "\n" + _BRIEF)
     return _context("PostToolUse", table) if table else None
 
 

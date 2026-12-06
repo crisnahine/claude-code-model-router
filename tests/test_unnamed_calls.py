@@ -261,7 +261,7 @@ class InheritingAgents(Sandbox):
     def setUp(self):
         super().setUp()
         self.session_on(OPUS)
-        self.agent("heir", "inherit", extra=READER)
+        self.agent("heir", "inherit", extra=READER, folder=self.home / "agents")  # the user's own inherit is kept
 
     def test_an_explicit_inherit_is_kept_apart_from_a_missing_model(self):
         heir = agents.find("heir", self.project)
