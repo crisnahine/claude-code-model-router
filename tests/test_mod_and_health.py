@@ -468,6 +468,23 @@ class HooksOnlyTable(Sandbox):
                 self.assertIsNone(self.workflow(session_id))
         self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 2)
 
+    def test_a_workflow_that_ends_while_the_mod_gives_the_table_with_another_call_gets_none_however_long_it_ran(self):
+        result = {"resolvedModel": "claude-haiku-5-5", "status": "completed", "totalTokens": 1}
+        self.session_on("claude-opus-5-5")
+        hooks.HANDLERS["mod-start"]({"session_id": "s1", "model": "claude-opus-5-5"})
+        (self.data / "mod-calls").mkdir(parents=True, exist_ok=True)
+        for call in ("tu1", "tw1"):  # the Agent call the mod gives the table with, and a Workflow call beside it
+            (self.data / "mod-calls" / f"{call}.table").write_text("")
+        hooks.HANDLERS["mod-spawn"]({**self.call("general-purpose", LOOKUP), "tool_use_id": "tu1", "holds_table": True})
+        self.advance(hooks.MOD_FRESH + 1)  # the Workflow starts no agent, so the mod sends nothing while it runs
+        self.assertIsNone(self.workflow(tool_use_id="tw1"))
+        self.assertNotIn(self.table_on("claude-opus-5-5"), self.context(
+            hooks.post_agent({**self.call("general-purpose", LOOKUP), "tool_use_id": "tu1", "tool_response": result})))
+        hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "table", "model": "claude-opus-5-5"})
+        self.advance(hooks.MOD_FRESH + 1)
+        self.assertIsNone(self.workflow(tool_use_id="tw2"))
+        self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"])
+
     def test_a_mod_that_holds_no_table_does_not_keep_it_back_however_often_it_answers(self):
         for holds in (False, None, "yes"):
             with self.subTest(holds=holds):

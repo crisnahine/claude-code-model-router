@@ -1608,6 +1608,7 @@ test('the call the table goes with is marked for the settings hooks before it ru
     let before: unknown
     await mod.work(first, () => { before = mod.writes.map(w => w[0]); return PLAIN })
     assert.deepEqual(before, [`/tmp/x/mod-calls/${first.tool_use_id}.table`])
+    await idle() // the runtime has recorded the table
     await mod.work(AGENT)
     assert.equal(mod.writes.length, 1)
   }
@@ -1668,6 +1669,25 @@ test('mod-spawn and mod-usage say whether the mod still holds the table, until t
   await lost.sessionStart({ source: 'startup' })
   await tell(lost)
   assert.deepEqual(held(lost), [false, false])
+})
+
+test('while a table call runs or its mod-delegate has no answer, each other Agent or Workflow call is marked too', async () => {
+  const marks = (mod: ReturnType<typeof load>) => mod.writes.map(w => w[0].split('/').at(-1))
+  for (const [delegated, after] of [[RAN, []], [{ exitCode: 1, stdout: '' }, ['tw2.table']]] as const) {
+    const mod = load({ ...asDelegate({ after: 100 * UNIT, note: NOTE, table: TABLE }), 'mod-delegate': delegated })
+    await mod.sessionStart({ source: 'startup' })
+    await mod.work(AGENT, async () => {
+      await mod.work(WORKFLOW)
+      await mod.work({ ...AGENT, tool_use_id: 'tu2', subagent_type: 'fork' })
+      await mod.work({ ...AGENT, tool_use_id: 'tu3', agentId: 'a1' })
+      return PLAIN
+    })
+    assert.deepEqual(marks(mod), ['tu1.table', 'tw1.table'])
+    await idle()
+    mod.writes.length = 0
+    assert.equal((await mod.work({ ...WORKFLOW, tool_use_id: 'tw2' })).context, undefined)
+    assert.deepEqual(marks(mod), after)
+  }
 })
 
 test('a table call the mod cannot mark leaves the table to the settings hooks', async () => {

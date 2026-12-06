@@ -664,8 +664,13 @@ export const register: Register = (on, options) => {
     const own = e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine'
     const fetches = e.tool === 'Agent' && e.subagent_type === FETCHER
     let delegate = counter.delegate
-    if (own && delegate?.table && (e.tool === 'Workflow' || (e.tool === 'Agent' && !fetches && e.subagent_type !== 'fork'))
-      && (live.routingOn ?? routing(opts))) {
+    const tabling = own && (e.tool === 'Workflow' || (e.tool === 'Agent' && !fetches && e.subagent_type !== 'fork'))
+      && (live.routingOn ?? routing(opts))
+    // A table given with another call may not be recorded yet, so this call's settings hooks are told to leave it too.
+    if (tabling && !delegate?.table && unsettled > 0 && typeof e.tool_use_id === 'string' && PLAIN_ID.test(e.tool_use_id)) {
+      await mark($, `${e.tool_use_id}.table`)
+    }
+    if (tabling && delegate?.table) {
       // Taken before the call runs, so a second Agent call of the same message doesn't get it too.
       let taken: Delegate | undefined = untabled(delegate)
       counter.delegate = taken
