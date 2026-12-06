@@ -247,6 +247,19 @@ class CheckCommands(Sandbox):
             with self.subTest(tag=tag):
                 self.assertEqual(gates._heredocs("python3 - <<" + tag, [])[0][2], quoted)
 
+    def test_a_heredoc_tag_quoted_in_part_is_the_whole_word_without_its_quotes(self):
+        hook = {"cwd": str(self.project)}
+        for tag in ('E"O"F', "'E'OF", "E\\OF", "E'OF'", '"E"\'O\'F', "-E\\OF"):
+            with self.subTest(tag=tag):
+                self.assertEqual(gates._heredocs("cat > notes.md <<" + tag, [])[0][1:3], ("EOF", True))
+                self.assertFalse(gates.is_check(f"cat > notes.md <<{tag}\nE\npytest -q\nEOF"))
+                self.assertTrue(gates.is_check(f"cat > notes.md <<{tag}\nE\nEOF\npytest -q"))
+                self.assertFalse(gates._heredoc_writes(hook, f"cat > /outside/a.md <<{tag}\nE\ncat > notes.md <<X\nX\nEOF"))
+                self.assertTrue(gates._heredoc_writes(hook, f"cat > /outside/a.md <<{tag}\nEOF\ncat > notes.md <<X\nX"))
+                self.assertTrue(gates.is_check(f"python3 - <<{tag}\nassert '$(date)'\nE\nEOF"))
+        self.assertTrue(gates.is_check("python3 - <<'X Y'\nassert 1\nX Y"))
+        self.assertFalse(gates.is_check("cat > notes.md <<'X Y'\nX\npytest -q\nX Y"))
+
     def test_a_file_descriptor_redirect_on_either_side_of_the_heredoc_still_feeds_python(self):
         for command in ("python3 - 2>&1 <<'EOF'\nassert 1\nEOF", "cd x && python3 - 2>&1 <<'EOF'\nassert 1\nEOF",
                         "cat <<'EOF' 2>/dev/null | python3\nassert 1\nEOF", "cat <<'EOF' 2>&1 | python3\nassert 1\nEOF"):

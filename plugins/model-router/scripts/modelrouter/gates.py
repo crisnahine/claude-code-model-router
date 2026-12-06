@@ -113,7 +113,8 @@ _COMMANDS = (_RUNNERS | set(_SUBCOMMAND) | _TASK_FIRST | _TASK_ANY | _PACKAGE_MA
 _PYTHON = re.compile(r"py(?:thon[\d.]*)?")  # `py` is the Windows launcher
 _VARIABLE = re.compile(r"\$\{?\w+\}?")  # "$PY -m pytest": a variable that holds the interpreter
 _ASSIGN = re.compile(r"[A-Za-z_]\w*\+?=")
-_HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*\\?(['\"]?)([^\s'\"<>|&;()]+)\2")
+_HEREDOC = re.compile(r"""(?<!<)<<(?!<)(-?)[ \t]*((?:[^\s'"\\<>|&;()]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+)""")
+_TAG_QUOTE = re.compile(r"""'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)""")  # a heredoc tag's quotes and backslashes, which bash drops
 _BASH_ESCAPE = re.compile(r"\\([\\$`\n])|\$[({]|`")  # what bash rewrites in an unquoted heredoc's body
 _SEPARATORS = frozenset(";&|()`\n")
 _FD_DUP = re.compile(r"(?<![^\s;&|()])(\d*)([<>])&(?:\d+|-)(?![^\s;&|()<>])")  # `2>&1`, `>&2`, `<&3`, `3>&-`
@@ -1086,8 +1087,10 @@ def _heredocs(line: str, open_: list[str]) -> list[tuple[str, str, bool, tuple[i
         elif c == "#" and (j == 0 or line[j - 1] in " \t;&|()"):
             break
         elif m := _HEREDOC.match(line, j):
-            quoted = bool(m[2]) or "\\" in m[0] or line[m.end():m.end() + 1] in ("'", '"', "\\")  # `E"O"F` is quoted
-            found.append((m[1], m[3], quoted, m.span()))
+            quoted = bool(re.search(r"['\"\\]", m[2])) or line[m.end():m.end() + 1] in ("'", '"', "\\")  # or a quote left open
+            tag = _TAG_QUOTE.sub(lambda q: q[1] if q[1] is not None else q[3] if q[3] is not None
+                                 else re.sub(r'\\([\\"$`])', r"\1", q[2]), m[2])
+            found.append((m[1], tag, quoted, m.span()))
             j = m.end()
             continue
         j += 1
