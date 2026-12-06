@@ -892,6 +892,8 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
             kept = target
     except BaseException as exc:
         stopped = exc
+        if isinstance(exc, Terminated):
+            stopped_by = "signal"
         if priced is None:
             priced = transcript_cost(session_dir(env))
     # The run's wall time: Claude Code's own duration_ms can fall short of it. Not counted: the group's teardown.
@@ -1098,10 +1100,21 @@ def _finite_above_zero(text: str) -> float:
     return value
 
 
+class Terminated(KeyboardInterrupt):
+    """A SIGTERM of the runner, raised where it lands so the paid run's row is still written."""
+
+
+def _terminate(signum, frame):
+    raise Terminated
+
+
 def main(argv: list[str] | None = None) -> int:
     before = signal.getsignal(signal.SIGTERM) if hasattr(signal, "SIGTERM") else None
     try:
         return _round(argv)
+    except Terminated:
+        print("stopped: SIGTERM; the run it cut short is on record with `stopped_by` `signal`", file=sys.stderr)
+        return 128 + signal.SIGTERM
     finally:
         # A caller in the same process, a test for one, gets back the handler it had.
         if hasattr(signal, "SIGTERM"):
@@ -1132,7 +1145,7 @@ def _round(argv: list[str] | None) -> int:
         parser.error(f"--max-total {args.max_total:g} is below twice --budget {args.budget:g}, so no run can start; "
                      f"use --max-total {2 * args.budget:g} or more")
     if hasattr(signal, "SIGTERM"):  # else Python exits on it at once, leaving claude running and the paid run unwritten
-        signal.signal(signal.SIGTERM, signal.default_int_handler)
+        signal.signal(signal.SIGTERM, _terminate)
 
     tasks = [t for t in load_tasks() if not args.tasks or t["id"] in args.tasks]
     if args.extra_configs and not args.configs:

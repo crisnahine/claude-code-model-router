@@ -1413,20 +1413,22 @@ class Runner(unittest.TestCase):
             env = {**os.environ, **AUTH, "STUB_CHILD": str(child), "STUB_CWD": str(cwd), "TMPDIR": str(temp)}
             runner = subprocess.Popen([sys.executable, str(run.BENCH / "run.py"), "--tasks", "lookup-retry-limit",
                                        "--configs", "defaults", "--max-total", "3", "--no-warm", "--claude", *stub(tmp, ORPHAN_STUB),
-                                       "--out", str(out)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                       "--out", str(out)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
             deadline = time.monotonic() + 30 * SLOWDOWN
             while time.monotonic() < deadline:
                 if child.is_file() and child.read_text():
                     break
                 time.sleep(0.05)
             runner.send_signal(signal.SIGTERM)
-            runner.wait(timeout=60 * SLOWDOWN)
+            _, err = runner.communicate(timeout=60 * SLOWDOWN)
+            self.assertEqual(runner.returncode, 143, err)
+            self.assertNotIn("Traceback", err)
             pid = int(child.read_text())
             self.assertTrue(ended(pid, 10 * SLOWDOWN), f"the run's child {pid} outlived the runner")
             self.assertFalse(Path(cwd.read_text()).parent.exists())  # the run's scratch folder
             self.assertEqual(list(temp.iterdir()), [])  # the frozen plugin copy
             [row] = [json.loads(line) for line in out.read_text().splitlines()]
-            self.assertIn("KeyboardInterrupt", row["grade"]["reason"])
+            self.assertEqual((row["grade"]["verdict"], row["stopped_by"]), ("stopped", "signal"))
 
 
 class RoundArms(unittest.TestCase):
