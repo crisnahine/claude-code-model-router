@@ -2386,7 +2386,7 @@ class Router(Sandbox):
         # weakest model, so a Haiku or Sonnet session's calls run as they would with no line.
         grid = {
             "haiku": [("haiku", "high"), ("haiku", "medium"), ("haiku", "high"), ("haiku", "xhigh"), ("haiku", "xhigh")],
-            "sonnet": [("sonnet", "medium"), ("haiku", "medium"), ("sonnet", "high"), ("sonnet", "xhigh"), ("sonnet", "xhigh")],
+            "sonnet": [("haiku", "high"), ("haiku", "medium"), ("sonnet", "high"), ("sonnet", "xhigh"), ("sonnet", "xhigh")],
             "opus": [("sonnet", "medium"), ("haiku", "medium"), ("sonnet", "high"), ("sonnet", "xhigh"), ("sonnet", "xhigh")],
             "fable": [("sonnet", "medium"), ("haiku", "medium"), ("sonnet", "high"), ("opus", "high"), ("opus", "xhigh")],
         }
@@ -2601,7 +2601,7 @@ class Router(Sandbox):
         hook_input = {**self.call("general-purpose", BUILD), "agent_id": "agent-1", "agent_type": "helper"}
         snap = settings.Snapshot(hook_input)
         d = router.decide(spawn.facts(hook_input, snap), snap.registry, settings.Settings())
-        self.assertEqual((d["action"], d["model"], d["was"]), ("rewrite", "sonnet", None))
+        self.assertEqual((d["action"], d["model"], d["was"]), ("rewrite", "haiku", None))
         self.agent("heir", "inherit")  # an agent that inherits a model the fallback can't see is left alone
         hook_input = {**self.call("heir", BUILD), "agent_id": "agent-1", "agent_type": "helper"}
         snap = settings.Snapshot(hook_input)
@@ -3381,13 +3381,12 @@ class RepeatGuard(Sandbox):
         self.session_on("claude-sonnet-5-5")
         again = self.decide("general-purpose", BUILD, description="Redo: parser change")
         self.assertEqual((again["level"], again["model"], again["effort"], again["escalated_from"]),
-                         ("standard", "sonnet", "high", "standard"))
-        self.assertIn("the run it would get unmarked (sonnet at medium)", again["reason"])
+                         ("standard", "sonnet", "medium", "standard"))
+        self.assertIn("the run it would get unmarked (haiku at high)", again["reason"])
 
     def test_a_marked_redo_climbs_from_the_session_effort_its_unmarked_run_gets(self):
         # Nothing named, an agent on the session's own model runs at the session's level.
         self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
-        self.override({"levels": {"standard": {"effort": "high"}}}, user=True)  # standard stays on the session's Haiku
         self.session_on(HAIKU)
         hook_input = {**self.call("general-purpose", BUILD, description="Redo: parser change"), "effort": {"level": "xhigh"}}
         snap = settings.Snapshot(hook_input)
@@ -3456,7 +3455,7 @@ class RepeatGuard(Sandbox):
         self.session_on("claude-sonnet-5-5")
         again = self.decide("general-purpose", BUILD, description="Redo: second try")
         self.assertEqual((again["level"], again["model"], again["effort"], again["escalated_from"]),
-                         ("standard", "sonnet", "high", "standard"))
+                         ("standard", "sonnet", "medium", "standard"))
 
     def test_a_marked_redo_with_no_run_on_record_never_repeats_the_plain_call(self):
         # One level up can land on the model and effort the plain call already gets: under the session's floor,

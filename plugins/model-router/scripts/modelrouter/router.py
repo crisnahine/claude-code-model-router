@@ -672,13 +672,12 @@ def _first(reg: Registry, facts: Facts, rule: Rule, pinned: str | None, env_defa
 
 
 def _unnamed(reg: Registry, top: str | None, first: str | None, usable: list, session: str | None) -> str | None:
-    """The shipped model for an unnamed call on standard, when it is usable and no stronger than the session's known
-    model or a bound; else None."""
+    """The shipped model for an unnamed call on standard, in a session on a stronger model, when it is usable and no
+    stronger than a bound; else None."""
     model = reg.select(reg.unnamed.needs, reg.by_strength()) if reg.unnamed else None
-    limits = [m for m in (top, first, session) if m]
-    if not model or session not in reg.models or reg.clamp(model, usable) != model:
+    if not model or session not in reg.models or not reg.stronger(session, model) or reg.clamp(model, usable) != model:
         return None
-    return None if any(reg.stronger(model, m) for m in limits) else model
+    return None if any(reg.stronger(model, m) for m in (top, first) if m) else model
 
 
 def _trusted(reg: Registry, level: Level | None) -> str | None:
