@@ -319,6 +319,19 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
 
+    def test_a_heredoc_after_a_function_definition_feeds_no_python(self):
+        for command in ("f() { python3 - <<EOF; }", "f() ( python3 - <<EOF )", "function f { python3 - <<EOF; }",
+                        "function f() { python3 - <<EOF; }", "f () { cat <<EOF | python3; }", "f() ( cat <<EOF | python3 )",
+                        "function f { cat <<EOF | python3; }", "f() {\npython3 - <<EOF", "f() { :; }; python3 - <<EOF",
+                        "f() { :; }\ncat <<EOF | python3"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
+        for command in ("( cat <<EOF ) | python3", "{ cat <<EOF; } | python3", "arr=(); python3 - <<EOF",
+                        "echo 'f() {'; python3 - <<EOF", "echo function f; python3 - <<EOF", "diff <(a) <(b); python3 - <<EOF"):
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
+        self.assertTrue(gates.is_check("python3 - <<EOF\nassert 1\nEOF\nf() { :; }"))
+
     def test_python_code_of_nul_characters_is_no_check(self):
         for command in ("python -c '\0'", "python3 - <<EOF\n\0\nEOF", "cat <<EOF | python3\n\0\nEOF",
                         "python3 -c 'assert\0 1'"):

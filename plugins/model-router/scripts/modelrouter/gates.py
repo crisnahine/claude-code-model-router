@@ -122,6 +122,8 @@ _INPUT_REDIRECT = re.compile(r"(?:(?<!\S)(\d+))?<(?!\()")  # with the file descr
 # What may follow cat's heredoc: its `-`, the end of a `( ... )` or `{ ...; }` it is alone in, a pipe, then `tee`s.
 _CAT_PIPE = re.compile(r"[ \t]*(?:-[ \t]*)?(?:(\)|;[ \t]*[)}])[ \t]*)?\|(?!\|)"
                        r"((?:[ \t]*tee(?:[ \t]+[^\s;&|<>()`$'\"\\]+)*[ \t]*\|(?!\|))*)")
+# `f()` or `function f`: a function definition, whose body runs only when called.
+_DEFINES = re.compile(r"(?:^|[\s;&|(){}])[^\s;&|()<>=$`{}]+[ \t]*\([ \t]*\)|(?:^|[;&|(){}])[ \t]*function[ \t]+[^\s;&|()<>]")
 _CODE_LIMIT = 32_000  # characters of Python code read for a check; longer code asks for one
 _code_left = _CODE_LIMIT  # what is left of it in one `is_check` call, over all the code its command line holds
 _CHECKED = "\0"  # the code a heredoc's code that is a check reads as, so it is not parsed or counted twice
@@ -1004,6 +1006,7 @@ def _without_heredocs(command: str, runs: bool = False) -> str:
     waiting: list[tuple[str, str]] = []
     open_: list[str] = []
     code: list[str] | None = None
+    defined, read = False, 0  # whether a function definition stands before, in the kept lines read up to `read`
     for line in command.split("\n"):
         if waiting:
             dash, delimiter, _ = waiting[0]
@@ -1026,7 +1029,10 @@ def _without_heredocs(command: str, runs: bool = False) -> str:
         if opened and not any(_base(words[j]) in _SHELLS and not (runs and _noexec(words, j)) for words in parts
                               for j in [_unwrap(words, _find(words, 0, 0, _known))] if j < len(words)):
             waiting = opened
-            code = [] if runs and len(opened) == 1 and _feeds_python(line, *opened[0][2]) else None
+            if runs and len(opened) == 1 and not defined:  # a heredoc after a definition counts as never run
+                defined = any(_DEFINES.search(_bare(seen)) for seen in [*kept[read:-1], line[:opened[0][2][0]]])
+                read = len(kept) - 1
+            code = [] if runs and len(opened) == 1 and not defined and _feeds_python(line, *opened[0][2]) else None
     return "\n".join(kept)
 
 
