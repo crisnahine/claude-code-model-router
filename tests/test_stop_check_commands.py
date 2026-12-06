@@ -15,6 +15,7 @@ from unittest import mock
 
 from support import BUILD, Sandbox, calls, cfg, gates, health, hooks, session, settings, spawn, store
 from modelrouter import mod as modpath
+from modelrouter import transcript
 
 COMMIT = ("git commit -m \"$(cat <<'EOF'\nAdd parser tests\n\npytest now covers the empty-input case.\nEOF\n)\"")
 PR_BODY = ("gh pr create --title 'Fix parser' --body \"$(cat <<'EOF'\n## Summary\n- fix the start index\n\n"
@@ -428,6 +429,17 @@ class StopCheck(Sandbox):
         self.assertIsNone(self.edit_then_stop(self.bash("pytest -q"), self.result("1 passed", error=False)))
         self.assertIsNone(self.edit_then_stop(self.bash("pytest -q"), self.result(refused),
                                               self.bash("pytest -q", "toolu_2")))
+
+    def test_many_newer_refused_checks_take_one_scan_and_an_older_check_that_ran_still_counts(self):
+        refused = "The user doesn't want to proceed with this tool use."
+        rows = [self.bash("pytest -q", "toolu_ok"), self.result("1 passed", "toolu_ok", error=False)]
+        for n in range(1500):
+            rows += [self.bash("pytest -q", f"toolu_{n}"), self.result(refused, f"toolu_{n}")]
+        scans = []
+        scan = transcript.Rows.refused
+        with mock.patch.object(transcript.Rows, "refused", lambda rows, ids: scans.append(ids) or scan(rows, ids)):
+            self.assertIsNone(self.edit_then_stop(*rows))
+        self.assertEqual(len(scans), 1)
 
     def test_the_newest_commands_are_read_first_and_none_past_the_runs_time(self):
         with mock.patch.object(gates, "_RUN_SECONDS", -1):

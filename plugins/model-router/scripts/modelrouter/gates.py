@@ -1543,15 +1543,16 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
 def _check_started_in(hook_input: dict, tail: str, since: float) -> float:
     """When the last check command that ran after `since` started, in a transcript's tail. 0 for none."""
     # Newest first: once the hook run's budget is spent, the commands left unread are the oldest, and count as no check.
-    for stamp, block in reversed(list(_stamped(tail, '"command"'))):
-        command = (block.get("input") or {}).get("command") if isinstance(block.get("input"), dict) else None
-        if stamp < since - _SAME_MESSAGE_SLACK or not isinstance(command, str):
-            continue
+    found = []
+    for stamp, block in _stamped(tail, '"command"'):
+        command = block["input"].get("command") if isinstance(block.get("input"), dict) else None
+        if stamp >= since - _SAME_MESSAGE_SLACK and isinstance(command, str):
+            found.append((stamp, block, command, block["id"] if isinstance(block.get("id"), str) else None))
+    refused = transcript.rows(tail).refused({call for *_, call in found})  # one scan of the tail for every command
+    for stamp, block, command, call in reversed(found):
         if not _charge(0):
             break
-        call = block["id"] if isinstance(block.get("id"), str) else None
-        if _project_check(hook_input, command, block.get("name") == "PowerShell") \
-                and not transcript.rows(tail).refused({call}):
+        if call not in refused and _project_check(hook_input, command, block.get("name") == "PowerShell"):
             return stamp
     return 0.0
 
