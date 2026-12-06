@@ -192,10 +192,10 @@ function pinFacts(pins: Reads['pins']): Record<string, string[] | boolean> {
 }
 
 // The settings layers and the session's model, as session.start and, after /clear or /model, turn.start send them, and the
-// runtime's answer, with the id of a note still owed so its texts come again. Never throws, like ask.
-async function sendLayers($: EngineInterface, opts: Record<string, string>, reads: Reads, model?: string, id?: string): Promise<Answer | undefined> {
+// runtime's answer. Never throws, like ask.
+async function sendLayers($: EngineInterface, opts: Record<string, string>, reads: Reads, model?: string): Promise<Answer | undefined> {
   const layers = await modelSettings($, reads)
-  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...(model ? { model } : {}), ...(id ? { id } : {}), ...await runsAs($) })
+  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...(model ? { model } : {}), ...await runsAs($) })
 }
 
 // The agent the session itself runs as (--agent, or a teammate in a pane of its own): the runtime tells no such
@@ -626,10 +626,14 @@ export const register: Register = (on, options) => {
     (live.routingOn ?? routing(opts)) ? heldTo(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER, opts.CLAUDE_PLUGIN_OPTION_MIN_TIER) : undefined
   const counter = delegationCounter()
   // A note whose record failed: asked again with the next call that runs, and given once recorded or after ASKS asks.
-  // Each ask for one note carries its id, so the runtime answers an ask whose first try it recorded the same way.
+  // Each ask for one note carries its id, so the runtime answers an ask whose first try it recorded the same way; the
+  // runtime counts the note once told it was given (`gave`), and the next note's ask names the last one given.
   let owing = false
   let unrecorded = 0
   let noteId: string | undefined
+  let gave: string | undefined
+  // mod-start answers lost in a row: the texts are asked for again with the next call, up to ASKS, and the next turn.
+  let unheard = 0
   // The runtime refused the note: with no refusal to follow, the session had its one note already.
   let dropped = false
   // A fork runs on the session's own model, so it is no delegation, and neither is a page read or another mod's spawn.
@@ -637,7 +641,8 @@ export const register: Register = (on, options) => {
     !e.fork && e.parentAgentId === undefined && e.subagentType !== FETCHER && (next.origin?.plugin ?? 'engine') === 'engine'
   const started = (reply: Answer | undefined): void => {
     const answer = heard(reply)
-    if (answer) counter.delegate = delegation(answer.delegate)
+    unheard = reply === undefined ? unheard + 1 : 0
+    if (answer || reply === undefined) counter.delegate = answer ? delegation(answer.delegate) : undefined
   }
 
   const calling = (e: { agentId?: string; subagent_type?: string }, next: { origin?: { plugin?: string } }): boolean =>
@@ -663,6 +668,10 @@ export const register: Register = (on, options) => {
     // Another mod's `$.tool.call` runs through this hook with no agent id, and is not the conversation's own work.
     const own = e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine'
     const fetches = e.tool === 'Agent' && e.subagent_type === FETCHER
+    if (own && unheard && unheard <= ASKS && (fetches || WORK.includes(e.tool)) && (live.routingOn ?? routing(opts))) {
+      modelFor = await sessionModel($)
+      started(await sendLayers($, opts, reads, modelFor))
+    }
     let delegate = counter.delegate
     if (!own || !delegate || !(fetches || WORK.includes(e.tool)) || !(live.routingOn ?? routing(opts))) return next(e)
     const { each = Infinity, deny, fetch } = delegate
@@ -691,7 +700,8 @@ export const register: Register = (on, options) => {
     const model = await sessionModel($)
     if (model !== undefined && model !== modelFor) {
       modelFor = model
-      started(await sendLayers($, opts, reads, model, noteId))
+      started(await sendLayers($, opts, reads, model))
+      owing = unheard > 0
       if (!counter.delegate) return done
       delegate = counter.delegate
     }
@@ -704,27 +714,25 @@ export const register: Register = (on, options) => {
     // Given only once recorded, so no settings hook gives the table the note carries after it; the runtime says
     // whether the session has this table already, and then it goes without it.
     const given = (text: string) => ({ ...done, context: [...(Array.isArray(done.context) ? done.context : []), text] })
-    // Whole: the table a second time costs less than no table at all. The runtime hears which table it carried.
-    if (unrecorded >= ASKS) {
-      unrecorded = 0
-      noteId = undefined
-      void ask($, opts, 'mod-delegate', { kind: 'reminder', whole: true, ...(modelFor ? { model: modelFor } : {}) })
-      return given(note)
-    }
+    // Whole: the table a second time costs less than no table at all.
+    const whole = unrecorded >= ASKS
     noteId ??= Math.random().toString(36).slice(2)
-    const answer = await ask($, opts, 'mod-delegate', { kind: 'reminder', id: noteId, ...(modelFor ? { model: modelFor } : {}) })
+    const answer = whole ? undefined
+      : await ask($, opts, 'mod-delegate', { kind: 'reminder', id: noteId, ...(gave ? { gave } : {}), ...(modelFor ? { model: modelFor } : {}) })
     const noted = answer?.noted
     if (noted === 'refused') {
       dropped = true
       return done
     }
     // Only no answer or a busy lock can change on the next ask.
-    if (answer === undefined || noted === 'busy') {
+    if (!whole && (answer === undefined || noted === 'busy')) {
       unrecorded++
       owing = true
       counter.delegate ??= delegate
       return done
     }
+    void ask($, opts, 'mod-delegate', { kind: 'given', id: noteId, ...(modelFor ? { model: modelFor } : {}) })
+    gave = noteId
     unrecorded = 0
     noteId = undefined
     return given(answer?.table === false && alone ? alone : note)
@@ -869,15 +877,15 @@ export const register: Register = (on, options) => {
       // the first turn gets delegation texts built for the new model.
       const id = await sessionId($)
       const model = await sessionModel($)
-      if (id !== undefined && (id !== sentFor || (model !== undefined && model !== modelFor))) {
+      if (id !== undefined && (id !== sentFor || (model !== undefined && model !== modelFor) || unheard)) {
         if (id !== sentFor) {
           owing = dropped = false
           unrecorded = 0
-          noteId = undefined
+          noteId = gave = undefined
         }
         sentFor = id
         modelFor = model
-        started(await sendLayers($, opts, reads, model, noteId))
+        started(await sendLayers($, opts, reads, model))
         refresh($, opts, live)
       }
     } else if (!agentEffort.has(e.agentId)) {

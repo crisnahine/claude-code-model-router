@@ -1136,7 +1136,7 @@ class HooksOnlyTable(Sandbox):
                     self.assertEqual(self.gates(), rows)
                     self.assertIsNone(self.workflow(session_id))
 
-    def test_a_note_asked_for_a_model_the_session_left_leaves_the_record_as_the_session_saw_it(self):
+    def test_a_note_asked_for_a_model_the_session_left_gives_the_new_table_after_it(self):
         H, O = "claude-haiku-5-5", "claude-opus-5-5"
         send = lambda session_id, model: hooks.HANDLERS["mod-delegate"](  # noqa: E731
             {"session_id": session_id, "kind": "reminder", "model": model, "id": "n1"})
@@ -1150,9 +1150,10 @@ class HooksOnlyTable(Sandbox):
                 self.switch(H, O, session_id)
                 self.assertIn(self.table_on(O), self.context(self.workflow(session_id)))
                 if stale == "first":
-                    # The first ask, read before the switch, lands after the table the switch brought, and is lost.
+                    # The first ask, read before the switch, lands after the table the switch brought, and its answer is
+                    # lost; its table may have reached Claude, so the next ask carries the new one again.
                     self.assertEqual(send(session_id, H)["table"], True)
-                    self.assertEqual(send(session_id, O), {"ok": True, "noted": "saved", "table": False})
+                    self.assertEqual(send(session_id, O), {"ok": True, "noted": "saved", "table": True})
                     self.assertIsNone(self.workflow(session_id))
                 else:
                     # A retry read before the switch carries the old table, so the new one is owed again.

@@ -399,16 +399,21 @@ def _claimed(entry: dict) -> bool:
 
 def _unclaim(entry: dict) -> None:
     """Voids a claim the mod has not confirmed: each field it set that nothing changed since goes back to what it was.
+    The note's table may have reached Claude, so a session that had a table is owed it again, built for no model known.
     The id stays, so the same note asked again writes no second ledger row."""
     if not _claimed(entry):
         return
     asked = entry["note_ask"]
+    owed = asked.get("table") is True and entry.get("table_for", _UNSAID) == asked["set"].get("table_for", _UNSAID)
     for key in _CLAIM:
         if entry.get(key, _UNSAID) == asked["set"].get(key, _UNSAID):
             if key in asked["was"]:
                 entry[key] = asked["was"][key]
             else:
                 entry.pop(key, None)
+    if owed and _had(entry):
+        entry.pop("table_for", None)
+        entry["retable"] = True
     entry["note_ask"] = {"id": asked.get("id")}
 
 
