@@ -222,10 +222,12 @@ def first_top(hook_input: dict, snap: settings.Snapshot) -> tuple[str | None, bo
     model above, and whether that is under the session's model; None when the session's model isn't known. Writes
     nothing."""
     reg = snap.registry
-    trusted = [n for n in snap.usable if reg.models[n].trusted]
     # The recorded model alone: a hook that reads the transcript reads it once.
     recorded = store.load_entry("sessions", hook_input.get("session_id")).get("model")
-    if not trusted or not reg.family(recorded):
+    if not reg.family(recorded):
+        return None, False  # before `snap.usable`, so a session with no recorded model reads no allowlist or health
+    trusted = [n for n in snap.usable if reg.models[n].trusted]
+    if not trusted:
         return None, False
     main = {**{k: v for k, v in hook_input.items() if k not in ("agent_id", "transcript_path")}, "parent_model": recorded}
     common = shared(main, snap)
