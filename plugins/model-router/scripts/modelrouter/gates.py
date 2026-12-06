@@ -919,6 +919,7 @@ def is_check(command: str, rewrite=None, depth: int = 0) -> bool:
     global _code_left
     if not depth:
         _code_left = _CODE_LIMIT
+        command = command.replace("\0", "\0\0")  # so no code in it is a lone `_CHECKED`
     if depth > _NESTING:
         return False
     parts = _parts(_without_heredocs(command, True))

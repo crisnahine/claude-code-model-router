@@ -260,6 +260,12 @@ class CheckCommands(Sandbox):
                 self.assertFalse(gates.is_check(f"cat <<'EOF' {redirect} | python3\nassert 1\nEOF"))
                 self.assertTrue(gates.is_check(f"cat {redirect} <<'EOF' | python3\nassert 1\nEOF"))
 
+    def test_python_code_of_nul_characters_is_no_check(self):
+        for command in ("python -c '\0'", "python3 - <<EOF\n\0\nEOF", "cat <<EOF | python3\n\0\nEOF",
+                        "python3 -c 'assert\0 1'"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
+
     def test_python_code_without_a_check_word_or_over_the_size_cap_is_not_parsed_and_no_check(self):
         with mock.patch.object(gates.ast, "parse") as parse:
             for command in ("python3 - <<'EOF'\n" + "x = foo(1, 'a')\n" * 3000 + "EOF",
