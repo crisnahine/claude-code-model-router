@@ -118,6 +118,8 @@ _SEPARATORS = frozenset(";&|()`\n")
 _FD_DUP = re.compile(r"(?<![^\s;&|()])(\d*)([<>])&(?:\d+|-)(?![^\s;&|()<>])")  # `2>&1`, `>&2`, `<&3`, `3>&-`
 _FD_FILE = re.compile(r"""(?<![^\s;&|()])(?:&(?=>)|(?:[02-9]|\d\d+)>>?[ \t]*(?:"[^"\n]*"|'[^'\n]*'|[^\s'"<>|&;()]+))""")
 _CODE_LIMIT = 32_000  # characters of Python code read for a check; longer code asks for one
+_code_left = _CODE_LIMIT  # what is left of it in one `is_check` call, over all the code its command line holds
+_CHECKED = "\0"  # the code a heredoc's code that is a check reads as, so it is not parsed or counted twice
 # A message's tool_use rows are stamped before its Edit's PostToolUse records the edit.
 _SAME_MESSAGE_SLACK = 5
 _RUN_BUDGET = 100000  # path names one hook run may have resolved, over all the commands it reads
@@ -914,6 +916,9 @@ def is_check(command: str, rewrite=None, depth: int = 0) -> bool:
     """Whether a part of this shell command runs a check tool past any wrappers (`sudo`, `npx`, `uv run`, `docker exec`);
     a tool named elsewhere (`pip install pytest`, a quoted message, a heredoc line) is only a mention unless it
     follows `--`, and `rewrite` changes the split words first, down to `_NESTING` shells deep."""
+    global _code_left
+    if not depth:
+        _code_left = _CODE_LIMIT
     if depth > _NESTING:
         return False
     parts = _parts(_without_heredocs(command, True))
@@ -994,7 +999,7 @@ def _without_heredocs(command: str, runs: bool = False) -> str:
                 continue
             waiting.pop(0)
             if code is not None:
-                kept.append("python -c 'assert 1'" if _code_tests("\n".join(code)) else "")  # so the code is read once
+                kept.append(f"python -c '{_CHECKED}'" if _code_tests("\n".join(code)) else "")  # so the code is read once
                 code = None
             line = line[len(delimiter):]
             if waiting or not line:
@@ -1195,9 +1200,13 @@ def _script_runs_check(words: list[str], i: int) -> bool:
 
 def _code_tests(code: str) -> bool:
     """Does Python code given on a command line assert, or call unittest, pytest or doctest? `assert True` counts."""
+    global _code_left
     tools = {"unittest", "pytest", "doctest"}
-    if len(code) > _CODE_LIMIT or not any(word in code for word in ("assert", *tools)):
+    if code == _CHECKED:
+        return True
+    if len(code) > _code_left or not any(word in code for word in ("assert", *tools)):
         return False
+    _code_left -= len(code)
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")

@@ -255,6 +255,21 @@ class CheckCommands(Sandbox):
                     self.assertFalse(gates.is_check(command))
         parse.assert_not_called()
 
+    def test_one_command_line_parses_at_most_the_size_cap_of_code_over_all_its_pieces(self):
+        limit = gates._CODE_LIMIT
+        unary = "x=" + "-" * (limit - 20) + "1 #assert"
+        filler = "x=1 #assert" + " " * (limit - 15)
+        heredoc = "python3 - <<'EOF'\n" + "assert 1" + " " * (limit - 9) + "\nEOF"
+        with mock.patch.object(gates.ast, "parse", side_effect=gates.ast.parse) as parse:
+            self.assertFalse(gates.is_check(" && ".join([f"python3 -c '{unary}'"] * 9)))
+            self.assertEqual(parse.call_count, 1)
+            self.assertFalse(gates.is_check(f"python3 -c '{filler}' && python3 -c 'assert 1'"))
+            self.assertTrue(gates.is_check(f"python3 -c '{filler}' && pytest"))
+            self.assertTrue(gates.is_check("python3 -c 'x=1 #assert' && python3 -c 'assert 1'"))
+            for _ in range(2):
+                self.assertTrue(gates.is_check(heredoc))
+                self.assertTrue(gates.is_check(f"python3 -c 'assert 1{' ' * (limit - 8)}'"))
+
     def test_code_that_runs_the_parser_out_of_memory_or_depth_is_no_check_and_a_later_check_still_counts(self):
         self.assertTrue(gates.is_check("python3 -c 'assert " + "-" * 10000 + "1'; pytest"))
         for error in (MemoryError, RecursionError):
