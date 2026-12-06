@@ -26,7 +26,7 @@ DELEGATE_AFTER = 100000
 DELEGATE_AFTER_ACTED = 2 * DELEGATE_AFTER
 # One call counts for this at most, so a few long reads alone don't reach the count.
 DELEGATE_EACH = 4000
-# The session's `mod` from a mod that leaves the table to the settings hooks; an earlier release's mod wrote the time.
+# The session's `mod` once the mod answered its start: the note will carry the table, so an edit gives none.
 LEAVES_TABLE = "leaves-table"
 MODEL_CHARS = 128  # the longest model name kept from the mod
 _KEEP, _UNSAID = object(), object()  # for `table_for`: leave it as it is, or drop it as not known
@@ -262,8 +262,7 @@ def mod_start(hook_input: dict) -> dict:
     delegate = _delegate(snap.options, snap.registry, *top)
     told = store.load_entry(_BRIEFS, hook_input.get("session_id"))
     if isinstance(hook_input.get("session_id"), str):
-        kind = LEAVES_TABLE if hook_input.get("leaves_table") is True else store.now()
-        store.mutate_entry(_BRIEFS, hook_input["session_id"], lambda entry: entry.update(mod=kind))
+        store.mutate_entry(_BRIEFS, hook_input["session_id"], lambda entry: entry.update(mod=LEAVES_TABLE))
     if told.get("note") is True and "deny" not in delegate:
         return answer  # with no refusal to follow, one note is the session's
     return {**answer, "delegate": delegate}
@@ -338,14 +337,13 @@ def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[object]
               brief: bool = False) -> str | None:
     """A delegating session's first table, `text(model)` for the session's model, with the first Agent or Workflow
     result the settings hooks see, or with an edit where no mod runs (with the mod, the note carries it). Marking
-    `table` under the lock is the claim, so one hook gives it. None once the session has had the table or the note, and
-    while a mod from an earlier release, which gives the table itself, runs (its `mod` is a time). With `brief`, the
-    sentence that an agent starts from its brief alone goes ahead of it, marked in the same write."""
+    `table` under the lock is the claim, so one hook gives it. None once the session has had the table or the note.
+    With `brief`, the sentence that an agent starts from its brief alone goes ahead of it, marked in the same write."""
     session_id = hook_input.get("session_id")
     if snap.options.mode != "auto" or not _delegating(snap.options, hook_input) or hook_input.get("agent_id"):
         return None
     told = store.load_entry(_BRIEFS, session_id)
-    if _had(told) or store.is_number(told.get("mod")) or (told.get("mod") and edit):
+    if _had(told) or (edit and told.get("mod") == LEAVES_TABLE):
         return None
     model = _model(hook_input)
     given = text(model)  # before the mark, so a build that fails or times out leaves the table for the next hook

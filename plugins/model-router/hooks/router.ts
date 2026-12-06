@@ -192,9 +192,7 @@ function pinFacts(pins: Reads['pins']): Record<string, string[] | boolean> {
 // runtime's answer. Never throws, like ask.
 async function sendLayers($: EngineInterface, opts: Record<string, string>, reads: Reads, model?: string): Promise<Answer | undefined> {
   const layers = await modelSettings($, reads)
-  // `leaves_table`: the settings hooks give the table, which an earlier release's mod gave itself.
-  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...(model ? { model } : {}), ...await runsAs($),
-    leaves_table: true })
+  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...(model ? { model } : {}), ...await runsAs($) })
 }
 
 // The agent the session itself runs as (--agent, or a teammate in a pane of its own): the runtime tells no such

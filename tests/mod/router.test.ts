@@ -1576,11 +1576,6 @@ test('with no delegate key, 20 work calls in a row add nothing and refuse nothin
 const AGENT = { tool: 'Agent', tool_use_id: 'tu1', subagent_type: 'general-purpose', prompt: 'p', description: 'd' }
 const WORKFLOW = { tool: 'Workflow', tool_use_id: 'tw1', script: "await agent('p')" }
 
-test('mod-start says this mod leaves the table to the settings hooks', async () => {
-  const mod = await delegating({ after: 100 * UNIT, note: NOTE })
-  assert.equal(mod.calls[0]!.stdin.leaves_table, true)
-})
-
 test('an Agent or Workflow call of the main conversation comes back as sent, with no table, no file and no runtime call', async () => {
   // An answer from an earlier runtime can still hold a table; this mod never gives it.
   const mod = await delegating({ after: 100 * UNIT, note: NOTE, deny: DENY, table: 'Here every Agent call names a model.' })

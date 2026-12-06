@@ -703,7 +703,7 @@ class Notes(Sandbox):
             with self.subTest(delegation=delegation):
                 self.options(delegation=delegation)
                 for session_id, note_first in (("t-" + delegation, False), ("n-" + delegation, True)):
-                    sent = hooks.mod_start({"session_id": session_id, "leaves_table": True})["delegate"]
+                    sent = hooks.mod_start({"session_id": session_id})["delegate"]
                     self.assertNotIn("table", sent)
                     self.assertIn(table_only() + "\n" + STAGES, sent["note"])
                     if note_first:
