@@ -344,8 +344,12 @@ def mod_delegate(hook_input: dict) -> dict:
                 entry["note_ask"] = {"id": note_id, "given": True}
             elif hook_input.get("table") is True and _had(entry) and not same(entry) \
                     and not (isinstance(asked, dict) and note_id in (asked.get("id"), asked.get("gave"))):
-                # A table no claim records, as a note given whole after asks never recorded, is owed again.
-                entry.pop("table_for", None)
+                # A table no claim records, as a note given whole after asks never recorded, was the last one given: the
+                # next result gives the session's table only when it reads differently.
+                if known:
+                    entry["table_for"] = model
+                else:
+                    entry.pop("table_for", None)
                 entry["retable"] = True
         if note_id is not None:
             store.mutate_entry(_BRIEFS, session_id, given)

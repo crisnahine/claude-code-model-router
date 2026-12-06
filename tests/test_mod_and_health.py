@@ -1206,7 +1206,7 @@ class HooksOnlyTable(Sandbox):
                 self.assertEqual(self.note(session_id, id="n1"), {"ok": True, "noted": "saved", "table": False})
                 self.assertEqual(self.gates().count("delegate"), rows + 1)
 
-    def test_a_note_given_with_its_table_that_no_claim_matches_leaves_the_table_owed(self):
+    def test_a_note_given_with_its_table_that_no_claim_matches_counts_as_the_last_table_given(self):
         O, S = "claude-opus-5-5", "claude-sonnet-5-5"
         for confirm in ({"id": "n9", "table": True, "model": S}, {"id": "n9", "table": True}, {"id": "n9"},
                         {"id": "n1", "table": True, "model": S}):
@@ -1221,7 +1221,7 @@ class HooksOnlyTable(Sandbox):
                 self.given(session_id, **confirm)
                 self.given(session_id, **confirm)
                 self.switch(S, O, session_id)
-                self.assertEqual(self.note(session_id, id="n2", gave=confirm["id"])["table"], confirm.get("table") is True)
+                self.assertEqual(self.note(session_id, id="n2", gave=confirm["id"])["table"], confirm.get("model") == S)
                 self.assertIsNone(self.workflow(session_id))
 
     def test_a_late_confirm_of_the_note_the_next_ask_named_as_given_changes_nothing(self):
@@ -1257,6 +1257,22 @@ class HooksOnlyTable(Sandbox):
                     self.assertEqual(self.workflow(session_id) is None, between in ("nothing", "result"), between)
                     started = hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": O})
                     self.assertEqual("delegate" in started, delegation == "strict" or not counted)
+
+    def test_a_note_given_whole_with_the_table_the_session_has_leaves_no_table_owed(self):
+        O, S = "claude-opus-5-5", "claude-sonnet-5-5"
+        for delegation in ("strict", "on"):
+            with self.subTest(delegation=delegation):
+                self.options(delegation=delegation)
+                session_id = f"whole-{delegation}"
+                self.modded(session_id)
+                self.note(session_id, id="n1")
+                self.given(session_id, id="n1", table=True)
+                self.switch(O, S, session_id)
+                self.assertIn(self.table_on(S), self.context(self.workflow(session_id)))
+                self.given(session_id, id="n9", table=True, model=S)
+                self.assertIsNone(self.workflow(session_id))
+                if delegation == "strict":
+                    self.assertEqual(self.note(session_id, id="n10", gave="n9", model=S)["table"], False)
 
     def test_a_repeat_whose_record_lands_after_the_first_read_still_gets_the_recorded_answer(self):
         self.modded("s1")
