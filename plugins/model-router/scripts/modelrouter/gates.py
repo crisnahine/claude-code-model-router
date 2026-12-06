@@ -115,6 +115,8 @@ _VARIABLE = re.compile(r"\$\{?\w+\}?")  # "$PY -m pytest": a variable that holds
 _ASSIGN = re.compile(r"[A-Za-z_]\w*\+?=")
 _HEREDOC = re.compile(r"""(?<!<)<<(?!<)(-?)[ \t]*((?:[^\s'"\\<>|&;()]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+)""")
 _TAG_QUOTE = re.compile(r"""'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)""")  # a heredoc tag's quotes and backslashes, which bash drops
+# A pipe with no command after it, or a `<` with a pipe for its file, is a syntax error, so nothing in the command runs.
+_EMPTY_PIPE = re.compile(r"(?<![\\|])\|(?:&|(?![&|]))\s*(?:[|&;)]|$)|(?<![<\\])<\s*\|")
 _BASH_ESCAPE = re.compile(r"\\([\\$`\n])|\$[({]|`")  # what bash rewrites in an unquoted heredoc's body
 _SEPARATORS = frozenset(";&|()`\n")
 _FD_DUP = re.compile(r"(?<![^\s;&|()])(\d*)([<>])&(?:\d+|-)(?![^\s;&|()<>])")  # `2>&1`, `>&2`, `<&3`, `3>&-`
@@ -952,7 +954,10 @@ def is_check(command: str, rewrite=None, depth: int = 0) -> bool:
         command = command.replace("\0", "\0\0")  # so no code in it is a lone `_CHECKED`
     if depth > _NESTING:
         return False
-    parts = _parts(_without_heredocs(command, True))
+    kept = _without_heredocs(command, True)
+    if "|" in kept and _EMPTY_PIPE.search(_bare(kept)):
+        return False
+    parts = _parts(kept)
     for n, words in enumerate(rewrite(parts) if rewrite else parts):
         if n % 1024 == 1023 and not _charge(0):  # a long command read past the hook run's budget: the rest is no check
             return False

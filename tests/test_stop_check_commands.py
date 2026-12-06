@@ -264,6 +264,19 @@ class CheckCommands(Sandbox):
         self.assertTrue(gates.is_check("python3 - <<'X Y'\nassert 1\nX Y"))
         self.assertFalse(gates.is_check("cat > notes.md <<'X Y'\nX\npytest -q\nX Y"))
 
+    def test_a_pipe_with_nothing_after_it_is_a_syntax_error_and_no_check(self):
+        for command in ("python3 - <<'EOF' |&<|&<x\nassert 1\nEOF", "cat <<'EOF' | & python3\nassert 1\nEOF",
+                        "cat <<'EOF' |&& python3\nassert 1\nEOF", "cat <<'EOF' |& |& python3\nassert 1\nEOF",
+                        "cat <<'EOF' | | python3\nassert 1\nEOF", "pytest -q |", "pytest | ; echo ok", "(pytest |)",
+                        "pytest < | cat", "pytest -q |\n", "pytest | # note", "bash -c 'pytest | |'"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
+        for command in ("pytest |\n tee log", "pytest | # note\n tee log", "pytest || echo failed", "pytest |& tee log",
+                        "echo a >| f; pytest", "cat <<'EOF' | python3\nassert 1\nEOF", "echo '| |'; pytest",
+                        "python3 - <<'EOF' | tee log\nassert 1 | 2\nEOF", "pytest <<<x | cat", "echo \\| ; pytest"):
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command))
+
     def test_a_file_descriptor_redirect_on_either_side_of_the_heredoc_still_feeds_python(self):
         for command in ("python3 - 2>&1 <<'EOF'\nassert 1\nEOF", "cd x && python3 - 2>&1 <<'EOF'\nassert 1\nEOF",
                         "cat <<'EOF' 2>/dev/null | python3\nassert 1\nEOF", "cat <<'EOF' 2>&1 | python3\nassert 1\nEOF"):
