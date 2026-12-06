@@ -1050,6 +1050,8 @@ def _without_heredocs(command: str, runs: bool = False) -> str:
                 continue
         kept.append(line)
         opened = _heredocs(line, open_)
+        if not runs and any(tag == "\n" for _, tag, _, _ in opened):  # an unreadable tag hides no line from a write or a job
+            opened = []
         parts = _parts(line) if opened else []
         if opened and not any(_base(words[j]) in _SHELLS and not (runs and _noexec(words, j)) for words in parts
                               for j in [_unwrap(words, _find(words, 0, 0, _known))] if j < len(words)):
@@ -1097,6 +1099,9 @@ def _heredocs(line: str, open_: list[str]) -> list[tuple[str, str, bool, tuple[i
             quoted = bool(re.search(r"['\"\\]", m[2])) or line[m.end():m.end() + 1] in ("'", '"', "\\")  # or a quote left open
             tag = _TAG_QUOTE.sub(lambda q: q[1] if q[1] is not None else q[3] if q[3] is not None
                                  else re.sub(r'\\([\\"$`])', r"\1", q[2]), m[2])
+            # A `$` before a quote: bash drops it, zsh keeps it before `"`, so no line is read as its end.
+            if re.search(r"\$['\"]", _TAG_QUOTE.sub(lambda q: q[0][0], m[2]) + line[m.end():m.end() + 1]):
+                tag = "\n"
             found.append((m[1], tag, quoted, m.span()))
             j = m.end()
             continue

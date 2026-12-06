@@ -265,6 +265,22 @@ class CheckCommands(Sandbox):
         self.assertTrue(gates.is_check("python3 - <<'X Y'\nassert 1\nX Y"))
         self.assertFalse(gates.is_check("cat > notes.md <<'X Y'\nX\npytest -q\nX Y"))
 
+    def test_a_heredoc_tag_with_a_dollar_before_a_quote_is_unreadable_and_no_check(self):
+        # bash drops that `$`, zsh keeps it before a double quote, so the shells end the heredoc at different lines.
+        hook = {"cwd": str(self.project)}
+        for tag in ("$'EOF'", '$"EOF"', "$'E'OF", "E$'OF'", "-$'EOF'"):
+            for end in ("EOF", "$EOF", "E$OF"):
+                with self.subTest(tag=tag, end=end):
+                    self.assertFalse(gates.is_check(f"python3 - <<{tag}\nassert 1\n{end}"))
+                    self.assertFalse(gates.is_check(f"cat <<{tag} | python3\nassert 1\n{end}"))
+                    self.assertFalse(gates.is_check(f"cat > notes.md <<{tag}\nhi\n{end}\npytest -q"))
+                    self.assertTrue(gates._heredoc_writes(hook, f"cat > /outside/a.md <<{tag}\n{end}\ncat > notes.md <<X\nX"))
+                    self.assertTrue(gates._heredoc_writes(hook, f"cat > /outside/a.md <<{tag}\ncat > notes.md <<X\nX\n{end}"))
+        for tag in ("\\$'EOF'", "'$'EOF", "$EOF", '"$"EOF', "'$EOF'"):
+            with self.subTest(tag=tag):
+                self.assertTrue(gates.is_check(f"python3 - <<{tag}\nassert 1\n$EOF"))
+        self.assertTrue(gates.is_check("pytest -q; cat <<$'EOF'\nhi\nEOF"))
+
     def test_a_pipe_with_nothing_after_it_is_a_syntax_error_and_no_check(self):
         for command in ("python3 - <<'EOF' |&<|&<x\nassert 1\nEOF", "cat <<'EOF' | & python3\nassert 1\nEOF",
                         "cat <<'EOF' |&& python3\nassert 1\nEOF", "cat <<'EOF' |& |& python3\nassert 1\nEOF",
