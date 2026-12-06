@@ -1370,6 +1370,14 @@ class Runner(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([(r["claude_version"], r["answer"][-4:]) for r in rows], [("1.0.0 (stub)", "(v1)")] * 2)
 
+    @unittest.skipUnless(hasattr(signal, "SIGTERM"), "no SIGTERM")
+    def test_a_runner_called_in_process_gives_back_the_sigterm_handler_it_found(self):
+        before = signal.getsignal(signal.SIGTERM)
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit):
+            run.main(["--tasks", "no-such-task", "--max-total", "3", "--out", str(Path(tmp) / "o.jsonl")])
+        self.assertIs(signal.getsignal(signal.SIGTERM), before)
+
     @unittest.skipIf(sys.platform == "win32", "Windows ends a process without running its signal handlers")
     def test_a_runner_sent_sigterm_leaves_no_child_no_scratch_and_writes_the_row(self):
         with tempfile.TemporaryDirectory() as tmp:

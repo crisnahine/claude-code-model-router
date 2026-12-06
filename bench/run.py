@@ -1052,6 +1052,16 @@ def _finite_above_zero(text: str) -> float:
 
 
 def main(argv: list[str] | None = None) -> int:
+    before = signal.getsignal(signal.SIGTERM) if hasattr(signal, "SIGTERM") else None
+    try:
+        return _round(argv)
+    finally:
+        # A caller in the same process, a test for one, gets back the handler it had.
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, signal.SIG_DFL if before is None else before)
+
+
+def _round(argv: list[str] | None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--tasks", nargs="+", help="task ids (default: all)")
     parser.add_argument("--configs", nargs="+", help="configuration ids (default: all)")
