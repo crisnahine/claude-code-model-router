@@ -1596,7 +1596,7 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         if stamp >= since - _SAME_MESSAGE_SLACK and isinstance(command, str):
             found.append((stamp, block, command, block["id"] if isinstance(block.get("id"), str) else None))
     refused = transcript.rows(tail).refused({call for *_, call in found})  # one scan of the tail for every command
-    read = read or {}
+    read = dict(read or {})
     for stamp, block, command, call in reversed(found):
         if call in read:
             if read[call] and call not in refused:
@@ -1606,6 +1606,8 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
             break
         if call not in refused and _project_check(hook_input, command, block.get("name") == "PowerShell"):
             return stamp
+        if call is not None:  # a repeated id keeps its newest row's reading
+            read[call] = False
     return 0.0
 
 

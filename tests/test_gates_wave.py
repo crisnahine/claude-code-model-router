@@ -283,11 +283,13 @@ class HookRunBudget(Sandbox):
                 {"type": "tool_use", "id": "X", "name": name, "input": {"command": command}}]}})
         hook = {"cwd": str(self.project), "session_id": "s1", "agent_id": "a1"}
         for older, newer, found in ((row("16:40", "pytest -q"), row("20:00", "ls"), 0.0),
+                                    (row("19:10", "pytest -q"), row("20:00", "ls"), 0.0),
                                     (row("16:40", "pytest -q"), row("20:00", "ls", "PowerShell"), 0.0),
                                     (row("16:40", "ls"), row("20:00", "pytest -q", "PowerShell"), 1200.0)):
             tail = older + "\n" + newer + "\n"
             with self.subTest(newer=newer):
                 self.assertEqual(gates._one_run(lambda: gates._check_started_in(hook, tail, 1100, gates._shell(hook, tail).read))(), found)
+                self.assertEqual(gates._one_run(lambda: gates._check_started_in(hook, tail, 1100))(), found)
 
     def test_a_write_target_past_the_budget_of_the_hook_run_is_a_write(self):
         hook = {"cwd": str(self.project)}
