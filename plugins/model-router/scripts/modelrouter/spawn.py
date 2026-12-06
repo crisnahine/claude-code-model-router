@@ -43,8 +43,12 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     session_effort = level if not hook_input.get("agent_id") and level in EFFORTS else None
     workflow = hook_input.get("kind") == "workflow"
     usable, closed = _usable(tool_input, definition, snap, agent)
-    found = router.Facts(agent=agent, tool_input=tool_input, usable=usable, closed=closed, definition=definition,
-                         parent=parent, teammate=teammate, workflow=workflow,
+    suggested = (reg.rules.get(agent) or Rule()).suggested
+    family = reg.family(suggested)
+    listed = frozenset({family} if family in closed and suggested.lower() != family
+                       and snap.allowed.lists_permit(reg, family, suggested) else ())
+    found = router.Facts(agent=agent, tool_input=tool_input, usable=usable, closed=closed, listed=listed,
+                         definition=definition, parent=parent, teammate=teammate, workflow=workflow,
                          session_effort=session_effort, effort_caps=caps, lagging=snap.lagging, managed=managed,
                          policy_unread=unread, project_pins=project, bound=bound, session=main,
                          asked=asked)

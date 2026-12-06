@@ -39,6 +39,7 @@ class Facts:
     tool_input: dict
     usable: list  # registry.available for this project and cap
     closed: frozenset = frozenset()  # families availableModels and deniedModels close for the model that would run
+    listed: frozenset = frozenset()  # a closed family whose exact ID a project's rule names and the lists permit
     definition: dict | None = None  # agents.find, or the engine's stand-in for its own agents
     parent: str | None = None  # the model an agent without one inherits, when known
     earlier: dict | None = None  # the run a marked redo climbs from; None when its own model and effort already ask for more
@@ -270,8 +271,8 @@ def decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     final = reg.past_lag(clamped, within, facts.lagging) if chosen else clamped
     out["version"] = _version(reg, named, final)
     # Only the user's own exact ID reopens a family the lists close (`spawn._usable`), never a project's.
-    project_id = (source == "rule" and clamped != target and target in facts.closed and not reg.family(rule.model)
-                  and reg.family(rule.suggested) == target and rule.suggested.lower() != target)
+    project_id = (source == "rule" and clamped != target and target in facts.listed and not reg.family(rule.model)
+                  and reg.family(rule.suggested) == target)
     if project_id:
         note = (f"a project's model-router.json raises {agent} to {target}, held to {clamped}: an exact ID a list names opens "
                 "its closed family only when the call, your own rule or the agent's file names it")
