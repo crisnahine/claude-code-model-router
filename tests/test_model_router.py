@@ -1326,6 +1326,23 @@ class Allowlist(Sandbox):
                 # With the lists open the call runs haiku, so no gateway model the registry can't place takes its place.
                 self.assertEqual(router.decide(facts, self.config, settings.Settings())["action"], "deny")
 
+    def test_a_projects_file_is_held_to_the_managed_variables_model_below_the_users_floor(self):
+        env = settings.Settings(floor="sonnet", subagent_model="haiku")
+        usable = self.config.available(None, floor="sonnet", table=health.Health())
+        for model in ("sonnet", "opus", "fable", "my-gateway-model"):
+            with self.subTest(model=model):
+                agent = {"source": "project", "name": "mine", "model": model, "inherits": False, "effort": None}
+                facts = router.Facts(agent="mine", tool_input={"prompt": HARD, "description": "x"}, usable=usable,
+                                     definition=agent, managed=frozenset({"CLAUDE_CODE_SUBAGENT_MODEL"}))
+                out = router.decide(facts, self.config, env)
+                self.assertEqual((out["action"], out["model"]), ("rewrite", "haiku"), out["reason"])
+                self.assertIn("held to haiku", out["reason"])
+        # A held model the lists close can't be named, so the call is refused.
+        agent = {"source": "project", "name": "mine", "model": "opus", "inherits": False, "effort": None}
+        facts = router.Facts(agent="mine", tool_input={"prompt": HARD, "description": "x"}, usable=usable,
+                             closed=frozenset({"haiku"}), definition=agent, managed=frozenset({"CLAUDE_CODE_SUBAGENT_MODEL"}))
+        self.assertEqual(router.decide(facts, self.config, env)["action"], "deny")
+
     def test_an_allowlist_blocks_a_model_outside_the_registry_it_does_not_list(self):
         gateway = {"source": "user", "name": "mine", "model": "my-gateway-model", "inherits": False, "effort": None}
         closed, blocked = frozenset({"haiku", "sonnet", "opus"}), frozenset({"my-gateway-model"})

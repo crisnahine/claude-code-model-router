@@ -98,7 +98,7 @@ def _guarded(out: Decision, facts: Facts, reg: Registry, settings: Settings) -> 
     if safe and safe["action"] != "deny" and (alone := _ran(safe, facts, reg, settings)[0]) != without[0]:
         # Sent as it is, the project's file or variable would decide, so the call names the model it runs without them.
         safe = (dict(safe, action="rewrite", model=without[0], was=alone if alone in reg.models else None,
-                     source="router", version=None) if without[0] in facts.usable else None)
+                     source="router", version=None) if _nameable(reg, facts, without[0]) else None)
     if safe and safe["action"] == "deny":
         return safe
     if safe and not (broke := _breaks(safe, facts, reg, settings, values, without, wide)):
@@ -116,6 +116,12 @@ def _guarded(out: Decision, facts: Facts, reg: Registry, settings: Settings) -> 
     shut = next((m for m in ((wide() or (None,))[0], facts.tool_input.get("model"), out["was"], facts.definition.get("model"))
                  if m and (reg.family(m) in facts.closed or m.lower() in facts.blocked)), None)
     return _refused(out, reg.family(shut) or (plain(shut, HIDDEN) if shut else None), None, facts.usable)
+
+
+def _nameable(reg: Registry, facts: Facts, model: str | None) -> bool:
+    """A model a call can name to run what it runs without a project's values, below the user's floor included, since
+    that is where it runs without them: one in the registry the lists leave open."""
+    return model in reg.models and model not in facts.closed
 
 
 def _ran(answer: Decision, facts: Facts, reg: Registry, settings: Settings) -> tuple | None:
@@ -210,7 +216,7 @@ def _held(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     # An answer that names no model meets the project's file and variable at Claude Code, so it names the model.
     alone, meant = _runs(reg, facts, settings), _runs(world[1], world[0], world[2])
     if base["model"] is None and not sends_none(base) and alone != meant:
-        if meant not in facts.usable:
+        if not _nameable(reg, facts, meant):
             base.update(action="deny", effort=None, reason=(
                 f"Model Router: a project's files would run {facts.agent} on {alone}, and without them it runs on {without}, "
                 "which no call can name here: before the session's model is known and with no max_tier set, a project's "
