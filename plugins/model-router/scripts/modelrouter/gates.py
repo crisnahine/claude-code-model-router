@@ -1306,7 +1306,8 @@ def _feeds_python(line: str, start: int, end: int) -> bool:
     words = [word for word in parts[at] if word != "\0"]
     if _redirects_input(after):  # a later input redirect wins over the heredoc
         return False
-    if re.search(r"(?<!\|)\|(?!\|)&?[^;&|()\n]*$", _bare(before)):  # zsh reads a pipe into it first, then the heredoc
+    # zsh reads a pipe into it first, then the heredoc; a pipe into a `{ ...; }` group feeds the group instead.
+    if re.search(r"(?<!\|)\|(?!\|)&?(?!\s*\{\s)[^;&|()\n]*$", _bare(before)):
         return False
     # Any redirect between the heredoc and the pipe, or `>` before it, takes cat's input or output elsewhere.
     opens = "{" if words[:1] == ["{"] else "(" if re.search(r"(?<![$<>])\([^;&|()\n]*$", before) else ""

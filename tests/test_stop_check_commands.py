@@ -409,6 +409,15 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
 
+    def test_a_pipe_into_a_group_whose_command_reads_its_own_heredoc_still_feeds_python(self):
+        for command in ("echo | { python3 - <<'EOF'; }", "echo |{ python3 - <<'EOF'; }", "echo | { { python3 - <<'EOF'; }; }",
+                        "echo | {\tFOO=1 python3 2>&1 <<'EOF'; }", "echo | ( python3 - <<'EOF' )"):
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
+        for command in ("echo | {python3 - <<'EOF'; }", "echo | { x; } | python3 - <<'EOF'", "echo | {a} python3 - <<'EOF'"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
+
     def test_cat_piped_to_a_python_whose_input_is_redirected_or_inside_a_function_definition_feeds_no_python(self):
         for command in ("cat <<EOF | python3 <in", "cat <<EOF | python3 - <in", "cat <<EOF | tee x | python3 <in",
                         "cat <<EOF | python3 0<&3", "( cat <<EOF ) | python3 <<<x", "f() ( cat <<EOF ) | python3",
