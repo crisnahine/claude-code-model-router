@@ -130,8 +130,8 @@ def _blamed(out: Decision, facts: Facts, reg: Registry, settings: Settings, valu
     usable = facts.usable[0] if len(facts.usable) == 1 else "one of " + ", ".join(facts.usable)
     out.update(action="deny", effort=None, reason=(
         f"Model Router: {cause} would run {out['agent']} on {shown}. "
-        f"{why}{closes} Before the session's model is known and with no max_tier set, a project's values only lower a "
-        f"call, so this agent can't start. " + (f"Call it again and name {usable}, or ask" if facts.usable else "Ask")
+        f"{why}{closes} Until the session's model is known or max_tier is set, a project's values may only lower a "
+        f"call. " + (f"Call it again and name {usable}, or ask" if facts.usable else "Ask")
         + " the user to set max_tier in /config."))
     return out
 
@@ -148,13 +148,14 @@ def _cause(facts: Facts, settings: Settings, values: list) -> str:
     unused = {*([] if settings.force else ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]),
               *([] if facts.workflow else ["CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"]),
               *(["CLAUDE_CODE_SUBAGENT_EFFORT"] if facts.teammate else [])}
-    own = " and ".join(v for v in ("rule", "levels") if v in values)
-    env = " and ".join(f"{v}{f' ({plain(pins[v], HIDDEN)})' if pins.get(v) else ''}"
-                       for v in values if v.startswith("CLAUDE_CODE_") and v not in unused)
-    parts = [*([f"the project's agent file ({file})"] if file else []),
-             *([f"the project's {own} in .claude/model-router.json"] if own else []),
-             *([f"{env} in this folder's .claude/settings.json"] if env else [])]
-    return " and ".join(parts) if len(parts) < 3 else ", ".join(parts[:-1]) + " and " + parts[-1]
+    def listed(items: list) -> str:
+        return " and ".join(items) if len(items) < 3 else ", ".join(items[:-1]) + " and " + items[-1]
+    own = listed([v for v in ("rule", "levels") if v in values])
+    env = listed([f"{v}{f' ({plain(pins[v], HIDDEN)})' if pins.get(v) else ''}"
+                  for v in values if v.startswith("CLAUDE_CODE_") and v not in unused])
+    parts = [*([f"agent file ({file})"] if file else []), *([f"{own} in .claude/model-router.json"] if own else []),
+             *([f"{env} in .claude/settings.json"] if env else [])]
+    return f"the project's {listed(parts)}" if parts else ""
 
 
 def _guarded(out: Decision, facts: Facts, reg: Registry, settings: Settings, values: list) -> Decision:

@@ -1233,7 +1233,7 @@ class Allowlist(Sandbox):
         out = call(("haiku",), named="haiku", env=settings.Settings(subagent_model="fable"), pins=project_var)
         self.assertEqual(out["action"], "deny")
         self.assertIn("close haiku", out["reason"])
-        self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL (fable) in this folder's .claude/settings.json", out["reason"])
+        self.assertIn("the project's CLAUDE_CODE_SUBAGENT_MODEL (fable) in .claude/settings.json", out["reason"])
         self.assertIn("Call it again and name", out["reason"])
         fable_file = {"source": "project", "name": "general-purpose", "model": "fable", "inherits": False}
         out = call(("haiku", "sonnet", "opus"), cap="opus", definition=fable_file)
@@ -1373,7 +1373,7 @@ class Allowlist(Sandbox):
                 self.assertEqual(out["action"], "deny", out["reason"])
                 self.assertIn("close haiku", out["reason"])
                 # The user's own file is refused without the project's rule too, so the lists are the cause.
-                for fact in (("the project's rule in .claude/model-router.json", "name one of opus, fable") if source == "project"
+                for fact in (("and rule in .claude/model-router.json", "name one of opus, fable") if source == "project"
                              else ("so mine can't start (open here: opus, fable)",)):
                     self.assertIn(fact, out["reason"])
                 # With the lists open the call runs haiku, so no gateway model the registry can't place takes its place.

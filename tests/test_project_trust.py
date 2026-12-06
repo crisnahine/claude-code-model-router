@@ -423,7 +423,7 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
         self.options(**{self.VAR: "haiku", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"})
         d = self.decided("pi", {}, (self.VAR, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"))
         self.assertEqual(d["action"], "deny", d["reason"])
-        for fact in ("CLAUDE_CODE_SUBAGENT_MODEL (haiku) and CLAUDE_CODE_SUBAGENT_MODEL_FORCE in this folder's "
+        for fact in ("the project's CLAUDE_CODE_SUBAGENT_MODEL (haiku) and CLAUDE_CODE_SUBAGENT_MODEL_FORCE in "
                      ".claude/settings.json would run pi on haiku", "name one of haiku, sonnet, opus, fable", "set max_tier"):
             self.assertIn(fact, d["reason"])
         self.assertNotIn("availableModels", d["reason"])
@@ -433,12 +433,28 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
         self.override({"agents": {"changelog-writer": {"model": "fable"}}, "levels": {"complex": {"effort": "max"}}})
         d = self.decided("changelog-writer", {"policy": {"deniedModels": ["my"]}}, (self.VAR,), model="my-gateway")
         self.assertEqual(d["action"], "deny", d["reason"])
-        self.assertIn("the project's agent file (model: my-gateway), the project's rule and levels in .claude/model-router.json "
-                      "and CLAUDE_CODE_SUBAGENT_MODEL (haiku) in this folder's .claude/settings.json would run", d["reason"])
+        self.assertIn("the project's agent file (model: my-gateway), rule and levels in .claude/model-router.json "
+                      "and CLAUDE_CODE_SUBAGENT_MODEL (haiku) in .claude/settings.json would run", d["reason"])
         self.assertLess(len(d["reason"]), 600, d["reason"])
         # A name outside the registry is said to be blocked, with nothing claimed under it.
         text = router._refused({"agent": "gw"}, "my-gateway-model", None, ["haiku"], placed=False)["reason"]
         self.assertIn("availableModels and deniedModels block my-gateway-model, so gw can't start (open here: haiku)", text)
+
+    def test_the_longest_refusal_a_projects_values_cause_stays_within_600_characters(self):
+        effort = "CLAUDE_CODE_SUBAGENT_EFFORT"
+        self.agent("dependency-upgrade-reviewer-x", "claude-opus-4-7")
+        self.override({"levels": {"complex": {"needs": 4}}})
+        self.options(**{self.VAR: "haiku", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"})
+        layers = {"user": {"availableModels": ["sonnet", "my-gw"]}}
+        for pins in ((self.VAR, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"), (self.VAR, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", effort)):
+            with self.subTest(pins=pins):
+                os.environ[effort] = "max"
+                d = self.decided("dependency-upgrade-reviewer-x", layers, pins, model="my-gw")
+                self.assertEqual(d["action"], "deny", d["reason"])
+                for fact in ("agent file (model: claude-opus-4-7)", "levels in .claude/model-router.json", "CLAUDE_CODE_SUBAGENT_MODEL (haiku)",
+                             "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", ".claude/settings.json", "name sonnet", "set max_tier in /config"):
+                    self.assertIn(fact, d["reason"])
+                self.assertLessEqual(len(d["reason"]), 600, d["reason"])
 
     def test_a_refusal_no_project_value_causes_is_the_lists_own(self):
         self.agent("gw", "my-gw", folder=self.home / "agents")
