@@ -1248,7 +1248,7 @@ def _round(argv: list[str] | None) -> int:
                 spent += cost
                 print(f"warm-up {name} {model}: ${cost:.4f}, total ${spent:.4f}")
                 met = ("a network failure" if reason == "network"
-                       else "a rate or usage limit, an overload or another error that clears on a retry")
+                       else "a rate, session or weekly limit, an overload or another error that clears on a retry")
                 if reason is None or reason in NO_RETRY or attempt == LIMIT_RETRIES:
                     break
                 print(f"warm-up of {name} on {model} met {met}; pausing", file=sys.stderr)
