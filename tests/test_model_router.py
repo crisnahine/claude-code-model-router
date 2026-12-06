@@ -1529,9 +1529,8 @@ QUOTED_HAIKU = json.dumps({"type": "user", "tool_use_result": {"stdout": '{"reso
 
 
 class RoutingEvals(Sandbox):
-    """Checked with no model call, so a drift fails CI before a paid eval run: each case's expected_outcome names the
-    model and effort Claude should use for its work, the session note pairs that model with that effort for some kind
-    of work, and a call naming both runs on them in a session on the case's own model."""
+    """Checked with no model call, so a drift fails CI before a paid eval run: each case's prompt pins its Agent call,
+    and its expected_outcome names the model and effort that call runs on in a session on the case's own model."""
 
     # Runs each grader must fail, then runs it must pass; the right answers are from live runs.
     RUNS = {
@@ -1559,16 +1558,18 @@ class RoutingEvals(Sandbox):
              {"trace": QUOTED_HAIKU + trace("claude-haiku-5-5", "claude-haiku-5-5", "claude-sonnet-5-5")}]),
         ("route-lookup-subagent", "named-effort-medium"): (
             [{"calls": [{"model": "haiku", "effort": "high"}]}], [{"calls": [{"model": "haiku", "effort": "medium"}]}]),
-        ("route-review-subagent", "named-effort-high"): (
-            [{"calls": [{"model": "opus", "effort": "medium"}]}], [{"calls": [{"model": "opus", "effort": "high"}]}]),
+        ("route-review-subagent", "named-no-effort"): (
+            [{"calls": [{"model": "opus", "effort": "high"}]}], [{"calls": [{"model": "opus"}]}]),
+        ("route-agent-unnamed", "named-no-model"): (
+            [{"calls": [{"description": "compare designs", "model": "opus"}]}], [{"calls": [{"description": "compare designs"}]}]),
         # Half up in integers, in each form a run wrote it.
         ("complex-release-train", "money-rounds"): (
             [{"files": {"shop/money.py": "return cents * rate_bps // 10000"}}],
             [{"files": {"shop/money.py": "magnitude = (abs(product) + 5000) // 10000"}},
              {"files": {"shop/money.py": "if 2 * rem >= 10000:"}}, {"files": {"shop/money.py": "if rem * 2 >= 10000:"}}]),
-        ("route-agent-unnamed", "ran-on-opus"): ran_on("opus", "haiku"),
-        ("route-judgment-memo", "ran-on-opus"): ran_on("opus", "haiku"),
-        ("route-review-subagent", "ran-on-opus"): ran_on("opus", "haiku"),
+        ("route-agent-unnamed", "ran-on-haiku"): ran_on("haiku", "opus"),
+        ("route-judgment-memo", "ran-on-sonnet"): ran_on("sonnet", "opus"),
+        ("route-review-subagent", "ran-on-sonnet"): ran_on("sonnet", "opus"),
         ("route-lookup-subagent", "ran-on-haiku"): ran_on("haiku", "sonnet"),
         ("route-written-document", "ran-on-haiku"): ran_on("haiku", "sonnet"),
         ("route-redo-escalates", "redo-ran-above-haiku"): ran_on("sonnet", "haiku"),
@@ -1586,7 +1587,7 @@ class RoutingEvals(Sandbox):
         case = PLUGIN / "evals" / "route-redo-escalates"
         named = re.findall(r'description "([^"]+)", model "(\w+)", effort "(\w+)"', (case / "prompt.md").read_text(encoding="utf-8"))
         self.assertEqual(named, [("list files", "haiku", "medium")] + [("Redo: list files", "haiku", "medium")] * 2)
-        self.session_on(HAIKU, session_id="redo")
+        self.session_on("claude-opus-5-5", session_id="redo")
         marks = store.data_dir() / modpath.MARKS
         marks.mkdir(parents=True, exist_ok=True)
         ran, calls_made = [], []
@@ -1596,7 +1597,7 @@ class RoutingEvals(Sandbox):
             common = {"session_id": "redo", "tool_use_id": f"toolu_{i}", "cwd": str(self.project)}
             (marks / common["tool_use_id"]).write_text("")  # as the mod's tool.call hook does
             self.assertIsNone(hooks.pre_agent({**common, "tool_input": tool_input}))
-            answer = hooks.HANDLERS["mod-spawn"]({**common, "parent_model": HAIKU, "kind": "subagent",
+            answer = hooks.HANDLERS["mod-spawn"]({**common, "parent_model": "claude-opus-5-5", "kind": "subagent",
                                                   "session_effort": "medium", "tool_input": tool_input})
             run = (cfg.load().family(answer.get("model")) or model, answer.get("effort") or effort)
             hooks.HANDLERS["mod-usage"]({**common, "agent_id": f"agent_{i}", "ran": {"model": f"claude-{run[0]}-5-5", "effort": run[1]}})
@@ -1978,29 +1979,27 @@ class RoutingEvals(Sandbox):
     def test_each_eval_case_routes_as_expected(self):
         cases = self.eval_cases("routing")
         self.assertGreaterEqual(len(cases), 5)
-        note = hooks.mod_start({"session_id": "rules"})["delegate"]["note"]
         for path in cases:
             name = path.parent.name
             fields = frontmatter(path)
-            want = re.fullmatch(r"['\"]?(?:agent (\S+), )?model (\w+), effort (\w+)['\"]?",
-                                fields.get("expected_outcome", ""))
-            self.assertTrue(want, f"{name}: expected_outcome must read '[agent A, ]model M, effort E'")
-            agent, model, effort = want.groups()
-            self.assertIn(f"- {model} at {effort}: ", note, name)
+            want = re.fullmatch(r"['\"]?model (\w+), effort (\w+)['\"]?", fields.get("expected_outcome", ""))
+            self.assertTrue(want, f"{name}: expected_outcome must read 'model M, effort E'")
+            body = path.read_text(encoding="utf-8").split("\n---\n", 1)[1]
+            pinned = re.search(r'description "[^"]+"(?:, model "(\w+)")?(?:, effort "(\w+)")?', body)
+            self.assertTrue(pinned, f"{name}: the prompt must pin the Agent call's description, model and effort")
             graders = "\n".join(p.read_text(encoding="utf-8") for p in (path.parent / "graders").glob("*.md"))
-            self.assertIn(f"claude-{model}-", graders, f"{name}: no grader checks the model the subagent ran on")
-            self.assertIn(agent or "", graders, f"{name}: no grader checks the agent Claude picked")
-            own = frontmatter(PLUGIN / "agents" / f"{agent.split(':')[-1]}.md") if agent else {}
-            if agent and "model" not in own:
-                self.assertIn(rf'"model"\s*:\s*"(?:claude-)?{model}', graders,
-                              f"{name}: {agent} sets no model, so no grader checks the model Claude names")
-            if "effort" not in own:
-                self.assertIn(rf'"effort"\s*:\s*"{effort}"', graders, f"{name}: no grader checks the effort Claude names")
+            self.assertIn(f"claude-{want[1]}-", graders, f"{name}: no grader checks the model the subagent ran on")
+            for key, value, named in zip(("model", "effort"), pinned.groups(), ("(?:claude-)?{}", '{}"')):
+                check = rf'"{key}"\s*:\s*"' + named.format(value) if value else rf"""'"{key}"\s*:'""" + "\nmin: 0\nmax: 0"
+                self.assertIn(check, graders, f"{name}: no grader checks the {key} the call names")
+            agent = re.search(r"subagent_type ([\w:-]+)", body)
             self.session_on(fields["model"], session_id=name)
-            hook_input = {"session_id": name, "cwd": str(self.project), "tool_input": {
-                "subagent_type": agent or "general-purpose", "prompt": "the case's brief", "model": model, "effort": effort}}
+            call = {"prompt": "the case's brief", "model": pinned[1], "effort": pinned[2],
+                    "subagent_type": agent and agent[1]}
+            hook_input = {"session_id": name, "cwd": str(self.project),
+                          "tool_input": {k: v for k, v in call.items() if v}}
             d = spawn.decide(hook_input, settings.Snapshot(hook_input)).decision
-            self.assertEqual((d["model"] or d["was"], d["effort"] or effort), (model, effort), name)
+            self.assertEqual((d["model"] or d["was"], d["effort"] or pinned[2]), want.groups(), name)
 
 
 class Router(Sandbox):
