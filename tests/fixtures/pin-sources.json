@@ -60,10 +60,11 @@
     "name": "a project file whose env is not an object counts as setting every variable",
     "sources": {"project": "opus"},
     "shell": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
-              "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_EFFORT": "max"},
+              "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_EFFORT": "max",
+              "CLAUDE_CODE_EFFORT_LEVEL": "max"},
     "managed": [],
     "project": ["CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL",
-                "CLAUDE_CODE_SUBAGENT_EFFORT"]
+                "CLAUDE_CODE_SUBAGENT_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL"]
   },
   {
     "name": "a project file that sets a variable to a value that is not a string counts as setting it",
@@ -91,5 +92,11 @@
     "shell": {"CLAUDE_CODE_SUBAGENT_EFFORT": "low"},
     "managed": [],
     "project": []
+  },
+  {
+    "name": "the project file sets the effort level over the user's",
+    "sources": {"user": {"CLAUDE_CODE_EFFORT_LEVEL": "low"}, "project": {"CLAUDE_CODE_EFFORT_LEVEL": "max"}},
+    "managed": [],
+    "project": ["CLAUDE_CODE_EFFORT_LEVEL"]
   }
 ]

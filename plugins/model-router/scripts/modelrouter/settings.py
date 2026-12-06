@@ -91,7 +91,7 @@ def switch(session_id: str | None, mode: str) -> None:
 
 
 PINS = ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL",
-        "CLAUDE_CODE_SUBAGENT_EFFORT")
+        "CLAUDE_CODE_SUBAGENT_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL")
 ANY_CASE = os.name == "nt"  # Windows reads an environment variable's name without case
 # A /cd keeps each earlier folder's project env live, so a session's newest working folders stay project folders.
 FOLDERS_KEPT = 20

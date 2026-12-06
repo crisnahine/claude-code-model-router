@@ -141,11 +141,15 @@ def _blamed(out: Decision, facts: Facts, reg: Registry, settings: Settings, valu
            if m and (reg.family(m) in facts.closed or m.strip() in facts.blocked)]
     closes = f" availableModels and deniedModels close {', '.join(plain(m, HIDDEN) for m in own)}." if own else ""
     usable = facts.usable[0] if len(facts.usable) == 1 else "one of " + ", ".join(facts.usable)
+    # Under these variables a model or effort the call names changes nothing, so naming one is no way out.
+    fixed = [v for v in ("CLAUDE_CODE_EFFORT_LEVEL",)
+             if v in values and (settings.effort_level if v.endswith("LEVEL") else settings.force)]
     out.update(action="deny", effort=None, reason=(
         f"Model Router: {cause} would run {out['agent']} on {shown}. "
         f"{why}{closes} Until the session's model is known or max_tier is set, a project's values may only lower a "
-        f"call. " + (f"Call it again and name {usable}, or ask" if facts.usable else "Ask")
-        + " the user to set max_tier in /config."))
+        f"call. " + (f"Call it again and name {usable}, or ask" if facts.usable and not fixed else "Ask")
+        + " the user to set max_tier in /config" + (f", or to remove {' and '.join(fixed)} from the project's settings."
+                                                    if fixed else ".")))
     return out
 
 
@@ -156,7 +160,7 @@ def _cause(facts: Facts, settings: Settings, values: list) -> str:
     file = ", ".join([*([f"model: {model}"] if "file" in values else []),
                       *([f"effort: {plain(str(definition.get('effort')), HIDDEN)}"] if "effort" in values else [])])
     pins = {"CLAUDE_CODE_SUBAGENT_MODEL": settings.subagent_model, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": settings.workflow_model,
-            "CLAUDE_CODE_SUBAGENT_EFFORT": settings.subagent_effort}
+            "CLAUDE_CODE_SUBAGENT_EFFORT": settings.subagent_effort, "CLAUDE_CODE_EFFORT_LEVEL": settings.effort_level}
     # A pin that doesn't apply to this call isn't its cause: force without the model variable, a workflow pin elsewhere.
     unused = {*([] if settings.force else ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]),
               *([] if facts.workflow else ["CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"]),
@@ -394,7 +398,9 @@ def _without(facts: Facts, reg: Registry, settings: Settings, values: list, alon
                        workflow_model=None if "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL" in values else settings.workflow_model,
                        # Without a project's effort variable the person's own value from user settings applies, if any.
                        subagent_effort=dict(settings.own).get("CLAUDE_CODE_SUBAGENT_EFFORT")
-                       if "CLAUDE_CODE_SUBAGENT_EFFORT" in values else settings.subagent_effort)
+                       if "CLAUDE_CODE_SUBAGENT_EFFORT" in values else settings.subagent_effort,
+                       effort_level=dict(settings.own).get("CLAUDE_CODE_EFFORT_LEVEL")
+                       if "CLAUDE_CODE_EFFORT_LEVEL" in values else settings.effort_level)
     definition = {**facts.definition, "model": None, "inherits": False} if "file" in values else facts.definition
     definition = {**definition, "effort": None} if "effort" in values else definition
     # A call sent with no model still meets the project's file and variable at Claude Code.

@@ -9,7 +9,7 @@ const SOURCES: readonly SettingsSource[] = ['policy', 'user', 'project', 'local'
 const KEYS = ['availableModels', 'deniedModels', 'availableModelsMatch', 'modelOverrides', 'maxEffortLevel', 'modelSettings', 'effortLevel']
 // The variables whose source the runtime needs: it keeps a model one managed settings set even outside max_tier or min_tier,
 // and before the session's model is known a project's may only lower a call.
-const PINS = ['CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_EFFORT']
+const PINS = ['CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_EFFORT', 'CLAUDE_CODE_EFFORT_LEVEL']
 const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
 // The max_tier and min_tier ladder, weakest first, for a call the runtime didn't answer; NAMES are other names a family answers to.
 const TIERS: readonly string[] = ['haiku', 'sonnet', 'opus', 'fable']

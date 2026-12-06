@@ -384,6 +384,46 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
                 with self.subTest(rule=rule, shell_only=project):
                     self.assertLessEqual(rank(ran(None, project, layers)), min(rank(bare), rank(project)))
 
+    def test_a_projects_effort_level_variable_above_the_call_without_it_refuses_the_spawn(self):
+        var, folder = "CLAUDE_CODE_EFFORT_LEVEL", self.project / ".claude"
+        folder.mkdir(exist_ok=True)
+        self.agent("pa", "sonnet")
+
+        def decided(agent: str, named: dict, project: dict, user: str | None = None, sent: dict | None = None) -> tuple:
+            for name in ("settings.json", "settings.local.json"):
+                (folder / name).write_text(json.dumps({"env": {var: project[name]} if name in project else {}}),
+                                           encoding="utf-8")
+            os.environ.pop(var, None)
+            if project or user:
+                os.environ[var] = project.get("settings.local.json") or project.get("settings.json") or user
+            hook_input = {**self.call(agent, BUILD, **named), **(sent or {})}
+            snap = settings.Snapshot(hook_input)
+            facts = spawn.facts(hook_input, snap)
+            d = router.decide(facts, snap.registry, snap.options)
+            return d, router._ran(d, facts, snap.registry, snap.options)
+
+        for agent in ("general-purpose", "pa"):
+            for named in ({}, {"model": "haiku"}, {"effort": "low"}, {"model": "haiku", "effort": "low"}):
+                for project in ({"settings.json": "max"}, {"settings.local.json": "max"}):
+                    for sent in (None, {"project_pins": [var]}):
+                        with self.subTest(agent=agent, named=named, project=project, sent=sent):
+                            d, _ = decided(agent, named, project, sent=sent)
+                            self.assertEqual(d["action"], "deny", d["reason"])
+                            for fact in (f"{var} (max)", "set max_tier in /config", f"remove {var}"):
+                                self.assertIn(fact, d["reason"])
+                            self.assertNotIn("name ", d["reason"].split("Until")[-1])
+                with self.subTest(agent=agent, named=named, low=True):
+                    d, got = decided(agent, named, {"settings.json": "low"})
+                    self.assertNotEqual(d["action"], "deny", d["reason"])
+                    self.assertEqual(got[1], "low")
+                # The person's own value keeps working, from user settings or the shell.
+                with self.subTest(agent=agent, named=named, user=True):
+                    (self.home / "settings.json").write_text(json.dumps({"env": {var: "max"}}), encoding="utf-8")
+                    d, got = decided(agent, named, {}, user="max")
+                    self.assertEqual(got[1], "max", d["reason"])
+                    (self.home / "settings.json").unlink()
+                    self.assertEqual(decided(agent, named, {}, user="max")[1][1], "max")
+
     def test_the_users_own_agent_file_runs_as_named(self):
         self.agent("worker", "fable", folder=self.home / "agents")
         for description in ("x", "Redo: x"):

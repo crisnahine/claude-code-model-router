@@ -228,8 +228,10 @@ test("mod-spawn names the model variables a project's settings set, and every on
     [{ project, local }, ['CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL']],
     [{ project, flag }, ['CLAUDE_CODE_SUBAGENT_MODEL']],
     [{}, []],
-    [{ project, local: new Error('denied') }, ['CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_EFFORT']],
-    [{ project: new Error('denied'), flag }, ['CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_EFFORT']],
+    [{ project, local: new Error('denied') }, ['CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_EFFORT',
+      'CLAUDE_CODE_EFFORT_LEVEL']],
+    [{ project: new Error('denied'), flag }, ['CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_EFFORT',
+      'CLAUDE_CODE_EFFORT_LEVEL']],
   ]
   for (const [settings, want] of cases) {
     const mod = load({ 'mod-spawn': PICK }, {}, settings)
