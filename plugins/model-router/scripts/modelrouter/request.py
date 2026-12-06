@@ -67,15 +67,14 @@ def _asked(names: str, prompt: str) -> tuple[str, ...]:
 
 
 def _own(text: str) -> str:
-    """The person's own text: what stands before the first tag of Claude Code's own or pasted text when that tag opens a
-    block, and after the last when it closes one; the rest becomes NUL. Nothing between the two counts, whatever it holds."""
+    """The person's own text: what stands before the first tag of Claude Code's own or pasted text, whatever its kind,
+    and after the last when it closes a block; the rest becomes NUL. Nothing between the two counts, whatever it holds."""
     first = last = None
     for last in _FOREIGN_TAG.finditer(text):
         first = first or last
     if last is None:
         return text
-    head = text[:first.start()] if first[1] is None else ""
-    return head + "\x00" + (text[last.end():] if last[1] is not None else "")
+    return text[:first.start()] + "\x00" + (text[last.end():] if last[1] is not None else "")
 
 
 @functools.lru_cache(maxsize=8)
