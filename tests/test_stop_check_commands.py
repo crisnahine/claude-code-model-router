@@ -246,6 +246,10 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command), mock.patch.object(gates, "_report") as report:
                 self.assertFalse(gates.is_check(command))
                 report.assert_not_called()  # the rule answers, not the reader's catch-all
+        # A backslash before a carriage return is kept, and Python reads it as a syntax error.
+        for command in ("python3 - <<EOF\r\nassert 1\r\n\\\r\nEOF\r\n", "python3 - <<-EOF\r\nassert 1\r\n\\\r\n\tEOF\r\n"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
         # A line that is only a backslash joins nothing to the line after it, so that line can end the heredoc.
         self.assertTrue(gates._heredoc_writes({"cwd": str(self.project)}, "cat > /outside/a <<EOF\n\\\nEOF\ncat > notes.md <<X\nX"))
         for tag, quoted in (("EOF", False), ("'EOF'", True), ('"EOF"', True), ("\\EOF", True), ('E"O"F', True)):
