@@ -1247,13 +1247,14 @@ def _round(argv: list[str] | None) -> int:
                                           "total_cost_usd": cost, "error": error})
                 spent += cost
                 print(f"warm-up {name} {model}: ${cost:.4f}, total ${spent:.4f}")
+                met = ("a network failure" if reason == "network"
+                       else "a rate or usage limit, an overload or another error that clears on a retry")
                 if reason is None or reason in NO_RETRY or attempt == LIMIT_RETRIES:
                     break
-                print(f"warm-up of {name} on {model}: rate or usage limited, pausing", file=sys.stderr)
+                print(f"warm-up of {name} on {model} met {met}; pausing", file=sys.stderr)
                 time.sleep(LIMIT_PAUSE * 2 ** attempt)
             if error:
                 if reason is not None and reason not in NO_RETRY:
-                    met = "a dropped connection" if reason == "network" else "a rate limit or an overload"
                     error = f"the retries ran out after {attempt + 1} tries; the last met {met}: {error}"
                 print(f"stopped: the warm-up of {name} on {model} failed ({error}), so its first run would start on a "
                       "cold prompt cache and the arms would not compare; this process recorded no run", file=sys.stderr)

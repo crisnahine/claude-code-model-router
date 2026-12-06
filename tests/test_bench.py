@@ -5096,7 +5096,8 @@ class WarmUp(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([run.WARM_PROMPT in argv for argv in calls], [True, True, True, False])
         self.assertEqual(len([p for p in pauses if p >= run.LIMIT_PAUSE]), 2)
-        self.assertEqual(err.count("warm-up of defaults-plain on sonnet: rate or usage limited, pausing"), 2)
+        self.assertEqual(err.count("warm-up of defaults-plain on sonnet met a rate or usage limit, an overload or another "
+                                   "error that clears on a retry; pausing"), 2)
         warm = self.rows(self.out.with_name("out.jsonl.warm"))
         self.assertEqual([r["total_cost_usd"] for r in warm], [0.001, 0.001, 0.01])
         self.assertIn("warm-up defaults-plain sonnet: $0.0100, total $0.0120", out)
@@ -5110,9 +5111,19 @@ class WarmUp(unittest.TestCase):
         tries = run.LIMIT_RETRIES + 1
         self.assertEqual((code, len(calls)), (2, tries))
         [last] = err.strip().splitlines()[-1:]
-        self.assertIn(f"the retries ran out after {tries} tries; the last met a rate limit or an overload", last)
+        self.assertIn(f"the retries ran out after {tries} tries; the last met a rate or usage limit", last)
         self.assertIn(self.rows(self.out.with_name("out.jsonl.warm"))[-1]["error"], last)
         self.assertFalse(self.out.exists())
+
+    def test_the_messages_of_a_retried_warm_up_name_what_its_reason_covers(self):
+        for reason, met in (("limit", "a rate or usage limit, an overload or another error that clears on a retry"),
+                            ("network", "a network failure")):
+            with self.subTest(reason=reason), unittest.mock.patch.object(run.time, "sleep"), \
+                    unittest.mock.patch.object(run, "warm_up", return_value=(0.0, "boom", reason)):
+                code, _, err, _ = self.main("--configs", "defaults-plain", "--max-total", "3")
+            self.assertEqual(code, 2)
+            self.assertEqual(err.count(f"warm-up of defaults-plain on sonnet met {met}; pausing"), run.LIMIT_RETRIES)
+            self.assertIn(f"tries; the last met {met}: boom", err)
 
     def test_a_warm_up_the_account_cannot_pay_for_stops_the_process_before_any_run(self):
         with unittest.mock.patch.object(run.time, "sleep") as sleep:
