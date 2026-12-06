@@ -1275,6 +1275,28 @@ class HooksOnlyTable(Sandbox):
                 self.assertEqual(self.context(self.workflow(session_id)), self.table_on(now) + "\n" + self.STAGES)
                 self.assertNotIn("delegate", hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": now}))
 
+    def test_a_confirm_that_meets_a_busy_lock_says_so_and_records_nothing(self):
+        self.modded("s1")
+        self.note(id="n1")
+        before = store.load_entry("briefs", "s1")
+        with mock.patch.object(store, "try_update", return_value=(None, "busy")):
+            self.assertEqual(self.given(id="n1", table=True), {"ok": True, "noted": "busy"})
+        self.assertEqual(store.load_entry("briefs", "s1"), before)
+
+    def test_a_confirm_that_lands_after_its_resend_and_the_mods_next_two_messages_changes_nothing(self):
+        for delegation in ("strict", "on"):
+            with self.subTest(delegation=delegation):
+                self.options(delegation=delegation)
+                session_id = f"latest-{delegation}"
+                self.modded(session_id)
+                self.note(session_id, id="n1")
+                self.given(session_id, id="n1", table=True)
+                self.note(session_id, id="n2", gave="n1")
+                self.given(session_id, id="n2")
+                kept = ({k: v for k, v in store.load_entry("briefs", session_id).items() if k != "_at"}, ledger.read())
+                self.given(session_id, id="n1", table=True)
+                self.assertEqual(({k: v for k, v in store.load_entry("briefs", session_id).items() if k != "_at"}, ledger.read()), kept)
+
     def test_a_confirm_that_lands_around_a_switch_and_back_gives_the_notes_table_no_second_time(self):
         O, S = "claude-opus-5-5", "claude-sonnet-5-5"
         for delegation in ("strict", "on"):

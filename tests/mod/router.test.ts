@@ -1850,8 +1850,8 @@ test('a note given or never asked for adds nothing to an Agent or Workflow resul
   assert.equal(hints(mod).length, 1)
 })
 
-test('a confirm that fails or throws leaves the note given, goes once more before the next call, and never again', async () => {
-  for (const fails of ['exit', 'throw']) {
+test('a confirm that fails, throws or meets a busy lock leaves the note given, goes once more before the next call, and never again', async () => {
+  for (const fails of ['exit', 'throw', 'busy']) {
     const mod = load(asDelegate({ after: UNIT, note: NOTE }))
     await mod.sessionStart({ source: 'startup' })
     const run = mod.$.process.run
@@ -1860,6 +1860,7 @@ test('a confirm that fails or throws leaves the note given, goes once more befor
       if (JSON.parse(init.stdin).kind !== 'given') return run(argv, init)
       tried++
       if (fails === 'throw') throw new Error('refused by another mod')
+      if (fails === 'busy') return { exitCode: 0, stdout: FAILED.busy!.stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
       return { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
     }
     assert.deepEqual(contexts(await runWork(mod, 3)), [[NOTE], undefined, undefined], fails)

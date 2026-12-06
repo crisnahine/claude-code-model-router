@@ -778,7 +778,8 @@ export const register: Register = (on, options) => {
       ...(modelFor ? { model: modelFor } : {}) }
     const send = () => ask($, opts, 'mod-delegate', confirm)
     confirming = landed().then(async () => {
-      if (await send() === undefined) unconfirmed = send
+      const answer = await send()
+      if (answer === undefined || answer?.noted === 'busy') unconfirmed = send
     })
     gave = id
     unrecorded = 0

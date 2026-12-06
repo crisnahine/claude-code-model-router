@@ -377,8 +377,9 @@ def mod_delegate(hook_input: dict) -> dict:
                                                           == _built(hook_input, snap, model))):
                     entry.pop("table_for", None)
                     entry["retable"] = True
-        if note_id is not None:
-            store.mutate_entry(_BRIEFS, session_id, given)
+        # A busy lock recorded nothing, so the mod sends the confirm once more.
+        if note_id is not None and store.mutate_entry(_BRIEFS, session_id, given) == "busy":
+            return {**mod.OK, "noted": "busy"}
         return mod.OK
     recorded = store.load_entry(_BRIEFS, session_id)
     if same(recorded):
