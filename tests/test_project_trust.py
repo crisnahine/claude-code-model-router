@@ -384,6 +384,25 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
         self.override({"agents": {"gw": {"model": "fable"}}})
         self.assertEqual(self.decided("gw", layers, model="haiku")["reason"], d["reason"])
 
+    def test_a_refusal_on_the_same_model_with_and_without_a_projects_values_says_what_differs(self):
+        self.agent("gw", "my-gw")
+        self.options(**{self.VAR: "opus"})
+        self.override({"agents": {"gw": {"level": "frontier"}}})
+        d = self.decided("gw", {"user": {"availableModels": ["sonnet", "my-gw"]}}, (self.VAR,), model="haiku")
+        self.assertEqual(d["action"], "deny", d["reason"])
+        self.assertIn("would run gw on the session's model at the session's effort. Without them it runs there too, at "
+                      "medium.", d["reason"])
+        self.assertLess(len(d["reason"]), 600, d["reason"])
+        # The same model and effort: the difference is where the lists may block a name, else the refusal itself.
+        self.agent("mine", "my-gw", folder=self.home / "agents")
+        d = self.decided("mine", {"policy": {"deniedModels": ["MY-GW"]}}, (self.VAR,))
+        self.assertIn("would run mine on my-gw. Where the lists block my-gw, it runs on opus with them and on the session's "
+                      "model without them.", d["reason"])
+        self.agent("low", "haiku")
+        d = self.decided("low", {"user": {"availableModels": ["opus", "fable"]}})
+        self.assertIn("would run low on opus. Without them it runs there too and the call can start; with them it can't.",
+                      d["reason"])
+
     def test_an_allowlist_that_leaves_one_family_open_puts_the_session_on_it(self):
         self.options(**{self.VAR: "fable"})
         for named in (None, "haiku", "sonnet", "fable"):

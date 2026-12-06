@@ -104,15 +104,32 @@ def _blamed(out: Decision, facts: Facts, reg: Registry, settings: Settings, valu
     if bare["action"] == "deny":
         out.update(action="deny", effort=None, reason=bare["reason"])
         return out
-    alone = _ran(bare, *world)[0]
-    why = f"Without them it runs on {_shown(alone)}{'' if _nameable(reg, facts, alone) else ', which no call can name here'}."
+    sent = dict(out, action="keep", model=None, effort=None, no_model=False)
+    (alone, level), (runs, at) = _ran(bare, *world), _ran(sent, facts, reg, settings)
+    shown = _shown(runs)
+    if alone != runs:
+        why = f"Without them it runs on {_shown(alone)}{'' if _nameable(reg, facts, alone) else ', which no call can name here'}."
+    elif level != at:
+        at, level = (e or "the session's effort" for e in (at, level))
+        shown += f" at {at}"
+        why = f"Without them it runs there too, at {level}."
+    else:
+        why = "Without them it runs there too and the call can start; with them it can't."
+        doubts = sorted(facts.doubtful)
+        for some in (c for size in range(1, len(doubts) + 1) for c in combinations(doubts, size)):
+            read = replace(facts, blocked=facts.blocked | set(some), doubtful=frozenset())
+            seen, apart = _without(read, reg, settings, values, alone=True), _ran(sent, read, reg, settings)[0]
+            if (other := _decide(*seen))["action"] != "deny" and (other := _ran(other, *seen)[0]) != apart:
+                why = (f"Where the lists block {', '.join(plain(n, HIDDEN) for n in some)}, it runs on {_shown(apart)} with "
+                       f"them and on {_shown(other)} without them.")
+                break
     variable, pin = settings.subagent_model, settings.workflow_model if facts.workflow else None
     own = [m for m in dict.fromkeys((facts.tool_input.get("model"), facts.definition.get("model"), pin, variable))
            if m and (reg.family(m) in facts.closed or m.strip() in facts.blocked)]
     closes = f" availableModels and deniedModels close {', '.join(plain(m, HIDDEN) for m in own)}." if own else ""
     usable = facts.usable[0] if len(facts.usable) == 1 else "one of " + ", ".join(facts.usable)
     out.update(action="deny", effort=None, reason=(
-        f"Model Router: {cause} would run {out['agent']} on {_shown(_runs(reg, facts, settings))}. "
+        f"Model Router: {cause} would run {out['agent']} on {shown}. "
         f"{why}{closes} Before the session's model is known and with no max_tier set, a project's values only lower a "
         f"call, so this agent can't start. " + (f"Call it again and name {usable}, or ask" if facts.usable else "Ask")
         + " the user to set max_tier in /config."))
