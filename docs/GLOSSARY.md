@@ -86,7 +86,7 @@ The project's own words, and the code behind each.
 
 **Report note**: the line the main conversation gets beside an agent's report, when a project file changed while that agent's shell commands ran and no file tool wrote it (`gates._unnamed`). It names the files and says the report may leave them out. It comes with the prompt that carries the report, a foreground agent's result, or the end of the turn.
 
-**Request**: the person's own prompt, read for a model it names, as in "use opus". Their own text is what stands before the first opening tag of pasted text or of Claude Code's own tags and after the last closing tag of either (`request._own`). A line then says how a call for that model runs; nothing is forced (`request.named_model`).
+**Request**: the person's own prompt, read for a model it names, as in "use opus". Their own text is what stands before the first tag, opening or closing, of pasted text or of Claude Code's own tags when it opens a block, and after the last such tag when it closes one (`request._own`). A line then says how a call for that model runs; nothing is forced (`request.named_model`).
 
 **Role agent**: one of the plugin's five agents, `model-router:scout`, `verifier`, `implementer`, `architect` and `reviewer`, each with its own model and effort (`agents/`).
 

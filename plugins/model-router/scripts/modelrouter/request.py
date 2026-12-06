@@ -11,9 +11,8 @@ _NEGATION = re.compile(r"(?:\bnot|n't|\bnever|\bwithout|\binstead of|\bavoid|\bn
 
 
 _FOREIGN = rf"(?:{MACHINE_TAG_NAMES}|pasted_content)(?![\w-])"
-# Group 1 and 2 hold the backticks of an inline code span that holds the opening tag alone.
-_FOREIGN_OPEN = re.compile(rf"(` *)?<{_FOREIGN}([^<>`\n]*> *`)?", re.I)
-_FOREIGN_CLOSE = re.compile(rf"</\s*{_FOREIGN}[^<>]*>", re.I)
+# Any opening or closing tag of pasted text or of Claude Code's own, in code or not; group 1 marks a closing tag.
+_FOREIGN_TAG = re.compile(rf"<(/\s*)?{_FOREIGN}[^<>]*>?", re.I)
 
 # Each runs to its own end or the prompt's, so none backtracks.
 _NOT_OWN = [re.compile(p, re.S | re.M) for p in (
@@ -68,23 +67,15 @@ def _asked(names: str, prompt: str) -> tuple[str, ...]:
 
 
 def _own(text: str) -> str:
-    """The person's own text: what stands before the first opening tag of Claude Code's own or pasted text, and after the
-    last closing tag of either; the rest becomes NUL. Text inside a block sits after its opening tag and before its
-    closing tag, so nothing it holds, forged tags included, can move it into either part."""
-    last = None
-    for last in _FOREIGN_CLOSE.finditer(text):
-        pass
-    at = 0
-    while True:
-        tag = _FOREIGN_OPEN.search(text, at)
-        if not tag:
-            return text
-        closed = last is not None and last.start() > tag.start()
-        # A person naming a tag in inline code: no closing tag follows, so it opens no block.
-        if tag[1] is not None and tag[2] and not closed:
-            at = tag.end()
-            continue
-        return text[:tag.start()] + "\x00" + text[last.end() if closed else len(text):]
+    """The person's own text: what stands before the first tag of Claude Code's own or pasted text when that tag opens a
+    block, and after the last when it closes one; the rest becomes NUL. Nothing between the two counts, whatever it holds."""
+    first = last = None
+    for last in _FOREIGN_TAG.finditer(text):
+        first = first or last
+    if last is None:
+        return text
+    head = text[:first.start()] if first[1] is None else ""
+    return head + "\x00" + (text[last.end():] if last[1] is not None else "")
 
 
 @functools.lru_cache(maxsize=8)
