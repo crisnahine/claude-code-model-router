@@ -692,6 +692,53 @@ class StopCheck(Sandbox):
         self.advance(5)
         self.assertIn("an agent changed project files", json.dumps(self.stop_after()))
 
+    def agent_shell_then_stop(self, *rows: dict):
+        """An agent's shell ran these rows, then the agent stopped and the main conversation stopped."""
+        main = self.transcript()
+        hooks.agent_stopped({"session_id": "s1", "cwd": str(self.project), "agent_id": "a1",
+                             "agent_type": "general-purpose", "agent_transcript_path": self.transcript(*rows),
+                             "transcript_path": main, "last_assistant_message": "done"})
+        return hooks.stop({"session_id": "s1", "cwd": str(self.project), "transcript_path": main})
+
+    def test_an_agents_heredoc_into_a_project_file_gets_the_ask(self):
+        self.assertIsNotNone(self.agent_shell_then_stop(self.at(self.bash("cat > src/a.py <<'EOF'\nx = 1\nEOF"), -5)))
+
+    def test_an_agents_heredoc_that_writes_no_project_file_or_was_checked_gets_no_ask(self):
+        check = self.at(self.bash("pytest -q", "toolu_2"), -3)
+        for name, rows in (("a file outside the project", [self.bash("cat > /tmp/notes.md <<'EOF'\nx\nEOF")]),
+                           ("a commit message", [self.bash(COMMIT)]),
+                           ("a target only the shell knows", [self.bash('cat > "$TMPDIR/body.md" <<EOF\nx\nEOF')]),
+                           ("a target a command names", [self.bash("cat > `mktemp` <<EOF\nx\nEOF")]),
+                           ("a script fed to an interpreter", [self.bash("python3 - <<'PY'\nprint(1)\nPY")]),
+                           ("a check ran after it", [self.bash("cat > src/a.py <<'EOF'\nx = 1\nEOF"), check,
+                                                     self.at(self.result("1 passed", "toolu_2", error=False), -1)])):
+            with self.subTest(name):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(self.agent_shell_then_stop(*(self.at(row, -5) if row is rows[0] else row for row in rows)))
+
+    def test_a_session_edit_of_a_file_an_agent_edited_still_gets_the_ask(self):
+        self.advance(10)
+        path = str(self.project / "src" / "parser.py")
+        hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "agent_id": "a1", "tool_input": {"file_path": path}})
+        self.advance(5)
+        hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "tool_input": {"file_path": path}})
+        self.assertIn("an agent changed project files", json.dumps(self.stop_after()))
+
+    def test_an_agents_shell_change_after_a_session_edit_gets_the_ask(self):
+        self.advance(10)
+        hooks.post_edit({"session_id": "s1", "cwd": str(self.project),
+                         "tool_input": {"file_path": str(self.project / "src" / "parser.py")}})
+        self.assertIn("an agent changed project files",
+                      json.dumps(self.agent_shell_then_stop(self.at(self.bash("cat > src/a.py <<'EOF'\nx = 1\nEOF"), 5))))
+
+    def test_a_session_with_no_agent_gets_no_early_line_at_any_hook(self):
+        self.advance(10)
+        hooks.post_edit({"session_id": "s1", "cwd": str(self.project),
+                         "tool_input": {"file_path": str(self.project / "src" / "parser.py")}})
+        self.advance(5)
+        self.assertNotIn("no check has run on what the agent changed", self.session_hooks_text())
+        self.assertIsNone(self.stop_after())
+
     def test_a_row_holding_a_line_separator_is_read_whole(self):
         for sep in ("\u2028", "\u2029", "\u0085"):
             with self.subTest(sep=repr(sep)):
