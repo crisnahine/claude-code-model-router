@@ -2737,8 +2737,8 @@ if "--version" in sys.argv:
 key = "sk-ant-FAKE123"
 folder = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / os.environ["CLAUDE_CODE_PROJECT_DIR_NAME"]
 folder.mkdir(parents=True)
-(folder / "s1.jsonl").write_text(json.dumps({"type": "assistant", "text": "transcript " + key}) + "\\n")
-Path("NOTES.md").write_text("work file " + key + "\\n")
+(folder / "s1.jsonl").write_bytes((json.dumps({"type": "assistant", "text": "transcript " + key}) + "\\n").encode("utf-8"))
+Path("NOTES.md").write_bytes(("work file " + key + "\\n").encode("utf-8"))
 print("stderr line " + key, file=sys.stderr)
 print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "answer " + key,
                   "total_cost_usd": 0.01, "modelUsage": {}}))
