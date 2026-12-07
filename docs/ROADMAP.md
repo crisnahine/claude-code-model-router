@@ -12,7 +12,7 @@ What isn't done yet.
 - Give two parts of the Stop check's reader tests of their own: the `_asked` helpers and the stamp compare in `gates.py`.
 - Keep the table after three lost messages and a restart of the mod. That case still loses it.
 - Stop a stray confirm, for a note the plugin never recorded, from costing one extra copy of the table.
-- Stop a file the session's own shell changes while a background agent's shell command runs from counting as that agent's change, so the Stop check can ask about it.
+- Tell the session's own shell changes apart from a background agent's. A file the session's own shell changes while a background agent's shell command runs counts as that agent's change, so the Stop check can ask about a change the session made itself.
 - Hold a fork to your own effort level where a project sets `effortLevel`. The router leaves forks alone, so a fork runs at the project's level.
 - See a model or effort variable set only in the shell once a project's settings set the same one.
 - Make `bench/run.py` enforce a cap on runs per process.
