@@ -6,7 +6,7 @@
 
 Times and sizes come from `python3 bench/overhead.py` (`--json` for JSON), which makes no paid call and works in throwaway folders.
 
-Measured on 2026-12-01 at `4e73f385`, on an Apple M3 Pro (11 cores), macOS 27.2.1, Node 22.22.3 and Claude Code 2.1.333, with `delegation` at `off`, and other work light (load average 1.2 to 3.1, read between passes of the first two runs). Each figure in the tables is the mean of the medians of 3 runs of the script, made in turn with Apple's Python 3.9.6 as `python3` and again with Homebrew's Python 3.13.14. Over the 3 runs a row's median moved by at most 1.10 times, and the bare launcher's by at most 1.13 times. `strict` is the default. The timing tables are for `off`, apart from the rows that say `strict`. The Stop check's and the scan's in-process times were measured the same day at the same commit, with 3.9.6 and 3.13.
+Measured on 2026-12-01 at `4e73f385`, on an Apple M3 Pro (11 cores), macOS 27.2.1, Node 22.22.3 and Claude Code 2.1.333, with `delegation` at `off`. Other work was light (load average 1.2 to 3.1, read between passes of the first two runs). Each figure in the tables is the mean of the medians of 3 runs of the script, made in turn with Apple's Python 3.9.6 as `python3` and again with Homebrew's Python 3.13.14. Over the 3 runs a row's median moved by at most 1.10 times, and the bare launcher's by at most 1.13 times. `strict` is the default. The timing tables are for `off`, apart from the rows that say `strict`. The Stop check's and the scan's in-process times were measured the same day at the same commit, with 3.9.6 and 3.13.
 
 ## Hook time
 
