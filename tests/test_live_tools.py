@@ -537,7 +537,7 @@ class ProbeExit(unittest.TestCase):
             data.mkdir(parents=True)
             gate = [{"ts": "2026-12-05T10:00:00+00:00", "event": "gate", "session": "s1", "kind": kind} for kind in gates]
             rows = gate[:1] + [{"ts": "2026-12-05T10:00:00+00:00", "event": "spawn", "via": "mod", "session": "s1",
-                                "model": "haiku"}] + gate[1:]
+                                "model": "sonnet"}] + gate[1:]
             (data / "ledger.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             Path(kwargs["cwd"], "made.txt").write_text("x\n", encoding="utf-8")
             received = {name: name in self.received for name in live_probe.PLANTED}
@@ -547,8 +547,8 @@ class ProbeExit(unittest.TestCase):
                     "hands_out": False, "shells": ["Bash"], "result": None}
             live_probe.seen += [
                 dict(base, who="main", told=True, numbered=True, early=True, asked=True, hands_out=True),
-                dict(base, who="agent", model="claude-haiku-4-5", effort="high"),
-                dict(base, who="agent", model="claude-haiku-4-5", effort="high")]
+                dict(base, who="agent", model="claude-sonnet-4-5", effort="medium"),
+                dict(base, who="agent", model="claude-sonnet-4-5", effort="medium")]
             return subprocess.CompletedProcess(argv, code, "", "")
         return run
 
