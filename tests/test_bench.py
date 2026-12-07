@@ -1809,7 +1809,7 @@ class RoundsFile(unittest.TestCase):
     ROUNDS = {"Q1": ["plugin-plain", "defaults-plain", "defaults", "haiku-high"],
               "R4": ["plugin-plain", "plugin-off-plain", "plugin-reworded-plain", "defaults-plain", "defaults-plain-low", "defaults"],
               "R0": ["haiku-high", "defaults", "sonnet-high"],
-              "R1": ["plugin", "plugin-std-sonnet-medium", "plugin-std-sonnet-high", "defaults-plain", "defaults"],
+              "R1": ["plugin", "plugin-std-haiku-high", "plugin-std-sonnet-high", "defaults-plain", "defaults"],
               "R2": ["plugin", "plugin-complex-sonnet-high", "defaults", "defaults-plain"],
               "R3": ["s-opus-medium", "s-sonnet-medium", "s-sonnet-high", "s-sonnet-xhigh", "s-sonnet-max"]}
     WORDING = ("This replaces the Agent tool's own advice on when to spawn. Hand to an agent work that reads a lot (a search "
@@ -1838,7 +1838,7 @@ class RoundsFile(unittest.TestCase):
         want = {"plugin-plain": {"plugin": True, "judged": True, **plain}, "plugin-off-plain": {"plugin": True, **plain},
                 "plugin-reworded-plain": {"plugin": True, **plain},
                 "defaults-plain": {"plugin": False, **plain}, "defaults-plain-low": {"plugin": False, "effort": "low", **plain},
-                "sonnet-high": {"plugin": False}, "plugin-std-sonnet-medium": {"plugin": True},
+                "sonnet-high": {"plugin": False}, "plugin-std-haiku-high": {"plugin": True},
                 "plugin-std-sonnet-high": {"plugin": True}, "plugin-complex-sonnet-high": {"plugin": True},
                 "s-opus-medium": {"plugin": True, "model": "claude-opus-5-5", "effort": "medium"}}
         want.update({f"s-sonnet-{e}": {"plugin": True, "model": "claude-sonnet-5-5", "effort": e}
@@ -1850,10 +1850,9 @@ class RoundsFile(unittest.TestCase):
                                                                 "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
                                                                 "CLAUDE_CODE_SUBAGENT_EFFORT": "high"})
         self.assertEqual({a for a, c in self.configs.items() if c.get("patch")},
-                         {"plugin-off-plain", "plugin-reworded-plain", "plugin-std-sonnet-high", "plugin-complex-sonnet-high"})
+                         {"plugin-off-plain", "plugin-reworded-plain", "plugin-std-haiku-high", "plugin-std-sonnet-high",
+                          "plugin-complex-sonnet-high"})
         self.assertEqual(run.patch_key(self.configs["plugin-plain"]), run.patch_key(self.configs["plugin"]))
-        # The shipped standard level is sonnet at medium, so that arm runs the plugin as shipped.
-        self.assertEqual(run.patch_key(self.configs["plugin-std-sonnet-medium"]), run.patch_key(self.configs["plugin"]))
 
     def test_every_patch_matches_the_plugin_exactly_once(self):
         for arm, config in self.configs.items():
@@ -1863,6 +1862,9 @@ class RoundsFile(unittest.TestCase):
                     shutil.rmtree(Path(folder).parent)
 
     GONE = {"plugin-reworded-plain": ("more than two tool calls", "one chain of steps"),
+            "plugin-std-haiku-high": ("standard on Sonnet at medium", "`sonnet` at `medium` for writing",
+                                      "`sonnet` | `medium` |", "settles the approach, at medium effort.",
+                                      "model: sonnet\neffort: medium"),
             "plugin-std-sonnet-high": ("standard on Sonnet at medium", "`sonnet` at `medium` for writing",
                                        "`sonnet` | `medium` |", "settles the approach, at medium effort."),
             "plugin-complex-sonnet-high": ("complex and hardest on Opus at high", "`opus` at `high` for a judgment call",
@@ -1886,7 +1888,7 @@ class RoundsFile(unittest.TestCase):
                     self.assertEqual([name for name, text in patched.items() if phrase in text], [])
 
     def test_the_level_arms_say_their_new_model_and_effort_where_the_control_says_the_old_ones(self):
-        for arm, level, model, effort in (("plugin-std-sonnet-medium", "writing and fixing code", "sonnet", "medium"),
+        for arm, level, model, effort in (("plugin-std-haiku-high", "writing and fixing code", "haiku", "high"),
                                           ("plugin-std-sonnet-high", "writing and fixing code", "sonnet", "high"),
                                           ("plugin-complex-sonnet-high", "a judgment call", "sonnet", "high")):
             with self.subTest(arm=arm):
@@ -1897,7 +1899,8 @@ class RoundsFile(unittest.TestCase):
                 self.assertIn(f"`{model}` at `{effort}` for {level}", architect)
                 config = json.loads(self.patched(arm, "config/models.json"))
                 if arm.startswith("plugin-std"):
-                    self.assertIn(effort + " effort", config["models"][model]["use_for"])
+                    self.assertIn(f"writing and fixing code, figures and documents to a brief that settles the approach"
+                                  f"{',' if model == 'sonnet' else ''} at {effort}", config["models"][model]["use_for"].lower())
                 else:
                     self.assertIn(f"complex on Sonnet at {effort}", config["$comment"])
                     self.assertTrue(config["models"][model]["use_for"].startswith("A judgment call"))
@@ -1924,7 +1927,7 @@ class RoundsFile(unittest.TestCase):
         self.assertIn('    delegation: str = "strict"', self.patched("plugin-reworded-plain", "scripts/modelrouter/settings.py"))
 
     def test_the_level_arms_change_only_their_level_and_agents(self):
-        for arm, level, want in (("plugin-std-sonnet-medium", "standard", {"needs": 2, "effort": "medium"}),
+        for arm, level, want in (("plugin-std-haiku-high", "standard", {"needs": 1, "effort": "high"}),
                                  ("plugin-std-sonnet-high", "standard", {"needs": 2, "effort": "high"}),
                                  ("plugin-complex-sonnet-high", "complex", {"needs": 2, "effort": "high"})):
             with self.subTest(arm=arm):
@@ -1933,7 +1936,7 @@ class RoundsFile(unittest.TestCase):
                 self.assertEqual(levels[level], want)
                 self.assertEqual({k: v for k, v in levels.items() if k != level},
                                  {k: v for k, v in shipped.items() if k != level})
-        for arm, agent, line in (("plugin-std-sonnet-medium", "implementer", "model: sonnet\neffort: medium"),
+        for arm, agent, line in (("plugin-std-haiku-high", "implementer", "model: haiku\neffort: high"),
                                  ("plugin-std-sonnet-high", "implementer", "model: sonnet\neffort: high"),
                                  ("plugin-complex-sonnet-high", "architect", "model: sonnet\neffort: high"),
                                  ("plugin-complex-sonnet-high", "reviewer", "model: sonnet\neffort: high")):

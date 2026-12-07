@@ -61,9 +61,46 @@
     }
   },
   {
-    "id": "plugin-std-sonnet-medium",
-    "description": "Model Router as shipped, whose standard level and implementer agent run on sonnet at medium effort",
+    "id": "plugin-std-haiku-high",
+    "description": "Model Router as shipped, except its standard level and the implementer agent on haiku at high effort",
     "plugin": true,
+    "patch": [
+      {
+        "file": "config/models.json",
+        "old": "\"standard\": {\n      \"needs\": 2,\n      \"effort\": \"medium\"\n    }",
+        "new": "\"standard\": {\n      \"needs\": 1,\n      \"effort\": \"high\"\n    }"
+      },
+      {
+        "file": "agents/implementer.md",
+        "old": "model: sonnet\neffort: medium",
+        "new": "model: haiku\neffort: high"
+      },
+      {
+        "file": "config/models.json",
+        "old": "so lookup runs on Haiku at medium, standard on Sonnet at medium,",
+        "new": "so lookup and standard both run on Haiku, at medium and high,"
+      },
+      {
+        "file": "config/models.json",
+        "old": "\"use_for\": \"Finding, reading and listing at medium effort.\"",
+        "new": "\"use_for\": \"Finding, reading and listing at medium effort; writing and fixing code, figures and documents to a brief that settles the approach at high.\""
+      },
+      {
+        "file": "config/models.json",
+        "old": "Writing and fixing code, figures and documents to a brief that settles the approach, at medium effort.",
+        "new": "Named on a call, or where a redo of a Haiku run lands: no shipped level runs on it."
+      },
+      {
+        "file": "agents/architect.md",
+        "old": "`sonnet` at `medium` for writing and fixing code",
+        "new": "`haiku` at `high` for writing and fixing code"
+      },
+      {
+        "file": "skills/route/SKILL.md",
+        "old": "settles the approach | `sonnet` | `medium` |",
+        "new": "settles the approach | `haiku` | `high` |"
+      }
+    ],
     "env": {}
   },
   {
