@@ -70,6 +70,7 @@ class Registry:
     held: tuple[Held, ...] = ()
     newer: tuple[Path, ...] = ()  # override files written for a newer release, read as far as understood
     unnamed: LevelSpec | None = None  # a subagent call the router puts on standard with nothing named
+    own_standard: bool = False  # the user's file sets the standard level's `needs`
 
     def strength(self, name: Any) -> float:
         model = self.models.get(name) if isinstance(name, str) else None

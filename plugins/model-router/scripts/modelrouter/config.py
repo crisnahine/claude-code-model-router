@@ -456,6 +456,8 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
         problems=tuple(problems),
         held=tuple(held),
         unnamed=unnamed,
+        own_standard=isinstance(mine_standard := (mine.get("levels") or {}).get(Level.standard.value), dict)
+        and store.is_number(mine_standard.get("needs")),
     )
 
 

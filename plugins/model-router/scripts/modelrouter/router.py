@@ -563,7 +563,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             before = ran_at(done)
             effort = None if done.get("no_effort") else _one_step(before) if free else before if keeps else None
             gains = above(capped(effort, facts.effort_caps.get(model or ""))[0], before)
-            level, out["escalated_from"], out["no_step"] = ladder.rung(reg, model, effort) or done_level, done_level, not gains
+            level, out["escalated_from"], out["no_step"] = _redo_level(reg, model, effort, done_level), done_level, not gains
             step = f"; a redo of the {done_level} run, " + (
                 "one effort step up" if gains else f"and {model} gets no more effort")
         out["level"] = level
@@ -819,7 +819,7 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
     elif final not in usable or (reg.stronger(final, model) and not known):
         if not known and final in usable and _no_model(reg, facts, settings):
             out["escalated_from"] = done_level
-            return _session_model(out, facts, model, effort if free else None, ladder.rung(reg, model, effort),
+            return _session_model(out, facts, model, effort if free else None, _redo_level(reg, model, effort, done_level),
                                   f"a redo of {came} ({ran} at {at}): {how}", held)
         return _refused(out, model, _bound_text(settings, out["bound"] if bound else None), facts.usable)
     elif reg.stronger(final, model):
@@ -849,7 +849,8 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
     named = (facts.tool_input.get("model") or (rule.model if reg.family(rule.model) else None)
              or (facts.definition or {}).get("model"))
     out["version"] = _version(reg, named, final)
-    out.update(model=final, source="router", level=ladder.rung(reg, final, effort), escalated_from=done_level,
+    out.update(model=final, source="router", level=_redo_level(reg, final, effort, done_level),
+               escalated_from=done_level,
                reason=f"a redo of {came} ({ran} at {at}): {how}"
                + ("" if free else ", at the effort the environment sets") + clamp_note + floor_note + capped_note + held)
     if final == out["was"] and not effort:
@@ -965,21 +966,30 @@ def _top(reg: Registry, facts: Facts, rule: Rule, pinned: str | None, env_defaul
          inherits: bool, ours: bool = False) -> str | None:
     """With no max_tier, the strongest model a call may run on: `facts.bound`, or what an agent from outside the project,
     the user's rule, CLAUDE_CODE_SUBAGENT_MODEL from outside the project's settings or the router's own level above
-    standard would run it on without a project's file, if stronger; `ours`, this plugin's standard agent, lifts nothing.
+    shipped standard would run it on without a project's file, if stronger; `ours`, this plugin's standard agent, lifts
+    nothing.
     None with a cap."""
     if not facts.bound:
         return None
     own = (facts.bound, None if ours or (facts.definition or {}).get("source") == "project" else pinned,
            reg.family(rule.model), None if "CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins else env_default,
            facts.parent if inherits else None, _trusted(reg, rule.level),
-           None if pick == Level.standard else _trusted(reg, pick), _trusted(reg, Level.standard) if facts.teammate else None)
+           None if pick == Level.standard and not reg.own_standard else _trusted(reg, pick),
+           _trusted(reg, Level.standard) if facts.teammate else None)
     return max((m for m in own if m), key=reg.strength)
 
 
+def _redo_level(reg: Registry, model: str | None, effort: str | None, done_level: Level) -> Level:
+    """The level a redo runs at: its model's rung, but no lower than standard when it redoes standard or higher work,
+    which a weaker session's model may run."""
+    return max(ladder.rung(reg, model, effort) or done_level, min(done_level, Level.standard))
+
+
 def _standard_held(reg: Registry, facts: Facts, model: str | None) -> str | None:
-    """`model`, or the session's model when `model` is the standard level's and stronger: a session never pays more
-    for standard work than its own model costs."""
-    if model == _trusted(reg, Level.standard) and facts.session in reg.models and reg.stronger(model, facts.session):
+    """`model`, or the session's model when `model` is the shipped standard level's and stronger: a session never pays
+    more for standard work than its own model costs, unless the user's own file sets that level."""
+    if (not reg.own_standard and model == _trusted(reg, Level.standard) and facts.session in reg.models
+            and reg.stronger(model, facts.session)):
         return facts.session
     return model
 

@@ -68,6 +68,26 @@ class StandardLevel(Sandbox):
             ran.append((self.ledger()[-1]["model"], self.ledger()[-1]["effort"]))
             self.done("general-purpose", BUILD, f"claude-{ran[-1][0]}-5-5", description=description)
         self.assertEqual(ran, [("haiku", "high"), ("haiku", "xhigh"), ("haiku", "max")])
+        self.assertEqual([(row["level"], row.get("escalated_from")) for row in self.ledger() if "effort" in row][-2:],
+                         [("standard", "standard"), ("standard", "standard")])
+
+    def test_a_users_own_standard_level_is_not_held_to_a_haiku_session(self):
+        self.override({"levels": {"standard": {"needs": 2, "effort": "medium"}}}, user=True)
+        self.session_on("claude-haiku-5-5")
+        self.assertEqual(self.runs("general-purpose"), ("sonnet", "medium"))
+        self.assertEqual(self.runs(None), ("sonnet", "medium"))
+        self.assertEqual(self.runs("model-router:implementer"), ("haiku", "high"))
+        ran = []
+        for description in ("Parser fix", "Redo: parser fix", "Redo: parser fix"):
+            self.pre("general-purpose", BUILD, description=description)
+            ran.append((self.ledger()[-1]["model"], self.ledger()[-1]["effort"]))
+            self.done("general-purpose", BUILD, f"claude-{ran[-1][0]}-5-5", description=description)
+        self.assertEqual(ran, [("sonnet", "medium"), ("sonnet", "high"), ("sonnet", "xhigh")])
+
+    def test_a_users_effort_alone_for_standard_keeps_the_hold(self):
+        self.override({"levels": {"standard": {"effort": "high"}}}, user=True)
+        self.session_on("claude-haiku-5-5")
+        self.assertEqual(self.runs("general-purpose"), ("haiku", "xhigh"))
 
     def test_a_sonnet_floor_changes_nothing_for_standard_work(self):
         self.options(min_tier="sonnet")
