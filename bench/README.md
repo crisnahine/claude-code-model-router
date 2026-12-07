@@ -92,46 +92,44 @@ python3 bench/run.py --tasks rootcause-cart --configs plugin --runs 2 --seed 1 -
     --max-total 4 --model claude-opus-5-5 --out "$HOME/mrb-smoke/smoke.jsonl" --keep "$HOME/mrb-smoke/keep"
 ```
 
-### The judged plan
+### The published round
 
-This plan is fixed before any judged run. Each batch is read once, when all its runs are in, since every look is another chance for noise to pass. Both batches ran on 2026-11-25, and [docs/BENCHMARKS.md](../docs/BENCHMARKS.md) has the result.
+[docs/BENCHMARKS.md](../docs/BENCHMARKS.md) is written from one round on an Opus session (`claude-opus-5-5`), batch `headline`. It runs four arms from `configs.json`:
 
-Batch 1, on an Opus session: the 16 tasks below under `plugin`, `defaults` and `haiku-high`, 5 runs of each task under each, 240 runs, as five processes of 48 side by side, each its own run number, with a $2 cap per run. Each process's total cap lets every run start even if all of them hit that cap. Run a batch on a machine doing nothing else heavy.
+- `plugin-plain`: Model Router as shipped, with its default options, and the brief sent as it is, with no instruction to delegate.
+- `plugin`: Model Router as shipped, with its default options, told to delegate.
+- `defaults-plain`: no plugin and the brief sent as it is, told nothing about delegating.
+- `defaults`: no plugin, told to delegate; subagents inherit the session model at its default effort.
+
+The tasks are `lookup-retry-limit`, `security-tar-symlink-chain`, `bugfix-pagination`, `rootcause-wallet-race`, `cachefix-stale-across-services` and `review-seeded-diff`. Each task runs 6 times under each arm.
+
+One `run.py` process runs one task, one run index and one compared pair of arms: `plugin-plain` with `defaults-plain`, or `plugin` with `defaults`. So both arms of a pair share their conditions. Several such processes run side by side, each with its own `--out` file. Run the round on a machine doing nothing else heavy. One process, paid with a login token:
 
 ```bash
-for n in 0 1 2 3 4; do
-  python3 bench/run.py --tasks rootcause-wallet-race cachefix-stale-across-services impl-merge-customers \
-      finance-ledger-reconcile legal-services-agreement fanout-three-lookups design-cache-invalidation \
-      security-tar-symlink-chain redo-failing-check workflow-two-stage-report mixed-plan-then-build \
-      research-study-synthesis ops-inbox-triage migrate-ledger-v3 bugfix-statement-queries design-checkout-retries \
-      --configs plugin defaults haiku-high --runs 1 --first-run "$n" --seed "$n" --batch judged-opus --budget 2 \
-      --max-total 100 --model claude-opus-5-5 --out "bench/results/judged-opus-$n.jsonl" &
-done
-wait
+env -u ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN=<login token> python3 bench/run.py \
+    --tasks <task> --configs plugin-plain defaults-plain --runs 1 --first-run <run index> --seed <seed> \
+    --batch headline --budget 3 --max-total 12 --timeout 1800 --model claude-opus-5-5 \
+    --out bench/results/headline-<n>.jsonl
 ```
 
-Batch 2, on a Fable session: the 4 tasks below under the same three configurations, 5 runs each, 60 runs, as five processes of 12 with the same $2 cap.
+A row stopped by a signal is set aside, and the same command runs that run again. The published rows are `bench/results/headline-*.jsonl`. Write the page from them, then check it:
 
 ```bash
-for n in 0 1 2 3 4; do
-  python3 bench/run.py --tasks rootcause-wallet-race impl-merge-customers fanout-three-lookups design-cache-invalidation \
-      --configs plugin defaults haiku-high --runs 1 --first-run "$n" --seed "$n" --batch judged-fable --budget 2 \
-      --max-total 28 --model claude-fable-5-2 --out "bench/results/judged-fable-$n.jsonl" &
-done
-wait
 python3 bench/analyze.py bench/results/*.jsonl --out docs/BENCHMARKS.md
+python3 bench/analyze.py bench/results/*.jsonl --out docs/BENCHMARKS.md --check
 ```
 
-To stop a batch, send its processes SIGTERM (`pkill -f bench/run.py`): each kills its `claude`, writes the row of the run it paid for and exits 143. A process that stopped (at a limit it couldn't wait out, after 3 runs in a row set aside, or by a signal) leaves gaps, and a verdict needs none, so run the whole loop again. The same command skips each run number, task and configuration already in its `--out`, runs again one the bench stopped, set aside or ran on an earlier `revision` of its task, and counts what its `--out` and `limited/` rows cost toward `--max-total`. An `--out` whose rows were paid with another credential (`auth`) is not appended to. The first run paid with a different credential writes its row to `<out>.other-credential`, a name the page doesn't read, and the process exits 2, because dollars from a login token and from an API key don't compare. A process also exits 2 when a row on record of an arm it runs has another `session_effort`, `main_model`, `prompt`, `timeout`, `budget_usd`, `plugin` or `env_hash` than this process would give that arm; a row that lacks `timeout`, `budget_usd`, `plugin` or `env_hash` matches. Run it on the same Claude Code and plugin: a process whose file holds a run on another `claude_version`, or a router run on another `plugin_hash`, exits 2 before any run, since the page gives no verdict over two versions or two plugin builds. After a Claude Code update, finish the batch with `--claude ~/.local/share/claude/versions/<version>`, the version the error names; after a plugin change, check out the commit in the rows' `bench_commit`. A process started from a tree with uncommitted changes under `bench/` or `plugins/` prints one warning line and runs, but the page gives those rows no verdict (`bench_dirty`), so commit first.
+`--check` fails when the page differs from the one the rows give.
 
-Each session model gets a table of its own, and the verdicts read are each table's `all tasks` rows; a class row has too few tasks to reach WIN, so it is read for a LOSE only. Read each `all tasks` row with its line under "Do the tasks tell models apart": on a saturated row a WIN is a cost result and says nothing about quality. At 5 runs of each of 16 tasks, every run solved, the router's pass rate minus a baseline's has a 95% interval of about minus 9 to plus 9 points, so a WIN and a cost LOSE can both fire; at 2 runs it is about minus 15 to plus 15, and neither could. Batch 2's 4 tasks at 5 runs give about minus 18 to plus 18: it can show a pass-rate LOSE, never a WIN or a cost LOSE (`tests/test_bench.py`). Each outcome is reported this way:
+To stop a batch, send its processes SIGTERM (`pkill -f bench/run.py`): each kills its `claude`, writes the row of the run it paid for and exits 143. A process that stopped (at a limit it couldn't wait out, after 3 runs in a row set aside, or by a signal) leaves gaps, and a verdict needs none, so run the same commands again. The same command skips each run number, task and configuration already in its `--out`, runs again one the bench stopped, set aside or ran on an earlier `revision` of its task, and counts what its `--out` and `limited/` rows cost toward `--max-total`. An `--out` whose rows were paid with another credential (`auth`) is not appended to. The first run paid with a different credential writes its row to `<out>.other-credential`, a name the page doesn't read, and the process exits 2, because dollars from a login token and from an API key don't compare. A process also exits 2 when a row on record of an arm it runs has another `session_effort`, `main_model`, `prompt`, `timeout`, `budget_usd`, `plugin` or `env_hash` than this process would give that arm; a row that lacks `timeout`, `budget_usd`, `plugin` or `env_hash` matches. Run it on the same Claude Code and plugin: a process whose file holds a run on another `claude_version`, or a router run on another `plugin_hash`, exits 2 before any run, since the page gives no verdict over two versions or two plugin builds. After a Claude Code update, finish the batch with `--claude ~/.local/share/claude/versions/<version>`, the version the error names; after a plugin change, check out the commit in the rows' `bench_commit`. A process started from a tree with uncommitted changes under `bench/` or `plugins/` prints one warning line and runs, but the page gives those rows no verdict (`bench_dirty`), so commit first.
 
-- WIN against `defaults` and `haiku-high`: Model Router is cheaper per solved task than Claude Code with no plugin told to delegate and than every subagent forced onto Haiku, at a pass rate shown no more than 10 points behind each.
-- WIN against one, cost LOSE against the other: cheaper per solved task than the first and dearer than the second, at a pass rate shown no more than 10 points behind each. Against `haiku-high`, it is reported as no difference shown: forcing every subagent onto Haiku costs less per solved task, at a pass rate not shown 10 points worse.
-- LOSE on pass rate against either: Model Router solves fewer tasks than that baseline, whatever it costs.
+Each session model gets a table of its own, and the verdicts read are each table's `all tasks` rows; a class row has too few tasks to reach WIN, so it is read for a LOSE only. Read each `all tasks` row with its line under "Do the tasks tell models apart": on a saturated row a WIN is a cost result and says nothing about quality. At 5 runs of each of 16 tasks, every run solved, the router's pass rate minus a baseline's has a 95% interval of about minus 9 to plus 9 points, so a WIN and a cost LOSE can both fire; at 2 runs it is about minus 15 to plus 15, and neither could. Each outcome is reported this way:
+
+- WIN: Model Router is cheaper per solved task than its own baseline (`defaults-plain` for `plugin-plain`, `defaults` for `plugin`), at a pass rate shown no more than 10 points behind.
+- LOSE on pass rate: Model Router solves fewer tasks than that baseline, whatever it costs.
+- LOSE on cost: Model Router costs more per solved task than that baseline, at a pass rate shown no more than 10 points ahead.
 - No difference shown against a baseline: no cost or quality claim against it, and never "as good as".
 - No verdict: the reason the page gives, and no claim.
-- Batch 2, with no pass-rate LOSE: no difference shown on a Fable session; its costs are reported as measured, with no claim.
 
 Other options: `--timeout` (default 900 seconds) ends a run. `migrate-logging-six-packages` edits 202 call sites in 42 modules, so run it with `--timeout 1800`. `claude` runs in a process group of its own. However the run ends (the timeout, the budget cap, its own exit, or Ctrl-C or SIGTERM of the runner), the whole group gets SIGTERM, and SIGKILL only if something in the group is still running `run.GRACE` (5) seconds later, so nothing the session started, such as a background job, keeps running. A process that starts a session of its own leaves the group and isn't reached. On Windows, `taskkill /T /F` ends `claude`'s process tree at the timeout or an interrupt, and finds nothing once `claude` has exited. A timeout, Ctrl-C or SIGTERM still writes the run's row. `--model` is the session model of every configuration that sets no `model` of its own (default `sonnet`). `--seed` shuffles the run order (random when left out); processes started together share one `--batch` (default: the start time and seed). `--claude` takes an argv prefix, such as a stub. Its first word is resolved through any symlink once, at start, so an update during a round can't reach a later run; `claude_version` is that file's. Without `--tasks` it runs every task, and without `--configs` every configuration in `configs.json`. An unknown or repeated id, a results, `limited/` or `--keep` folder it can't write, or, with runs left to do, a row on record on another `claude_version`, or one of an arm in `--configs` on another `plugin_hash`, `main_model`, `session_effort`, `prompt`, `timeout`, `budget_usd`, `plugin` or `env_hash` than the arm would run with, exits 2 before any run. A row of an arm outside `--configs` is not compared.
 
