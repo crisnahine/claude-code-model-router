@@ -45,7 +45,8 @@ Before any run, each `run.py` process starts one unrecorded warm-up session for 
 - `plugin-reworded-plain`: the plugin as shipped, with the spawn advice in the delegation note reworded to hand over reading, long checks and independent parts and to do a quick change in the session.
 - `defaults-plain-low`: `defaults-plain` at low effort.
 - `sonnet-high`: no plugin, every subagent on Sonnet at high effort (`CLAUDE_CODE_SUBAGENT_MODEL=sonnet`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, `CLAUDE_CODE_SUBAGENT_EFFORT=high`).
-- `plugin-std-sonnet-medium`, `plugin-std-sonnet-high`: the `standard` level and the `implementer` agent on Sonnet at that effort.
+- `plugin-std-sonnet-medium`: the plugin as shipped, whose `standard` level and `implementer` agent run on Sonnet at `medium`.
+- `plugin-std-sonnet-high`: the `standard` level and the `implementer` agent on Sonnet at `high`.
 - `plugin-complex-sonnet-high`: the `complex` level and the `architect` and `reviewer` agents on Sonnet at `high`.
 - `s-opus-medium`, `s-sonnet-medium`, `s-sonnet-high`, `s-sonnet-xhigh`, `s-sonnet-max`: the plugin, with the session on that model at that effort.
 
