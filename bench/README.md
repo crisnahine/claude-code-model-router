@@ -104,13 +104,12 @@ python3 bench/run.py --tasks rootcause-cart --configs plugin --runs 2 --seed 1 -
 
 The tasks are `lookup-retry-limit`, `security-tar-symlink-chain`, `bugfix-pagination`, `rootcause-wallet-race`, `cachefix-stale-across-services` and `review-seeded-diff`. Each task runs 6 times under each arm.
 
-One `run.py` process runs one task, one run index and one compared pair of arms: `plugin-plain` with `defaults-plain`, or `plugin` with `defaults`. So both arms of a pair share their conditions. Several such processes run side by side, each with its own `--out` file. Run the round on a machine doing nothing else heavy. One process, paid with a login token:
+One `run.py` process runs one task, one run index and one compared pair of arms: `plugin-plain` with `defaults-plain`, or `plugin` with `defaults`. So both arms of a pair share their conditions. Several such processes run side by side, each with its own `--out` file. Run the round on a machine doing nothing else heavy. Pay with a login token: export `CLAUDE_CODE_OAUTH_TOKEN` and unset `ANTHROPIC_API_KEY`, then start one process per task, run index and pair, changing `--tasks`, `--configs`, `--first-run`, `--seed` and `--out`:
 
 ```bash
-env -u ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN=<login token> python3 bench/run.py \
-    --tasks <task> --configs plugin-plain defaults-plain --runs 1 --first-run <run index> --seed <seed> \
+python3 bench/run.py --tasks lookup-retry-limit --configs plugin-plain defaults-plain --runs 1 --first-run 0 --seed 0 \
     --batch headline --budget 3 --max-total 12 --timeout 1800 --model claude-opus-5-5 \
-    --out bench/results/headline-<n>.jsonl
+    --out bench/results/headline-0.jsonl
 ```
 
 A row stopped by a signal is set aside, and the same command runs that run again. The published rows are `bench/results/headline-*.jsonl`. Write the page from them, then check it:

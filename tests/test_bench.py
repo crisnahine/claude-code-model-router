@@ -255,9 +255,8 @@ class Analysis(unittest.TestCase):
                     for block in re.findall(r"```bash\n(.*?)```", text, re.S) for line in block.splitlines()
                     if "bench/run.py" in line]
         flat = " ".join(" ".join(commands).split())
-        for tasks, model in ((self.OPUS_PLAN, "claude-opus-5-5"), (self.FABLE_PLAN, "claude-fable-5-2")):
-            self.assertIn(f"--tasks {' '.join(tasks)} --configs plugin defaults haiku-high --runs 1 --first-run 0", flat)
-            self.assertRegex(flat, rf"--budget 2 --max-total \d+ --model {model} ")
+        self.assertRegex(flat, r"--configs plugin-plain defaults-plain --runs 1 --first-run 0 .*--budget 3 --max-total 12 "
+                               r"--timeout 1800 --model claude-opus-5-5 ")
         bare = {k: v for k, v in os.environ.items() if k not in run.AUTH and not k.startswith("CLAUDE_CODE_USE_")}
         for command in commands:
             argv = shlex.split(command.replace("$HOME", str(Path.home())))
