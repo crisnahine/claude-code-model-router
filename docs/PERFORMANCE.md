@@ -67,7 +67,7 @@ Characters of plugin text Claude gets. With `delegation` at `strict` or `on`, a 
 | A redo with no step left (`spawn.redo_note`) | after that call's result | 106 to 118 | none |
 | The five agents' descriptions | all session | 623 | 650 |
 | A note that the prompt names a model (`hooks.user_prompt`) | on such a prompt | 135 to 139 | none |
-| The Stop ask (`gates.unverified_edit`) | once per batch of unchecked edits | 862 for an agent's edits, 516 otherwise | none |
+| The Stop ask (`gates.unverified_edit`) | once per batch of an agent's unchecked edits | 862 | none |
 | The line about what an agent's shell changed (`gates._unnamed`) | once, to the main conversation, beside the report of an agent whose shell changed a project file | 281, and the agent's ID and each file's name twice with the number of its command, 8 files at most, 3,101 at the longest | none |
 | The line that no check has run on an agent's work (`gates.unchecked_at_return`) | once per batch of an agent's unchecked edits, beside its result | 273 | none |
 | The `route` skill's text and its policy output | when it runs | about 5,900 and 1,562 | none |

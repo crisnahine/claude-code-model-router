@@ -28,7 +28,7 @@ The project's own words, and the code behind each.
 
 **Done record**: a task's latest finished run, in `done.json`, which a redo climbs from (`calls.last_run`).
 
-**Edit record**: a session's entry in `edits.json`: its unchecked edits, the writes a file tool made, the agents a disk scan covered, and the lines waiting for the main conversation (`edit_record.EditRecord`). The Stop check and the report note read it, and each write to it goes through `edit_record`.
+**Edit record**: a session's entry in `edits.json`: its agents' unchecked edits, the writes a file tool made, the agents a disk scan covered, and the lines waiting for the main conversation (`edit_record.EditRecord`). The Stop check and the report note read it, and each write to it goes through `edit_record`.
 
 **Exact ID**: a full model ID or `[1m]` variant the call or agent names, kept while its family is (`spawn.exact`).
 
@@ -116,7 +116,7 @@ The project's own words, and the code behind each.
 
 **Status line**: the mod's one line under the prompt: mode, path, cap, floor, this session's calls, and how many the router changed or ran as redos (`report.status`, `$.ui.status`).
 
-**Stop check**: the ask before a turn ends when a project file was edited and no check ran since (`gates.py`, `verify_gate`). For an agent's edits, which include a project file its shell changed, it asks for the work's own check, or for a review of work with no check to run. A file the main conversation wrote through a shell heredoc or a PowerShell here-string is its edit too. When an agent's work comes back unchecked, one line says so beside the result, ahead of the ask (`gates.unchecked_at_return`). Guidance, never a block.
+**Stop check**: the ask before a turn ends when an agent changed a project file, by a file tool or its shell, and no check ran since (`gates.py`, `verify_gate`). It asks for the work's own check, or for a review of work with no check to run. The main conversation's own edits bring no ask. When an agent's work comes back unchecked, one line says so beside the result, ahead of the ask (`gates.unchecked_at_return`). Guidance, never a block.
 
 **Strength**: a model's rank in the registry, Haiku 1 to Fable 4 (`Model.strength`). A level's `needs` is the weakest strength it runs on.
 
