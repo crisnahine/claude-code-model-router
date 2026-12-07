@@ -17,6 +17,11 @@ class Questions(unittest.TestCase):
                                  ({"edited_at": 5, "verified_at": 9}, False), ({"verified_at": 9}, False)):
             self.assertIs(EditRecord(entry).unchecked(), unchecked, entry)
 
+    def test_an_older_record_marks_the_sessions_own_edit_with_by_agent_false_and_it_is_no_agent_edit(self):
+        self.assertFalse(EditRecord({"edited_at": 5, "by_agent": False}).unchecked())
+        self.assertEqual(EditRecord({"edited_at": 5, "by_agent": False}).edited_at, 0)
+        self.assertTrue(EditRecord({"edited_at": 5, "by_agent": True}).unchecked())
+
     def test_agent_work_unwarned_also_waits_past_the_early_line(self):
         base = {"edited_at": 5, "verified_at": 1}
         for early, unwarned in ((None, True), (4, True), (5, False), (9, False), ("junk", True)):
@@ -80,6 +85,16 @@ class Writes(Sandbox):
         self.assertEqual(self.stored(), {"edited_at": self.clock - 1, "tool_wrote": [[1.0, 2], [3.0, 4]]})
         edit_record.note_tool_edit("s2", False, [])
         self.assertFalse(edit_record.load("s2").unchecked())
+
+    def test_an_agents_write_clears_a_by_agent_false_left_by_an_older_record(self):
+        store.save_entry("edits", "s1", {"edited_at": 5.0, "by_agent": False})
+        edit_record.note_shell_edit("s1", 9.0)
+        self.assertEqual(self.stored("s1"), {"edited_at": 9.0})
+        self.assertTrue(edit_record.load("s1").unchecked())
+        store.save_entry("edits", "s2", {"edited_at": 5.0, "by_agent": False})
+        edit_record.note_tool_edit("s2", True, [])
+        self.assertTrue(edit_record.load("s2").unchecked())
+        self.assertNotIn("by_agent", self.stored("s2"))
 
     def test_tool_writes_keep_the_latest_hundred(self):
         for n in range(105):

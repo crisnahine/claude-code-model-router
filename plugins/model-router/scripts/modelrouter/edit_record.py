@@ -25,7 +25,8 @@ class EditRecord:
     @property
     def edited_at(self) -> float:
         """When an agent's newest edit that may be unchecked was made."""
-        return store.stamp(self._entry.get("edited_at"))
+        # An older record marks the session's own edit False; an agent's write clears that mark.
+        return 0 if self._entry.get("by_agent") is False else store.stamp(self._entry.get("edited_at"))
 
     @property
     def checked_or_asked_at(self) -> float:
@@ -97,15 +98,24 @@ def newest_that_fit(lines: list) -> list:
     return kept[::-1]
 
 
+def _agent_edit(entry: dict, at: float) -> None:
+    entry.pop("by_agent", None)
+    entry["edited_at"] = at
+
+
 def note_tool_edit(session_id: str | None, by_agent: bool, wrote: list) -> None:
     # Only an agent's edit waits for a check; the main conversation's write is kept so no shell scan blames an agent.
-    _mutate(session_id, lambda entry, record: entry.update(
-        tool_wrote=(record.tool_writes() + wrote)[-_TOOL_WROTE_KEPT:], **({"edited_at": store.now()} if by_agent else {})))
+    def change(entry: dict, record: EditRecord) -> None:
+        if by_agent:
+            _agent_edit(entry, store.now())
+        entry["tool_wrote"] = (record.tool_writes() + wrote)[-_TOOL_WROTE_KEPT:]
+
+    _mutate(session_id, change)
 
 
 def note_shell_edit(session_id: str | None, wrote: float) -> None:
     # Stamped when the file changed, so a check another agent ran after that still covers it.
-    _mutate(session_id, lambda entry, record: entry.update(edited_at=max(wrote, record.edited_at)))
+    _mutate(session_id, lambda entry, record: _agent_edit(entry, max(wrote, record.edited_at)))
 
 
 def note_checked_up_to(session_id: str | None, edited: float) -> None:

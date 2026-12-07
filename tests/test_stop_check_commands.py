@@ -661,6 +661,37 @@ class StopCheck(Sandbox):
                 row["message"]["content"][0]["name"] = "PowerShell"
                 self.assertIsNone(self.stop_after(self.at(row, -5)))
 
+    def session_hooks_text(self) -> str:
+        """What the session's own hooks say, other than the Stop check: the early line would be in one of them."""
+        base = {"session_id": "s1", "cwd": str(self.project)}
+        agent = {"tool_use_id": "toolu_9", "tool_input": {"subagent_type": "general-purpose", "prompt": "list src",
+                                                          "description": "list src"},
+                 "tool_response": {"resolvedModel": "claude-haiku-5-5", "status": "completed"}}
+        said = [hooks.post_agent({**base, **agent}),
+                hooks.user_prompt({**base, "prompt": "<task-notification>\ndone\n</task-notification>"}),
+                hooks.post_edit({**base, "tool_input": {"file_path": str(self.project / "src" / "parser.py")}})]
+        return json.dumps(said)
+
+    def test_a_session_edit_an_older_record_marked_by_agent_false_brings_no_ask_and_no_early_line(self):
+        store.save_entry("edits", "s1", {"edited_at": self.clock, "by_agent": False})
+        self.advance(5)
+        self.assertNotIn("no check has run on what the agent changed", self.session_hooks_text())
+        self.assertIsNone(self.stop_after())
+
+    def test_an_older_agent_edit_still_brings_the_early_line_and_the_ask(self):
+        store.save_entry("edits", "s1", {"edited_at": self.clock, "by_agent": True})
+        self.advance(5)
+        self.assertIn("no check has run on what the agent changed", self.session_hooks_text())
+        self.assertIn("an agent changed project files", json.dumps(self.stop_after()))
+
+    def test_an_agents_edit_after_an_older_session_edit_still_brings_the_ask(self):
+        store.save_entry("edits", "s1", {"edited_at": self.clock, "by_agent": False})
+        self.advance(5)
+        hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "agent_id": "a1",
+                         "tool_input": {"file_path": str(self.project / "src" / "parser.py")}})
+        self.advance(5)
+        self.assertIn("an agent changed project files", json.dumps(self.stop_after()))
+
     def test_a_row_holding_a_line_separator_is_read_whole(self):
         for sep in ("\u2028", "\u2029", "\u0085"):
             with self.subTest(sep=repr(sep)):
