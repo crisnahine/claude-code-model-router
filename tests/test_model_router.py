@@ -2123,7 +2123,7 @@ class RoutingEvals(Sandbox):
             [{"files": {"shop/money.py": "return cents * rate_bps // 10000"}}],
             [{"files": {"shop/money.py": "magnitude = (abs(product) + 5000) // 10000"}},
              {"files": {"shop/money.py": "if 2 * rem >= 10000:"}}, {"files": {"shop/money.py": "if rem * 2 >= 10000:"}}]),
-        ("route-agent-unnamed", "ran-on-haiku"): ran_on("haiku", "opus"),
+        ("route-agent-unnamed", "ran-on-sonnet"): ran_on("sonnet", "opus"),
         ("route-judgment-memo", "ran-on-sonnet"): ran_on("sonnet", "opus"),
         ("route-review-subagent", "ran-on-sonnet"): ran_on("sonnet", "opus"),
         ("route-lookup-subagent", "ran-on-sonnet"): ran_on("sonnet", "haiku"),

@@ -35,7 +35,7 @@ Judge the work by whether it has a check to run (tests, a recompute, a reread ag
 | Work | `model` | `effort` | For example |
 | :- | :- | :- | :- |
 | Finding, reading and listing, where a wrong answer is easy to spot | `haiku` | `medium` | the files that import a module, the open invoices in a sheet, the dates in a letter |
-| Writing and fixing code, figures and documents to a brief that settles the approach | `haiku` | `high` | a function to its spec, a bug fixed against a failing test, a refactor inside one module, a contract summarized, an email drafted from an outline |
+| Writing and fixing code, figures and documents to a brief that settles the approach | `sonnet` | `medium` | a function to its spec, a bug fixed against a failing test, a refactor inside one module, a contract summarized, an email drafted from an outline |
 | A judgment call with an open approach or no check to run: a design, a review, a rewrite | `opus` | `high` | two designs compared, a diff reviewed for security, a bug's cause with no reproduction, a slow report rewritten for speed |
 
 From an Opus session the `opus` row runs on `sonnet` at `high` on a first run, and a redo climbs to `opus`. `fable` has no row: it is for the session itself. A subagent runs on it when a redo climbs there, a rule sets its level, or the call names it.
