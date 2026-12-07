@@ -172,7 +172,7 @@ To run a level on a stronger model, raise its `needs` to that model's strength (
 {"levels": {"standard": {"needs": 3}}}
 ```
 
-`needs` moves the model a level picks, not one a call or an agent names, so a call that names Haiku stays on Haiku. Standard work never runs above the session's own model: in a Haiku session, or with `max_tier` at `haiku`, it stays on Haiku at `high`, unless your own `levels` in `~/.claude/model-router.json` name a model for `standard`, which raises it there. To keep it on Haiku for the lowest cost in any session, name `haiku` in the call or the brief; Haiku is still what lookup work runs on. For "never use a model weaker than X", set `min_tier` in `/config`.
+`needs` moves the model a level picks, not one a call or an agent names, so a call that names Haiku stays on Haiku. Standard work, the implementer and teammates included, never runs above the session's own model: in a Haiku session, or with `max_tier` at `haiku`, it stays on Haiku at `high`, unless your own `levels` in `~/.claude/model-router.json` name a model for `standard`, which raises it there. When the session's model isn't known, standard work runs on Sonnet at `medium`. To keep standard work on Haiku at `high` for the lowest cost in any session, put `{"levels": {"standard": {"needs": 1, "effort": "high"}}}` in `~/.claude/model-router.json`; the implementer follows it too. Haiku is still what lookup work runs on. For "never use a model weaker than X", set `min_tier` in `/config`.
 
 ## Redo
 
@@ -250,7 +250,7 @@ A teammate keeps one model for all its tasks, so one that nothing names a model 
 
 ## Role agents
 
-Five agents carry their own models, which hold with routing off: `model-router:scout` (search) and `verifier` (checks) on Haiku at `medium`, `implementer` (code to a plan) on Sonnet at `medium`, and `architect` (plans) and `reviewer` (work no check can test, and risky diffs) on Opus at `high`. Only the implementer has Edit and Write. None of the five can start an agent, so the work one of them is given stays with it.
+Five agents carry their own models, which hold with routing off: `model-router:scout` (search) and `verifier` (checks) on Haiku at `medium`, `implementer` (code to a plan) on Sonnet at `medium`, and `architect` (plans) and `reviewer` (work no check can test, and risky diffs) on Opus at `high`. With routing on, the implementer runs at the standard level, your own `levels.standard` included, unless the call names a model. Only the implementer has Edit and Write. None of the five can start an agent, so the work one of them is given stays with it.
 
 ## Compatibility
 
