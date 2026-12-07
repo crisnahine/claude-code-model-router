@@ -227,8 +227,8 @@ class UnnamedCalls(Sandbox):
         self.assertEqual((again["model"], again["effort"], again["escalated_from"]), ("haiku", "high", "lookup"))
         self.assertIn("(haiku at medium): one effort step up on haiku", again["reason"])
         unmarked = self.decide("writer", BRIEF, description="Redo: parser fix")  # nothing on record
-        self.assertEqual((unmarked["model"], unmarked["effort"], unmarked["escalated_from"]), ("sonnet", "medium", "standard"))
-        self.assertIn("the run it would get unmarked (haiku at high)", unmarked["reason"])
+        self.assertEqual((unmarked["model"], unmarked["effort"], unmarked["escalated_from"]), ("sonnet", "high", "standard"))
+        self.assertIn("the run it would get unmarked (sonnet at medium)", unmarked["reason"])
 
     def test_explain_shows_the_pick(self):
         snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
@@ -239,8 +239,8 @@ class UnnamedCalls(Sandbox):
 
 
 SESSIONS = {"haiku": HAIKU, "sonnet": "claude-sonnet-5-5", "opus": OPUS, "fable": "claude-fable-5-2", None: None}
-SONNET, HAIKU_HIGH = ("sonnet", "medium"), ("haiku", "high")
-UNNAMED = {"needs": 2, "effort": "medium"}
+STANDARD, SONNET, HAIKU_HIGH = ("sonnet", "medium"), ("sonnet", "low"), ("haiku", "high")
+UNNAMED = {"needs": 2, "effort": "low"}
 
 
 def first_runs(test: Sandbox, table: dict) -> None:
@@ -279,13 +279,14 @@ class UnnamedAsShipped(Sandbox):
         self.agent("writer")
 
     def test_each_session_and_max_tier_runs_at_standard(self):
-        first_runs(self, {session: (HAIKU_HIGH,) * 4 for session in SESSIONS})
+        first_runs(self, {session: (HAIKU_HIGH,) * 4 if session == "haiku" else (STANDARD, HAIKU_HIGH, STANDARD, STANDARD)
+                          for session in SESSIONS})
 
     def test_a_redo_climbs_from_standard(self):
         for n, session in enumerate((OPUS, "claude-fable-5-2")):
             with self.subTest(session=session):
                 self.session_on(session, f"r{n}")
-                self.assertEqual(redo_chain(self, f"r{n}"), [HAIKU_HIGH, SONNET, ("sonnet", "high"), ("opus", "medium")])
+                self.assertEqual(redo_chain(self, f"r{n}"), [STANDARD, ("sonnet", "high"), ("opus", "medium"), ("opus", "high")])
 
     def test_the_shipped_registry_has_no_setting_and_an_odd_one_is_none(self):
         self.assertNotIn("unnamed", cfg.base_config())
@@ -295,7 +296,7 @@ class UnnamedAsShipped(Sandbox):
                 self.override({"unnamed": value}, user=True)
                 self.assertIsNone(settings.Snapshot({"session_id": "s1", "cwd": str(self.project)}).registry.unnamed)
         self.assertNotIn("unnamed", self.out("policy"))
-        self.assertNotIn("sonnet at medium", note(self).lower())
+        self.assertNotIn("sonnet at low", note(self).lower())
 
     def test_a_projects_setting_changes_nothing(self):
         self.session_on(OPUS)
@@ -356,7 +357,7 @@ class UnnamedValues(Sandbox):
 
     def test_an_extra_key_is_ignored_with_no_line_as_under_levels_and_agents(self):
         reg = self.registry({**UNNAMED, "model": "opus"})
-        self.assertEqual((reg.unnamed.needs, reg.unnamed.effort, reg.problems), (2, "medium", ()))
+        self.assertEqual((reg.unnamed.needs, reg.unnamed.effort, reg.problems), (2, "low", ()))
 
     def test_the_weakest_and_the_second_strongest_model_strengths_are_kept(self):
         strengths = sorted(m.strength for m in cfg.shipped().models.values())
@@ -382,16 +383,16 @@ class UnnamedValues(Sandbox):
 
 class UnnamedSetting(Sandbox):
     """With the user's own `unnamed` setting, a call that names neither model nor effort, on an agent that can change
-    files and names no model, runs on Sonnet at medium in a session on a model stronger than Sonnet, when Sonnet is open
+    files and names no model, runs on Sonnet at low in a session on a model stronger than Sonnet, when Sonnet is open
     and within max_tier."""
 
-    SESSIONS, SONNET, HAIKU_HIGH = SESSIONS, SONNET, HAIKU_HIGH
+    SESSIONS, STANDARD, SONNET, HAIKU_HIGH = SESSIONS, STANDARD, SONNET, HAIKU_HIGH
     # session: what a first run gets with max_tier unset, haiku, sonnet, opus
     TABLE = {"haiku": (HAIKU_HIGH, HAIKU_HIGH, HAIKU_HIGH, HAIKU_HIGH),
-             "sonnet": (HAIKU_HIGH, HAIKU_HIGH, HAIKU_HIGH, HAIKU_HIGH),
+             "sonnet": (STANDARD, HAIKU_HIGH, STANDARD, STANDARD),
              "opus": (SONNET, HAIKU_HIGH, SONNET, SONNET),
              "fable": (SONNET, HAIKU_HIGH, SONNET, SONNET),
-             None: (HAIKU_HIGH, HAIKU_HIGH, HAIKU_HIGH, HAIKU_HIGH)}
+             None: (STANDARD, HAIKU_HIGH, STANDARD, STANDARD)}
 
     def setUp(self):
         super().setUp()
@@ -408,8 +409,8 @@ class UnnamedSetting(Sandbox):
 
     def test_each_session_and_max_tier(self):
         first_runs(self, self.TABLE)
-        self.assertIn("on sonnet at medium in a session on a model stronger than sonnet", self.out("policy"))
-        self.assertIn("sonnet at medium at standard, in a session on a stronger model", note(self))
+        self.assertIn("on sonnet at low in a session on a model stronger than sonnet", self.out("policy"))
+        self.assertIn("sonnet at low at standard, in a session on a stronger model", note(self))
 
     def test_the_hook_and_the_mod_send_it(self):
         self.session_on(OPUS)
@@ -421,20 +422,20 @@ class UnnamedSetting(Sandbox):
 
     def test_a_users_standard_level_is_kept(self):
         self.session_on(OPUS)
-        for level, expected in (({"effort": "high"}, self.HAIKU_HIGH), ({"needs": 1}, self.HAIKU_HIGH),
-                                ({"effort": "low"}, ("haiku", "low")), ({"needs": 2}, ("sonnet", "high")),
-                                ({"needs": 3}, ("opus", "high"))):
+        for level, expected in (({"effort": "high"}, ("sonnet", "high")), ({"needs": 1}, ("haiku", "medium")),
+                                ({"effort": "medium"}, self.STANDARD), ({"needs": 2}, self.STANDARD),
+                                ({"needs": 3}, ("opus", "medium"))):
             with self.subTest(level):
                 self.mine(levels={"standard": level})
                 self.assertEqual(self.picked(), expected)
-        self.mine(levels={"lookup": {"needs": 2}})  # a raise below lifts standard with it
-        self.assertEqual(self.picked(), ("sonnet", "high"))
+        self.mine(levels={"lookup": {"needs": 3}})  # a raise below lifts standard with it
+        self.assertEqual(self.picked(), ("opus", "medium"))
 
     def test_a_projects_standard_level_only_raises_it(self):
         self.session_on(OPUS)
-        for level, expected in (({"needs": 2}, ("sonnet", "high")), ({"needs": 2, "effort": "high"}, ("sonnet", "high")),
+        for level, expected in (({"needs": 2}, self.SONNET), ({"needs": 2, "effort": "high"}, ("sonnet", "high")),
                                 ({"effort": "high"}, ("sonnet", "high")), ({"effort": "low"}, self.SONNET),
-                                ({"effort": "xhigh"}, ("sonnet", "xhigh")), ({"needs": 3}, ("sonnet", "xhigh"))):
+                                ({"effort": "xhigh"}, ("sonnet", "xhigh")), ({"needs": 3}, ("sonnet", "high"))):
             with self.subTest(level):
                 self.override({"levels": {"standard": level}})
                 self.assertEqual(self.picked(), expected)
@@ -458,7 +459,7 @@ class UnnamedSetting(Sandbox):
 
     def test_a_cap_under_the_settings_model_runs_the_call_at_standard(self):
         self.assertEqual(self.standard_where({"needs": 3, "effort": "low"}, "claude-fable-5-2", max_tier="sonnet"),
-                         self.HAIKU_HIGH)
+                         self.STANDARD)
         self.assertNotIn("Your `unnamed` setting runs", self.out("policy"))
         self.assertIn("Your `unnamed` setting names opus, which isn't usable here, so a subagent call that names "
                       "neither model nor effort runs at standard.", self.out("policy"))
@@ -468,11 +469,11 @@ class UnnamedSetting(Sandbox):
     def test_sonnet_denied_runs_the_call_at_standard(self):
         self.assertEqual(self.standard_where(UNNAMED, OPUS, {"policy": {"deniedModels": ["sonnet"]}}),
                          self.HAIKU_HIGH)
-        self.assertNotIn("sonnet at medium", note(self))
+        self.assertNotIn("sonnet at low", note(self))
 
     def test_opus_left_out_of_available_models_runs_the_call_at_standard(self):
         self.assertEqual(self.standard_where({"needs": 3, "effort": "low"}, "claude-fable-5-2",
-                                             {"user": {"availableModels": ["haiku", "sonnet"]}}), self.HAIKU_HIGH)
+                                             {"user": {"availableModels": ["haiku", "sonnet"]}}), self.STANDARD)
 
     def test_the_settings_model_open_in_opus_and_fable_sessions(self):
         for session in (OPUS, "claude-fable-5-2"):
@@ -485,10 +486,10 @@ class UnnamedSetting(Sandbox):
     def test_only_a_model_or_only_an_effort_keeps_the_fill_in(self):
         self.session_on(OPUS)
         self.assertEqual(self.picked(model="haiku"), ("haiku", "medium"))
-        self.assertEqual(self.picked(model="sonnet"), ("sonnet", "high"))
-        self.assertEqual(self.picked(effort="medium"), ("haiku", None))
+        self.assertEqual(self.picked(model="sonnet"), ("sonnet", "medium"))
+        self.assertEqual(self.picked(effort="medium"), ("sonnet", None))
         self.agent("steady", extra="effort: low\n")
-        self.assertEqual(self.picked("steady"), ("haiku", None))
+        self.assertEqual(self.picked("steady"), ("sonnet", None))
 
     def test_a_rule_a_pin_or_the_variable_wins(self):
         self.session_on(OPUS)
@@ -500,7 +501,7 @@ class UnnamedSetting(Sandbox):
         self.assertEqual(self.picked(), ("haiku", "medium"))
         self.mine()
         for project, expected in (({"level": "standard"}, self.SONNET), ({"model": "haiku"}, self.SONNET),
-                                  ({"model": "sonnet"}, ("sonnet", "high")), ({"level": "complex"}, ("sonnet", "xhigh"))):
+                                  ({"model": "sonnet"}, self.SONNET), ({"level": "complex"}, ("sonnet", "xhigh"))):
             with self.subTest(project=project):  # a project's rule never runs the call weaker
                 self.override({"agents": {"writer": project}})
                 self.assertEqual(self.picked(), expected)
@@ -516,17 +517,17 @@ class UnnamedSetting(Sandbox):
         for agent in ("writer", "reader"):
             answer = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": OPUS,
                                     "kind": "teammate", "tool_input": {"subagent_type": agent, "prompt": BRIEF}})
-            self.assertEqual((answer["model"], answer["effort"]), self.HAIKU_HIGH, agent)
+            self.assertEqual((answer["model"], answer["effort"]), self.STANDARD, agent)
         stage = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": OPUS, "kind": "workflow",
                                "tool_input": {"subagent_type": "stage", "prompt": BRIEF}})
-        self.assertEqual((stage["model"], stage["effort"]), self.HAIKU_HIGH)
+        self.assertEqual((stage["model"], stage["effort"]), self.STANDARD)
         for role in ("implementer", "verifier", "scout", "reviewer", "architect"):
             with self.subTest(role):
                 d = self.decide(f"model-router:{role}", BRIEF)
                 self.assertEqual(d["source"], "pin")
                 self.assertNotEqual((d["model"], d["effort"]), self.SONNET)
 
-    def test_a_redo_climbs_from_sonnet_at_medium(self):
+    def test_a_redo_climbs_from_sonnet_at_low(self):
         self.session_on(OPUS)
         self.pre("writer", BRIEF, description="Fix quoting")
         self.done("writer", BRIEF, "claude-sonnet-5-5", description="Fix quoting")
@@ -535,11 +536,11 @@ class UnnamedSetting(Sandbox):
             out = self.pre("writer", BRIEF, description="Redo: fix quoting")["updatedInput"]
             steps.append((out["model"], out.get("effort")))
             self.done("writer", BRIEF, f"claude-{out['model']}-5-5", description="Redo: fix quoting")
-        self.assertEqual(steps[0], ("sonnet", "high"))
-        self.assertEqual(steps[1][0], "opus")
+        self.assertEqual(steps[0], ("sonnet", "medium"))
+        self.assertEqual(steps[1][0], "sonnet")
         unmarked = self.decide("writer", BRIEF, description="Redo: parser fix")  # nothing on record
-        self.assertEqual((unmarked["model"], unmarked["effort"]), ("sonnet", "high"))
-        self.assertIn("the run it would get unmarked (sonnet at medium)", unmarked["reason"])
+        self.assertEqual((unmarked["model"], unmarked["effort"]), ("sonnet", "medium"))
+        self.assertIn("the run it would get unmarked (sonnet at low)", unmarked["reason"])
 
 
 class UnnamedCallNotes(Sandbox):
@@ -584,7 +585,7 @@ class InheritingAgents(Sandbox):
     def test_an_agent_that_inherits_is_held_to_the_cap_and_raised_to_a_rules_level(self):
         self.options(max_tier="sonnet")
         d = self.decide("heir", BRIEF)
-        self.assertEqual((d["action"], d["model"], d["effort"]), ("rewrite", "sonnet", "high"))
+        self.assertEqual((d["action"], d["model"], d["effort"]), ("rewrite", "sonnet", "medium"))
         os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
         self.session_on(HAIKU)
         self.override({"agents": {"heir": {"level": "complex"}}}, user=True)
@@ -607,7 +608,7 @@ class RuleLevelsOnThePick(Sandbox):
     def test_a_users_level_rule_raises_the_pick_and_never_moves_it_to_the_parents_model(self):
         self.session_on("claude-fable-5-2")  # a parent that isn't opus, so the complex pick can't match it by chance
         for level, model, effort, source in (("lookup", "haiku", "medium", "router"),
-                                             ("standard", "haiku", "high", "rule"),
+                                             ("standard", "sonnet", "medium", "rule"),
                                              ("complex", "opus", "high", "rule")):
             with self.subTest(level):
                 self.override({"agents": {"reader": {"level": level}}}, user=True)
