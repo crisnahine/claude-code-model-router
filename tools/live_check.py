@@ -1,5 +1,5 @@
 """Runs one headless Claude Code session on a real model with the plugin loaded, and fails unless the main session
-handed a small job to an agent, the agent ran on Haiku and wrote a file through its shell, and the plugin read that
+handed a small job to an agent, the agent ran on the model standard work gets (Haiku in a Haiku session, else Sonnet) and wrote a file through its shell, and the plugin read that
 write. The model is billed: the session's cost is printed, and capped with --max-budget-usd.
 
 The credential is CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY (with ANTHROPIC_BASE_URL, if set) or the federation
@@ -73,10 +73,11 @@ def last_result(rows: list[dict]) -> dict:
 
 
 def judge(rows: list[dict], ledger: list[dict], transcript: list[dict], returncode: int | None, wrote: bool, shell: str,
-          timed_out: bool = False) -> tuple[dict, list[str]]:
+          timed_out: bool = False, model: str = "haiku") -> tuple[dict, list[str]]:
     """The five checks, in print order, from the session's output rows, the plugin's ledger and the transcript, and the
     agents the session started."""
     result = last_result(rows)
+    family = "haiku" if "haiku" in model.lower() else "sonnet"  # standard work runs on Sonnet except in a Haiku session
     calls = [call for call in tool_uses(rows, None) if call.get("name") == "Agent"]
     ids = {call.get("id") for call in calls}
     resolved = {part.get("tool_use_id"): str(row["tool_use_result"].get("resolvedModel"))
@@ -98,8 +99,8 @@ def judge(rows: list[dict], ledger: list[dict], transcript: list[dict], returnco
             returncode == 0 and result.get("subtype") == "success"
             and not result.get("is_error"),
         "the main session started an agent": bool(calls),
-        f"the agent that wrote the file ran on Haiku (resolvedModel {', '.join(ran_on) or 'none'})":
-            bool(ran_on) and all(model.startswith("claude-haiku-") for model in ran_on),
+        f"the agent that wrote the file ran on {family.title()} (resolvedModel {', '.join(ran_on) or 'none'})":
+            bool(ran_on) and all(ran.startswith(f"claude-{family}-") for ran in ran_on),
         f"the agent's {shell} wrote {OUTPUT} in the project": wrote and bool(writers),
         f"the plugin read the shell row (told about {OUTPUT}: {told}, Stop check asked: {asked}, gates {gates})":
             (told or asked) and bool({"report", "verify"} & set(gates)),
@@ -144,7 +145,8 @@ def run(claude: str, args: argparse.Namespace, given: dict) -> int:
     finally:
         shutil.rmtree(home, ignore_errors=True)
 
-    checks, agents = judge(rows, ledger, transcript, None if timed_out else done.returncode, wrote, shell, timed_out)
+    checks, agents = judge(rows, ledger, transcript, None if timed_out else done.returncode, wrote, shell, timed_out,
+                           args.model)
     print(f"{'Scripted: ' if args.scripted else ''}{platform.system()} {platform.release()}, Python {platform.python_version()}, "
           f"Claude Code {version}, exit {'timed out' if timed_out else done.returncode}, cost ${result.get('total_cost_usd', '?')}")
     print(f"main session on {init.get('model')} (apiKeySource {init.get('apiKeySource')}); agents: {', '.join(agents) or 'none'}")
@@ -166,7 +168,7 @@ def main() -> int:
     parser.add_argument("--scripted", action="store_true", help="play the model with live_probe.py's local endpoint")
     parser.add_argument("--plugin-dir", default=PLUGIN, help="the plugin to load (default: this repository's)")
     parser.add_argument("--shell", choices=("auto", "bash", "powershell"), default="auto")
-    parser.add_argument("--model", default="haiku", help="the main session's model")
+    parser.add_argument("--model", default="haiku", help="the main session's model; the agent is expected on Haiku in a Haiku session, else on Sonnet")
     parser.add_argument("--max-budget-usd", default="0.25")
     args = parser.parse_args()
     claude = shutil.which("claude")

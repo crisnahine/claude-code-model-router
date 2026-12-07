@@ -239,6 +239,16 @@ class LiveCheckVerdicts(unittest.TestCase):
         rows = json.loads(json.dumps(self.session()["rows"]).replace("claude-haiku-4-5", "claude-sonnet-4-5"))
         self.assertEqual(self.verdicts(rows=rows), [True, True, False, True, True])
 
+    def test_the_expected_writer_follows_the_session_model(self):
+        sonnet = json.loads(json.dumps(self.session()["rows"]).replace("claude-haiku-4-5", "claude-sonnet-5-5"))
+        for model in ("opus", "sonnet", "claude-opus-5-5", "fable"):
+            with self.subTest(model=model):
+                self.assertEqual(self.verdicts(rows=sonnet, model=model), [True] * 5)
+                self.assertEqual(self.verdicts(model=model), [True, True, False, True, True])
+        self.assertIn("ran on Sonnet", " ".join(live_check.judge(**self.session(rows=sonnet, model="opus"))[0]))
+        self.assertEqual(self.verdicts(rows=sonnet, model="haiku"), [True, True, False, True, True])
+        self.assertEqual(self.verdicts(model="claude-haiku-5-5"), [True] * 5)
+
     def test_a_writer_with_no_resolved_model_fails_the_third_check(self):
         rows = [row for row in self.session()["rows"] if row.get("type") != "user"]
         self.assertEqual(self.verdicts(rows=rows)[2], False)
