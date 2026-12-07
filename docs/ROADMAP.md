@@ -18,6 +18,11 @@ What isn't done yet.
 - Make `bench/run.py` enforce a cap on runs per process.
 - Route a call when the session's model is unknown and only `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is set. Such a call is kept and runs on the session's model, whatever that is.
 - Split the docs' older sentences over 40 words. Many still run longer than that.
+- In a Haiku session with your own `levels.standard` raised to a stronger model, the note's lead says "up to haiku", a call that names Sonnet is held to Haiku, and a call that names nothing runs on your level.
+- A call that names Haiku at `high` is recorded at the lookup level in the ledger. Its route is as named.
+- Under `CLAUDE_CODE_SUBAGENT_MODEL` without the force variable, the `implementer` agent runs on its own file's model and effort, as any agent with a model does.
+- Three levers for delegated work have no measurement yet: Haiku at `medium` for standard work in cost-first setups (the cheapest in a small experiment, and slower than a session with no plugin), a cap on long stress-test loops inside agents, and Sonnet for the hard task classes only.
+- Forks, in-process teammates and a session started with `--agent` are not driven end to end.
 
 ## Later
 
