@@ -69,7 +69,7 @@ Per-agent rules go in `~/.claude/model-router.json`, or in a project's `.claude/
 - `/model-router:models [reset]`: which models are in use, capped, below your floor, blocked or routed around. `reset` clears what it learned about them.
 - `/model-router:usage [days]`: calls per agent with levels and models, redos, tokens per model and Claude Code's cost estimate per subagent (default 7 days).
 
-Its five agents are `model-router:scout` and `verifier` on Haiku at `medium`, `implementer` on Sonnet at `medium`, and `architect` and `reviewer` on Opus at `high`.
+Its five agents are `model-router:scout` and `verifier` on Haiku at `medium`, `implementer` at the standard level, Sonnet at `medium` as shipped, and `architect` and `reviewer` on Opus at `high`.
 
 ## What it stores
 
