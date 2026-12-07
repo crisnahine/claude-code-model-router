@@ -543,6 +543,10 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     free = not _env_effort(settings, facts.teammate)
     # A call's effort beats CLAUDE_CODE_SUBAGENT_EFFORT, so a redo left on its model can keep the effort it redoes.
     keeps = bool(settings.subagent_effort and not settings.effort_level and not facts.teammate)
+    if (pinned and agent == f"{PLUGIN_NAME}:implementer" and not tool_input.get("effort")
+            and (settings.force or (facts.workflow and settings.workflow_model))):
+        # Its file's effort stands for the standard level's, which a pinned model doesn't run, so it runs as a plain call.
+        named_effort, decided = None, _effort_decided(tool_input, None, settings, facts.teammate)
 
     if settings.force:
         # Under the force variable alone Explore below a Fable parent can run on Opus; its result re-rates the run.
@@ -720,7 +724,9 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             why += (f"; {target} is held to {top}: with no max_tier set, a model a call names runs no stronger than the "
                     "session's unless the user's prompt named it")
         else:
-            asks = (f"a project's agent file names {target} for {agent}" if source == "pin"
+            asks = (f"a project's model-router.json sets the {level} level to {target}" if chosen and (
+                        source == "router" or ours and source == "pin")
+                    else f"a project's agent file names {target} for {agent}" if source == "pin"
                     else f"a project's settings set CLAUDE_CODE_SUBAGENT_MODEL to {target}" if target == env_default
                     and source == "router" and not chosen else f"a project's model-router.json raises {agent} to {target}")
             note = f"{asks}, held to {top}: with no max_tier set, a project raises a call no higher than the session's model"
@@ -736,11 +742,14 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     limit = min((m for m in (top, first) if m), key=reg.strength, default=None)
     # With nothing usable at or under it (or the floor), the next usable model up runs only inside a known bound.
     low = settings.floor if settings.floor and reg.stronger(settings.floor, target) else target
+    # Its own effort is standard's on the model its file names, so it gets standard's on the model it runs on.
+    standard_effort = implementer and "effort" not in tool_input and not settings.effort_level
     if (reg.models[target].trusted and reg.stronger(clamped, low)
             and ((limit and reg.stronger(clamped, limit)) or not (limit or settings.cap))):
         if low in facts.closed:
             if not (limit or settings.cap) and _no_model(reg, facts, settings):
-                effort = None if decided or unseen else ladder.effort_on(reg, level, low)
+                effort = (ladder.effort_on(reg, Level.standard, low) if standard_effort else None if decided or unseen
+                          else ladder.effort_on(reg, level, low))
                 return _session_model(out, facts, low, effort, level, why, held)
             return _refused(out, low, _bound_text(settings, limit), usable)
         why += (f"; no usable model is at or under {low}" + (" or the bound" if limit else " and no bound is known")
@@ -765,8 +774,6 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         why += f", inside the bound, {limit}" + (f", which {by} sets" if by else "")
     if final != clamped:
         why += f"; {clamped}'s alias runs an older model here"
-    # Its own effort is standard's on the model its file names, so it gets standard's on the model it runs on.
-    standard_effort = implementer and "effort" not in tool_input and not settings.effort_level
     # Effort is set whenever nobody chose it: on current models it is the cheaper lever for quality.
     effort = (ladder.effort_on(reg, Level.standard, final) if standard_effort else None if decided or unseen
               else reg.unnamed.effort if unnamed and final == unnamed else ladder.effort_on(reg, level, final))

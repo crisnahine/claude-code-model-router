@@ -16,15 +16,16 @@ class StandardLevel(Sandbox):
         self.session_on("claude-opus-5-5")
         self.agent("reader", extra="tools: Read, Grep, Glob\n")
 
-    def decided(self, agent: str | None, kind: str | None = None, **extra) -> tuple:
-        hook_input = {**self.call(agent, BUILD, description="parser fix", **extra), **({"kind": kind} if kind else {})}
+    def decided(self, agent: str | None, kind: str | None = None, hook: dict | None = None, **extra) -> tuple:
+        hook_input = {**self.call(agent, BUILD, description="parser fix", **extra), **({"kind": kind} if kind else {}),
+                      **(hook or {})}
         snap = settings.Snapshot(hook_input)
         facts = spawn.facts(hook_input, snap)
         decision = router.decide(facts, snap.registry, snap.options)
         return router._ran(decision, facts, snap.registry, snap.options), decision["reason"]
 
-    def runs(self, agent: str | None, kind: str | None = None, **extra) -> tuple:
-        return self.decided(agent, kind, **extra)[0]
+    def runs(self, agent: str | None, kind: str | None = None, hook: dict | None = None, **extra) -> tuple:
+        return self.decided(agent, kind, hook, **extra)[0]
 
     def test_an_opus_session_runs_unnamed_standard_work_on_sonnet_at_medium(self):
         self.assertEqual(self.runs("general-purpose"), ("sonnet", "medium"))
@@ -118,6 +119,32 @@ class StandardLevel(Sandbox):
         self.override({"levels": {"standard": {"needs": 3}}}, user=True)
         self.assertEqual(self.runs(implementer), self.runs("general-purpose"))
         self.assertEqual(self.runs(implementer), ("opus", "medium"))
+
+    def test_a_project_standard_level_held_to_the_session_is_named_as_the_projects_level(self):
+        self.session_on("claude-haiku-5-5")
+        self.override({"levels": {"standard": {"needs": 3}}})
+        for agent in ("model-router:implementer", "general-purpose"):
+            with self.subTest(agent=agent):
+                ran, reason = self.decided(agent)
+                self.assertEqual(ran, ("haiku", "high"))
+                self.assertIn("a project's model-router.json sets the standard level to opus, held to haiku", reason)
+                self.assertNotIn("agent file", reason)
+
+    def test_the_implementer_on_a_forced_model_gets_what_a_plain_call_gets(self):
+        implementer = "model-router:implementer"
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
+        self.assertEqual(self.runs(implementer), ("opus", "high"))
+        self.assertEqual(self.runs("general-purpose"), ("opus", "high"))
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku")
+        self.assertEqual(self.runs(implementer), ("haiku", "medium"))
+        self.assertEqual(self.runs("general-purpose"), ("haiku", "medium"))
+
+    def test_the_implementer_on_a_managed_pin_gets_what_a_plain_call_gets(self):
+        implementer = "model-router:implementer"
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", max_tier="sonnet")
+        managed = {"managed_pins": ["CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], "project_pins": []}
+        self.assertEqual(self.runs(implementer, hook=managed), ("opus", "high"))
+        self.assertEqual(self.runs("general-purpose", hook=managed), ("opus", "high"))
 
     def test_a_session_whose_model_is_not_known_runs_standard_work_on_sonnet_at_medium(self):
         self.assertEqual(self.runs("general-purpose", session_id="s2"), ("sonnet", "medium"))
