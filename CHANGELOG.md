@@ -4,7 +4,7 @@
 
 # Changelog
 
-## 0.2.8 - 2026-12-05
+## 0.2.8 - 2026-12-07
 
 This release closes ways a subagent could run outside `max_tier` and `min_tier`. It fixes the benchmark's row handling and isolation, the edit record's retention and the live tools' cleanup. It estimates the session's effort by the model version it runs, and restructures the internals. Routing changes in three places, all below. One is a call that names neither a model nor an effort on an agent that can change files. Another is a `modelSettings` entry for a version other than the one an Agent call runs as, which no longer caps the call's effort. The third is standard work, which runs on Sonnet at `medium`.
 
