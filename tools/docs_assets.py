@@ -169,7 +169,7 @@ def badge_assets(version: str, floor: str) -> dict:
 
 LADDER = [  # level, model, effort, needs, subtask
     ("lookup", "Haiku", "medium", 1, "Finding, reading and listing"),
-    ("standard", "Haiku", "high", 1, "Work to a brief that settles the approach"),
+    ("standard", "Sonnet", "medium", 2, "Work to a brief that settles the approach"),
     ("complex", "Opus", "high", 3, "An open approach or no check to run"),
     ("hardest", "Opus", "high", 3, "A rule, or Opus named above high"),
     ("frontier", "Fable", "high", 4, "Reached by a redo, a rule or a call naming it"),
@@ -208,7 +208,7 @@ def diagram_ladder() -> str:
         room("ladder.svg: subtask", 590 + width_of(sub, 12.5), 900)
         room("ladder.svg: level", 180 + width_of(lv, 15, bold=True), 290 - 5 - 6)
         room("ladder.svg: model", 300 + width_of(model, 15), 392 - 8)
-    # a call redone from lookup, more effort on Haiku first, which is the standard row
+    # a call redone from lookup climbs to Sonnet after Haiku at high, which is the standard row
     cy = ys["standard"]
     out.append(f'<circle cx="124" cy="{cy}" r="13" class="halo" fill="none" stroke-width="5"/>'
                f'<circle cx="124" cy="{cy}" r="11" class="rt"/>'
@@ -217,14 +217,14 @@ def diagram_ladder() -> str:
                f'stroke-dasharray="4 4" fill="none" stroke-linecap="round"/>')
     out.append(text(32, 432, "A model named on a call stands for its lowest level, or the one its named effort "
                     "reaches.", "mut", 13))
-    out.append(text(32, 452, "A redo adds effort first, then the next model: Sonnet after Haiku, which no level picks.",
+    out.append(text(32, 452, "A redo adds effort first, then the next model: from lookup, Haiku at high, which no level picks, then Sonnet.",
                     "mut", 13))
     out.append(text(32, 472, "When the cap, the floor, availableModels, deniedModels or failures rule a model out, the "
                     "pick moves to the nearest usable", "mut", 13))
     out.append(text(32, 492, "model above it, or to the strongest one left. A pick weaker than its level needs gets "
                     "one more effort step, up to xhigh.", "mut", 13))
     title = "The ladder: five levels to a model and an effort"
-    label = ("Lookup runs on Haiku at medium effort, standard on Haiku at high, complex and hardest on Opus at high, "
+    label = ("Lookup runs on Haiku at medium effort, standard on Sonnet at medium, complex and hardest on Opus at high, "
              "and frontier on Fable at high. A model named on a call stands for its lowest level, "
              "or the one its named effort reaches. "
              "A call Claude marks as a redo runs one effort step higher on its model while it ran below high, and "
@@ -406,25 +406,30 @@ def diagram_stop_checks() -> str:
     out.append(text(460, 118, "Claude is about to end the turn", "ink b", 13.5, "middle"))
     out.append(f'<path d="M460 138V176M455 171L460 176L465 171" {ARROW}/>')
     x, name = 255, "verify_gate"
-    when = ["a project file was edited, or an agent's shell", "changed one, and no check command ran after",
-            "the last edit, and the transcript can be read."]
-    then = ["Asks once for the work's own check: tests", "for code, a recompute for figures. For an",
-            "agent's work with no check to run, a review", "by model-router:reviewer. Turn the check",
-            "off in /config."]
+    when = ["an agent (a subagent or workflow stage) changed a", "project file, and no check ran after that edit."]
+    then = ["Claude is asked once before the turn ends. The", "ask is the work's own check: tests for code, a",
+            "recompute for figures. With no check to run, a", "review by model-router:reviewer. Off in /config."]
     out.append(card(x, 182, 410, 252, rx=12))
     out.append(text(x + 20, 212, name, "mono ink b", 14))
     out.append(pill(x + 26 + width_of(name, 14, True), 194, "on by default", cls="r1", tcls="tag", size=11.5))
     out.append(text(x + 20, 244, "Asks when", "mut b", 12))
     out.append(lines(x + 20, 266, when, "ink", 13, 20))
-    out.append(f'<path d="M{x + 20} 322H{x + 390}" class="ln" stroke-width="1"/>')
-    out.append(text(x + 20, 346, "Then", "mut b", 12))
-    out.append(lines(x + 62, 346, then, "ink", 13, 19))
+    out.append(f'<path d="M{x + 20} 306H{x + 390}" class="ln" stroke-width="1"/>')
+    out.append(text(x + 20, 330, "No", "mut b", 12))
+    out.append(lines(x + 62, 330, then, "ink", 13, 19))
+    out.append(text(x + 20, 412, "Yes", "mut b", 12))
+    out.append(text(x + 62, 412, "A check ran after the edit: the turn ends.", "ink", 13))
+    out.append(card(32, 182, 200, 120, rx=12))
+    out.append(text(52, 212, "Edits by the main", "ink b", 13))
+    out.append(text(52, 232, "conversation alone", "ink b", 13))
+    out.append(lines(52, 258, ["bring no ask. The turn", "ends as usual."], "ink", 13, 20))
     out.append(text(32, 464, "Any background task still running, such as a subagent, shell or monitor, holds the "
                     "check, since the turn is paused, not done.", "mut", 13))
     title = "The check before a turn ends: verify_gate"
     label = ("When Claude is about to end a turn, the Stop hook runs one check. verify_gate, on by default, asks "
-             "once for the work's own check when project files changed and nothing checked them, and for a review by "
-             "model-router:reviewer when an agent's work has no check to run.")
+             "once for the work's own check when an agent changed a project file and no check ran after it, and for "
+             "a review by model-router:reviewer when that agent's work has no check to run. Edits by the main "
+             "conversation alone bring no ask.")
     return svg(w, h, title, label, "".join(out))
 
 
@@ -528,6 +533,16 @@ def site_asset_problems(page: str) -> list:
             if not (ROOT / "docs" / "assets" / name).exists()]
 
 
+def diagram_alts(page: str, diagrams: dict) -> str:
+    """Each diagram's alt text on the site is its SVG's aria-label."""
+    for name, body in diagrams.items():
+        alt = esc(html.unescape(re.search(r'aria-label="([^"]*)"', body).group(1))).replace('"', "&quot;")
+        page, found = re.subn(rf'(<img src="assets/{re.escape(name)}"[^>]*? alt=")[^"]*"', lambda m: m.group(1) + alt + '"', page)
+        if found != 1:
+            raise SystemExit(f"site/index.html: expected one image of assets/{name}, found {found}")
+    return page
+
+
 def badge_alt(page: str, v: str) -> str:
     return re.sub(r'(badge-version\.svg"[^>]*? alt=")version [^"]*"', rf'\g<1>version {v}"', page)
 
@@ -577,11 +592,9 @@ def build(snap: Snapshot) -> dict:
     v = snap.version
     files = {}
     assets = badge_assets(v, snap.claude_code)
-    assets["ladder.svg"] = diagram_ladder()
-    assets["redo-escalation.svg"] = diagram_redo()
-    assets["two-paths.svg"] = diagram_two_paths()
-    assets["precedence.svg"] = diagram_precedence()
-    assets["stop-checks.svg"] = diagram_stop_checks()
+    diagrams = {"ladder.svg": diagram_ladder(), "redo-escalation.svg": diagram_redo(), "two-paths.svg": diagram_two_paths(),
+                "precedence.svg": diagram_precedence(), "stop-checks.svg": diagram_stop_checks()}
+    assets.update(diagrams)
     for name, body in assets.items():
         files[f"docs/assets/{name}"] = body
     for path, *_ in snap.pages:
@@ -594,6 +607,8 @@ def build(snap: Snapshot) -> dict:
         if path in files or path in snap.texts:
             files[path] = with_floor(files.get(path, snap.texts[path]), snap.claude_code)
     files.update(site_files(files.get("docs/FAQ.md", ""), snap.texts, v, snap.released, snap.claude_code))
+    if "site/index.html" in files:
+        files["site/index.html"] = diagram_alts(files["site/index.html"], diagrams)
     return files
 
 

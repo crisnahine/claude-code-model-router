@@ -4,6 +4,7 @@ EVAL_MODEL_ROUTER_DELEGATION wins for delegation), skills pass them to cli.py as
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path, PurePath
@@ -21,6 +22,13 @@ OPTIONS = ("routing_mode", "max_tier", "min_tier", "verify_gate", "session_check
 SWITCHES = "switches"
 SWITCH_KEPT = 86400
 UNKNOWN = "unknown"  # a provider whose aliases aren't documented: only aliases are sent, and none counts as moving
+# Claude Code's managed settings files and drop-in folders on this system (https://code.claude.com/docs/en/managed-settings.md).
+MANAGED_SETTINGS = {
+    "darwin": ("/Library/Application Support/ClaudeCode/managed-settings.json",
+               "/Library/Application Support/ClaudeCode/managed-settings.d",
+               "/Library/Managed Preferences/com.anthropic.claudecode.plist"),
+    "win32": ("C:\\Program Files\\ClaudeCode\\managed-settings.json", "C:\\Program Files\\ClaudeCode\\managed-settings.d"),
+}.get(sys.platform, ("/etc/claude-code/managed-settings.json", "/etc/claude-code/managed-settings.d"))
 
 
 @dataclass(frozen=True)
@@ -38,6 +46,7 @@ class Settings:
     subagent_effort: str | None = None  # CLAUDE_CODE_SUBAGENT_EFFORT
     workflow_model: str | None = None  # CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL, which pins every workflow agent's model
     effort_level: str | None = None  # CLAUDE_CODE_EFFORT_LEVEL
+    own: tuple = ()  # (name, value) for each of PINS set here that the person's user settings `env` sets
     agent_teams: bool = False  # CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS
     provider: str | None = None  # the provider the CLAUDE_CODE_USE_<NAME> switches select: None is the Anthropic API
 
@@ -78,7 +87,139 @@ def switch(session_id: str | None, mode: str) -> None:
         entry.pop("routing", None)
         if mode != saved:
             entry["routing"] = mode
-    store.mutate_entry(SWITCHES, session_id, apply, max_age=SWITCH_KEPT)
+    store.mutate_entry(SWITCHES, session_id, apply, max_age=SWITCH_KEPT, patient=True)
+
+
+PINS = ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL",
+        "CLAUDE_CODE_SUBAGENT_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL")
+ANY_CASE = os.name == "nt"  # Windows reads an environment variable's name without case
+# A /cd keeps each earlier folder's project env live, so a session's newest working folders stay project folders.
+FOLDERS_KEPT = 20
+
+
+def own_values(read: dict | None = None) -> tuple:
+    """The variables in PINS set here that the person's user settings `env` sets, with that value: what a call runs with
+    where a project's settings replace them."""
+    live = [name for name in PINS if os.environ.get(name)]
+    envs = _sections(store.claude_home() / "settings.json", "env", read) if live else None
+    return tuple((name, value) for name in live for env in envs or () for value in _values(env, name)[-1:]
+                 if isinstance(value, str))
+
+
+def folders(session_id: str | None, entry: dict | None = None) -> list[str]:
+    """The working folders this session's prompts came from, oldest first."""
+    seen = (store.load_entry(SWITCHES, session_id) if entry is None else entry).get("folders")
+    return [f for f in seen if isinstance(f, str) and f] if isinstance(seen, list) else []
+
+
+def pin_sources(starts: list, read: dict | None = None) -> tuple[frozenset, frozenset, bool]:
+    """The model and effort variables set here that a managed settings file sets to that value, those a project's file in the
+    project folders of any of `starts` sets (or can't be read) and managed ones don't, and whether a managed file couldn't
+    be read; the rest are the user's. `read` keeps the files one hook run has read."""
+    live = {name: os.environ[name] for name in PINS if os.environ.get(name)}
+    if not live:
+        return frozenset(), frozenset(), False
+    managed, unread = set(), False
+    for path in MANAGED_SETTINGS:
+        envs = _sections(Path(path), "env", read)
+        unread = unread or envs is None
+        managed.update(n for n, v in live.items() for env in envs or () if v in _values(env, n))
+    return frozenset(managed), frozenset(_set_by_project(starts, live, read) - managed), unread
+
+
+# Set by cli.py: the options the mod or the command line passed, which come from the user's own config.
+given: frozenset = frozenset()
+
+
+def project_options(starts: list, read: dict | None = None) -> frozenset[str]:
+    """The options whose variable holds the value a project's file in the project folders of any of `starts` sets (or
+    can't be read), unless the user's settings or managed settings save that value for this plugin. Claude Code hands a
+    hook a project's `env` value for an option the user never saved."""
+    live = {var: os.environ[var] for key in OPTIONS if key not in given
+            for var in [f"CLAUDE_PLUGIN_OPTION_{key.upper()}"] if os.environ.get(var)}
+    project = _set_by_project(starts, live, read) if live else set()
+    if not project:
+        return frozenset()
+    saved = {(f"CLAUDE_PLUGIN_OPTION_{key.upper()}", str(value).lower() if isinstance(value, bool) else value)
+             for path in (store.claude_home() / "settings.json", *map(Path, MANAGED_SETTINGS))
+             for configs in _sections(path, "pluginConfigs", read) or ()
+             for plugin, config in configs.items() if plugin.split("@")[0] == cfg.PLUGIN_NAME and isinstance(config, dict)
+             for options in [config.get("options")] if isinstance(options, dict)
+             for key, value in options.items() if isinstance(value, (str, bool))}
+    return frozenset(var[len("CLAUDE_PLUGIN_OPTION_"):].lower() for var in project if (var, live[var]) not in saved)
+
+
+def _set_by_project(starts: list, live: dict, read: dict | None) -> set:
+    """The names in `live` that a project's settings file in the project folders of any of `starts` sets to that value
+    or to a value that isn't a string, or that a project file it can't read may set."""
+    user = os.path.realpath(store.claude_home())
+    chains = dict.fromkeys(folder for start in starts for folder in cfg.project_folders(Path(start)))
+    project = set()
+    for path in [folder / ".claude" / name for folder in chains
+                 if os.path.realpath(folder / ".claude") != user for name in ("settings.local.json", "settings.json")]:
+        envs = _sections(path, "env", read)
+        project.update(n for n, v in live.items() if envs is None
+                       or any(x == v or not isinstance(x, str) for env in envs for x in _values(env, n)))
+    return project
+
+
+def effort_layers(project: Path, read: dict | None = None) -> dict:
+    """The settings sources' effort keys as the files hold them, the nearest project folder's for a project source, for a
+    hook the mod sent no sources to."""
+    user = os.path.realpath(store.claude_home())
+    folders = [f / ".claude" for f in cfg.project_folders(project) if os.path.realpath(f / ".claude") != user]
+    paths = {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
+             "local": [f / "settings.local.json" for f in folders], "project": [f / "settings.json" for f in folders]}
+    return {source: next(({k: d[k] for k in ("effortLevel", "modelSettings") if k in d}
+                          for p in found for d in reversed(_read(p, read) or [])
+                          if isinstance(d, dict) and ("effortLevel" in d or "modelSettings" in d)), {})
+            for source, found in paths.items()}
+
+
+def _values(env: dict, name: str) -> list:
+    return [v for k, v in env.items() if k.upper() == name] if ANY_CASE else [env[name]] if name in env else []
+
+
+def _sections(path: Path, key: str, read: dict | None = None) -> list[dict] | None:
+    """The `key` objects of a settings file, or of each JSON file in a `.d` drop-in folder: [] when there is none, None
+    when one can't be read or its `key` isn't an object."""
+    found = _read(path, read)
+    sections = None if found is None else [d.get(key, {}) if isinstance(d, dict) else None for d in found]
+    return sections if sections is not None and all(isinstance(s, dict) for s in sections) else None
+
+
+def _read(path: Path, read: dict | None) -> list | None:
+    """What a settings file, or each JSON file in a `.d` drop-in folder, holds: [] when there is none, None when one
+    can't be read. Kept in `read`, so one hook run reads a file once."""
+    if read is not None and path in read:
+        return read[path]
+    try:
+        if not os.path.lexists(path):
+            return []
+        files = sorted(p for p in path.iterdir() if p.suffix == ".json") if path.suffix == ".d" else None
+    except OSError:
+        return None
+    if files is None:
+        found = _parse(path)
+    else:
+        each = [_read(p, read) for p in files]
+        found = None if None in each else [data for datas in each for data in datas]
+    if read is not None:
+        read[path] = found
+    return found
+
+
+def _parse(path: Path) -> list | None:
+    raw = store.read_head(path, store.FILE_MAX_BYTES + 1)
+    if raw is None or len(raw) > store.FILE_MAX_BYTES:
+        return None
+    try:
+        if path.suffix == ".plist":
+            import plistlib  # here, not at the top, so a hook that reads no plist never loads it
+            return [plistlib.loads(raw)]
+        return [store.loads(raw, parse_int=store.short_int)]
+    except Exception:  # a plist's XML parser raises its own errors
+        return None
 
 
 def forget(session_id: str | None) -> None:
@@ -86,12 +227,16 @@ def forget(session_id: str | None) -> None:
     store.drop_entry(SWITCHES, session_id)
 
 
-def resolve(reg: Registry | None = None, session_id: str | None = None) -> Settings:
-    """`reg` validates the cap and the floor; `session_id` reads that session's routing switch."""
+def resolve(reg: Registry | None = None, session_id: str | None = None, project: Path | None = None,
+            read: dict | None = None) -> Settings:
+    """`reg` validates the cap and the floor; `session_id` reads that session's routing switch and the folders it worked
+    in; an option a project's settings set (`project_options`) takes its default."""
+    entry = store.load_entry(SWITCHES, session_id) if session_id else {}
+    dropped = project_options([project or cfg.project_dir(), *folders(session_id, entry)], read)
 
     def option(name: str) -> str | None:
         # An eval case sets delegation with EVAL_MODEL_ROUTER_DELEGATION; no other option takes an eval variable.
-        variables = [f"CLAUDE_PLUGIN_OPTION_{name.upper()}"]
+        variables = [f"CLAUDE_PLUGIN_OPTION_{name.upper()}"] if name not in dropped else []
         if name == "delegation" and not INSTALLED:
             variables.insert(0, "EVAL_MODEL_ROUTER_DELEGATION")
         for var in variables:
@@ -111,7 +256,7 @@ def resolve(reg: Registry | None = None, session_id: str | None = None) -> Setti
     floor = floor if reg and floor in reg.models and reg.strength(floor) > weakest else None
     held = bool(cap and floor and reg.stronger(floor, cap))
     saved = parse_mode(option("routing_mode")) or "auto"
-    mode = parse_mode(store.load_entry(SWITCHES, session_id).get("routing")) if session_id else None
+    mode = parse_mode(entry.get("routing"))
     return Settings(
         mode=mode or saved,
         switched=bool(mode) and mode != saved,
@@ -126,6 +271,7 @@ def resolve(reg: Registry | None = None, session_id: str | None = None) -> Setti
         subagent_effort=env("CLAUDE_CODE_SUBAGENT_EFFORT"),
         workflow_model=env("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"),
         effort_level=env("CLAUDE_CODE_EFFORT_LEVEL"),
+        own=own_values(read),
         agent_teams=truthy(env("CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS")),
         # A host that manages the provider ignores these switches in settings files, and its alias table isn't documented.
         provider=UNKNOWN if env("CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST")
@@ -141,8 +287,10 @@ class Snapshot:
         self.hook_input = hook_input
         self.session_id = (hook_input or {}).get("session_id")
         self.registry = cfg.load(hook_input)
-        self.options = resolve(self.registry, self.session_id if isinstance(self.session_id, str) else None)
         self.project: Path = cfg.project_dir(hook_input)
+        self.read: dict = {}  # the settings files this run has read, by path
+        self.options = resolve(self.registry, self.session_id if isinstance(self.session_id, str) else None, self.project,
+                               self.read)
         self.sends_ids = sends_ids  # False on the Agent call fallback, whose `model` takes only an alias
 
     @cached_property
@@ -168,6 +316,20 @@ class Snapshot:
             return frozenset()
         return frozenset(n for n in self.registry.older_aliases.get(self.options.provider or "", {})
                          if n not in self.sendable and not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL"))
+
+    def runs_as(self, model: str | None, sent: bool = True) -> str | None:
+        """The model ID `model` runs as on this path: an ID with a version as named, else the one its family's alias
+        runs here, or with `sent` the newest ID this path sends in its place; None where that isn't known."""
+        reg, provider = self.registry, self.options.provider
+        family = reg.family(model, twins=False)
+        if not family or not isinstance(model, str) or provider == UNKNOWN:
+            return None
+        if cfg.version(model, family):
+            return model
+        if sent and family in self.sendable:
+            return reg.newest.get(family)
+        return (os.environ.get(f"ANTHROPIC_DEFAULT_{family.upper()}_MODEL")
+                or (reg.older_aliases.get(provider or "") or {}).get(family) or reg.newest.get(family))
 
     def pick(self, level: Level) -> ladder.Pick:
         """The ladder's pick for `level` among this setup's usable models."""

@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
+import unittest
 from unittest import mock
 
-from test_model_router import FIXTURES, HARD, LOOKUP, PLUGIN, Sandbox, cfg, hooks, modpath, report, session, settings, store
+from support import FIXTURES, HARD, LOOKUP, PLUGIN, Sandbox, cfg, hooks, modpath, report, session, settings, store
 
 OPUS, SONNET = "claude-opus-5-5", "claude-sonnet-5-5"
 
@@ -199,6 +202,47 @@ class SessionCheck(Sandbox):
         self.options(CLAUDE_CODE_EFFORT_LEVEL="medium")  # the variable outranks the flag
         self.assertIn("Sonnet at medium", session.check(snapshot("env"), SONNET, launched="xhigh")["question"])
 
+    def test_the_effort_flag_is_read_from_the_arguments_one_by_one(self):
+        for argv, want in ((["claude", "-p", "fix the --effort max bug"], None), (["claude", "--effort", "high"], "high"),
+                           (["claude", "--effort=low"], "low"), (["node", "cli.js", "--effort", "ultracode"], "xhigh"),
+                           (["claude", "--", "--effort", "high"], None), (["claude", "--effort"], None),
+                           (["claude", "--effort", "turbo"], None), (["--effort", "high"], None)):
+            self.assertEqual(session._effort_flag(argv), want, argv)
+
+    def test_the_session_check_reads_the_claude_code_processs_arguments_over_what_the_mod_sent(self):
+        self.options(CLAUDE_PID="4242")
+        with mock.patch.object(session, "_argv", return_value=["claude", "-p", "fix the --effort low bug"]) as argv:
+            self.assertEqual(session.check(snapshot("prompt"), OPUS, launched="low"), {})  # Opus at medium asks nothing
+        argv.assert_called_with("4242")
+        with mock.patch.object(session, "_argv", return_value=["claude", "--effort", "low"]):
+            self.assertIn("This session is on Opus at low.", session.check(snapshot("flag"), OPUS)["question"])
+        with mock.patch.object(session, "_argv", return_value=None):  # unreadable: what the mod sent stands
+            self.assertIn("This session is on Opus at low.", session.check(snapshot("sent"), OPUS, launched="low")["question"])
+
+    def test_the_mod_check_reads_no_launch_effort_from_the_mod(self):
+        # Opus at medium asks nothing; a level the mod read from a command line would have made it ask.
+        with mock.patch.object(session, "_argv", return_value=None):
+            self.assertEqual(hooks.HANDLERS["mod-check"]({"session_id": "s1", "model": OPUS, "launch_effort": "low"}),
+                             {"ok": True})
+
+    def test_the_arguments_are_read_on_linux_and_macos_only(self):
+        with mock.patch.object(session.sys, "platform", "linux"), \
+                mock.patch("builtins.open", mock.mock_open(read_data=b"claude\0--effort\0high\0")) as opened:
+            self.assertEqual(session._argv("4242"), ["claude", "--effort", "high"])
+        self.assertEqual(opened.call_args[0][0], "/proc/4242/cmdline")
+        with mock.patch.object(session.sys, "platform", "win32"), mock.patch("builtins.open") as opened:
+            self.assertIsNone(session._argv("4242"))
+        opened.assert_not_called()
+        for pid in (None, "", "42 43", "../1", "-1"):
+            self.assertIsNone(session._argv(pid), pid)
+        with mock.patch.object(session.sys, "platform", "darwin"), mock.patch.dict(sys.modules, {"ctypes": None}):
+            self.assertIsNone(session._argv("4242"))  # a Python built without ctypes
+
+    @unittest.skipUnless(sys.platform == "darwin" or sys.platform.startswith("linux"), "reads macOS or Linux arguments")
+    def test_this_processs_own_arguments_read_whole(self):
+        found = session._argv(str(os.getpid()))
+        self.assertEqual(found[len(found) - len(sys.argv) + 1:], sys.argv[1:])
+
     def test_step_one_offers_each_usable_model_then_stay(self):
         answer = self.check("claude-haiku-5-5")
         self.assertEqual(self.labels(answer), self.HAIKU)
@@ -309,6 +353,37 @@ class SessionCheck(Sandbox):
         self.options(CLAUDE_CODE_EFFORT_LEVEL="High")
         self.assertEqual(session.effort_on(snapshot("high"), SONNET), "high")
 
+    def test_the_default_effort_follows_the_models_version(self):
+        # model-config.md#adjust-effort-level and build-with-claude/effort: medium only from Opus 5.5, Sonnet 5.5,
+        # Haiku 5.5 and Fable 5.2 in Claude Code, and on Opus 5.5 and Haiku 5.5 in the API; Haiku 4.5 takes no effort.
+        models = (OPUS, "claude-opus-5", SONNET, "claude-sonnet-5", "claude-haiku-5-5", "claude-haiku-4-5-20251001",
+                  "claude-fable-5-2", "claude-fable-5-1")
+        def efforts() -> list:
+            return [session.effort_on(snapshot(), model) for model in models]
+        self.assertEqual(efforts(), ["medium", "high", "medium", "high", "medium", None, "medium", "high"])
+        self.options(CLAUDE_CODE_EFFORT_LEVEL="auto")
+        self.assertEqual(efforts(), ["medium", "high", "high", "high", "medium", None, "high", "high"])
+
+    def test_an_earlier_model_takes_its_own_default_or_none_outside_claude_codes_effort_table(self):
+        # model-config.md#adjust-effort-level: Opus 4.7 defaults to xhigh, and a model missing from the table takes none.
+        models = ("claude-opus-4-8", "claude-opus-4-7", "us.anthropic.claude-opus-4-7-v1:0", "claude-opus-4-6",
+                  "claude-sonnet-4-6", "claude-opus-4-5", "claude-sonnet-4-5", "claude-fable-5")
+        def efforts() -> list:
+            return [session.effort_on(snapshot(), model) for model in models]
+        self.assertEqual(efforts(), ["high", "xhigh", "xhigh", "high", "high", None, None, "high"])
+        self.options(CLAUDE_CODE_EFFORT_LEVEL="auto")  # the API's default is high on each model that takes effort
+        self.assertEqual(efforts(), ["high", "high", "high", "high", "high", None, None, "high"])
+        self.options(CLAUDE_CODE_EFFORT_LEVEL="unset")
+        modpath.start({"session_id": "s1", "settings": {"policy": {"maxEffortLevel": "high"}}})
+        self.assertEqual(session.effort_on(snapshot(), "claude-opus-4-7"), "high")  # Claude Code's xhigh, held to the cap
+
+    def test_a_claude_3_id_is_estimated_with_no_effort_and_as_older_than_its_familys_newest(self):
+        modpath.start({"session_id": "s1", "settings": {"user": {"effortLevel": "high"}}})
+        self.assertTrue(session.check(snapshot(), "claude-3-5-haiku-20241022"))
+        self.assertEqual(store.load_entry(settings.SWITCHES, "s1")["estimate"],
+                         {"model": "haiku", "effort": None, "recommended": False})
+        self.assertTrue(session.older(cfg.load(), None, "claude-3-5-haiku-20241022"))
+
     def test_an_effort_left_to_the_api_under_a_cap_is_estimated_at_the_cap(self):
         self.options(CLAUDE_CODE_EFFORT_LEVEL="auto")
         self.assertEqual(self.check(SONNET, policy={"maxEffortLevel": "low"}), {})  # nothing is offered under the cap
@@ -342,6 +417,26 @@ class SessionCheck(Sandbox):
         self.assertEqual(self.choice(answer, "Sonnet").get("model"), "sonnet")
         self.assertEqual(session.check(snapshot("api-alias"), "sonnet", launched="xhigh"), {})
 
+    def test_the_sessions_own_alias_is_estimated_as_the_model_the_provider_runs(self):
+        # model-config.md alias table; the mod rewrites Agent calls, never the session's own model.
+        rows = {"BEDROCK": {"sonnet": None, "haiku": None}, "ANTHROPIC_AWS": {"sonnet": "high", "haiku": None},
+                "ANTHROPIC_GOOGLE_CLOUD": {"sonnet": "medium", "haiku": None}, "VERTEX": {"sonnet": "medium", "haiku": None},
+                "FOUNDRY": {"sonnet": "medium", "haiku": None}, "MANTLE": {"sonnet": "high", "haiku": None}, None: {}}
+        for provider, lagging in rows.items():
+            with self.subTest(provider=provider), mock.patch.dict(os.environ, {f"CLAUDE_CODE_USE_{provider}": "1"} if provider else {}):
+                for alias in ("opus", "sonnet", "haiku", "fable"):
+                    session_id = f"{provider}-{alias}"
+                    session.check(snapshot(session_id), alias)
+                    self.assertEqual(store.load_entry(settings.SWITCHES, session_id)["estimate"]["effort"],
+                                     lagging.get(alias, "medium"), alias)
+                if provider != "MANTLE":  # an Agent call on a lagging alias still sends the newest ID
+                    self.assertEqual(snapshot().runs_as("haiku"), "claude-haiku-5-5")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_USE_BEDROCK": "1"}):
+            answer = session.check(snapshot("stay"), "haiku")
+            self.assertEqual(self.labels(answer)[-1], "Stay on Haiku")
+            self.assertEqual(report.status(snapshot("stay"))["text"].splitlines()[1],
+                             "session: haiku (below the recommended setups), estimated before the first request")
+
     def test_on_mantle_a_bare_alias_is_the_newest_model_so_a_recommended_effort_asks_nothing(self):
         self.options(CLAUDE_CODE_USE_MANTLE="1")
         self.assertEqual(session.check(snapshot("xhigh"), "sonnet", launched="xhigh"), {})
@@ -352,7 +447,8 @@ class SessionCheck(Sandbox):
                          [("Opus (Recommended)", "opus"), ("Fable (the strongest model)", "fable"),
                           ("Sonnet (at high effort or higher)", None), ("Stay on Sonnet at medium", None)])
         haiku = session.check(snapshot("haiku"), "haiku", launched="xhigh")
-        self.assertEqual([o["label"] for o in haiku["options"]], ["Opus (Recommended)", "Fable (the strongest model)", "Stay on Haiku at xhigh"])
+        # Mantle's haiku alias runs Haiku 4.5, which takes no effort.
+        self.assertEqual([o["label"] for o in haiku["options"]], ["Opus (Recommended)", "Fable (the strongest model)", "Stay on Haiku"])
         self.assertTrue(session.check(snapshot("id"), "claude-sonnet-4-5", launched="xhigh"))  # an older full ID still counts as older
 
     def test_routing_off_the_option_off_or_an_unknown_model_asks_nothing(self):

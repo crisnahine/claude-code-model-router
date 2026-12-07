@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import unicodedata
 
@@ -13,6 +14,7 @@ from . import health, hooks, report, settings, store
 # Hook fields the handlers use as text: as file keys, paths, or things to match against.
 _TEXT_FIELDS = ("session_id", "cwd", "transcript_path", "prompt", "agent_id", "agent_type",
                 "model", "to_model", "error")
+_SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 
 def _well_formed(hook_input: object) -> dict:
@@ -70,6 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     options = argparse.ArgumentParser(add_help=False)
     for key in settings.OPTIONS:
         options.add_argument("--" + key.replace("_", "-"), dest=key)
+    options.add_argument("--session-id", help="the session whose lists and switch to read; skills pass ${CLAUDE_SESSION_ID}")
     sub = parser.add_subparsers(dest="cmd", required=True)
     for name in hooks.HANDLERS:
         sub.add_parser(name)
@@ -99,10 +102,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.data_dir and "${" not in args.data_dir:
         os.environ["CLAUDE_PLUGIN_DATA"] = args.data_dir
     # Skills pass options as flags from ${user_config.KEY}, since the Bash tool doesn't carry CLAUDE_PLUGIN_OPTION_<KEY>.
+    given = set(settings.OPTIONS) if args.cmd.startswith("mod-") else set()  # the mod passes its register() options
     for key in settings.OPTIONS:
         value = getattr(args, key, None)
         if value and "${" not in value:  # an unsubstituted ${user_config.KEY} leaves the option at its default
             os.environ[f"CLAUDE_PLUGIN_OPTION_{key.upper()}"] = value
+            given.add(key)
+    settings.given = frozenset(given)
 
     if args.cmd in hooks.HANDLERS:
         try:
@@ -127,7 +133,9 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return 0
 
-    snap = settings.Snapshot(None)
+    # An unsubstituted ${CLAUDE_SESSION_ID} or anything Claude typed that isn't an id reads as no session.
+    session_id = getattr(args, "session_id", None)
+    snap = settings.Snapshot({"session_id": session_id} if session_id and _SESSION_ID.fullmatch(session_id) else None)
     if args.cmd == "policy":
         print(report.policy(snap))
     elif args.cmd == "models":

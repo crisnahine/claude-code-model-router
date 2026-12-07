@@ -47,6 +47,8 @@ def effort_on(reg: Registry, level: Level, model: str | None) -> str | None:
 
 
 def pick(reg: Registry, level: Level, usable: list[str], lagging: frozenset = frozenset()) -> Pick:
-    """The cheapest usable model for `level`, one family up when its alias lags, and the effort it runs at."""
-    model = reg.past_lag(reg.select(reg.levels[level].needs, usable), usable, lagging)
+    """The level's model as a call gets it: the strongest usable one no stronger (`Registry.clamp`), one family up when
+    its alias lags, and the effort it runs at."""
+    found = model_for(reg, level)
+    model = reg.past_lag(reg.clamp(found, usable) if found and usable else None, usable, lagging)
     return Pick(model, effort_on(reg, level, model))

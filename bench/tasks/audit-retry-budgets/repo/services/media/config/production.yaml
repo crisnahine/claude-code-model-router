@@ -1,0 +1,21 @@
+# Production settings for media.
+log_level: warning
+server:
+  workers: 16
+database:
+  url: postgresql://media@db-primary.prod.internal/media
+  pool_size: 30
+clients:
+  object_store:
+    base_url: https://objects.example.com
+    attempts: 3
+    backoff_ms: 50
+  catalog:
+    base_url: http://catalog.prod.internal:8102
+  search:
+    base_url: http://search.prod.internal:8121
+handlers:
+  ApproveAssetHandler:
+    deadline_ms: 24000
+  UpdateAlbumHandler:
+    deadline_ms: 9000

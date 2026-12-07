@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Any
+from typing import Any, Callable
 
-from . import calls, fallback, gates, health, intake, ladder, ledger, mod, request, session, settings, store
+from . import calls, edit_record, fallback, gates, health, intake, ladder, ledger, mod, request, session, settings, spawn, store
 from . import config as cfg
 from .registry import Registry
 
@@ -18,11 +18,18 @@ def _context(event: str, text: str) -> dict:
 _HARD = "a judgment call with an open approach or no check to run"
 _PICKED = "at the level its tools put it"
 _SUCH = "a design, a review, a rewrite"
+_KEEPS = "Model Router keeps the `model`"  # how every table outside the force pin opens
 
-# Characters the main conversation's own tool calls may move with no agent started, before the mod reminds or, under strict, refuses.
-DELEGATE_AFTER = 8000
-# One call counts for half of that at most, so the read and the edit of a one-line fix in a long file both run.
-DELEGATE_EACH = DELEGATE_AFTER // 2
+# The line for the delegation note, and under strict the refusal: characters moved with no agent started.
+DELEGATE_AFTER = 100000
+# The same once a call has edited a file or run code: what the session read is spent, so a hand-off saves less.
+DELEGATE_AFTER_ACTED = 2 * DELEGATE_AFTER
+# One call counts for this at most, so a few long reads alone don't reach the count.
+DELEGATE_EACH = 4000
+# The session's `mod` once the mod answered its start: the note will carry the table, so an edit gives none.
+LEAVES_TABLE = "leaves-table"
+MODEL_CHARS = 128  # the longest model name kept from the mod
+_KEEP, _UNSAID = object(), object()  # for `table_for`: leave it as it is, or drop it as not known
 _DELEGATE = ("With Model Router this session coordinates and agents do the work. Agents run on the cheapest model that fits "
              "their work, and what they read stays out of this context. This replaces the Agent tool's own advice on when "
              "to spawn: hand to an agent whatever takes more than two tool calls (a search or a read across files, a "
@@ -33,8 +40,7 @@ _DELEGATE = ("With Model Router this session coordinates and agents do the work.
              "claim: work no check ran on gets a review by a second agent before it counts. A workflow stage or a teammate "
              "counts as an agent.")
 # Says nothing of how the refusals can end without an agent: a model told that would wait them out.
-_REFUSES = (f" Once this session's own tool calls have moved {DELEGATE_AFTER:,} characters with no agent started, the next one "
-            "is refused until an agent starts.")
+_REFUSES = " From here, reads, searches, edits and commands are refused until an agent starts."
 _PRINCIPLE = "For AI models, clear instructions are the exact key to unlocking their potential."
 _BRIEF = "An agent knows only what its brief says. " + _PRINCIPLE
 
@@ -49,33 +55,36 @@ def _bound(options: settings.Settings) -> str:
     return "limits" if options.floor else "cap"
 
 
-def _rows(reg: Registry, efforts: bool, floor: str | None) -> str:
-    """One line per kind of work: the level's model as it runs under the floor, and its effort unless the environment
-    sets every effort."""
+def _within(options: settings.Settings) -> str:
+    """What holds a model a call names, in the table's wording: with no cap, the session's model, unless the user lifts
+    it, which the note on a model the prompt names says."""
+    return f"within the user's {_bound(options)}" if options.cap else "up to this session's model"
+
+
+def _yours(options: settings.Settings) -> str:
+    """The same bound, in a notice to the user."""
+    if options.cap:
+        return f"within your {_bound(options)}"
+    return "up to this session's model" + (", no weaker than your floor" if options.floor else "")
+
+
+def _rows(reg: Registry, efforts: bool, floor: str | None, top: str | None = None, capped: bool = False) -> str:
+    """One line per kind of work: the level's model as it runs under the floor and no higher than `top`, and its effort
+    unless the environment sets every effort; with no cap, the user's own standard level runs above `top`, as the router
+    runs it."""
     open_to = [n for n in reg.by_strength() if not floor or not reg.stronger(floor, n)]
 
     def model(level: cfg.Level) -> str | None:
         found = ladder.model_for(reg, level)
-        return reg.clamp(found, open_to) if found else None
+        found = reg.clamp(found, open_to) if found else None
+        lifted = level == cfg.Level.standard and reg.own_standard and not capped
+        return top if top and reg.stronger(found, top) and not lifted else found
 
-    at = {level: (model(level), ladder.effort(reg, level)) for level, _ in _WORK}
+    # Standard work held to a weaker model runs there one effort step up, as the router runs it.
+    at = {level: (model(level), ladder.effort_on(reg, level, model(level)) if level == cfg.Level.standard
+                  else ladder.effort(reg, level)) for level, _ in _WORK}
     return "".join(f"- {at[level][0]}{f' at {at[level][1]}' if efforts and at[level][1] else ''}: {what}\n"
                    for level, what in _WORK if at[level][0])
-
-
-def _workflow_rules(options: settings.Settings, reg: Registry) -> str | None:
-    """The table for a workflow script's stages, added to the Workflow tool's description; None under the force pin,
-    where a script can't set one."""
-    if options.force:
-        return None
-    efforts = not options.effort_level
-    neither = ("its agent's own model or CLAUDE_CODE_SUBAGENT_MODEL" if options.subagent_model
-               else f"its agent's own model, else {_PICKED}")
-    runs_on = cfg.plain(options.workflow_model, None) or neither
-    return (f"Model Router keeps the {'`model` and `effort`' if efforts else '`model`'} a workflow script names on an "
-            f"`agent()` call, within the user's {_bound(options)}. Here every `agent()` call in a script names "
-            f"{'both' if efforts else 'a model'}, by the work:\n{_rows(reg, efforts, options.floor)}"
-            f"A stage that names {'neither' if efforts else 'no model'} runs on {runs_on}.")
 
 
 def _delegating(options: settings.Settings, hook_input: dict) -> bool:
@@ -84,19 +93,11 @@ def _delegating(options: settings.Settings, hook_input: dict) -> bool:
     return options.delegation != "off" and not options.force and not hook_input.get("agent_type")
 
 
-def _rules(options: settings.Settings, reg: Registry, hook_input: dict) -> str:
-    """The session note: the delegation paragraph when it applies, then the level rule, then the brief sentence where no
-    delegation follows."""
-    table = _table(options, reg)
-    if not _delegating(options, hook_input):
-        return table + "\n" + _BRIEF
-    return _DELEGATE + (_REFUSES if options.delegation == "strict" else "") + "\n" + table
-
-
-def _table(options: settings.Settings, reg: Registry) -> str:
+def _table(options: settings.Settings, reg: Registry, top: str | None = None, line: bool = False,
+           snap: settings.Snapshot | None = None) -> str:
     """The level rule for Claude, written as facts since the Agent tool sets `effort` only when asked, from the registry
-    so a rules file that moves a level moves the note."""
-    at = {level: (ladder.model_for(reg, level), ladder.effort(reg, level)) for level in cfg.Level}
+    so a rules file that moves a level moves the note; `top` is the most a first run gets here, and `line` whether that is
+    under the session's model (`spawn.first_top`), and `snap` what says whether the `unnamed` setting's model is usable."""
     redo = ("A redo after a failed check or a gap in the report keeps its `description` with \"Redo:\" in front "
             "and runs {above}.")
     # CLAUDE_CODE_EFFORT_LEVEL wins over a call's effort (sub-agents.md), and either variable keeps a redo's effort.
@@ -111,60 +112,74 @@ def _table(options: settings.Settings, reg: Registry) -> str:
         work = {**dict(_WORK), cfg.Level.complex: f"{_HARD}, such as {_SUCH}"}
         groups: list[tuple[str | None, list[str]]] = []
         for level in (cfg.Level.lookup, cfg.Level.standard, cfg.Level.complex):
-            if groups and groups[-1][0] == at[level][1]:
+            effort = ladder.effort(reg, level)
+            if groups and groups[-1][0] == effort:
                 groups[-1][1].append(work[level])
             else:
-                groups.append((at[level][1], [work[level]]))
+                groups.append((effort, [work[level]]))
         plain = "; ".join(f"{effort} for {' and '.join(whats)}" for effort, whats in groups)
         return (lead + f" Model Router keeps the `effort` a call names, by the work: {plain}."
                 + ("" if options.subagent_effort else " " + redo.format(above="one effort step higher")))
+    held = f"up to {top}" if top else ""
+    # With no line under the session's model, an agent file's own model can run above `top`.
+    own = held if line else ""
     if options.subagent_model:
         # The cap and the floor don't move CLAUDE_CODE_SUBAGENT_MODEL, only a model the agent names.
-        neither = (f"its agent's own model{', within the limits,' if options.floor else ', capped,' if options.cap else ''}"
-                   " or CLAUDE_CODE_SUBAGENT_MODEL")
+        within = f", {own}," if own else ", within the limits," if options.floor else ", capped," if options.cap else ""
+        neither = f"its agent's own model{within} or CLAUDE_CODE_SUBAGENT_MODEL"
     else:
-        neither = f"its agent's own model, else {_PICKED}{f', within the {_bound(options)}' if options.cap or options.floor else ''}"
+        within = f", {own}" if own else f", within the {_bound(options)}" if options.cap or options.floor else ""
+        neither = f"its agent's own model, else {_PICKED}{within}"
+        model = reg.select(reg.unnamed.needs, reg.by_strength()) if reg.unnamed else None
+        if model and (snap is None or model in snap.usable):
+            neither += f" ({model} at {reg.unnamed.effort} at standard, in a session on a stronger model)"
     if fixed:
-        lead, efforts = (f"Model Router keeps the `model` an Agent call names, within the user's {_bound(options)}. {fixed} "
+        lead, efforts = (f"{_KEEPS} an Agent call names, {held or _within(options)}. {fixed} "
                          "Here every Agent call names a model, by the work:\n"), False
     else:
         fills = "" if options.subagent_effort else ", and fills in `effort` when a call names only a model"
-        lead, efforts = (f"Model Router keeps the `model` and `effort` an Agent call names, within the user's "
-                         f"{_bound(options)}{fills}. Here every Agent call names both, by the work:\n"), True
+        lead, efforts = (f"{_KEEPS} and `effort` an Agent call names, "
+                         f"{held or _within(options)}{fills}. Here every Agent call names both, by the work:\n"), True
     above = ("on a stronger model than the run it redoes" if fixed or options.subagent_effort
              else "above the run it redoes, effort before model")
-    return f"{lead}{_rows(reg, efforts, options.floor)}A call that names neither runs on {neither}. " + redo.format(above=above)
+    rows = _rows(reg, efforts, options.floor, top, bool(options.cap))
+    return (f"{lead}{rows}A call that names neither runs on {neither}. "
+            + redo.format(above=above))
 
 
 def session_start(hook_input: dict) -> dict | None:
-    """The level rule goes to Claude on every start; the notices go to the user (`systemMessage`) only when a session
-    opens, since a clear or compaction continues one they saw."""
+    """A session that never gets the delegation note gets the level rule here; a delegating one gets it later. The
+    notices go to the user (`systemMessage`) only when a session opens, since a clear or compaction continues one they
+    saw."""
     snap = settings.Snapshot(hook_input)
     options = snap.options
     session.record(hook_input.get("session_id"), hook_input.get("model"))
     store.sweep()
+    if hook_input.get("source") == "compact" and options.mode == "auto" and _delegating(options, hook_input):
+        _void(hook_input.get("session_id"), compacted=True)
+        _recompacted(hook_input.get("session_id"))
     note, notices = None, []
-    mode = options.mode
-    opens = hook_input.get("source") not in ("clear", "compact")
-    if mode == "auto":
-        note = _rules(options, snap.registry, hook_input)
+    if options.mode == "auto":
+        if not _delegating(options, hook_input):
+            note = _table(options, snap.registry, *spawn.first_top(hook_input, snap), snap=snap) + "\n" + _BRIEF
+            _table_for(hook_input.get("session_id"), store.load_entry("sessions", hook_input.get("session_id")).get("model"))
         pin = cfg.plain(options.subagent_model, None)
         if options.force:
             notices.append(
                 f"CLAUDE_CODE_SUBAGENT_MODEL_FORCE pins every subagent to {pin or 'one model'}, "
                 "so Model Router sets only their effort. Without it, an agent call would run on the model it names, "
-                f"within your {_bound(options)}.")
+                f"{_yours(options)}.")
         elif options.subagent_model:
             notices.append(
                 f"CLAUDE_CODE_SUBAGENT_MODEL {f'is {pin}' if pin else 'is set'}, so an agent call that names no model "
                 f"runs on its agent's own model or {pin or 'the one it sets'}. Model Router keeps the model a call names, "
-                f"within your {_bound(options)}.")
+                f"{_yours(options)}.")
         if options.workflow_model:
             notices.append(f"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on "
                            f"{cfg.plain(options.workflow_model, 'one model')} when its script names no model, so the "
                            "router sets only their effort.")
     out = _context("SessionStart", note) if note else {}
-    if notices and opens:
+    if notices and hook_input.get("source") not in ("clear", "compact"):
         out["systemMessage"] = "Model Router: " + " ".join(notices)
     return out or None
 
@@ -173,7 +188,7 @@ def _told(hook_input: dict, options: settings.Settings) -> str | None:
     """What agents' shells changed that the main conversation hasn't been told yet, for one of its own hooks."""
     if options.mode != "auto" or not options.verify_gate or hook_input.get("agent_id"):
         return None
-    return gates.told(hook_input.get("session_id"))
+    return edit_record.take_notes(hook_input.get("session_id"))
 
 
 def _early(hook_input: dict, options: settings.Settings) -> str | None:
@@ -193,13 +208,15 @@ def user_prompt(hook_input: dict) -> dict | None:
     if snap.options.mode == "off":
         return None
     prompt = hook_input.get("prompt")
+    spawn.named(snap, prompt)
     # A background agent's report comes back as this prompt.
     early = _early(hook_input, snap.options) if isinstance(prompt, str) and prompt.lstrip().startswith("<task-notification>") else None
-    said = " ".join(part for part in (_told(hook_input, snap.options), early, _named(snap, prompt)) if part)
+    named = _named(hook_input, snap, prompt)
+    said = " ".join(part for part in (_told(hook_input, snap.options), early, named) if part)
     return _context("UserPromptSubmit", said) if said else None
 
 
-def _named(snap: settings.Snapshot, prompt: object) -> str | None:
+def _named(hook_input: dict, snap: settings.Snapshot, prompt: object) -> str | None:
     """How a model the person's request names runs here."""
     reg, options = snap.registry, snap.options
     if not intake.is_user_prompt(prompt):
@@ -207,9 +224,28 @@ def _named(snap: settings.Snapshot, prompt: object) -> str | None:
     wanted = request.named_model(reg, prompt)
     if not wanted or options.mode != "auto" or options.force or not snap.usable:
         return None  # with no registry model usable, Claude Code's allowlist decides where the call runs
-    final = reg.clamp(wanted, snap.usable)
-    if final == wanted:
+    common = spawn.shared(hook_input, snap)
+    calls_on = {agent: d["model"] or d["was"] for agent, d in spawn.naming(hook_input, snap, wanted, common).items()}
+    final, clamped = calls_on["general-purpose"], reg.clamp(wanted, snap.usable)
+    parent, _, bound, *_ = common  # a prompt never comes from inside a subagent, so this is the session's model
+    under = "the strongest model under the session's"  # where a first run goes (`router._first`)
+    unless = f"unless the user writes a sentence like \"use {wanted} for this\""
+    if not options.cap and final != clamped:
+        what = ("the session's model" if final == parent else "the min_tier the user set" if final == options.floor
+                else "the model the user's prompt asked for" if final == bound
+                else under if parent and reg.stronger(parent, final) else "the most the user's own settings allow it")
+        runs = f"runs on {final}, {what}, {unless}"
+        others: dict = {}
+        for agent, model in sorted(calls_on.items()):
+            if model != final:
+                others.setdefault(model, []).append(agent)
+        for model, agents in others.items():
+            names = ", ".join(agents[:-1]) + " and " + agents[-1] if len(agents) > 1 else agents[0]
+            runs += f". For {names} it runs on {model}"
+    elif final == wanted:
         runs = "runs on it, and Model Router keeps it"
+    elif reg.stronger(clamped, final):
+        runs = f"runs on {final}, {under}, {unless}"
     elif options.cap and reg.stronger(wanted, options.cap):
         runs = (f"runs within the cap the user set, {options.cap}" if final == options.cap
                 else f"runs on {final}, within the cap the user set ({options.cap})")
@@ -220,39 +256,374 @@ def _named(snap: settings.Snapshot, prompt: object) -> str | None:
     return f"The request mentions the {wanted} model. If it asks for that model, an Agent call with model: \"{wanted}\" {runs}."
 
 
+def _stages(options: settings.Settings) -> str:
+    return (f"In a Workflow script, each `agent()` stage names {'`model`' if options.effort_level else '`model` and `effort`'} "
+            "by the same table.")
+
+
 def mod_start(hook_input: dict) -> dict:
-    """The mod's session start: the session note and its form for a workflow script's stages, which the mod adds to the
-    Agent and Workflow tool descriptions."""
+    """The mod's session start: for a delegating session, what the mod needs to give the delegation note. The session's
+    record says the mod runs, so an edit leaves the table to the note."""
     answer = mod.start(hook_input)
     snap = settings.Snapshot(hook_input)
-    if snap.options.mode != "auto":
+    if snap.options.mode != "auto" or not _delegating(snap.options, hook_input):
         return answer
-    staged = _workflow_rules(snap.options, snap.registry)
-    return {**answer, "rules": _rules(snap.options, snap.registry, hook_input), **({"workflow_rules": staged} if staged else {}),
-            **({"delegate": _delegate(snap.options)} if _delegating(snap.options, hook_input) else {})}
+    top = spawn.first_top(hook_input, snap, hook_input.get("model"))  # the mod sends the model the session runs on now
+    delegate = _delegate(snap.options, snap.registry, *top, snap=snap)
+    if isinstance(hook_input.get("session_id"), str):
+        store.mutate_entry(_BRIEFS, hook_input["session_id"],
+                           lambda entry: _unclaim(entry, moved=False) or entry.update(mod=LEAVES_TABLE))
+    entry = store.load_entry(_BRIEFS, hook_input.get("session_id"))
+    if entry.get("note") is True and "deny" not in delegate:
+        return answer  # with no refusal to follow, one note is the session's
+    # A voided claim no confirm followed: a mod that restarted lost the note it held, so the next one gives it.
+    asked = entry.get("note_ask")
+    owed = isinstance(asked, dict) and isinstance(asked.get("void"), dict)
+    return {**answer, "delegate": delegate, **({"owed": True} if owed else {})}
 
 
-def _delegate(options: settings.Settings) -> dict:
-    """What the mod needs to total the characters of tool calls with no agent started. It uses the texts as given."""
-    moved = f"this session's own tool calls have moved {DELEGATE_AFTER:,} characters or more with no agent started"
-    return {"after": DELEGATE_AFTER, "each": DELEGATE_EACH,
-            "note": f"Model Router: {moved}. Hand the rest of this work to an agent, naming the `model` and `effort` its work needs.",
-            **({"deny": f"Model Router (delegation: strict): {moved} (a fork or the web-fetch agent does not count as one), "
-                        "so this one is refused. Hand this work to an agent now: once one starts, tool calls run here again.",
+def _delegate(options: settings.Settings, reg: Registry, top: str | None = None, line: bool = False,
+              snap: settings.Snapshot | None = None) -> dict:
+    """What the mod needs to total the characters of tool calls with no agent started, and the texts it gives: the note,
+    the note without the table (`alone`) and, under strict, the refusal, each naming the bar in force (`after`, or
+    `acted` once a call has acted). It uses the texts as given."""
+    strict = options.delegation == "strict"
+    table = "\n" + _table(options, reg, top, line, snap) + "\n" + _stages(options)
+
+    def at(bar: int) -> dict:
+        moved = f"this session's own tool calls have moved {bar:,} characters or more with no agent started"
+        head = f"Model Router: {moved}. " + _DELEGATE + (_REFUSES if strict else "")
+        note = {"note": head + table + "\n" + _BRIEF, "alone": head + "\n" + _BRIEF}
+        if not strict:
+            return note
+        return {**note, "deny": f"Model Router (delegation: strict): {moved} (a fork or the web-fetch agent does not count "
+                                      "as one), so this one is refused. Hand this work to an agent now: once one starts, tool "
+                                      "calls run here again."}
+
+    after, acted = at(DELEGATE_AFTER), at(DELEGATE_AFTER_ACTED)
+    return {"after": DELEGATE_AFTER, "acted": DELEGATE_AFTER_ACTED, "each": DELEGATE_EACH, "note": after["note"],
+            "acted_note": acted["note"], "alone": after["alone"], "acted_alone": acted["alone"],
+            **({"deny": after["deny"], "acted_deny": acted["deny"],
                 "lifted": "Model Router (delegation: strict): the refusals are off now, so tool calls run here.",
                 # Added to the refusal of a page read through the built-in web-fetch agent, which is no hand-off.
                 "fetch": "A page the web-fetch agent reads counts as this session's own read. Give the page to another agent, "
                          "which can fetch it itself."}
-               if options.delegation == "strict" else {})}
+               if strict else {})}
 
 
 def mod_delegate(hook_input: dict) -> dict:
-    """The mod reminded Claude to delegate, refused a call until it does, or ended the refusals: one ledger row."""
+    """The mod wants to give the delegation note, gave one, refused a call until an agent starts, or ended the refusals.
+    A `reminder` claims the note for the mod under the lock, so a settings hook gives no table it carries, and writes
+    one ledger row. The mod gives the note only when `noted` is "saved", and without the table when `table` is false:
+    the session has the table for this model already. With no refusal to follow, a second note is "refused"; any other
+    answer leaves it owed. The claim counts once the mod confirms it (`given`, with the note's `id`); until then a
+    mod-start, a switch, a compaction or an ask for another note voids it, and the note and its table are owed again.
+    An ask that repeats the claim's `id` and model gets the same answer and writes nothing."""
     kind = hook_input.get("kind")
-    row = {"reminder": "delegate", "deny": "delegate-deny", "lifted": "delegate-lifted"}.get(kind) if isinstance(kind, str) else None
+    row = {"deny": "delegate-deny", "lifted": "delegate-lifted"}.get(kind) if isinstance(kind, str) else None
+    session_id = hook_input.get("session_id")
     if row:
-        ledger.gate(hook_input.get("session_id"), row)
-    return mod.OK
+        ledger.gate(session_id, row)
+    if kind not in ("reminder", "given") or not isinstance(session_id, str) or not session_id:
+        return mod.OK
+    model, snap = hook_input.get("model"), settings.Snapshot(hook_input)
+    known = isinstance(model, str) and len(model) <= MODEL_CHARS and snap.registry.family(model)
+    note_id, gave = (value if isinstance(value, str) and 0 < len(value) <= MODEL_CHARS else None
+                     for value in (hook_input.get("id"), hook_input.get("gave")))
+
+    def ours(entry: dict) -> bool:
+        asked = entry.get("note_ask")
+        return _claimed(entry) and asked.get("id") == note_id and asked.get("model") == (model if known else None)
+
+    def same(entry: dict) -> bool:
+        """This note's claim, or this note confirmed given: asked again, it writes nothing."""
+        asked = entry.get("note_ask")
+        return note_id is not None and isinstance(asked, dict) and asked.get("id") == note_id and (ours(entry) or asked.get("given") is True)
+    if kind == "given":
+        def given(entry: dict) -> None:
+            asked = entry.get("note_ask")
+            if ours(entry):
+                entry["note_ask"] = {"id": note_id, "given": True, **({"gave": asked["gave"]} if "gave" in asked else {})}
+            elif _voided(entry, note_id):
+                void = asked["void"]
+                unchanged = _fields(entry) == _fields(void["left"])
+                if unchanged and not void.get("moved"):
+                    for key in _CLAIM:
+                        if key in void["before"]:
+                            entry[key] = void["before"][key]
+                        else:
+                            entry.pop(key, None)
+                else:
+                    # The note was given; what the record gave since stays. The switch rule now compares with the note's
+                    # table, and a compaction owes it again unless it met a table, as it owed one then.
+                    entry.update({key: True for key in ("note", "table") if void["before"].get(key) is True})
+                    if unchanged and _had(entry) and not (_had(void["left"]) and void.get("compacted")):
+                        built = model if known and hook_input.get("table") is True else void["before"].get("table_for")
+                        if isinstance(built, str) and not void.get("compacted"):
+                            # Only switches came since: the note's table is the last one given, owed again unless the
+                            # session is back on a model whose table reads the same.
+                            entry["table_for"] = built
+                            switched = entry.get("switched")
+                            if isinstance(switched, str) and (switched == built or _built(hook_input, snap, switched)
+                                                              == _built(hook_input, snap, built)):
+                                entry.pop("retable", None)
+                            else:
+                                entry["retable"] = True
+                        else:
+                            entry.pop("table_for", None)
+                            entry["retable"] = True
+                    elif not unchanged and known and hook_input.get("table") is True and not void.get("compacted"):
+                        # A note given whole carried the table last given, owed again unless the session's model now,
+                        # or with no switch the record's own table, reads the same.
+                        now = entry.get("switched", entry.get("table_for"))
+                        entry["table_for"] = model
+                        if isinstance(now, str) and (now == model or _built(hook_input, snap, now) == _built(hook_input, snap, model)):
+                            entry.pop("retable", None)
+                        else:
+                            entry["retable"] = True
+                entry["note_ask"] = {"id": note_id, "given": True}
+            elif hook_input.get("table") is True and _had(entry) and not same(entry) \
+                    and not (isinstance(asked, dict) and note_id in (asked.get("id"), asked.get("gave"))):
+                # A table no claim records, as a note given whole after asks never recorded, is owed again unless the
+                # record's table reads the same; the confirm can be late, so its table may not be the last one given.
+                had = entry.get("table_for", _UNSAID)
+                if not (known and had is not _UNSAID and (had == model or _built(hook_input, snap, had)
+                                                          == _built(hook_input, snap, model))):
+                    entry.pop("table_for", None)
+                    entry["retable"] = True
+        # A busy lock recorded nothing, so the mod sends the confirm once more.
+        if note_id is not None and store.mutate_entry(_BRIEFS, session_id, given) == "busy":
+            return {**mod.OK, "noted": "busy"}
+        return mod.OK
+    recorded = store.load_entry(_BRIEFS, session_id)
+    if same(recorded):
+        return {**mod.OK, "noted": "saved", "table": recorded["note_ask"].get("table") is True}
+    mine = _built(hook_input, snap, model) if known else None
+
+    def reads_same(other: object) -> bool:
+        return isinstance(other, str) and len(other) <= MODEL_CHARS and (other == model or _built(hook_input, snap, other) == mine)
+    refused, alone, again, seen = [], [], [], []
+
+    def noted(entry: dict) -> None:
+        asked = entry.get("note_ask")
+        if same(entry):
+            again.append(asked.get("table") is True)
+            return
+        seen.append(note_id is not None and isinstance(asked, dict) and asked.get("id") == note_id)
+        # The mod moves on to a new note only once it gave the last, and says which that was.
+        if gave is None or not isinstance(asked, dict) or asked.get("id") != gave:
+            _unclaim(entry)
+        if entry.get("note") is True and snap.options.delegation != "strict":
+            refused.append(True)
+            return
+        was = {key: entry[key] for key in _CLAIM if key in entry}
+        given = entry.get("table_for", _UNSAID)
+        if known and entry.get("table") is True and not isinstance(given, str) and not entry.get("retable"):
+            given = model  # a table given with no model named reads as given for the session's model
+        # The switch rule's compare: the table given last reads the same as this one.
+        if _had(entry) and (given is not _UNSAID and (given == model or _built(hook_input, snap, given) == mine) if known
+                            else given is _UNSAID and not entry.get("retable")):
+            alone.append(True)
+        else:
+            entry["table"] = True
+            if known:
+                entry["table_for"] = model
+            else:
+                entry.pop("table_for", None)
+        entry["note"] = True
+        switched = entry.get("switched")
+        # A switch the mod had not seen when it built the note leaves the table owed for the new model.
+        if known and isinstance(switched, str) and not reads_same(switched):
+            entry["retable"] = True
+        else:
+            entry.pop("retable", None)
+        if note_id is None:
+            entry.pop("note_ask", None)
+        else:
+            entry["note_ask"] = {"id": note_id, "table": not alone, **({"model": model} if known else {}),
+                                 **({"gave": gave} if gave is not None else {}), "was": was,
+                                 "set": {key: entry[key] for key in _CLAIM if key in entry}}
+    saved = store.mutate_entry(_BRIEFS, session_id, noted)
+    if saved == "saved" and again:
+        return {**mod.OK, "noted": "saved", "table": again[0]}
+    if saved == "saved" and not refused and not any(seen):
+        ledger.gate(session_id, "delegate")
+    if refused:
+        return {**mod.OK, "noted": "refused"}
+    return {**mod.OK, "noted": saved, **({"table": not alone} if saved == "saved" else {})}
+
+
+_CLAIM = ("note", "table", "table_for", "retable")  # what a note's claim sets, and puts back when it is void
+
+
+def _claimed(entry: dict) -> bool:
+    """Whether the record holds a note's claim the mod has not confirmed."""
+    asked = entry.get("note_ask")
+    return isinstance(asked, dict) and isinstance(asked.get("was"), dict) and isinstance(asked.get("set"), dict)
+
+
+def _fields(values: dict) -> dict:
+    """A note's claim fields as `values` holds them, every one it leaves out dropped."""
+    return {key: values.get(key, _UNSAID) for key in _CLAIM}
+
+
+def _voided(entry: dict, note_id: object) -> bool:
+    """Whether `note_id`'s claim is the one voided last."""
+    asked = entry.get("note_ask")
+    void = asked.get("void") if isinstance(asked, dict) and asked.get("id") == note_id else None
+    return isinstance(void, dict) and isinstance(void.get("before"), dict) and isinstance(void.get("left"), dict)
+
+
+def _unclaim(entry: dict, moved: bool = True, compacted: bool = False) -> None:
+    """Voids a claim the mod has not confirmed: each field it set that nothing changed since goes back to what it was.
+    The note's table may have reached Claude, so a session that had a table is owed it again, built for no model known.
+    The id stays, so the same note asked again writes no second ledger row, and so do the fields before and after the
+    void (`void`), so a confirm that lands later still counts the note; `moved` says a switch or compaction came since,
+    `compacted` a compaction."""
+    asked = entry.get("note_ask")
+    if not _claimed(entry):
+        if moved and isinstance(asked, dict) and isinstance(asked.get("void"), dict):
+            asked["void"].update({"moved": True, **({"compacted": True} if compacted else {})})
+        return
+    before = {key: entry[key] for key in _CLAIM if key in entry}
+    owed = asked.get("table") is True and entry.get("table_for", _UNSAID) == asked["set"].get("table_for", _UNSAID)
+    for key in _CLAIM:
+        if entry.get(key, _UNSAID) == asked["set"].get(key, _UNSAID):
+            if key in asked["was"]:
+                entry[key] = asked["was"][key]
+            else:
+                entry.pop(key, None)
+    if owed and _had(entry):
+        entry.pop("table_for", None)
+        entry["retable"] = True
+    entry["note_ask"] = {"id": asked.get("id"), "void": {"before": before, "left": {key: entry[key] for key in _CLAIM
+                                                                                     if key in entry},
+                                                         **({"moved": True} if moved else {}),
+                                                         **({"compacted": True} if compacted else {})}}
+
+
+def _void(session_id: object, compacted: bool = False) -> None:
+    asked = store.load_entry(_BRIEFS, session_id).get("note_ask") if isinstance(session_id, str) and session_id else None
+    void = asked.get("void") if isinstance(asked, dict) else None
+    if isinstance(asked, dict) and (isinstance(void, dict) and not (void.get("moved") and (void.get("compacted") or not compacted))
+                                    or isinstance(asked.get("was"), dict)):
+        store.mutate_entry(_BRIEFS, session_id, lambda entry: _unclaim(entry, compacted=compacted))
+
+
+def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[object], str], edit: bool = False,
+              brief: bool = False) -> str | None:
+    """A delegating session's first table, `text(model)` for the session's model, with the first Agent or Workflow
+    result the settings hooks see, or with an edit where no mod runs (with the mod, the note carries it). Marking
+    `table` under the lock is the claim, so one hook gives it. None once the session has had the table or the note.
+    With `brief`, the sentence that an agent starts from its brief alone goes ahead of it, marked in the same write."""
+    session_id = hook_input.get("session_id")
+    if snap.options.mode != "auto" or not _delegating(snap.options, hook_input) or hook_input.get("agent_id"):
+        return None
+    told = store.load_entry(_BRIEFS, session_id)
+    if _had(told) or (edit and told.get("mod") == LEAVES_TABLE):
+        return None
+    model = _model(hook_input)
+    given = text(model)  # before the mark, so a build that fails or times out leaves the table for the next hook
+    briefed = []
+
+    def unless(entry: dict) -> bool:
+        if _had(entry) or _moved(entry, told, model):
+            return True
+        if brief and not entry.get("told"):
+            entry["told"] = True
+            briefed.append(True)
+        return False
+    if not _tell(session_id, "table", unless=unless, built_for=model):
+        return None
+    ledger.gate(session_id, "table")
+    return _TOLD + " " + given if briefed else given
+
+
+def _built(hook_input: dict, snap: settings.Snapshot, model: object) -> str:
+    """The table a session on `model` got; a model the registry doesn't know got the table that names no model."""
+    return _table(snap.options, snap.registry, *(spawn.first_top(hook_input, snap, model) if snap.registry.family(model)
+                                                 else (None, False)), snap=snap)
+
+
+def _table_now(hook_input: dict, snap: settings.Snapshot, model: object = None) -> str:
+    return _table(snap.options, snap.registry, *spawn.first_top(hook_input, snap, model), snap=snap)
+
+
+def _model(hook_input: dict) -> str | None:
+    """The session's model as the router reads it: the newer of the transcript and the record."""
+    return session.model(hook_input.get("session_id"), hook_input.get("transcript_path"))
+
+
+def _moved(entry: dict, told: dict, model: object) -> bool:
+    """Whether a switch recorded since `told` was read names a model other than `model`, so a table built for it is
+    stale and stays owed."""
+    return entry.get("switched") != told.get("switched") and entry.get("switched") != model
+
+
+def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
+    """The table once more, with the main conversation's first Agent or Workflow result after a model switch changed it
+    or a compaction; a table owed after switches that end on the table given last is dropped, and nothing given."""
+    session_id = hook_input.get("session_id")
+    if snap.options.mode != "auto" or not _delegating(snap.options, hook_input) or hook_input.get("agent_id") \
+            or not isinstance(session_id, str):
+        return None
+    told = store.load_entry(_BRIEFS, session_id)
+    if not told.get("retable"):
+        return None
+    model = _model(hook_input)
+    # Built before the mark is cleared, so a build that fails or times out leaves the table owed.
+    table = _table_now(hook_input, snap, model)
+    had = told.get("table_for", _UNSAID)
+    same = had is not _UNSAID and _built(hook_input, snap, had) == table
+    taken = []
+
+    def take(entry: dict) -> None:
+        if _moved(entry, told, model) or not entry.pop("retable", None):
+            return
+        given = entry.get("table_for", _UNSAID)
+        if not (same if given == had else given == model):
+            entry["table_for"] = model
+            taken.append(True)
+    if store.mutate_entry(_BRIEFS, session_id, take) != "saved" or not taken:
+        return None
+    ledger.gate(session_id, "table")
+    return table + "\n" + _stages(snap.options)
+
+
+def _tell(session_id: object, key: str, unless: Callable[[dict], bool] | None = None, built_for: object = _KEEP,
+          again: bool = False) -> bool:
+    """Marks in the session's record that Claude got `key`, unless `unless` holds for the record under the lock; True
+    when this call marked `key` and the write was saved. `built_for` is the model the table given was built for
+    (`table_for`), _UNSAID when unknown; `again` says Claude got `key` even when it was marked already."""
+    if not isinstance(session_id, str) or not session_id:
+        return False
+    fresh = []
+
+    def mark(entry: dict) -> None:
+        if unless and unless(entry):
+            return
+        if entry.get(key) is not True or again:
+            if built_for is _UNSAID:
+                entry.pop("table_for", None)
+            elif built_for is not _KEEP:
+                entry["table_for"] = built_for
+        if entry.get(key) is not True:
+            entry[key] = True
+            fresh.append(True)
+    return store.mutate_entry(_BRIEFS, session_id, mark) == "saved" and bool(fresh)
+
+
+def _recompacted(session_id: object) -> None:
+    """A compaction's summary may drop the table, so a session that had it or the note is owed it once more; one that
+    never had it gets its first one as before."""
+    if isinstance(session_id, str) and session_id:
+        if _had(store.load_entry(_BRIEFS, session_id)):
+            _tell(session_id, "retable", built_for=_UNSAID, again=True)  # owed even when it is the table given last
+
+
+def _had(entry: dict) -> bool:
+    """Whether the session got the table or the note; a value other than true is no record."""
+    return entry.get("table") is True or entry.get("note") is True
 
 
 def pre_agent(hook_input: dict) -> dict | None:
@@ -305,9 +676,15 @@ def post_agent(hook_input: dict) -> dict | None:
     if returned.note == calls.SWAPPED:
         notes.append(f"Model Router: this agent switched models mid-run ({outcome.models_used[0]} to "
                      f"{outcome.models_used[-1]}), so its result needs a check before it is relied on.")
-    if not launched:
-        # An agent that ran in the foreground: what its shell changed, and that nothing checked it, come beside its result.
-        notes += [part for part in (_told(hook_input, snap.options), _early(hook_input, snap.options)) if part]
+    # An agent that ran in the foreground: what its shell changed, and that nothing checked it, come beside its result.
+    early = None if launched else _early(hook_input, snap.options)
+    table = None
+    if outcome.agent not in ("web-fetch", "fork"):
+        table = _unmodded(hook_input, snap, lambda model: _table_now(hook_input, snap, model) + "\n" + _stages(snap.options),
+                          brief=not notes and not early) or _retable(hook_input, snap)
+    # Taken last, so a slow or failed step above leaves the notes waiting.
+    told = None if launched else _told(hook_input, snap.options)
+    notes += [part for part in (told, early, table) if part]
     if notes:
         return _context("PostToolUse", " ".join(notes))
     return _context("PostToolUse", _TOLD) if _briefed(hook_input, snap.options, outcome) else None
@@ -394,7 +771,7 @@ _CHECK = ("A change to code that can be run, built or type-checked counts as don
 _ASK = (_PRINCIPLE + " The report says what was assumed where the brief left a choice open, so the next brief can settle it.")
 _START = _CHECK + " " + _ASK
 _TOLD = "Model Router: an agent starts from its brief alone. " + _PRINCIPLE
-_BRIEFS = "briefs"  # per session: whether the main conversation has been told _TOLD
+_BRIEFS = "briefs"  # per session: whether the main conversation was told _TOLD, the table or the note, or is owed the table again
 
 
 def agent_started(hook_input: dict) -> dict | None:
@@ -422,34 +799,97 @@ def _briefed(hook_input: dict, options: settings.Settings, outcome: calls.Outcom
         return False
     if store.load_entry(_BRIEFS, session_id).get("told"):  # a told session only reads its record
         return False
-    fresh = []
+    return _tell(session_id, "told")
 
-    def mark(entry: dict) -> None:
-        if not entry.get("told"):
-            entry["told"] = True
-            fresh.append(True)
-    saved = store.mutate_entry(_BRIEFS, session_id, mark) == "saved"
-    return saved and bool(fresh)
+
+def post_workflow(hook_input: dict) -> dict | None:
+    snap = settings.Snapshot(hook_input)
+    table = _unmodded(hook_input, snap, lambda model: _table_now(hook_input, snap, model) + "\n" + _stages(snap.options)) \
+        or _retable(hook_input, snap)
+    return _context("PostToolUse", table) if table else None
 
 
 def post_edit(hook_input: dict) -> dict | None:
     gates.note_edit(hook_input)
-    return None
+    snap = settings.Snapshot(hook_input)
+    table = _unmodded(hook_input, snap, lambda model: _table_now(hook_input, snap, model) + "\n" + _BRIEF, edit=True)
+    return _context("PostToolUse", table) if table else None
 
 
 def stop(hook_input: dict) -> dict | None:
     snap = settings.Snapshot(hook_input)
-    # A note no prompt or result carried comes here, so the turn doesn't end without it.
-    told = _told(hook_input, snap.options)
     ask = gates.before_stop(hook_input, snap.options)
     if ask:
         ledger.gate(hook_input.get("session_id"), "verify")
+    # A note no prompt or result carried comes here, taken last so a slow or failed check leaves it waiting.
+    told = _told(hook_input, snap.options)
     said = " ".join(part for part in (told, ask) if part)
     return _context("Stop", said) if said else None
 
 
+def _table_for(session_id: object, model: object) -> None:
+    """Marks in the session's record the model the table it got at its start or from a switch was built for."""
+    if isinstance(session_id, str) and session_id:
+        store.mutate_entry(_BRIEFS, session_id, lambda entry: entry.update(table_for=model))
+
+
+def _restored(hook_input: dict, snap: settings.Snapshot) -> str | None:
+    """For a session that gets the table at its start, the restored model's table when it differs from the one the
+    session got last, which a SessionStart that ran first built for the model the session started on."""
+    session_id, model = hook_input.get("session_id"), hook_input.get("to_model")
+    if snap.options.mode != "auto" or _delegating(snap.options, hook_input) or not isinstance(session_id, str):
+        return None
+    told = store.load_entry(_BRIEFS, session_id)
+    if "table_for" not in told:
+        return None
+    had = told["table_for"]
+    was = _built(hook_input, snap, had)
+    now = _table_now(hook_input, snap, model)
+    if was == now:
+        return None
+    moved = []
+
+    def move(entry: dict) -> None:
+        if entry.get("table_for") == had:
+            entry["table_for"] = model
+            moved.append(True)
+    return now if store.mutate_entry(_BRIEFS, session_id, move) == "saved" and moved else None
+
+
 def model_switch(hook_input: dict) -> dict | None:
-    session.record(hook_input.get("session_id"), hook_input.get("to_model"))
+    """Records the session's new model. When a switch (`/model`, a picker, the SDK, a fallback or a plan-mode model)
+    changes the table's text, a session that got the table at its start gets the new one here, and a delegating session
+    that has had the table or the note gets it with its next Agent or Workflow result. A resume restores the model the
+    conversation ran on: a delegating session's table was built for it, and a session that got the table at its start
+    gets the restored model's table here when its last one differs."""
+    session_id = hook_input.get("session_id")
+    if hook_input.get("source") == "resume":
+        session.record(session_id, hook_input.get("to_model"))
+        restored = _restored(hook_input, settings.Snapshot(hook_input))
+        return _context("PostModelSwitch", restored) if restored else None
+    snap = settings.Snapshot(hook_input)
+    auto = snap.options.mode == "auto"
+    was = _table_now(hook_input, snap, hook_input.get("from_model")) if auto else None
+    session.record(session_id, hook_input.get("to_model"))
+    now = _table_now(hook_input, snap, hook_input.get("to_model")) if auto else None
+    if was == now:
+        return None
+    if not _delegating(snap.options, hook_input):
+        _table_for(session_id, hook_input.get("to_model"))
+        return _context("PostModelSwitch", now)
+    to = hook_input.get("to_model")
+    _void(session_id)
+    had = store.load_entry(_BRIEFS, session_id).get("table_for", _UNSAID)
+    last = None if had is _UNSAID else _built(hook_input, snap, had)
+
+    def switched(entry: dict) -> None:
+        entry["switched"] = to  # under the lock, so a table path marking at the same time sees one or the other
+        given = entry.get("table_for", _UNSAID)
+        # A table given since `had` was read was built for the model the session ran on then.
+        if _had(entry) and not (last == now if given == had else given == to):
+            entry["retable"] = True
+    if isinstance(session_id, str) and session_id:
+        store.mutate_entry(_BRIEFS, session_id, switched)
     return None
 
 
@@ -458,6 +898,6 @@ HANDLERS = {
     "mod-status": mod.status, "mod-check": mod.check, "mod-end": mod.end,
     "session-start": session_start, "user-prompt": user_prompt, "pre-agent": pre_agent,
     "post-agent": post_agent, "agent-failed": agent_failed, "agent-started": agent_started, "agent-stopped": agent_stopped,
-    "post-edit": post_edit, "stop": stop, "handing-back": handing_back,
+    "post-edit": post_edit, "post-workflow": post_workflow, "stop": stop, "handing-back": handing_back,
     "model-switch": model_switch,
 }

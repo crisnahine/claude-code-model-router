@@ -1,0 +1,20 @@
+# Settings for running tax on a laptop.
+log_level: debug
+server:
+  workers: 1
+database:
+  url: postgresql://tax@localhost/tax
+  pool_size: 2
+clients:
+  geo:
+    base_url: http://geo.localhost:8108
+    attempts: 1
+    timeout_seconds: 10
+  exchange_rates:
+    base_url: https://sandbox-fx.example.com/v1
+    attempts: 1
+    timeout_seconds: 5
+  address_check:
+    base_url: https://sandbox-addresses.example.com/api
+    attempts: 1
+    timeout_seconds: 5

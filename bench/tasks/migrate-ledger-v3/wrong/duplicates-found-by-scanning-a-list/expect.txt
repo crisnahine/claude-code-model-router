@@ -1,1 +1,1 @@
-lines took more than 15 seconds
+too slow: 80,225 lines

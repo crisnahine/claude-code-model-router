@@ -1,0 +1,20 @@
+# Settings for running coupons on a laptop.
+log_level: debug
+server:
+  workers: 1
+database:
+  url: postgresql://coupons@localhost/coupons
+  pool_size: 2
+clients:
+  accounts:
+    base_url: http://accounts.localhost:8100
+    attempts: 1
+    timeout_ms: 30000
+  orders:
+    base_url: http://orders.localhost:8116
+    attempts: 1
+    timeout_ms: 10000
+  loyalty:
+    base_url: http://loyalty.localhost:8113
+    attempts: 1
+    timeout_ms: 10000

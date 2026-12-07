@@ -1,0 +1,5 @@
+{
+  "class": "implementation",
+  "revision": 1,
+  "brief": "Move all six packages (billing, catalog, inventory, notify, search and shipping) off the deprecated legacy_log helper and onto the structured logger in obs/log.py, following the rules in MIGRATING.md, then remove every import of legacy_log from them. Nothing else may change: the same return values and the same log calls under the same conditions. Don't change obs/ or anything in a package's tests/ folder. Every package's tests must pass, for example python3 -m unittest discover -s billing/tests -t . for billing."
+}

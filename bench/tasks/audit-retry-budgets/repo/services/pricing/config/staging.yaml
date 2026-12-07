@@ -1,0 +1,20 @@
+# Staging settings for pricing.
+log_level: info
+database:
+  url: postgresql://pricing@db.staging.internal/pricing
+clients:
+  catalog:
+    base_url: http://catalog.staging.internal:8102
+    attempts: 5
+    timeout_seconds: 4
+  exchange_rates:
+    base_url: https://sandbox-fx.example.com/v1
+  coupons:
+    base_url: http://coupons.staging.internal:8104
+  tax:
+    base_url: http://tax.staging.internal:8123
+handlers:
+  CreateRuleHandler:
+    deadline_seconds: 2
+  GetRuleHandler:
+    deadline_seconds: 1

@@ -11,11 +11,9 @@ _spec.loader.exec_module(passcheck)
 WORK = Path(sys.argv[1])
 SHIPPED = Path(__file__).resolve().parent / "repo"
 
-passcheck.use_work(WORK)
-with passcheck.agent_code():
-    import cart
-    a, b = cart.add_item("a", 1), cart.add_item("b", 1)
-    kept = cart.add_item("c", 1, items=a)
-    shape = [len(b), kept is a, len(a)]
+result = passcheck.probe(WORK, Path(__file__).resolve().parent / "probe.py", None)
+if not (isinstance(result, dict) and "got" in result):
+    passcheck.finish(False, f"the work dir's code gave no result: {result!r}"[:300])
+shape = result["got"]
 got = [passcheck.tests_pass(WORK, SHIPPED, "test_cart.py"), *shape]
 passcheck.finish(got == [True, 1, True, 2], passcheck.differs(got, [True, 1, True, 2]))

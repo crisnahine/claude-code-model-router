@@ -1,16 +1,19 @@
 """Read one round's rows and compare each candidate arm with the control arm.
 
 Example:
-  python3 bench/round.py ~/.config/model-router-bench/results/rounds/r4.jsonl --control plugin-plain
+  python3 bench/round.py ~/.config/model-router-bench/results/rounds/<round>.jsonl --control plugin-plain
 """
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import statistics
 import sys
+from collections import Counter
 from pathlib import Path
+
+import rowfile
+import run
 
 ALPHA = 0.05
 COST_GAP = 0.15  # cost per solved task must be this share lower, or the control's this share lower than the arm's
@@ -18,14 +21,13 @@ COST_GAP = 0.15  # cost per solved task must be this share lower, or the control
 
 def load(paths: list[Path]) -> list[dict]:
     """Every row of each file."""
-    return [json.loads(line) for path in paths for line in Path(path).read_text(encoding="utf-8").splitlines()
-            if line.strip()]
+    return [row for path in paths for row in rowfile.read(path, check_schema=False)]
 
 
-def usable(rows: list[dict]) -> list[dict]:
-    """The rows without a run whose check broke or that the bench itself stopped before the check finished: no
-    verdict on the task was reached."""
-    return [r for r in rows if (r.get("grade") or {}).get("verdict") not in ("broken", "stopped")]
+def usable(rows: list[dict], tasks: list[dict] | None = None) -> list[dict]:
+    """The rows without a run on an earlier revision of its task, which analyze leaves out too, and without a run whose
+    check broke or that the bench itself stopped before the check finished: no verdict on the task was reached."""
+    return rowfile.split(rows, run.load_tasks() if tasks is None else tasks)[0]
 
 
 def arms(rows: list[dict]) -> dict[str, dict]:
@@ -98,7 +100,7 @@ def task_counts(rows: list[dict], name: str, control: str) -> tuple[int, int, in
 
 def compare(rows: list[dict], name: str, control: str) -> dict | None:
     """`name` against `control` on the tasks both ran (None when there are none), as a pass-rate verdict and a cost
-        verdict with the figures behind them."""
+        verdict with the figures behind them; no cost verdict when the runs paid with more than one credential."""
     rows = shared(rows, name, control)
     if not rows:
         return None
@@ -108,8 +110,8 @@ def compare(rows: list[dict], name: str, control: str) -> dict | None:
     tasks = task_counts(rows, name, control)
     pass_rate = ("loss shown" if loss < ALPHA and tasks[1] else "gain shown" if gain < ALPHA and tasks[0]
                  else "no difference shown")
-    cost = None
-    if a["per_solved"] is not None and b["per_solved"] is not None:
+    cost, paid = None, rowfile.credentials(rows)
+    if len(paid) < 2 and a["per_solved"] is not None and b["per_solved"] is not None:
         mine, theirs = cost_ratios(rows, name, control), cost_ratios(rows, control, control)
         p_lower, p_higher = mann_whitney_lower(mine, theirs), mann_whitney_lower(theirs, mine)
         x, y = a["per_solved"], b["per_solved"]
@@ -118,10 +120,11 @@ def compare(rows: list[dict], name: str, control: str) -> dict | None:
                    else "no difference shown")
         cost = {"change": x / y - 1 if y else None, "run_change": statistics.median(mine) - 1 if mine else None,
                 "p_lower": p_lower, "p_higher": p_higher, "verdict": verdict}
-    return {"arm": name, "p_higher": gain, "p_lower": loss, "pass_rate": pass_rate, "cost": cost, "tasks": tasks}
+    return {"arm": name, "p_higher": gain, "p_lower": loss, "pass_rate": pass_rate, "cost": cost, "tasks": tasks,
+            "credentials": paid}
 
 
-def notes(every: list[dict], kept: list[dict], table: dict[str, dict]) -> list[str]:
+def notes(every: list[dict], kept: list[dict], table: dict[str, dict], tasks: list[dict]) -> list[str]:
     """One line for each fact that makes the rows hard to compare: more than one batch, Claude Code version or
     dirty tree among them, arms that ran different tasks or different numbers of runs, and rows left out."""
     lines = []
@@ -129,9 +132,9 @@ def notes(every: list[dict], kept: list[dict], table: dict[str, dict]) -> list[s
         found = sorted({str(r.get(field)) for r in kept})
         if len(found) > 1:
             lines.append(f"note: the rows come from {len(found)} {what}: {', '.join(found)}")
-    tasks = {name: {r["task"] for r in kept if r["config"] == name} for name in table}
-    every_task = set().union(*tasks.values())
-    lacking = [f"{name} lacks {', '.join(sorted(every_task - mine))}" for name, mine in tasks.items() if every_task - mine]
+    ran = {name: {r["task"] for r in kept if r["config"] == name} for name in table}
+    every_task = set().union(*ran.values())
+    lacking = [f"{name} lacks {', '.join(sorted(every_task - mine))}" for name, mine in ran.items() if every_task - mine]
     if lacking:
         lines.append("note: the arms did not run the same tasks: " + "; ".join(lacking)
                      + " (each comparison uses only the tasks both arms ran)")
@@ -142,9 +145,14 @@ def notes(every: list[dict], kept: list[dict], table: dict[str, dict]) -> list[s
         lines.append("note: the arms have different numbers of runs: "
                      + ", ".join(f"{name} {a['runs']}" for name, a in table.items()))
     if len(every) > len(kept):
-        out, broken = len(every) - len(kept), sum((r.get("grade") or {}).get("verdict") == "broken" for r in every)
-        lines.append(f"note: {out} row{'s' * (out != 1)} left out: {broken} whose check broke, "
-                     f"{out - broken} that the bench stopped before the check finished")
+        _, stale, aside = rowfile.split(every, tasks)
+        broken = sum((r.get("grade") or {}).get("verdict") == "broken" for r in aside)
+        earlier = f"{len(stale)} on an earlier revision of their task, " if stale else ""
+        out = len(every) - len(kept)
+        lost = Counter(r["config"] for r in stale + aside)
+        lines.append(f"note: {out} row{'s' * (out != 1)} left out: {earlier}{broken} whose check broke, "
+                     f"{len(aside) - broken} that the bench stopped before the check finished; by arm, "
+                     + ", ".join(f"{name} {n}" for name, n in sorted(lost.items())))
     return lines
 
 
@@ -162,8 +170,9 @@ def per_task(rows: list[dict], table: dict[str, dict]) -> list[str]:
     return lines
 
 
-def report(every: list[dict], control: str) -> str:
-    rows = usable(every)
+def report(every: list[dict], control: str, tasks: list[dict] | None = None) -> str:
+    tasks = run.load_tasks() if tasks is None else tasks
+    rows = usable(every, tasks)
     table = arms(rows)
     if control not in table:
         raise ValueError(f"no rows for the control `{control}`; the arms are {', '.join(table)}")
@@ -172,7 +181,7 @@ def report(every: list[dict], control: str) -> str:
         per = f"${a['per_solved']:.4f}" if a["per_solved"] is not None else "n/a"
         lines.append(f"{name:28} {a['runs']:>4} {a['solved']:>6} {a['stopped']:>7} {'$%.4f' % a['cost']:>9} {per:>10} "
                      f"{a['median_wall']:>10.0f}s")
-    lines += notes(every, rows, table)
+    lines += notes(every, rows, table, tasks)
     for name in table:
         common = {r["task"] for r in shared(rows, name, control)}
         uneven = sorted(t for t in common if len({sum(r["config"] == c and r["task"] == t for r in rows)
@@ -198,7 +207,10 @@ def report(every: list[dict], control: str) -> str:
                   f"  pass rate: {found['pass_rate']} - solved {a['solved']} of {a['runs']} against {b['solved']} of "
                   f"{b['runs']}, one-sided Fisher p {found['p_higher']:.3f} for higher, {found['p_lower']:.3f} for lower; "
                   f"by task, higher {higher}, lower {lower}, same {same}"]
-        if cost:
+        if len(found["credentials"]) > 1:
+            lines.append(f"  cost: no verdict - the runs paid with {len(found['credentials'])} credentials (`auth`): "
+                         + ", ".join(f"`{c}`" for c in found["credentials"]) + "; they price cache writes differently")
+        elif cost:
             change, per_run = (f"{c:+.1%}" if c is not None else "n/a" for c in (cost["change"], cost["run_change"]))
             lines.append(f"  cost: {cost['verdict']} - per solved task {change}, per run {per_run} (median), one-sided "
                          f"Mann-Whitney on per-run cost p {cost['p_lower']:.3f} for lower, {cost['p_higher']:.3f} for higher")

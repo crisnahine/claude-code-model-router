@@ -1,8 +1,9 @@
 {
   "class": "implementation",
-  "revision": 2,
+  "revision": 3,
   "revisions": {
-    "2": "the email column's collation name is compared without regard to case, so COLLATE nocase passes as SQLite reads it"
+    "2": "the email column's collation name is compared without regard to case, so COLLATE nocase passes as SQLite reads it",
+    "3": "the docstring says emails are trimmed of spaces only, not tabs or other whitespace"
   },
   "brief": "Write the database migration in store/migrations/m0002_merge_customers.py exactly as its docstring specifies. Use the standard library only, and don't change the other files in store/."
 }

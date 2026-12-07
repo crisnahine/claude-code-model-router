@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import time
 
-from test_model_router import Sandbox
+from support import SLOWDOWN, Sandbox
 from modelrouter import agents
 
 
@@ -54,6 +54,33 @@ class SkippedAgentFiles(Sandbox):
             found = agents.parse(folder / "probe.md", "project")
             self.assertEqual((found["model"], found["inherits"]), (model, False), value)
 
+    def test_a_hash_stuck_to_null_makes_the_model_text_not_no_model(self):
+        folder = self.project / ".claude" / "agents"
+        folder.mkdir(parents=True)
+        for value in ("null#x", "~#x", "Null#x"):
+            (folder / "probe.md").write_text(f"---\nname: probe\ndescription: does a job\nmodel: {value}\n---\nbody\n")
+            self.assertEqual(agents.parse(folder / "probe.md", "project")["model"], value, value)
+
+    def test_a_quoted_model_with_an_escaped_quote_is_no_model_rather_than_a_wrong_one(self):
+        folder = self.project / ".claude" / "agents"
+        folder.mkdir(parents=True)
+        for value in ("'it''s'", "'a''b' # c", '"a\\"b # c"', '"a\\" # b"'):
+            (folder / "probe.md").write_text(f"---\nname: probe\ndescription: does a job\nmodel: {value}\n---\nbody\n")
+            self.assertIsNone(agents.parse(folder / "probe.md", "project")["model"], value)
+
+    def test_a_hash_is_a_comment_only_after_a_blank_and_outside_quotes(self):
+        folder = self.project / ".claude" / "agents"
+        folder.mkdir(parents=True)
+        for value, name in (('"general-purpose#x"', "general-purpose#x"), ("'general-purpose#x'", "general-purpose#x"),
+                            ("general-purpose#x", "general-purpose#x"), ("general-purpose # x", "general-purpose"),
+                            ('"general-purpose" # x', "general-purpose"), ('"general-purpose', None),
+                            ('"general-purpose"#x', None)):
+            with self.subTest(value=value):
+                (folder / "probe.md").write_text(f"---\nname: {value}\ndescription: does a job\nmodel: opus\n---\nbody\n")
+                self.assertEqual((agents.parse(folder / "probe.md", "project") or {}).get("name"), name)
+        (folder / "probe.md").write_text('---\nname: "general-purpose#x"\ndescription: does a job\nmodel: opus\n---\nbody\n')
+        self.assertNotEqual((agents.find("general-purpose", self.project) or {}).get("source"), "project")
+
     def test_a_long_description_does_not_hide_the_agents_own_model_from_the_cap(self):
         self.agent("wordy", "opus", description="x" * 6400)
         self.assertEqual(agents.find("wordy", self.project)["model"], "opus")
@@ -92,7 +119,7 @@ class SkippedAgentFiles(Sandbox):
 
 
 class AgentFilesThatAreRead(Sandbox):
-    LIMIT = 3.0  # seconds: far over a linear read on a slow runner, far under a backtracking one
+    LIMIT = 3.0 * SLOWDOWN  # seconds: far over a linear read on a slow runner, far under a backtracking one
 
     def written(self, head: str, eol: str = "\n"):
         folder = self.project / ".claude" / "agents"
@@ -117,7 +144,7 @@ class AgentFilesThatAreRead(Sandbox):
     def test_a_field_padded_with_blanks_before_a_stray_quote_is_read_at_once(self):
         path = self.written("name: probe\ndescription: does a job\nmodel:" + " " * 1500 + "x'y\n")  # about 15 s before
         found = self.within_the_limit(lambda: agents.parse(path, "project"))
-        self.assertEqual((found["name"], found["model"]), ("probe", None))
+        self.assertEqual((found["name"], found["model"]), ("probe", "x'y"))
 
     def test_a_head_of_blank_lines_with_no_closing_fence_is_read_at_once(self):
         head = "---" + "\n" * 60000  # more than a file's head, so the old pattern takes about 15 s

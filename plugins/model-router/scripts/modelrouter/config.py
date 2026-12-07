@@ -24,9 +24,13 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 # What Claude Code runs a model at when nothing sets its effort, on the current model of each family
 # (https://code.claude.com/docs/en/model-config.md#adjust-effort-level).
 DEFAULT_EFFORT = "medium"
-# shortcut: the API's default effort is medium on Opus 5.5 and Haiku 5.5 and high on the other models, kept here by family,
-# so an older Opus or Haiku is estimated one level low; upgrade when the session check estimates older models closely.
+# The families whose current model the API runs at medium when no effort is sent; others run at high (build-with-claude/effort).
 API_MEDIUM = ("opus", "haiku")
+# The first version of each family that defaults to DEFAULT_EFFORT and ignores a user file's top-level effortLevel.
+CURRENT_FROM = {"opus": (5, 5), "sonnet": (5, 5), "haiku": (5, 5), "fable": (5, 2)}
+# Before CURRENT_FROM, the first version of each family that takes effort in Claude Code (model-config.md#adjust-effort-level).
+EFFORT_FROM = {"opus": (4, 6), "sonnet": (4, 6), "haiku": (5, 5)}
+XHIGH_DEFAULT = {"opus": (4, 7)}  # the earlier versions Claude Code runs at xhigh when nothing sets an effort
 
 # A project's file is a few rules, and a repository chooses it: a bigger one is not read, so it can't slow every hook.
 PROJECT_MAX_BYTES = 64 * 1024
@@ -88,6 +92,20 @@ class Level(str, Enum):
 
 
 LEVELS = tuple(Level)
+
+
+def version(model_id: str, family: str) -> tuple[int, ...]:
+    """The version numbers after the family's name in a model ID, or before it in a Claude 3 ID, () when it names none."""
+    name, text = re.escape(family), model_id.lower()
+    found = (re.search(rf"{name}-(\d{{1,2}})(?:-(\d{{1,2}}))?(?!\d)", text)
+             or re.search(rf"claude-(\d{{1,2}})(?:-(\d{{1,2}}))?-{name}", text))
+    return tuple(int(n) for n in found.groups() if n) if found else ()
+
+
+def current(model_id: str | None, family: str | None) -> bool:
+    """Whether `model_id` is at or past its family's version in CURRENT_FROM; with no version to read, it counts as current."""
+    found = version(model_id or "", family) if family else ()
+    return not found or found >= CURRENT_FROM.get(family or "", ())
 
 
 def project_dir(hook_input: dict | None = None) -> Path:
@@ -422,10 +440,13 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
             aliases[alias] = target
         else:
             problems.append(f"aliases.{alias} names no model, dropped")
+    levels, trusted = _levels(_merge(shipped_levels, project_levels), problems), _levels(shipped_levels, [])
+    unnamed = _unnamed(user_file.get("unnamed") if isinstance(user_file, dict) else None, base, mine, models,
+                       trusted[Level.standard], levels[Level.standard], project_levels, problems)
     return Registry(
         models=models,
-        levels=_levels(_merge(shipped_levels, project_levels), problems),
-        trusted_levels=_levels(shipped_levels, []),
+        levels=levels,
+        trusted_levels=trusted,
         aliases=aliases,
         newest={k: v for k, v in (base.get("newest") or {}).items() if not k.startswith("$") and isinstance(v, str)},
         older_aliases={k: dict(v) for k, v in (base.get("older_aliases") or {}).items()
@@ -434,7 +455,45 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
         rules=_rules(base.get("agents") or {}, mine.get("agents") or {}, theirs.get("agents") or {}, held),
         problems=tuple(problems),
         held=tuple(held),
+        unnamed=unnamed,
+        own_standard=isinstance(mine_standard := (mine.get("levels") or {}).get(Level.standard.value), dict)
+        and store.is_number(mine_standard.get("needs")),
     )
+
+
+def _unnamed(raw: Any, base: dict, mine: dict, models: dict[str, Model], own: LevelSpec, project: LevelSpec,
+             theirs: dict, problems: list[str]) -> LevelSpec | None:
+    """Your own file's model and effort for a call the router puts on standard with nothing named: None when unset,
+    once your file moves standard or a project raises its needs; a project's standard effort only raises it."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        problems.append(f"{USER_FILE}: unnamed must be an object with needs and effort, dropped")
+        return None
+    if not store.is_number(raw.get("needs")):
+        problems.append(f"{USER_FILE}: unnamed needs a finite needs and an effort, dropped")
+        return None
+    if raw.get("effort") not in EFFORTS:
+        problems.append(f"{USER_FILE}: unnamed effort is not one of {', '.join(EFFORTS)}, dropped")
+        return None
+    strengths = sorted(model.strength for model in models.values() if model.trusted)
+    if strengths and not strengths[0] <= raw["needs"] <= strengths[-1]:
+        problems.append(f"{USER_FILE}: unnamed needs {raw['needs']:g} is outside the model strengths "
+                        f"{strengths[0]:g} to {strengths[-1]:g}, dropped")
+        return None
+    if strengths and raw["needs"] > (strengths[-2] if len(strengths) > 1 else -math.inf):
+        strongest = max((m for m in models.values() if m.trusted), key=lambda m: m.strength).name
+        problems.append(f"{USER_FILE}: unnamed needs {raw['needs']:g} runs on {strongest}, the strongest model, so no "
+                        "session is above it, dropped")
+        return None
+    shipped = _levels(base.get("levels") or {}, [])[Level.standard]
+    if (mine.get("levels") or {}).get(Level.standard.value) or own != shipped or project.needs > shipped.needs:
+        return None
+    effort, spec = raw["effort"], theirs.get(Level.standard.value)
+    asked = spec.get("effort") if isinstance(spec, dict) else None
+    if asked in EFFORTS:
+        effort = max(effort, asked, key=EFFORTS.index)
+    return LevelSpec(float(raw["needs"]), effort)
 
 
 def _is_file(path: Path) -> bool:

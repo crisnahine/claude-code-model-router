@@ -1,0 +1,31 @@
+# Production settings for orders.
+log_level: warning
+server:
+  workers: 8
+database:
+  url: postgresql://orders@db-primary.prod.internal/orders
+  pool_size: 20
+clients:
+  inventory:
+    base_url: http://inventory.prod.internal:8110
+    operations:
+      reserve:
+        timeout_ms: 1500
+  payments:
+    base_url: http://payments.prod.internal:8117
+    timeout_ms: 1500
+    operations:
+      authorize:
+        timeout_ms: 400
+  shipping:
+    base_url: http://shipping.prod.internal:8122
+  notifications:
+    base_url: http://notifications.prod.internal:8115
+    attempts: 3
+    backoff_ms: 100
+  pricing:
+    base_url: http://pricing.prod.internal:8118
+    backoff_ms: 400
+handlers:
+  CreateRmaHandler:
+    deadline_ms: 8000

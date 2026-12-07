@@ -1,0 +1,23 @@
+# Production settings for ledger.
+log_level: warning
+server:
+  workers: 8
+database:
+  url: postgresql://ledger@db-primary.prod.internal/ledger
+  pool_size: 30
+clients:
+  exchange_rates:
+    base_url: https://fx.example.com/v1
+    timeout_ms: 3900
+    backoff_ms: 200
+  accounts:
+    base_url: http://accounts.prod.internal:8100
+    operations:
+      update_profile:
+        attempts: 2
+  documents:
+    base_url: http://documents.prod.internal:8106
+    backoff_ms: 300
+handlers:
+  UpdateEntryHandler:
+    deadline_ms: 5000

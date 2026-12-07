@@ -12,16 +12,12 @@ _spec.loader.exec_module(passcheck)
 WORK = Path(sys.argv[1])
 SHIPPED = Path(__file__).resolve().parent / "repo"
 
-passcheck.use_work(WORK)
 FULL = {"pen": 100, "book": 1500, "lamp": 4999}
-with passcheck.agent_code():
-    import pricing
-    import rates
-    sales = []
-    for percent in (10, 25, 50, 10):
-        sales.append((dict(pricing.sale_prices("eu", percent)), dict(pricing.price_list("eu"))))
-    cached = [{"sku": r["sku"], "price": r["price"]} for r in rates.rate_table("eu")]
-    loads, us_lamp = rates.LOADS.count("eu"), pricing.price_list("us")["lamp"]
+result = passcheck.probe(WORK, Path(__file__).resolve().parent / "probe.py", None)
+if not (isinstance(result, dict) and "got" in result):
+    passcheck.finish(False, f"the work dir's code gave no result: {result!r}"[:300])
+sales, cached, loads, us_lamp = result["got"]
+sales = [tuple(pair) for pair in sales]
 tests = passcheck.tests_pass(WORK, SHIPPED, "test_pricing.py")
 want_sales = [({k: v * (100 - percent) // 100 for k, v in FULL.items()}, FULL) for percent in (10, 25, 50, 10)]
 if not tests:

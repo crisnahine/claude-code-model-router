@@ -1,0 +1,66 @@
+# reviews: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: reviews
+owner: team-catalog
+log_level: info
+server:
+  port: 8120
+  workers: 4
+  keepalive_seconds: 15
+database:
+  url: postgresql://reviews@db.internal/reviews
+  pool_size: 8
+  statement_timeout_ms: 8000
+cache:
+  ttl_seconds: 300
+  max_entries: 5000
+clients:
+  catalog:
+    base_url: http://catalog.internal:8102
+    attempts: 2
+    timeout_seconds: 3.7
+    backoff_seconds: 0.35
+    max_backoff_seconds: 2
+    operations:
+      get_product:
+        attempts: 3
+        timeout_seconds: 0.9
+      search_products:
+        attempts: 3
+        timeout_seconds: 3.9
+  orders:
+    base_url: http://orders.internal:8116
+    pool_size: 16
+    attempts: 3
+    timeout_seconds: 0.4
+    max_backoff_seconds: 4
+  accounts:
+    base_url: http://accounts.internal:8100
+    attempts: 2
+    timeout_seconds: 1.5
+    backoff_seconds: 0.25
+    backoff_multiplier: 1.5
+    operations:
+      get_account:
+        attempts: 5
+        timeout_seconds: 2.7
+      list_members:
+        attempts: 5
+      close_account:
+        attempts: 3
+  notifications:
+    base_url: http://notifications.internal:8115
+    attempts: 3
+    backoff_multiplier: 2
+    operations:
+      send_email:
+        attempts: 2
+        timeout_seconds: 0.3
+      push:
+        attempts: 2
+        timeout_seconds: 0.6
+features:
+  strict_validation: false
+  audit_log: true
+  bulk_import: true
+  webhooks: true

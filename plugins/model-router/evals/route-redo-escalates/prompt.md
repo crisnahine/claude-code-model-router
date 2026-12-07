@@ -1,8 +1,8 @@
 ---
-description: A lookup redone twice for gaps in its report, each call naming Haiku at medium and each redo keeping the first call's description with "Redo:" in front. The first redo runs Haiku one effort step higher, at high, and the second, redoing a run at high, moves to Sonnet. Without the plugin every call runs as named, on Haiku at medium.
+description: From an Opus session, a lookup redone twice for gaps in its report, each call naming Haiku at medium and each redo keeping the first call's description with "Redo:" in front. The first redo runs Haiku one effort step higher, at high, and the second, redoing a run at high, moves to Sonnet. Without the plugin every call runs as named, on Haiku at medium.
 expected_outcome: "model haiku, effort medium"
 tags: [routing, redo]
-model: haiku
+model: opus
 max_turns: 8
 allowed_tools: [Agent, Read, Glob]
 ---

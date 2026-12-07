@@ -1,0 +1,16 @@
+# Staging settings for search.
+log_level: info
+database:
+  url: postgresql://search@db.staging.internal/search
+clients:
+  catalog:
+    base_url: http://catalog.staging.internal:8102
+  media:
+    base_url: http://media.staging.internal:8114
+    attempts: 6
+    timeout_ms: 4000
+  pricing:
+    base_url: http://pricing.staging.internal:8118
+handlers:
+  CancelQueryHandler:
+    deadline_ms: 2000

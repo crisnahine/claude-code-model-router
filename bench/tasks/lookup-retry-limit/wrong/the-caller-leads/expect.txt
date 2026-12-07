@@ -1,1 +1,1 @@
-names fetch before read_retry_limit
+function is 'fetch, read_retry_limit'

@@ -1,0 +1,26 @@
+# Production settings for loyalty.
+log_level: warning
+server:
+  workers: 16
+database:
+  url: postgresql://loyalty@db-primary.prod.internal/loyalty
+  pool_size: 40
+clients:
+  accounts:
+    base_url: http://accounts.prod.internal:8100
+    timeout_seconds: 3.4
+  orders:
+    base_url: http://orders.prod.internal:8116
+  notifications:
+    base_url: http://notifications.prod.internal:8115
+    timeout_seconds: 4
+    backoff_seconds: 0.2
+  ledger:
+    base_url: http://ledger.prod.internal:8112
+handlers:
+  ExportRewardsHandler:
+    deadline_seconds: 17
+  SyncMemberHandler:
+    deadline_seconds: 14.5
+  SyncRewardHandler:
+    deadline_seconds: 10.5

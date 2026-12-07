@@ -1,0 +1,48 @@
+# geo: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: geo
+owner: team-logistics
+log_level: info
+server:
+  port: 8108
+  workers: 4
+  keepalive_seconds: 15
+database:
+  url: postgresql://geo@db.internal/geo
+  pool_size: 8
+  statement_timeout_ms: 3000
+cache:
+  ttl_seconds: 60
+  max_entries: 5000
+clients:
+  maps_api:
+    base_url: https://maps.example.com/v2
+    backoff_multiplier: 1.5
+    operations:
+      geocode_address:
+        attempts: 2
+        timeout_seconds: 1.5
+  address_check:
+    base_url: https://addresses.example.com/api
+    attempts: 5
+    timeout_seconds: 1.1
+    max_backoff_seconds: 1
+    operations:
+      verify_address:
+        attempts: 2
+        timeout_seconds: 2.1
+  object_store:
+    base_url: https://objects.example.com
+    attempts: 3
+    max_backoff_seconds: 2
+    operations:
+      put_object:
+        timeout_seconds: 4
+      delete_object:
+        attempts: 5
+        timeout_seconds: 3.5
+features:
+  strict_validation: false
+  soft_delete: false
+  rate_limits: true
+  bulk_import: true

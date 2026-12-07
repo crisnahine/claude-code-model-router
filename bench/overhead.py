@@ -47,6 +47,7 @@ HOOK_INPUTS = {
     "post-agent": {"hook_event_name": "PostToolUse", "tool_name": "Agent",
                    "tool_input": {"subagent_type": "general-purpose", "description": "fix", "prompt": BRIEFS[1]},
                    "tool_response": {"resolvedModel": "claude-sonnet-5-5", "status": "completed"}},
+    "post-workflow": {"hook_event_name": "PostToolUse", "tool_name": "Workflow", "tool_input": {"script": "await agent('fix')"}},
     "post-edit": {"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": {"file_path": "src/app.py"}},
     "agent-failed": {"hook_event_name": "PostToolUseFailure", "tool_name": "Agent",
                      "tool_input": {"subagent_type": "general-purpose", "prompt": BRIEFS[0]}, "error": MODEL_ERROR},
@@ -201,9 +202,9 @@ def in_process(base: Path, calls: int, runs: int):
     real_locked = store.locked
 
     @contextlib.contextmanager
-    def counting(path: Path):
+    def counting(path: Path, *args):
         taken.append(path.name)
-        with real_locked(path):
+        with real_locked(path, *args):
             yield
 
     decide = []

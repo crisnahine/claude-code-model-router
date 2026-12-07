@@ -18,6 +18,7 @@ LEDGER_MAX_DAYS = 30  # Claude Code's own default cleanupPeriodDays, which never
 KEEP_ENTRIES = 200
 KEEP_SET_ASIDE = 3  # copies of an unreadable state file kept for a person to look at
 LOCK_WAIT_SECONDS = 1.0
+LOCK_RETRY_SECONDS = 1.0  # a patient write's second wait, sized so its hook stays inside its timeout
 LOCK_POLL_MAX = 0.01  # the longest sleep between tries, so a waiter isn't starved by newcomers
 KEPT_RECORDS = 100  # calls kept per record file
 FILE_MAX_BYTES = 4 * 1024 * 1024  # an override file or plugin record over this says nothing
@@ -90,11 +91,12 @@ def loads(raw: str | bytes, **options: Any) -> Any:
         raise ValueError("nested too deeply") from exc
 
 
-def read_head(path: Path, size: int) -> bytes | None:
+def read_head(path: Path, size: int, follow: bool = True) -> bytes | None:
     """At most `size` bytes from the start of a regular file, else None; the open doesn't block, so a FIFO a repository's
-    symlink points at can't hang a hook."""
+    symlink points at can't hang a hook. With `follow` off a file that is a symlink is None where the system can tell."""
+    nofollow = 0 if follow else getattr(os, "O_NOFOLLOW", 0)
     try:
-        fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+        fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0) | nofollow)
     except (OSError, ValueError):
         return None
     try:
@@ -104,7 +106,7 @@ def read_head(path: Path, size: int) -> bytes | None:
         return None
 
 
-def _short_int(digits: str) -> float:
+def short_int(digits: str) -> float:
     # Python turns digits into an int in quadratic time, so a megabyte of them would stall the hook. Longer reads as
     # infinite, which every reader already drops as not a finite number.
     return int(digits) if len(digits) <= 64 else math.inf
@@ -118,7 +120,7 @@ def load_dict(path: Path, limit: int | None = None) -> dict:
     if raw is None or len(raw) > size:
         return {}
     try:
-        value = loads(raw, parse_int=_short_int)
+        value = loads(raw, parse_int=short_int)
     except ValueError:
         return {}
     return value if isinstance(value, dict) else {}
@@ -219,7 +221,8 @@ owner: str | None = None
 
 
 class Busy(OSError):
-    """Another process held the lock past LOCK_WAIT_SECONDS, so the write was skipped."""
+    """Another process held the lock past LOCK_WAIT_SECONDS (and LOCK_RETRY_SECONDS more for a patient write), so the
+    write was skipped."""
 
 
 def lock_counts() -> dict:
@@ -247,12 +250,13 @@ def _count(path: Path, *events: str) -> None:
 
 
 @contextlib.contextmanager
-def locked(path: Path) -> Iterator[None]:
-    """Serialize read-modify-write cycles on one file across processes; a lock still held after LOCK_WAIT_SECONDS raises
-    Busy, so the caller skips its write and a hook never hangs a session."""
-    # An OS lock on a file that stays on disk, so a process that dies lets go of it at once.
+def locked(path: Path, patient: bool = False) -> Iterator[None]:
+    """Serialize read-modify-write cycles on one file across processes; a lock still held after LOCK_WAIT_SECONDS, or
+    LOCK_RETRY_SECONDS after that when `patient`, raises Busy, so the caller skips its write and a hook never hangs a
+    session."""
+    # An OS lock on a file that stays on disk: the system frees it when its holder exits, and a waiter takes it on a later poll.
     lock = path.with_name(path.name + ".flock")
-    deadline = time.monotonic() + LOCK_WAIT_SECONDS
+    deadline = time.monotonic() + LOCK_WAIT_SECONDS + (LOCK_RETRY_SECONDS if patient else 0)
     delay = 0.001
     events: list[str] = []
     holder = ""
@@ -387,14 +391,15 @@ def newer_files() -> list[Path]:
     return [p for p in (data_dir() / name for name in DURABLE) if _read_state(p)[1] == "newer"]
 
 
-def try_update(path: Path, change: Callable[[dict], Any], durable: bool = True) -> tuple[dict, str]:
-    """Load one state file, let `change` edit it in place and save it under its lock; returns the data and "saved", or
-    why not: newer, unreadable, corrupt or busy (`change` then edited a copy)."""
+def try_update(path: Path, change: Callable[[dict], Any], durable: bool = True,
+               patient: bool = False) -> tuple[dict, str]:
+    """Load one state file, let `change` edit it in place and save it under its lock (waiting longer when `patient`);
+    returns the data and "saved", or why not: newer, unreadable, corrupt or busy (`change` then edited a copy)."""
     # A shared (`durable`) file keeps its version; one that fails to parse is moved aside first, and a newer or unmovable one is never written.
     # A per-session file that fails to parse is replaced.
     entered = False
     try:
-        with locked(path):
+        with locked(path, patient):
             entered = True
             data, status = _read_state(path, durable)
             writable = status == "ok" or (status == "corrupt" and (not durable or _set_aside(path)))
@@ -410,10 +415,10 @@ def try_update(path: Path, change: Callable[[dict], Any], durable: bool = True) 
         data = _read_state(path, durable)[0]
         change(data)
         return data, "busy"
-    except (FileNotFoundError, NotADirectoryError):
+    except OSError:
         if entered:
             raise
-        data = _read_state(path, durable)[0]  # no folder to hold the lock file in
+        data = _read_state(path, durable)[0]  # no lock file can be opened: no folder, or one that can't be written
         change(data)
         return data, "unreadable"
 
@@ -439,7 +444,8 @@ def load_entry(name: str, key: str | None) -> dict:
     return entry if isinstance(entry, dict) else {}
 
 
-def mutate_entry(name: str, key: str | None, change: Callable[[dict], Any], max_age: float | None = None) -> str:
+def mutate_entry(name: str, key: str | None, change: Callable[[dict], Any], max_age: float | None = None,
+                 patient: bool = False) -> str:
     """Edit one record of a keyed file in place under its lock, keeping the KEEP_ENTRIES newest records and, with
     `max_age`, dropping older ones; returns "saved" or why not (see try_update; "unkeyed" with no key)."""
     if not key:
@@ -461,7 +467,7 @@ def mutate_entry(name: str, key: str | None, change: Callable[[dict], Any], max_
             for old in sorted(data, key=written)[:len(data) - KEEP_ENTRIES]:
                 del data[old]
 
-    return try_update(_keyed(name), apply, durable=False)[1]
+    return try_update(_keyed(name), apply, durable=False, patient=patient)[1]
 
 
 def save_entry(name: str, key: str | None, entry: dict) -> None:
@@ -529,8 +535,15 @@ def append_ledger(entry: dict) -> None:
         # The append takes the lock too: a row written between a trim's read and its
         # replace would land in the file the trim throws away.
         with locked(path):
+            # A hook killed mid-append leaves a line with no end, which this row must not join.
+            try:
+                with path.open("rb") as raw:
+                    raw.seek(-1, os.SEEK_END)
+                    torn = raw.read(1) != b"\n"
+            except OSError:  # missing or empty
+                torn = False
             with _private_file(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND) as fh:
-                fh.write(json.dumps(entry) + "\n")
+                fh.write("\n" * torn + json.dumps(entry) + "\n")
             # A bad byte reads as U+FFFD, so its line is one more that doesn't parse.
             with path.open(encoding="utf-8", errors="replace") as fh:
                 oldest = next((found for found in map(lambda line: _older(line, cutoff - _dt.timedelta(days=1)), fh)

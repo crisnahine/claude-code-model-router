@@ -1,0 +1,27 @@
+# Production settings for search.
+log_level: warning
+server:
+  workers: 24
+database:
+  url: postgresql://search@db-primary.prod.internal/search
+  pool_size: 40
+clients:
+  catalog:
+    base_url: http://catalog.prod.internal:8102
+  media:
+    base_url: http://media.prod.internal:8114
+    operations:
+      upload:
+        timeout_ms: 3900
+  pricing:
+    base_url: http://pricing.prod.internal:8118
+    operations:
+      quote:
+        timeout_ms: 2200
+handlers:
+  ApproveQueryHandler:
+    deadline_ms: 5000
+  CancelQueryHandler:
+    deadline_ms: 4800
+  SyncSynonymHandler:
+    deadline_ms: 4000

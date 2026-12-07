@@ -1,7 +1,10 @@
 """availableModels entries and requested models are matched with any [1m] suffix removed (model-config.md, Pin models for third-party deployments)."""
 from __future__ import annotations
 
-from test_model_router import Sandbox
+import os
+from unittest import mock
+
+from support import Sandbox, settings, spawn
 from modelrouter import allowlist
 from modelrouter import config as cfg
 
@@ -70,3 +73,63 @@ class OneMillionSuffix(Sandbox):
         lists = self.lists("bedrock", availableModels=["claude-opus-5-5"], deniedModels=["claude-opus-5-5[1m]"])
         self.assertFalse(lists.lists_permit(self.config, "opus", "claude-opus-5-5[1m]"))
         self.assertTrue(lists.lists_permit(self.config, "opus", "claude-opus-5-5"))
+
+
+class EffortForTheIdThatRuns(Sandbox):
+    """modelSettings is keyed by each model's canonical ID (settings-reference.md, modelSettings), so the entry that
+    applies is the one for the ID a call runs as."""
+
+    def setUp(self):
+        super().setUp()
+        self.config = cfg.load()
+
+    def test_the_entry_for_the_id_that_runs_applies_and_one_for_another_version_does_not(self):
+        found = allowlist.from_layers({"user": {"modelSettings": {
+            "claude-opus-5": {"maxEffortLevel": "max", "effortLevel": "low"},
+            "claude-opus-5-5": {"maxEffortLevel": "medium", "effortLevel": "high"}}}})
+        self.assertEqual((found.effort_cap(self.config, "opus", "claude-opus-5-5"),
+                          found.saved_effort(self.config, "opus", "claude-opus-5-5")), ("medium", "high"))
+        self.assertEqual((found.effort_cap(self.config, "opus", "claude-opus-5"),
+                          found.saved_effort(self.config, "opus", "claude-opus-5")), (None, "low"))
+        # A dated, [1m] or provider ID is the same model as its canonical one.
+        for model_id in ("claude-opus-5-5-20261101", "claude-opus-5-5[1m]", "us.anthropic.claude-opus-5-5-v1:0"):
+            self.assertEqual(found.effort_cap(self.config, "opus", model_id), "medium", model_id)
+        # With no ID known, every entry of the family counts, at the highest of them.
+        self.assertEqual(found.effort_cap(self.config, "opus"), None)
+
+    def test_a_key_with_no_version_applies_to_every_version_of_its_family(self):
+        found = allowlist.from_layers({"user": {"modelSettings": {"opus": {"maxEffortLevel": "low"}}}})
+        self.assertEqual(found.effort_cap(self.config, "opus", "claude-opus-5"), "low")
+
+    def test_a_spawn_caps_the_id_its_path_sends(self):
+        layers = {"user": {"modelSettings": {"claude-sonnet-4-5": {"maxEffortLevel": "low"},
+                                             "claude-sonnet-5-5": {"maxEffortLevel": "high"}}}}
+        call = {"session_id": "s1", "settings": layers, "tool_input": {"subagent_type": "general-purpose", "prompt": "x"}}
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_USE_BEDROCK": "1"}):  # where the sonnet alias runs Sonnet 4.5
+            mod = settings.Snapshot(call)
+            fallback = settings.Snapshot(call, sends_ids=False)
+            self.assertEqual(spawn.facts(call, mod).effort_caps["sonnet"], "high")  # the mod sends the newest ID
+            self.assertEqual(spawn.facts(call, fallback).effort_caps["sonnet"], "low")
+        self.assertEqual(spawn.facts(call, settings.Snapshot(call)).effort_caps["sonnet"], "high")
+
+    def test_a_user_files_top_level_level_counts_only_before_the_current_models(self):
+        # settings-reference.md, effortLevel: the user file's key is ignored for Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 and newer.
+        user = allowlist.from_layers({"user": {"effortLevel": "high"}})
+        for name, model_id, want in (("opus", "claude-opus-5", "high"), ("opus", "claude-opus-5-5", None),
+                                     ("sonnet", "claude-sonnet-5", "high"), ("sonnet", "claude-sonnet-5-5", None),
+                                     ("haiku", "claude-haiku-4-5-20251001", "high"), ("haiku", "claude-haiku-5-5", None),
+                                     ("fable", "claude-fable-5-1", "high"), ("fable", "claude-fable-5-2", None),
+                                     ("opus", None, None)):
+            self.assertEqual(user.saved_effort(self.config, name, model_id), want, model_id)
+        self.assertEqual(allowlist.from_layers({"project": {"effortLevel": "high"}}).saved_effort(
+            self.config, "opus", "claude-opus-5-5"), "high")
+
+    def test_a_claude_3_id_names_its_version_before_the_family_and_reads_as_an_earlier_model(self):
+        for model_id, family, want in (("claude-3-5-haiku-20241022", "haiku", (3, 5)), ("claude-3-opus-20240229", "opus", (3,)),
+                                       ("anthropic.claude-3-7-sonnet-20250219-v1:0", "sonnet", (3, 7))):
+            self.assertEqual(cfg.version(model_id, family), want, model_id)
+            self.assertFalse(cfg.current(model_id, family), model_id)
+        user = allowlist.from_layers({"user": {"effortLevel": "high",
+                                               "modelSettings": {"claude-3-5-haiku-20241022": {"maxEffortLevel": "low"}}}})
+        self.assertEqual(user.saved_effort(self.config, "haiku", "claude-3-5-haiku-20241022"), "high")
+        self.assertIsNone(user.effort_cap(self.config, "haiku", "claude-haiku-5-5"))  # that entry is another model's

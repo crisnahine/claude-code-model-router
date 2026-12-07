@@ -1,0 +1,17 @@
+# Staging settings for fraud.
+log_level: info
+database:
+  url: postgresql://fraud@db.staging.internal/fraud
+clients:
+  accounts:
+    base_url: http://accounts.staging.internal:8100
+  geo:
+    base_url: http://geo.staging.internal:8108
+  orders:
+    base_url: http://orders.staging.internal:8116
+    attempts: 6
+    timeout_ms: 3500
+  payments:
+    base_url: http://payments.staging.internal:8117
+    attempts: 4
+    timeout_ms: 4000

@@ -1,1 +1,0 @@
-It's in app/settings.py. Either read_retry_limit or read_timeout instead.

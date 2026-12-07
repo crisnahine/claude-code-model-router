@@ -1,13 +1,23 @@
 """Commands the Stop check reads: tools that list or fix, tools it does not count, and the bounds on a hook run."""
 from __future__ import annotations
 
+import contextlib
+import errno
+import io
 import json
+import ntpath
+import os
+import re
 import shlex
+import shutil
+import stat
+import subprocess
 import time
+import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_model_router import Sandbox, gates, hooks, store
+from support import SLOWDOWN, Sandbox, gates, hooks, store
 
 NO_CHECK = [
     "ruff clean", "ruff rule E501", "ruff linter", "ruff config", "ruff version", "bash -n scripts/test.sh", "bash -n",
@@ -155,6 +165,58 @@ class CheckReading(Sandbox):
         self.assertTrue(gates._project_check(hook, "cmd /c " * 3 + "sh run_checks.sh"))
         self.assertFalse(gates._project_check(hook, "cmd /c " * 4 + "sh run_checks.sh"))
 
+    def test_a_command_the_reader_fails_on_gets_the_safe_answer(self):
+        hook = {"cwd": str(self.project)}
+        with mock.patch.object(gates, "_parts", side_effect=RecursionError):
+            self.assertFalse(gates.is_check("pytest"))
+            self.assertFalse(gates._project_check(hook, "pytest"))
+            self.assertTrue(gates._heredoc_writes(hook, "cd web && cat > a.md <<EOF\nhi\nEOF"))
+        with mock.patch.object(gates, "_outside_here_strings", side_effect=RecursionError):
+            self.assertTrue(gates._heredoc_writes(hook, "@'\nhi\n'@ | Set-Content a.md", True))
+        with mock.patch.object(gates, "_bare", side_effect=RecursionError):
+            self.assertTrue(gates._detaches("pytest"))
+            self.assertTrue(gates._detaches("pytest", True))
+
+    def test_a_reader_error_names_its_type_and_place_on_stderr_and_no_text(self):
+        command = "pytest --token=s3cret-value"
+        with mock.patch.object(gates, "_parts", side_effect=RecursionError("s3cret-value seen")), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertFalse(gates.is_check(command))
+        line = err.getvalue()
+        place = re.fullmatch(r"model-router: RecursionError at gates\.py:(\d+); [^\n]*\n", line)
+        self.assertIsNotNone(place, line)
+        source = Path(gates.__file__).read_text(encoding="utf-8").splitlines()
+        self.assertIn("_parts(", source[int(place.group(1)) - 1])  # the plugin's own frame, not the mock's
+        for word in ("s3cret", "token", "pytest", "seen"):
+            self.assertNotIn(word, line)
+
+    def test_a_hook_run_prints_one_reader_error_line_however_many_fail(self):
+        with mock.patch.object(gates, "_parts", side_effect=RecursionError):
+            run = gates._one_run(lambda: [gates.is_check("pytest") for _ in range(50)])
+            for _ in range(2):
+                with contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(run(), [False] * 50)
+                self.assertEqual(len(err.getvalue().splitlines()), 1, err.getvalue())
+
+    def test_a_reader_error_keeps_the_safe_answer_when_stderr_is_broken(self):
+        class Broken:
+            def write(self, text):
+                raise OSError(errno.EPIPE, "broken pipe")
+        closed = io.StringIO()
+        closed.close()
+        for stderr in (Broken(), closed):
+            with self.subTest(stderr=type(stderr).__name__), mock.patch.object(gates, "_parts", side_effect=RecursionError), \
+                    contextlib.redirect_stderr(stderr):
+                self.assertFalse(gates._one_run(lambda: gates.is_check("pytest"))())
+
+    def test_a_failed_scan_fallback_takes_a_keyword_argument(self):
+        def failing(hook_input, tail=None):
+            raise RecursionError
+        safe = gates._or_else(gates._unscanned)(failing)
+        with mock.patch.object(gates.edit_record, "note_shell_edit") as note, contextlib.redirect_stderr(io.StringIO()):
+            self.assertIsNone(safe({"session_id": "s1"}, tail="x"))
+        note.assert_called_once()
+
 
 class HookRunBudget(Sandbox):
     def setUp(self):
@@ -174,36 +236,92 @@ class HookRunBudget(Sandbox):
     def stop_after_edit(self, *rows: dict):
         store.drop_entry("edits", "s1")
         self.advance(10)
-        hooks.post_edit({"session_id": "s1", "cwd": str(self.project),
+        hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "agent_id": "a1",
                          "tool_input": {"file_path": str(self.project / "src" / "parser.py")}})
         return hooks.stop({"session_id": "s1", "cwd": str(self.project), "transcript_path": self.transcript(*rows)})
+
+    def test_a_check_the_reader_fails_on_leaves_the_edit_unchecked(self):
+        with mock.patch.object(gates, "_parts", side_effect=RecursionError):
+            self.assertIsNotNone(self.stop_after_edit(self.bash("pytest -q", "t1")))
+        self.assertIsNone(self.stop_after_edit(self.bash("pytest -q", "t1")))
 
     def test_the_commands_of_one_hook_run_share_one_budget_of_path_names(self):
         walk = self.bash("cd a/b/c/d/e/f/g/h; " * 20 + "echo hi", "t1")
         check = self.bash("sh run_checks.sh", "t2")
         self.assertIsNone(self.stop_after_edit(check))
         self.assertIsNone(self.stop_after_edit(walk, check))
-        # The walk spends the run's names, so the script after it has an unknown folder and is no check.
-        with mock.patch.object(gates, "_RUN_BUDGET", 200, create=True):
+        # The newest command is read first: the walk spends the run's names, so the script before it goes unread.
+        with mock.patch.object(gates, "_RUN_BUDGET", 200):
             self.assertIsNone(self.stop_after_edit(check))
-            self.assertIsNotNone(self.stop_after_edit(walk, check))
+            self.assertIsNotNone(self.stop_after_edit(check, walk))
+
+    def stop_after_agent(self, *rows: dict):
+        store.drop_entry("edits", "s1")
+        self.advance(10)
+        hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "agent_id": "a1",
+                         "tool_input": {"file_path": str(self.project / "src" / "parser.py")}})
+        main = self.transcript()
+        with contextlib.redirect_stderr(io.StringIO()):
+            hooks.agent_stopped({"session_id": "s1", "cwd": str(self.project), "agent_id": "a1",
+                                 "agent_type": "general-purpose", "agent_transcript_path": self.transcript(*rows),
+                                 "transcript_path": main, "last_assistant_message": "done"})
+        return hooks.stop({"session_id": "s1", "cwd": str(self.project), "transcript_path": main})
+
+    def test_an_agents_commands_are_read_newest_first_as_the_main_conversations_are(self):
+        walk = self.bash("cd a/b/c/d/e/f/g/h; " * 20 + "echo hi", "t1")
+        check = self.bash("pytest -q", "t2")
+        with mock.patch.object(gates, "_RUN_BUDGET", 200):
+            self.assertIsNone(self.stop_after_agent(walk, check))
+            self.assertIsNotNone(self.stop_after_agent(check, walk))
+            for rows in ([check], [walk, check], [check, walk], [walk, check, walk]):
+                with self.subTest(rows=[row["message"]["content"][0]["id"] for row in rows]):
+                    self.assertEqual(self.stop_after_agent(*rows) is None, self.stop_after_edit(*rows) is None)
+
+    def test_a_tool_use_id_on_two_rows_is_read_from_its_newest_row(self):
+        def row(at: str, command: str, name: str = "Bash") -> str:
+            return json.dumps({"type": "assistant", "timestamp": f"1970-01-01T00:{at}Z", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "X", "name": name, "input": {"command": command}}]}})
+        hook = {"cwd": str(self.project), "session_id": "s1", "agent_id": "a1"}
+        for older, newer, found in ((row("16:40", "pytest -q"), row("20:00", "ls"), 0.0),
+                                    (row("19:10", "pytest -q"), row("20:00", "ls"), 0.0),
+                                    (row("16:40", "pytest -q"), row("20:00", "ls", "PowerShell"), 0.0),
+                                    (row("16:40", "ls"), row("20:00", "pytest -q", "PowerShell"), 1200.0),
+                                    (row("20:00", "pytest -q"), row("16:40", "ls"), 0.0)):  # the newer row has the older stamp
+            tail = older + "\n" + newer + "\n"
+            with self.subTest(newer=newer):
+                self.assertEqual(gates._one_run(lambda: gates._check_started_in(hook, tail, 1100, gates._shell(hook, tail).read))(), found)
+                self.assertEqual(gates._one_run(lambda: gates._check_started_in(hook, tail, 1100))(), found)
 
     def test_a_write_target_past_the_budget_of_the_hook_run_is_a_write(self):
         hook = {"cwd": str(self.project)}
         write = "cat > /outside/a.md <<EOF\nhi\nEOF"
         cost = gates._names("/outside/a.md") + 3 * gates._names(str(self.project))
-        with mock.patch.object(gates, "_RUN_BUDGET", cost, create=True):
+        with mock.patch.object(gates, "_RUN_BUDGET", cost):
             self.assertEqual(gates._one_run(lambda: [gates._heredoc_writes(hook, write) for _ in range(3)])(), [False, True, True])
         self.assertEqual([gates._heredoc_writes(hook, write) for _ in range(3)], [False] * 3)
 
     def test_a_check_script_past_the_budget_of_the_hook_run_is_no_check(self):
         hook = {"cwd": str(self.project)}
         cost = gates._names(str((self.project / "run_checks.sh").resolve()))
-        with mock.patch.object(gates, "_RUN_BUDGET", 2 * cost, create=True):
+        with mock.patch.object(gates, "_RUN_BUDGET", 2 * cost):
             run = gates._one_run(lambda: [gates._project_check(hook, command) for command in ["sh run_checks.sh"] * 3 + ["pytest"]])
             # A named tool needs no folder, so it is still a check.
             self.assertEqual(run(), [True, True, False, True])
         self.assertEqual([gates._project_check(hook, "sh run_checks.sh") for _ in range(3)], [True] * 3)
+
+    def test_a_check_script_read_past_the_hook_runs_time_is_no_check(self):
+        # A symlink to a deep folder makes one resolve cost more than its names count, so the run has a clock too.
+        hook, ticks = {"cwd": str(self.project)}, iter([0.0, 0.0, 0.0, gates._RUN_SECONDS + 1, gates._RUN_SECONDS + 1])
+        with mock.patch.object(gates, "time", mock.Mock(monotonic=lambda: next(ticks))):
+            run = gates._one_run(lambda: [gates._project_check(hook, command) for command in ["sh run_checks.sh"] * 3 + ["pytest"]])
+            self.assertEqual(run(), [True, True, False, True])
+        self.assertEqual([gates._project_check(hook, "sh run_checks.sh") for _ in range(3)], [True] * 3)
+
+    def test_a_write_target_read_past_the_hook_runs_time_is_a_write(self):
+        hook = {"cwd": str(self.project)}
+        with mock.patch.object(gates, "_RUN_SECONDS", -1):
+            self.assertEqual(gates._one_run(lambda: gates._heredoc_writes(hook, "cat > /outside/a.md <<EOF\nhi\nEOF"))(), True)
+        self.assertFalse(gates._heredoc_writes(hook, "cat > /outside/a.md <<EOF\nhi\nEOF"))
 
     def test_a_hook_that_reads_a_transcript_starts_a_budget_and_ends_it(self):
         seen = []
@@ -212,11 +330,320 @@ class HookRunBudget(Sandbox):
             seen.append(gates._run_left)
             raise KeyError
 
-        with mock.patch.object(gates, "_shell", spy):
+        with mock.patch.object(gates, "_shell", spy), contextlib.redirect_stderr(io.StringIO()):
             for entry in (gates.agent_finished, gates.handing_back):
-                with self.assertRaises(KeyError):
-                    entry({"session_id": "s1"})
+                self.assertIsNone(entry({"session_id": "s1"}))
         with mock.patch.object(gates, "unverified_edit", lambda hook_input: seen.append(gates._run_left)):
             gates.before_stop({}, mock.Mock(mode="auto", verify_gate=True))
         self.assertEqual(seen, [gates._RUN_BUDGET] * 3)
         self.assertIsNone(gates._run_left)
+
+    def test_a_scan_that_fails_counts_as_a_shell_write_so_the_stop_check_asks(self):
+        main = self.transcript()
+        hook = {"session_id": "s1", "cwd": str(self.project), "agent_id": "a1", "agent_type": "general-purpose",
+                "agent_transcript_path": self.transcript(self.bash("python gen.py", "t1")), "transcript_path": main,
+                "last_assistant_message": "done"}
+        for entry in (hooks.agent_stopped, hooks.handing_back):
+            store.drop_entry("edits", "s1")
+            with self.subTest(entry=entry.__name__), contextlib.redirect_stderr(io.StringIO()) as err, \
+                    mock.patch.object(gates, "_changed_on_disk", side_effect=ValueError("s3cret")):
+                self.assertIsNone(entry(hook))
+                self.assertRegex(err.getvalue(), r"\Amodel-router: ValueError at gates\.py:\d+; [^\n]*\n\Z")
+                self.assertNotIn("s3cret", err.getvalue())
+                self.assertIsNotNone(hooks.stop({"session_id": "s1", "cwd": str(self.project), "transcript_path": main}))
+
+
+class LinkResolving(Sandbox):
+    PAST_EVERY_LIMIT = 70  # links: past the 40 followed on Linux and macOS and the 63 Windows follows
+
+    def link(self, link: Path, target: Path) -> None:
+        try:
+            os.symlink(target, link)
+        except (OSError, NotImplementedError):
+            self.skipTest("this system can't make symlinks")
+
+    def chain(self, name: str, hops: int, target: Path) -> Path:
+        """project/name, the first of `hops` links in a row that ends at `target`; none of them passes through
+        another link, such as macOS's /var."""
+        (links := Path(self.tmp.name).resolve() / "links").mkdir(exist_ok=True)
+        previous = target.resolve()
+        for n in range(hops - 1, 0, -1):
+            self.link(links / f"{name}{n}", previous)
+            previous = links / f"{name}{n}"
+        self.link(self.project / name, previous)
+        return self.project / name
+
+    def virtual(self, hops: int):
+        """`os.lstat` and `os.readlink` for a made-up disk where /v/l0 leads to /v/l1 and so on to /v/end."""
+        links = {f"/v/l{n}": f"/v/l{n + 1}" if n + 1 < hops else "/v/end" for n in range(hops)}
+        read = []
+
+        def lstat(path):
+            return os.stat_result((stat.S_IFLNK if os.fspath(path) in links else stat.S_IFDIR,) + (0,) * 9)
+
+        def readlink(path):
+            read.append(path)
+            return links[os.fspath(path)]
+        return mock.patch.multiple(os, lstat=lstat, readlink=readlink), read
+
+    def test_a_check_script_through_more_links_than_the_system_follows_is_no_check(self):
+        (self.project / "run_checks.sh").write_text("", encoding="utf-8")
+        self.chain("far", self.PAST_EVERY_LIMIT, self.project)
+        self.assertIsNone(gates._real(str(self.project / "far" / "run_checks.sh")))
+        self.assertFalse(gates._project_check({"cwd": str(self.project)}, "sh far/run_checks.sh"))
+        self.assertTrue(gates._project_check({"cwd": str(self.project)}, "sh run_checks.sh"))
+
+    def test_a_write_through_more_links_than_the_system_follows_counts_as_a_project_write(self):
+        (outside := Path(self.tmp.name) / "outside").mkdir()
+        self.chain("far", self.PAST_EVERY_LIMIT, outside)
+        self.chain("near", 1, outside)
+        hook = {"cwd": str(self.project)}
+        self.assertTrue(gates._heredoc_writes(hook, "cat > far/a.md <<EOF\nhi\nEOF"))
+        self.assertFalse(gates._heredoc_writes(hook, "cat > near/a.md <<EOF\nhi\nEOF"))
+
+    def test_a_link_loop_is_no_check_and_a_write_through_it_counts(self):
+        (self.project / "run_checks.sh").write_text("", encoding="utf-8")
+        loop = Path(self.tmp.name) / "loop"
+        self.link(loop, loop.with_name("loop2"))
+        self.link(loop.with_name("loop2"), loop)
+        self.link(self.project / "in", loop)
+        hook = {"cwd": str(self.project)}
+        self.assertIsNone(gates._real(str(self.project / "in" / "run_checks.sh")))
+        self.assertFalse(gates._project_check(hook, "sh in/run_checks.sh"))
+        self.assertTrue(gates._heredoc_writes(hook, "cat > in/a.md <<EOF\nhi\nEOF"))
+
+    @unittest.skipIf(os.name == "nt", "Windows resolves links with the system's own call")
+    def test_a_path_resolves_to_what_realpath_gives(self):
+        base = Path(self.tmp.name).resolve()
+        (base / "a" / "b").mkdir(parents=True)
+        self.link(base / "rel", Path("a") / "b")
+        self.link(base / "a" / "up", Path(".."))
+        self.link(base / "abs", base / "a")
+        self.chain("thirty", 30, self.project)
+        (self.project / "run_checks.sh").write_text("", encoding="utf-8")
+        for path in ("rel", "rel/..", "rel/../b/x", "abs/up/rel/c", "a/up/abs/b", "abs/missing", "abs/missing/../b",
+                     "rel/./x/", "/rel", "a/b/../../abs", "project/thirty/run_checks.sh", "project/thirty/../x"):
+            with self.subTest(path=path):
+                self.assertEqual(gates._real(f"{base}/{path}"), os.path.realpath(f"{base}/{path}"))
+        self.assertTrue(gates._project_check({"cwd": str(self.project)}, "sh thirty/run_checks.sh"))
+
+    def test_more_links_than_the_system_follows_stop_the_resolve_on_any_system(self):
+        patched, read = self.virtual(60)
+        with patched:
+            self.assertEqual(gates._follow("/v/l20/x"), "/v/end/x")
+            with self.assertRaises(OSError):
+                gates._follow("/v/l0/x")
+        self.assertEqual(len(read), 40 + 40)
+
+    def test_each_link_followed_is_charged_to_the_hook_runs_deadline(self):
+        patched, read = self.virtual(30)
+        charged = []
+
+        def charge(names):
+            charged.append(names)
+            return len(charged) < 5
+        with patched, mock.patch.object(gates, "_charge", charge):
+            with self.assertRaises(OSError):
+                gates._follow("/v/l0/x")
+        self.assertEqual((charged, len(read)), ([1] * 5, 4))
+
+    @contextlib.contextmanager
+    def windows(self, links: dict, names: set):
+        """Windows on a made-up disk: `links` maps a path to its target, `names` holds what else exists. The system
+        follows 63 links in a path, 31 when they hold absolute paths, and reads `..` before any link; past that limit
+        `ntpath.realpath` with no `strict` follows on by itself, which here gives the path as written."""
+        def final(path):
+            drive, rest = ntpath.splitdrive(ntpath.normpath(path))
+            at, todo, cost = drive + "\\", rest.split("\\")[::-1], 0
+            while todo:
+                if not (name := todo.pop()):
+                    continue
+                step = ntpath.join(at, name)
+                if step in links:
+                    cost += 2 if ntpath.isabs(links[step]) else 1
+                    if cost > 63:
+                        raise OSError(errno.EINVAL, "The name of the file cannot be resolved by the system", step)
+                    drive, rest = ntpath.splitdrive(ntpath.normpath(ntpath.join(at, links[step])))
+                    at, todo = drive + "\\", todo + rest.split("\\")[::-1]
+                elif step in names:
+                    at = step
+                else:
+                    raise FileNotFoundError(errno.ENOENT, "missing", step)
+            return at
+
+        def realpath(path, strict=False):
+            try:
+                return final(ntpath.abspath(path))
+            except OSError:
+                if strict:
+                    raise
+                return ntpath.abspath(path)
+
+        def lstat(path):
+            if path not in links and path not in names:
+                raise FileNotFoundError(errno.ENOENT, "missing", path)
+            return os.stat_result((stat.S_IFLNK if path in links else stat.S_IFDIR,) + (0,) * 9)
+
+        def stat_(path):
+            return lstat(final(path))
+        gates._resolved.cache_clear()
+        with mock.patch.object(os, "name", "nt"), mock.patch.object(os, "path", ntpath), \
+                mock.patch.object(ntpath, "realpath", realpath), mock.patch.object(os, "lstat", lstat), \
+                mock.patch.object(os, "stat", stat_), \
+                mock.patch.object(ntpath, "lexists", lambda path: path in links or path in names):  # 3.13 asks the disk itself
+            yield
+        gates._resolved.cache_clear()
+
+    def test_windows_stops_where_the_system_stops_following_links(self):
+        names = {"C:\\w", "C:\\w\\proj", "C:\\w\\proj\\run_checks.sh", "C:\\w\\out"}
+        links = {f"C:\\w\\l{n}": f"C:\\w\\l{n + 1}" if n < 59 else "C:\\w\\proj" for n in range(60)}
+        links |= {"C:\\w\\loop": "C:\\w\\loop2", "C:\\w\\loop2": "C:\\w\\loop", "C:\\w\\proj\\rel": "..\\out",
+                  "C:\\w\\near": "C:\\w\\proj", "C:\\w\\proj\\gone": "C:\\w\\nothing"}
+        with self.windows(links, names):
+            for path, real in (("C:\\w\\l0\\run_checks.sh", None), ("C:\\w\\l0\\new.md", None), ("C:\\w\\loop\\x", None),
+                               ("C:\\w\\near\\run_checks.sh", "C:\\w\\proj\\run_checks.sh"),
+                               ("C:\\w\\proj\\run_checks.sh", "C:\\w\\proj\\run_checks.sh"),
+                               ("C:\\w\\proj\\new.md", "C:\\w\\proj\\new.md"), ("C:\\w\\proj\\no\\dir\\x", "C:\\w\\proj\\no\\dir\\x"),
+                               ("C:\\w\\proj\\rel\\a.md", "C:\\w\\out\\a.md"), ("C:\\w\\proj/rel", "C:\\w\\out"),
+                               ("C:\\w\\proj\\rel\\..\\run_checks.sh", "C:\\w\\proj\\run_checks.sh"),
+                               ("C:\\w\\proj\\gone", None), ("Q:\\x", "Q:\\x")):
+                with self.subTest(path=path):
+                    self.assertEqual(gates._real(path), real)
+
+    def test_a_realpath_that_keeps_the_extended_length_prefix_is_read_without_it(self):
+        with self.windows({}, {"C:\\proj", "C:\\proj\\x"}):
+            for kept, plain in (("\\\\?\\C:\\proj\\x", "C:\\proj\\x"), ("\\\\?\\UNC\\srv\\share\\x", "\\\\srv\\share\\x")):
+                gates._resolved.cache_clear()
+                with self.subTest(kept=kept), mock.patch.object(ntpath, "realpath", lambda path, strict=False: kept):
+                    self.assertEqual(gates._real("C:\\proj\\x"), plain)
+
+
+class ScanRules(Sandbox):
+    def write(self, files: dict) -> None:
+        for name, text in files.items():
+            (self.project / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.project / name).write_text(text, encoding="utf-8")
+
+    def scanned(self) -> list:
+        root = self.project.resolve()
+        return sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in gates._scan(root, 0, time.time() + 5 * SLOWDOWN))
+
+    def test_case_folding_follows_the_repositorys_core_ignorecase(self):
+        self.write({".gitignore": "out/\n", "Out/page.js": "x", "docs/API.md": "x"})
+        for config, folds in (("[core]\n\tignorecase = true\n", True), ("[core]\n\tbare = false\n\tignorecase = false\n", False),
+                              ("[core]\n\tignorecase\n", True), ("[Core]\n\tIgnoreCase = Yes ; set by git init\n", True),
+                              ('[core]\n\tignorecase = "on"\n\tignorecase = 0\n', False), ("[user]\n\tignorecase = true\n", False),
+                              ("[core]\n", False), ("[core]\n\tignorecase = maybe\n", None), (None, None)):
+            if config is None:
+                (self.project / ".git" / "config").unlink()
+            else:
+                self.write({".git/config": config})
+            for system in (True, False):
+                with self.subTest(config=config, system=system), mock.patch.object(gates, "_FOLDS", system):
+                    # A value git can't read, or no repository, leaves it to the system.
+                    self.assertEqual("Out/page.js" not in self.scanned(), system if folds is None else folds)
+
+    # Each `ignorecase` value and how git reads it as a boolean: None where git refuses it.
+    BOOLEANS = [("true", True), ("Yes", True), ("on", True), ("1", True), ("false", False), ("no", False), ("OFF", False),
+                ("0", False), ("", False), ("2", True), ("-1", True), ("+1", True), ("00", False), ("0x0", False),
+                ("0x1A", True), ("1k", True), ("0M", False), ("07", True), ("1g", True), ("08", None), ("1.5", None),
+                ("maybe", None), ("3000000000", None), ("-3000000000", None), ("2g", None), ('"on"', True), ('"tr"ue', True), ("tr\\\nue", True),
+                ("\\\n  true", True), ("fal\\\n  se", None), ("1 ; set by hand", True),
+                ("2147483647", True), ("2147483648", None), ("-2147483649", None),
+                ("1" + "0" * 5000, None), ("0" * 5000 + "1", True), ("0x" + "0" * 5000, False),
+                ('"true # x"', None), ('"true ; x"', None), ('"on" # c', True), ('"o"n ; "c', True), ('"true', None), ('true"', None)]
+
+    def test_core_ignorecase_is_read_as_git_reads_a_boolean(self):
+        # Not checked against the installed git: 2.54 reads -2147483648 as true, 2.47 refuses it.
+        for value, folds in [*self.BOOLEANS, ("-2147483648", True)]:
+            self.write({".git/config": f"[core]\n\tignorecase = {value}\n"})
+            with self.subTest(value=value), mock.patch.object(gates, "_FOLDS", "system"):
+                self.assertEqual(gates._folds(self.project), "system" if folds is None else folds)
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_the_booleans_are_the_ones_git_reads(self):
+        config = Path(self.tmp.name) / "config"
+        for value, folds in self.BOOLEANS:
+            config.write_text(f"[core]\n\tignorecase = {value}\n", encoding="utf-8")
+            read = subprocess.run(["git", "config", "--file", str(config), "--type=bool", "core.ignorecase"],
+                                  capture_output=True, encoding="utf-8")
+            with self.subTest(value=value):
+                self.assertEqual(read.stdout.strip() == "true" if read.returncode == 0 else None, folds)
+
+    def test_a_config_git_refuses_gives_the_scan_the_answer_that_counts_more(self):
+        for config in ("[ core ]\n\tignorecase = true\n", "[core ]\n\tignorecase = true\n", "[CORE]\n\tignorecase = true\n[ core ]\n",
+                       "[core]\n\tignorecase = true\n\tx.ignorecase = true\n", "[core]\n\tignorecase = true\n\tfoo bar = 1\n"):
+            self.write({".git/config": config})
+            with self.subTest(config=config), mock.patch.object(gates, "_FOLDS", True):
+                self.assertFalse(gates._folds(self.project))
+
+    def test_a_core_header_is_read_only_in_the_form_git_reads(self):
+        for config, folds in (("[CORE]\n\tignorecase = true\n", True), ('[core "x"]\n\tignorecase = true\n', False),
+                              ('[core]\n\tignorecase = true\n[core "x"]\n\tignorecase = false\n', True),
+                              ("[9x]\n\tignorecase = true\n[core]\n\tignorecase = true\n", True)):
+            self.write({".git/config": config})
+            with self.subTest(config=config), mock.patch.object(gates, "_FOLDS", True):
+                self.assertEqual(gates._folds(self.project), folds)
+
+    def test_a_config_that_starts_with_a_byte_order_mark_is_read_as_git_reads_it(self):
+        (self.project / ".git").mkdir()
+        (self.project / ".git" / "config").write_bytes(b"\xef\xbb\xbf[core]\n\tignorecase = true\n")
+        with mock.patch.object(gates, "_FOLDS", False):
+            self.assertTrue(gates._folds(self.project))
+
+    def test_a_worktree_reads_core_ignorecase_from_the_repository_it_belongs_to(self):
+        main = Path(self.tmp.name) / "main" / ".git"
+        (main / "worktrees" / "w").mkdir(parents=True)
+        (main / "config").write_text("[core]\n\tignorecase = true\n", encoding="utf-8")
+        (main / "worktrees" / "w" / "commondir").write_text("../..\n", encoding="utf-8")
+        self.write({".git": f"gitdir: {main / 'worktrees' / 'w'}\n", ".gitignore": "out/\n", "Out/page.js": "x"})
+        with mock.patch.object(gates, "_FOLDS", False):
+            self.assertEqual(self.scanned(), [])
+
+    NESTED = {".gitignore": "*.log\n", "src/.gitignore": "gen/\n*.tmp\n!keep.log\n/top.txt\n", "src/deep/.gitignore": "!b.tmp\n",
+              "src/gen/a.js": "x", "src/a.tmp": "x", "src/deep/b.tmp": "x", "src/deep/c.tmp": "x", "src/keep.log": "x",
+              "src/x.log": "x", "src/top.txt": "x", "src/deep/top.txt": "x", "a.tmp": "x", "gen/a.js": "x", "src/app.py": "x"}
+
+    def test_a_nested_gitignore_leaves_out_what_it_names_below_its_folder(self):
+        # A deeper file's rules win, and a rule with a slash is read from the folder that holds the file.
+        self.write(self.NESTED)
+        self.assertEqual(self.scanned(), ["a.tmp", "gen/a.js", "src/app.py", "src/deep/b.tmp", "src/deep/top.txt", "src/keep.log"])
+
+    def git_untracked(self) -> list:
+        """What git lists as untracked and not ignored here, less dot files, with no user or system git config read."""
+        (empty := Path(self.tmp.name) / "no-git-config").mkdir()
+        env = {**os.environ, "HOME": str(empty), "XDG_CONFIG_HOME": str(empty), "GIT_CONFIG_GLOBAL": str(empty / "config"),
+               "GIT_CONFIG_NOSYSTEM": "1"}
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True, env=env)
+        listed = subprocess.run(["git", "-C", str(self.project), "ls-files", "-o", "--exclude-standard"], capture_output=True,
+                                encoding="utf-8", check=True, env=env).stdout.split()
+        return sorted(name for name in listed if not name.rsplit("/", 1)[-1].startswith("."))
+
+    def test_a_gitignore_that_is_a_symlink_is_not_read_as_git_reads_none(self):
+        (rules := Path(self.tmp.name) / "rules").write_text("*.js\n", encoding="utf-8")
+        self.write({"a.js": "x", "src/b.js": "x", "lib/.gitignore": "*.js\n", "lib/c.js": "x"})
+        for link in (self.project / ".gitignore", self.project / "src" / ".gitignore"):
+            try:
+                os.symlink(rules, link)
+            except (OSError, NotImplementedError):
+                self.skipTest("this system can't make symlinks")
+        self.assertEqual(self.scanned(), ["a.js", "src/b.js"])
+        if shutil.which("git"):
+            self.assertEqual(self.scanned(), self.git_untracked())
+
+    @unittest.skipUnless(hasattr(os, "O_NOFOLLOW"), "Windows has no O_NOFOLLOW; the lstat check is all it has")
+    def test_a_gitignore_made_a_symlink_after_its_check_is_still_not_read(self):
+        (rules := Path(self.tmp.name) / "rules").write_text("*.js\n", encoding="utf-8")
+        self.write({"a.js": "x"})
+        try:
+            os.symlink(rules, self.project / ".gitignore")
+        except (OSError, NotImplementedError):
+            self.skipTest("this system can't make symlinks")
+        lstat, plain = os.lstat, os.lstat(rules)
+        with mock.patch.object(os, "lstat", lambda path, **kw: plain if Path(path).name == ".gitignore" else lstat(path, **kw)):
+            self.assertEqual(self.scanned(), ["a.js"])
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_the_scan_leaves_out_what_git_leaves_out_with_nested_files(self):
+        self.write({**self.NESTED, "Out/page.js": "x", "src/Gen/b.js": "x", "lib/.gitignore": "*\n!.gitignore\n", "lib/x.py": "x"})
+        self.assertEqual(self.scanned(), self.git_untracked())

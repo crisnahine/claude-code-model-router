@@ -1,0 +1,18 @@
+# Staging settings for media.
+log_level: info
+database:
+  url: postgresql://media@db.staging.internal/media
+clients:
+  object_store:
+    base_url: https://sandbox-objects.example.com
+    attempts: 6
+    timeout_ms: 5000
+  catalog:
+    base_url: http://catalog.staging.internal:8102
+    attempts: 5
+    timeout_ms: 3500
+  search:
+    base_url: http://search.staging.internal:8121
+handlers:
+  SyncAssetHandler:
+    deadline_ms: 1000

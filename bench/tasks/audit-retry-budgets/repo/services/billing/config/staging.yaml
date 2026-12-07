@@ -1,0 +1,23 @@
+# Staging settings for billing.
+log_level: info
+database:
+  url: postgresql://billing@db.staging.internal/billing
+clients:
+  ledger:
+    base_url: http://ledger.staging.internal:8112
+    attempts: 6
+    timeout_seconds: 3.5
+  payments:
+    base_url: http://payments.staging.internal:8117
+  tax:
+    base_url: http://tax.staging.internal:8123
+    attempts: 6
+    timeout_seconds: 3
+  notifications:
+    base_url: http://notifications.staging.internal:8115
+    attempts: 5
+    timeout_seconds: 2
+  accounts:
+    base_url: http://accounts.staging.internal:8100
+    attempts: 5
+    timeout_seconds: 4.5

@@ -1,0 +1,20 @@
+# Production settings for invoicing.
+log_level: warning
+server:
+  workers: 16
+database:
+  url: postgresql://invoicing@db-primary.prod.internal/invoicing
+  pool_size: 30
+clients:
+  billing:
+    base_url: http://billing.prod.internal:8101
+    attempts: 3
+    backoff_seconds: 0.35
+  tax:
+    base_url: http://tax.prod.internal:8123
+  documents:
+    base_url: http://documents.prod.internal:8106
+  mail_relay:
+    base_url: https://relay.example.com/v3
+  ledger:
+    base_url: http://ledger.prod.internal:8112

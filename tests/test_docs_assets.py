@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import html
 import io
 import json
 import re
@@ -158,6 +159,19 @@ class DocsAssets(unittest.TestCase):
         for path in ("README.md", "site/index.html"):
             self.assertIn('badge-version.svg', files[path], path)
             self.assertIn('alt="version 9.8.7"', files[path], path)
+
+    def test_each_diagrams_alt_text_on_the_site_is_its_svg_label(self):
+        texts = dict(self.snap.texts)
+        texts["site/index.html"] = re.sub(r'(<img src="assets/ladder\.svg"[^>]*? alt=")[^"]*"', r'\1A redo adds effort first."',
+                                          texts["site/index.html"])
+        files = self.build(texts=texts)
+        diagrams = [p for p in files if p.startswith("docs/assets/") and not p.startswith("docs/assets/badge-")]
+        self.assertEqual(len(diagrams), 5)
+        for path in diagrams:
+            name = path.rsplit("/", 1)[1]
+            label = html.unescape(re.search(r'aria-label="([^"]*)"', files[path]).group(1))
+            alts = re.findall(rf'<img src="assets/{re.escape(name)}"[^>]*? alt="([^"]*)"', files["site/index.html"])
+            self.assertEqual([html.unescape(a) for a in alts], [label], name)
 
     def test_the_sites_structured_data_parses_and_follows_the_plugin(self):
         def apps(page):

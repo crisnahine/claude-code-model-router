@@ -1,0 +1,47 @@
+# search: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: search
+owner: team-catalog
+log_level: info
+server:
+  port: 8121
+  workers: 4
+  keepalive_seconds: 15
+database:
+  url: postgresql://search@db.internal/search
+  pool_size: 5
+  statement_timeout_ms: 3000
+cache:
+  ttl_seconds: 900
+  max_entries: 5000
+clients:
+  catalog:
+    base_url: http://catalog.internal:8102
+    attempts: 2
+    timeout_ms: 800
+  media:
+    base_url: http://media.internal:8114
+    attempts: 2
+    timeout_ms: 2400
+    backoff_ms: 300
+    max_backoff_ms: 2000
+    operations:
+      thumbnail:
+        timeout_ms: 1100
+      delete_asset:
+        attempts: 3
+        timeout_ms: 1600
+  pricing:
+    base_url: http://pricing.internal:8118
+    timeout_ms: 1000
+    backoff_multiplier: 1.5
+    operations:
+      quote:
+        attempts: 2
+      apply_rules:
+        timeout_ms: 800
+features:
+  soft_delete: false
+  read_replicas: false
+  bulk_import: false
+  audit_log: true

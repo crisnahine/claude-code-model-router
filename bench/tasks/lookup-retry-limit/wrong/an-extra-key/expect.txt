@@ -1,0 +1,1 @@
+ANSWER.json must be an object with exactly "file" and "function", both strings

@@ -1,0 +1,13 @@
+# Staging settings for tax.
+log_level: info
+database:
+  url: postgresql://tax@db.staging.internal/tax
+clients:
+  geo:
+    base_url: http://geo.staging.internal:8108
+    attempts: 6
+    timeout_seconds: 4.5
+  exchange_rates:
+    base_url: https://sandbox-fx.example.com/v1
+  address_check:
+    base_url: https://sandbox-addresses.example.com/api

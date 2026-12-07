@@ -6,7 +6,7 @@ import re
 import time
 from pathlib import Path
 
-from . import allowlist, calls, ladder, ledger, report, session, settings, store
+from . import allowlist, calls, ladder, ledger, report, router, session, settings, store
 from . import config as cfg
 from . import spawn as procedure
 
@@ -30,7 +30,10 @@ def _take(tool_use_id: object, suffix: str = "") -> bool:
     except FileNotFoundError:
         return False
     except OSError:
-        return mark.is_file()
+        try:
+            return mark.is_file()
+        except OSError:  # the folder can't be read either
+            return False
     return True
 
 
@@ -79,11 +82,16 @@ def spawn(hook_input: dict) -> dict | None:
     newest = _newest(snap, decision)
     sent = newest or procedure.exact(snap, decision)
     procedure.record(spawned, "mod", sent)
+    if decision["action"] == "deny":
+        return {**OK, "deny": decision["reason"]}
     same = procedure.redo_note(decision)
     note = {"note": same} if same else {}  # the mod adds it to the Agent call's result, where Claude reads it
-    if decision["action"] != "rewrite" and not newest:
+    # A null model alone means "keep the caller's", so a call that must go with none says so.
+    drop = {"drop_model": True} if router.drops_model(decision, spawned.facts.tool_input) else {}
+    if decision["action"] != "rewrite" and not newest and not drop:
         return {**OK, **note} if note else None
-    return {"model": sent or decision["model"], "effort": decision["effort"], "reason": decision["reason"], **note}
+    return {"model": sent or decision["model"], "effort": decision["effort"], "reason": decision["reason"], **note,
+            **drop}
 
 
 def _newest(snap: settings.Snapshot, decision: dict) -> str | None:
@@ -112,8 +120,7 @@ def check(hook_input: dict) -> dict:
     # A session that runs as an agent got its model from whoever started it, a team's lead for one.
     if hook_input.get("agent_type"):
         return OK
-    return {**OK, **session.check(settings.Snapshot(hook_input), hook_input.get("model"), hook_input.get("locked") is True,
-                                   hook_input.get("launch_effort"))}
+    return {**OK, **session.check(settings.Snapshot(hook_input), hook_input.get("model"), hook_input.get("locked") is True)}
 
 
 def end(hook_input: dict) -> dict:

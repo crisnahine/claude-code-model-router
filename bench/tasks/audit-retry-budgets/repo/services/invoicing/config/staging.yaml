@@ -1,0 +1,21 @@
+# Staging settings for invoicing.
+log_level: info
+database:
+  url: postgresql://invoicing@db.staging.internal/invoicing
+clients:
+  billing:
+    base_url: http://billing.staging.internal:8101
+    attempts: 5
+    timeout_seconds: 4
+  tax:
+    base_url: http://tax.staging.internal:8123
+    attempts: 6
+    timeout_seconds: 3.5
+  documents:
+    base_url: http://documents.staging.internal:8106
+    attempts: 6
+    timeout_seconds: 5.5
+  mail_relay:
+    base_url: https://sandbox-relay.example.com/v3
+  ledger:
+    base_url: http://ledger.staging.internal:8112

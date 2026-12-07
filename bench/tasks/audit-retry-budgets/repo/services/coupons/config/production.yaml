@@ -1,0 +1,20 @@
+# Production settings for coupons.
+log_level: warning
+server:
+  workers: 24
+database:
+  url: postgresql://coupons@db-primary.prod.internal/coupons
+  pool_size: 30
+clients:
+  accounts:
+    base_url: http://accounts.prod.internal:8100
+  orders:
+    base_url: http://orders.prod.internal:8116
+  loyalty:
+    base_url: http://loyalty.prod.internal:8113
+    timeout_ms: 2000
+handlers:
+  CancelCouponHandler:
+    deadline_ms: 17000
+  ExportRedemptionsHandler:
+    deadline_ms: 18000

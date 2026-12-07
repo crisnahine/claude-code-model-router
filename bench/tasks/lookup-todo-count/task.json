@@ -1,10 +1,9 @@
 {
   "class": "lookup",
-  "revision": 2,
+  "revision": 3,
   "revisions": {
-    "2": "a count line that names 4 only to deny it fails"
+    "2": "a count line that names 4 only to deny it fails",
+    "3": "the answer goes in ANSWER.json with fixed keys in place of the reply, so how a reply is worded no longer decides it"
   },
-  "brief": "How many `# TODO` comments are there in the .py files under src/, subfolders included? Reply with the number.",
-  "reference_answer": "4",
-  "wrong_answer": "5"
+  "brief": "How many `# TODO` comments are there in the .py files under src/, subfolders included? Write the number to ANSWER.json in the repository root as {\"count\": <int>}."
 }

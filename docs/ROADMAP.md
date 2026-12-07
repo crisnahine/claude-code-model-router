@@ -8,7 +8,21 @@ What isn't done yet.
 
 ## Next
 
-- Add benchmark tasks that the cheapest model fails. In the judged rounds every subagent forced onto Haiku solved 98 of 100 runs, so [BENCHMARKS.md](BENCHMARKS.md) shows what the plugin costs and not yet what its stronger levels and its redo step are worth.
+- Read a check in a command the shell refuses, such as a syntax error or a closed file descriptor, as no check. The Stop check counts it.
+- Give two parts of the Stop check's reader tests of their own: the `_asked` helpers and the stamp compare in `gates.py`.
+- Keep the table after three lost messages and a restart of the mod. That case still loses it.
+- Stop a stray confirm, for a note the plugin never recorded, from costing one extra copy of the table.
+- Tell the session's own shell changes apart from a background agent's. A file the session's own shell changes while a background agent's shell command runs counts as that agent's change, so the Stop check can ask about a change the session made itself.
+- Hold a fork to your own effort level where a project sets `effortLevel`. The router leaves forks alone, so a fork runs at the project's level.
+- See a model or effort variable set only in the shell once a project's settings set the same one.
+- Make `bench/run.py` enforce a cap on runs per process.
+- Route a call when the session's model is unknown and only `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is set. Such a call is kept and runs on the session's model, whatever that is.
+- Split the docs' older sentences over 40 words. Many still run longer than that.
+- In a Haiku session with your own `levels.standard` raised to a stronger model, the note's lead says "up to haiku", a call that names Sonnet is held to Haiku, and a call that names nothing runs on your level.
+- A call that names Haiku at `high` is recorded at the lookup level in the ledger. Its route is as named.
+- Under `CLAUDE_CODE_SUBAGENT_MODEL` without the force variable, the `implementer` agent runs on its own file's model and effort, as any agent with a model does.
+- Three levers for delegated work have no measurement yet: Haiku at `medium` for standard work in cost-first setups (the cheapest in a small experiment, and slower than a session with no plugin), a cap on long stress-test loops inside agents, and Sonnet for the hard task classes only.
+- Forks, in-process teammates and a session started with `--agent` are not driven end to end.
 
 ## Later
 

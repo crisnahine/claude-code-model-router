@@ -1,0 +1,24 @@
+# Settings for running accounts on a laptop.
+log_level: debug
+server:
+  workers: 1
+database:
+  url: postgresql://accounts@localhost/accounts
+  pool_size: 2
+clients:
+  identity:
+    base_url: http://identity.localhost:8109
+    attempts: 1
+    timeout_seconds: 30
+  notifications:
+    base_url: http://notifications.localhost:8115
+    attempts: 1
+    timeout_seconds: 30
+  billing:
+    base_url: http://billing.localhost:8101
+    attempts: 1
+    timeout_seconds: 5
+  documents:
+    base_url: http://documents.localhost:8106
+    attempts: 1
+    timeout_seconds: 10

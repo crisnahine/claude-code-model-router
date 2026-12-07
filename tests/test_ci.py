@@ -225,7 +225,7 @@ class Workflows(unittest.TestCase):
 
     def test_the_weekly_run_probes_the_newest_claude_code(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        install = "claude-code@${{ github.event_name == 'schedule' && 'latest' || '2.1.333' }}"
+        install = "claude-code@${{ github.event_name == 'schedule' && 'latest' || '2.1.337' }}"
         self.assertIn(install, ci[ci.index("\n  probe:"):ci.index("\n  live:")])
 
     def test_no_job_runs_a_paid_eval_that_goes_green_without_a_key(self):
@@ -247,11 +247,27 @@ class Workflows(unittest.TestCase):
         self.assertLessEqual(limit, 60 * 60)
 
     def test_every_job_has_a_time_limit(self):
-        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        jobs = re.findall(r"^  ([\w-]+):\n((?:(?: {4}.*)?\n)+)", ci[ci.index("\njobs:\n"):], re.M)
-        self.assertGreaterEqual(len(jobs), 7)
-        missing = [name for name, body in jobs if not re.search(r"^    timeout-minutes: \d+$", body, re.M)]
+        missing, count = [], 0
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            text = path.read_text(encoding="utf-8")
+            jobs = re.findall(r"^  ([\w-]+):\n((?:(?: {4}.*)?\n)+)", text[text.index("\njobs:\n"):], re.M)
+            count += len(jobs)
+            missing += [f"{path.name}: {name}" for name, body in jobs if not re.search(r"^    timeout-minutes: \d+$", body, re.M)]
+        self.assertGreaterEqual(count, 11)
         self.assertEqual(missing, [])
+
+    def test_the_upstream_watch_updates_only_the_issue_it_opened(self):
+        # Anyone can open an issue with the same title; the job's own issues are opened as github-actions.
+        watch = (ROOT / ".github/workflows/upstream-watch.yml").read_text(encoding="utf-8")
+        lookups = re.findall(r"gh issue list [^\n]*", watch)
+        self.assertEqual(len(lookups), 1)
+        self.assertIn("--author app/github-actions ", lookups[0])
+        self.assertIn("GH_TOKEN: ${{ github.token }}", watch)
+
+    def test_pages_deploys_every_asset_the_site_check_accepts(self):
+        # tools/docs_assets.py accepts any file in docs/assets that the page names, whatever its type.
+        pages = (ROOT / ".github/workflows/pages.yml").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"cp (?:-\w+ )*docs/assets/\S* site/assets/", pages), ["cp -R docs/assets/. site/assets/"])
 
     def test_the_version_job_runs_the_version_check(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

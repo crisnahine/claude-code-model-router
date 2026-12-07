@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from . import store
-from .config import EFFORTS, project_dir
+from .config import EFFORTS, current, project_dir, version
 from .registry import Registry
 
 SOURCES = ("policy", "user", "project", "local", "flag")
@@ -60,8 +60,8 @@ def _layer(raw: object, policy: bool = False) -> dict:
             layer["deniedModels"] = denied
     if raw.get("unreadable") is True:
         layer["unreadable"] = True
-    if isinstance(raw.get("availableModelsMatch"), str):
-        layer["availableModelsMatch"] = raw["availableModelsMatch"]
+    if raw.get("availableModelsMatch") == "exact":  # the one value read
+        layer["availableModelsMatch"] = "exact"
     if isinstance(raw.get("modelOverrides"), (dict, bool)):
         layer["modelOverrides"] = bool(raw["modelOverrides"])
     for key in KEY_EFFORTS:
@@ -87,6 +87,15 @@ def _blocked_family(reg: Registry, entry: str) -> str | None:
     if e in reg.models:
         return e
     return None if any(c.isdigit() for c in e) else reg.family(e, twins=False)
+
+
+def _covers(reg: Registry, key: str, name: str | None, model_id: str | None) -> bool:
+    """Whether the modelSettings entry `key` applies to family `name` running as `model_id`: Claude Code keys an entry by
+    the model's canonical ID, so one for another version doesn't apply, and with no version known each one of the family does."""
+    if not name or reg.family(key, twins=False) != name:
+        return False
+    ran, own = version(model_id or "", name), version(key, name)
+    return not ran or not own or own == ran
 
 
 def _effective(reg: Registry, entries: tuple[str, ...]) -> tuple[str, ...]:
@@ -150,29 +159,25 @@ class Allowlist:
         modelOverrides, which Claude Code applies to the ID itself."""
         return self.lists_permit(reg, name, model_id) and not self.overrides
 
-    def effort_cap(self, reg: Registry, name: str | None) -> str | None:
-        """The highest effort `name`'s family may run at, or None: the lowest cap of any source, where its modelSettings
-        entry replaces its top-level one and "max" sets none."""
+    def effort_cap(self, reg: Registry, name: str | None, model_id: str | None = None) -> str | None:
+        """The highest effort `name`'s family may run at as `model_id`, or None: the lowest cap of any source, where its
+        modelSettings entry replaces its top-level one and "max" sets none."""
         found = []
         for layer in self.effort_caps:
-            # shortcut: modelSettings is keyed by model ID, and several IDs of one family read as the
-            # highest of their caps; Claude Code still applies the exact one to each request.
             own = [v["maxEffortLevel"] for k, v in (layer.get("modelSettings") or {}).items()
-                   if name and "maxEffortLevel" in v and reg.family(k, twins=False) == name]
+                   if "maxEffortLevel" in v and _covers(reg, k, name, model_id)]
             cap = max(own, key=EFFORTS.index) if own else layer.get("maxEffortLevel")
             if cap in EFFORTS and cap != "max":
                 found.append(cap)
         return min(found, key=EFFORTS.index) if found else None
 
-    def saved_effort(self, reg: Registry, name: str | None) -> str | None:
-        """The effort the settings files set for `name`'s family: the first source in precedence order with a level for
-        that model, else a top-level one."""
+    def saved_effort(self, reg: Registry, name: str | None, model_id: str | None = None) -> str | None:
+        """The effort the settings files set for `name`'s family running as `model_id`: the first source in precedence
+        order with a level for that model, else a top-level one."""
         for source, layer in self.efforts:
             own = [v["effortLevel"] for k, v in (layer.get("modelSettings") or {}).items()
-                   if name and "effortLevel" in v and reg.family(k, twins=False) == name]
-            # shortcut: Opus 5.5 and later ignore a user file's top-level effortLevel, so it is skipped and a main session
-            # on an older model (Opus 5, Fable 5.1 or earlier) is estimated without it; upgrade when that estimate matters.
-            top = layer.get("effortLevel") if source != "user" else None
+                   if "effortLevel" in v and _covers(reg, k, name, model_id)]
+            top = layer.get("effortLevel") if source != "user" or not current(model_id, name) else None
             if own or top:
                 return max(own, key=EFFORTS.index) if own else top
         return None
@@ -186,16 +191,18 @@ def from_layers(layers: dict, provider: str | None = None) -> Allowlist:
     policy = layers["policy"]
     if policy.get("unreadable"):
         policy = {"availableModels": []}  # a policy we can't trust leaves nothing open
-    allow = policy.get("availableModels")
-    if allow is None:
-        lists = [layers[s]["availableModels"] for s in SOURCES[1:] if "availableModels" in layers[s]]
-        allow = sum(lists, []) if lists else None
-    deny = policy.get("deniedModels")
     exact = policy.get("availableModelsMatch") == "exact"
-    if exact and allow is not None:
-        allow = [e for e in allow if e.lower().split("[")[0] not in MODE_ALIASES]
-    return Allowlist(allow=None if allow is None else tuple(allow), deny=None if deny is None else tuple(deny),
-                     exact=exact,
+
+    def joined(sources: tuple[str, ...]) -> tuple[str, ...] | None:
+        found = policy.get("availableModels")
+        if found is None:
+            lists = [layers[s]["availableModels"] for s in sources if "availableModels" in layers[s]]
+            found = sum(lists, []) if lists else None
+        if exact and found is not None:
+            found = [e for e in found if e.lower().split("[")[0] not in MODE_ALIASES]
+        return None if found is None else tuple(found)
+    deny = policy.get("deniedModels")
+    return Allowlist(allow=joined(SOURCES[1:]), deny=None if deny is None else tuple(deny), exact=exact,
                      overrides=any(layer.get("modelOverrides") for layer in layers.values()),
                      effort_caps=tuple(layer for layer in layers.values()
                                        if "maxEffortLevel" in layer or "modelSettings" in layer),
@@ -230,13 +237,12 @@ def _sent(session_id: str | None, sent: object) -> tuple[dict[str, dict] | None,
 
 
 def _latest() -> dict[str, dict]:
-    """The layers the most recent session in this project sent, else the most recent session's."""
-    # shortcut: a skill command has no session id, so with none of its project on record it reads another project's;
-    # pass it the session id if that misleads a report.
+    """The layers the most recent session in this project sent, for a skill command with no session id; none when no
+    session here sent any."""
     try:
         entries = [e for e in store.load_state_file(store.data_dir() / "allowlist.json", durable=False).values() if isinstance(e, dict)]
         here = [e for e in entries if e.get("project") == str(project_dir())]
-        return _layers(max(here or entries, key=lambda e: store.stamp(e.get("_at")), default={}).get("layers"))
+        return _layers(max(here, key=lambda e: store.stamp(e.get("_at")), default={}).get("layers"))
     except Exception:
         return {}
 

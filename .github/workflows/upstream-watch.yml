@@ -45,7 +45,7 @@ jobs:
             echo "To review: open this repo in Claude Code and run \`/refresh\`, or update the plugin by hand, then refresh the baseline with"
             echo "\`python3 tools/upstream_check.py --baseline compat/baseline.json --write\` in the same PR."
           } > body.md
-          number=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+          number=$(gh issue list --state open --author app/github-actions --search "in:title \"$title\"" --json number --jq '.[0].number')
           if [ -n "$number" ]; then
             gh issue edit "$number" --body-file body.md
           else
@@ -57,6 +57,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

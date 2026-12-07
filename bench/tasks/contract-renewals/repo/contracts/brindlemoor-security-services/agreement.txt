@@ -1,0 +1,189 @@
+MASTER SERVICES AGREEMENT
+
+This Master Services Agreement (this "Agreement") is dated for reference January 20, 2025 and is made between Brindlemoor Security Services, LLC, an Ohio limited liability company whose principal office is at 5 Wenlock Court, Cleveland, Ohio 44114 ("Vendor"), and Cobble Lane Outfitters, Inc., a Delaware corporation whose principal office is at 1180 Ferris Avenue, Columbus, Ohio 43215 ("Customer").
+
+BACKGROUND
+
+A. Vendor provides uniformed guarding, mobile patrols and alarm response.
+
+B. Customer operates outdoor clothing and equipment stores, an online store and a distribution center, and wishes to buy the Services from Vendor on the terms of this Agreement.
+
+AGREED TERMS
+
+1. DEFINITIONS AND INTERPRETATION
+
+1.1 In this Agreement:
+
+"Applicable Law" means every law, regulation and binding code that applies to a party or to the Services.
+
+"Business Day" means a day other than a Saturday or a Sunday.
+
+"Charges" means the charges for the Services set out in Schedule 1 or in an Order Form.
+
+"Confidential Information" means information of a party, in any form, that is marked as confidential or that a reasonable person would understand to be confidential, but not information that is or becomes public other than through a breach of this Agreement.
+
+"Contract Year" means each period of twelve months starting on the first day of the Initial Term or on an anniversary of that day.
+
+"Effective Date" means the date on which this Agreement has been signed by both parties, being the later of the two dates in the signature block.
+
+"Order Form" means an order for Services in the form in Schedule 3, signed by both parties.
+
+"Services" means the security services described in Clause 2 and in any Order Form.
+
+"Site" means each property of Customer at which the Services are performed, as listed in Schedule 2 or in an Order Form.
+
+1.2 Headings are for convenience only. The words "including" and "includes" are not words of limitation. A reference to a Clause or Schedule is to a clause of or schedule to this Agreement.
+
+1.3 If there is a conflict between the clauses of this Agreement and an Order Form, the clauses of this Agreement prevail unless the Order Form expressly says otherwise.
+
+2. SECURITY SERVICES
+
+2.1 Scope. Vendor will provide the Services to Customer at each Site until this Agreement ends. The Services are uniformed guarding, mobile patrols and alarm response.
+
+2.2 Vendor will provide guards who hold every licence required in the state where they work.
+
+2.3 Vendor will follow the post orders for each Site, as the Customer updates them from time to time.
+
+2.4 Vendor will report every incident to the Customer's duty manager within one hour after it occurs.
+
+2.5 Standard of performance. Vendor will perform the Services with the skill, care and diligence expected of a competent provider of similar services, in compliance with Applicable Law and with Customer's site rules notified to Vendor in advance.
+
+2.6 Subcontracting. Vendor may not subcontract any part of the Services without Customer's prior written consent, which Customer will not unreasonably withhold. Vendor remains responsible for the acts and omissions of its subcontractors as if they were its own.
+
+2.7 Changes. Either party may propose a change to the Services. No change takes effect until both parties have agreed it in writing, including any change to the Charges.
+
+3. CUSTOMER RESPONSIBILITIES
+
+3.1 Customer will give Vendor safe access to each Site during the hours agreed for the Services.
+
+3.2 Customer will provide the information and decisions that Vendor reasonably asks for, in good time.
+
+3.3 Customer will tell Vendor promptly of any hazard at a Site that Customer knows about and that could affect Vendor's personnel.
+
+3.4 Vendor is not liable for any failure to perform the Services to the extent it is caused by Customer's failure to meet its responsibilities under this Clause, provided Vendor told Customer of the failure promptly.
+
+4. CHARGES AND PAYMENT
+
+4.1 Charges. Customer will pay the Charges. The base monthly charge at the start of the Initial Term is US$32,550, plus charges for additional services at the rates in Schedule 1.
+
+4.2 Invoices. Vendor will invoice Customer monthly in arrears. Each invoice must show the purchase order number Customer gives and enough detail for Customer to check it.
+
+4.3 Payment. Customer will pay each correct and undisputed invoice within thirty (30) days after receiving it, by electronic transfer to the account Vendor names in writing.
+
+4.4 Adjustment. Vendor may increase the Charges once in each Contract Year after the first, by giving Customer at least sixty (60) days' written notice. No increase may exceed the rise in the Consumer Price Index for All Urban Consumers over the previous twelve months, or four percent, whichever is less.
+
+5. SERVICE LEVELS
+
+5.1 Vendor will meet or exceed the service levels in Schedule 2 (the "Service Levels").
+
+5.2 Vendor will report its performance against each Service Level to Customer each month, within ten Business Days after the end of the month.
+
+5.3 If Vendor fails to meet a Service Level, it will credit Customer with the service credit set out in Schedule 2. Service credits are a price adjustment reflecting the reduced value of the Services and are not an estimate of loss.
+
+5.4 If Vendor fails to meet the same Service Level in three consecutive months, or in any four months in a Contract Year, Customer may treat the failure as a material breach for the purposes of Clause 7.
+
+5.5 The parties will meet each quarter to review the Services, the Service Levels and any planned changes.
+
+6. TERM
+
+6.1 Initial Term. This Agreement commences on the Effective Date and, unless ended earlier under Clause 7, continues for twenty-four (24) months (the "Initial Term").
+
+6.2 Renewal. Unless either party gives the other written notice of non-renewal no later than sixty (60) days before the expiry of the Initial Term or of the Renewal Term then in progress, this Agreement will automatically renew at the end of the Initial Term, and at the end of each Renewal Term, for successive periods of twelve (12) months (each a "Renewal Term").
+
+6.3 Order Forms. Each Order Form continues for as long as this Agreement continues, unless the Order Form states a shorter period.
+
+6.4 Charges on renewal. The Charges for each Renewal Term are the Charges in force at the end of the preceding term, adjusted only as permitted by Clause 4.
+
+7. TERMINATION
+
+7.1 Termination for breach. Either party may terminate this Agreement with immediate effect by written notice if the other party commits a material breach of it and, where the breach can be remedied, fails to remedy it within thirty (30) days after receiving written notice describing the breach.
+
+7.2 Insolvency. Either party may terminate this Agreement with immediate effect by written notice if the other party becomes insolvent, makes an assignment for the benefit of creditors, has a receiver appointed over any of its assets, or becomes the subject of any bankruptcy proceeding that is not dismissed within sixty (60) days.
+
+7.3 Termination for convenience. Customer may terminate this Agreement, or any Order Form, for convenience at any time by giving Vendor not less than ninety (90) days' written notice. No termination fee is payable.
+
+7.4 Consequences. When this Agreement ends for any reason, Customer will pay Vendor the Charges for Services properly performed up to the date it ends, and Vendor will promptly return all of Customer's property and Confidential Information.
+
+8. CONFIDENTIALITY
+
+8.1 Each party will keep the other's Confidential Information confidential, use it only to perform or receive the Services, and disclose it only to its employees, officers, advisers and subcontractors who need to know it and who are bound by duties of confidence at least as strict as this Clause.
+
+8.2 A party may disclose Confidential Information to the extent required by law, by a court or by a regulator, provided it gives the other party as much notice as the law allows.
+
+8.3 On request, and in any case when this Agreement ends, each party will return or destroy the other's Confidential Information, except copies it must keep by law or that are held in routine backups, which remain subject to this Clause.
+
+9. WARRANTIES
+
+9.1 Each party warrants that it has full power and authority to enter into and perform this Agreement.
+
+9.2 Vendor warrants that the Services will be performed in accordance with this Agreement and that it holds, and will maintain, every licence and permit needed to perform them.
+
+9.3 Except as expressly stated in this Agreement, all warranties, conditions and representations, express or implied, are excluded to the extent the law allows.
+
+10. INDEMNITIES
+
+10.1 Vendor will defend, indemnify and hold harmless Customer and its Affiliates, officers and employees against all claims, losses, damages and costs arising from death or personal injury, or damage to property, caused by the negligence or wilful misconduct of Vendor or its personnel.
+
+10.2 Vendor will defend and indemnify Customer against any claim that the Services or anything supplied with them infringe the intellectual property rights of a third party.
+
+10.3 The indemnified party will notify the indemnifying party promptly of any claim, allow it to control the defense, and give it reasonable help at its cost.
+
+11. LIMITATION OF LIABILITY
+
+11.1 Neither party limits its liability for death or personal injury caused by its negligence, for fraud, for wilful misconduct, or for its obligations under the indemnities in this Agreement.
+
+11.2 Subject to the previous sentence, neither party is liable for any loss of profit, revenue or goodwill, or for any indirect or consequential loss, however caused.
+
+11.3 Subject to the above, each party's total liability under or in connection with this Agreement in each Contract Year is limited to the total Charges paid or payable in the twelve (12) months before the event giving rise to the claim.
+
+12. NOTICES
+
+12.1 Any notice under this Agreement must be in writing and delivered by hand, sent by recognized courier or sent by email with a copy by courier, to the address of the other party below or to any other address that party has notified in writing.
+
+12.2 Address for Vendor: Brindlemoor Security Services, LLC, 5 Wenlock Court, Cleveland, Ohio 44114, attention: Contracts Manager. Address for Customer: Cobble Lane Outfitters, Inc., 1180 Ferris Avenue, Columbus, Ohio 43215, attention: General Counsel.
+
+12.3 A notice is effective when it is received at the address of the party to which it is sent.
+
+12.4 If the last day on which a notice may be given under this Agreement is not a Business Day, the last day for giving that notice is the immediately preceding Business Day.
+
+13. GENERAL
+
+13.1 Force majeure. Neither party is liable for a delay or failure caused by events beyond its reasonable control, provided it notifies the other promptly and uses reasonable efforts to limit the effect. If such an event continues for more than sixty (60) days, the other party may terminate the affected Services by written notice.
+
+13.2 Entire agreement. This Agreement, its Schedules and the Order Forms are the entire agreement between the parties about their subject matter and replace all earlier agreements and understandings about it.
+
+13.3 Amendment. No amendment to this Agreement is effective unless it is in writing and signed by an authorized representative of each party.
+
+13.4 Waiver and severability. A failure or delay in exercising a right is not a waiver of it. If any provision is held invalid, the rest of this Agreement remains in force.
+
+13.5 Governing law. This Agreement is governed by the laws of the State of New York, and the parties submit to the exclusive jurisdiction of the state and federal courts located in New York.
+
+SCHEDULE 1. CHARGES
+
+Item                        Charge (US$)
+Base monthly charge         32,550
+Additional hours, per hour  75
+Exit assistance, per day    1,100
+
+SCHEDULE 2. SITES AND SERVICE LEVELS
+
+Sites: the head office at 1180 Ferris Avenue, Columbus, Ohio 43215; the distribution center at 4500 Hollins Road, Groveport, Ohio 43125; and each store listed in the store list held by the parties' contract managers, as updated from time to time.
+
+Service level                       Target                              Credit if missed
+Response to a priority one request  within 4 hours                      5% of the monthly charge
+Completion of scheduled work        at least 98% each month             3% of the monthly charge
+Monthly report delivered            by the tenth Business Day           1% of the monthly charge
+
+SCHEDULE 3. FORM OF ORDER FORM
+
+Each Order Form states: the Services ordered; the Sites; the Service Start Date; the Charges; and any special terms. It is signed by both parties.
+
+SIGNATURES
+
+Signed by the authorized representatives of the parties.
+
+For Brindlemoor Security Services, LLC  For Cobble Lane Outfitters, Inc.
+Signature: /s/ Fenna Dunleavy           Signature: /s/ Hollis Grayford
+Name: Fenna Dunleavy                    Name: Hollis Grayford
+Title: President                        Title: Head of Procurement
+Date: February 3, 2025                  Date: February 10, 2025

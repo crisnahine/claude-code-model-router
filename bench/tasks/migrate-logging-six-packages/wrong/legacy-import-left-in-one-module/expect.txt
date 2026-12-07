@@ -1,0 +1,1 @@
+shipping/routes.py:2 still imports legacy_log

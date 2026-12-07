@@ -1,0 +1,24 @@
+# Settings for running payments on a laptop.
+log_level: debug
+server:
+  workers: 1
+database:
+  url: postgresql://payments@localhost/payments
+  pool_size: 2
+clients:
+  fraud:
+    base_url: http://fraud.localhost:8107
+    attempts: 1
+    timeout_seconds: 10
+  ledger:
+    base_url: http://ledger.localhost:8112
+    attempts: 1
+    timeout_seconds: 30
+  exchange_rates:
+    base_url: https://sandbox-fx.example.com/v1
+    attempts: 1
+    timeout_seconds: 30
+  accounts:
+    base_url: http://accounts.localhost:8100
+    attempts: 1
+    timeout_seconds: 5

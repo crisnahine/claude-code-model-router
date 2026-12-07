@@ -1,0 +1,35 @@
+# identity: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: identity
+owner: team-identity
+log_level: info
+server:
+  port: 8109
+  workers: 4
+  keepalive_seconds: 15
+database:
+  url: postgresql://identity@db.internal/identity
+  pool_size: 5
+  statement_timeout_ms: 8000
+cache:
+  ttl_seconds: 300
+  max_entries: 5000
+clients:
+  accounts:
+    base_url: http://accounts.internal:8100
+    backoff_seconds: 0.4
+    backoff_multiplier: 2
+  sms_gateway:
+    base_url: https://sms.example.com/api
+    backoff_seconds: 0.25
+    backoff_multiplier: 1.5
+  mail_relay:
+    base_url: https://relay.example.com/v3
+    attempts: 4
+    timeout_seconds: 2.2
+    backoff_multiplier: 2
+features:
+  webhooks: true
+  strict_validation: false
+  rate_limits: false
+  audit_log: false

@@ -7,6 +7,7 @@ import json
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,6 +25,12 @@ def arm(config, solved, runs, cost, task="a"):
     return [row(config, task, i < solved, cost) for i in range(runs)]
 
 
+def no_real_tasks(case):
+    """Reads with no tasks, so no task in bench/tasks can share a fixture's name and leave its rows out."""
+    return unittest.mock.patch.object(bench_round.run, "load_tasks", lambda: [])(case)
+
+
+@no_real_tasks
 class Counts(unittest.TestCase):
     def test_an_arm_has_its_runs_solved_stopped_cost_cost_per_solved_and_median_wall(self):
         rows = [row("x", "a", True, 0.10, 100_000), row("x", "a", True, 0.20, 200_000),
@@ -86,6 +93,7 @@ class MannWhitney(unittest.TestCase):
             self.assertEqual(bench_round.mann_whitney_lower(values, other), 1.0)
 
 
+@no_real_tasks
 class Verdicts(unittest.TestCase):
     def label(self, candidate, control):
         return bench_round.compare(candidate + control, "cand", "ctrl")
@@ -120,6 +128,16 @@ class Verdicts(unittest.TestCase):
         self.assertAlmostEqual(found["cost"]["change"], 1.0)
         self.assertAlmostEqual(found["cost"]["p_higher"], 7.969e-6, places=8)
         self.assertGreater(found["cost"]["p_lower"], 0.99)
+
+    def test_runs_paid_with_two_credentials_keep_their_pass_rate_verdict_and_get_no_cost_verdict(self):
+        key, token = ({"auth": a} for a in ("ANTHROPIC_API_KEY", "none"))
+        found = self.label([dict(r, **token) for r in arm("cand", 10, 10, 0.5)],
+                           [dict(r, **(key if i else token)) for i, r in enumerate(arm("ctrl", 6, 10, 1.0))])
+        self.assertEqual((found["pass_rate"], found["cost"]), ("gain shown", None))
+        self.assertEqual(found["credentials"], ["ANTHROPIC_API_KEY", "none"])
+        # A row from before `auth` was recorded says nothing about it.
+        found = self.label(arm("cand", 10, 10, 0.5), [dict(r, **token) for r in arm("ctrl", 10, 10, 1.0)])
+        self.assertEqual(found["cost"]["verdict"], "lower shown")
 
     def test_a_pass_rate_gain_that_costs_more_says_both(self):
         found = self.label(arm("cand", 10, 10, 2.0), arm("ctrl", 6, 10, 1.0))
@@ -192,6 +210,7 @@ class Verdicts(unittest.TestCase):
         self.assertIn("per solved task n/a", bench_round.report(arm("cand", 10, 10, 1.0) + arm("ctrl", 10, 10, 0.0), "ctrl"))
 
 
+@no_real_tasks
 class SharedTasks(unittest.TestCase):
     def test_every_figure_and_verdict_comes_from_the_tasks_both_arms_ran(self):
         ctrl = arm("ctrl", 5, 5, 0.10, "a") + arm("ctrl", 5, 5, 1.00, "b")
@@ -216,6 +235,7 @@ class SharedTasks(unittest.TestCase):
         self.assertIsNone(bench_round.compare(arm("ctrl", 5, 5, 1.0, "a") + arm("cand", 5, 5, 0.1, "b"), "cand", "ctrl"))
 
 
+@no_real_tasks
 class UnequalRuns(unittest.TestCase):
     def rows(self):
         return (arm("ctrl", 20, 20, 1.0, "a") + arm("ctrl", 0, 10, 1.0, "b")
@@ -237,6 +257,7 @@ class UnequalRuns(unittest.TestCase):
         self.assertLess(flipped["p_lower"], 0.05)
 
 
+@no_real_tasks
 class TaskCounts(unittest.TestCase):
     def rows(self):
         cand, ctrl = [], []
@@ -270,6 +291,35 @@ class TaskCounts(unittest.TestCase):
         self.assertNotIn("chance alone", bench_round.report(rows, "ctrl"))
 
 
+class Revisions(unittest.TestCase):
+    tasks = [{"id": "a", "revision": 2}]
+
+    def test_a_run_on_an_earlier_revision_of_its_task_does_not_count(self):
+        old = dict(row("x", "a", True, 0.1), task_revision=1)
+        current = dict(row("x", "a", False, 0.1), task_revision=2)
+        self.assertEqual(bench_round.usable([old, current], self.tasks), [current])
+
+    def test_the_table_counts_the_current_runs_only(self):
+        rows = [dict(row(c, "a", True, 1.0), task_revision=r) for c in ("ctrl", "cand") for r in (1, 1, 2, 2)]
+        out = bench_round.report(rows, "ctrl", self.tasks)
+        ctrl = next(line for line in out.splitlines() if line.startswith("ctrl "))
+        self.assertEqual(ctrl.split(), ["ctrl", "2", "2", "0", "$2.0000", "$1.0000", "100s"])
+        self.assertIn("cand against ctrl\n  pass rate: no difference shown - solved 2 of 2 against 2 of 2", out)
+
+    def test_the_note_counts_earlier_revisions_apart_from_broken_and_stopped_rows(self):
+        broken = {"verdict": "broken"}
+        rows = [dict(row(c, "a", True, 1.0), task_revision=2) for c in ("ctrl", "cand")] + [
+            dict(row("cand", "a", False, 1.0), task_revision=1),
+            dict(row("cand", "a", False, 1.0, grade=broken), task_revision=1),
+            dict(row("cand", "a", False, 1.0, grade=broken), task_revision=2),
+            dict(row("ctrl", "a", False, 1.0, grade={"verdict": "stopped"}), task_revision=2)]
+        out = bench_round.report(rows, "ctrl", self.tasks)
+        self.assertIn("note: 4 rows left out: 2 on an earlier revision of their task, 1 whose check broke, "
+                      "1 that the bench stopped before the check finished; by arm, cand 3, ctrl 1", out)
+        self.assertEqual(out.count("note:"), 1)
+
+
+@no_real_tasks
 class Report(unittest.TestCase):
     def run_main(self, rows, *argv):
         with tempfile.TemporaryDirectory() as tmp:
@@ -332,6 +382,14 @@ class Report(unittest.TestCase):
         self.assertEqual(caught.exception.code, 2)
         self.assertIn(repr(str(missing)), err.getvalue())  # the OSError text quotes the path with repr, as escaped on Windows
 
+    def test_a_cost_line_over_two_credentials_names_them_and_gives_no_verdict(self):
+        rows = [dict(r, auth="ANTHROPIC_API_KEY") for r in arm("ctrl", 10, 10, 1.0)] + [
+            dict(r, auth="none") for r in arm("cand", 10, 10, 0.5)]
+        _, out, _ = self.run_main(rows, "--control", "ctrl")
+        self.assertIn("cand against ctrl\n  pass rate: no difference shown - solved 10 of 10 against 10 of 10", out)
+        self.assertIn("\n  cost: no verdict - the runs paid with 2 credentials (`auth`): `ANTHROPIC_API_KEY`, `none`; "
+                      "they price cache writes differently\n", out)
+
     def test_a_control_that_cost_nothing_is_reported_not_a_crash(self):
         code, out, _ = self.run_main(arm("ctrl", 10, 10, 0.0) + arm("cand", 10, 10, 1.0), "--control", "ctrl")
         self.assertEqual(code, 0)
@@ -373,6 +431,15 @@ class Report(unittest.TestCase):
         self.assertEqual(out.count("note:"), 1)
         one = rows[:-3] + [rows[-3]]
         self.assertIn("note: 1 row left out: 1 whose check broke, 0 that", self.run_main(one, "--control", "ctrl")[1])
+
+    def test_a_row_on_an_earlier_task_revision_is_left_out_and_counted_in_the_note(self):
+        rows = [dict(r, task_revision=2) for r in arm("ctrl", 2, 2, 1.0) + arm("cand", 2, 2, 1.0)]
+        rows.append(dict(row("cand", "a", True, 1.0), task_revision=1))
+        with unittest.mock.patch.object(bench_round.run, "load_tasks", lambda: [{"id": "a", "revision": 2}]):
+            code, out, _ = self.run_main(rows, "--control", "ctrl")
+        self.assertEqual(code, 0)
+        self.assertEqual(next(line for line in out.splitlines() if line.startswith("cand ")).split()[1:3], ["2", "2"])
+        self.assertIn("note: 1 row left out: 1 on an earlier revision of their task, 0 whose check broke", out)
 
 
 if __name__ == "__main__":

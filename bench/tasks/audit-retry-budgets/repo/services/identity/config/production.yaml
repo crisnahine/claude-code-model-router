@@ -1,0 +1,21 @@
+# Production settings for identity.
+log_level: warning
+server:
+  workers: 16
+database:
+  url: postgresql://identity@db-primary.prod.internal/identity
+  pool_size: 30
+clients:
+  accounts:
+    base_url: http://accounts.prod.internal:8100
+  sms_gateway:
+    base_url: https://sms.example.com/api
+    attempts: 2
+    operations:
+      send_text:
+        timeout_seconds: 1.1
+  mail_relay:
+    base_url: https://relay.example.com/v3
+handlers:
+  ListTokensHandler:
+    deadline_seconds: 11

@@ -1,0 +1,5 @@
+{
+  "class": "analysis",
+  "revision": 1,
+  "brief": "Before the next release we need to know where a request handler can run out of time waiting on another service. By the rules in RETRY_BUDGETS.md, with the settings production runs with, find every outbound call site in services/ whose longest possible time (attempts times the timeout of each attempt, plus the waits between attempts, plus any retries around the call) is greater than the deadline of the request handler that makes the call. Write RETRY_AUDIT.json in the repository root: a JSON list with one object per such call site, each exactly {\"service\": ..., \"file\": ..., \"function\": ..., \"callee\": ...} as RETRY_BUDGETS.md defines them, or an empty list if there are none. Don't change any other file."
+}

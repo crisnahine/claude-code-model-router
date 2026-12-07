@@ -8,8 +8,11 @@ import io
 import json
 import ntpath
 import os
+import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 import unittest.mock
@@ -17,8 +20,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "plugins" / "model-router" / "scripts"))
+import headless  # noqa: E402
 import live_check  # noqa: E402
 import live_probe  # noqa: E402
+from modelrouter import hooks  # noqa: E402
+from support import SLOWDOWN, Sandbox  # noqa: E402
 
 
 _REAL_RUN, _REAL_POPEN = subprocess.run, subprocess.Popen
@@ -35,6 +42,9 @@ def only_claude(fake, real):
 
 class ScriptedModel(unittest.TestCase):
     TOOLS = [{"name": "Agent"}, {"name": "Bash"}]
+
+    def test_the_planted_names_cover_what_path_home_reads_on_windows(self):
+        self.assertLessEqual({"HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH"}, set(live_probe.PLANTED))
 
     def body(self, first: str, *, results: int = 0, tools=None) -> dict:
         messages = [{"role": "user", "content": first}]
@@ -61,13 +71,23 @@ class ScriptedModel(unittest.TestCase):
         self.assertEqual(live_probe.answer(self.body(live_probe.MARK, results=1))[1]["text"], "Done.")
 
     def test_the_refusal_prompt_has_the_main_conversation_pass_the_line_then_start_an_agent_then_call_again(self):
-        steps = [live_probe.answer(self.body(live_probe.REFUSE, results=n))[1] for n in range(6)]
-        self.assertEqual([step.get("name") for step in steps], ["Bash", "Bash", "Bash", "Agent", "Bash", None])
-        self.assertEqual(steps[0]["input"]["command"], live_probe.BIG)
-        self.assertGreaterEqual(len(live_probe.BIG), 4001)  # one call counts for 4,000 at most, and two reach 8,000
-        self.assertIn(live_probe.MARK, steps[3]["input"]["prompt"])
-        self.assertEqual(steps[4]["input"]["command"], f"echo {live_probe.AFTER}")
-        self.assertEqual(steps[5]["text"], "All done.")
+        full = live_probe.FULL
+        self.assertEqual(full, 25)
+        steps = [live_probe.answer(self.body(live_probe.REFUSE, results=n))[1] for n in range(full + 4)]
+        self.assertEqual([step.get("name") for step in steps], ["Bash"] * (full + 1) + ["Agent", "Bash", None])
+        self.assertEqual([step["input"]["command"] for step in steps[:full]], [live_probe.BIG] * full)
+        self.assertGreater(len(live_probe.BIG), hooks.DELEGATE_EACH)  # each call counts in full, and FULL of them reach the count
+        self.assertEqual(full * hooks.DELEGATE_EACH, hooks.DELEGATE_AFTER)
+        self.assertLess((full - 1) * hooks.DELEGATE_EACH, hooks.DELEGATE_AFTER)
+        self.assertIn(live_probe.MARK, steps[full + 1]["input"]["prompt"])
+        self.assertEqual(steps[full + 2]["input"]["command"], f"echo {live_probe.AFTER}")
+        self.assertEqual(steps[full + 3]["text"], "All done.")
+
+    def test_the_testing_page_names_the_shell_calls_the_refusal_pass_makes(self):
+        row = re.search(r"^\| Live probe \| `python3 tools/live_probe\.py` \|.*$",
+                        (ROOT / "docs" / "TESTING.md").read_text(encoding="utf-8"), re.M).group(0)
+        self.assertEqual(re.findall(r"the (\S+) shell calls of ([\d,]+) counted characters", row),
+                         [(str(live_probe.FULL), f"{hooks.DELEGATE_EACH:,}")])
         _, block, _ = live_probe.answer(self.body(live_probe.REFUSE, tools=[{"name": "Agent"}, {"name": "PowerShell"}]))
         self.assertEqual(block["name"], "PowerShell")
 
@@ -93,26 +113,33 @@ class ScriptedModel(unittest.TestCase):
 class RefusalVerdicts(unittest.TestCase):
     """refusal_checks() on the requests a refusing session leaves, and on the smallest change that fails each check."""
 
-    def request(self, result, who="main"):
-        return {"who": who, "result": result}
+    TABLE = f"{live_probe.TABLE} an Agent call names, up to sonnet.\n- haiku at medium: finding\nA \"Redo:\" keeps it."
+    TOLD = json.dumps([{"role": "user", "content": [{"type": "tool_result", "content": "x"},
+                                                    {"type": "text", "text": f"Model Router: {live_probe.NOTE}\n{TABLE}"}]}])
 
-    def checks(self, back=None, gates=None, agent=True, rows=None, agent_first=False):
-        back = ['"' + "x" * 400, '"' + "x" * 400, json.dumps(f"{live_probe.REFUSED}: this one is refused."), "[]", json.dumps(live_probe.AFTER)] \
+    def request(self, result, who="main", told=""):
+        return {"who": who, "result": result, "carried": told, **live_probe.delegation_told(told)}
+
+    def checks(self, back=None, gates=None, agent=True, rows=None, agent_first=False, told=None, table=TABLE):
+        back = ['"' + "x" * 400] * live_probe.FULL + [json.dumps(f"{live_probe.REFUSED}: this one is refused."), "[]", json.dumps(live_probe.AFTER)] \
             if back is None else back
-        asked, started = [self.request(text) for text in back], [self.request(None, "agent")] if agent else []
+        told = [self.TOLD] if told is None else told
+        asked = [self.request(text, told=told[min(i, len(told) - 1)] if i >= live_probe.FULL - 1 else "")
+                 for i, text in enumerate(back)]
+        started = [self.request(None, "agent")] if agent else []
         live_probe.seen[:] = started + asked if agent_first else asked + started
         self.addCleanup(live_probe.seen.clear)
         if rows is None:
             rows = [{"event": "gate", "kind": kind} for kind in (["delegate", "delegate-deny"] if gates is None else gates)]
             rows += [{"event": "spawn"}] if agent else []
-        return list(live_probe.refusal_checks(rows).values())
+        return list(live_probe.refusal_checks(rows, table).values())
 
-    def test_a_session_that_was_refused_once_and_went_on_passes_all_five(self):
-        self.assertEqual(self.checks(), [True] * 5)
+    def test_a_session_that_was_refused_once_and_went_on_passes_all_eight(self):
+        self.assertEqual(self.checks(), [True] * 8)
 
     def test_a_next_call_that_ran_fails_the_refusal_agent_and_ledger_checks(self):
-        back = ['"' + "x" * 400] * 3 + ["[]", json.dumps(live_probe.AFTER)]
-        self.assertEqual(self.checks(back, gates=["delegate"]), [True, False, False, False, True])
+        back = ['"' + "x" * 400] * (live_probe.FULL + 1) + ["[]", json.dumps(live_probe.AFTER)]
+        self.assertEqual(self.checks(back, gates=["delegate"]), [True, False, False, False, True, True, True, True])
 
     def test_an_agent_that_started_before_the_refusal_fails_the_agent_check(self):
         self.assertEqual(self.checks(agent_first=True)[3], False)
@@ -126,11 +153,40 @@ class RefusalVerdicts(unittest.TestCase):
 
     def test_a_call_that_stayed_refused_after_the_agent_fails_the_last_check(self):
         refusal = json.dumps(f"{live_probe.REFUSED}: this one is refused.")
-        self.assertEqual(self.checks(['"' + "x" * 400] * 2 + [refusal] * 3)[-1], False)
+        self.assertEqual(self.checks(['"' + "x" * 400] * 4 + [refusal] * 3)[4], False)
 
     def test_no_agent_fails_the_agent_check_and_two_refusals_fail_the_ledger_check(self):
         self.assertEqual(self.checks(agent=False)[3], False)
         self.assertEqual(self.checks(gates=["delegate", "delegate-deny", "delegate-deny"])[2], False)
+
+    def test_requests_that_never_carry_the_model_table_fail_the_table_check(self):
+        lacking = json.dumps([{"role": "user", "content": [{"type": "text", "text": f"Model Router: {live_probe.NOTE}"}]}])
+        self.assertEqual(self.checks(told=[lacking])[5:], [False, True, False])
+        self.assertEqual(self.checks(told=[""])[5:], [False, False, False])
+
+    def test_a_note_given_twice_fails_the_once_checks(self):
+        self.assertEqual(self.checks(told=[self.TOLD, self.TOLD + self.TOLD])[5:], [False, False, True])
+
+    def test_a_table_built_for_another_model_fails_only_the_model_check(self):
+        self.assertEqual(self.checks(table=self.TABLE.replace("up to sonnet", "up to haiku"))[5:], [True, True, False])
+
+
+class RefusalTexts(Sandbox):
+    def test_the_note_the_mod_gives_under_strict_carries_the_table_and_its_paragraph_once(self):
+        self.options(delegation="strict")
+        note = hooks.HANDLERS["mod-start"]({"session_id": "s1"})["delegate"]["note"]
+        transcript = json.dumps([{"role": "user", "content": [{"type": "text", "text": note}]}])
+        self.assertEqual(live_probe.delegation_told(transcript), {"tables": 1, "notes": 1})
+
+    def test_the_table_the_probe_builds_is_the_one_in_the_note_for_the_same_model_only(self):
+        self.options(delegation="strict")
+        note = hooks.HANDLERS["mod-start"]({"session_id": "s1", "model": "claude-opus-5-5"})["delegate"]["note"]
+        carried = json.dumps([{"role": "user", "content": [{"type": "tool_result", "content": json.dumps(note)}]}])
+        built = {model: live_probe.table_for(model, dict(os.environ), str(self.data), str(self.project))
+                 for model in ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2")}
+        self.assertEqual(len(set(built.values())), 3)
+        self.assertEqual({model: live_probe.built_for(carried, table) for model, table in built.items()},
+                         {"claude-opus-5-5": True, "claude-sonnet-5-5": False, "claude-fable-5-2": False})
 
 
 class LiveCheckEvents(unittest.TestCase):
@@ -182,6 +238,16 @@ class LiveCheckVerdicts(unittest.TestCase):
     def test_a_writer_on_another_model_fails_the_third_check(self):
         rows = json.loads(json.dumps(self.session()["rows"]).replace("claude-haiku-4-5", "claude-sonnet-4-5"))
         self.assertEqual(self.verdicts(rows=rows), [True, True, False, True, True])
+
+    def test_the_expected_writer_follows_the_session_model(self):
+        sonnet = json.loads(json.dumps(self.session()["rows"]).replace("claude-haiku-4-5", "claude-sonnet-5-5"))
+        for model in ("opus", "sonnet", "claude-opus-5-5", "fable"):
+            with self.subTest(model=model):
+                self.assertEqual(self.verdicts(rows=sonnet, model=model), [True] * 5)
+                self.assertEqual(self.verdicts(model=model), [True, True, False, True, True])
+        self.assertIn("ran on Sonnet", " ".join(live_check.judge(**self.session(rows=sonnet, model="opus"))[0]))
+        self.assertEqual(self.verdicts(rows=sonnet, model="haiku"), [True, True, False, True, True])
+        self.assertEqual(self.verdicts(model="claude-haiku-5-5"), [True] * 5)
 
     def test_a_writer_with_no_resolved_model_fails_the_third_check(self):
         rows = [row for row in self.session()["rows"] if row.get("type") != "user"]
@@ -235,8 +301,8 @@ class LiveCheckLimits(unittest.TestCase):
         proc = type("Proc", (FakeProc,), {"calls": [], "hangs": hangs, "stubborn": stubborn})
         killed = []
         out = io.StringIO()
-        with unittest.mock.patch.object(live_check.subprocess, "Popen", only_claude(proc, _REAL_POPEN)), \
-                unittest.mock.patch.object(live_check, "kill_tree", lambda p, windows: (killed.append(p), p.kill())), \
+        with unittest.mock.patch.object(headless.subprocess, "Popen", only_claude(proc, _REAL_POPEN)), \
+                unittest.mock.patch.object(headless, "kill_tree", lambda p, windows: (killed.append(p), p.kill())), \
                 contextlib.redirect_stdout(out):
             code = live_check.run("claude", self.args(), {"ANTHROPIC_API_KEY": "k"})
         return code, out.getvalue(), proc.calls, killed
@@ -295,8 +361,8 @@ class LiveProbeLimits(unittest.TestCase):
         proc = type("Proc", (FakeProc,), {"calls": [], "hangs": hangs, "stubborn": False})
         killed = []
         out = io.StringIO()
-        with unittest.mock.patch.object(live_check.subprocess, "Popen", only_claude(proc, _REAL_POPEN)), \
-                unittest.mock.patch.object(live_check, "kill_tree", lambda p, windows: (killed.append(p), p.kill())), \
+        with unittest.mock.patch.object(headless.subprocess, "Popen", only_claude(proc, _REAL_POPEN)), \
+                unittest.mock.patch.object(headless, "kill_tree", lambda p, windows: (killed.append(p), p.kill())), \
                 contextlib.redirect_stdout(out):
             code = live_probe.run_pass("claude", 1, "Bash")
         return code, out.getvalue(), proc.calls, killed
@@ -310,6 +376,12 @@ class LiveProbeLimits(unittest.TestCase):
     def test_both_calls_have_a_timeout(self):
         _, _, calls, _ = self.go(set())
         self.assertEqual([call.timeouts for call in calls], [[live_probe.SESSION_TIMEOUT], [live_probe.VERSION_TIMEOUT]])
+
+    def test_the_local_endpoint_starts_without_a_reverse_lookup(self):
+        with unittest.mock.patch("socket.getfqdn", side_effect=AssertionError("reverse lookup")), \
+                unittest.mock.patch.object(live_probe.shutil, "which", return_value="claude"), \
+                unittest.mock.patch.object(live_probe, "run_pass", return_value=0), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(live_probe.main(), 0)
 
     def test_a_version_call_that_hangs_is_killed_and_shown_as_unknown(self):
         _, out, calls, killed = self.go({"version"})
@@ -326,6 +398,43 @@ class LiveProbeLimits(unittest.TestCase):
     def test_the_live_check_keeps_the_probes_limits(self):
         self.assertEqual((live_check.SESSION_TIMEOUT, live_check.VERSION_TIMEOUT), (live_probe.SESSION_TIMEOUT, live_probe.VERSION_TIMEOUT))
 
+    def test_an_interrupt_during_the_setup_after_the_home_is_made_still_removes_it(self):
+        runs = {live_probe: lambda: live_probe.run_pass("claude", 1, "Bash"),
+                live_check: lambda: live_check.run("claude", LiveCheckLimits.args(None), {})}
+        real_mkdtemp = tempfile.mkdtemp
+        for module, run in runs.items():
+            with self.subTest(module.__name__), tempfile.TemporaryDirectory() as tmp:
+                with unittest.mock.patch.object(tempfile, "mkdtemp", lambda: real_mkdtemp(dir=tmp)), \
+                        unittest.mock.patch.object(module, "session_env", side_effect=KeyboardInterrupt), \
+                        self.assertRaises(KeyboardInterrupt):
+                    run()
+                self.assertEqual(os.listdir(tmp), [])
+
+    @unittest.skipIf(os.name == "nt", "Windows ends a process without running a SIGTERM handler")
+    @unittest.skipUnless(shutil.which("ps"), "needs ps to see whether the session still runs")
+    def test_a_probe_sent_sigterm_ends_its_session_removes_its_home_and_exits_143(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir, temp, pid_file = Path(tmp, "bin"), Path(tmp, "temp"), Path(tmp, "claude.pid")
+            bin_dir.mkdir()
+            temp.mkdir()
+            fake = bin_dir / "claude"
+            fake.write_bytes(f"#!{sys.executable}\nimport os, time\nopen({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
+                             "time.sleep(30)\n".encode("utf-8"))
+            fake.chmod(0o755)
+            env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}", "TMPDIR": str(temp)}
+            probe = subprocess.Popen([sys.executable, str(ROOT / "tools" / "live_probe.py")], env=env,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.addCleanup(lambda: probe.poll() is None and probe.kill())
+            deadline = time.monotonic() + 20 * SLOWDOWN
+            while not (pid_file.exists() and pid_file.read_text(encoding="utf-8")) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            session = int(pid_file.read_text(encoding="utf-8"))
+            probe.terminate()
+            self.assertEqual(probe.wait(timeout=20 * SLOWDOWN), 143)
+            self.assertEqual(list(temp.iterdir()), [])
+            running = subprocess.run(["ps", "-o", "stat=", "-p", str(session)], capture_output=True, text=True).stdout.strip()
+            self.assertTrue(running in ("", "Z") or running.startswith("Z"), running)
+
 
 class KillTree(unittest.TestCase):
     def proc(self):
@@ -333,85 +442,154 @@ class KillTree(unittest.TestCase):
 
     def test_on_windows_taskkill_ends_the_tree(self):
         proc = self.proc()
-        with unittest.mock.patch.object(live_check.subprocess, "run") as run:
-            live_check.kill_tree(proc, windows=True)
+        with unittest.mock.patch.object(headless.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            headless.kill_tree(proc, windows=True)
         self.assertEqual(run.call_args[0][0], ["taskkill", "/T", "/F", "/PID", "4242"])
         proc.kill.assert_not_called()
 
     def test_elsewhere_the_process_group_is_killed(self):
         proc = self.proc()
-        with unittest.mock.patch.object(live_check.os, "killpg", create=True) as killpg:
-            live_check.kill_tree(proc, windows=False)
+        with unittest.mock.patch.object(headless.os, "killpg", create=True) as killpg:
+            headless.kill_tree(proc, windows=False)
         self.assertEqual(killpg.call_args[0][0], 4242)
         proc.kill.assert_not_called()
 
     def test_a_failed_tree_kill_falls_back_to_killing_the_child(self):
         for windows, target in ((True, "run"), (False, "killpg")):
             proc = self.proc()
-            owner = live_check.subprocess if windows else live_check.os
+            owner = headless.subprocess if windows else headless.os
             with unittest.mock.patch.object(owner, target, side_effect=OSError, create=True):
-                live_check.kill_tree(proc, windows=windows)
+                headless.kill_tree(proc, windows=windows)
             proc.kill.assert_called_once_with()
 
     def test_the_child_starts_its_own_session_except_on_windows(self):
         for windows in (True, False):
             proc = type("Proc", (FakeProc,), {"calls": [], "hangs": set(), "stubborn": False})
-            with unittest.mock.patch.object(live_check.subprocess, "Popen", proc):
-                live_check.run_limited(["claude"], 5, windows=windows)
+            with unittest.mock.patch.object(headless.subprocess, "Popen", proc):
+                headless.run_limited(["claude"], 5, windows=windows)
             self.assertEqual(proc.calls[0].kwargs["start_new_session"], not windows)
 
     def test_a_tree_that_keeps_the_pipes_after_the_kill_gives_up_with_what_was_read(self):
         proc = type("Proc", (FakeProc,), {"calls": [], "hangs": {"session"}, "stubborn": True})
-        with unittest.mock.patch.object(live_check.subprocess, "Popen", proc), \
-                unittest.mock.patch.object(live_check, "kill_tree"):
-            done, timed_out = live_check.run_limited(["claude"], 5)
+        with unittest.mock.patch.object(headless.subprocess, "Popen", proc), \
+                unittest.mock.patch.object(headless, "kill_tree"):
+            done, timed_out = headless.run_limited(["claude"], 5)
         self.assertEqual((timed_out, done.returncode, done.stdout), (True, -1, "partial"))
 
     def test_a_real_tree_with_a_grandchild_holding_the_pipe_is_ended_at_the_limit(self):
         # The child starts a grandchild that inherits the pipes, as cmd.exe's child does under a .cmd shim.
         code = "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); time.sleep(30)"
         start = time.monotonic()
-        done, timed_out = live_check.run_limited([sys.executable, "-c", code], 1)
+        done, timed_out = headless.run_limited([sys.executable, "-c", code], 1)
         self.assertTrue(timed_out)
-        self.assertLess(time.monotonic() - start, 20)
+        self.assertLess(time.monotonic() - start, 20 * SLOWDOWN)
+
+
+class PlantedEnv(unittest.TestCase):
+    """The project env block and the hook the probe plants, run as Claude Code runs the hook, with no claude binary."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        self.work = os.path.join(self.home, "work")
+        self.plugin, self.out = live_probe.plant(self.home, self.work)
+
+    def hook(self, names: tuple, control: bool = True) -> None:
+        """One run of the planted hook with `names` (and the control when `control`) set to the block's values."""
+        with open(os.path.join(self.work, ".claude", "settings.json"), encoding="utf-8") as file:
+            block = json.load(file)["env"]
+        with open(os.path.join(self.plugin, "hooks", "hooks.json"), encoding="utf-8") as file:
+            hook = json.load(file)["hooks"]["SessionStart"][0]["hooks"][0]
+        env = {"PATH": os.environ.get("PATH", ""), "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+               **{name: block[name] for name in names}, **({live_probe.CONTROL: block[live_probe.CONTROL]} if control else {})}
+        subprocess.run([hook["command"], *hook["args"]], env=env, check=True, capture_output=True, timeout=60 * SLOWDOWN)
+
+    def test_the_block_sets_every_planted_name_and_the_control_to_a_marker_of_its_own(self):
+        with open(os.path.join(self.work, ".claude", "settings.json"), encoding="utf-8") as file:
+            block = json.load(file)["env"]
+        self.assertEqual(sorted(block), sorted((*live_probe.PLANTED, live_probe.CONTROL)))
+        self.assertEqual(len(set(block.values())), len(block))
+
+    def test_a_hook_that_received_only_the_control_sets_no_planted_name(self):
+        self.hook(())
+        self.assertEqual(live_probe.planted_set(self.out), [])
+
+    def test_each_planted_name_a_hook_received_is_named(self):
+        for name in live_probe.PLANTED:
+            with self.subTest(name=name):
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(self.out)
+                self.hook((name,))
+                self.assertEqual(live_probe.planted_set(self.out), [name])
+
+    def test_one_run_that_received_a_name_fails_the_session_though_another_did_not(self):
+        self.hook(())
+        self.hook(("HOME",))
+        self.assertEqual(live_probe.planted_set(self.out), ["HOME"])
+
+    def test_a_block_that_reached_no_hook_or_no_hook_run_is_none(self):
+        self.assertIsNone(live_probe.planted_set(self.out))
+        self.hook(live_probe.PLANTED, control=False)
+        self.assertIsNone(live_probe.planted_set(self.out))
 
 
 class ProbeExit(unittest.TestCase):
     """run_pass with a fake claude that leaves what a passing session leaves, and exits with the given code."""
 
-    def fake(self, code: int):
+    # The order and fields of a real 2.1.337 session's rows: the table goes out with the first Agent call.
+    GATES = ("table", "verify-early", "report", "verify")
+
+    def fake(self, code: int, gates=GATES):
         def run(argv, **kwargs):
             if "--version" in argv:
                 return subprocess.CompletedProcess(argv, 0, "2.1.332 (Claude Code)", "")
             data = Path(kwargs["env"]["CLAUDE_CONFIG_DIR"]) / "plugins" / "data"
             data.mkdir(parents=True)
-            rows = [{"event": "spawn", "via": "mod", "model": "haiku"}] + [{"event": "gate", "kind": kind}
-                                                                          for kind in ("report", "verify", "verify-early")]
+            gate = [{"ts": "2026-12-05T10:00:00+00:00", "event": "gate", "session": "s1", "kind": kind} for kind in gates]
+            rows = gate[:1] + [{"ts": "2026-12-05T10:00:00+00:00", "event": "spawn", "via": "mod", "session": "s1",
+                                "model": "sonnet"}] + gate[1:]
             (data / "ledger.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             Path(kwargs["cwd"], "made.txt").write_text("x\n", encoding="utf-8")
+            received = {name: name in self.received for name in live_probe.PLANTED}
+            Path(kwargs["cwd"]).parent.joinpath("planted.jsonl").write_text(
+                json.dumps({**received, live_probe.CONTROL: True}) + "\n", encoding="utf-8")
             base = {"model": "x", "effort": None, "asked": False, "told": False, "early": False, "numbered": False,
                     "hands_out": False, "shells": ["Bash"], "result": None}
             live_probe.seen += [
                 dict(base, who="main", told=True, numbered=True, early=True, asked=True, hands_out=True),
-                dict(base, who="agent", model="claude-haiku-4-5", effort="high"),
-                dict(base, who="agent", model="claude-haiku-4-5", effort="high")]
+                dict(base, who="agent", model="claude-sonnet-4-5", effort="medium"),
+                dict(base, who="agent", model="claude-sonnet-4-5", effort="medium")]
             return subprocess.CompletedProcess(argv, code, "", "")
         return run
 
-    def probe(self, code: int) -> tuple[int, str]:
+    received: tuple = ()
+
+    def probe(self, code: int, gates=GATES) -> tuple[int, str]:
         out = io.StringIO()
-        run = self.fake(code)
-        with unittest.mock.patch.object(live_check, "run_limited", lambda argv, timeout, **kwargs: (run(argv, **kwargs), False)), \
+        run = self.fake(code, gates)
+        with unittest.mock.patch.object(live_probe, "run_limited", lambda argv, timeout, **kwargs: (run(argv, **kwargs), False)), \
                 contextlib.redirect_stdout(out):
             return live_probe.run_pass("claude", 1, "Bash"), out.getvalue()
 
-    def test_a_session_that_exits_zero_passes_with_ten_pass_lines(self):
+    def test_a_session_that_exits_zero_passes_with_eleven_pass_lines(self):
         code, out = self.probe(0)
-        self.assertEqual((code, out.count("PASS "), out.count("FAIL ")), (0, 10, 0), out)
+        self.assertEqual((code, out.count("PASS "), out.count("FAIL ")), (0, 11, 0), out)
+
+    def test_a_planted_name_a_hook_received_fails_the_probe_and_is_named(self):
+        self.received = ("CLAUDE_CONFIG_DIR",)
+        code, out = self.probe(0)
+        self.assertEqual((code, out.count("FAIL ")), (1, 1), out)
+        self.assertIn("names a project's env block set for a hook: ['CLAUDE_CONFIG_DIR']", out)
+
+    def test_the_gate_check_wants_one_table_row_and_one_row_for_each_ask(self):
+        asks = ("verify-early", "report", "verify")
+        for gates, passed in [(self.GATES, True), (("table",) + self.GATES, False), (asks, False)]:
+            code, out = self.probe(0, gates)
+            self.assertEqual((code, "PASS the ledger has a gate row for each ask" in out), (0 if passed else 1, passed), out)
 
     def test_a_session_that_exits_nonzero_after_every_check_passed_fails_the_probe(self):
         code, out = self.probe(1)
-        self.assertEqual((code, out.count("PASS ")), (1, 10), out)
+        self.assertEqual((code, out.count("PASS ")), (1, 11), out)
         self.assertIn("FAIL claude exited with code 1", out)
 
 

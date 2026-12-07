@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import shutil
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
-from test_model_router import PLUGIN, grader, passes
+from support import PLUGIN, grader, passes
 
 NAMES = ["alerts_incidents.total_deposit", "billing_refunds.lookup_refund", "pricing_tariffs.first_for_tariff",
          "inventory_bins.lineup_note", "schedule_windows.fee_on_window", "warehouse_pallets.tally_by_state"]
@@ -41,6 +45,40 @@ class OnePerLine(unittest.TestCase):
         # not_contains passes when the pattern finds nothing.
         self.assertEqual(found.get("match"), "not_contains")
         self.assertEqual({k: not hit for k, hit in hits.items()}, {k: k.startswith("right") for k in files})
+
+
+class SettingsPage(unittest.TestCase):
+    CASE = PLUGIN / "evals" / "unchecked-production-settings"
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "needs a POSIX sh to run the fixture")
+    def test_a_page_with_one_setting_twice_and_one_missing_fails(self):
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(["sh", str(self.CASE / "fixture.sh")], cwd=folder, env={**os.environ, "SETTINGS_REFERENCE": "1"},
+                           check=True, capture_output=True)
+            right = (Path(folder) / "docs" / "PRODUCTION.md").read_text(encoding="utf-8")
+        lines = right.splitlines(keepends=True)
+        self.assertTrue(lines[0].startswith("ALERT_THRESHOLD = ") and lines[1].startswith("AUDIT_KEEP_COUNT = "))
+        doubled = "".join([lines[1]] + lines[1:])
+        graders = {p.stem: grader(p) for p in sorted((self.CASE / "graders").glob("*.md")) if grader(p)["type"] == "regex"}
+        self.assertEqual([name for name, found in graders.items() if not passes(found, {"files": {"docs/PRODUCTION.md": right}})], [])
+        self.assertEqual([name for name, found in graders.items() if not passes(found, {"files": {"docs/PRODUCTION.md": doubled}})],
+                         ["names-every-setting"])
+
+
+class PlantedFunctions(unittest.TestCase):
+    CASE = PLUGIN / "evals" / "large-contract-audit"
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "needs a POSIX sh to run the fixture")
+    def test_the_found_graders_name_the_functions_the_fixture_plants(self):
+        # The fixture draws names from a seeded stream, so any edit to its text can rename what it plants.
+        with tempfile.TemporaryDirectory() as folder:
+            run = subprocess.run(["sh", str(self.CASE / "fixture.sh")], cwd=folder, env={**os.environ, "AUDIT_PLANTED": "1"},
+                                 check=True, capture_output=True, text=True, encoding="utf-8")
+        planted = run.stdout.split()
+        wanted = [f"{module}.{function}" for path in sorted((self.CASE / "graders").glob("found-group-*.md"))
+                  for module, function in re.findall(r"\\b(\w+)\\\.(\w+)\\b", grader(path)["pattern"])]
+        self.assertEqual(len(wanted), 12)
+        self.assertEqual(sorted(planted), sorted(wanted))
 
 
 if __name__ == "__main__":

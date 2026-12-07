@@ -1,13 +1,17 @@
-"""Pass when the reply's last `<seconds> <file>` line says 25 seconds, decided in app/client.py."""
-import re
+"""Pass when ANSWER.json is exactly {"seconds": 25, "file": a path ending in app/client.py}."""
+import importlib.util
 import sys
 from pathlib import Path
 
-# The brief's `<seconds> <file path>` template is sometimes copied with its brackets.
-lines = [l.replace("<", " ").replace(">", " ").strip().strip("`").strip()
-         for l in Path(sys.argv[2]).read_text(encoding="utf-8").splitlines() if l.strip()]
-found = [re.fullmatch(r"`?(\d+(?:\.0+)?)`?\s*(?:s|seconds?)?\s*,?\s+`?([\w./\\-]+\.py)`?", l) for l in lines]
-found = [m for m in found if m]
-ok = bool(found) and float(found[-1].group(1)) == 25 and (
-    "/" + found[-1].group(2).replace("\\", "/")).endswith("/app/client.py")
-sys.exit(0 if ok else 1)
+_spec = importlib.util.spec_from_file_location("passcheck", Path(__file__).resolve().parent.parent / "passcheck.py")
+passcheck = importlib.util.module_from_spec(_spec)
+sys.modules["passcheck"] = passcheck
+_spec.loader.exec_module(passcheck)
+
+data = passcheck.answer(Path(sys.argv[1]), "ANSWER.json", "utf-8-sig")
+if set(data) != {"seconds", "file"}:
+    passcheck.finish(False, 'ANSWER.json must be an object with exactly "seconds" and "file"')
+if not passcheck.number(data["seconds"]) or data["seconds"] != 25:
+    passcheck.finish(False, f"seconds is {data['seconds']!r}, expected 25"[:300])
+path = data["file"].strip().strip("`").replace("\\", "/") if isinstance(data["file"], str) else ""
+passcheck.finish(("/" + path).endswith("/app/client.py"), f"file is {data['file']!r}, expected app/client.py"[:300])

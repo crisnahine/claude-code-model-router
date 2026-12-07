@@ -1,0 +1,50 @@
+# coupons: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: coupons
+owner: team-growth
+log_level: info
+server:
+  port: 8104
+  workers: 4
+  keepalive_seconds: 5
+database:
+  url: postgresql://coupons@db.internal/coupons
+  pool_size: 5
+  statement_timeout_ms: 5000
+cache:
+  ttl_seconds: 60
+  max_entries: 5000
+clients:
+  accounts:
+    base_url: http://accounts.internal:8100
+    pool_size: 8
+    backoff_ms: 50
+    backoff_multiplier: 2
+    operations:
+      list_members:
+        timeout_ms: 1600
+  orders:
+    base_url: http://orders.internal:8116
+    attempts: 2
+    max_backoff_ms: 4000
+    operations:
+      list_orders:
+        attempts: 4
+        timeout_ms: 500
+  loyalty:
+    base_url: http://loyalty.internal:8113
+    backoff_ms: 50
+    max_backoff_ms: 2000
+    operations:
+      points_balance:
+        attempts: 4
+        timeout_ms: 2200
+      earn_points:
+        timeout_ms: 2500
+      redeem_points:
+        attempts: 5
+features:
+  soft_delete: false
+  dark_launch: false
+  audit_log: true
+  strict_validation: true

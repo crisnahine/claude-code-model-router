@@ -1,0 +1,19 @@
+# Production settings for delivery.
+log_level: warning
+server:
+  workers: 16
+database:
+  url: postgresql://delivery@db-primary.prod.internal/delivery
+  pool_size: 40
+clients:
+  geo:
+    base_url: http://geo.prod.internal:8108
+    operations:
+      geocode:
+        timeout_ms: 3000
+  orders:
+    base_url: http://orders.prod.internal:8116
+  notifications:
+    base_url: http://notifications.prod.internal:8115
+  address_check:
+    base_url: https://addresses.example.com/api

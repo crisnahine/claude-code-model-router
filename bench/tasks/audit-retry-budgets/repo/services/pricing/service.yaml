@@ -1,0 +1,56 @@
+# pricing: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: pricing
+owner: team-catalog
+log_level: info
+server:
+  port: 8118
+  workers: 2
+  keepalive_seconds: 15
+database:
+  url: postgresql://pricing@db.internal/pricing
+  pool_size: 8
+  statement_timeout_ms: 3000
+cache:
+  ttl_seconds: 60
+  max_entries: 1000
+clients:
+  catalog:
+    base_url: http://catalog.internal:8102
+    attempts: 4
+    timeout_seconds: 3.7
+    backoff_multiplier: 2
+    operations:
+      get_product:
+        timeout_seconds: 0.5
+      list_variants:
+        attempts: 3
+        timeout_seconds: 2
+  exchange_rates:
+    base_url: https://fx.example.com/v1
+    attempts: 3
+    timeout_seconds: 3.1
+    max_backoff_seconds: 4
+  coupons:
+    base_url: http://coupons.internal:8104
+    pool_size: 8
+    attempts: 5
+    timeout_seconds: 3.3
+    backoff_seconds: 0.25
+    max_backoff_seconds: 1
+    operations:
+      validate_code:
+        attempts: 2
+        timeout_seconds: 1
+      redeem:
+        timeout_seconds: 0.7
+  tax:
+    base_url: http://tax.internal:8123
+    pool_size: 4
+    timeout_seconds: 3.4
+    backoff_multiplier: 2
+features:
+  dark_launch: true
+  audit_log: false
+  strict_validation: false
+  soft_delete: true

@@ -1,0 +1,16 @@
+# Staging settings for geo.
+log_level: info
+database:
+  url: postgresql://geo@db.staging.internal/geo
+clients:
+  maps_api:
+    base_url: https://sandbox-maps.example.com/v2
+  address_check:
+    base_url: https://sandbox-addresses.example.com/api
+    attempts: 4
+    timeout_seconds: 4
+  object_store:
+    base_url: https://sandbox-objects.example.com
+handlers:
+  GetPlaceHandler:
+    deadline_seconds: 1

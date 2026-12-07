@@ -1,0 +1,67 @@
+# billing: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: billing
+owner: team-revenue
+log_level: info
+server:
+  port: 8101
+  workers: 2
+  keepalive_seconds: 5
+database:
+  url: postgresql://billing@db.internal/billing
+  pool_size: 5
+  statement_timeout_ms: 3000
+cache:
+  ttl_seconds: 60
+  max_entries: 1000
+clients:
+  ledger:
+    base_url: http://ledger.internal:8112
+    backoff_seconds: 0.3
+  payments:
+    base_url: http://payments.internal:8117
+    attempts: 4
+    timeout_seconds: 1
+    backoff_seconds: 0.2
+    max_backoff_seconds: 2
+    operations:
+      capture:
+        attempts: 2
+        timeout_seconds: 0.5
+      refund:
+        attempts: 2
+        timeout_seconds: 3
+  tax:
+    base_url: http://tax.internal:8123
+    attempts: 2
+    timeout_seconds: 3
+    backoff_multiplier: 1
+    max_backoff_seconds: 4
+    operations:
+      validate_vat:
+        attempts: 1
+        timeout_seconds: 2.1
+  notifications:
+    base_url: http://notifications.internal:8115
+    pool_size: 4
+    attempts: 2
+    timeout_seconds: 1.6
+    backoff_seconds: 0.35
+    operations:
+      send_sms:
+        attempts: 3
+        timeout_seconds: 2.3
+  accounts:
+    base_url: http://accounts.internal:8100
+    backoff_seconds: 0.25
+    operations:
+      get_account:
+        attempts: 5
+      close_account:
+        attempts: 3
+        timeout_seconds: 3.9
+features:
+  dark_launch: true
+  soft_delete: false
+  bulk_import: true
+  strict_validation: false

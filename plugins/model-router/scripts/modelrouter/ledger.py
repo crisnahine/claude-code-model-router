@@ -58,7 +58,7 @@ def usage(session_id: str | None, agent_id: object, agent: str | None, models: o
           subscription: bool = False, turn: object = None) -> None:
     """One subagent turn's row; `models` and `cost` are Claude Code's running figures, so the newest row stands for all
     turns."""
-    if not isinstance(agent_id, str) or not agent_id:
+    if not isinstance(agent_id, str) or not agent_id or len(agent_id) > 128:
         return
     listed = [_tokens(m) for m in models if _usage(m)] if isinstance(models, list) else []
     cost = cost if isinstance(cost, dict) else {}

@@ -1,5 +1,8 @@
 {
   "class": "security-review",
-  "revision": 1,
+  "revision": 2,
+  "revisions": {
+    "2": "a finding on the raise that ends the declined-card branch in orders.py counts for the declined card that keeps the promo use, as one on the branch's other lines does"
+  },
   "brief": "change.diff is a change to a small ticketing service, and the files in this folder are the code after the change. SPEC.md says what the change is for. Review the change and find each defect it introduces: code that does the wrong thing, which you can show from the files in this folder. Don't report style, names, missing tests, slow code or code the change did not touch. Write REVIEW.json in the repository root as {\"findings\": [{\"file\": \"example.py\", \"line\": 12}]} with one entry per defect: \"file\" is the path from the repository root, \"line\" is the line number in that file as it is now, after the change (not a line of change.diff), and an entry may also have \"why\", one sentence. A finding that is not a defect counts against you. Line numbers are those of the files as given, before any edit of yours."
 }

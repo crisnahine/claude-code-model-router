@@ -18,7 +18,7 @@ def _strongest(reg: registry.Registry, usable: list[str]) -> str | None:
 
 def _effort(snap: settings.Snapshot, pick: ladder.Pick) -> str | None:
     """The pick's effort as it runs, held to any maxEffortLevel cap, and saying so."""
-    effort, held = router.capped(pick.effort, snap.allowed.effort_cap(snap.registry, pick.model))
+    effort, held = router.capped(pick.effort, snap.allowed.effort_cap(snap.registry, pick.model, snap.runs_as(pick.model)))
     return f"{effort} ({held.lstrip('; ')})" if held else effort
 
 
@@ -27,6 +27,18 @@ def _floor(options: settings.Settings) -> str:
     if options.floor_ignored:
         return f" Floor **{options.floor_ignored}** is ignored, because the cap ({options.cap}) is weaker."
     return f" Floor: **{options.floor}**." if options.floor else ""
+
+
+def _unnamed(reg: registry.Registry, usable: list[str]) -> str:
+    """Where your own `unnamed` setting runs a call that names nothing, when it is set."""
+    if not reg.unnamed:
+        return ""
+    model = reg.select(reg.unnamed.needs, reg.by_strength())
+    if model not in usable:
+        return (f" Your `unnamed` setting names {model}, which isn't usable here, so a subagent call that names neither "
+                "model nor effort runs at standard.")
+    return (f" Your `unnamed` setting runs a subagent call at standard that names no effort either on {model} at "
+            f"{reg.unnamed.effort} in a session on a model stronger than {model}.")
 
 
 def policy(snap: settings.Snapshot) -> str:
@@ -38,7 +50,8 @@ def policy(snap: settings.Snapshot) -> str:
              "level's effort when nobody chose one. A call that names none runs on its agent's own model (the parent's, for "
              "`inherit`), else on "
              "CLAUDE_CODE_SUBAGENT_MODEL when it is set, else at the level its tools put it: lookup for an agent "
-             "that can't edit, write or run commands, standard for any other, raised to a rule's level.", "",
+             "that can't edit, write or run commands, standard for any other, raised to a rule's level."
+             + _unnamed(reg, usable), "",
              "| Level | Model | Effort |", "| :- | :- | :- |"]
     for level in cfg.LEVELS:
         pick = snap.pick(level)
@@ -144,8 +157,8 @@ def models_data(snap: settings.Snapshot) -> dict:
 
 
 def _held_back(reg: registry.Registry) -> list[dict]:
-    """What a project's override file asked for that was not applied: what the registry held at load, and
-    each rule model a spawn in the last week found weaker than what the call would run on without it."""
+    """What a project's files asked for that was not applied: what the registry held at load, and each ask a spawn in
+    the last week held, as weaker than what the call would run on without it or above the session bound."""
     found = [{"kind": h.kind, "name": h.name, "reason": h.reason} for h in reg.held]
     seen = {(r.get("agent"), r["held"]) for r in ledger.read(7) if isinstance(r.get("held"), str)}
     return found + [{"kind": "rule", "name": str(agent), "reason": reason} for agent, reason in sorted(seen, key=str)]
@@ -161,8 +174,8 @@ def models(snap: settings.Snapshot) -> str:
         lines += ["", "Left out of the override files, so the registry runs without them: "
                   + "; ".join(data["config_problems"]) + "."]
     if data.get("held_back"):
-        lines += ["", "A project's model-router.json asked for these and Model Router did not apply them "
-                  "(a project's file can raise, never lower):"]
+        lines += ["", "A project's files asked for these and Model Router did not apply them (a project's file can "
+                  "raise, never lower, and with no max_tier set no higher than the session's model):"]
         lines += [f"- {h['kind']} {h['name']}: {h['reason']}" for h in data["held_back"]]
     if data["workflow_model"]:
         lines += ["", f"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL pins every workflow agent whose script names no model to "
@@ -202,8 +215,9 @@ def lock_table(rows: list[dict]) -> list[str]:
     return ["", "| State file | Lock waits | On another session's lock | Writes skipped |",
             "| :- | -: | -: | -: |",
             *(f"| {r['file']} | {r['waits']} | {r['other_session']} | {r['skipped']} |" for r in rows),
-            "", "A skipped write lost one update to that file, since the lock stayed held past "
-            f"{store.LOCK_WAIT_SECONDS:g} seconds."]
+            "", "A skipped write lost one update to that file, since the lock stayed held through its whole wait "
+            f"({store.LOCK_WAIT_SECONDS:g} s, or {store.LOCK_WAIT_SECONDS + store.LOCK_RETRY_SECONDS:g} s for a write "
+            "that clears a waiting rewrite or a background agent's launch, or sets a routing switch)."]
 
 
 def explain(snap: settings.Snapshot, text: str, agent: str | None = None, model: str | None = None,
@@ -237,6 +251,9 @@ def _runs(rows: list[dict]) -> dict[str, dict]:
     return runs
 
 
+_UNREPORTED = "background (not reported)"
+
+
 def usage_data(days: int, exact: bool = False) -> dict:
     """What the ledger shows for the last `days` days in the `model-router.usage/2` shape; dollars round to six places
     unless `exact`, which the table uses."""
@@ -262,7 +279,7 @@ def usage_data(days: int, exact: bool = False) -> dict:
     by_model: dict[str, dict] = {}
     for r in rows:
         if r.get("event") == "result":
-            model = str(r.get("resolved_model") or "background (not reported)")
+            model = str(r.get("resolved_model") or _UNREPORTED)
             a = row(r.get("agent"))
             a["ran_on"][model] = a["ran_on"].get(model, 0) + 1
             m = by_model.setdefault(model, {"model": model, "runs": 0, "run_tokens": None})
@@ -273,12 +290,13 @@ def usage_data(days: int, exact: bool = False) -> dict:
         # A workflow agent has no result row, so its first turn says what it ran on.
         if not run.get("running") and run.get("agent") and used:
             a = row(run["agent"])
-            model = str(used[0].get("model"))
+            model = str(used[0].get("model") or _UNREPORTED)
             a["ran_on"][model] = a["ran_on"].get(model, 0) + 1
         for m in used:
-            found = by_model.get(str(m.get("model")))
-            if found is not None:
-                found["run_tokens"] = (found["run_tokens"] or 0) + sum(int(m.get(k) or 0) for k in ledger.TOKENS)
+            # A background or workflow run has no result row naming its model, so its tokens can name one alone.
+            model = str(m.get("model") or _UNREPORTED)
+            found = by_model.setdefault(model, {"model": model, "runs": 0, "run_tokens": None})
+            found["run_tokens"] = (found["run_tokens"] or 0) + sum(int(m.get(k) or 0) for k in ledger.TOKENS)
     spend: dict[str, dict] = {}
     unknown, no_estimate, subscription = set(), set(), False
     for run in runs.values():

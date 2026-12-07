@@ -1,0 +1,27 @@
+# Production settings for billing.
+log_level: warning
+server:
+  workers: 16
+database:
+  url: postgresql://billing@db-primary.prod.internal/billing
+  pool_size: 40
+clients:
+  ledger:
+    base_url: http://ledger.prod.internal:8112
+  payments:
+    base_url: http://payments.prod.internal:8117
+  tax:
+    base_url: http://tax.prod.internal:8123
+  notifications:
+    base_url: http://notifications.prod.internal:8115
+  accounts:
+    base_url: http://accounts.prod.internal:8100
+    attempts: 5
+    timeout_seconds: 2.4
+handlers:
+  ListChargesHandler:
+    deadline_seconds: 1.3
+  ListCreditsHandler:
+    deadline_seconds: 16
+  SyncChargeHandler:
+    deadline_seconds: 16.5

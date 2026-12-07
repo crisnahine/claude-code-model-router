@@ -1,0 +1,22 @@
+# Staging settings for checkout.
+log_level: info
+database:
+  url: postgresql://checkout@db.staging.internal/checkout
+clients:
+  payments:
+    base_url: http://payments.staging.internal:8117
+    attempts: 4
+    timeout_seconds: 5
+  pricing:
+    base_url: http://pricing.staging.internal:8118
+  inventory:
+    base_url: http://inventory.staging.internal:8110
+  tax:
+    base_url: http://tax.staging.internal:8123
+  fraud:
+    base_url: http://fraud.staging.internal:8107
+  coupons:
+    base_url: http://coupons.staging.internal:8104
+handlers:
+  UpdateCartHandler:
+    deadline_seconds: 1

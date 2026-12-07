@@ -75,6 +75,20 @@
               "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
               "post-agent"
             ],
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "Workflow",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
+              "post-workflow"
+            ],
             "timeout": 10
           }
         ]
@@ -104,7 +118,7 @@
               "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
               "user-prompt"
             ],
-            "timeout": 5
+            "timeout": 8
           }
         ]
       }
@@ -167,7 +181,7 @@
               "${CLAUDE_PLUGIN_ROOT}/scripts/model-router.sh",
               "agent-stopped"
             ],
-            "timeout": 10
+            "timeout": 20
           }
         ]
       }

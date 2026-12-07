@@ -1,0 +1,62 @@
+# fraud: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: fraud
+owner: team-risk
+log_level: info
+server:
+  port: 8107
+  workers: 2
+  keepalive_seconds: 5
+database:
+  url: postgresql://fraud@db.internal/fraud
+  pool_size: 5
+  statement_timeout_ms: 3000
+cache:
+  ttl_seconds: 300
+  max_entries: 1000
+clients:
+  accounts:
+    base_url: http://accounts.internal:8100
+    attempts: 3
+    timeout_ms: 3700
+    backoff_ms: 400
+    operations:
+      update_profile:
+        attempts: 5
+        timeout_ms: 1500
+  geo:
+    base_url: http://geo.internal:8108
+    attempts: 3
+    backoff_ms: 200
+    max_backoff_ms: 2000
+  orders:
+    base_url: http://orders.internal:8116
+    pool_size: 16
+    attempts: 4
+    timeout_ms: 3200
+    backoff_ms: 100
+    max_backoff_ms: 2000
+    operations:
+      update_status:
+        attempts: 4
+        timeout_ms: 2000
+      list_orders:
+        attempts: 5
+        timeout_ms: 3500
+  payments:
+    base_url: http://payments.internal:8117
+    timeout_ms: 500
+    backoff_ms: 150
+    max_backoff_ms: 2000
+    operations:
+      capture:
+        attempts: 2
+        timeout_ms: 1200
+      refund:
+        attempts: 2
+        timeout_ms: 1200
+features:
+  soft_delete: false
+  rate_limits: true
+  strict_validation: true
+  bulk_import: true

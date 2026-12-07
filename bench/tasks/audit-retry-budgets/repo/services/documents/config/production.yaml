@@ -1,0 +1,21 @@
+# Production settings for documents.
+log_level: warning
+server:
+  workers: 24
+database:
+  url: postgresql://documents@db-primary.prod.internal/documents
+  pool_size: 40
+clients:
+  object_store:
+    base_url: https://objects.example.com
+  accounts:
+    base_url: http://accounts.prod.internal:8100
+    attempts: 5
+    operations:
+      update_profile:
+        timeout_seconds: 3.9
+  mail_relay:
+    base_url: https://relay.example.com/v3
+    operations:
+      bounce_status:
+        timeout_seconds: 2.4

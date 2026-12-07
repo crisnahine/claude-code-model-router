@@ -1,0 +1,29 @@
+# Production settings for pricing.
+log_level: warning
+server:
+  workers: 24
+database:
+  url: postgresql://pricing@db-primary.prod.internal/pricing
+  pool_size: 20
+clients:
+  catalog:
+    base_url: http://catalog.prod.internal:8102
+    operations:
+      get_category:
+        timeout_seconds: 3.8
+  exchange_rates:
+    base_url: https://fx.example.com/v1
+    attempts: 3
+    backoff_seconds: 0.15
+  coupons:
+    base_url: http://coupons.prod.internal:8104
+    attempts: 5
+    timeout_seconds: 0.7
+    operations:
+      validate_code:
+        timeout_seconds: 3.5
+  tax:
+    base_url: http://tax.prod.internal:8123
+handlers:
+  GetRuleHandler:
+    deadline_seconds: 7.25

@@ -29,7 +29,9 @@ sys.path.insert(0, str(ROOT / "bench" / "tasks"))
 import analyze  # noqa: E402
 import overhead  # noqa: E402
 import passcheck  # noqa: E402
+import rowfile  # noqa: E402
 import run  # noqa: E402
+from support import SLOWDOWN  # noqa: E402
 
 
 def gradable_tasks():
@@ -38,15 +40,18 @@ def gradable_tasks():
 
 
 OPUS = "claude-opus-5-5"
-GRADE_GUARD = run.GRADE_TIMEOUT  # only stops a check that hangs, so a slow machine never fails a right answer
+GRADE_GUARD = run.GRADE_TIMEOUT * SLOWDOWN  # only stops a check that hangs, so a slow machine never fails a right answer
 
 
 def full_row(**changes):
     """A row as run.record writes it, from a real result line, with `changes` applied; a row of a task in bench/tasks
-        carries today's check hash, as a run of it would."""
+        carries today's revision and check hash, as a run of it would."""
     result = json.loads(FIXTURE.read_text(encoding="utf-8"))
     row = dict(run.record(Recorder.task, Recorder.config, Recorder.options, result,
-                          Recorder.facts), **changes)
+                          Recorder.facts), run=0, **changes)
+    task = next((t for t in run.load_tasks() if t["id"] == row["task"]), None)
+    if task and "task_revision" not in changes:
+        row["task_revision"] = task.get("revision", 1)
     return graded_today(row) if "grade" not in changes else row
 
 
@@ -56,8 +61,8 @@ def graded_today(row):
 
 
 def rows(config, cls, costs, passes, task=None, **extra):
-    return [{"config": config, "class": cls, "task": task or f"{cls}-1", "total_cost_usd": c, "passed": p,
-             "schema": run.ROW_SCHEMA, **extra} for c, p in zip(costs, passes)]
+    return [{"config": config, "class": cls, "task": task or f"{cls}-1", "total_cost_usd": c, "passed": p, "run": n,
+             "schema": run.ROW_SCHEMA, **extra} for n, (c, p) in enumerate(zip(costs, passes))]
 
 
 def spread(config, cls, tasks, runs, cost, solved=None, **extra):
@@ -65,6 +70,17 @@ def spread(config, cls, tasks, runs, cost, solved=None, **extra):
     solved = runs if solved is None else solved
     return [r for t in range(tasks)
             for r in rows(config, cls, [cost] * runs, [True] * solved + [False] * (runs - solved), f"{cls}-{t}", **extra)]
+
+
+class Slowdown(unittest.TestCase):
+    def test_one_variable_multiplies_the_time_limits_and_leaves_them_alone_by_default(self):
+        code = "import test_bench; print(test_bench.SLOWDOWN, test_bench.GRADE_GUARD)"
+        for value, want in (("", (1, run.GRADE_TIMEOUT)), ("3", (3, 3 * run.GRADE_TIMEOUT)), ("0.5", (1, run.GRADE_TIMEOUT))):
+            with self.subTest(value=value):
+                env = {**os.environ, "MODEL_ROUTER_TEST_SLOWDOWN": value}
+                res = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parent, env=env,
+                                     capture_output=True, text=True, timeout=60)
+                self.assertEqual(tuple(map(float, res.stdout.split())), want, res.stderr[-300:])
 
 
 class Analysis(unittest.TestCase):
@@ -91,6 +107,57 @@ class Analysis(unittest.TestCase):
         row = self.summary(data)["lookup"]
         self.assertEqual({b: v["verdict"] for b, v in row["verdicts"].items()}, {"defaults": "WIN", "haiku-high": "LOSE"})
         self.assertEqual((row["status"], row["rank"]), ("LOSE", 2))
+
+    def test_the_router_is_judged_against_each_baseline_that_ran_and_none_is_assumed(self):
+        arms = {"plugin-plain": 0.10, "defaults-plain": 0.50, "defaults": 0.50, "haiku-high": 0.05}
+        data = [r for c, usd in arms.items() for r in spread(c, "lookup", 6, 12, usd)]
+
+        def judged(configs):
+            return analyze.overall([r for r in data if r["config"] in configs], routers=frozenset({"plugin-plain", "plugin"}),
+                                   router="plugin-plain", draws=500, seed=1)
+        every = judged(arms)
+        self.assertEqual({b: v["verdict"] for b, v in every["verdicts"].items()},
+                         {"defaults-plain": "WIN", "defaults": "WIN", "haiku-high": "LOSE"})
+        self.assertEqual((every["status"], every["rank"], every["quality"]["saturated"]), ("LOSE", 2, True))
+        alone = judged(("plugin-plain", "defaults-plain"))
+        self.assertEqual(({b: v["verdict"] for b, v in alone["verdicts"].items()}, alone["status"]),
+                         ({"defaults-plain": "WIN"}, "WIN"))
+        self.assertIsNone(alone["quality"]["saturated"])
+        self.assertTrue(alone["quality"]["reason"].startswith("`defaults` and `haiku-high` didn't run"), alone["quality"])
+        no_haiku = judged(("plugin-plain", "defaults-plain", "defaults"))["quality"]["reason"]
+        self.assertTrue(no_haiku.startswith("`haiku-high` didn't run, so"), no_haiku)
+
+    def page_of(self, data):
+        configs = run.load_configs()
+        results = analyze.Results([], [dict(r, main_model="m") for r in data], [], [], [], configs, run.load_tasks(),
+                                  analyze.router_ids(configs))
+        return analyze.render_sessions(analyze.sessions(results), {}, results.routers)
+
+    def test_each_router_is_judged_against_its_own_baseline_and_the_page_says_when_it_is_slower(self):
+        arms = {"plugin-plain": (0.10, 20000), "defaults-plain": (0.50, 20000), "plugin": (0.10, 90000),
+                "defaults": (0.50, 30000), "haiku-high": (0.05, 20000)}
+        page = self.page_of([r for c, (usd, ms) in arms.items() for r in spread(c, "lookup", 6, 12, usd, wall_ms=ms)])
+        first = next(line for line in page.splitlines() if line.startswith("- lookup: "))
+        self.assertIn("WIN against `defaults-plain`", first)
+        self.assertNotIn("against `defaults` (", first)
+        self.assertIn("the verdict does not weigh wall time", first)
+        second = page.split("Verdicts for `plugin`")[1]
+        lookup = next(line for line in second.splitlines() if line.startswith("- lookup: "))
+        self.assertIn("WIN against `defaults` (", lookup)
+        self.assertNotIn("`defaults-plain`", lookup)
+        self.assertIn("median wall time a run `plugin` 90 s, `defaults` 30 s", lookup)
+        self.assertIn("`plugin` is slower than `defaults` and `haiku-high`, and the verdict does not weigh wall time", lookup)
+
+    def test_the_all_tasks_verdict_of_a_pair_counts_only_the_tasks_both_arms_ran(self):
+        data = (spread("plugin", "lookup", 6, 12, 0.10) + spread("defaults", "lookup", 6, 12, 0.50)
+                + rows("plugin", "bugfix", [0.1] * 12, [True] * 12, task="bugfix-x"))
+        every = next(line for line in self.page_of(data).splitlines() if line.startswith("- all tasks: "))
+        self.assertIn("WIN against `defaults` (over the 6 tasks both ran: ", every)
+
+    def test_a_pair_with_no_rows_prints_nothing(self):
+        page = self.page_of(spread("plugin", "lookup", 6, 12, 0.10) + spread("defaults", "lookup", 6, 12, 0.50))
+        self.assertNotIn("Verdicts for", page)
+        self.assertNotIn("plain", page)
 
     def test_a_win_needs_cost_below_and_the_pass_rate_within_the_margin(self):
         v = self.verdict(spread("plugin", "lookup", 6, 12, 0.10) + spread("defaults", "lookup", 6, 12, 0.50))
@@ -188,9 +255,8 @@ class Analysis(unittest.TestCase):
                     for block in re.findall(r"```bash\n(.*?)```", text, re.S) for line in block.splitlines()
                     if "bench/run.py" in line]
         flat = " ".join(" ".join(commands).split())
-        for tasks, model in ((self.OPUS_PLAN, "claude-opus-5-5"), (self.FABLE_PLAN, "claude-fable-5-2")):
-            self.assertIn(f"--tasks {' '.join(tasks)} --configs plugin defaults haiku-high --runs 1 --first-run 0", flat)
-            self.assertRegex(flat, rf"--budget 2 --max-total \d+ --model {model} ")
+        self.assertRegex(flat, r"--configs plugin-plain defaults-plain --runs 1 --first-run 0 .*--budget 3 --max-total 12 "
+                               r"--timeout 1800 --model claude-opus-5-5 ")
         bare = {k: v for k, v in os.environ.items() if k not in run.AUTH and not k.startswith("CLAUDE_CODE_USE_")}
         for command in commands:
             argv = shlex.split(command.replace("$HOME", str(Path.home())))
@@ -205,11 +271,26 @@ class Analysis(unittest.TestCase):
         data = [dict(r, main_model=OPUS) for r in spread("plugin", "lookup", 2, 4, 0.1)
                 + spread("plugin-variant", "lookup", 2, 4, 0.1) + spread("defaults", "lookup", 2, 4, 0.1)]
         base = analyze.load([])
-        self.assertEqual([c["id"] for c in base.configs if c.get("judged")], ["plugin"])
+        self.assertEqual([c["id"] for c in base.configs if c.get("judged")], ["plugin-plain", "plugin"])
         variant_first = [{"id": "plugin-variant", "plugin": True}, *base.configs]
         results = dataclasses.replace(base, rows=data, configs=variant_first)
         self.assertEqual([part[1] for part in analyze.sessions(results)], ["plugin"])
         self.assertEqual([part[1] for part in analyze.sessions(results, "plugin-variant")], ["plugin-variant"])
+        # The first judged configuration that ran is the router; the other is a variant with its own column.
+        plain = data + [dict(r, main_model=OPUS) for r in spread("plugin-plain", "lookup", 2, 4, 0.1)]
+        self.assertEqual([part[1] for part in analyze.sessions(dataclasses.replace(results, rows=plain))], ["plugin-plain"])
+
+    def test_each_session_table_judges_the_first_judged_arm_in_its_own_rows(self):
+        fable = "claude-fable-5-2"
+        data = [dict(r, main_model=OPUS) for config in ("plugin", "defaults", "haiku-high")
+                for r in spread(config, "lookup", 2, 4, 0.1)]
+        data += [dict(r, main_model=fable) for config in ("plugin-plain", "defaults-plain", "defaults", "haiku-high")
+                 for r in spread(config, "lookup", 2, 4, 0.1)]
+        results = dataclasses.replace(analyze.load([]), rows=data)
+        parts = {part[0]: part for part in analyze.sessions(results)}
+        self.assertEqual({model: part[1] for model, part in parts.items()}, {OPUS: "plugin", fable: "plugin-plain"})
+        self.assertEqual(set(parts[OPUS][3]["verdicts"]), {"defaults", "haiku-high"})
+        self.assertEqual(set(parts[fable][3]["verdicts"]), {"defaults-plain", "haiku-high"})  # `defaults` is `plugin`'s own baseline
 
     def test_behind_beyond_noise_loses_however_cheap(self):
         v = self.verdict(rows("plugin", "lookup", [0.01] * 10, [True] * 2 + [False] * 8)
@@ -304,7 +385,13 @@ class Analysis(unittest.TestCase):
                  (ours, [dict(r, claude_version="2.1.333" if r["task"] == "lookup-0" else None) for r in theirs],
                   "`lookup-0` ran at Claude Code None under `plugin` and 2.1.333 under `defaults` (`claude_version`)"),
                  (ours, [dict(r, bench_dirty=i < 2) for i, r in enumerate(theirs)],
-                  "2 of the runs ran from code with uncommitted changes (`bench_dirty`)"))
+                  "2 of the runs ran from code with uncommitted changes (`bench_dirty`)"),
+                 ([dict(r, auth="ANTHROPIC_API_KEY") for r in ours], [dict(r, auth="none" if r["task"] == "lookup-5" else
+                                                                         "ANTHROPIC_API_KEY") for r in theirs],
+                  "the runs paid with 2 credentials (`auth`): `ANTHROPIC_API_KEY`, `none`; they price cache writes "
+                  "differently"))
+        # A row from before `auth` was recorded says nothing about it.
+        self.assertEqual(self.verdict([dict(r, auth="none") for r in ours] + theirs)["verdict"], "WIN")
         for mine, yours, why in cases:
             with self.subTest(why=why):
                 v = self.verdict(mine + yours)
@@ -317,7 +404,7 @@ class Analysis(unittest.TestCase):
                 dict(base, config="plugin", budget_usd=0.5)]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a.jsonl"
-            path.write_text("".join(json.dumps(r) + "\n" for r in data), encoding="utf-8")
+            path.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)), encoding="utf-8")
             page = analyze.build_page(analyze.load([path]))
         self.assertIn("- Budget cap of a run (`--budget`, recorded as `budget_usd`): $0.50 in 1 run; $2.00 in 2 runs.", page)
         self.assertIn("--budget <usd> --max-total <usd>", page)
@@ -329,7 +416,7 @@ class Analysis(unittest.TestCase):
                 dict(base, config="plugin")]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a.jsonl"
-            path.write_text("".join(json.dumps(r) + "\n" for r in data), encoding="utf-8")
+            path.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)), encoding="utf-8")
             page = analyze.build_page(analyze.load([path]))
         self.assertIn("- 1 run(s) here ran on a machine with managed settings files or a macOS plist", page)
 
@@ -341,7 +428,7 @@ class Analysis(unittest.TestCase):
                 dict(older, config="defaults"), dict(base, config="plugin", stopped_by="budget"), dict(base, config="plugin")]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a.jsonl"
-            path.write_text("".join(json.dumps(r) + "\n" for r in data), encoding="utf-8")
+            path.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)), encoding="utf-8")
             loaded = analyze.load([path])
             page = analyze.build_page(loaded)
         self.assertEqual([(r["config"], r["passed"], r.get("stopped_by")) for r in loaded.rows],
@@ -414,8 +501,9 @@ class Analysis(unittest.TestCase):
         page = analyze.build_page(dataclasses.replace(analyze.load([]), rows=recorded))
         # The all-tasks row is the one a verdict is read from, so its saturation is printed and counted too.
         self.assertIn("2 of 2 rows below are saturated (1 of 1 `all tasks` rows): on their tasks the cheapest forced "
-                      "baseline, `haiku-high` (every subagent on Haiku), wasn't shown to solve fewer runs than Claude "
-                      "Code's defaults (`defaults`), so an equal pass rate there says nothing about quality.", page)
+                      "baseline, `haiku-high` (every subagent on Haiku), wasn't shown to solve fewer runs than "
+                      "`defaults` (subagents on the session model), so an equal pass rate there says nothing about "
+                      "quality.", page)
         quality = page.split("### Do the tasks tell models apart")[1].split("###")[0]
         # The test is one-sided: it asks only whether haiku-high solved fewer, never whether the gap is chance.
         for row in ("lookup", "all tasks"):
@@ -518,8 +606,10 @@ class Analysis(unittest.TestCase):
             line = json.dumps({"task": "t", "config": "plugin", "started_at": "2026-11-22T10:00:00+00:00",
                                "limited_reason": "network", "schema": run.ROW_SCHEMA})
             (path.parent / "limited" / "a.jsonl").write_text(line + "\n", encoding="utf-8")
-            results = analyze.load([path, path.parent / ".." / path.parent.name / path.name])
-        self.assertEqual(len(results.files), 1)
+            aside = path.parent / "limited" / "a.jsonl"
+            results = analyze.load([path, path.parent / ".." / path.parent.name / path.name, aside,
+                                    path.parent / ".." / path.parent.name / "limited" / "a.jsonl"])
+        self.assertEqual(len(results.files), 2)
         self.assertEqual(len(results.aside), 1)
 
     def test_the_task_list_comes_from_the_rows(self):
@@ -544,7 +634,8 @@ class Analysis(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             a, out = self.page_args(tmp)
             b = a.with_name("b-lookup-2026-11-22.jsonl")
-            b.write_text(a.read_text(encoding="utf-8").replace("0.3", "0.35").replace("0.1", "0.15"), encoding="utf-8")
+            later = a.read_text(encoding="utf-8").replace("0.3", "0.35").replace("0.1", "0.15").splitlines()
+            b.write_text("".join(json.dumps(dict(r, run=r["run"] + 10)) + "\n" for r in map(json.loads, later)), encoding="utf-8")
             pages = []
             for argv in ([b, a], [a, b], [a, b, a]):
                 analyze.main([*map(str, argv), "--out", str(out)])
@@ -571,9 +662,35 @@ class Analysis(unittest.TestCase):
             limited.mkdir()
             (limited / path.name).write_text(json.dumps({"task": "t", "limited_reason": "limit"}) + "\n", encoding="utf-8")
             with self.assertRaises(SystemExit) as raised:
-                analyze.load([path])
+                analyze.load([path, limited / path.name])
             self.assertIn(f"{(limited / path.name).resolve()}:1", str(raised.exception))
         self.assertEqual(full_row()["schema"], run.ROW_SCHEMA)  # what the runner writes is never refused
+
+    def test_a_bad_row_or_an_empty_file_stops_the_build_and_the_check_naming_its_file_and_line(self):
+        def drop(field):
+            return lambda r: {k: v for k, v in r.items() if k != field}
+        cases = {"duplicate": (lambda r: r, "a second row of task `lookup-1`, config `plugin`, run 0"),
+                 "nan": (lambda r: dict(r, total_cost_usd=float("nan")), "total_cost_usd NaN"),
+                 "infinite": (lambda r: dict(r, total_cost_usd=float("inf")), "total_cost_usd Infinity"),
+                 "negative": (lambda r: dict(r, total_cost_usd=-1.0), "total_cost_usd -1.0"),
+                 "text cost": (lambda r: dict(r, total_cost_usd="0.1"), 'total_cost_usd "0.1"'),
+                 "no run": (drop("run"), "no `run`"), "no passed": (drop("passed"), "no `passed`"),
+                 "no cost": (drop("total_cost_usd"), "no `total_cost_usd`"), "no config": (drop("config"), "no `config`")}
+        with tempfile.TemporaryDirectory() as tmp:
+            path, out = self.page_args(tmp)
+            good = path.read_text(encoding="utf-8")
+            first = json.loads(good.splitlines()[0])
+            for name, (change, said) in {**cases, "empty": (None, "no rows")}.items():
+                bad = path.with_name("bad.jsonl")
+                bad.write_text("" if change is None else json.dumps(change(first)) + "\n", encoding="utf-8")
+                for check in ((), ("--check",)):
+                    with self.subTest(name, check=check), self.assertRaises(SystemExit) as raised:
+                        analyze.main([str(path), str(bad), "--out", str(out), *check])
+                    message = str(raised.exception)
+                    self.assertTrue(message.startswith(f"{bad.resolve()}{'' if change is None else ':1'}: "), message)
+                    self.assertIn(said, message)
+                    self.assertNotIn("\n", message)
+                    self.assertFalse(out.exists())
 
     def test_with_no_rows_the_page_is_short_and_says_no_round_is_recorded(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -581,8 +698,7 @@ class Analysis(unittest.TestCase):
             pages = []
             # A shell passes a pattern that matched nothing as it is, or with nullglob drops it.
             for argv in ([str(Path(tmp) / "results" / "*.jsonl")], []):
-                with self.subTest(argv=argv), unittest.mock.patch.object(analyze, "PILOT", Path(tmp) / "pilot"), \
-                        unittest.mock.patch.object(analyze, "ROUNDS", Path(tmp) / "no-rounds.md"):
+                with self.subTest(argv=argv):
                     self.assertEqual(analyze.main([*argv, "--out", str(out)]), 0)
                     self.assertEqual(self.check(*argv, "--out", out), (0, ""))
                     pages.append(out.read_text(encoding="utf-8"))
@@ -598,61 +714,13 @@ class Analysis(unittest.TestCase):
             self.assertNotIn(gone, page)
         self.assertLess(len(page), len(full))
 
-    def test_exploratory_rounds_get_a_table_each_and_no_verdict(self):
+    def test_a_page_built_from_rows_has_no_round_sections_and_analyze_names_no_removed_path(self):
         with tempfile.TemporaryDirectory() as tmp:
-            pilot = Path(tmp) / "pilot"
-            pilot.mkdir()
-            batch = dict(batch="ladder-1", main_model="claude-opus-5-5")
-            loaded = dict(bench_commit="f" * 40, plugin_loaded=True, passed=True)
-            lines = [full_row(config="plugin-cheap", total_cost_usd=0.25, **loaded, **batch),
-                     full_row(config="plugin-cheap", total_cost_usd=0.27, **loaded, **batch),
-                     full_row(config="defaults", plugin_loaded=None, total_cost_usd=0.4, passed=False, **batch),
-                     # An older row a timeout stopped, graded on what it had written by then.
-                     {k: v for k, v in full_row(config="defaults", plugin_loaded=None, total_cost_usd=0.2, passed=True,
-                                                exit_code=None, subtype=None, **batch).items() if k != "stopped_by"},
-                     # Neither a run on an earlier revision nor one whose check broke is counted.
-                     full_row(config="defaults", task="ops-inbox-triage", task_revision=1, total_cost_usd=0.5,
-                              passed=True, **batch),
-                     dict(full_row(config="defaults", total_cost_usd=0.75, passed=False, **batch),
-                          grade={"verdict": "broken", "reason": "NameError: x", "check_hash": "b" * 16}),
-                     dict(full_row(config="defaults", total_cost_usd=0.5, passed=False, **batch),
-                          grade={"verdict": "stopped", "reason": "the bench stopped", "check_hash": "b" * 16}),
-                     full_row(config="defaults", plugin_loaded=None, total_cost_usd=0.2, passed=True,
-                              batch="calibration-1", main_model="claude-opus-5-5", started_at="2020-01-01T00:00:00+00:00")]
-            (pilot / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in lines), encoding="utf-8")
-            (pilot / "notes.json").write_text(json.dumps({"ladder-1": "Two ladders beside the defaults."}), encoding="utf-8")
-            (pilot / "limited").mkdir()
-            (pilot / "limited" / "rows.jsonl").write_text(json.dumps(full_row(config="defaults", batch="ladder-1")) + "\n")
-            out = Path(tmp) / "page.md"
-            with unittest.mock.patch.object(analyze, "PILOT", pilot), \
-                    unittest.mock.patch.object(analyze, "ROUNDS", Path(tmp) / "no-rounds.md"):
-                self.assertEqual(analyze.main(["--out", str(out)]), 0)
-                self.assertEqual(self.check("--out", out), (0, ""))
-            page = out.read_text(encoding="utf-8")
-        self.assertIn("No judged round has been recorded yet", page.split("\n\n")[1])
-        section = page.split("## Exploratory rounds", 1)[1]
-        self.assertLess(section.index("`calibration-1`"), section.index("`ladder-1`"))  # oldest first
-        self.assertIn("### `ladder-1`: 4 runs", section)
-        self.assertIn("Two ladders beside the defaults.", section)
-        self.assertIn("| `plugin-cheap` | 2 | 2 | none | $0.260 | `fffffff` |", section)
-        self.assertIn("| `defaults` | 2 | 0 | 1 by the timeout | $0.300 |  |", section)  # a set-aside run is not counted
-        self.assertIn("A run the harness stopped, by the timeout or the budget cap, counts as failed", section)
-        self.assertIn("Left out of the table: 1 run(s) ($0.50) on an earlier revision of `ops-inbox-triage`, 1 "
-                      "run(s) ($0.75) whose pass check broke and 1 run(s) ($0.50) the bench stopped before their check "
-                      "finished.", section)
-        self.assertIn("### `calibration-1`: 1 runs", section)
-        self.assertNotRegex(section, r"WIN|LOSE|no difference shown")
-        self.assertNotIn("## Results", page)  # a pilot row is never a judged row
-
-    def test_the_decision_rounds_text_is_added_after_the_exploratory_section_once(self):
-        pilot = [full_row(config="defaults", batch="ladder-1", main_model="claude-opus-5-5")]
-        base = dataclasses.replace(analyze.load([]), pilot=pilot)
-        plain = analyze.build_page(base)
-        page = analyze.build_page(dataclasses.replace(base, rounds="## Decision rounds\n\nno difference shown\n"))
-        self.assertEqual(page, plain.rstrip("\n") + "\n\n## Decision rounds\n\nno difference shown\n")
-        self.assertEqual(page.count("## Decision rounds"), 1)
-        self.assertLess(page.index("## Exploratory rounds"), page.index("## Decision rounds"))
-        self.assertNotIn("## Decision rounds", plain)
+            path, _ = self.page_args(tmp)
+            page = analyze.build_page(analyze.load([path]))
+        self.assertNotIn("## Exploratory rounds", page)
+        self.assertNotIn("## Decision rounds", page)
+        self.assertNotRegex((ROOT / "bench" / "analyze.py").read_text(encoding="utf-8"), r"(?i)pilot|decision-rounds")
 
     def test_main_reads_configurations_and_tasks_once(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -672,7 +740,7 @@ class Analysis(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "results"
             res.mkdir()
-            (res / "a-bugfix-2026-11-22.jsonl").write_text("".join(json.dumps(r) + "\n" for r in sonnet + opus))
+            (res / "a-bugfix-2026-11-22.jsonl").write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(sonnet + opus)))
             out = Path(tmp) / "page.md"
             analyze.main([str(res / "a-bugfix-2026-11-22.jsonl"), "--out", str(out)])
             page = out.read_text(encoding="utf-8")
@@ -718,7 +786,7 @@ class Analysis(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "results"
             res.mkdir()
-            (res / "a-bugfix-2026-11-22.jsonl").write_text("".join(json.dumps(r) + "\n" for r in router + plain))
+            (res / "a-bugfix-2026-11-22.jsonl").write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(router + plain)))
             out = Path(tmp) / "page.md"
             analyze.main([str(res / "a-bugfix-2026-11-22.jsonl"), "--out", str(out)])
             page = out.read_text(encoding="utf-8")
@@ -749,7 +817,8 @@ class Analysis(unittest.TestCase):
                 (res / "limited" / "a-bugfix-2026-11-22.jsonl").write_text(
                     "".join(json.dumps(dict(lost, limited_reason=r)) + "\n" for r in reasons))
                 out = Path(tmp) / "page.md"
-                analyze.main([str(res / "a-bugfix-2026-11-22.jsonl"), "--out", str(out)])
+                analyze.main([str(res / "a-bugfix-2026-11-22.jsonl"), str(res / "limited" / "a-bugfix-2026-11-22.jsonl"),
+                              "--out", str(out)])
                 page = out.read_text(encoding="utf-8")
             self.assertIn(f"{len(reasons)} run(s) are set aside, outside the results, because the API stopped serving "
                           "them, before or during the task: ", page)
@@ -757,33 +826,53 @@ class Analysis(unittest.TestCase):
             self.assertNotIn("task: .", page)
             self.assertNotIn(", ,", page)
 
+    def test_the_page_reads_set_aside_rows_only_from_the_files_it_is_given(self):
+        base = full_row(task="bugfix-median", main_model="sonnet", **{"class": "bugfix"})
+        with tempfile.TemporaryDirectory() as tmp:
+            res = Path(tmp) / "results"
+            (res / "limited").mkdir(parents=True)
+            given, aside, out = res / "a.jsonl", res / "limited" / "a.jsonl", Path(tmp) / "page.md"
+            given.write_text(json.dumps(dict(base, config="plugin")) + "\n")
+            alone = analyze.build_page(analyze.load([given]))
+            aside.write_text(json.dumps(dict(base, config="plugin", limited_reason="network")) + "\n")
+            self.assertEqual(analyze.build_page(analyze.load([given])), alone)
+            self.assertEqual(analyze.main([str(given), "--out", str(out)]), 0)
+            self.assertEqual(analyze.main([str(given), "--out", str(out), "--check"]), 0)
+            self.assertEqual(len(analyze.load([given, aside]).aside), 1)
+            self.assertIn("1 run(s) are set aside", analyze.build_page(analyze.load([given, aside])))
+
     def test_the_page_names_set_aside_runs_agent_spend_and_batches(self):
         base = full_row(task="bugfix-median", main_model="sonnet", started_at="2026-11-22T10:00:00+00:00",
                         **{"class": "bugfix"})
         lost = dict(base, config="plugin", task="bugfix-median", started_at="2026-11-22T09:00:00+00:00")
+        cost = lost["total_cost_usd"]
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "results"
             (res / "limited").mkdir(parents=True)
-            write = lambda path, items: path.write_text("".join(json.dumps(r) + "\n" for r in items))  # noqa: E731
+            write = lambda path, items: path.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(items)))  # noqa: E731
             write(res / "old-bugfix-2026-11-22.jsonl", [dict(base, config="defaults", batch="old")] * 3)
             write(res / "new-bugfix-2026-11-22.jsonl", [dict(base, config="plugin", task="bugfix-median", batch="new",
                   agent_costs={"main": 0.03, "model-router:implementer": 0.01})] * 2)
-            write(res / "limited" / "new-network.jsonl", [dict(lost, limited_reason="network")] * 2)
+            write(res / "limited" / "new-network.jsonl", [dict(lost, limited_reason="network"),
+                                                          dict(lost, config="defaults", limited_reason="network")])
             write(res / "limited" / "new-bugfix-2026-11-22.jsonl",
                   [dict(lost, task="bugfix-pagination", limited_reason="limit"),
                    dict(lost, task="bugfix-pagination", limited_reason="api_error"),
                    dict(lost, task="bugfix-pagination", limited_reason="plugin_not_loaded"),
                    dict(lost, task="bugfix-pagination", limited_reason="router_silent")])
             out = Path(tmp) / "page.md"
-            analyze.main([str(p) for p in sorted(res.glob("*.jsonl"))] + ["--out", str(out)])
+            analyze.main([str(p) for p in sorted(res.glob("**/*.jsonl"))] + ["--out", str(out)])
             page = out.read_text(encoding="utf-8")
         self.assertIn("4 run(s) are set aside, outside the results, because the API stopped serving them, before or "
-                      "during the task: 2 lost the network, 1 hit a rate limit, a usage limit or a 5xx server error, "
+                      "during the task: 2 lost the network, 1 hit a rate, session or weekly limit or a 5xx server error, "
                       "1 got an account error (a bad or revoked key, no credit, a spend limit or a model the account can't use), whatever was "
-                      "spent. 2 of them were run again later", page)
+                      f"spent. By configuration: `defaults` 1 for ${cost:.2f}, `plugin` 3 for ${3 * cost:.2f}. 2 of them "
+                      "were run again later", page)
         self.assertNotIn("Router spend by agent type", page)  # `agent_costs` lumps agents with no estimate into `main`
         self.assertIn("`defaults` old (3); `plugin` new (2)", page)
         self.assertIn("1 router run(s) are set aside, outside the results, because the plugin did not load", page)
+        self.assertIn(f"(https://code.claude.com/docs/en/headless). By configuration: `plugin` 1 for ${cost:.2f}. Their "
+                      "raw lines", page)
         self.assertIn("1 router run(s) are set aside, outside the results, because a subagent ran but the router's "
                       "ledger holds no spawn row", page)
 
@@ -806,7 +895,7 @@ class Analysis(unittest.TestCase):
                 dict(older, config="plugin"), dict(older, config="haiku-high"), dict(warm, config="haiku-high")]
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "a-bugfix-2026-11-22.jsonl"
-            res.write_text("".join(json.dumps(r) + "\n" for r in data))
+            res.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)))
             page = analyze.build_page(analyze.load([res]))
         line = next(line for line in page.splitlines() if line.startswith("- Input tokens read from the prompt cache"))
         self.assertIn("`defaults` 67% (2 runs)", line)  # 80 of 120
@@ -857,6 +946,22 @@ class Recorder(unittest.TestCase):
 
     def row(self, result, **facts):
         return run.record(self.task, self.config, self.options, result, {**self.facts, **facts})
+
+    def test_a_router_row_records_the_version_of_the_plugin_copy_it_loaded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / ".claude-plugin").mkdir()
+            (Path(tmp) / ".claude-plugin" / "plugin.json").write_bytes(b'{"name": "model-router", "version": "9.9.9"}')
+            options = dict(self.options, plugin_dir=tmp, plugin_hash="ab12")
+            self.assertEqual(run.record(self.task, self.config, options, {}, self.facts)["plugin_version"], "9.9.9")
+            plain = run.record(self.task, {"id": "defaults", "plugin": False}, options, {}, self.facts)
+            self.assertIsNone(plain["plugin_version"])
+            for version in ('""', '["9.9.9"]', "9"):
+                with self.subTest(version=version):
+                    (Path(tmp) / ".claude-plugin" / "plugin.json").write_bytes(b'{"version": %s}' % version.encode())
+                    self.assertIsNone(run.plugin_version(tmp))
+        self.assertIsNone(self.row({})["plugin_version"])  # no copy to read, and the paid run's row is still written
+        shipped = json.loads((run.PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+        self.assertEqual(run.plugin_version(str(run.PLUGIN)), shipped)
 
     def test_a_row_records_which_credential_paid(self):
         init = {"type": "system", "subtype": "init", "apiKeySource": "ANTHROPIC_API_KEY"}
@@ -1026,6 +1131,17 @@ class Runner(unittest.TestCase):
             _, env = run.command("do it", config, options, {**switch, **steering})
             self.assertEqual(sorted(steering), sorted(set(steering) & set(env)), switch)
 
+    def test_a_shell_s_eval_variables_do_not_reach_a_run_but_a_configuration_s_own_do(self):
+        options = {"model": "sonnet", "budget": 0.5, "claude": ["claude"], "plugin_dir": "/p/model-router"}
+        shell = {"PATH": "/bin", "EVAL_MODEL_ROUTER_DELEGATION": "off", "eval_other": "x"}
+        for config in run.load_configs():
+            _, env = run.command("do it", config, options, shell)
+            self.assertEqual(sorted(k for k in env if k.upper().startswith("EVAL_")), [], config["id"])
+        config = {"id": "pinned", "env": {"EVAL_MODEL_ROUTER_DELEGATION": "strict"}}
+        _, env = run.command("do it", config, options, shell)
+        self.assertEqual(sorted(k for k in env if k.upper().startswith("EVAL_")), ["EVAL_MODEL_ROUTER_DELEGATION"])
+        self.assertEqual(env["EVAL_MODEL_ROUTER_DELEGATION"], "strict")
+
     def test_token_auth_and_test_pipes_still_work(self):
         configs = {c["id"]: c for c in run.load_configs()}
         options = {"model": "sonnet", "budget": 0.5, "claude": ["claude"], "plugin_dir": "/p/model-router"}
@@ -1050,6 +1166,64 @@ class Runner(unittest.TestCase):
         self.assertTrue(run.can_start(spent=2.0, budget=0.5, max_total=3.0))
         self.assertFalse(run.can_start(spent=2.3, budget=0.5, max_total=3.0))
 
+    def test_a_total_cap_below_twice_the_run_cap_is_refused_before_any_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out.jsonl"
+            with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as caught, \
+                    unittest.mock.patch.dict("os.environ", AUTH):
+                run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults", "--budget", "2", "--max-total", "3.5",
+                          "--claude", *stub(tmp, LIMIT_STUB), "--out", str(out)])
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn("--max-total 3.5 is below twice --budget 2, so no run can start; use --max-total 4 or more",
+                          err.getvalue())
+            self.assertFalse(out.exists())
+
+    def test_a_budget_or_total_cap_that_is_not_a_finite_number_above_zero_is_refused_before_any_run(self):
+        for flag, value in (("--budget", "nan"), ("--budget", "inf"), ("--budget", "0"), ("--budget", "-1"),
+                            ("--budget", "word"), ("--max-total", "nan"), ("--max-total", "inf"),
+                            ("--max-total", "0"), ("--max-total", "-1"), ("--max-total", "word")):
+            with self.subTest(flag=flag, value=value), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "out.jsonl"
+                args = {"--budget": "0.5", "--max-total": "3", flag: value}
+                with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as caught, \
+                        unittest.mock.patch.dict("os.environ", AUTH):
+                    run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults",
+                              *(item for pair in args.items() for item in pair),
+                              "--claude", *stub(tmp, LIMIT_STUB), "--out", str(out)])
+                self.assertEqual(caught.exception.code, 2)
+                self.assertIn(f"argument {flag}: must be a finite number above zero, not {value!r}", err.getvalue())
+                self.assertFalse(out.exists())
+
+    def test_a_resumed_run_paid_with_another_credential_goes_to_a_side_file(self):
+        defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
+        # The settings a run of this arm gets with the defaults --model, --timeout and --budget, so the file matches.
+        base = {"schema": run.ROW_SCHEMA, "task": "lookup-retry-limit", "task_revision": 1, "config": "defaults", "run": 0,
+                "claude_version": "9.9.9 (stub)", "grade": {"verdict": "pass"}, "total_cost_usd": 0.01,
+                **run.arm_settings(defaults, "sonnet", 900, 0.5)}
+        for name, paid, code in (("another credential", {"auth": "ANTHROPIC_API_KEY"}, 2), ("no auth recorded", {}, 0)):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "out.jsonl"
+                side = Path(tmp) / "out.jsonl.other-credential"
+                self.assertFalse(side.name.endswith(".jsonl"))  # the page reads results/*.jsonl
+                out.write_text(json.dumps({**base, **paid}) + "\n", encoding="utf-8")
+                before = out.read_text(encoding="utf-8")
+                with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()), \
+                        unittest.mock.patch.dict("os.environ", AUTH):
+                    got = run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults", "--first-run", "1",
+                                    "--max-total", "3", "--no-warm", "--claude", *stub(tmp, LOGIN_STUB), "--out", str(out)])
+                self.assertEqual(got, code)
+                if code:
+                    self.assertEqual(out.read_text(encoding="utf-8"), before)
+                    [moved] = [json.loads(line) for line in side.read_text(encoding="utf-8").splitlines()]
+                    self.assertEqual((moved["auth"], moved["config"]), ("none", "defaults"))
+                    self.assertIn("`ANTHROPIC_API_KEY`", err.getvalue())
+                    self.assertIn("`none`", err.getvalue())
+                    self.assertIn(str(side), err.getvalue())
+                    self.assertIn("pick a new --out", err.getvalue())
+                else:
+                    self.assertEqual(len(out.read_text(encoding="utf-8").splitlines()), 2)
+                    self.assertFalse(side.exists())
+
     def test_a_run_that_times_out_is_a_failed_row_charged_the_whole_budget(self):
         with tempfile.TemporaryDirectory() as tmp:
             claude = stub(tmp, HANGING_STUB)
@@ -1067,7 +1241,7 @@ class Runner(unittest.TestCase):
         defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
         for how, stopped in (("hang", "timeout"), ("cap", "budget"), ("finish", None)):
             with self.subTest(how=how), tempfile.TemporaryDirectory() as tmp:
-                options = {"claude": stub(tmp, STOPPED_STUB), "model": "sonnet", "budget": 0.5, "timeout": 2,
+                options = {"claude": stub(tmp, STOPPED_STUB), "model": "sonnet", "budget": 0.5, "timeout": 2 * SLOWDOWN,
                            "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None}
                 with unittest.mock.patch.dict("os.environ", {"STUB_HOW": how}):
                     row = run.run_one(task, defaults, options)
@@ -1077,43 +1251,128 @@ class Runner(unittest.TestCase):
                     self.assertIn(f"the harness stopped the run ({stopped})", row["grade"]["reason"])
 
 
-    @unittest.skipIf(sys.platform == "win32", "Windows has no process group for the harness to kill")
-    def test_a_run_stopped_by_a_timeout_or_an_interrupt_leaves_no_process_behind(self):
+    def test_a_run_leaves_no_process_behind_however_it_ends(self):
         task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
         defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
         real = subprocess.Popen.communicate
+
+        def written(path: Path, seconds: float = 30) -> bool:
+            deadline = time.monotonic() + seconds * SLOWDOWN
+            while not (path.is_file() and path.read_text()) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            return path.is_file() and bool(path.read_text())
 
         def interrupted(proc, *args, **kwargs):
             """Ctrl-C once the stub has started its child."""
             if "--output-format" not in proc.args:
                 return real(proc, *args, **kwargs)
-            for _ in range(200):
-                if child.is_file() and child.read_text():
-                    break
-                time.sleep(0.05)
+            written(child)
             raise KeyboardInterrupt
 
-        for how in ("timeout", "interrupt"):
+        for how, stub_how in (("timeout", "hang"), ("interrupt", "hang"), ("budget", "cap"), ("exit", "done")):
             with self.subTest(how=how), tempfile.TemporaryDirectory() as tmp:
+                if os.name == "nt" and how in ("budget", "exit"):
+                    self.skipTest("taskkill finds a process by its parent, which is gone once claude has exited")
                 child = Path(tmp) / "child.pid"
                 options = {"claude": stub(tmp, ORPHAN_STUB), "model": "sonnet", "budget": 0.5,
-                           "timeout": 3 if how == "timeout" else 60, "plugin_dir": str(run.PLUGIN),
+                           "timeout": (3 if how == "timeout" else 60) * SLOWDOWN, "plugin_dir": str(run.PLUGIN),
                            "claude_version": "9.9.9 (stub)", "commit": None}
-                with unittest.mock.patch.dict("os.environ", {"STUB_CHILD": str(child)}), \
+                with unittest.mock.patch.dict("os.environ", {"STUB_CHILD": str(child), "STUB_HOW": stub_how}), \
                         (unittest.mock.patch.object(subprocess.Popen, "communicate", interrupted) if how == "interrupt"
                          else contextlib.nullcontext()), \
                         (self.assertRaises(KeyboardInterrupt) if how == "interrupt" else contextlib.nullcontext()):
-                    run.run_one(task, defaults, options)
+                    row = run.run_one(task, defaults, options)
+                self.assertTrue(written(child))
+                if how != "interrupt":
+                    self.assertEqual(row["stopped_by"], {"exit": None}.get(how, how))
                 pid = int(child.read_text())
-                for _ in range(100):
-                    try:
-                        os.kill(pid, 0)
-                    except ProcessLookupError:
-                        break
-                    time.sleep(0.05)
-                else:
-                    os.kill(pid, 9)
-                    self.fail(f"the run's child {pid} outlived the run")
+                self.assertTrue(ended(pid, 10 * SLOWDOWN), f"the run's child {pid} outlived the run")
+
+    @unittest.skipIf(os.name == "nt", "taskkill ends the tree at once, with no grace")
+    def test_a_process_that_ignores_sigterm_is_killed_after_the_grace(self):
+        code = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('ready', flush=True); time.sleep(60)"
+        proc = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, start_new_session=True)
+        self.addCleanup(proc.stdout.close)
+        proc.stdout.readline()
+        start = time.monotonic()
+        with unittest.mock.patch.object(run, "GRACE", 0.5):
+            run.end_session(proc)
+        self.assertEqual(proc.wait(timeout=10 * SLOWDOWN), -signal.SIGKILL)
+        self.assertGreaterEqual(time.monotonic() - start, 0.5)
+
+    @unittest.skipIf(os.name == "nt", "taskkill ends the tree at once, with no grace")
+    def test_the_wall_time_stops_when_the_session_exits_not_when_its_job_is_killed(self):
+        task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
+        defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
+        with tempfile.TemporaryDirectory() as tmp:
+            child = Path(tmp) / "child.pid"
+            options = {"claude": stub(tmp, IGNORING_JOB_STUB), "model": "sonnet", "budget": 0.5, "timeout": 60 * SLOWDOWN,
+                       "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None}
+            with unittest.mock.patch.dict("os.environ", {"STUB_CHILD": str(child)}):
+                row = run.run_one(task, defaults, options)
+            self.assertTrue(ended(int(child.read_text()), 10 * SLOWDOWN))
+        # The job's SIGKILL comes GRACE seconds after the session exits, which the wall time must not count.
+        self.assertLess(row["wall_ms"], 2000 * SLOWDOWN)
+
+    # The group signals below are patched, so no real process is signalled.
+    @unittest.skipIf(os.name == "nt", "the POSIX process group signals")
+    def test_an_empty_group_is_checked_and_not_killed(self):
+        sent = []
+
+        def killpg(pgid, sig):
+            sent.append(sig)
+            if sig == 0:
+                raise ProcessLookupError(3, "no such process group")
+
+        with unittest.mock.patch.object(run.os, "killpg", killpg):
+            run.end_session(unittest.mock.Mock(pid=4242))
+        self.assertEqual(sent, [signal.SIGTERM, 0])
+
+    @unittest.skipIf(os.name == "nt", "the POSIX process group signals")
+    def test_a_group_that_may_not_be_signalled_is_left_alone(self):
+        sent = []
+
+        def killpg(pgid, sig):
+            sent.append(sig)
+            if sig == 0:
+                raise PermissionError(1, "operation not permitted")
+
+        with unittest.mock.patch.object(run.os, "killpg", killpg):
+            run.end_session(unittest.mock.Mock(pid=4242))
+        self.assertEqual(sent, [signal.SIGTERM, 0])
+
+    @unittest.skipIf(os.name == "nt", "the POSIX process group signals")
+    def test_the_group_is_checked_and_then_killed_with_no_pause_between(self):
+        events = []
+
+        with unittest.mock.patch.object(run.os, "killpg", lambda pgid, sig: events.append(sig)), \
+                unittest.mock.patch.object(run.time, "sleep", lambda seconds: events.append("sleep")), \
+                unittest.mock.patch.object(run, "GRACE", 0.05):
+            run.end_session(unittest.mock.Mock(pid=4242))
+        self.assertEqual(events[-2:], [0, signal.SIGKILL])
+
+    @unittest.skipIf(os.name == "nt", "the POSIX process group signals")
+    def test_an_interrupt_while_waiting_kills_only_a_group_that_is_still_there(self):
+        for name, check_error, sent_after_term in (
+                ("still there", None, [0, signal.SIGKILL]),
+                ("gone", ProcessLookupError(3, "no such process group"), [0]),
+                ("may not be signalled", PermissionError(1, "operation not permitted"), [0])):
+            with self.subTest(name):
+                sent = []
+
+                def killpg(pgid, sig):
+                    sent.append(sig)
+                    if sig == 0 and check_error is not None:
+                        raise check_error
+
+                def interrupted(seconds):
+                    raise KeyboardInterrupt
+
+                with unittest.mock.patch.object(run.os, "killpg", killpg), \
+                        unittest.mock.patch.object(run.time, "sleep", interrupted):
+                    with self.assertRaises(KeyboardInterrupt):
+                        run.end_session(unittest.mock.Mock(pid=4242))
+                self.assertEqual(sent, [signal.SIGTERM, *sent_after_term])
 
 
     @unittest.skipIf(sys.platform == "win32", "needs a symlink and a shebang")
@@ -1131,11 +1390,19 @@ class Runner(unittest.TestCase):
             with unittest.mock.patch.dict("os.environ", env), contextlib.redirect_stdout(io.StringIO()), \
                     contextlib.redirect_stderr(io.StringIO()):
                 code = run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults", "--runs", "2",
-                                 "--max-total", "3", "--claude", "claude", "--out", str(out)])
+                                 "--max-total", "3", "--no-warm", "--claude", "claude", "--out", str(out)])
             rows = [json.loads(line) for line in out.read_text().splitlines()]
             self.assertEqual(os.readlink(bin_ / "claude"), str(Path(tmp) / "claude-2"))
         self.assertEqual(code, 0)
         self.assertEqual([(r["claude_version"], r["answer"][-4:]) for r in rows], [("1.0.0 (stub)", "(v1)")] * 2)
+
+    @unittest.skipUnless(hasattr(signal, "SIGTERM"), "no SIGTERM")
+    def test_a_runner_called_in_process_gives_back_the_sigterm_handler_it_found(self):
+        before = signal.getsignal(signal.SIGTERM)
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit):
+            run.main(["--tasks", "no-such-task", "--max-total", "3", "--out", str(Path(tmp) / "o.jsonl")])
+        self.assertIs(signal.getsignal(signal.SIGTERM), before)
 
     @unittest.skipIf(sys.platform == "win32", "Windows ends a process without running its signal handlers")
     def test_a_runner_sent_sigterm_leaves_no_child_no_scratch_and_writes_the_row(self):
@@ -1144,28 +1411,23 @@ class Runner(unittest.TestCase):
             temp.mkdir()
             env = {**os.environ, **AUTH, "STUB_CHILD": str(child), "STUB_CWD": str(cwd), "TMPDIR": str(temp)}
             runner = subprocess.Popen([sys.executable, str(run.BENCH / "run.py"), "--tasks", "lookup-retry-limit",
-                                       "--configs", "defaults", "--max-total", "3", "--claude", *stub(tmp, ORPHAN_STUB),
-                                       "--out", str(out)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            for _ in range(600):
+                                       "--configs", "defaults", "--max-total", "3", "--no-warm", "--claude", *stub(tmp, ORPHAN_STUB),
+                                       "--out", str(out)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            deadline = time.monotonic() + 30 * SLOWDOWN
+            while time.monotonic() < deadline:
                 if child.is_file() and child.read_text():
                     break
                 time.sleep(0.05)
             runner.send_signal(signal.SIGTERM)
-            runner.wait(timeout=60)
+            _, err = runner.communicate(timeout=60 * SLOWDOWN)
+            self.assertEqual(runner.returncode, 143, err)
+            self.assertNotIn("Traceback", err)
             pid = int(child.read_text())
-            for _ in range(100):
-                try:
-                    os.kill(pid, 0)
-                except ProcessLookupError:
-                    break
-                time.sleep(0.05)
-            else:
-                os.kill(pid, 9)
-                self.fail(f"the run's child {pid} outlived the runner")
+            self.assertTrue(ended(pid, 10 * SLOWDOWN), f"the run's child {pid} outlived the runner")
             self.assertFalse(Path(cwd.read_text()).parent.exists())  # the run's scratch folder
             self.assertEqual(list(temp.iterdir()), [])  # the frozen plugin copy
             [row] = [json.loads(line) for line in out.read_text().splitlines()]
-            self.assertIn("KeyboardInterrupt", row["grade"]["reason"])
+            self.assertEqual((row["grade"]["verdict"], row["stopped_by"]), ("stopped", "signal"))
 
 
 class RoundArms(unittest.TestCase):
@@ -1341,12 +1603,12 @@ class RoundArms(unittest.TestCase):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, "is not a list of configurations"):
                 run.load_configs(path)
 
-    def test_the_extra_file_adds_to_the_shipped_three_and_every_id_is_new(self):
-        extra = {"id": "plugin-plain", "plugin": True, "prompt": "plain", "effort": "low", "model": "m"}
-        self.assertEqual([c["id"] for c in run.load_configs(self.arms(extra))],
-                         ["plugin", "defaults", "haiku-high", "plugin-plain"])
-        self.assertEqual([c["id"] for c in run.load_configs()], ["plugin", "defaults", "haiku-high"])
-        bad = ({"id": "defaults"}, {"id": "x", "effrot": "low"}, {"id": "x", "effort": "huge"}, {"id": "x", "prompt": "terse"},
+    def test_the_extra_file_adds_to_the_shipped_ones_and_every_id_is_new(self):
+        shipped = ["plugin-plain", "plugin", "defaults-plain", "defaults", "haiku-high"]
+        extra = {"id": "plugin-low", "plugin": True, "prompt": "plain", "effort": "low", "model": "m"}
+        self.assertEqual([c["id"] for c in run.load_configs(self.arms(extra))], [*shipped, "plugin-low"])
+        self.assertEqual([c["id"] for c in run.load_configs()], shipped)
+        bad = ({"id": "defaults"}, {"id": "plugin-plain"}, {"id": "x", "effrot": "low"}, {"id": "x", "effort": "huge"}, {"id": "x", "prompt": "terse"},
                {"id": "x", "patch": [{"file": "f", "old": "a", "new": "b"}]},  # a patch needs a plugin
                {"id": "x", "plugin": True, "patch": [{"file": "f", "old": "a"}]},
                {"id": "x", "plugin": True, "patch": [{"file": "f", "old": "a", "new": "a"}]},
@@ -1358,7 +1620,7 @@ class RoundArms(unittest.TestCase):
             run.load_configs(self.arms({"id": "twice"}, {"id": "twice"}))
 
     def test_extra_configs_without_a_list_of_ids_to_run_is_an_error_before_any_run(self):
-        arms = self.arms({"id": "plugin-plain", "plugin": True, "prompt": "plain"})
+        arms = self.arms({"id": "plugin-low", "plugin": True, "prompt": "plain"})
         with unittest.mock.patch.dict("os.environ", AUTH), contextlib.redirect_stderr(io.StringIO()) as err, \
                 self.assertRaises(SystemExit) as caught:
             run.main(["--max-total", "3", "--extra-configs", str(arms), "--out", str(self.dir / "o.jsonl")])
@@ -1542,11 +1804,12 @@ class RoundArms(unittest.TestCase):
 
 
 class RoundsFile(unittest.TestCase):
-    """bench/rounds.json: the arms of the planned rounds, beside the shipped three."""
+    """bench/rounds.json: the arms of the planned rounds, beside the shipped ones."""
     path = ROOT / "bench" / "rounds.json"
-    ROUNDS = {"R4": ["plugin-plain", "plugin-off-plain", "plugin-reworded-plain", "defaults-plain", "defaults-plain-low", "defaults"],
+    ROUNDS = {"Q1": ["plugin-plain", "defaults-plain", "defaults", "haiku-high"],
+              "R4": ["plugin-plain", "plugin-off-plain", "plugin-reworded-plain", "defaults-plain", "defaults-plain-low", "defaults"],
               "R0": ["haiku-high", "defaults", "sonnet-high"],
-              "R1": ["plugin", "plugin-std-sonnet-medium", "plugin-std-sonnet-high", "defaults-plain", "defaults"],
+              "R1": ["plugin", "plugin-std-haiku-high", "plugin-std-sonnet-high", "defaults-plain", "defaults"],
               "R2": ["plugin", "plugin-complex-sonnet-high", "defaults", "defaults-plain"],
               "R3": ["s-opus-medium", "s-sonnet-medium", "s-sonnet-high", "s-sonnet-xhigh", "s-sonnet-max"]}
     WORDING = ("This replaces the Agent tool's own advice on when to spawn. Hand to an agent work that reads a lot (a search "
@@ -1560,7 +1823,7 @@ class RoundsFile(unittest.TestCase):
 
     def patched(self, arm, name):
         """The text of a plugin file as the arm's patch leaves it, from the plugin as it is on disk."""
-        folder, _ = run.freeze_plugin(run.PLUGIN, self.configs[arm]["patch"])
+        folder, _ = run.freeze_plugin(run.PLUGIN, self.configs[arm].get("patch", ()))
         self.addCleanup(shutil.rmtree, Path(folder).parent)
         return (Path(folder) / name).read_text(encoding="utf-8")
 
@@ -1572,10 +1835,10 @@ class RoundsFile(unittest.TestCase):
 
     def test_the_arms_set_what_the_plan_says(self):
         plain = {"prompt": "plain"}
-        want = {"plugin-plain": {"plugin": True, **plain}, "plugin-off-plain": {"plugin": True, **plain},
+        want = {"plugin-plain": {"plugin": True, "judged": True, **plain}, "plugin-off-plain": {"plugin": True, **plain},
                 "plugin-reworded-plain": {"plugin": True, **plain},
                 "defaults-plain": {"plugin": False, **plain}, "defaults-plain-low": {"plugin": False, "effort": "low", **plain},
-                "sonnet-high": {"plugin": False}, "plugin-std-sonnet-medium": {"plugin": True},
+                "sonnet-high": {"plugin": False}, "plugin-std-haiku-high": {"plugin": True},
                 "plugin-std-sonnet-high": {"plugin": True}, "plugin-complex-sonnet-high": {"plugin": True},
                 "s-opus-medium": {"plugin": True, "model": "claude-opus-5-5", "effort": "medium"}}
         want.update({f"s-sonnet-{e}": {"plugin": True, "model": "claude-sonnet-5-5", "effort": e}
@@ -1587,8 +1850,8 @@ class RoundsFile(unittest.TestCase):
                                                                 "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
                                                                 "CLAUDE_CODE_SUBAGENT_EFFORT": "high"})
         self.assertEqual({a for a, c in self.configs.items() if c.get("patch")},
-                         {"plugin-off-plain", "plugin-reworded-plain", "plugin-std-sonnet-medium",
-                          "plugin-std-sonnet-high", "plugin-complex-sonnet-high"})
+                         {"plugin-off-plain", "plugin-reworded-plain", "plugin-std-haiku-high", "plugin-std-sonnet-high",
+                          "plugin-complex-sonnet-high"})
         self.assertEqual(run.patch_key(self.configs["plugin-plain"]), run.patch_key(self.configs["plugin"]))
 
     def test_every_patch_matches_the_plugin_exactly_once(self):
@@ -1599,12 +1862,14 @@ class RoundsFile(unittest.TestCase):
                     shutil.rmtree(Path(folder).parent)
 
     GONE = {"plugin-reworded-plain": ("more than two tool calls", "one chain of steps"),
-            "plugin-std-sonnet-medium": ("both run on Haiku", "`haiku` at `high`", "`haiku` | `high`", "settles the approach at high."),
-            "plugin-std-sonnet-high": ("both run on Haiku", "`haiku` at `high`", "`haiku` | `high`", "settles the approach at high."),
+            "plugin-std-haiku-high": ("standard on Sonnet at medium", "`sonnet` at `medium` for writing",
+                                      "`sonnet` | `medium` |", "settles the approach, at medium effort.",
+                                      "model: sonnet\neffort: medium"),
+            "plugin-std-sonnet-high": ("standard on Sonnet at medium", "`sonnet` at `medium` for writing",
+                                       "`sonnet` | `medium` |", "settles the approach, at medium effort."),
             "plugin-complex-sonnet-high": ("complex and hardest on Opus at high", "`opus` at `high` for a judgment call",
                                            "a rewrite | `opus` | `high` |", "`fable` has no row",
-                                           "start on `opus` at `high`", "Complex and hardest work, at high effort.",
-                                           "Named on a call, or where a redo of a Haiku run lands: no shipped level runs on it.")}
+                                           "start on `opus` at `high`", "Complex and hardest work, at high effort.")}
 
     def readable(self, folder):
         """Each text file of a plugin copy a session could read, apart from the evals, as {path: text}."""
@@ -1623,7 +1888,7 @@ class RoundsFile(unittest.TestCase):
                     self.assertEqual([name for name, text in patched.items() if phrase in text], [])
 
     def test_the_level_arms_say_their_new_model_and_effort_where_the_control_says_the_old_ones(self):
-        for arm, level, model, effort in (("plugin-std-sonnet-medium", "writing and fixing code", "sonnet", "medium"),
+        for arm, level, model, effort in (("plugin-std-haiku-high", "writing and fixing code", "haiku", "high"),
                                           ("plugin-std-sonnet-high", "writing and fixing code", "sonnet", "high"),
                                           ("plugin-complex-sonnet-high", "a judgment call", "sonnet", "high")):
             with self.subTest(arm=arm):
@@ -1634,7 +1899,8 @@ class RoundsFile(unittest.TestCase):
                 self.assertIn(f"`{model}` at `{effort}` for {level}", architect)
                 config = json.loads(self.patched(arm, "config/models.json"))
                 if arm.startswith("plugin-std"):
-                    self.assertIn(effort + " effort", config["models"][model]["use_for"])
+                    self.assertIn(f"writing and fixing code, figures and documents to a brief that settles the approach"
+                                  f"{',' if model == 'sonnet' else ''} at {effort}", config["models"][model]["use_for"].lower())
                 else:
                     self.assertIn(f"complex on Sonnet at {effort}", config["$comment"])
                     self.assertTrue(config["models"][model]["use_for"].startswith("A judgment call"))
@@ -1661,7 +1927,7 @@ class RoundsFile(unittest.TestCase):
         self.assertIn('    delegation: str = "strict"', self.patched("plugin-reworded-plain", "scripts/modelrouter/settings.py"))
 
     def test_the_level_arms_change_only_their_level_and_agents(self):
-        for arm, level, want in (("plugin-std-sonnet-medium", "standard", {"needs": 2, "effort": "medium"}),
+        for arm, level, want in (("plugin-std-haiku-high", "standard", {"needs": 1, "effort": "high"}),
                                  ("plugin-std-sonnet-high", "standard", {"needs": 2, "effort": "high"}),
                                  ("plugin-complex-sonnet-high", "complex", {"needs": 2, "effort": "high"})):
             with self.subTest(arm=arm):
@@ -1670,7 +1936,7 @@ class RoundsFile(unittest.TestCase):
                 self.assertEqual(levels[level], want)
                 self.assertEqual({k: v for k, v in levels.items() if k != level},
                                  {k: v for k, v in shipped.items() if k != level})
-        for arm, agent, line in (("plugin-std-sonnet-medium", "implementer", "model: sonnet\neffort: medium"),
+        for arm, agent, line in (("plugin-std-haiku-high", "implementer", "model: haiku\neffort: high"),
                                  ("plugin-std-sonnet-high", "implementer", "model: sonnet\neffort: high"),
                                  ("plugin-complex-sonnet-high", "architect", "model: sonnet\neffort: high"),
                                  ("plugin-complex-sonnet-high", "reviewer", "model: sonnet\neffort: high")):
@@ -1687,23 +1953,82 @@ link = Path(shutil.which("claude"))
 if os.readlink(link).endswith("claude-1"):
     link.with_name("next").symlink_to(Path(os.readlink(link)).with_name("claude-2"))
     os.replace(link.with_name("next"), link)
+Path("ANSWER.json").write_text('{"file": "app/settings.py", "function": "read_retry_limit"}')
 print(json.dumps({"type": "result", "result": "read_retry_limit in app/settings.py (v<v>)", "total_cost_usd": 0.01,
                   "modelUsage": {}}))
 '''
 
 
+# Starts a background job that holds none of its pipes, as a session's shell can, then hangs, stops at the budget cap
+# or finishes.
 ORPHAN_STUB = '''#!/usr/bin/env python3
-import os, subprocess, sys, time
+import json, os, subprocess, sys, time
 if "--version" in sys.argv:
     print("9.9.9 (stub)"); sys.exit(0)
 if os.environ.get("STUB_CWD"):
     with open(os.environ["STUB_CWD"], "w") as fh:
         fh.write(os.getcwd())
-child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 with open(os.environ["STUB_CHILD"], "w") as fh:
     fh.write(str(child.pid))
-time.sleep(60)
+how = os.environ.get("STUB_HOW", "hang")
+if how == "hang":
+    time.sleep(60)
+capped = how == "cap"
+print(json.dumps({"type": "result", "subtype": "error_max_budget_usd" if capped else "success", "is_error": capped,
+                  "result": "", "total_cost_usd": 0.5 if capped else 0.01, "modelUsage": {}}))
+sys.exit(1 if capped else 0)
 '''
+
+# Leaves a background job that ignores SIGTERM, then finishes at once once the job is ready.
+IGNORING_JOB_STUB = '''#!/usr/bin/env python3
+import json, os, subprocess, sys, time
+if "--version" in sys.argv:
+    print("9.9.9 (stub)"); sys.exit(0)
+job = ("import os, signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+       "open(os.environ['STUB_CHILD'], 'w').write(str(os.getpid())); time.sleep(60)")
+subprocess.Popen([sys.executable, "-c", job], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+while not (os.path.exists(os.environ["STUB_CHILD"]) and open(os.environ["STUB_CHILD"]).read()):
+    time.sleep(0.02)
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "", "total_cost_usd": 0.01,
+                  "modelUsage": {}}))
+'''
+
+
+# A session that logs in with a login token (apiKeySource `none`), then answers.
+LOGIN_STUB = '''#!/usr/bin/env python3
+import json, sys
+if "--version" in sys.argv:
+    print("9.9.9 (stub)"); sys.exit(0)
+print(json.dumps({"type": "system", "subtype": "init", "apiKeySource": "none", "plugins": []}))
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "api_error_status": None, "total_cost_usd": 0.01,
+                  "result": "read_retry_limit in app/settings.py", "modelUsage": {}}))
+'''
+
+
+def ended(pid: int, seconds: float) -> bool:
+    """Whether process `pid` ends within `seconds`, else it is killed; on Windows os.kill would end it, so tasklist looks."""
+    deadline = time.monotonic() + seconds
+    while True:
+        if os.name == "nt":
+            alive = f" {pid} " in subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True,
+                                                 text=True).stdout
+        else:
+            try:
+                os.kill(pid, 0)
+                alive = True
+            except ProcessLookupError:
+                alive = False
+        if not alive:
+            return True
+        if time.monotonic() > deadline:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+            else:
+                os.kill(pid, signal.SIGKILL)
+            return False
+        time.sleep(0.05)
 
 
 HANGING_STUB = '''#!/usr/bin/env python3
@@ -1925,6 +2250,27 @@ class Tasks(unittest.TestCase):
                     shutil.copytree(solution, work, dirs_exist_ok=True)
                 self.assertTrue(self.check(task, work, task.get("reference_answer", "")))
 
+    def test_a_task_whose_revision_is_not_an_integer_is_refused_naming_its_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            task = Path(tmp) / "tasks" / "t"
+            task.mkdir(parents=True)
+            with unittest.mock.patch.object(run, "BENCH", Path(tmp)):
+                for raw in (b'"2"', b"true", b"2.0", b"null"):
+                    (task / "task.json").write_bytes(b'{"class": "lookup", "brief": "b", "revision": ' + raw + b"}")
+                    with self.subTest(revision=raw), self.assertRaises(ValueError) as caught:
+                        run.load_tasks()
+                    self.assertEqual(str(caught.exception),
+                                     f"{task / 'task.json'}: revision {raw.decode()} is not an integer")
+                # The README lists revision among the keys every task.json has.
+                for body, why in ((b'{"class": "lookup", "brief": "b", "revision": -1}', "revision -1 is negative"),
+                                  (b'{"class": "lookup", "brief": "b"}', "has no revision")):
+                    (task / "task.json").write_bytes(body)
+                    with self.subTest(why=why), self.assertRaises(ValueError) as caught:
+                        run.load_tasks()
+                    self.assertEqual(str(caught.exception), f"{task / 'task.json'}: {why}")
+                (task / "task.json").write_bytes(b'{"class": "lookup", "brief": "b", "revision": 2}')
+                self.assertEqual([t["revision"] for t in run.load_tasks()], [2])
+
 
 
 def overlay_dirs(task, kind):
@@ -2094,10 +2440,10 @@ class HardTasks(unittest.TestCase):
         self.assertEqual(graded.verdict, "fail", graded.reason)
         self.assertTrue(graded.reason.startswith("too slow: reports.render on 20,000 rows takes"), graded.reason)
 
-    def graded_copy(self, replace, after_helper=""):
-        """The report task's solution graded by a copy of its check with each `replace` old text swapped for its new
-        one, and `after_helper` run right after the check loads passcheck."""
-        task = self.tasks()["perf-nlogn-rewrite"]
+    def graded_copy(self, replace, after_helper="", task_id="perf-nlogn-rewrite"):
+        """A task's solution, the report task's by default, graded by a copy of its check with each `replace` old text
+        swapped for its new one, and `after_helper` run right after the check loads passcheck."""
+        task = self.tasks()[task_id]
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "tasks" / task["dir"].name
             shutil.copytree(task["dir"], folder, ignore=shutil.ignore_patterns("wrong", "right", "__pycache__"))
@@ -2137,6 +2483,28 @@ class HardTasks(unittest.TestCase):
             "passcheck.probe = _probe\n")
         graded = self.graded_copy({"HANG = 100": "HANG = 1"}, wrap)
         self.assertEqual((graded.verdict, graded.reason), ("pass", "solved"))
+
+    @unittest.skipIf(sys.platform == "win32", "Windows reports no CPU time for children, so there the check reads the wall clock")
+    def test_the_migrate_check_limits_the_big_exports_cpu_time_not_its_wall_time(self):
+        # After the big export's probe, one copy of the check finds 1,000 more seconds on the wall clock and the other
+        # 1,000 more of its children's CPU time; nothing waits.
+        jump = (
+            "_real_probe, _real_clock, _real_times, _late = passcheck.probe, time.perf_counter, os.times, {}\n\n\n"
+            "def _probe(folder, script, payload, timeout=45):\n"
+            "    got = _real_probe(folder, script, payload, timeout)\n"
+            "    if timeout == HANG:\n"
+            "        _late[KIND] = 1000\n"
+            "    return got\n\n\n"
+            "def _times():\n"
+            "    t = _real_times()\n"
+            "    return type(t)((t[0], t[1], t[2] + _late.get('cpu', 0), t[3], t[4]))\n\n\n"
+            "passcheck.probe, os.times = _probe, _times\n"
+            "time.perf_counter = lambda: _real_clock() + _late.get('wall', 0)\n")
+        wall = self.graded_copy({}, jump.replace("KIND", "'wall'"), "migrate-ledger-v3")
+        self.assertEqual((wall.verdict, wall.reason), ("pass", "solved"))
+        cpu = self.graded_copy({}, jump.replace("KIND", "'cpu'"), "migrate-ledger-v3")
+        self.assertEqual(cpu.verdict, "fail", cpu.reason)
+        self.assertRegex(cpu.reason, r"^too slow: [\d,]+ lines took \d+ seconds, over 40$")
 
     def test_the_report_check_pins_the_solution_it_times_against(self):
         import hashlib
@@ -2186,6 +2554,7 @@ import json, os, sys
 from pathlib import Path
 if "--version" in sys.argv:
     print("9.9.9 (stub)"); sys.exit(0)
+Path("ANSWER.json").write_text('{"file": "app/settings.py", "function": "read_retry_limit"}')
 answer = "read_retry_limit in app/settings.py"
 if "--plugin-dir" in sys.argv:
     root = os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR") or str(Path(os.environ["CLAUDE_CONFIG_DIR"]) / "plugins")
@@ -2255,6 +2624,7 @@ folder = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / os.environ["CLAUDE
 (folder / "s1" / "subagents").mkdir(parents=True)
 (folder / "s1.jsonl").write_text("{}")
 (folder / "s1" / "subagents" / "agent-a1.jsonl").write_text("{}")
+Path("ANSWER.json").write_text('{"file": "app/settings.py", "function": "read_retry_limit"}')
 print(json.dumps({"type": "result", "result": "read_retry_limit in app/settings.py", "total_cost_usd": 0.01, "modelUsage": {}}))
 '''
 
@@ -2320,7 +2690,7 @@ class Stopped(unittest.TestCase):
                     unittest.mock.patch.object(run, "RUNS", runs), \
                     (unittest.mock.patch.multiple(run, **patches) if patches else contextlib.nullcontext()), \
                     self.assertRaises(error):
-                run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults", "--runs", "1", "--max-total", "3",
+                run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults", "--runs", "1", "--max-total", "3", "--no-warm",
                           "--claude", *stub(tmp, SESSION_STUB), "--out", str(out), *argv])
             rows = [json.loads(line) for line in out.read_text().splitlines()] if out.exists() else []
             sessions = list((home / "projects").iterdir()) if (home / "projects").exists() else []
@@ -2328,7 +2698,7 @@ class Stopped(unittest.TestCase):
             return rows, list(scratch.iterdir()) + list(runs.iterdir()), sessions
 
     def test_an_interrupt_during_the_claude_call_writes_a_stopped_row_priced_from_its_transcripts_and_cleans_up(self):
-        def interrupted(cmd, work, env, timeout):
+        def interrupted(cmd, work, env, timeout, timing):
             """Ctrl-C mid-call, once the session has started, raised here since a real SIGINT that lands inside a
                 finalizer of this long-lived process is ignored."""
             folder = Path(env["CLAUDE_CONFIG_DIR"]) / "projects" / env["CLAUDE_CODE_PROJECT_DIR_NAME"]
@@ -2361,6 +2731,59 @@ class Stopped(unittest.TestCase):
         self.assertEqual((scratch, sessions), ([], []))
 
 
+SECRET_STUB = '''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+if "--version" in sys.argv:
+    print("9.9.9 (stub)"); sys.exit(0)
+key = "sk-ant-FAKE123"
+folder = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / os.environ["CLAUDE_CODE_PROJECT_DIR_NAME"]
+folder.mkdir(parents=True)
+(folder / "s1.jsonl").write_bytes((json.dumps({"type": "assistant", "text": "transcript " + key}) + "\\n").encode("utf-8"))
+Path("NOTES.md").write_bytes(("work file " + key + "\\n").encode("utf-8"))
+print("stderr line " + key, file=sys.stderr)
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "answer " + key,
+                  "total_cost_usd": 0.01, "modelUsage": {}}))
+sys.exit(1)
+'''
+
+
+class Secrets(unittest.TestCase):
+    """No file the bench writes holds an Anthropic key, nor the credential it was started with."""
+
+    def test_a_key_in_the_answer_stderr_work_files_and_transcripts_is_saved_nowhere(self):
+        token = "dummy-oauth-value-4242"
+        with tempfile.TemporaryDirectory() as tmp:
+            results, keep = Path(tmp) / "results", Path(tmp) / "keep"
+            with unittest.mock.patch.dict("os.environ", {"CLAUDE_CODE_OAUTH_TOKEN": token}), \
+                    unittest.mock.patch.object(run, "RUNS", Path(tmp) / "runs"):
+                argv = ["--tasks", "lookup-retry-limit", "--configs", "defaults", "--max-total", "3",
+                        "--claude", *stub(tmp, SECRET_STUB), "--out", str(results / "r.jsonl"), "--keep", str(keep)]
+                self.assertEqual(run.main(argv), 2)  # the warm-up exits 1 too, and its row names the reply
+                self.assertEqual(run.main([*argv, "--no-warm"]), 0)
+            self.assertIn("[key]", (results / "r.jsonl.warm").read_text())
+            row = json.loads((results / "r.jsonl").read_text())
+            self.assertEqual((row["exit_code"], row["answer"], row["final_answer"]["files"]["NOTES.md"]),
+                             (1, "answer [key]", "work file [key]\n"))
+            self.assertIn("stderr line [key]", row["stderr"])
+            saved = [p for p in Path(tmp).rglob("*") if p.is_file() and p.name != "stub.py"]
+            self.assertTrue(any("transcripts" in p.parts for p in saved) and any("keep" in p.parts for p in saved))
+            for path in saved:
+                with self.subTest(path=path.relative_to(tmp)):
+                    data = path.read_bytes()
+                    self.assertNotIn(b"sk-ant-", data)
+                    self.assertNotIn(token.encode(), data)
+
+    def test_a_key_anywhere_in_a_row_is_blanked_and_a_row_without_one_is_written_as_before(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plain, keyed = Path(tmp) / "plain.jsonl", Path(tmp) / "keyed.jsonl"
+            row = full_row()
+            rowfile.append(plain, row)
+            self.assertEqual(plain.read_text(encoding="utf-8"), json.dumps(row, sort_keys=True) + "\n")
+            rowfile.append(keyed, {"a": ["x sk-ant-FAKE123 y", {"b": "sk-ant-FAKE456"}], "sk-ant-FAKE789": 1})
+            self.assertEqual(json.loads(keyed.read_text()), {"a": ["x [key] y", {"b": "[key]"}], "[key]": 1})
+
+
 class SuiteCoverage(unittest.TestCase):
     """Every task class and baseline the suite claims to cover is there and can't be passed by gaming."""
 
@@ -2376,7 +2799,7 @@ class SuiteCoverage(unittest.TestCase):
     def test_every_task_class_has_two_tasks(self):
         tasks = run.load_tasks()
         for cls in run.CLASSES:
-            least = 1 if cls in ("document", "operations", "redo") else 2  # one task each so far
+            least = 1 if cls in ("operations", "redo") else 2  # one task each so far
             self.assertGreaterEqual(sum(t["class"] == cls for t in tasks), least, cls)
 
     def test_work_dir_code_cannot_exit_the_check_with_success(self):
@@ -2394,8 +2817,9 @@ class SuiteCoverage(unittest.TestCase):
                 (work / f"{module}.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
                 self.assertFalse(self.check(task, work))
 
-    def test_the_configuration_ids_are_exactly_the_three_shipped_ones(self):
-        self.assertEqual(sorted(c["id"] for c in run.load_configs()), ["defaults", "haiku-high", "plugin"])
+    def test_the_configuration_ids_are_exactly_the_shipped_ones(self):
+        self.assertEqual(sorted(c["id"] for c in run.load_configs()),
+                         ["defaults", "defaults-plain", "haiku-high", "plugin", "plugin-plain"])
 
 
 LIMIT_STUB = '''#!/usr/bin/env python3
@@ -2411,6 +2835,7 @@ if n < int(os.environ["STUB_LIMITED"]):
                       "result": "API Error: 429 rate limit reached",
                       "total_cost_usd": float(os.environ.get("STUB_LIMIT_COST", "0.001")), "modelUsage": {}}))
     sys.exit(1)
+Path("ANSWER.json").write_text('{"file": "app/settings.py", "function": "read_retry_limit"}')
 print(json.dumps({"type": "result", "is_error": False, "subtype": "success", "api_error_status": None, "total_cost_usd": 0.01,
                   "result": "read_retry_limit in app/settings.py; a rate limit design is off topic", "modelUsage": {}}))
 '''
@@ -2440,6 +2865,7 @@ sub.mkdir(parents=True)
 (sub / "agent-a2.meta.json").write_text(json.dumps({"agentType": "model-router:verifier"}))
 import time
 time.sleep(0.3)  # Claude Code's own duration_ms can leave time out
+Path("ANSWER.json").write_text('{"file": "app/settings.py", "function": "read_retry_limit"}')
 print(json.dumps({"type": "result", "result": "read_retry_limit in app/settings.py", "total_cost_usd": 0.11, "modelUsage": {},
                   "duration_ms": 1}))
 '''
@@ -2484,7 +2910,7 @@ class AgentCosts(unittest.TestCase):
 
 
 class Limits(unittest.TestCase):
-    """A rate or usage limit pauses the bench and retries the run; it is never recorded as a failed task."""
+    """A rate, session or weekly limit pauses the bench and retries the run; it is never recorded as a failed task."""
 
     def bench(self, limited: int, cost: str = "0.001", *spend: str) -> tuple[int, list[dict], list[dict], list[float]]:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2495,7 +2921,7 @@ class Limits(unittest.TestCase):
             with unittest.mock.patch.dict("os.environ", {**env, **AUTH}), \
                     unittest.mock.patch.object(run.time, "sleep", pauses.append):
                 code = run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults", "--runs", "1",
-                                 "--max-total", "3", *spend, "--claude", *claude, "--out", str(out)])
+                                 "--max-total", "3", "--no-warm", *spend, "--claude", *claude, "--out", str(out)])
             read = lambda p: [json.loads(line) for line in p.read_text().splitlines()] if p.exists() else []  # noqa: E731
             self.assertEqual(sorted(p.name for p in Path(tmp).glob("*.jsonl")), ["out.jsonl"] if out.exists() else [])
             # subprocess also calls time.sleep in short steps while it waits on a slow child.
@@ -2514,6 +2940,16 @@ class Limits(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(rows, [])
         self.assertEqual(len(limited), run.LIMIT_RETRIES + 1)
+
+    def test_the_messages_of_a_retried_run_name_what_its_reason_covers(self):
+        for reason, met in (("limit", "a rate, session or weekly limit, an overload or another error that clears on a retry"),
+                            ("network", "a network failure")):
+            with self.subTest(reason=reason), unittest.mock.patch("sys.stderr", new_callable=io.StringIO) as err, \
+                    unittest.mock.patch.object(run, "refusal", return_value=reason):
+                self.assertEqual(self.bench(limited=99)[0], 2)
+            self.assertEqual(err.getvalue().count(f"lookup-retry-limit defaults met {met}; pausing"), run.LIMIT_RETRIES)
+            self.assertIn(f"stopped: lookup-retry-limit defaults still met {met} after {run.LIMIT_RETRIES} pauses, $",
+                          err.getvalue())
 
     def test_a_retry_never_starts_past_the_total_cap(self):
         code, rows, limited, pauses = self.bench(99, "0.5", "--budget", "0.5", "--max-total", "1")
@@ -2581,6 +3017,22 @@ class Limits(unittest.TestCase):
                                       "stderr": "Error: API Error: Repeated 529 Overloaded errors", "answer": ""}),
                          "limit")
 
+    def test_a_message_behind_claude_code_s_warning_mark_is_still_read(self):
+        # Claude Code 2.1.337 marks warnings and errors with U+2237 in its interface; the answer may carry it too.
+        errored = {"is_error": True, "exit_code": 1, "api_error_status": None, "stderr": "", "subtype": "success",
+                   "total_cost_usd": 0.41}
+        for reason, message in (("limit", "API Error: Repeated 529 Overloaded errors"),
+                                ("limit", "Request rejected (429)"),
+                                ("network", "API Error: Can't reach the API server (ENOTFOUND)"),
+                                ("network", "Connection lost"),
+                                ("api_error", "Invalid API key \u00b7 Please run /login"),
+                                ("api_error", "Credit balance is too low")):
+            for answer in (message, f"\u2237 {message}", f"\u2237{message}", f"  \u2237 {message}"):
+                self.assertEqual(run.refusal(dict(errored, answer=answer)), reason, answer)
+        for answer in ("\u2237 The fix is incomplete.", "\u2237 \u2237 Connection lost",
+                       "\u2237 Draft: Invalid API key handling returns 401."):
+            self.assertIsNone(run.refusal(dict(errored, answer=answer)), answer)
+
     def test_an_account_error_is_set_aside_not_retried(self):
         # What Claude Code 2.1.330 printed for an invalid API key: an error, nothing spent, no model usage.
         result = json.loads(API_ERROR.read_text(encoding="utf-8"))
@@ -2633,7 +3085,7 @@ class Limits(unittest.TestCase):
                     unittest.mock.patch.object(run.time, "sleep", pauses.append):
                 # Seed 0 never puts three haiku-high runs in a row, so the streak of errors stays under the stop.
                 code = run.main(["--tasks", "lookup-retry-limit", "--configs", *configs, "--runs", str(runs),
-                                 "--seed", "0", "--max-total", "3", "--claude", *claude, "--out", str(out)])
+                                 "--seed", "0", "--max-total", "3", "--no-warm", "--claude", *claude, "--out", str(out)])
             read = lambda p: [json.loads(line) for line in p.read_text().splitlines()] if p.exists() else []  # noqa: E731
             return code, read(out), read(Path(tmp) / "limited" / "out.jsonl"), [p for p in pauses if p >= run.LIMIT_PAUSE]
 
@@ -2641,7 +3093,7 @@ class Limits(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "out.jsonl"
             argv = ["--tasks", "lookup-retry-limit", "--configs", "defaults", "--runs", str(run.API_ERROR_STOP + 1),
-                    "--max-total", "9", "--claude", *stub(tmp, CREDIT_STUB), "--out", str(out)]
+                    "--max-total", "9", "--no-warm", "--claude", *stub(tmp, CREDIT_STUB), "--out", str(out)]
             limited = Path(tmp) / "limited" / "out.jsonl"
             for again in (1, 2):
                 with unittest.mock.patch.dict("os.environ", AUTH), contextlib.redirect_stderr(io.StringIO()) as err:
@@ -2721,12 +3173,14 @@ API_ERROR = ROOT / "tests" / "fixtures" / "claude-2.1.330-api-error.json"
 
 API_ERROR_STUB = '''#!/usr/bin/env python3
 import json, os, sys
+from pathlib import Path
 if "--version" in sys.argv:
     print("9.9.9 (stub)"); sys.exit(0)
 if os.environ["STUB_REFUSED"] in ("every run", os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL")):
     with open(os.environ["STUB_ERROR"], encoding="utf-8") as fh:
         print(json.dumps(json.load(fh)))  # stream-json puts each event on one line
     sys.exit(1)
+Path("ANSWER.json").write_text('{"file": "app/settings.py", "function": "read_retry_limit"}')
 print(json.dumps({"type": "result", "is_error": False, "subtype": "success", "api_error_status": None, "total_cost_usd": 0.01,
                   "result": "read_retry_limit in app/settings.py", "modelUsage": {}}))
 '''
@@ -2777,12 +3231,18 @@ class TaskIdentity(unittest.TestCase):
         tasks = {t["id"]: t for t in run.load_tasks()}
         self.assertEqual(tasks["design-cache-invalidation"]["revision"], 3)
         self.assertEqual(tasks["perf-nlogn-rewrite"]["revision"], 3)
+        self.assertEqual(tasks["impl-merge-customers"]["revision"], 3)
+        self.assertEqual(tasks["lookup-effective-timeout"]["revision"], 3)
 
     def test_rows_on_an_earlier_task_revision_are_left_out_of_the_tables(self):
-        old = full_row(task_revision=1, **{"class": "design"})
-        rows = [dict(old, task="design-cache-invalidation", config="plugin"),
-                dict(old, task="design-cache-invalidation", config="defaults"),
-                graded_today(dict(old, task="design-rate-limiter", config="plugin", total_cost_usd=0.5))]
+        revision = {t["id"]: t["revision"] for t in run.load_tasks()}
+        cache, limiter = "design-cache-invalidation", "design-rate-limiter"
+        self.assertGreaterEqual(revision[cache], 1)  # a task at revision 0 has no earlier revision to test
+        old = full_row(task_revision=revision[cache] - 1, **{"class": "design"})
+        rows = [dict(old, task=cache, config="plugin"),
+                dict(old, task=cache, config="defaults"),
+                graded_today(dict(old, task=limiter, task_revision=revision[limiter], config="plugin",
+                                  total_cost_usd=0.5))]
         with tempfile.TemporaryDirectory() as tmp:
             results = Path(tmp) / "results"
             results.mkdir()
@@ -2794,7 +3254,8 @@ class TaskIdentity(unittest.TestCase):
         self.assertEqual(sorted(r["task"] for r in loaded.stale), ["design-cache-invalidation"] * 2)
         self.assertEqual([r["task"] for r in loaded.rows], ["design-rate-limiter"])
         self.assertIn("`design-cache-invalidation` is at revision 3; 2 of its runs ($", page)
-        self.assertIn("are left out of every table", page)
+        self.assertIn(f"are left out of every table. By configuration: `defaults` 1 for ${old['total_cost_usd']:.2f}, "
+                      f"`plugin` 1 for ${old['total_cost_usd']:.2f}.", page)
 
 
 class Isolation(unittest.TestCase):
@@ -2928,6 +3389,40 @@ print(" ".join(blocked) or "nothing")
         self.assertIn(f"--ro-bind /dev/null {os.path.realpath(file)}", joined)
         self.assertNotIn("gone", joined)
 
+    def test_the_benchs_own_key_and_token_are_hidden_from_a_run_and_a_check(self):
+        names = ("api-key", "token")
+        denied = {f["path"] for f in run.settings({}, hidden=[])["sandbox"]["credentials"]["files"]}
+        self.assertTrue({f"~/.config/model-router-bench/{name}" for name in names} <= denied)
+        with tempfile.TemporaryDirectory() as tmp:
+            keys = Path(tmp) / ".config" / "model-router-bench"
+            keys.mkdir(parents=True)
+            for name in names:
+                (keys / name).write_text("x", encoding="utf-8")
+            with unittest.mock.patch.dict("os.environ", {"HOME": tmp, "USERPROFILE": tmp}), \
+                    unittest.mock.patch.object(run.sys, "platform", "linux"), \
+                    unittest.mock.patch.object(run, "_can_sandbox", return_value=True):
+                joined = " ".join(run.grade_sandbox(Path(tmp) / "scratch")[0])
+            for name in names:
+                self.assertIn(f"--ro-bind /dev/null {os.path.realpath(keys / name)}", joined)
+
+    def test_the_settings_deny_the_key_and_token_for_a_plain_home_and_a_symlinked_one(self):
+        names = ("api-key", "token")
+        with tempfile.TemporaryDirectory() as tmp:
+            home, linked = Path(tmp) / "home", Path(tmp) / "linked"
+            keys = home / ".config" / "model-router-bench"
+            keys.mkdir(parents=True)
+            for name in names:
+                (keys / name).write_text("", encoding="utf-8")
+            linked.symlink_to(home, target_is_directory=True)
+            settings = run.settings({}, hidden=[])["sandbox"]["credentials"]["files"]
+            for form in (home, linked):
+                env = {"HOME": str(form), "USERPROFILE": str(form)}
+                with self.subTest(home=form.name), unittest.mock.patch.dict("os.environ", env):
+                    # Claude Code expands the `~/` rule itself; normpath gives Windows' backslashes to the slashes it keeps.
+                    denied = {os.path.normpath(os.path.expanduser(f["path"])) for f in settings if f["mode"] == "deny"}
+                    for name in names:
+                        self.assertIn(str(form / ".config" / "model-router-bench" / name), denied)
+
     def test_credential_names_are_matched_in_any_case(self):
         # A plain dict: environment names are upper-cased on Windows, so os.environ can't hold these there.
         env = {"api_key": "1", "Github_Pat": "2", "my_auth": "3", "Db_Credential": "4", "keep": "5", "Path": "6"}
@@ -2963,8 +3458,10 @@ print(" ".join(blocked) or "nothing")
                     names |= {p.stem if p.is_file() else p.name for p in (task["dir"] / folder).iterdir()
                               if p.suffix == ".py" or p.is_dir()}
         names = {n for n in names if n.isidentifier()} - {"__pycache__"}  # `.claude` can't be imported
-        res = subprocess.run([sys.executable, "-I", "-c", "import importlib.util, sys; "
-                              "print([n for n in sys.argv[1:] if importlib.util.find_spec(n)])", *sorted(names)],
+        # A namespace hit (a bare folder such as Windows Python's libs\) never wins over a module or regular package.
+        res = subprocess.run([sys.executable, "-I", "-c", "import importlib.util, sys; print([n for n in sys.argv[1:] "
+                              "if (s := importlib.util.find_spec(n)) and s.origin not in (None, 'namespace')])",
+                              *sorted(names)],
                              capture_output=True, text=True)
         self.assertEqual(res.stdout.strip(), "[]")
 
@@ -3093,8 +3590,8 @@ class Grading(unittest.TestCase):
             self.assertEqual(run.check_hash(tasks / "reads" / "check.py"), without_cache)
 
     def test_analyze_sets_aside_a_run_whose_check_broke_or_that_the_bench_stopped(self):
-        good = full_row(config="defaults", task="design-rate-limiter", task_revision=1, passed=True, **{"class": "design"})
-        bad = dict(good, passed=False, total_cost_usd=0.25, grade=dict(good["grade"], verdict="broken", reason="NameError: x"))
+        good = full_row(config="defaults", task="design-rate-limiter", passed=True, **{"class": "design"})
+        bad = dict(good, run=1, passed=False, total_cost_usd=0.25, grade=dict(good["grade"], verdict="broken", reason="NameError: x"))
         stopped = dict(good, task="design-event-partitions", passed=False, total_cost_usd=0.5,
                        grade=dict(good["grade"], verdict="stopped", reason="the bench stopped before the check finished"))
         with tempfile.TemporaryDirectory() as tmp:
@@ -3108,15 +3605,17 @@ class Grading(unittest.TestCase):
         self.assertEqual((len(loaded.rows), len(loaded.broken)), (1, 2))
         self.assertIn("1 run(s) ($0.25) are set aside, though they stay in the results files: the pass check of "
                       "`design-rate-limiter` broke on them", page)
+        self.assertIn("By configuration: `defaults` 1 for $0.25. Each raw line's `grade` has the check's error.", page)
         self.assertIn("1 run(s) ($0.50) are set aside, though they stay in the results files: the bench itself stopped "
                       "them before their check finished", page)
+        self.assertIn("By configuration: `defaults` 1 for $0.50. Each raw line's `grade.reason`", page)
         self.assertNotIn("`design-event-partitions` broke", page)
 
     def test_the_page_is_written_with_lf_line_endings_whatever_the_system(self):
         def windows_write_text(self, data, encoding=None, errors=None, newline=None):
             with open(self, "w", encoding=encoding, newline="\r\n") as handle:  # what text mode does on Windows
                 return handle.write(data)
-        good = full_row(config="defaults", task="design-rate-limiter", task_revision=1, passed=True, **{"class": "design"})
+        good = full_row(config="defaults", task="design-rate-limiter", passed=True, **{"class": "design"})
         with tempfile.TemporaryDirectory() as tmp:
             results = Path(tmp) / "a.jsonl"
             results.write_text(json.dumps(graded_today(good)) + "\n")
@@ -3138,13 +3637,19 @@ class Pilot(unittest.TestCase):
         self.assertEqual(code, 0, err.getvalue())
 
     def test_the_page_names_the_plugin_version_and_the_cache_it_ran_in(self):
-        page = (ROOT / "docs" / "BENCHMARKS.md").read_text(encoding="utf-8")
+        # Rows of a 0.2.0 build in two overlapping batches, two priced from transcripts, `defaults` partly on Haiku.
+        lines = (ROOT / "tests" / "fixtures" / "bench-page-rows.jsonl").read_text(encoding="utf-8").splitlines()
+        with tempfile.TemporaryDirectory() as tmp:
+            numbered = Path(tmp) / "rows.jsonl"
+            numbered.write_text("".join(json.dumps(dict(json.loads(line), run=n)) + "\n" for n, line in enumerate(lines)))
+            page = analyze.build_page(analyze.load([numbered]))
         self.assertIn("loaded version 0.2.0 at tag `v0.2.0` (`plugin_hash` `681fdbd5003be897`)", page)
         self.assertIn("the account's prompt cache is warm across runs", page)
-        self.assertIn("by batch: judged-fable (18), judged-opus (7)", page)
-        self.assertIn("4 run(s) ($2.63) have no result and are priced from their saved transcripts", page)
-        self.assertIn("13% of that configuration's cost ran on `claude-opus-5-5` (`Explore`)", page)
-        self.assertIn("`defaults` is told to delegate too", page)
+        self.assertIn("by batch: b1 (4), b2 (4)", page)
+        self.assertIn("2 run(s) ($0.40) have no result and are priced from their saved transcripts", page)
+        self.assertIn("25% of that configuration's cost ran on `claude-haiku-4-5` (`Explore`)", page)
+        self.assertIn("- Prompt, by configuration, as each run's `prompt` records it", page)
+        self.assertIn("`defaults` told to delegate (`delegate`) in 4 runs;", page)
         for gone in ("starts cold", "Router spend by agent type", "today's defaults"):
             self.assertNotIn(gone, page)
         with tempfile.TemporaryDirectory() as tmp:
@@ -3152,7 +3657,30 @@ class Pilot(unittest.TestCase):
             path.write_text("".join(json.dumps(dict(json.loads(line), plugin_hash="ab12")) + "\n"
                                     for line in path.read_text(encoding="utf-8").splitlines()), encoding="utf-8")
             page = analyze.build_page(analyze.load([path]))
-        self.assertIn("loaded an unnamed build (`plugin_hash` `ab12`)", page)
+            self.assertIn("loaded an unnamed build (`plugin_hash` `ab12`)", page)
+            lines = path.read_text(encoding="utf-8").splitlines()
+            for version in ("", ["9.9.9"], 9):
+                with self.subTest(version=version):
+                    path.write_text("".join(json.dumps(dict(json.loads(line), plugin_version=version)) + "\n"
+                                            for line in lines), encoding="utf-8")
+                    self.assertIn("loaded an unnamed build (`plugin_hash` `ab12`)",
+                                  analyze.build_page(analyze.load([path])))
+            path.write_text("".join(json.dumps(dict(json.loads(line), plugin_version="9.9.9")) + "\n"
+                                    for line in path.read_text(encoding="utf-8").splitlines()), encoding="utf-8")
+            page = analyze.build_page(analyze.load([path]))
+        self.assertIn("loaded version 9.9.9 (`plugin_hash` `ab12`)", page)
+
+    def test_the_page_says_each_configurations_prompt_as_its_rows_record_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _ = Analysis.page_args(tmp)
+            data = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+            data = [dict(r, prompt="plain") if r["config"] == "plugin" or i == 2 else r for i, r in enumerate(data)]
+            path.write_bytes("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)).encode("utf-8"))
+            page = analyze.build_page(analyze.load([path]))
+        line = next(line for line in page.splitlines() if line.startswith("- Prompt, by configuration"))
+        self.assertIn("`defaults` rows disagree: told to delegate (`delegate`) in 1 run, the brief alone (`plain`) in "
+                      "1 run; `plugin` the brief alone (`plain`) in 2 runs.", line)
+        self.assertNotIn("told to delegate too", page)
 
     def test_the_page_keeps_its_cost_and_isolation_notes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -3236,7 +3764,7 @@ class ProbeHelper(unittest.TestCase):
             with self.subTest(body=body), tempfile.TemporaryDirectory() as tmp:
                 script = Path(tmp) / "probe.py"
                 script.write_text(body, encoding="utf-8")
-                self.assertEqual(passcheck.probe(Path(tmp), script, {"x": 1}, timeout=5), want)
+                self.assertEqual(passcheck.probe(Path(tmp), script, {"x": 1}, timeout=5 * SLOWDOWN), want)
 
 
 class QualityTier(unittest.TestCase):
@@ -3476,7 +4004,7 @@ class QualityTier(unittest.TestCase):
             verdict = run.grade(task["dir"] / "check.py", work, Path(tmp) / "result.txt").passed
             took = time.monotonic() - start
         self.assertTrue(verdict)
-        self.assertLess(took, 15)  # five 5 s barriers would take 25 s
+        self.assertLess(took, min(15 * SLOWDOWN, 24))  # five 5 s barriers take 25 s; stay under that at any SLOWDOWN
 
     def test_the_wallet_check_ends_inside_the_grade_timeout_on_the_shipped_deadlock(self):
         task_id = "rootcause-wallet-race"
@@ -3487,10 +4015,11 @@ class QualityTier(unittest.TestCase):
             verdict = run.grade(task["dir"] / "check.py", work, Path(tmp) / "result.txt").passed
             took = time.monotonic() - start
         self.assertFalse(verdict)
-        self.assertLess(took, 40)
+        self.assertLess(took, 40 * SLOWDOWN)
 
 
 WORK_TASKS = {"legal-services-agreement": ("document", "TERMS.json"),
+              "contract-renewals": ("document", "RENEWALS.json"),
               "finance-ledger-reconcile": ("analysis", "MISMATCHES.json"),
               "finance-runway-forecast": ("analysis", "RUNWAY.json"),
               "research-study-synthesis": ("research", "SYNTHESIS.json"),
@@ -3529,6 +4058,9 @@ class WorkTasks(unittest.TestCase):
         self.assertEqual(len(list((tasks["ops-inbox-triage"] / "inbox").glob("*.txt"))), 30)
         words = len((tasks["legal-services-agreement"] / "Services-Agreement.md").read_text(encoding="utf-8").split())
         self.assertGreater(words, 3500)  # about eight pages
+        contracts = [p for p in (tasks["contract-renewals"] / "contracts").iterdir() if p.is_dir()]
+        self.assertEqual(len(contracts), 30)
+        self.assertGreater(sum(len(f.read_text(encoding="utf-8")) for p in contracts for f in p.iterdir()), 300_000)
 
     def test_a_number_that_isnt_finite_is_no_number(self):
         for value in (float("nan"), float("inf"), float("-inf"), "nan", "NaN", "inf", "-Infinity"):
@@ -3658,7 +4190,7 @@ class DelegationTasks(unittest.TestCase):
                 row("redo-failing-check", "defaults", False, 1, shape="redo")]
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "a-2026-11-24.jsonl"
-            res.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            res.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(rows)))
             out = Path(tmp) / "page.md"
             analyze.main([str(res), "--out", str(out)])
             page = out.read_text(encoding="utf-8")
@@ -3830,6 +4362,8 @@ if os.environ.get("STUB_HANG"):
     import time
     time.sleep(30)
 answer = os.environ.get("STUB_ANSWER", "read_retry_limit in app/settings.py")
+if "STUB_ANSWER" not in os.environ:
+    Path("ANSWER.json").write_text('{"file": "app/settings.py", "function": "read_retry_limit"}')
 denials = json.loads(os.environ.get("STUB_DENIALS", "[]"))
 print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": answer, "total_cost_usd": 0.01,
                   "modelUsage": json.loads(os.environ.get("STUB_MODEL_USAGE", "{}")), "permission_denials": denials,
@@ -4032,7 +4566,7 @@ class Harness(unittest.TestCase):
         self.assertTrue((Path(denied["transcripts"]) / "s1.jsonl").is_file())
 
     def test_a_run_with_no_result_is_priced_from_its_transcripts(self):
-        row, _ = self.one(timeout=2, env={"STUB_HANG": "1"})
+        row, _ = self.one(timeout=2 * SLOWDOWN, env={"STUB_HANG": "1"})
         # Two messages of a million input tokens on Haiku 4.5; the repeated line counts once.
         self.assertEqual((row["cost_source"], row["cost_known"]), ("transcripts", False))
         self.assertAlmostEqual(row["total_cost_usd"], 2.0)
@@ -4108,7 +4642,7 @@ class Harness(unittest.TestCase):
         with unittest.mock.patch.dict("os.environ", AUTH), contextlib.redirect_stdout(io.StringIO()), \
                 contextlib.redirect_stderr(io.StringIO()) as err:
             code = run.main(["--tasks", "lookup-retry-limit", "--configs", *configs, "--runs", runs,
-                             "--max-total", "99", "--claude", *stub(self.dir, source), "--out", str(out)])
+                             "--max-total", "99", "--no-warm", "--claude", *stub(self.dir, source), "--out", str(out)])
         limited = [json.loads(line) for line in (self.dir / "limited" / out.name).read_text().splitlines()]
         return code, out.exists(), limited, err.getvalue()
 
@@ -4251,7 +4785,7 @@ class Harness(unittest.TestCase):
             {"agent": "general-purpose", "named_model": None, "named_effort": None, "ran_on": None}])
 
     def test_kept_transcripts_are_never_committed(self):
-        for path in ("bench/results/transcripts/out/s/s1.jsonl", "bench/results/pilot/transcripts/smoke/s/s1.jsonl"):
+        for path in ("bench/results/transcripts/out/s/s1.jsonl", "bench/results/transcripts/smoke/s/s1.jsonl"):
             res = subprocess.run(["git", "-C", str(ROOT), "check-ignore", "-q", path])
             self.assertEqual(res.returncode, 0, path)
 
@@ -4286,6 +4820,26 @@ class Configurations(unittest.TestCase):
         for name in re.findall(r"model-router:([a-z-]+)", text):
             self.assertIn(name, agents)
 
+    def test_the_latest_round_runs_from_configs_json_alone(self):
+        self.assertEqual(list(self.configs), ["plugin-plain", "plugin", "defaults-plain", "defaults", "haiku-high"])
+        for config in self.configs.values():
+            run.check_config(config)
+        self.assertEqual(analyze.router_ids(list(self.configs.values())), {"plugin-plain", "plugin"})
+        self.assertEqual([c for c, config in self.configs.items() if config.get("judged")], ["plugin-plain", "plugin"])
+        # What rows already written for these arms record: run.py refuses to add to a file whose rows differ.
+        for arm, recorded in (("plugin-plain", {"prompt": "plain", "plugin": True}),
+                              ("defaults-plain", {"prompt": "plain", "plugin": False}),
+                              ("defaults", {"prompt": "delegate", "plugin": False})):
+            row = {"main_model": OPUS, "session_effort": None, "timeout": 900, "budget_usd": 2.0, "env_hash": "44136fa3",
+                   **recorded}
+            self.assertEqual(run.arm_settings(self.configs[arm], OPUS, 900, 2.0), run.row_settings(row), arm)
+        bare = {k: v for k, v in os.environ.items() if k not in run.AUTH and not k.startswith("CLAUDE_CODE_USE_")}
+        with unittest.mock.patch.dict("os.environ", bare, clear=True), contextlib.redirect_stderr(io.StringIO()) as err, \
+                self.assertRaises(SystemExit):
+            run.main(["--configs", "plugin-plain", "defaults-plain", "defaults", "haiku-high", "--max-total", "1",
+                      "--out", "x.jsonl"])
+        self.assertIn("set CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY", err.getvalue())
+
     def test_no_configuration_sets_an_option_the_plugin_drops(self):
         for config in self.configs.values():
             self.assertNotIn("plugin_options", config, config["id"])  # run.py passes no plugin options
@@ -4307,7 +4861,7 @@ class RunEdges(unittest.TestCase):
         with unittest.mock.patch.dict("os.environ", {"STUB_SEEN": str(seen), **AUTH}), patch, \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
             try:
-                code = run.main(["--max-total", "3", "--claude", *stub(self.dir, STREAM_STUB), "--out", str(out),
+                code = run.main(["--max-total", "3", "--no-warm", "--claude", *stub(self.dir, STREAM_STUB), "--out", str(out),
                                  *argv])
             except SystemExit as exc:
                 code = exc.code
@@ -4335,17 +4889,35 @@ class RunEdges(unittest.TestCase):
                            {"total_cost_usd": 0.1}, {**Recorder.facts, "agent_calls": ran})
         self.assertFalse(plain["router_silent"])
 
+    def test_a_fork_the_router_leaves_alone_is_not_a_silent_router(self):
+        fork = {"agent": "fork", "named_model": None, "named_effort": None, "ran_on": "claude-opus-5-5"}
+        other = dict(fork, agent="general-purpose", ran_on="claude-sonnet-5")
+        loaded = {"init": {"type": "system", "subtype": "init", "plugins": [{"name": "model-router"}]}}
+        for facts in ({"agent_calls": [fork]}, {"agent_calls": [dict(fork, ran_on=None)], "agent_types": {"a1": "fork"}}):
+            with self.subTest(facts=facts):
+                row = Recorder().row({"total_cost_usd": 0.1}, ledger=[], **facts, **loaded)
+                self.assertEqual((row["router_silent"], run.set_aside(row)), (False, None))
+        for facts in ({"agent_calls": [fork, other]}, {"agent_calls": [fork], "agent_types": {"a2": "general-purpose"}}):
+            with self.subTest(facts=facts):
+                self.assertTrue(Recorder().row({"total_cost_usd": 0.1}, ledger=[], **facts, **loaded)["router_silent"])
+
     def test_the_cost_lose_rule_is_the_mirror_of_the_win_rule_and_the_docs_say_so(self):
         # Dearer beyond noise: LOSE only once the pass rate's upper bound is below +10 points.
         self.assertEqual(analyze._judge((-0.08, 0.09), (0.1, 0.2), False, (9, 10, 9, 10))[0], "LOSE")
         self.assertEqual(analyze._judge((-0.12, 0.11), (0.1, 0.2), False, (9, 10, 9, 10))[0], "NONE")
         stated = "the upper bound of its pass rate minus the baseline's is below plus 10 points"
-        self.assertIn(stated, (ROOT / "bench" / "README.md").read_text(encoding="utf-8"))
         page = analyze.build_page(analyze.load([]))
         self.assertIn(stated, page)
         self.assertIn("The non-inferiority margin is 10 points of pass rate", page)
         self.assertNotIn("10%", page)
         self.assertNotIn("isn't shown", page)
+
+    def test_the_bench_readme_links_the_verdict_rule_to_a_heading_the_page_generates(self):
+        readme = (ROOT / "bench" / "README.md").read_text(encoding="utf-8")
+        headings = {re.sub(r"[^\w\- ]", "", title.strip().lower()).replace(" ", "-")
+                    for title in re.findall(r"^#+ (.+)$", analyze.build_page(analyze.load([])), re.M)}
+        self.assertIn("(../docs/BENCHMARKS.md#how-to-read-it)", readme)
+        self.assertIn("how-to-read-it", headings)
 
     def test_a_paid_row_that_stops_the_bench_is_filed_by_the_set_aside_rules(self):
         def stops(task, config, options):
@@ -4505,6 +5077,183 @@ class RunEdges(unittest.TestCase):
                 self.assertIn("can't write", err)
         readme = (ROOT / "bench" / "README.md").read_text(encoding="utf-8")
         self.assertNotIn("$TMPDIR", readme)
+
+
+# STREAM_STUB that logs each call's argv, and fails the warm-up when STUB_WARM_FAILS is set.
+WARM_STUB = STREAM_STUB.replace(
+    'Path(os.environ["STUB_SEEN"]).write_text(',
+    'with open(os.environ["STUB_LOG"], "a") as log:\n'
+    '    log.write(json.dumps(sys.argv[1:]) + "\\n")\n'
+    'if os.environ.get("STUB_WARM_FAILS") and "Reply with the word ok." in sys.argv:\n'
+    '    print(json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True, "total_cost_usd": 0.002}))\n'
+    '    sys.exit(1)\n'
+    'warmed = sum("Reply with the word ok." in line for line in open(os.environ["STUB_LOG"]))\n'
+    'if "Reply with the word ok." in sys.argv and warmed <= int(os.environ.get("STUB_WARM_LIMITED", "0")):\n'
+    '    print(json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True, "api_error_status": 529,\n'
+    '                      "result": "API Error: 529 overloaded", "total_cost_usd": 0.001}))\n'
+    '    sys.exit(1)\n'
+    'if os.environ.get("STUB_WARM_CREDIT") and "Reply with the word ok." in sys.argv:\n'
+    '    print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "api_error_status": 400,\n'
+    '                      "result": "Credit balance is too low", "total_cost_usd": 0}))\n'
+    '    sys.exit(1)\n'
+    'Path(os.environ["STUB_SEEN"]).write_text(', 1)
+
+
+class WarmUp(unittest.TestCase):
+    """The request before an arm's first run that fills the prompt cache, so no recorded run pays for it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.out = self.dir / "out.jsonl"
+        self.log = self.dir / "log.jsonl"
+
+    def main(self, *argv, env=None):
+        environ = {"STUB_SEEN": str(self.dir / "seen.json"), "STUB_LOG": str(self.log), **AUTH, **(env or {})}
+        with unittest.mock.patch.dict("os.environ", environ), contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            try:
+                code = run.main(["--tasks", "lookup-retry-limit", "--claude", *stub(self.dir, WARM_STUB),
+                                 "--out", str(self.out), *argv])
+            except SystemExit as exc:
+                code = exc.code
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
+        return code, out.getvalue(), err.getvalue(), calls
+
+    def rows(self, path):
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    @staticmethod
+    def shape(argv):
+        """A call's argv without what differs from run to run: the prompt, the budget and the settings with its folder."""
+        kept, skip = [], False
+        for word in argv:
+            if not skip:
+                kept.append(word)
+            skip = word in ("-p", "--max-budget-usd", "--settings")
+        return kept
+
+    def test_one_warm_up_per_arm_and_model_runs_before_any_run_with_a_real_runs_flags_and_writes_no_row(self):
+        code, out, _, calls = self.main("--configs", "plugin-plain", "defaults-plain", "--runs", "2",
+                                        "--max-total", "9", "--seed", "1")
+        self.assertEqual(code, 0)
+        prompts = [argv[argv.index("-p") + 1] for argv in calls]
+        self.assertEqual(prompts[:2], [run.WARM_PROMPT] * 2)
+        self.assertNotIn(run.WARM_PROMPT, prompts[2:])
+        self.assertEqual(len(prompts), 6)
+        # The stub loads no plugin, so the router's runs are set aside; a row for every run, none for a warm-up.
+        rows = self.rows(self.out) + self.rows(self.dir / "limited" / "out.jsonl")
+        self.assertEqual(sorted((r["config"], r["run"]) for r in rows),
+                         [(c, n) for c in ("defaults-plain", "plugin-plain") for n in (0, 1)])
+        # Each warm-up has the flags of its arm's runs: model, plugin copy and allowed tools.
+        for warm in calls[:2]:
+            real = next(argv for argv in calls[2:] if ("--plugin-dir" in argv) == ("--plugin-dir" in warm))
+            self.assertEqual(self.shape(warm), self.shape(real))
+            self.assertEqual(warm[warm.index("--max-budget-usd") + 1], str(min(run.WARM_BUDGET, 0.5)))
+        warm = self.rows(self.out.with_name("out.jsonl.warm"))
+        self.assertEqual(sorted((r["config"], r["model"], r["total_cost_usd"], r["error"]) for r in warm),
+                         [("defaults-plain", "sonnet", 0.01, None), ("plugin-plain", "sonnet", 0.01, None)])
+        self.assertEqual(len([line for line in out.splitlines() if line.startswith("warm-up ")]), 2)
+        self.assertIn("warm-up plugin-plain sonnet: $0.0100", out)
+        # A second process for the same rows has nothing left to run, so it warms nothing.
+        code, _, err, again = self.main("--configs", "defaults-plain", "--runs", "2", "--max-total", "9", "--seed", "1")
+        self.assertEqual((code, len(again)), (0, 6))
+        self.assertIn("skipped 2 runs", err)
+
+    def test_an_arm_that_sets_its_own_model_gets_its_own_warm_up(self):
+        arms = self.dir / "arms.json"
+        arms.write_text(json.dumps([{"id": "plain-haiku", "prompt": "plain", "model": "haiku"}]))
+        code, _, _, calls = self.main("--extra-configs", str(arms), "--configs", "defaults-plain", "plain-haiku",
+                                      "--max-total", "9")
+        self.assertEqual(code, 0)
+        warm = [argv[argv.index("--model") + 1] for argv in calls if run.WARM_PROMPT in argv]
+        self.assertEqual(sorted(warm), ["haiku", "sonnet"])
+
+    def test_the_warm_up_counts_toward_max_total(self):
+        # $1 has room for one $0.50 run, but not once the warm-up's cent is spent.
+        code, _, err, calls = self.main("--configs", "defaults-plain", "--budget", "0.5", "--max-total", "1")
+        self.assertEqual(code, 1)
+        self.assertEqual([run.WARM_PROMPT in argv for argv in calls], [True])
+        self.assertIn("stopped: $0.0100 spent", err)
+        self.assertEqual(self.rows(self.out), [])
+        # Warm-ups already on record count as well, as the rows do.
+        self.out.with_name("out.jsonl.warm").write_text(json.dumps({"total_cost_usd": 0.9}) + "\n")
+        code, _, err, _ = self.main("--configs", "defaults-plain", "--budget", "0.05", "--max-total", "1")
+        self.assertEqual(code, 1)
+
+    def test_no_warm_skips_it(self):
+        code, out, _, calls = self.main("--configs", "defaults-plain", "--max-total", "3", "--no-warm")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn(run.WARM_PROMPT, calls[0])
+        self.assertNotIn("warm-up", out)
+        self.assertFalse(self.out.with_name("out.jsonl.warm").exists())
+
+    def test_a_failed_warm_up_stops_the_process_before_any_run_and_its_spend_is_on_record(self):
+        code, _, err, calls = self.main("--configs", "plugin-plain", "defaults-plain", "--max-total", "3",
+                                        env={"STUB_WARM_FAILS": "1"})
+        self.assertEqual(code, 2)
+        self.assertEqual([run.WARM_PROMPT in argv for argv in calls], [True])
+        self.assertIn("warm-up", err)
+        self.assertIn("cold", err)
+        self.assertFalse(self.out.exists())
+        [warm] = self.rows(self.out.with_name("out.jsonl.warm"))
+        self.assertEqual(warm["total_cost_usd"], 0.002)
+        self.assertTrue(warm["error"])
+        # One that times out stops it too.
+        self.log.unlink()
+        with unittest.mock.patch.object(run, "WARM_TIMEOUT", 1):
+            code, _, err, calls = self.main("--configs", "defaults-plain", "--max-total", "3", env={"STUB_HANG": "1"})
+        self.assertEqual((code, len(calls)), (2, 1))
+        self.assertIn("timed out", err)
+        self.assertFalse(self.out.exists())
+
+    def test_a_rate_limited_or_overloaded_warm_up_pauses_and_is_retried_with_each_try_paid_once(self):
+        pauses: list[float] = []
+        with unittest.mock.patch.object(run.time, "sleep", pauses.append):
+            code, out, err, calls = self.main("--configs", "defaults-plain", "--max-total", "3",
+                                              env={"STUB_WARM_LIMITED": "2"})
+        self.assertEqual(code, 0)
+        self.assertEqual([run.WARM_PROMPT in argv for argv in calls], [True, True, True, False])
+        self.assertEqual(len([p for p in pauses if p >= run.LIMIT_PAUSE]), 2)
+        self.assertEqual(err.count("warm-up of defaults-plain on sonnet met a rate, session or weekly limit, an overload "
+                                   "or another error that clears on a retry; pausing"), 2)
+        warm = self.rows(self.out.with_name("out.jsonl.warm"))
+        self.assertEqual([r["total_cost_usd"] for r in warm], [0.001, 0.001, 0.01])
+        self.assertIn("warm-up defaults-plain sonnet: $0.0100, total $0.0120", out)
+        self.assertIn("total $0.0220", out)  # and the run's $0.01 once
+        self.assertEqual(len(self.rows(self.out)), 1)
+
+    def test_a_warm_up_still_limited_when_its_retries_run_out_says_so_and_stops_before_any_run(self):
+        with unittest.mock.patch.object(run.time, "sleep"):
+            code, _, err, calls = self.main("--configs", "defaults-plain", "--max-total", "3",
+                                            env={"STUB_WARM_LIMITED": "99"})
+        tries = run.LIMIT_RETRIES + 1
+        self.assertEqual((code, len(calls)), (2, tries))
+        [last] = err.strip().splitlines()[-1:]
+        self.assertIn(f"the retries ran out after {tries} tries; the last met a rate, session or weekly limit", last)
+        self.assertIn(self.rows(self.out.with_name("out.jsonl.warm"))[-1]["error"], last)
+        self.assertFalse(self.out.exists())
+
+    def test_the_messages_of_a_retried_warm_up_name_what_its_reason_covers(self):
+        for reason, met in (("limit", "a rate, session or weekly limit, an overload or another error that clears on a retry"),
+                            ("network", "a network failure")):
+            with self.subTest(reason=reason), unittest.mock.patch.object(run.time, "sleep"), \
+                    unittest.mock.patch.object(run, "warm_up", return_value=(0.0, "boom", reason)):
+                code, _, err, _ = self.main("--configs", "defaults-plain", "--max-total", "3")
+            self.assertEqual(code, 2)
+            self.assertEqual(err.count(f"warm-up of defaults-plain on sonnet met {met}; pausing"), run.LIMIT_RETRIES)
+            self.assertIn(f"tries; the last met {met}: boom", err)
+
+    def test_a_warm_up_the_account_cannot_pay_for_stops_the_process_before_any_run(self):
+        with unittest.mock.patch.object(run.time, "sleep") as sleep:
+            code, _, err, calls = self.main("--configs", "defaults-plain", "--max-total", "3",
+                                            env={"STUB_WARM_CREDIT": "1"})
+        self.assertEqual((code, len(calls)), (2, 1))
+        sleep.assert_not_called()
+        self.assertIn("Credit balance", err)
+        self.assertFalse(self.out.exists())
 
 
 if __name__ == "__main__":

@@ -1,0 +1,17 @@
+# Staging settings for notifications.
+log_level: info
+database:
+  url: postgresql://notifications@db.staging.internal/notifications
+clients:
+  mail_relay:
+    base_url: https://sandbox-relay.example.com/v3
+  sms_gateway:
+    base_url: https://sandbox-sms.example.com/api
+    attempts: 4
+    timeout_seconds: 4
+  accounts:
+    base_url: http://accounts.staging.internal:8100
+    attempts: 4
+    timeout_seconds: 5.5
+  documents:
+    base_url: http://documents.staging.internal:8106

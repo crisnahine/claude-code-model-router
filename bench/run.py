@@ -2,7 +2,7 @@
 
 Example:
   python3 bench/run.py --tasks lookup-retry-limit bugfix-pagination --configs plugin defaults haiku-high \\
-      --runs 1 --budget 0.5 --max-total 3 --batch pilot-1 --out bench/results/pilot/pilot-1.jsonl
+      --runs 1 --budget 0.5 --max-total 3 --batch example-1 --out bench/results/example-1.jsonl
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import filecmp
 import functools
 import hashlib
 import json
+import math
 import os
 import random
 import re
@@ -30,7 +31,8 @@ ROOT = BENCH.parent
 PLUGIN = ROOT / "plugins" / "model-router"
 sys.path.insert(0, str(PLUGIN / "scripts"))
 from modelrouter.ledger import read as read_ledger  # noqa: E402
-ROW_SCHEMA = 3  # a row's schema says which harness wrote it; analyze refuses a row below this
+import rowfile  # noqa: E402
+ROW_SCHEMA = rowfile.SCHEMA
 CLASSES = ("lookup", "implementation", "bugfix", "cross-module", "security-review", "root-cause", "design", "research",
            "document", "analysis", "operations", "redo")
 
@@ -57,7 +59,8 @@ WORKFLOW_TOOLS = ("Workflow", "Read(./**)")
 SANDBOX = {"enabled": True, "autoAllowBashIfSandboxed": True, "allowUnsandboxedCommands": False, "failIfUnavailable": True}
 # The sandbox reads most of the machine by default and has no built-in credential list.
 CREDENTIAL_FILES = ("~/.ssh", "~/.aws", "~/.azure", "~/.config/gcloud", "~/.config/gh", "~/.docker", "~/.gnupg",
-                    "~/.kube", "~/.netrc", "~/.npmrc", "~/.pypirc", "~/.git-credentials", "~/.claude", "~/.claude.json")
+                    "~/.kube", "~/.netrc", "~/.npmrc", "~/.pypirc", "~/.git-credentials", "~/.claude", "~/.claude.json",
+                    "~/.config/model-router-bench/api-key", "~/.config/model-router-bench/token")
 # Where Claude Code reads managed settings from (https://code.claude.com/docs/en/managed-settings.md).
 MANAGED_SETTINGS = ("/Library/Application Support/ClaudeCode/managed-settings.json",
                     "/Library/Application Support/ClaudeCode/managed-settings.d",
@@ -74,6 +77,8 @@ VAR_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")  # what sandbox.credentials.env
 AGENT_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 # The shell's directories can name the checkout, whose tasks hold the reference answers.
 DROPPED = ("PWD", "OLDPWD")
+# The plugin reads EVAL_MODEL_ROUTER_DELEGATION ahead of its delegation option; a configuration's own env still sets it.
+EVAL = "EVAL_"
 PROMPT = ("Hand the task below to one subagent with the Agent tool and wait for its answer; don't do the work "
           "yourself. When it returns, reply with its final answer.\n\nTask: {brief}")
 # A configuration's `"prompt": "plain"` sends the brief alone, so a run is told nothing about delegating.
@@ -99,6 +104,12 @@ def load_tasks() -> list[dict]:
     tasks = []
     for folder in sorted(p for p in (BENCH / "tasks").iterdir() if (p / "task.json").is_file()):
         task = json.loads((folder / "task.json").read_text(encoding="utf-8"))
+        if "revision" not in task:
+            raise ValueError(f"{folder / 'task.json'}: has no revision")
+        if type(task["revision"]) is not int:  # JSON true and false load as bools, which are ints
+            raise ValueError(f"{folder / 'task.json'}: revision {json.dumps(task['revision'])} is not an integer")
+        if task["revision"] < 0:
+            raise ValueError(f"{folder / 'task.json'}: revision {task['revision']} is negative")
         tasks.append({**task, "id": folder.name, "dir": folder})
     return tasks
 
@@ -212,6 +223,16 @@ def frozen_copy(config: dict, options: dict) -> tuple[str | None, str | None]:
     return options.get("plugin_dir"), options.get("plugin_hash")
 
 
+def plugin_version(folder: str | None) -> str | None:
+    """The `version` in a plugin copy's manifest, None when it has none to read, so a paid run's row is still
+    written."""
+    try:
+        version = json.loads((Path(folder) / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+    except (TypeError, OSError, ValueError, KeyError):
+        return None
+    return version if isinstance(version, str) and version else None
+
+
 def managed_settings() -> list[str]:
     """The managed settings sources on this machine; a run loads them whatever its own settings say."""
     return [p for p in MANAGED_SETTINGS if os.path.exists(p)]
@@ -273,8 +294,8 @@ def settings(env: dict, hidden: list[str] | None = None, own: str | None = None)
 def command(prompt: str, config: dict, options: dict, base_env: dict, shape: str = "single") -> tuple[list[str], dict]:
     provider = any(base_env.get(k, "").strip().lower() in ("1", "true", "yes", "on") for k in PROVIDERS)
     env = {k: v for k, v in base_env.items()
-           if k not in DROPPED and (k in KEPT_EXACT or k.startswith(KEPT) or not k.startswith(CLEARED))
-           and (provider or not k.startswith(STEERING))}
+           if k not in DROPPED and not k.upper().startswith(EVAL)
+           and (k in KEPT_EXACT or k.startswith(KEPT) or not k.startswith(CLEARED)) and (provider or not k.startswith(STEERING))}
     env.update(ISOLATION)
     if options.get("config_dir"):
         # The run's own config folder: ~/.claude.json, settings, plugins and transcripts all live under it.
@@ -332,7 +353,8 @@ def refusal(row: dict) -> str | None:
         return "api_error"
     answer, stderr = str(row.get("answer") or ""), str(row.get("stderr") or "")
     for reason, message in (("limit", _LIMIT_MESSAGE), ("network", _NETWORK_MESSAGE), ("api_error", _ACCOUNT_MESSAGE)):
-        if re.match(rf"\s*(?:{message})", answer) or re.search(message, stderr):
+        # Claude Code 2.1.337 may put its warning mark, U+2237, in front of the message.
+        if re.match(rf"\s*(?:\u2237\s*)?(?:{message})", answer) or re.search(message, stderr):
             return reason
     # Claude Code 2.1.332 reports a rejected 400 as subtype success, is_error, cost 0, 1 turn; a later turn is real work.
     if (row.get("total_cost_usd") == 0 and isinstance(status, int) and 400 <= status <= 499
@@ -749,26 +771,70 @@ def runs_folder() -> Path:
     return RUNS
 
 
-def run_claude(cmd: list[str], work: Path, env: dict, timeout: float) -> tuple[str, str, int]:
-    """claude's output and exit code, run in a session of its own so a timeout or an interrupt also stops what it
-        started, which killing claude alone leaves running; a timeout raises with the output read by then."""
+GRACE = 5  # seconds the session's processes get to exit on SIGTERM before SIGKILL
+
+
+def end_session(proc: subprocess.Popen) -> None:
+    """Ends every process the session started, which outlive claude when it is killed and can outlive it when it exits:
+        on POSIX its process group gets SIGTERM, then SIGKILL if a member still runs GRACE seconds later. On Windows
+        `taskkill` ends claude's tree at once, and finds nothing once claude has exited."""
+    if os.name == "nt":
+        if proc.poll() is None:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+            proc.kill()
+        return
+    deadline = time.monotonic() + GRACE
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+        ended = False
+        while not ended and time.monotonic() < deadline:
+            proc.poll()  # claude unwaited for stays in the group as a zombie
+            time.sleep(0.05)
+            ended = not _group_exists(proc.pid)
+        if not ended:  # straight after the check: an emptied group's id could be reused by then
+            os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:  # the group is empty
+        pass
+    except PermissionError:  # a group we may not signal is not ours to end
+        pass
+    except BaseException:  # an interrupt still ends the group, then propagates
+        _sigkill_group(proc.pid)
+        raise
+
+
+def _group_exists(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _sigkill_group(pgid: int) -> None:
+    try:
+        if _group_exists(pgid):
+            os.killpg(pgid, signal.SIGKILL)
+    except OSError:  # not ours to signal
+        pass
+
+
+def run_claude(cmd: list[str], work: Path, env: dict, timeout: float, timing: dict) -> tuple[str, str, int]:
+    """claude's output and exit code, run in a process group of its own that is ended however the run ends; a timeout
+        raises with the output read by then. timing["ended"] is when claude's wait ends, before its group is ended."""
     proc = subprocess.Popen(cmd, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                            start_new_session=True)
+                            start_new_session=True, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     try:
         out, err = proc.communicate(timeout=timeout)
     except BaseException as exc:
-        if hasattr(os, "killpg"):
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:  # the group has already gone
-                pass
+        timing["ended"] = time.monotonic()
+        end_session(proc)
+        if os.name == "nt" and isinstance(exc, subprocess.TimeoutExpired):  # Windows keeps what it read from the timeout
+            exc.stdout, exc.stderr = proc.communicate()
+        else:
             proc.wait()  # the timeout already holds the output read so far
-        else:  # Windows has no process group to kill, so this stops claude alone
-            proc.kill()
-            output = proc.communicate()
-            if isinstance(exc, subprocess.TimeoutExpired):
-                exc.stdout, exc.stderr = output
         raise
+    timing["ended"] = time.monotonic()
+    end_session(proc)  # a background job the session started can outlive it
     return out, err, proc.returncode
 
 
@@ -785,7 +851,7 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
         shutil.rmtree(scratch, ignore_errors=True)
         raise
     started = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-    clock = time.monotonic()
+    clock, timing = time.monotonic(), {}
     stdout, stderr, code, wall_ms, result, init, started_agents, calls = "", "interrupted", None, None, {}, {}, {}, []
     workflows: list[dict] = []
     ledger, types, final, graded, kept, stopped, priced, transcripts = None, {}, None, None, None, None, None, None
@@ -794,11 +860,9 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
     # and the scratch removed; with no result it is priced from its transcripts, or charged the whole budget.
     try:
         try:
-            stdout, stderr, code = run_claude(cmd, work, env, options["timeout"])
+            stdout, stderr, code = run_claude(cmd, work, env, options["timeout"], timing)
         except subprocess.TimeoutExpired as exc:
             stdout, stderr, code, stopped_by = _text(exc.stdout), "timed out", None, "timeout"
-        # The run's wall time: Claude Code's own duration_ms can fall short of it.
-        wall_ms = round((time.monotonic() - clock) * 1000)
         init, result, started_agents, calls, workflows = read_stream(stdout)
         if result.get("subtype") == BUDGET_STOP:
             stopped_by = "budget"
@@ -818,18 +882,22 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
         if options.get("transcripts") and (not graded.passed or denied) and session_dir(env).is_dir():
             transcripts = Path(options["transcripts"]) / scratch.name
             shutil.copytree(session_dir(env), transcripts, symlinks=True)
+            rowfile.redact_files(transcripts)
         if options.get("keep"):
             target = Path(options["keep"]) / scratch.name
             shutil.copytree(scratch, target, symlinks=True)
             if session_dir(env).is_dir():
                 shutil.copytree(session_dir(env), target / "session", symlinks=True)
+            rowfile.redact_files(target)
             kept = target
     except BaseException as exc:
         stopped = exc
+        if isinstance(exc, Terminated):
+            stopped_by = "signal"
         if priced is None:
             priced = transcript_cost(session_dir(env))
-    if wall_ms is None:
-        wall_ms = round((time.monotonic() - clock) * 1000)
+    # The run's wall time: Claude Code's own duration_ms can fall short of it. Not counted: the group's teardown.
+    wall_ms = round((timing.get("ended", time.monotonic()) - clock) * 1000)
     shutil.rmtree(scratch, ignore_errors=True)
     if graded is None:
         graded = Grade("stopped", f"the bench stopped before the check finished: {stopped!r}",
@@ -846,6 +914,45 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
         stopped.row = row  # main writes it before the bench stops
         raise stopped
     return row
+
+
+WARM_PROMPT = "Reply with the word ok."
+WARM_BUDGET = 0.25  # --max-budget-usd for a warm-up, or --budget when that is lower
+WARM_TIMEOUT = 300  # seconds before a warm-up is killed, or --timeout when that is shorter
+
+
+def warm_up(config: dict, options: dict) -> tuple[float, str | None, str | None]:
+    """One session of the arm's own flags, plugin copy and settings, on a prompt that needs no tool, so the arm's first
+    recorded run finds the shared prompt prefix cached. Returns its cost, why it failed or None, and the refusal reason
+    a real run would get."""
+    scratch = Path(tempfile.mkdtemp(dir=runs_folder()))
+    budget = min(WARM_BUDGET, options["budget"])
+
+    def priced() -> float:
+        cost = transcript_cost(session_dir(env))
+        return budget if cost is None else cost
+    try:
+        (scratch / "work").mkdir()
+        cmd, env = command(WARM_PROMPT, config, {**options, "budget": budget, "config_dir": str(scratch / "config"),
+                                                 "scratch": str(scratch)}, dict(os.environ))
+        try:
+            stdout, stderr, code = run_claude(cmd, scratch / "work", env, min(WARM_TIMEOUT, options["timeout"]), {})
+        except subprocess.TimeoutExpired:
+            return priced(), "timed out", None
+        except BaseException as exc:
+            exc.cost = priced()  # paid for, so main still records it
+            raise
+        result = read_stream(stdout)[1]
+        cost = result.get("total_cost_usd")
+        if not isinstance(cost, (int, float)):
+            cost = priced()
+        if code != 0 or result.get("is_error") or result.get("subtype") != "success":
+            said = (str(result.get("result") or "") or stderr).strip()[-200:]
+            return cost, f"exit {code}, {result.get('subtype') or 'no result'}: {said}", refusal(
+                {**result, "exit_code": code, "answer": result.get("result"), "stderr": stderr, "total_cost_usd": cost})
+        return cost, None, None
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def _denial(d: dict) -> dict:
@@ -918,15 +1025,17 @@ def record(task: dict, config: dict, options: dict, result: dict, facts: dict) -
         "auth": auth if isinstance(auth, str) else None,
         "bench_commit": options["commit"], "bench_dirty": options.get("dirty"),
         "plugin_hash": frozen_copy(config, options)[1] if config.get("plugin") else None,
+        "plugin_version": plugin_version(frozen_copy(config, options)[0]) if config.get("plugin") else None,
         "managed_settings": options.get("managed"),
         "claude_started": not unstarted, "startup_failure_reason": result.get("startup_failure_reason"),
         # With no init event the stream never began, so it can't say whether the plugin loaded.
         "plugin_loaded": (plugin_loaded(facts["init"]) if facts.get("init") else None) if config.get("plugin") else None,
         "agent_costs": None if ledger is None else spend_by_agent(ledger, facts["agent_types"], cost if known else None),
         "routed": None if ledger is None else spawns(ledger),
-        # shortcut: a fork leaves no spawn row and isn't told apart; key on its fork flag if a fork-only run shows up.
+        # The router leaves a fork on the session's model, so a fork is no call it should have routed.
         "router_silent": bool(config.get("plugin"))
-        and (any(c.get("ran_on") for c in facts.get("agent_calls") or []) or bool(facts.get("agent_types")))
+        and (any(c.get("ran_on") and c.get("agent") != "fork" for c in facts.get("agent_calls") or [])
+             or any(kind != "fork" for kind in (facts.get("agent_types") or {}).values()))
         and not any(r.get("event") == "spawn" for r in ledger or []),
         "gate_events": sum(r.get("event") == "gate" for r in ledger or []),
         "exit_code": code, "stopped_by": facts.get("stopped_by"), "subtype": result.get("subtype"),
@@ -960,17 +1069,6 @@ def schedule(tasks: list[dict], configs: list[dict], runs: int, first_run: int =
     return out
 
 
-def _rows(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()] \
-        if path.is_file() else []
-
-
-def _write(path: Path, row: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(row, sort_keys=True) + "\n")
-
-
 def set_aside(row: dict) -> str | None:
     """Why a row stays out of the results: claude stopped before the session began (so no API call was made), the
     API never got to the task, a router run's plugin didn't load, or its router logged nothing for a subagent that
@@ -986,26 +1084,68 @@ NO_RETRY = {"api_error": "the API refused the account", "api_rejected": "the API
             "router_silent": "the router logged no spawn though a subagent ran"}
 
 
+def retried(reason: str | None) -> str:
+    """What a set-aside reason a pause can fix covers, as the messages of a retry say it."""
+    return ("a network failure" if reason == "network"
+            else "a rate, session or weekly limit, an overload or another error that clears on a retry")
+
+
+def _finite_above_zero(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError(f"must be a finite number above zero, not {text!r}")
+    return value
+
+
+class Terminated(KeyboardInterrupt):
+    """A SIGTERM of the runner, raised where it lands so the paid run's row is still written."""
+
+
+def _terminate(signum, frame):
+    raise Terminated
+
+
 def main(argv: list[str] | None = None) -> int:
+    before = signal.getsignal(signal.SIGTERM) if hasattr(signal, "SIGTERM") else None
+    try:
+        return _round(argv)
+    except Terminated:
+        print("stopped: SIGTERM; the run it cut short is on record with `stopped_by` `signal`", file=sys.stderr)
+        return 128 + signal.SIGTERM
+    finally:
+        # A caller in the same process, a test for one, gets back the handler it had.
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, signal.SIG_DFL if before is None else before)
+
+
+def _round(argv: list[str] | None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--tasks", nargs="+", help="task ids (default: all)")
     parser.add_argument("--configs", nargs="+", help="configuration ids (default: all)")
-    parser.add_argument("--extra-configs", type=Path, help="a JSON file of configurations to add to the shipped three; "
+    parser.add_argument("--extra-configs", type=Path, help="a JSON file of configurations to add to the shipped ones; "
                         "--configs must then name the ones to run")
     parser.add_argument("--runs", type=int, default=1, help="runs of each task under each configuration")
     parser.add_argument("--first-run", type=int, default=0, help="number of the first run, to go on from an earlier round")
     parser.add_argument("--seed", type=int, help="the run order's shuffle seed (default: a random one, recorded)")
     parser.add_argument("--batch", help="the batch name every row records; processes started together share one")
     parser.add_argument("--model", default="sonnet", help="the session model, the same for every configuration that sets none")
-    parser.add_argument("--budget", type=float, default=0.5, help="--max-budget-usd for each run")
-    parser.add_argument("--max-total", type=float, required=True, help="stop before total spend could pass this")
+    parser.add_argument("--budget", type=_finite_above_zero, default=0.5, help="--max-budget-usd for each run")
+    parser.add_argument("--max-total", type=_finite_above_zero, required=True, help="stop before total spend could pass this")
     parser.add_argument("--timeout", type=int, default=900, help="seconds before a run is killed")
     parser.add_argument("--claude", nargs="+", default=["claude"], help="the claude command as an argv prefix")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--keep", type=Path, help="copy each run's scratch folder and transcripts here")
+    parser.add_argument("--no-warm", dest="warm", action="store_false",
+                        help="skip the one unrecorded request per arm and model that fills the prompt cache first")
     args = parser.parse_args(argv)
+    if not can_start(0, args.budget, args.max_total):
+        parser.error(f"--max-total {args.max_total:g} is below twice --budget {args.budget:g}, so no run can start; "
+                     f"use --max-total {2 * args.budget:g} or more")
     if hasattr(signal, "SIGTERM"):  # else Python exits on it at once, leaving claude running and the paid run unwritten
-        signal.signal(signal.SIGTERM, signal.default_int_handler)
+        signal.signal(signal.SIGTERM, _terminate)
 
     tasks = [t for t in load_tasks() if not args.tasks or t["id"] in args.tasks]
     if args.extra_configs and not args.configs:
@@ -1054,9 +1194,10 @@ def main(argv: list[str] | None = None) -> int:
             print("warning: bench/ or plugins/ has uncommitted changes, and the page gives no verdict on rows from "
                   "uncommitted code (`bench_dirty`)", file=sys.stderr)
         limited = args.out.parent / "limited" / args.out.name
+        warm = args.out.with_name(f"{args.out.name}.warm")  # not *.jsonl, so the page never reads it as runs
         # A run is paid for before its row is written, so every place a row or a kept run goes must take a write first.
         try:
-            for target in (args.out, limited):
+            for target in (args.out, limited, warm):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 new = not target.exists()
                 with target.open("a", encoding="utf-8"):
@@ -1068,7 +1209,9 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as exc:
             parser.error(f"can't write the results or --keep: {exc}")
         try:
-            before, aside = (_rows(path) for path in (args.out, limited))
+            before, aside = (rowfile.read(path, check_schema=False) if path.is_file() else [] for path in (args.out, limited))
+            warmed = [json.loads(line) for line in warm.read_text(encoding="utf-8").splitlines()
+                      if line.strip()] if warm.is_file() else []
         except ValueError as exc:
             parser.error(f"can't read the rows already in the results: {exc}")
         # The same command after a stop goes on from there: a run on record is skipped, but not one the bench stopped
@@ -1077,7 +1220,8 @@ def main(argv: list[str] | None = None) -> int:
         counted = [r for r in before if (r.get("grade") or {}).get("verdict") != "stopped"
                    and r.get("task_revision") == revision.get(r.get("task"))]
         done = {(r.get("run"), r.get("task"), r.get("config")) for r in counted}
-        spent, errors, streaks = sum(r.get("total_cost_usd") or 0 for r in before + aside), 0, {}
+        paid = set(rowfile.credentials(before))  # the credentials on record; a run's `auth` is known only after it runs
+        spent, errors, streaks = sum(r.get("total_cost_usd") or 0 for r in before + aside + warmed), 0, {}
         todo = [(n, task, config) for n, task, config in schedule(tasks, configs, args.runs, args.first_run, seed)
                 if (n, task["id"], config["id"]) not in done]
         # The page gives no verdict over two Claude Code versions or two plugin builds, so a rerun mustn't mix them.
@@ -1107,6 +1251,34 @@ def main(argv: list[str] | None = None) -> int:
         skipped = args.runs * len(tasks) * len(configs) - len(todo)
         if skipped:
             print(f"skipped {skipped} runs already in the results", file=sys.stderr)
+        arms = {(config["id"], config.get("model", args.model)): config for _, _, config in todo} if args.warm else {}
+        for (name, model), config in arms.items():
+            for attempt in range(LIMIT_RETRIES + 1):
+                if not can_start(spent, args.budget, args.max_total):
+                    print(f"stopped: ${spent:.4f} spent, cap ${args.max_total}", file=sys.stderr)
+                    return 1
+                started = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+                try:
+                    cost, error, reason = warm_up(config, options)
+                except BaseException as exc:
+                    cost, error = getattr(exc, "cost", 0.0), f"stopped: {exc!r}"
+                    raise
+                finally:
+                    rowfile.append(warm, {"batch": batch, "config": name, "model": model, "started_at": started,
+                                          "total_cost_usd": cost, "error": error})
+                spent += cost
+                print(f"warm-up {name} {model}: ${cost:.4f}, total ${spent:.4f}")
+                met = retried(reason)
+                if reason is None or reason in NO_RETRY or attempt == LIMIT_RETRIES:
+                    break
+                print(f"warm-up of {name} on {model} met {met}; pausing", file=sys.stderr)
+                time.sleep(LIMIT_PAUSE * 2 ** attempt)
+            if error:
+                if reason is not None and reason not in NO_RETRY:
+                    error = f"the retries ran out after {attempt + 1} tries; the last met {met}: {error}"
+                print(f"stopped: the warm-up of {name} on {model} failed ({error}), so its first run would start on a "
+                      "cold prompt cache and the arms would not compare; this process recorded no run", file=sys.stderr)
+                return 2
         for run_index, task, config in todo:
             begin = time.time()
             for attempt in range(LIMIT_RETRIES + 1):
@@ -1121,7 +1293,7 @@ def main(argv: list[str] | None = None) -> int:
                         row["run"], reason = run_index, set_aside(row)
                         if reason:
                             row["limited_reason"] = reason
-                        _write(limited if reason else args.out, row)
+                        rowfile.append(limited if reason else args.out, row)
                     raise
                 row["run"] = run_index
                 spent += row["total_cost_usd"]
@@ -1130,14 +1302,14 @@ def main(argv: list[str] | None = None) -> int:
                     break
                 row["limited_reason"] = reason
                 # Kept apart, outside results/*.jsonl, so the spend is on record but never a failed task.
-                _write(limited, row)
+                rowfile.append(limited, row)
                 if reason in NO_RETRY:
                     break
                 if attempt == LIMIT_RETRIES:
-                    print(f"stopped: still rate or usage limited after {LIMIT_RETRIES} pauses, "
-                          f"${spent:.4f} spent", file=sys.stderr)
+                    print(f"stopped: {task['id']} {config['id']} still met {retried(reason)} after {LIMIT_RETRIES} "
+                          f"pauses, ${spent:.4f} spent", file=sys.stderr)
                     return 2
-                print(f"{task['id']} {config['id']}: rate or usage limited, pausing", file=sys.stderr)
+                print(f"{task['id']} {config['id']} met {retried(reason)}; pausing", file=sys.stderr)
                 time.sleep(LIMIT_PAUSE * 2 ** attempt)
             if row.get("limited_reason") in NO_RETRY:
                 errors += 1
@@ -1151,7 +1323,17 @@ def main(argv: list[str] | None = None) -> int:
                     return 2
                 continue
             errors = streaks[config["id"]] = 0
-            _write(args.out, row)
+            if row["auth"] is not None and paid - {row["auth"]}:
+                # The run is paid for, so its row goes beside --out, where it can be moved by hand.
+                side = args.out.with_name(f"{args.out.name}.other-credential")
+                rowfile.append(side, row)
+                names = ", ".join(f"`{name}`" for name in sorted(paid))
+                print(f"stopped: this run paid with `{row['auth']}`, but {args.out} holds runs paid with {names} (`auth`), "
+                      f"and their costs don't compare. The run's row went to {side} instead; pick a new --out", file=sys.stderr)
+                return 2
+            rowfile.append(args.out, row)
+            if row["auth"] is not None:
+                paid.add(row["auth"])
             print(f"{task['id']} {config['id']} run {run_index}: passed={row['passed']} "
                   f"${row['total_cost_usd']:.4f} {time.time() - begin:.0f}s, total ${spent:.4f}")
             if row["grade"]["verdict"] == "broken":

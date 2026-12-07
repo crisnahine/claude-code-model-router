@@ -1,0 +1,15 @@
+# Staging settings for accounts.
+log_level: info
+database:
+  url: postgresql://accounts@db.staging.internal/accounts
+clients:
+  identity:
+    base_url: http://identity.staging.internal:8109
+    attempts: 5
+    timeout_seconds: 3.5
+  notifications:
+    base_url: http://notifications.staging.internal:8115
+  billing:
+    base_url: http://billing.staging.internal:8101
+  documents:
+    base_url: http://documents.staging.internal:8106

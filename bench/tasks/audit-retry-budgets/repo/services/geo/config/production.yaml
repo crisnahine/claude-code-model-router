@@ -1,0 +1,23 @@
+# Production settings for geo.
+log_level: warning
+server:
+  workers: 16
+database:
+  url: postgresql://geo@db-primary.prod.internal/geo
+  pool_size: 40
+clients:
+  maps_api:
+    base_url: https://maps.example.com/v2
+  address_check:
+    base_url: https://addresses.example.com/api
+    operations:
+      verify_address:
+        timeout_seconds: 0.5
+  object_store:
+    base_url: https://objects.example.com
+    attempts: 5
+handlers:
+  CreatePlaceHandler:
+    deadline_seconds: 25
+  CreateZoneHandler:
+    deadline_seconds: 24.5

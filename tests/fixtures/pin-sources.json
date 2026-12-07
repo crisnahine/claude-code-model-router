@@ -1,0 +1,117 @@
+[
+  {
+    "name": "a project file sets the model and the force",
+    "sources": {"project": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}},
+    "managed": [],
+    "project": ["CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]
+  },
+  {
+    "name": "the local file sets the workflow model",
+    "sources": {"local": {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "opus"}},
+    "managed": [],
+    "project": ["CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"]
+  },
+  {
+    "name": "managed settings outrank the project",
+    "sources": {"policy": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"}, "project": {"CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"}},
+    "managed": ["CLAUDE_CODE_SUBAGENT_MODEL"],
+    "project": []
+  },
+  {
+    "name": "managed settings force the model a project sets",
+    "sources": {"policy": {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}, "local": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"}},
+    "managed": ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"],
+    "project": ["CLAUDE_CODE_SUBAGENT_MODEL"]
+  },
+  {
+    "name": "the project outranks the user",
+    "sources": {"user": {"CLAUDE_CODE_SUBAGENT_MODEL": "haiku"}, "project": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"}},
+    "managed": [],
+    "project": ["CLAUDE_CODE_SUBAGENT_MODEL"]
+  },
+  {
+    "name": "the user's file alone",
+    "sources": {"user": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}},
+    "managed": [],
+    "project": []
+  },
+  {
+    "name": "a --settings file outranks the project with another value",
+    "sources": {"flag": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"}, "project": {"CLAUDE_CODE_SUBAGENT_MODEL": "haiku"}},
+    "managed": [],
+    "project": []
+  },
+  {
+    "name": "on Windows a project file names the variable in another case",
+    "platform": "windows",
+    "sources": {"project": {"claude_code_subagent_model": "opus"}},
+    "shell": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"},
+    "managed": [],
+    "project": ["CLAUDE_CODE_SUBAGENT_MODEL"]
+  },
+  {
+    "name": "elsewhere a variable named in another case is another variable",
+    "sources": {"project": {"claude_code_subagent_model": "opus"}},
+    "shell": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"},
+    "managed": [],
+    "project": []
+  },
+  {
+    "name": "a project file whose env is not an object counts as setting every variable",
+    "sources": {"project": "opus"},
+    "shell": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+              "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_EFFORT": "max",
+              "CLAUDE_CODE_EFFORT_LEVEL": "max"},
+    "managed": [],
+    "project": ["CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL",
+                "CLAUDE_CODE_SUBAGENT_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL"]
+  },
+  {
+    "name": "a project file that sets a variable to a value that is not a string counts as setting it",
+    "sources": {"project": {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": 1}},
+    "shell": {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"},
+    "managed": [],
+    "project": ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]
+  },
+  {
+    "name": "the shell alone",
+    "sources": {},
+    "shell": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"},
+    "managed": [],
+    "project": []
+  },
+  {
+    "name": "the local file sets the subagent effort over the user's",
+    "sources": {"user": {"CLAUDE_CODE_SUBAGENT_EFFORT": "low"}, "local": {"CLAUDE_CODE_SUBAGENT_EFFORT": "max"}},
+    "managed": [],
+    "project": ["CLAUDE_CODE_SUBAGENT_EFFORT"]
+  },
+  {
+    "name": "the user's subagent effort alone",
+    "sources": {"user": {"CLAUDE_CODE_SUBAGENT_EFFORT": "max"}},
+    "shell": {"CLAUDE_CODE_SUBAGENT_EFFORT": "low"},
+    "managed": [],
+    "project": []
+  },
+  {
+    "name": "on Windows a project file names an effort variable in another case",
+    "platform": "windows",
+    "sources": {"project": {"claude_code_subagent_effort": "max", "Claude_Code_Effort_Level": "max"}},
+    "shell": {"CLAUDE_CODE_SUBAGENT_EFFORT": "max", "CLAUDE_CODE_EFFORT_LEVEL": "max"},
+    "managed": [],
+    "project": ["CLAUDE_CODE_SUBAGENT_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL"]
+  },
+  {
+    "name": "elsewhere an effort variable named in another case is another variable",
+    "sources": {"project": {"claude_code_subagent_effort": "max", "Claude_Code_Effort_Level": "max"}},
+    "shell": {"CLAUDE_CODE_SUBAGENT_EFFORT": "max", "CLAUDE_CODE_EFFORT_LEVEL": "max"},
+    "managed": [],
+    "project": []
+  },
+  {
+    "name": "the project file sets the effort level over the user's",
+    "sources": {"user": {"CLAUDE_CODE_EFFORT_LEVEL": "low"}, "project": {"CLAUDE_CODE_EFFORT_LEVEL": "max"}},
+    "managed": [],
+    "project": ["CLAUDE_CODE_EFFORT_LEVEL"]
+  }
+]

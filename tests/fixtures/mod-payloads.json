@@ -1,6 +1,7 @@
 {
   "mod-start": {
     "session_id": "s1",
+    "model": "claude-sonnet-5-5",
     "settings": {
       "policy": {},
       "user": {
@@ -19,6 +20,7 @@
     "tool_use_id": "tu1",
     "parent_agent_id": "a0",
     "parent_model": "claude-opus-5-5",
+    "project_pins": [],
     "kind": "subagent",
     "tool_input": {
       "subagent_type": "general-purpose",
@@ -85,8 +87,12 @@
   "mod-end": {
     "session_id": "s1"
   },
-  "mod-delegate": {
-    "session_id": "s1",
-    "kind": "reminder"
-  }
+  "mod-delegate": [
+    {
+      "session_id": "s1",
+      "kind": "reminder",
+      "id": "n1",
+      "model": "claude-sonnet-5-5"
+    }
+  ]
 }

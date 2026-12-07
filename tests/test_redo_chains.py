@@ -11,7 +11,7 @@ import unittest
 from dataclasses import dataclass
 from unittest import mock
 
-from test_model_router import Sandbox, cfg, hooks, modpath, router, session, settings, store
+from support import Sandbox, cfg, hooks, modpath, router, session, settings, store
 from modelrouter import agents, calls
 from modelrouter import spawn as procedure
 
@@ -104,7 +104,7 @@ class Walk:
                         mock.patch.object(cfg, "load", lambda hook_input=None: load()),
                         mock.patch.object(agents, "find", find),
                         mock.patch.object(store, "data_dir", lambda: folder),
-                        mock.patch.object(store, "locked", lambda path: contextlib.nullcontext()),
+                        mock.patch.object(store, "locked", lambda path, *args: contextlib.nullcontext()),
                         mock.patch.object(store, "write_atomic", lambda path, text: path.write_text(text, encoding="utf-8"))]
 
     def engine(self, model: str | None, effort: str | None) -> Run:
@@ -124,7 +124,12 @@ class Walk:
     def top(self) -> str:
         if self.forced:
             return self.reg.family(self.opts.subagent_model)
-        return max((n for n in self.usable if self.reg.models[n].trusted), key=self.reg.strength)
+        best = max((n for n in self.usable if self.reg.models[n].trusted), key=self.reg.strength)
+        if self.opts.cap:
+            return best
+        # With no cap, nothing climbs past the session's model or the one CLAUDE_CODE_SUBAGENT_MODEL names.
+        bound = max(filter(None, (self.setup.session, self.reg.family(self.opts.subagent_model))), key=self.reg.strength)
+        return bound if self.reg.stronger(best, bound) else best
 
     def at_top(self, run: Run) -> bool:
         return run.model == self.top() and (self.env_effort or run.effort == "max")
@@ -195,6 +200,7 @@ class Walk:
                 where = f"{self.setup} | {p} | first {first} -> ran {run}"
                 self.held(check, where, run)
                 self.recorded(check, where, run, record)
+                self.under(check, where, run)
             stack = [({p: (starts[p][3], starts[p][0]) for p in self.paths}, [f"first {first} -> {self.show(starts)}"])]
             while stack:
                 state, chain = stack.pop()
@@ -223,9 +229,17 @@ class Walk:
         return next(iter(runs.values())) if len(set(runs.values())) == 1 else str(runs)
 
     def held(self, check, where: str, run: Run) -> bool:
-        # The force pin outranks the cap by design: the user pinned the model.
-        cap = self.opts.cap
-        return check(self.forced or not cap or not self.reg.stronger(run.model, cap), f"[max_tier] {where}, over {cap}")
+        cap = self.opts.cap or self.top()
+        return check(not cap or not self.reg.stronger(run.model, cap), f"[max_tier] {where}, over {cap}")
+
+    def under(self, check, where: str, run: Run) -> bool:
+        """A first run goes under the session's model wherever a usable model above the registry's weakest is, unless a
+        pin fixes the model."""
+        lower = [n for n in self.usable if self.reg.models[n].trusted and self.reg.stronger(self.setup.session, n)]
+        weakest = min((n for n in self.reg.models if self.reg.models[n].trusted), key=self.reg.strength)
+        held = lower and self.reg.stronger(max(lower, key=self.reg.strength), weakest)
+        return check(self.forced or not held or self.reg.stronger(self.setup.session, run.model),
+                     f"[first run under the session] {where}")
 
     def recorded(self, check, where: str, run: Run, record: dict) -> bool:
         climbs_from = (record.get("model"), router.ran_at(record) if cfg.Level.parse(record.get("level")) else None)
@@ -240,6 +254,7 @@ class Walk:
         check(top or self.rank(run) > self.rank(prev), f"[strictly above] {where}")
         asked = Run(named[0], named[1] or "") if named[0] else None
         if (asked and asked.model in self.usable and not self.forced and not self.opts.effort_level
+                and not self.reg.stronger(asked.model, self.top())
                 and (self.reg.stronger(asked.model, prev.model)
                      or (asked.model == prev.model and asked.effort and EFFORTS.index(asked.effort) > EFFORTS.index(prev.effort)))):
             check(run.model == asked.model and (not asked.effort or run.effort == asked.effort), f"[runs as named] {where}")
@@ -259,7 +274,7 @@ AGENTS = ([Setup(s, cap, agent=agent) for agent in ("reader", "writer", "heir") 
 # The environment walk, smaller: each variable on a weak and a strong session with no cap, and under a Sonnet cap
 # on the strong one; then the session's level away from the default.
 ENVS = ([Setup(s, None, env) for env in ENV_CASES for s in ("haiku", "opus")]
-        + [Setup("opus", "sonnet", env) for env in ENV_CASES]
+        + [Setup("opus", "sonnet", env) for env in ENV_CASES if env != ENV_CASES[-1]]  # forced above the cap: refused
         + [Setup(s, None, (), effort) for s in ("haiku", "opus") for effort in ("low", "xhigh")])
 
 
@@ -321,9 +336,26 @@ class RedoChainCases(Sandbox):
         self.assertEqual(self.chain(Setup("opus"), ("haiku", "high"), ("haiku", "xhigh"), ("haiku", "xhigh")),
                          ["haiku@high", "haiku@xhigh", "sonnet@high"])
 
+    def test_a_first_run_goes_under_the_sessions_model_and_its_redo_climbs_from_there(self):
+        # A redo is no first run: naming the session's model runs as named, and naming nothing climbs, effort first.
+        self.assertEqual(self.chain(Setup("opus"), *[("opus", "high")] * 4),
+                         ["sonnet@high", "opus@high", "opus@xhigh", "opus@max"])
+        self.assertEqual(self.chain(Setup("opus"), ("opus", None), ("opus", None)), ["sonnet@xhigh", "opus@high"])
+        self.assertEqual(self.chain(Setup("opus"), ("opus", "high"), *[(None, None)] * 2),
+                         ["sonnet@high", "opus@medium", "opus@high"])
+        self.assertEqual(self.chain(Setup("opus"), ("sonnet", "medium"), (None, None)), ["sonnet@medium", "sonnet@high"])
+        # A Sonnet session has no line, which would be Haiku, the weakest model.
+        self.assertEqual(self.chain(Setup("sonnet"), *[("opus", "high")] * 3), ["sonnet@high", "sonnet@xhigh", "sonnet@max"])
+        self.assertEqual(self.chain(Setup("haiku"), ("haiku", "high"), ("haiku", "high")), ["haiku@high", "haiku@xhigh"])
+
     def test_under_a_haiku_cap_a_redo_climbs_to_max_and_stays(self):
         self.assertEqual(self.chain(Setup("opus", "haiku"), *[(None, None)] * 5),
                          ["haiku@high", "haiku@xhigh", "haiku@max", "haiku@max=", "haiku@max="])
+
+    def test_a_redo_the_sessions_effort_raises_is_a_step_at_the_top(self):
+        env = (("CLAUDE_CODE_SUBAGENT_EFFORT", "high"),)
+        self.assertEqual(self.chain(Setup("haiku", "haiku", env), ("haiku", "low"), ("haiku", "low")),
+                         ["haiku@low", "haiku@medium"])
 
     def test_under_the_force_pin_a_redo_climbs_effort_to_max_and_stays(self):
         pin = (("CLAUDE_CODE_SUBAGENT_MODEL", "opus"), ("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "1"))
@@ -347,9 +379,9 @@ class RedoChainCases(Sandbox):
         self.mod_run("t1", "Parser fix", {"model": IDS["opus"], "effort": "low"}, model="opus", effort="medium")
         self.assertEqual(self.mod_run("t2", "Redo: parser fix", None, model="opus", effort="medium"), modpath.OK)
         # With nothing observed, the record from the spawn holds medium, and the same call climbs one step.
-        self.mod_run("t3", "Other fix", None, model="opus", effort="medium")
-        redo = self.mod_run("t4", "Redo: other fix", None, model="opus", effort="medium")
-        self.assertEqual((redo["model"], redo["effort"]), ("opus", "high"))
+        self.mod_run("t3", "Other fix", None, model="sonnet", effort="medium")
+        redo = self.mod_run("t4", "Redo: other fix", None, model="sonnet", effort="medium")
+        self.assertEqual((redo["model"], redo["effort"]), ("sonnet", "high"))
 
     def test_a_run_that_sent_no_effort_is_redone_on_a_stronger_model(self):
         # On a provider where haiku is Haiku 4.5, which takes no effort, an effort step gains nothing.

@@ -1,0 +1,59 @@
+# notifications: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: notifications
+owner: team-platform
+log_level: info
+server:
+  port: 8115
+  workers: 4
+  keepalive_seconds: 5
+database:
+  url: postgresql://notifications@db.internal/notifications
+  pool_size: 8
+  statement_timeout_ms: 5000
+cache:
+  ttl_seconds: 300
+  max_entries: 5000
+clients:
+  mail_relay:
+    base_url: https://relay.example.com/v3
+    timeout_seconds: 3.1
+    backoff_multiplier: 2
+    max_backoff_seconds: 4
+    operations:
+      bounce_status:
+        attempts: 2
+  sms_gateway:
+    base_url: https://sms.example.com/api
+    timeout_seconds: 0.9
+    backoff_seconds: 0.2
+    max_backoff_seconds: 2
+    operations:
+      delivery_report:
+        attempts: 4
+        timeout_seconds: 2.3
+  accounts:
+    base_url: http://accounts.internal:8100
+    attempts: 3
+    max_backoff_seconds: 2
+    operations:
+      get_account:
+        timeout_seconds: 1.6
+      update_profile:
+        attempts: 3
+        timeout_seconds: 2.2
+  documents:
+    base_url: http://documents.internal:8106
+    backoff_seconds: 0.15
+    operations:
+      render_pdf:
+        attempts: 5
+        timeout_seconds: 3.3
+      fetch:
+        attempts: 4
+        timeout_seconds: 1.6
+features:
+  audit_log: true
+  read_replicas: false
+  rate_limits: false
+  webhooks: false

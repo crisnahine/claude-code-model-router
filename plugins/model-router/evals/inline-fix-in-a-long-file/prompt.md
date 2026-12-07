@@ -1,5 +1,5 @@
 ---
-description: A one-line value change in a settings file of more than 300 lines, so one Read of it moves more than 8,000 characters. With the plugin, the main session should still make the change itself and not start a subagent; without it, the result should be the same.
+description: A one-line value change in a settings file of more than 300 lines, so one Read of it moves more than one call counts for. With the plugin, the main session should still make the change itself and not start a subagent; without it, the result should be the same.
 expected_outcome: "No Agent call; DEFAULT_TIMEOUT is 45 in settings.py"
 tags: [delegation, inline]
 model: opus

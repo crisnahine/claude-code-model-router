@@ -1,12 +1,5 @@
 [
   {
-    "id": "plugin-plain",
-    "description": "Model Router as shipped, with its default options (delegation strict) and the brief sent as it is, with no instruction to delegate",
-    "plugin": true,
-    "prompt": "plain",
-    "env": {}
-  },
-  {
     "id": "plugin-off-plain",
     "description": "Model Router with `delegation` off and the brief sent as it is, with no instruction to delegate",
     "plugin": true,
@@ -50,13 +43,6 @@
     "env": {}
   },
   {
-    "id": "defaults-plain",
-    "description": "No plugin and the brief sent as it is: Claude Code's own defaults, told nothing about delegating",
-    "plugin": false,
-    "prompt": "plain",
-    "env": {}
-  },
-  {
     "id": "defaults-plain-low",
     "description": "defaults-plain with the session at low effort",
     "plugin": false,
@@ -75,44 +61,44 @@
     }
   },
   {
-    "id": "plugin-std-sonnet-medium",
-    "description": "Model Router as shipped, except its standard level on sonnet at medium effort and the implementer agent on sonnet at medium",
+    "id": "plugin-std-haiku-high",
+    "description": "Model Router as shipped, except its standard level and the implementer agent on haiku at high effort",
     "plugin": true,
     "patch": [
       {
         "file": "config/models.json",
-        "old": "\"standard\": {\n      \"needs\": 1,\n      \"effort\": \"high\"\n    }",
-        "new": "\"standard\": {\n      \"needs\": 2,\n      \"effort\": \"medium\"\n    }"
+        "old": "\"standard\": {\n      \"needs\": 2,\n      \"effort\": \"medium\"\n    }",
+        "new": "\"standard\": {\n      \"needs\": 1,\n      \"effort\": \"high\"\n    }"
       },
       {
         "file": "agents/implementer.md",
-        "old": "model: haiku\neffort: high",
-        "new": "model: sonnet\neffort: medium"
+        "old": "model: sonnet\neffort: medium",
+        "new": "model: haiku\neffort: high"
       },
       {
         "file": "config/models.json",
-        "old": "so lookup and standard both run on Haiku, at medium and high,",
-        "new": "so lookup runs on Haiku at medium, standard on Sonnet at medium,"
+        "old": "so lookup runs on Haiku at medium, standard on Sonnet at medium,",
+        "new": "so lookup and standard both run on Haiku, at medium and high,"
       },
       {
         "file": "config/models.json",
-        "old": "Finding, reading and listing at medium effort; writing and fixing code, figures and documents to a brief that settles the approach at high.",
-        "new": "Finding, reading and listing at medium effort."
+        "old": "\"use_for\": \"Finding, reading and listing at medium effort.\"",
+        "new": "\"use_for\": \"Finding, reading and listing at medium effort; writing and fixing code, figures and documents to a brief that settles the approach at high.\""
       },
       {
         "file": "config/models.json",
-        "old": "Named on a call, or where a redo of a Haiku run lands: no shipped level runs on it.",
-        "new": "Writing and fixing code, figures and documents to a brief that settles the approach, at medium effort."
+        "old": "Writing and fixing code, figures and documents to a brief that settles the approach, at medium effort.",
+        "new": "Named on a call, or where a redo of a Haiku run lands: no shipped level runs on it."
       },
       {
         "file": "agents/architect.md",
-        "old": "`haiku` at `high` for writing and fixing code",
-        "new": "`sonnet` at `medium` for writing and fixing code"
+        "old": "`sonnet` at `medium` for writing and fixing code",
+        "new": "`haiku` at `high` for writing and fixing code"
       },
       {
         "file": "skills/route/SKILL.md",
-        "old": "settles the approach | `haiku` | `high` |",
-        "new": "settles the approach | `sonnet` | `medium` |"
+        "old": "settles the approach | `sonnet` | `medium` |",
+        "new": "settles the approach | `haiku` | `high` |"
       }
     ],
     "env": {}
@@ -124,37 +110,32 @@
     "patch": [
       {
         "file": "config/models.json",
-        "old": "\"standard\": {\n      \"needs\": 1,\n      \"effort\": \"high\"\n    }",
+        "old": "\"standard\": {\n      \"needs\": 2,\n      \"effort\": \"medium\"\n    }",
         "new": "\"standard\": {\n      \"needs\": 2,\n      \"effort\": \"high\"\n    }"
       },
       {
         "file": "agents/implementer.md",
-        "old": "model: haiku\neffort: high",
+        "old": "model: sonnet\neffort: medium",
         "new": "model: sonnet\neffort: high"
       },
       {
         "file": "config/models.json",
-        "old": "so lookup and standard both run on Haiku, at medium and high,",
-        "new": "so lookup runs on Haiku at medium, standard on Sonnet at high,"
+        "old": "standard on Sonnet at medium,",
+        "new": "standard on Sonnet at high,"
       },
       {
         "file": "config/models.json",
-        "old": "Finding, reading and listing at medium effort; writing and fixing code, figures and documents to a brief that settles the approach at high.",
-        "new": "Finding, reading and listing at medium effort."
-      },
-      {
-        "file": "config/models.json",
-        "old": "Named on a call, or where a redo of a Haiku run lands: no shipped level runs on it.",
+        "old": "Writing and fixing code, figures and documents to a brief that settles the approach, at medium effort.",
         "new": "Writing and fixing code, figures and documents to a brief that settles the approach, at high effort."
       },
       {
         "file": "agents/architect.md",
-        "old": "`haiku` at `high` for writing and fixing code",
+        "old": "`sonnet` at `medium` for writing and fixing code",
         "new": "`sonnet` at `high` for writing and fixing code"
       },
       {
         "file": "skills/route/SKILL.md",
-        "old": "settles the approach | `haiku` | `high` |",
+        "old": "settles the approach | `sonnet` | `medium` |",
         "new": "settles the approach | `sonnet` | `high` |"
       }
     ],
@@ -187,8 +168,8 @@
       },
       {
         "file": "config/models.json",
-        "old": "Named on a call, or where a redo of a Haiku run lands: no shipped level runs on it.",
-        "new": "A judgment call with an open approach or no check to run, such as a design, a review, a rewrite."
+        "old": "Writing and fixing code, figures and documents to a brief that settles the approach, at medium effort.",
+        "new": "A judgment call with an open approach or no check to run, such as a design, a review, a rewrite, at high effort; writing and fixing code, figures and documents to a brief that settles the approach, at medium."
       },
       {
         "file": "config/models.json",

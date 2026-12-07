@@ -1,6 +1,6 @@
 """Turn bench results into docs/BENCHMARKS.md: pass rate (exact 95% binomial interval) and cost per solved task
 (95% bootstrap interval) for each task class and configuration, and one verdict per baseline from paired per-task
-differences, withheld when the runs can't support one. The rows under results/pilot/ get a plain table each.
+differences, withheld when the runs can't support one.
 
   python3 bench/analyze.py bench/results/*.jsonl --out docs/BENCHMARKS.md
   python3 bench/analyze.py bench/results/*.jsonl --out docs/BENCHMARKS.md --check
@@ -16,12 +16,13 @@ import re
 import sys
 from collections import Counter
 from datetime import datetime, timedelta
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
 BENCH = Path(__file__).resolve().parent
 sys.path.insert(0, str(BENCH))
+import rowfile  # noqa: E402
 import run  # noqa: E402
 sys.path.insert(0, str(run.PLUGIN / "scripts"))
 sys.path.insert(0, str(BENCH.parent / "tools"))
@@ -30,8 +31,6 @@ from modelrouter import config as mrconfig  # noqa: E402
 from overhead import percentile  # noqa: E402
 
 RESULTS = BENCH / "results"
-PILOT = RESULTS / "pilot"  # exploratory rounds: shown on the page, never judged
-ROUNDS = BENCH / "decision-rounds.md"  # hand-written write-up of the small rounds, added to the page as it is
 MIN_RUNS = 10  # fewer runs of either of the split pair than this and a class isn't read as saturated
 ALPHA = 0.05  # the 95% intervals, and the one-sided level of the exact comparisons
 MARGIN = 0.10  # the non-inferiority margin on pass rate, fixed before any judged run
@@ -39,7 +38,7 @@ MARGIN_TEXT = f"{MARGIN * 100:.0f} points"  # a difference of pass rates, never 
 DENIAL_SHARE = 0.25  # a cell with more of its runs denied a Bash call than this gets no verdict
 LABELS = {"WIN": "WIN", "LOSE": "LOSE", "NONE": "no difference shown", "REFUSED": "no verdict"}
 SPLIT_STRONG, SPLIT_WEAK = "defaults", "haiku-high"  # the pair a task must split to count as telling models apart
-# Plugin builds a page names: the `plugin_hash` of `plugins/model-router` at a release tag.
+# Names for builds whose rows predate `plugin_version`: the `plugin_hash` of `plugins/model-router` at a release tag.
 PLUGIN_BUILDS = {"681fdbd5003be897": "version 0.2.0 at tag `v0.2.0`"}
 ALL = "all tasks"  # the row whose verdicts pair every task in a table, whatever its class
 
@@ -178,6 +177,10 @@ def _refusal(name: str, ours: list[dict], base: str, theirs: list[dict]) -> str 
     builds = {r.get("plugin_hash") for r in ours}
     if len(builds) > 1:
         why.append(f"`{name}`'s runs loaded {len(builds)} plugin builds (`plugin_hash`)")
+    paid = rowfile.credentials(ours + theirs)
+    if len(paid) > 1:
+        why.append(f"the runs paid with {len(paid)} credentials (`auth`): {', '.join(f'`{a}`' for a in paid)}; they "
+                   "price cache writes differently")
     # A task may have its own budget, but both sides must have run it at that one and on one Claude Code.
     for key, what in (("budget_usd", "budget"), ("claude_version", "Claude Code")):
         for task in sorted({r["task"] for r in ours} & {r["task"] for r in theirs}):
@@ -251,9 +254,10 @@ def _quality(cells: dict, runs: list[dict]) -> dict:
     test, the class is `saturated` and an equal pass rate there says nothing."""
     weak, strong = SPLIT_WEAK, SPLIT_STRONG
     out = {"saturated": None, "splits": splitting_tasks(runs)}
-    if weak not in cells or strong not in cells:
-        return {**out, "reason": f"`{weak}` or `{strong}` didn't run, so the class can't show whether the tasks tell "
-                                 "models apart"}
+    missing = [c for c in (strong, weak) if c not in cells]
+    if missing:
+        return {**out, "reason": " and ".join(f"`{c}`" for c in missing) + " didn't run, so the class can't show "
+                                 "whether the tasks tell models apart"}
     w, s = cells[weak], cells[strong]
     if min(w["runs"], s["runs"]) < MIN_RUNS:
         return {**out, "reason": f"too few runs ({MIN_RUNS} of each needed) to say whether the tasks tell models apart"}
@@ -266,62 +270,87 @@ def _quality(cells: dict, runs: list[dict]) -> dict:
     return {**out, "saturated": False, "reason": f"{seen}, so `{weak}` solved fewer and these tasks tell models apart"}
 
 
+def _wall(router: str, by: dict[str, list[dict]], verdicts: dict) -> str:
+    """The median wall time a run of the router and of each baseline it was judged against, and which are faster."""
+    def median(runs: list[dict]) -> float | None:
+        secs = [r["wall_ms"] / 1000 for r in runs if isinstance(r.get("wall_ms"), (int, float))]
+        return percentile(secs, 0.5) if secs else None
+    mine, theirs = median(by[router]), {b: median(by[b]) for b in sorted(verdicts)}
+    if mine is None:
+        return "wall time not recorded, and the verdict does not weigh it"
+    told = [f"`{b}` {s:.0f} s" for b, s in theirs.items() if s is not None]
+    slower = [f"`{b}`" for b, s in theirs.items() if s is not None and mine > s]
+    return (f"median wall time a run `{router}` {mine:.0f} s, " + ", ".join(told) + f"; `{router}` is "
+            + (f"slower than {' and '.join(slower)}" if slower else "not slower than any of them")
+            + ", and the verdict does not weigh wall time")
+
+
 def _summary(cls: str, runs: list[dict], *, routers: frozenset[str], router: str, draws: int, seed: int,
-             session: str) -> dict:
-    """One row of a table: each configuration's cell and the router's verdict against each baseline."""
+             session: str, exclude: frozenset[str] = frozenset()) -> dict:
+    """One row of a table: each configuration's cell and the router's verdict against each baseline but those in
+    `exclude`. On the all-tasks row each baseline is judged on the tasks both it and the router ran."""
     configs = sorted({r["config"] for r in runs}, key=lambda c: (c != router, c))
     by = {c: [r for r in runs if r["config"] == c] for c in configs}
     # One generator per cell and per pair, so draws never depend on which other cells are in the page.
     cells = {c: _cell(by[c], random.Random(f"{seed}/{session}/{cls}/{c}"), draws) for c in configs}
     # A router variant (any configuration that loads the plugin) is a rival build, never a baseline.
-    base = [c for c in configs if c != router and c not in routers]
+    base = [c for c in configs if c != router and c not in routers and c not in exclude]
     verdicts = {}
 
-    def judge(b: str, theirs: list[dict]) -> tuple:
-        pass_ci, cost_ci, fewer = _paired(by[router], theirs, random.Random(f"{seed}/{session}/{cls}/{router}/{b}"), draws)
-        solved = [x for side in (by[router], theirs) for x in (sum(bool(r["passed"]) for r in side), len(side))]
+    def judge(b: str, ours: list[dict], theirs: list[dict]) -> tuple:
+        pass_ci, cost_ci, fewer = _paired(ours, theirs, random.Random(f"{seed}/{session}/{cls}/{router}/{b}"), draws)
+        solved = [x for side in (ours, theirs) for x in (sum(bool(r["passed"]) for r in side), len(side))]
         return (*_judge(pass_ci, cost_ci, fewer, tuple(solved)), pass_ci, cost_ci)
 
     for b in base if router in cells else []:
-        why = _refusal(router, by[router], b, by[b])
+        ours, theirs, over = by[router], by[b], ""
+        if cls == ALL:
+            both = {r["task"] for r in ours} & {r["task"] for r in theirs}
+            if not both:
+                continue
+            ours, theirs = [r for r in ours if r["task"] in both], [r for r in theirs if r["task"] in both]
+            over = f"over the {len(both)} task{'s' * (len(both) != 1)} both ran: "
+        why = _refusal(router, ours, b, theirs)
         if why:
-            verdicts[b] = {"verdict": "REFUSED", "reason": why}
+            verdicts[b] = {"verdict": "REFUSED", "reason": over + why}
             continue
-        code, reason, pass_ci, cost_ci = judge(b, by[b])
-        stopped = [r for r in by[b] if r.get("stopped_by")]
+        code, reason, pass_ci, cost_ci = judge(b, ours, theirs)
+        stopped = [r for r in theirs if r.get("stopped_by")]
         # A cap or timeout that stopped the baseline must not hand the router its verdict; a LOSE can't get worse.
         if stopped and code != "LOSE":
-            again = judge(b, [dict(r, passed=True) if r.get("stopped_by") else r for r in by[b]])[0]
+            again = judge(b, ours, [dict(r, passed=True) if r.get("stopped_by") else r for r in theirs])[0]
             if again != code:
-                verdicts[b] = {"verdict": "REFUSED", "reason": f"{len(stopped)} of `{b}`'s {len(by[b])} runs were "
+                verdicts[b] = {"verdict": "REFUSED", "reason": f"{over}{len(stopped)} of `{b}`'s {len(theirs)} runs were "
                                f"stopped by the harness ({_stops(stopped)}); counted as solved, the verdict would be "
                                f"{LABELS[again]}, so the stopped runs decide it"}
                 continue
-        verdicts[b] = {"verdict": code, "reason": reason, "pass_ci": pass_ci, "cost_ci": tuple(map(_finite, cost_ci))}
+        verdicts[b] = {"verdict": code, "reason": over + reason, "pass_ci": pass_ci,
+                       "cost_ci": tuple(map(_finite, cost_ci))}
     status = _status(verdicts)
     # A rank is a cost claim, which a row with no verdict can't support.
     rank = 1 + sum(_key(cells[b]) < _key(cells[router]) for b in base) \
         if router in cells and base and status != "REFUSED" else None
     return {"class": cls, "configs": cells, "verdicts": verdicts, "status": status, "rank": rank,
-            "reason": "no router or baseline runs" if not verdicts else _verdict_text(verdicts),
+            "reason": "no router or baseline runs" if not verdicts else
+            f"{_verdict_text(verdicts)}; {_wall(router, by, verdicts)}",
             "quality": _quality(cells, runs)}
 
 
 def summarize(rows: list[dict], *, routers: frozenset[str], router: str = "plugin", draws: int = 2000,
-              seed: int = 0, session: str = "") -> list[dict]:
+              seed: int = 0, session: str = "", exclude: frozenset[str] = frozenset()) -> list[dict]:
     """One row per task class."""
     order = {name: i for i, name in enumerate(run.CLASSES)}
     return [_summary(cls, [r for r in rows if r["class"] == cls], routers=routers, router=router, draws=draws,
-                     seed=seed, session=session)
+                     seed=seed, session=session, exclude=exclude)
             for cls in sorted({r["class"] for r in rows}, key=lambda c: (order.get(c, len(order)), c))]
 
 
 def overall(rows: list[dict], *, routers: frozenset[str], router: str = "plugin", draws: int = 2000,
-            seed: int = 0, session: str = "") -> dict | None:
+            seed: int = 0, session: str = "", exclude: frozenset[str] = frozenset()) -> dict | None:
     """One row over every task in a table, the tasks of all its classes resampled together, so a plan with one task
     per class can still show the margin."""
     return _summary(ALL, rows, routers=routers, router=router, draws=draws, seed=seed,
-                    session=session) if rows else None
+                    session=session, exclude=exclude) if rows else None
 
 
 def _verdict_text(verdicts: dict) -> str:
@@ -354,17 +383,35 @@ def _table(summary: list[dict]) -> list[str]:
     return [*lines, "", *[f"- {row['class']}: {row['reason']}." for row in summary]]
 
 
-def sessions(results: Results, router: str | None = None) -> list[tuple[str, str, list[dict], dict | None, list[dict]]]:
+def pairs(configs: list[dict]) -> dict[str, str]:
+    """Each judged router's own baseline: the configuration without the plugin that differs from it in nothing else."""
+    def rest(c: dict) -> dict:
+        return {k: v for k, v in c.items() if k not in ("id", "description", "plugin", "judged", "patch")}
+    return {c["id"]: b["id"] for c in configs if c.get("judged")
+            for b in configs if not b.get("plugin") and rest(b) == rest(c)}
+
+
+def sessions(results: Results, router: str | None = None) -> list[tuple]:
     """One summary per session model, since a configuration costs differently on each, with its class rows and its all-
-        tasks row; its router is `router`, or else the configuration configs.json marks `judged`."""
+        tasks row; its router is `router`, or else the first configuration configs.json marks `judged` that has rows in
+        that session's group. Each other judged router whose own baseline has rows there gets its verdicts too. A
+        router is never judged against another judged router's own baseline."""
     groups: dict[str, list[dict]] = {}
     for r in results.rows:
         groups.setdefault(r.get("main_model") or "unknown", []).append(r)
-    chosen = router or next((c["id"] for c in results.configs if c.get("judged")), "plugin")
+    judged = [c["id"] for c in results.configs if c.get("judged")]
+    own = pairs(results.configs)
     out = []
     for model, group in sorted(groups.items()):
-        kwargs = {"routers": results.routers, "router": chosen, "session": model}
-        out.append((model, chosen, summarize(group, **kwargs), overall(group, **kwargs), group))
+        ran = {r["config"] for r in group}
+        chosen = router or next((c for c in judged if c in ran), judged[0] if judged else "plugin")
+        extra = [] if router else [c for c in judged if c != chosen and c in ran and own.get(c) in ran]
+
+        def judge(name: str) -> tuple:
+            kwargs = {"routers": results.routers, "router": name, "session": model,
+                      "exclude": frozenset(b for r, b in own.items() if r != name)}
+            return summarize(group, **kwargs), overall(group, **kwargs)
+        out.append((model, chosen, *judge(chosen), group, [(name, *judge(name)) for name in extra]))
     return out
 
 
@@ -446,32 +493,55 @@ def _metrics(summary: list[dict], rows: list[dict], routers: frozenset[str]) -> 
 
 def render_sessions(parts: list[tuple], meta: dict, routers: frozenset[str]) -> str:
     body = []
-    for model, router, summary, every, rows in parts:
+    for model, router, summary, every, rows, extra in parts:
         rows_here = summary + ([every] if every else [])
         body += [f"## Results: session model `{model}`", "",
                  f"Every run here had `{model}` as its session model; router: `{router}`.", "",
-                 *_table(rows_here), "", *_quality_lines(rows_here), "",
-                 *_metrics(summary, rows, routers), ""]
+                 *_table(rows_here), ""]
+        for name, more, more_every in extra:
+            body += [f"Verdicts for `{name}`, by the same rule:", "",
+                     *[f"- {row['class']}: {row['reason']}." for row in more + ([more_every] if more_every else [])], ""]
+        body += [*_quality_lines(rows_here), "", *_metrics(summary, rows, routers), ""]
     return "\n".join([meta.get("header", "# Benchmarks"), "", *body, meta.get("body", "")]).rstrip() + "\n"
 
 
+def _problem(row: dict) -> str | None:
+    """What makes a row one the page can't count, else None. A row set aside need not say how it ran."""
+    cost = row.get("total_cost_usd")
+    if "total_cost_usd" in row and (type(cost) not in (int, float) or not math.isfinite(cost) or cost < 0):
+        return f"total_cost_usd {json.dumps(cost)} is not a finite number of dollars, 0 or more"
+    if row.get("limited_reason") is None:
+        missing = [f"`{k}`" for k in ("run", "config", "passed", "total_cost_usd") if k not in row]
+        if missing:
+            return f"no {', '.join(missing)}"
+    return None
+
+
 def _jsonl(paths) -> list[dict]:
-    """The rows of each file, refusing a row an older harness wrote: its fields can't be read the same way."""
-    rows = []
-    for p in sorted(paths):
-        for number, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
-            if not line.strip():
-                continue
-            try:
-                row = json.loads(line)
-            except ValueError as exc:
-                raise SystemExit(f"{p}:{number}: not a JSON line ({exc})") from None
-            schema = row.get("schema") if isinstance(row, dict) else None
-            if not isinstance(schema, int) or schema < run.ROW_SCHEMA:
-                raise SystemExit(f"{p}:{number}: row schema {schema if schema is not None else 'missing'}, below "
-                                 f"{run.ROW_SCHEMA}: written by an older harness, which this one can't read")
-            rows.append(row)
-    return rows
+    """The rows of each file, refusing a row an older harness wrote (its fields can't be read the same way), an empty
+    file, a row with no run number, config, pass or cost, a cost that is not a finite number of dollars, and a second
+    row of one run of a task on the same revision, model and configuration."""
+    found, seen = [], {}
+    try:
+        for p in sorted(paths):
+            rows = rowfile.read(p, check_schema=True)
+            if not rows:
+                raise SystemExit(f"{p}: no rows; remove the file or run its round")
+            numbers = [n for n, line in enumerate(Path(p).read_bytes().decode("utf-8-sig").splitlines(), 1) if line.strip()]
+            for number, row in zip(numbers, rows):
+                problem = _problem(row)
+                if problem:
+                    raise SystemExit(f"{p}:{number}: {problem}")
+                if row.get("limited_reason") is None and (row.get("grade") or {}).get("verdict") != "stopped":
+                    key = (row.get("main_model"), row["task"], row.get("task_revision", 1), row["config"], row["run"])
+                    if key in seen:
+                        raise SystemExit(f"{p}:{number}: a second row of task `{key[1]}`, config `{key[3]}`, run {key[4]} "
+                                         f"on model `{key[0]}`, revision {key[2]}; the first is at {seen[key]}")
+                    seen[key] = f"{p}:{number}"
+            found += rows
+    except rowfile.RowError as exc:
+        raise SystemExit(str(exc)) from None
+    return found
 
 
 @dataclass(frozen=True)
@@ -484,9 +554,6 @@ class Results:
     configs: list[dict]
     tasks: list[dict]
     routers: frozenset[str]
-    pilot: list = field(default_factory=list)
-    pilot_notes: dict = field(default_factory=dict)
-    rounds: str = ""
 
 
 def router_ids(configs: list[dict]) -> frozenset[str]:
@@ -497,20 +564,20 @@ def _split(every: list[dict], tasks: list[dict]) -> tuple[list[dict], list[dict]
     """The rows that count, each settled, then the rows on an earlier revision of their task, which aren't comparable
     with later runs of it, then the rows whose pass check broke or that the bench stopped before their check finished,
     which were neither solved nor failed."""
-    revisions = {t["id"]: t.get("revision", 1) for t in tasks}
-    old = [r.get("task_revision", 1) < revisions.get(r["task"], 1) for r in every]
-    bad = [(r.get("grade") or {}).get("verdict") in ("broken", "stopped") for r in every]
-    return ([_settle(r) for r, gone, b in zip(every, old, bad) if not (gone or b)],
-            [r for r, gone in zip(every, old) if gone], [r for r, gone, b in zip(every, old, bad) if b and not gone])
+    counted, stale, aside = rowfile.split(every, tasks)
+    return [_settle(r) for r in counted], stale, aside
 
 
 def load(paths: list[Path]) -> Results:
-    """Everything the page is built from, read once whatever the order and repeats of `paths`; a row on the current
-        revision that another check graded stops it, since the check changed without a raise of the task's revision."""
+    """Everything the page is built from, read once whatever the order and repeats of `paths`, and only from them: a
+        row with a `limited_reason` is set aside. A row on the current revision that another check graded stops it,
+        since the check changed without a raise of the task's revision."""
     files = sorted({p.resolve() for p in paths})
     tasks = run.load_tasks()
     configs = run.load_configs()
-    rows, stale, broken = _split(_jsonl(files), tasks)
+    every = _jsonl(files)
+    aside = [row for row in every if row.get("limited_reason") is not None]
+    rows, stale, broken = _split([row for row in every if row.get("limited_reason") is None], tasks)
     today = {t["id"]: run.check_hash(t["dir"] / "check.py") for t in tasks}
     moved = sorted({(r["task"], str((r.get("grade") or {}).get("check_hash"))) for r in rows + broken
                     if r["task"] in today and (r.get("grade") or {}).get("check_hash") != today[r["task"]]})
@@ -518,7 +585,6 @@ def load(paths: list[Path]) -> Results:
         raise SystemExit("rows on a task's current revision were graded by another check; raise its revision in "
                          "task.json if the change can change a run's outcome: " + "; ".join(
                              f"`{task}`: a row graded by check {got}, today's is {today[task]}" for task, got in moved))
-    aside = [row for folder in sorted({f.parent for f in files}) for row in _jsonl((folder / "limited").glob("*.jsonl"))]
     return Results(files, rows, stale, broken, aside, configs, tasks, router_ids(configs))
 
 
@@ -526,6 +592,7 @@ CACHE_FIELDS = ("cache_read_tokens", "cache_write_tokens", "fresh_input_tokens")
 # The apiKeySource values a run can report (https://code.claude.com/docs/en/agent-sdk/typescript#apikeysource).
 PAID = {"ANTHROPIC_API_KEY": "an API key (`ANTHROPIC_API_KEY`)",
         "none": "no API key, so a login token, a bearer token or a cloud provider (`none`)"}
+PROMPTS = {"delegate": "told to delegate", "plain": "the brief alone"}  # a row's `prompt`, as run.arm_settings writes it
 
 
 def _cache_line(by_config: dict[str, list[dict]]) -> str:
@@ -547,6 +614,12 @@ def _cache_line(by_config: dict[str, list[dict]]) -> str:
             "run's cost depends on the runs before it.")
 
 
+def _per_config(rows: list[dict]) -> str:
+    """How many of `rows` each configuration had and what they cost, so one arm losing more runs shows."""
+    return ", ".join(f"`{c}` {n} for ${sum(r.get('total_cost_usd') or 0 for r in rows if r['config'] == c):.2f}"
+                     for c, n in sorted(Counter(r["config"] for r in rows).items()))
+
+
 def _notes(results: Results) -> list[str]:
     """Page lines on runs set aside, router spend by agent type, and the batches each configuration's rows pool."""
     rows, found = results.rows, results.aside
@@ -560,15 +633,16 @@ def _notes(results: Results) -> list[str]:
     aside = [row for row in found if row.get("limited_reason") not in own]
     lines = []
     for reason, text in own.items():
-        n = sum(row.get("limited_reason") == reason for row in found)
-        if n:
-            lines.append(f"- {n} {text}. Their raw lines are under `bench/results/limited/`.")
+        mine = [row for row in found if row.get("limited_reason") == reason]
+        if mine:
+            lines.append(f"- {len(mine)} {text}. By configuration: {_per_config(mine)}. Their raw lines are under "
+                         "`bench/results/limited/`.")
     if aside:
         reasons = [r.get("limited_reason") for r in aside]
         again = sum(any(o["task"] == r["task"] and o["config"] == r["config"] and o["started_at"] > r["started_at"]
                         for o in rows) for r in aside)
         parts = [f"{reasons.count('network')} lost the network"] * ("network" in reasons) + \
-                [f"{reasons.count('limit')} hit a rate limit, a usage limit or a 5xx server error"] * ("limit" in reasons) + \
+                [f"{reasons.count('limit')} hit a rate, session or weekly limit or a 5xx server error"] * ("limit" in reasons) + \
                 [f"{reasons.count('api_error')} got an account error (a bad or revoked key, no credit, a spend limit "
                  "or a model the account can't use), whatever was spent"] * ("api_error" in reasons) + \
                 [f"{reasons.count('api_rejected')} had a request the API rejected with a 4xx status, at no cost"] \
@@ -576,7 +650,8 @@ def _notes(results: Results) -> list[str]:
         other = sum(r not in ("network", "limit", "api_error", "api_rejected") for r in reasons)
         parts += [f"{other} for a reason this page has no wording for (`limited_reason` on the row)"] * bool(other)
         lines.append(f"- {len(aside)} run(s) are set aside, outside the results, because the API stopped serving "
-                     f"them, before or during the task: {', '.join(parts)}. {again} of them were run again later on the same task and "
+                     f"them, before or during the task: {', '.join(parts)}. By configuration: {_per_config(aside)}. "
+                     f"{again} of them were run again later on the same task and "
                      "configuration, and none counts for or against a configuration. Their raw lines, with the reason, "
                      "are under `bench/results/limited/`.")
     broke = [r for r in results.broken if r["grade"]["verdict"] == "broken"]
@@ -586,19 +661,21 @@ def _notes(results: Results) -> list[str]:
         lines.append(f"- {len(broke)} run(s) (${sum(r['total_cost_usd'] for r in broke):.2f}) are "
                      "set aside, though they stay in the results files: the pass check of "
                      + ", ".join(f"`{n}`" for n in names) + " broke on them (exit code 2, a bug in the check), so "
-                     "none counts as solved or failed. Each raw line's `grade` has the check's error.")
+                     f"none counts as solved or failed. By configuration: {_per_config(broke)}. Each raw line's `grade` "
+                     "has the check's error.")
     if halted:
         lines.append(f"- {len(halted)} run(s) (${sum(r['total_cost_usd'] for r in halted):.2f}) are set aside, though "
                      "they stay in the results files: the bench itself stopped them before their check finished (an "
                      "interrupt, SIGTERM or an error in the harness), so none counts as solved or failed, and the same "
-                     "command run again runs them again. Each raw line's `grade.reason` says what stopped it.")
+                     f"command run again runs them again. By configuration: {_per_config(halted)}. Each raw line's "
+                     "`grade.reason` says what stopped it.")
     for task in results.tasks:
         old = [r for r in results.stale if r["task"] == task["id"]]
         if old:
             changes = "; ".join(f"revision {n}: {why}" for n, why in sorted(task.get("revisions", {}).items(), key=lambda item: (len(item[0]), item[0])))
             lines.append(f"- `{task['id']}` is at revision {task['revision']}; {len(old)} of its runs "
                          f"(${sum(r['total_cost_usd'] for r in old):.2f}) ran on an earlier revision ({changes}), so "
-                         "they are left out of every table.")
+                         f"they are left out of every table. By configuration: {_per_config(old)}.")
     by_config: dict[str, list[dict]] = {}
     for r in rows:
         by_config.setdefault(r["config"], []).append(r)
@@ -659,6 +736,13 @@ def _notes(results: Results) -> list[str]:
     return lines
 
 
+def _build_name(digest: str, rows: list[dict]) -> str:
+    """The plugin version the rows of a build record, or for rows from before `plugin_version`, PLUGIN_BUILDS' name."""
+    versions = {v for r in rows if r.get("plugin_hash") == digest
+                for v in [r.get("plugin_version")] if isinstance(v, str) and v}
+    return f"version {versions.pop()}" if len(versions) == 1 else PLUGIN_BUILDS.get(digest, "an unnamed build")
+
+
 def _page(results: Results, summary: list[dict]) -> dict:
     rows, files, tasks = results.rows, results.files, results.tasks
     read = [
@@ -692,7 +776,9 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "didn't run each task the same number of times in each batch, since each side's cost is pooled over its runs and pass "
         f"rates drift between batches, when more than {DENIAL_SHARE:.0%} of either's runs had a Bash call denied, "
         "when the router's runs loaded more than one plugin build (`plugin_hash`), when the two ran a task at "
-        "different budgets (`budget_usd`) or on different Claude Code versions (`claude_version`), or when any of "
+        "different budgets (`budget_usd`) or on different Claude Code versions (`claude_version`), when their runs "
+        "paid with more than one credential (`auth`: an API key and a login token price cache writes differently), "
+        "or when any of "
         "their runs ran from code with uncommitted changes (`bench_dirty`). A row "
         "is LOSE when any baseline beats the router, has no verdict when any comparison has none, is WIN only when "
         "it wins against every baseline, and is otherwise \"no difference shown\".",
@@ -730,9 +816,8 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "python3 bench/analyze.py bench/results/*.jsonl --out docs/BENCHMARKS.md",
         "```", ""]
     if not rows:
-        none = ("No judged round has been recorded yet. The exploratory rounds are at the end of this page."
-                if results.pilot else "No round has been recorded yet.")
-        return {"header": f"# Benchmarks\n\nCost and quality of Model Router against Claude Code without it. {none}",
+        return {"header": "# Benchmarks\n\nCost and quality of Model Router against Claude Code without it. "
+                          "No round has been recorded yet.",
                 "body": "\n".join([*read, "## Configurations", "",
                                    *[f"- `{c['id']}`: {c['description']}" for c in results.configs], "",
                                    "## Commands", "", *commands])}
@@ -752,8 +837,10 @@ def _page(results: Results, summary: list[dict]) -> dict:
             agents.setdefault(r["config"], {}).setdefault(name, 0)
             agents[r["config"]][name] += count
     paid: dict[str, Counter] = {}
+    prompts: dict[str, Counter] = {}
     for r in rows:
         paid.setdefault(r.get("main_model") or "unknown", Counter())[r.get("auth")] += 1
+        prompts.setdefault(r["config"], Counter())[run.row_settings(r)["prompt"]] += 1
     shapes = {r.get("shape", "single") for r in rows}
     uncovered = [name for shape, name in (("fanout", "fan-out"), ("plan-build", "plan-then-build"), ("redo", "redo"),
                                           ("workflow", "workflow")) if shape not in shapes]
@@ -766,7 +853,7 @@ def _page(results: Results, summary: list[dict]) -> dict:
         f"Cost and quality of Model Router against Claude Code without it. {len(rows)} runs, "
         f"${total:.2f} at list price, on {dates[0]}" + (f" to {dates[-1]}" if dates[-1] != dates[0] else "") + "."
         + (" The Model Router runs loaded " + ", ".join(
-            f"{PLUGIN_BUILDS.get(h, 'an unnamed build')} (`plugin_hash` `{h}`)" for h in builds) + "." if builds else ""),
+            f"{_build_name(h, rows)} (`plugin_hash` `{h}`)" for h in builds) + "." if builds else ""),
         "",
         "No row here has a verdict against any baseline: the runs can't support one (each row's line says why). "
         "Claim nothing from them beyond what the raw data shows."
@@ -774,8 +861,8 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "Claim \"cheaper\" only against a baseline the router has a WIN against, and link its raw data.",
         *(["", f"{saturated} of {len(summary)} rows below are saturated ({sum(bool(r['quality']['saturated']) for r in every)} "
               f"of {len(every)} `{ALL}` rows): on their tasks the cheapest forced baseline, `{SPLIT_WEAK}` (every subagent "
-              f"on Haiku), wasn't shown to solve fewer runs than Claude Code's defaults (`{SPLIT_STRONG}`), so an equal "
-              "pass rate there says nothing about quality."] if saturated else []),
+              f"on Haiku), wasn't shown to solve fewer runs than `{SPLIT_STRONG}` (subagents on the session model), so "
+              "an equal pass rate there says nothing about quality."] if saturated else []),
     ])
     body = "\n".join([
         *read,
@@ -795,14 +882,20 @@ def _page(results: Results, summary: list[dict]) -> dict:
         + "; ".join(f"`{c}` " + ", ".join(f"{name} x{n}" for name, n in sorted(agents.get(c, {}).items()))
                     for c in used) + ".",
         *_notes(results),
-        "- Shape: a single agent. The prompt hands each task to one subagent with the Agent tool and relays its "
-        "answer, so the subagent is what each configuration changes. Every configuration gets that prompt, so "
-        "`defaults` is told to delegate too. A task with a `shape` in its task.json gets "
-        "another prompt (`run.SHAPES`): `redo` runs the check the brief "
-        "names and sends the work back, `fanout` gives each question its own subagent, all started at once, and "
-        "`plan-build` hands out the steps in order, and `workflow` has the session write a script of stages and run it "
-        "with the Workflow tool, with `Workflow` and `Read(./**)` added to `--allowedTools` for it. Each row "
-        "records its `shape`. An agent-team shape can't run: a headless or Agent SDK session never starts teammates "
+        "- Prompt, by configuration, as each run's `prompt` records it (a row without one got the delegating prompt, "
+        "the only one there was): " + "; ".join(
+            f"`{c}` " + ("rows disagree: " if len(counts) > 1 else "") + ", ".join(
+                f"{PROMPTS.get(p, 'a prompt this page has no wording for')} (`{p}`) in {n} run{'s' * (n != 1)}"
+                for p, n in sorted(counts.items(), key=lambda kv: str(kv[0])))
+            for c, counts in sorted(prompts.items())) + ". "
+        "`delegate` hands each task to one subagent with the Agent tool and relays its answer, so the subagent is "
+        "what the configuration changes. A task with a `shape` in its task.json gets another delegating prompt "
+        "(`run.SHAPES`): `redo` runs the check the brief names and sends the work back, `fanout` gives each question "
+        "its own subagent, all started at once, `plan-build` hands out the steps in order, and `workflow` has the "
+        "session write a script of stages and run it with the Workflow tool. `plain` sends the task's brief alone, "
+        "with no instruction about delegating, whatever the task's shape. A `workflow` task adds `Workflow` and "
+        "`Read(./**)` to `--allowedTools` whatever the prompt. Each row records its `shape`. An agent-team shape "
+        "can't run: a headless or Agent SDK session never starts teammates "
         "(https://code.claude.com/docs/en/agent-teams.md).",
         "- Each run starts in a fresh copy of the task's files, outside any repository, with a Claude Code config "
         "folder of its own inside that copy (`CLAUDE_CONFIG_DIR`, with `CLAUDE_CODE_PROJECT_DIR_NAME=run`; "
@@ -873,63 +966,11 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "Not covered yet: "
         + (f"the {' and '.join([', '.join(uncovered[:-1]), uncovered[-1]] if len(uncovered) > 1 else uncovered)} "
            f"shape{'s' * (len(uncovered) > 1)}; " if uncovered else "")
-        + "a prompt cache held cold or warm on purpose, since the account's cache is warm across runs; and router "
-        "overhead per spawn and per turn.",
+        + "a prompt cache held cold on purpose, since the account's cache is warm across runs, or held warm for the "
+        "prompts of subagents and for a run that starts more than about five minutes after the request before it; and "
+        "router overhead per spawn and per turn.",
     ])
     return {"header": header, "body": body}
-
-
-def _exploratory(rows: list[dict], notes: dict, tasks: list[dict]) -> list[str]:
-    """A table per exploratory batch, oldest first, of what each configuration solved and cost with nothing judged,
-        leaving out what the judged tables leave out."""
-    batches: dict[str, list[dict]] = {}
-    for r in sorted(rows, key=lambda r: r.get("started_at") or ""):
-        batches.setdefault(r.get("batch") or "unnamed", []).append(r)
-    out = ["## Exploratory rounds", "",
-           "Small rounds run to choose tasks and settings. They get no verdict: each has too few runs of a "
-           "configuration for one, and a router configuration here may run the plugin from another commit. A run "
-           "the harness stopped, by the timeout or the budget cap, counts as failed whatever its files held. As in "
-           "the judged tables, runs on an earlier revision of a task, runs whose pass check broke and runs the bench "
-           "stopped before their check finished are left out.", ""]
-    for name, every in batches.items():
-        runs, stale, broken = _split(every, tasks)
-        models = ", ".join(f"`{m}`" for m in sorted({r.get("main_model") or "unknown" for r in every}))
-        out += [f"### `{name}`: {len(runs)} runs on {every[0].get('started_at', '')[:10]}, "
-                f"${sum(r['total_cost_usd'] for r in runs):.2f}, session on {models}", ""]
-        if isinstance(notes.get(name), str):
-            out += [notes[name], ""]
-        left = [f"{len(stale)} run(s) (${sum(r['total_cost_usd'] for r in stale):.2f}) on an earlier revision of "
-                + ", ".join(f"`{t}`" for t in sorted({r["task"] for r in stale}))] if stale else []
-        for verdict, what in (("broken", "whose pass check broke"),
-                              ("stopped", "the bench stopped before their check finished")):
-            some = [r for r in broken if r["grade"]["verdict"] == verdict]
-            left += [f"{len(some)} run(s) (${sum(r['total_cost_usd'] for r in some):.2f}) {what}"] if some else []
-        if left:
-            out += ["Left out of the table: " + (", ".join(left[:-1]) + " and " if len(left) > 1 else "") + left[-1]
-                    + ".", ""]
-        out += ["| Configuration | Runs | Solved | Stopped | Cost per run | Plugin commit |",
-                "| :- | -: | -: | :- | -: | :- |"] if runs else []
-        cells: dict[str, list[dict]] = {}
-        for r in runs:
-            cells.setdefault(r["config"], []).append(r)
-        for config, cell in sorted(cells.items(), key=lambda kv: -sum(r["total_cost_usd"] for r in kv[1]) / len(kv[1])):
-            # A row says whether the plugin loaded only where its configuration loads one.
-            ran = {str(r.get("bench_commit") or "")[:7]
-                   for r in cell if r.get("plugin_loaded") is not None}
-            commit = ", ".join(f"`{c}`" for c in sorted(ran) if c)
-            out.append(f"| `{config}` | {len(cell)} | {sum(bool(r['passed']) for r in cell)} | {_stops(cell)} | "
-                       f"${sum(r['total_cost_usd'] for r in cell) / len(cell):.3f} | {commit} |")
-        out.append("")
-    return out
-
-
-def pilot_rows() -> tuple[list[dict], dict]:
-    """The rows under PILOT and the note each batch carries in its notes.json."""
-    try:
-        notes = json.loads((PILOT / "notes.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        notes = {}
-    return _jsonl(sorted(PILOT.glob("*.jsonl"))), notes if isinstance(notes, dict) else {}
 
 
 def build_page(results: Results, router: str | None = None, current: str | None = None) -> str:
@@ -938,10 +979,6 @@ def build_page(results: Results, router: str | None = None, current: str | None 
     kept = bool(current and current.startswith(HEAD_START) and HEAD_END in current)
     head = current.split(HEAD_END, 1)[0] + HEAD_END if kept else ""
     page = head + render_sessions(parts, _page(results, summary), results.routers)
-    if results.pilot:
-        page = page.rstrip("\n") + "\n\n" + "\n".join(_exploratory(results.pilot, results.pilot_notes, results.tasks)).rstrip("\n") + "\n"
-    if results.rounds.strip():
-        page = page.rstrip("\n") + "\n\n" + results.rounds.strip("\n") + "\n"
     return page
 
 
@@ -954,8 +991,8 @@ def check(results: Results, out: Path, current: str | None, router: str | None =
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("results", nargs="*", help="results files; a pattern that matched none is no file")
-    parser.add_argument("--router", help="the router configuration the tables judge (default: the one configs.json "
-                                             "marks judged)")
+    parser.add_argument("--router", help="the router configuration the tables judge (default: the first one "
+                                             "configs.json marks judged that has rows)")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--check", action="store_true", help="fail when --out differs from the page the results give")
     args = parser.parse_args(argv)
@@ -966,12 +1003,6 @@ def main(argv: list[str] | None = None) -> int:
         current = None
     # A shell passes a pattern that matched no file as it is.
     results = load([Path(p) for arg in args.results for p in (glob.glob(arg) or ([] if re.search(r"[*?[]", arg) else [arg]))])
-    pilot, notes = pilot_rows()
-    try:
-        rounds = ROUNDS.read_text(encoding="utf-8").replace("\r\n", "\n")
-    except OSError:
-        rounds = ""
-    results = replace(results, pilot=pilot, pilot_notes=notes, rounds=rounds)
     if not args.check:
         # Bytes, so Windows text mode doesn't turn the page's line endings to CRLF.
         args.out.write_bytes(build_page(results, args.router, current).encode("utf-8"))

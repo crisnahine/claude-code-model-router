@@ -1,0 +1,55 @@
+# payments: settings shared by every environment.
+# The file for the environment in config/ is laid over this one when the service starts.
+service: payments
+owner: team-payments
+log_level: info
+server:
+  port: 8117
+  workers: 4
+  keepalive_seconds: 15
+database:
+  url: postgresql://payments@db.internal/payments
+  pool_size: 10
+  statement_timeout_ms: 8000
+cache:
+  ttl_seconds: 900
+  max_entries: 5000
+clients:
+  fraud:
+    base_url: http://fraud.internal:8107
+    attempts: 5
+    backoff_seconds: 0.35
+    max_backoff_seconds: 4
+  ledger:
+    base_url: http://ledger.internal:8112
+    max_backoff_seconds: 4
+    operations:
+      post_entry:
+        timeout_seconds: 1.9
+      balance:
+        attempts: 4
+        timeout_seconds: 1
+  exchange_rates:
+    base_url: https://fx.example.com/v1
+    attempts: 2
+    timeout_seconds: 3.3
+    backoff_multiplier: 2
+    max_backoff_seconds: 1
+    operations:
+      convert:
+        attempts: 2
+        timeout_seconds: 3.8
+  accounts:
+    base_url: http://accounts.internal:8100
+    pool_size: 8
+    timeout_seconds: 3.6
+    operations:
+      get_account:
+        attempts: 4
+      close_account:
+        timeout_seconds: 2.9
+features:
+  webhooks: false
+  bulk_import: true
+  read_replicas: false
+  audit_log: false

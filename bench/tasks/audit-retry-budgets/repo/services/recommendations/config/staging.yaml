@@ -1,0 +1,20 @@
+# Staging settings for recommendations.
+log_level: info
+database:
+  url: postgresql://recommendations@db.staging.internal/recommendations
+clients:
+  catalog:
+    base_url: http://catalog.staging.internal:8102
+  orders:
+    base_url: http://orders.staging.internal:8116
+  search:
+    base_url: http://search.staging.internal:8121
+  accounts:
+    base_url: http://accounts.staging.internal:8100
+    attempts: 5
+    timeout_seconds: 3
+handlers:
+  ListExperimentsHandler:
+    deadline_seconds: 1
+  ListFeedsHandler:
+    deadline_seconds: 1

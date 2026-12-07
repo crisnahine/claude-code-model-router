@@ -7,7 +7,8 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-from . import health, ledger, store
+from . import config as cfg
+from . import health, ladder, ledger, store
 from .config import HIDDEN, Level, plain
 
 # A marked redo climbs from a run of its task that finished at most this long ago.
@@ -154,8 +155,8 @@ def _latest(routes: dict, key: str) -> list[dict]:
     return sorted(found, key=lambda r: store.stamp(r.get("at")), reverse=True)
 
 
-def _mutate(name: str, session_id: str | None, change) -> None:
-    store.mutate_entry(name, session_id, change, max_age=KEPT_FOR)
+def _mutate(name: str, session_id: str | None, change, patient: bool = False) -> None:
+    store.mutate_entry(name, session_id, change, max_age=KEPT_FOR, patient=patient)
 
 
 def routed(session_id: str | None, key: str, route: Route, spawn_id: str | None = None) -> None:
@@ -210,6 +211,10 @@ def returned(session_id: str | None, outcome: Outcome) -> Returned:
 def _wait_or_finish(session_id: str | None, outcome: Outcome, route: Route, finished: bool) -> None:
     # The spawn id lets what the mod sees later still correct the record (`observed`).
     run = {**route.run, **({"spawn": outcome.spawn_id} if outcome.spawn_id else {})}
+    if outcome.forced and not route.ran and outcome.ran_family and outcome.ran_family != run.get("model"):
+        # The force variable alone can run an agent on another model than the parent's it was rated by.
+        level = ladder.rung(cfg.load(), outcome.ran_family, run.get("effort"))
+        run.update(model=outcome.ran_family, **({"level": level.value} if level else {}))
     if finished:
         _mutate("done", session_id, lambda done: store.keep(done, outcome.task, run))
     else:
@@ -272,7 +277,7 @@ def _stopped(session_id: str | None, outcome: Outcome) -> Returned:
         waiting = launched.pop(agent_id, None)
         run.update(waiting if isinstance(waiting, dict) else {})
 
-    _mutate("launched", session_id, take)
+    _mutate("launched", session_id, take, patient=True)
     finished = outcome.answered and Level.parse(run.get("level")) is not None and isinstance(run.get("task"), str)
     if finished:
         done = {k: run[k] for k in ("level", "model", "effort", "no_effort", "spawn") if k in run}

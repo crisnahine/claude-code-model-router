@@ -1,0 +1,20 @@
+# Settings for running ledger on a laptop.
+log_level: debug
+server:
+  workers: 1
+database:
+  url: postgresql://ledger@localhost/ledger
+  pool_size: 2
+clients:
+  exchange_rates:
+    base_url: https://sandbox-fx.example.com/v1
+    attempts: 1
+    timeout_ms: 5000
+  accounts:
+    base_url: http://accounts.localhost:8100
+    attempts: 1
+    timeout_ms: 5000
+  documents:
+    base_url: http://documents.localhost:8106
+    attempts: 1
+    timeout_ms: 10000
