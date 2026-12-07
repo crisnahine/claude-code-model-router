@@ -577,7 +577,7 @@ class StopCheck(Sandbox):
 
     def edit_then_stop(self, *rows: dict, **extra):
         self.advance(10)
-        hooks.post_edit({"session_id": "s1", "cwd": str(self.project),
+        hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "agent_id": "a1",
                          "tool_input": {"file_path": str(self.project / "src" / "parser.py")}})
         return hooks.stop({"session_id": "s1", "cwd": str(self.project), "transcript_path": self.transcript(*rows),
                            **extra})
@@ -650,24 +650,16 @@ class StopCheck(Sandbox):
         store.drop_entry("edits", "s1")
         self.assertIsNotNone(self.edit_then_stop(self.bash(PRINTING_ONE_LINER)))
 
-    def test_a_file_the_main_conversation_wrote_through_a_heredoc_is_its_edit(self):
-        page = self.at(self.bash("cat > docs/SETTINGS.md <<'EOF'\n# Settings\nEOF"), -5)
-        ask = json.dumps(self.stop_after(page))
-        self.assertIn("project files changed since the last check", ask)
-        self.assertNotIn("an agent changed", ask)
-        self.assertIsNone(self.stop_after(page))  # asked once for this batch
-        self.advance(60)
-        later = self.at(self.bash("cat >> docs/SETTINGS.md <<'EOF'\nmore\nEOF", "toolu_2"), -5)
-        self.assertIn("project files changed", json.dumps(self.stop_after(page, later)))
+    def test_a_file_the_main_conversation_wrote_through_a_heredoc_brings_no_ask(self):
+        self.assertIsNone(self.stop_after(self.at(self.bash("cat > docs/SETTINGS.md <<'EOF'\n# Settings\nEOF"), -5)))
 
-    def test_a_file_the_main_conversation_wrote_through_a_powershell_here_string_is_its_edit(self):
+    def test_a_file_the_main_conversation_wrote_through_a_powershell_here_string_brings_no_ask(self):
         for command in ("@'\nA = 1\n'@ | Set-Content docs/SETTINGS.md", '@"\nA = 1\n"@ | Out-File -FilePath docs/SETTINGS.md'):
             with self.subTest(command=command):
                 store.drop_entry("edits", "s1")
                 row = self.bash(command)
                 row["message"]["content"][0]["name"] = "PowerShell"
-                ask = json.dumps(self.stop_after(self.at(row, -5)))
-                self.assertIn("project files changed since the last check", ask)
+                self.assertIsNone(self.stop_after(self.at(row, -5)))
 
     def test_a_row_holding_a_line_separator_is_read_whole(self):
         for sep in ("\u2028", "\u2029", "\u0085"):
@@ -680,9 +672,6 @@ class StopCheck(Sandbox):
                 store.drop_entry("edits", "s1")
                 refused = f"The user doesn't want to proceed{sep} with this tool use. The tool use was rejected."
                 self.assertIsNotNone(self.edit_then_stop(self.bash("pytest -q"), self.result(refused)))
-                store.drop_entry("edits", "s1")
-                page = self.at(self.bash(f"cat > docs/SETTINGS.md <<'EOF'\n# a{sep}b\nEOF"), -5)
-                self.assertIn("project files changed since the last check", json.dumps(self.stop_after(page)))
 
     def test_a_reply_or_a_handback_with_a_line_separator_in_it_is_still_read(self):
         reply = {"type": "assistant", "timestamp": "2099-01-01T00:00:00Z", "message": {
@@ -697,19 +686,6 @@ class StopCheck(Sandbox):
                         path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
                 self.assertEqual(session.from_transcript(str(paths[0]))[0], "claude-opus-5-5")
                 self.assertTrue(session.handed_back(session.transcript_tail(str(paths[1]), 1 << 20)))
-
-    def test_a_heredoc_that_writes_no_project_file_or_was_checked_gets_no_ask(self):
-        check = self.at(self.bash("pytest -q", "toolu_2"), -3)
-        for name, rows in (("a file outside the project", [self.bash("cat > /tmp/notes.md <<'EOF'\nx\nEOF")]),
-                           ("a commit message", [self.bash(COMMIT)]),
-                           ("a target only the shell knows", [self.bash('cat > "$TMPDIR/body.md" <<EOF\nx\nEOF')]),
-                           ("a target a command names", [self.bash("cat > `mktemp` <<EOF\nx\nEOF")]),
-                           ("a script fed to an interpreter", [self.bash("python3 - <<'PY'\nprint(1)\nPY")]),
-                           ("a check ran after it", [self.bash("cat > src/a.py <<'EOF'\nx = 1\nEOF"), check,
-                                                     self.at(self.result("1 passed", "toolu_2", error=False), -1)])):
-            with self.subTest(name):
-                store.drop_entry("edits", "s1")
-                self.assertIsNone(self.stop_after(*(self.at(row, -5) if row is rows[0] else row for row in rows)))
 
     def test_the_stop_check_reads_the_transcript_once(self):
         stop, reads = hooks.stop, []
@@ -732,7 +708,7 @@ class StopCheck(Sandbox):
             path = Path(self.transcript(*rows))
             path.write_text(deep + path.read_text() + deep)
             self.advance(10)
-            hooks.post_edit({"session_id": "s1", "cwd": str(self.project),
+            hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "agent_id": "a1",
                              "tool_input": {"file_path": str(self.project / "src" / "parser.py")}})
             out = hooks.stop({"session_id": "s1", "cwd": str(self.project), "transcript_path": str(path)})
             self.assertEqual(out is not None, asked)

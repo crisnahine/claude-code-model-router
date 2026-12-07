@@ -1,5 +1,5 @@
-"""A session's record of its unchecked edits, in `edits.json`: what was written, what was checked or asked about, and
-the notes waiting for the main conversation."""
+"""A session's record of its agents' unchecked edits, in `edits.json`: what was written, what was checked or asked
+about, and the notes waiting for the main conversation."""
 from __future__ import annotations
 
 from typing import Callable, Iterable
@@ -24,7 +24,7 @@ class EditRecord:
 
     @property
     def edited_at(self) -> float:
-        """When the newest edit that may be unchecked was made."""
+        """When an agent's newest edit that may be unchecked was made."""
         return store.stamp(self._entry.get("edited_at"))
 
     @property
@@ -32,27 +32,13 @@ class EditRecord:
         """When a check last ran, or the Stop check last asked for one: either settles the edits before it."""
         return store.stamp(self._entry.get("verified_at"))
 
-    @property
-    def by_agent(self) -> bool:
-        """An agent made the edits not yet checked."""
-        return self._entry.get("by_agent") is True
-
     def unchecked(self) -> bool:
-        """Was something edited after the last check or ask?"""
+        """Did an agent edit after the last check or ask?"""
         return self.edited_at > self.checked_or_asked_at
-
-    def agent_work_unchecked(self) -> bool:
-        """Did an agent's edit come after the last check or ask? A shell heredoc of the main conversation is not one."""
-        return self.by_agent and self.unchecked()
 
     def agent_work_unwarned(self) -> bool:
         """Did an agent's edit come after the last check or ask and after the early line was last said?"""
-        return self.by_agent and self.edited_at > max(self.checked_or_asked_at, store.stamp(self._entry.get("early_at")))
-
-    def unchecked_counting_heredoc(self, heredoc_at: float) -> float | None:
-        """The newest write, counting a heredoc no hook recorded, when it came after the last check or ask, else None."""
-        edited = max(self.edited_at, heredoc_at)
-        return None if edited <= self.checked_or_asked_at else edited
+        return self.edited_at > max(self.checked_or_asked_at, store.stamp(self._entry.get("early_at")))
 
     def newest_shell_write(self, heredoc_at: float, file_times: Iterable[float],
                            during_check: Callable[[float], bool]) -> float:
@@ -112,18 +98,14 @@ def newest_that_fit(lines: list) -> list:
 
 
 def note_tool_edit(session_id: str | None, by_agent: bool, wrote: list) -> None:
-    def change(entry: dict, record: EditRecord) -> None:
-        # An agent's edit marks the batch as an agent's until something checks it.
-        unchecked = record.unchecked()
-        entry.update(edited_at=store.now(), by_agent=by_agent or (unchecked and record.by_agent),
-                     tool_wrote=(record.tool_writes() + wrote)[-_TOOL_WROTE_KEPT:])
-
-    _mutate(session_id, change)
+    # Only an agent's edit waits for a check; the main conversation's write is kept so no shell scan blames an agent.
+    _mutate(session_id, lambda entry, record: entry.update(
+        tool_wrote=(record.tool_writes() + wrote)[-_TOOL_WROTE_KEPT:], **({"edited_at": store.now()} if by_agent else {})))
 
 
 def note_shell_edit(session_id: str | None, wrote: float) -> None:
     # Stamped when the file changed, so a check another agent ran after that still covers it.
-    _mutate(session_id, lambda entry, record: entry.update(edited_at=max(wrote, record.edited_at), by_agent=True))
+    _mutate(session_id, lambda entry, record: entry.update(edited_at=max(wrote, record.edited_at)))
 
 
 def note_checked_up_to(session_id: str | None, edited: float) -> None:

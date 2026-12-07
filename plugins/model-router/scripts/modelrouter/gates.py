@@ -1617,41 +1617,26 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
 def unverified_edit(hook_input: dict) -> str | None:
     session_id = hook_input.get("session_id")
     record = edit_record.load(session_id)
-    verified = record.checked_or_asked_at
+    if not record.unchecked():
+        return None
     tail = session.transcript_tail(hook_input.get("transcript_path"), 1024 * 1024)
     if tail is None:
         return None  # no transcript, as under --no-session-persistence, so no telling whether a check ran
-    # A file the main conversation wrote through a shell heredoc, which no Edit or Write hook saw.
-    # Only rows with a heredoc or here-string opener are parsed: a tail of plain shell calls is most of its 1 MiB.
-    opens = "\n".join(line for line in tail.split("\n") if "<<" in line or "@'" in line or '@\\"' in line)
-    wrote = max((stamp for stamp, block in _stamped(opens, '"command"') if stamp > verified
-                 and isinstance(block.get("input"), dict)
-                 and _heredoc_writes(hook_input, block["input"].get("command"), block.get("name") == "PowerShell")), default=0.0)
-    edited = record.unchecked_counting_heredoc(wrote)
-    if edited is None:
-        return None
-    ran = _check_started_in(hook_input, tail, edited)
+    ran = _check_started_in(hook_input, tail, record.edited_at)
     edit_record.note_checked_or_asked(session_id)  # either a check ran, or we ask once for this batch of edits
     if ran:
         return None
     checks = ("for code, the project's tests, type check or linter, and "
               f"{cfg.PLUGIN_NAME}:verifier for a check that takes more than one command; for figures or a spreadsheet, a "
               "recompute or a diff against known values")
-    if record.agent_work_unchecked():
-        return (
-            "Model Router: an agent changed project files and nothing has checked them yet, so its report is the only "
-            f"word on them. The work's own check comes next: {checks}. Work with no check to run (a document, an "
-            f"analysis, code that no test covers) gets a review instead: {cfg.PLUGIN_NAME}:reviewer, briefed with the "
-            "request and the files, reads the work itself against its sources, and what it finds wrong goes back to "
-            "the writer as a redo. A compare against the agent's report leaves the files themselves unread, and this "
-            "conversation wrote the brief, so the review goes to an agent that didn't. Work that isn't finished or "
-            "that waits on the user ends the turn with one line saying so."
-        )
     return (
-        "Model Router: project files changed since the last check and nothing has checked them yet. The work's own "
-        f"check comes next: {checks}; for a document or an analysis, a reread against the request and "
-        "its sources. Work that isn't finished, that waits on the user, or that has no check to run ends the turn "
-        "with one line saying so."
+        "Model Router: an agent changed project files and nothing has checked them yet, so its report is the only "
+        f"word on them. The work's own check comes next: {checks}. Work with no check to run (a document, an "
+        f"analysis, code that no test covers) gets a review instead: {cfg.PLUGIN_NAME}:reviewer, briefed with the "
+        "request and the files, reads the work itself against its sources, and what it finds wrong goes back to "
+        "the writer as a redo. A compare against the agent's report leaves the files themselves unread, and this "
+        "conversation wrote the brief, so the review goes to an agent that didn't. Work that isn't finished or "
+        "that waits on the user ends the turn with one line saying so."
     )
 
 

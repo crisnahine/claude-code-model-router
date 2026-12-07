@@ -1,5 +1,5 @@
-"""The record of a session's unchecked edits, through its own interface: each question on small records, junk in any
-key, and each write."""
+"""The record of a session's agents' unchecked edits, through its own interface: each question on small records, junk
+in any key, and each write."""
 from __future__ import annotations
 
 import unittest
@@ -17,32 +17,11 @@ class Questions(unittest.TestCase):
                                  ({"edited_at": 5, "verified_at": 9}, False), ({"verified_at": 9}, False)):
             self.assertIs(EditRecord(entry).unchecked(), unchecked, entry)
 
-    def test_agent_work_unchecked_needs_an_agents_edit_after_the_last_check_or_ask(self):
-        for entry, unchecked in (({"edited_at": 5, "by_agent": True}, True), ({"edited_at": 5, "by_agent": False}, False),
-                                 ({"edited_at": 5, "by_agent": 1}, False), ({"edited_at": 5, "by_agent": "yes"}, False),
-                                 ({"edited_at": 5, "verified_at": 5, "by_agent": True}, False)):
-            self.assertIs(EditRecord(entry).agent_work_unchecked(), unchecked, entry)
-
     def test_agent_work_unwarned_also_waits_past_the_early_line(self):
-        base = {"edited_at": 5, "verified_at": 1, "by_agent": True}
+        base = {"edited_at": 5, "verified_at": 1}
         for early, unwarned in ((None, True), (4, True), (5, False), (9, False), ("junk", True)):
             entry = base if early is None else {**base, "early_at": early}
             self.assertIs(EditRecord(entry).agent_work_unwarned(), unwarned, entry)
-        self.assertFalse(EditRecord({**base, "by_agent": False}).agent_work_unwarned())
-
-    def test_a_heredoc_counts_toward_the_newest_unchecked_write(self):
-        record = EditRecord({"edited_at": 5, "verified_at": 7})
-        self.assertIsNone(record.unchecked_counting_heredoc(0.0))
-        self.assertIsNone(record.unchecked_counting_heredoc(7))
-        self.assertEqual(record.unchecked_counting_heredoc(8), 8)
-        self.assertEqual(EditRecord({"edited_at": 9, "verified_at": 7}).unchecked_counting_heredoc(8), 9)
-        # A stored time below zero is still a time: an unset edit comes after it.
-        self.assertEqual(EditRecord({"verified_at": -5}).unchecked_counting_heredoc(0.0), 0)
-
-    def test_a_heredoc_alone_is_not_an_agents_unchecked_work(self):
-        record = EditRecord({"edited_at": 5, "verified_at": 7, "by_agent": True})
-        self.assertEqual(record.unchecked_counting_heredoc(8), 8)
-        self.assertFalse(record.agent_work_unchecked())
 
     def test_a_shell_write_counts_per_file_unless_checked_or_written_while_a_check_ran(self):
         record = EditRecord({"verified_at": 10})
@@ -81,7 +60,7 @@ class Junk(unittest.TestCase):
 
     def test_a_time_that_is_junk_or_missing_reads_as_zero(self):
         for value in (None, "5", float("nan"), float("inf"), True, [5]):
-            record = EditRecord({"edited_at": value, "verified_at": value, "early_at": value, "by_agent": True})
+            record = EditRecord({"edited_at": value, "verified_at": value, "early_at": value})
             self.assertEqual((record.edited_at, record.checked_or_asked_at), (0, 0))
             self.assertFalse(record.unchecked())
             self.assertFalse(record.agent_work_unwarned())
@@ -94,15 +73,13 @@ class Writes(Sandbox):
         entry.pop("_at", None)
         return entry
 
-    def test_an_agents_batch_stays_an_agents_until_something_checks_it(self):
+    def test_only_an_agents_tool_edit_is_timed_and_every_tool_write_is_kept(self):
         edit_record.note_tool_edit("s1", True, [[1.0, 2]])
+        self.advance(1)
         edit_record.note_tool_edit("s1", False, [[3.0, 4]])
-        self.assertEqual(self.stored(), {"edited_at": self.clock, "by_agent": True, "tool_wrote": [[1.0, 2], [3.0, 4]]})
-        self.advance(1)
-        edit_record.note_checked_or_asked("s1")
-        self.advance(1)
-        edit_record.note_tool_edit("s1", False, [])
-        self.assertIs(self.stored()["by_agent"], False)
+        self.assertEqual(self.stored(), {"edited_at": self.clock - 1, "tool_wrote": [[1.0, 2], [3.0, 4]]})
+        edit_record.note_tool_edit("s2", False, [])
+        self.assertFalse(edit_record.load("s2").unchecked())
 
     def test_tool_writes_keep_the_latest_hundred(self):
         for n in range(105):
@@ -115,7 +92,7 @@ class Writes(Sandbox):
         edit_record.note_shell_edit("s1", 40.0)
         edit_record.note_checked_up_to("s1", 45.0)
         edit_record.note_checked_up_to("s1", 30.0)
-        self.assertEqual(self.stored(), {"edited_at": 50.0, "by_agent": True, "verified_at": 45.0})
+        self.assertEqual(self.stored(), {"edited_at": 50.0, "verified_at": 45.0})
 
     def test_a_scan_mark_replaces_the_agents_last_one(self):
         edit_record.keep_scan("s1", "a1", 1.0, 0.0)

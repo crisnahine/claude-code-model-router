@@ -56,14 +56,14 @@ class EditsRetention(Sandbox):
         before = store.load_entry("edits", "s1")
         self.shell_agent_writes()
         after = store.load_entry("edits", "s1")
-        self.assertEqual((after.get("by_agent"), after.get("tool_wrote")), (True, before.get("tool_wrote")))
+        self.assertEqual(after.get("tool_wrote"), before.get("tool_wrote"))
         self.assertEqual(after.get("edited_at"), _at(WROTE))
 
     def test_the_stop_check_drops_a_session_a_month_unwritten(self):
         with self.clock_at(self.clock - 30 * DAY - 3600):
             hooks.post_edit({"session_id": "old", "tool_input": {"file_path": "src/app.py"}})
         with self.clock_at(self.clock - 7200):
-            hooks.post_edit({"session_id": "s1", "tool_input": {"file_path": "src/app.py"}})
+            hooks.post_edit({"session_id": "s1", "agent_id": "a1", "tool_input": {"file_path": "src/app.py"}})
         self.assertTrue(store.load_entry("edits", "old"))
         self.assertTrue(hooks.stop({"session_id": "s1", "transcript_path": self.transcript("main.jsonl", "ls")}))
         self.assertEqual(store.load_entry("edits", "old"), {})

@@ -236,7 +236,7 @@ class HookRunBudget(Sandbox):
     def stop_after_edit(self, *rows: dict):
         store.drop_entry("edits", "s1")
         self.advance(10)
-        hooks.post_edit({"session_id": "s1", "cwd": str(self.project),
+        hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "agent_id": "a1",
                          "tool_input": {"file_path": str(self.project / "src" / "parser.py")}})
         return hooks.stop({"session_id": "s1", "cwd": str(self.project), "transcript_path": self.transcript(*rows)})
 

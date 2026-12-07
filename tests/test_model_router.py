@@ -5676,7 +5676,7 @@ class Hooks(Sandbox):
     def test_the_notes_state_facts_and_give_no_commands(self):
         # Text framed as an out-of-band command can trip Claude's prompt-injection defenses (hooks.md, additionalContext).
         self.options(max_tier="opus", verify_gate="true")
-        hooks.post_edit({"session_id": "s1", "tool_input": {"file_path": "src/app.py"}})
+        hooks.post_edit({"session_id": "s1", "agent_id": "a1", "tool_input": {"file_path": "src/app.py"}})
         transcript = Path(self.tmp.name) / "main.jsonl"
         transcript.touch()
         self.options(delegation="off")  # the delegation paragraph is the note's one instruction, by design
@@ -5741,7 +5741,7 @@ class GatesDefault(Sandbox):
 
     def edited(self) -> None:
         self.session_on("claude-opus-5-5")
-        hooks.post_edit({"session_id": "s1", "tool_input": {"file_path": "src/app.py"}})
+        hooks.post_edit({"session_id": "s1", "agent_id": "a1", "tool_input": {"file_path": "src/app.py"}})
 
     def stop(self) -> dict | None:
         """Stop with a transcript that can be read and shows no check."""
@@ -5764,7 +5764,7 @@ class GatesDefault(Sandbox):
                 self.edited()
                 self.assertIsNone(self.stop())
 
-    def test_the_ask_is_guidance_for_any_kind_of_work_and_names_no_reviewer(self):
+    def test_the_ask_is_guidance_for_any_kind_of_work(self):
         # hooks.md#stop-decision-control: additionalContext keeps the turn going as feedback, not a hook error.
         self.edited()
         out = self.stop()
@@ -5772,9 +5772,8 @@ class GatesDefault(Sandbox):
         self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "Stop")
         ask = out["hookSpecificOutput"]["additionalContext"]
         for words in ("tests, type check or linter", "model-router:verifier", "a recompute or a diff against known values",
-                      "a reread against the request and its sources", "waits on the user", "one line saying so"):
+                      "model-router:reviewer", "waits on the user", "one line saying so"):
             self.assertIn(words, ask)
-        self.assertNotIn("reviewer", ask)
 
     def test_each_ask_writes_one_gate_row(self):
         self.edited()
@@ -5796,7 +5795,7 @@ class Gates(Sandbox):
         return str(path)
 
     def edit(self, path="src/app.py"):
-        hooks.post_edit({"session_id": "s1", "tool_input": {"file_path": path}})
+        hooks.post_edit({"session_id": "s1", "agent_id": "a1", "tool_input": {"file_path": path}})
 
     def test_a_session_idle_for_a_month_leaves_no_record_of_its_edits(self):
         self.edit()
@@ -5821,6 +5820,49 @@ class Gates(Sandbox):
         self.assertIn("model-router:verifier", self.ask())
         self.assertIsNone(self.stop())
 
+    def test_only_an_agents_unchecked_work_brings_the_ask(self):
+        def at(seconds: float) -> str:
+            return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock + seconds))
+
+        def own(path: str) -> None:
+            hooks.post_edit({"session_id": "s1", "tool_input": {"file_path": path}})
+
+        def agents(path: str, **extra) -> None:
+            hooks.post_edit({"session_id": "s1", "agent_id": "a1", "tool_input": {"file_path": path}, **extra})
+
+        def fresh() -> None:
+            store.drop_entry("edits", "s1")
+            self.advance(60)
+
+        for path in ("src/app.py", "ANSWER.json", "REVIEW.md"):
+            fresh()
+            own(path)
+            self.assertIsNone(self.stop(), path)
+        fresh()
+        self.assertIsNone(self.stop(transcript_path=self.transcript("cat > src/a.py <<'EOF'\nx = 1\nEOF", at(0))))
+        fresh()
+        own("src/app.py")
+        hooks.agent_stopped({"session_id": "s1", "agent_id": "a1", "agent_type": "model-router:scout",
+                             "agent_transcript_path": self.transcript("cat src/app.py"), "last_assistant_message": "Read it."})
+        self.assertIsNone(self.stop())
+        for extra in ({}, {"agent_type": "workflow-subagent"}):
+            fresh()
+            agents("src/app.py", **extra)
+            self.assertIn("an agent changed project files", self.ask())
+        fresh()
+        agents("src/app.py")
+        self.advance(10)
+        own("README.md")
+        self.assertIn("an agent changed project files", self.ask())
+        fresh()
+        agents("src/app.py")
+        self.assertIsNone(self.stop(transcript_path=self.transcript("pytest", at(1))))
+        fresh()
+        agents("src/app.py")
+        self.advance(30)
+        own("README.md")
+        self.assertIsNone(self.stop(transcript_path=self.transcript("pytest", at(-20))))
+
     def test_never_asks_while_already_continuing_or_when_switched_off(self):
         self.edit()
         self.assertIsNone(self.stop(stop_hook_active=True))
@@ -5839,22 +5881,22 @@ class Gates(Sandbox):
 
     def test_edits_outside_the_project_dont_count(self):
         outside = Path(self.tmp.name) / "cache" / "findings.json"
-        hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "tool_input": {"file_path": str(outside)}})
+        hooks.post_edit({"session_id": "s1", "agent_id": "a1", "cwd": str(self.project), "tool_input": {"file_path": str(outside)}})
         self.assertIsNone(self.stop())
         sub = self.project / "pkg"
         sub.mkdir()
-        hooks.post_edit({"session_id": "s1", "cwd": str(sub), "tool_input": {"file_path": "../../cache/findings.json"}})
+        hooks.post_edit({"session_id": "s1", "agent_id": "a1", "cwd": str(sub), "tool_input": {"file_path": "../../cache/findings.json"}})
         self.assertIsNone(self.stop())
-        hooks.post_edit({"session_id": "s1", "cwd": str(sub), "tool_input": {"file_path": "../src/app.py"}})
+        hooks.post_edit({"session_id": "s1", "agent_id": "a1", "cwd": str(sub), "tool_input": {"file_path": "../src/app.py"}})
         self.assertIn("model-router:verifier", self.ask())
 
     def test_a_notebook_edit_counts(self):
-        hooks.post_edit({"session_id": "s1", "tool_input": {"notebook_path": "src/app.ipynb"}})
+        hooks.post_edit({"session_id": "s1", "agent_id": "a1", "tool_input": {"notebook_path": "src/app.ipynb"}})
         self.assertIn("model-router:verifier", self.ask())
 
     def test_an_edit_still_counts_when_the_path_cant_be_resolved(self):
         with mock.patch.object(Path, "resolve", side_effect=OSError):
-            hooks.post_edit({"session_id": "s1", "tool_input": {"file_path": str(self.project / "src" / "app.py")}})
+            hooks.post_edit({"session_id": "s1", "agent_id": "a1", "tool_input": {"file_path": str(self.project / "src" / "app.py")}})
         self.assertIn("model-router:verifier", self.ask())
 
     def test_a_symlinked_cwd_matches_the_real_path(self):
@@ -5864,14 +5906,14 @@ class Gates(Sandbox):
         except OSError:
             self.skipTest("no symlink privilege")
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(link)}):
-            hooks.post_edit({"session_id": "s1", "cwd": str(link),
+            hooks.post_edit({"session_id": "s1", "agent_id": "a1", "cwd": str(link),
                              "tool_input": {"file_path": str(self.project / "src" / "app.py")}})
         self.assertIn("model-router:verifier", self.ask())
 
     def test_an_edit_beside_a_moved_cwd_still_counts(self):
         sub = self.project / "pkg"
         sub.mkdir()
-        hooks.post_edit({"session_id": "s1", "cwd": str(sub),
+        hooks.post_edit({"session_id": "s1", "agent_id": "a1", "cwd": str(sub),
                          "tool_input": {"file_path": str(self.project / "lib" / "util.py")}})
         self.assertIn("model-router:verifier", self.ask())
 
@@ -5880,7 +5922,7 @@ class Gates(Sandbox):
         for path in ("memo.md", "notes.txt", "figures.csv", "FINDING.json"):
             self.advance(1)
             self.edit(path)
-            self.assertIn("a reread against the request", self.ask(), path)
+            self.assertIn("an agent changed project files", self.ask(), path)
 
     def test_starting_a_checker_is_not_a_check_and_a_test_command_is(self):
         self.edit()
@@ -6337,7 +6379,7 @@ class SubagentChecks(Sandbox):
         # Nothing has checked the edits, so the Stop check still asks.
         self.assertIn("an agent changed project files", json.dumps(hooks.stop(stopped)))
 
-    def test_the_line_about_unchecked_work_waits_for_the_last_agent_and_is_for_agents_edits_only(self):
+    def test_the_line_about_unchecked_work_waits_for_the_last_agent_and_ends_at_a_check(self):
         self.changed({"docs/API.md": self.DURING})
         store.mutate_entry("launched", "s1", lambda waiting: waiting.update(b7={"task": "t"}))
         self.agent_stops("a3", self.WRITER, self.HELPER)
@@ -6349,13 +6391,11 @@ class SubagentChecks(Sandbox):
         self.next_prompt()
         self.assertFalse(self.early)
         self.options(verify_gate="true")
-        for name, change in (("a check ran on them", {"verified_at": 4102444800.0}), ("the main conversation made them", {"by_agent": False})):
-            with self.subTest(name):
-                kept = dict(store.load_entry("edits", "s1"))
-                store.mutate_entry("edits", "s1", lambda entry: entry.update(change))
-                self.next_prompt()
-                self.assertFalse(self.early)
-                store.save_entry("edits", "s1", kept)
+        kept = dict(store.load_entry("edits", "s1"))
+        store.mutate_entry("edits", "s1", lambda entry: entry.update(verified_at=4102444800.0))  # a check ran on them
+        self.next_prompt()
+        self.assertFalse(self.early)
+        store.save_entry("edits", "s1", kept)
         self.next_prompt()
         self.assertTrue(self.early)
 
@@ -6472,7 +6512,7 @@ class SubagentChecks(Sandbox):
                 hooks.handing_back(call)
             self.assertIsNone(store.load_entry("edits", "s1").get("edited_at"))
             hooks.agent_stopped({**call, "agent_transcript_path": str(path), "last_assistant_message": ""})
-        self.assertEqual((scan.call_count, store.load_entry("edits", "s1").get("by_agent")), (1, True))
+        self.assertEqual((scan.call_count, store.load_entry("edits", "s1").get("edited_at") is not None), (1, True))
 
     def test_a_transcript_path_that_cannot_be_opened_still_counts_the_call_as_finished(self):
         self.assertIsNone(hooks.agent_stopped({"session_id": "s1", "agent_id": "a1", "agent_type": self.WRITER,
@@ -7194,7 +7234,7 @@ class SubagentChecks(Sandbox):
         self.changed({"src/pages.py": self.DURING})
         hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "tool_input": {"file_path": str(self.project / "src/pages.py")}})
         self.agent_stops("a3", "Explore", ("Bash", "git log --oneline | head"))
-        self.assertIs(store.load_entry("edits", "s1").get("by_agent"), False)
+        self.assertIsNone(store.load_entry("edits", "s1").get("edited_at"))
 
     def test_a_check_since_the_file_changed_covers_it_whichever_agent_ran_it(self):
         # A reader that stops first sees the writer's page on disk. The writer's own check, run after the page
@@ -7612,9 +7652,7 @@ class SubagentChecks(Sandbox):
         self.assertIn("model-router:reviewer", json.dumps(hooks.stop(stopped)))
         self.advance(1)
         hooks.post_edit({"session_id": "s1", "tool_input": {"file_path": "pages.py"}})
-        ask = json.dumps(hooks.stop(stopped))
-        self.assertIn("a reread against the request", ask)
-        self.assertNotIn("reviewer", ask)
+        self.assertIsNone(hooks.stop(stopped))
 
 
 class Reports(Sandbox):

@@ -133,7 +133,7 @@ class WhenTheDiskIsFull(Sandbox):
         """The edit note, the hand-back note, the agent's stop and the Stop check, each as (name, exit code, output)."""
         agent = {"session_id": session + "a", "agent_id": "a1", "agent_type": "model-router:implementer"}
         self.options(verify_gate="true")
-        for hook_input in (agent, {"session_id": session + "b"}):  # the edits that landed before the disk filled
+        for hook_input in (agent, {"session_id": session + "b", "agent_id": "a2"}):  # the edits that landed before the disk filled
             hooks.post_edit({**hook_input, "tool_input": {"file_path": "pages.py"}})
         shell = {"agent_transcript_path": self.transcript(f"{session}-agent.jsonl", "cat pages.py")}
         main = {"transcript_path": self.transcript(f"{session}-main.jsonl", "ls")}
