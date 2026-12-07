@@ -235,9 +235,9 @@ def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
     gates = [row.get("kind") for row in rows if row.get("event") == "gate"]
     checks = refusal_checks(rows, table) if refusing else {
         f"the agent's {shell} wrote the file": wrote,
-        "the agent ran on Haiku at high": bool(agent) and "haiku" in str(agent[0]["model"]) and agent[0]["effort"] == "high",
+        "the agent ran on Sonnet at medium": bool(agent) and "sonnet" in str(agent[0]["model"]) and agent[0]["effort"] == "medium",
         "the agent has no Agent tool to hand its work on with": bool(agent) and not any(row["hands_out"] for row in agent),
-        "the ledger has the spawn, routed by the mod": spawn.get("via") == "mod" and spawn.get("model") == "haiku",
+        "the ledger has the spawn, routed by the mod": spawn.get("via") == "mod" and spawn.get("model") == "sonnet",
         "the main conversation was told about the file, with the number of the agent's command":
             any(r["told"] and r["numbered"] for r in seen if r["who"] == "main"),
         "the agent reported once and was not sent back": len(agent) == 2 and not any(r["told"] for r in agent),
