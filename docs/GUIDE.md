@@ -144,39 +144,39 @@ Your own choices raise the line, each to its own model: a model your prompt aske
 
 The line doesn't apply to a redo, a fork, an agent under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` or the workflow model pin (no call can move those), a model outside the registry, `route: false`, or a call whose session's model isn't known yet, such as a nested call before the session's model is recorded. A workflow stage and a teammate get the same line as any call, on the mod path and the hook path alike. The table in the delegation note and at session start names only models a first run gets, so from an Opus session it reads "up to sonnet" and its judgment row is `sonnet at high`. From a Sonnet session it reads "up to sonnet" too, since a call naming Opus runs on the session's Sonnet.
 
-What this gives up. A session's first call made before it has seen the table runs on the router's pick for a call that names no model, which for an agent that can change files is Haiku at `high`. From an Opus session the plugin's own agents and a call naming Opus run on Sonnet first; a redo, or your "use opus" sentence, brings Opus back.
+What this gives up. A session's first call made before it has seen the table runs on the router's pick for a call that names no model, which for an agent that can change files is Sonnet at `medium`. From an Opus session the plugin's own agents and a call naming Opus run on Sonnet first; a redo, or your "use opus" sentence, brings Opus back.
 
 ## The ladder
 
-Each model stands for its lowest level; Haiku named at `high` or above stands for `standard`, and Opus named above `high` stands for `hardest`. No shipped level picks Sonnet: a call that names Sonnet stands for `standard`, and Sonnet also runs as the redo of a Haiku run.
+Each model stands for its lowest level: Haiku for `lookup`, Sonnet for `standard`, and Opus for `complex`, or for `hardest` when named above `high`.
 
-A subagent call that names neither a model nor an effort, on an agent that can change files and names no model, runs at `standard`. An optional `unnamed` setting in your own `~/.claude/model-router.json`, such as `{"unnamed": {"needs": 2, "effort": "medium"}}`, runs such a call on the cheapest model at `needs` (here Sonnet) at that effort in a session on a stronger model, when `max_tier`, `min_tier`, `availableModels` and `deniedModels` leave that model open; anywhere else the call runs at `standard`, as if the setting were absent. Its redos climb from there. It is for someone who wants those calls to finish sooner and accepts a higher cost per call; your own `levels.standard` turns it off, and a project's file can't set it.
+A subagent call that names neither a model nor an effort, on an agent that can change files and names no model, runs at `standard`. An optional `unnamed` setting in your own `~/.claude/model-router.json`, such as `{"unnamed": {"needs": 2, "effort": "high"}}`, runs such a call on the cheapest model at `needs` (here Sonnet) at that effort in a session on a stronger model, when `max_tier`, `min_tier`, `availableModels` and `deniedModels` leave that model open; anywhere else the call runs at `standard`, as if the setting were absent. Its redos climb from there. It is for someone who wants those calls at more effort and accepts a higher cost per call; your own `levels.standard` turns it off, and a project's file can't set it.
 
 | Level | Model | Effort |
 | :- | :- | :- |
 | `lookup` | Haiku | `medium` |
-| `standard` | Haiku | `high` |
+| `standard` | Sonnet | `medium` |
 | `complex` | Opus | `high` |
 | `hardest` | Opus | `high` |
 | `frontier` | Fable | `high` |
 
 `complex` and `hardest` share a rung, Opus at `high`. `hardest` is reached by a rule that sets the level, by Opus named above `high`, or by a redo the cap holds on Opus. `complex` runs on Opus because a review or a design is work no check grades, so a defect a weaker model misses goes unseen. Opus costs more per run.
 
-A document whose brief settles its shape goes to Haiku at `high` even when it gives advice, an open question with no check to run goes to Opus at `high`, and a model named on the call or a rule overrides either pick. A first run is held under the session's model, so from an Opus session the open question runs on Sonnet at `high`.
+A document whose brief settles its shape goes to Sonnet at `medium` even when it gives advice, an open question with no check to run goes to Opus at `high`, and a model named on the call or a rule overrides either pick. A first run is held under the session's model, so from an Opus session the open question runs on Sonnet at `high`.
 
 Under `max_tier: sonnet`, a judgment call that names a model and an effort is held to Sonnet at the named effort, and one that names no effort runs on Sonnet at `xhigh`.
 
-To run a level on a stronger model, raise its `needs` to that model's strength (Haiku 1, Sonnet 2, Opus 3, Fable 4) in your `~/.claude/model-router.json`. This puts `standard`, and with it the delegation note's row for writing and fixing to a brief that settles the approach, on Sonnet:
+To run a level on a stronger model, raise its `needs` to that model's strength (Haiku 1, Sonnet 2, Opus 3, Fable 4) in your `~/.claude/model-router.json`. This puts `standard`, and with it the delegation note's row for writing and fixing to a brief that settles the approach, on Opus:
 
 ```json
-{"levels": {"standard": {"needs": 2}}}
+{"levels": {"standard": {"needs": 3}}}
 ```
 
-`needs` moves the model a level picks, not one a call or an agent names, so a call that names Haiku stays on Haiku. For "never use a model weaker than X", set `min_tier` in `/config`.
+`needs` moves the model a level picks, not one a call or an agent names, so a call that names Haiku stays on Haiku. Standard work never runs above the session's own model: in a Haiku session, or with `max_tier` at `haiku`, it stays on Haiku at `high`. To keep it on Haiku for the lowest cost in any session, name `haiku` in the call or the brief; Haiku is still what lookup work runs on. For "never use a model weaker than X", set `min_tier` in `/config`.
 
 ## Redo
 
-Claude marks a redo by starting the `description` with "Redo:" after a failed check or a gap in a report. It climbs from the latest run of the same agent and description (case and spacing aside) that finished in this session in the last 30 minutes, else from what the call would run at unmarked: one effort step while that run was below `high`, else the next stronger usable model, started one effort level below the run it redoes and never below `medium`, else one more effort step. From Haiku at `medium`: Haiku `high`, Sonnet `medium`, Sonnet `high`, Opus `medium`, Opus `high`, Fable `medium`, Fable `high`, `xhigh`, `max`. With no step left, it runs as that run did, and Claude reads that nothing stronger is usable. The step is taken as if `availableModels` and `deniedModels` were open: when they close the model it lands on, the redo runs on the strongest usable model at or under that one, or, when there is none or it is no stronger than the run it redoes, on the weakest usable model above that run inside a known bound; with neither, it runs on the session's model when no bound is known, as a first run does, and is refused otherwise.
+Claude marks a redo by starting the `description` with "Redo:" after a failed check or a gap in a report. It climbs from the latest run of the same agent and description (case and spacing aside) that finished in this session in the last 30 minutes, else from what the call would run at unmarked: one effort step while that run was below `high`, else the next stronger usable model, started one effort level below the run it redoes and never below `medium`, else one more effort step. From standard work: Sonnet `medium`, Sonnet `high`, Opus `medium`. From Haiku at `medium`: Haiku `high`, Sonnet `medium`, Sonnet `high`, Opus `medium`, Opus `high`, Fable `medium`, Fable `high`, `xhigh`, `max`. With no step left, it runs as that run did, and Claude reads that nothing stronger is usable. The step is taken as if `availableModels` and `deniedModels` were open: when they close the model it lands on, the redo runs on the strongest usable model at or under that one, or, when there is none or it is no stronger than the run it redoes, on the weakest usable model above that run inside a known bound; with neither, it runs on the session's model when no bound is known, as a first run does, and is refused otherwise.
 
 A redo that names more than that run runs as named; one that names the same or less climbs anyway. It climbs past a rule's model, the agent's model and effort, and `CLAUDE_CODE_SUBAGENT_MODEL`, inside `max_tier` and never below `min_tier`. With no `max_tier` set, it climbs no higher than the session's model, or a stronger one your prompt named, your own rule or an agent from outside the project sets, or `CLAUDE_CODE_SUBAGENT_MODEL` names when it isn't from the project's settings, or the model of the run it redoes when that is stronger: from a Sonnet session the climb ends at Sonnet `max`. A redo climbs from where the run it redoes ran, so a run a [first run](#a-first-run-goes-under-the-sessions-model) held under the session's model is climbed from that model: after Opus named at `high` ran on Sonnet at `high` from an Opus session, a redo that names nothing runs on Opus at `medium`, then Opus at `high`, and one that names Opus at `high` again runs as named, since that asks for more than Sonnet at `high`. When `CLAUDE_CODE_EFFORT_LEVEL`, `CLAUDE_CODE_SUBAGENT_EFFORT` or `maxEffortLevel` holds the effort, it moves to the next model; under `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` it gets only the effort step, up to `max`. Where the mod runs, it climbs from the model and effort the run's requests carried, after any cap or floor. A redo climbs from the model a floor raised the run to: under `min_tier: sonnet`, a redo of a Haiku call at `high` runs on Opus at `medium`.
 
@@ -250,7 +250,7 @@ A teammate keeps one model for all its tasks, so one that nothing names a model 
 
 ## Role agents
 
-Five agents carry their own models, which hold with routing off: `model-router:scout` (search) and `verifier` (checks) on Haiku at `medium`, `implementer` (code to a plan) on Haiku at `high`, and `architect` (plans) and `reviewer` (work no check can test, and risky diffs) on Opus at `high`. Only the implementer has Edit and Write. None of the five can start an agent, so the work one of them is given stays with it.
+Five agents carry their own models, which hold with routing off: `model-router:scout` (search) and `verifier` (checks) on Haiku at `medium`, `implementer` (code to a plan) on Sonnet at `medium`, and `architect` (plans) and `reviewer` (work no check can test, and risky diffs) on Opus at `high`. Only the implementer has Edit and Write. None of the five can start an agent, so the work one of them is given stays with it.
 
 ## Compatibility
 

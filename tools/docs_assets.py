@@ -169,7 +169,7 @@ def badge_assets(version: str, floor: str) -> dict:
 
 LADDER = [  # level, model, effort, needs, subtask
     ("lookup", "Haiku", "medium", 1, "Finding, reading and listing"),
-    ("standard", "Haiku", "high", 1, "Work to a brief that settles the approach"),
+    ("standard", "Sonnet", "medium", 2, "Work to a brief that settles the approach"),
     ("complex", "Opus", "high", 3, "An open approach or no check to run"),
     ("hardest", "Opus", "high", 3, "A rule, or Opus named above high"),
     ("frontier", "Fable", "high", 4, "Reached by a redo, a rule or a call naming it"),
@@ -208,7 +208,7 @@ def diagram_ladder() -> str:
         room("ladder.svg: subtask", 590 + width_of(sub, 12.5), 900)
         room("ladder.svg: level", 180 + width_of(lv, 15, bold=True), 290 - 5 - 6)
         room("ladder.svg: model", 300 + width_of(model, 15), 392 - 8)
-    # a call redone from lookup, more effort on Haiku first, which is the standard row
+    # a call redone from lookup climbs to Sonnet after Haiku at high, which is the standard row
     cy = ys["standard"]
     out.append(f'<circle cx="124" cy="{cy}" r="13" class="halo" fill="none" stroke-width="5"/>'
                f'<circle cx="124" cy="{cy}" r="11" class="rt"/>'
@@ -217,14 +217,14 @@ def diagram_ladder() -> str:
                f'stroke-dasharray="4 4" fill="none" stroke-linecap="round"/>')
     out.append(text(32, 432, "A model named on a call stands for its lowest level, or the one its named effort "
                     "reaches.", "mut", 13))
-    out.append(text(32, 452, "A redo adds effort first, then the next model: Sonnet after Haiku, which no level picks.",
+    out.append(text(32, 452, "A redo adds effort first, then the next model: from lookup, Haiku at high, which no level picks, then Sonnet.",
                     "mut", 13))
     out.append(text(32, 472, "When the cap, the floor, availableModels, deniedModels or failures rule a model out, the "
                     "pick moves to the nearest usable", "mut", 13))
     out.append(text(32, 492, "model above it, or to the strongest one left. A pick weaker than its level needs gets "
                     "one more effort step, up to xhigh.", "mut", 13))
     title = "The ladder: five levels to a model and an effort"
-    label = ("Lookup runs on Haiku at medium effort, standard on Haiku at high, complex and hardest on Opus at high, "
+    label = ("Lookup runs on Haiku at medium effort, standard on Sonnet at medium, complex and hardest on Opus at high, "
              "and frontier on Fable at high. A model named on a call stands for its lowest level, "
              "or the one its named effort reaches. "
              "A call Claude marks as a redo runs one effort step higher on its model while it ran below high, and "
