@@ -406,25 +406,30 @@ def diagram_stop_checks() -> str:
     out.append(text(460, 118, "Claude is about to end the turn", "ink b", 13.5, "middle"))
     out.append(f'<path d="M460 138V176M455 171L460 176L465 171" {ARROW}/>')
     x, name = 255, "verify_gate"
-    when = ["a project file was edited, or an agent's shell", "changed one, and no check command ran after",
-            "the last edit, and the transcript can be read."]
-    then = ["Asks once for the work's own check: tests", "for code, a recompute for figures. For an",
-            "agent's work with no check to run, a review", "by model-router:reviewer. Turn the check",
-            "off in /config."]
+    when = ["an agent (a subagent or workflow stage) changed a", "project file, and no check ran after that edit."]
+    then = ["Claude is asked once before the turn ends. The", "ask is the work's own check: tests for code, a",
+            "recompute for figures. With no check to run, a", "review by model-router:reviewer. Off in /config."]
     out.append(card(x, 182, 410, 252, rx=12))
     out.append(text(x + 20, 212, name, "mono ink b", 14))
     out.append(pill(x + 26 + width_of(name, 14, True), 194, "on by default", cls="r1", tcls="tag", size=11.5))
     out.append(text(x + 20, 244, "Asks when", "mut b", 12))
     out.append(lines(x + 20, 266, when, "ink", 13, 20))
-    out.append(f'<path d="M{x + 20} 322H{x + 390}" class="ln" stroke-width="1"/>')
-    out.append(text(x + 20, 346, "Then", "mut b", 12))
-    out.append(lines(x + 62, 346, then, "ink", 13, 19))
+    out.append(f'<path d="M{x + 20} 306H{x + 390}" class="ln" stroke-width="1"/>')
+    out.append(text(x + 20, 330, "No", "mut b", 12))
+    out.append(lines(x + 62, 330, then, "ink", 13, 19))
+    out.append(text(x + 20, 412, "Yes", "mut b", 12))
+    out.append(text(x + 62, 412, "A check ran after the edit: the turn ends.", "ink", 13))
+    out.append(card(32, 182, 200, 120, rx=12))
+    out.append(text(52, 212, "Edits by the main", "ink b", 13))
+    out.append(text(52, 232, "conversation alone", "ink b", 13))
+    out.append(lines(52, 258, ["bring no ask. The turn", "ends as usual."], "ink", 13, 20))
     out.append(text(32, 464, "Any background task still running, such as a subagent, shell or monitor, holds the "
                     "check, since the turn is paused, not done.", "mut", 13))
     title = "The check before a turn ends: verify_gate"
     label = ("When Claude is about to end a turn, the Stop hook runs one check. verify_gate, on by default, asks "
-             "once for the work's own check when project files changed and nothing checked them, and for a review by "
-             "model-router:reviewer when an agent's work has no check to run.")
+             "once for the work's own check when an agent changed a project file and no check ran after it, and for "
+             "a review by model-router:reviewer when that agent's work has no check to run. Edits by the main "
+             "conversation alone bring no ask.")
     return svg(w, h, title, label, "".join(out))
 
 

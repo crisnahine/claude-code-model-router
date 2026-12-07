@@ -275,7 +275,7 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
         <figcaption>Who decides. <code>CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL</code> comes right after the force variable, for a workflow stage whose call names no model. A call left on <code>CLAUDE_CODE_SUBAGENT_MODEL</code>, or on the parent's model through an agent's <code>model: inherit</code>, gets no effort from the router.</figcaption>
       </figure>
       <figure>
-        <div class="figure"><a href="assets/stop-checks.svg"><img src="assets/stop-checks.svg" width="920" height="486" loading="lazy" alt="When Claude is about to end a turn, the Stop hook runs one check. verify_gate, on by default, asks once for the work's own check when project files changed and nothing checked them, and for a review by model-router:reviewer when an agent's work has no check to run."></a></div>
+        <div class="figure"><a href="assets/stop-checks.svg"><img src="assets/stop-checks.svg" width="920" height="486" loading="lazy" alt="When Claude is about to end a turn, the Stop hook runs one check. verify_gate, on by default, asks once for the work's own check when an agent changed a project file and no check ran after it, and for a review by model-router:reviewer when that agent's work has no check to run. Edits by the main conversation alone bring no ask."></a></div>
         <figcaption>The check before a turn ends. It counts the files an agent changed, by a file tool or its shell, asks once, then lets the turn end.</figcaption>
       </figure>
       <figure>
