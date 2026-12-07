@@ -150,8 +150,8 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
     """With no reply in the transcript yet and no max_tier, no bound is known: a project's values may then only lower."""
     VAR = "CLAUDE_CODE_SUBAGENT_MODEL"
 
-    def decided(self, description: str, pins: tuple = ()) -> dict:
-        hook_input = {**self.call("worker", BUILD, description=description), "project_pins": list(pins)}
+    def decided(self, description: str, pins: tuple = (), session_id: str = "s1") -> dict:
+        hook_input = {**self.call("worker", BUILD, session_id, description=description), "project_pins": list(pins)}
         snap = settings.Snapshot(hook_input)
         return router.decide(spawn.facts(hook_input, snap), snap.registry, snap.options)
 
@@ -192,10 +192,17 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
         os.environ.pop(self.VAR)
         self.agent("worker")
         self.assertEqual(self.decided("x")["model"], "sonnet")
-        # A project's rule only raises, so only the variable can run the call on a weaker model.
-        for kind, model, level, ran in (("rule model", "sonnet", "standard", "sonnet"),
-                                        ("rule level", "sonnet", "standard", "sonnet"),
-                                        ("variable", "sonnet", "standard", "sonnet"),
+        # A project's rule only raises, so a read-only worker on haiku in a Sonnet session shows it used.
+        self.session_on("claude-sonnet-5-5", "s2")
+        for kind in ("rule model", "rule level"):
+            with self.subTest(kind=kind, session="sonnet"):
+                self.agent("worker", extra="tools: Read, Grep, Glob\n")
+                self.assertEqual(self.decided("x", session_id="s2")["model"], "haiku")
+                self.project_value(kind, "sonnet", "standard")
+                d = self.decided("x", session_id="s2")
+                self.assertEqual((d["model"], d["held"]), ("sonnet", None), d["reason"])
+                (self.project / ".claude" / "model-router.json").unlink(missing_ok=True)
+        for kind, model, level, ran in (("variable", "sonnet", "standard", "sonnet"),
                                         ("variable", "haiku", "lookup", "haiku"),
                                         *((kind, "opus", "complex", "sonnet")
                                           for kind in ("rule model", "rule level", "variable"))):
