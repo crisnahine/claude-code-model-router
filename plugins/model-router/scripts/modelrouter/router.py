@@ -552,8 +552,17 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
                 "one effort step up" if gains else f"and {model} gets no more effort")
         out["level"] = level
         return _pinned(out, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", model, level, effort, facts, step, kept)
+    if facts.workflow and settings.workflow_model and tool_input.get("model"):
+        model = reg.family(settings.workflow_model)
+        if model not in facts.closed and (_projects_above(
+                out, reg, facts, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent", model,
+                "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL") or not isinstance(_outside(
+                    out, reg, settings, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent",
+                    model if settings.cap and reg.stronger(model, settings.cap) else None,
+                    _kept_by(facts, {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"})), str)):
+            return out
     if facts.workflow and settings.workflow_model and not tool_input.get("model"):
-        # This pin wins over the model a mod sets, so it is kept like the one above.
+        # This pin wins over the model the call or a mod sets, so it is kept like the one above.
         model = reg.family(settings.workflow_model)
         # Claude Code runs a closed pin's call on the session's model, which is fine wherever that is within the bound.
         bound = facts.bound or settings.cap
@@ -874,16 +883,17 @@ SESSION = "session"
 def claude_code_runs(reg: Registry, model: str | None, definition: dict, variable: str | None, force: bool,
                      closed: frozenset, pin: str | None = None, blocked: frozenset = frozenset()) -> str:
     """The model Claude Code runs a subagent on (sub-agents.md, Choose a model): forced, CLAUDE_CODE_SUBAGENT_MODEL;
-    else the call's model, a workflow pin, the agent's own (inherit is the session's), then the variable. A model the
+    else a workflow pin the lists leave open, the call's model, a closed pin, the agent's own (inherit is the session's), then the variable. A model the
     lists close, or a name outside the registry they block, gives way to the variable, then to the session's."""
     variable = None if (variable or "").lower() in ("", "inherit") else variable
     builtin = definition.get("source") == "builtin" and definition.get("name") in ("Explore", "Plan")
-    order = ([variable] if force else [model] if builtin
-             else [model, pin, SESSION if definition.get("inherits") else definition.get("model"), variable])
-    asked = next((m for m in order if m), SESSION)
 
     def shut(name: str) -> bool:
         return reg.family(name) in closed if reg.family(name) else name.strip() in blocked
+    order = ([variable] if force else [model] if builtin
+             else [pin if pin and not shut(pin) else None, model, pin,
+                   SESSION if definition.get("inherits") else definition.get("model"), variable])
+    asked = next((m for m in order if m), SESSION)
     if asked == SESSION or not shut(asked):
         return reg.family(asked) or asked
     return SESSION if variable is None or shut(variable) else reg.family(variable) or variable

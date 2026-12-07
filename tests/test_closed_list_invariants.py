@@ -331,5 +331,41 @@ class CapRefusals(unittest.TestCase):
         self.assertIn("max_tier is haiku, and availableModels and deniedModels leave open only models above it (opus, fable)", out["reason"])
 
 
+def staged(pin: str | None, project: bool, session: str | None, cap: str | None, named: str | None) -> dict:
+    """A workflow stage under CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL `pin`, set by a project's settings or the person."""
+    tool_input = {"subagent_type": "general-purpose", "prompt": "x", "description": "x", **({"model": named} if named else {})}
+    found = router.Facts(agent="general-purpose", tool_input=tool_input, usable=REG.available(cap, table=health.Health()),
+                         definition={"source": "builtin", "name": "general-purpose", "model": None, "effort": None},
+                         parent=session, session=session, bound=None if cap else session, workflow=True,
+                         project_pins=frozenset({"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"} if project else ()))
+    return router.decide(found, REG, settings.Settings(cap=cap, workflow_model=pin))
+
+
+class WorkflowPins(unittest.TestCase):
+    def test_a_pin_wins_over_the_stages_own_model_so_one_above_the_bound_refuses_a_stage_that_names_a_model(self):
+        counts = collections.Counter()
+        for pin, project, (session, cap), named in itertools.product(
+                ("haiku", "opus", "fable"), (True, False), (("opus", None), (None, "opus"), (None, None)),
+                (None, "haiku", "sonnet", "fable")):
+            out, where = staged(pin, project, session, cap, named), (pin, project, session, cap, named)
+            bound = cap or session
+            if bound:
+                above = stronger(pin, bound) and (project or bool(cap))
+            else:
+                bare = staged(None, False, session, cap, named)
+                above = project and (bare["action"] == "deny" or stronger(pin, bare["model"] or named or "haiku"))
+            counts[(out["action"] == "deny", above, named is None)] += 1
+            self.assertEqual(out["action"] == "deny", above, where)
+            if above:
+                self.assertIn("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", out["reason"], where)
+                if bound:
+                    self.assertEqual(out["reason"], staged(pin, project, session, cap, None)["reason"], where)
+                else:
+                    self.assertRegex(out["reason"], r"WORKFLOW_SUBAGENT_MODEL( \(\w+\))? in (\.claude/settings\.json|this folder)")
+            elif named:
+                self.assertEqual(staged(None, False, session, cap, named)["model"], out["model"], where)
+        self.assertEqual(counts, {(True, True, False): 13, (True, True, True): 5, (False, False, False): 41, (False, False, True): 13})
+
+
 if __name__ == "__main__":
     unittest.main()
