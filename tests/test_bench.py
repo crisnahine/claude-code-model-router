@@ -1824,7 +1824,7 @@ class RoundsFile(unittest.TestCase):
 
     def patched(self, arm, name):
         """The text of a plugin file as the arm's patch leaves it, from the plugin as it is on disk."""
-        folder, _ = run.freeze_plugin(run.PLUGIN, self.configs[arm]["patch"])
+        folder, _ = run.freeze_plugin(run.PLUGIN, self.configs[arm].get("patch", ()))
         self.addCleanup(shutil.rmtree, Path(folder).parent)
         return (Path(folder) / name).read_text(encoding="utf-8")
 
@@ -1851,9 +1851,10 @@ class RoundsFile(unittest.TestCase):
                                                                 "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
                                                                 "CLAUDE_CODE_SUBAGENT_EFFORT": "high"})
         self.assertEqual({a for a, c in self.configs.items() if c.get("patch")},
-                         {"plugin-off-plain", "plugin-reworded-plain", "plugin-std-sonnet-medium",
-                          "plugin-std-sonnet-high", "plugin-complex-sonnet-high"})
+                         {"plugin-off-plain", "plugin-reworded-plain", "plugin-std-sonnet-high", "plugin-complex-sonnet-high"})
         self.assertEqual(run.patch_key(self.configs["plugin-plain"]), run.patch_key(self.configs["plugin"]))
+        # The shipped standard level is sonnet at medium, so that arm runs the plugin as shipped.
+        self.assertEqual(run.patch_key(self.configs["plugin-std-sonnet-medium"]), run.patch_key(self.configs["plugin"]))
 
     def test_every_patch_matches_the_plugin_exactly_once(self):
         for arm, config in self.configs.items():
@@ -1863,12 +1864,11 @@ class RoundsFile(unittest.TestCase):
                     shutil.rmtree(Path(folder).parent)
 
     GONE = {"plugin-reworded-plain": ("more than two tool calls", "one chain of steps"),
-            "plugin-std-sonnet-medium": ("both run on Haiku", "`haiku` at `high`", "`haiku` | `high`", "settles the approach at high."),
-            "plugin-std-sonnet-high": ("both run on Haiku", "`haiku` at `high`", "`haiku` | `high`", "settles the approach at high."),
+            "plugin-std-sonnet-high": ("standard on Sonnet at medium", "`sonnet` at `medium` for writing",
+                                       "`sonnet` | `medium` |", "settles the approach, at medium effort."),
             "plugin-complex-sonnet-high": ("complex and hardest on Opus at high", "`opus` at `high` for a judgment call",
                                            "a rewrite | `opus` | `high` |", "`fable` has no row",
-                                           "start on `opus` at `high`", "Complex and hardest work, at high effort.",
-                                           "Named on a call, or where a redo of a Haiku run lands: no shipped level runs on it.")}
+                                           "start on `opus` at `high`", "Complex and hardest work, at high effort.")}
 
     def readable(self, folder):
         """Each text file of a plugin copy a session could read, apart from the evals, as {path: text}."""
