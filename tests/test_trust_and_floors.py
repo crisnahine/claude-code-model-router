@@ -45,7 +45,7 @@ class ProjectNamesMatchOnlyExactly(Sandbox):
             self.options(max_tier="fable")
             self.assertIsNone(self.spawn(), name)
             self.options(max_tier="opus")
-            self.assertEqual(self.spawn("general-purpose", parent=ARN)["model"], "haiku", name)  # its own level's
+            self.assertEqual(self.spawn("general-purpose", parent=ARN)["model"], "sonnet", name)  # its own level's
             self.assertIsNone(self.ledger()[-1]["was"], name)
 
     def test_a_project_model_still_runs_when_named_exactly(self):
@@ -64,7 +64,7 @@ class ProjectFloorsOnAnUnknownModel(Sandbox):
             self.override({"agents": {agent: {"level": "lookup"}}})
             self.assertEqual((self.spawn(agent)["model"], self.spawn(agent)["effort"]), ("haiku", "medium"), agent)
             self.override({"agents": {agent: {"level": "standard"}}})
-            self.assertEqual((self.spawn(agent)["model"], self.spawn(agent)["effort"]), ("haiku", "high"), agent)
+            self.assertEqual((self.spawn(agent)["model"], self.spawn(agent)["effort"]), ("sonnet", "medium"), agent)
 
     def test_a_project_floor_only_raises_a_nested_fallback_calls_own_level(self):
         self.override({"agents": {"general-purpose": {"level": "lookup"}}})
@@ -72,7 +72,7 @@ class ProjectFloorsOnAnUnknownModel(Sandbox):
                       "tool_input": {"subagent_type": "general-purpose", "prompt": LOOKUP}}
         snap = settings.Snapshot(hook_input)
         decision = spawn.decide(hook_input, snap).decision
-        self.assertEqual((decision["level"], decision["model"], decision["source"]), ("standard", "haiku", "router"))
+        self.assertEqual((decision["level"], decision["model"], decision["source"]), ("standard", "sonnet", "router"))
 
     def test_a_floor_that_can_only_raise_still_applies(self):
         self.options(max_tier="fable")  # with a cap set, a project's raise isn't held to the session's model
@@ -108,12 +108,12 @@ class ANeedsOfZeroIsAValue(Sandbox):
 
     def test_a_users_needs_of_zero_asks_for_any_model_and_never_falls_back_to_the_rank(self):
         self.override({"levels": {"complex": {"needs": 0}}}, user=True)
-        self.assertEqual(self.needs(), [1, 1, 1, 3, 4])  # complex can't need less than standard
+        self.assertEqual(self.needs(), [1, 2, 2, 3, 4])  # complex can't need less than standard
 
     def test_a_project_needs_below_a_users_zero_cannot_lower_the_level(self):
         self.override({"levels": {"frontier": {"needs": 0}}}, user=True)
         self.override({"levels": {"frontier": {"needs": 0.5}}})
-        self.assertEqual(self.needs(), [1, 1, 3, 3, 3])
+        self.assertEqual(self.needs(), [1, 2, 3, 3, 3])
         self.assertEqual([cfg.load().trusted_levels[level].needs for level in LEVELS], self.needs())
 
 

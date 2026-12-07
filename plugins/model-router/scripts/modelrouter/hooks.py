@@ -78,7 +78,9 @@ def _rows(reg: Registry, efforts: bool, floor: str | None, top: str | None = Non
         found = reg.clamp(found, open_to) if found else None
         return top if top and reg.stronger(found, top) else found
 
-    at = {level: (model(level), ladder.effort(reg, level)) for level, _ in _WORK}
+    # Standard work held to a weaker model runs there one effort step up, as the router runs it.
+    at = {level: (model(level), ladder.effort_on(reg, level, model(level)) if level == cfg.Level.standard
+                  else ladder.effort(reg, level)) for level, _ in _WORK}
     return "".join(f"- {at[level][0]}{f' at {at[level][1]}' if efforts and at[level][1] else ''}: {what}\n"
                    for level, what in _WORK if at[level][0])
 

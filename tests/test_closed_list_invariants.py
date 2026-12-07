@@ -25,7 +25,6 @@ import random
 import unittest
 
 from support import Level, Rule, allowlist, cfg, health, ladder, router, settings, spawn
-from modelrouter import agents
 
 REG = cfg.shipped()
 ORDER = ["haiku", "sonnet", "opus", "fable"]
@@ -249,8 +248,6 @@ def broken(call: Call) -> list:
             owners = [call.session, call.run[0] if call.run else None, call.own_model if call.own else None]
             if call.agent in ("implementer", "architect", "user", "plugin") and found.definition["model"]:
                 owners.append(found.definition["model"])
-            if not call.named and not agents.read_only(found.definition):
-                owners.append(ladder.model_for(cfg.shipped(), Level.standard))  # the router's own level raises the line too
             if stronger(named, max((o for o in owners if o in ORDER), key=ORDER.index)):
                 bad.append("B: above the session's model and the user's own choices")
     unknown = not call.cap and not call.session and not everything and out["action"] != "deny"

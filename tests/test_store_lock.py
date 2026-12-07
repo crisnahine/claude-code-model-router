@@ -84,7 +84,7 @@ class DataFolderThatCannotBeMade(Sandbox):
         os.environ["CLAUDE_PLUGIN_DATA"] = str(blocker / "sub")
         hook_input = self.call("general-purpose", "Find where X is defined")
         code, out = run_cli(hook_input, "pre-agent")
-        self.assertEqual((code, json.loads(out)["hookSpecificOutput"]["updatedInput"]["model"]), (0, "haiku"))
+        self.assertEqual((code, json.loads(out)["hookSpecificOutput"]["updatedInput"]["model"]), (0, "sonnet"))
         for name in ("session-start", "mod-end", "post-agent", "stop"):
             self.assertEqual(run_cli(hook_input, name)[0], 0, name)
 

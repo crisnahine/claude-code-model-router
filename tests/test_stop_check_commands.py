@@ -908,8 +908,8 @@ class Notes(Sandbox):
             self.assertEqual(sent["note"], note(delegation=delegation))
 
     def test_the_delegation_notes_keep_their_length(self):
-        self.assertEqual(len(note(delegation="strict")), 1925)
-        self.assertEqual(len(note(delegation="on")), 1843)
+        self.assertEqual(len(note(delegation="strict")), 1928)
+        self.assertEqual(len(note(delegation="on")), 1846)
         alone = lambda delegation: (self.options(delegation=delegation),  # noqa: E731
                                     hooks.mod_start({"session_id": "s1"})["delegate"]["alone"])[1]
         self.assertEqual([len(alone("strict")), len(alone("on"))], [1143, 1061])
@@ -987,7 +987,7 @@ class Notes(Sandbox):
     def test_the_rows_keep_their_wording(self):
         text = table_only()
         self.assertIn("- haiku at medium: finding, reading and listing\n", text)
-        self.assertIn("- haiku at high: writing and fixing code, figures and documents to a brief that settles the approach\n", text)
+        self.assertIn("- sonnet at medium: writing and fixing code, figures and documents to a brief that settles the approach\n", text)
         self.assertIn("- opus at high: a judgment call with an open approach or no check to run (a design, a review, a rewrite)\n", text)
 
     def test_the_workflow_pin_notice_leaves_out_a_stage_whose_script_names_a_model(self):
@@ -1049,7 +1049,7 @@ class PassedThroughRedo(Sandbox):
         finished("Parser change")
         task = calls.task({"description": "Parser change"})
         first = hooks.pre_agent(call("Redo: parser change"))["hookSpecificOutput"]["updatedInput"]
-        self.assertEqual((first["model"], first["effort"]), ("sonnet", "medium"))
+        self.assertEqual((first["model"], first["effort"]), ("sonnet", "high"))
         row = self.ledger()[-1]
         self.assertEqual((row["model"], row["effort"]), (first["model"], first["effort"]))
         self.next_message()

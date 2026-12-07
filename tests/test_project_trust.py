@@ -125,7 +125,7 @@ class UsersRuleOverAProjectFloor(Sandbox):
         self.override({"agents": {"worker": {"level": "lookup"}}}, user=True)
         self.override({"agents": {"worker": {"level": "frontier"}}})
         d = self.decide("worker", HARD)  # the user's lookup floor leaves the pick at standard
-        self.assertEqual((d["level"], d["model"]), ("standard", "haiku"))
+        self.assertEqual((d["level"], d["model"]), ("standard", "sonnet"))
         self.assertIn(("rule", "worker"), [(h.kind, h.name) for h in cfg.load().held])
         self.override({"agents": {"worker": {"model": "haiku", "level": "lookup"}}}, user=True)
         self.override({"agents": {"worker": {"level": "frontier", "model": "opus"}}})
@@ -138,7 +138,7 @@ class UsersRuleOverAProjectFloor(Sandbox):
         self.override({"agents": {"worker": {"level": "lookup"}}}, user=True)
         self.override({"agents": {"worker": {"model": "opus"}}})
         d = self.decide("worker", HARD)
-        self.assertEqual((d["level"], d["model"]), ("standard", "haiku"))
+        self.assertEqual((d["level"], d["model"]), ("standard", "sonnet"))
         self.assertEqual([(h.kind, h.name) for h in cfg.load().held], [("rule", "worker")])
         self.override({"agents": {"worker": {"model": "haiku"}}}, user=True)
         self.override({"agents": {"worker": {"level": "frontier"}}})
@@ -171,7 +171,7 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
     def test_a_projects_value_stronger_than_the_call_without_it_is_held_to_that(self):
         self.agent("worker")
         base = {d: self.decided(d)["model"] or self.decided(d)["was"] for d in ("x", "Redo: x")}
-        self.assertEqual(base, {"x": "haiku", "Redo: x": "sonnet"})
+        self.assertEqual(base, {"x": "sonnet", "Redo: x": "sonnet"})
         for kind in ("agent file", "rule model", "rule level", "variable"):
             for description in ("x", "Redo: x"):
                 with self.subTest(kind=kind, description=description):
@@ -193,9 +193,9 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
         for kind in ("rule model", "rule level", "variable"):
             with self.subTest(kind=kind):
                 self.agent("worker")
-                pins = self.project_value(kind, "haiku", "lookup")
+                pins = self.project_value(kind, "sonnet", "standard")  # what the call runs on without it
                 d = self.decided("x", pins)
-                self.assertEqual(d["model"] or d["was"], "haiku")
+                self.assertEqual(d["model"] or d["was"], "sonnet")
                 self.assertIsNotNone(d["effort"])
                 # The variable alone leaves the effort to Claude Code, which can be the session's, so the call's is set.
                 self.assertEqual("before the session's model is known" in d["reason"], kind == "variable")

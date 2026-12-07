@@ -1,4 +1,4 @@
-"""Standard work (writing and fixing to a settled brief) runs on Sonnet at medium, within the session's bound."""
+"""Standard work (writing and fixing to a settled brief) runs on Sonnet at medium, never above the session's model."""
 from __future__ import annotations
 
 import unittest
@@ -38,14 +38,36 @@ class StandardLevel(Sandbox):
         self.session_on("claude-sonnet-5-5")
         self.assertEqual(self.runs("general-purpose"), ("sonnet", "medium"))
 
-    def test_a_haiku_session_lifts_to_the_levels_model_and_a_haiku_cap_holds_it_one_effort_step_up(self):
-        # With no cap, the router's own level is no weaker than the session's model allows (`router._top`).
-        self.session_on("claude-haiku-5-5")
-        self.assertEqual(self.runs("general-purpose"), ("sonnet", "medium"))
+    def test_a_haiku_session_keeps_standard_work_on_haiku_one_effort_step_up(self):
         # Haiku is weaker than standard needs, so it gets one more effort step there.
+        self.session_on("claude-haiku-5-5")
+        self.assertEqual(self.runs("general-purpose"), ("haiku", "high"))
+        self.assertEqual(self.runs(None), ("haiku", "high"))
+        self.assertEqual(self.runs("model-router:implementer"), ("haiku", "high"))
         self.session_on("claude-opus-5-5")
         self.options(max_tier="haiku")
         self.assertEqual(self.runs("general-purpose"), ("haiku", "high"))
+        self.assertEqual(self.runs("model-router:implementer"), ("haiku", "high"))
+
+    def test_the_implementer_runs_standard_work_on_sonnet_at_medium_from_a_sonnet_or_opus_session(self):
+        self.assertEqual(self.runs("model-router:implementer"), ("sonnet", "medium"))
+        self.session_on("claude-sonnet-5-5")
+        self.assertEqual(self.runs("model-router:implementer"), ("sonnet", "medium"))
+
+    def test_a_haiku_session_still_lifts_complex_work_and_a_users_own_agent(self):
+        self.session_on("claude-haiku-5-5")
+        self.assertEqual(self.runs("model-router:reviewer"), ("opus", "high"))
+        self.agent("mine", model="sonnet", folder=self.home / "agents")
+        self.assertEqual(self.runs("mine")[0], "sonnet")
+
+    def test_a_haiku_sessions_redo_of_standard_work_climbs_effort_on_haiku(self):
+        self.session_on("claude-haiku-5-5")
+        ran = []
+        for description in ("Parser fix", "Redo: parser fix", "Redo: parser fix"):
+            self.pre("general-purpose", BUILD, description=description)
+            ran.append((self.ledger()[-1]["model"], self.ledger()[-1]["effort"]))
+            self.done("general-purpose", BUILD, f"claude-{ran[-1][0]}-5-5", description=description)
+        self.assertEqual(ran, [("haiku", "high"), ("haiku", "xhigh"), ("haiku", "max")])
 
     def test_a_sonnet_floor_changes_nothing_for_standard_work(self):
         self.options(min_tier="sonnet")
@@ -65,6 +87,15 @@ class StandardLevel(Sandbox):
         hooks_note = out["hookSpecificOutput"]["additionalContext"]
         rows = [[line for line in text.splitlines() if line.startswith("- ")] for text in (mod_note, hooks_note)]
         self.assertIn(ROW, rows[0])
+        self.assertEqual(rows[0], rows[1])
+
+    def test_both_paths_tell_a_haiku_session_haiku_at_high_for_standard_work(self):
+        self.session_on("claude-haiku-5-5")
+        mod_note = hooks.mod_start({"session_id": "s1", "model": "claude-haiku-5-5"})["delegate"]["note"]
+        out = self.done("general-purpose", BUILD, "claude-haiku-5-5", description="parser fix")
+        hooks_note = out["hookSpecificOutput"]["additionalContext"]
+        rows = [[line for line in text.splitlines() if line.startswith("- ")] for text in (mod_note, hooks_note)]
+        self.assertIn(ROW.replace("sonnet at medium", "haiku at high"), rows[0])
         self.assertEqual(rows[0], rows[1])
 
 
