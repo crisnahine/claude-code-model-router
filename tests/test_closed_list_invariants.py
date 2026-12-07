@@ -331,14 +331,17 @@ class CapRefusals(unittest.TestCase):
         self.assertIn("max_tier is haiku, and availableModels and deniedModels leave open only models above it (opus, fable)", out["reason"])
 
 
-def staged(pin: str | None, project: bool, session: str | None, cap: str | None, named: str | None) -> dict:
+def staged(pin: str | None, project: bool, session: str | None, cap: str | None, named: str | None,
+           closed: frozenset = frozenset(), own: str | None = None) -> dict:
     """A workflow stage under CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL `pin`, set by a project's settings or the person."""
     tool_input = {"subagent_type": "general-purpose", "prompt": "x", "description": "x", **({"model": named} if named else {})}
-    found = router.Facts(agent="general-purpose", tool_input=tool_input, usable=REG.available(cap, table=health.Health()),
+    found = router.Facts(agent="general-purpose", tool_input=tool_input,
+                         usable=[m for m in REG.available(cap, table=health.Health()) if m not in closed], closed=closed,
                          definition={"source": "builtin", "name": "general-purpose", "model": None, "effort": None},
                          parent=session, session=session, bound=None if cap else session, workflow=True,
                          project_pins=frozenset({"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"} if project else ()))
-    return router.decide(found, REG, settings.Settings(cap=cap, workflow_model=pin))
+    return router.decide(found, REG, settings.Settings(
+        cap=cap, workflow_model=pin, own=(("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", own),) if own else ()))
 
 
 class WorkflowPins(unittest.TestCase):
@@ -365,6 +368,39 @@ class WorkflowPins(unittest.TestCase):
             elif named:
                 self.assertEqual(staged(None, False, session, cap, named)["model"], out["model"], where)
         self.assertEqual(counts, {(True, True, False): 13, (True, True, True): 5, (False, False, False): 41, (False, False, True): 13})
+
+    def test_a_pin_on_a_closed_model_leaves_a_stage_on_the_model_it_names(self):
+        closed, unnamed = frozenset({"haiku", "opus"}), collections.Counter()
+        for (session, cap), named in itertools.product(
+                ((None, None), ("sonnet", None), ("fable", None), (None, "sonnet"), (None, "fable")),
+                (None, "sonnet", "opus", "fable")):
+            out, where = staged("haiku", False, session, cap, named, closed, own="haiku"), (session, cap, named)
+            if named:
+                bare = staged(None, False, session, cap, named, closed)
+                self.assertEqual((out["action"], out["model"], out["effort"]), (bare["action"], bare["model"], bare["effort"]), where)
+            else:
+                self.assertIn("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on haiku", out["reason"], where)
+                unnamed[(out["action"], out["model"])] += 1
+        self.assertEqual(unnamed, {("rewrite", None): 3, ("deny", None): 2})
+        self.assertEqual(staged("haiku", False, None, None, "opus", closed, own="haiku")["model"], "sonnet")
+        mixed = staged("sonnet", True, None, None, "opus", closed, own="haiku")
+        self.assertEqual((mixed["action"], mixed["model"]), ("rewrite", "sonnet"))
+
+    def test_an_open_pin_above_the_bound_still_refuses_a_stage_that_names_a_model_under_closed_lists(self):
+        out = staged("opus", False, None, "sonnet", "haiku", frozenset({"fable"}), own="opus")
+        self.assertEqual(out["action"], "deny")
+        self.assertIn("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", out["reason"])
+
+    def test_a_refused_stage_under_a_projects_pin_offers_only_ways_out_a_stage_can_take(self):
+        for own in (None, "haiku"):
+            out = staged("fable", True, None, None, "haiku", own=own)
+            self.assertEqual(out["action"], "deny", own)
+            self.assertIn("Without it, ", out["reason"])
+            self.assertNotIn("them", out["reason"])
+            self.assertNotIn("Call it again", out["reason"])
+            self.assertIn("set max_tier in /config or remove CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL.", out["reason"])
+            self.assertNotEqual(staged(own, False, None, None, "haiku", own=own)["action"], "deny", own)
+            self.assertNotEqual(staged("fable", True, None, "fable", "haiku", own=own)["action"], "deny", own)
 
 
 if __name__ == "__main__":

@@ -192,6 +192,15 @@ def _blamed(out: Decision, facts: Facts, reg: Registry, settings: Settings, valu
         if decide(replace(facts, project_pins=facts.project_pins - set(gone)), reg, cut, replay=False)["action"] != "deny":
             fixed = gone
             break
+    if facts.workflow and settings.workflow_model and not settings.force:
+        # A stage can't name another model without editing its script.
+        named, gone = [], "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"
+        if len(values) == 1:
+            why = why.replace("Without them it", f"Without it, {out['agent']}").replace(" them", " it")
+        if replay and gone in values and decide(
+                replace(facts, project_pins=facts.project_pins - {gone}), reg,
+                replace(settings, workflow_model=dict(settings.own).get(gone)), replay=False)["action"] != "deny":
+            fixed = [gone]
     out.update(action="deny", effort=None, reason=(
         f"Model Router: {cause} would run {out['agent']} on {shown}. "
         f"{why}{closes} Until the session's model is known or max_tier is set, a project's values only lower a call. "
@@ -247,7 +256,14 @@ def _guarded(out: Decision, facts: Facts, reg: Registry, settings: Settings, val
             usable = reg.by_strength({*facts.usable, *(n for n in facts.closed if not _bounds(reg, settings, n))})
             opened = replace(facts, usable=usable, closed=frozenset(), blocked=frozenset(), doubtful=frozenset(),
                              listed=frozenset(), sent_bare=None)
-            found.append(_ran(decide(opened, reg, settings), opened, reg, settings))
+            free, pin = settings, settings.workflow_model
+            if facts.workflow and pin and facts.tool_input.get("model") and (
+                    reg.family(pin) in facts.closed or pin.strip() in facts.blocked):
+                # A pin the lists close doesn't run, so opening them doesn't put it ahead of the stage's model.
+                opened = replace(opened, project_pins=facts.project_pins - {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"})
+                free = replace(settings, workflow_model=None, own=tuple(
+                    (k, v) for k, v in settings.own if k != "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"))
+            found.append(_ran(decide(opened, reg, free), opened, reg, free))
         return found[0]
     broke = _breaks(out, facts, reg, settings, values, without, wide)
     if not broke:
