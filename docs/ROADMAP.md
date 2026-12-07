@@ -15,6 +15,8 @@ What isn't done yet.
 - Hold a fork to your own effort level where a project sets `effortLevel`. The router leaves forks alone, so a fork runs at the project's level.
 - See a model or effort variable set only in the shell once a project's settings set the same one.
 - Make `bench/run.py` enforce a cap on runs per process.
+- Route a call when the session's model is unknown and only `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is set. Such a call is kept and runs on the session's model, whatever that is.
+- Split the docs' older sentences over 40 words. Many still run longer than that.
 
 ## Later
 
