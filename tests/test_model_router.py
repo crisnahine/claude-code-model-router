@@ -2942,7 +2942,7 @@ class Router(Sandbox):
         # The shipped standard level runs no stronger than a Haiku session's own model, so a teammate stays on Haiku.
         self.session_on("claude-haiku-5-5")
         self.assertEqual(self.pre("reader", LOOKUP, name="auditor")["updatedInput"]["model"], "haiku")
-        self.assertEqual(self.decide("heir", LOOKUP, name="auditor")["model"], "haiku")
+        self.assertIsNone(self.pre("heir", LOOKUP, name="auditor"))
         # A user's own standard level is their word, so a teammate that inherits a weaker parent's model is raised to it.
         self.override({"levels": {"standard": {"needs": 2, "effort": "medium"}}}, user=True)
         out = self.pre("reader", LOOKUP, name="auditor")
@@ -9484,7 +9484,7 @@ class MinTier(Sandbox):
                 d = self.decide(agent, HARD, model="opus", session_id=session_id)
                 self.assertEqual(stated(text, agent), d["model"] or d["was"], (name, agent, text))
             self.assertEqual([stated(text, a) for a in agents], {
-                "nothing": ["haiku", "opus", "sonnet", "haiku"], "the user's variable": ["opus"] * 4,
+                "nothing": ["haiku", "opus", "haiku", "haiku"], "the user's variable": ["opus"] * 4,
                 "the user's rule": ["haiku", "opus", "opus", "haiku"]}[name], text)
 
     def test_only_a_trusted_model_counts_under_a_floor(self):

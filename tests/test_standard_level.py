@@ -16,11 +16,15 @@ class StandardLevel(Sandbox):
         self.session_on("claude-opus-5-5")
         self.agent("reader", extra="tools: Read, Grep, Glob\n")
 
-    def runs(self, agent: str | None, **extra) -> tuple:
-        hook_input = self.call(agent, BUILD, description="parser fix", **extra)
+    def decided(self, agent: str | None, kind: str | None = None, **extra) -> tuple:
+        hook_input = {**self.call(agent, BUILD, description="parser fix", **extra), **({"kind": kind} if kind else {})}
         snap = settings.Snapshot(hook_input)
         facts = spawn.facts(hook_input, snap)
-        return router._ran(router.decide(facts, snap.registry, snap.options), facts, snap.registry, snap.options)
+        decision = router.decide(facts, snap.registry, snap.options)
+        return router._ran(decision, facts, snap.registry, snap.options), decision["reason"]
+
+    def runs(self, agent: str | None, kind: str | None = None, **extra) -> tuple:
+        return self.decided(agent, kind, **extra)[0]
 
     def test_an_opus_session_runs_unnamed_standard_work_on_sonnet_at_medium(self):
         self.assertEqual(self.runs("general-purpose"), ("sonnet", "medium"))
@@ -76,13 +80,48 @@ class StandardLevel(Sandbox):
         self.session_on("claude-haiku-5-5")
         self.assertEqual(self.runs("general-purpose"), ("sonnet", "medium"))
         self.assertEqual(self.runs(None), ("sonnet", "medium"))
-        self.assertEqual(self.runs("model-router:implementer"), ("haiku", "high"))
+        self.assertEqual(self.runs("model-router:implementer"), ("sonnet", "medium"))
         ran = []
         for description in ("Parser fix", "Redo: parser fix", "Redo: parser fix"):
             self.pre("general-purpose", BUILD, description=description)
             ran.append((self.ledger()[-1]["model"], self.ledger()[-1]["effort"]))
             self.done("general-purpose", BUILD, f"claude-{ran[-1][0]}-5-5", description=description)
         self.assertEqual(ran, [("sonnet", "medium"), ("sonnet", "high"), ("sonnet", "xhigh")])
+
+    def test_a_haiku_session_holds_the_implementer_and_teammates_to_haiku_whatever_they_name(self):
+        self.session_on("claude-haiku-5-5")
+        implementer = "model-router:implementer"
+        self.assertEqual(self.runs(implementer, "teammate"), ("haiku", "high"))
+        self.assertEqual(self.runs(implementer, "workflow"), ("haiku", "high"))
+        self.assertEqual(self.runs(implementer, model="sonnet"), ("haiku", "high"))
+        self.assertEqual(self.runs(implementer, model="sonnet", effort="medium"), ("haiku", "medium"))
+        self.assertEqual(self.runs("builder", "teammate", model="sonnet"), ("haiku", "high"))
+        self.assertEqual(self.runs("builder", "teammate", model="opus"), ("haiku", "xhigh"))
+        self.assertEqual(self.runs("builder", "teammate"), ("haiku", "high"))
+        ran, reason = self.decided(implementer, model="opus")
+        self.assertEqual(ran, ("haiku", "high"))
+        self.assertIn("opus is held to haiku", reason)
+        self.assertNotIn("sonnet", reason)
+
+    def test_the_implementer_follows_a_users_own_standard_level(self):
+        implementer = "model-router:implementer"
+        self.override({"levels": {"standard": {"needs": 1, "effort": "high"}}}, user=True)
+        for session in ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"):
+            with self.subTest(session=session):
+                self.session_on(session)
+                self.assertEqual(self.runs("general-purpose"), ("haiku", "high"))
+                self.assertEqual(self.runs(implementer), ("haiku", "high"))
+                self.assertEqual(self.runs(implementer, "teammate"), ("haiku", "high"))
+        self.session_on("claude-opus-5-5")
+        self.assertEqual(self.runs(implementer, model="sonnet"), self.runs("general-purpose", model="sonnet"))
+        self.assertEqual(self.runs(implementer, model="sonnet")[0], "sonnet")
+        self.override({"levels": {"standard": {"needs": 3}}}, user=True)
+        self.assertEqual(self.runs(implementer), self.runs("general-purpose"))
+        self.assertEqual(self.runs(implementer), ("opus", "medium"))
+
+    def test_a_session_whose_model_is_not_known_runs_standard_work_on_sonnet_at_medium(self):
+        self.assertEqual(self.runs("general-purpose", session_id="s2"), ("sonnet", "medium"))
+        self.assertEqual(self.runs("model-router:implementer", session_id="s2"), ("sonnet", "medium"))
 
     def test_a_users_effort_alone_for_standard_keeps_the_hold(self):
         self.override({"levels": {"standard": {"effort": "high"}}}, user=True)
@@ -116,6 +155,18 @@ class StandardLevel(Sandbox):
         hooks_note = out["hookSpecificOutput"]["additionalContext"]
         rows = [[line for line in text.splitlines() if line.startswith("- ")] for text in (mod_note, hooks_note)]
         self.assertIn(ROW.replace("sonnet at medium", "haiku at high"), rows[0])
+        self.assertEqual(rows[0], rows[1])
+
+
+    def test_both_paths_name_a_users_own_standard_level_in_a_haiku_session(self):
+        self.override({"levels": {"standard": {"needs": 2, "effort": "medium"}}}, user=True)
+        self.session_on("claude-haiku-5-5")
+        self.assertEqual(self.runs("general-purpose"), ("sonnet", "medium"))
+        mod_note = hooks.mod_start({"session_id": "s1", "model": "claude-haiku-5-5"})["delegate"]["note"]
+        out = self.done("general-purpose", BUILD, "claude-sonnet-5-5", description="parser fix")
+        hooks_note = out["hookSpecificOutput"]["additionalContext"]
+        rows = [[line for line in text.splitlines() if line.startswith("- ")] for text in (mod_note, hooks_note)]
+        self.assertIn(ROW, rows[0])
         self.assertEqual(rows[0], rows[1])
 
 

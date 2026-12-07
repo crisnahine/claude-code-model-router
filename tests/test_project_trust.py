@@ -190,15 +190,24 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
         d = self.decided("x")
         self.assertEqual((d["model"] or d["was"], d["held"]), ("haiku", None))
         os.environ.pop(self.VAR)
-        for kind in ("rule model", "rule level", "variable"):
-            with self.subTest(kind=kind):
+        self.agent("worker")
+        self.assertEqual(self.decided("x")["model"], "sonnet")
+        # A project's rule only raises, so only the variable can run the call on a weaker model.
+        for kind, model, level, ran in (("rule model", "sonnet", "standard", "sonnet"),
+                                        ("rule level", "sonnet", "standard", "sonnet"),
+                                        ("variable", "sonnet", "standard", "sonnet"),
+                                        ("variable", "haiku", "lookup", "haiku"),
+                                        *((kind, "opus", "complex", "sonnet")
+                                          for kind in ("rule model", "rule level", "variable"))):
+            with self.subTest(kind=kind, model=model):
                 self.agent("worker")
-                pins = self.project_value(kind, "sonnet", "standard")  # what the call runs on without it
+                pins = self.project_value(kind, model, level)
                 d = self.decided("x", pins)
-                self.assertEqual(d["model"] or d["was"], "sonnet")
-                self.assertIsNotNone(d["effort"])
-                # The variable alone leaves the effort to Claude Code, which can be the session's, so the call's is set.
-                self.assertEqual("before the session's model is known" in d["reason"], kind == "variable")
+                self.assertEqual(d["model"] or d["was"], ran)
+                if model == "sonnet":
+                    self.assertIsNotNone(d["effort"])
+                    # The variable alone leaves the effort to Claude Code, which can be the session's, so the call's is set.
+                    self.assertEqual("before the session's model is known" in d["reason"], kind == "variable")
                 (self.project / ".claude" / "model-router.json").unlink(missing_ok=True)
                 os.environ.pop(self.VAR, None)
 

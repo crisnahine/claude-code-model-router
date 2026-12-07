@@ -68,15 +68,17 @@ def _yours(options: settings.Settings) -> str:
     return "up to this session's model" + (", no weaker than your floor" if options.floor else "")
 
 
-def _rows(reg: Registry, efforts: bool, floor: str | None, top: str | None = None) -> str:
+def _rows(reg: Registry, efforts: bool, floor: str | None, top: str | None = None, capped: bool = False) -> str:
     """One line per kind of work: the level's model as it runs under the floor and no higher than `top`, and its effort
-    unless the environment sets every effort."""
+    unless the environment sets every effort; with no cap, the user's own standard level runs above `top`, as the router
+    runs it."""
     open_to = [n for n in reg.by_strength() if not floor or not reg.stronger(floor, n)]
 
     def model(level: cfg.Level) -> str | None:
         found = ladder.model_for(reg, level)
         found = reg.clamp(found, open_to) if found else None
-        return top if top and reg.stronger(found, top) else found
+        lifted = level == cfg.Level.standard and reg.own_standard and not capped
+        return top if top and reg.stronger(found, top) and not lifted else found
 
     # Standard work held to a weaker model runs there one effort step up, as the router runs it.
     at = {level: (model(level), ladder.effort_on(reg, level, model(level)) if level == cfg.Level.standard
@@ -140,7 +142,8 @@ def _table(options: settings.Settings, reg: Registry, top: str | None = None, li
                          f"{held or _within(options)}{fills}. Here every Agent call names both, by the work:\n"), True
     above = ("on a stronger model than the run it redoes" if fixed or options.subagent_effort
              else "above the run it redoes, effort before model")
-    return (f"{lead}{_rows(reg, efforts, options.floor, top)}A call that names neither runs on {neither}. "
+    rows = _rows(reg, efforts, options.floor, top, bool(options.cap))
+    return (f"{lead}{rows}A call that names neither runs on {neither}. "
             + redo.format(above=above))
 
 

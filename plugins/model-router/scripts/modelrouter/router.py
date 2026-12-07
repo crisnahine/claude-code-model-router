@@ -605,12 +605,13 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     # or a project's model only raises it.
     reads = definition is not None and agents.read_only(definition)
     pick = None
-    if (definition is not None and not requested and not own_model and not inherits and not env_default
+    # This plugin's agent for standard work runs at the standard level, the user's own included; its file is what runs
+    # with the router off.
+    implementer = bool(pinned and agent == f"{PLUGIN_NAME}:implementer")
+    if (definition is not None and not requested and (not own_model or implementer) and not inherits and not env_default
             and not reg.family(rule.model)):
         pick = Level.standard if facts.teammate or not reads else Level.lookup
-    # This plugin's agent for standard work is the standard level, so it is held the same way.
-    ours = bool(pinned and agent.startswith(f"{PLUGIN_NAME}:") and not requested and not facts.teammate
-                and ladder.rung(reg, pinned, (definition or {}).get("effort")) == Level.standard)
+    ours = implementer and pick is not None
     target, source, why, chosen = None, None, "", False  # chosen: the router picked the model, nobody named it
     unseen = False  # a project's floor moved a call whose inherited model and effort the router can't see
     if requested and not redo:  # a redo climbs past a model it names that asks for no more than the run it redoes
@@ -621,10 +622,10 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         # A project's model applies only when it isn't weaker than what the call would run on without it, and
         # never when the project added it: that model's strength is only the project's own claim.
         suggested = reg.family(rule.suggested)
-        runs_on = pinned or (reg.clamp(ladder.model_for(reg, pick), usable) if pick else out["was"])
-        runs_on = _standard_held(reg, facts, runs_on) if ours or pick == Level.standard else runs_on
-        basis = ("the agent's own model" if pinned else f"the {pick} level's" if pick else "the CLAUDE_CODE_SUBAGENT_MODEL default"
-                 if env_default and runs_on == env_default else "the parent's model")
+        runs_on = (None if ours else pinned) or (reg.clamp(ladder.model_for(reg, pick), usable) if pick else out["was"])
+        runs_on = _standard_held(reg, facts, runs_on) if implementer or pick == Level.standard else runs_on
+        basis = ("the agent's own model" if pinned and not ours else f"the {pick} level's" if pick
+                 else "the CLAUDE_CODE_SUBAGENT_MODEL default" if env_default and runs_on == env_default else "the parent's model")
         asked = f"a project rule names {suggested} for {agent}"
         if not reg.models[suggested].trusted:
             out["held"] = f"{asked}, a model only that file vouches for"
@@ -636,7 +637,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             out["held"] = (f"{asked}, weaker than {basis} {runs_on}" if runs_on
                            else f"{asked}, and the model the call would run on isn't known")
     held = f"; {out['held']}" if out["held"] else ""
-    top = out["bound"] = _top(reg, facts, rule, pinned, env_default, pick, inherits, ours)
+    top = out["bound"] = _top(reg, facts, rule, pinned, env_default, pick, inherits, implementer)
     first = None if redo or facts.redoes else _first(reg, facts, rule, pinned, env_default, pick, inherits)
     project_var = "CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins
     if target is None and not redo:  # a redo always climbs, so `_redo` holds it to the cap and the floor
@@ -648,7 +649,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             if own_model.strip() in facts.blocked:
                 why += (", which availableModels and deniedModels block, so it runs on "
                         + _shown(_runs(reg, facts, settings, None)))
-        elif pinned:
+        elif pinned and not ours:
             target, source, why = pinned, "pin", "the agent names its own model"
         elif env_default:
             why = "CLAUDE_CODE_SUBAGENT_MODEL sets the model for agents without one"
@@ -667,8 +668,9 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     unnamed = (_unnamed(reg, facts) if target is None and pick == Level.standard and not (
         decided or facts.teammate or facts.workflow or (floor and pick < floor)) else None)
     if target is None and pick:
-        level, source, chosen = pick, "router", True
-        why = f"no model is named, and this agent {'only reads' if reads else 'can change files'}: {pick}"
+        level, source, chosen = pick, "pin" if ours else "router", True
+        why = ("the agent runs at the standard level" if ours
+               else f"no model is named, and this agent {'only reads' if reads else 'can change files'}: {pick}")
         if facts.teammate and reads:
             why = "no model is named, and a teammate starts no lower than standard, since its model is fixed for all its tasks"
         if floor and pick < floor:
@@ -689,7 +691,8 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             level, target, source, chosen = floor, ladder.model_for(reg, floor), "rule", True
             why = f"a rule in model-router.json raises this agent to {floor}"
             unseen = runs_on is None and not rule.level and facts.session_effort is None
-        elif facts.teammate and runs_on and reg.strength(runs_on) < reg.levels[Level.standard].needs:
+        elif facts.teammate and runs_on and reg.stronger(
+                _standard_held(reg, facts, ladder.model_for(reg, Level.standard)), runs_on):
             level, target, source, chosen = Level.standard, ladder.model_for(reg, Level.standard), "router", True
             why = f"a teammate starts no lower than {target}, since its model is fixed for all its tasks"
         elif runs_on and reg.clamp(runs_on, usable) != runs_on:
@@ -707,7 +710,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         level, target, chosen = floor, ladder.model_for(reg, floor), True
         why += f"; a rule in model-router.json raises it to {floor}"
 
-    if ((source == "router" and chosen and level == Level.standard) or (source == "pin" and ours)) and (
+    if ((source == "router" and chosen and level == Level.standard) or (source == "pin" and implementer)) and (
             _standard_held(reg, facts, target) != target):
         why += f"; standard work runs no stronger than the session's {facts.session}"
         target = facts.session
@@ -762,11 +765,13 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         why += f", inside the bound, {limit}" + (f", which {by} sets" if by else "")
     if final != clamped:
         why += f"; {clamped}'s alias runs an older model here"
-    if ours and final != pinned and "effort" not in tool_input and not _env_effort(settings, facts.teammate):
-        decided = False  # its own effort is the level's on the model it names, so a weaker one gets the level's step
+    # Its own effort is standard's on the model its file names, so it gets standard's on the model it runs on.
+    standard_effort = implementer and "effort" not in tool_input and not settings.effort_level
     # Effort is set whenever nobody chose it: on current models it is the cheaper lever for quality.
-    effort = (None if decided or unseen else reg.unnamed.effort if unnamed and final == unnamed
-              else ladder.effort_on(reg, level, final))
+    effort = (ladder.effort_on(reg, Level.standard, final) if standard_effort else None if decided or unseen
+              else reg.unnamed.effort if unnamed and final == unnamed else ladder.effort_on(reg, level, final))
+    if standard_effort and final == pinned and effort == (definition or {}).get("effort"):
+        effort = None  # its own file already runs it there
     effort, floor_note = _session_floor(effort, final, facts)
     effort, capped_note = capped(effort, facts.effort_caps.get(final))
     out.update(model=final, source=source, level=level, reason=why + floor_note + capped_note + held)
@@ -963,19 +968,18 @@ def _version(reg: Registry, named: object, final: str | None) -> str | None:
 
 
 def _top(reg: Registry, facts: Facts, rule: Rule, pinned: str | None, env_default: str | None, pick: Level | None,
-         inherits: bool, ours: bool = False) -> str | None:
+         inherits: bool, implementer: bool = False) -> str | None:
     """With no max_tier, the strongest model a call may run on: `facts.bound`, or what an agent from outside the project,
     the user's rule, CLAUDE_CODE_SUBAGENT_MODEL from outside the project's settings or the router's own level above
-    shipped standard would run it on without a project's file, if stronger; `ours`, this plugin's standard agent, lifts
-    nothing.
-    None with a cap."""
+    shipped standard would run it on without a project's file, if stronger; this plugin's implementer's own model lifts
+    nothing. None with a cap."""
     if not facts.bound:
         return None
-    own = (facts.bound, None if ours or (facts.definition or {}).get("source") == "project" else pinned,
+    own = (facts.bound, None if implementer or (facts.definition or {}).get("source") == "project" else pinned,
            reg.family(rule.model), None if "CLAUDE_CODE_SUBAGENT_MODEL" in facts.project_pins else env_default,
            facts.parent if inherits else None, _trusted(reg, rule.level),
            None if pick == Level.standard and not reg.own_standard else _trusted(reg, pick),
-           _trusted(reg, Level.standard) if facts.teammate else None)
+           _standard_held(reg, facts, _trusted(reg, Level.standard)) if facts.teammate else None)
     return max((m for m in own if m), key=reg.strength)
 
 
