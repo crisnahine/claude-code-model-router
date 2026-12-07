@@ -8,7 +8,13 @@ What isn't done yet.
 
 ## Next
 
-- Add benchmark tasks that the cheapest model fails. In the judged rounds every subagent forced onto Haiku solved 98 of 100 runs, so [BENCHMARKS.md](BENCHMARKS.md) shows what the plugin costs and not yet what its stronger levels and its redo step are worth.
+- Read a check in a command the shell refuses, such as a syntax error or a closed file descriptor, as no check. The Stop check counts it.
+- Give two parts of the Stop check's reader tests of their own: the `_asked` helpers and the stamp compare in `gates.py`.
+- Keep the table after three lost messages and a restart of the mod. That case still loses it.
+- Stop a stray confirm, for a note the plugin never recorded, from costing one extra copy of the table.
+- Hold a fork to your own effort level where a project sets `effortLevel`. The router leaves forks alone, so a fork runs at the project's level.
+- See a model or effort variable set only in the shell once a project's settings set the same one.
+- Make `bench/run.py` enforce a cap on runs per process.
 
 ## Later
 
