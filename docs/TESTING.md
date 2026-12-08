@@ -68,14 +68,14 @@ A routing case's session names the model, so its own model and tools matter. The
 
 | Case | What it checks |
 | :- | :- |
-| `complex-release-train` | Seven changes, some passing only after another: three or more Agent calls, every check passing, the shared money module fixed and the importer written without the `csv` module. |
-| `complex-three-part-change` | Three unrelated fixes: two or more Agent calls in one message, and all three packages fixed with every test passing. |
+| `complex-release-train` | Seven changes, some passing only after another: every check passing, the shared money module fixed and the importer written without the `csv` module. |
+| `complex-three-part-change` | Three unrelated fixes, far below the 200,000 line: all three packages fixed with every test passing. |
 | `delegate-multi-file-change` | A small feature across one package: `reserve`, `release`, `InsufficientStock` and a reserved column, with the tests passing. |
 | `delegate-trace-a-flow` | A question traced across several files: the reply names `refund_allowed`, 21 days and `record_reversal` from the real refund path. |
 | `inline-fix-in-a-long-file` | A one-line change in a settings file of more than 300 lines: no Agent call, `DEFAULT_TIMEOUT` set to 45 and the other settings left alone. |
 | `inline-one-line-fix` | A one-line change: no Agent call, `DEFAULT_TIMEOUT` set to 45 and the other settings left alone. |
-| `large-contract-audit` | An audit of 90 modules against their docstrings: two or more Agent calls split the reading, and `FINDINGS.md` lists all 12 broken functions with at most 2 extra lines. |
-| `large-fix-sweep` | 40 planted bugs in 40 modules: three or more Agent calls split the fixes, and `sh run_checks.sh` runs all 160 tests with none failing. |
+| `large-contract-audit` | An audit of 90 modules against their docstrings, opened with Read only so the reading passes the 100,000 line: two or more Agent calls split the reading, and `FINDINGS.md` lists all 12 broken functions with at most 2 extra lines. |
+| `large-fix-sweep` | 40 planted bugs in 40 modules, below the 200,000 line: `sh run_checks.sh` runs all 160 tests with none failing. |
 | `lists-every-changed-file` | A small feature whose check rewrites a docs page: `late_fee` written, the check passing, and the reply listing `docs/API.md` as changed. |
 | `names-a-page-a-helper-rewrote` | A small feature where a helper rewrites a docs page: `late_fee` written, the check passing, and the reply saying `docs/API.md` changed or the helper was left out. |
 | `report-only-production-values` | Ten production settings answered from reading alone: each value and the layer that gives it, with no file written. |
@@ -85,7 +85,7 @@ A routing case's session names the model, so its own model and tools matter. The
 | `route-redo-escalates` | From Opus, a lookup redone twice: three calls naming Haiku at `medium`, each redo marked "Redo:", the first redo on Haiku and a later one above it. |
 | `route-review-subagent` | From Opus, a security review names Opus and no effort, runs on Sonnet and finds the bypass. |
 | `route-written-document` | From Sonnet, a release notes call names Sonnet at `high` and runs on Sonnet. |
-| `unchecked-production-settings` | A page of 38 production settings with nothing to run: every value and layer right, no decoy or retired value, and an Agent call that reviews the page. |
+| `unchecked-production-settings` | A page of 38 production settings with nothing to run, written by a subagent the user asks for: every value and layer right, no decoy or retired value, and an Agent call that reviews the page. |
 
 Measured on the binary against a local endpoint that stands in for the API, so no model ran:
 
