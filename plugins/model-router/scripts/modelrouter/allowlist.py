@@ -126,6 +126,7 @@ class Allowlist:
     provider: str | None = None  # settings.provider: whether a blocked alias moves to a permitted version
     efforts: tuple[tuple[str, dict], ...] = ()  # each source and its layer, in PRECEDENCE order
     ids: tuple[tuple[str, str], ...] = ()  # modelOverrides of every source, a key the higher source sets taking its value
+    sent: tuple[str, ...] = ()  # the sources the mod sent a layer for
 
     def permitted(self, reg: Registry, sendable: frozenset = frozenset()) -> set[str]:
         """Registry models the lists leave open; an allow entry matches its family (claude-opus-4-6 permits opus)."""
@@ -212,7 +213,7 @@ def from_layers(layers: dict, provider: str | None = None) -> Allowlist:
                      overrides=any(layer.get("modelOverrides") for layer in layers.values()),
                      effort_caps=tuple(layer for layer in layers.values()
                                        if "maxEffortLevel" in layer or "modelSettings" in layer),
-                     provider=provider, efforts=tuple((s, layers[s]) for s in PRECEDENCE),
+                     provider=provider, efforts=tuple((s, layers[s]) for s in PRECEDENCE), sent=tuple(cleaned),
                      ids=tuple({k: v for s in reversed(PRECEDENCE) for k, v in layers[s].get("overrideIds", {}).items()}.items()))
 
 

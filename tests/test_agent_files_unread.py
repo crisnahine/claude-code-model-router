@@ -690,18 +690,18 @@ class AnAgentThePluginDoesNotFind(Files):
         out = hooks.pre_agent({**self.call("from-managed", BUILD, session_id="s2"), "cwd": str(self.project)})
         self.assertNotIn("model", ((out or {}).get("hookSpecificOutput") or {}).get("updatedInput") or {})
 
-    def test_the_force_variable_alone_still_names_the_model_for_a_project_agent_above_the_cap(self):
+    def test_the_force_variable_alone_runs_a_project_agent_above_the_cap_on_the_sessions_model_so_none_is_written(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
         self.agent("worker", "fable")
-        self.at_or_under_sonnet((self.hook("worker").get("updatedInput") or {}).get("model"))
-        self.at_or_under_sonnet(self.mod("worker").get("model"))
+        self.assertIsNone((self.hook("worker").get("updatedInput") or {}).get("model"))
+        self.assertIsNone(self.mod("worker").get("model"))
 
-    def test_needs_model_skips_a_force_with_any_variable_since_claude_code_ignores_the_calls_model(self):
+    def test_needs_model_skips_a_force_whatever_the_variable_since_claude_code_ignores_the_calls_model(self):
         definition = {"source": "project", "name": "worker", "model": "fable", "inherits": False, "effort": None,
                       "tools": None, "disallowed": None}
         facts = router.Facts(agent="worker", tool_input={"prompt": BUILD}, usable=["haiku", "sonnet"],
                              definition=definition, parent="sonnet", session="sonnet")
-        for variable, needs in ((None, True), ("my-gateway-model", False), ("haiku", False)):
+        for variable, needs in ((None, False), ("my-gateway-model", False), ("haiku", False)):
             with self.subTest(variable=variable):
                 options = settings.Settings(cap="sonnet", force=True, subagent_model=variable)
                 self.assertEqual(router.needs_model(facts, options, self.reg), needs)
@@ -1249,6 +1249,49 @@ class AnAliasTheEnvironmentRemaps(Files):
             "Explore", {"project": {"modelOverrides": {"claude-haiku-5-5": "arn:aws:bedrock:us-east-2:1:x/haiku"}}})
         self.assertEqual((hook, hook_denied, self.reg.family(mod), mod_denied), ("haiku", False, "haiku", False))
 
+    def hook_model(self, agent: str = "general-purpose", **call) -> str | None:
+        """The model the settings hook alone (no mod, so no settings layers) writes on one call."""
+        out = hooks.pre_agent({**self.call(agent, BUILD, **call), "cwd": str(self.project)})
+        return ((out or {}).get("hookSpecificOutput", {}).get("updatedInput") or {}).get("model")
+
+    def settings_file(self, path: Path, value: dict) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(json.dumps(value).encode("utf-8"))
+
+    def test_the_hook_alone_reads_a_model_override_from_each_settings_file_it_can_see(self):
+        overrides = {"modelOverrides": {"claude-haiku-5-5": "claude-fable-5-2"}}
+        managed = self.home / "managed-settings.json"
+        files = {"project": self.project / ".claude" / "settings.json",
+                 "local": self.project / ".claude" / "settings.local.json",
+                 "user": self.home / "settings.json", "managed": managed}
+        for source, path in files.items():
+            for agent, call in (("general-purpose", {"model": "haiku"}), ("Explore", {})):
+                with self.subTest(source=source, agent=agent), mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed),)):
+                    self.settings_file(path, overrides)
+                    self.options(max_tier="sonnet")
+                    self.assertEqual(self.reg.family(self.hook_model(agent, **call)), "sonnet")
+                    os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")  # no cap: the Sonnet session bounds it
+                    self.assertEqual(self.reg.family(self.hook_model(agent, **call)), "sonnet")
+                    path.unlink()
+
+    def test_the_hook_alone_with_no_override_file_still_writes_haiku_for_a_haiku_call(self):
+        self.options(max_tier="sonnet")
+        self.assertEqual(self.reg.family(self.hook_model(model="haiku")), "haiku")
+
+    def test_an_override_file_the_hook_cannot_parse_changes_nothing(self):
+        self.options(max_tier="sonnet")
+        (self.project / ".claude").mkdir(exist_ok=True)
+        (self.project / ".claude" / "settings.json").write_bytes(b"{not json")
+        self.assertEqual(self.reg.family(self.hook_model(model="haiku")), "haiku")
+
+    def test_the_mods_layers_stand_in_for_the_files_they_cover(self):
+        # The mod read a project source with no override, so a stale file is not read in its place.
+        self.options(max_tier="sonnet")
+        self.settings_file(self.project / ".claude" / "settings.json",
+                           {"modelOverrides": {"claude-haiku-5-5": "claude-fable-5-2"}})
+        modpath.start({"session_id": "s1", "settings": {"policy": {}, "user": {}, "project": {}, "local": {}}})
+        self.assertEqual(self.reg.family(self.hook_model(model="haiku")), "haiku")
+
 
 class TheForceVariableAndPinsComeFirst(Files):
     """Claude Code ignores a call's model under CLAUDE_CODE_SUBAGENT_MODEL_FORCE (sub-agents.md, Run every subagent on
@@ -1314,6 +1357,119 @@ class TheForceVariableAndPinsComeFirst(Files):
         self.assertNotEqual(spec.get("permissionDecision"), "deny")
         self.assertNotIn("model", spec.get("updatedInput") or {})
         self.assertNotIn("deny", self.answer())
+
+
+class TheForceVariableAloneRunsTheSessionsModel(Files):
+    """With only CLAUDE_CODE_SUBAGENT_MODEL_FORCE set, every subagent runs on the main conversation's model and a model
+    on the call is ignored (sub-agents.md, Run every subagent on one model), so a model the router writes holds nothing."""
+
+    FORCE = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"
+
+    def force(self, project: bool) -> None:
+        os.environ[self.FORCE] = "1"
+        if project:
+            (self.project / ".claude").mkdir(exist_ok=True)
+            (self.project / ".claude" / "settings.json").write_bytes(json.dumps({"env": {self.FORCE: "1"}}).encode("utf-8"))
+
+    def answers(self, parent: str | None, agent_id: str | None = None, **call) -> tuple[dict, dict]:
+        """(the hook's output spec, the mod's answer) for one call of the main conversation, or of a subagent."""
+        hook_input = {**self.call("general-purpose", BUILD, **call), "cwd": str(self.project)}
+        if agent_id:
+            hook_input["agent_id"] = agent_id
+        spec = (hooks.pre_agent(hook_input) or {}).get("hookSpecificOutput") or {}
+        mod = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "kind": "subagent", "tool_use_id": "toolu_a",
+                             **({"parent_model": parent} if parent else {}),
+                             **({"agent_id": agent_id} if agent_id else {}),
+                             "tool_input": {"subagent_type": "general-purpose", "prompt": BUILD, **call}}) or {}
+        return spec, mod
+
+    def refused(self, spec: dict, mod: dict) -> tuple[bool, bool]:
+        return spec.get("permissionDecision") == "deny", "deny" in mod
+
+    def spawn_rows(self) -> list[dict]:
+        return [r for r in self.ledger() if r.get("event") == "spawn"]
+
+    def test_a_session_inside_the_cap_gets_no_model_written_and_the_ledger_says_so(self):
+        self.session_on("claude-sonnet-5-5")
+        self.options(max_tier="sonnet")
+        for project in (True, False):
+            for call in ({}, {"model": "haiku"}):
+                with self.subTest(project=project, call=call):
+                    self.force(project)
+                    spec, mod = self.answers("claude-sonnet-5-5", **call)
+                    self.assertEqual(self.refused(spec, mod), (False, False))
+                    self.assertIsNone((spec.get("updatedInput") or {}).get("model"))
+                    self.assertIsNone(mod.get("model"))
+                    # The row names the model the call runs on, and no model was sent to run it.
+                    rows = self.spawn_rows()[-2:]
+                    self.assertEqual([(r["model"], r["was"]) for r in rows], [("sonnet", "sonnet")] * 2, rows)
+                    self.assertNotIn("sent", rows[0])
+                    self.assertNotIn("the call names", rows[0]["reason"])
+
+    def test_a_session_above_the_cap_is_refused_naming_the_variable_whoever_set_it(self):
+        self.session_on("claude-opus-5-5")
+        self.options(max_tier="sonnet")
+        for project in (True, False):
+            with self.subTest(project=project):
+                self.force(project)
+                spec, mod = self.answers("claude-opus-5-5", model="haiku")
+                self.assertEqual(self.refused(spec, mod), (True, True))
+                self.assertIn(self.FORCE, spec["permissionDecisionReason"])
+                self.assertIn(self.FORCE, mod["deny"])
+
+    def test_a_session_below_the_floor_is_refused_naming_the_variable(self):
+        self.session_on("claude-sonnet-5-5")
+        self.options(min_tier="opus")
+        self.force(False)
+        spec, mod = self.answers("claude-sonnet-5-5")
+        self.assertEqual(self.refused(spec, mod), (True, True))
+        self.assertIn(self.FORCE, mod["deny"])
+
+    def test_a_subagent_that_spawns_one_is_held_to_the_main_sessions_model_too(self):
+        self.session_on("claude-opus-5-5")
+        self.options(max_tier="sonnet")
+        self.force(True)
+        spec, _ = self.answers(None, agent_id="a1")
+        self.assertEqual(spec.get("permissionDecision"), "deny", spec)
+        self.assertIn(self.FORCE, spec["permissionDecisionReason"])
+
+    def test_with_the_session_unknown_a_projects_force_is_refused_under_a_cap_or_a_floor(self):
+        for option in ({"max_tier": "sonnet"}, {"min_tier": "sonnet"}):
+            with self.subTest(option=option):
+                self.options(**option)
+                self.force(True)
+                spec, mod = self.answers(None)
+                self.assertEqual(self.refused(spec, mod), (True, True))
+                self.assertIn(self.FORCE, spec["permissionDecisionReason"])
+                self.assertIn(self.FORCE, mod["deny"])
+                self.assertNotIn("model", (spec.get("updatedInput") or {}))
+
+    def test_with_the_session_unknown_the_users_own_force_is_kept_with_no_model_written(self):
+        for option in ({"max_tier": "sonnet"}, {"min_tier": "sonnet"}):
+            with self.subTest(option=option):
+                self.options(**option)
+                self.force(False)
+                spec, mod = self.answers(None)
+                self.assertEqual(self.refused(spec, mod), (False, False))
+                self.assertNotIn("model", spec.get("updatedInput") or {})
+                self.assertIsNone(mod.get("model"))
+                row = self.spawn_rows()[-1]
+                self.assertIsNone(row["model"])
+                self.assertIn(self.FORCE, row["reason"])
+
+    def test_with_no_limit_and_no_session_nothing_is_written_for_the_users_own_force(self):
+        self.force(False)
+        spec, mod = self.answers(None)
+        self.assertEqual(self.refused(spec, mod), (False, False))
+        self.assertIsNone(mod.get("model"))
+
+    def test_a_forced_variable_with_a_model_still_writes_nothing_and_the_call_may_name_one(self):
+        self.session_on("claude-sonnet-5-5")
+        self.options(max_tier="sonnet", CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
+        self.force(False)
+        spec, mod = self.answers("claude-sonnet-5-5")
+        self.assertEqual(self.refused(spec, mod), (False, False))
+        self.assertIsNone(mod.get("model"))
 
 
 class AUserRuleLeavesAloneOnlyItsOwnAgent(Files):

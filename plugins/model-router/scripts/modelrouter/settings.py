@@ -176,6 +176,22 @@ def effort_layers(project: Path, read: dict | None = None) -> dict:
             for source, found in paths.items()}
 
 
+def override_layers(project: Path, sources: list, read: dict | None = None) -> dict:
+    """The `modelOverrides` of each of `sources` (policy, user, project, local) as the settings files hold them, for a hook
+    the mod sent no layer for: a project source is every project folder's, the nearest folder's key winning."""
+    user = os.path.realpath(store.claude_home())
+    folders = [f / ".claude" for f in cfg.project_folders(project) if os.path.realpath(f / ".claude") != user]
+    paths = {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
+             "local": [f / "settings.local.json" for f in folders], "project": [f / "settings.json" for f in folders]}
+    found = {}
+    for source in sources:
+        maps = [d["modelOverrides"] for p in reversed(paths[source]) for d in _read(p, read) or []
+                if isinstance(d, dict) and isinstance(d.get("modelOverrides"), dict)]
+        if maps:
+            found[source] = {"modelOverrides": {k: v for m in maps for k, v in m.items()}}
+    return found
+
+
 def _values(env: dict, name: str) -> list:
     return [v for k, v in env.items() if k.upper() == name] if ANY_CASE else [env[name]] if name in env else []
 
@@ -345,9 +361,13 @@ class Snapshot:
 
     @cached_property
     def overrides(self) -> dict[str, str]:
-        """modelOverrides as the mod read each settings source, keyed by the lowercased model ID; none without the mod,
-        so a hook with a bound known still reads no settings file."""
-        return dict(self.allowed.ids)
+        """modelOverrides, keyed by the lowercased model ID: each source as the mod read it, else as its settings file
+        holds it, so a hook the mod sent no layer for still sees a map."""
+        missing = [s for s in ("policy", "user", "project", "local") if s not in self.allowed.sent]
+        if not missing:
+            return dict(self.allowed.ids)
+        layers = {s: layer for s, layer in self.allowed.efforts if s in self.allowed.sent}
+        return dict(allowlist.from_layers({**layers, **override_layers(self.project, missing, self.read)}).ids)
 
     @cached_property
     def runs(self) -> dict[str, str]:

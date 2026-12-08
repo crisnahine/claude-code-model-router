@@ -8901,14 +8901,18 @@ class SpawnPaths(Sandbox):
             run_hook("pre-agent", self.call("general-purpose", BUILD, model="haiku"))
             self.assertEqual(self.ledger()[-1]["model"], "haiku")
 
-    def test_with_a_known_bound_and_no_option_set_no_settings_file_is_read_and_each_file_once_a_run(self):
+    def test_with_a_known_bound_and_no_option_set_the_options_read_no_settings_file_and_each_file_once_a_run(self):
         (self.project / ".claude").mkdir()
         (self.project / ".claude" / "settings.json").write_text(json.dumps({"env": {
             "CLAUDE_PLUGIN_OPTION_MIN_TIER": "fable", "CLAUDE_CODE_SUBAGENT_MODEL": "opus"}}), encoding="utf-8")
         self.session_on(HAIKU)
         with mock.patch.object(settings, "_read", side_effect=AssertionError("reads no settings file")):
             settings.resolve(cfg.load())
+        # A call the mod sent no layers for reads each settings file once, for its modelOverrides alone.
+        with mock.patch.object(settings, "_parse", wraps=settings._parse) as parse:
             self.decide("general-purpose", BUILD)
+        paths = [call.args[0] for call in parse.call_args_list]
+        self.assertEqual(len(paths), len(set(paths)))
         self.options(min_tier="fable", CLAUDE_CODE_SUBAGENT_MODEL="opus")
         with mock.patch.object(settings, "_parse", wraps=settings._parse) as parse:
             facts = self.facts_here()

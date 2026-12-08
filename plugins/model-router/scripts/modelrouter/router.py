@@ -88,18 +88,18 @@ def decide(facts: Facts, reg: Registry, settings: Settings, replay: bool = True)
 def needs_model(facts: Facts, settings: Settings, reg: Registry) -> bool:
     """Every call naming no model, with a cap, a floor or the session's model known: Claude Code runs the call's model
     before any agent file's (sub-agents.md), so naming it holds the call whatever this reader makes of the file, or
-    finds no file at all. Under CLAUDE_CODE_SUBAGENT_MODEL_FORCE with a CLAUDE_CODE_SUBAGENT_MODEL the registry places,
-    that model runs whatever the call names, and the pin is held to the cap where it is decided."""
+    finds no file at all. Under CLAUDE_CODE_SUBAGENT_MODEL_FORCE the model it runs on, the variable's or the session's,
+    runs whatever the call names, and is held to the cap and floor where the call is decided."""
     return (_routed(facts, reg, settings) and not facts.tool_input.get("model")
             and bool(settings.cap or settings.floor or facts.bound or facts.session))
 
 
 def _routed(facts: Facts, reg: Registry, settings: Settings) -> bool:
     """Routing is on, the user's own rule doesn't leave this agent alone, and no pin decides the model whatever the call
-    names: the force variable's, which Claude Code runs in place of any model on the call, or for a workflow stage a
+    names: the force variable, which Claude Code runs in place of any model on the call, or for a workflow stage a
     workflow pin the registry places and the lists leave open."""
     pin = reg.family(settings.workflow_model) if facts.workflow else None
-    return (settings.mode == "auto" and not (settings.force and settings.subagent_model)
+    return (settings.mode == "auto" and not settings.force
             and not (pin and pin not in facts.closed) and not _left_alone(facts, reg))
 
 
@@ -170,10 +170,9 @@ def _named_on_call(out: Decision, facts: Facts, reg: Registry, settings: Setting
     if (own and not placed(reg, own) and not (settings.cap or settings.floor) and not agents.blind(facts.definition)
             and (facts.definition or {}).get("source") in ("user", "plugin")):
         return out  # a provider's or gateway's own ID in a trusted file: with only the session's bound, as a named one
-    if not agents.blind(facts.definition) or settings.force:
+    if not agents.blind(facts.definition):
         unseen = {**(facts.definition or agents.unseen(facts.agent)), "model": None, "inherits": False, "model_unread": True}
-        # The force variable alone names no model the call could keep, so the pick is the one made without it.
-        again = decide(replace(facts, definition=unseen), reg, replace(settings, force=False))
+        again = decide(replace(facts, definition=unseen), reg, settings)
         return _forked(again) if fork and again["action"] != "deny" else again
     if facts.usable:
         return _unheld(dict(out), facts, settings)
@@ -698,10 +697,17 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         if env_model and _projects_above(out, reg, facts, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", env_model,
                                          "CLAUDE_CODE_SUBAGENT_MODEL", moved):
             return out
-        kept = _outside(out, reg, settings, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", model, _kept_by(facts, pins),
-                        facts.closed, moved, reg.family(settings.subagent_model))
-        if not isinstance(kept, str):
-            return kept
+        # With no variable every subagent runs on the main conversation's model, or its parent's when nested.
+        ran = [env_model] if env_model else [m for m in dict.fromkeys((facts.parent, facts.session)) if m in reg.models]
+        if not ran and (settings.cap or settings.floor):
+            return _unknown_force(out, facts, settings)
+        kept = ""
+        for each in ran or [model]:
+            got = _outside(out, reg, settings, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", each, _kept_by(facts, pins),
+                           facts.closed, moved, reg.family(settings.subagent_model))
+            if not isinstance(got, str):
+                return got
+            kept = kept or got
         level = ladder.rung(reg, model, named_effort)
         effort = None if decided or tool_input.get("model") or not level else ladder.effort(reg, level)
         step = ""
@@ -1255,6 +1261,21 @@ def _unplaced_force(out: Decision, facts: Facts, settings: Settings, variable: s
         return out
     out.update(was=None, reason=f"CLAUDE_CODE_SUBAGENT_MODEL_FORCE pins every subagent's model to {shown}, which the "
                                 "registry can't place, so it is kept")
+    return out
+
+
+def _unknown_force(out: Decision, facts: Facts, settings: Settings) -> Decision:
+    """CLAUDE_CODE_SUBAGENT_MODEL_FORCE with no model variable runs every subagent on the session's model, which isn't
+    known here, so it can't be held to a cap or floor: the user's own is kept, and a project's refuses the spawn."""
+    force = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"
+    if force in facts.project_pins and force not in facts.managed:
+        out.update(action="deny", effort=None, was=None, reason=(
+            f"Model Router: this folder's settings set {force}, which runs every subagent on the session's model, not "
+            "known here, so it can't be held to the max_tier or min_tier the user set and this agent can't start. "
+            f"Ask the user to unset {force} in this folder's settings."))
+        return out
+    out.update(was=None, reason=f"{force} runs every subagent on the session's model, which isn't known here, so the "
+                                "max_tier or min_tier set can't hold it and it is kept")
     return out
 
 
