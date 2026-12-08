@@ -287,5 +287,22 @@ class BrokenInputs(unittest.TestCase):
             self.stops(lambda: analyze.load([torn]), f"{torn.resolve()}:2")
 
 
+class CitedTests(unittest.TestCase):
+    def test_every_test_the_claude_code_docs_page_cites_exists(self):
+        page = (ROOT / "docs" / "CLAUDE_CODE_DOCS.md").read_text(encoding="utf-8")
+        python = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "tests").glob("*.py")))
+        node = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "tests" / "mod").glob("*.test.ts")))
+        defined = set(re.findall(r"^\s*def (test\w*)\(", python, re.M))
+        cited = {t.rsplit(".", 1)[-1] for t in re.findall(r"`([\w.]+)`", page) if t.rsplit(".", 1)[-1].startswith("test_")}
+        self.assertGreater(len(cited), 100)
+        self.assertEqual(sorted(cited - defined), [])
+        titles = {a or b or c for a, b, c in re.findall(
+            r"""^test\((?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|`([^`]*)`)""", node, re.M)}
+        titles = {t.replace("\\'", "'").replace('\\"', '"') for t in titles}
+        node_cited = set(re.findall(r'Node "([^"]+)"', page))
+        self.assertGreater(len(node_cited), 10)
+        self.assertEqual(sorted(node_cited - titles), [])
+
+
 if __name__ == "__main__":
     unittest.main()

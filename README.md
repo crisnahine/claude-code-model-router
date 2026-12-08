@@ -11,6 +11,12 @@ A plugin for Claude Code that makes the main session hand work to agents and kee
   <a href="https://discord.gg/6rmDEdFKr"><img src="docs/assets/badge-discord.svg" height="28" alt="Discord: join the chat"></a>
 </p>
 
+```text
+/plugin install model-router --marketplace crisnahine/claude-code-model-router
+```
+
+By default (`delegation` at `strict`), once a turn's work passes about 100,000 counted characters (200,000 once a call has edited or run something), the main session's own tool calls are refused until it starts an agent. The refusal needs the plugin's mod. It ends when an agent starts, a new turn begins, an Agent call fails or 5 rounds of refusals pass. To stop it, set `delegation` to `on` (the delegation note, once per session, with no refusal) or to `off` (neither) in `/config`. The [guide](docs/GUIDE.md#delegation) has the refusal's text and the counting.
+
 Model Router routes the Agent calls Claude makes: it holds the `model` and `effort` each call names to your limits, fills in what a call leaves out, routes around a model that fails, and runs a call marked "Redo:" one step higher. With `delegation` at `strict` (the default) or `on`, a session starts with no note from it, and it adds nothing to any tool's description. Where its mod runs, once the main conversation's own tool calls in a turn have moved 100,000 characters with no agent started (200,000 once one of them has edited a file or run code), Claude gets a note that this session coordinates and agents do the work, with a short table: Haiku at `medium` for finding and reading, Sonnet at `medium` for writing and fixing to a brief that settles the approach, and the strongest model an agent's first run gets at `high` for work with an open approach or no check to run, such as a design, a review or a rewrite. From an Opus or Fable session a first run goes no higher than the strongest model under the session's (Sonnet from Opus, Opus from Fable) unless your own settings, rules or prompt ask for more, and a redo climbs from there. A Sonnet session's calls run as named, up to Sonnet. The note also says an agent's report is a claim: work no check ran on gets a review by a second agent before it counts. Under `strict` the next work call is then refused until an agent starts. Below that line the plugin doesn't push the session to hand work off: it only routes the agents the session starts on its own. Past it, a hand-off is asked for with `on` and required with `strict`.
 
 That is `delegation` at `strict`, the default. In a short session that starts no agent the plugin tells the session nothing. The first Agent or Workflow call the session makes on its own brings the table with its result, so that first call runs on the router's default where it names no model. From an Opus session the plugin's own agents and a call naming Opus run on Sonnet first, until a redo or your "use opus" sentence brings Opus back. The note arrives late by design, so a session that would have gained from an early hand-off does not get one, and a session that has edited or run code is given twice the room, which gives up the review a hand-off at the lower line would have prompted. Set `delegation` to `on` for the note, once per session, without the refusal, or to `off` for neither. A session that never gets the note (`delegation` off, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, or a session that runs as an agent) starts with the table and the sentence that an agent knows only what its brief says.
@@ -27,11 +33,11 @@ From a shell, `claude plugin install` takes the same arguments. `claude plugin u
 
 ## Requirements
 
-Claude Code 2.1.329 or later, `sh`, and Python 3.9 or later as `python3` or `python` on your `PATH`. Without Python the hooks do nothing, and the mod only holds a model a call names to `max_tier` and `min_tier`.
+Claude Code 2.1.329 or later, `sh` and Python 3.9 or later as `python3` or `python`, all on your `PATH`. On Windows `sh` comes with Git for Windows. Without `sh` or Python the hooks do nothing, and the mod only holds a model a call names to `max_tier` and `min_tier`.
 
 ## How a call's model is chosen
 
-A model named on the call comes first, unless `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` pins every subagent's model. Then come a per-agent rule, the agent's own `model` (`inherit` means the parent's), `CLAUDE_CODE_SUBAGENT_MODEL`, and last a level from the agent's tools: `lookup` for one that can't edit, write or run commands, else `standard`. Unless an environment variable set it, Model Router holds the model to your cap, your floor and the usable models, raises it to a rule's `level`, and gives it that level's effort when nothing sets one. A call left on its parent's model gets no effort. The [guide](docs/GUIDE.md#who-decides-the-model) has the full order and [the levels](docs/GUIDE.md#the-ladder).
+A model named on the call comes first, unless `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` pins every subagent's model. Then come a per-agent rule, the agent's own `model` (`inherit` means the parent's), `CLAUDE_CODE_SUBAGENT_MODEL`, and last a level from the agent's tools: `lookup` for one that can't edit, write or run commands, else `standard`. Model Router holds the model to your cap, your floor and the usable models. A model `CLAUDE_CODE_SUBAGENT_MODEL` sets is moved inside them, and an agent `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` or `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` would run outside them is refused, unless your organization's managed settings set the variable. It raises the model to a rule's `level` unless `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` or `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` pins it, and gives it that level's effort when nothing sets one. A call left on its parent's model gets no effort. The [guide](docs/GUIDE.md#who-decides-the-model) has the full order and [the levels](docs/GUIDE.md#the-ladder).
 
 ## Redo
 
@@ -39,7 +45,7 @@ Claude marks a redo by starting the call's `description` with "Redo:". It climbs
 
 ## The check before a turn ends
 
-When a subagent changed a project file, by a file tool or its shell, and no test runner, linter or type checker ran afterwards, the `Stop` hook asks Claude once to run the work's own check. The session's own edits bring no ask, so a session that starts no agent ends its turns as it does without the plugin. The ask says the agent's report is the only word on the work, and for work with no check to run (a document, an analysis, code no test covers) it asks for a review by `model-router:reviewer`. An agent whose name says it reviews, such as `model-router:reviewer`, counts as the check when it read files after a message from the main conversation that came after the edit: its brief, or a message sent on to it later. It never asks while background work runs.
+When a subagent changed a project file, by a file tool or its shell, and no test runner, linter or type checker ran afterwards, the `Stop` hook asks Claude once to run the work's own check. The session's own edits bring no ask, so a session that starts no agent ends its turns as it does without the plugin. The ask says the agent's report is the only word on the work, and for work with no check to run (a document, an analysis, code no test covers) it asks for a review by `model-router:reviewer`. An agent whose name says it reviews, such as `model-router:reviewer`, counts as the check when it read files after a message from the main conversation that came after the edit: its brief, or a message sent on to it later. It stays quiet while a subagent, workflow or teammate runs; a shell or monitor task does not hold it.
 
 When an agent's shell command changed a project file, the plugin tells the main session which files, beside the agent's report when it comes back. A helper that rewrites a page as a side effect then shows to the main session even when the report leaves it out, and the agent isn't sent back to write its report again. When an agent's work comes back and no check has run on it, the plugin says so beside the result, so the check or the review starts before Claude writes its closing reply.
 
@@ -69,7 +75,7 @@ Per-agent rules go in `~/.claude/model-router.json`, or in a project's `.claude/
 - `/model-router:models [reset]`: which models are in use, capped, below your floor, blocked or routed around. `reset` clears what it learned about them.
 - `/model-router:usage [days]`: calls per agent with levels and models, redos, tokens per model and Claude Code's cost estimate per subagent (default 7 days).
 
-Its five agents are `model-router:scout` and `verifier` on Haiku at `medium`, `implementer` at the standard level, Sonnet at `medium` as shipped, and `architect` and `reviewer` on Opus at `high`.
+Its five agents are `model-router:scout` and `verifier` on Haiku at `medium`, `implementer` at the standard level, Sonnet at `medium` as shipped, and `architect` and `reviewer` on Opus at `high`, which from an Opus session start on Sonnet unless your own settings, rules or prompt ask for more.
 
 ## What it stores
 
@@ -78,7 +84,7 @@ Its state is in the plugin's data folder, readable only by you on macOS and Linu
 ## What it can't do
 
 - It never changes the main conversation's model or effort on its own, and never changes which agent a call runs.
-- It leaves forks alone, and an agent whose definition it can't find unless the call or your rule names a model.
+- It leaves forks alone, and an agent whose definition it can't find unless the call or your rule names a model. Agents from managed settings, `--agents` and `--add-dir` aren't discovered. An agent file it can't read, an agent folder it can't scan to the end, and one agent name in two files of a folder give an agent with no model, which the router holds to `max_tier` and `min_tier` like any such agent.
 - A cloned repository's `.claude/model-router.json` can raise its agents up to your `max_tier`, and can't leave one below your `min_tier`.
 - It retries no failed call. After two model errors on a model, or two runs on another model, it routes around that model for a day.
 - Each hook starts Python ([performance](docs/PERFORMANCE.md)).

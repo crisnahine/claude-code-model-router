@@ -1,6 +1,6 @@
 {
   "name": "claude-code-model-router",
-  "description": "Marketplace for Model Router, a plugin for Claude Code that routes subagents: Claude names each one's model and effort, and the plugin holds them to your cap.",
+  "description": "Marketplace for Model Router, a plugin for Claude Code that routes subagents: Claude names each one's model and effort, and the plugin holds them to your cap. By default (delegation strict), the main session's own tool calls are refused after about 100,000 characters in a turn until it starts an agent; set delegation to on or off to stop that.",
   "owner": {
     "name": "Cris Nahine",
     "url": "https://github.com/crisnahine"
