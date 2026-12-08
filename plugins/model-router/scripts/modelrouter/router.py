@@ -209,7 +209,8 @@ def session_line(reg: Registry, facts: Facts, settings: Settings, model: str | N
 
 def fork_held(facts: Facts, reg: Registry, settings: Settings) -> Decision | None:
     """A true fork runs on its conversation's model and takes none from the call, so under a cap or a floor it starts only
-    where that model is inside both. Asked by the settings hook alone; the mod's path leaves a fork as it is."""
+    where that model is inside both. Asked by the settings hook alone; where the mod runs, its step guard holds each
+    request of a fork."""
     if not (is_fork(facts.agent, facts.definition) and (settings.cap or settings.floor) and _routed(facts, reg, settings)):
         return None
     why = session_line(reg, facts, settings, facts.parent)

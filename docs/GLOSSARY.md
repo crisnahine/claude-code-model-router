@@ -56,7 +56,7 @@ The project's own words, and the code behind each.
 
 **Mark**: the empty file `mod-calls/<tool_use_id>` that tells the fallback the mod routes this call (`mod.routes`). Not the redo mark.
 
-**Mod path**: `hooks/router.ts`, which sets the model at `agent.spawn` and the effort at `turn.step`, asking the runtime through `mod-*` commands (`mod.py`).
+**Mod path**: `hooks/router.ts`, which sets the model at `agent.spawn`, holds each subagent request to the limits and sets the effort at `turn.step`, asking the runtime through `mod-*` commands (`mod.py`).
 
 **Model health**: model errors and substitutions seen here (`health.py`, `state.json`). Two of either route a model around for a day, and one refusal routes around a newest ID the mod sent.
 
@@ -117,6 +117,8 @@ The project's own words, and the code behind each.
 **Start note**: the text an agent gets as it starts, for every agent type (`hooks.agent_started`, `SubagentStart`). A `general-purpose` agent with `verify_gate` on gets what counts as a real check before a change is called done. The `general-purpose`, `Explore` and `Plan` agents get the ask to name what was assumed where the brief left a choice open. Every other agent gets the sentence on clear instructions alone, and the plugin's own agents get none. It goes out while routing is `auto`, and writes no ledger row.
 
 **Status line**: the mod's one line under the prompt: mode, path, cap, floor, this session's calls, and how many the router changed or ran as redos (`report.status`, `$.ui.status`).
+
+**Step guard**: the mod's `turn.step` hook, which holds each request a subagent sends to `max_tier` and `min_tier` whatever started the agent, and never touches the main conversation's requests (`stepHold` in `hooks/router.ts`).
 
 **Stop check**: the ask before a turn ends when an agent changed a project file, by a file tool or its shell, and no check ran since (`gates.py`, `verify_gate`). It asks for the work's own check, or for a review of work with no check to run. The main conversation's own edits bring no ask. When an agent's work comes back unchecked, one line says so beside the result, ahead of the ask (`gates.unchecked_at_return`). Guidance, never a block.
 

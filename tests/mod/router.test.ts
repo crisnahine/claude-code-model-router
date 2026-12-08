@@ -3494,7 +3494,7 @@ function assertAnswered(out: Awaited<ReturnType<typeof guarded>>, e: any, text: 
   assert.match(out.chunks[0].text, text)
   assert.equal(out.chunks[0].text, out.result.answer)
   assert.deepEqual({ ...out.result, answer: '' }, { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null })
-  assert.equal(/[–—]/.test(out.result.answer), false)
+  assert.equal(/[\u2013\u2014]/.test(out.result.answer), false)
 }
 
 test('turn.step: a subagent request above max_tier goes out on the alias of a tier inside it, with its effort left to the engine', async () => {

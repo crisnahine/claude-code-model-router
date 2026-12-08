@@ -1085,7 +1085,7 @@ class EveryCallNamesAModelUnderEveryLimit(Files):
 
 class AForkRunsOnTheSessionsModel(Files):
     """A true fork takes no model from the call, so under a cap or a floor the settings hook starts it only where the model
-    it runs on is inside both. The mod's path leaves a fork as it is."""
+    it runs on is inside both. The mod's answer starts it on a model inside both, and the mod's step guard holds each request."""
 
     def asked(self, parent: str | None = "claude-opus-5-5", session: str = "s1", **call) -> tuple:
         """(the hook's decision, its text, the mod path's refusal) for a call to `fork` made from a session on `parent`."""
@@ -1106,13 +1106,23 @@ class AForkRunsOnTheSessionsModel(Files):
         for word in ("fork", "session's model", "opus", "max_tier", "name an agent"):
             self.assertIn(word, text)
 
-    def test_the_mod_path_passes_a_fork_on(self):
+    def mod_answer(self, parent: str | None, session: str = "s1") -> dict:
+        """The mod's answer for a call to `fork` made from a session on `parent`."""
+        return modpath.spawn({"session_id": session, "cwd": str(self.project), "kind": "subagent", "tool_use_id": "toolu_f",
+                              **({"parent_model": parent} if parent else {}),
+                              "tool_input": {"subagent_type": "fork", "prompt": BUILD}}) or {}
+
+    def test_the_mod_path_starts_a_fork_and_names_a_model_inside_the_limits_for_its_steps(self):
+        # The mod's step guard holds each request of the fork to that model (tests/mod/router.test.ts, the turn.step tests).
         for options, parent in (({"max_tier": "sonnet"}, "claude-opus-5-5"), ({"min_tier": "sonnet"}, "claude-haiku-5-5"),
                                 ({"max_tier": "sonnet"}, None)):
             with self.subTest(options=options, parent=parent):
                 self.options(**options)
                 self.session_on(parent or "claude-opus-5-5")
-                self.assertEqual(self.asked(parent=parent, session="s9" if parent is None else "s1")[2], "")
+                out = self.mod_answer(parent, "s9" if parent is None else "s1")
+                self.assertNotIn("deny", out)
+                self.assertEqual(out["model"], "sonnet")
+                self.assertIn("a fork runs on its conversation's model", out["reason"])
 
     def test_a_session_below_the_floor_cannot_start_a_fork_through_the_settings_hook(self):
         self.options(min_tier="sonnet")
