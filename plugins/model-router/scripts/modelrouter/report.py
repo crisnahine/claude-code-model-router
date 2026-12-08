@@ -76,7 +76,7 @@ def status(snap: settings.Snapshot) -> dict:
     options, session_id = snap.options, snap.session_id
     mode = f"{options.mode}{' (this session)' if options.switched else ''}"
     rows = ledger.read(session=session_id, event="spawn") if isinstance(session_id, str) else []
-    changed, redos = sum(r.get("action") == "rewrite" for r in rows), sum(1 for r in rows if r.get("escalated_from"))
+    changed, redos = sum(map(_changed, rows)), sum(1 for r in rows if r.get("escalated_from"))
     # Every call counts, kept as named or not: a subagent that ran beside "0 routed" read as a plugin that slept.
     line = mode if options.mode == "off" else " · ".join(
         [mode, rows[-1].get("via") if rows and rows[-1].get("via") == "fallback" else "mod",
@@ -93,6 +93,11 @@ def status(snap: settings.Snapshot) -> dict:
     other = "off" if options.mode == "auto" else "on"
     how = f"Switch it {other} for this session with /model-router {other}, or for good with Routing mode in /config."
     return {"line": line, "text": "\n".join([line, *setup, how])}
+
+
+def _changed(row: dict) -> bool:
+    """A spawn whose model or effort the router wrote; a fork's row (`sent`, no model) ran on its conversation's model."""
+    return row.get("action") == "rewrite" and "sent" not in row
 
 
 def switched(snap: settings.Snapshot, asked: str) -> str:
@@ -269,7 +274,7 @@ def usage_data(days: int, exact: bool = False) -> dict:
         if r.get("event") == "spawn":
             a = row(r.get("agent"))
             a["calls"] += 1
-            a["routed"] += r.get("action") == "rewrite"
+            a["routed"] += _changed(r)
             if r.get("level") and isinstance(r["level"], str):
                 a["levels"][r["level"]] = a["levels"].get(r["level"], 0) + 1
             # A marked redo with no run on record climbed from a level nothing shows ran.

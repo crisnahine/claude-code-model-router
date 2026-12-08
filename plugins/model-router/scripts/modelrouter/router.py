@@ -64,13 +64,15 @@ class Facts:
     sent_bare: bool | None = None  # with a project's values left out: `_no_model` of the real call
     # (level, level without the project's files) for each model a project's effortLevel sets the session's level on
     project_levels: Mapping[str, tuple] = field(default_factory=dict)
+    runs: Mapping[str, str] = field(default_factory=dict)  # Snapshot.runs: a name that runs on another family's model
+    moved_by: Mapping[str, str] = field(default_factory=dict)  # Snapshot.moved_by: the setting that moves each of them
 
 
 def decide(facts: Facts, reg: Registry, settings: Settings, replay: bool = True) -> Decision:
     """Where a call runs. Before the session's model is known, with no max_tier, no bound holds a project's values, so
     they only lower the call: it runs no stronger than it would without them."""
     named = facts.tool_input.get("model")
-    if named and (settings.cap or settings.floor) and not placed(reg, named) and _routed(facts, reg, settings):
+    if named and (settings.cap or settings.floor) and not runs_as(reg, facts, named) and _routed(facts, reg, settings):
         # A name the registry can't place can't be held to the cap or the floor, so the call gets the pick in its place.
         out = decide(replace(facts, tool_input={k: v for k, v in facts.tool_input.items() if k != "model"}), reg, settings,
                      replay)
@@ -93,11 +95,41 @@ def needs_model(facts: Facts, settings: Settings, reg: Registry) -> bool:
 
 
 def _routed(facts: Facts, reg: Registry, settings: Settings) -> bool:
-    """Routing is on, the user's own rule doesn't leave this agent alone, and no pin the registry places decides the
-    model whatever the call names: the force variable's, or for a workflow stage a workflow pin the lists leave open."""
+    """Routing is on, the user's own rule doesn't leave this agent alone, and no pin decides the model whatever the call
+    names: the force variable's, which Claude Code runs in place of any model on the call, or for a workflow stage a
+    workflow pin the registry places and the lists leave open."""
     pin = reg.family(settings.workflow_model) if facts.workflow else None
-    return (settings.mode == "auto" and not (settings.force and reg.family(settings.subagent_model))
-            and not (pin and pin not in facts.closed) and (reg.rules.get(facts.agent) or Rule()).route is not False)
+    return (settings.mode == "auto" and not (settings.force and settings.subagent_model)
+            and not (pin and pin not in facts.closed) and not _left_alone(facts, reg))
+
+
+def _left_alone(facts: Facts, reg: Registry) -> bool:
+    """The user's own rule `route: false` names this agent, and no project file of that name, read or not, may run in
+    its place."""
+    return ((reg.rules.get(facts.agent) or Rule()).route is False
+            and (facts.definition or {}).get("source") != "project")
+
+
+def runs_as(reg: Registry, facts: Facts, model: object) -> str | None:
+    """The registry family a model name runs on here: where `placed` puts it, moved where an alias variable or
+    modelOverrides points it at another family's model (`Snapshot.runs`). None for a name the registry can't place, a
+    gateway's, Bedrock's or Vertex's own ID among them, which keeps the trust it has."""
+    found = placed(reg, model)
+    if not found or not isinstance(model, str):
+        return found
+    name = model.strip().lower().split("[")[0]
+    if name == "opusplan":  # opus in plan mode, sonnet out of it
+        return max((runs_as(reg, facts, m) or m for m in ("opus", "sonnet") if reg.family(m)), key=reg.strength, default=found)
+    alias = name in reg.models or name in reg.aliases or name == "default"
+    return facts.runs.get(found if alias else name, found)
+
+
+def _moved_text(reg: Registry, facts: Facts, model: object) -> str:
+    """The setting that runs `model` on another family, as a clause; "" where none does."""
+    found, runs = placed(reg, model), runs_as(reg, facts, model)
+    name = model.strip().lower().split("[")[0] if isinstance(model, str) else ""
+    by = facts.moved_by.get(found if name in reg.models or name in reg.aliases else name)
+    return f", which {by} runs on {runs}" if found and runs != found and by else ""
 
 
 # model-config.md: `opusplan` runs `opus` in plan mode, and `default` can be any account, organization or recorded
@@ -155,7 +187,7 @@ def _within(reg: Registry, facts: Facts, settings: Settings, out: Decision, mode
     if model not in reg.models or model in facts.closed or ((settings.cap or settings.floor) and model not in facts.usable):
         return False
     top = None if settings.cap else out["bound"] or facts.bound
-    return not (top and reg.models[model].trusted and reg.stronger(model, top))
+    return not (top and reg.models[model].trusted and reg.stronger(runs_as(reg, facts, model), top))
 
 
 def _forked(out: Decision) -> Decision:
@@ -360,7 +392,8 @@ def _guarded(out: Decision, facts: Facts, reg: Registry, settings: Settings, val
     def wide() -> tuple | None:
         """What runs with the lists open, worked out once and only when needed."""
         if not found:
-            usable = reg.by_strength({*facts.usable, *(n for n in facts.closed if not _bounds(reg, settings, n))})
+            usable = reg.by_strength({*facts.usable, *(n for n in facts.closed
+                                                        if not _bounds(reg, settings, runs_as(reg, facts, n)))})
             opened = replace(facts, usable=usable, closed=frozenset(), blocked=frozenset(), doubtful=frozenset(),
                              listed=frozenset(), sent_bare=None)
             free, pin = settings, settings.workflow_model
@@ -604,10 +637,10 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         out["reason"] = "a fork runs on its conversation's model"
         return out
 
-    requested = placed(reg, tool_input.get("model"))
+    requested = runs_as(reg, facts, tool_input.get("model"))
     own_model = (definition or {}).get("model")
-    pinned = reg.family(own_model)
-    env_model = reg.family(settings.subagent_model)
+    pinned = runs_as(reg, facts, own_model) if reg.family(own_model) else None
+    env_model = runs_as(reg, facts, settings.subagent_model) if reg.family(settings.subagent_model) else None
     # The built-in Explore and Plan have had their own default model in some versions,
     # so what they would run on isn't assumed.
     special = bool(definition) and definition["source"] == "builtin" and agent in ("Explore", "Plan")
@@ -638,13 +671,8 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             return out
         return _refused(out, out["was"] or settings.cap, _bound_text(settings, None), usable)
     rule = reg.rules.get(agent) or Rule()
-    if rule.route is False:
+    if _left_alone(facts, reg):
         out["reason"] = "a rule in model-router.json leaves this agent alone"
-        return out
-    if tool_input.get("model") and not requested:
-        # A workflow script's or another mod's model reaches here as well as Claude's.
-        shown = plain(tool_input["model"], HIDDEN)
-        out.update(was=None, reason=f"the call names a model outside the registry ({shown})")
         return out
     decided = _effort_decided(tool_input, definition, settings, facts.teammate)
     named_effort = next((str(e).lower() for e in (tool_input.get("effort"), (definition or {}).get("effort")) if e), None)
@@ -663,11 +691,15 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         # Under the force variable alone Explore below a Fable parent can run on Opus; its result re-rates the run.
         model = env_model or facts.parent
         pins = {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE", *(["CLAUDE_CODE_SUBAGENT_MODEL"] if settings.subagent_model else [])}
+        variable = settings.subagent_model if (settings.subagent_model or "").strip().lower() not in ("", "inherit") else None
+        if variable and not env_model:
+            return _unplaced_force(out, facts, settings, variable)
+        moved = _moved_text(reg, facts, settings.subagent_model)
         if env_model and _projects_above(out, reg, facts, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", env_model,
-                                         "CLAUDE_CODE_SUBAGENT_MODEL"):
+                                         "CLAUDE_CODE_SUBAGENT_MODEL", moved):
             return out
         kept = _outside(out, reg, settings, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", model, _kept_by(facts, pins),
-                        facts.closed)
+                        facts.closed, moved, reg.family(settings.subagent_model))
         if not isinstance(kept, str):
             return kept
         level = ladder.rung(reg, model, named_effort)
@@ -683,32 +715,40 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
                 "one effort step up" if gains else f"and {model} gets no more effort")
         out["level"] = level
         return _pinned(out, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", model, level, effort, facts, step, kept)
+    pin_named = reg.family(settings.workflow_model) if facts.workflow else None
+    pin_moved = _moved_text(reg, facts, settings.workflow_model) if pin_named else ""
     if facts.workflow and settings.workflow_model and tool_input.get("model"):
-        model = reg.family(settings.workflow_model)
-        if model not in facts.closed and (_projects_above(
+        model = runs_as(reg, facts, settings.workflow_model)
+        if pin_named not in facts.closed and (_projects_above(
                 out, reg, facts, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent", model,
-                "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL") or not isinstance(_outside(
+                "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", pin_moved) or not isinstance(_outside(
                     out, reg, settings, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent",
                     model if settings.cap and reg.stronger(model, settings.cap) else None,
-                    _kept_by(facts, {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"})), str)):
+                    _kept_by(facts, {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"}), moved=pin_moved, named=pin_named), str)):
             return out
+    if tool_input.get("model") and not requested:
+        # A workflow script's or another mod's model reaches here as well as Claude's.
+        shown = plain(tool_input["model"], HIDDEN)
+        out.update(was=None, reason=f"the call names a model outside the registry ({shown})")
+        return out
     if facts.workflow and settings.workflow_model and not tool_input.get("model"):
         # This pin wins over the model the call or a mod sets, so it is kept like the one above.
-        model = reg.family(settings.workflow_model)
+        model = runs_as(reg, facts, settings.workflow_model)
         # Claude Code runs a closed pin's call on the session's model, which is fine wherever that is within the bound.
         bound = facts.bound or settings.cap
         within = (bound and facts.session and facts.session not in facts.closed
                   and not reg.stronger(facts.session, bound) and not _bounds(reg, settings, facts.session))
-        if model in facts.closed and (within or not (settings.cap or facts.bound)) and _no_model(reg, facts, settings):
+        if pin_named in facts.closed and (within or not (settings.cap or facts.bound)) and _no_model(reg, facts, settings):
             level = ladder.rung(reg, facts.session if within else model, named_effort)
             effort = None if decided or not level else ladder.effort(reg, level)
             return _session_model(out, facts, model, effort, level,
                                   f"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on {model}", "", pin=True)
         if _projects_above(out, reg, facts, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent", model,
-                           "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"):
+                           "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", pin_moved):
             return out
         kept = _outside(out, reg, settings, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent", model,
-                        _kept_by(facts, {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"}), facts.closed)
+                        _kept_by(facts, {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"}),
+                        facts.closed, pin_moved, pin_named)
         if not isinstance(kept, str):
             return kept
         level = out["level"] = ladder.rung(reg, model, named_effort)
@@ -723,20 +763,21 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     # This plugin's agent for standard work runs at the standard level, the user's own included; its file is what runs
     # with the router off.
     implementer = bool(pinned and agent == f"{PLUGIN_NAME}:implementer")
+    rule_model = runs_as(reg, facts, rule.model) if reg.family(rule.model) else None
     if (definition is not None and not requested and (not own_model or implementer) and not inherits and not env_default
-            and not reg.family(rule.model)):
+            and not rule_model):
         pick = Level.standard if facts.teammate or not reads else Level.lookup
     ours = implementer and pick is not None
     target, source, why, chosen = None, None, "", False  # chosen: the router picked the model, nobody named it
     unseen = False  # a project's floor moved a call whose inherited model and effort the router can't see
     if requested and not redo:  # a redo climbs past a model it names that asks for no more than the run it redoes
         target, source, why = requested, "caller", "the call names a model"
-    elif reg.family(rule.model):
-        target, source, why = reg.family(rule.model), "rule", "a rule in model-router.json sets this agent's model"
+    elif rule_model:
+        target, source, why = rule_model, "rule", "a rule in model-router.json sets this agent's model"
     elif reg.family(rule.suggested):
         # A project's model applies only when it isn't weaker than what the call would run on without it, and
         # never when the project added it: that model's strength is only the project's own claim.
-        suggested = reg.family(rule.suggested)
+        suggested = runs_as(reg, facts, rule.suggested)
         runs_on = (None if ours else pinned) or (reg.clamp(ladder.model_for(reg, pick), usable) if pick else out["was"])
         runs_on = _standard_held(reg, facts, runs_on) if implementer or pick == Level.standard else runs_on
         basis = ("the agent's own model" if pinned and not ours else f"the {pick} level's" if pick
@@ -912,7 +953,7 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
     gains = free and not done.get("no_effort") and above(capped(up, facts.effort_caps.get(ran))[0], before)
     usable, bounded = facts.usable, ""
     # The step is taken as if the lists were open, then a model they close gives way like a first run's.
-    opened = reg.by_strength({*usable, *(n for n in facts.closed if not _bounds(reg, settings, n))})
+    opened = reg.by_strength({*usable, *(n for n in facts.closed if not _bounds(reg, settings, runs_as(reg, facts, n)))})
     if bound:
         top = out["bound"] = ran if reg.stronger(ran, bound) else bound
         usable = [n for n in usable if not reg.stronger(n, top)]
@@ -1006,9 +1047,11 @@ def _refused(out: Decision, model: str | None, bound: str | None, usable: list, 
     outside the registry has no models under it, so for one the text says only that the lists block it."""
     closes = (f"close {model}, and leave nothing open at or under it" if placed else f"block {model}") if model else "leave nothing open"
     out.update(action="deny", effort=None, reason=(
-        f"Model Router: availableModels and deniedModels {closes}" + (f" or above it up to {bound}" if bound else "")
-        + f", so {out['agent']} can't start (open here: {', '.join(usable) or 'none'}). Call it again and name a model "
-        "they leave open, or ask the user to open one in availableModels or deniedModels."))
+        f"Model Router: availableModels and deniedModels {closes}"
+        + (f" or above it up to {bound}" if bound and model else f" up to {bound}" if bound else "")
+        + f", so {out['agent']} can't start (open here: {', '.join(usable) or 'none'}). "
+        + ("Call it again and name a model they leave open, or ask" if usable else "Ask")
+        + " the user to open one in availableModels or deniedModels."))
     return out
 
 
@@ -1027,14 +1070,15 @@ def _runs(reg: Registry, facts: Facts, settings: Settings, model: object = "") -
     return None if facts.definition is None else claude_code_runs(
         reg, facts.tool_input.get("model") if model == "" else model, {"name": facts.agent, **facts.definition},
         settings.subagent_model, settings.force, facts.closed, settings.workflow_model if facts.workflow else None,
-        facts.blocked)
+        facts.blocked, facts)
 
 
 SESSION = "session"
 
 
 def claude_code_runs(reg: Registry, model: str | None, definition: dict, variable: str | None, force: bool,
-                     closed: frozenset, pin: str | None = None, blocked: frozenset = frozenset()) -> str:
+                     closed: frozenset, pin: str | None = None, blocked: frozenset = frozenset(),
+                     facts: Facts | None = None) -> str:
     """The model Claude Code runs a subagent on (sub-agents.md, Choose a model): forced, CLAUDE_CODE_SUBAGENT_MODEL;
     else a workflow pin the lists leave open, the call's model, a closed pin, the agent's own (inherit is the session's), then the variable. A model the
     lists close, or a name outside the registry they block, gives way to the variable, then to the session's."""
@@ -1047,9 +1091,12 @@ def claude_code_runs(reg: Registry, model: str | None, definition: dict, variabl
              else [pin if pin and not shut(pin) else None, model, pin,
                    SESSION if definition.get("inherits") else definition.get("model"), variable])
     asked = next((m for m in order if m), SESSION)
+
+    def family(name: str) -> str | None:
+        return runs_as(reg, facts, name) if facts else reg.family(name)
     if asked == SESSION or not shut(asked):
-        return reg.family(asked) or asked
-    return SESSION if variable is None or shut(variable) else reg.family(variable) or variable
+        return family(asked) or asked
+    return SESSION if variable is None or shut(variable) else family(variable) or variable
 
 
 def _session_model(out: Decision, facts: Facts, model: str, effort: str | None, level: Level | None, why: str,
@@ -1170,36 +1217,61 @@ def _kept_by(facts: Facts, pins: set) -> str:
 
 
 def _outside(out: Decision, reg: Registry, settings: Settings, pin: str, scope: str, model: str | None,
-             kept_by: str, closed: frozenset = frozenset()) -> Decision | str:
+             kept_by: str, closed: frozenset = frozenset(), moved: str = "", named: str | None = None) -> Decision | str:
     """No call can move a pin, so one outside the cap or floor refuses the spawn, unless `kept_by` says why it stays:
     then the clause for the reason. One on a model the lists close always refuses it, since Claude Code would run
-    another model."""
-    if model in closed:
-        out.update(action="deny", was=model, reason=(
-            f"Model Router: {pin} runs every {scope} on {model}, which availableModels and deniedModels close, so this "
-            f"agent can't start. Ask the user to unset {pin} or to open {model} in availableModels or deniedModels."))
+    another model. `model` is the family the pin runs on, and `moved` the clause naming the setting that moved it from
+    `named`."""
+    named = named or model
+    if named in closed:
+        out.update(action="deny", was=named, reason=(
+            f"Model Router: {pin} runs every {scope} on {named}, which availableModels and deniedModels close, so this "
+            f"agent can't start. Ask the user to unset {pin} or to open {named} in availableModels or deniedModels."))
         return out
     where = _bounds(reg, settings, model)
     if not where:
         return ""
-    runs = f"{pin} runs every {scope} on {model}, {where}"
+    runs = f"{pin} runs every {scope} on {named}{moved}, {where}"
     if kept_by:
         return f"; {runs}, and {kept_by}, so it is kept"
+    setting = moved.split("which ", 1)[1].split(" runs on")[0] if moved else ""
     out.update(action="deny", was=model, reason=(
-        f"Model Router: {runs}, so this agent can't start. Ask the user to unset {pin} in this folder's settings or "
-        "their environment, or to change max_tier or min_tier in /config."))
+        f"Model Router: {runs}, so this agent can't start. Ask the user to "
+        + (f"change {setting}, or to unset {pin}" if setting else f"unset {pin} in this folder's settings or their environment")
+        + ", or to change max_tier or min_tier in /config."))
     return out
 
 
-def _projects_above(out: Decision, reg: Registry, facts: Facts, pin: str, scope: str, model: str | None, var: str) -> bool:
-    """With no max_tier, a pin whose model a project's settings set refuses the spawn above the session bound, as one
-    outside the cap does; a managed setting is never in `project_pins`."""
-    if not (var in facts.project_pins and model and facts.bound and reg.stronger(model, facts.bound)):
+def _unplaced_force(out: Decision, facts: Facts, settings: Settings, variable: str) -> Decision:
+    """CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs a model the registry can't place, whatever the call names: the user's own
+    is kept, and under a cap or floor a project's refuses the spawn."""
+    shown = plain(variable, HIDDEN)
+    project = {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_MODEL"} & facts.project_pins
+    if (settings.cap or settings.floor) and project and not facts.managed >= project:
+        out.update(action="deny", effort=None, was=None, reason=(
+            f"Model Router: this folder's settings set {' and '.join(sorted(project))}, which run every subagent on "
+            f"{shown}, a model the registry can't place, so it can't be held to the max_tier or min_tier the user set "
+            f"and this agent can't start. Ask the user to unset {' and '.join(sorted(project))} in this folder's settings."))
+        return out
+    out.update(was=None, reason=f"CLAUDE_CODE_SUBAGENT_MODEL_FORCE pins every subagent's model to {shown}, which the "
+                                "registry can't place, so it is kept")
+    return out
+
+
+def _projects_above(out: Decision, reg: Registry, facts: Facts, pin: str, scope: str, model: str | None, var: str,
+                    moved: str = "") -> bool:
+    """With no max_tier, a pin whose model a project's settings set, or an alias variable or modelOverrides moves
+    (`moved`), refuses the spawn above the session bound, as one outside the cap does; a managed setting is never in
+    `project_pins`."""
+    if not ((var in facts.project_pins or moved) and model and facts.bound and reg.stronger(model, facts.bound)):
         return False
+    setting = moved.split("which ", 1)[1].split(" runs on")[0] if moved else var
     out.update(action="deny", was=model, reason=(
-        f"Model Router: {pin} runs every {scope} on {model}, which a project's settings set, above {facts.bound}, the "
-        "most a project can run a subagent on with no max_tier set, so this agent can't start. Ask the user to unset "
-        f"{var} in this folder's settings, or to set max_tier in /config."))
+        f"Model Router: {pin} runs every {scope} on {model}, which "
+        + (f"{setting} sets" if moved else "a project's settings set")
+        + f", above {facts.bound}, the most a subagent runs on with no max_tier set, so this agent can't start. Ask the "
+        f"user to {'change' if moved else 'unset'} {setting}" + ("" if moved else " in this folder's settings")
+        + ", or to set max_tier in /config."))
     return True
 
 

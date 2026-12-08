@@ -33,7 +33,7 @@
     "max_tier": {
       "type": "string",
       "title": "Strongest model allowed",
-      "description": "The most capable model subagents may run on: haiku, sonnet, opus or fable. A stronger model from the call, a rule, the agent's definition or a parent model the router can see is lowered to it. A model CLAUDE_CODE_SUBAGENT_MODEL sets is lowered to it, and an agent CLAUDE_CODE_SUBAGENT_MODEL_FORCE or CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL would run on a stronger model is refused, unless your organization's managed settings set the variable. A model ID the registry can't place isn't lowered, and a fork always runs on its conversation's model. Where Python is missing, only the plugin's mod lowers a model, and only one the call names. Leave as none for no cap.",
+      "description": "The most capable model subagents may run on: haiku, sonnet, opus or fable. A stronger model from the call, a rule, the agent's definition or a parent model the router can see is lowered to it. A model CLAUDE_CODE_SUBAGENT_MODEL sets is lowered to it, and an agent CLAUDE_CODE_SUBAGENT_MODEL_FORCE or CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL would run on a stronger model is refused, unless your organization's managed settings set the variable. A model ID the registry can't place gets the router's pick, except one you force with CLAUDE_CODE_SUBAGENT_MODEL_FORCE, and a fork runs on its conversation's model. Where Python is missing, only the plugin's mod lowers a model, and only one the call names. Leave as none for no cap.",
       "default": "none",
       "options": [
         "none",
@@ -46,7 +46,7 @@
     "min_tier": {
       "type": "string",
       "title": "Weakest model allowed",
-      "description": "The least capable model subagents may run on: sonnet, opus or fable. A weaker model from the call, a rule, the agent's definition, a redo or the level table is raised to it, at the same level and effort. A model CLAUDE_CODE_SUBAGENT_MODEL sets is raised to it, and an agent CLAUDE_CODE_SUBAGENT_MODEL_FORCE or CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL would run on a weaker model is refused, unless your organization's managed settings set the variable. A model ID the registry can't place isn't raised, and a fork always runs on its conversation's model. If the strongest model allowed is weaker than this, that cap wins. Where Python is missing, only the plugin's mod raises a model, and only one the call names. Leave as none to allow every model.",
+      "description": "The least capable model subagents may run on: sonnet, opus or fable. A weaker model from the call, a rule, the agent's definition, a redo or the level table is raised to it, at the same level and effort. A model CLAUDE_CODE_SUBAGENT_MODEL sets is raised to it, and an agent CLAUDE_CODE_SUBAGENT_MODEL_FORCE or CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL would run on a weaker model is refused, unless your organization's managed settings set the variable. A model ID the registry can't place gets the router's pick, except one you force with CLAUDE_CODE_SUBAGENT_MODEL_FORCE, and a fork runs on its conversation's model. If the strongest model allowed is weaker than this, that cap wins. Where Python is missing, only the plugin's mod raises a model, and only one the call names. Leave as none to allow every model.",
       "default": "none",
       "options": [
         "none",

@@ -701,10 +701,11 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
         self.assertEqual(decided(frozenset())["action"], "deny")
         self.assertNotIn(f"remove {force}", d["reason"])
 
-    def test_the_longest_refusal_a_projects_values_cause_stays_within_600_characters(self):
+    def test_a_forced_model_the_lists_close_is_the_refusals_cause_whatever_the_call_names(self):
         effort = "CLAUDE_CODE_SUBAGENT_EFFORT"
         self.agent("dependency-upgrade-reviewer-x", "claude-opus-4-7")
         self.override({"levels": {"complex": {"needs": 4}}})
+        # Under the force variable Claude Code ignores the call's model, so the forced model the lists close is the cause.
         self.options(**{self.VAR: "haiku", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"})
         layers = {"user": {"availableModels": ["sonnet", "my-gw"]}}
         for pins in ((self.VAR, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"), (self.VAR, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", effort)):
@@ -712,9 +713,8 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
                 os.environ[effort] = "max"
                 d = self.decided("dependency-upgrade-reviewer-x", layers, pins, model="my-gw")
                 self.assertEqual(d["action"], "deny", d["reason"])
-                for fact in ("agent file (model: claude-opus-4-7)", "levels in .claude/model-router.json", "CLAUDE_CODE_SUBAGENT_MODEL (haiku)",
-                             "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", ".claude/settings.json", "set max_tier in /config"):
-                    self.assertIn(fact, d["reason"])
+                self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on haiku, which availableModels and "
+                              "deniedModels close", d["reason"])
                 self.assertLessEqual(len(d["reason"]), 600, d["reason"])
 
     def test_a_refusal_no_project_value_causes_is_the_lists_own(self):

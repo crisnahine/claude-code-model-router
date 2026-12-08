@@ -344,18 +344,46 @@ class Snapshot:
                 pass
 
     @cached_property
-    def remapped(self) -> dict[str, str]:
-        """Each family whose alias ANTHROPIC_DEFAULT_<FAMILY>_MODEL points at a model the registry places in another
-        family, and that family (model-config.md, Environment variables). A target it can't place, such as a gateway's
-        own name, is left to the alias's own family."""
-        reg, found = self.registry, {}
+    def overrides(self) -> dict[str, str]:
+        """modelOverrides as the mod read each settings source, keyed by the lowercased model ID; none without the mod,
+        so a hook with a bound known still reads no settings file."""
+        return dict(self.allowed.ids)
+
+    @cached_property
+    def runs(self) -> dict[str, str]:
+        """Each name that runs on another family's model than the one the registry places it in, and that family: a
+        family alias ANTHROPIC_DEFAULT_<FAMILY>_MODEL or modelOverrides points there, and a model ID modelOverrides maps
+        there (model-config.md, Environment variables and Override model IDs per version). A target the registry can't
+        place, such as a gateway's own name or an inference profile ARN, leaves the name its own family."""
+        return {name: family for name, (family, _) in self._moves.items()}
+
+    @cached_property
+    def moved_by(self) -> dict[str, str]:
+        """The setting that moves each name in `runs`."""
+        return {name: setting for name, (_, setting) in self._moves.items()}
+
+    @cached_property
+    def _moves(self) -> dict[str, tuple[str, str]]:
+        reg, maps, found = self.registry, self.overrides, {}
+
+        def moved(model_id: str) -> str | None:
+            return reg.family(maps.get(model_id.strip().lower(), model_id)) or reg.family(model_id)
         for name in reg.models:
-            target = reg.family(os.environ.get(f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL"))
-            if target and target != name:
-                found[name] = target
+            variable = f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL"
+            pinned = os.environ.get(variable)
+            ids = [pinned] if pinned else [i for i in ((reg.older_aliases.get(self.options.provider or "") or {}).get(name),
+                                                       reg.newest.get(name)) if i]
+            top = max((moved(i) or name for i in ids), key=reg.strength, default=name)
+            if top != name:
+                # The variable alone, or modelOverrides on the ID it or the alias resolves to.
+                by = variable if pinned and reg.family(pinned) == top else "modelOverrides"
+                found[name] = (top, by)
+        for key, value in maps.items():
+            if reg.family(key) and reg.family(value) and reg.family(value) != reg.family(key):
+                found[key] = (reg.family(value), "modelOverrides")
         return found
 
     @cached_property
     def usable(self) -> list[str]:
         return self.registry.available(self.options.cap, floor=self.options.floor, allowed=self.allowed, table=self.health,
-                                       sendable=self.sendable, runs=self.remapped)
+                                       sendable=self.sendable, runs=self.runs)

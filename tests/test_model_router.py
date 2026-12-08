@@ -1380,7 +1380,7 @@ class Allowlist(Sandbox):
                 # With the lists open the call runs haiku, so no gateway model the registry can't place takes its place.
                 self.assertEqual(router.decide(facts, self.config, settings.Settings())["action"], "deny")
 
-    def test_a_projects_file_is_held_to_the_managed_variables_model_below_the_users_floor(self):
+    def test_a_projects_file_under_a_managed_variable_below_the_floor_is_raised_to_the_floor(self):
         env = settings.Settings(floor="sonnet", subagent_model="haiku")
         usable = self.config.available(None, floor="sonnet", table=health.Health())
         for model in ("sonnet", "opus", "fable", "my-gateway-model"):
@@ -1845,7 +1845,7 @@ class Allowlist(Sandbox):
         health.failed("claude-haiku-5-5", "API Error: 404 not_found_error", newest=True, provider="vertex")
         self.assertEqual(permitted("vertex", deniedModels=["claude-haiku-4"]), every - {"haiku"})  # routed around
 
-    def test_nothing_left_leaves_the_call_as_it_is(self):
+    def test_lists_that_leave_nothing_open_refuse_the_call_and_ask_only_the_user(self):
         modpath.start({"session_id": "s1", "settings": {"user": {"availableModels": ["some-other-model"]}}})
         self.assertEqual(self.config.available(allowed=allowlist.read("s1")), [])
         self.session_on("claude-opus-5-5")
@@ -1853,6 +1853,7 @@ class Allowlist(Sandbox):
         row = self.ledger()[-1]
         self.assertEqual((row["action"], row["model"]), ("deny", None))
         self.assertIn("availableModels", row["reason"])
+        self.assertNotIn("name a model", row["reason"])
 
 
 class Options(Sandbox):
@@ -3414,7 +3415,7 @@ class Router(Sandbox):
         self.assertEqual((d["level"], d["model"]), ("standard", "sonnet"))
 
     def test_a_project_rule_cannot_switch_routing_off_but_the_users_can(self):
-        self.agent("worker")
+        self.agent("worker", folder=self.home / "agents")
         self.override({"agents": {"worker": {"route": False}}})
         d = self.decide("worker", LOOKUP, model="haiku")
         self.assertEqual((d["action"], d["model"]), ("rewrite", "haiku"))
@@ -5669,18 +5670,18 @@ class Hooks(Sandbox):
                                                                          ("general-purpose", {"model": "opus"}))]
         self.assertEqual([d["model"] or d["was"] for d in ran], ["opus", "sonnet"])
 
-    def test_session_start_says_when_the_subagent_model_default_leaves_calls_alone(self):
+    def test_session_start_says_the_router_names_a_model_over_the_subagent_model_default(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
         out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-opus-5-5"})
-        self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL is sonnet, so an agent call that names no model runs on its agent's "
-                      "own model or sonnet. Model Router keeps the model a call names, up to this session's model.",
-                      out["systemMessage"])
+        self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL is sonnet. Once this session's model is known, Model Router names a "
+                      "model on every agent call that names none, up to this session's model, and names the variable's "
+                      "model where it is inside.", out["systemMessage"])
         self.assertNotIn("hookSpecificOutput", out)
         self.assertIn("names neither runs on its agent's own model, up to sonnet, or CLAUDE_CODE_SUBAGENT_MODEL.",
                       self.delegation_note())
         self.options(max_tier="opus")
         out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-opus-5-5"})
-        self.assertIn("Model Router keeps the model a call names, within your cap.", out["systemMessage"])
+        self.assertIn("agent call that names none, within your cap", out["systemMessage"])
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", max_tier="")
         out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-opus-5-5"})
         self.assertIn("would run on the model it names, up to this session's model.", out["systemMessage"])
@@ -9417,7 +9418,7 @@ class MinTier(Sandbox):
 
     def test_the_floors_own_exceptions_are_the_caps(self):
         self.options(min_tier="sonnet")
-        self.agent("quiet")
+        self.agent("quiet", folder=self.home / "agents")
         self.override({"agents": {"quiet": {"route": False}}}, user=True)
         self.assertIn("leaves this agent alone", self.decide("quiet", LOOKUP, model="haiku")["reason"])
         self.assertEqual(self.decide("quiet", LOOKUP, model="haiku")["action"], "keep")

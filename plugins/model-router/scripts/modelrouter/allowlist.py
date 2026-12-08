@@ -64,6 +64,11 @@ def _layer(raw: object, policy: bool = False) -> dict:
         layer["availableModelsMatch"] = "exact"
     if isinstance(raw.get("modelOverrides"), (dict, bool)):
         layer["modelOverrides"] = bool(raw["modelOverrides"])
+    # The map itself, kept whole: a dropped entry could be the one that runs a stronger model.
+    ids = raw.get("modelOverrides") if isinstance(raw.get("modelOverrides"), dict) else raw.get("overrideIds")
+    if isinstance(ids, dict) and (kept := {k.strip().lower(): v.strip() for k, v in ids.items()
+                                           if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()}):
+        layer["overrideIds"] = kept
     for key in KEY_EFFORTS:
         if raw.get(key) in KEY_EFFORTS[key]:
             layer[key] = raw[key]
@@ -120,6 +125,7 @@ class Allowlist:
     effort_caps: tuple[dict, ...] = ()  # each source's maxEffortLevel and modelSettings caps
     provider: str | None = None  # settings.provider: whether a blocked alias moves to a permitted version
     efforts: tuple[tuple[str, dict], ...] = ()  # each source and its layer, in PRECEDENCE order
+    ids: tuple[tuple[str, str], ...] = ()  # modelOverrides of every source, a key the higher source sets taking its value
 
     def permitted(self, reg: Registry, sendable: frozenset = frozenset()) -> set[str]:
         """Registry models the lists leave open; an allow entry matches its family (claude-opus-4-6 permits opus)."""
@@ -206,7 +212,8 @@ def from_layers(layers: dict, provider: str | None = None) -> Allowlist:
                      overrides=any(layer.get("modelOverrides") for layer in layers.values()),
                      effort_caps=tuple(layer for layer in layers.values()
                                        if "maxEffortLevel" in layer or "modelSettings" in layer),
-                     provider=provider, efforts=tuple((s, layers[s]) for s in PRECEDENCE))
+                     provider=provider, efforts=tuple((s, layers[s]) for s in PRECEDENCE),
+                     ids=tuple({k: v for s in reversed(PRECEDENCE) for k, v in layers[s].get("overrideIds", {}).items()}.items()))
 
 
 def remember(session_id: str | None, sent: object) -> dict[str, dict] | None:

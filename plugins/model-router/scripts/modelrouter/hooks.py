@@ -171,13 +171,13 @@ def session_start(hook_input: dict) -> dict | None:
                 f"{_yours(options)}.")
         elif options.subagent_model:
             notices.append(
-                f"CLAUDE_CODE_SUBAGENT_MODEL {f'is {pin}' if pin else 'is set'}, so an agent call that names no model "
-                f"runs on its agent's own model or {pin or 'the one it sets'}. Model Router keeps the model a call names, "
-                f"{_yours(options)}.")
+                f"CLAUDE_CODE_SUBAGENT_MODEL {f'is {pin}' if pin else 'is set'}. Once this session's model is known, Model "
+                f"Router names a model on every agent call that names none, {_yours(options)}, and names the variable's "
+                "model where it is inside.")
         if options.workflow_model:
             notices.append(f"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on "
                            f"{cfg.plain(options.workflow_model, 'one model')} when its script names no model, so the "
-                           "router sets only their effort.")
+                           "router sets only their effort, and refuses a stage that model runs outside your limits on.")
     out = _context("SessionStart", note) if note else {}
     if notices and hook_input.get("source") not in ("clear", "compact"):
         out["systemMessage"] = "Model Router: " + " ".join(notices)

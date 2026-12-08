@@ -49,6 +49,10 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     spawner_effort = inside if inside in EFFORTS and not teammate else None
     workflow = hook_input.get("kind") == "workflow"
     usable, closed = _usable(tool_input, definition, snap, agent)
+    if bound and not snap.options.cap:
+        # With no cap the session bound holds a pick by name, so a family an alias variable or modelOverrides runs
+        # above it isn't one.
+        usable = [n for n in usable if not reg.stronger(snap.runs.get(n, n), max(n, bound, key=reg.strength))]
     suggested = (reg.rules.get(agent) or Rule()).suggested
     family = reg.family(suggested)
     listed = frozenset({family} if family in closed and suggested.lower() != family
@@ -61,7 +65,8 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
                          session_effort=session_effort, spawner_effort=spawner_effort, effort_caps=caps,
                          lagging=snap.lagging, managed=managed, policy_unread=unread, project_pins=project,
                          bound=bound, session=main, asked=asked,
-                         project_levels={} if bound or snap.options.cap else project_levels(snap))
+                         project_levels={} if bound or snap.options.cap else project_levels(snap),
+                         runs=snap.runs, moved_by=snap.moved_by)
     # A workflow stage is never redone: its script decides what runs again, and a fan-out needs one model and effort.
     if workflow or not calls.marked_redo(tool_input):
         return found
@@ -148,8 +153,11 @@ def _pin_sources(hook_input: dict, snap: settings.Snapshot) -> tuple[frozenset, 
 def session_bound(snap: settings.Snapshot, top: str | None, asked: str | None) -> str | None:
     """The main session's model `top`, or a stronger one the person's prompt named (`named`) or `min_tier` sets; None when
     the session's model isn't known."""
-    reg = snap.registry
-    for other in (asked, snap.options.floor):
+    reg, floor = snap.registry, snap.options.floor
+    if floor and reg.stronger(floor, snap.runs.get(floor, floor)):
+        # The floor's alias runs below it here, so the weakest model that runs at or above it stands in.
+        floor = next((n for n in snap.usable if reg.models[n].trusted), floor)
+    for other in (asked, floor):
         if top and other and reg.stronger(other, top):
             top = other
     return top
@@ -212,7 +220,8 @@ def _usable(tool_input: dict, definition: dict | None, snap: settings.Snapshot, 
     if family in closed and named.lower() != family and snap.allowed.lists_permit(reg, family, named):
         closed -= {family}
         # A family that health, the cap or the floor closed stays closed: only the lists' own verdict on the ID can reopen it.
-        if (not (cap and reg.stronger(family, cap)) and not (floor and reg.stronger(floor, family))
+        ran = snap.runs.get(named.strip().lower(), snap.runs.get(family, family))
+        if (not (cap and reg.stronger(ran, cap)) and not (floor and reg.stronger(floor, ran))
                 and snap.health.healthy(named)):
             return reg.by_strength([*usable, family]), closed
     return usable, closed

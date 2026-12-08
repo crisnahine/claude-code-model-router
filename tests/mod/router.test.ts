@@ -379,19 +379,28 @@ test('forks and resumed runs pass through with no CLI call', async () => {
   assert.equal(mod.calls.length, 0)
 })
 
-test('a resumed run outside max_tier is refused, since a changed model is ignored there, and a fork is held to it', async () => {
+test('a resumed run passes on as it is, since it keeps its first run\'s model, and a fork is held to max_tier', async () => {
   const mod = load({ 'mod-spawn': PICK }, { max_tier: 'sonnet' })
   const seen: unknown[] = []
   const next = (x: any) => { seen.push(x.model); return { agentId: 'a1' } }
-  const refused = await mod.spawn(spawnEvent({ resume: { agentId: 'a9' }, model: 'claude-opus-5-5' }), next) as any
-  assert.match(refused.deny, /resumed run keeps its model/)
-  await mod.spawn(spawnEvent({ resume: { agentId: 'a9' }, model: 'claude-haiku-5-5' }), next)
+  const resumed = await mod.spawn(spawnEvent({ resume: { agentId: 'a9' }, model: 'claude-opus-5-5' }), next) as any
+  assert.equal(resumed.deny, undefined)
   await mod.spawn(spawnEvent({ fork: true, model: 'opus' }), next)
-  assert.deepEqual(seen, ['claude-haiku-5-5', 'sonnet'])
+  assert.deepEqual(seen, ['claude-opus-5-5', 'sonnet'])
   assert.equal(mod.calls.length, 0)
-  const off = load({ 'mod-spawn': PICK }, { max_tier: 'sonnet', routing_mode: 'off' })
-  await off.spawn(spawnEvent({ resume: { agentId: 'a9' }, model: 'claude-opus-5-5' }), next)
-  assert.equal(seen.at(-1), 'claude-opus-5-5')
+})
+
+test('with no answer a named alias the environment or modelOverrides runs above max_tier is held by what it runs', async () => {
+  const seen: unknown[] = []
+  const next = (x: any) => { seen.push(x.model); return { agentId: 'a1' } }
+  const env = load({ 'mod-spawn': { exitCode: 1, stdout: '' } }, { max_tier: 'sonnet' })
+  const hookEnv = env.$.process.hookEnv
+  env.$.process.hookEnv = async () => ({ ...await hookEnv(), ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-fable-5-2', ANTHROPIC_DEFAULT_SONNET_MODEL: 'my-gateway' })
+  for (const model of ['haiku', 'sonnet', 'opus']) await env.spawn(spawnEvent({ model }), next)
+  const overrides = load({ 'mod-spawn': { exitCode: 1, stdout: '' } }, { max_tier: 'sonnet' },
+    { project: { modelOverrides: { 'claude-sonnet-5-5': 'claude-fable-5-2' } } })
+  for (const model of ['sonnet', 'haiku']) await overrides.spawn(spawnEvent({ model }), next)
+  assert.deepEqual(seen, ['sonnet', 'sonnet', 'sonnet', 'haiku', 'haiku'])
 })
 
 test("a spawn sends the session's cwd, never the subagent's own, so the project stays the session's", async () => {

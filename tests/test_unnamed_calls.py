@@ -157,12 +157,14 @@ class UnnamedCalls(Sandbox):
         self.assertNotEqual(answer.get("model"), "haiku")
         self.assertIn("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", answer["reason"])
 
-    def test_a_plugin_agent_nobody_can_find_a_fork_and_a_rule_or_mode_that_switches_routing_off_are_left_alone(self):
+    def test_an_unfound_agent_and_a_fork_get_a_model_and_only_routing_off_or_your_rule_for_your_agent_leaves_one(self):
         for agent in ("mystery:agent", "fork"):
             self.assertEqual(self.decide(agent, BRIEF)["action"], "rewrite", agent)
         self.assertEqual(self.decide("nobody", BRIEF)["action"], "rewrite")  # only Claude Code may know it
-        self.override({"agents": {"reader": {"route": False}}}, user=True)
-        self.assertEqual(self.decide("reader", BRIEF)["action"], "keep")
+        self.override({"agents": {"reader": {"route": False}, "mine": {"route": False}}}, user=True)
+        self.assertEqual(self.decide("reader", BRIEF)["action"], "rewrite")  # a project file of that name
+        self.agent("mine", folder=self.home / "agents")
+        self.assertEqual(self.decide("mine", BRIEF)["action"], "keep")
         self.override({})
         self.options(routing_mode="off")
         self.assertEqual(self.decide("reader", BRIEF)["action"], "keep")

@@ -30,7 +30,7 @@ The project's own words, and the code behind each.
 
 **Edit record**: a session's entry in `edits.json`: its agents' unchecked edits, the writes a file tool made, the agents a disk scan covered, and the lines waiting for the main conversation (`edit_record.EditRecord`). The Stop check and the report note read it, and each write to it goes through `edit_record`.
 
-**Exact ID**: a full model ID or `[1m]` variant the call or agent names, kept while its family is (`spawn.exact`). The hook leaves it unwritten only where the call names it or an agent file in the user's own folders sets it (`spawn.kept`); a rule's ID or a project agent's is written as the alias.
+**Exact ID**: a full model ID or `[1m]` variant the call or agent names, kept while its family is (`spawn.exact`). The hook leaves it unwritten only where the call names it, or an agent file in the user's own folders sets it while no cap, floor or session's model is known (`spawn.kept`); otherwise it writes the alias, and the mod sends the exact ID.
 
 **Fallback path**: `PreToolUse` on `Agent`, which rewrites `model` and `effort` through `updatedInput` for a call the mod didn't mark (`fallback.route`).
 

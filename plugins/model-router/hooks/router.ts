@@ -293,15 +293,42 @@ async function agentUsage($: EngineInterface, id: string, usage?: { model?: stri
 }
 
 // The user's cap and floor on a model the call names, for a call that neither path routed. Only the family is known
-// here, so a model on no tier is left as it is. A cap weaker than the floor wins, and haiku as a floor is none.
-function heldTo(model: string | undefined, maxTier: string | undefined, minTier: string | undefined): string | undefined {
+// here, so a model on no tier is left as it is. A cap weaker than the floor wins, and haiku as a floor is none. `moved`
+// is the tier each tier's alias runs on where the environment or modelOverrides points it at another (`aliasMoves`).
+function heldTo(model: string | undefined, maxTier: string | undefined, minTier: string | undefined,
+  moved: Readonly<Record<string, string>> = {}): string | undefined {
   const tier = (name: string | undefined): number => TIERS.indexOf((name ?? '').trim().toLowerCase())
-  const own = TIERS.indexOf(family(model) ?? '')
+  const runs = (name: string): number => TIERS.indexOf(moved[name] ?? name)
+  const own = family(model) ?? ''
   const cap = tier(maxTier)
   const floor = tier(minTier)
-  if (own < 0) return undefined
-  if (cap >= 0 && own > cap) return TIERS[cap]
-  return floor > 0 && own < floor && (cap < 0 || floor <= cap) ? TIERS[floor] : undefined
+  const fits = (at: number): boolean => (cap < 0 || at <= cap) && !(floor > 0 && at < floor && (cap < 0 || floor <= cap))
+  if (!TIERS.includes(own) || fits(runs(own))) return undefined
+  const within = TIERS.filter(name => fits(runs(name)))
+  return runs(own) > cap && cap >= 0 ? within.at(-1) : within[0]
+}
+
+// Where ANTHROPIC_DEFAULT_<TIER>_MODEL or a modelOverrides entry runs a tier's alias on another tier's model, that tier;
+// an override counts only where it runs stronger, and a target on no tier leaves the alias its own. Never throws.
+async function aliasMoves($: EngineInterface, layers: Layers | undefined): Promise<Record<string, string>> {
+  const moved: Record<string, string> = {}
+  try {
+    const env = await $.process.hookEnv()
+    for (const name of TIERS) {
+      const to = family(env[`ANTHROPIC_DEFAULT_${name.toUpperCase()}_MODEL`])
+      if (to && to !== name && TIERS.includes(to)) moved[name] = to
+    }
+  } catch {}
+  for (const layer of Object.values(layers ?? {})) {
+    const map = layer.modelOverrides
+    if (!map || typeof map !== 'object' || Array.isArray(map)) continue
+    for (const [key, value] of Object.entries(map)) {
+      const from = family(key)
+      const to = typeof value === 'string' ? family(value) : undefined
+      if (from && to && TIERS.includes(from) && TIERS.includes(to) && TIERS.indexOf(to) > TIERS.indexOf(moved[from] ?? from)) moved[from] = to
+    }
+  }
+  return moved
 }
 
 // routing_mode as the runtime reads it (config.parse_mode): anything but off is auto.
@@ -655,8 +682,8 @@ export const register: Register = (on, options) => {
   let modelFor: string | undefined
   const live: Live = { interactive: false, refreshing: false, stale: false, turned: false, working: false }
   // The cap and the floor alone, for a call no path routed, and only while routing.
-  const cap = (model: string | undefined): string | undefined =>
-    (live.routingOn ?? routing(opts)) ? heldTo(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER, opts.CLAUDE_PLUGIN_OPTION_MIN_TIER) : undefined
+  const cap = (model: string | undefined, moved: Record<string, string>): string | undefined =>
+    (live.routingOn ?? routing(opts)) ? heldTo(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER, opts.CLAUDE_PLUGIN_OPTION_MIN_TIER, moved) : undefined
   const counter = delegationCounter()
   // A note whose record failed: asked again with the next call that runs, and given once recorded or after ASKS asks.
   // Each ask for one note carries its id, so the runtime answers an ask whose first try it recorded the same way; the
@@ -862,19 +889,17 @@ export const register: Register = (on, options) => {
   on('agent.spawn', async ($, e, next) => {
     const delegated = delegates(e, next)
     return counter.counted(delegated, e.tool_use_id, !e.workflow, async () => {
-      // Claude Code ignores a changed model on a resumed run (mods reference, Resumed subagent runs), so one outside the
-      // cap or the floor can only be refused. A fork runs on its conversation's model, held here as far as the event names it.
-      const held = e.fork || e.resume ? cap(e.model) : undefined
-      if (e.resume && held) {
-        return counter.begun(delegated, { deny: `Model Router: this agent ran on ${e.model}, outside the max_tier or min_tier the user set, and a resumed run keeps its model, so it can't resume. Start a new agent instead.` })
-      }
-      if (e.fork || e.resume) return counter.begun(delegated, await next(held ? { ...e, model: held } : e))
+      // A resumed run keeps its first run's model whatever a hook passes on (mods reference, Resumed subagent runs), and
+      // that run was held when it started. A fork runs on its conversation's model, held here as far as the event names it.
+      if (e.resume) return counter.begun(delegated, await next(e))
+      const held = e.fork && e.model ? cap(e.model, await aliasMoves($, reads.latest)) : undefined
+      if (e.fork) return counter.begun(delegated, await next(held ? { ...e, model: held } : e))
       const unmarked = marked.get(e.tool_use_id) === false
       marked.delete(e.tool_use_id)
       if (unmarked) {
         refresh($, opts, live)
         // The fallback routed it, unless no Python ran it either.
-        const held = silent ? cap(e.model) : undefined
+        const held = silent && e.model ? cap(e.model, await aliasMoves($, reads.latest)) : undefined
         return counter.begun(delegated, await next(held ? { ...e, model: held } : e))
       }
       const effort = callerEffort.get(e.tool_use_id)
@@ -905,7 +930,7 @@ export const register: Register = (on, options) => {
       if (typeof pick?.deny === 'string' && pick.deny) return counter.begun(delegated, { deny: pick.deny })
       if (typeof pick?.note === 'string' && e.tool_use_id) remember(notes, e.tool_use_id, pick.note)
       // Without an answer neither path routed this call, so only the cap and the floor can still be held, and only while routing.
-      const model = pick ? pick.model : cap(e.model)
+      const model = pick ? pick.model : e.model ? cap(e.model, await aliasMoves($, layers)) : undefined
       // The runtime's "no model": the call runs on the session's model. The key stays, set to undefined, since the
       // engine keeps a key a hook leaves out.
       const drop = pick?.drop_model === true
