@@ -30,6 +30,11 @@ const EFFORT_SKIPPED = "Model Router could not read this session's model, so it 
 const UNCONFIRMED = "Model Router could not read this session's model, so it could not confirm the change. Check /model and /effort."
 const NO_PYTHON = 'Model Router needs Python 3.9 or later on PATH.'
 const NOWHERE = "Model Router: no model runs at or under max_tier here, since an ANTHROPIC_DEFAULT_*_MODEL variable or modelOverrides runs each tier above it, so this agent can't start. Ask the user to change that setting or max_tier in /config."
+const STEP_NOWHERE = "Model Router: no model runs at or under max_tier here, since an ANTHROPIC_DEFAULT_*_MODEL variable or modelOverrides runs each tier above it, so this agent stopped. Ask the user to change that setting or max_tier in /config."
+// Model variables managed settings can pin; a step on the model one runs stays as it is.
+const MODEL_PINS: readonly string[] = ['CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL']
+// Settings sources, the one that wins a variable first.
+const WINNING: readonly SettingsSource[] = ['policy', 'flag', 'local', 'project', 'user']
 const WORK: readonly string[] = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell', 'WebFetch', 'WebSearch']
 // A shell command that runs code or writes a file. A false match, such as `grep make src`, only gives the conversation more room.
 const RUNS = /<<|(?<![\w./-])(?:python[\d.]*|py|node|deno|bun|ruby|perl|php|java|go|cargo|make|npm|npx|pnpm|yarn|pytest|jest|vitest|rspec|tox|dotnet|tee)(?![\w./-])|\bsed\s+-i\b|\bgit\s+apply\b/
@@ -170,8 +175,10 @@ function shallow(value: unknown, depth = 3): unknown {
 }
 
 type Layers = Record<string, Record<string, unknown>>
-// Each source's newest answer, the reads not answered yet, the sources that once missed SETTINGS_MS, and which of PINS each source's env sets.
-type Reads = { latest: Layers; out: Set<SettingsSource>; slow: Set<SettingsSource>; pins: Partial<Record<SettingsSource, string[]>> }
+// Each source's newest answer, the reads not answered yet, the sources that once missed SETTINGS_MS, which of PINS each source's env sets,
+// and the model each source's env gives a tier's alias variable.
+type Reads = { latest: Layers; out: Set<SettingsSource>; slow: Set<SettingsSource>; pins: Partial<Record<SettingsSource, string[]>>;
+  names: Partial<Record<SettingsSource, Record<string, string>>> }
 
 // Only these keys cross to the runtime. A source whose read fails is left out, and the runtime keeps what it last sent or reads its file.
 // A source still out after two seconds is read without waiting from then on, so its answer goes with a later command. Never throws.
@@ -192,12 +199,21 @@ async function modelSettings($: EngineInterface, reads: Reads): Promise<Layers |
           const env = found.env as Record<string, unknown> | undefined
           const fold = await anyCase
           // An env that isn't an object reads as an unread source, as the settings hooks read a broken file.
-          if (env !== undefined && (env === null || typeof env !== 'object' || Array.isArray(env))) delete reads.pins[source]
-          else reads.pins[source] = PINS.filter(name => Object.entries(env ?? {}).some(([key, value]) =>
-            (fold ? key.toUpperCase() : key) === name && value !== ''))
+          if (env !== undefined && (env === null || typeof env !== 'object' || Array.isArray(env))) {
+            delete reads.pins[source]
+            delete reads.names[source]
+          } else {
+            reads.pins[source] = PINS.filter(name => Object.entries(env ?? {}).some(([key, value]) =>
+              (fold ? key.toUpperCase() : key) === name && value !== ''))
+            reads.names[source] = Object.fromEntries(TIERS.flatMap(tier => {
+              const value = Object.entries(env ?? {}).find(([key]) => (fold ? key.toUpperCase() : key) === aliasVariable(tier))?.[1]
+              return typeof value === 'string' && value ? [[tier, value]] : []
+            }))
+          }
         } catch {
           delete reads.latest[source]
           delete reads.pins[source]
+          delete reads.names[source]
         } finally {
           reads.out.delete(source)
           pending.delete(source)
@@ -229,7 +245,8 @@ function pinFacts(pins: Reads['pins']): Record<string, string[] | boolean> {
 async function sendLayers($: EngineInterface, opts: Record<string, string>, reads: Reads, model: string | undefined,
   after: Promise<unknown>): Promise<Answer | undefined> {
   const layers = await modelSettings($, reads)
-  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...(model ? { model } : {}), ...await runsAs($) }, after)
+  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...(model ? { model } : {}),
+    ...await familyFacts($, opts, reads, model), ...await runsAs($) }, after)
 }
 
 // The agent the session itself runs as (--agent, or a teammate in a pane of its own): the runtime tells no such
@@ -333,6 +350,165 @@ async function aliasMoves($: EngineInterface, layers: Layers | undefined): Promi
     }
   }
   return moved
+}
+
+const aliasVariable = (tier: string): string => `ANTHROPIC_DEFAULT_${tier.toUpperCase()}_MODEL`
+
+function tierOf(name: string | undefined): string | undefined {
+  const tier = family(name)
+  return tier !== undefined && TIERS.includes(tier) ? tier : undefined
+}
+
+// The user's cap and floor as options; a floor of haiku is none.
+function limitsOf(opts: Record<string, string>) {
+  const max = opts.CLAUDE_PLUGIN_OPTION_MAX_TIER
+  const min = opts.CLAUDE_PLUGIN_OPTION_MIN_TIER
+  const name = (value: string | undefined): string => (value ?? '').trim().toLowerCase()
+  return { max, min, capped: TIERS.includes(name(max)), floored: TIERS.indexOf(name(min)) > 0 }
+}
+
+// session_family: the tier the user says the session's model is, for a model name that carries none.
+function declaredFamily(opts: Record<string, string>): string | undefined {
+  const value = (opts.CLAUDE_PLUGIN_OPTION_SESSION_FAMILY ?? '').trim().toLowerCase()
+  return TIERS.includes(value) ? value : undefined
+}
+
+// The chain of the source that wins fallbackModel, and whether that source is a project's.
+function fallbackChain(layers: Layers | undefined): { models: string[]; project: boolean } {
+  for (const source of WINNING) {
+    const raw = layers?.[source]?.fallbackModel
+    const models = typeof raw === 'string' ? [raw] : Array.isArray(raw) ? raw.filter((model): model is string => typeof model === 'string') : undefined
+    if (models) return { models, project: source === 'local' || source === 'project' }
+  }
+  return { models: [], project: false }
+}
+
+// Where a model name that carries no tier sits: the tier the user's own alias variable or modelOverrides gives it, or, for the
+// session's own model, session_family. A project's settings place nothing. Never throws.
+async function placing($: EngineInterface, opts: Record<string, string>, reads: Reads, session?: string): Promise<Place> {
+  const declared = new Map<string, string>()
+  try {
+    const env = await $.process.hookEnv()
+    const read = (source: SettingsSource): boolean => reads.names[source] !== undefined
+    // A shell value, or the user's settings', stands only while no project source could have replaced it.
+    const projects = read('project') && read('local')
+    for (const tier of TIERS) {
+      const winner = WINNING.find(source => reads.names[source]?.[tier])
+      const value = winner ? reads.names[winner]![tier] : env[aliasVariable(tier)]
+      if (value && (winner === 'policy' || winner === 'flag' || (projects && (winner === 'user' || winner === undefined)))) declared.set(value.toLowerCase(), tier)
+    }
+    for (const source of ['policy', 'flag', 'user'] as const) {
+      const map = reads.latest[source]?.modelOverrides
+      if (!map || typeof map !== 'object' || Array.isArray(map)) continue
+      for (const [key, value] of Object.entries(map)) {
+        const tier = tierOf(key)
+        if (tier && typeof value === 'string') declared.set(value.toLowerCase(), tier)
+      }
+    }
+  } catch {}
+  const told = declaredFamily(opts)
+  const own = told ? session ?? await sessionModel($) : undefined
+  return name => tierOf(name) ?? (name ? declared.get(name.toLowerCase()) ?? (told && name === own ? told : undefined) : undefined)
+}
+
+// The tier a session model that carries none is placed on, for the runtime. Never throws.
+async function familyFacts($: EngineInterface, opts: Record<string, string>, reads: Reads, model: string | undefined): Promise<{ session_family?: string }> {
+  try {
+    if (!model || tierOf(model)) return {}
+    const placed = (await placing($, opts, reads, model))(model)
+    return placed ? { session_family: placed } : {}
+  } catch {
+    return {}
+  }
+}
+
+// Whether managed settings pinned `model` with a subagent model variable, which outranks the user's limits. Unreadable
+// managed settings count as the owner unless a project's set the variable. Never throws.
+async function managedPin($: EngineInterface, reads: Reads, model: string): Promise<boolean> {
+  try {
+    const env = await $.process.hookEnv()
+    const { policy, project, local } = reads.pins
+    return MODEL_PINS.some(name => {
+      const value = env[name]
+      if (!value || family(value) !== family(model)) return false
+      return policy ? policy.includes(name) : !!project && !!local && !project.includes(name) && !local.includes(name)
+    })
+  } catch {
+    return false
+  }
+}
+
+// What the step guard decided for one request: the alias to send it on, or the text that answers it with no request.
+type Held = { model: string } | { answer: string } | undefined
+type Place = (name: string | undefined) => string | undefined
+type Bounds = { max?: string; min?: string; moved: Readonly<Record<string, string>>; unknownIsOver: boolean; session: boolean }
+// The model of each subagent's first request and the size of its last.
+type Seen = { first: Map<string, string>; count: Map<string, number> }
+type Guard = { opts: Record<string, string>; reads: Reads; seen: Seen; routing: boolean }
+
+function movedText(model: string, session: boolean): string {
+  const name = PLAIN_NAME.test(model) ? model : 'another model'
+  return session
+    ? `Model Router stopped this agent before its next request: a fallbackModel chain a project's settings set moved it to ${name}, which is stronger than this session's model. Start it again, or ask the user to review that chain.`
+    : `Model Router stopped this agent before its next request: Claude Code moved it to ${name} after the model it began on failed or was refused, and that is outside the max_tier or min_tier the user set. Start it again naming a model inside them, or ask the user to change max_tier or min_tier in /config.`
+}
+
+// The engine forgets a rewrite, so each request of an agent comes back on its own model. One moved off the agent's first model, or
+// sent again, means the model sent before did not answer: it takes a chain model inside the bounds, or is answered.
+function stepOutcome(step: { model: string; first?: string; again: boolean }, bounds: Bounds, place: Place, chain: readonly string[]): Held {
+  const { max, min, moved, unknownIsOver } = bounds
+  // A model on no tier counts as the strongest under a cap and is left as it is otherwise.
+  const hold = (name: string | undefined): string | null | undefined => heldTo(place(name) ?? (unknownIsOver ? 'default' : name), max, min, moved)
+  const to = hold(step.model)
+  if (to === undefined) return undefined
+  if (!step.again && (step.first === undefined || step.first === step.model)) return to === null ? { answer: STEP_NOWHERE } : { model: to }
+  const began = step.first ?? step.model
+  const sent = hold(began)
+  const spent = [place(began), typeof sent === 'string' ? sent : undefined]
+  const entry = chain.map(place).find(tier => tier !== undefined && !spent.includes(tier) && heldTo(tier, max, min, moved) === undefined)
+  return entry ? { model: entry } : { answer: movedText(step.model, bounds.session) }
+}
+
+// The hold with nothing but the request's own name, for a guard that failed: the cap alias, or an answer, under a limit.
+function closed(model: string, opts: Record<string, string>, moved: Readonly<Record<string, string>>): Held {
+  const { max, min, capped, floored } = limitsOf(opts)
+  return capped || floored ? stepOutcome({ model, again: false }, { max, min, moved, unknownIsOver: capped, session: false }, tierOf, []) : undefined
+}
+
+// The hold for one subagent request. Under a user limit every request is held; with none, only a request the engine moved off
+// its first model, to one stronger than the session's, while a project's settings set the fallback chain. Never throws.
+async function stepHold($: EngineInterface, guard: Guard, e: { agentId: string; model: string; messageCount: number }): Promise<Held> {
+  const { opts, reads, seen } = guard
+  const { max, min, capped, floored } = limitsOf(opts)
+  const first = seen.first.get(e.agentId)
+  const again = seen.count.get(e.agentId) === e.messageCount
+  if (first === undefined) remember(seen.first, e.agentId, e.model)
+  remember(seen.count, e.agentId, e.messageCount)
+  if (!guard.routing) return undefined
+  const own = capped || floored
+  const switched = again || (first !== undefined && first !== e.model)
+  if (!own && !(switched && fallbackChain(reads.latest).project)) return undefined
+  try {
+    // The files as they are when the agent starts, since a fork or a skill that forks has no spawn hook to read them.
+    if (own && first === undefined) await modelSettings($, reads)
+    if (await managedPin($, reads, e.model)) return undefined
+    const moved = await aliasMoves($, reads.latest)
+    const place = await placing($, opts, reads)
+    const step = { model: e.model, first, again }
+    const { models } = fallbackChain(reads.latest)
+    if (own) return stepOutcome(step, { max, min, moved, unknownIsOver: capped, session: false }, place, models)
+    const tier = place(await sessionModel($))
+    return tier ? stepOutcome(step, { max: tier, moved, unknownIsOver: false, session: true }, place, models) : undefined
+  } catch {
+    return own ? closed(e.model, opts, await aliasMoves($, reads.latest)) : undefined
+  }
+}
+
+// The text as the model's whole response to a request that was never sent.
+function* answered(e: { turnId: string; index: number }, text: string) {
+  yield { kind: 'text' as const, index: 0, text }
+  yield { kind: 'stop' as const, stopReason: 'end_turn' as const, usage: null }
+  return { turnId: e.turnId, index: e.index, answer: text, toolUses: [], stopReason: 'end_turn' as const, usage: null }
 }
 
 // routing_mode as the runtime reads it (config.parse_mode): anything but off is auto.
@@ -666,8 +842,9 @@ export const register: Register = (on, options) => {
   }
   // Each Agent call this mod heard, by tool_use_id: whether it marked the call or left it to the fallback.
   const marked = new Map<string, boolean>()
-  const reads: Reads = { latest: {}, out: new Set(), slow: new Set(), pins: {} }
+  const reads: Reads = { latest: {}, out: new Set(), slow: new Set(), pins: {}, names: {} }
   const agentEffort = new Map<string, Want>()
+  const seen: Seen = { first: new Map(), count: new Map() }
   // The type of each workflow agent this mod started, so its usage can name it: the engine doesn't list it.
   const agentType = new Map<string, string>()
   // The Agent call each routed subagent came from, so what it ran at reaches that call's route.
@@ -917,6 +1094,7 @@ export const register: Register = (on, options) => {
         ...(layers ? { settings: layers } : {}),
         parent_agent_id: e.parentAgentId,
         parent_model: e.parentModel,
+        ...await familyFacts($, opts, reads, e.parentModel),
         ...await sessionCwd($),
         ...(sessionEffort ? { session_effort: sessionEffort } : {}),
         ...pinFacts(reads.pins),
@@ -1009,16 +1187,24 @@ export const register: Register = (on, options) => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
+  // A subagent's request is held to max_tier and min_tier whatever started the agent: a fork, a skill or a fallback has no spawn hook.
   on('turn.step', async function* ($, e, next) {
     if (e.agentId === undefined) counter.stepped()
     const current = typeof e.effort === 'string' ? e.effort : undefined
     if (e.agentId === undefined) sessionEffort = current
+    const held = e.agentId === undefined ? undefined
+      : await stepHold($, { opts, reads, seen, routing: live.routingOn ?? routing(opts) }, { agentId: e.agentId, model: e.model, messageCount: e.messageCount })
+    if (held && 'answer' in held) return yield* answered(e, held.answer)
+    const sent = held ? { ...e, model: held.model } : e
     const want = e.agentId !== undefined ? agentEffort.get(e.agentId) : undefined
     const rewrite = want !== undefined && current !== undefined
       && (want.raiseOnly ? raises(want.effort, current) : want.effort !== current)
-    return yield* next(rewrite ? { ...e, effort: want.effort } : e)
+    return yield* next(rewrite ? { ...sent, effort: want.effort } : sent)
   }).catch(async function* ($, e, next) {
-    return yield* next(e)
+    const held = e.agentId === undefined || next.called || !(live.routingOn ?? routing(opts)) ? undefined
+      : closed(e.model, opts, await aliasMoves($, reads.latest))
+    if (held && 'answer' in held) return yield* answered(e, held.answer)
+    return yield* next(held ? { ...e, model: held.model } : e)
   })
 
   // The main loop's cost and tokens are Claude Code's own (/usage), so only a subagent's turn is recorded.

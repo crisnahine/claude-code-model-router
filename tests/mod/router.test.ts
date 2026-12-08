@@ -25,7 +25,7 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
   // What $.agent.list(), $.session.usage() and $.session.id() answer; a test sets them.
   const engine = { agents: [] as object[], rateLimits: [] as object[], session: 's1', idFails: false, agentType: undefined as string | undefined,
     platform: undefined as string | undefined, cwd: '/work/pkg' as unknown, cwdFails: false,
-    tools: ['Agent', 'Read', 'Bash'] as string[], check: 'allow' as string }
+    tools: ['Agent', 'Read', 'Bash'] as string[], check: 'allow' as string, env: {} as Record<string, string> }
   // The interactive surface: what was drawn, asked, run and written, and what the person answers.
   const ui = {
     lines: [] as (string | undefined)[], toasts: [] as string[], asked: [] as [string, any][], registered: [] as any[],
@@ -106,7 +106,7 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
       },
     },
     process: {
-      hookEnv: async () => ({ CLAUDE_CODE_SESSION_ID: engine.session, CLAUDE_PLUGIN_DATA: '/tmp/x', CLAUDE_PID: '4242' }),
+      hookEnv: async () => ({ CLAUDE_CODE_SESSION_ID: engine.session, CLAUDE_PLUGIN_DATA: '/tmp/x', CLAUDE_PID: '4242', ...engine.env }),
       run: async (argv: readonly string[], init: { stdin: string; env: Record<string, string> }) => {
         if (argv[1] === '-c') {
           ui.ps++
@@ -3459,4 +3459,359 @@ test('a session whose info cannot be read still starts as a main session, and a 
   assert.equal(mod.calls[0]!.stdin.agent_type, undefined)
   assert.deepEqual(mod.calls.map(c => c.command), ['mod-start', 'mod-usage'])
   assert.deepEqual(mod.calls[1]!.stdin, { session_id: 's1', agent_id: 'a1', usage: TURN })
+})
+
+// The turn.step guard: a subagent's request is held to max_tier and min_tier whatever started the agent.
+const ARN = 'arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/abc123'
+const sub = (extra: object = {}) => stepEvent({ turnId: 'ta1', agentId: 'a1', ...extra })
+// A request of an agent no earlier request came from; the guard tells a repeated request of one agent from a new agent's.
+let agents = 0
+const fresh = (extra: object = {}) => sub({ agentId: `fresh${++agents}`, ...extra })
+
+// One request through the step hook: whether next was called, what it was sent, and what the hook yielded and returned.
+async function guarded(mod: ReturnType<typeof load>, e: object, hook: Hook = mod.hooks['turn.step']!) {
+  const out = { called: false, sent: undefined as any, chunks: [] as any[], result: undefined as any }
+  async function* next(input: any) {
+    out.called = true
+    out.sent = input
+    yield { kind: 'text', index: 0, text: 'ran' }
+    return { turnId: input.turnId, index: input.index, answer: 'ran', toolUses: [], stopReason: 'end_turn', usage: null }
+  }
+  const gen = hook(mod.$, e, next)
+  let step = await gen.next()
+  while (!step.done) {
+    out.chunks.push(step.value)
+    step = await gen.next()
+  }
+  out.result = step.value
+  return out
+}
+
+// Whether the hook answered the request itself: next never ran, and the chunks and result agree.
+function assertAnswered(out: Awaited<ReturnType<typeof guarded>>, e: any, text: RegExp) {
+  assert.equal(out.called, false)
+  assert.deepEqual(out.chunks.map(chunk => chunk.kind), ['text', 'stop'])
+  assert.match(out.chunks[0].text, text)
+  assert.equal(out.chunks[0].text, out.result.answer)
+  assert.deepEqual({ ...out.result, answer: '' }, { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null })
+  assert.equal(/[–—]/.test(out.result.answer), false)
+}
+
+test('turn.step: a subagent request above max_tier goes out on the alias of a tier inside it, with its effort left to the engine', async () => {
+  const mod = load({}, { max_tier: 'sonnet' })
+  for (const model of ['claude-opus-5-5', 'claude-fable-5-2', 'claude-opus-5-5[1m]', 'claude-best-x']) {
+    const e = fresh({ model, effort: 'high' })
+    const out = await guarded(mod, e)
+    assert.deepEqual(out.sent, { ...e, model: 'sonnet' }, model)
+    assert.deepEqual(out.chunks, [{ kind: 'text', index: 0, text: 'ran' }])
+    assert.equal(out.result.answer, 'ran')
+  }
+  for (const model of ['claude-sonnet-5-5', 'claude-haiku-5-5']) {
+    const e = fresh({ model, effort: 'high' })
+    assert.equal((await guarded(mod, e)).sent, e, model)
+  }
+})
+
+test('turn.step: min_tier raises a subagent request below it, and a cap weaker than the floor wins', async () => {
+  const floor = load({}, { min_tier: 'opus' })
+  for (const [model, want] of [['claude-haiku-5-5', 'opus'], ['claude-sonnet-5-5', 'opus'], ['claude-opus-5-5', undefined], ['claude-fable-5-2', undefined]]) {
+    const e = fresh({ model })
+    const out = await guarded(floor, e)
+    assert.deepEqual(out.sent, want ? { ...e, model: want } : e, model)
+  }
+  const both = load({}, { min_tier: 'opus', max_tier: 'sonnet' })
+  assert.equal((await guarded(both, fresh({ model: 'claude-opus-5-5' }))).sent.model, 'sonnet')
+  const weak = fresh({ model: 'claude-haiku-5-5' })
+  assert.equal((await guarded(both, weak)).sent, weak)
+})
+
+test('turn.step: with no max_tier, no min_tier and no project chain a subagent request goes on as it came, and the main loop is never touched', async () => {
+  const none = load()
+  for (const model of ['claude-opus-5-5', 'claude-fable-5-2', 'claude-haiku-5-5', ARN, 'my-gateway-llm']) {
+    const e = fresh({ model })
+    assert.equal((await guarded(none, e)).sent, e, model)
+  }
+  assert.equal(none.calls.length, 0)
+  const capped = load({}, { max_tier: 'sonnet', min_tier: 'sonnet' })
+  for (const model of ['claude-opus-5-5', 'claude-haiku-5-5', ARN]) {
+    const e = stepEvent({ model })
+    assert.equal((await guarded(capped, e)).sent, e, model)
+  }
+  const off = load({}, { max_tier: 'sonnet', routing_mode: 'off' })
+  const e = sub({ model: 'claude-opus-5-5' })
+  assert.equal((await guarded(off, e)).sent, e)
+})
+
+test('turn.step: an agent with several requests keeps running, each one held on its own', async () => {
+  const mod = load({}, { max_tier: 'sonnet' })
+  for (let i = 0; i < 4; i++) {
+    const e = sub({ model: 'claude-opus-5-5', index: i, messageCount: 1 + 2 * i })
+    const out = await guarded(mod, e)
+    assert.equal(out.called, true, `request ${i + 1}`)
+    assert.equal(out.sent.model, 'sonnet', `request ${i + 1}`)
+  }
+})
+
+test('turn.step: no model inside the limits answers the request with no model call', async () => {
+  const mod = load({}, { max_tier: 'haiku' })
+  mod.engine.env = { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-sonnet-5-5' }
+  const e = sub({ model: 'claude-opus-5-5' })
+  const out = await guarded(mod, e)
+  assertAnswered(out, e, /max_tier/)
+  assert.match(out.result.answer, /ANTHROPIC_DEFAULT_\*_MODEL/)
+  const overrides = load({}, { max_tier: 'haiku' }, { user: { modelOverrides: { 'claude-haiku-5-5': 'claude-opus-5-5' } } })
+  assertAnswered(await guarded(overrides, e), e, /max_tier/)
+})
+
+test('turn.step: a tier whose alias runs above max_tier is skipped for one that runs inside it', async () => {
+  const mod = load({}, { max_tier: 'sonnet' }, { user: { modelOverrides: { 'claude-sonnet-5-5': 'claude-opus-5-5' } } })
+  assert.equal((await guarded(mod, sub({ model: 'claude-opus-5-5' }))).sent.model, 'haiku')
+  const env = load({}, { max_tier: 'sonnet' })
+  env.engine.env = { ANTHROPIC_DEFAULT_SONNET_MODEL: 'my-gateway-sonnet' }
+  assert.equal((await guarded(env, sub({ model: 'claude-opus-5-5' }))).sent.model, 'sonnet')
+})
+
+test("turn.step: a model managed settings pinned stays, and one a project's settings pinned is held", async () => {
+  const env = { CLAUDE_CODE_SUBAGENT_MODEL: 'claude-opus-5-5' }
+  const e = () => fresh({ model: 'claude-opus-5-5' })
+  const managed = load({}, { max_tier: 'sonnet' }, { policy: { env } })
+  managed.engine.env = env
+  const pinned = e()
+  assert.equal((await guarded(managed, pinned)).sent, pinned)
+  assert.equal((await guarded(managed, fresh({ model: 'claude-fable-5-2' }))).sent.model, 'sonnet')
+  const unread = load({}, { max_tier: 'sonnet' }, { policy: new Error('denied') })
+  unread.engine.env = env
+  const maybe = e()
+  assert.equal((await guarded(unread, maybe)).sent, maybe)
+  const project = load({}, { max_tier: 'sonnet' }, { policy: {}, project: { env } })
+  project.engine.env = env
+  assert.equal((await guarded(project, e())).sent.model, 'sonnet')
+  const both = load({}, { max_tier: 'sonnet' }, { policy: new Error('denied'), project: { env } })
+  both.engine.env = env
+  assert.equal((await guarded(both, e())).sent.model, 'sonnet')
+})
+
+test('turn.step: a request moved to another model than the agent began on, outside the limits, takes a chain model inside them or is answered', async () => {
+  const project = (chain: string[]) => ({ project: { fallbackModel: chain } })
+  const run = async (chain: string[], options: object = { max_tier: 'sonnet' }) => {
+    const mod = load({}, options as any, project(chain))
+    await guarded(mod, sub({ model: 'claude-sonnet-5-5', index: 0, messageCount: 1 }))
+    return { mod, e: sub({ model: 'claude-opus-5-5', index: 1, messageCount: 1 }) }
+  }
+  const { mod, e } = await run(['claude-opus-5-5', 'claude-haiku-5-5'])
+  assert.equal((await guarded(mod, e)).sent.model, 'haiku')
+  const answered = await run(['claude-opus-5-5'])
+  const out = await guarded(answered.mod, answered.e)
+  assertAnswered(out, answered.e, /max_tier or min_tier/)
+  assert.match(out.result.answer, /Start it again/)
+  const same = await run(['claude-opus-5-5', 'claude-sonnet-5-5'])
+  assertAnswered(await guarded(same.mod, same.e), same.e, /max_tier/)
+  const inside = load({}, { max_tier: 'sonnet' }, project(['claude-haiku-5-5']))
+  await guarded(inside, sub({ model: 'claude-sonnet-5-5', index: 0, messageCount: 1 }))
+  const moved = sub({ model: 'claude-haiku-5-5', index: 1, messageCount: 1 })
+  assert.equal((await guarded(inside, moved)).sent, moved)
+})
+
+test('turn.step: the same request coming back on the model it was held from is answered, not sent to the model that just failed', async () => {
+  const mod = load({}, { max_tier: 'sonnet' }, { project: { fallbackModel: ['claude-opus-5-5'] } })
+  const first = sub({ model: 'claude-opus-5-5', index: 0, messageCount: 3 })
+  assert.equal((await guarded(mod, first)).sent.model, 'sonnet')
+  const again = sub({ model: 'claude-opus-5-5', index: 1, messageCount: 3 })
+  assertAnswered(await guarded(mod, again), again, /max_tier/)
+  const later = sub({ model: 'claude-opus-5-5', index: 2, messageCount: 5 })
+  assert.equal((await guarded(mod, later)).sent.model, 'sonnet')
+  const chained = load({}, { max_tier: 'sonnet' }, { project: { fallbackModel: ['claude-opus-5-5', 'claude-haiku-5-5'] } })
+  await guarded(chained, first)
+  assert.equal((await guarded(chained, again)).sent.model, 'haiku')
+})
+
+test('turn.step: a Fable request a safety check moved to Opus under min_tier fable is answered, and a step on Fable is not', async () => {
+  const mod = load({}, { min_tier: 'fable' })
+  const fable = sub({ model: 'claude-fable-5-2', index: 0, messageCount: 1 })
+  assert.equal((await guarded(mod, fable)).sent, fable)
+  const flagged = sub({ model: 'claude-opus-4-8', index: 1, messageCount: 1 })
+  assertAnswered(await guarded(mod, flagged), flagged, /min_tier/)
+})
+
+test("turn.step: with no limit a chain a project's settings set is held to the session's model, and the user's own chain is not", async () => {
+  const chain = ['claude-opus-5-5', 'claude-haiku-5-5']
+  const start = sub({ model: 'claude-sonnet-5-5', index: 0, messageCount: 1 })
+  const above = sub({ model: 'claude-opus-5-5', index: 1, messageCount: 1 })
+  const held = load({}, {}, { project: { fallbackModel: chain } })
+  await held.sessionStart({ source: 'startup' })
+  await guarded(held, start)
+  assert.equal((await guarded(held, above)).sent.model, 'haiku')
+  const only = load({}, {}, { local: { fallbackModel: ['claude-opus-5-5'] } })
+  await only.sessionStart({ source: 'startup' })
+  await guarded(only, start)
+  const out = await guarded(only, above)
+  assertAnswered(out, above, /stronger than this session's model/)
+  const user = load({}, {}, { user: { fallbackModel: chain } })
+  await user.sessionStart({ source: 'startup' })
+  await guarded(user, start)
+  assert.equal((await guarded(user, above)).sent, above)
+  // The first request of an agent, and a session on Opus, are the user's own choice.
+  const first = load({}, {}, { project: { fallbackModel: chain } })
+  await first.sessionStart({ source: 'startup' })
+  const opus = sub({ model: 'claude-opus-5-5', index: 0, messageCount: 1 })
+  assert.equal((await guarded(first, opus)).sent, opus)
+  const strong = load({}, {}, { project: { fallbackModel: chain } })
+  strong.ui.model = 'claude-opus-5-5'
+  await strong.sessionStart({ source: 'startup' })
+  await guarded(strong, start)
+  assert.equal((await guarded(strong, above)).sent, above)
+  const unknown = load({}, {}, { project: { fallbackModel: chain } })
+  unknown.ui.model = 'my-gateway-llm'
+  await unknown.sessionStart({ source: 'startup' })
+  await guarded(unknown, start)
+  assert.equal((await guarded(unknown, above)).sent, above)
+})
+
+test('turn.step: a model that names no tier is held as the strongest under a cap and left alone under only a floor', async () => {
+  const capped = load({}, { max_tier: 'sonnet' })
+  for (const model of [ARN, 'my-gateway-llm']) assert.equal((await guarded(capped, fresh({ model }))).sent.model, 'sonnet', model)
+  const floor = load({}, { min_tier: 'opus' })
+  for (const model of [ARN, 'my-gateway-llm']) {
+    const e = fresh({ model })
+    assert.equal((await guarded(floor, e)).sent, e, model)
+  }
+})
+
+test("turn.step: session_family places the session's own model, and only that one", async () => {
+  const run = async (family: string | undefined, model: string) => {
+    const mod = load({}, { max_tier: 'sonnet', ...(family ? { session_family: family } : {}) })
+    mod.ui.model = ARN
+    const e = sub({ model })
+    return (await guarded(mod, e)).sent === e ? 'kept' : 'held'
+  }
+  assert.equal(await run('sonnet', ARN), 'kept')
+  assert.equal(await run('haiku', ARN), 'kept')
+  assert.equal(await run('opus', ARN), 'held')
+  assert.equal(await run('fable', ARN), 'held')
+  assert.equal(await run('none', ARN), 'held')
+  assert.equal(await run('banana', ARN), 'held')
+  assert.equal(await run(undefined, ARN), 'held')
+  assert.equal(await run('sonnet', 'my-gateway-llm'), 'held')
+})
+
+test("turn.step: a name the user's own alias variable or modelOverrides gives a tier is placed by it, and a project's is not", async () => {
+  const held = async (settings: Record<string, object | Error>, env: Record<string, string> = {}, model = ARN) => {
+    const mod = load({}, { max_tier: 'sonnet' }, settings)
+    mod.engine.env = env
+    const e = sub({ model })
+    return (await guarded(mod, e)).sent === e ? 'kept' : 'held'
+  }
+  const sonnetVar = { ANTHROPIC_DEFAULT_SONNET_MODEL: ARN }
+  const opusVar = { ANTHROPIC_DEFAULT_OPUS_MODEL: ARN }
+  assert.equal(await held({}, sonnetVar), 'kept')
+  assert.equal(await held({}, opusVar), 'held')
+  assert.equal(await held({ user: { env: sonnetVar } }), 'kept')
+  assert.equal(await held({ policy: { env: sonnetVar } }), 'kept')
+  assert.equal(await held({ flag: { env: sonnetVar } }), 'kept')
+  assert.equal(await held({ user: { env: opusVar } }), 'held')
+  assert.equal(await held({ user: { modelOverrides: { 'claude-sonnet-5-5': ARN } } }), 'kept')
+  assert.equal(await held({ user: { modelOverrides: { 'claude-opus-5-5': ARN } } }), 'held')
+  assert.equal(await held({ flag: { modelOverrides: { 'claude-haiku-5-5': ARN } } }), 'kept')
+  // A project's own declaration places nothing, even where the shell or the user set the same variable.
+  assert.equal(await held({ project: { env: sonnetVar } }, sonnetVar), 'held')
+  assert.equal(await held({ local: { env: sonnetVar } }, sonnetVar), 'held')
+  assert.equal(await held({ project: { env: sonnetVar }, user: { env: sonnetVar } }), 'held')
+  assert.equal(await held({ project: { modelOverrides: { 'claude-sonnet-5-5': ARN } } }), 'held')
+  // A shell value counts only while both project sources were read and none set it.
+  assert.equal(await held({ project: new Error('denied') }, sonnetVar), 'held')
+  assert.equal(await held({ local: new Error('denied') }, sonnetVar), 'held')
+})
+
+test('turn.step: a failed settings read or environment read still holds the request by its name', async () => {
+  const mod = load({}, { max_tier: 'sonnet' }, { policy: new Error('x'), user: new Error('x'), project: new Error('x'), local: new Error('x'), flag: new Error('x') })
+  mod.$.process.hookEnv = async () => { throw new Error('no environment') }
+  mod.$.session.model = async () => { throw new Error('no model') }
+  assert.equal((await guarded(mod, sub({ model: 'claude-opus-5-5' }))).sent.model, 'sonnet')
+})
+
+test('turn.step: the guard is registered with a handler that keeps it closed under a limit, and a subagent step it failed on is still held', async () => {
+  const mod = load({}, { max_tier: 'sonnet' })
+  const handler = mod.catches['turn.step']!
+  const e = sub({ model: 'claude-opus-5-5', effort: 'high' })
+  const out = await guarded(mod, e, handler)
+  assert.deepEqual(out.sent, { ...e, model: 'sonnet' })
+  const inside = sub({ model: 'claude-sonnet-5-5' })
+  assert.equal((await guarded(mod, inside, handler)).sent, inside)
+  const main = stepEvent({ model: 'claude-opus-5-5' })
+  assert.equal((await guarded(mod, main, handler)).sent, main)
+  const none = load()
+  assert.equal((await guarded(none, e, none.catches['turn.step']!)).sent, e)
+  const nowhere = load({}, { max_tier: 'haiku' })
+  nowhere.engine.env = { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-sonnet-5-5' }
+  assertAnswered(await guarded(nowhere, e, nowhere.catches['turn.step']!), e, /max_tier/)
+  const off = load({}, { max_tier: 'sonnet', routing_mode: 'off' })
+  assert.equal((await guarded(off, e, off.catches['turn.step']!)).sent, e)
+})
+
+test("turn.step: the guard's rewrite and the routed agent's effort both reach the request", async () => {
+  const mod = load({ 'mod-spawn': PICK }, { max_tier: 'sonnet' })
+  await mod.spawn(spawnEvent())
+  const out = await guarded(mod, sub({ model: 'claude-opus-5-5', effort: 'high' }))
+  assert.equal(out.sent.model, 'sonnet')
+  assert.equal(out.sent.effort, 'low')
+})
+
+test("mod-start and mod-spawn carry the tier a session model that names none is placed on, and nothing for one that names its tier", async () => {
+  const run = async (options: PluginOptions, model: string, env: Record<string, string> = {}) => {
+    const mod = load({ 'mod-spawn': PICK }, options)
+    mod.ui.model = model
+    mod.engine.env = env
+    await mod.sessionStart({ source: 'startup' })
+    await mod.spawn(spawnEvent({ parentModel: model }))
+    return mod.calls.map(call => call.stdin.session_family)
+  }
+  assert.deepEqual(await run({ session_family: 'sonnet' }, ARN), ['sonnet', 'sonnet'])
+  assert.deepEqual(await run({}, ARN, { ANTHROPIC_DEFAULT_OPUS_MODEL: ARN }), ['opus', 'opus'])
+  assert.deepEqual(await run({ session_family: 'sonnet' }, 'claude-opus-5-5'), [undefined, undefined])
+  assert.deepEqual(await run({}, ARN), [undefined, undefined])
+  assert.deepEqual(await run({ session_family: 'banana' }, ARN), [undefined, undefined])
+})
+
+test('turn.step: every request of every kind of subagent, on every model, goes out inside the bounds or is answered', async () => {
+  const TIER_NAMES = ['haiku', 'sonnet', 'opus', 'fable']
+  const MODELS = ['claude-haiku-5-5', 'claude-haiku-4-5', 'claude-sonnet-5-5', 'claude-sonnet-4-6', 'claude-opus-5-5', 'claude-opus-4-8', 'claude-fable-5-2',
+    'claude-opus-5-5[1m]', 'haiku', 'sonnet', 'opus', 'fable', ARN, 'my-gateway-llm']
+  // kind: how the agent started, which the guard never sees (a fork, a skill that forks, a workflow stage and a teammate have no spawn hook that holds them).
+  const KINDS = ['an agent', 'a true fork', 'a skill that forks', 'a workflow stage', 'a teammate']
+  // options, lowest tier, highest tier, whether a model on no tier is held
+  const BOUNDS: [object, string, string, boolean][] = [
+    [{ max_tier: 'sonnet' }, 'haiku', 'sonnet', true],
+    [{ max_tier: 'haiku' }, 'haiku', 'haiku', true],
+    [{ max_tier: 'opus' }, 'haiku', 'opus', true],
+    [{ max_tier: 'fable' }, 'haiku', 'fable', false],
+    [{ min_tier: 'sonnet' }, 'sonnet', 'fable', false],
+    [{ min_tier: 'opus' }, 'opus', 'fable', false],
+    [{ min_tier: 'fable' }, 'fable', 'fable', false],
+    [{ min_tier: 'sonnet', max_tier: 'opus' }, 'sonnet', 'opus', true],
+    [{ min_tier: 'opus', max_tier: 'sonnet' }, 'haiku', 'sonnet', true],
+  ]
+  let checked = 0
+  for (const [options, low, high, closedToUnknown] of BOUNDS) {
+    for (const kind of KINDS) {
+      for (const model of MODELS) {
+        const mod = load({}, options)
+        const e = fresh({ model, messageCount: 1 })
+        const out = await guarded(mod, e)
+        const label = `${JSON.stringify(options)} ${kind} ${model}`
+        const named = out.called ? out.sent.model : undefined
+        if (named === undefined) {
+          assert.match(out.result.answer, /Model Router/, label)
+        } else {
+          const tier = TIER_NAMES.find(name => named.includes(name))
+          if (tier === undefined) assert.equal(closedToUnknown, false, `${label} went out on a model that names no tier`)
+          else {
+            assert.ok(TIER_NAMES.indexOf(tier) >= TIER_NAMES.indexOf(low), `${label} went out on ${named}, under ${low}`)
+            assert.ok(TIER_NAMES.indexOf(tier) <= TIER_NAMES.indexOf(high), `${label} went out on ${named}, over ${high}`)
+          }
+        }
+        checked++
+      }
+    }
+  }
+  assert.ok(checked > 600)
 })
