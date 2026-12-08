@@ -4,6 +4,11 @@
 
 # Changelog
 
+## Unreleased
+
+- Reviewed against Claude Code 2.1.339 and the 21 docs pages whose text changed with it, which `compat/baseline.json` records. Nothing the plugin uses was removed or deprecated, and no user-visible behavior changes.
+- The plugin sets or passes no numeric environment variable with a unit, so the 2.1.339 fix for `64k` and `60s` values changes nothing here. The alias table on the model configuration page still matches `config/models.json`, and `availableModelsMatch` is already read from managed settings only.
+
 ## 0.2.8 - 2026-12-07
 
 This release closes ways a subagent could run outside `max_tier` and `min_tier`. It fixes the benchmark's row handling and isolation, the edit record's retention and the live tools' cleanup. It estimates the session's effort by the model version it runs, and restructures the internals. Routing changes in three places, all below. One is a call that names neither a model nor an effort on an agent that can change files. Another is a `modelSettings` entry for a version other than the one an Agent call runs as, which no longer caps the call's effort. The third is standard work, which runs on Sonnet at `medium`.
