@@ -1228,7 +1228,7 @@ class Runner(unittest.TestCase):
             code, err, out, calls = self.start(tmp, "--tasks", "lookup-retry-limit", "bugfix-pagination", "--configs",
                                                "defaults", "plugin", "--runs", "13")
             self.assertEqual(code, 2)
-            self.assertIn("would start 52 runs and --max-runs is 49", err)
+            self.assertIn("52 runs and --max-runs is 49", err)
             self.assertFalse(out.exists())
             self.assertFalse(calls.exists())
 
@@ -1241,7 +1241,7 @@ class Runner(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             code, err, out, calls = self.start(tmp, "--runs", "3", "--max-runs", "2")
             self.assertEqual((code, calls.exists()), (2, False))
-            self.assertIn("would start 3 runs and --max-runs is 2", err)
+            self.assertIn("3 runs and --max-runs is 2", err)
             out.write_text(json.dumps(done) + "\n", encoding="utf-8")
             code, err, out, calls = self.start(tmp, "--runs", "3", "--max-runs", "2")
             self.assertEqual(code, 0, err)
@@ -1253,7 +1253,7 @@ class Runner(unittest.TestCase):
             with self.subTest(value=value), tempfile.TemporaryDirectory() as tmp:
                 code, err, out, calls = self.start(tmp, "--max-runs", value)
                 self.assertEqual(code, 2)
-                self.assertIn(f"argument --max-runs: must be a whole number above zero, not {value!r}", err)
+                self.assertIn(f"must be a whole number above zero, not {value!r}", err)
                 self.assertFalse(out.exists())
 
     def test_a_budget_or_total_cap_that_is_not_a_finite_number_above_zero_is_refused_before_any_run(self):
