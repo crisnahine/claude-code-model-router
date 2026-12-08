@@ -688,9 +688,10 @@ export const register: Register = (on, options) => {
   // The cap and the floor alone, for a call no path routed, and only while routing.
   const cap = (model: string | undefined, moved: Record<string, string>): string | null | undefined =>
     (live.routingOn ?? routing(opts)) ? heldTo(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER, opts.CLAUDE_PLUGIN_OPTION_MIN_TIER, moved) : undefined
-  // A call that names no model runs on its parent's, so under a cap that is the model held.
+  // A call that names no model runs on its parent's, so under a cap or a floor that is the model held.
+  const limit = (name: string | undefined): boolean => TIERS.includes((name ?? '').trim().toLowerCase())
   const named = (e: { model?: string; parentModel?: string }): string | undefined =>
-    e.model ?? (TIERS.includes((opts.CLAUDE_PLUGIN_OPTION_MAX_TIER ?? '').trim().toLowerCase()) ? e.parentModel : undefined)
+    e.model ?? (limit(opts.CLAUDE_PLUGIN_OPTION_MAX_TIER) || limit(opts.CLAUDE_PLUGIN_OPTION_MIN_TIER) ? e.parentModel : undefined)
   const counter = delegationCounter()
   // A note whose record failed: asked again with the next call that runs, and given once recorded or after ASKS asks.
   // Each ask for one note carries its id, so the runtime answers an ask whose first try it recorded the same way; the

@@ -7,10 +7,11 @@ import os
 import random
 import shutil
 import sys
+import time
 from pathlib import Path
 from unittest import mock
 
-from support import BUILD, HARD, LOOKUP, Sandbox
+from support import BUILD, HARD, LOOKUP, SLOWDOWN, Sandbox
 from modelrouter import agents, allowlist, cli, hooks, report, router, settings, spawn
 from modelrouter import config as cfg
 from modelrouter import mod as modpath
@@ -998,6 +999,9 @@ class EveryCallNamesAModelUnderEveryLimit(Files):
                         tag = f"{bound} {kind} {name}"
                         model, denied = (self.hook(agent, mod_kind, tag, call) if path == "hook"
                                          else self.mod(agent, mod_kind, tag, call, session))
+                        if path == "hook" and kind == "a true fork" and capped and session == "claude-opus-5-5":
+                            self.assertTrue(denied, "a fork on a session above the cap started")
+                            continue
                         self.assertFalse(denied, "a call some model can hold was refused")
                         self.assertIsNotNone(model, "a pass without a model")
                         family = self.reg.family(model)
@@ -1038,7 +1042,7 @@ class EveryCallNamesAModelUnderEveryLimit(Files):
         self.assertEqual(self.hook("general-purpose", "subagent", "own rule", {}), (None, False))
 
     def test_a_true_forks_ledger_row_names_no_model_it_cannot_know(self):
-        self.arrange({}, {"max_tier": "sonnet"}, "claude-opus-5-5", None)
+        self.arrange({}, {"max_tier": "sonnet"}, "claude-sonnet-5-5", None)
         model, denied = self.hook("fork", "subagent", "fork row", {})
         self.assertFalse(denied)
         self.assertEqual(model, "sonnet")
@@ -1077,6 +1081,97 @@ class EveryCallNamesAModelUnderEveryLimit(Files):
         self.assertEqual(spec.get("permissionDecision"), "deny")
         self.assertNotIn("defined in the project", spec["permissionDecisionReason"])
         self.assertIn('model: "sonnet"', spec["permissionDecisionReason"])
+
+
+class AForkRunsOnTheSessionsModel(Files):
+    """A true fork takes no model from the call, so under a cap or a floor the settings hook starts it only where the model
+    it runs on is inside both. The mod's path leaves a fork as it is."""
+
+    def asked(self, parent: str | None = "claude-opus-5-5", session: str = "s1", **call) -> tuple:
+        """(the hook's decision, its text, the mod path's refusal) for a call to `fork` made from a session on `parent`."""
+        out = hooks.pre_agent({**self.call("fork", BUILD, session_id=session, **call), "cwd": str(self.project)})
+        spec = (out or {}).get("hookSpecificOutput") or {}
+        seen = modpath.spawn({"session_id": session, "cwd": str(self.project), "kind": "subagent", "tool_use_id": "toolu_f",
+                              **({"parent_model": parent} if parent else {}),
+                              "tool_input": {"subagent_type": "fork", "prompt": BUILD, **call}}) or {}
+        return spec.get("permissionDecision", ""), spec.get("permissionDecisionReason", ""), seen.get("deny", "")
+
+    def test_a_session_above_the_cap_cannot_start_a_fork_through_the_settings_hook(self):
+        self.options(max_tier="sonnet")
+        self.session_on("claude-opus-5-5")
+        decision, text, _ = self.asked()
+        self.assertEqual(decision, "deny")
+        self.assertTrue(text.startswith("Model Router: "), text)
+        self.assertEqual(len(text.splitlines()), 1)
+        for word in ("fork", "session's model", "opus", "max_tier", "name an agent"):
+            self.assertIn(word, text)
+
+    def test_the_mod_path_passes_a_fork_on(self):
+        for options, parent in (({"max_tier": "sonnet"}, "claude-opus-5-5"), ({"min_tier": "sonnet"}, "claude-haiku-5-5"),
+                                ({"max_tier": "sonnet"}, None)):
+            with self.subTest(options=options, parent=parent):
+                self.options(**options)
+                self.session_on(parent or "claude-opus-5-5")
+                self.assertEqual(self.asked(parent=parent, session="s9" if parent is None else "s1")[2], "")
+
+    def test_a_session_below_the_floor_cannot_start_a_fork_through_the_settings_hook(self):
+        self.options(min_tier="sonnet")
+        self.session_on("claude-haiku-5-5")
+        decision, text, _ = self.asked(parent="claude-haiku-5-5")
+        self.assertEqual(decision, "deny")
+        self.assertIn("min_tier", text)
+        self.assertIn("haiku", text)
+
+    def test_a_session_inside_both_limits_starts_a_fork_as_before(self):
+        self.options(max_tier="opus", min_tier="sonnet")
+        for model in ("claude-sonnet-5-5", "claude-opus-5-5"):
+            with self.subTest(model=model):
+                self.session_on(model)
+                decision, text, mod_text = self.asked(parent=model)
+                self.assertEqual((decision, mod_text), ("", ""))
+
+    def test_a_session_whose_model_is_unknown_cannot_start_a_fork_under_a_limit(self):
+        self.options(max_tier="sonnet")
+        decision, text, _ = self.asked(parent=None, session="s9")
+        self.assertEqual(decision, "deny")
+        self.assertIn("can't tell", text)
+        self.assertIn("name an agent", text)
+
+    def test_the_model_an_alias_variable_runs_decides_it(self):
+        self.options(max_tier="sonnet")
+        self.session_on("claude-sonnet-5-5")
+        os.environ["ANTHROPIC_DEFAULT_SONNET_MODEL"] = "claude-fable-5-2"
+        decision, text, _ = self.asked(parent="claude-sonnet-5-5")
+        self.assertEqual(decision, "deny")
+        self.assertIn("ANTHROPIC_DEFAULT_SONNET_MODEL", text)
+
+    def test_with_no_cap_and_no_floor_a_fork_runs_as_before(self):
+        self.session_on("claude-opus-5-5")
+        decision, text, mod_text = self.asked()
+        self.assertEqual((decision, mod_text), ("", ""))
+
+    def test_routing_off_and_the_users_own_rule_leave_a_fork_alone(self):
+        self.options(max_tier="sonnet")
+        self.session_on("claude-opus-5-5")
+        self.options(routing_mode="off")
+        self.assertEqual(self.asked()[0], "")
+        self.options(routing_mode="auto")
+        self.override({"agents": {"fork": {"route": False}}}, user=True)
+        self.assertEqual(self.asked()[0], "")
+
+    def test_a_file_named_fork_is_that_agent_and_gets_a_model(self):
+        self.options(max_tier="sonnet")
+        self.session_on("claude-opus-5-5")
+        self.agent("fork", "fable", self.project / ".claude" / "agents")
+        decision, text, mod_text = self.asked()
+        self.assertEqual((decision, mod_text), ("", ""))
+
+    def test_a_fork_with_a_model_or_an_effort_named_is_refused_the_same(self):
+        self.options(max_tier="sonnet")
+        self.session_on("claude-opus-5-5")
+        for call in ({"model": "haiku"}, {"effort": "high"}, {"model": "sonnet", "effort": "low"}):
+            with self.subTest(call=call):
+                self.assertEqual(self.asked(**call)[0], "deny")
 
 
 class TheReaderClosesWhereClaudeCodeDoes(Files):
@@ -1386,24 +1481,90 @@ class AProjectSettingsFileTheHookCannotRead(Files):
         return ((spec.get("updatedInput") or {}).get("model"),
                 spec.get("permissionDecisionReason", "") if spec.get("permissionDecision") == "deny" else "")
 
-    def test_a_deeply_nested_file_is_read_for_its_overrides(self):
-        for depth in (1200, 5000):
+    def test_a_deeply_nested_file_is_unread_so_a_limit_refuses_and_no_limit_runs(self):
+        for depth in (1200, 5000, 100000):
             self.put(f"{{{OVERRIDES},\"x\":{nested(depth)}}}")
-            for cap in ("sonnet", None):
-                with self.subTest(depth=depth, cap=cap):
-                    os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
-                    if cap:
-                        self.options(max_tier=cap)
-                    model, refusal = self.asked(model="haiku")
-                    self.assertEqual((self.reg.family(model), refusal), ("sonnet", ""))
+            with self.subTest(depth=depth):
+                self.assertIsNone(settings._read(self.project / ".claude" / "settings.json", None))
+                os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
+                self.save(max_tier="sonnet")
+                model, refusal = self.asked(model="haiku")
+                self.assertIsNone(model)
+                self.assertIn("settings.json", refusal)
+                self.assertIn("nested too deeply", refusal)
+                os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+                (self.home / "settings.json").unlink()
+                model, refusal = self.asked(model="haiku")
+                self.assertEqual((refusal, self.reg.family(model)), ("", "haiku"))
 
-    def test_a_deeply_nested_file_still_gives_its_env_and_leaves_other_keys_alone(self):
-        path = self.put('{"x":' + nested(3000) + ',"env":{"A":"1"},"modelOverrides":{"a":"b"},"y":{"z":[1,2]}}')
-        self.assertEqual(settings._read(path, None), [{"env": {"A": "1"}, "modelOverrides": {"a": "b"}}])
-
-    def test_a_deeply_nested_value_the_router_reads_is_unreadable(self):
+    def test_a_value_nested_too_deeply_is_unreadable(self):
         path = self.put('{"modelOverrides":{"a":' + nested(3000) + "}}")
         self.assertIsNone(settings._read(path, None))
+
+    def test_a_byte_order_mark_is_read_past_because_claude_code_applies_the_file(self):
+        path = self.put(b"\xef\xbb\xbf{" + OVERRIDES.encode() + b"}")
+        self.assertEqual(settings._read(path, None), [{"modelOverrides": {"claude-haiku-5-5": "claude-fable-5-2"}}])
+        self.save(max_tier="sonnet")
+        model, refusal = self.asked(model="haiku")
+        self.assertEqual((self.reg.family(model), refusal), ("sonnet", ""))  # the move to fable is counted
+
+    def test_an_empty_or_blank_file_is_no_settings_and_never_unread(self):
+        self.save(max_tier="sonnet")
+        for raw in (b"", b" ", b"\n", b" \t\r\n ", b"\xef\xbb\xbf", b"\xef\xbb\xbf \n"):
+            for name in ("settings.json", "settings.local.json"):
+                with self.subTest(raw=raw, file=name):
+                    path = self.put(raw, name)
+                    self.assertEqual(settings._read(path, None), [{}])
+                    model, refusal = self.asked(model="haiku")
+                    self.assertEqual((refusal, self.reg.family(model)), ("", "haiku"))
+                    path.unlink()
+
+    def test_a_form_python_json_cannot_read_is_unread_whatever_it_holds(self):
+        body = "{" + OVERRIDES + "}"
+        forms = {
+            "a line comment": "// c\n" + body,
+            "a block comment": "/* c */" + body,
+            "only a comment": "// nothing here\n",
+            "a trailing comma": body[:-1] + ",}",
+            "NaN": body[:-1] + ',"x":NaN}',
+            "Infinity": body[:-1] + ',"x":Infinity}',
+            "-Infinity": body[:-1] + ',"x":-Infinity}',
+            "a NUL byte": body + "\x00",
+            "text after the object": body + "x",
+            "two objects": body + body,
+            "a form feed": "\x0c" + body,
+            "UTF-16 with a mark": b"\xff\xfe" + body.encode("utf-16-le"),
+            "UTF-16 with no mark": body.encode("utf-16-le"),
+            "UTF-32 with a mark": b"\xff\xfe\x00\x00" + body.encode("utf-32-le"),
+        }
+        self.save(max_tier="sonnet")
+        for form, raw in forms.items():
+            with self.subTest(form=form):
+                path = self.put(raw if isinstance(raw, bytes) else raw.encode("utf-8"))
+                self.assertIsNone(settings._read(path, None))
+                model, refusal = self.asked(model="haiku")
+                self.assertIsNone(model)
+                self.assertIn("settings.json", refusal)
+                self.assertTrue(refusal.startswith("Model Router: "), refusal)
+
+    def test_a_4_mib_hostile_file_reads_in_far_less_than_the_hook_timeout(self):
+        quotes = b'"' + b'\\"' * 30000
+        size = 4 * 1024 * 1024
+        shapes = {
+            "brackets then quotes": b'{"a":' + b"[" * 3000 + quotes,
+            "brackets filling the file": b'{"a":' + b"[" * (size - 20),
+            "escaped quotes filling the file": b'{"a":"' + b'\\"' * ((size - 20) // 2),
+            "lone quotes": b'{"a":' + b'"' * (size - 20),
+            "commas and colons": b'{"a":' + b",:" * ((size - 20) // 2),
+            "braces and quotes": b'{"a":' + b'{"' * ((size - 20) // 2),
+        }
+        for shape, raw in shapes.items():
+            with self.subTest(shape=shape):
+                path = self.put(raw[:size])
+                began = time.monotonic()
+                found = settings._read(path, None)
+                self.assertLess(time.monotonic() - began, 2.0 * SLOWDOWN)
+                self.assertIsNone(found)
 
     def test_a_file_that_cannot_be_read_refuses_the_call_under_a_cap_and_names_it(self):
         forms = {"not valid JSON": b"{not json",

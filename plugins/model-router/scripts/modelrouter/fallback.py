@@ -2,6 +2,8 @@
 guard and the one deny."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from . import agents, ladder, session, settings, spawn, store, transcript
 from . import config as cfg
 from . import router
@@ -16,6 +18,9 @@ _TAIL = 256 * 1024
 def route(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     """The PreToolUse answer: the decision as the rewritten input and a note, or the one deny that holds the user's cap."""
     spawned = spawn.decide(hook_input, snap)
+    held = router.fork_held(spawned.facts, snap.registry, snap.options) if spawned.decision["action"] != "deny" else None
+    if held:
+        spawned = replace(spawned, decision=held)
     session_id, decision = hook_input.get("session_id"), spawned.decision
     call = hook_input.get("tool_use_id")
     _guard(session_id, spawned, call, hook_input.get("transcript_path"))

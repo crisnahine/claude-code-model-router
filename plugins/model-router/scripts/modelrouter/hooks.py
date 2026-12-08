@@ -191,11 +191,14 @@ def _chain(snap: settings.Snapshot) -> list[str]:
     if not snap.options.cap or not snap.fallback or snap.fallback[0] not in ("project", "local"):
         return []
     reg, cap = snap.registry, snap.options.cap
-    above = [e for e in snap.fallback[1] if (family := router.placed(reg, e)) and reg.stronger(snap.runs.get(family, family), cap)]
+    facts = router.Facts(agent="fallbackModel", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
+    above = [e for e in snap.fallback[1] if (ran := router.runs_as(reg, facts, e)) and reg.stronger(ran, cap)]
     if not above:
         return []
-    return ["This project's fallbackModel chain holds " + ", ".join(cfg.plain(e, "a model") for e in above)
-            + f", above the max_tier you set ({cap}): a subagent whose model is overloaded can move to it, which the router can't hold."]
+    file = ".claude/settings.json" if snap.fallback[0] == "project" else ".claude/settings.local.json"
+    return [f"The fallbackModel chain in this project's {file} holds " + ", ".join(cfg.plain(e, "a model") for e in above)
+            + f", above the max_tier you set ({cap}): a subagent whose model is overloaded can move to it, which the router "
+            "can't hold. Lower or remove those entries, or raise max_tier."]
 
 
 def _told(hook_input: dict, options: settings.Settings) -> str | None:
@@ -222,6 +225,9 @@ def user_prompt(hook_input: dict) -> dict | None:
     if snap.options.mode == "off":
         return None
     prompt = hook_input.get("prompt")
+    held = skills.typed(hook_input, snap)
+    if held:
+        return held
     spawn.named(snap, prompt)
     # A background agent's report comes back as this prompt.
     early = _early(hook_input, snap.options) if isinstance(prompt, str) and prompt.lstrip().startswith("<task-notification>") else None

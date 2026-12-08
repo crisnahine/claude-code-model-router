@@ -437,7 +437,7 @@ test('with no answer a call no tier fits under max_tier is refused, and a call t
   assert.deepEqual(seen, ['haiku'])
 })
 
-test("with no answer a call that names no model runs on the parent's model held to max_tier", async () => {
+test("with no answer a call that names no model runs on the parent's model held to max_tier and min_tier", async () => {
   const seen: unknown[] = []
   const next = (x: any) => { seen.push(x.model); return { agentId: 'a1' } }
   const run = async (opts: Record<string, string>, parentModel: string | undefined) => {
@@ -450,7 +450,16 @@ test("with no answer a call that names no model runs on the parent's model held 
   await run({}, 'claude-opus-5-5')
   await run({ min_tier: 'opus' }, 'claude-sonnet-5-5')
   await run({ max_tier: 'sonnet', routing_mode: 'off' }, 'claude-opus-5-5')
-  assert.deepEqual(seen, ['sonnet', 'sonnet', undefined, undefined, undefined, undefined, undefined])
+  assert.deepEqual(seen, ['sonnet', 'sonnet', undefined, undefined, undefined, 'opus', undefined])
+  seen.length = 0
+  await run({ min_tier: 'sonnet' }, 'claude-haiku-5-5')
+  await run({ min_tier: 'sonnet' }, 'claude-opus-5-5')
+  await run({ min_tier: 'haiku' }, 'claude-haiku-5-5')
+  await run({ min_tier: 'opus', max_tier: 'sonnet' }, 'claude-haiku-5-5')
+  await run({ min_tier: 'opus', max_tier: 'sonnet' }, 'claude-opus-5-5')
+  await run({ min_tier: 'opus' }, undefined)
+  await run({ min_tier: 'opus', routing_mode: 'off' }, 'claude-sonnet-5-5')
+  assert.deepEqual(seen, ['sonnet', undefined, undefined, undefined, 'sonnet', undefined, undefined])
 })
 
 test("a spawn sends the session's cwd, never the subagent's own, so the project stays the session's", async () => {
@@ -850,11 +859,12 @@ test('with no Python an unmarked call is raised to min_tier too', async () => {
   const seen: unknown[] = []
   const mod = load({ 'mod-start': none, 'mod-spawn': none }, { min_tier: 'sonnet' })
   await mod.sessionStart({ source: 'startup' })
-  for (const [id, model] of [['toolu_1', 'haiku'], ['toolu_2', 'opus']]) {
-    await mod.toolCall(agentCall(id))
-    await mod.spawn(spawnEvent({ tool_use_id: id, model }), (x: any) => { seen.push(x.model); return { agentId: 'a1' } })
+  for (const [id, model, parentModel] of [['toolu_1', 'haiku', 'claude-opus-5-5'], ['toolu_2', 'opus', 'claude-opus-5-5'],
+    ['toolu_3', undefined, 'claude-haiku-5-5'], ['toolu_4', undefined, 'claude-opus-5-5']]) {
+    await mod.toolCall(agentCall(id as string))
+    await mod.spawn(spawnEvent({ tool_use_id: id, model, parentModel }), (x: any) => { seen.push(x.model); return { agentId: 'a1' } })
   }
-  assert.deepEqual(seen, ['sonnet', 'opus'])
+  assert.deepEqual(seen, ['sonnet', 'opus', 'sonnet', undefined])  // an unnamed call runs on its parent's model, raised to the floor
 })
 
 test('every name the registry gives a family is held to the cap as that family when the round trip fails', async () => {

@@ -5700,7 +5700,13 @@ class Hooks(Sandbox):
                 self.assertIn("opus", text)
                 self.assertIn("max_tier", text)
                 self.assertEqual(len(text.splitlines()), 1)
+                self.assertIn(".claude/settings.json" if source == "project" else ".claude/settings.local.json", text)
+                self.assertIn("Lower or remove those entries, or raise max_tier", text)
         self.assertEqual(start(project={"fallbackModel": ["sonnet", "haiku"]}), "")
+        # An exact ID a modelOverrides entry runs on a stronger model counts as that model, and a model the alias variables move too.
+        moved = {"fallbackModel": ["claude-haiku-4-5-20251001"], "modelOverrides": {"claude-haiku-4-5-20251001": "claude-fable-5-2"}}
+        self.assertIn("claude-haiku-4-5-20251001", start(project=moved))
+        self.assertEqual(start(project={**moved, "modelOverrides": {}}), "")
         self.assertEqual(start(user={"fallbackModel": ["opus"]}), "")
         # The highest source that sets a chain takes it whole, so a managed or local chain outranks the project's.
         self.assertEqual(start(project={"fallbackModel": ["opus"]}, policy={"fallbackModel": ["haiku"]}), "")
@@ -8160,7 +8166,10 @@ class Launcher(Sandbox):
         log = folder / "starts.log"
         real = Path(sys.executable).as_posix()
         bodies = {"real": f'exec "{real}" "$@"', "old": "exit 87",
-                  "broken": "echo 'Python was not found' >&2; exit 49"}  # a Store stub or an unset shim
+                  "broken": "echo 'Python was not found' >&2; exit 49",  # a Store stub or an unset shim
+                  # An interpreter that passes the version probe and then fails on the hook itself, with or without output.
+                  "crash": f'case "$*" in *model-router.py*) exit 1;; esac; exec "{real}" "$@"',
+                  "noisy": f'case "$*" in *model-router.py*) echo \'{{"partial": true}}\'; exit 1;; esac; exec "{real}" "$@"'}
         for name, kind in (("python3", python3), ("python", python)):
             body = bodies[kind]
             script = folder / name
@@ -8202,6 +8211,68 @@ class Launcher(Sandbox):
                 self.assertEqual(command.returncode, 0)
                 self.assertIn("needs Python 3.9 or later", command.stdout)
                 shutil.rmtree(fake["log"].parent)
+
+    def limited(self, fake: dict, **options: str) -> dict:
+        """The fake PATH's environment with the plugin options a hook gets, and no others."""
+        env = {k: v for k, v in fake["env"].items() if not k.startswith("CLAUDE_PLUGIN_OPTION_")}
+        return {**env, **{f"CLAUDE_PLUGIN_OPTION_{k.upper()}": v for k, v in options.items()}}
+
+    def hook(self, name: str, env: dict, text: str = "{}") -> subprocess.CompletedProcess:
+        return subprocess.run(["sh", (SCRIPTS / "model-router.sh").as_posix(), name], input=text, capture_output=True,
+                              text=True, env=env)
+
+    def test_with_no_python_a_hook_that_starts_an_agent_or_a_skill_refuses_under_a_cap_or_a_floor(self):
+        for kind in ("old", "broken", "crash"):
+            for option in ({"max_tier": "sonnet"}, {"min_tier": "opus"}, {"max_tier": "Haiku"}):
+                for name in ("pre-agent", "pre-skill"):
+                    with self.subTest(pythons=kind, option=option, hook=name):
+                        fake = self.fake_pythons(kind, kind)
+                        res = self.hook(name, self.limited(fake, **option))
+                        self.assertEqual(res.returncode, 0, res.stderr)
+                        spec = json.loads(res.stdout)["hookSpecificOutput"]
+                        self.assertEqual((spec["hookEventName"], spec["permissionDecision"]), ("PreToolUse", "deny"))
+                        reason = spec["permissionDecisionReason"]
+                        self.assertEqual(len(reason.splitlines()), 1)
+                        for word in ("Model Router", "Python 3.9", "max_tier", "min_tier", "install"):
+                            self.assertIn(word, reason)
+                        shutil.rmtree(fake["log"].parent)
+
+    def test_with_no_python_and_no_limit_every_hook_still_passes(self):
+        for kind in ("old", "broken", "crash"):
+            for option in ({}, {"max_tier": "none"}, {"max_tier": "banana", "min_tier": ""}, {"max_tier": "sonnet", "routing_mode": "off"}):
+                for name in ("pre-agent", "pre-skill"):
+                    with self.subTest(pythons=kind, option=option, hook=name):
+                        fake = self.fake_pythons(kind, kind)
+                        res = self.hook(name, self.limited(fake, **option))
+                        self.assertEqual(res.stdout, "")
+                        self.assertEqual(res.returncode, 1 if kind == "crash" else 0, res.stderr)
+                        shutil.rmtree(fake["log"].parent)
+
+    def test_with_no_python_the_other_hooks_pass_even_under_a_limit(self):
+        for name in ("stop", "user-prompt", "post-agent", "session-start", "mod-spawn", "post-edit"):
+            with self.subTest(hook=name):
+                fake = self.fake_pythons("old", "old")
+                res = self.hook(name, self.limited(fake, max_tier="sonnet", min_tier="sonnet"))
+                self.assertEqual((res.returncode, res.stdout), (0, ""))
+                shutil.rmtree(fake["log"].parent)
+
+    def test_a_python_that_prints_before_it_fails_keeps_its_output_and_exit_code(self):
+        fake = self.fake_pythons("noisy", "noisy")
+        res = self.hook("pre-agent", self.limited(fake, max_tier="sonnet"))
+        self.assertEqual((res.returncode, json.loads(res.stdout)), (1, {"partial": True}))
+
+    def test_a_python_that_answers_is_passed_through_whole_under_a_limit(self):
+        self.session_on("claude-opus-5-5")
+        fake = self.fake_pythons("real", "real")
+        call = json.dumps(self.call("general-purpose", LOOKUP, model="haiku"))
+        plain = self.hook("pre-agent", self.limited(fake), call)
+        held = self.hook("pre-agent", self.limited(fake, max_tier="sonnet"), call)
+        self.assertEqual(held.returncode, 0, held.stderr)
+        self.assertEqual(json.loads(held.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
+        self.assertEqual(held.stdout.count("\n"), plain.stdout.count("\n"))
+        silent = self.hook("pre-skill", self.limited(fake, max_tier="sonnet"), json.dumps(
+            {"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill", "tool_input": {"skill": "none-here"}}))
+        self.assertEqual((silent.returncode, silent.stdout), (0, ""))
 
     def test_a_real_command_error_keeps_its_exit_code(self):
         fake = self.fake_pythons("real", "real")
@@ -8733,10 +8804,12 @@ class SecurityClaims(Sandbox):
             decision = ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecision")
             self.assertIn(decision, (None, "deny"))
 
-    def test_no_hook_answers_with_a_block(self):
-        # A block at Stop or SubagentStop keeps a turn or an agent running. Every answer here is context or nothing.
+    def test_no_hook_answers_with_a_block_except_the_prompt_of_a_typed_fork_skill(self):
+        # A block at Stop or SubagentStop keeps a turn or an agent running. Every answer here is context or nothing,
+        # and the one block is the prompt hook's, for a typed skill that forks outside the user's limits.
         for path in (PLUGIN / "scripts" / "modelrouter").glob("*.py"):
-            self.assertNotIn('"block"', path.read_text(encoding="utf-8"), path)
+            text = path.read_text(encoding="utf-8")
+            self.assertEqual(text.count('"block"'), 1 if path.name == "skills.py" else 0, path)
 
     def test_nothing_shipped_opens_a_connection(self):
         for path in PLUGIN.rglob("*.py"):

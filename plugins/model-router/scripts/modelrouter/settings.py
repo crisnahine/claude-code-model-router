@@ -3,9 +3,7 @@ options as CLAUDE_PLUGIN_OPTION_<KEY> variables (outside an installed plugin, an
 EVAL_MODEL_ROUTER_DELEGATION wins for delegation), skills pass them to cli.py as flags."""
 from __future__ import annotations
 
-import json
 import os
-import re
 import sys
 from dataclasses import dataclass
 from functools import cached_property
@@ -259,73 +257,22 @@ def _parse(path: Path) -> list | None:
         if path.suffix == ".plist":
             import plistlib  # here, not at the top, so a hook that reads no plist never loads it
             return [plistlib.loads(raw)]
-        return [store.loads(raw, parse_int=store.short_int)]
-    except store.TooDeep:
-        # Claude Code reads a file nested this deep, so the keys the router reads are taken from it without recursion.
-        top = _top_level(raw)
-        return None if top is None else [top]
+        return [_json(raw)]
     except Exception:  # a plist's XML parser raises its own errors
         return None
 
 
-# The keys of a settings file the router reads.
-READ_KEYS = frozenset(("env", "pluginConfigs", "effortLevel", "modelSettings", "modelOverrides", "fallbackModel"))
-_TOKEN = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"|[\[\]{}]+|[,:]|[^\s\[\]{},:"]+', re.S)
+def _json(raw: bytes) -> object:
+    """A settings file as JSON.parse reads it, which is how Claude Code applies it: UTF-8 with an optional byte order mark,
+    and no NaN or Infinity. A file of only blanks holds no settings."""
+    text = raw.decode("utf-8").removeprefix("\ufeff")
+    if not text.strip(" \t\r\n"):
+        return {}
+    return store.loads(text, parse_int=store.short_int, parse_constant=_not_json)
 
 
-def _top_level(raw: bytes) -> dict | None:
-    """The READ_KEYS members of a JSON object, found by counting brackets so a value nested past Python's recursion limit
-    is skipped; None when the object isn't well formed or a key the router reads holds a value too deep to parse."""
-    try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return None
-    found: dict = {}
-    depth, key, mode, start, end, done = 0, None, "key", None, None, False
-
-    def finish() -> bool:
-        if key in READ_KEYS:
-            if start is None or end is None:
-                return False
-            try:
-                found[key] = store.loads(text[start:end], parse_int=store.short_int)
-            except ValueError:
-                return False
-        return True
-    for token in _TOKEN.finditer(text):
-        word, at = token.group(), token.start()
-        if done or (depth == 0 and word[0] != "{"):
-            return None
-        if word[0] in "[]{}":
-            for i, bracket in enumerate(word):
-                if bracket in "[{":
-                    if depth == 1 and mode == "value" and start is None:
-                        start = at + i
-                    depth += 1
-                    continue
-                depth -= 1
-                if depth < 0:
-                    return None
-                if depth == 1 and mode == "value":
-                    end = at + i + 1
-                elif depth == 0:
-                    done = True
-                    if not finish():
-                        return None
-        elif depth == 1 and word == ",":
-            if not finish():
-                return None
-            key, mode, start, end = None, "key", None, None
-        elif depth == 1 and word == ":":
-            mode = "value"
-        elif depth == 1 and mode == "key":
-            try:
-                key = json.loads(word)
-            except ValueError:
-                return None
-        elif depth == 1 and start is None:
-            start, end = at, token.end()
-    return found if done else None
+def _not_json(name: str) -> None:
+    raise ValueError(f"{name} is not JSON")
 
 
 def unread_files(project: Path, sources: list, read: dict | None = None) -> list[tuple[Path, str]]:
@@ -342,9 +289,11 @@ def _why(path: Path) -> str:
     if len(raw) > store.FILE_MAX_BYTES:
         return "it is over 4 MiB"
     try:
-        store.loads(raw, parse_int=store.short_int)
+        _json(raw)
     except store.TooDeep:
-        return "a key the router reads is nested too deeply"
+        return "it is nested too deeply"
+    except UnicodeDecodeError:
+        return "it is not UTF-8 text"
     except ValueError:
         return "it is not valid JSON"
     return "it can't be read"

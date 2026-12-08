@@ -3,17 +3,20 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
+from unittest import mock
 
-from support import PLUGIN, Sandbox, run_hook
-from modelrouter import hooks
+from support import PLUGIN, SLOWDOWN, Sandbox, run_hook
+from modelrouter import hooks, skills
+from modelrouter import mod as modpath
 
 
 def skill(front: str) -> bytes:
     return f"---\nname: forky\ndescription: does a job\n{front}---\nDo the task.\n".encode("utf-8")
 
 
-class ForkedSkills(Sandbox):
+class SkillCase(Sandbox):
     def setUp(self):
         super().setUp()
         self.session_on("claude-sonnet-5-5")
@@ -24,13 +27,33 @@ class ForkedSkills(Sandbox):
         path.write_bytes(front if isinstance(front, bytes) else skill(front))
         return path
 
-    def asked(self, name: str = "forky") -> str:
+    def asked(self, name: str = "forky", session: str = "s1") -> str:
         """The refusal's text for a Skill call, '' when it goes ahead."""
-        out = hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill",
+        out = hooks.pre_skill({"session_id": session, "cwd": str(self.project), "tool_name": "Skill",
                                "tool_input": {"skill": name}})
         spec = (out or {}).get("hookSpecificOutput") or {}
         return spec.get("permissionDecisionReason", "") if spec.get("permissionDecision") == "deny" else ""
 
+    def verdict(self, name: str = "forky") -> str:
+        """The decision the hook gives a Skill call: 'deny', or '' when it goes ahead."""
+        out = hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill",
+                               "tool_input": {"skill": name}})
+        return ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecision", "")
+
+    def save(self, **options: str) -> None:
+        """Options the user saved in /config, which a project's unreadable settings file can't replace."""
+        configs = {"model-router@market": {"options": options}}
+        (self.home / "settings.json").write_bytes(json.dumps({"pluginConfigs": configs}).encode("utf-8"))
+        self.options(**options)
+
+    def settings_file(self, value: dict | bytes, name: str = "settings.json") -> Path:
+        path = self.project / ".claude" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(value if isinstance(value, bytes) else json.dumps(value).encode("utf-8"))
+        return path
+
+
+class ForkedSkills(SkillCase):
     def test_a_fork_skill_whose_model_runs_above_the_cap_is_refused_and_named(self):
         self.options(max_tier="sonnet")
         path = self.put("context: fork\nmodel: opus\n")
@@ -183,3 +206,325 @@ class ForkedSkills(Sandbox):
         out = json.loads(run_hook("pre-skill", {"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill",
                                                 "tool_input": {"skill": "forky"}}))
         self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+
+
+class AForkSkillWhenASettingsFileCannotBeRead(SkillCase):
+    def test_a_fork_skill_is_refused_under_a_limit_when_a_project_or_local_settings_file_is_unread(self):
+        for limit in ({"max_tier": "sonnet"}, {"min_tier": "sonnet"}):
+            for name in ("settings.json", "settings.local.json"):
+                with self.subTest(limit=limit, file=name):
+                    self.save(**limit)
+                    self.put("context: fork\nmodel: sonnet\n")
+                    path = self.settings_file(b"{not json", name)
+                    self.assertEqual(self.verdict(), "deny")
+                    self.assertIn(name, self.asked())
+                    self.assertIn("not valid JSON", self.asked())
+                    path.unlink()
+                    self.assertEqual(self.verdict(), "")
+
+    def test_a_skill_that_is_no_fork_or_a_setup_with_no_limit_or_the_mods_layers_runs(self):
+        self.save(max_tier="sonnet")
+        self.settings_file(b"{not json")
+        self.put("model: sonnet\n")
+        self.assertEqual(self.verdict(), "")
+        self.put("context: fork\nmodel: sonnet\n")
+        modpath.start({"session_id": "s1", "settings": {"policy": {}, "user": {}, "project": {}, "local": {}}})
+        self.assertEqual(self.verdict(), "")
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        (self.home / "settings.json").unlink()
+        self.assertEqual(self.verdict(), "")
+
+
+class AForkSkillModelIsPlacedLikeAnAgentCallsModel(SkillCase):
+    def test_an_exact_model_id_a_model_override_moves_above_the_cap_is_refused(self):
+        self.options(max_tier="sonnet")
+        self.settings_file({"modelOverrides": {"claude-haiku-4-5-20251001": "claude-fable-5-2"}})
+        self.put("context: fork\nmodel: claude-haiku-4-5-20251001\n")
+        self.assertEqual(self.verdict(), "deny")
+        self.assertIn("modelOverrides", self.asked())
+        self.put("context: fork\nmodel: claude-haiku-4-5\n")  # another ID the entry does not name
+        self.assertEqual(self.verdict(), "")
+
+    def test_the_default_alias_counts_as_the_strongest_model(self):
+        self.put("context: fork\nmodel: default\n")
+        self.options(max_tier="sonnet")
+        self.assertEqual(self.verdict(), "deny")
+        self.options(max_tier="fable")
+        self.assertEqual(self.verdict(), "")
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        self.options(min_tier="opus")
+        self.assertEqual(self.verdict(), "")
+
+    def test_a_model_the_registry_cannot_place_is_refused_under_a_limit_naming_the_file(self):
+        self.put("context: fork\nmodel: my-gateway-model\n")
+        for limit in ({"max_tier": "sonnet"}, {"min_tier": "sonnet"}):
+            with self.subTest(limit=limit):
+                self.options(**limit)
+                self.assertEqual(self.verdict(), "deny")
+                self.assertIn("SKILL.md", self.asked())
+                self.assertIn("my-gateway-model", self.asked())
+        for key in ("CLAUDE_PLUGIN_OPTION_MAX_TIER", "CLAUDE_PLUGIN_OPTION_MIN_TIER"):
+            os.environ.pop(key)
+        self.assertEqual(self.verdict(), "")
+
+    def test_the_skills_model_comes_before_an_unforced_variable_and_its_agents_too(self):
+        self.options(max_tier="sonnet", CLAUDE_CODE_SUBAGENT_MODEL="opus")
+        self.put("context: fork\nmodel: haiku\n")
+        self.assertEqual(self.verdict(), "")
+        self.agent("sonnety", "sonnet")
+        self.put("context: fork\nagent: sonnety\n")
+        self.assertEqual(self.verdict(), "")
+        self.put("context: fork\n")  # no model anywhere: the variable decides
+        self.assertEqual(self.verdict(), "deny")
+
+    def test_a_fork_below_the_floor_is_refused_since_a_skill_call_has_no_model_to_raise(self):
+        self.options(min_tier="opus")
+        self.put("context: fork\nmodel: haiku\n")
+        self.assertEqual(self.verdict(), "deny")
+        self.assertIn("min_tier", self.asked())
+        self.assertIn("no model to raise", self.asked())
+
+    def test_an_agent_the_reader_cannot_find_runs_on_a_model_it_cannot_tell(self):
+        self.put("context: fork\nagent: nobody-knows\n")
+        self.options(max_tier="sonnet")
+        self.assertEqual(self.verdict(), "deny")
+        self.assertIn("nobody-knows", self.asked())
+        self.put("context: fork\nagent: Explore\n")
+        self.assertEqual(self.verdict(), "")
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        self.put("context: fork\nagent: nobody-knows\n")
+        self.assertEqual(self.verdict(), "")
+
+
+class TheDefaultUsersRefusalSaysHowToRunTheSkill(SkillCase):
+    def test_the_refusal_names_the_typed_command_and_the_skills_model(self):
+        self.put("context: fork\nmodel: opus\n")
+        text = self.asked()
+        self.assertEqual(self.verdict(), "deny")
+        self.assertIn("type /forky", text)
+        self.assertIn("model", text)
+        self.assertEqual(len(text.splitlines()), 1)
+
+    def test_a_refusal_under_a_limit_offers_no_typed_command(self):
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nmodel: opus\n")
+        self.assertNotIn("type /forky", self.asked())
+
+
+class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
+    def setUp(self):
+        super().setUp()
+        self.options(max_tier="sonnet")
+
+    def named(self, folder: str, name: str, front: str = "") -> None:
+        self.put(f"---\nname: {name}\ndescription: x\n{front}---\nbody\n".encode(), name=folder)
+
+    def test_a_folder_name_hit_does_not_hide_another_skill_that_has_the_name(self):
+        self.named("review", "review-lite")
+        self.named("zz", "review", "context: fork\nmodel: opus\n")
+        self.assertEqual(self.verdict("review"), "deny")
+
+    def test_a_name_match_past_the_hundredth_folder_is_found(self):
+        for i in range(150):
+            self.named(f"plain{i:03d}", f"plain{i:03d}")
+        self.named("zzz-last", "forky", "context: fork\nmodel: opus\n")
+        self.assertEqual(self.verdict(), "deny")
+
+    def test_a_skill_in_a_nested_skills_folder_is_found_by_its_name_and_by_its_path(self):
+        self.put("context: fork\nmodel: opus\n", self.project / "apps" / "web" / ".claude" / "skills")
+        for name in ("forky", "apps/web:forky"):
+            with self.subTest(name=name):
+                self.assertEqual(self.verdict(name), "deny")
+                self.assertIn("apps/web/.claude/skills/forky/SKILL.md", self.asked(name).replace("\\", "/"))
+
+    def test_a_command_file_is_found_at_the_top_and_in_a_folder(self):
+        for rel, name in (("topcmd.md", "topcmd"), ("frontend/component.md", "frontend:component")):
+            with self.subTest(name=name):
+                path = self.project / ".claude" / "commands" / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"---\ndescription: x\ncontext: fork\nmodel: opus\n---\nbody\n")
+                self.assertEqual(self.verdict(name), "deny")
+
+    def test_a_name_with_characters_beyond_plain_ones_is_still_found(self):
+        self.put("context: fork\nmodel: opus\n", name="d\u00e9ploy")
+        self.assertEqual(self.verdict("d\u00e9ploy"), "deny")
+
+    def test_a_name_the_reader_cannot_tell_could_be_the_skill_so_it_is_refused_under_a_limit(self):
+        self.put(b"---\nname: >-\n  forky\ndescription: x\n---\nbody\n", name="odd")
+        self.assertEqual(self.verdict(), "deny")
+        self.assertIn("can't be read", self.asked())
+
+    def test_a_search_that_stops_short_refuses_under_a_limit_and_runs_with_none(self):
+        for i in range(10):
+            (self.project / f"dir{i}" / "sub").mkdir(parents=True)
+        with mock.patch.object(skills, "SCAN_DIRS", 3):
+            self.assertEqual(self.verdict("simplify"), "deny")
+            self.assertIn("simplify", self.asked("simplify"))
+            os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+            self.assertEqual(self.verdict("simplify"), "")
+
+    def test_a_skill_of_a_dependency_or_version_control_folder_is_not_searched(self):
+        self.put("context: fork\nmodel: opus\n", self.project / "node_modules" / "pkg" / ".claude" / "skills")
+        self.assertEqual(self.verdict(), "")
+
+    def test_a_normal_project_is_searched_in_a_fraction_of_a_second(self):
+        for i in range(300):
+            (self.project / f"pkg{i:03d}" / "src" / "lib").mkdir(parents=True)
+        began = time.monotonic()
+        self.assertEqual(self.verdict("simplify"), "")
+        self.assertLess(time.monotonic() - began, 3.0 * SLOWDOWN)
+
+
+class AForkSkillThatNamesNoModelRunsOnTheSessionsModel(SkillCase):
+    """With no model on the skill or its agent, the subagent runs on the session's model, which a cap or a floor holds
+    only as far as the session's own model is inside it."""
+
+    def test_a_session_above_the_cap_cannot_run_one(self):
+        self.options(max_tier="sonnet")
+        self.session_on("claude-opus-5-5")
+        for front in ("context: fork\n", "context: fork\nmodel: inherit\n", "context: fork\nagent: general-purpose\n"):
+            with self.subTest(front=front):
+                path = self.put(front)
+                text = self.asked()
+                self.assertTrue(text.startswith("Model Router: "), text)
+                self.assertEqual(len(text.splitlines()), 1)
+                for word in ("forky", "session's model", "opus", "max_tier", "SKILL.md", "name a model"):
+                    self.assertIn(word, text)
+                self.assertTrue(path.exists())
+
+    def test_a_session_below_the_floor_cannot_run_one(self):
+        self.options(min_tier="sonnet")
+        self.session_on("claude-haiku-5-5")
+        self.put("context: fork\n")
+        text = self.asked()
+        self.assertIn("min_tier", text)
+        self.assertIn("haiku", text)
+
+    def test_a_session_inside_both_limits_runs_one(self):
+        self.options(max_tier="opus", min_tier="sonnet")
+        self.put("context: fork\n")
+        for model in ("claude-sonnet-5-5", "claude-opus-5-5"):
+            with self.subTest(model=model):
+                self.session_on(model)
+                self.assertEqual(self.asked(), "")
+
+    def test_a_session_whose_model_is_unknown_cannot_run_one_under_a_limit(self):
+        self.options(max_tier="sonnet")
+        self.put("context: fork\n")
+        text = self.asked(session="s9")
+        self.assertIn("can't tell", text)
+        self.assertIn("SKILL.md", text)
+
+    def test_the_model_an_alias_variable_runs_decides_it(self):
+        self.options(max_tier="sonnet")
+        os.environ["ANTHROPIC_DEFAULT_SONNET_MODEL"] = "claude-fable-5-2"
+        self.put("context: fork\n")
+        self.assertIn("ANTHROPIC_DEFAULT_SONNET_MODEL", self.asked())
+
+    def test_with_no_cap_and_no_floor_it_runs_as_before(self):
+        self.session_on("claude-opus-5-5")
+        self.put("context: fork\n")
+        self.assertEqual(self.asked(), "")
+        self.assertEqual(self.asked(session="s9"), "")
+
+    def test_a_skill_or_an_agent_that_names_a_model_is_held_by_that_model_alone(self):
+        self.options(max_tier="sonnet")
+        self.session_on("claude-opus-5-5")
+        self.put("context: fork\nmodel: sonnet\n")
+        self.assertEqual(self.asked(), "")
+        self.agent("sonnety", "sonnet")
+        self.put("context: fork\nagent: sonnety\n")
+        self.assertEqual(self.asked(), "")
+
+    def test_routing_off_leaves_it_alone(self):
+        self.options(max_tier="sonnet", routing_mode="off")
+        self.session_on("claude-opus-5-5")
+        self.put("context: fork\n")
+        self.assertEqual(self.asked(), "")
+
+
+class ATypedSkillIsHeldToTheUsersLimits(SkillCase):
+    """A prompt that starts with /name runs a skill with no tool call, so the Skill hook never sees it; the hook on the
+    prompt refuses a fork skill that would run outside max_tier or min_tier. Typing a skill is the user's choice, so
+    with no limit set nothing is refused."""
+
+    def typed(self, prompt: str, session: str = "s1") -> dict:
+        out = hooks.user_prompt({"session_id": session, "cwd": str(self.project), "hook_event_name": "UserPromptSubmit",
+                                 "prompt": prompt})
+        return out or {}
+
+    def test_a_fork_skill_outside_the_cap_is_blocked_and_named(self):
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nmodel: opus\n")
+        for prompt in ("/forky", "/forky some arguments", "  /forky\n", "/forky fix the build"):
+            with self.subTest(prompt=prompt):
+                out = self.typed(prompt)
+                self.assertEqual(out.get("decision"), "block")
+                reason = out["reason"]
+                self.assertTrue(reason.startswith("Model Router: "), reason)
+                self.assertEqual(len(reason.splitlines()), 1)
+                for word in ("forky", "opus", "max_tier", "SKILL.md"):
+                    self.assertIn(word, reason)
+                self.assertNotIn("type /forky", reason)
+
+    def test_a_fork_skill_below_the_floor_is_blocked(self):
+        self.options(min_tier="sonnet")
+        self.put("context: fork\nmodel: haiku\n")
+        self.assertIn("min_tier", self.typed("/forky").get("reason", ""))
+
+    def test_a_fork_skill_that_names_no_model_is_held_to_the_sessions_model(self):
+        self.options(max_tier="sonnet")
+        self.put("context: fork\n")
+        self.session_on("claude-opus-5-5")
+        reason = self.typed("/forky").get("reason", "")
+        self.assertIn("session's model", reason)
+        self.assertIn("opus", reason)
+        self.assertIn("can't tell", self.typed("/forky", session="s9").get("reason", ""))
+        self.session_on("claude-sonnet-5-5")
+        self.assertEqual(self.typed("/forky"), {})
+
+    def test_a_skill_the_router_cannot_read_and_a_settings_file_it_cannot_read_block_it_under_a_limit(self):
+        self.save(max_tier="sonnet")
+        self.put("context: fork\nmodel: >-\n  opus\n")
+        self.assertIn("can't be read", self.typed("/forky").get("reason", ""))
+        self.put("context: fork\nmodel: sonnet\n")
+        self.assertEqual(self.typed("/forky"), {})
+        self.settings_file(b"{not json")
+        self.assertIn("settings.json", self.typed("/forky").get("reason", ""))
+
+    def test_a_fork_skill_inside_the_limits_a_plain_skill_and_any_other_prompt_pass(self):
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nmodel: sonnet\n")
+        self.put("model: opus\n", name="plain")
+        for prompt in ("/forky", "/plain", "/not-a-skill", "/", "/ ", "please run /forky", "", "run forky", "/forky/"):
+            with self.subTest(prompt=prompt):
+                self.assertNotEqual(self.typed(prompt).get("decision"), "block")
+
+    def test_with_no_cap_and_no_floor_a_typed_skill_is_never_blocked(self):
+        self.session_on("claude-sonnet-5-5")
+        self.put("context: fork\nmodel: opus\n")
+        self.assertEqual(self.typed("/forky"), {})
+        self.put("context: fork\nmodel: opus\n", self.home / "skills")
+        self.assertEqual(self.typed("/forky"), {})
+
+    def test_routing_off_leaves_a_typed_skill_alone(self):
+        self.options(max_tier="sonnet", routing_mode="off")
+        self.put("context: fork\nmodel: opus\n")
+        self.assertEqual(self.typed("/forky"), {})
+
+    def test_only_the_first_word_names_the_skill(self):
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nmodel: opus\n")
+        self.assertNotEqual(self.typed("/other /forky").get("decision"), "block")
+        self.assertEqual(self.typed("/forky /other").get("decision"), "block")
+
+    def test_the_prompt_hook_is_registered_and_answers_through_the_launcher(self):
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nmodel: opus\n")
+        manifest = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+        commands = [h["args"][-1] for group in manifest["hooks"]["UserPromptSubmit"] for h in group["hooks"]]
+        self.assertIn("user-prompt", commands)
+        out = json.loads(run_hook("user-prompt", {"session_id": "s1", "cwd": str(self.project), "prompt": "/forky",
+                                                  "hook_event_name": "UserPromptSubmit"}))
+        self.assertEqual(out["decision"], "block")
+
