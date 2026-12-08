@@ -423,8 +423,8 @@ def diagram_stop_checks() -> str:
     out.append(text(52, 212, "Edits by the main", "ink b", 13))
     out.append(text(52, 232, "conversation alone", "ink b", 13))
     out.append(lines(52, 258, ["bring no ask. The turn", "ends as usual."], "ink", 13, 20))
-    out.append(text(32, 464, "Any background task still running, such as a subagent, shell or monitor, holds the "
-                    "check, since the turn is paused, not done.", "mut", 13))
+    out.append(text(32, 464, "A subagent, workflow or teammate still running holds the check, since the turn is "
+                    "paused, not done. A shell or monitor task doesn't.", "mut", 13))
     title = "The check before a turn ends: verify_gate"
     label = ("When Claude is about to end a turn, the Stop hook runs one check. verify_gate, on by default, asks "
              "once for the work's own check when an agent changed a project file and no check ran after it, and for "
