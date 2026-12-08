@@ -24,7 +24,7 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
   const writes: [string, string][] = []
   // What $.agent.list(), $.session.usage() and $.session.id() answer; a test sets them.
   const engine = { agents: [] as object[], rateLimits: [] as object[], session: 's1', idFails: false, agentType: undefined as string | undefined,
-    platform: undefined as string | undefined,
+    platform: undefined as string | undefined, cwd: '/work/pkg' as unknown, cwdFails: false,
     tools: ['Agent', 'Read', 'Bash'] as string[], check: 'allow' as string }
   // The interactive surface: what was drawn, asked, run and written, and what the person answers.
   const ui = {
@@ -73,6 +73,10 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
       id: async () => {
         if (engine.idFails) throw new Error('no session id')
         return engine.session
+      },
+      cwd: async () => {
+        if (engine.cwdFails) throw new Error('no working directory')
+        return engine.cwd as string
       },
       model: async () => ui.model,
       turns: async () => ui.turns,
@@ -375,10 +379,34 @@ test('forks and resumed runs pass through with no CLI call', async () => {
   assert.equal(mod.calls.length, 0)
 })
 
-test("a spawn never sends the subagent's own cwd, so the project stays the session's", async () => {
+test("a spawn sends the session's cwd, never the subagent's own, so the project stays the session's", async () => {
   const mod = load({ 'mod-spawn': PICK })
   await mod.spawn(spawnEvent({ cwd: '/somewhere/else' }))
-  assert.equal('cwd' in mod.calls[0]!.stdin, false)
+  assert.equal(mod.calls[0]!.stdin.cwd, '/work/pkg')
+})
+
+test('a spawn sends no cwd when the session has none to give, and is still asked', async () => {
+  for (const cwd of ['', undefined, 5, null]) {
+    const mod = load({ 'mod-spawn': PICK })
+    mod.engine.cwd = cwd
+    await mod.spawn(spawnEvent())
+    assert.equal(mod.calls.length, 1)
+    assert.equal('cwd' in mod.calls[0]!.stdin, false, String(cwd))
+  }
+  const failing = load({ 'mod-spawn': PICK })
+  failing.engine.cwdFails = true
+  await failing.spawn(spawnEvent())
+  assert.equal(failing.calls.length, 1)
+  assert.equal('cwd' in failing.calls[0]!.stdin, false)
+})
+
+test('only a spawn sends the cwd', async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  await mod.sessionStart({ cwd: '/p', surface: 'terminal', isInteractive: true, source: 'startup' })
+  await mod.spawn(spawnEvent())
+  const others = mod.calls.filter(c => c.command !== 'mod-spawn')
+  assert.ok(others.length > 0)
+  assert.deepEqual(others.filter(c => 'cwd' in c.stdin && c.stdin.cwd === '/work/pkg'), [])
 })
 
 test('a spawn sends its Agent call id, and a workflow agent sends none', async () => {
