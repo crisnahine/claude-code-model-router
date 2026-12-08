@@ -381,7 +381,8 @@ class WorkflowPins(unittest.TestCase):
             else:
                 self.assertIn("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on haiku", out["reason"], where)
                 unnamed[(out["action"], out["model"])] += 1
-        self.assertEqual(unnamed, {("rewrite", None): 3, ("deny", None): 2})
+        # With the session's model known, the stage names it, where Claude Code runs it anyway.
+        self.assertEqual(unnamed, {("rewrite", None): 1, ("rewrite", "sonnet"): 1, ("rewrite", "fable"): 1, ("deny", None): 2})
         self.assertEqual(staged("haiku", False, None, None, "opus", closed, own="haiku")["model"], "sonnet")
         mixed = staged("sonnet", True, None, None, "opus", closed, own="haiku")
         self.assertEqual((mixed["action"], mixed["model"]), ("rewrite", "sonnet"))

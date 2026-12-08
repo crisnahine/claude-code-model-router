@@ -328,7 +328,7 @@ def record(spawned: Spawn, via: str, newest: str | None = None) -> None:
     session_id = hook_input.get("session_id")
     spawned.snap.settle()
     ledger.spawn(session_id, via, decision, kind=(hook_input.get("kind") or "subagent") if via == "mod" else None,
-                 on_record=spawned.facts.on_record)
+                 on_record=spawned.facts.on_record, fork=router.is_fork(spawned.facts.agent, spawned.facts.definition))
     # A stage has no Agent result to read its route, and a fan-out of them would push running calls' routes out.
     if decision["action"] != "deny" and not spawned.facts.workflow:
         try:
@@ -340,7 +340,8 @@ def record(spawned: Spawn, via: str, newest: str | None = None) -> None:
 def _record(spawned: Spawn, via: str, newest: str | None) -> None:
     hook_input, decision = spawned.hook_input, spawned.decision
     session_id = hook_input.get("session_id")
-    runs_on = decision["model"] or decision["was"]
+    # A fork runs on its conversation's model unless a file named fork takes its place, which this path can't tell.
+    runs_on = None if router.is_fork(spawned.facts.agent, spawned.facts.definition) else decision["model"] or decision["was"]
     # A call the repeat guard passed through untouched: neither the pick nor the level applied.
     source = None if decision["repeat_of"] else decision["source"]
     rewrote = decision["action"] == "rewrite"
@@ -350,7 +351,8 @@ def _record(spawned: Spawn, via: str, newest: str | None) -> None:
     named = facts.tool_input.get("model") or (facts.definition or {}).get("model")
     reg = spawned.snap.registry
     # A full ID or a [1m] variant the call keeps is the caller's or the agent's own pick, not its family's.
-    version = (named if not rewrote and runs_on and isinstance(named, str) and reg.family(named) == runs_on
+    version = (named if (not rewrote or newest == named) and runs_on and isinstance(named, str)
+               and reg.family(named) == runs_on
                and named.lower() not in (runs_on, *[a for a, t in reg.aliases.items() if t == runs_on]) else None)
     route = calls.Route(model=runs_on, sent=newest or (decision["model"] if rewrote else None),
                         level=Level.parse(decision["level"]), effort=effort, source=source, path=via,

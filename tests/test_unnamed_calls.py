@@ -159,7 +159,7 @@ class UnnamedCalls(Sandbox):
 
     def test_a_plugin_agent_nobody_can_find_a_fork_and_a_rule_or_mode_that_switches_routing_off_are_left_alone(self):
         for agent in ("mystery:agent", "fork"):
-            self.assertEqual(self.decide(agent, BRIEF)["action"], "keep", agent)
+            self.assertEqual(self.decide(agent, BRIEF)["action"], "rewrite", agent)
         self.assertEqual(self.decide("nobody", BRIEF)["action"], "rewrite")  # only Claude Code may know it
         self.override({"agents": {"reader": {"route": False}}}, user=True)
         self.assertEqual(self.decide("reader", BRIEF)["action"], "keep")
@@ -577,11 +577,11 @@ class InheritingAgents(Sandbox):
 
     def test_an_agent_that_inherits_runs_on_the_parents_model_and_gets_no_pick(self):
         d = self.decide("heir", BRIEF)
-        self.assertEqual((d["action"], d["model"], d["was"], d["level"]), ("keep", None, "opus", "complex"))
+        self.assertEqual((d["action"], d["model"], d["was"], d["level"]), ("rewrite", "opus", "opus", "complex"))
         self.assertIn("the agent's definition says inherit, so it runs on the parent's model, opus", d["reason"])
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")  # step 2 beats the variable
         d = self.decide("heir", BRIEF)
-        self.assertEqual((d["action"], d["was"]), ("keep", "opus"))
+        self.assertEqual((d["action"], d["model"], d["was"]), ("rewrite", "opus", "opus"))
 
     def test_an_agent_that_inherits_is_held_to_the_cap_and_raised_to_a_rules_level(self):
         self.options(max_tier="sonnet")

@@ -482,7 +482,7 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
                         self.assertEqual(ran(project, place, user, {}), without if lowered else None)
                         self.assertEqual(ran(project, place, user, {"effort": "max"}), "max")
         self.options(max_tier="fable")
-        self.assertIsNone(ran("xhigh", "project", {}, {}))
+        self.assertEqual(ran("xhigh", "project", {}, {}), "medium")  # with a cap known the call names the pick
 
     def test_with_hooks_only_a_projects_effort_level_key_is_read_from_its_settings_files(self):
         self.agent("inh", "inherit", folder=self.home / "agents")

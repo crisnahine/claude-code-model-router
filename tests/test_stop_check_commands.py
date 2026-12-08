@@ -1047,8 +1047,8 @@ class PassedThroughRedo(Sandbox):
         self.session_on("claude-sonnet-5-5")
         effort = {"effort": {"level": "medium"}}  # the session's effort, as a hook input carries it
 
-        def call(description: str) -> dict:
-            return {**self.call("general-purpose", BUILD, description=description), **effort}
+        def call(description: str) -> dict:  # a call that names its model is one the repeat guard may pass through
+            return {**self.call("general-purpose", BUILD, description=description, model="sonnet"), **effort}
 
         def finished(description: str) -> None:
             hooks.post_agent({**call(description), "tool_response": {"resolvedModel": "claude-sonnet-5-5",
@@ -1074,7 +1074,8 @@ class PassedThroughRedo(Sandbox):
 
     def test_a_passed_through_redo_is_recorded_at_the_level_its_effort_reaches(self):
         self.session_on("claude-opus-5-5")
-        call = {**self.call("general-purpose", BUILD, description="Redo: parser change"), "effort": {"level": "xhigh"}}
+        call = {**self.call("general-purpose", BUILD, description="Redo: parser change", model="opus"),
+                "effort": {"level": "xhigh"}}
         self.assertIsNotNone(hooks.pre_agent(call))
         self.next_message()
         self.assertIsNone(hooks.pre_agent(call))

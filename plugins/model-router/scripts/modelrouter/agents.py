@@ -17,7 +17,7 @@ BUILTIN = ("general-purpose", "Explore", "Plan", "claude")
 READ_ONLY_BUILTINS = ("Explore", "Plan")
 # The tools that change files or run commands: an agent with none of them can only read.
 CHANGES = frozenset(("Edit", "Write", "NotebookEdit", "Bash", "PowerShell", "Monitor"))
-_FRONTMATTER = re.compile(r"^---[^\S\n]*\n(.*?)\n---", re.S)  # not \s*\n, which rescans the head per blank line
+_FRONTMATTER = re.compile(r"^---(?:[^\S\n]|\ufeff)*\n(.*?)\n---", re.S)  # not \s*\n, which rescans the head per blank line
 HEAD_CHARS = 6000
 HEAD_BYTES = 4 * HEAD_CHARS  # how much of an agent file is read
 PROJECT_FILES = 500  # the .md files read in one project agents folder
@@ -182,7 +182,8 @@ def read_only(definition: dict) -> bool:
     return not (can - {t.split("(")[0].strip() for t in definition.get("disallowed") or ()})
 
 
-_OPEN = re.compile(r"---[^\S\n]*(?:\n|$)")
+# JavaScript's \s, which Claude Code reads the opener with, takes U+FEFF and Python's does not.
+_OPEN = re.compile(r"---(?:[^\S\n]|\ufeff)*(?:\n|$)")
 # Line breaks a YAML reader may split on that this reader doesn't: a CR alone, NEL, and the Unicode line and paragraph
 # separators.
 _ODD_BREAK = re.compile(r"\r(?!\n|\Z)|[\x85\u2028\u2029]")
@@ -267,8 +268,9 @@ def read(path: Path, source: str) -> tuple[dict | None, bool]:
         return None, False
     block = _FRONTMATTER.match(head)
     if not block:
-        # Claude Code skips a short file that never closes; a longer one may close past the head.
-        return None, len(raw) >= HEAD_BYTES
+        # Claude Code closes at a `---` anywhere after the opener and skips a short file with none; a longer one may close
+        # past the head.
+        return None, len(raw) >= HEAD_BYTES or "---" in head[_OPEN.match(head).end():]
     text = block.group(1)
     name = _field(text, "name")
     # Claude Code takes the last of a repeated key, this reader the first.

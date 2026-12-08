@@ -379,6 +379,21 @@ test('forks and resumed runs pass through with no CLI call', async () => {
   assert.equal(mod.calls.length, 0)
 })
 
+test('a resumed run outside max_tier is refused, since a changed model is ignored there, and a fork is held to it', async () => {
+  const mod = load({ 'mod-spawn': PICK }, { max_tier: 'sonnet' })
+  const seen: unknown[] = []
+  const next = (x: any) => { seen.push(x.model); return { agentId: 'a1' } }
+  const refused = await mod.spawn(spawnEvent({ resume: { agentId: 'a9' }, model: 'claude-opus-5-5' }), next) as any
+  assert.match(refused.deny, /resumed run keeps its model/)
+  await mod.spawn(spawnEvent({ resume: { agentId: 'a9' }, model: 'claude-haiku-5-5' }), next)
+  await mod.spawn(spawnEvent({ fork: true, model: 'opus' }), next)
+  assert.deepEqual(seen, ['claude-haiku-5-5', 'sonnet'])
+  assert.equal(mod.calls.length, 0)
+  const off = load({ 'mod-spawn': PICK }, { max_tier: 'sonnet', routing_mode: 'off' })
+  await off.spawn(spawnEvent({ resume: { agentId: 'a9' }, model: 'claude-opus-5-5' }), next)
+  assert.equal(seen.at(-1), 'claude-opus-5-5')
+})
+
 test("a spawn sends the session's cwd, never the subagent's own, so the project stays the session's", async () => {
   const mod = load({ 'mod-spawn': PICK })
   await mod.spawn(spawnEvent({ cwd: '/somewhere/else' }))

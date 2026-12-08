@@ -344,6 +344,18 @@ class Snapshot:
                 pass
 
     @cached_property
+    def remapped(self) -> dict[str, str]:
+        """Each family whose alias ANTHROPIC_DEFAULT_<FAMILY>_MODEL points at a model the registry places in another
+        family, and that family (model-config.md, Environment variables). A target it can't place, such as a gateway's
+        own name, is left to the alias's own family."""
+        reg, found = self.registry, {}
+        for name in reg.models:
+            target = reg.family(os.environ.get(f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL"))
+            if target and target != name:
+                found[name] = target
+        return found
+
+    @cached_property
     def usable(self) -> list[str]:
         return self.registry.available(self.options.cap, floor=self.options.floor, allowed=self.allowed, table=self.health,
-                                       sendable=self.sendable)
+                                       sendable=self.sendable, runs=self.remapped)

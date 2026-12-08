@@ -1331,7 +1331,7 @@ class Allowlist(Sandbox):
             with self.subTest(pins=pins):
                 out, facts, env = call(pins=pins)
                 self.assertNotEqual(out["action"], "deny", out["reason"])
-                self.assertEqual(router._ran(out, facts, self.config, env)[0], router.SESSION)
+                self.assertEqual(out["model"], "haiku")
                 self.assertIn("so this runs on the session's model", out["reason"])
         # A session's model the lists close too isn't somewhere the call may run.
         facts = router.Facts(agent="general-purpose", tool_input={"prompt": LOOKUP, "description": "x"}, usable=["sonnet"],
@@ -1355,11 +1355,11 @@ class Allowlist(Sandbox):
                 out = router.decide(facts, self.config, env)
                 ran = router._ran(out, facts, self.config, env)
                 if session == "sonnet" and cap != "haiku":
-                    self.assertEqual((ran or (None,))[0], router.SESSION, out["reason"])
+                    self.assertEqual((ran or (None,))[0], "sonnet", out["reason"])
                 else:
                     self.assertEqual(out["action"], "deny", out["reason"])
                 if ran:
-                    self.assertTrue(router.sends_none(out), out["reason"])
+                    self.assertEqual(out["model"], session, out["reason"])
                     self.assertNotIn(session, facts.closed)
                     self.assertLessEqual(order.index(session), order.index(cap))
 
@@ -1389,8 +1389,7 @@ class Allowlist(Sandbox):
                 facts = router.Facts(agent="mine", tool_input={"prompt": HARD, "description": "x"}, usable=usable,
                                      definition=agent, managed=frozenset({"CLAUDE_CODE_SUBAGENT_MODEL"}))
                 out = router.decide(facts, self.config, env)
-                self.assertEqual((out["action"], out["model"]), ("rewrite", "haiku"), out["reason"])
-                self.assertIn("held to haiku", out["reason"])
+                self.assertEqual((out["action"], out["model"]), ("rewrite", "sonnet"), out["reason"])
         # A held model the lists close can't be named, so the call is refused.
         agent = {"source": "project", "name": "mine", "model": "opus", "inherits": False, "effort": None}
         facts = router.Facts(agent="mine", tool_input={"prompt": HARD, "description": "x"}, usable=usable,
@@ -1553,7 +1552,7 @@ class Allowlist(Sandbox):
         self.assertEqual(sent("rule", layers, subagent_type="general-purpose", model=mythos)["model"], mythos)
         (self.home / "model-router.json").unlink()
         self.options(CLAUDE_CODE_SUBAGENT_MODEL=mythos)
-        self.assertEqual(sent("variable", layers, subagent_type="general-purpose"), {})  # Claude Code runs the variable's
+        self.assertEqual(sent("variable", layers, subagent_type="general-purpose")["model"], mythos)  # the variable's own ID
         self.assertEqual(sent("variable", layers, subagent_type="general-purpose", model=mythos)["model"], mythos)
         self.options(max_tier="opus")
         for named in ({"model": mythos}, {"subagent_type": "mine"}):
@@ -1850,9 +1849,9 @@ class Allowlist(Sandbox):
         modpath.start({"session_id": "s1", "settings": {"user": {"availableModels": ["some-other-model"]}}})
         self.assertEqual(self.config.available(allowed=allowlist.read("s1")), [])
         self.session_on("claude-opus-5-5")
-        self.assertIsNone(self.pre("general-purpose", LOOKUP))
+        self.assertEqual(self.pre("general-purpose", LOOKUP)["permissionDecision"], "deny")
         row = self.ledger()[-1]
-        self.assertEqual((row["action"], row["model"]), ("keep", "opus"))
+        self.assertEqual((row["action"], row["model"]), ("deny", None))
         self.assertIn("availableModels", row["reason"])
 
 
@@ -2652,7 +2651,7 @@ class Router(Sandbox):
         for agent, level in roles.items():
             d = self.decide(f"model-router:{agent}", HARDEST)
             self.assertEqual((d["action"], d["source"], d["level"], d["model"], d["effort"]),
-                             ("keep", "pin", level, ladder.model_for(config, level), None), agent)
+                             ("rewrite", "pin", level, ladder.model_for(config, level), None), agent)
 
     def test_the_shipped_ladder(self):
         config = cfg.shipped()
@@ -2741,7 +2740,7 @@ class Router(Sandbox):
             self.assertIn("no model is named, and this agent can change files: standard", d["reason"])
         self.agent("heir", "inherit", folder=self.home / "agents")  # the user's own choice: the parent's model
         d = self.decide("heir", LOOKUP)
-        self.assertEqual((d["action"], d["model"], d["effort"], d["level"], d["was"]), ("keep", None, None, "complex", "opus"))
+        self.assertEqual((d["action"], d["model"], d["effort"], d["level"], d["was"]), ("rewrite", "opus", None, "complex", "opus"))
         self.assertIn("the agent's definition says inherit, so it runs on the parent's model, opus", d["reason"])
 
     def test_a_model_named_on_the_call_is_kept_and_gets_its_rungs_effort(self):
@@ -2794,8 +2793,7 @@ class Router(Sandbox):
         hook_input = {**self.call("heir", BUILD), "agent_id": "agent-1", "agent_type": "helper"}
         snap = settings.Snapshot(hook_input)
         d = router.decide(spawn.facts(hook_input, snap), snap.registry, settings.Settings())
-        self.assertEqual((d["action"], d["model"], d["was"]), ("keep", None, None))
-        self.assertIn("Claude Code's own choice", d["reason"])
+        self.assertEqual((d["action"], d["model"], d["was"]), ("rewrite", "sonnet", None))
         self.agent("heir", "inherit")  # a project's gets the pick for an agent with no model, held to the session's
         d = router.decide(spawn.facts(hook_input, snap), snap.registry, settings.Settings())
         self.assertEqual((d["action"], d["model"]), ("rewrite", "sonnet"))
@@ -2865,7 +2863,7 @@ class Router(Sandbox):
         for d in (self.decide("general-purpose", HARD, model="claude-mythos-5-2"), self.decide("twin", HARD)):
             self.assertEqual((d["action"], d["model"], d["was"]), ("rewrite", "sonnet", "fable"))
         d = self.decide("general-purpose", HARD, model="claude-saga-1")
-        self.assertEqual((d["action"], d["model"]), ("keep", None))
+        self.assertEqual((d["action"], d["model"]), ("rewrite", "sonnet"))
         self.assertIn("outside the registry", d["reason"])
 
     def test_a_redo_of_the_architect_climbs_past_its_own_model_unless_the_call_names_one(self):
@@ -2882,9 +2880,13 @@ class Router(Sandbox):
 
     def test_unknown_agents_and_unknown_models_are_left_alone(self):
         self.agent("exotic", "some-custom-model-id", folder=self.home / "agents")
-        for agent in ("mystery:agent", "exotic"):
-            d = self.decide(agent, LOOKUP)
-            self.assertEqual((d["action"], d["was"]), ("keep", None))
+        d = self.decide("mystery:agent", LOOKUP)
+        self.assertEqual(d["action"], "rewrite")
+        self.assertIn(d["model"], cfg.load().models)
+        self.assertEqual(self.decide("exotic", LOOKUP)["action"], "keep")  # the user's own file, with only the session's bound
+        self.options(max_tier="opus")
+        self.assertEqual(self.decide("exotic", LOOKUP)["action"], "rewrite")  # no cap can place its model
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
         self.agent("exotic", "some-custom-model-id")  # a project's: the call names the pick, held to the session's
         d = self.decide("exotic", LOOKUP)
         self.assertEqual((d["action"], d["model"]), ("rewrite", "sonnet"))
@@ -3123,7 +3125,7 @@ class Router(Sandbox):
 
     def test_the_users_environment_settings_win(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
-        self.assertEqual(self.decide("general-purpose", LOOKUP)["action"], "keep")
+        self.assertEqual(self.decide("general-purpose", LOOKUP)["model"], "sonnet")
         self.assertEqual(self.decide("Explore", LOOKUP)["source"], "router")  # unforced, the variable doesn't move Explore
         self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
         self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", self.decide("Explore", LOOKUP)["reason"])
@@ -3137,14 +3139,14 @@ class Router(Sandbox):
         self.assertIn("opus is over the cap", d["reason"])
         managed = self.facts(managed=frozenset({"CLAUDE_CODE_SUBAGENT_MODEL"}), parent="opus",
                              tool_input={"subagent_type": "general-purpose", "prompt": LOOKUP})
-        self.assertEqual((managed["action"], managed["model"], managed["was"]), ("keep", None, "opus"))
-        self.assertIn("managed settings set it, so it is kept", managed["reason"])
+        # Unforced, a call's model beats the variable, so the call names one inside the cap.
+        self.assertEqual((managed["action"], managed["model"]), ("rewrite", "sonnet"))
         del os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"]
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku", min_tier="sonnet")
         d = self.decide("general-purpose", LOOKUP)
         self.assertEqual((d["action"], d["model"]), ("rewrite", "sonnet"))
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
-        self.assertEqual(self.decide("general-purpose", LOOKUP)["action"], "keep")
+        self.assertEqual(self.decide("general-purpose", LOOKUP)["model"], "sonnet")
 
     def test_a_forced_or_workflow_pin_outside_the_cap_or_the_floor_is_refused_unless_managed_settings_set_it(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", CLAUDE_CODE_SUBAGENT_MODEL="opus", max_tier="sonnet")
@@ -3721,12 +3723,12 @@ class RepeatGuard(Sandbox):
         self.assertEqual(router.decide(found, snap.registry, snap.options)["model"], "sonnet")
 
     def test_a_marked_redo_whose_plain_run_has_no_level_is_the_plain_call(self):
-        # An agent whose definition isn't found is left alone, so there is no run to climb from.
+        # An agent whose definition isn't found gets the pick, so its plain run is the one the redo climbs from.
         hook_input = {**self.call("mystery:agent", BUILD, description="Redo: parser change"), "agent_id": "sub1"}
         snap = settings.Snapshot(hook_input)
         found = spawn.facts(hook_input, snap)
-        self.assertEqual((found.earlier, found.on_record), (None, True))
-        self.assertEqual(router.decide(found, snap.registry, snap.options)["escalated_from"], None)
+        self.assertEqual((found.earlier["level"], found.on_record), ("standard", False))
+        self.assertEqual(router.decide(found, snap.registry, snap.options)["escalated_from"], Level.standard)
 
     def test_a_background_run_is_climbed_from_only_after_it_stops(self):
         self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
@@ -3837,7 +3839,7 @@ class RepeatGuard(Sandbox):
 
     def test_a_redo_climbs_past_the_subagent_model_default(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
-        self.assertEqual(self.decide("general-purpose", BUILD, description="Parser change")["action"], "keep")
+        self.assertEqual(self.decide("general-purpose", BUILD, description="Parser change")["model"], "sonnet")
         self.pre("general-purpose", BUILD, description="Parser change")
         self.done("general-purpose", BUILD, "claude-sonnet-5-5", description="Parser change")
         again = self.decide("general-purpose", BUILD, description="Redo: parser change")
@@ -4201,8 +4203,8 @@ class Fallback(Sandbox):
                         for t in ("t1", "t2"))
         self.assertEqual(hooks.pre_agent(first)["hookSpecificOutput"]["updatedInput"]["model"], "sonnet")
         self.advance(1)
-        self.assertIsNone(hooks.pre_agent(again))  # the rewrite didn't run, so the copy passes through unchanged
-        self.assertIn("passed through", self.ledger()[-1]["reason"])
+        # The rewrite didn't run, and the copy would go with no model, so it is refused with the model to name.
+        self.assertEqual(hooks.pre_agent(again)["hookSpecificOutput"]["permissionDecision"], "deny")
 
     def test_a_forced_run_on_another_model_than_the_parents_is_rated_by_the_model_it_ran_on(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
@@ -4436,7 +4438,7 @@ class Mod(Sandbox):
                                     "kind": kind, "tool_input": {"subagent_type": agent, "prompt": LOOKUP, "model": "haiku"}})
             self.assertEqual((pick["model"], pick["effort"]), ("haiku", "medium"), kind)
         self.assertEqual(self.spawn("no-such-agent", LOOKUP)["model"], "sonnet")
-        self.assertIsNone(self.spawn("other-plugin:helper", LOOKUP))
+        self.assertEqual(self.spawn("other-plugin:helper", LOOKUP)["model"], "sonnet")
 
     def test_forced_subagent_model_gets_effort_only(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
@@ -4514,6 +4516,7 @@ class Mod(Sandbox):
     def test_a_fallback_call_left_on_a_guessed_parent_model_is_no_substitution(self):
         # The parent's model comes from the transcript on this path, and the conversation may have moved on.
         self.agent("heir", "inherit", folder=self.home / "agents")  # it runs on the parent's model, read from the transcript
+        self.override({"agents": {"heir": {"route": False}}}, user=True)  # left alone, so its model is only a guess
         self.session_on("claude-opus-5-5")
         for number in range(2):
             brief = f"{HARD} {number}"
@@ -4523,12 +4526,13 @@ class Mod(Sandbox):
         self.agent("rev", "opus", folder=self.home / "agents", extra="effort: high\n")  # a pin the router keeps is no guess
         for number in range(2):
             brief = f"{HARD} rev {number}"
-            self.assertIsNone(self.pre("rev", brief))
+            self.assertEqual(self.pre("rev", brief)["updatedInput"]["model"], "opus")
             self.done("rev", brief, "claude-sonnet-5-5")
         self.assertEqual(health.load().why_routed_around("opus"), "ran as claude-sonnet-5-5 instead")
 
     def test_a_failure_of_a_fallback_call_left_on_a_guessed_parent_model_strikes_nothing(self):
         self.agent("heir", "inherit", folder=self.home / "agents")  # it runs on the parent's model, read from the transcript
+        self.override({"agents": {"heir": {"route": False}}}, user=True)  # left alone, so its model is only a guess
         self.session_on("claude-opus-5-5")
         refused = {"error": "API Error: 404 not_found_error: model: claude-sonnet-5-5"}
         for number in range(2):
@@ -4540,7 +4544,7 @@ class Mod(Sandbox):
         self.agent("rev", "opus", folder=self.home / "agents", extra="effort: high\n")  # a pin the router keeps is no guess
         for number in range(2):
             brief = f"{HARD} rev {number}"
-            self.assertIsNone(self.pre("rev", brief))
+            self.assertEqual(self.pre("rev", brief)["updatedInput"]["model"], "opus")
             hooks.agent_failed({**self.call("rev", brief), **refused})
         self.assertFalse(health.load().healthy("opus"))
 
@@ -5835,7 +5839,7 @@ class Hooks(Sandbox):
         self.agent("pinned", "claude-opus-9-9", folder=self.home / "agents", extra="effort: high\n")
         calls_ = [self.call("pinned", "x"), self.call("general-purpose", "y", model="claude-opus-9-9", effort="high")]
         for _ in range(2):
-            for call in calls_:
+            for call in calls_[1:]:
                 hooks.pre_agent(call)
                 self.assertIsNone(hooks.agent_failed({**call, "error": error}))
             modpath.spawn({**calls_[0], "parent_model": "claude-fable-5-2", "kind": "subagent"})
@@ -8374,7 +8378,7 @@ class MachineReadable(Sandbox):
             self.next_message()
             self.pre("general-purpose", prompt, description=f"Redo: {prompt}")
         spawns = [r for r in self.ledger() if r.get("event") == "spawn"]
-        self.assertEqual([(r["action"], r["escalated_from"]) for r in spawns[2::3]], [("keep", None), ("deny", None)])
+        self.assertEqual([(r["action"], r["escalated_from"]) for r in spawns[2::3]], [("deny", None), ("deny", None)])
         # Both runs named no model, so each ran at the level its agent's tools put it.
         self.assertEqual(self.json_out("usage")["redos"], {"standard": 2})
 
@@ -8936,8 +8940,8 @@ class SpawnPaths(Sandbox):
         del os.environ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]
         with mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed),)):
             d = self.decide("general-purpose", BUILD)
-            self.assertEqual((d["model"] or d["was"], d["action"]), ("opus", "keep"))  # not moved inside the cap
-            self.assertIn("managed settings set it", d["reason"])
+            # Unforced, a call's model beats the variable, so the call names one inside the cap.
+            self.assertEqual((d["model"], d["action"]), ("haiku", "rewrite"))
 
     def test_a_pin_an_earlier_folders_project_settings_set_stays_the_projects_after_the_session_moves_on(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus")
@@ -9442,7 +9446,7 @@ class MinTier(Sandbox):
         self.assertEqual(out["updatedInput"]["model"], "sonnet")
         self.assertIn(self.FLOOR, self.ledger()[-1]["reason"])
         self.session_on("claude-opus-5-5")
-        self.assertIsNone(self.pre("heir", LOOKUP))
+        self.assertEqual(self.pre("heir", LOOKUP)["updatedInput"]["model"], "opus")
 
     def test_an_unhealthy_sonnet_sends_the_call_to_the_next_stronger_model_inside_the_bound(self):
         self.options(min_tier="sonnet")
@@ -9508,9 +9512,9 @@ class MinTier(Sandbox):
         self.assertEqual(again["permissionDecision"], "deny")
         self.assertIn('subagents run no weaker than sonnet by the user', again["permissionDecisionReason"])
         self.assertIn('model: "sonnet"', again["permissionDecisionReason"])
-        # An agent of the user's whose model the router can't see is passed through, not denied.
+        # An agent of the user's that inherits gets a model at or above the floor written.
         self.agent("heir", "inherit", folder=self.home / "agents")
-        self.assertIsNone(self.pre("heir", LOOKUP))
+        self.assertEqual(self.pre("heir", LOOKUP)["updatedInput"]["model"], "sonnet")
 
     def test_the_delegation_note_shows_the_models_a_call_runs_on(self):
         base = self.note()

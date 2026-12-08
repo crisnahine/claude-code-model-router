@@ -10,7 +10,9 @@ from .config import HIDDEN, plain
 
 
 def spawn(session_id: str | None, via: str, decision: router.Decision, kind: str | None = None,
-          on_record: bool = True) -> None:
+          on_record: bool = True, fork: bool = False) -> None:
+    """`fork`: a fork runs on its conversation's model unless a file named fork takes its place, so the row names the
+    model sent, not one it ran on."""
     action = decision["action"]
     # Agent and model names come from agent files and settings a repository can ship, so a row keeps only plain ones.
     row = {"event": "spawn", "via": via, "session": session_id, "agent": plain(decision["agent"], HIDDEN),
@@ -18,6 +20,8 @@ def spawn(session_id: str | None, via: str, decision: router.Decision, kind: str
            "model": None if action == "deny" else decision["model"] or decision["was"],
            "was": decision["was"], "effort": decision["effort"], "source": decision["source"],
            "escalated_from": decision["escalated_from"], "reason": decision["reason"]}
+    if fork and action != "deny":
+        row.update(model=None, sent=decision["model"])
     if kind is not None:
         row["kind"] = kind
     if decision.get("held"):

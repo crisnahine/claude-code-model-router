@@ -89,10 +89,10 @@ def _guard(session_id: str | None, spawned: spawn.Spawn, call: object = None, tr
         return
     if changed and (router.needs_model(spawned.facts, options, reg)
                     or agents.blind(spawned.facts.definition) and not spawned.facts.tool_input.get("model")):
-        # Left as it is, the call runs on whatever model its project agent file sets.
+        # Left as it is, the call runs on whatever model an agent file, the session or Claude Code picks.
         decision.update(action="deny", reason=(
-            "Model Router: this call's agent is defined in the project or in a file the plugin can't read, and its file "
-            "may set a model above what the user allows, so an unchanged call can't run. Re-issue it with model: "
+            "Model Router: a call that names no model runs on whatever model its agent file or the session sets, which "
+            "can be above what the user allows, so an unchanged call can't run. Re-issue it with model: "
             f"\"{decision['model']}\"."))
         return
     bound = decision["bound"]

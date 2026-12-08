@@ -69,6 +69,13 @@ class Facts:
 def decide(facts: Facts, reg: Registry, settings: Settings, replay: bool = True) -> Decision:
     """Where a call runs. Before the session's model is known, with no max_tier, no bound holds a project's values, so
     they only lower the call: it runs no stronger than it would without them."""
+    named = facts.tool_input.get("model")
+    if named and (settings.cap or settings.floor) and not placed(reg, named) and _routed(facts, reg, settings):
+        # A name the registry can't place can't be held to the cap or the floor, so the call gets the pick in its place.
+        out = decide(replace(facts, tool_input={k: v for k, v in facts.tool_input.items() if k != "model"}), reg, settings,
+                     replay)
+        note = f"the call names a model outside the registry ({plain(named, HIDDEN)}), which no limit can place"
+        return out if out["action"] == "deny" else dict(out, action="rewrite", reason=f"{note}; {out['reason']}")
     values = [] if facts.bound or settings.cap else _project_values(facts, reg)
     out = _lowered(_answer(facts, reg, settings, values), facts, reg, settings, values)
     out = out if facts.bound or settings.cap else _level_held(out, facts, reg, settings)
@@ -77,16 +84,32 @@ def decide(facts: Facts, reg: Registry, settings: Settings, replay: bool = True)
 
 
 def needs_model(facts: Facts, settings: Settings, reg: Registry) -> bool:
-    """A call naming no model to an agent defined in the project, or to one this reader can't find that isn't a
-    plugin's, with a cap, a floor or the session's model known: Claude Code runs the call's model before the file's
-    (sub-agents.md), so naming it holds the call whatever the file says. Under CLAUDE_CODE_SUBAGENT_MODEL_FORCE with
-    a CLAUDE_CODE_SUBAGENT_MODEL the registry places, that model runs and the file's never does."""
-    definition = facts.definition
-    unseen = definition is None and ":" not in facts.agent
-    return (settings.mode == "auto" and not (settings.force and reg.family(settings.subagent_model))
-            and not facts.tool_input.get("model") and not is_fork(facts.agent, definition)
-            and (unseen or (definition or {}).get("source") == "project")
+    """Every call naming no model, with a cap, a floor or the session's model known: Claude Code runs the call's model
+    before any agent file's (sub-agents.md), so naming it holds the call whatever this reader makes of the file, or
+    finds no file at all. Under CLAUDE_CODE_SUBAGENT_MODEL_FORCE with a CLAUDE_CODE_SUBAGENT_MODEL the registry places,
+    that model runs whatever the call names, and the pin is held to the cap where it is decided."""
+    return (_routed(facts, reg, settings) and not facts.tool_input.get("model")
             and bool(settings.cap or settings.floor or facts.bound or facts.session))
+
+
+def _routed(facts: Facts, reg: Registry, settings: Settings) -> bool:
+    """Routing is on, the user's own rule doesn't leave this agent alone, and no pin the registry places decides the
+    model whatever the call names: the force variable's, or for a workflow stage a workflow pin the lists leave open."""
+    pin = reg.family(settings.workflow_model) if facts.workflow else None
+    return (settings.mode == "auto" and not (settings.force and reg.family(settings.subagent_model))
+            and not (pin and pin not in facts.closed) and (reg.rules.get(facts.agent) or Rule()).route is not False)
+
+
+# model-config.md: `opusplan` runs `opus` in plan mode, and `default` can be any account, organization or recorded
+# default, so it counts as the strongest. `best` is `opus` in the registry's own aliases.
+def placed(reg: Registry, model: object) -> str | None:
+    """The registry family a model name runs as at most, documented aliases included; None for a name it can't place."""
+    found = reg.family(model)
+    name = model.strip().lower().split("[")[0] if isinstance(model, str) else ""
+    if found or name not in ("opusplan", "default"):
+        return found
+    trusted = [n for n in reg.models if reg.models[n].trusted]
+    return reg.family("opus") if name == "opusplan" else max(trusted, key=reg.strength, default=None)
 
 
 def is_fork(agent: str, definition: dict | None) -> bool:
@@ -96,20 +119,66 @@ def is_fork(agent: str, definition: dict | None) -> bool:
 
 
 def _named_on_call(out: Decision, facts: Facts, reg: Registry, settings: Settings) -> Decision:
-    """The answer with its model on the call where `needs_model`: the model it runs on as the router holds it, else the
-    pick for an agent with no model, else a refusal. The user's own rule that leaves the agent alone still does."""
-    if (not needs_model(facts, settings, reg) or out["action"] == "deny" or (out["action"] == "rewrite" and out["model"])
-            or (reg.rules.get(facts.agent) or Rule()).route is False):
+    """The answer with a model on the call where `needs_model`, at or inside every known limit: the model it runs on as
+    the router holds it, else the pick for an agent with no model, else a refusal."""
+    if not needs_model(facts, settings, reg) or out["action"] == "deny":
         return out
+    fork = is_fork(facts.agent, facts.definition)
     runs = out["model"] or out["was"]
-    if runs in reg.models and runs not in facts.closed:
-        return dict(out, action="rewrite", model=runs, no_model=False, source=out["source"] or "router",
-                    reason=f"{out['reason']}; the call names {runs}, so no model in an agent file runs")
-    if not agents.blind(facts.definition):
+    if _within(reg, facts, settings, out, runs):
+        if not (out["action"] == "rewrite" and out["model"]):
+            # The exact ID that would have run, a trusted file's or the variable's, stays for the mod to send.
+            own = (facts.definition or {}).get("model") if (facts.definition or {}).get("source") != "project" else None
+            exact = out["version"] or next((m for m in (own, settings.subagent_model) if _version(reg, m, runs)), None)
+            out = dict(out, action="rewrite", model=runs, no_model=False, source=out["source"] or "router",
+                       version=None if agents.blind(facts.definition) else exact,
+                       reason=f"{out['reason']}; the call names {runs}, so no model in an agent file runs")
+        return _forked(out) if fork else out
+    own = (facts.definition or {}).get("model")
+    if (own and not placed(reg, own) and not (settings.cap or settings.floor) and not agents.blind(facts.definition)
+            and (facts.definition or {}).get("source") in ("user", "plugin")):
+        return out  # a provider's or gateway's own ID in a trusted file: with only the session's bound, as a named one
+    if not agents.blind(facts.definition) or settings.force:
         unseen = {**(facts.definition or agents.unseen(facts.agent)), "model": None, "inherits": False, "model_unread": True}
         # The force variable alone names no model the call could keep, so the pick is the one made without it.
-        return decide(replace(facts, definition=unseen), reg, replace(settings, force=False))
+        again = decide(replace(facts, definition=unseen), reg, replace(settings, force=False))
+        return _forked(again) if fork and again["action"] != "deny" else again
+    if facts.usable:
+        return _unheld(dict(out), facts, settings)
     return _refused(dict(out), None, _bound_text(settings, facts.bound), facts.usable)
+
+
+def _within(reg: Registry, facts: Facts, settings: Settings, out: Decision, model: str | None) -> bool:
+    """`model` is a registry model the call can name that runs at or inside every known limit: the lists, the cap and the
+    floor as `usable` holds them (an alias the environment points at another family counts as that family), and with no
+    cap the call's bound."""
+    if model not in reg.models or model in facts.closed or ((settings.cap or settings.floor) and model not in facts.usable):
+        return False
+    top = None if settings.cap else out["bound"] or facts.bound
+    return not (top and reg.models[model].trusted and reg.stronger(model, top))
+
+
+def _forked(out: Decision) -> Decision:
+    """A fork runs on its conversation's model and at its effort; only a file named fork, which this reader may not see,
+    runs the written model, so no effort is added."""
+    return dict(out, action="rewrite", effort=None, reason=(
+        f"{out['reason']}; a fork runs on its conversation's model, and the call names {out['model']} for a file named "
+        "fork Claude Code may load in its place"))
+
+
+def _unheld(out: Decision, facts: Facts, settings: Settings) -> Decision:
+    """No model the router can name holds the call to the user's limits, with models open: a pin the registry can't
+    place, or no pick inside the bound."""
+    pins = [(v, value) for v, value in (("CLAUDE_CODE_SUBAGENT_MODEL", settings.subagent_model if settings.force else None),
+                                        ("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL",
+                                         settings.workflow_model if facts.workflow else None)) if value]
+    within = _bound_text(settings, facts.bound) or "the limits the user set"
+    pin = (f": {pins[0][0]} runs it on {plain(pins[0][1], HIDDEN)}, which the registry can't place" if pins else "")
+    out.update(action="deny", effort=None, reason=(
+        f"Model Router: no model the router can name holds {out['agent']} at or under {within}{pin}, so it can't start. "
+        + (f"Ask the user to set {pins[0][0]} to a model the registry knows, or to unset it." if pins
+           else f"Call it again and name one of {', '.join(facts.usable)}.")))
+    return out
 
 
 def _lowered(out: Decision, facts: Facts, reg: Registry, settings: Settings, values: list) -> Decision:
@@ -535,7 +604,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         out["reason"] = "a fork runs on its conversation's model"
         return out
 
-    requested = reg.family(tool_input.get("model"))
+    requested = placed(reg, tool_input.get("model"))
     own_model = (definition or {}).get("model")
     pinned = reg.family(own_model)
     env_model = reg.family(settings.subagent_model)

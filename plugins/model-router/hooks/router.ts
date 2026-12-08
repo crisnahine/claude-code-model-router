@@ -862,7 +862,13 @@ export const register: Register = (on, options) => {
   on('agent.spawn', async ($, e, next) => {
     const delegated = delegates(e, next)
     return counter.counted(delegated, e.tool_use_id, !e.workflow, async () => {
-      if (e.fork || e.resume) return counter.begun(delegated, await next(e))
+      // Claude Code ignores a changed model on a resumed run (mods reference, Resumed subagent runs), so one outside the
+      // cap or the floor can only be refused. A fork runs on its conversation's model, held here as far as the event names it.
+      const held = e.fork || e.resume ? cap(e.model) : undefined
+      if (e.resume && held) {
+        return counter.begun(delegated, { deny: `Model Router: this agent ran on ${e.model}, outside the max_tier or min_tier the user set, and a resumed run keeps its model, so it can't resume. Start a new agent instead.` })
+      }
+      if (e.fork || e.resume) return counter.begun(delegated, await next(held ? { ...e, model: held } : e))
       const unmarked = marked.get(e.tool_use_id) === false
       marked.delete(e.tool_use_id)
       if (unmarked) {
