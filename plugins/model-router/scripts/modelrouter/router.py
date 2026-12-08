@@ -349,6 +349,7 @@ def _shown(model: str | None) -> str:
 def _held(facts: Facts, reg: Registry, settings: Settings, values: list) -> Decision:
     """The answer, held where the project's `values` would raise it to what the call runs without them."""
     out = _decide(facts, reg, settings)
+    unsure = agents.blind(facts.definition) and not facts.tool_input.get("model")
     # Lists that close every model leave the call as it is, so no project value moves it.
     if not values or out["action"] == "deny" or facts.closed >= set(reg.models):
         return out
@@ -365,7 +366,7 @@ def _held(facts: Facts, reg: Registry, settings: Settings, values: list) -> Deci
                                              or (sends_none(one) and (base["model"] or base["was"]))):
                 base, world = one, held
     if base is out:
-        return _bare_effort(out, bare)
+        return _bare_effort(out, bare, unsure)
     runs, would = out["model"] or out["was"], base["model"] or base["was"]
     if base["action"] == "deny":
         base["reason"] += (f"; a project's files would run {facts.agent} on {runs or 'the model it inherits'}, and before "
@@ -382,7 +383,7 @@ def _held(facts: Facts, reg: Registry, settings: Settings, values: list) -> Deci
         if would == runs:  # more effort on the same model, which a call still sets under the pin
             out.update(action="rewrite", effort=base["effort"], source="router", reason=f"{out['reason']}; {note}",
                        held=f"{out['held']}; {note}" if out["held"] else note)
-            return _bare_effort(out, bare)
+            return _bare_effort(out, bare, unsure)
         var = "CLAUDE_CODE_SUBAGENT_MODEL" if pin.endswith("FORCE") and pin not in facts.project_pins else pin
         pinned = runs or "the session's model"
         out.update(action="deny", effort=None, reason=(
@@ -402,17 +403,18 @@ def _held(facts: Facts, reg: Registry, settings: Settings, values: list) -> Deci
             return base
         base.update(action="rewrite", model=meant, was=alone if alone in reg.models else None, source="router")
     base.update(held=f"{base['held']}; {note}" if base["held"] else note, reason=f"{base['reason']}; {note}")
-    return _bare_effort(base, bare)
+    return _bare_effort(base, bare, unsure)
 
 
-def _bare_effort(out: Decision, bare: Decision) -> Decision:
+def _bare_effort(out: Decision, bare: Decision, unsure: bool = False) -> Decision:
     """On the model the call gets without a project's values, it gets that call's effort too, unset included, since an
     unset one runs at the session's."""
     runs = out["model"] or out["was"]
     if "deny" in (out["action"], bare["action"]) or runs != (bare["model"] or bare["was"]) or out["effort"] == bare["effort"]:
         return out
     out["effort"] = bare["effort"]
-    out["action"] = "keep" if out["effort"] is None and out["model"] in (None, out["was"]) else "rewrite"
+    keeps = out["effort"] is None and out["model"] in (None, out["was"]) and not (unsure and out["model"])
+    out["action"] = "keep" if keeps else "rewrite"
     return out
 
 
@@ -504,8 +506,10 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     # so what they would run on isn't assumed.
     special = bool(definition) and definition["source"] == "builtin" and agent in ("Explore", "Plan")
     inherits = bool(definition and definition.get("inherits"))
+    # A file that may set a model the router can't see: whatever the pick, the call must write it, never keep.
+    unsure = agents.blind(definition) and not tool_input.get("model")
     # Unforced, CLAUDE_CODE_SUBAGENT_MODEL moves neither Explore and Plan nor an agent that says inherit (sub-agents.md).
-    env_default = None if special or inherits else env_model
+    env_default = None if special or inherits or unsure else env_model
     if requested or pinned:
         out["was"] = requested or pinned
     elif definition is not None and not own_model and not special:
@@ -783,7 +787,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     effort, floor_note = _session_floor(effort, final, facts)
     effort, capped_note = capped(effort, facts.effort_caps.get(final))
     out.update(model=final, source=source, level=level, reason=why + floor_note + capped_note + held)
-    if final == out["was"] and not effort:
+    if final == out["was"] and not effort and not unsure:
         return out  # it would run on this model anyway
     out.update(action="rewrite", effort=effort)
     return out
@@ -866,7 +870,7 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
                escalated_from=done_level,
                reason=f"a redo of {came} ({ran} at {at}): {how}"
                + ("" if free else ", at the effort the environment sets") + clamp_note + floor_note + capped_note + held)
-    if final == out["was"] and not effort:
+    if final == out["was"] and not effort and not (agents.blind(facts.definition) and not facts.tool_input.get("model")):
         return out
     out.update(action="rewrite", effort=effort)
     return out

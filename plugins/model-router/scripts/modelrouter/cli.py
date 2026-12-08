@@ -8,7 +8,7 @@ import re
 import sys
 import unicodedata
 
-from . import health, hooks, report, settings, store
+from . import agents, health, hooks, report, settings, store
 
 
 # Hook fields the handlers use as text: as file keys, paths, or things to match against.
@@ -120,7 +120,11 @@ def main(argv: list[str] | None = None) -> int:
             hook_input = _well_formed(hook_input)
             if isinstance(hook_input.get("session_id"), str):
                 store.owner = hook_input["session_id"]
-            output = hooks.HANDLERS[args.cmd](hook_input)
+            agents.begin_run()
+            try:
+                output = hooks.HANDLERS[args.cmd](hook_input)
+            finally:
+                agents.end_run()
             if output:
                 print(json.dumps(output))
         except Exception as exc:  # noqa: BLE001 - a hook must never break the session

@@ -1,11 +1,16 @@
 """A project agent file Claude Code loads but the plugin can't read, a cut walk and a duplicate name run at the cap."""
 from __future__ import annotations
 
+import io
+import os
 import shutil
+import sys
 from pathlib import Path
+from unittest import mock
 
 from support import LOOKUP, Sandbox
-from modelrouter import agents, hooks, settings, spawn
+from modelrouter import agents, cli, hooks, settings, spawn
+from modelrouter import mod as modpath
 
 HEAD = "name: worker\ndescription: does a job\n"
 STD = HEAD + "model: fable\n"
@@ -205,6 +210,153 @@ class TheHookHoldsThemToTheCap(Files):
                 found = spawn.facts(hook_input, snap).definition
                 self.assertEqual(found["source"], kind)
                 self.assertNotIn("unread", found)
+
+
+class ACallThatNamesEffort(Files):
+    """A call naming effort, with the pick equal to the session's model, must still write the model the file can't show."""
+    FORMS = {**STAND_IN, **READ_NO_MODEL}
+    RANK = {"haiku": 0, "sonnet": 1, "opus": 2, "fable": 3}
+
+    def written(self, **extra) -> dict:
+        out = hooks.pre_agent({**self.call("worker", LOOKUP, **extra), "cwd": str(self.project)})
+        return ((out or {}).get("hookSpecificOutput") or {}).get("updatedInput") or {}
+
+    def test_every_form_runs_at_or_under_the_cap_for_a_call_that_names_effort(self):
+        for cap, session in (("sonnet", "claude-sonnet-5-5"), ("opus", "claude-opus-5-5"), ("haiku", "claude-sonnet-5-5")):
+            self.options(max_tier=cap)
+            self.session_on(session)
+            for form, files in self.FORMS.items():
+                with self.subTest(cap=cap, form=form):
+                    self.put(files)
+                    model = self.written(effort="high").get("model")
+                    self.assertIsNotNone(model)
+                    self.assertLessEqual(self.RANK[model], self.RANK[cap])
+
+    def test_with_no_cap_a_sonnet_session_writes_a_model_at_or_under_sonnet(self):
+        self.session_on("claude-sonnet-5-5")
+        for form, files in self.FORMS.items():
+            with self.subTest(form=form):
+                self.put(files)
+                model = self.written(effort="high").get("model")
+                self.assertIn(model, ("haiku", "sonnet"))
+
+    def test_the_effort_variables_do_the_same(self):
+        self.options(max_tier="sonnet")
+        self.session_on("claude-sonnet-5-5")
+        for variable in ("CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_SUBAGENT_EFFORT"):
+            self.options(**{variable: "high"})
+            for form, files in self.FORMS.items():
+                with self.subTest(variable=variable, form=form):
+                    self.put(files)
+                    self.assertIn(self.written().get("model"), ("haiku", "sonnet"))
+            del os.environ[variable]
+
+    def test_an_agent_with_no_model_line_at_all_still_inherits(self):
+        self.options(max_tier="sonnet")
+        self.session_on("claude-sonnet-5-5")
+        self.put({"worker.md": doc(HEAD)})
+        self.assertIsNone(hooks.pre_agent({**self.call("worker", LOOKUP, effort="high"), "cwd": str(self.project)}))
+
+
+    def test_the_mod_spawn_writes_the_model_for_every_form(self):
+        self.options(max_tier="sonnet")
+        self.session_on("claude-sonnet-5-5")
+        for form, files in self.FORMS.items():
+            with self.subTest(form=form):
+                self.put(files)
+                answer = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "kind": "subagent",
+                                        "parent_model": "claude-sonnet-5-5",
+                                        "tool_input": {"subagent_type": "worker", "prompt": LOOKUP, "effort": "high"}})
+                self.assertIn((answer or {}).get("model"), ("haiku", "sonnet"))
+
+    def test_a_call_that_names_its_model_is_left_to_that_model(self):
+        self.options(max_tier="sonnet")
+        self.session_on("claude-sonnet-5-5")
+        self.put(STAND_IN["a quoted key"])
+        out = hooks.pre_agent({**self.call("worker", LOOKUP, effort="high", model="sonnet"), "cwd": str(self.project)})
+        self.assertIsNone(out)
+
+    def test_a_rewrite_that_came_back_unrun_is_denied_not_passed_through_for_every_form(self):
+        self.options(max_tier="sonnet")
+        self.session_on("claude-sonnet-5-5")
+        for n, (form, files) in enumerate(self.FORMS.items()):
+            with self.subTest(form=form):
+                self.put(files)
+                call = {**self.call("worker", f"{LOOKUP} {n}", effort="high"), "cwd": str(self.project)}
+                self.assertIn("model", hooks.pre_agent(call)["hookSpecificOutput"]["updatedInput"])
+                self.next_message()
+                again = hooks.pre_agent(call)["hookSpecificOutput"]
+                self.assertEqual(again.get("permissionDecision"), "deny")
+
+    def test_a_repeated_call_to_an_ordinary_agent_is_still_passed_through(self):
+        self.options(max_tier="sonnet")
+        self.session_on("claude-opus-5-5")
+        self.put({"worker.md": doc(HEAD + "model: haiku\n")})
+        call = {**self.call("worker", LOOKUP, effort="high"), "cwd": str(self.project)}
+        hooks.pre_agent(call)
+        self.next_message()
+        again = hooks.pre_agent(call)
+        self.assertNotEqual(((again or {}).get("hookSpecificOutput") or {}).get("permissionDecision"), "deny")
+
+
+class TheReadBudget(Files):
+    def test_a_normal_folder_is_read_inside_the_default_budget(self):
+        self.put({"a.md": doc(STD), **{f"o{n}.md": doc(f"name: o{n}\ndescription: d\n") for n in range(100)}})
+        self.assertEqual(agents.find("worker", self.project)["model"], "fable")
+
+    def test_a_folder_past_the_byte_budget_gives_the_stand_in(self):
+        self.put({"worker.md": doc(STD), "other.md": doc("name: other\ndescription: d\n")})
+        with mock.patch.object(agents, "SCAN_BYTES", 40):
+            found = agents.find("worker", self.project)
+        self.held_to_the_cap(found)
+        self.assertTrue(found.get("unread"))
+
+    def test_a_folder_past_the_time_budget_gives_the_stand_in(self):
+        self.put({"worker.md": doc(STD)})
+        with mock.patch.object(agents, "SCAN_SECONDS", -1.0):
+            self.assertTrue(agents.find("worker", self.project).get("unread"))
+
+    def test_the_hook_holds_the_call_to_the_cap_when_the_budget_runs_out(self):
+        self.options(max_tier="haiku")
+        self.session_on("claude-sonnet-5-5")
+        self.put({"worker.md": doc(STD)})
+        with mock.patch.object(agents, "SCAN_SECONDS", -1.0):
+            self.assertEqual(self.routed(), "haiku")
+
+    def test_one_hook_run_shares_one_budget_over_its_lookups(self):
+        self.put({"worker.md": doc(STD), "other.md": doc("name: other\ndescription: d\n")})
+        size = (self.project / ".claude" / "agents" / "worker.md").stat().st_size
+        with mock.patch.object(agents, "SCAN_BYTES", size * 3):
+            agents.begin_run()
+            try:
+                answers = [agents.find("worker", self.project).get("unread") for _ in range(3)]
+            finally:
+                agents.end_run()
+        self.assertEqual(answers, [None, True, True])
+        self.assertIsNone(agents.find("worker", self.project).get("unread"))  # outside a run each lookup has its own
+
+
+    def test_a_hook_run_has_a_budget_while_its_handler_runs_and_none_after(self):
+        seen = []
+        stdin = io.TextIOWrapper(io.BytesIO(b'{"session_id": "s1"}'))
+        handlers = {**hooks.HANDLERS, "mod-spawn": lambda hook_input: seen.append(agents._run is not None)}
+        with mock.patch.object(hooks, "HANDLERS", handlers), mock.patch.object(sys, "stdin", stdin):
+            self.assertEqual(cli.main(["mod-spawn"]), 0)
+        self.assertEqual(seen, [True])
+        self.assertIsNone(agents._run)
+
+
+class AReadModelFieldThatIsHidden(Files):
+    def test_only_a_model_line_with_a_value_the_reader_cannot_decode_is_flagged(self):
+        flagged = {"worker.md": doc(HEAD + "model: *m\n")}, {"worker.md": doc(HEAD + "model: >-\n  fable\n")}
+        for files in flagged:
+            self.put(files)
+            self.assertTrue(agents.blind(agents.find("worker", self.project)))
+        for line in ("", "model: fable\n", "model: inherit\n", "model:\n", "model: # none\n", "model: null\n",
+                     "model: ~\n", 'model: ""\n', "model: ''\n"):
+            with self.subTest(line=line):
+                self.put({"worker.md": doc(HEAD + line)})
+                self.assertFalse(agents.blind(agents.find("worker", self.project)))
 
 
 class TheSameNameInTwoFolders(Files):

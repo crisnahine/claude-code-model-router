@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from collections.abc import Iterable
 from itertools import islice
 from pathlib import Path
@@ -20,6 +21,38 @@ _FRONTMATTER = re.compile(r"^---[^\S\n]*\n(.*?)\n---", re.S)  # not \s*\n, which
 HEAD_CHARS = 6000
 HEAD_BYTES = 4 * HEAD_CHARS  # how much of an agent file is read
 PROJECT_FILES = 500  # the .md files read in one project agents folder
+# What one hook run may spend reading project agent files, which a repository can make slow to parse; a normal agents
+# folder reads in a few milliseconds. Past either limit the lookup answers with the stand-in, so the hook never times out.
+SCAN_BYTES = 4_000_000
+SCAN_SECONDS = 2.0
+
+
+class _Budget:
+    def __init__(self) -> None:
+        self.left, self.until = SCAN_BYTES, None
+
+    def take(self, path: Path) -> bool:
+        """Charges the file's head to the budget; False once the bytes or the time are spent."""
+        if self.until is None:
+            self.until = time.monotonic() + SCAN_SECONDS
+        try:
+            self.left -= min(path.stat().st_size, HEAD_BYTES)
+        except OSError:
+            self.left -= HEAD_BYTES
+        return self.left >= 0 and time.monotonic() <= self.until
+
+
+_run: _Budget | None = None  # the hook run's, shared by every lookup it makes; None outside one
+
+
+def begin_run() -> None:
+    global _run
+    _run = _Budget()
+
+
+def end_run() -> None:
+    global _run
+    _run = None
 
 
 def _field(block: str, name: str) -> str | None:
@@ -174,6 +207,19 @@ def _odd_shape(text: str) -> bool:
     return first[:1] in (" ", "\t")
 
 
+_MODEL_LINE = re.compile(r"^model:(.*)$", re.M | re.I)
+
+
+def _model_hidden(text: str) -> bool:
+    """Whether a `model` key holds a value `_field` could not decode, as opposed to none: Claude Code may still read a model
+    from it."""
+    for found in _MODEL_LINE.finditer(text):
+        value = _uncomment(found.group(1))
+        if value and value not in ("''", '""') and not _NULL_MODEL.search(found.group(0)):
+            return True
+    return False
+
+
 def _keys(text: str, key: str) -> int:
     return len(re.findall(r"^%s:" % key, text, re.M))
 
@@ -201,6 +247,7 @@ def read(path: Path, source: str) -> tuple[dict | None, bool]:
                                or not (_is_text(text, "name") and _is_text(text, "description"))):
         return None, unread
     model = None if _NULL_MODEL.search(text) else _field(text, "model")
+    hidden = unread or (model is None and _model_hidden(text))
     return {
         "source": source,
         "name": name or path.stem,
@@ -210,6 +257,7 @@ def read(path: Path, source: str) -> tuple[dict | None, bool]:
         "effort": _field(text, "effort"),
         "tools": _list(text, "tools"),
         "disallowed": _list(text, "disallowedTools"),
+        **({"model_unread": True} if hidden else {}),
     }, unread
 
 
@@ -319,13 +367,15 @@ def _inside(path: Path, root: Path) -> bool:
 
 def _scan(folder: Path, name: str) -> tuple[list[dict], bool]:
     """The readable agents called `name` in a project agents folder, and whether the folder holds anything Claude Code
-    may load that this reader can't see: an unread file, or files past the walk's bounds."""
+    may load that this reader can't see: an unread file, files past the walk's bounds, or more than the read budget."""
     cut: list[str] = []
     paths = list(islice(_markdown_files(folder, cut), PROJECT_FILES + 1))
     if cut or len(paths) > PROJECT_FILES:
         return [], True
-    matches = []
+    matches, budget = [], _run or _Budget()
     for path in paths:
+        if not budget.take(path):
+            return [], True
         found, unread = read(path, "project")
         if unread:
             return [], True
@@ -337,6 +387,12 @@ def _scan(folder: Path, name: str) -> tuple[list[dict], bool]:
 def _stand_in(name: str) -> dict:
     return {"source": "project", "name": name, "model": None, "inherits": False, "effort": None, "tools": None,
             "disallowed": None, "unread": True}
+
+
+def blind(definition: dict | None) -> bool:
+    """Whether the agent's file may set a model this reader can't see: a stand-in, or a file whose `model` value it
+    couldn't read."""
+    return bool(definition and (definition.get("unread") or definition.get("model_unread")))
 
 
 def _project(name: str, projects: list[Path]) -> dict | None:

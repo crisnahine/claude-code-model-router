@@ -124,7 +124,7 @@ def _table(options: settings.Settings, reg: Registry, top: str | None = None, li
     # With no line under the session's model, an agent file's own model can run above `top`.
     own = held if line else ""
     if options.subagent_model:
-        # The router also moves a CLAUDE_CODE_SUBAGENT_MODEL outside the cap or floor inside it; the note names the limits beside the agent's own model only.
+        # The note gives the limits beside the agent's own model; the router also moves the variable's.
         within = f", {own}," if own else ", within the limits," if options.floor else ", capped," if options.cap else ""
         neither = f"its agent's own model{within} or CLAUDE_CODE_SUBAGENT_MODEL"
     else:

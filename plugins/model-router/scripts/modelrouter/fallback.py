@@ -2,7 +2,7 @@
 guard and the one deny."""
 from __future__ import annotations
 
-from . import ladder, session, settings, spawn, store, transcript
+from . import agents, ladder, session, settings, spawn, store, transcript
 from . import config as cfg
 from . import router
 
@@ -85,6 +85,12 @@ def _guard(session_id: str | None, spawned: spawn.Spawn, call: object = None, tr
         decision.update(action="deny", reason=(
             f"Model Router: subagents are capped at {cap} by the user, and this call would run on "
             f"{untouched}. Re-issue it with model: \"{decision['model']}\"."))
+        return
+    if changed and agents.blind(spawned.facts.definition) and not spawned.facts.tool_input.get("model"):
+        # Left as it is, the call runs on a model its agent file sets that the router can't read.
+        decision.update(action="deny", reason=(
+            "Model Router: this call's agent file may set a model the router can't read, so an unchanged call could "
+            f"run above what the user allows. Re-issue it with model: \"{decision['model']}\"."))
         return
     bound = decision["bound"]
     if changed and bound and untouched in reg.models and reg.models[untouched].trusted and reg.stronger(untouched, bound):
