@@ -254,12 +254,14 @@ def _shallow_walk(root: Path, cut: list[str] | None = None):
 
 
 def _markdown_files(root: Path, cut: list[str] | None = None):
-    """The .md files under `root` in a stable order, skipping dependency and VCS trees; with `cut`, a skipped tree or a
-    walk stopped short is noted there."""
+    """The .md files under `root` in a stable order, skipping dependency and VCS trees; with `cut`, a skipped tree, a
+    linked folder or a walk stopped short is noted there."""
     for current, dirs, files in _shallow_walk(root, cut):
         kept = sorted(d for d in dirs if d not in _SKIP_DIRS)
         if cut is not None and len(kept) < len(dirs):
             cut.append("skipped")
+        if cut is not None and any(os.path.islink(os.path.join(current, d)) for d in kept):
+            cut.append("symlink")  # the walk doesn't follow a linked folder, which Claude Code may
         dirs[:] = kept
         for name in sorted(files):
             if name.lower().endswith(".md"):

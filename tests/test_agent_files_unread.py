@@ -245,3 +245,42 @@ class TheSameNameInTwoFolders(Files):
         self.put({"worker.md": doc(HEAD + "model: sonnet\n")}, self.sub_agents)
         self.put({"README.md": "---\n" + "x" * 30000}, self.root_agents)
         self.assertTrue(agents.find("worker", self.sub).get("unread"))
+
+
+class ASymlinkedSubfolder(Files):
+    def link(self, target: Path) -> None:
+        try:
+            (self.project / ".claude" / "agents" / "shared").symlink_to(target, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("this system can't make a symlink to a folder")
+
+    def test_a_link_to_a_folder_holding_the_agent_gives_the_stand_in(self):
+        outside = self.project / "elsewhere"
+        self.put({"worker.md": doc(STD)}, outside)
+        self.put({"other.md": doc("name: other\ndescription: d\nmodel: haiku\n")})
+        self.link(outside)
+        found = agents.find("worker", self.project)
+        self.held_to_the_cap(found)
+        self.assertTrue(found.get("unread"))
+
+    def test_a_link_to_an_empty_folder_gives_the_stand_in_since_the_walk_does_not_follow_it(self):
+        outside = self.project / "elsewhere"
+        outside.mkdir()
+        self.put({"worker.md": doc(STD)})
+        self.link(outside)
+        self.assertTrue(agents.find("worker", self.project).get("unread"))
+
+    def test_the_hook_holds_the_call_to_the_cap(self):
+        self.options(max_tier="haiku")
+        self.session_on("claude-sonnet-5-5")
+        outside = self.project / "elsewhere"
+        self.put({"worker.md": doc(STD)}, outside)
+        self.put({"other.md": doc("name: other\ndescription: d\n")})
+        self.link(outside)
+        self.assertEqual(self.routed(), "haiku")
+
+    def test_a_real_subfolder_is_still_read(self):
+        self.put({"sub/worker.md": doc(STD)})
+        found = agents.find("worker", self.project)
+        self.assertEqual(found["model"], "fable")
+        self.assertNotIn("unread", found)
