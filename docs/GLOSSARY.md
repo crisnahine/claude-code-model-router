@@ -112,7 +112,7 @@ The project's own words, and the code behind each.
 
 **Spawn**: a call starting its agent: `agent.spawn` on the mod path, `PreToolUse` on `Agent` on the fallback.
 
-**Stand-in agent**: the definition `agents.find` returns for a project agent it can't be sure of: a file it can't read with confidence, a folder whose walk it cut short, or one name in two files. It has no `model` and doesn't inherit, so the router holds a call to it to the cap and floor as it holds any agent with no model.
+**Stand-in agent**: the definition `agents.find` returns for a project agent it can't be sure of: a file it can't read with confidence, a folder it can't scan to the end, one name in two files, or one name with different models in two project folders. It has no `model` and doesn't inherit, so the router holds a call to it to the cap and floor as it holds any agent with no model.
 
 **Start note**: the text an agent gets as it starts, for every agent type (`hooks.agent_started`, `SubagentStart`). A `general-purpose` agent with `verify_gate` on gets what counts as a real check before a change is called done. The `general-purpose`, `Explore` and `Plan` agents get the ask to name what was assumed where the brief left a choice open. Every other agent gets the sentence on clear instructions alone, and the plugin's own agents get none. It goes out while routing is `auto`, and writes no ledger row.
 

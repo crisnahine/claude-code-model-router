@@ -84,7 +84,7 @@ Its state is in the plugin's data folder, readable only by you on macOS and Linu
 ## What it can't do
 
 - It never changes the main conversation's model or effort on its own, and never changes which agent a call runs.
-- It leaves forks alone, and an agent whose definition it can't find unless the call or your rule names a model. Agents from managed settings, `--agents` and `--add-dir` aren't discovered. An agent file it can't read, an agent folder it can't scan to the end, and one agent name in two files of a folder give an agent with no model, which the router holds to `max_tier` and `min_tier` like any such agent.
+- It leaves forks alone, and an agent whose definition it can't find unless the call or your rule names a model. Agents from managed settings, `--agents` and `--add-dir` aren't discovered. An agent file it can't read with confidence, a project agents folder it can't scan to the end, and one agent name in two files, or with different models in two project folders, give an agent with no model, which the router holds to `max_tier` and `min_tier` like any such agent.
 - A cloned repository's `.claude/model-router.json` can raise its agents up to your `max_tier`, and can't leave one below your `min_tier`.
 - It retries no failed call. After two model errors on a model, or two runs on another model, it routes around that model for a day.
 - Each hook starts Python ([performance](docs/PERFORMANCE.md)).
@@ -104,7 +104,7 @@ Its state is in the plugin's data folder, readable only by you on macOS and Linu
 | Model Router | 30 of 36 | $0.2884 | $8.65 | 2,424 s |
 | Claude Code's defaults (subagents on the session model) | 30 of 36 | $0.5245 | $15.74 | 4,161 s |
 
-With the brief sent as it is, which is what a user gets, the benchmark's rule, fixed before the runs, shows no difference. Cost per solved task runs from $0.0870 less to $0.1025 more and the pass rate from 21 points behind to 15 ahead (95% intervals). Model Router's totals were 0.95 times the cost and 0.88 times the wall time of Claude Code's defaults. "No difference shown" is not parity, and the page claims nothing either way.
+With the brief sent as it is, which is what a user gets, neither setup started an agent (the page prints "none"), and the benchmark's rule, fixed before the runs, shows no difference. Cost per solved task runs from $0.0870 less to $0.1025 more and the pass rate from 21 points behind to 15 ahead (95% intervals). Model Router's totals were 0.95 times the cost and 0.88 times the wall time of Claude Code's defaults. "No difference shown" is not parity, and the page claims nothing either way.
 
 With the session told to delegate, Model Router's totals were 0.55 times the cost and 0.58 times the wall time of Claude Code's defaults, at 30 of 36 solved on both sides. Cost per solved task is $0.4989 to $0.0656 lower (95% interval), beyond noise. The pass-rate interval, 12 points behind to 12 ahead, reaches past the rule's 10-point margin, so the rule's label is "no difference shown" and the page claims no WIN.
 
