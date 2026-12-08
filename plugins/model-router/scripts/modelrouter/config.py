@@ -443,7 +443,7 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
     levels, trusted = _levels(_merge(shipped_levels, project_levels), problems), _levels(shipped_levels, [])
     unnamed = _unnamed(user_file.get("unnamed") if isinstance(user_file, dict) else None, base, mine, models,
                        trusted[Level.standard], levels[Level.standard], project_levels, problems)
-    return Registry(
+    built = Registry(
         models=models,
         levels=levels,
         trusted_levels=trusted,
@@ -459,6 +459,11 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
         own_standard=isinstance(mine_standard := (mine.get("levels") or {}).get(Level.standard.value), dict)
         and store.is_number(mine_standard.get("needs")),
     )
+    # Only the finished registry can place a name, and it is frozen, so the lines are added with replace().
+    unknown = [f"{USER_FILE}: agents.{name}.model {plain(spec['model'], 'a value')} names no model, ignored"
+               for name, spec in (mine.get("agents") or {}).items()
+               if isinstance(spec.get("model"), str) and not built.family(spec["model"])]
+    return replace(built, problems=(*built.problems, *unknown)) if unknown else built
 
 
 def _unnamed(raw: Any, base: dict, mine: dict, models: dict[str, Model], own: LevelSpec, project: LevelSpec,
