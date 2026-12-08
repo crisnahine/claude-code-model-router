@@ -6,7 +6,7 @@ A plugin for Claude Code that makes the main session hand work to agents and kee
 /plugin install model-router --marketplace crisnahine/claude-code-model-router
 ```
 
-Requirements: Claude Code 2.1.329 or later, `sh`, and Python 3.9 or later as `python3` or `python` on your `PATH`.
+Requirements: Claude Code 2.1.329 or later, `sh` and Python 3.9 or later as `python3` or `python`, all on your `PATH`. On Windows `sh` comes with Git for Windows.
 
 Options, in `/config`: `routing_mode` (`auto`), `max_tier` (`none`), `min_tier` (`none`), `verify_gate` (`true`), `session_check` (`ask`) and `delegation` (`strict`). Commands: `/model-router`, `/model-router:route`, `/model-router:models` and `/model-router:usage`.
 
