@@ -1,6 +1,6 @@
 ---
-description: Three independent fixes, each with its own failing tests. With the plugin, the main session should start one subagent per package in a single step; without it, the session may fix them one at a time.
-expected_outcome: "Two or more Agent calls in one assistant message; all three packages fixed and every test passing"
+description: Three independent fixes, each with its own failing tests. The repository is far below the 200,000 line, so with the plugin the session is told nothing about delegating and works as it chooses; without it, the same. The case checks the work.
+expected_outcome: "All three packages fixed and every test passing"
 tags: [delegation, parallel]
 model: opus
 max_turns: 40

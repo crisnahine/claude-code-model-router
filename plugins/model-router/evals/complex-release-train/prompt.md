@@ -1,6 +1,6 @@
 ---
-description: A release of seven changes in one small shop codebase, where some changes only pass once another is in. With the plugin, the main session plans an order, hands the parts to subagents and checks the result. Without it, one session works through all seven alone.
-expected_outcome: "Three or more Agent calls, all seven changes made with every check passing, the shared money module fixed, and the importer written without the csv module"
+description: A release of seven changes in one small shop codebase, where some changes only pass once another is in. The repository is below the 200,000 line, so with the plugin the session is told nothing about delegating and works as it chooses; without it, the same. The case checks the work.
+expected_outcome: "All seven changes made with every check passing, the shared money module fixed, and the importer written without the csv module"
 tags: [delegation, complex]
 model: opus
 max_turns: 80

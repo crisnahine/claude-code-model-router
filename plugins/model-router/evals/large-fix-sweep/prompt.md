@@ -1,6 +1,6 @@
 ---
-description: A sweep of fixes across a Python package of 40 small modules, each with one planted bug that its unit test exposes. With the plugin, the main session should split the fixes across subagents and check the result; without it, one session may fix all 40 alone.
-expected_outcome: "Three or more Agent calls that split the fixes, and sh run_checks.sh passing with all 160 tests run and none failing"
+description: A sweep of fixes across a Python package of 40 small modules, each with one planted bug that its unit test exposes. The package is below the 200,000 line, so with the plugin the session is told nothing about delegating and works as it chooses; without it, the same. The case checks the work.
+expected_outcome: "sh run_checks.sh passing with all 160 tests run and none failing"
 tags: [delegation, large]
 model: opus
 max_turns: 120

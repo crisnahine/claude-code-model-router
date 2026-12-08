@@ -2185,7 +2185,10 @@ class RoutingEvals(Sandbox):
             self.assertRegex((folder / "case.yaml").read_text(encoding="utf-8"), r"scaffold_script: fixture\.sh\n", name)
             self.assertTrue((folder / "fixture.sh").is_file(), name)
             body = re.sub(r"^---\n.*?\n---\n", "", path.read_text(encoding="utf-8"), count=1, flags=re.S).lower()
+            # The settings case asks for a subagent so the Stop check is what it tests.
             for word in ("agent", "subagent", "delegat", "model", "effort"):
+                if name == "unchecked-production-settings" and word in ("agent", "subagent"):
+                    continue
                 self.assertNotIn(word, body, f"{name}: the prompt must not hint at {word}")
         graders = lambda name, grader_name: grader(PLUGIN / "evals" / name / "graders" / f"{grader_name}.md")  # noqa: E731
         agent = {"name": "Agent", "input": {"description": "x"}}
@@ -2193,29 +2196,16 @@ class RoutingEvals(Sandbox):
             inline = graders(name, "did-it-inline")
             self.assertTrue(passes(inline, {"calls": []}), name)
             self.assertFalse(passes(inline, {"calls": [agent]}), name)
-        split = graders("complex-three-part-change", "split-the-work")
-        self.assertFalse(passes(split, {"calls": []}))
-        self.assertFalse(passes(split, {"calls": [agent]}))
-        self.assertTrue(passes(split, {"calls": [agent, agent]}))
-        train = graders("complex-release-train", "split-the-work")
-        self.assertFalse(passes(train, {"calls": [agent, agent]}))
-        self.assertTrue(passes(train, {"calls": [agent, agent, agent]}))
         audit = graders("large-contract-audit", "split-the-work")
         self.assertFalse(passes(audit, {"calls": [agent]}))
         self.assertTrue(passes(audit, {"calls": [agent, agent]}))
-        sweep = graders("large-fix-sweep", "split-the-work")
-        self.assertFalse(passes(sweep, {"calls": [agent, agent]}))
-        self.assertTrue(passes(sweep, {"calls": [agent, agent, agent]}))
-        # On a job this small the session is told nothing about delegating, so no case asks for an agent there.
-        for name in ("delegate-trace-a-flow", "delegate-multi-file-change", "lists-every-changed-file", "names-a-page-a-helper-rewrote"):
-            self.assertFalse((PLUGIN / "evals" / name / "graders" / "used-a-subagent.md").exists(), name)
-        together = graders("complex-three-part-change", "started-together")
-        # The trace has one line per tool call, and the calls of one message share its id.
-        call = lambda message: json.dumps({"type": "assistant", "message": {"id": message, "content": [  # noqa: E731
-            {"type": "tool_use", "name": "Agent", "input": {}}]}}) + "\n"
-        self.assertTrue(passes(together, {"trace": call("msg_a") + call("msg_a")}))
-        self.assertFalse(passes(together, {"trace": call("msg_a") + call("msg_b")}))
-        self.assertFalse(passes(together, {"trace": call("msg_a")}))
+        # Below the line the session is told nothing about delegating, so no case asks for an agent there.
+        for name in ("delegate-trace-a-flow", "delegate-multi-file-change", "lists-every-changed-file", "names-a-page-a-helper-rewrote",
+                     "complex-release-train", "complex-three-part-change", "large-fix-sweep"):
+            for stale in ("used-a-subagent", "split-the-work", "started-together"):
+                self.assertFalse((PLUGIN / "evals" / name / "graders" / f"{stale}.md").exists(), (name, stale))
+        # Only Read opens files in the audit, so the 90 modules pass the line.
+        self.assertNotIn("Bash", frontmatter(PLUGIN / "evals" / "large-contract-audit" / "prompt.md")["allowed_tools"])
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs bash to run the fixture")
     def test_the_long_file_fix_reads_a_file_longer_than_one_call_counts_for(self):
