@@ -2996,6 +2996,63 @@ class Router(Sandbox):
         self.assertIsNone(effort(effort={"level": "auto"}))
         self.assertIsNone(effort())
 
+    def test_a_nested_call_runs_at_its_spawners_effort_ahead_of_the_subagent_variable(self):
+        # sub-agents.md, "When a subagent has no effort field or parameter": the spawner's effort comes before
+        # CLAUDE_CODE_SUBAGENT_EFFORT and after CLAUDE_CODE_EFFORT_LEVEL.
+        def runs_at(spawner, **named):
+            env, call, agent = (named.get(k) for k in ("env", "call", "agent"))
+            return router.runs_at(named.get("router"), {"prompt": LOOKUP, **({"effort": call} if call else {})},
+                                  {"effort": agent} if agent else None,
+                                  settings.Settings(subagent_effort="low", **(env or {})), bool(named.get("teammate")), spawner)
+
+        self.assertEqual(runs_at("high"), "high")
+        self.assertEqual(runs_at(None), "low")  # no spawner effort known: as before
+        self.assertEqual(runs_at("auto"), "low")
+        self.assertEqual(runs_at("high", env={"effort_level": "medium"}), "medium")
+        self.assertIsNone(runs_at("high", env={"effort_level": "auto"}))
+        self.assertEqual(runs_at("high", call="max"), "max")
+        self.assertEqual(runs_at("high", agent="xhigh"), "xhigh")
+        self.assertEqual(runs_at("high", router="medium"), "medium")
+        self.assertEqual(runs_at("high", teammate=True), None)  # a teammate takes neither the spawner's nor the variable
+
+    def test_the_hooks_level_inside_a_subagent_is_its_spawners_effort_and_in_the_main_conversation_it_is_not(self):
+        snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
+        tool = {"subagent_type": "general-purpose", "prompt": HARD}
+
+        def spawner(**extra):
+            return spawn.facts({"session_id": "s1", "tool_input": tool, **extra}, snap).spawner_effort
+
+        self.assertEqual(spawner(agent_id="a1", effort={"level": "high"}), "high")
+        self.assertIsNone(spawner(effort={"level": "high"}))  # the session's own level, which the step after it covers
+        self.assertIsNone(spawner(agent_id="a1", session_effort="high"))  # the mod's level is the main loop's
+        self.assertIsNone(spawner(agent_id="a1", effort={"level": "auto"}))
+        self.assertIsNone(spawner(agent_id="a1"))
+
+    def test_the_route_of_a_nested_call_records_its_spawners_effort_under_the_subagent_variable(self):
+        self.options(CLAUDE_CODE_SUBAGENT_EFFORT="low")
+        self.session_on("claude-opus-5-5")
+
+        def recorded(effort, **nested):
+            key = calls.identify({"subagent_type": "general-purpose", "prompt": LOOKUP, "model": "sonnet"})[1]
+            hooks.pre_agent({**self.call("general-purpose", LOOKUP, model="sonnet"), **nested,
+                             **({"effort": {"level": effort}} if effort else {})})
+            return calls.route_of("s1", key).effort
+
+        self.assertEqual(recorded("high", agent_id="a1"), "high")
+        self.assertEqual(recorded(None, agent_id="a1"), "low")
+        self.assertEqual(recorded("high"), "low")  # from the main conversation the variable still decides
+        self.options(CLAUDE_CODE_SUBAGENT_EFFORT="")
+        self.assertEqual(recorded("xhigh", agent_id="a1"), "medium")  # with no variable the router sets the effort
+
+    def test_a_first_level_agent_of_an_xhigh_session_runs_at_the_sessions_effort_with_no_variable(self):
+        self.session_on("claude-opus-5-5")
+        hook_input = {**self.call("general-purpose", LOOKUP, model="opus"), "effort": {"level": "xhigh"}}
+        snap = settings.Snapshot(hook_input)
+        found = spawn.facts(hook_input, snap)
+        self.assertIsNone(router.runs_at(None, found.tool_input, found.definition, snap.options, found.teammate,
+                                         found.spawner_effort))
+        self.assertEqual(spawn.effort_at(None, "opus", found, snap), "xhigh")
+
     def test_the_users_environment_settings_win(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
         self.assertEqual(self.decide("general-purpose", LOOKUP)["action"], "keep")

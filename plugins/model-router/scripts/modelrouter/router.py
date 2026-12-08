@@ -52,6 +52,7 @@ class Facts:
     teammate: bool = False  # an agent-team teammate, which CLAUDE_CODE_SUBAGENT_EFFORT doesn't reach
     workflow: bool = False  # a workflow agent, which CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL pins
     session_effort: str | None = None  # the main conversation's level, for a call made from it
+    spawner_effort: str | None = None  # the level the subagent that makes a nested call runs at, when the hook reports it
     effort_caps: Mapping[str, str] = field(default_factory=dict)  # maxEffortLevel per registry model, where set
     lagging: frozenset = frozenset()  # Snapshot.lagging: the router's own pick moves one family up from these
     managed: frozenset = frozenset()  # the model variables managed settings set, which only the mod can read
@@ -309,7 +310,7 @@ def _ran(answer: Decision, facts: Facts, reg: Registry, settings: Settings) -> t
         return None
     sent = answer["model"] or (None if sends_none(answer) else facts.tool_input.get("model"))
     return (_runs(reg, facts, settings, sent),
-            runs_at(answer["effort"], facts.tool_input, facts.definition, settings, facts.teammate))
+            runs_at(answer["effort"], facts.tool_input, facts.definition, settings, facts.teammate, facts.spawner_effort))
 
 
 def _breaks(answer: Decision, facts: Facts, reg: Registry, settings: Settings, values: list, without: tuple | None,
@@ -479,7 +480,7 @@ def _without(facts: Facts, reg: Registry, settings: Settings, values: list, alon
         # A redo with no run on record redoes what the call runs at unmarked, which these values helped decide.
         plain = _decide(replace(facts, earlier=None), reg, settings)
         model = plain["model"] or plain["was"]
-        effort = (runs_at(plain["effort"], facts.tool_input, definition, settings, facts.teammate)
+        effort = (runs_at(plain["effort"], facts.tool_input, definition, settings, facts.teammate, facts.spawner_effort)
                   or (facts.session_effort if model and model == facts.parent else None))
         facts = replace(facts, earlier={**facts.earlier, "level": plain["level"], "model": model, "effort": effort}
                         if plain["level"] else None, sent_bare=None if alone else sent_bare)
@@ -1137,14 +1138,15 @@ def above(effort: str | None, than: str | None) -> bool:
 
 
 def runs_at(effort: str | None, tool_input: dict, definition: dict | None, settings: Settings,
-            teammate: bool) -> str | None:
+            teammate: bool, spawner: str | None = None) -> str | None:
     """The effort a call runs at as far as the router can tell, in Claude Code's order: CLAUDE_CODE_EFFORT_LEVEL, the
-    router's own `effort`, the call's, the agent's, then CLAUDE_CODE_SUBAGENT_EFFORT; None when none is set."""
+    router's own `effort`, the call's, the agent's, the spawning subagent's, then CLAUDE_CODE_SUBAGENT_EFFORT; None when
+    none is set."""
     env = str(settings.effort_level or "").lower()
     if env:
         return env if env in EFFORTS else None  # auto or unset sends no effort
     chosen = (effort, tool_input.get("effort"), (definition or {}).get("effort"),
-              None if teammate else settings.subagent_effort)
+              None if teammate else spawner, None if teammate else settings.subagent_effort)
     return next((e for e in (str(c).lower() for c in chosen if c) if e in EFFORTS), None)
 
 

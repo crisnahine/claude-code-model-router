@@ -43,6 +43,9 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     effort = hook_input.get("effort")
     level = hook_input.get("session_effort") or (effort.get("level") if isinstance(effort, dict) else None)
     session_effort = level if not hook_input.get("agent_id") and level in EFFORTS else None
+    # Inside a subagent the hook's level is that subagent's, which a call it spawns runs at (the mod's is the main loop's).
+    inside = effort.get("level") if hook_input.get("agent_id") and isinstance(effort, dict) else None
+    spawner_effort = inside if inside in EFFORTS and not teammate else None
     workflow = hook_input.get("kind") == "workflow"
     usable, closed = _usable(tool_input, definition, snap, agent)
     suggested = (reg.rules.get(agent) or Rule()).suggested
@@ -54,7 +57,7 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     found = router.Facts(agent=agent, tool_input=tool_input, usable=usable, closed=closed, blocked=blocked,
                          doubtful=doubtful, listed=listed,
                          definition=definition, parent=parent, teammate=teammate, workflow=workflow,
-                         session_effort=session_effort, effort_caps=caps, lagging=snap.lagging, managed=managed,
+                         session_effort=session_effort, spawner_effort=spawner_effort, effort_caps=caps, lagging=snap.lagging, managed=managed,
                          policy_unread=unread, project_pins=project, bound=bound, session=main,
                          asked=asked, project_levels={} if bound or snap.options.cap else project_levels(snap))
     # A workflow stage is never redone: its script decides what runs again, and a fan-out needs one model and effort.
@@ -234,7 +237,7 @@ def _asks_more(reg: Registry, named: dict, earlier: dict) -> bool:
 def effort_at(effort: str | None, model: str | None, found: router.Facts, snap: settings.Snapshot) -> str | None:
     """The effort a call runs at as far as the router can tell: `router.runs_at`, else the session's level on
     the session's own model (https://code.claude.com/docs/en/model-config.md#effort-level-of-subagents-and-teammates)."""
-    chosen = router.runs_at(effort, found.tool_input, found.definition, snap.options, found.teammate)
+    chosen = router.runs_at(effort, found.tool_input, found.definition, snap.options, found.teammate, found.spawner_effort)
     return chosen or (found.session_effort if model and model == found.parent else None)
 
 

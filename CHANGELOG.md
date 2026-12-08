@@ -6,6 +6,7 @@
 
 ## Unreleased
 
+- Without the mod, an agent started by another agent is recorded as running at its spawner's effort, as Claude Code runs it, ahead of `CLAUDE_CODE_SUBAGENT_EFFORT`. A redo of that agent climbs from that effort, and the check on a project's effort values weighs against it. Both used the variable's value before.
 - Reviewed against Claude Code 2.1.339 and the 21 docs pages whose text changed with it, which `compat/baseline.json` records. Nothing the plugin uses was removed or deprecated, and no user-visible behavior changes.
 - The plugin sets or passes no numeric environment variable with a unit, so the 2.1.339 fix for `64k` and `60s` values changes nothing here. The alias table on the model configuration page still matches `config/models.json`, and `availableModelsMatch` is already read from managed settings only.
 
