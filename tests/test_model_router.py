@@ -4392,7 +4392,7 @@ class Mod(Sandbox):
         self.stopped(agent_id, answer="done", transcript=transcript)
 
     def waiting(self) -> list:
-        return edit_record.load("s1").waiting()
+        return edit_record.load("s1").switches()
 
     def test_an_agent_that_switched_to_a_model_above_the_cap_is_told_to_the_main_conversation(self):
         self.options(max_tier="sonnet")
@@ -8380,20 +8380,21 @@ class Launcher(Sandbox):
         """A copy of the launcher with a shorter deadline, so a test needn't wait the real one out, that still runs the
         real scripts."""
         text = (SCRIPTS / "model-router.sh").read_text(encoding="utf-8")
-        for line in ("\ndeadline=7\n", '\ndir=$(dirname "$0")\n'):
+        for line in ("\ndeadline=6\n", '\ndir=$(dirname "$0")\n'):
             self.assertIn(line, text)
         copy = Path(self.tmp.name) / "quick" / "model-router.sh"
         copy.parent.mkdir(exist_ok=True)
-        text = text.replace("\ndeadline=7\n", f"\ndeadline={seconds}\n").replace(
+        text = text.replace("\ndeadline=6\n", f"\ndeadline={seconds}\n").replace(
             '\ndir=$(dirname "$0")\n', f"\ndir='{SCRIPTS.as_posix()}'\n")
         copy.write_bytes(text.encode("utf-8"))
         return copy.as_posix()
 
-    def test_the_deadline_is_inside_the_timeout_of_the_two_hooks_it_holds(self):
-        hooks_json = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
-        timeouts = [h["timeout"] for group in hooks_json if group["matcher"] in ("Agent", "Skill")
+    def test_the_deadline_is_inside_the_timeout_of_the_three_hooks_it_watches(self):
+        hooks_json = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        timeouts = [h["timeout"] for group in hooks_json["PreToolUse"] if group["matcher"] in ("Agent", "Skill")
                     for h in group["hooks"]]
-        self.assertEqual(len(timeouts), 2)
+        timeouts += [h["timeout"] for group in hooks_json["UserPromptSubmit"] for h in group["hooks"]]
+        self.assertEqual(len(timeouts), 3)
         found = re.search(r"^deadline=(\d+)$", (SCRIPTS / "model-router.sh").read_text(encoding="utf-8"), re.M)
         self.assertLess(int(found.group(1)), min(timeouts) - 1)
 
@@ -8418,14 +8419,53 @@ class Launcher(Sandbox):
                 self.assertEqual(fake["log"].read_text().split(), ["python3"])  # no second try on the other interpreter
                 shutil.rmtree(fake["log"].parent)
 
+    def test_under_a_limit_a_prompt_check_that_does_not_finish_blocks_the_prompt_in_time(self):
+        launcher = self.quick(1)
+        for kind, option in zip(("sleeps", "spins", "regex", "half"), ({"max_tier": "sonnet"}, {"min_tier": "opus"},
+                                                                       {"max_tier": "Haiku", "min_tier": "none"}, {"max_tier": "fable"})):
+            with self.subTest(hook=kind, option=option):
+                fake = self.fake_pythons(kind, "real")
+                began = time.monotonic()
+                res = self.hook("user-prompt", self.limited(fake, **option), "{}", launcher)
+                self.assertLess(time.monotonic() - began, 6 * SLOWDOWN)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(res.stdout.count("\n"), 1)
+                answer = json.loads(res.stdout)
+                self.assertEqual(set(answer), {"decision", "reason"})
+                self.assertEqual(answer["decision"], "block")
+                self.assertEqual(len(answer["reason"].splitlines()), 1)
+                for word in ("Model Router", "in time", "max_tier", "min_tier", "not sent"):
+                    self.assertIn(word, answer["reason"])
+                self.assertEqual(fake["log"].read_text().split(), ["python3"])
+                shutil.rmtree(fake["log"].parent)
+
+    def test_a_prompt_check_that_finishes_in_time_answers_and_one_that_fails_blocks_nothing(self):
+        launcher = self.quick(5)
+        self.session_on("claude-opus-5-5")
+        prompt = json.dumps({"session_id": "s1", "cwd": str(self.project), "prompt": "use opus for the review"})
+        fake = self.fake_pythons("real", "real")
+        res = self.hook("user-prompt", self.limited(fake, max_tier="sonnet"), prompt, launcher)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("additionalContext", json.loads(res.stdout)["hookSpecificOutput"])
+        shutil.rmtree(fake["log"].parent)
+        for kind in ("old", "broken", "crash", "noisy"):
+            with self.subTest(pythons=kind):
+                fake = self.fake_pythons(kind, kind)
+                res = self.hook("user-prompt", self.limited(fake, max_tier="sonnet"), prompt, launcher)
+                self.assertNotIn("decision", res.stdout)
+                self.assertNotIn("permissionDecision", res.stdout)
+                self.assertIn(res.returncode, (0, 1))
+                shutil.rmtree(fake["log"].parent)
+
     def test_with_no_limit_a_slow_hook_is_left_to_finish(self):
         launcher = self.quick(1)
-        for option in ({}, {"max_tier": "banana", "min_tier": ""}, {"max_tier": "sonnet", "routing_mode": "off"}):
-            with self.subTest(option=option):
-                fake = self.fake_pythons("late", "real")
-                res = self.hook("pre-agent", self.limited(fake, **option), "{}", launcher)
-                self.assertEqual((res.returncode, json.loads(res.stdout)), (0, {"late": True}))
-                shutil.rmtree(fake["log"].parent)
+        for name in ("pre-agent", "user-prompt"):
+            for option in ({}, {"max_tier": "banana", "min_tier": ""}, {"max_tier": "sonnet", "routing_mode": "off"}):
+                with self.subTest(hook=name, option=option):
+                    fake = self.fake_pythons("late", "real")
+                    res = self.hook(name, self.limited(fake, **option), "{}", launcher)
+                    self.assertEqual((res.returncode, json.loads(res.stdout)), (0, {"late": True}))
+                    shutil.rmtree(fake["log"].parent)
 
     def test_under_a_limit_the_same_slow_hook_is_denied_and_a_hook_inside_the_deadline_answers(self):
         launcher = self.quick(1)
@@ -8452,7 +8492,7 @@ class Launcher(Sandbox):
 
     def test_the_other_hooks_have_no_deadline(self):
         launcher = self.quick(1)
-        for name in ("stop", "user-prompt", "mod-spawn"):
+        for name in ("stop", "mod-spawn"):
             with self.subTest(hook=name):
                 fake = self.fake_pythons("late", "late")
                 res = self.hook(name, self.limited(fake, max_tier="sonnet", min_tier="sonnet"), "{}", launcher)

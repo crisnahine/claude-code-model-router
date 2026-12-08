@@ -72,8 +72,13 @@ class EditRecord:
         return [agent for agent in kept if isinstance(agent, str)] if isinstance(kept, list) else []
 
     def waiting(self) -> list:
-        """The notes the main conversation has not been told yet."""
+        """The notes about agents' shell changes the main conversation has not been told yet."""
         kept = self._entry.get("tell")
+        return [note for note in kept if isinstance(note, str)] if isinstance(kept, list) else []
+
+    def switches(self) -> list:
+        """The lines about agents that ran outside the user's limits, which the main conversation has not been told yet."""
+        kept = self._entry.get("switched")
         return [note for note in kept if isinstance(note, str)] if isinstance(kept, list) else []
 
 
@@ -141,18 +146,28 @@ def keep_note(session_id: str | None, agent: str, note: str) -> bool:
 
 
 def keep_line(session_id: str | None, note: str) -> bool:
-    """Keeps a note for the main conversation that no agent's shell change settles; False when it could not be saved."""
+    """Keeps a line for the main conversation about an agent that ran outside the user's limits, apart from the shell
+    notes so the verify gate doesn't hold it; False when it could not be saved."""
     return _mutate(session_id, lambda entry, record: entry.update(
-        tell=newest_that_fit([n for n in record.waiting() if n != note] + [note])))
+        switched=newest_that_fit([n for n in record.switches() if n != note] + [note])))
 
 
-def take_notes(session_id: str | None) -> str | None:
-    """The notes waiting for the main conversation, taken out so each is told once."""
-    if not load(session_id).waiting():
+def take_notes(session_id: str | None, shell: bool = True) -> str | None:
+    """The notes waiting for the main conversation, taken out so each is told once; without `shell` the shell notes
+    stay waiting."""
+    waiting = load(session_id)
+    if not (waiting.switches() or shell and waiting.waiting()):
         return None
     taken: list = []
-    saved = _mutate(session_id, lambda entry, record: (taken.extend(record.waiting()), entry.pop("tell", None)))
-    return " ".join(taken) if saved and taken else None
+
+    def take(entry: dict, record: EditRecord) -> None:
+        if shell:
+            taken.extend(record.waiting())
+            entry.pop("tell", None)
+        taken.extend(record.switches())
+        entry.pop("switched", None)
+
+    return " ".join(taken) if _mutate(session_id, take) and taken else None
 
 
 def note_early_line(session_id: str | None, edited: float) -> bool:

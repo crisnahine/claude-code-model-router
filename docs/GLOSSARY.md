@@ -18,6 +18,8 @@ The project's own words, and the code behind each.
 
 **CLI**: `cli.main`, the one command line every hook and skill runs through. Hook commands read the hook's JSON on stdin; `policy`, `models`, `explain` and `usage` serve the skills, and the first three take the plugin's options as flags (`cli.py`).
 
+**Deadline**: the seconds (`deadline` in `scripts/model-router.sh`, 6) a watched hook may run under a `max_tier` or a `min_tier` before the launcher kills it and prints the refusal itself, for `pre-agent`, `pre-skill` and `user-prompt`.
+
 **Decision**: what `router.decide` returns for a call, keep or rewrite, with model, effort, level, source and reason. The repeat guard can turn a rewrite into a deny.
 
 **Delegation**: the `delegation` option, `strict` (the default), `on` or `off`: whether the mod gives Claude the delegation note and, under strict, then refuses its work calls, once the main conversation has moved a lot of text since an agent last started or the turn began (`settings.Settings.delegation`, `hooks._DELEGATE`). Only while routing is `auto`, and not in a session that runs as an agent (`--agent`, or a teammate in a pane of its own).
@@ -47,6 +49,8 @@ The project's own words, and the code behind each.
 **Lagging alias**: a family whose alias runs an older model on this provider (`older_aliases`). The mod sends its newest ID instead (`Registry.newest_id`); where none goes out, the router's own pick moves one family up (`Registry.past_lag`).
 
 **Ladder**: the five levels, each a `needs` strength and an effort (`ladder.py`, `config/models.json`).
+
+**Launch environment**: the environment the Claude Code process `CLAUDE_PID` names started with, read by variable name on macOS and Linux, which a settings file's `env` block doesn't change (`launch.environ`).
 
 **Ledger**: `ledger.jsonl`, one row per spawn, result, model error and subagent turn, and one per Stop-check ask, line that an agent's work is unchecked, line about what an agent's shell changed, delegation note, delegation refusal and end of the refusals (`ledger.py`). It holds no brief or description.
 
@@ -97,6 +101,8 @@ The project's own words, and the code behind each.
 **Session bound**: with no `max_tier` set, the strongest model a call Claude names or a redo runs on: the session's model, or a stronger one the person's prompt asked for this session with a sentence that starts with "use" and the model's name (`request.asked_model`) or `min_tier` sets (`Facts.bound`, `spawn.session_bound`), or one the user's rule, an agent from outside the project or `CLAUDE_CODE_SUBAGENT_MODEL` from outside the project's settings runs the call on (`router._top`), and for a redo the model of the run it redoes when that is stronger. When `availableModels` names one registry family alone, by its name or Claude IDs, a session with no model on record runs that family, since the list binds the session's model too (`spawn._one_family`). With the session's model not known otherwise, as on a model ID the registry can't place in a family, no bound is known, and a call the lists leave nothing open for at or under its model runs on the session's model when Claude Code would run it there with no model (`router._no_model`), and is refused otherwise. Every answer then passes `router._guarded`, which holds what Claude Code runs for it to no more than what runs without a project's values and, for a named model, with the lists open. An exact ID an allow list names opens its family for that ID and raises the bound for no one. The decision carries the bound it held the call to (`Decision.bound`), which the repeat guard holds a refused rewrite's re-issue to. With a cap set, the cap is the bound.
 
 **Session check**: the once-per-session question, at the start of an interactive session below the recommended setups, that offers one, then an effort (`session.check`, the `session_check` option). Only on the mod path, and never in a session that runs as an agent.
+
+**Session family**: the `session_family` option, the family of a session model the registry can't place, such as a gateway name (`Snapshot.placed`).
 
 **Session floor**: on the session's own model, an effort the router sets for a main-conversation call is at least the session's (`router._session_floor`).
 

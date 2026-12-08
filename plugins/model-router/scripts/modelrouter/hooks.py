@@ -219,11 +219,11 @@ def _advisor(snap: settings.Snapshot) -> list[str]:
 
 
 def _told(hook_input: dict, options: settings.Settings) -> str | None:
-    """What agents' shells changed and which agents ran outside the user's limits, that the main conversation hasn't been
-    told yet, for one of its own hooks."""
+    """What agents' shells changed (with the verify gate on) and which agents ran outside the user's limits, that the main
+    conversation hasn't been told yet, for one of its own hooks."""
     if options.mode != "auto" or hook_input.get("agent_id"):
         return None
-    return edit_record.take_notes(hook_input.get("session_id"))
+    return edit_record.take_notes(hook_input.get("session_id"), shell=options.verify_gate)
 
 
 def _early(hook_input: dict, options: settings.Settings) -> str | None:
