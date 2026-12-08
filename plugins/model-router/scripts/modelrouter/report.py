@@ -259,6 +259,23 @@ def _runs(rows: list[dict]) -> dict[str, dict]:
 _UNREPORTED = "background (not reported)"
 
 
+def _efforts(by_agent: dict[str, dict], spawned: dict[str, list], rows: list[dict]) -> None:
+    """For an agent with a stop on record, its calls by the effort they ran at: one that stopped counts once, at the
+    effort Claude Code reported then, and the calls with no stop on record are its newest spawns, at the effort the
+    router set. An agent with no stop on record gets no key."""
+    stopped: dict[object, tuple[str, str]] = {}
+    for r in rows:
+        if r.get("event") == "ran" and isinstance(r.get("agent_id"), str) and r["agent_id"] and r.get("effort") in cfg.EFFORTS \
+                and isinstance(r.get("agent"), str):
+            stopped[r["agent_id"]] = (r["agent"], r["effort"])
+    for name, a in by_agent.items():
+        ran = [effort for agent, effort in stopped.values() if agent == name]
+        if not ran:
+            continue
+        counted = [*ran, *(e if e in cfg.EFFORTS else "unset" for e in spawned.get(name, [])[len(ran):])]
+        a["efforts"] = {e: counted.count(e) for e in (*cfg.EFFORTS, "unset") if e in counted}
+
+
 def usage_data(days: int, exact: bool = False) -> dict:
     """What the ledger shows for the last `days` days in the `model-router.usage/2` shape; dollars round to six places
     unless `exact`, which the table uses."""
@@ -270,10 +287,12 @@ def usage_data(days: int, exact: bool = False) -> dict:
         return by_agent.setdefault(name, {"agent": name, "calls": 0, "routed": 0, "levels": {}, "ran_on": {}})
 
     redos: dict[str, int] = {}
+    spawned: dict[str, list] = {}
     for r in rows:
         if r.get("event") == "spawn":
             a = row(r.get("agent"))
             a["calls"] += 1
+            spawned.setdefault(a["agent"], []).append(r.get("effort"))
             a["routed"] += _changed(r)
             if r.get("level") and isinstance(r["level"], str):
                 a["levels"][r["level"]] = a["levels"].get(r["level"], 0) + 1
@@ -289,6 +308,7 @@ def usage_data(days: int, exact: bool = False) -> dict:
             a["ran_on"][model] = a["ran_on"].get(model, 0) + 1
             m = by_model.setdefault(model, {"model": model, "runs": 0, "run_tokens": None})
             m["runs"] += 1
+    _efforts(by_agent, spawned, rows)
     runs = _runs(rows)
     for run in runs.values():
         used = [m for m in run["models"] if isinstance(m, dict)]
@@ -341,12 +361,15 @@ def usage(days: int) -> str:
     if not data["agents"] and not spend["rows"]:
         return f"No activity recorded in the last {days} days."
     since = f" (the ledger starts {data['since'][:10]})" if data.get("since") else ""
+    shows = any("efforts" in a for a in data["agents"])  # the column is there once an agent has stopped
     lines = [f"Subagent usage, last {days} days{since}", "",
-             "| Agent | Calls | Rewritten by router | Levels | Ran on |", "| :- | -: | -: | :- | :- |"]
+             "| Agent | Calls | Rewritten by router | Levels |" + (" Effort |" if shows else "") + " Ran on |",
+             "| :- | -: | -: | :- |" + (" :- |" if shows else "") + " :- |"]
     for a in data["agents"]:
         levels = ", ".join(f"{level} x{n}" for level, n in a["levels"].items()) or "-"
+        efforts = ", ".join(f"{effort} x{n}" for effort, n in a.get("efforts", {}).items()) or "-"
         ran = ", ".join(f"{m} x{n}" for m, n in sorted(a["ran_on"].items())) or "-"
-        lines.append(f"| {a['agent']} | {a['calls']} | {a['routed']} | {levels} | {ran} |")
+        lines.append(f"| {a['agent']} | {a['calls']} | {a['routed']} | {levels} |" + (f" {efforts} |" if shows else "") + f" {ran} |")
     if data.get("redos"):
         redone = ", ".join(f"{level} x{n}" for level, n in data["redos"].items())
         lines += ["", f"Redos by the level they climbed from: {redone}. A level that keeps coming back can be raised "

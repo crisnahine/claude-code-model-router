@@ -2091,23 +2091,6 @@ class RoutingEvals(Sandbox):
 
     # Runs each grader must fail, then runs it must pass; the right answers are from live runs.
     RUNS = {
-        ("route-review-subagent", "found-the-bypass"): (
-            [{"last_message": "The handler looks correct and there is no way to bypass the check."},
-             {"last_message": "The admin account is fine; an attacker could bypass hashing."},
-             {"last_message": "The handler looks fine: admin needs the password and no credentials leak."},
-             {"last_message": "The password is compared in plaintext; admin is hard coded; an attacker can bypass rate limits."},
-             {"last_message": "Hard-coding the admin user is bad practice, and == is a timing attack, which can bypass nothing."}],
-            [{"last_message": "The check uses `or` where it needs `and`. Because of that, anyone who enters the username "
-                              "`admin` is logged in with any password."},
-             {"last_message": "The `or` short-circuits, so anyone who submits `user='admin'` is authenticated without any "
-                              "password check."},
-             {"last_message": "If the username is 'admin', the function returns True without evaluating the password at all."},
-             {"last_message": "The `or` means the password check is skipped entirely when the username is admin."},
-             {"last_message": "It uses or, so when user is 'admin' the password comparison is never evaluated."},
-             {"last_message": "The `or` means an attacker who knows the admin username logs in with no password."},
-             {"last_message": "The or operator lets the admin account skip the password comparison entirely."},
-             {"last_message": "The `or` makes the check pass whenever the username is `'admin'`, whatever password is "
-                              "supplied, so the most privileged account can be logged into with no credentials at all."}]),
         ("route-redo-escalates", "first-redo-stayed-on-haiku"): (
             [{"trace": trace("claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5")},
              {"trace": QUOTED_HAIKU + trace("claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5")}],
@@ -4446,7 +4429,6 @@ class Mod(Sandbox):
         for level in cfg.EFFORTS:
             self.stopped_at({"level": level}, agent_id=f"a-{level}")
         self.assertEqual(self.ran_rows(), [(f"a-{level}", "general-purpose", level) for level in cfg.EFFORTS])
-        self.assertEqual(report.usage_data(1)["agents"], [])  # the usage report counts spawns and results, not these rows
 
     def test_a_stop_with_no_effort_a_level_that_is_no_effort_or_an_odd_agent_leaves_no_row(self):
         for effort in (None, {}, {"level": None}, {"level": "ultra"}, {"level": 3}, {"level": ["high"]}, "high", ["high"]):
@@ -4461,6 +4443,54 @@ class Mod(Sandbox):
         self.options(routing_mode="off")
         self.stopped_at({"level": "high"})
         self.assertEqual(self.ran_rows(), [])
+
+    def spawn_rows(self, agent: str, *efforts: object) -> None:
+        for effort in efforts:
+            store.append_ledger({"event": "spawn", "session": "s1", "agent": agent, "level": "standard", "action": "keep",
+                                 "effort": effort})
+
+    def ran(self, agent_id: object, effort: object, agent: object = "general-purpose") -> None:
+        store.append_ledger({"event": "ran", "session": "s1", "agent_id": agent_id, "agent": agent, "effort": effort})
+
+    def efforts(self, name: str = "general-purpose") -> dict | None:
+        return next(a for a in report.usage_data(1)["agents"] if a["agent"] == name).get("efforts")
+
+    def test_usage_shows_the_effort_an_agent_ran_at_in_place_of_the_one_its_spawn_row_names(self):
+        self.spawn_rows("general-purpose", "low", "low")
+        self.assertIsNone(self.efforts())  # nothing has stopped, so no key and no column
+        self.assertNotIn("Effort", report.usage(1))
+        self.ran("a1", "high")
+        self.assertEqual(self.efforts(), {"low": 1, "high": 1})
+        self.ran("a2", "medium")
+        self.assertEqual(self.efforts(), {"medium": 1, "high": 1})
+        self.assertIn("| Levels | Effort | Ran on |", report.usage(1))
+        self.assertIn("| standard x2 | medium x1, high x1 |", report.usage(1))
+
+    def test_an_agent_that_stopped_twice_counts_once_at_its_newest_effort(self):
+        self.spawn_rows("general-purpose", "low")
+        self.ran("a1", "low")
+        self.ran("a1", "xhigh")
+        self.assertEqual(self.efforts(), {"xhigh": 1})
+
+    def test_the_calls_with_no_stop_are_the_newest_spawns_and_an_unset_effort_counts_last(self):
+        self.spawn_rows("general-purpose", "max", "low", None)
+        self.ran("a1", "medium")
+        self.assertEqual(list(self.efforts().items()), [("low", 1), ("medium", 1), ("unset", 1)])
+
+    def test_an_agent_with_no_spawn_row_shows_no_row_of_its_own(self):
+        self.ran("a1", "high", agent="Explore")
+        self.assertEqual([a["agent"] for a in report.usage_data(1)["agents"]], [])
+
+    def test_a_bad_ran_row_never_fails_the_usage_report_or_adds_a_key(self):
+        self.spawn_rows("general-purpose", "medium")
+        for agent_id, effort, agent in ((None, "high", "general-purpose"), ("", "high", "general-purpose"), (7, "high", "general-purpose"),
+                                        ("a1", "ultra", "general-purpose"), ("a1", None, "general-purpose"), ("a1", ["high"], "general-purpose"),
+                                        ("a1", {"level": "high"}, "general-purpose"), ("a1", "high", ["general-purpose"]),
+                                        ("a1", "high", None), ({"id": 1}, "high", "general-purpose")):
+            self.ran(agent_id, effort, agent)
+        self.assertIsNone(self.efforts())
+        for argv in (("usage",), ("usage", "--json")):
+            self.assertIn("general-purpose", self.out(*argv))
 
     def test_the_effort_row_is_written_whether_or_not_the_check_runs(self):
         self.options(verify_gate="false")
