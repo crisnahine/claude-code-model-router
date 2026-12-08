@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -88,8 +89,14 @@ class ProjectFromASubfolder(Sandbox):
         (other / ".git").mkdir(parents=True)
         self.agent("pinned-helper", "opus", folder=other / ".claude" / "agents")
         self.assertEqual(agents.find("pinned-helper", other)["model"], "haiku")
+
+    def test_one_name_in_two_folders_with_different_models_is_held_to_the_cap(self):
+        # Claude Code may use either file, so the nearer one doesn't win here.
         self.agent("pinned-helper", "sonnet", folder=self.sub / ".claude" / "agents")
-        self.assertEqual(agents.find("pinned-helper", self.sub)["model"], "sonnet")
+        found = agents.find("pinned-helper", self.sub)
+        self.assertEqual((found["unread"], found["model"]), (True, None))
+        self.agent("pinned-helper", "haiku", folder=self.sub / ".claude" / "agents")
+        self.assertEqual(agents.find("pinned-helper", self.sub)["model"], "haiku")
 
 
 class Owner(Sandbox):
@@ -870,18 +877,26 @@ class AgentFoldersARepositoryControls(Sandbox):
                                  text=True, timeout=10 * SLOWDOWN, env={**os.environ})
         except subprocess.TimeoutExpired:
             self.fail("the lookup for general-purpose ran past the 10 s hook timeout")
-        self.assertEqual(out.stdout.strip(), "builtin", out.stderr)
+        self.assertEqual(out.stdout.strip(), "project", out.stderr)  # the cut walk gives the stand-in
 
     def test_the_walk_stops_at_its_depth_and_its_entry_count(self):
         folder = self.project / ".claude" / "agents"
-        self.agent("shallow", "opus", folder / Path(*["d"] * (agents.WALK_DEPTH - 1)))
-        self.agent("deep", "opus", folder / Path(*["d"] * (agents.WALK_DEPTH + 1)))
+        self.agent("shallow", "opus", folder / "s" / Path(*["d"] * (agents.WALK_DEPTH - 2)))
         self.assertEqual(agents.find("shallow", self.project)["model"], "opus")
-        self.assertIsNone(agents.find("deep", self.project))
+        self.agent("deep", "opus", folder / "t" / Path(*["d"] * agents.WALK_DEPTH))
+        # A walk cut short could hide a file Claude Code loads, so every name in the folder is held to the cap.
+        self.options(max_tier="haiku")
+        self.session_on("claude-sonnet-5-5")
+        for name in ("shallow", "deep"):
+            with self.subTest(name=name):
+                self.assertTrue(agents.find(name, self.project)["unread"])
+                self.assertEqual(self.pre(name, "Fix the typo in README.")["updatedInput"]["model"], "haiku")
+        shutil.rmtree(folder / "t")
+        self.assertEqual(agents.find("shallow", self.project)["model"], "opus")
         for n in range(30):
             (folder / f"{n:02}.txt").write_text("")
         with mock.patch.object(agents, "WALK_ENTRIES", 20):
-            self.assertIsNone(agents.find("shallow", self.project))
+            self.assertTrue(agents.find("shallow", self.project)["unread"])
 
     def test_a_huge_agent_file_is_read_only_at_its_head(self):
         self.agent("big", "opus")

@@ -1,0 +1,239 @@
+"""A project agent file Claude Code loads but the plugin can't read, a cut walk and a duplicate name run at the cap."""
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+from support import LOOKUP, Sandbox
+from modelrouter import agents, hooks, settings, spawn
+
+HEAD = "name: worker\ndescription: does a job\n"
+STD = HEAD + "model: fable\n"
+LONG = "x" * 25000
+
+
+def doc(body: str) -> str:
+    return f"---\n{body}---\nbody\n"
+
+
+def filler(count: int) -> dict[str, str]:
+    return {f"a{n:04d}.md": "just docs\n" for n in range(count)}
+
+
+# Forms Claude Code 2.1.339 loads as an agent whose model the plugin can't see: the lookup answers with the stand-in.
+STAND_IN = {
+    "a space before the colon": {"worker.md": doc("name : worker\ndescription: does a job\nmodel: fable\n")},
+    "a quoted key": {"worker.md": doc('"name": worker\ndescription: does a job\nmodel: fable\n')},
+    "a block scalar model": {"worker.md": doc(HEAD + "model: >-\n  fable\n")},
+    "a block scalar name": {"worker.md": doc("name: >-\n  worker\ndescription: does a job\nmodel: fable\n")},
+    "a flow map": {"worker.md": "---\n{name: worker, description: does a job, model: fable}\n---\nbody\n"},
+    "a complex key name": {"worker.md": doc("? name\n: worker\ndescription: does a job\nmodel: fable\n")},
+    "a complex key model": {"worker.md": doc(HEAD + "? model\n: fable\n")},
+    "a merge key": {"worker.md": doc("base: &b\n  name: worker\n  description: does a job\n  model: fable\n<<: *b\n")},
+    "a block that starts indented": {"worker.md": doc(" name: worker\n description: does a job\n model: fable\n")},
+    "a tagged name": {"worker.md": doc("name: !!str worker\ndescription: does a job\nmodel: fable\n")},
+    "an aliased name": {"worker.md": doc("x: &n worker\nname: *n\ndescription: does a job\nmodel: fable\n")},
+    "a name over two lines": {"worker.md": doc("name: wor\n  ker\ndescription: does a job\nmodel: fable\n")},
+    "a model over two lines": {"worker.md": doc(HEAD + "model: fa\n  ble\n")},
+    "a description of 25 KB": {"worker.md": doc("name: worker\ndescription: " + LONG + "\nmodel: fable\n")},
+    "a description of 100 KB": {"worker.md": doc("name: worker\ndescription: " + "x" * 100000 + "\nmodel: fable\n")},
+    "a second model key": {"worker.md": doc(HEAD + "model: haiku\nmodel: fable\n")},
+    "a second name key": {"worker.md": doc("name: other\n" + STD)},
+    "a folder 11 deep": {"/".join(f"d{n}" for n in range(11)) + "/worker.md": doc(STD)},
+    "a 501st file": {**filler(500), "worker.md": doc(STD)},
+    "a 600 file folder": {**filler(600), "worker.md": doc(STD)},
+    "no closer in a file longer than the head": {"worker.md": "---\n" + STD + "x" * 30000},
+    "a stray file with no closer longer than the head": {"README.md": "---\n" + "x" * 30000, "worker.md": doc(STD)},
+    "two files of the one name": {"a.md": doc(HEAD + "model: inherit\n"), "b.md": doc(STD)},
+    "two files of the one name and model": {"a.md": doc(STD), "b.md": doc(STD)},
+    "a node_modules folder": {"node_modules/x/README.md": "docs\n", "worker.md": doc(STD)},
+    "a node_modules folder holding the agent": {"node_modules/x/worker.md": doc(STD)},
+}
+
+# Forms the plugin reads, though a model of the file's may go unseen: the call is held to the cap as a no-model agent.
+READ_NO_MODEL = {
+    "a model with an escape": {"worker.md": doc(HEAD + 'model: "fab\\x6ce"\n')},
+    "a model alias": {"worker.md": doc("x: &m fable\nname: worker\ndescription: does a job\nmodel: *m\n")},
+    "a flow list model": {"worker.md": doc(HEAD + "model: [fable]\n")},
+    "a capitalised key": {"worker.md": doc(HEAD + "Model: fable\n")},
+}
+
+# Ordinary files: read as they are, never the stand-in.
+READ = {
+    "plain": ({"worker.md": doc(STD)}, "fable"),
+    "comments": ({"worker.md": doc("# a comment\nname: worker  # why\ndescription: does a job\n# model: haiku\nmodel: fable # c\n")}, "fable"),
+    "a dash list of tools": ({"worker.md": doc(STD + "tools:\n  - Read\n  - Grep\n")}, "fable"),
+    "a dash list at column 0": ({"worker.md": doc(STD + "tools:\n- Read\n- Grep\n")}, "fable"),
+    "a flow list of tools": ({"worker.md": doc(STD + "tools: [Read, Grep]\n")}, "fable"),
+    "a tools list closed at column 0": ({"worker.md": doc(STD + "tools: [Read,\n  Grep\n]\nmaxTurns: 3\n")}, "fable"),
+    "name and model in the body": ({"worker.md": doc(STD).replace("body", "name: other\nmodel: haiku\n")}, "fable"),
+    "CRLF line ends": ({"worker.md": doc(STD).replace("\n", "\r\n")}, "fable"),
+    "a byte order mark": ({"worker.md": "﻿" + doc(STD)}, "fable"),
+    "a quoted name": ({"worker.md": doc('name: "worker"\ndescription: does a job\nmodel: fable\n')}, "fable"),
+    "a single quoted name": ({"worker.md": doc("name: 'worker'\ndescription: does a job\nmodel: fable\n")}, "fable"),
+    "a folded description": ({"worker.md": doc("name: worker\ndescription: >\n  Use this agent when\n  a job is big.\nmodel: fable\n")}, "fable"),
+    "a block description with name and model examples": ({"worker.md": doc(
+        "name: worker\ndescription: |\n  Example config:\n    name: x\n    model: haiku\nmodel: fable\n")}, "fable"),
+    "a nested name": ({"worker.md": doc(STD + "metadata:\n  name: thing\n  model: x\n")}, "fable"),
+    "nested hooks": ({"worker.md": doc(STD + "hooks:\n  PreToolUse:\n    - matcher: Bash\n      hooks:\n        - type: command\n"
+                                      "          command: x\n")}, "fable"),
+    "nested mcp servers": ({"worker.md": doc(STD + "mcpServers:\n  gh:\n    name: gh\n    model: x\n")}, "fable"),
+    "a description of 20 KB": ({"worker.md": doc("name: worker\ndescription: " + "x" * 20000 + "\nmodel: fable\n")}, "fable"),
+    "a key that starts like model": ({"worker.md": doc(STD + "modeling: x\nname_alias: y\n")}, "fable"),
+    "a README with no frontmatter": ({"README.md": "# Agents\nthis folder\n", "worker.md": doc(STD)}, "fable"),
+    "a README with a rule and a closer": ({"README.md": "---\n# Agents\n---\ntext\n", "worker.md": doc(STD)}, "fable"),
+    "a short README with no closer": ({"README.md": "---\n# Agents\ntext only\n", "worker.md": doc(STD)}, "fable"),
+    "an agent of another name": ({"other.md": doc("name: other\ndescription: d\nmodel: haiku\n"), "worker.md": doc(STD)}, "fable"),
+    "a file with no description": ({"x.md": doc("name: y\nmodel: haiku\n"), "worker.md": doc(STD)}, "fable"),
+    "a file with no name": ({"x.md": doc("description: y\n"), "worker.md": doc(STD)}, "fable"),
+    "a file in a subfolder": ({"sub/worker.md": doc(STD)}, "fable"),
+    "60 files": ({**{f"o{n}.md": doc(f"name: o{n}\ndescription: d\n") for n in range(60)}, "worker.md": doc(STD)}, "fable"),
+    "500 files": ({**filler(499), "worker.md": doc(STD)}, "fable"),
+    "a folder 10 deep": ({"/".join(f"d{n}" for n in range(10)) + "/worker.md": doc(STD)}, "fable"),
+    "an inherit model": ({"worker.md": doc(HEAD + "model: inherit\n")}, None),
+}
+
+
+class Files(Sandbox):
+    def put(self, files: dict[str, str], folder: Path | None = None) -> None:
+        root = folder or self.project / ".claude" / "agents"
+        shutil.rmtree(root, ignore_errors=True)
+        for rel, text in files.items():
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(text.encode("utf-8"))
+
+    def held_to_the_cap(self, found: dict | None) -> None:
+        self.assertIsNotNone(found)
+        self.assertIsNone(found["model"])
+        self.assertFalse(found["inherits"])
+        self.assertEqual(found["source"], "project")
+
+    def routed(self, cwd: Path | None = None) -> str | None:
+        """The model the hook sets on a call to `worker`, or None when it leaves the call alone."""
+        out = hooks.pre_agent({**self.call("worker", LOOKUP), "cwd": str(cwd or self.project)})
+        return ((out or {}).get("hookSpecificOutput", {}).get("updatedInput") or {}).get("model")
+
+
+class UnreadFilesAreHeldToTheCap(Files):
+    def test_the_lookup_answers_with_the_stand_in_for_every_form_claude_code_loads(self):
+        for form, files in STAND_IN.items():
+            with self.subTest(form=form):
+                self.put(files)
+                found = agents.find("worker", self.project)
+                self.held_to_the_cap(found)
+                self.assertTrue(found.get("unread"))
+
+    def test_a_file_read_with_no_model_is_held_to_the_cap_without_the_stand_in(self):
+        for form, files in READ_NO_MODEL.items():
+            with self.subTest(form=form):
+                self.put(files)
+                found = agents.find("worker", self.project)
+                self.held_to_the_cap(found)
+                self.assertNotIn("unread", found)
+
+    def test_ordinary_files_are_read_as_they_are(self):
+        for form, (files, model) in READ.items():
+            with self.subTest(form=form):
+                self.put(files)
+                found = agents.find("worker", self.project)
+                self.assertIsNotNone(found)
+                self.assertEqual(found["model"], model)
+                self.assertNotIn("unread", found)
+                self.assertEqual(found["source"], "project")
+
+    def test_a_short_file_with_no_closer_is_skipped_as_it_is_today(self):
+        for tail in ("", "...\nbody\n"):
+            with self.subTest(tail=tail):
+                self.put({"worker.md": "---\n" + STD + tail})
+                self.assertIsNone(agents.find("worker", self.project))
+        self.put({"worker.md": "\n" + doc(STD)})  # a blank first line: Claude Code skips it too
+        self.assertIsNone(agents.find("worker", self.project))
+
+    def test_the_stand_in_comes_before_the_users_and_the_built_ins(self):
+        self.agent("worker", "haiku", self.home / "agents")
+        self.put(STAND_IN["a quoted key"])
+        self.assertTrue(agents.find("worker", self.project).get("unread"))
+        self.put({"README.md": "---\n" + "x" * 30000})
+        self.assertTrue(agents.find("general-purpose", self.project).get("unread"))
+
+    def test_a_plugin_agent_name_never_reads_the_project_folder(self):
+        self.put({"README.md": "---\n" + "x" * 30000})
+        self.assertNotIn("unread", agents.find("model-router:implementer", self.project))
+
+
+class TheHookHoldsThemToTheCap(Files):
+    FORMS = {**STAND_IN, **READ_NO_MODEL}
+
+    def test_a_cap_of_haiku_rewrites_the_call_to_haiku_for_every_form(self):
+        self.options(max_tier="haiku")
+        self.session_on("claude-sonnet-5-5")
+        for form, files in self.FORMS.items():
+            with self.subTest(form=form):
+                self.put(files)
+                self.assertEqual(self.routed(), "haiku")
+
+    def test_with_no_cap_a_call_never_runs_above_the_sessions_sonnet(self):
+        self.session_on("claude-sonnet-5-5")
+        for form, files in self.FORMS.items():
+            with self.subTest(form=form):
+                self.put(files)
+                self.assertIn(self.routed(), ("haiku", "sonnet"))
+
+    def test_a_readable_file_keeps_its_own_model_under_the_cap_it_is_held_to(self):
+        self.options(max_tier="haiku")
+        self.session_on("claude-sonnet-5-5")
+        self.put({"worker.md": doc(STD)})
+        self.assertEqual(self.routed(), "haiku")
+        self.put({"worker.md": doc(HEAD + "model: haiku\n")})
+        self.assertIn(self.routed(), (None, "haiku"))
+
+    def test_a_workflow_stage_or_teammate_with_a_stand_in_is_still_the_engines_own_agent(self):
+        self.put(STAND_IN["a quoted key"])
+        for kind in ("workflow", "teammate"):
+            with self.subTest(kind=kind):
+                hook_input = {**self.call("worker", LOOKUP), "kind": kind}
+                snap = settings.Snapshot(hook_input)
+                found = spawn.facts(hook_input, snap).definition
+                self.assertEqual(found["source"], kind)
+                self.assertNotIn("unread", found)
+
+
+class TheSameNameInTwoFolders(Files):
+    def setUp(self):
+        super().setUp()
+        (self.project / ".git").mkdir()
+        self.sub = self.project / "pkg"
+        self.root_agents, self.sub_agents = self.project / ".claude" / "agents", self.sub / ".claude" / "agents"
+
+    def test_different_models_in_two_project_folders_give_the_stand_in(self):
+        for nearer, farther in (("sonnet", "haiku"), ("haiku", "sonnet"), ("inherit", "fable"), ("fable", "inherit")):
+            with self.subTest(nearer=nearer, farther=farther):
+                self.put({"worker.md": doc(HEAD + f"model: {nearer}\n")}, self.sub_agents)
+                self.put({"worker.md": doc(HEAD + f"model: {farther}\n")}, self.root_agents)
+                self.assertTrue(agents.find("worker", self.sub).get("unread"))
+                self.assertNotIn("unread", agents.find("worker", self.project))
+
+    def test_the_hook_holds_the_call_to_the_cap_when_the_folders_disagree(self):
+        self.options(max_tier="haiku")
+        self.session_on("claude-sonnet-5-5")
+        self.put({"worker.md": doc(HEAD + "model: sonnet\n")}, self.sub_agents)
+        self.put({"worker.md": doc(HEAD + "model: fable\n")}, self.root_agents)
+        self.assertEqual(self.routed(self.sub), "haiku")
+
+    def test_the_same_model_in_two_folders_is_the_nearest_file(self):
+        self.put({"worker.md": doc(HEAD + "model: sonnet\neffort: low\n")}, self.sub_agents)
+        self.put({"worker.md": doc(HEAD + "model: sonnet\neffort: high\n")}, self.root_agents)
+        found = agents.find("worker", self.sub)
+        self.assertEqual((found["model"], found["effort"]), ("sonnet", "low"))
+        self.assertNotIn("unread", found)
+
+    def test_an_agent_of_another_name_in_the_other_folder_changes_nothing(self):
+        self.put({"worker.md": doc(HEAD + "model: sonnet\n")}, self.sub_agents)
+        self.put({"other.md": doc("name: other\ndescription: d\nmodel: fable\n")}, self.root_agents)
+        self.assertEqual(agents.find("worker", self.sub)["model"], "sonnet")
+
+    def test_a_cut_or_unread_file_in_the_other_folder_gives_the_stand_in(self):
+        self.put({"worker.md": doc(HEAD + "model: sonnet\n")}, self.sub_agents)
+        self.put({"README.md": "---\n" + "x" * 30000}, self.root_agents)
+        self.assertTrue(agents.find("worker", self.sub).get("unread"))
