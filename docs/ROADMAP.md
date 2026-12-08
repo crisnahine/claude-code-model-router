@@ -23,6 +23,7 @@ What isn't done yet.
 - Under `CLAUDE_CODE_SUBAGENT_MODEL` without the force variable, the `implementer` agent runs on its own file's model and effort, as any agent with a model does.
 - Three levers for delegated work have no measurement yet: Haiku at `medium` for standard work in cost-first setups (the cheapest in a small experiment, and slower than a session with no plugin), a cap on long stress-test loops inside agents, and Sonnet for the hard task classes only.
 - Forks, in-process teammates and a session started with `--agent` are not driven end to end.
+- The router can't tell a level set only for the current turn (a skill's effort, `ultrathink`) from the session's level, so for a first-level agent with `CLAUDE_CODE_SUBAGENT_EFFORT` set it records the variable's level where Claude Code runs the agent at the turn's level.
 
 ## Later
 
