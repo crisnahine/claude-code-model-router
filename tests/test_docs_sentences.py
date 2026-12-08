@@ -12,15 +12,15 @@ LONG = 40
 ALLOWED = {
     "README.md": 13,
     "CONTRIBUTING.md": 2,
-    "docs/ARCHITECTURE.md": 54,
+    "docs/ARCHITECTURE.md": 82,
     "docs/BENCHMARKS.md": 29,
     "docs/FAQ.md": 20,
-    "docs/GLOSSARY.md": 13,
-    "docs/GUIDE.md": 68,
+    "docs/GLOSSARY.md": 15,
+    "docs/GUIDE.md": 71,
     "docs/PERFORMANCE.md": 2,
     "docs/RELEASING.md": 3,
     "docs/ROADMAP.md": 2,
-    "docs/SECURITY.md": 56,
+    "docs/SECURITY.md": 73,
     "docs/TESTING.md": 5,
 }
 
@@ -30,6 +30,7 @@ def sentences(text: str) -> list[str]:
     item and each wrapped paragraph read as its own run of words."""
     text = re.sub(r"```.*?```", " ", text, flags=re.S)
     text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
+    text = re.sub(r"`[^`\n]*`", lambda code: code[0].replace("<", "{").replace(">", "}"), text)  # `<<EOF` is no tag
     text = re.sub(r"<[^>]+>", " ", text)
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
     blocks: list[str] = []
@@ -86,6 +87,10 @@ class Counter(unittest.TestCase):
         words = " ".join(["word"] * 50)
         text = f"| {words} | x |\n\n```\n{words}.\n```\n\n# {words}\n\n<!-- {words} -->\n"
         self.assertEqual(long_sentences(text), [])
+
+    def test_an_angle_bracket_in_inline_code_is_no_tag(self):
+        text = "Run `a <<EOF` and then " + " ".join(["word"] * 30) + " and `b > c` and " + " ".join(["more"] * 10) + "."
+        self.assertEqual(len(long_sentences(text)), 1)
 
     def test_a_tags_attributes_are_not_words(self):
         tag = '<a href="x" class="' + " ".join(["word"] * 50) + '">short end</a>.'

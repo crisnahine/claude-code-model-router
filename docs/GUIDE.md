@@ -234,6 +234,7 @@ These read as no check, so the Stop check asks, even where Python may have run t
 - A heredoc taken by a command that a pipe also feeds, such as `echo hi | python3 - <<EOF`, since zsh reads the piped text first. A `{ }` or `( )` group the pipe feeds still counts, as in `echo hi | { python3 - <<EOF; }`.
 - A heredoc whose tag has a `$` right before a quote, such as `<<$'EOF'` or `<<$"EOF"`. bash and zsh end it at different lines, so nothing on the lines below the tag counts either.
 - A pipe with nothing after it, a syntax error that runs nothing, as in `pytest |`, `cat <<EOF | | python3`, or `python3 - <<EOF |` with nothing after the heredoc's end line. So is a pipe into `!`, as in `pytest | ! cat`.
+- A one-line command the shell refuses whole: a quote that never closes (`pytest 'x`), a redirect with no target (`pytest >`) or two list operators in a row (`pytest && && echo`). So is a stray `)` (`pytest -q)`), a `;;` outside a `case`, or a `fi`, `done` or `esac` with nothing to close. So is one simple command that dups a descriptor above 2 that nothing on the line opens, as in `pytest <&3`, since Claude Code's shell starts with 0, 1 and 2 open. That command alone is dropped, so `true >&3; pytest` still counts.
 
 Some shapes are read as one shell runs them where another differs. `|&` reads as a pipe, as bash 4 and later and zsh read it. The macOS `/bin/bash` 3.2 refuses it, so `cat <<EOF |& python3` counts there though nothing ran. A `{fd}<file` redirect reads as bash 4.1 and later and zsh read it, so a check beside one counts though bash 3.2 runs no check there. Under `<<-`, after a line that is only `\`, the reader strips the next line's tabs as bash does, where zsh keeps them.
 
@@ -241,7 +242,7 @@ What the reader can't see:
 
 - Commands older than the last 1 MiB of the transcript, which are no check.
 - Commands past the hook run's budget, which are no check too. The reader starts at the newest command and stops once it has resolved 100,000 path names over all the commands it reads, or about 2 seconds after the hook started. A path costs its separators plus one, with 3 times the project folder's path added for a heredoc's write target. A named tool such as `pytest` still counts when it ran after the commands that used up the budget, in the main conversation and in a subagent alike. A tool call ID that two transcript rows share is read once, from its newest row.
-- Whether the shell refuses a command, for a syntax error such as the stray `)` in `pytest -q)` or for a closed file descriptor as in `pytest -q <&3`. Such a command can still count as a check when its text holds one.
+- Whether the shell refuses a command of more than one line, one with `[[`, or one over 100,000 characters, or refuses it where bash and zsh differ, as in `pytest 3>&3` or `pytest >&3 3>f`. Such a command still counts as a check when its text holds one.
 - Whether a check finished. One started in the background with `&` or under `nohup` counts, though it may end after the session stops.
 - Where in the command a check sits. One inside `$(...)` or backticks counts wherever it is, as in `true $(pytest)` or `: $(pytest)`.
 - A check started through a launcher the reader doesn't know. `setsid pytest` reads as no check.

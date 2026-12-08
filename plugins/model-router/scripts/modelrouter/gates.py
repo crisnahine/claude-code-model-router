@@ -951,8 +951,109 @@ def _told_at(tail: str | None, since: float, started: float) -> float:
     return min((at for at in [started, *transcript.rows(tail).briefed()] if at >= since), default=float("inf"))
 
 
+_JUDGE_LIMIT = 100_000  # a command longer than this is read as it is, with no look at whether the shell refuses it
+_NO_TARGET = re.compile(r"(?:(?<![\w<>&|])\d+|(?<![<>&|]))(?:<<<|<<|<>|>>|>&|<&|>\||>|<)(?![<>&|])[ \t]*(?=$|[;&|)])"
+                        r"|(?<![<>&|])&>>?(?![<>&|])[ \t]*(?=$|[;&|)])")
+_LIST_OPERATORS = re.compile(r"(?:&&|\|\|)[ \t]*(?:&&|\|\||\|)|^[ \t]*(?:&&|\|\||\|(?!&))")
+_SEPARATOR = r"(?<![<>&|])(?:&&|\|\||[;&|(])[ \t]*"  # not the `|` of `>|` or the `&` of `>&`
+_CLOSERS = re.compile(rf"(?:^|{_SEPARATOR})(?:(?:then|do|else)[ \t]+)?(fi|done|esac)\b")
+_OPENERS = re.compile(rf"(?:^|{_SEPARATOR})(?:(?:then|do|else)[ \t]+)?(if|for|while|until|select|case)\b")
+_FD_REDIRECTS = re.compile(r"(?<![\w&<>])\d*[<>]&[\d-]+|&>>?|>\|")  # redirects whose `&` or `|` is no separator
+_FD_DUP_TO = re.compile(r"(?<![\w&<>])(\d*)[<>]&(\d+)(?![^\s;&|()<>])")  # `>&3x` and `>&3-` name a file or move a descriptor
+_FD_OPENED = re.compile(r"(?<![\w&<>])(\d+)(?:<>|>>|>|<)(?!&-)")
+
+
+def _skeleton(text: str) -> str | None | bool:
+    """The command with quoted words, substitutions and the inside of groups blanked to `x`, one character for each of its
+    own. None when a quote never closes, so the shell refuses it; False when the quoting is too odd to judge."""
+    out, stack, i = ["x"] * len(text), [], 0
+    while i < len(text):
+        c, top = text[i], stack[-1] if stack else ""
+        if top == "'":
+            if c == "'":
+                stack.pop()
+        elif top in ('"', "$'"):
+            if c == "\\":
+                i += 1
+            elif c == top[-1]:
+                stack.pop()
+            elif top == '"' and text.startswith(("$(", "${"), i):
+                stack.append(")" if text[i + 1] == "(" else "}")
+                i += 1
+            elif top == '"' and c == "`":
+                return False
+        elif c == "\\":
+            i += 1
+        elif c in "'\"":
+            stack.append(c)
+        elif text.startswith("$'", i):
+            stack.append("$'")
+            i += 1
+        elif c == "`" or text.startswith(("((", "$(("), i):
+            return False
+        elif text.startswith(("$(", "<(", ">("), i):
+            stack.append(")")
+            i += 1
+        elif text.startswith("${", i):
+            stack.append("}")
+            i += 1
+        elif c == "(":
+            out[i] = "(" if all(kind == "G" for kind in stack) else "x"
+            stack.append("G")
+        elif c in ")}" and top == {")": ")", "}": "}"}[c] or c == ")" and top == "G":
+            out[i] = ")" if top == "G" and all(kind == "G" for kind in stack) else "x"
+            stack.pop()
+        elif c == "#" and (i == 0 or text[i - 1] in " \t;&|("):
+            break
+        elif not stack:
+            out[i] = c
+        i += 1
+    if stack:
+        return None if all(kind in ("'", '"', "$'") for kind in stack) else False
+    return "".join(out)
+
+
+def _refused(skeleton: str, command: str) -> bool:
+    """Is this one-line command refused whole by the shell, by a syntax error that no earlier line leaves behind?"""
+    if re.search(r"\bcase\b", command):  # its patterns end in `)` and its branches in `;;`
+        return False
+    return bool(_NO_TARGET.search(skeleton) or _LIST_OPERATORS.search(skeleton) or ";;" in skeleton
+                or skeleton.count(")") > skeleton.count("(")
+                or _CLOSERS.search(skeleton) and not _OPENERS.search(skeleton))
+
+
+def _unrefused(command: str) -> str | None:
+    """None when the shell refuses the whole one-line command, else the command with each simple command blanked whose
+    own redirect dups a descriptor above 2 that nothing on the line opens: Claude Code's shell starts with 0, 1 and 2
+    open, so that one command fails and the rest still run. Where bash and zsh part ways, such as `3>&3` or a `3>f` that
+    follows the dup or ends a group, the command is read as it was. Anything it can't judge comes back as it was."""
+    line = command.rstrip("\n\r")
+    if len(line) > _JUDGE_LIMIT or "\n" in line or "\r" in line or "[[" in line:
+        return command
+    skeleton = _skeleton(line)
+    if skeleton is None:
+        return None
+    if skeleton is False:
+        return command
+    if _refused(skeleton, line):
+        return None
+    opened = {int(found[1]) for found in _FD_OPENED.finditer(skeleton)}
+    bad = [found.start() for found in _FD_DUP_TO.finditer(skeleton)
+           if int(found[2]) > 2 and int(found[2]) not in opened and found[1] != found[2]]
+    if not bad:
+        return command
+    masked = _FD_REDIRECTS.sub(lambda found: "\x01" * len(found[0]), skeleton)
+    out, n = list(command), 0
+    for segment in re.finditer(r"[^;&|]+", masked):
+        while n < len(bad) and bad[n] < segment.start():
+            n += 1
+        if n < len(bad) and bad[n] < segment.end():
+            out[segment.start():segment.end()] = ":" + " " * (segment.end() - segment.start() - 1)
+    return "".join(out)
+
+
 @_or_else(False)
-def is_check(command: str, rewrite=None, depth: int = 0) -> bool:
+def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> bool:
     """Whether a part of this shell command runs a check tool past any wrappers (`sudo`, `npx`, `uv run`, `docker exec`);
     a tool named elsewhere (`pip install pytest`, a quoted message, a heredoc line) is only a mention unless it
     follows `--`, and `rewrite` changes the split words first, down to `_NESTING` shells deep."""
@@ -963,6 +1064,8 @@ def is_check(command: str, rewrite=None, depth: int = 0) -> bool:
     if depth > _NESTING:
         return False
     kept = _without_heredocs(command, True)
+    if posix and (kept := _unrefused(kept)) is None:
+        return False
     # The pipe that ends a heredoc's line takes the command after the heredoc, not the code the heredoc stands for.
     if "|" in kept and _EMPTY_PIPE.search(_bare(kept.replace(f"python -c '{_CHECKED}'", ""))):
         return False
@@ -1193,7 +1296,8 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
             k = (1 + next((n for n in range(i + 1, len(words)) if words[n].lower() in ("/c", "/k", "/r")), len(words))
                  if name == "cmd" else _powershell_line(words, i + 1))
             # The first word is the command, or a whole command line; a later word that holds a space or an `&` was quoted.
-            return k < len(words) and is_check(" ".join([words[k], *map(shlex.quote, words[k + 1:])]), rewrite, depth + 1)
+            return k < len(words) and is_check(" ".join([words[k], *map(shlex.quote, words[k + 1:])]), rewrite, depth + 1,
+                                               posix=False)
         if name in _SHELLS:
             if _noexec(words, i):
                 return False
@@ -1559,9 +1663,9 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
         roots = [root.rstrip(os.sep) + os.sep for root in
                  (cwd, str(Path(os.environ.get("CLAUDE_PROJECT_DIR") or cwd).resolve()))]
     except (OSError, RuntimeError, ValueError):
-        return is_check(command)
+        return is_check(command, posix=not powershell)
     if re.search(r"[)`]/", command):  # a path that starts with a command's output can't be read here
-        return is_check(command)
+        return is_check(command, posix=not powershell)
     # A `cd` inside a group or a command's output doesn't move what follows it. A quote, a comment or a heredoc body can
     # hide the real `(`, so any one anywhere turns the following off.
     subshell = bool(re.search(r"[()]" if powershell else r"[()`]", command))
@@ -1608,7 +1712,7 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
                 if target or not (powershell and name in ("push-location", "pushd")):  # a push with no path stays put
                     base = real(target, base) if target else None
         return kept
-    return is_check(command, without_own)
+    return is_check(command, without_own, posix=not powershell)
 
 
 def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | None = None) -> float:
