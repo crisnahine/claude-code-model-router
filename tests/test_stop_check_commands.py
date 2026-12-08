@@ -712,6 +712,25 @@ class StopCheck(Sandbox):
                     row["message"]["content"][0]["name"] = tool
                     self.assertIsNotNone(self.edit_then_stop(row))
 
+    MIB = 1024 * 1024
+
+    def padding(self, size: int) -> dict:
+        return {"type": "user", "timestamp": "2099-01-01T00:00:02Z", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_9", "is_error": False, "content": "x" * size}]}}
+
+    def test_a_check_up_to_4_mib_before_the_end_of_the_transcript_still_counts_and_an_older_one_does_not(self):
+        self.assertEqual(gates._TAIL, 4 * self.MIB)
+        self.assertIsNone(self.edit_then_stop(self.bash("pytest -q"), self.padding(3 * self.MIB)))
+        store.drop_entry("edits", "s1")
+        self.assertIsNotNone(self.edit_then_stop(self.bash("pytest -q"), self.padding(4 * self.MIB + 1)))
+
+    def test_a_full_tail_of_shell_calls_with_no_check_asks_within_the_time_budget(self):
+        rows = [self.bash(f"cd src && ls docs/a{n}.md docs/b{n}.md src/c{n}.py", f"toolu_{n}") for n in range(18_000)]
+        self.assertGreater(sum(len(json.dumps(row)) + 1 for row in rows), 4 * self.MIB)
+        start = time.process_time()
+        self.assertIsNotNone(self.edit_then_stop(*rows))
+        self.assertLess(time.process_time() - start, (gates._RUN_SECONDS + 3) * SLOWDOWN)
+
     def stop_after(self, *rows: dict):
         return hooks.stop({"session_id": "s1", "cwd": str(self.project), "transcript_path": self.transcript(*rows)})
 

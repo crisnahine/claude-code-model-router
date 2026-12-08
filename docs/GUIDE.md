@@ -240,7 +240,7 @@ Some shapes are read as one shell runs them where another differs. `|&` reads as
 
 What the reader can't see:
 
-- Commands older than the last 1 MiB of the transcript, which are no check.
+- Commands older than the last 4 MiB of the transcript, which are no check.
 - Commands past the hook run's budget, which are no check too. The reader starts at the newest command and stops once it has resolved 100,000 path names over all the commands it reads, or about 2 seconds after the hook started. A path costs its separators plus one, with 3 times the project folder's path added for a heredoc's write target. A named tool such as `pytest` still counts when it ran after the commands that used up the budget, in the main conversation and in a subagent alike. A tool call ID that two transcript rows share is read once, from its newest row.
 - Whether the shell refuses a command of more than one line, one with `[[`, or one over 100,000 characters, or refuses it where bash and zsh differ, as in `pytest 3>&3` or `pytest >&3 3>f`. Such a command still counts as a check when its text holds one.
 - Whether a check finished. One started in the background with `&` or under `nohup` counts, though it may end after the session stops.

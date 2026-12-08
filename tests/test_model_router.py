@@ -4392,6 +4392,23 @@ class Mod(Sandbox):
         self.stopped("a1", answer="", transcript=self.handback("src/a.py and src/b.py"))
         self.assertIsNotNone(self.recorded())
 
+    def handback_then_output(self, size: int) -> None:
+        self.spawn("general-purpose", LOOKUP, parent=HAIKU)
+        self.launched("general-purpose", LOOKUP, "claude-haiku-5-5", "a1", description="d")
+        path = Path(self.handback("src/a.py"))
+        output = {"type": "user", "timestamp": "2099-01-01T00:00:09Z", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_9", "content": "x" * size}]}}
+        path.write_bytes(path.read_bytes() + (json.dumps(output) + "\n").encode("utf-8"))
+        self.stopped("a1", answer="", transcript=str(path))
+
+    def test_a_handback_under_up_to_4_mib_of_later_output_is_a_result(self):
+        self.handback_then_output(3 * 1024 * 1024)
+        self.assertIsNotNone(self.recorded())
+
+    def test_a_handback_under_more_than_4_mib_of_later_output_is_no_answer(self):
+        self.handback_then_output(4 * 1024 * 1024 + 1)
+        self.assertIsNone(self.recorded())
+
     def test_a_handback_with_no_message_is_no_answer(self):
         self.spawn("general-purpose", LOOKUP, parent=HAIKU)
         for agent_id, transcript in (("a1", self.handback(" ")), ("a2", str(Path(self.tmp.name) / "missing.jsonl"))):
@@ -7392,13 +7409,13 @@ class SubagentChecks(Sandbox):
                 self.assertEqual("an agent changed project files" in json.dumps(asked), counts)
 
     def long_agent(self, agent: str, *calls: tuple) -> Path:
-        """An agent's transcript with these (minute, tool, input) calls and, after the first, a megabyte of output."""
+        """An agent's transcript with these (minute, tool, input) calls and, after the first, more output than the Stop check reads."""
         path = Path(self.tmp.name) / "main" / "subagents" / f"agent-{agent}.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
         rows = [{"timestamp": f"2099-01-01T00:{minute:02d}:00Z", "message": {"content": [
             {"type": "tool_use", "id": f"call{minute}", "name": tool, "input": given}]}} for minute, tool, given in calls]
         rows.insert(1, {"timestamp": "2099-01-01T00:00:01Z", "message": {"content": [
-            {"type": "tool_result", "tool_use_id": "call0", "content": "x" * (1024 * 1024)}]}})
+            {"type": "tool_result", "tool_use_id": "call0", "content": "x" * gates._TAIL}]}})
         path.write_text("".join(json.dumps(row) + "\n" for row in rows))
         self.clock = datetime.datetime(2099, 1, 1, 1, tzinfo=datetime.timezone.utc).timestamp()
         return path

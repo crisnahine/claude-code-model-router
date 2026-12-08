@@ -286,7 +286,7 @@ def _note_work(hook_input: dict, shell: _Shell) -> float:
     return 0.0
 
 
-_TAIL = 1024 * 1024
+_TAIL = 4 * 1024 * 1024  # a check early in a long turn sits this far back and still counts
 
 
 class _Shell(NamedTuple):
@@ -1745,7 +1745,7 @@ def unverified_edit(hook_input: dict) -> str | None:
     record = edit_record.load(session_id)
     if not record.unchecked():
         return None
-    tail = session.transcript_tail(hook_input.get("transcript_path"), 1024 * 1024)
+    tail = session.transcript_tail(hook_input.get("transcript_path"), _TAIL)
     if tail is None:
         return None  # no transcript, as under --no-session-persistence, so no telling whether a check ran
     ran = _check_started_in(hook_input, tail, record.edited_at)

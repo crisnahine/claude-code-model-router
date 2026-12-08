@@ -47,7 +47,7 @@ class Rows:
 
     def _rows_holding(self, *markers: str, without: tuple = ()) -> Iterator[tuple[str, object]]:
         """Each readable row whose line holds every marker and none of `without`; the substring test runs first, since
-        parsing every row of a 1 MiB tail costs milliseconds."""
+        parsing every row of a 4 MiB tail costs milliseconds."""
         for n, line in enumerate(self._lines):
             if any(marker not in line for marker in markers) or any(marker in line for marker in without):
                 continue
