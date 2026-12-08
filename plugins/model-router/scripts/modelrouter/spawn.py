@@ -57,9 +57,10 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     found = router.Facts(agent=agent, tool_input=tool_input, usable=usable, closed=closed, blocked=blocked,
                          doubtful=doubtful, listed=listed,
                          definition=definition, parent=parent, teammate=teammate, workflow=workflow,
-                         session_effort=session_effort, spawner_effort=spawner_effort, effort_caps=caps, lagging=snap.lagging, managed=managed,
-                         policy_unread=unread, project_pins=project, bound=bound, session=main,
-                         asked=asked, project_levels={} if bound or snap.options.cap else project_levels(snap))
+                         session_effort=session_effort, spawner_effort=spawner_effort, effort_caps=caps,
+                         lagging=snap.lagging, managed=managed, policy_unread=unread, project_pins=project,
+                         bound=bound, session=main, asked=asked,
+                         project_levels={} if bound or snap.options.cap else project_levels(snap))
     # A workflow stage is never redone: its script decides what runs again, and a fan-out needs one model and effort.
     if workflow or not calls.marked_redo(tool_input):
         return found
