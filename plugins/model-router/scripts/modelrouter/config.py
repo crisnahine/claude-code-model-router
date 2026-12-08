@@ -324,7 +324,10 @@ def _clean(override: Any, source: str, problems: list[str], plain_keys: bool = F
 
 def tool_input(hook_input: dict) -> dict:
     value = hook_input.get("tool_input")
-    return value if isinstance(value, dict) else {}
+    if not isinstance(value, dict):
+        return {}
+    # A workflow script can send a model or effort that is no string; dropped, the call reads as naming nothing.
+    return {k: v for k, v in value.items() if k not in ("model", "effort") or isinstance(v, str)}
 
 
 def _effort_rank(effort: Any) -> int:

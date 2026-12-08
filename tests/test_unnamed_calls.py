@@ -274,6 +274,31 @@ def note(test: Sandbox) -> str:
     return hooks.mod_start({"session_id": "s1", "cwd": str(test.project)})["delegate"]["note"]
 
 
+class NonStringFields(Sandbox):
+    """A workflow script can send a `model` or `effort` that is no string; the call is read as naming nothing."""
+
+    def test_a_model_or_effort_that_is_no_string_is_read_as_named_nothing(self):
+        self.agent("helper", model="sonnet")
+        for field in ("model", "effort"):
+            for bad in (5, True, ["opus"], {"a": 1}, None):
+                with self.subTest(field=field, bad=bad):
+                    out = hooks.pre_agent(self.call("helper", BRIEF, **{field: bad}))
+                    self.assertEqual(out["hookSpecificOutput"]["updatedInput"].get("model"), "sonnet")
+
+    def test_the_mod_path_reads_it_the_same_way(self):
+        self.agent("helper", model="sonnet")
+        for bad in (5, ["opus"]):
+            with self.subTest(bad=bad):
+                answer = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": OPUS, "kind": "subagent",
+                                        "tool_input": {"subagent_type": "helper", "prompt": BRIEF, "model": bad}})
+                self.assertEqual(answer["model"], "sonnet")
+
+    def test_a_model_that_is_a_string_still_counts(self):
+        self.agent("helper", model="sonnet")
+        out = hooks.pre_agent(self.call("helper", BRIEF, model="haiku"))
+        self.assertEqual(out["hookSpecificOutput"]["updatedInput"].get("model"), "haiku")
+
+
 class UnnamedAsShipped(Sandbox):
     """With no `unnamed` setting, a call that names neither runs at standard in every session."""
 
