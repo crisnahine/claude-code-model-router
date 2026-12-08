@@ -148,6 +148,11 @@ class Workflows(unittest.TestCase):
         self.assertLess(ci.index("\npermissions:"), ci.index("\nconcurrency:"))
         self.assertLess(ci.index("\nconcurrency:"), ci.index("\njobs:"))
 
+    def test_one_ubuntu_cell_runs_a_python_newer_than_the_matrix_lists(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        cells = re.findall(r'- os: (\S+)\n\s+python: "([\d.]+)"', ci)
+        self.assertIn(("ubuntu-latest", "3.15"), cells)
+
     def test_validate_runs_on_the_engines_floor_and_latest(self):
         manifest = json.loads((ROOT / "plugins/model-router/.claude-plugin/plugin.json").read_text(encoding="utf-8"))
         floor = re.fullmatch(r">=(\S+)", manifest["engines"]["claude-code"]).group(1)
