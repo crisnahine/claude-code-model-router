@@ -44,18 +44,16 @@ NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db
                    "analyze-bundle", "lint:fixall", "lint-fixtures", "test:watch", "lint:autofix", "lint:format", "lint-format",
                    "format:write", "lint-fix", "lint:fix", "test:server", "test:db", "check:env", "validate:data",
                    "check:format:write", "check-format-write", "check:format:fix"]
-# Tools the reader does not count, in their plain runs and every other form, so adding one needs a reason.
+# Tools the reader does not count in any form, and the forms of a tool it counts that run no check, so adding one needs a reason.
 NOT_COUNTED = [
-    "ng test", "ng lint", "ng lint --watch", "next lint", "next lint --strict", "composer test", "composer run-script test",
-    "composer run lint", "deno task test", "pdm test", "task test", "task test:unit", "poe test", "invoke test", "inv test",
-    "django-admin test", "python -m doctest README.md", "dbt test", "forge test", "npx hardhat test", "hardhat test",
+    "next lint", "next lint --strict", "deno task test", "pdm test", "poe test", "invoke test", "inv test",
+    "django-admin test", "python -m doctest README.md", "forge test", "npx hardhat test", "hardhat test",
     "cargo-nextest run", "ansible-lint", "helm lint", "helm lint chart/", "python -m helm lint", "uv run poe test",
-    "sudo task test", "cd web && ng test", "rm -- sudo task test", "git checkout -- python -m doctest x.py",
-    "ng build", "ng serve", "next build", "next dev", "composer install", "composer require test-pkg",
+    "git checkout -- python -m doctest x.py", "ng build", "ng serve", "next build", "next dev", "composer install", "composer require test-pkg",
     "composer run-script post-install", "deno task build", "deno run test-server.ts", "task build", "pdm install",
     "poe format", "invoke build", "invoke --list", "django-admin migrate", "dbt run", "forge build", "forge fmt",
     "npx hardhat compile", "cargo-nextest list", "helm install x y", "ansible-playbook site.yml", "python -m http.server",
-    "echo ng test", "git commit -m 'run ng test'", "false && task test",
+    "echo ng test", "git commit -m 'run ng test'",
     "ansible-lint -L", "ansible-lint --list-rules", "ansible-lint -T", "ansible-lint --list-tags", "ansible-lint -P",
     "ansible-lint --list-profiles", "ansible-lint --generate-ignore", "ansible-lint --fix", "ansible-lint --write",
     "deno task --cwd tests build", "deno task -c tests build", "task -d tests build", "task --dir tests build",
@@ -64,9 +62,38 @@ NOT_COUNTED = [
     "task --dry test", "task test --dry", "task -n test", "task --summary test", "task --status test", "poe -d test",
     "invoke --dry test", "invoke -l test", "inv -l test", "invoke --complete test", "composer run-script -l test",
     "composer validate", "composer check-platform-reqs", "python -m doctest", "python -m doctest -v", "doctest README.md",
-    "cargo-nextest run --no-run", "hardhat --verbose help test", "dbt test -- --fix", "git checkout -- task test",
-    "git diff -- helm lint", "ls -- ng test", "sudo task --dry test", "uv run poe test_fixtures", "bash -c 'composer validate'",
+    "cargo-nextest run --no-run", "hardhat --verbose help test", "git diff -- helm lint", "sudo task --dry test", "uv run poe test_fixtures", "bash -c 'composer validate'",
     *(f"{runner} {task}" for runner in ("poe", "composer", "task", "deno task", "pdm", "invoke") for task in NOT_CHECK_TASKS),
+]
+# The runners `task`, `mage`, `composer`, `lein`, `gleam`, `ng`, `dune` and `dbt`: a plain run, and the forms around it, count.
+RUNNERS_COUNTED = [
+    "ng test", "ng lint", "ng lint --watch", "ng e2e", "ng test my-app --watch=false",
+    "composer test", "composer run-script test", "composer run lint", "composer run test:unit", "composer -d web test",
+    "composer --working-dir=web run-script lint", "composer -n test", "composer test -- --filter X",
+    "task test", "task test:unit", "task -d web test", "task --dir web lint", "task -t ci.yml check", "task --force test",
+    "task -w test", "task test -- -run TestX", "task -C 2 test", "task -I 5s lint",
+    "mage test", "mage -v lint", "mage -d magefiles test", "mage -w . check", "mage -gocmd go1.21 test",
+    "lein test", "lein test my.core-test", "lein -o test", "lein check",
+    "gleam test", "gleam check", "gleam test --target javascript", "gleam format --check src test",
+    "dune test", "dune runtest", "dune runtest --auto-promote", "dune test --watch",
+    "dbt test", "dbt test --select my_model", "dbt test -s tag:nightly --threads 4", "dbt test -- --fix",
+    "sudo task test", "cd web && ng test", "rm -- sudo task test", "git checkout -- task test", "ls -- ng test",
+    "git checkout -- composer test", "false && task test", "bash -c 'composer test'", "npx ng test", "pnpm exec ng lint", "uv run dbt test",
+]
+# What those runners do besides check: build, run, install, generate, list, or run a command of their own.
+RUNNERS_NO_CHECK = [
+    "ng build", "ng serve", "ng generate component x", "ng new x", "ng version", "ng add x", "ng deploy", "ng update",
+    "ng test --help", "dbt run", "dbt build", "dbt compile", "dbt seed", "dbt deps", "dbt docs generate", "dbt ls",
+    "gleam build", "gleam run", "gleam format", "gleam add x", "gleam new x", "gleam deps download", "gleam docs build",
+    "dune build", "dune exec main", "dune fmt", "dune clean", "dune promote",
+    "lein deps", "lein uberjar", "lein run", "lein repl", "lein test-refresh", "lein install", "lein new app x",
+    "mage -l", "mage -h test", "mage -init", "mage -clean", "mage -version", "mage build",
+    "task --list", "task -l", "task -a", "task --list-all", "task --init", "task -h", "task build", "task --dry test",
+    "task -n test", "task --status test", "task lint:fix", "task test-setup",
+    "composer install", "composer update", "composer validate", "composer check-platform-reqs", "composer diagnose",
+    "composer dump-autoload", "composer require phpunit/phpunit", "composer run-script post-install",
+    "composer run-script -l", "composer run-script --list test", "composer -d web install", "composer test-setup",
+    "composer run test:fix", "task", "mage", "composer", "lein", "gleam", "ng", "dune", "dbt", "dbt --version",
 ]
 LISTS_OR_SETS_UP = [
     "make -C tests build", "cargo -C test build", "ruff --isolated clean", "ruff --config x clean", "ruff -q rule E501",
@@ -119,6 +146,20 @@ class CheckReading(Sandbox):
                 self.assertFalse(gates.is_check(command))
                 self.assertFalse(gates._project_check(hook, command))
 
+    def test_each_form_of_task_mage_composer_lein_gleam_ng_dune_and_dbt_test_that_runs_a_check_counts(self):
+        hook = {"cwd": str(self.project)}
+        for command in RUNNERS_COUNTED:
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command))
+                self.assertTrue(gates._project_check(hook, command))
+
+    def test_the_builds_installs_lists_and_own_commands_of_those_runners_are_no_check(self):
+        hook = {"cwd": str(self.project)}
+        for command in RUNNERS_NO_CHECK:
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
+                self.assertFalse(gates._project_check(hook, command))
+
     def test_a_known_tool_that_lists_prints_or_runs_a_setup_task_is_no_check(self):
         for command in LISTS_OR_SETS_UP:
             with self.subTest(command=command):
@@ -135,6 +176,15 @@ class CheckReading(Sandbox):
         start = time.process_time()
         self.assertFalse(gates.is_check(command))
         self.assertLess(time.process_time() - start, 5)
+
+    def test_a_long_flag_and_long_runs_of_the_added_runners_read_in_linear_time(self):
+        for command in ("task -" + "a" * 100_000 + "1 test", "task -" + "z" * 100_000 + "1 test", "task test -- " * 8_000,
+                        "composer " + "-d x " * 20_000 + "test", "mage " + "-v " * 30_000 + "test",
+                        "dbt " + "--profiles-dir x " * 6_000 + "test"):
+            with self.subTest(command=command[:30]):
+                start = time.process_time()
+                gates.is_check(command)
+                self.assertLess(time.process_time() - start, 5)
 
     def test_the_plain_runs_of_the_tools_still_count(self):
         hook = {"cwd": str(self.project)}

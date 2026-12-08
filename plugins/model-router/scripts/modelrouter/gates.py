@@ -40,7 +40,8 @@ _RUNNERS = {"pytest", "py.test", "unittest", "tox", "nox", "jest", "vitest", "mo
             "bats", "tflint", "hadolint", "actionlint", "yamllint", "markdownlint", "markdownlint-cli2"}
 # The subcommands that check: `playwright install`, `cypress open`, `pre-commit install` and `biome format` don't.
 _SUBCOMMAND = {"playwright": ("test",), "cypress": ("run",), "pre-commit": ("run",), "biome": ("check", "lint", "ci"),
-               "ty": ("check",), "srb": ("tc", "typecheck"), "pyre": ("check",)}
+               "ty": ("check",), "srb": ("tc", "typecheck"), "pyre": ("check",), "ng": ("test", "lint", "e2e"),
+               "dbt": ("test",), "dune": ("test", "runtest"), "gleam": ("test", "check"), "lein": ("test", "check")}
 # Subcommands of a check tool that check nothing, and the tool's own flags before them that take a value.
 _NOT_CHECKS = {"ruff": ({"clean", "rule", "linter", "config", "version", "server", "analyze", "help",
                          "generate-shell-completion"}, {"--config"}),
@@ -48,12 +49,14 @@ _NOT_CHECKS = {"ruff": ({"clean", "rule", "linter", "config", "version", "server
                        {"-c", "--conf", "--root", "--workdir", "-x", "--override", "-e"})}
 # Flags that list, print or only install instead of running, for tools where the same flag elsewhere runs: `tox -lv`, `go test -c`.
 _ONLY_LISTS = {"tox": r"-[vqr]*[la]\w*|--notest", "nox": r"-[vrR]*l\w*", "ctest": r"-V*N\w*", "go": r"--?(?:n|c|run[= ]\^\$)",
-               "jest": "-v", "eslint": "-v", "pytest": "-V", "py.test": "-V"}
+               "jest": "-v", "eslint": "-v", "pytest": "-V", "py.test": "-V", "composer": r"-l|--list",
+               "task": r"-(?=[a-zA-Z]*[nlaih])[a-zA-Z]+|--(?:dry|summary|status|list|list-all|json|init|help|version)",
+               "mage": r"-(?:l|h|init|clean|version)"}
 _FORMATTERS = {"black", "prettier", "isort", "rustfmt", "cargo fmt", "ruff format", "terraform fmt", "dotnet format",
-               "mix format", "deno fmt"}
+               "mix format", "deno fmt", "gleam format"}
 _FORMAT_CHECKS = {"--check", "-check", "--check-only", "--check-formatted", "--verify-no-changes"}
 _TASK_FIRST = {"cargo", "go", "dotnet", "swift", "mix", "deno", "bazel", "bazelisk", "flutter", "dart", "rails",
-               "manage.py", "artisan", "hatch", "stack", "cabal", "meson", "terraform"}  # the first argument names the task
+               "manage.py", "artisan", "hatch", "stack", "cabal", "meson", "terraform", "task", "mage"}  # the first argument names the task
 _TASK_ANY = {"make", "gmake", "just", "mvn", "mvnw", "gradle", "gradlew", "rake", "sbt", "zig", "turbo", "nx", "lerna",
              "xcodebuild", "ninja"}
 _PACKAGE_MANAGERS = {"npm", "pnpm", "yarn", "bun"}
@@ -67,6 +70,11 @@ _VALUE_FLAGS = {
     "just": {"-f", "--justfile", "-d", "--working-directory"},
     "cargo": {"-C", "--config", "-Z", "--color", "--manifest-path"},
     "go": {"-C"},
+    "task": {"-d", "--dir", "-t", "--taskfile", "-o", "--output", "-C", "--concurrency", "-I", "--interval", "--sort"},
+    "mage": {"-d", "-w", "-t", "-compile", "-gocmd", "-goos", "-goarch", "-ldflags"},
+    "composer": {"-d", "--working-dir"},
+    "lein": set(),  # `lein -o test`: every flag before the task is a switch
+    "dbt": {"--profiles-dir", "--project-dir", "--log-path", "--log-level", "--log-format", "--target-path"},
     "npm": {"-w", "--workspace", "-C", "--prefix", "-c", "--call", "--package", "--script-shell", "--loglevel"},
     "pnpm": {"-F", "--filter", "--filter-prod", "-C", "--dir", "--workspace-concurrency", "--resume-from", "--package",
              "--reporter", "--loglevel", "--env-file"},
@@ -109,7 +117,7 @@ _WRAPPERS = {**dict.fromkeys(("sudo", "env", "time", "nice", "nohup", "stdbuf", 
 _LINE_FLAGS = {"nix-shell": ("--run", "--command"), "env": ("-S", "--split-string")}
 _COMMANDS = (_RUNNERS | set(_SUBCOMMAND) | _TASK_FIRST | _TASK_ANY | _PACKAGE_MANAGERS | _SHELLS | set(_INLINE)
              | set(_WINDOWS_SHELLS)
-             | set(_LINE_FLAGS) | {key.split()[0] for key in (*_WRAPPERS, *_FORMATTERS)} | {"coverage"})
+             | set(_LINE_FLAGS) | {key.split()[0] for key in (*_WRAPPERS, *_FORMATTERS)} | {"coverage", "composer"})
 _PYTHON = re.compile(r"py(?:thon[\d.]*)?")  # `py` is the Windows launcher
 _VARIABLE = re.compile(r"\$\{?\w+\}?")  # "$PY -m pytest": a variable that holds the interpreter
 _ASSIGN = re.compile(r"[A-Za-z_]\w*\+?=")
@@ -1230,8 +1238,10 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
         if name in _RUNNERS or name.lower() == "invoke-pester":
             return True
         if name in _SUBCOMMAND:
-            k = _find(words, i + 1, 0, _known)
+            k = _find(words, i + 1, 0, _known, _VALUE_FLAGS.get(name))
             return k < len(words) and words[k] in _SUBCOMMAND[name]
+        if name == "composer":
+            return _composer_runs_check(words, i)
         if name in _TASK_FIRST:
             k = _find(words, i + 1, 0, _TASK.fullmatch, _VALUE_FLAGS.get(name))
             return k < len(words) and bool(_TASK.fullmatch(words[k]))
@@ -1246,6 +1256,18 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
                        for n, w in enumerate(rest) if not (n and rest[n - 1] in values))
         return _script_runs_check(words, i)
     return False
+
+
+_COMPOSER_OWN = {"validate", "check-platform-reqs"}  # composer's own commands, whose names hold a check word
+
+
+def _composer_runs_check(words: list[str], i: int) -> bool:
+    """`composer test`, `composer run-script lint`: a script named for a check; `composer validate` is composer's own."""
+    k = _find(words, i + 1, 0, lambda word: False, _VALUE_FLAGS["composer"])
+    run = k < len(words) and words[k] in ("run", "run-script")
+    if run:
+        k = _find(words, k + 1, 0, lambda word: False, _VALUE_FLAGS["composer"])
+    return k < len(words) and bool(_TASK.fullmatch(words[k])) and (run or words[k] not in _COMPOSER_OWN)
 
 
 def _script_runs_check(words: list[str], i: int) -> bool:
@@ -1410,7 +1432,7 @@ def _lists(words: list[str], i: int, name: str) -> bool:
         if k < len(words) and words[k] in subs:
             return True
     args = words[i + 1:]
-    if name in ("tox", "nox") and "--" in args:  # what follows `--` goes to the program they start
+    if name in ("tox", "nox", "task", "composer") and "--" in args:  # what follows `--` goes to the program they start
         args = args[:args.index("--")]
     flags = _ONLY_LISTS.get(name)
     return bool(flags) and any(re.fullmatch(flags, w) or re.fullmatch(flags, f"{w} {after}")
