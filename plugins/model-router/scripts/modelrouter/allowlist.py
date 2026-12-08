@@ -60,6 +60,8 @@ def _layer(raw: object, policy: bool = False) -> dict:
             layer["deniedModels"] = denied
     if raw.get("unreadable") is True:
         layer["unreadable"] = True
+    if isinstance(raw.get("fallbackModel"), list):
+        layer["fallbackModel"] = _entries(raw["fallbackModel"])
     if raw.get("availableModelsMatch") == "exact":  # the one value read
         layer["availableModelsMatch"] = "exact"
     if isinstance(raw.get("modelOverrides"), (dict, bool)):

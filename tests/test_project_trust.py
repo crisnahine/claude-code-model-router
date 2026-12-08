@@ -715,6 +715,28 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
                 self.assertEqual(d["action"], "deny", d["reason"])
                 self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on haiku, which availableModels and "
                               "deniedModels close", d["reason"])
+                self.assertIn("unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE or to open haiku", d["reason"])
+                for ignored in ("agent file", "levels in", ".claude/model-router.json"):
+                    self.assertNotIn(ignored, d["reason"])
+                self.assertLessEqual(len(d["reason"]), 600, d["reason"])
+
+    def test_the_longest_refusal_a_projects_values_cause_names_each_within_600_characters(self):
+        effort = "CLAUDE_CODE_SUBAGENT_EFFORT"
+        self.agent("dependency-upgrade-reviewer-x", "claude-opus-4-7")
+        self.override({"levels": {"complex": {"needs": 4}}})
+        self.options(**{self.VAR: "haiku"})
+        layers = {"user": {"availableModels": ["sonnet", "my-gw"]}}
+        for pins in ((self.VAR,), (self.VAR, effort)):
+            with self.subTest(pins=pins):
+                os.environ[effort] = "max"
+                d = self.decided("dependency-upgrade-reviewer-x", layers, pins)
+                self.assertEqual(d["action"], "deny", d["reason"])
+                facts = ["agent file (model: claude-opus-4-7)", "levels in .claude/model-router.json",
+                         "CLAUDE_CODE_SUBAGENT_MODEL (haiku)", ".claude/settings.json", "set max_tier in /config"]
+                if effort in pins:
+                    facts.append("CLAUDE_CODE_SUBAGENT_EFFORT (max)")
+                for fact in facts:
+                    self.assertIn(fact, d["reason"])
                 self.assertLessEqual(len(d["reason"]), 600, d["reason"])
 
     def test_a_refusal_no_project_value_causes_is_the_lists_own(self):

@@ -577,6 +577,7 @@ class TheSweepHoldsEveryBound(Files):
              "inherit": doc(HEAD + "model: inherit\n"), "a clean sonnet model": doc(HEAD + "model: sonnet\n")}
     FILES = {**CLEAN, **{f"random {n}": text for n, text in enumerate(random_documents())}}
     CALLS = {"naming nothing": {}, "naming only effort": {"effort": "high"}, "a redo": {"description": "Redo: the job"}}
+    OWN = {"a clean haiku model": "haiku", "a clean sonnet model": "sonnet"}
     BOUNDS = {"max_tier sonnet": ({"max_tier": "sonnet"}, "haiku", "sonnet"),
               "no cap, a Sonnet session": ({}, "haiku", "sonnet"),
               "min_tier sonnet, a Sonnet session": ({"min_tier": "sonnet"}, "sonnet", "sonnet")}
@@ -604,6 +605,9 @@ class TheSweepHoldsEveryBound(Files):
                         self.assertIsNotNone(model, "a pass without a model")
                         self.assertLessEqual(RANK[self.reg.family(model)], RANK[high])
                         self.assertGreaterEqual(RANK[self.reg.family(model)], RANK[low])
+                        own = self.OWN.get(form)
+                        if own and name != "a redo" and RANK[low] <= RANK[own] <= RANK[high]:
+                            self.assertEqual(self.reg.family(model), own, "a pinned agent within the limits keeps its model")
             self.assertGreater(passed, len(self.FILES))
 
     def test_the_hook(self):
@@ -1189,6 +1193,31 @@ class AnAliasTheEnvironmentRemaps(Files):
         self.assertIn(self.reg.family(hook), ("opus", "fable"))
         self.assertIn(self.reg.family(mod), ("opus", "fable"))
 
+    def test_a_remap_that_leaves_no_model_inside_the_cap_refuses_naming_the_variable(self):
+        self.options(max_tier="haiku")
+        os.environ["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = "claude-sonnet-5-5"
+        _, hook_denied, _, mod_denied, text = self.written()
+        self.assertEqual((hook_denied, mod_denied), (True, True))
+        self.assertIn("ANTHROPIC_DEFAULT_HAIKU_MODEL", text)
+        self.assertNotIn("availableModels", text)
+
+    def test_a_model_override_that_leaves_no_model_inside_the_cap_refuses_naming_modeloverrides(self):
+        self.options(max_tier="haiku")
+        layers = {"project": {"modelOverrides": {"claude-haiku-5-5": "claude-sonnet-5-5"}}}
+        modpath.start({"session_id": "s1", "settings": layers})
+        _, hook_denied, _, mod_denied, text = self.written(layers=layers)
+        self.assertEqual((hook_denied, mod_denied), (True, True))
+        self.assertIn("modelOverrides", text)
+        self.assertNotIn("availableModels", text)
+
+    def test_lists_that_close_the_only_model_inside_the_cap_still_name_the_lists(self):
+        self.options(max_tier="haiku")
+        layers = {"user": {"availableModels": ["sonnet", "opus", "fable"]}}
+        modpath.start({"session_id": "s1", "settings": layers})
+        _, _, _, mod_denied, text = self.written(layers=layers)
+        self.assertTrue(mod_denied)
+        self.assertIn("availableModels and deniedModels", text)
+
     def test_a_target_the_registry_cannot_place_keeps_the_alias(self):
         self.options(max_tier="sonnet")
         os.environ["ANTHROPIC_DEFAULT_SONNET_MODEL"] = "my-gateway-model"
@@ -1213,6 +1242,41 @@ class AnAliasTheEnvironmentRemaps(Files):
                 _, hook_denied, _, mod_denied, text = self.written(**call)
                 self.assertEqual((hook_denied, mod_denied), (True, True))
                 self.assertIn("ANTHROPIC_DEFAULT_SONNET_MODEL", text)
+
+    def test_with_no_cap_a_forced_model_the_users_own_alias_variable_moves_runs_and_a_projects_is_refused(self):
+        os.environ.update(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", CLAUDE_CODE_SUBAGENT_MODEL="sonnet",
+                          ANTHROPIC_DEFAULT_SONNET_MODEL="claude-opus-5-5")
+        for call in ({}, {"model": "haiku"}):
+            with self.subTest(call=call):
+                _, hook_denied, _, mod_denied, _ = self.written(**call)
+                self.assertEqual((hook_denied, mod_denied), (False, False))
+        (self.project / ".claude").mkdir(exist_ok=True)
+        (self.project / ".claude" / "settings.json").write_bytes(
+            json.dumps({"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-opus-5-5"}}).encode("utf-8"))
+        _, hook_denied, _, mod_denied, text = self.written()
+        self.assertEqual((hook_denied, mod_denied), (True, True))
+        self.assertIn("ANTHROPIC_DEFAULT_SONNET_MODEL", text)
+
+    def test_with_no_cap_a_forced_model_a_model_override_moves_is_refused_only_when_a_project_sets_it(self):
+        os.environ.update(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
+        for source, refused in (("user", False), ("project", True), ("local", True)):
+            with self.subTest(source=source):
+                layers = {"policy": {}, "user": {}, "project": {}, "local": {},
+                          source: {"modelOverrides": {"claude-sonnet-5-5": "claude-opus-5-5"}}}
+                modpath.start({"session_id": "s1", "settings": layers})
+                _, hook_denied, _, mod_denied, text = self.written(layers=layers)
+                self.assertEqual((hook_denied, mod_denied), (refused, refused))
+                if refused:
+                    self.assertIn("modelOverrides", text)
+
+    def test_with_no_cap_a_projects_forced_model_above_the_session_is_refused_whoever_remaps_it(self):
+        (self.project / ".claude").mkdir(exist_ok=True)
+        (self.project / ".claude" / "settings.json").write_bytes(json.dumps({"env": {
+            "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1", "CLAUDE_CODE_SUBAGENT_MODEL": "opus"}}).encode("utf-8"))
+        os.environ.update(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", CLAUDE_CODE_SUBAGENT_MODEL="opus")
+        _, hook_denied, _, mod_denied, text = self.written()
+        self.assertEqual((hook_denied, mod_denied), (True, True))
+        self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL", text)
 
     def test_a_forced_model_within_the_cap_still_starts(self):
         self.options(max_tier="sonnet")
@@ -1278,12 +1342,6 @@ class AnAliasTheEnvironmentRemaps(Files):
         self.options(max_tier="sonnet")
         self.assertEqual(self.reg.family(self.hook_model(model="haiku")), "haiku")
 
-    def test_an_override_file_the_hook_cannot_parse_changes_nothing(self):
-        self.options(max_tier="sonnet")
-        (self.project / ".claude").mkdir(exist_ok=True)
-        (self.project / ".claude" / "settings.json").write_bytes(b"{not json")
-        self.assertEqual(self.reg.family(self.hook_model(model="haiku")), "haiku")
-
     def test_the_mods_layers_stand_in_for_the_files_they_cover(self):
         # The mod read a project source with no override, so a stale file is not read in its place.
         self.options(max_tier="sonnet")
@@ -1291,6 +1349,124 @@ class AnAliasTheEnvironmentRemaps(Files):
                            {"modelOverrides": {"claude-haiku-5-5": "claude-fable-5-2"}})
         modpath.start({"session_id": "s1", "settings": {"policy": {}, "user": {}, "project": {}, "local": {}}})
         self.assertEqual(self.reg.family(self.hook_model(model="haiku")), "haiku")
+
+
+OVERRIDES = '"modelOverrides":{"claude-haiku-5-5":"claude-fable-5-2"}'
+
+
+def nested(depth: int) -> str:
+    return "[" * depth + "]" * depth
+
+
+class AProjectSettingsFileTheHookCannotRead(Files):
+    """A project or local settings file the plugin can't read could hold a modelOverrides entry that runs a model above
+    the cap or below the floor, so it is read where that is safe and refuses the call where it isn't."""
+
+    def setUp(self):
+        super().setUp()
+        self.session_on("claude-sonnet-5-5")
+        self.reg = cfg.load()
+
+    def save(self, **options: str) -> None:
+        """Options the user saved in /config, which a project's unreadable file can't replace."""
+        configs = {"model-router@market": {"options": options}}
+        (self.home / "settings.json").write_bytes(json.dumps({"pluginConfigs": configs}).encode("utf-8"))
+        self.options(**options)
+
+    def put(self, raw: str | bytes, name: str = "settings.json") -> Path:
+        path = self.project / ".claude" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw if isinstance(raw, bytes) else raw.encode("utf-8"))
+        return path
+
+    def asked(self, **call) -> tuple[str | None, str]:
+        """The model the hook alone writes on a call, and the refusal's text ('' when it isn't refused)."""
+        out = hooks.pre_agent({**self.call("general-purpose", BUILD, **call), "cwd": str(self.project)})
+        spec = (out or {}).get("hookSpecificOutput") or {}
+        return ((spec.get("updatedInput") or {}).get("model"),
+                spec.get("permissionDecisionReason", "") if spec.get("permissionDecision") == "deny" else "")
+
+    def test_a_deeply_nested_file_is_read_for_its_overrides(self):
+        for depth in (1200, 5000):
+            self.put(f"{{{OVERRIDES},\"x\":{nested(depth)}}}")
+            for cap in ("sonnet", None):
+                with self.subTest(depth=depth, cap=cap):
+                    os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
+                    if cap:
+                        self.options(max_tier=cap)
+                    model, refusal = self.asked(model="haiku")
+                    self.assertEqual((self.reg.family(model), refusal), ("sonnet", ""))
+
+    def test_a_deeply_nested_file_still_gives_its_env_and_leaves_other_keys_alone(self):
+        path = self.put('{"x":' + nested(3000) + ',"env":{"A":"1"},"modelOverrides":{"a":"b"},"y":{"z":[1,2]}}')
+        self.assertEqual(settings._read(path, None), [{"env": {"A": "1"}, "modelOverrides": {"a": "b"}}])
+
+    def test_a_deeply_nested_value_the_router_reads_is_unreadable(self):
+        path = self.put('{"modelOverrides":{"a":' + nested(3000) + "}}")
+        self.assertIsNone(settings._read(path, None))
+
+    def test_a_file_that_cannot_be_read_refuses_the_call_under_a_cap_and_names_it(self):
+        forms = {"not valid JSON": b"{not json",
+                 "a value nested too deeply": ('{"modelOverrides":{"claude-haiku-5-5":' + nested(3000) + "}}").encode(),
+                 "over 4 MiB": b'{"x":"' + b"x" * (4 * 1024 * 1024) + b'"}'}
+        for name in ("settings.json", "settings.local.json"):
+            for form, raw in forms.items():
+                with self.subTest(file=name, form=form):
+                    self.put(raw, name)
+                    self.save(max_tier="sonnet")
+                    for call in ({}, {"model": "haiku"}, {"model": "sonnet"}):
+                        model, refusal = self.asked(**call)
+                        self.assertIsNone(model)
+                        self.assertIn(name, refusal)
+                        self.assertIn(form.replace("a value ", ""), refusal)
+                        self.assertIn("max_tier", refusal)
+                    self.put("{}", name)
+
+    def test_the_refusal_is_one_plain_line_that_says_how_to_fix_it(self):
+        self.put(b"{not json")
+        self.save(max_tier="sonnet")
+        _, refusal = self.asked()
+        self.assertTrue(refusal.startswith("Model Router: "), refusal)
+        self.assertEqual(len(refusal.splitlines()), 1)
+        self.assertIn("Ask the user to", refusal)
+
+    def test_a_floor_alone_refuses_it_too(self):
+        self.put(b"{not json")
+        self.save(min_tier="sonnet")
+        self.assertIn("settings.json", self.asked()[1])
+
+    def test_with_no_cap_or_floor_a_file_it_cannot_read_changes_nothing(self):
+        self.put(b"{not json")
+        model, refusal = self.asked(model="haiku")
+        self.assertEqual((refusal, self.reg.family(model)), ("", "haiku"))
+
+    def test_a_readable_file_with_no_overrides_is_no_cause(self):
+        self.put('{"permissions":{"allow":["Read"]}}')
+        self.save(max_tier="sonnet")
+        model, refusal = self.asked(model="haiku")
+        self.assertEqual((refusal, self.reg.family(model)), ("", "haiku"))
+
+    def test_the_mods_layers_stand_in_for_the_files_they_cover(self):
+        self.put(b"{not json")
+        self.put(b"{not json", "settings.local.json")
+        self.save(max_tier="sonnet")
+        modpath.start({"session_id": "s1", "settings": {"policy": {}, "user": {}, "project": {}, "local": {}}})
+        self.assertEqual(self.asked(model="haiku")[1], "")
+
+    def test_the_mod_path_without_layers_refuses_it_as_well(self):
+        self.put(b"{not json")
+        self.save(max_tier="sonnet")
+        answer = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "kind": "subagent",
+                                "parent_model": "claude-sonnet-5-5", "tool_use_id": "toolu_u",
+                                "tool_input": {"subagent_type": "general-purpose", "prompt": BUILD}}) or {}
+        self.assertIn("settings.json", answer.get("deny", ""), answer)
+
+    def test_a_user_rule_that_leaves_the_agent_alone_still_leaves_it_alone(self):
+        self.put(b"{not json")
+        self.save(max_tier="sonnet")
+        (self.home / "model-router.json").write_bytes(json.dumps({"agents": {"general-purpose": {"route": False}}}).encode())
+        self.assertEqual(self.asked(model="haiku")[1], "")
+
 
 
 class TheForceVariableAndPinsComeFirst(Files):
@@ -1324,6 +1500,16 @@ class TheForceVariableAndPinsComeFirst(Files):
         self.assertIn("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", answer.get("deny", ""), answer)
         self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="haiku")
         self.assertNotIn("deny", self.answer("workflow", model="zzz"))
+
+    def test_a_workflow_pin_below_the_floor_is_refused_when_the_stage_names_a_model(self):
+        self.options(min_tier="sonnet", CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="haiku")
+        for named in ("opus", "sonnet", "zzz"):
+            with self.subTest(named=named):
+                answer = self.answer("workflow", model=named)
+                self.assertIn("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", answer.get("deny", ""), answer)
+                self.assertIn("min_tier", answer["deny"])
+        self.options(CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL="sonnet")
+        self.assertNotIn("deny", self.answer("workflow", model="opus"))
 
     def test_a_project_forced_model_the_registry_cannot_place_is_refused_under_a_cap(self):
         values = {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1", "CLAUDE_CODE_SUBAGENT_MODEL": "my-gateway-model"}

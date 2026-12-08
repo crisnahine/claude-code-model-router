@@ -6,7 +6,7 @@ import type { EngineInterface, ModelEffort, PluginOptions, Register, SettingsSou
 const KEPT = 500
 const SETTINGS_MS = 2000
 const SOURCES: readonly SettingsSource[] = ['policy', 'user', 'project', 'local', 'flag']
-const KEYS = ['availableModels', 'deniedModels', 'availableModelsMatch', 'modelOverrides', 'maxEffortLevel', 'modelSettings', 'effortLevel']
+const KEYS = ['availableModels', 'deniedModels', 'availableModelsMatch', 'modelOverrides', 'maxEffortLevel', 'modelSettings', 'effortLevel', 'fallbackModel']
 // The variables whose source the runtime needs: it keeps a model one managed settings set even outside max_tier or min_tier,
 // and before the session's model is known a project's may only lower a call.
 const PINS = ['CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_EFFORT', 'CLAUDE_CODE_EFFORT_LEVEL']
@@ -29,6 +29,7 @@ const ENDED: readonly string[] = ['idle', 'completed', 'failed', 'killed']
 const EFFORT_SKIPPED = "Model Router could not read this session's model, so it did not set the effort. Check /model and /effort."
 const UNCONFIRMED = "Model Router could not read this session's model, so it could not confirm the change. Check /model and /effort."
 const NO_PYTHON = 'Model Router needs Python 3.9 or later on PATH.'
+const NOWHERE = "Model Router: no model runs at or under max_tier here, since an ANTHROPIC_DEFAULT_*_MODEL variable or modelOverrides runs each tier above it, so this agent can't start. Ask the user to change that setting or max_tier in /config."
 const WORK: readonly string[] = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell', 'WebFetch', 'WebSearch']
 // A shell command that runs code or writes a file. A false match, such as `grep make src`, only gives the conversation more room.
 const RUNS = /<<|(?<![\w./-])(?:python[\d.]*|py|node|deno|bun|ruby|perl|php|java|go|cargo|make|npm|npx|pnpm|yarn|pytest|jest|vitest|rspec|tox|dotnet|tee)(?![\w./-])|\bsed\s+-i\b|\bgit\s+apply\b/
@@ -293,18 +294,21 @@ async function agentUsage($: EngineInterface, id: string, usage?: { model?: stri
 }
 
 // The user's cap and floor on a model the call names, for a call that neither path routed. Only the family is known
-// here, so a model on no tier is left as it is. A cap weaker than the floor wins, and haiku as a floor is none. `moved`
-// is the tier each tier's alias runs on where the environment or modelOverrides points it at another (`aliasMoves`).
+// here, so a model on no tier is left as it is, and `default`, which is whatever the account runs, counts as the
+// strongest. A cap weaker than the floor wins, and haiku as a floor is none. `moved` is the tier each tier's alias runs
+// on where the environment or modelOverrides points it at another (`aliasMoves`). Null: under a cap, no tier fits.
 function heldTo(model: string | undefined, maxTier: string | undefined, minTier: string | undefined,
-  moved: Readonly<Record<string, string>> = {}): string | undefined {
+  moved: Readonly<Record<string, string>> = {}): string | null | undefined {
   const tier = (name: string | undefined): number => TIERS.indexOf((name ?? '').trim().toLowerCase())
   const runs = (name: string): number => TIERS.indexOf(moved[name] ?? name)
-  const own = family(model) ?? ''
+  const named = family(model) ?? ''
+  const own = named === 'default' ? TIERS.at(-1)! : named
   const cap = tier(maxTier)
   const floor = tier(minTier)
   const fits = (at: number): boolean => (cap < 0 || at <= cap) && !(floor > 0 && at < floor && (cap < 0 || floor <= cap))
   if (!TIERS.includes(own) || fits(runs(own))) return undefined
   const within = TIERS.filter(name => fits(runs(name)))
+  if (!within.length) return cap >= 0 ? null : undefined
   return runs(own) > cap && cap >= 0 ? within.at(-1) : within[0]
 }
 
@@ -682,8 +686,11 @@ export const register: Register = (on, options) => {
   let modelFor: string | undefined
   const live: Live = { interactive: false, refreshing: false, stale: false, turned: false, working: false }
   // The cap and the floor alone, for a call no path routed, and only while routing.
-  const cap = (model: string | undefined, moved: Record<string, string>): string | undefined =>
+  const cap = (model: string | undefined, moved: Record<string, string>): string | null | undefined =>
     (live.routingOn ?? routing(opts)) ? heldTo(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER, opts.CLAUDE_PLUGIN_OPTION_MIN_TIER, moved) : undefined
+  // A call that names no model runs on its parent's, so under a cap that is the model held.
+  const named = (e: { model?: string; parentModel?: string }): string | undefined =>
+    e.model ?? (TIERS.includes((opts.CLAUDE_PLUGIN_OPTION_MAX_TIER ?? '').trim().toLowerCase()) ? e.parentModel : undefined)
   const counter = delegationCounter()
   // A note whose record failed: asked again with the next call that runs, and given once recorded or after ASKS asks.
   // Each ask for one note carries its id, so the runtime answers an ask whose first try it recorded the same way; the
@@ -899,7 +906,8 @@ export const register: Register = (on, options) => {
       if (unmarked) {
         refresh($, opts, live)
         // The fallback routed it, unless no Python ran it either.
-        const held = silent && e.model ? cap(e.model, await aliasMoves($, reads.latest)) : undefined
+        const held = silent && named(e) ? cap(named(e), await aliasMoves($, reads.latest)) : undefined
+        if (held === null) return counter.begun(delegated, { deny: NOWHERE })
         return counter.begun(delegated, await next(held ? { ...e, model: held } : e))
       }
       const effort = callerEffort.get(e.tool_use_id)
@@ -930,7 +938,9 @@ export const register: Register = (on, options) => {
       if (typeof pick?.deny === 'string' && pick.deny) return counter.begun(delegated, { deny: pick.deny })
       if (typeof pick?.note === 'string' && e.tool_use_id) remember(notes, e.tool_use_id, pick.note)
       // Without an answer neither path routed this call, so only the cap and the floor can still be held, and only while routing.
-      const model = pick ? pick.model : e.model ? cap(e.model, await aliasMoves($, layers)) : undefined
+      const unheld = pick || !named(e) ? undefined : cap(named(e), await aliasMoves($, layers))
+      if (unheld === null) return counter.begun(delegated, { deny: NOWHERE })
+      const model = pick ? pick.model : unheld
       // The runtime's "no model": the call runs on the session's model. The key stays, set to undefined, since the
       // engine keeps a key a hook leaves out.
       const drop = pick?.drop_model === true

@@ -44,6 +44,7 @@ HOOK_INPUTS = {
     "user-prompt": {"hook_event_name": "UserPromptSubmit", "prompt": BRIEFS[2]},
     "pre-agent": {"hook_event_name": "PreToolUse", "tool_name": "Agent",
                   "tool_input": {"subagent_type": "general-purpose", "description": "fix", "prompt": BRIEFS[1]}},
+    "pre-skill": {"hook_event_name": "PreToolUse", "tool_name": "Skill", "tool_input": {"skill": "simplify"}},
     "post-agent": {"hook_event_name": "PostToolUse", "tool_name": "Agent",
                    "tool_input": {"subagent_type": "general-purpose", "description": "fix", "prompt": BRIEFS[1]},
                    "tool_response": {"resolvedModel": "claude-sonnet-5-5", "status": "completed"}},

@@ -66,7 +66,8 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
                          lagging=snap.lagging, managed=managed, policy_unread=unread, project_pins=project,
                          bound=bound, session=main, asked=asked,
                          project_levels={} if bound or snap.options.cap else project_levels(snap),
-                         runs=snap.runs, moved_by=snap.moved_by)
+                         runs=snap.runs, moved_by=snap.moved_by,
+                         project_moves=snap.project_moves, unread=snap.unread)
     # A workflow stage is never redone: its script decides what runs again, and a fan-out needs one model and effort.
     if workflow or not calls.marked_redo(tool_input):
         return found

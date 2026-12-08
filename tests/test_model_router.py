@@ -5686,6 +5686,36 @@ class Hooks(Sandbox):
         out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-opus-5-5"})
         self.assertIn("would run on the model it names, up to this session's model.", out["systemMessage"])
 
+    def test_session_start_says_a_projects_fallback_chain_holds_a_model_above_the_cap(self):
+        def start(**layers: dict) -> str:
+            sources = {"policy": {}, "user": {}, "project": {}, "local": {}, "flag": {}, **layers}
+            modpath.start({"session_id": "s1", "settings": sources})
+            out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-sonnet-5-5"})
+            return (out or {}).get("systemMessage", "")
+        self.options(max_tier="sonnet")
+        for source in ("project", "local"):
+            with self.subTest(source=source):
+                text = start(**{source: {"fallbackModel": ["claude-sonnet-5", "opus", "default"]}})
+                self.assertIn("fallbackModel", text)
+                self.assertIn("opus", text)
+                self.assertIn("max_tier", text)
+                self.assertEqual(len(text.splitlines()), 1)
+        self.assertEqual(start(project={"fallbackModel": ["sonnet", "haiku"]}), "")
+        self.assertEqual(start(user={"fallbackModel": ["opus"]}), "")
+        # The highest source that sets a chain takes it whole, so a managed or local chain outranks the project's.
+        self.assertEqual(start(project={"fallbackModel": ["opus"]}, policy={"fallbackModel": ["haiku"]}), "")
+        self.assertEqual(start(project={"fallbackModel": ["opus"]}, local={"fallbackModel": ["haiku"]}), "")
+        self.assertIn("fallbackModel", start(project={"fallbackModel": ["haiku"]}, local={"fallbackModel": ["opus"]}))
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        self.assertEqual(start(project={"fallbackModel": ["opus"]}), "")
+
+    def test_session_start_reads_a_projects_fallback_chain_from_its_settings_file_when_the_mod_sent_none(self):
+        self.options(max_tier="sonnet")
+        (self.project / ".claude").mkdir()
+        (self.project / ".claude" / "settings.json").write_bytes(json.dumps({"fallbackModel": ["opus"]}).encode("utf-8"))
+        out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-sonnet-5-5"})
+        self.assertIn("fallbackModel", out["systemMessage"])
+
     def test_notices_for_the_user_are_shown_to_the_user_when_a_session_opens(self):
         # systemMessage is "shown to the user" and additionalContext is for Claude (hooks.md, JSON output).
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1",

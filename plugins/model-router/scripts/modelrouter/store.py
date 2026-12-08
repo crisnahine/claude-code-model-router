@@ -83,12 +83,16 @@ def data_dir() -> Path:
     return path
 
 
+class TooDeep(ValueError):
+    """JSON nested past Python's recursion limit."""
+
+
 def loads(raw: str | bytes, **options: Any) -> Any:
     """json.loads, with the RecursionError that deep nesting raises turned into the ValueError every caller handles."""
     try:
         return json.loads(raw, **options)
     except RecursionError as exc:
-        raise ValueError("nested too deeply") from exc
+        raise TooDeep("nested too deeply") from exc
 
 
 def read_head(path: Path, size: int, follow: bool = True) -> bytes | None:

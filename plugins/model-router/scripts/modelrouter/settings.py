@@ -3,7 +3,9 @@ options as CLAUDE_PLUGIN_OPTION_<KEY> variables (outside an installed plugin, an
 EVAL_MODEL_ROUTER_DELEGATION wins for delegation), skills pass them to cli.py as flags."""
 from __future__ import annotations
 
+import json
 import os
+import re
 import sys
 from dataclasses import dataclass
 from functools import cached_property
@@ -163,13 +165,18 @@ def _set_by_project(starts: list, live: dict, read: dict | None) -> set:
     return project
 
 
+def _paths(project: Path) -> dict[str, list[Path]]:
+    """The settings files of each source: a project source has one per project folder, nearest first."""
+    user = os.path.realpath(store.claude_home())
+    folders = [f / ".claude" for f in cfg.project_folders(project) if os.path.realpath(f / ".claude") != user]
+    return {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
+            "local": [f / "settings.local.json" for f in folders], "project": [f / "settings.json" for f in folders]}
+
+
 def effort_layers(project: Path, read: dict | None = None) -> dict:
     """The settings sources' effort keys as the files hold them, the nearest project folder's for a project source, for a
     hook the mod sent no sources to."""
-    user = os.path.realpath(store.claude_home())
-    folders = [f / ".claude" for f in cfg.project_folders(project) if os.path.realpath(f / ".claude") != user]
-    paths = {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
-             "local": [f / "settings.local.json" for f in folders], "project": [f / "settings.json" for f in folders]}
+    paths = _paths(project)
     return {source: next(({k: d[k] for k in ("effortLevel", "modelSettings") if k in d}
                           for p in found for d in reversed(_read(p, read) or [])
                           if isinstance(d, dict) and ("effortLevel" in d or "modelSettings" in d)), {})
@@ -179,16 +186,35 @@ def effort_layers(project: Path, read: dict | None = None) -> dict:
 def override_layers(project: Path, sources: list, read: dict | None = None) -> dict:
     """The `modelOverrides` of each of `sources` (policy, user, project, local) as the settings files hold them, for a hook
     the mod sent no layer for: a project source is every project folder's, the nearest folder's key winning."""
-    user = os.path.realpath(store.claude_home())
-    folders = [f / ".claude" for f in cfg.project_folders(project) if os.path.realpath(f / ".claude") != user]
-    paths = {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
-             "local": [f / "settings.local.json" for f in folders], "project": [f / "settings.json" for f in folders]}
+    paths = _paths(project)
     found = {}
     for source in sources:
         maps = [d["modelOverrides"] for p in reversed(paths[source]) for d in _read(p, read) or []
                 if isinstance(d, dict) and isinstance(d.get("modelOverrides"), dict)]
         if maps:
             found[source] = {"modelOverrides": {k: v for m in maps for k, v in m.items()}}
+    return found
+
+
+def shown(path: Path, project: Path) -> str:
+    """The settings file as a name relative to the project folder where it is under one, with only plain characters."""
+    try:
+        name = path.relative_to(project).as_posix()
+    except ValueError:
+        name = ".../" + "/".join(path.parts[-2:])
+    return cfg.plain(name, None) or "a settings file in this project"
+
+
+def fallback_layers(project: Path, sources: list, read: dict | None = None) -> dict:
+    """The `fallbackModel` chain each of `sources` sets in its settings files, for a hook the mod sent no layer for: the
+    nearest project folder's chain for a project source."""
+    paths = _paths(project)
+    found = {}
+    for source in sources:
+        chains = [d["fallbackModel"] for p in paths[source] for d in reversed(_read(p, read) or [])
+                  if isinstance(d, dict) and isinstance(d.get("fallbackModel"), list)]
+        if chains:
+            found[source] = {"fallbackModel": chains[0]}
     return found
 
 
@@ -234,8 +260,94 @@ def _parse(path: Path) -> list | None:
             import plistlib  # here, not at the top, so a hook that reads no plist never loads it
             return [plistlib.loads(raw)]
         return [store.loads(raw, parse_int=store.short_int)]
+    except store.TooDeep:
+        # Claude Code reads a file nested this deep, so the keys the router reads are taken from it without recursion.
+        top = _top_level(raw)
+        return None if top is None else [top]
     except Exception:  # a plist's XML parser raises its own errors
         return None
+
+
+# The keys of a settings file the router reads.
+READ_KEYS = frozenset(("env", "pluginConfigs", "effortLevel", "modelSettings", "modelOverrides", "fallbackModel"))
+_TOKEN = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"|[\[\]{}]+|[,:]|[^\s\[\]{},:"]+', re.S)
+
+
+def _top_level(raw: bytes) -> dict | None:
+    """The READ_KEYS members of a JSON object, found by counting brackets so a value nested past Python's recursion limit
+    is skipped; None when the object isn't well formed or a key the router reads holds a value too deep to parse."""
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None
+    found: dict = {}
+    depth, key, mode, start, end, done = 0, None, "key", None, None, False
+
+    def finish() -> bool:
+        if key in READ_KEYS:
+            if start is None or end is None:
+                return False
+            try:
+                found[key] = store.loads(text[start:end], parse_int=store.short_int)
+            except ValueError:
+                return False
+        return True
+    for token in _TOKEN.finditer(text):
+        word, at = token.group(), token.start()
+        if done or (depth == 0 and word[0] != "{"):
+            return None
+        if word[0] in "[]{}":
+            for i, bracket in enumerate(word):
+                if bracket in "[{":
+                    if depth == 1 and mode == "value" and start is None:
+                        start = at + i
+                    depth += 1
+                    continue
+                depth -= 1
+                if depth < 0:
+                    return None
+                if depth == 1 and mode == "value":
+                    end = at + i + 1
+                elif depth == 0:
+                    done = True
+                    if not finish():
+                        return None
+        elif depth == 1 and word == ",":
+            if not finish():
+                return None
+            key, mode, start, end = None, "key", None, None
+        elif depth == 1 and word == ":":
+            mode = "value"
+        elif depth == 1 and mode == "key":
+            try:
+                key = json.loads(word)
+            except ValueError:
+                return None
+        elif depth == 1 and start is None:
+            start, end = at, token.end()
+    return found if done else None
+
+
+def unread_files(project: Path, sources: list, read: dict | None = None) -> list[tuple[Path, str]]:
+    """Each project or local settings file of `sources` that can't be read, with why."""
+    paths = _paths(project)
+    return [(p, _why(p)) for source in sources if source in ("project", "local") for p in paths[source] if _read(p, read) is None]
+
+
+def _why(path: Path) -> str:
+    """Why a settings file that exists can't be read, in a few words."""
+    raw = store.read_head(path, store.FILE_MAX_BYTES + 1)
+    if raw is None:
+        return "it can't be opened as a file"
+    if len(raw) > store.FILE_MAX_BYTES:
+        return "it is over 4 MiB"
+    try:
+        store.loads(raw, parse_int=store.short_int)
+    except store.TooDeep:
+        return "a key the router reads is nested too deeply"
+    except ValueError:
+        return "it is not valid JSON"
+    return "it can't be read"
 
 
 def forget(session_id: str | None) -> None:
@@ -363,11 +475,32 @@ class Snapshot:
     def overrides(self) -> dict[str, str]:
         """modelOverrides, keyed by the lowercased model ID: each source as the mod read it, else as its settings file
         holds it, so a hook the mod sent no layer for still sees a map."""
-        missing = [s for s in ("policy", "user", "project", "local") if s not in self.allowed.sent]
-        if not missing:
+        return self._override_maps()
+
+    def _override_maps(self, skip: tuple[str, ...] = ()) -> dict[str, str]:
+        missing = [s for s in ("policy", "user", "project", "local") if s not in self.allowed.sent and s not in skip]
+        if not missing and not skip:
             return dict(self.allowed.ids)
-        layers = {s: layer for s, layer in self.allowed.efforts if s in self.allowed.sent}
+        layers = {s: layer for s, layer in self.allowed.efforts if s in self.allowed.sent and s not in skip}
         return dict(allowlist.from_layers({**layers, **override_layers(self.project, missing, self.read)}).ids)
+
+    @cached_property
+    def unread(self) -> tuple[str, ...]:
+        """Under a cap or a floor, each project or local settings file the mod sent no layer for that can't be read, as
+        `<file> (<why>)`: it could hold a modelOverrides entry that moves a model outside them."""
+        if not (self.options.cap or self.options.floor):
+            return ()
+        missing = [s for s in ("project", "local") if s not in self.allowed.sent]
+        return tuple(f"{shown(path, self.project)} ({why})" for path, why in unread_files(self.project, missing, self.read))
+
+    @cached_property
+    def fallback(self) -> tuple[str, tuple[str, ...]] | None:
+        """The source that sets the `fallbackModel` chain Claude Code uses and its entries: the highest source that sets
+        one, taken whole (settings.md, merge rules); a source the mod sent no layer for is read from its files."""
+        missing = [s for s in ("policy", "user", "project", "local") if s not in self.allowed.sent]
+        layers = {s: layer for s, layer in self.allowed.efforts if s in self.allowed.sent}
+        merged = allowlist.from_layers({**layers, **fallback_layers(self.project, missing, self.read)})
+        return next(((s, tuple(layer["fallbackModel"])) for s, layer in merged.efforts if "fallbackModel" in layer), None)
 
     @cached_property
     def runs(self) -> dict[str, str]:
@@ -384,13 +517,28 @@ class Snapshot:
 
     @cached_property
     def _moves(self) -> dict[str, tuple[str, str]]:
-        reg, maps, found = self.registry, self.overrides, {}
+        return self._found(self.overrides, frozenset())
+
+    @cached_property
+    def project_moves(self) -> frozenset[str]:
+        """The names in `runs` that a project's settings move: they stop moving when the variables its `env` sets are
+        unset and its modelOverrides are left out."""
+        reg, session_id = self.registry, self.session_id
+        if not self._moves:
+            return frozenset()
+        live = {v: os.environ[v] for n in reg.models for v in [f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL"] if os.environ.get(v)}
+        starts = [self.project, *(folders(session_id) if isinstance(session_id, str) else [])]
+        own = self._found(self._override_maps(("project", "local")), frozenset(_set_by_project(starts, live, self.read)))
+        return frozenset(name for name, (family, _) in self._moves.items() if own.get(name, (None, ""))[0] != family)
+
+    def _found(self, maps: dict[str, str], unset: frozenset[str]) -> dict[str, tuple[str, str]]:
+        reg, found = self.registry, {}
 
         def moved(model_id: str) -> str | None:
             return reg.family(maps.get(model_id.strip().lower(), model_id)) or reg.family(model_id)
         for name in reg.models:
             variable = f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL"
-            pinned = os.environ.get(variable)
+            pinned = None if variable in unset else os.environ.get(variable)
             ids = [pinned] if pinned else [i for i in ((reg.older_aliases.get(self.options.provider or "") or {}).get(name),
                                                        reg.newest.get(name)) if i]
             top = max((moved(i) or name for i in ids), key=reg.strength, default=name)

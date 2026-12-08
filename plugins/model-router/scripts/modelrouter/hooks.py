@@ -6,7 +6,7 @@ import os
 import re
 from typing import Any, Callable
 
-from . import calls, edit_record, fallback, gates, health, intake, ladder, ledger, mod, request, session, settings, spawn, store
+from . import calls, edit_record, fallback, gates, health, intake, ladder, ledger, mod, request, router, session, settings, skills, spawn, store
 from . import config as cfg
 from .registry import Registry
 
@@ -177,11 +177,25 @@ def session_start(hook_input: dict) -> dict | None:
         if options.workflow_model:
             notices.append(f"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on "
                            f"{cfg.plain(options.workflow_model, 'one model')} when its script names no model, so the "
-                           "router sets only their effort, and refuses a stage that model runs outside your limits on.")
+                           "router sets only their effort, and refuses a stage whose model runs outside your limits.")
+        notices.extend(_chain(snap))
     out = _context("SessionStart", note) if note else {}
     if notices and hook_input.get("source") not in ("clear", "compact"):
         out["systemMessage"] = "Model Router: " + " ".join(notices)
     return out or None
+
+
+def _chain(snap: settings.Snapshot) -> list[str]:
+    """A notice when a project's fallbackModel chain holds a model above max_tier, which an overloaded subagent can move
+    to and no hook can hold."""
+    if not snap.options.cap or not snap.fallback or snap.fallback[0] not in ("project", "local"):
+        return []
+    reg, cap = snap.registry, snap.options.cap
+    above = [e for e in snap.fallback[1] if (family := router.placed(reg, e)) and reg.stronger(snap.runs.get(family, family), cap)]
+    if not above:
+        return []
+    return ["This project's fallbackModel chain holds " + ", ".join(cfg.plain(e, "a model") for e in above)
+            + f", above the max_tier you set ({cap}): a subagent whose model is overloaded can move to it, which the router can't hold."]
 
 
 def _told(hook_input: dict, options: settings.Settings) -> str | None:
@@ -634,6 +648,11 @@ def pre_agent(hook_input: dict) -> dict | None:
     return fallback.route(hook_input, settings.Snapshot(hook_input, sends_ids=False))
 
 
+def pre_skill(hook_input: dict) -> dict | None:
+    """A skill that forks a subagent, which no Agent call carries: refused where its model runs outside the user's limits."""
+    return skills.guard(hook_input, settings.Snapshot(hook_input))
+
+
 def mod_spawn(hook_input: dict) -> dict | None:
     """A spawn left as it is still answers OK, so an empty answer means the runtime didn't run and the mod holds the cap;
     a spawn whose input didn't parse gets one too."""
@@ -896,7 +915,7 @@ def model_switch(hook_input: dict) -> dict | None:
 HANDLERS = {
     "mod-start": mod_start, "mod-delegate": mod_delegate, "mod-spawn": mod_spawn, "mod-usage": mod.usage,
     "mod-status": mod.status, "mod-check": mod.check, "mod-end": mod.end,
-    "session-start": session_start, "user-prompt": user_prompt, "pre-agent": pre_agent,
+    "session-start": session_start, "user-prompt": user_prompt, "pre-agent": pre_agent, "pre-skill": pre_skill,
     "post-agent": post_agent, "agent-failed": agent_failed, "agent-started": agent_started, "agent-stopped": agent_stopped,
     "post-edit": post_edit, "post-workflow": post_workflow, "stop": stop, "handing-back": handing_back,
     "model-switch": model_switch,

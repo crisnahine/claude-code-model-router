@@ -66,11 +66,16 @@ class Facts:
     project_levels: Mapping[str, tuple] = field(default_factory=dict)
     runs: Mapping[str, str] = field(default_factory=dict)  # Snapshot.runs: a name that runs on another family's model
     moved_by: Mapping[str, str] = field(default_factory=dict)  # Snapshot.moved_by: the setting that moves each of them
+    project_moves: frozenset = frozenset()  # Snapshot.project_moves: the names in `runs` that a project's settings move
+    unread: tuple = ()  # Snapshot.unread: project settings files this setup can't read, which may move a model past a limit
 
 
 def decide(facts: Facts, reg: Registry, settings: Settings, replay: bool = True) -> Decision:
     """Where a call runs. Before the session's model is known, with no max_tier, no bound holds a project's values, so
     they only lower the call: it runs no stronger than it would without them."""
+    if (facts.unread and (settings.cap or settings.floor) and settings.mode == "auto" and not _left_alone(facts, reg)
+            and not is_fork(facts.agent, facts.definition)):
+        return _unread(facts)
     named = facts.tool_input.get("model")
     if named and (settings.cap or settings.floor) and not runs_as(reg, facts, named) and _routed(facts, reg, settings):
         # A name the registry can't place can't be held to the cap or the floor, so the call gets the pick in its place.
@@ -124,11 +129,16 @@ def runs_as(reg: Registry, facts: Facts, model: object) -> str | None:
     return facts.runs.get(found if alias else name, found)
 
 
+def _moved_key(reg: Registry, model: object) -> str:
+    """The name `Snapshot.runs` keys the move of `model` by: its family for an alias, else the ID."""
+    name = model.strip().lower().split("[")[0] if isinstance(model, str) else ""
+    return placed(reg, model) or "" if name in reg.models or name in reg.aliases else name
+
+
 def _moved_text(reg: Registry, facts: Facts, model: object) -> str:
     """The setting that runs `model` on another family, as a clause; "" where none does."""
     found, runs = placed(reg, model), runs_as(reg, facts, model)
-    name = model.strip().lower().split("[")[0] if isinstance(model, str) else ""
-    by = facts.moved_by.get(found if name in reg.models or name in reg.aliases else name)
+    by = facts.moved_by.get(_moved_key(reg, model))
     return f", which {by} runs on {runs}" if found and runs != found and by else ""
 
 
@@ -627,11 +637,25 @@ def _without(facts: Facts, reg: Registry, settings: Settings, values: list, alon
     return facts, reg, settings
 
 
+def _blank(facts: Facts) -> Decision:
+    return {"agent": facts.agent, "action": "keep", "model": None, "effort": None, "level": None, "source": None,
+            "was": None, "reason": "", "repeat_of": None, "escalated_from": facts.redoes, "version": None, "held": None,
+            "no_step": False, "bound": None, "no_model": False}
+
+
+def _unread(facts: Facts) -> Decision:
+    """A settings file in the project that can't be read may hold a modelOverrides entry that runs a model outside the cap
+    or the floor, so under either no call starts."""
+    files = " and ".join(facts.unread)
+    return dict(_blank(facts), action="deny", reason=(
+        f"Model Router: this folder's {files} can't be read, so the router can't tell whether its modelOverrides run a "
+        f"model outside the max_tier or min_tier the user set, and {facts.agent} can't start. Ask the user to fix or "
+        "shrink the file, or to change max_tier or min_tier in /config."))
+
+
 def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     tool_input, agent, definition, usable = facts.tool_input, facts.agent, facts.definition, facts.usable
-    out: Decision = {"agent": agent, "action": "keep", "model": None, "effort": None, "level": None,
-                     "source": None, "was": None, "reason": "", "repeat_of": None, "escalated_from": facts.redoes,
-                     "version": None, "held": None, "no_step": False, "bound": None, "no_model": False}
+    out = _blank(facts)
     if is_fork(agent, definition):
         out["reason"] = "a fork runs on its conversation's model"
         return out
@@ -661,6 +685,13 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             out["reason"] = "availableModels and deniedModels leave no registry model open here, so the call is left as it is"
             return out
         opened = [m for m in reg.by_strength() if m not in facts.closed]
+        moved = next((m for m in opened if settings.cap and m in facts.runs and not reg.stronger(m, settings.cap)), None)
+        if moved:
+            out.update(action="deny", effort=None, reason=(
+                f"Model Router: max_tier is {settings.cap}, and {facts.moved_by[moved]} runs {moved} on {facts.runs[moved]}, "
+                f"so no model runs at or under it and {agent} can't start. Ask the user to change {facts.moved_by[moved]}, "
+                "or to raise max_tier in /config."))
+            return out
         if settings.cap and all(reg.stronger(m, settings.cap) for m in opened):
             out.update(action="deny", effort=None, reason=(
                 f"Model Router: max_tier is {settings.cap}, and availableModels and deniedModels leave open only "
@@ -695,7 +726,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             return _unplaced_force(out, facts, settings, variable)
         moved = _moved_text(reg, facts, settings.subagent_model)
         if env_model and _projects_above(out, reg, facts, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "subagent", env_model,
-                                         "CLAUDE_CODE_SUBAGENT_MODEL", moved):
+                                         "CLAUDE_CODE_SUBAGENT_MODEL", moved, settings.subagent_model):
             return out
         # With no variable every subagent runs on the main conversation's model, or its parent's when nested.
         ran = [env_model] if env_model else [m for m in dict.fromkeys((facts.parent, facts.session)) if m in reg.models]
@@ -727,9 +758,8 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
         model = runs_as(reg, facts, settings.workflow_model)
         if pin_named not in facts.closed and (_projects_above(
                 out, reg, facts, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent", model,
-                "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", pin_moved) or not isinstance(_outside(
-                    out, reg, settings, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent",
-                    model if settings.cap and reg.stronger(model, settings.cap) else None,
+                "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", pin_moved, settings.workflow_model) or not isinstance(_outside(
+                    out, reg, settings, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent", model,
                     _kept_by(facts, {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"}), moved=pin_moved, named=pin_named), str)):
             return out
     if tool_input.get("model") and not requested:
@@ -750,7 +780,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             return _session_model(out, facts, model, effort, level,
                                   f"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on {model}", "", pin=True)
         if _projects_above(out, reg, facts, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent", model,
-                           "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", pin_moved):
+                           "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", pin_moved, settings.workflow_model):
             return out
         kept = _outside(out, reg, settings, "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", "workflow agent", model,
                         _kept_by(facts, {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"}),
@@ -1280,18 +1310,20 @@ def _unknown_force(out: Decision, facts: Facts, settings: Settings) -> Decision:
 
 
 def _projects_above(out: Decision, reg: Registry, facts: Facts, pin: str, scope: str, model: str | None, var: str,
-                    moved: str = "") -> bool:
-    """With no max_tier, a pin whose model a project's settings set, or an alias variable or modelOverrides moves
-    (`moved`), refuses the spawn above the session bound, as one outside the cap does; a managed setting is never in
-    `project_pins`."""
-    if not ((var in facts.project_pins or moved) and model and facts.bound and reg.stronger(model, facts.bound)):
+                    moved: str = "", named: object = None) -> bool:
+    """With no max_tier, a pin whose model a project's settings set, or whose model an alias variable or modelOverrides a
+    project sets moves (`moved`), refuses the spawn above the session bound, as one outside the cap does. A move the
+    user's own settings make runs, and a managed setting is never in `project_pins`."""
+    theirs = bool(moved) and _moved_key(reg, named) in facts.project_moves
+    shown = model if theirs or not moved else placed(reg, named)
+    if not ((var in facts.project_pins or theirs) and shown and facts.bound and reg.stronger(shown, facts.bound)):
         return False
-    setting = moved.split("which ", 1)[1].split(" runs on")[0] if moved else var
-    out.update(action="deny", was=model, reason=(
-        f"Model Router: {pin} runs every {scope} on {model}, which "
-        + (f"{setting} sets" if moved else "a project's settings set")
+    setting = moved.split("which ", 1)[1].split(" runs on")[0] if theirs else var
+    out.update(action="deny", was=shown, reason=(
+        f"Model Router: {pin} runs every {scope} on {shown}, which "
+        + (f"{setting} sets" if theirs else "a project's settings set")
         + f", above {facts.bound}, the most a subagent runs on with no max_tier set, so this agent can't start. Ask the "
-        f"user to {'change' if moved else 'unset'} {setting}" + ("" if moved else " in this folder's settings")
+        f"user to {'change' if theirs else 'unset'} {setting}" + ("" if theirs else " in this folder's settings")
         + ", or to set max_tier in /config."))
     return True
 

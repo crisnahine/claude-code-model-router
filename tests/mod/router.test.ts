@@ -403,6 +403,56 @@ test('with no answer a named alias the environment or modelOverrides runs above 
   assert.deepEqual(seen, ['sonnet', 'sonnet', 'sonnet', 'haiku', 'haiku'])
 })
 
+test('with no answer the default alias counts as the strongest model and is held to max_tier', async () => {
+  const seen: unknown[] = []
+  const next = (x: any) => { seen.push(x.model); return { agentId: 'a1' } }
+  const mod = load({ 'mod-spawn': { exitCode: 1, stdout: '' } }, { max_tier: 'sonnet' })
+  for (const model of ['default', 'Default', 'opusplan', 'best']) await mod.spawn(spawnEvent({ model }), next)
+  const floor = load({ 'mod-spawn': { exitCode: 1, stdout: '' } }, { min_tier: 'opus' })
+  await floor.spawn(spawnEvent({ model: 'default' }), next)
+  assert.deepEqual(seen, ['sonnet', 'sonnet', 'sonnet', 'sonnet', 'default'])
+})
+
+test('with no answer a call no tier fits under max_tier is refused, and a call that names one that fits runs', async () => {
+  const moved = async (mod: ReturnType<typeof load>) => {
+    const hookEnv = mod.$.process.hookEnv
+    mod.$.process.hookEnv = async () => ({ ...await hookEnv(), ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-sonnet-5-5' })
+    return mod
+  }
+  const seen: unknown[] = []
+  const next = (x: any) => { seen.push(x.model); return { agentId: 'a1' } }
+  const mod = await moved(load({ 'mod-spawn': { exitCode: 1, stdout: '' } }, { max_tier: 'haiku' }))
+  for (const model of ['haiku', 'sonnet', undefined]) {
+    const answer = await mod.spawn(spawnEvent({ model }), next) as any
+    assert.match(answer.deny, /ANTHROPIC_DEFAULT_\*_MODEL/, String(model))
+    assert.match(answer.deny, /max_tier/, String(model))
+  }
+  assert.deepEqual(seen, [])
+  const silent = await moved(load({ 'mod-start': { stdout: '' }, 'mod-spawn': { stdout: '' } }, { max_tier: 'haiku' }))
+  await silent.sessionStart({ source: 'startup' })
+  await silent.toolCall(agentCall('toolu_1'))
+  assert.match(((await silent.spawn(spawnEvent({ tool_use_id: 'toolu_1', model: 'haiku' }), next)) as any).deny, /max_tier/)
+  const fits = load({ 'mod-spawn': { exitCode: 1, stdout: '' } }, { max_tier: 'sonnet' })
+  assert.equal(((await fits.spawn(spawnEvent({ model: 'haiku' }), next)) as any).deny, undefined)
+  assert.deepEqual(seen, ['haiku'])
+})
+
+test("with no answer a call that names no model runs on the parent's model held to max_tier", async () => {
+  const seen: unknown[] = []
+  const next = (x: any) => { seen.push(x.model); return { agentId: 'a1' } }
+  const run = async (opts: Record<string, string>, parentModel: string | undefined) => {
+    await load({ 'mod-spawn': { exitCode: 1, stdout: '' } }, opts).spawn(spawnEvent({ parentModel }), next)
+  }
+  await run({ max_tier: 'sonnet' }, 'claude-opus-5-5')
+  await run({ max_tier: 'sonnet' }, 'claude-fable-5-2')
+  await run({ max_tier: 'sonnet' }, 'claude-haiku-5-5')
+  await run({ max_tier: 'sonnet' }, undefined)
+  await run({}, 'claude-opus-5-5')
+  await run({ min_tier: 'opus' }, 'claude-sonnet-5-5')
+  await run({ max_tier: 'sonnet', routing_mode: 'off' }, 'claude-opus-5-5')
+  assert.deepEqual(seen, ['sonnet', 'sonnet', undefined, undefined, undefined, undefined, undefined])
+})
+
 test("a spawn sends the session's cwd, never the subagent's own, so the project stays the session's", async () => {
   const mod = load({ 'mod-spawn': PICK })
   await mod.spawn(spawnEvent({ cwd: '/somewhere/else' }))
@@ -769,7 +819,7 @@ test('a call whose spawn round trip fails still runs within max_tier, and one th
   for (const model of ['opus', 'claude-fable-5-5', 'claude-mythos-5-2', 'haiku', 'claude-saga-1', undefined]) {
     await mod.spawn(spawnEvent({ model }), next)
   }
-  assert.deepEqual(seen, ['sonnet', 'sonnet', 'sonnet', 'haiku', 'claude-saga-1', undefined])
+  assert.deepEqual(seen, ['sonnet', 'sonnet', 'sonnet', 'haiku', 'claude-saga-1', 'sonnet'])  // the last names none: the Opus parent's model, held
   const uncapped = load({ 'mod-spawn': { exitCode: 1, stdout: '' } })
   await uncapped.spawn(spawnEvent({ model: 'opus' }), next)
   assert.equal(seen.at(-1), 'opus')
