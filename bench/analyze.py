@@ -892,7 +892,7 @@ def _page(results: Results, summary: list[dict]) -> dict:
         + "; ".join(f"`{name}` ${sum(costs):.4f} over {len(costs)} runs" for name, costs in sorted(models.items()))
         + ". Each run's raw line also carries the list prices of those models in `bench/prices.json`.",
         "- Agents started, by configuration, counted from the Agent calls in the run's stream (`agents_started`): "
-        + "; ".join(f"`{c}` " + ", ".join(f"{name} x{n}" for name, n in sorted(agents.get(c, {}).items()))
+        + "; ".join(f"`{c}` " + (", ".join(f"{name} x{n}" for name, n in sorted(agents.get(c, {}).items())) or "none")
                     for c in used) + ".",
         *_notes(results),
         "- Prompt, by configuration, as each run's `prompt` records it (a row without one got the delegating prompt, "
