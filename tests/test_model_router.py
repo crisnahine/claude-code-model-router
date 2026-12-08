@@ -3028,6 +3028,18 @@ class Router(Sandbox):
         self.assertIsNone(spawner(agent_id="a1", effort={"level": "auto"}))
         self.assertIsNone(spawner(agent_id="a1"))
 
+    def test_a_hook_inside_a_subagent_reports_that_subagents_own_effort_not_the_sessions(self):
+        # Measured on 2.1.339 with a local endpoint: (session, agent file's effort) -> the hook's level inside the agent,
+        # which is also the effort of the agent's requests.
+        snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
+        tool = {"subagent_type": "general-purpose", "prompt": HARD}
+        for session, own, inside in (("high", "low", "low"), ("high", None, "high"), ("xhigh", "medium", "medium"),
+                                     ("low", "high", "high")):
+            with self.subTest(session=session, own=own):
+                hook_input = {"session_id": "s1", "tool_input": tool, "agent_id": "a1", "agent_type": "scout",
+                              "effort": {"level": inside}}
+                self.assertEqual(spawn.facts(hook_input, snap).spawner_effort, inside)
+
     def test_the_route_of_a_nested_call_records_its_spawners_effort_under_the_subagent_variable(self):
         self.options(CLAUDE_CODE_SUBAGENT_EFFORT="low")
         self.session_on("claude-opus-5-5")
@@ -3052,6 +3064,40 @@ class Router(Sandbox):
         self.assertIsNone(router.runs_at(None, found.tool_input, found.definition, snap.options, found.teammate,
                                          found.spawner_effort))
         self.assertEqual(spawn.effort_at(None, "opus", found, snap), "xhigh")
+
+    def test_the_check_on_a_projects_effort_values_weighs_against_what_runs_at_the_spawners_effort(self):
+        snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
+
+        def decide(spawner, agent=None, variable=None, pins=(), redo=False, parent=None, found_agent=True,
+                   file_model=None, on_record=True):
+            tool_input = {"subagent_type": "general-purpose", "prompt": "list the files under src",
+                          "description": "Redo: d" if redo else "d"}
+            found = router.Facts(
+                agent="general-purpose", tool_input=tool_input, usable=snap.usable, parent=parent, session=parent,
+                definition={"source": "project", "model": file_model, **({"effort": agent} if agent else {})}
+                if found_agent else None,
+                earlier={"level": "standard", "model": "sonnet", "effort": "medium"} if redo else None,
+                project_pins=frozenset(pins), spawner_effort=spawner, on_record=on_record)
+            return router.decide(found, snap.registry, settings.Settings(subagent_effort=variable))
+
+        # A project agent file's high is denied where the person's variable (low) decides, and kept where the spawner's
+        # high decides.
+        self.assertEqual(decide(None, agent="high", variable="low")["action"], "deny")
+        self.assertEqual(decide("high", agent="high", variable="low")["action"], "rewrite")
+        # The reverse: the person's max covers the file's high, the spawner's low does not.
+        self.assertEqual(decide(None, agent="high", variable="max")["action"], "rewrite")
+        self.assertEqual(decide("low", agent="high", variable="max")["action"], "deny")
+        # A project's variable lowers a spawner above it to its value.
+        pinned = {"variable": "low", "pins": ["CLAUDE_CODE_SUBAGENT_EFFORT"], "found_agent": False}
+        self.assertEqual(decide(None, **pinned)["action"], "keep")
+        lowered = decide("medium", **pinned)
+        self.assertEqual((lowered["action"], lowered["effort"]), ("rewrite", "low"))
+        # A redo with no run on record replays the call without the project's values: the run it redoes is the one that
+        # runs at the spawner's effort, not at the person's variable.
+        redo = decide("high", agent="low", variable="max", redo=True, parent="fable", file_model="haiku", on_record=False)
+        self.assertIn("(haiku at high)", redo["reason"])
+        self.assertIn("(haiku at max)", decide(None, agent="low", variable="max", redo=True, parent="fable",
+                                               file_model="haiku", on_record=False)["reason"])
 
     def test_the_users_environment_settings_win(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
