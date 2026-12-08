@@ -262,6 +262,18 @@ def exact(snap: settings.Snapshot, decision: dict) -> str | None:
     return version if permitted else None
 
 
+def kept(snap: settings.Snapshot, decision: dict, facts: router.Facts) -> str | None:
+    """The exact ID the hook leaves unwritten, which is only one that runs without being written: the call's own, or the
+    model of an agent file the plugin trusts. Any other, a rule's or a project's, is written as the alias."""
+    version = exact(snap, decision)
+    if not version:
+        return None
+    named, definition = facts.tool_input.get("model"), facts.definition or {}
+    own = (not named and definition.get("model") == version and definition.get("source") != "project"
+           and not agents.blind(definition))
+    return version if named == version or own else None
+
+
 def redo_note(decision: router.Decision) -> str | None:
     """What Claude reads after a redo that had no step left, so it doesn't send the same call again expecting more."""
     if not decision["no_step"]:

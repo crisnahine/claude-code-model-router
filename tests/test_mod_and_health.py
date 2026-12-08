@@ -113,6 +113,38 @@ class ExactModelKept(Sandbox):
         self.assertEqual(self.spawn("reader")["model"], "sonnet[1m]")
         self.assertEqual(self.pre("reader", "design the store")["updatedInput"]["model"], "sonnet")
 
+    def test_a_users_rule_naming_an_exact_id_is_written_on_the_call_since_the_session_is_stronger(self):
+        self.options(MAX_TIER="sonnet")
+        self.override({"agents": {"general-purpose": {"model": "claude-sonnet-5-5"}}}, user=True)
+        updated = self.pre("general-purpose", "design the store")["updatedInput"]
+        self.assertEqual(updated["model"], "sonnet")
+
+    def test_a_users_rule_naming_the_alias_is_written_on_the_call(self):
+        self.options(MAX_TIER="sonnet")
+        self.override({"agents": {"general-purpose": {"model": "sonnet"}}}, user=True)
+        self.assertEqual(self.pre("general-purpose", "design the store")["updatedInput"]["model"], "sonnet")
+
+    def test_a_users_rule_naming_an_exact_id_is_sent_whole_by_the_mod(self):
+        self.options(MAX_TIER="sonnet")
+        self.override({"agents": {"general-purpose": {"model": "claude-sonnet-5-5"}}}, user=True)
+        self.assertEqual(self.spawn("general-purpose")["model"], "claude-sonnet-5-5")
+
+    def test_a_rule_naming_an_exact_id_over_an_agent_with_another_model_is_written_on_the_call(self):
+        self.options(MAX_TIER="sonnet")
+        self.agent("designer", "haiku", folder=self.home / "agents")
+        self.override({"agents": {"designer": {"model": "claude-sonnet-5-5"}}}, user=True)
+        self.assertEqual(self.pre("designer", "design the store")["updatedInput"]["model"], "sonnet")
+
+    def test_a_call_naming_the_exact_id_keeps_it(self):
+        self.options(MAX_TIER="sonnet")
+        updated = self.pre("general-purpose", "design the store", model="claude-sonnet-5-5")["updatedInput"]
+        self.assertEqual(updated["model"], "claude-sonnet-5-5")
+
+    def test_a_users_agent_whose_own_model_is_the_exact_id_keeps_it(self):
+        self.options(MAX_TIER="sonnet")
+        self.agent("designer", "claude-sonnet-5-5", folder=self.home / "agents")
+        self.assertNotIn("model", self.pre("designer", "design the store")["updatedInput"])
+
     def test_an_exact_id_the_lists_deny_or_that_failed_here_runs_on_the_alias(self):
         self.options(CLAUDE_CODE_USE_BEDROCK="1")
         self.agent("designer", "claude-sonnet-5-5")
