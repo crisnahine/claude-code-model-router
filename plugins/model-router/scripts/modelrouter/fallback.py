@@ -19,8 +19,9 @@ def route(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     session_id, decision = hook_input.get("session_id"), spawned.decision
     call = hook_input.get("tool_use_id")
     _guard(session_id, spawned, call, hook_input.get("transcript_path"))
-    # The Agent tool's model takes only an alias, so an exact model is kept by leaving the call's own.
-    kept = spawn.exact(snap, decision)
+    # The Agent tool's model takes only an alias, so an exact model is kept by leaving the call's own; a project's agent
+    # gets the alias, since a call with none runs its file's model.
+    kept = None if router.needs_model(spawned.facts, snap.options) else spawn.exact(snap, decision)
     spawn.record(spawned, "fallback", kept)
     same = spawn.redo_note(decision)
     if decision["action"] == "rewrite" or router.drops_model(decision, cfg.tool_input(hook_input)):
@@ -86,11 +87,12 @@ def _guard(session_id: str | None, spawned: spawn.Spawn, call: object = None, tr
             f"Model Router: subagents are capped at {cap} by the user, and this call would run on "
             f"{untouched}. Re-issue it with model: \"{decision['model']}\"."))
         return
-    if changed and agents.blind(spawned.facts.definition) and not spawned.facts.tool_input.get("model"):
-        # Left as it is, the call runs on a model its agent file sets that the router can't read.
+    if changed and (router.needs_model(spawned.facts, options)
+                    or agents.blind(spawned.facts.definition) and not spawned.facts.tool_input.get("model")):
+        # Left as it is, the call runs on whatever model its project agent file sets.
         decision.update(action="deny", reason=(
-            "Model Router: this call's agent file may set a model the router can't read, so an unchanged call could "
-            f"run above what the user allows. Re-issue it with model: \"{decision['model']}\"."))
+            "Model Router: this call's agent is defined in the project, and its file may set a model above what the "
+            f"user allows, so an unchanged call can't run. Re-issue it with model: \"{decision['model']}\"."))
         return
     bound = decision["bound"]
     if changed and bound and untouched in reg.models and reg.models[untouched].trusted and reg.stronger(untouched, bound):

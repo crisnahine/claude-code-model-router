@@ -141,8 +141,8 @@ class UnnamedCalls(Sandbox):
         self.assertEqual((d["source"], d["level"], d["model"]), ("rule", "complex", self.at(Level.complex)[0]))
         self.override({})
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
-        d = self.decide("reader", BRIEF)
-        self.assertEqual((d["action"], d["model"]), ("keep", None))
+        d = self.decide("reader", BRIEF)  # the variable's model, named on the call for a project's agent
+        self.assertEqual((d["action"], d["model"]), ("rewrite", "sonnet"))
         # The variable alone doesn't move the built-in Explore and Plan (sub-agents.md), so they keep the pick.
         for builtin in ("Explore", "Plan"):
             d = self.decide(builtin, BRIEF)
@@ -509,7 +509,7 @@ class UnnamedSetting(Sandbox):
         self.agent("pinned", "haiku")
         self.assertEqual(self.picked("pinned"), ("haiku", "medium"))
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku")
-        self.assertEqual(self.picked()[0], None)
+        self.assertEqual(self.picked()[0], "haiku")  # the variable's model, named on the call for a project's agent
 
     def test_readers_teammates_workflow_stages_and_the_plugins_agents_are_unchanged(self):
         self.session_on(OPUS)

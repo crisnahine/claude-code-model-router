@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import io
 import os
+import random
 import shutil
 import sys
 from pathlib import Path
 from unittest import mock
 
-from support import HARD, LOOKUP, Sandbox
+from support import BUILD, HARD, LOOKUP, Sandbox
 from modelrouter import agents, cli, hooks, router, settings, spawn
 from modelrouter import config as cfg
 from modelrouter import mod as modpath
@@ -58,7 +59,17 @@ STAND_IN = {
     "a space before the model colon": {"worker.md": doc(HEAD + "model : fable\n")},
     "a model key with no space after the colon": {"worker.md": doc(HEAD + "model:fable\n")},
     "a flow list never closed": {"worker.md": doc(HEAD + "tools: [Read\nmodel: fable\n")},
+    "a lone CR line break": {"worker.md": doc("name: worker\ndescription: x\rmodel: fable\n")},
+    "a NEL line break": {"worker.md": doc("name: worker\ndescription: x\x85model: fable\n")},
+    "a line separator": {"worker.md": doc("name: worker\ndescription: x\u2028model: fable\n")},
+    "a paragraph separator": {"worker.md": doc("name: worker\ndescription: x\u2029model: fable\n")},
+    "a quote in a flow value then a quoted model key": {"worker.md": doc(HEAD + "tools: [a's] # it's\n\"model\": fable\n")},
+    "a model line inside a flow value a quote miscounts": {"worker.md": doc(HEAD + "tools: [a's] # it's\nmodel: fable\nx: y]\n")},
 }
+
+# The two forms the last review found, which the probe also runs on the real binary.
+LONE_CR = STAND_IN["a lone CR line break"]
+FLOW_HIDDEN = STAND_IN["a quote in a flow value then a quoted model key"]
 
 # Forms the plugin reads, though a model of the file's may go unseen: the call is held to the cap as a no-model agent.
 READ_NO_MODEL = {
@@ -221,21 +232,31 @@ class TheHookHoldsThemToTheCap(Files):
                 self.put(files)
                 self.assertIn(self.routed(), ("haiku", "sonnet"))
 
-    def test_a_readable_file_keeps_its_own_model_under_the_cap_it_is_held_to(self):
+    def test_a_readable_file_gets_its_own_model_under_the_cap_written_on_the_call(self):
         self.options(max_tier="haiku")
         self.session_on("claude-sonnet-5-5")
         self.put({"worker.md": doc(STD)})
         self.assertEqual(self.routed(), "haiku")
         self.put({"worker.md": doc(HEAD + "model: haiku\n")})
-        self.assertIn(self.routed(), (None, "haiku"))
+        self.assertEqual(self.routed(), "haiku")
 
-    def test_a_workflow_stage_or_teammate_keeps_the_stand_in(self):
+    def test_a_workflow_stage_or_teammate_keeps_the_stand_in_and_gets_the_model_written(self):
+        self.options(max_tier="sonnet")
         self.put(STAND_IN["a quoted key"])
         for kind in ("workflow", "teammate"):
             with self.subTest(kind=kind):
                 hook_input = {**self.call("worker", LOOKUP), "kind": kind}
                 found = spawn.facts(hook_input, settings.Snapshot(hook_input)).definition
                 self.assertTrue(agents.blind(found))
+        for files, model in ((STAND_IN["a quoted key"], "sonnet"), (LONE_CR, "sonnet"), ({"worker.md": doc(STD)}, "sonnet"),
+                             ({"worker.md": doc(HEAD + "model: haiku\n")}, "haiku"), ({"worker.md": doc(HEAD)}, "sonnet")):
+            self.put(files)
+            for kind in ("workflow", "teammate"):
+                with self.subTest(kind=kind, files=files):
+                    answer = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "kind": kind,
+                                            "parent_model": "claude-sonnet-5-5",
+                                            "tool_input": {"subagent_type": "worker", "prompt": BUILD}})
+                    self.assertEqual(cfg.load().family((answer or {}).get("model")), model)
         self.put({"other.md": doc("name: other\ndescription: d\n")})
         hook_input = {**self.call("worker", LOOKUP), "kind": "teammate"}
         self.assertEqual(spawn.facts(hook_input, settings.Snapshot(hook_input)).definition["source"], "teammate")
@@ -292,12 +313,11 @@ class ACallThatNamesEffort(Files):
                     self.assertIn(self.written().get("model"), ("haiku", "sonnet"))
             del os.environ[variable]
 
-    def test_an_agent_with_no_model_line_at_all_still_inherits(self):
+    def test_an_agent_with_no_model_line_gets_the_model_written(self):
         self.options(max_tier="sonnet")
         self.session_on("claude-sonnet-5-5")
         self.put({"worker.md": doc(HEAD)})
-        self.assertIsNone(hooks.pre_agent({**self.call("worker", LOOKUP, effort="high"), "cwd": str(self.project)}))
-
+        self.assertEqual(self.written(effort="high").get("model"), "sonnet")
 
     def test_the_mod_spawn_writes_the_model_for_every_form(self):
         self.options(max_tier="sonnet")
@@ -329,15 +349,24 @@ class ACallThatNamesEffort(Files):
                 again = hooks.pre_agent(call)["hookSpecificOutput"]
                 self.assertEqual(again.get("permissionDecision"), "deny")
 
-    def test_a_repeated_call_to_an_ordinary_agent_is_still_passed_through(self):
+    def test_a_repeated_call_to_a_users_agent_is_still_passed_through(self):
+        self.options(max_tier="sonnet")
+        self.session_on("claude-opus-5-5")
+        self.agent("worker", "haiku", self.home / "agents")
+        call = {**self.call("worker", LOOKUP), "cwd": str(self.project)}
+        self.assertIn("effort", hooks.pre_agent(call)["hookSpecificOutput"]["updatedInput"])
+        self.next_message()
+        again = hooks.pre_agent(call)
+        self.assertNotEqual(((again or {}).get("hookSpecificOutput") or {}).get("permissionDecision"), "deny")
+
+    def test_a_repeated_call_to_a_readable_project_agent_is_denied_not_passed_through(self):
         self.options(max_tier="sonnet")
         self.session_on("claude-opus-5-5")
         self.put({"worker.md": doc(HEAD + "model: haiku\n")})
         call = {**self.call("worker", LOOKUP, effort="high"), "cwd": str(self.project)}
-        hooks.pre_agent(call)
+        self.assertEqual(hooks.pre_agent(call)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
         self.next_message()
-        again = hooks.pre_agent(call)
-        self.assertNotEqual(((again or {}).get("hookSpecificOutput") or {}).get("permissionDecision"), "deny")
+        self.assertEqual(hooks.pre_agent(call)["hookSpecificOutput"].get("permissionDecision"), "deny")
 
 
 class ABlindFileNeverGoesOutWithNoModel(Files):
@@ -374,14 +403,20 @@ class ABlindFileNeverGoesOutWithNoModel(Files):
                     self.assertEqual(out["action"], "deny")
                     self.assertFalse(router.drops_model(out, tool_input))
 
-    def test_a_file_with_no_model_still_runs_on_the_sessions_model(self):
+    def test_with_no_limit_known_a_file_with_no_model_still_runs_on_the_sessions_model(self):
         out, tool_input = self.decide(self.NO_MODEL, model="haiku")
         self.assertEqual((out["action"], out["model"]), ("rewrite", None))
         self.assertTrue(router.drops_model(out, tool_input))
         out, _ = self.decide(self.NO_MODEL, {"model": "haiku", "level": "standard", "effort": "high"})
         self.assertTrue(router.sends_none(out))
 
-    def test_both_paths_refuse_it_for_a_real_unread_file(self):
+    def test_the_mod_refuses_it_and_the_hook_writes_a_model_for_a_real_unread_file(self):
+        # Only the mod reads availableModels, so on the hook path nothing closes the pick.
+        for files in (LONE_CR, {"worker.md": doc(HEAD + "model:\n  fable\n")}):
+            with self.subTest(files=files):
+                self.put(files)
+                out = hooks.pre_agent({**self.call("worker", HARD), "cwd": str(self.project)})
+                self.assertIn(out["hookSpecificOutput"]["updatedInput"].get("model"), ("haiku", "sonnet", "opus"))
         self.put({"worker.md": doc(HEAD + "model:\n  fable\n")})
         for call in ({}, {"model": "haiku"}):
             with self.subTest(call=call):
@@ -395,15 +430,124 @@ class ABlindFileNeverGoesOutWithNoModel(Files):
                 self.assertIsNone((modpath.spawn(hook_input) or {}).get("model"))  # a file with no model: the session's
                 self.put({"worker.md": doc(HEAD + "model:\n  fable\n")})
 
-    def test_a_redo_at_the_cap_writes_the_model_it_would_keep_for_a_readable_file(self):
+    def test_a_redo_at_the_cap_writes_the_model_for_every_project_file(self):
         earlier = {"model": "sonnet", "level": "standard", "effort": "high"}
-        for definition, action in ((self.STAND_IN_FILE, "rewrite"), (self.MODEL_UNSEEN, "rewrite"), (self.NO_MODEL, "keep")):
+        for definition, action in ((self.STAND_IN_FILE, "rewrite"), (self.MODEL_UNSEEN, "rewrite"), (self.NO_MODEL, "rewrite")):
             with self.subTest(definition=sorted(definition)):
                 facts = router.Facts(agent="worker", tool_input={"prompt": "x", "description": "Redo: x"},
                                      usable=["haiku", "sonnet"], definition=definition, parent="sonnet",
                                      session="sonnet", earlier=earlier)
                 out = router.decide(facts, cfg.load(), settings.Settings(cap="sonnet", effort_level="high"))
                 self.assertEqual((out["action"], out["model"], out["effort"]), (action, "sonnet", None))
+
+
+RANK = {"haiku": 0, "sonnet": 1, "opus": 2, "fable": 3}
+# Pieces a random frontmatter is made of: keys YAML may read as model or name, quotes, brackets, line breaks, unicode.
+KEYS = ("name", "description", "model", "Model", "tools", "effort", "x", '"model"', "'model'", "? model", "- model",
+        "model ", " model", "\tmodel", "{model", "[model", "&a model", "!!str model")
+PIECES = ("fable", "opus", "haiku", "sonnet", "inherit", "worker", "[", "]", "{", "}", "'", '"', "#", " # ", ": ", ",",
+          "\r", "\r\n", "\n", "\n  ", "\t", "\u2028", "\u2029", "\x85", "\u00e9", "\u4e2d", "&a", "*a", "!!str", "|", ">",
+          "- ", "~", "\\", " ", "null")
+
+
+def random_frontmatters(count: int = 200, seed: int = 20261208) -> list[str]:
+    """Frontmatters that name `worker` and describe it, with random lines mixed in."""
+    rng = random.Random(seed)
+    found = []
+    for _ in range(count):
+        lines = ["name: worker", "description: does a job"]
+        for _ in range(rng.randint(1, 6)):
+            value = "".join(rng.choice(PIECES) for _ in range(rng.randint(0, 6)))
+            lines.insert(rng.randint(0, len(lines)), rng.choice(KEYS) + ":" + rng.choice(("", " ", "  ", "\t")) + value)
+        found.append("".join(line + rng.choice(("\n", "\n", "\n", "\r\n", "\r")) for line in lines) + "\n")
+    return found
+
+
+class TheCallAlwaysNamesTheModelForAProjectAgent(Files):
+    """For an agent defined in the project, the plugin names the model on the call whatever the file says, so the cap
+    holds by construction: Claude Code runs the call's model (or the mod's spawn model) before the file's."""
+    FILES = {"a clean haiku model": doc(HEAD + "model: haiku\n"), "a clean fable model": doc(STD),
+             "no model line": doc(HEAD), "a lone CR": LONE_CR["worker.md"], "a flow-hidden model": FLOW_HIDDEN["worker.md"],
+             **{f"random {n}": doc(body) for n, body in enumerate(random_frontmatters())}}
+    CALLS = {"naming nothing": {}, "naming only effort": {"effort": "high"}, "a redo": {"description": "Redo: the job"}}
+
+    def setUp(self):
+        super().setUp()
+        self.options(max_tier="sonnet")
+        self.session_on("claude-sonnet-5-5")
+        self.reg = cfg.load()
+
+    def at_or_under_sonnet(self, model: object) -> None:
+        self.assertIsNotNone(model, "a pass without a model")
+        self.assertLessEqual(RANK[self.reg.family(model)], RANK["sonnet"])
+
+    def test_the_hook_writes_a_model_at_or_under_the_cap_or_refuses(self):
+        for n, (form, text) in enumerate(self.FILES.items()):
+            self.put({"worker.md": text})
+            for name, call in self.CALLS.items():
+                with self.subTest(form=form, call=name):
+                    out = hooks.pre_agent({**self.call("worker", f"{BUILD} {n}", **call), "cwd": str(self.project)})
+                    spec = (out or {}).get("hookSpecificOutput") or {}
+                    if spec.get("permissionDecision") != "deny":
+                        self.at_or_under_sonnet((spec.get("updatedInput") or {}).get("model"))
+
+    def test_the_mod_writes_a_model_at_or_under_the_cap_or_refuses(self):
+        for n, (form, text) in enumerate(self.FILES.items()):
+            self.put({"worker.md": text})
+            for name, call in self.CALLS.items():
+                with self.subTest(form=form, call=name):
+                    answer = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "kind": "subagent",
+                                            "parent_model": "claude-sonnet-5-5", "tool_use_id": f"toolu_{n}_{name[0]}",
+                                            "tool_input": {"subagent_type": "worker", "prompt": f"{BUILD} {n}", **call}})
+                    if "deny" not in (answer or {}):
+                        self.at_or_under_sonnet((answer or {}).get("model"))
+
+    def test_every_random_frontmatter_is_read_as_the_agent_or_the_stand_in(self):
+        for n, body in enumerate(random_frontmatters()):
+            with self.subTest(n=n):
+                self.put({"worker.md": doc(body)})
+                self.assertEqual((agents.find("worker", self.project) or {}).get("source"), "project")
+
+    def test_clean_files_get_their_own_model_held_to_the_cap(self):
+        for text, model in ((doc(HEAD + "model: haiku\n"), "haiku"), (doc(STD), "sonnet"), (doc(HEAD), "sonnet"),
+                            (doc(HEAD + "model: inherit\n"), "sonnet"), (doc(HEAD + "model: sonnet\n"), "sonnet")):
+            self.put({"worker.md": text})
+            for name, call in self.CALLS.items():
+                with self.subTest(text=text, call=name):
+                    out = hooks.pre_agent({**self.call("worker", f"{BUILD} {name}", **call), "cwd": str(self.project)})
+                    self.assertEqual(out["hookSpecificOutput"]["updatedInput"]["model"], model)
+
+    def test_a_users_agent_with_its_own_model_under_the_cap_is_still_left_alone(self):
+        self.agent("worker", "haiku", self.home / "agents")
+        self.assertIsNone(hooks.pre_agent({**self.call("worker", BUILD, effort="high"), "cwd": str(self.project)}))
+
+    def test_with_no_cap_no_floor_and_the_sessions_model_unknown_there_is_nothing_to_hold_so_the_call_is_left_as_today(self):
+        del os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"]
+        self.put({"worker.md": doc(HEAD + "model: haiku\n")})
+        self.assertIsNone(hooks.pre_agent({**self.call("worker", BUILD, session_id="s2", effort="high"),
+                                           "cwd": str(self.project)}))
+
+    def test_lists_that_leave_no_model_to_name_refuse_the_call(self):
+        definition = {"source": "project", "name": "worker", "model": "haiku", "inherits": False, "effort": None,
+                      "tools": None, "disallowed": None}
+        for call in ({}, {"effort": "high"}):
+            with self.subTest(call=call):
+                facts = router.Facts(agent="worker", tool_input={"prompt": BUILD, **call}, usable=[], definition=definition,
+                                     closed=frozenset(self.reg.models), parent="sonnet", session="sonnet")
+                self.assertEqual(router.decide(facts, self.reg, settings.Settings(cap="sonnet"))["action"], "deny")
+
+    def test_a_kept_answer_never_reaches_the_hook_for_a_project_agent(self):
+        for definition in ({"source": "project", "name": "worker", "model": None, "inherits": True, "effort": None,
+                            "tools": None, "disallowed": None},
+                           {"source": "project", "name": "worker", "model": "arn:aws:bedrock:x", "inherits": False,
+                            "effort": None, "tools": None, "disallowed": None}):
+            for call in ({}, {"effort": "high"}):
+                with self.subTest(definition=definition["model"], call=call):
+                    facts = router.Facts(agent="worker", tool_input={"prompt": BUILD, **call}, usable=["haiku", "sonnet"],
+                                         definition=definition, parent="sonnet", session="sonnet")
+                    out = router.decide(facts, self.reg, settings.Settings(cap="sonnet"))
+                    self.assertEqual(out["action"], "rewrite")
+                    self.at_or_under_sonnet(out["model"])
 
 
 class TheReadBudget(Files):
@@ -465,13 +609,36 @@ class TheReadBudget(Files):
         clock = [100.0]
         walk = agents._markdown_files
 
-        def slow(root, cut=None):
-            for path in walk(root, cut):
+        def slow(root, cut=None, until=None):
+            for path in walk(root, cut, until):
                 clock[0] += agents.SCAN_SECONDS
                 yield path
         with mock.patch.object(agents, "_markdown_files", slow), mock.patch("time.monotonic", lambda: clock[0]):
             self.assertTrue(agents.find("worker", self.project).get("unread"))
 
+
+    def test_a_walk_with_no_markdown_files_stops_at_the_clock(self):
+        root = self.project / ".claude" / "agents"
+        for n in range(40):
+            (root / f"d{n:02d}").mkdir(parents=True)
+        clock = [100.0]
+
+        def tick():
+            clock[0] += 1.0
+            return clock[0]
+        with mock.patch.object(agents, "SCAN_SECONDS", 5.0), mock.patch("time.monotonic", tick):
+            self.assertTrue(agents.find("worker", self.project).get("unread"))
+        self.assertIsNone(agents.find("worker", self.project))
+
+    def test_a_folder_is_not_walked_once_the_clock_has_run_out(self):
+        self.put({"worker.md": doc(STD)})
+        budget = agents._Budget()
+        budget.start()
+        budget.until -= agents.SCAN_SECONDS + 1
+        walked = []
+        with mock.patch.object(agents, "_markdown_files", lambda *a, **k: walked.append(a) or iter(())):
+            self.assertEqual(agents._folder(self.project / ".claude" / "agents", budget), ([], True))
+        self.assertEqual(walked, [])
 
     def test_a_hook_run_has_a_budget_while_its_handler_runs_and_none_after(self):
         seen = []

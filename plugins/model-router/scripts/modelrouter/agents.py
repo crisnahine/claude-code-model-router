@@ -183,18 +183,27 @@ def read_only(definition: dict) -> bool:
 
 
 _OPEN = re.compile(r"---[^\S\n]*(?:\n|$)")
+# Line breaks a YAML reader may split on that this reader doesn't: a CR alone, NEL, and the Unicode line and paragraph
+# separators.
+_ODD_BREAK = re.compile(r"\r(?!\n|\Z)|[\x85\u2028\u2029]")
 _KEYLINE = re.compile(r"[A-Za-z_][\w-]*:(?:[ \t]|$)")
 _QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
 
 
 def _odd_shape(text: str) -> bool:
-    """Whether the frontmatter has a top-level line that is not `key: value`, a `- item`, a comment or part of an open
-    [flow] value, a name or model value that goes on in the next line, or a first line that is indented: YAML shapes
+    """Whether the frontmatter has a line break this reader doesn't split on, a top-level line that is not `key: value`,
+    a `- item`, a comment or part of an open [flow] value, a line at the start inside a flow value other than its
+    closing bracket, a name or model value that goes on in the next line, or a first line that is indented: YAML shapes
     Claude Code reads that this reader does not."""
+    if _ODD_BREAK.search(text):
+        return True
     lines = [line.rstrip("\r") for line in text.split("\n")]
     depth = 0
     for i, line in enumerate(lines):
         inside = depth > 0
+        # A quote can throw the bracket count off, so a key-like line inside a flow value may be a key YAML reads.
+        if inside and line[:1] not in ("", " ", "\t") and line.rstrip() not in ("]", "}"):
+            return True
         if inside or _KEYLINE.match(line) and line.split(":", 1)[1].lstrip()[:1] in ("[", "{"):
             bare = _QUOTED.sub("", _uncomment(line))
             depth = max(0, depth + sum(map(bare.count, "[{")) - sum(map(bare.count, "]}")))
@@ -307,15 +316,16 @@ WALK_ENTRIES = 20000
 WALK_DEPTH = 10
 
 
-def _shallow_walk(root: Path, cut: list[str] | None = None):
-    """os.walk from `root`, top down, at most WALK_DEPTH folders deep and WALK_ENTRIES entries in all; `cut` collects
-    where it stopped short."""
+def _shallow_walk(root: Path, cut: list[str] | None = None, until: float | None = None):
+    """os.walk from `root`, top down, at most WALK_DEPTH folders deep and WALK_ENTRIES entries in all, and only until the
+    `until` clock time when given; `cut` collects where it stopped short."""
     seen, top = 0, len(Path(root).parts)
     for current, dirs, files in os.walk(root):
         seen += len(dirs) + len(files)
-        if seen > WALK_ENTRIES:
+        late = until is not None and time.monotonic() > until
+        if seen > WALK_ENTRIES or late:
             if cut is not None:
-                cut.append("entries")
+                cut.append("time" if late else "entries")
             return
         if len(Path(current).parts) - top >= WALK_DEPTH:
             if dirs and cut is not None:
@@ -324,10 +334,10 @@ def _shallow_walk(root: Path, cut: list[str] | None = None):
         yield current, dirs, files
 
 
-def _markdown_files(root: Path, cut: list[str] | None = None):
+def _markdown_files(root: Path, cut: list[str] | None = None, until: float | None = None):
     """The .md files under `root` in a stable order, skipping dependency and VCS trees; with `cut`, a skipped tree, a
     linked folder or a walk stopped short is noted there."""
-    for current, dirs, files in _shallow_walk(root, cut):
+    for current, dirs, files in _shallow_walk(root, cut, until):
         kept = sorted(d for d in dirs if d not in _SKIP_DIRS)
         if cut is not None and len(kept) < len(dirs):
             cut.append("skipped")
@@ -393,9 +403,9 @@ def _folder(folder: Path, budget: _Budget) -> tuple[list[dict], bool]:
     can't see: an unread file, files past the walk's bounds, or more than the read budget. Read once per budget."""
     key = str(folder)
     if key not in budget.folders:
-        budget.start()  # the walk counts against the time too
-        cut: list[str] = []
-        paths = list(islice(_markdown_files(folder, cut), PROJECT_FILES + 1))
+        budget.start()  # the walk counts against the time too, so a folder of no .md files can't outlast it
+        cut: list[str] = [] if time.monotonic() <= budget.until else ["time"]
+        paths = [] if cut else list(islice(_markdown_files(folder, cut, budget.until), PROJECT_FILES + 1))
         found: list[dict] = []
         unread = bool(cut) or len(paths) > PROJECT_FILES
         for path in [] if unread else paths:

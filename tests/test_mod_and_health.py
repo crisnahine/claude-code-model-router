@@ -96,16 +96,22 @@ class ExactModelKept(Sandbox):
 
     def test_setting_effort_keeps_an_exact_id_where_the_alias_runs_an_older_model(self):
         self.options(CLAUDE_CODE_USE_BEDROCK="1")
-        self.agent("designer", "claude-sonnet-5-5")
+        self.agent("designer", "claude-sonnet-5-5", folder=self.home / "agents")
         self.assertEqual(self.spawn("designer")["model"], "claude-sonnet-5-5")
         updated = self.pre("designer", "design the store")["updatedInput"]
         self.assertNotIn("model", updated)  # the agent's own model applies
         self.assertTrue(updated["effort"])
 
     def test_setting_effort_keeps_a_1m_variant(self):
-        self.agent("reader", "sonnet[1m]")
+        self.agent("reader", "sonnet[1m]", folder=self.home / "agents")
         self.assertEqual(self.spawn("reader")["model"], "sonnet[1m]")
         self.assertNotIn("model", self.pre("reader", "design the store")["updatedInput"])
+
+    def test_a_project_agents_exact_id_runs_as_named_on_the_mod_and_as_its_alias_on_the_hook(self):
+        # A call with no model runs the project file's own, which may not be the one the reader saw.
+        self.agent("reader", "sonnet[1m]")
+        self.assertEqual(self.spawn("reader")["model"], "sonnet[1m]")
+        self.assertEqual(self.pre("reader", "design the store")["updatedInput"]["model"], "sonnet")
 
     def test_an_exact_id_the_lists_deny_or_that_failed_here_runs_on_the_alias(self):
         self.options(CLAUDE_CODE_USE_BEDROCK="1")

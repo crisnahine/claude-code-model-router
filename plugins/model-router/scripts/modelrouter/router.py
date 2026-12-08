@@ -72,7 +72,33 @@ def decide(facts: Facts, reg: Registry, settings: Settings, replay: bool = True)
     values = [] if facts.bound or settings.cap else _project_values(facts, reg)
     out = _lowered(_answer(facts, reg, settings, values), facts, reg, settings, values)
     out = out if facts.bound or settings.cap else _level_held(out, facts, reg, settings)
-    return _blamed(out, facts, reg, settings, values, replay) if values and out["action"] == "deny" else out
+    out = _blamed(out, facts, reg, settings, values, replay) if values and out["action"] == "deny" else out
+    return _named_on_call(out, facts, reg, settings)
+
+
+def needs_model(facts: Facts, settings: Settings) -> bool:
+    """A call naming no model to an agent defined in the project, with a cap, a floor or the session's model known:
+    Claude Code runs the call's model before the file's (sub-agents.md), so naming it holds the call whatever the file
+    says. Under CLAUDE_CODE_SUBAGENT_MODEL_FORCE the file's model never runs."""
+    return (settings.mode == "auto" and not settings.force and not facts.tool_input.get("model")
+            and (facts.definition or {}).get("source") == "project" and facts.agent != "fork"
+            and bool(settings.cap or settings.floor or facts.bound or facts.session))
+
+
+def _named_on_call(out: Decision, facts: Facts, reg: Registry, settings: Settings) -> Decision:
+    """The answer with its model on the call where `needs_model`: the model it runs on as the router holds it, else the
+    pick for an agent with no model, else a refusal. The user's own rule that leaves the agent alone still does."""
+    if (not needs_model(facts, settings) or out["action"] == "deny" or (out["action"] == "rewrite" and out["model"])
+            or (reg.rules.get(facts.agent) or Rule()).route is False):
+        return out
+    runs = out["model"] or out["was"]
+    if runs in reg.models and runs not in facts.closed:
+        return dict(out, action="rewrite", model=runs, no_model=False, source=out["source"] or "router",
+                    reason=f"{out['reason']}; the call names {runs}, so no model in the project's agent file runs")
+    if not agents.blind(facts.definition):
+        unseen = {**facts.definition, "model": None, "inherits": False, "model_unread": True}
+        return decide(replace(facts, definition=unseen), reg, settings)
+    return _refused(dict(out), None, _bound_text(settings, facts.bound), facts.usable)
 
 
 def _lowered(out: Decision, facts: Facts, reg: Registry, settings: Settings, values: list) -> Decision:

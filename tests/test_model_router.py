@@ -2790,12 +2790,16 @@ class Router(Sandbox):
         snap = settings.Snapshot(hook_input)
         d = router.decide(spawn.facts(hook_input, snap), snap.registry, settings.Settings())
         self.assertEqual((d["action"], d["model"], d["was"]), ("rewrite", "sonnet", None))
-        self.agent("heir", "inherit")  # an agent that inherits a model the fallback can't see is left alone
+        # The user's agent that inherits a model the fallback can't see is left alone.
+        self.agent("heir", "inherit", folder=self.home / "agents")
         hook_input = {**self.call("heir", BUILD), "agent_id": "agent-1", "agent_type": "helper"}
         snap = settings.Snapshot(hook_input)
         d = router.decide(spawn.facts(hook_input, snap), snap.registry, settings.Settings())
         self.assertEqual((d["action"], d["model"], d["was"]), ("keep", None, None))
         self.assertIn("Claude Code's own choice", d["reason"])
+        self.agent("heir", "inherit")  # a project's gets the pick for an agent with no model, held to the session's
+        d = router.decide(spawn.facts(hook_input, snap), snap.registry, settings.Settings())
+        self.assertEqual((d["action"], d["model"]), ("rewrite", "sonnet"))
 
     def test_decide_needs_only_its_facts(self):
         config = cfg.load()
@@ -2878,10 +2882,13 @@ class Router(Sandbox):
         self.assertEqual((d["source"], d["model"], d["escalated_from"]), ("caller", "opus", "complex"))  # more effort, as named
 
     def test_unknown_agents_and_unknown_models_are_left_alone(self):
-        self.agent("exotic", "some-custom-model-id")
+        self.agent("exotic", "some-custom-model-id", folder=self.home / "agents")
         for agent in ("mystery:agent", "exotic"):
             d = self.decide(agent, LOOKUP)
             self.assertEqual((d["action"], d["was"]), ("keep", None))
+        self.agent("exotic", "some-custom-model-id")  # a project's: the call names the pick, held to the session's
+        d = self.decide("exotic", LOOKUP)
+        self.assertEqual((d["action"], d["model"]), ("rewrite", "sonnet"))
 
     def test_an_agents_own_effort_and_a_callers_effort_are_kept(self):
         self.agent("careful", None, extra="effort: max\n")
@@ -2929,11 +2936,11 @@ class Router(Sandbox):
         spawned = modpath.spawn({"session_id": "t", "cwd": str(self.project), "parent_model": "claude-sonnet-5-5",
                                  "kind": "teammate", "tool_input": {"subagent_type": "reader", "prompt": LOOKUP}})
         self.assertEqual(spawned["model"], "sonnet")
-        self.assertIsNone(self.pre("heir", LOOKUP, name="auditor"))
+        self.assertEqual(self.pre("heir", LOOKUP, name="auditor")["updatedInput"]["model"], "sonnet")  # the parent's
         # The shipped standard level runs no stronger than a Haiku session's own model, so a teammate stays on Haiku.
         self.session_on("claude-haiku-5-5")
         self.assertEqual(self.pre("reader", LOOKUP, name="auditor")["updatedInput"]["model"], "haiku")
-        self.assertIsNone(self.pre("heir", LOOKUP, name="auditor"))
+        self.assertEqual(self.pre("heir", LOOKUP, name="auditor")["updatedInput"]["model"], "haiku")
         # A user's own standard level is their word, so a teammate that inherits a weaker parent's model is raised to it.
         self.override({"levels": {"standard": {"needs": 2, "effort": "medium"}}}, user=True)
         out = self.pre("reader", LOOKUP, name="auditor")
@@ -3341,8 +3348,8 @@ class Router(Sandbox):
         self.agent("plain")
         self.override({"agents": {"deep": {"model": "haiku"}, "ghost": {"model": "haiku"}, "plain": {"model": "haiku"}}})
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus")
-        env = self.decide("plain", LOOKUP)
-        self.assertEqual((env["action"], env["source"], env["model"]), ("keep", None, None))
+        env = self.decide("plain", LOOKUP)  # a project's agent gets the model it runs on named on the call
+        self.assertEqual((env["action"], env["source"], env["model"]), ("rewrite", "router", "opus"))
         self.assertIn("weaker than the CLAUDE_CODE_SUBAGENT_MODEL default opus", env["held"])
         self.assertIn(env["held"], env["reason"])
         os.environ.pop("CLAUDE_CODE_SUBAGENT_MODEL")
@@ -3354,7 +3361,7 @@ class Router(Sandbox):
         stronger = self.decide("deep", LOOKUP)  # fable is above the pin: a raise applies
         self.assertEqual((stronger["source"], stronger["model"], stronger["held"]), ("rule", "fable", None))
         equal = self.decide("plain", LOOKUP)  # it runs on that default anyway
-        self.assertEqual((equal["action"], equal["source"], equal["model"], equal["held"]), ("keep", None, None, None))
+        self.assertEqual((equal["action"], equal["source"], equal["model"], equal["held"]), ("rewrite", "router", "sonnet", None))
         self.override({"agents": {"deep": {"model": "haiku"}}}, user=True)  # the user's own rule still lowers
         self.assertEqual(self.decide("deep", LOOKUP)["model"], "haiku")
 
@@ -5825,7 +5832,8 @@ class Hooks(Sandbox):
     def test_a_model_error_on_an_id_the_caller_or_the_agent_named_strikes_no_model(self):
         error = "API Error: 404 not_found_error: model: claude-opus-9-9"
         self.session_on("claude-fable-5-2")  # a first run here goes up to Opus
-        self.agent("pinned", "claude-opus-9-9", extra="effort: high\n")  # its own effort: the call is left as it is
+        # The user's own file and effort: the call is left as it is, so the file's ID runs.
+        self.agent("pinned", "claude-opus-9-9", folder=self.home / "agents", extra="effort: high\n")
         calls_ = [self.call("pinned", "x"), self.call("general-purpose", "y", model="claude-opus-9-9", effort="high")]
         for _ in range(2):
             for call in calls_:
