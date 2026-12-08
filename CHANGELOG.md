@@ -7,9 +7,8 @@
 ## Unreleased
 
 - The published benchmark rows are a new round on 0.2.8 with Claude Code 2.1.339: 144 runs of 6 tasks, paid with a login token. A "no difference shown" line now says when the cost gap is beyond noise but the pass-rate interval misses the 10-point margin, and the README, site and `bench/README.md` text follow the new rows.
-- Without the mod, an agent started by another agent is recorded as running at its spawner's effort, as Claude Code runs it, ahead of `CLAUDE_CODE_SUBAGENT_EFFORT`. A redo of that agent climbs from that effort, and the check on a project's effort values weighs against it. Both used the variable's value before.
-- Reviewed against Claude Code 2.1.339 and the 21 docs pages whose text changed with it, which `compat/baseline.json` records. Nothing the plugin uses was removed or deprecated, and no user-visible behavior changes.
-- The plugin sets or passes no numeric environment variable with a unit, so the 2.1.339 fix for `64k` and `60s` values changes nothing here. The alias table on the model configuration page still matches `config/models.json`, and `availableModelsMatch` is already read from managed settings only.
+- Without the mod, an agent started by another agent is recorded as running at its spawner's effort, as Claude Code runs it, ahead of `CLAUDE_CODE_SUBAGENT_EFFORT`. A redo of that agent climbs from that effort. The check on a project's effort values, an agent file's `effort` or a project's `CLAUDE_CODE_SUBAGENT_EFFORT`, now weighs them against that effort too. With your own `CLAUDE_CODE_SUBAGENT_EFFORT` set, a project value that 0.2.8 denied can now be kept or rewritten, and one it kept can now be denied. All three used the variable's value before.
+- Checked against Claude Code 2.1.339: nothing the plugin uses was removed or deprecated.
 
 ## 0.2.8 - 2026-12-07
 
