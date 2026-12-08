@@ -378,7 +378,8 @@ class SkillGrants(unittest.TestCase):
         for name in self.SKILLS:
             text = (PLUGIN / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
             rules = self.rules(text)
-            runs = re.findall(r"`(%s[^`]*)`" % re.escape(self.LAUNCHER), text)
+            runs = re.findall(r"`(%s[^`]*)`|^```!\n(%s.*?)^```" % (re.escape(self.LAUNCHER), re.escape(self.LAUNCHER)), text, re.M | re.S)
+            runs = [inline or block for inline, block in runs]
             self.assertTrue(runs, name)
             for command in runs:
                 command = command.replace("<the brief>", "list the files").replace("$ARGUMENTS", "30")
@@ -394,7 +395,7 @@ class SkillGrants(unittest.TestCase):
         readers = set()
         for path in (PLUGIN / "skills").glob("*/SKILL.md"):
             text = path.read_text(encoding="utf-8")
-            for command, rest in re.findall(r"`%s (policy|models|explain)\b([^`]*)`" % re.escape(self.PREFIX), text):
+            for command, rest in re.findall(r"(?:`|^```!\n)%s (policy|models|explain)\b([^`]*)`" % re.escape(self.PREFIX), text, re.M):
                 readers.add(path.parent.name)
                 self.assertEqual(rest.split()[:len(flags)], flags, f"{path.parent.name}: {command}")
         self.assertLessEqual({"route", "models"}, readers)
