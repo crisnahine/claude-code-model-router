@@ -4434,6 +4434,41 @@ class Mod(Sandbox):
             self.stopped("a1", answer="", transcript=self.handback("src/a.py"))
         self.assertEqual((self.recorded(), store.load_entry("launched", "s1").get("a1")), (None, None))
 
+    def stopped_at(self, effort: object, agent_id: object = "a1", **extra) -> None:
+        hooks.agent_stopped({"session_id": "s1", "agent_id": agent_id, "agent_type": "general-purpose",
+                             "last_assistant_message": "Done.", "effort": effort, **extra})
+
+    def ran_rows(self) -> list[tuple]:
+        return [(r["agent_id"], r.get("agent"), r["effort"]) for r in self.ledger() if r["event"] == "ran"]
+
+    def test_an_agent_that_stops_leaves_a_row_with_the_effort_it_ran_at(self):
+        for level in cfg.EFFORTS:
+            self.stopped_at({"level": level}, agent_id=f"a-{level}")
+        self.assertEqual(self.ran_rows(), [(f"a-{level}", "general-purpose", level) for level in cfg.EFFORTS])
+        self.assertEqual(report.usage_data(1)["agents"], [])  # the usage report counts spawns and results, not these rows
+
+    def test_a_stop_with_no_effort_a_level_that_is_no_effort_or_an_odd_agent_leaves_no_row(self):
+        for effort in (None, {}, {"level": None}, {"level": "ultra"}, {"level": 3}, {"level": ["high"]}, "high", ["high"]):
+            with self.subTest(effort=effort):
+                self.stopped_at(effort)
+        for agent_id in (None, "", 7, "a" * 129):
+            with self.subTest(agent_id=agent_id):
+                self.stopped_at({"level": "high"}, agent_id=agent_id)
+        self.assertEqual(self.ran_rows(), [])
+
+    def test_with_routing_off_a_stop_leaves_no_effort_row(self):
+        self.options(routing_mode="off")
+        self.stopped_at({"level": "high"})
+        self.assertEqual(self.ran_rows(), [])
+
+    def test_the_effort_row_is_written_whether_or_not_the_check_runs(self):
+        self.options(verify_gate="false")
+        self.stopped_at({"level": "low"})
+        with mock.patch.object(gates, "agent_finished", side_effect=ValueError("boom")):
+            self.options(verify_gate="true")
+            self.stopped_at({"level": "high"}, agent_id="a2")
+        self.assertEqual(self.ran_rows(), [("a1", "general-purpose", "low"), ("a2", "general-purpose", "high")])
+
     def test_a_stop_is_recorded_even_when_its_check_is_cut_off(self):
         self.options(verify_gate="true")
         self.spawn("general-purpose", LOOKUP, parent=HAIKU)

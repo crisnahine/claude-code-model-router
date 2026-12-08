@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from . import router, store
-from .config import HIDDEN, plain
+from .config import EFFORTS, HIDDEN, plain
 
 
 def spawn(session_id: str | None, via: str, decision: router.Decision, kind: str | None = None,
@@ -36,6 +36,16 @@ def result(session_id: str | None, agent: str, asked: str | None, resolved_model
     store.append_ledger({"event": "result", "session": session_id, "agent": plain(agent, HIDDEN), "asked": asked,
                          "resolved_model": resolved_model, "status": status,
                          **({"models_used": models_used} if models_used else {})})
+
+
+def ran_at(session_id: str | None, agent_id: object, agent: object, effort: object) -> None:
+    """The effort an agent's last turn ran at, as Claude Code reports it when the agent stops: a variable or a skill's
+    level can set it apart from the one the spawn row names."""
+    level = effort.get("level") if isinstance(effort, dict) else None
+    if level not in EFFORTS or not isinstance(agent_id, str) or not agent_id or len(agent_id) > 128:
+        return
+    store.append_ledger({"event": "ran", "session": session_id, "agent_id": agent_id,
+                         **({"agent": plain(agent, HIDDEN)} if isinstance(agent, str) and agent else {}), "effort": level})
 
 
 def model_error(session_id: str | None, agent: object, model: str) -> None:

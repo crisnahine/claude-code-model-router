@@ -762,6 +762,8 @@ def agent_stopped(hook_input: dict) -> dict | None:
     agent_id = hook_input.get("agent_id")
     calls.returned(hook_input.get("session_id"), calls.Outcome("stop", agent_id=agent_id if isinstance(agent_id, str) else None,
                                                                answered=answered))
+    if options.mode == "auto":
+        ledger.ran_at(hook_input.get("session_id"), agent_id, hook_input.get("agent_type"), hook_input.get("effort"))
     # The check can outlast the hook's time limit, so the return is recorded first and a hook cut off loses only the check.
     try:
         if gate and gates.agent_finished(hook_input, tail):
