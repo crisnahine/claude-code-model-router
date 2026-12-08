@@ -157,6 +157,14 @@ class UnreadFilesAreHeldToTheCap(Files):
         self.put({"README.md": "---\n" + "x" * 30000})
         self.assertTrue(agents.find("general-purpose", self.project).get("unread"))
 
+    def test_a_users_or_plugins_file_in_an_odd_shape_is_still_read_as_far_as_it_goes(self):
+        odd = doc(HEAD + '"model": fable\n')
+        (self.home / "agents").mkdir()
+        (self.home / "agents" / "worker.md").write_bytes(odd.encode("utf-8"))
+        found = agents.find("worker", self.project)
+        self.assertEqual((found["source"], found["model"]), ("user", None))
+        self.assertEqual(agents.parse(self.home / "agents" / "worker.md", "plugin")["name"], "worker")
+
     def test_a_plugin_agent_name_never_reads_the_project_folder(self):
         self.put({"README.md": "---\n" + "x" * 30000})
         self.assertNotIn("unread", agents.find("model-router:implementer", self.project))

@@ -84,10 +84,12 @@ class ProjectFromASubfolder(Sandbox):
         self.assertEqual(agents.find("helper", sub)["model"], "opus")
         self.assertEqual(agents.find("helper", self.project)["model"], "sonnet")  # below the cwd, out of the walk
 
-    def test_after_cd_into_another_repository_the_sessions_agent_still_wins(self):
+    def test_after_cd_into_another_repository_the_sessions_agent_still_counts(self):
         other = Path(self.tmp.name) / "other"
         (other / ".git").mkdir(parents=True)
         self.agent("pinned-helper", "opus", folder=other / ".claude" / "agents")
+        self.assertTrue(agents.find("pinned-helper", other)["unread"])  # the two repositories name the agent differently
+        self.agent("pinned-helper", "haiku", folder=other / ".claude" / "agents")
         self.assertEqual(agents.find("pinned-helper", other)["model"], "haiku")
 
     def test_one_name_in_two_folders_with_different_models_is_held_to_the_cap(self):

@@ -27,7 +27,7 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     tool_input = cfg.tool_input(hook_input)
     agent = (call or calls.identify(tool_input))[0]
     definition = agents.find(agent, snap.project)
-    if definition is None and hook_input.get("kind") in ("workflow", "teammate"):
+    if (definition is None or definition.get("unread")) and hook_input.get("kind") in ("workflow", "teammate"):
         # The engine makes these agents: a workflow stage, or a teammate role with no file
         # of its own. Neither names a model unless the script or the call does.
         definition = {"name": agent, "source": hook_input["kind"], "model": None}

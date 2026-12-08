@@ -17,13 +17,17 @@ READ_ONLY_BUILTINS = ("Explore", "Plan")
 # The tools that change files or run commands: an agent with none of them can only read.
 CHANGES = frozenset(("Edit", "Write", "NotebookEdit", "Bash", "PowerShell", "Monitor"))
 _FRONTMATTER = re.compile(r"^---[^\S\n]*\n(.*?)\n---", re.S)  # not \s*\n, which rescans the head per blank line
-HEAD_CHARS = 6000  # a file is read to 4 times this many bytes
+HEAD_CHARS = 6000
+HEAD_BYTES = 4 * HEAD_CHARS  # how much of an agent file is read
+PROJECT_FILES = 500  # the .md files read in one project agents folder
 
 
 def _field(block: str, name: str) -> str | None:
     """A plain or quoted scalar on the key's own line, or None when it is empty, a quote is left open or it has an escape."""
     found = re.search(r"^%s:(.*)$" % re.escape(name), block, re.M)
     value = _uncomment(found.group(1)) if found else ""
+    if value[:1] in tuple("|>&*!{[?"):  # a block scalar, anchor, alias, tag, flow value or complex key
+        return None
     if value[:1] in ("'", '"'):
         if len(value) < 2 or value[-1] != value[0]:
             return None
@@ -142,19 +146,60 @@ def read_only(definition: dict) -> bool:
     return not (can - {t.split("(")[0].strip() for t in definition.get("disallowed") or ()})
 
 
-def parse(path: Path, source: str) -> dict | None:
-    raw = store.read_head(path, 4 * HEAD_CHARS)  # however large the file, and never a FIFO in its place
+_OPEN = re.compile(r"---[^\S\n]*(?:\n|$)")
+_KEYLINE = re.compile(r"[A-Za-z_][\w-]*:(?:[ \t]|$)")
+_QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
+
+
+def _odd_shape(text: str) -> bool:
+    """Whether the frontmatter has a top-level line that is not `key: value`, a `- item`, a comment or part of an open
+    [flow] value, a name or model value that goes on in the next line, or a first line that is indented: YAML shapes
+    Claude Code reads that this reader does not."""
+    lines = [line.rstrip("\r") for line in text.split("\n")]
+    depth = 0
+    for i, line in enumerate(lines):
+        inside = depth > 0
+        if inside or _KEYLINE.match(line) and line.split(":", 1)[1].lstrip()[:1] in ("[", "{"):
+            bare = _QUOTED.sub("", _uncomment(line))
+            depth = max(0, depth + sum(map(bare.count, "[{")) - sum(map(bare.count, "]}")))
+        if inside or not line.strip() or line[0] in " \t#" or line.startswith("- ") or line == "-":
+            continue
+        if not _KEYLINE.match(line):
+            return True
+        following = lines[i + 1] if i + 1 < len(lines) else ""
+        if (line.split(":", 1)[0] in ("name", "model") and _uncomment(line.split(":", 1)[1])
+                and following[:1] in (" ", "\t") and following.strip() and not following.lstrip().startswith("#")):
+            return True
+    first = next((line for line in lines if line.strip() and not line.lstrip().startswith("#")), "")
+    return first[:1] in (" ", "\t")
+
+
+def _keys(text: str, key: str) -> int:
+    return len(re.findall(r"^%s:" % key, text, re.M))
+
+
+def read(path: Path, source: str) -> tuple[dict | None, bool]:
+    """The file's definition as far as this reader sees it, None when it names no agent Claude Code would load; and
+    whether the file is unread: Claude Code may load it, but this reader can't tell what it names or which model it sets."""
+    raw = store.read_head(path, HEAD_BYTES)  # however large the file, and never a FIFO in its place
     if raw is None:
-        return None
-    block = _FRONTMATTER.match(raw.decode("utf-8-sig", "replace"))
+        return None, False
+    head = raw.decode("utf-8-sig", "replace")
+    if not _OPEN.match(head):
+        return None, False
+    block = _FRONTMATTER.match(head)
     if not block:
-        return None
+        # Claude Code skips a short file that never closes; a longer one may close past the head.
+        return None, len(raw) >= HEAD_BYTES
     text = block.group(1)
     name = _field(text, "name")
+    # Claude Code takes the last of a repeated key, this reader the first.
+    unread = (_keys(text, "name") > 1 or _keys(text, "model") > 1 or (name is None and _is_text(text, "name"))
+              or _odd_shape(text))
     # Claude Code skips such a project or user file; a plugin agent with no name keeps its filename.
     if source != "plugin" and (not name or name.startswith("-") or ":" in name or len(name) > 256
                                or not (_is_text(text, "name") and _is_text(text, "description"))):
-        return None
+        return None, unread
     model = None if _NULL_MODEL.search(text) else _field(text, "model")
     return {
         "source": source,
@@ -165,7 +210,11 @@ def parse(path: Path, source: str) -> dict | None:
         "effort": _field(text, "effort"),
         "tools": _list(text, "tools"),
         "disallowed": _list(text, "disallowedTools"),
-    }
+    }, unread
+
+
+def parse(path: Path, source: str) -> dict | None:
+    return read(path, source)[0]
 
 
 def _named(paths: Iterable[Path], source: str, name: str) -> dict | None:
@@ -187,22 +236,31 @@ WALK_ENTRIES = 20000
 WALK_DEPTH = 10
 
 
-def _shallow_walk(root: Path):
-    """os.walk from `root`, top down, at most WALK_DEPTH folders deep and WALK_ENTRIES entries in all."""
+def _shallow_walk(root: Path, cut: list[str] | None = None):
+    """os.walk from `root`, top down, at most WALK_DEPTH folders deep and WALK_ENTRIES entries in all; `cut` collects
+    where it stopped short."""
     seen, top = 0, len(Path(root).parts)
     for current, dirs, files in os.walk(root):
         seen += len(dirs) + len(files)
         if seen > WALK_ENTRIES:
+            if cut is not None:
+                cut.append("entries")
             return
         if len(Path(current).parts) - top >= WALK_DEPTH:
+            if dirs and cut is not None:
+                cut.append("depth")
             dirs[:] = []
         yield current, dirs, files
 
 
-def _markdown_files(root: Path):
-    """The .md files under `root` in a stable order, skipping dependency and VCS trees."""
-    for current, dirs, files in _shallow_walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS)
+def _markdown_files(root: Path, cut: list[str] | None = None):
+    """The .md files under `root` in a stable order, skipping dependency and VCS trees; with `cut`, a skipped tree or a
+    walk stopped short is noted there."""
+    for current, dirs, files in _shallow_walk(root, cut):
+        kept = sorted(d for d in dirs if d not in _SKIP_DIRS)
+        if cut is not None and len(kept) < len(dirs):
+            cut.append("skipped")
+        dirs[:] = kept
         for name in sorted(files):
             if name.lower().endswith(".md"):
                 yield Path(current) / name
@@ -257,6 +315,44 @@ def _inside(path: Path, root: Path) -> bool:
         return False
 
 
+def _scan(folder: Path, name: str) -> tuple[list[dict], bool]:
+    """The readable agents called `name` in a project agents folder, and whether the folder holds anything Claude Code
+    may load that this reader can't see: an unread file, or files past the walk's bounds."""
+    cut: list[str] = []
+    paths = list(islice(_markdown_files(folder, cut), PROJECT_FILES + 1))
+    if cut or len(paths) > PROJECT_FILES:
+        return [], True
+    matches = []
+    for path in paths:
+        found, unread = read(path, "project")
+        if unread:
+            return [], True
+        if found and found["name"] == name:
+            matches.append(found)
+    return matches, False
+
+
+def _stand_in(name: str) -> dict:
+    return {"source": "project", "name": name, "model": None, "inherits": False, "effort": None, "tools": None,
+            "disallowed": None, "unread": True}
+
+
+def _project(name: str, projects: list[Path]) -> dict | None:
+    """The project's agent `name`, nearest folder first. A folder Claude Code may read differently, two files of the one
+    name, or the same name with another model in a second folder give a stand-in with no model of its own, which the
+    router holds to the cap as it does any agent that names none."""
+    chosen = None
+    for folder in projects:
+        matches, unread = _scan(folder / ".claude" / "agents", name)
+        if unread or len(matches) > 1:
+            return _stand_in(name)
+        if matches and chosen is None:
+            chosen = matches[0]
+        elif matches and (matches[0]["model"], matches[0]["inherits"]) != (chosen["model"], chosen["inherits"]):
+            return _stand_in(name)
+    return chosen
+
+
 def find(agent_type: str, project: Path) -> dict | None:
     """The agent's definition, or None when it can't be found, so an agent we can't see keeps any model of its own."""
     if ":" in agent_type:
@@ -280,8 +376,8 @@ def find(agent_type: str, project: Path) -> dict | None:
             if found:
                 return found
         return None
-    found = _search([*(("project", f / ".claude" / "agents") for f in cfg.project_folders(project)),
-                     ("user", store.claude_home() / "agents")], agent_type)
+    found = _project(agent_type, cfg.project_folders(project)) or _search([("user", store.claude_home() / "agents")],
+                                                                          agent_type)
     if found:
         return found
     if agent_type in BUILTIN:
