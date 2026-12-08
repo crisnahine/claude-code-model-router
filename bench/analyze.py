@@ -216,6 +216,13 @@ def _judge(pass_ci: tuple, cost_ci: tuple, fewer: bool, solved: tuple) -> tuple[
                        f"rate shown no more than {MARGIN_TEXT} behind; {seen}")
     if math.isfinite(c_lo) and c_lo > 0 and p_hi < MARGIN:
         return "LOSE", f"dearer per solved task beyond noise, pass rate shown under {MARGIN_TEXT} ahead; {seen}"
+    # A cost gap that clears noise but not the pass-rate margin stays "no difference shown"; the reason keeps it visible.
+    if math.isfinite(c_hi) and c_hi < 0:
+        return "NONE", (f"cheaper per solved task beyond noise, but the pass rate may be {abs(p_lo) * 100:.0f} points "
+                        f"behind, and a WIN needs it within {MARGIN_TEXT}; {seen}")
+    if math.isfinite(c_lo) and c_lo > 0:
+        return "NONE", (f"dearer per solved task beyond noise, but the pass rate may be {p_hi * 100:.0f} points ahead, "
+                        f"and a LOSE needs it under {MARGIN_TEXT}; {seen}")
     return "NONE", seen
 
 
@@ -772,7 +779,7 @@ def _page(results: Results, summary: list[dict]) -> dict:
         f"baseline's is below plus {MARGIN_TEXT}, the mirror of the WIN rule. A cost bound that is n/a decides "
         "nothing: it comes from resamples in which one side solved none of the runs drawn, so it has no cost per "
         "solved task, and a row where a side solved nothing, or nearly nothing, gets its verdict from the pass rate "
-        "alone, which can show a LOSE and never a WIN. Anything else is \"no difference shown\", which is not parity. There is no verdict when the two "
+        "alone, which can show a LOSE and never a WIN. Anything else is \"no difference shown\", which is not parity: a cost gap beyond noise that misses the pass-rate margin is in this group, and its line says the cost is cheaper or dearer beyond noise and which pass-rate bound missed. There is no verdict when the two "
         "didn't run each task the same number of times in each batch, since each side's cost is pooled over its runs and pass "
         f"rates drift between batches, when more than {DENIAL_SHARE:.0%} of either's runs had a Bash call denied, "
         "when the router's runs loaded more than one plugin build (`plugin_hash`), when the two ran a task at "

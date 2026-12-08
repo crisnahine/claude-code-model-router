@@ -198,6 +198,22 @@ class Analysis(unittest.TestCase):
         self.assertEqual(analyze._judge((-0.05, 0.05), (0.1, math.inf), False, (9, 10, 9, 10))[0], "LOSE")
         self.assertIn("A cost bound that is n/a decides nothing", analyze.build_page(analyze.load([])))
 
+    def test_a_cost_gap_beyond_noise_that_misses_the_margin_says_so_in_the_reason(self):
+        # Cheaper beyond noise, but the pass rate may be 12 points behind: no WIN, and the line must still show the saving.
+        code, reason = analyze._judge((-0.12, 0.12), (-0.5, -0.07), False, (30, 36, 30, 36))
+        self.assertEqual(code, "NONE")
+        self.assertTrue(reason.startswith("cheaper per solved task beyond noise, but the pass rate may be 12 points behind"))
+        self.assertIn("a WIN needs it within 10 points", reason)
+        self.assertIn("cost per solved task -$0.5000 to -$0.0700", reason)
+        code, reason = analyze._judge((-0.12, 0.12), (0.07, 0.5), False, (30, 36, 30, 36))
+        self.assertEqual(code, "NONE")
+        self.assertTrue(reason.startswith("dearer per solved task beyond noise, but the pass rate may be 12 points ahead"))
+        self.assertIn("a LOSE needs it under 10 points", reason)
+        self.assertIn("a cost gap beyond noise that misses the pass-rate margin is in this group",
+                      analyze.build_page(analyze.load([])))
+        # Cost inside noise keeps the plain reason.
+        self.assertTrue(analyze._judge((-0.12, 0.12), (-0.5, 0.1), False, (30, 36, 30, 36))[1].startswith("cost per solved"))
+
     def test_behind_beyond_noise_loses_even_inside_the_margin(self):
         self.assertEqual(analyze._judge((-0.08, -0.01), (-0.05, -0.01), False, (9, 10, 9, 10))[0], "LOSE")
 
