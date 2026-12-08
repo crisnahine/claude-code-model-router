@@ -81,6 +81,19 @@
         "on",
         "off"
       ]
+    },
+    "session_family": {
+      "type": "string",
+      "title": "Session model family",
+      "description": "The family of your session's model when its name is a gateway or cloud ID Model Router can't place: haiku, sonnet, opus or fable. Leave as none otherwise.",
+      "default": "none",
+      "options": [
+        "none",
+        "haiku",
+        "sonnet",
+        "opus",
+        "fable"
+      ]
     }
   }
 }

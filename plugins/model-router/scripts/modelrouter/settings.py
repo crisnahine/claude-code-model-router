@@ -17,7 +17,7 @@ from .registry import ALIAS_ONLY, Registry
 CLOUDS = ("bedrock", "vertex", "foundry")
 PROVIDERS = (*CLOUDS, "anthropic_aws", "anthropic_google_cloud", "mantle")
 # The userConfig keys in plugin.json.
-OPTIONS = ("routing_mode", "max_tier", "min_tier", "verify_gate", "session_check", "delegation")
+OPTIONS = ("routing_mode", "max_tier", "min_tier", "verify_gate", "session_check", "delegation", "session_family")
 # Per session: the /model-router switch, and what the session check found. Dropped at /clear, or by a write after a day unwritten.
 SWITCHES = "switches"
 SWITCH_KEPT = 86400
@@ -42,6 +42,7 @@ class Settings:
     cap: str | None = None  # max_tier, when it names a registry model
     floor: str | None = None  # min_tier, when it names a registry model above the weakest and the cap is no weaker
     floor_ignored: str | None = None  # a min_tier the cap overrides
+    session_family: str | None = None  # session_family, when it names a registry model: the family of a session model no name places
     verify_gate: bool = True
     subagent_model: str | None = None  # CLAUDE_CODE_SUBAGENT_MODEL
     force: bool = False  # CLAUDE_CODE_SUBAGENT_MODEL_FORCE
@@ -221,6 +222,11 @@ def fallback_layers(project: Path, sources: list, read: dict | None = None) -> d
     return found
 
 
+def _plain_name(model: str) -> str:
+    """A model name as the user's settings and the session spell it: lowercase, with no [1m] suffix."""
+    return model.strip().lower().split("[")[0]
+
+
 def _values(env: dict, name: str) -> list:
     return [v for k, v in env.items() if k.upper() == name] if ANY_CASE else [env[name]] if name in env else []
 
@@ -330,7 +336,7 @@ def resolve(reg: Registry | None = None, session_id: str | None = None, project:
     def env(name: str) -> str | None:
         return os.environ.get(name) or None
 
-    cap, delegation = option("max_tier"), option("delegation")
+    cap, delegation, family = option("max_tier"), option("delegation"), option("session_family")
     cap = cap if reg and cap in reg.models else None
     floor = option("min_tier")
     # The weakest model is no floor, and a cap weaker than the floor wins.
@@ -347,6 +353,7 @@ def resolve(reg: Registry | None = None, session_id: str | None = None, project:
         cap=cap,
         floor=None if held else floor,
         floor_ignored=floor if held else None,
+        session_family=family if reg and family in reg.models else None,
         verify_gate=_on(option("verify_gate")),
         subagent_model=env("CLAUDE_CODE_SUBAGENT_MODEL"),
         force=truthy(env("CLAUDE_CODE_SUBAGENT_MODEL_FORCE")),
@@ -398,6 +405,29 @@ class Snapshot:
             return frozenset()
         return frozenset(n for n in self.registry.older_aliases.get(self.options.provider or "", {})
                          if n not in self.sendable and not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL"))
+
+    @cached_property
+    def declared(self) -> dict[str, str]:
+        """Each model name the user's own settings point a family at, and that family: an ANTHROPIC_DEFAULT_<FAMILY>_MODEL
+        in the `env` of their settings.json, or what a modelOverrides entry maps a registry model's ID to. A project's and
+        managed settings are left out: a project could name any model as a family below its own."""
+        reg, found = self.registry, {}
+        for env in _sections(store.claude_home() / "settings.json", "env", self.read) or ():
+            for name in reg.models:
+                for value in _values(env, f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL"):
+                    if isinstance(value, str) and value.strip():
+                        found[_plain_name(value)] = name
+        for key, value in self._override_maps(("policy", "project", "local")).items():
+            family = reg.family(key)
+            if family and isinstance(value, str) and value.strip():
+                found.setdefault(_plain_name(value), family)
+        return found
+
+    def placed(self, model: object, session: bool = False) -> str | None:
+        """The family of a model the registry can't place, as the user's own settings declare it; for the session's own
+        model (`session`, a model nothing names included) the session_family option stands in."""
+        name = _plain_name(model) if isinstance(model, str) else ""
+        return (self.declared.get(name) if name else None) or (self.options.session_family if session else None)
 
     def runs_as(self, model: str | None, sent: bool = True) -> str | None:
         """The model ID `model` runs as on this path: an ID with a version as named, else the one its family's alias
@@ -455,6 +485,18 @@ class Snapshot:
         layers = {s: layer for s, layer in self.allowed.efforts if s in self.allowed.sent}
         merged = allowlist.from_layers({**layers, **fallback_layers(self.project, missing, self.read)})
         return next(((s, tuple(layer["fallbackModel"])) for s, layer in merged.efforts if "fallbackModel" in layer), None)
+
+    @cached_property
+    def advisor(self) -> tuple[str, Path, str] | None:
+        """The source, settings file and model of the `advisorModel` Claude Code uses: the highest of the managed, local,
+        project and user settings that sets one."""
+        paths = _paths(self.project)
+        for source in ("policy", "local", "project", "user"):
+            for path in paths[source]:
+                for data in reversed(_read(path, self.read) or []):
+                    if isinstance(data, dict) and isinstance(data.get("advisorModel"), str):
+                        return source, path, data["advisorModel"]
+        return None
 
     @cached_property
     def runs(self) -> dict[str, str]:

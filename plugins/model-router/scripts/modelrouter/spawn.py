@@ -103,7 +103,7 @@ def shared(hook_input: dict, snap: settings.Snapshot) -> tuple:
     reg, session_id = snap.registry, hook_input.get("session_id")
     if hook_input.get("parent_model"):
         # A mod's spawn event names the parent's effective model exactly, nested or not.
-        parent = reg.family(hook_input["parent_model"])
+        parent = reg.family(hook_input["parent_model"]) or snap.placed(hook_input["parent_model"], not hook_input.get("agent_id"))
     elif hook_input.get("agent_id"):
         # Inside a subagent, an agent without a model runs on that subagent's model, which
         # we can't see. Unknown means the pick is always written onto the call.
@@ -118,8 +118,9 @@ def shared(hook_input: dict, snap: settings.Snapshot) -> tuple:
 
 def _main(snap: settings.Snapshot, model: str | None) -> str | None:
     """The main session's family: the model on record, else the one family availableModels leaves it; a model on record
-    the registry can't place stays unknown."""
-    return snap.registry.family(model) if model else _one_family(snap)
+    the registry can't place is the family the user's settings declare for it, else the session_family option's, else
+    unknown."""
+    return (snap.registry.family(model) if model else _one_family(snap)) or snap.placed(model, True)
 
 
 def _one_family(snap: settings.Snapshot) -> str | None:

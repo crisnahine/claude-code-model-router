@@ -140,6 +140,12 @@ def keep_note(session_id: str | None, agent: str, note: str) -> bool:
         asked=(record.noted_agents() + [agent])[-_ASKED_KEPT:], tell=newest_that_fit(record.waiting() + [note])))
 
 
+def keep_line(session_id: str | None, note: str) -> bool:
+    """Keeps a note for the main conversation that no agent's shell change settles; False when it could not be saved."""
+    return _mutate(session_id, lambda entry, record: entry.update(
+        tell=newest_that_fit([n for n in record.waiting() if n != note] + [note])))
+
+
 def take_notes(session_id: str | None) -> str | None:
     """The notes waiting for the main conversation, taken out so each is told once."""
     if not load(session_id).waiting():

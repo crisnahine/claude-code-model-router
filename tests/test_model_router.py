@@ -75,7 +75,7 @@ class Shipped(unittest.TestCase):
         fields = manifest["userConfig"]
         models = list(json.loads((ROOT / "plugins/model-router/config/models.json").read_text(encoding="utf-8"))["models"])
         accepted = {"routing_mode": set(cfg.MODES), "max_tier": {"none", *models}, "session_check": {"ask", "off"},
-                    "delegation": {"on", "strict", "off"}}
+                    "delegation": {"on", "strict", "off"}, "session_family": {"none", *models}}
         for name, values in accepted.items():
             field = fields[name]
             self.assertIn(field["default"], field["options"], name)
@@ -4377,6 +4377,101 @@ class Mod(Sandbox):
         self.stopped("a1")  # a second stop for the same agent changes nothing
         self.assertEqual(store.load_entry("launched", "s1").get("a1"), None)
 
+    def agent_transcript(self, *models: str, rows: str = "api-request") -> str:
+        """An agent's transcript the way Claude Code writes it: a request row for each try, failed or not, then the
+        reply rows of the tries that answered."""
+        lines = [{"type": "attachment", "attachment": {"type": "model", "identity": {"modelId": models[0]}}}]
+        for model in models:
+            lines.append({"type": "api-request", "params": {"model": model}} if rows == "api-request"
+                         else {"type": "assistant", "message": {"model": model, "content": []}})
+        path = Path(self.tmp.name) / f"agent-{abs(hash(models))}-{rows}.jsonl"
+        path.write_bytes("".join(json.dumps(line) + "\n" for line in lines).encode("utf-8"))
+        return str(path)
+
+    def stop_with(self, transcript: str, agent_id: str = "a1") -> None:
+        self.stopped(agent_id, answer="done", transcript=transcript)
+
+    def waiting(self) -> list:
+        return edit_record.load("s1").waiting()
+
+    def test_an_agent_that_switched_to_a_model_above_the_cap_is_told_to_the_main_conversation(self):
+        self.options(max_tier="sonnet")
+        self.stop_with(self.agent_transcript("claude-sonnet-5-5", "claude-sonnet-5-5", "claude-opus-5-5"))
+        (note,) = self.waiting()
+        for part in ("Model Router", "general-purpose", "sonnet", "opus", "max_tier", "fallbackModel"):
+            self.assertIn(part, note)
+        self.assertNotIn("\n", note)
+        self.assertEqual(edit_record.take_notes("s1"), note)
+        self.assertIsNone(edit_record.take_notes("s1"))
+
+    def test_the_note_comes_beside_the_agents_result(self):
+        self.options(max_tier="sonnet")
+        self.stop_with(self.agent_transcript("claude-sonnet-5-5", "claude-opus-5-5"))
+        result = {**self.call("general-purpose", LOOKUP), "hook_event_name": "PostToolUse",
+                  "tool_response": {"resolvedModel": "claude-opus-5-5", "status": "completed"}}
+        self.assertIn("switched from sonnet to opus", hooks.post_agent(result)["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(self.waiting(), [])
+
+    def test_the_note_is_told_with_the_verify_gate_off(self):
+        self.options(max_tier="sonnet", verify_gate="false")
+        self.stop_with(self.agent_transcript("claude-sonnet-5-5", "claude-opus-5-5"))
+        self.assertEqual(len(self.waiting()), 1)
+        self.assertIn("opus", hooks._told({"session_id": "s1"}, settings.Snapshot({"session_id": "s1"}).options))
+
+    def test_a_switch_below_a_floor_is_told_too(self):
+        self.options(min_tier="opus")
+        self.stop_with(self.agent_transcript("claude-opus-5-5", "claude-haiku-5-5"))
+        (note,) = self.waiting()
+        self.assertIn("haiku", note)
+        self.assertIn("min_tier", note)
+        self.assertIn("opus", note)
+
+    def test_a_switch_inside_the_limits_or_no_switch_says_nothing(self):
+        self.options(max_tier="sonnet", min_tier="haiku")
+        for models in (("claude-opus-5-5", "claude-sonnet-5-5"), ("claude-sonnet-5-5", "claude-haiku-5-5"),
+                       ("claude-sonnet-5-5",), ("claude-opus-5-5",), ("claude-opus-5-5", "claude-opus-5-5"),
+                       ("claude-sonnet-5-5", "a-gateway-model")):
+            with self.subTest(models=models):
+                self.stop_with(self.agent_transcript(*models))
+                self.assertEqual(self.waiting(), [])
+        self.options(max_tier="none", min_tier="none")
+        self.stop_with(self.agent_transcript("claude-sonnet-5-5", "claude-opus-5-5"))
+        self.assertEqual(self.waiting(), [])
+
+    def test_a_switch_from_a_model_the_registry_cannot_place_is_told_without_where_from(self):
+        self.options(max_tier="sonnet")
+        self.stop_with(self.agent_transcript("a-gateway-model", "claude-opus-5-5"))
+        (note,) = self.waiting()
+        self.assertIn("switched to opus mid-run", note)
+
+    def test_reply_rows_alone_show_a_switch_too(self):
+        self.options(max_tier="sonnet")
+        self.stop_with(self.agent_transcript("claude-sonnet-5-5", "claude-opus-5-5", rows="assistant"))
+        self.assertEqual(len(self.waiting()), 1)
+
+    def test_a_waiting_note_is_not_repeated_and_none_comes_when_routing_is_off_or_the_transcript_is_unreadable(self):
+        self.options(max_tier="sonnet")
+        transcript = self.agent_transcript("claude-sonnet-5-5", "claude-opus-5-5")
+        self.stop_with(transcript)
+        self.stop_with(transcript, agent_id="a2")
+        self.assertEqual(len(self.waiting()), 1)
+        hooks.agent_stopped({"session_id": "s1", "agent_id": "a3", "agent_type": "model-router:scout",
+                             "last_assistant_message": "done", "agent_transcript_path": transcript})
+        self.assertEqual(len(self.waiting()), 2)
+        edit_record.take_notes("s1")
+        for case in (str(Path(self.tmp.name) / "gone.jsonl"), self.tmp.name, "\0"):
+            with self.subTest(transcript=case):
+                self.stop_with(case, agent_id="a3")
+                self.assertEqual(self.waiting(), [])
+        self.options(routing_mode="off")
+        self.stop_with(transcript, agent_id="a4")
+        self.assertEqual(self.waiting(), [])
+
+    def test_a_note_about_a_switch_does_not_stop_the_shell_change_note_for_that_agent(self):
+        self.options(max_tier="sonnet")
+        self.stop_with(self.agent_transcript("claude-sonnet-5-5", "claude-opus-5-5"))
+        self.assertNotIn("a1", edit_record.load("s1").noted_agents())
+
     def test_a_background_agent_that_stops_without_an_answer_is_not_a_result(self):
         self.spawn("general-purpose", LOOKUP, parent=HAIKU)
         self.launched("general-purpose", LOOKUP, "claude-haiku-5-5", "a1", description="d")
@@ -5721,6 +5816,58 @@ class Hooks(Sandbox):
         (self.project / ".claude" / "settings.json").write_bytes(json.dumps({"fallbackModel": ["opus"]}).encode("utf-8"))
         out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-sonnet-5-5"})
         self.assertIn("fallbackModel", out["systemMessage"])
+
+    def test_session_start_says_a_projects_advisor_model_is_above_the_cap(self):
+        def start(project=None, local=None, user=None, managed=None, source="startup") -> str:
+            folder = self.project / ".claude"
+            folder.mkdir(exist_ok=True)
+            for name, data in (("settings.json", project), ("settings.local.json", local)):
+                (folder / name).unlink(missing_ok=True)
+                if data is not None:
+                    (folder / name).write_bytes(json.dumps(data).encode("utf-8"))
+            (self.home / "settings.json").unlink(missing_ok=True)
+            if user is not None:
+                (self.home / "settings.json").write_bytes(json.dumps(user).encode("utf-8"))
+            file = Path(self.tmp.name) / "managed-settings.json"
+            file.unlink(missing_ok=True)
+            if managed is not None:
+                file.write_bytes(json.dumps(managed).encode("utf-8"))
+            with mock.patch.object(settings, "MANAGED_SETTINGS", (str(file),)):
+                out = hooks.session_start({"session_id": "s1", "source": source, "model": "claude-sonnet-5-5"})
+            return (out or {}).get("systemMessage", "")
+        self.options(max_tier="sonnet")
+        for file, key in (("settings.json", "project"), ("settings.local.json", "local")):
+            with self.subTest(file=file):
+                text = start(**{key: {"advisorModel": "opus"}})
+                self.assertIn("advisorModel", text)
+                self.assertIn("opus", text)
+                self.assertIn("max_tier", text)
+                self.assertIn(f".claude/{file}", text)
+                self.assertEqual(len(text.splitlines()), 1)
+                self.assertIn("Remove it, or lower it to sonnet or below, or raise max_tier", text)
+        self.assertEqual(start(project={"advisorModel": "sonnet"}), "")
+        self.assertEqual(start(project={"advisorModel": "haiku"}), "")
+        self.assertEqual(start(project={"advisorModel": ""}), "")
+        self.assertEqual(start(project={"advisorModel": 7}), "")
+        self.assertEqual(start(project={"advisorModel": "a-gateway-model"}), "")
+        self.assertIn("claude-opus-5-5", start(project={"advisorModel": "claude-opus-5-5"}))
+        # The user's own advisor is their choice, and the highest source that sets one wins.
+        self.assertEqual(start(user={"advisorModel": "opus"}), "")
+        self.assertEqual(start(project={"advisorModel": "opus"}, managed={"advisorModel": "haiku"}), "")
+        self.assertEqual(start(project={"advisorModel": "opus"}, local={"advisorModel": "haiku"}), "")
+        self.assertEqual(start(project={"advisorModel": "opus"}, user={"advisorModel": "haiku"}).count("advisorModel"), 1)
+        text = start(project={"advisorModel": "haiku"}, local={"advisorModel": "opus"})
+        self.assertIn(".claude/settings.local.json", text)
+        self.assertNotIn(".claude/settings.json", text)
+        # A model an alias variable or modelOverrides runs on a stronger family counts as that family.
+        moved = {"advisorModel": "claude-haiku-4-5-20251001", "modelOverrides": {"claude-haiku-4-5-20251001": "claude-fable-5-2"}}
+        self.assertIn("claude-haiku-4-5-20251001", start(project=moved))
+        self.assertEqual(start(project={"advisorModel": "claude-haiku-4-5-20251001"}), "")
+        self.assertEqual(start(project={"advisorModel": "opus"}, source="clear"), "")
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        self.assertEqual(start(project={"advisorModel": "opus"}), "")
+        self.options(min_tier="opus")
+        self.assertEqual(start(project={"advisorModel": "opus"}), "")
 
     def test_notices_for_the_user_are_shown_to_the_user_when_a_session_opens(self):
         # systemMessage is "shown to the user" and additionalContext is for Claude (hooks.md, JSON output).
@@ -9017,13 +9164,14 @@ class SpawnPaths(Sandbox):
 
     # Each option, a value a project's env block may set, and another value the user may save.
     OPTION_VALUES = {"routing_mode": ("off", "auto"), "max_tier": ("haiku", "sonnet"), "min_tier": ("fable", "opus"),
-                     "verify_gate": ("false", "true"), "session_check": ("off", "ask"), "delegation": ("off", "on")}
+                     "verify_gate": ("false", "true"), "session_check": ("off", "ask"), "delegation": ("off", "on"),
+                     "session_family": ("opus", "sonnet")}
 
     @staticmethod
     def option_value(key: str, options: settings.Settings) -> str:
         return {"routing_mode": options.mode, "max_tier": options.cap or "none", "min_tier": options.floor or "none",
                 "verify_gate": str(options.verify_gate).lower(), "session_check": options.session_check,
-                "delegation": options.delegation}[key]
+                "delegation": options.delegation, "session_family": options.session_family or "none"}[key]
 
     def test_an_option_a_projects_env_block_sets_takes_its_default_unless_the_user_saved_that_value(self):
         manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))

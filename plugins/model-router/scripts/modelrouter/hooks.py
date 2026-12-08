@@ -6,7 +6,7 @@ import os
 import re
 from typing import Any, Callable
 
-from . import calls, edit_record, fallback, gates, health, intake, ladder, ledger, mod, request, router, session, settings, skills, spawn, store
+from . import calls, edit_record, fallback, gates, health, intake, ladder, ledger, mod, request, router, session, settings, skills, spawn, store, transcript
 from . import config as cfg
 from .registry import Registry
 
@@ -179,6 +179,7 @@ def session_start(hook_input: dict) -> dict | None:
                            f"{cfg.plain(options.workflow_model, 'one model')} when its script names no model, so the "
                            "router sets only their effort, and refuses a stage whose model runs outside your limits.")
         notices.extend(_chain(snap))
+        notices.extend(_advisor(snap))
     out = _context("SessionStart", note) if note else {}
     if notices and hook_input.get("source") not in ("clear", "compact"):
         out["systemMessage"] = "Model Router: " + " ".join(notices)
@@ -201,9 +202,26 @@ def _chain(snap: settings.Snapshot) -> list[str]:
             "can't hold. Lower or remove those entries, or raise max_tier."]
 
 
+def _advisor(snap: settings.Snapshot) -> list[str]:
+    """A notice when a project's settings set an advisorModel above max_tier: a subagent inherits the advisor and consults
+    it, which no hook can hold."""
+    found = snap.advisor
+    if not snap.options.cap or not found or found[0] not in ("project", "local"):
+        return []
+    reg, cap, model = snap.registry, snap.options.cap, found[2]
+    facts = router.Facts(agent="advisorModel", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
+    ran = router.runs_as(reg, facts, model)
+    if not ran or not reg.stronger(ran, cap):
+        return []
+    return [f"The advisorModel in this project's {settings.shown(found[1], snap.project)} is {cfg.plain(model, 'a model')}, above the "
+            f"max_tier you set ({cap}): a subagent consults it, which the router can't hold. Remove it, or lower it to "
+            f"{cap} or below, or raise max_tier."]
+
+
 def _told(hook_input: dict, options: settings.Settings) -> str | None:
-    """What agents' shells changed that the main conversation hasn't been told yet, for one of its own hooks."""
-    if options.mode != "auto" or not options.verify_gate or hook_input.get("agent_id"):
+    """What agents' shells changed and which agents ran outside the user's limits, that the main conversation hasn't been
+    told yet, for one of its own hooks."""
+    if options.mode != "auto" or hook_input.get("agent_id"):
         return None
     return edit_record.take_notes(hook_input.get("session_id"))
 
@@ -747,10 +765,12 @@ def agent_failed(hook_input: dict) -> dict | None:
 def agent_stopped(hook_input: dict) -> dict | None:
     """A subagent stopped; for a background launch this is when its result comes back, so its call counts as finished
     here."""
-    options = settings.Snapshot(hook_input).options
+    snap = settings.Snapshot(hook_input)
+    options = snap.options
     message = hook_input.get("last_assistant_message")
+    limited = options.mode == "auto" and bool(options.cap or options.floor)
     gate, blank = options.mode == "auto" and options.verify_gate, isinstance(message, str) and not message.strip()
-    tail = session.transcript_tail(hook_input.get("agent_transcript_path"), 1024 * 1024) if gate or blank else None
+    tail = session.transcript_tail(hook_input.get("agent_transcript_path"), 1024 * 1024) if gate or blank or limited else None
     # A SubagentHandback report isn't in last_assistant_message, only the closing text is
     # (https://code.claude.com/docs/en/hooks.md#subagentstop).
     answered = not blank
@@ -768,6 +788,38 @@ def agent_stopped(hook_input: dict) -> dict | None:
             ledger.gate(hook_input.get("session_id"), "report")
     except Exception:
         pass
+    try:
+        line = _switched(hook_input, snap, tail) if limited else None
+        if line:
+            edit_record.keep_line(hook_input.get("session_id"), line)
+    except Exception:
+        pass
+    return None
+
+
+def _switched(hook_input: dict, snap: settings.Snapshot, tail: str | None) -> str | None:
+    """A line for the main conversation when an agent's tries moved to a model outside the user's limits, as Claude Code
+    does along a fallbackModel chain; no hook can stop that, so it is told once the agent has stopped."""
+    options, reg = snap.options, snap.registry
+    tried = transcript.rows(tail).models()
+    first = tried[0] if tried else None
+    moved = [m for m in tried if m != first]
+    for model in reversed(moved):
+        family = reg.family(model) or snap.placed(model)
+        if not family:
+            continue
+        if options.cap and reg.stronger(family, options.cap):
+            where = f"above the user's max_tier ({options.cap})"
+        elif options.floor and reg.stronger(options.floor, family):
+            where = f"below the user's min_tier ({options.floor})"
+        else:
+            continue
+        kind = hook_input.get("agent_type")
+        who = f"agent `{kind}`" if isinstance(kind, str) and _AGENT_ID.fullmatch(kind) else "an agent"
+        start = (reg.family(first) or snap.placed(first)) if first else None
+        return (f"Model Router: {who} switched {f'from {start} ' if start else ''}to {family} mid-run, {where}. Claude Code does "
+                "this along a fallbackModel chain when an agent's model is overloaded, and no hook can hold it. "
+                "Say so when you report its result.")
     return None
 
 
