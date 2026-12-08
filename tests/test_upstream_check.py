@@ -161,6 +161,18 @@ class Command(unittest.TestCase):
         self.run_check("--write")
         self.assertEqual(json.loads(self.baseline.read_text(encoding="utf-8"))["supported_claude_code"], ["2.1.329", "2.1.331"])
 
+    def test_a_write_over_a_baseline_that_is_not_json_replaces_it(self):
+        self.baseline.write_text("{not json", encoding="utf-8")
+        self.run_check("--write")
+        self.assertEqual(json.loads(self.baseline.read_text(encoding="utf-8"))["claude_code_version"], "2.1.331")
+
+    def test_a_write_over_a_baseline_with_no_window_adds_none(self):
+        self.baseline.write_text(json.dumps({"claude_code_version": "2.1.300"}), encoding="utf-8")
+        self.run_check("--write")
+        written = json.loads(self.baseline.read_text(encoding="utf-8"))
+        self.assertNotIn("supported_claude_code", written)
+        self.assertEqual(written["claude_code_version"], "2.1.331")
+
     def test_a_watched_page_whose_text_changed_is_pending(self):
         self.run_check("--write")
         out = self.run_check("--json-out", str(self.changes),

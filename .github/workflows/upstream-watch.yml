@@ -66,7 +66,10 @@ jobs:
         with:
           node-version: "22"
       - name: Install the newest Claude Code
-        run: npm install -g @anthropic-ai/claude-code@latest
+        # The highest published version, whatever npm tags it: `latest` can sit on an older release.
+        run: |
+          version=$(npm view @anthropic-ai/claude-code versions --json | node -e 'const v=[].concat(JSON.parse(require("fs").readFileSync(0,"utf8"))).filter(s=>/^\d+\.\d+\.\d+$/.test(s)).sort((a,b)=>{const x=a.split("."),y=b.split(".");for(let i=0;i<3;i++)if(x[i]-y[i])return x[i]-y[i];return 0});console.log(v[v.length-1])')
+          npm install -g "@anthropic-ai/claude-code@$version"
       - name: Validate marketplace
         run: claude plugin validate --strict .
       - name: Validate plugin

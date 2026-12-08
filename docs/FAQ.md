@@ -46,7 +46,7 @@ The aliases `haiku`, `sonnet`, `opus` and `fable`, which Claude Code resolves fo
 
 ## What happens without Python, or on an older Claude Code?
 
-Without Python 3.9 or later on `PATH`, its hooks do nothing and its commands print one line saying why. Claude Code still runs the role agents on the models their definitions name, and the mod still holds a model a call names to `max_tier` and `min_tier`. A Claude Code older than the one the plugin needs isn't supported: from 2.1.323 on it refuses to load the plugin, and an older one doesn't check, so update Claude Code first.
+Without Python 3.9 or later on `PATH`, its hooks do nothing and its commands print one line saying why. Claude Code still runs the role agents on the models their definitions name, and the mod still holds a model a call names to `max_tier` and `min_tier`. A Claude Code older than the one the plugin needs isn't supported: 2.1.323 to 2.1.336 refuse to load the plugin, and older ones don't check the version, so update Claude Code first.
 
 ## How do I turn it off?
 

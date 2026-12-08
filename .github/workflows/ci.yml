@@ -140,8 +140,22 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
+      - name: Pick the Claude Code version
+        id: claude
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          PINNED: ${{ matrix.claude-code }}
+        run: |
+          # The weekly run probes the highest published version, whatever npm tags it.
+          if [ "$EVENT" = schedule ]; then
+            version=$(npm view @anthropic-ai/claude-code versions --json | node -e 'const v=[].concat(JSON.parse(require("fs").readFileSync(0,"utf8"))).filter(s=>/^\d+\.\d+\.\d+$/.test(s)).sort((a,b)=>{const x=a.split("."),y=b.split(".");for(let i=0;i<3;i++)if(x[i]-y[i])return x[i]-y[i];return 0});console.log(v[v.length-1])')
+          else
+            version="$PINNED"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code@${{ github.event_name == 'schedule' && 'latest' || matrix.claude-code }}
+        run: npm install -g @anthropic-ai/claude-code@${{ steps.claude.outputs.version }}
       - name: Live probe
         run: python tools/live_probe.py
       - name: Live check, scripted
