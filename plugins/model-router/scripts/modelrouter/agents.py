@@ -30,11 +30,15 @@ SCAN_SECONDS = 2.0
 class _Budget:
     def __init__(self) -> None:
         self.left, self.until = SCAN_BYTES, None
+        self.folders: dict[str, tuple[list[dict], bool]] = {}  # each project agents folder read so far, read once
+
+    def start(self) -> None:
+        if self.until is None:
+            self.until = time.monotonic() + SCAN_SECONDS
 
     def take(self, path: Path) -> bool:
         """Charges the file's head to the budget; False once the bytes or the time are spent."""
-        if self.until is None:
-            self.until = time.monotonic() + SCAN_SECONDS
+        self.start()
         try:
             self.left -= min(path.stat().st_size, HEAD_BYTES)
         except OSError:
@@ -72,7 +76,6 @@ def _field(block: str, name: str) -> str | None:
     return value or None
 
 
-_NULL_MODEL = re.compile(r"^model:[ \t]*(?:(?i:null)|~)(?:[ \t]+#.*)?[ \t\r]*$", re.M)  # YAML null, unquoted: no model
 # A tool entry as sub-agents.md writes them: Read, Bash(git status), mcp__github__*, Agent(worker, researcher).
 _TOOL = re.compile(r"[A-Za-z_*][\w*.-]*(?:\(.*\))?")
 _NOT_TEXT = re.compile(r"(?i)null|~|true|false|yes|no|on|off|[-+.\d]+")  # scalars YAML reads as no string
@@ -204,20 +207,40 @@ def _odd_shape(text: str) -> bool:
                 and following[:1] in (" ", "\t") and following.strip() and not following.lstrip().startswith("#")):
             return True
     first = next((line for line in lines if line.strip() and not line.lstrip().startswith("#")), "")
-    return first[:1] in (" ", "\t")
+    return first[:1] in (" ", "\t") or depth > 0  # a flow value left open is a YAML error Claude Code may read around
 
 
-_MODEL_LINE = re.compile(r"^model:(.*)$", re.M | re.I)
+# Any top-level line whose key YAML could read as `model`: quoted, a complex key, after an anchor or tag, a space before
+# the colon. YAML keys are case-sensitive, and Claude Code reads `model` alone, so `Model` is another key.
+_MAYBE_MODEL = re.compile(r"""(?:[?{\[,-][ \t]*|[&!]\S*[ \t]+)*["']?model["']?[ \t]*(?::|$)""")
+# A one-line plain scalar YAML reads as text: no indicator, digit, sign or dot first, no `: ` or ` #` inside, no tab.
+_PLAIN = re.compile(r"(?![-?:,\[\]{}#&*!|>'\"%@`.+\d\s])(?:(?!: | #)[^\t])*(?<![:\s])")
+_NO_MODEL = re.compile(r"|null|Null|NULL|~|''|\"\"")  # YAML values that set no model
 
 
-def _model_hidden(text: str) -> bool:
-    """Whether a `model` key holds a value `_field` could not decode, as opposed to none: Claude Code may still read a model
-    from it."""
-    for found in _MODEL_LINE.finditer(text):
-        value = _uncomment(found.group(1))
-        if value and value not in ("''", '""') and not _NULL_MODEL.search(found.group(0)):
-            return True
-    return False
+def _model(text: str) -> tuple[str | None, bool]:
+    """The model the frontmatter sets, and whether this reader is sure of it: sure only of no line whose key could be
+    `model`, or of one `model:` line at the top level whose value is one plain or quoted word on that line. Any other
+    shape may set a model this reader can't see."""
+    lines = [line.rstrip("\r") for line in text.split("\n")]
+    first = next((line for line in lines if line.strip() and not line.lstrip().startswith("#")), "")
+    keys = [i for i, line in enumerate(lines) if _MAYBE_MODEL.match(line)]
+    if not keys:
+        return None, first[:1] not in (" ", "\t")
+    at = keys[0]
+    if len(keys) > 1 or not lines[at].startswith("model:") or first[:1] in (" ", "\t"):
+        return None, False
+    below = next((line for line in lines[at + 1:] if line.strip() and not line.lstrip().startswith("#")), "")
+    if below[:1] in (" ", "\t", "-"):  # the value goes on under the key, which YAML reads as the value
+        return None, False
+    value = _uncomment(lines[at][len("model:"):])
+    if _NO_MODEL.fullmatch(value):
+        return None, True
+    if value[:1] in ("'", '"'):
+        inner = value[1:-1]
+        quoted = len(value) > 1 and value[-1] == value[0] and value[0] not in inner and "\\" not in inner
+        return (inner, True) if quoted and inner and inner == inner.strip() else (None, False)
+    return (value, True) if _PLAIN.fullmatch(value) and not _NOT_TEXT.fullmatch(value) else (None, False)
 
 
 def _keys(text: str, key: str) -> int:
@@ -246,8 +269,8 @@ def read(path: Path, source: str) -> tuple[dict | None, bool]:
     if source != "plugin" and (not name or name.startswith("-") or ":" in name or len(name) > 256
                                or not (_is_text(text, "name") and _is_text(text, "description"))):
         return None, unread
-    model = None if _NULL_MODEL.search(text) else _field(text, "model")
-    hidden = unread or (model is None and _model_hidden(text))
+    model, sure = _model(text)
+    hidden = unread or not sure
     return {
         "source": source,
         "name": name or path.stem,
@@ -365,23 +388,30 @@ def _inside(path: Path, root: Path) -> bool:
         return False
 
 
-def _scan(folder: Path, name: str) -> tuple[list[dict], bool]:
-    """The readable agents called `name` in a project agents folder, and whether the folder holds anything Claude Code
-    may load that this reader can't see: an unread file, files past the walk's bounds, or more than the read budget."""
-    cut: list[str] = []
-    paths = list(islice(_markdown_files(folder, cut), PROJECT_FILES + 1))
-    if cut or len(paths) > PROJECT_FILES:
-        return [], True
-    matches, budget = [], _run or _Budget()
-    for path in paths:
-        if not budget.take(path):
-            return [], True
-        found, unread = read(path, "project")
-        if unread:
-            return [], True
-        if found and found["name"] == name:
-            matches.append(found)
-    return matches, False
+def _folder(folder: Path, budget: _Budget) -> tuple[list[dict], bool]:
+    """The agents a project agents folder defines, and whether it holds anything Claude Code may load that this reader
+    can't see: an unread file, files past the walk's bounds, or more than the read budget. Read once per budget."""
+    key = str(folder)
+    if key not in budget.folders:
+        budget.start()  # the walk counts against the time too
+        cut: list[str] = []
+        paths = list(islice(_markdown_files(folder, cut), PROJECT_FILES + 1))
+        found: list[dict] = []
+        unread = bool(cut) or len(paths) > PROJECT_FILES
+        for path in [] if unread else paths:
+            definition, unread = read(path, "project") if budget.take(path) else (None, True)
+            if unread:
+                break
+            if definition:
+                found.append(definition)
+        budget.folders[key] = ([], True) if unread else (found, False)
+    return budget.folders[key]
+
+
+def _scan(folder: Path, name: str, budget: _Budget) -> tuple[list[dict], bool]:
+    """The readable agents called `name` in a project agents folder, and whether the folder holds anything unread."""
+    found, unread = _folder(folder, budget)
+    return [dict(d) for d in found if d["name"] == name], unread
 
 
 def _stand_in(name: str) -> dict:
@@ -395,13 +425,13 @@ def blind(definition: dict | None) -> bool:
     return bool(definition and (definition.get("unread") or definition.get("model_unread")))
 
 
-def _project(name: str, projects: list[Path]) -> dict | None:
+def _project(name: str, projects: list[Path], budget: _Budget) -> dict | None:
     """The project's agent `name`, nearest folder first. A folder Claude Code may read differently, two files of the one
     name, or the same name with another model in a second folder give a stand-in with no model of its own, which the
     router holds to the cap as it does any agent that names none."""
     chosen = None
     for folder in projects:
-        matches, unread = _scan(folder / ".claude" / "agents", name)
+        matches, unread = _scan(folder / ".claude" / "agents", name, budget)
         if unread or len(matches) > 1:
             return _stand_in(name)
         if matches and chosen is None:
@@ -434,7 +464,7 @@ def find(agent_type: str, project: Path) -> dict | None:
             if found:
                 return found
         return None
-    found = _project(agent_type, cfg.project_folders(project)) or _search([("user", store.claude_home() / "agents")],
+    found = _project(agent_type, cfg.project_folders(project), _run or _Budget()) or _search([("user", store.claude_home() / "agents")],
                                                                           agent_type)
     if found:
         return found

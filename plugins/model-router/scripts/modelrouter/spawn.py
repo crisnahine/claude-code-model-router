@@ -27,9 +27,10 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     tool_input = cfg.tool_input(hook_input)
     agent = (call or calls.identify(tool_input))[0]
     definition = agents.find(agent, snap.project)
-    if (definition is None or definition.get("unread")) and hook_input.get("kind") in ("workflow", "teammate"):
+    if definition is None and hook_input.get("kind") in ("workflow", "teammate"):
         # The engine makes these agents: a workflow stage, or a teammate role with no file
-        # of its own. Neither names a model unless the script or the call does.
+        # of its own. Neither names a model unless the script or the call does. A stand-in stays, as a
+        # file the router can't read may still give the stage or teammate its model.
         definition = {"name": agent, "source": hook_input["kind"], "model": None}
     parent, (managed, project, unread), bound, main, asked = common or shared(hook_input, snap)
     # The mod says so. On the fallback, a named call from the main conversation without `isolation` launches

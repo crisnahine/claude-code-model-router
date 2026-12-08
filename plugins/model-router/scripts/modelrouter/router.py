@@ -907,7 +907,10 @@ def _refused(out: Decision, model: str | None, bound: str | None, usable: list, 
 
 
 def _no_model(reg: Registry, facts: Facts, settings: Settings) -> bool:
-    """Whether the call sent with no model runs on the session's model."""
+    """Whether the call sent with no model runs on the session's model; never when the agent's file may set a model the
+    router can't read."""
+    if agents.blind(facts.definition):
+        return False
     if facts.sent_bare is not None:
         return facts.sent_bare
     return _runs(reg, facts, settings, None) == SESSION

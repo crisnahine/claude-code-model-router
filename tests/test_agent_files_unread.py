@@ -8,8 +8,9 @@ import sys
 from pathlib import Path
 from unittest import mock
 
-from support import LOOKUP, Sandbox
-from modelrouter import agents, cli, hooks, settings, spawn
+from support import HARD, LOOKUP, Sandbox
+from modelrouter import agents, cli, hooks, router, settings, spawn
+from modelrouter import config as cfg
 from modelrouter import mod as modpath
 
 HEAD = "name: worker\ndescription: does a job\n"
@@ -53,6 +54,10 @@ STAND_IN = {
     "two files of the one name and model": {"a.md": doc(STD), "b.md": doc(STD)},
     "a node_modules folder": {"node_modules/x/README.md": "docs\n", "worker.md": doc(STD)},
     "a node_modules folder holding the agent": {"node_modules/x/worker.md": doc(STD)},
+    "a quoted model key": {"worker.md": doc(HEAD + '"model": fable\n')},
+    "a space before the model colon": {"worker.md": doc(HEAD + "model : fable\n")},
+    "a model key with no space after the colon": {"worker.md": doc(HEAD + "model:fable\n")},
+    "a flow list never closed": {"worker.md": doc(HEAD + "tools: [Read\nmodel: fable\n")},
 }
 
 # Forms the plugin reads, though a model of the file's may go unseen: the call is held to the cap as a no-model agent.
@@ -60,7 +65,17 @@ READ_NO_MODEL = {
     "a model with an escape": {"worker.md": doc(HEAD + 'model: "fab\\x6ce"\n')},
     "a model alias": {"worker.md": doc("x: &m fable\nname: worker\ndescription: does a job\nmodel: *m\n")},
     "a flow list model": {"worker.md": doc(HEAD + "model: [fable]\n")},
-    "a capitalised key": {"worker.md": doc(HEAD + "Model: fable\n")},
+    "a model on the next line": {"worker.md": doc(HEAD + "model:\n  fable\n")},
+    "a model after a blank line": {"worker.md": doc(HEAD + "model:\n\n  fable\n")},
+    "a model after a comment line": {"worker.md": doc(HEAD + "model:\n# c\n  fable\n")},
+    "a model on the next line under a tab": {"worker.md": doc(HEAD + "model:\n\tfable\n")},
+    "a model as a dash list": {"worker.md": doc(HEAD + "model:\n- fable\n")},
+    "a model with a colon in it": {"worker.md": doc(HEAD + "model: fable: x\n")},
+    "a model with an anchor": {"worker.md": doc(HEAD + "model: &m fable\n")},
+    "a tagged model": {"worker.md": doc(HEAD + "model: !!str fable\n")},
+    "a model YAML reads as a number": {"worker.md": doc(HEAD + "model: 4.5\n")},
+    "a model YAML reads as a boolean": {"worker.md": doc(HEAD + "model: true\n")},
+    "a model in a block scalar after a blank": {"worker.md": doc(HEAD + "model:\n  |\n  fable\n")},
 }
 
 # Ordinary files: read as they are, never the stand-in.
@@ -96,6 +111,17 @@ READ = {
     "500 files": ({**filler(499), "worker.md": doc(STD)}, "fable"),
     "a folder 10 deep": ({"/".join(f"d{n}" for n in range(10)) + "/worker.md": doc(STD)}, "fable"),
     "an inherit model": ({"worker.md": doc(HEAD + "model: inherit\n")}, None),
+    # YAML keys are case-sensitive, and Claude Code reads only `model`: a file with `Model: fable` runs on the session's.
+    "a capitalised key Claude Code ignores": ({"worker.md": doc(HEAD + "Model: fable\n")}, None),
+    "a quoted model": ({"worker.md": doc(HEAD + 'model: "fable"\n')}, "fable"),
+    "a single quoted model": ({"worker.md": doc(HEAD + "model: 'fable'\n")}, "fable"),
+    "a full model ID with a suffix": ({"worker.md": doc(HEAD + "model: claude-opus-5-5[1m]\n")}, "claude-opus-5-5[1m]"),
+    "a provider model ARN": ({"worker.md": doc(HEAD + "model: arn:aws:bedrock:us-east-1:1:inference-profile/x\n")},
+                             "arn:aws:bedrock:us-east-1:1:inference-profile/x"),
+    "a model then an indented comment": ({"worker.md": doc(STD + "  # why\ntools: Read\n")}, "fable"),
+    "a model before a dash list of tools": ({"worker.md": doc(STD + "tools:\n- Read\n")}, "fable"),
+    "an empty model before another key": ({"worker.md": doc(HEAD + "model:\ntools: Read\n")}, None),
+    "a model key in a block description": ({"worker.md": doc("name: worker\ndescription: |\n  model: haiku\n")}, None),
 }
 
 
@@ -136,6 +162,7 @@ class UnreadFilesAreHeldToTheCap(Files):
                 found = agents.find("worker", self.project)
                 self.held_to_the_cap(found)
                 self.assertNotIn("unread", found)
+                self.assertTrue(agents.blind(found))
 
     def test_ordinary_files_are_read_as_they_are(self):
         for form, (files, model) in READ.items():
@@ -145,6 +172,7 @@ class UnreadFilesAreHeldToTheCap(Files):
                 self.assertIsNotNone(found)
                 self.assertEqual(found["model"], model)
                 self.assertNotIn("unread", found)
+                self.assertFalse(agents.blind(found))
                 self.assertEqual(found["source"], "project")
 
     def test_a_short_file_with_no_closer_is_skipped_as_it_is_today(self):
@@ -201,15 +229,28 @@ class TheHookHoldsThemToTheCap(Files):
         self.put({"worker.md": doc(HEAD + "model: haiku\n")})
         self.assertIn(self.routed(), (None, "haiku"))
 
-    def test_a_workflow_stage_or_teammate_with_a_stand_in_is_still_the_engines_own_agent(self):
+    def test_a_workflow_stage_or_teammate_keeps_the_stand_in(self):
         self.put(STAND_IN["a quoted key"])
         for kind in ("workflow", "teammate"):
             with self.subTest(kind=kind):
                 hook_input = {**self.call("worker", LOOKUP), "kind": kind}
-                snap = settings.Snapshot(hook_input)
-                found = spawn.facts(hook_input, snap).definition
-                self.assertEqual(found["source"], kind)
-                self.assertNotIn("unread", found)
+                found = spawn.facts(hook_input, settings.Snapshot(hook_input)).definition
+                self.assertTrue(agents.blind(found))
+        self.put({"other.md": doc("name: other\ndescription: d\n")})
+        hook_input = {**self.call("worker", LOOKUP), "kind": "teammate"}
+        self.assertEqual(spawn.facts(hook_input, settings.Snapshot(hook_input)).definition["source"], "teammate")
+
+    def test_a_workflow_stage_or_teammate_on_an_unread_file_gets_a_model_at_or_under_the_cap(self):
+        for cap, session in (("sonnet", "claude-sonnet-5-5"), ("haiku", "claude-sonnet-5-5")):
+            self.options(max_tier=cap)
+            for kind in ("workflow", "teammate"):
+                for form, files in {**STAND_IN, **READ_NO_MODEL}.items():
+                    with self.subTest(cap=cap, kind=kind, form=form):
+                        self.put(files)
+                        answer = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "kind": kind,
+                                                "parent_model": session,
+                                                "tool_input": {"subagent_type": "worker", "prompt": LOOKUP}})
+                        self.assertIn((answer or {}).get("model"), ("haiku", cap))
 
 
 class ACallThatNamesEffort(Files):
@@ -299,6 +340,72 @@ class ACallThatNamesEffort(Files):
         self.assertNotEqual(((again or {}).get("hookSpecificOutput") or {}).get("permissionDecision"), "deny")
 
 
+class ABlindFileNeverGoesOutWithNoModel(Files):
+    """With no max_tier and the session's model unknown, lists that close the pick send a call to its session's model only
+    when nothing else would run; a file whose model the reader can't see would, so the call is refused."""
+    STAND_IN_FILE = {"source": "project", "name": "worker", "model": None, "inherits": False, "effort": None,
+                     "tools": None, "disallowed": None, "unread": True}
+    MODEL_UNSEEN = {**{k: v for k, v in STAND_IN_FILE.items() if k != "unread"}, "model_unread": True}
+    NO_MODEL = {k: v for k, v in STAND_IN_FILE.items() if k != "unread"}
+
+    def decide(self, definition: dict, earlier: dict | None = None, **call) -> tuple[dict, dict]:
+        tool_input = {"prompt": HARD, "description": "Redo: x" if earlier else "x", **call}
+        facts = router.Facts(agent="worker", tool_input=tool_input, usable=["opus"], definition=definition,
+                             closed=frozenset({"haiku", "sonnet", "fable"}), earlier=earlier)
+        return router.decide(facts, cfg.load(), settings.Settings()), tool_input
+
+    def test_a_first_run_is_refused_and_a_callers_model_is_never_dropped(self):
+        for definition in (self.STAND_IN_FILE, self.MODEL_UNSEEN):
+            for call in ({}, {"model": "haiku"}):
+                with self.subTest(definition=sorted(definition), call=call):
+                    out, tool_input = self.decide(definition, **call)
+                    self.assertEqual(out["action"], "deny")
+                    self.assertFalse(out["no_model"])
+                    self.assertFalse(router.sends_none(out))
+                    self.assertFalse(router.drops_model(out, tool_input))
+                    self.assertIn("open here: opus", out["reason"])
+
+    def test_a_redo_is_refused(self):
+        earlier = {"model": "haiku", "level": "standard", "effort": "high"}
+        for definition in (self.STAND_IN_FILE, self.MODEL_UNSEEN):
+            for call in ({}, {"model": "haiku"}):
+                with self.subTest(definition=sorted(definition), call=call):
+                    out, tool_input = self.decide(definition, earlier, **call)
+                    self.assertEqual(out["action"], "deny")
+                    self.assertFalse(router.drops_model(out, tool_input))
+
+    def test_a_file_with_no_model_still_runs_on_the_sessions_model(self):
+        out, tool_input = self.decide(self.NO_MODEL, model="haiku")
+        self.assertEqual((out["action"], out["model"]), ("rewrite", None))
+        self.assertTrue(router.drops_model(out, tool_input))
+        out, _ = self.decide(self.NO_MODEL, {"model": "haiku", "level": "standard", "effort": "high"})
+        self.assertTrue(router.sends_none(out))
+
+    def test_both_paths_refuse_it_for_a_real_unread_file(self):
+        self.put({"worker.md": doc(HEAD + "model:\n  fable\n")})
+        for call in ({}, {"model": "haiku"}):
+            with self.subTest(call=call):
+                hook_input = {"session_id": "s9", "cwd": str(self.project), "parent_model": "my-gateway-model",
+                              "tool_input": {"prompt": HARD, "subagent_type": "worker", **call},
+                              "settings": {"user": {"availableModels": ["opus", "my-gateway-model"]}}}
+                answer = modpath.spawn(hook_input) or {}
+                self.assertIn("deny", answer)
+                self.assertNotIn("drop_model", answer)
+                self.put({"worker.md": doc(HEAD)})
+                self.assertIsNone((modpath.spawn(hook_input) or {}).get("model"))  # a file with no model: the session's
+                self.put({"worker.md": doc(HEAD + "model:\n  fable\n")})
+
+    def test_a_redo_at_the_cap_writes_the_model_it_would_keep_for_a_readable_file(self):
+        earlier = {"model": "sonnet", "level": "standard", "effort": "high"}
+        for definition, action in ((self.STAND_IN_FILE, "rewrite"), (self.MODEL_UNSEEN, "rewrite"), (self.NO_MODEL, "keep")):
+            with self.subTest(definition=sorted(definition)):
+                facts = router.Facts(agent="worker", tool_input={"prompt": "x", "description": "Redo: x"},
+                                     usable=["haiku", "sonnet"], definition=definition, parent="sonnet",
+                                     session="sonnet", earlier=earlier)
+                out = router.decide(facts, cfg.load(), settings.Settings(cap="sonnet", effort_level="high"))
+                self.assertEqual((out["action"], out["model"], out["effort"]), (action, "sonnet", None))
+
+
 class TheReadBudget(Files):
     def test_a_normal_folder_is_read_inside_the_default_budget(self):
         self.put({"a.md": doc(STD), **{f"o{n}.md": doc(f"name: o{n}\ndescription: d\n") for n in range(100)}})
@@ -323,17 +430,47 @@ class TheReadBudget(Files):
         with mock.patch.object(agents, "SCAN_SECONDS", -1.0):
             self.assertEqual(self.routed(), "haiku")
 
-    def test_one_hook_run_shares_one_budget_over_its_lookups(self):
-        self.put({"worker.md": doc(STD), "other.md": doc("name: other\ndescription: d\n")})
-        size = (self.project / ".claude" / "agents" / "worker.md").stat().st_size
-        with mock.patch.object(agents, "SCAN_BYTES", size * 3):
+    def test_one_hook_run_reads_and_charges_a_folder_once(self):
+        self.put({"worker.md": doc(STD), "other.md": doc("name: other\ndescription: d\nmodel: haiku\n")})
+        folder = self.project / ".claude" / "agents"
+        size = sum(p.stat().st_size for p in folder.iterdir())
+        reads = []
+        real = agents.read
+        with mock.patch.object(agents, "SCAN_BYTES", size + size // 2), \
+                mock.patch.object(agents, "read", lambda *a: reads.append(a) or real(*a)):
             agents.begin_run()
             try:
-                answers = [agents.find("worker", self.project).get("unread") for _ in range(3)]
+                answers = [(agents.find(n, self.project) or {}).get("model") for n in ("worker", "other", "worker", "nobody")]
             finally:
                 agents.end_run()
-        self.assertEqual(answers, [None, True, True])
-        self.assertIsNone(agents.find("worker", self.project).get("unread"))  # outside a run each lookup has its own
+        self.assertEqual(answers, ["fable", "haiku", "fable", None])
+        self.assertEqual(len(reads), 2)
+
+    def test_one_hook_run_shares_one_budget_over_its_folders(self):
+        (self.project / ".git").mkdir()
+        sub = self.project / "pkg"
+        self.put({"worker.md": doc(STD)}, sub / ".claude" / "agents")
+        self.put({"other.md": doc("name: other\ndescription: d\n")})
+        size = (sub / ".claude" / "agents" / "worker.md").stat().st_size
+        with mock.patch.object(agents, "SCAN_BYTES", size + 10):
+            agents.begin_run()
+            try:
+                self.assertTrue(agents.find("worker", sub).get("unread"))
+            finally:
+                agents.end_run()
+            self.assertEqual(agents.find("worker", self.project / "pkg").get("unread"), True)
+
+    def test_the_clock_starts_at_the_walk(self):
+        self.put({"worker.md": doc(STD), "other.md": doc("name: other\ndescription: d\n")})
+        clock = [100.0]
+        walk = agents._markdown_files
+
+        def slow(root, cut=None):
+            for path in walk(root, cut):
+                clock[0] += agents.SCAN_SECONDS
+                yield path
+        with mock.patch.object(agents, "_markdown_files", slow), mock.patch("time.monotonic", lambda: clock[0]):
+            self.assertTrue(agents.find("worker", self.project).get("unread"))
 
 
     def test_a_hook_run_has_a_budget_while_its_handler_runs_and_none_after(self):
