@@ -23,4 +23,4 @@ allowed-tools:
    - `plugin.json`, marketplace, evals or workflows
    - anything deprecated or removed
 3. Present a short impact report: each item, what it affects, and the recommended action. Mark breaking changes first.
-4. Offer to apply the recommended changes on a new branch: update the files, run the gates in `CONTRIBUTING.md`, mark the changes as reviewed with `python3 tools/upstream_check.py --baseline compat/baseline.json --write`, and add a `CHANGELOG.md` entry. Do not push without the user's go-ahead.
+4. Offer to apply the recommended changes on a new branch: update the files, run the gates in `CONTRIBUTING.md`, mark the changes as reviewed with `python3 tools/upstream_check.py --baseline compat/baseline.json --write`, and add a `CHANGELOG.md` entry. If a new release is out, also move the support window to the newest release and the one before it, as step 4 of `docs/RELEASING.md` says: the `supported_claude_code` field in `compat/baseline.json` first, which `--write` leaves alone. Do not push without the user's go-ahead.

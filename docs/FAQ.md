@@ -8,7 +8,7 @@ Short answers about Model Router 0.2.8, the Claude Code plugin with the id `mode
 
 ## What is Model Router?
 
-Model Router is an open-source Claude Code plugin that tells the main session to hand work to agents and keeps the model and effort Claude names for each subagent, teammate and workflow agent within your limits. It fills in a missing effort, gives a call that names no model a level from what its agent can do, raises a call to a rule's level, routes around a failing model, and runs a call Claude marks as a redo one step higher. It is an independent Apache-2.0 project by Cris Nahine, not made or endorsed by Anthropic, and needs Claude Code 2.1.329 or later and Python 3.9 or later.
+Model Router is an open-source Claude Code plugin that tells the main session to hand work to agents and keeps the model and effort Claude names for each subagent, teammate and workflow agent within your limits. It fills in a missing effort, gives a call that names no model a level from what its agent can do, raises a call to a rule's level, routes around a failing model, and runs a call Claude marks as a redo one step higher. It is an independent Apache-2.0 project by Cris Nahine, not made or endorsed by Anthropic, and needs Claude Code 2.1.337 or later and Python 3.9 or later.
 
 ## Does it pick the model, or does Claude?
 
@@ -46,7 +46,7 @@ The aliases `haiku`, `sonnet`, `opus` and `fable`, which Claude Code resolves fo
 
 ## What happens without Python, or on an older Claude Code?
 
-Without Python 3.9 or later on `PATH`, its hooks do nothing and its commands print one line saying why. Claude Code still runs the role agents on the models their definitions name, and the mod still holds a model a call names to `max_tier` and `min_tier`. Claude Code 2.1.323 to 2.1.328 refuse to load the plugin, 2.1.271 to 2.1.322 don't check the version it needs, and older versions can't load it, so update Claude Code first.
+Without Python 3.9 or later on `PATH`, its hooks do nothing and its commands print one line saying why. Claude Code still runs the role agents on the models their definitions name, and the mod still holds a model a call names to `max_tier` and `min_tier`. A Claude Code older than the one the plugin needs isn't supported: from 2.1.323 on it refuses to load the plugin, and an older one doesn't check, so update Claude Code first.
 
 ## How do I turn it off?
 

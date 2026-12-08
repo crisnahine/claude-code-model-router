@@ -60,15 +60,14 @@ class Shipped(unittest.TestCase):
         fields = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["userConfig"]
         self.assertEqual(set(settings.OPTIONS), set(fields))
 
-    def test_the_claude_code_floor_is_the_version_the_manifest_and_teammate_effort_need(self):
-        # v2.1.329 fixed `effort` for named teammates.
+    def test_the_claude_code_floor_is_the_older_version_of_the_support_window(self):
+        window = json.loads((ROOT / "compat" / "baseline.json").read_text(encoding="utf-8"))["supported_claude_code"]
         manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["engines"]["claude-code"], ">=2.1.329")
+        self.assertEqual(manifest["engines"]["claude-code"], ">=" + window[0])
         for path in (ROOT / "README.md", PLUGIN / "README.md", ROOT / "docs" / "FAQ.md", ROOT / "docs" / "GUIDE.md",
                      ROOT / "site" / "llms.txt", ROOT / "site" / "index.html",
                      ROOT / "docs" / "assets" / "badge-claude-code.svg"):
-            self.assertNotIn("2.1.326 or later", path.read_text(encoding="utf-8"), path)
-            self.assertIn("2.1.329 or later", path.read_text(encoding="utf-8"), path)
+            self.assertIn(f"{window[0]} or later", path.read_text(encoding="utf-8"), path)
 
     def test_each_choice_option_is_a_picker_the_runtime_accepts(self):
         # A string option with no `options` list shows as an empty text box in /plugin.

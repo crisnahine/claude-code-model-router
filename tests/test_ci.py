@@ -15,6 +15,11 @@ CHECK = ROOT / "tools" / "plugin_version.py"
 MANIFEST = Path("plugins/model-router/.claude-plugin/plugin.json")
 
 
+def window() -> list:
+    """The two Claude Code versions the plugin supports, older first."""
+    return json.loads((ROOT / "compat" / "baseline.json").read_text(encoding="utf-8"))["supported_claude_code"]
+
+
 class PluginVersion(unittest.TestCase):
     def setUp(self):
         # Versions moved around before the first release, then one release was tagged and two changes followed.
@@ -153,13 +158,20 @@ class Workflows(unittest.TestCase):
         cells = re.findall(r'- os: (\S+)\n\s+python: "([\d.]+)"', ci)
         self.assertIn(("ubuntu-latest", "3.15"), cells)
 
-    def test_validate_runs_on_the_engines_floor_and_latest(self):
-        manifest = json.loads((ROOT / "plugins/model-router/.claude-plugin/plugin.json").read_text(encoding="utf-8"))
-        floor = re.fullmatch(r">=(\S+)", manifest["engines"]["claude-code"]).group(1)
+    def test_validate_runs_on_both_versions_of_the_window(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        matrix = re.findall(r'"([^"]+)"', re.search(r"claude-code: \[([^\]]*)\]", ci).group(1))
-        self.assertEqual(matrix[0], floor)
-        self.assertIn("latest", matrix)
+        matrix = re.findall(r'"([^"]+)"', re.search(r"claude-code: \[([^\]]*)\]", ci[:ci.index("\n  probe:")]).group(1))
+        self.assertEqual(matrix, window())
+
+    def test_the_probe_runs_on_both_versions_of_the_window(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = ci[ci.index("\n  probe:"):ci.index("\n  live:")]
+        matrix = re.findall(r'"([^"]+)"', re.search(r"claude-code: \[([^\]]*)\]", job).group(1))
+        self.assertEqual(matrix, window())
+
+    def test_the_live_job_runs_on_the_newest_version_of_the_window(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn(f"claude-code@{window()[1]}\n", ci[ci.index("\n  live:"):])
 
     def test_a_test_that_runs_an_eval_fixture_skips_off_posix(self):
         # CI runs these files on Windows, where the `python3` a fixture calls may not be there.
@@ -246,7 +258,7 @@ class Workflows(unittest.TestCase):
 
     def test_the_weekly_run_probes_the_newest_claude_code(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        install = "claude-code@${{ github.event_name == 'schedule' && 'latest' || '2.1.337' }}"
+        install = "claude-code@${{ github.event_name == 'schedule' && 'latest' || matrix.claude-code }}"
         self.assertIn(install, ci[ci.index("\n  probe:"):ci.index("\n  live:")])
 
     def test_no_job_runs_a_paid_eval_that_goes_green_without_a_key(self):
@@ -293,6 +305,57 @@ class Workflows(unittest.TestCase):
     def test_the_version_job_runs_the_version_check(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertIn('python3 tools/plugin_version.py "origin/$BASE"', ci)
+
+
+class SupportWindow(unittest.TestCase):
+    """The plugin supports the newest Claude Code release and the one before it, named once in compat/baseline.json."""
+
+    PAGES = ("README.md", "plugins/model-router/README.md", "docs/GUIDE.md", "CONTRIBUTING.md", "site/index.html", "site/llms.txt",
+             "docs/FAQ.md", "docs/assets/badge-claude-code.svg")
+
+    def read(self, path: str) -> str:
+        return (ROOT / path).read_text(encoding="utf-8")
+
+    def test_the_window_is_two_published_versions_oldest_first(self):
+        older, newer = window()
+        key = lambda v: tuple(int(n) for n in v.split("."))
+        self.assertRegex(older, r"^\d+\.\d+\.\d+$")
+        self.assertRegex(newer, r"^\d+\.\d+\.\d+$")
+        self.assertLess(key(older), key(newer))
+
+    def test_the_manifest_floor_is_the_older_version(self):
+        manifest = json.loads(self.read("plugins/model-router/.claude-plugin/plugin.json"))
+        self.assertEqual(manifest["engines"]["claude-code"], ">=" + window()[0])
+
+    def test_every_page_that_names_a_floor_names_the_older_version(self):
+        older = window()[0]
+        for path in self.PAGES:
+            text = self.read(path)
+            with self.subTest(path=path):
+                self.assertEqual(set(re.findall(r"(\d+\.\d+\.\d+) or later", text)), {older})
+
+    def test_the_pages_that_state_requirements_name_both_versions(self):
+        older, newer = window()
+        sentence = f"supports the newest Claude Code release and the one before it, today {newer} and {older}"
+        for path in ("README.md", "plugins/model-router/README.md", "docs/GUIDE.md", "CONTRIBUTING.md", "site/index.html"):
+            with self.subTest(path=path):
+                self.assertIn(sentence, self.read(path))
+
+    def test_the_testing_page_and_the_docs_table_name_the_window(self):
+        older, newer = window()
+        self.assertIn(f"on Claude Code {older} and {newer}", self.read("docs/TESTING.md"))
+        self.assertIn(f"requires Claude Code {older} or later", self.read("docs/CLAUDE_CODE_DOCS.md"))
+
+    def test_no_page_says_a_version_below_the_window_is_supported(self):
+        for path in ("README.md", "plugins/model-router/README.md", "docs/GUIDE.md", "docs/FAQ.md", "CONTRIBUTING.md", "site/index.html"):
+            with self.subTest(path=path):
+                self.assertNotIn("2.1.329", self.read(path))
+
+    def test_the_release_steps_move_the_window(self):
+        for path in ("docs/RELEASING.md", ".claude/skills/refresh/SKILL.md"):
+            with self.subTest(path=path):
+                self.assertIn("supported_claude_code", self.read(path))
+        self.assertIn("supported_claude_code", self.read("docs/RELEASING.md").split("4. ", 1)[1].split("5. ", 1)[0])
 
 
 if __name__ == "__main__":

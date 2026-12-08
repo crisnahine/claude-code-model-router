@@ -204,6 +204,11 @@ def main(argv: list[str] | None = None) -> int:
         return int(fails)
     if args.write:
         baseline = snapshot(live)
+        if args.baseline.exists():
+            # The window is set by hand when a release moves it; a review does not move it.
+            kept = json.loads(args.baseline.read_text(encoding="utf-8")).get("supported_claude_code")
+            if kept:
+                baseline["supported_claude_code"] = kept
         args.baseline.write_text(json.dumps(baseline, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"Baseline written for Claude Code {baseline['claude_code_version']} "
               f"({len(live['pages'])} docs pages, {len(live['watched'])} watched).")

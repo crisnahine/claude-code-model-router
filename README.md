@@ -4,7 +4,7 @@ A plugin for Claude Code that makes the main session hand work to agents and kee
 
 <p align="center">
   <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.2.8"></a>
-  <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="28" alt="Claude Code 2.1.329 or later"></a>
+  <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="28" alt="Claude Code 2.1.337 or later"></a>
   <a href="#requirements"><img src="docs/assets/badge-python.svg" height="28" alt="Python 3.9 or later"></a>
   <a href="CONTRIBUTING.md"><img src="docs/assets/badge-dependencies.svg" height="28" alt="dependencies: none, standard library only"></a>
   <a href="LICENSE"><img src="docs/assets/badge-license.svg" height="28" alt="license: Apache-2.0"></a>
@@ -33,7 +33,7 @@ From a shell, `claude plugin install` takes the same arguments. `claude plugin u
 
 ## Requirements
 
-Claude Code 2.1.329 or later, `sh` and Python 3.9 or later as `python3` or `python`, all on your `PATH`. On Windows `sh` comes with Git for Windows. Without `sh` or Python the hooks do nothing, and the mod only holds a model a call names to `max_tier` and `min_tier`.
+Claude Code 2.1.337 or later, `sh` and Python 3.9 or later as `python3` or `python`, all on your `PATH`. On Windows `sh` comes with Git for Windows. Without `sh` or Python the hooks do nothing, and the mod only holds a model a call names to `max_tier` and `min_tier`. Model Router supports the newest Claude Code release and the one before it, today 2.1.339 and 2.1.337.
 
 ## How a call's model is chosen
 
