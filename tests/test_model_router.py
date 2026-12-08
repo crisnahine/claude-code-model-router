@@ -3030,15 +3030,40 @@ class Router(Sandbox):
 
     def test_a_hook_inside_a_subagent_reports_that_subagents_own_effort_not_the_sessions(self):
         # Measured on 2.1.339 with a local endpoint: (session, agent file's effort) -> the hook's level inside the agent,
-        # which is also the effort of the agent's requests.
-        snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
-        tool = {"subagent_type": "general-purpose", "prompt": HARD}
+        # which is also the effort of the agent's requests. A main-session hook shows the session's level in every case.
+        self.options(CLAUDE_CODE_SUBAGENT_EFFORT="max")
+        self.session_on("claude-opus-5-5")
+        key = calls.identify({"subagent_type": "general-purpose", "prompt": LOOKUP, "model": "sonnet"})[1]
+
+        def recorded(level, **nested):
+            hooks.pre_agent({**self.call("general-purpose", LOOKUP, model="sonnet"), **nested, "effort": {"level": level}})
+            return calls.route_of("s1", key).effort
+
         for session, own, inside in (("high", "low", "low"), ("high", None, "high"), ("xhigh", "medium", "medium"),
                                      ("low", "high", "high")):
             with self.subTest(session=session, own=own):
-                hook_input = {"session_id": "s1", "tool_input": tool, "agent_id": "a1", "agent_type": "scout",
-                              "effort": {"level": inside}}
-                self.assertEqual(spawn.facts(hook_input, snap).spawner_effort, inside)
+                self.assertEqual(recorded(session), "max")
+                self.assertEqual(recorded(inside, agent_id="a1", agent_type="scout"), inside)
+
+    def test_odd_hook_input_inside_a_subagent_never_crashes_and_sets_no_spawner_effort(self):
+        snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
+        tool = {"subagent_type": "general-purpose", "prompt": HARD}
+
+        def facts(**extra):
+            return spawn.facts({"session_id": "s1", "tool_input": tool, "agent_id": "a1", **extra}, snap)
+
+        for effort in ("high", ["high"], 3, {"level": ["high"]}, {"level": {"high": 1}}, {"level": "extreme"},
+                       {"level": 3}, {"level": None}, {}):
+            with self.subTest(effort=effort):
+                self.assertIsNone(facts(effort=effort).spawner_effort)
+        self.assertIsNone(facts(effort={"level": "high"}, kind="teammate").spawner_effort)
+        facts(effort={"level": "high"}, kind="workflow")
+        self.options(CLAUDE_CODE_SUBAGENT_EFFORT="low")
+        self.session_on("claude-opus-5-5")
+        for effort in ("high", ["high"], {"level": ["high"]}):
+            for kind in ("teammate", "workflow"):
+                hooks.pre_agent({**self.call("general-purpose", LOOKUP, model="sonnet"), "agent_id": "a1",
+                                 "effort": effort, "kind": kind})
 
     def test_the_route_of_a_nested_call_records_its_spawners_effort_under_the_subagent_variable(self):
         self.options(CLAUDE_CODE_SUBAGENT_EFFORT="low")
