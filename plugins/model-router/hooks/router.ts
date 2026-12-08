@@ -89,6 +89,16 @@ async function ask($: EngineInterface, options: Record<string, string>, command:
   }
 }
 
+// The session's working folder, which the runtime needs to find a project agent kept in a subfolder; nothing when it can't be read.
+async function sessionCwd($: EngineInterface): Promise<{ cwd?: string }> {
+  try {
+    const cwd = await $.session.cwd()
+    return typeof cwd === 'string' && cwd ? { cwd } : {}
+  } catch {
+    return {}
+  }
+}
+
 // Whether `wait` settles within `ms`; with no clock, whether it settles at all. Never throws.
 async function within($: EngineInterface, wait: Promise<unknown>, ms: number): Promise<boolean> {
   let timer: { cancel?: () => void } | undefined
@@ -867,6 +877,7 @@ export const register: Register = (on, options) => {
         ...(layers ? { settings: layers } : {}),
         parent_agent_id: e.parentAgentId,
         parent_model: e.parentModel,
+        ...await sessionCwd($),
         ...(sessionEffort ? { session_effort: sessionEffort } : {}),
         ...pinFacts(reads.pins),
         kind: e.workflow ? 'workflow' : e.isTeammate ? 'teammate' : 'subagent',

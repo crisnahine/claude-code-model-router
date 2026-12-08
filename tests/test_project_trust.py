@@ -38,6 +38,14 @@ class ProjectFromASubfolder(Sandbox):
             self.assertEqual(cfg.load().levels[Level.complex].effort, "max")
         self.assertEqual(agents.find("pinned-helper", self.sub)["model"], "haiku")
 
+    def test_a_mod_spawn_reads_the_cwd_the_mod_sends_to_find_a_subfolders_agent(self):
+        self.agent("sub-helper", "opus", folder=self.sub / ".claude" / "agents")
+        self.options(max_tier="sonnet")
+        spawn_input = {"session_id": "s1", "kind": "subagent", "parent_model": "claude-opus-5-5",
+                       "tool_input": {"subagent_type": "sub-helper", "prompt": "Fix the typo in README."}}
+        self.assertEqual(modpath.spawn({**spawn_input, "cwd": str(self.sub)})["model"], "sonnet")
+        self.assertIsNone(modpath.spawn({**spawn_input, "cwd": str(self.project)}))
+
     def test_a_session_started_in_a_monorepo_package_finds_the_roots_agents(self):
         package = self.project / "packages" / "api"
         package.mkdir(parents=True)
