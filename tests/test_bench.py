@@ -1210,6 +1210,52 @@ class Runner(unittest.TestCase):
                           err.getvalue())
             self.assertFalse(out.exists())
 
+    def start(self, tmp: str, *extra: str) -> tuple[int, str, Path, Path]:
+        """`run.main` for lookup-retry-limit under `defaults` with a stub that answers; the stub's call count is a file."""
+        out, calls = Path(tmp) / "out.jsonl", Path(tmp) / "calls"
+        with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()), \
+                unittest.mock.patch.dict("os.environ", {**AUTH, "STUB_CALLS": str(calls), "STUB_LIMITED": "0"}):
+            try:
+                code = run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults", "--max-total", "3", "--no-warm",
+                                 "--claude", *stub(tmp, LIMIT_STUB), "--out", str(out), *extra])
+            except SystemExit as stopped:
+                code = stopped.code
+        return code, err.getvalue(), out, calls
+
+    def test_a_command_that_would_start_more_runs_than_max_runs_is_refused_before_any_run(self):
+        # 2 tasks x 2 configurations x 13 runs is 52, over the default of 49.
+        with tempfile.TemporaryDirectory() as tmp:
+            code, err, out, calls = self.start(tmp, "--tasks", "lookup-retry-limit", "bugfix-pagination", "--configs",
+                                               "defaults", "plugin", "--runs", "13")
+            self.assertEqual(code, 2)
+            self.assertIn("would start 52 runs and --max-runs is 49", err)
+            self.assertFalse(out.exists())
+            self.assertFalse(calls.exists())
+
+    def test_max_runs_counts_the_runs_left_so_a_stopped_round_can_go_on(self):
+        defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
+        revision = next(t["revision"] for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
+        done = {"schema": run.ROW_SCHEMA, "task": "lookup-retry-limit", "task_revision": revision, "config": "defaults",
+                "run": 0, "claude_version": "9.9.9 (stub)", "grade": {"verdict": "pass"}, "total_cost_usd": 0.01,
+                "auth": "ANTHROPIC_API_KEY", **run.arm_settings(defaults, "sonnet", 900, 0.5)}
+        with tempfile.TemporaryDirectory() as tmp:
+            code, err, out, calls = self.start(tmp, "--runs", "3", "--max-runs", "2")
+            self.assertEqual((code, calls.exists()), (2, False))
+            self.assertIn("would start 3 runs and --max-runs is 2", err)
+            out.write_text(json.dumps(done) + "\n", encoding="utf-8")
+            code, err, out, calls = self.start(tmp, "--runs", "3", "--max-runs", "2")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(len(out.read_text(encoding="utf-8").splitlines()), 3)
+            self.assertEqual(calls.read_text(encoding="utf-8"), "2")
+
+    def test_a_max_runs_below_one_is_refused(self):
+        for value in ("0", "-1", "word"):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as tmp:
+                code, err, out, calls = self.start(tmp, "--max-runs", value)
+                self.assertEqual(code, 2)
+                self.assertIn(f"argument --max-runs: must be a whole number above zero, not {value!r}", err)
+                self.assertFalse(out.exists())
+
     def test_a_budget_or_total_cap_that_is_not_a_finite_number_above_zero_is_refused_before_any_run(self):
         for flag, value in (("--budget", "nan"), ("--budget", "inf"), ("--budget", "0"), ("--budget", "-1"),
                             ("--budget", "word"), ("--max-total", "nan"), ("--max-total", "inf"),
