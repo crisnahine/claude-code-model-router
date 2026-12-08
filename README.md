@@ -86,19 +86,25 @@ Its state is in the plugin's data folder, readable only by you on macOS and Linu
 
 ## Benchmark
 
-A judged round on 2026-11-25 ran 16 fixed tasks headless from `bench/`, 5 times each, under three setups, with Model Router at version 0.2.0 (tag `v0.2.0`). Each task's own check grades a run. The table counts 14 of them: `migrate-ledger-v3` and `impl-merge-customers` have changed since, so their runs are left out. Cost is Claude Code's list-price estimate per solved task. Every prompt tells the session to delegate, so the defaults were told to delegate too. This build ran its `complex` level on Sonnet at `high`, and the shipped build runs it on Opus, so the costs below are for 0.2.0 and the shipped build shows no cost difference where that level runs.
+`bench/` runs fixed tasks headless through Claude Code and compares tasks solved and cost per solved task. The published round ran 6 tasks under 4 setups, 6 runs of each, on an Opus 5.5 session (`claude-opus-5-5`) with Claude Code 2.1.339 and Model Router 0.2.8, on 2026-12-08. Each task's own check grades a run. Eight processes ran side by side, each one task, one run index and one pair of setups, so both setups in a pair share their conditions. A login token paid for the 144 runs, so the dollars are Claude Code's list-price estimates, not money billed.
 
-| Session on Opus, 70 runs per setup | Solved | Cost per solved task |
-| :- | :- | :- |
-| Model Router | 70 of 70 | $0.1915 |
-| Claude Code's defaults (subagents on the session model) | 70 of 70 | $0.3503 |
-| Every subagent forced onto Haiku at `high` | 69 of 70 | $0.1380 |
+| Brief sent as it is, 36 runs per setup | Solved | Cost per solved task | Cost, all runs | Wall time, all runs |
+| :- | :- | :- | :- | :- |
+| Model Router | 31 of 36 | $0.3166 | $9.81 | 1,590 s |
+| Claude Code's defaults | 32 of 36 | $0.3220 | $10.30 | 1,815 s |
 
-Against the defaults the benchmark's rule, fixed before the runs, shows no difference, so this page makes no cost claim against them: the pass-rate interval, 10 points behind to 9 ahead, reaches the rule's 10-point margin. These tasks can't tell a cheap model from a strong one, so no result here says anything about quality. Model Router was slower: on Opus a run took 122 s of wall time on average, against 77 s for the defaults.
+| Session told to delegate, 36 runs per setup | Solved | Cost per solved task | Cost, all runs | Wall time, all runs |
+| :- | :- | :- | :- | :- |
+| Model Router | 30 of 36 | $0.2884 | $8.65 | 2,424 s |
+| Claude Code's defaults (subagents on the session model) | 30 of 36 | $0.5245 | $15.74 | 4,161 s |
 
-Against all-Haiku the verdict is no difference shown, though the plugin costs more: $0.0302 to $0.0858 more per solved task (95% interval), and more per run on all 14 tasks. Its pass-rate interval, 9 points behind to 11 ahead, is too wide for the rule to call that a loss, so the rule's label for this comparison is "no difference shown". As measured, all-Haiku cost less per solved task and solved one fewer run. What the plugin's complex level and its redo step add over all-Haiku is still unmeasured.
+With the brief sent as it is, which is what a user gets, Model Router costs no more and takes no more time than Claude Code without it, within noise: 0.95 times the cost (permutation test, p 0.31) and 0.88 times the wall time (p 0.07). The benchmark's rule, fixed before the runs, shows no difference in cost per solved task (from $0.0870 less to $0.1025 more) or in pass rate (21 points behind to 15 ahead), so the page claims nothing either way.
 
-[docs/BENCHMARKS.md](docs/BENCHMARKS.md) has every table, the method and the limits, and the raw rows are in [`bench/results/`](bench/results/). The 255 runs were paid with an API key.
+With the session told to delegate, Model Router costs 0.55 times as much (p 0.00005) and takes 0.58 times as long (p 0.00005), at 30 of 36 solved on both sides. Its cost per solved task is $0.4989 to $0.0656 lower (95% interval). The pass-rate interval, 12 points behind to 12 ahead, reaches past the rule's 10-point margin, so the rule's label is "no difference shown" and the page claims no WIN. The saving itself is shown.
+
+The round has 6 tasks, so a pass-rate gap smaller than about 12 points can't be seen. `review-seeded-diff` is solved in 4 of its 24 runs across the four setups, so it adds little to the pass rates. Wall time comes from a machine running 8 processes at once, and a gap of a few percent says nothing.
+
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md) has every table, the method and the limits, and the raw rows are in [`bench/results/`](bench/results/).
 
 ## Documentation
 
