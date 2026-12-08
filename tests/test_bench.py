@@ -211,6 +211,11 @@ class Analysis(unittest.TestCase):
         self.assertIn("a LOSE needs it under 10 points", reason)
         self.assertIn("a cost gap beyond noise that misses the pass-rate margin is in this group",
                       analyze.build_page(analyze.load([])))
+        # A gap just past the margin shows a decimal, so the line never reads "10 points behind" against "within 10 points".
+        reason = analyze._judge((-0.1004, 0.12), (-0.5, -0.07), False, (30, 36, 30, 36))[1]
+        self.assertIn("may be 10.1 points behind, and a WIN needs it within 10 points", reason)
+        reason = analyze._judge((-0.12, 0.1004), (0.07, 0.5), False, (30, 36, 30, 36))[1]
+        self.assertIn("may be 10.1 points ahead, and a LOSE needs it under 10 points", reason)
         # Cost inside noise keeps the plain reason.
         self.assertTrue(analyze._judge((-0.12, 0.12), (-0.5, 0.1), False, (30, 36, 30, 36))[1].startswith("cost per solved"))
 

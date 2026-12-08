@@ -218,12 +218,18 @@ def _judge(pass_ci: tuple, cost_ci: tuple, fewer: bool, solved: tuple) -> tuple[
         return "LOSE", f"dearer per solved task beyond noise, pass rate shown under {MARGIN_TEXT} ahead; {seen}"
     # A cost gap that clears noise but not the pass-rate margin stays "no difference shown"; the reason keeps it visible.
     if math.isfinite(c_hi) and c_hi < 0:
-        return "NONE", (f"cheaper per solved task beyond noise, but the pass rate may be {abs(p_lo) * 100:.0f} points "
+        return "NONE", (f"cheaper per solved task beyond noise, but the pass rate may be {_gap(p_lo)} points "
                         f"behind, and a WIN needs it within {MARGIN_TEXT}; {seen}")
     if math.isfinite(c_lo) and c_lo > 0:
-        return "NONE", (f"dearer per solved task beyond noise, but the pass rate may be {p_hi * 100:.0f} points ahead, "
+        return "NONE", (f"dearer per solved task beyond noise, but the pass rate may be {_gap(p_hi)} points ahead, "
                         f"and a LOSE needs it under {MARGIN_TEXT}; {seen}")
     return "NONE", seen
+
+
+def _gap(share: float) -> str:
+    """A pass-rate gap in points, with a decimal (rounded up) where whole points would read as the margin itself."""
+    points = abs(share) * 100
+    return f"{points:.0f}" if f"{points:.0f}" != f"{MARGIN * 100:.0f}" else f"{math.ceil(points * 10 - 1e-9) / 10:.1f}"
 
 
 def _fmt(value: float) -> str:
