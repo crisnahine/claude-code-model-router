@@ -106,7 +106,7 @@ The tasks are `lookup-retry-limit`, `security-tar-symlink-chain`, `bugfix-pagina
 
 The rows come from 2026-12-08, at commit `1773cccc` (release 0.2.8, `plugins/` and `bench/` as released) with Claude Code 2.1.339, paid with a login token, so every dollar is a list price from the CLI's reported cost, not money billed. Eight processes ran side by side on one machine. The page's verdicts for the two pairs are in its `all tasks` rows.
 
-One `run.py` process runs one task, one run index and one compared pair of arms: `plugin-plain` with `defaults-plain`, or `plugin` with `defaults`. So both arms of a pair share their conditions. Several such processes run side by side, each with its own `--out` file. Run the round on a machine doing nothing else heavy. Pay with a login token: export `CLAUDE_CODE_OAUTH_TOKEN` and unset `ANTHROPIC_API_KEY`, then start one process per task, run index and pair, changing `--tasks`, `--configs`, `--first-run`, `--seed` and `--out`:
+One `run.py` process runs one task, one run index and one compared pair of arms: `plugin-plain` with `defaults-plain`, or `plugin` with `defaults`. So both arms of a pair share their conditions. Several such processes run side by side, each with its own `--out` file. A rows file can gather one chain of such processes, which is how each published `headline-c*.jsonl` holds several tasks and runs. Run the round on a machine doing nothing else heavy. Pay with a login token: export `CLAUDE_CODE_OAUTH_TOKEN` and unset `ANTHROPIC_API_KEY`, then start one process per task, run index and pair, changing `--tasks`, `--configs`, `--first-run`, `--seed` and `--out`:
 
 ```bash
 python3 bench/run.py --tasks lookup-retry-limit --configs plugin-plain defaults-plain --runs 1 --first-run 0 --seed 0 \

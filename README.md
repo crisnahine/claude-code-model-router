@@ -86,7 +86,7 @@ Its state is in the plugin's data folder, readable only by you on macOS and Linu
 
 ## Benchmark
 
-`bench/` runs fixed tasks headless through Claude Code and compares tasks solved and cost per solved task. The published round ran 6 tasks under 4 setups, 6 runs of each, on an Opus 5.5 session (`claude-opus-5-5`) with Claude Code 2.1.339 and Model Router 0.2.8, on 2026-12-08. Each task's own check grades a run. Eight processes ran side by side, each one task, one run index and one pair of setups, so both setups in a pair share their conditions. A login token paid for the 144 runs, so the dollars are Claude Code's list-price estimates, not money billed.
+`bench/` runs fixed tasks headless through Claude Code and compares tasks solved and cost per solved task. The published round ran 6 tasks under 4 setups, 6 runs of each, on an Opus 5.5 session (`claude-opus-5-5`) with Claude Code 2.1.339 and Model Router 0.2.8, on 2026-12-08. Each task's own check grades a run. Eight processes ran side by side, each with one task, one run index and one pair of setups, so both setups in a pair share their conditions, and each rows file gathers one chain of such processes. A login token paid for the 144 runs, so the dollars are Claude Code's list-price estimates, not money billed.
 
 | Brief sent as it is, 36 runs per setup | Solved | Cost per solved task | Cost, all runs | Wall time, all runs |
 | :- | :- | :- | :- | :- |
@@ -98,9 +98,9 @@ Its state is in the plugin's data folder, readable only by you on macOS and Linu
 | Model Router | 30 of 36 | $0.2884 | $8.65 | 2,424 s |
 | Claude Code's defaults (subagents on the session model) | 30 of 36 | $0.5245 | $15.74 | 4,161 s |
 
-With the brief sent as it is, which is what a user gets, Model Router costs no more and takes no more time than Claude Code without it, within noise: 0.95 times the cost (permutation test, p 0.31) and 0.88 times the wall time (p 0.07). The benchmark's rule, fixed before the runs, shows no difference in cost per solved task (from $0.0870 less to $0.1025 more) or in pass rate (21 points behind to 15 ahead), so the page claims nothing either way.
+With the brief sent as it is, which is what a user gets, the benchmark's rule, fixed before the runs, shows no difference. Cost per solved task runs from $0.0870 less to $0.1025 more and the pass rate from 21 points behind to 15 ahead (95% intervals). Model Router's totals were 0.95 times the cost and 0.88 times the wall time of Claude Code's defaults. "No difference shown" is not parity, and the page claims nothing either way.
 
-With the session told to delegate, Model Router costs 0.55 times as much (p 0.00005) and takes 0.58 times as long (p 0.00005), at 30 of 36 solved on both sides. Its cost per solved task is $0.4989 to $0.0656 lower (95% interval). The pass-rate interval, 12 points behind to 12 ahead, reaches past the rule's 10-point margin, so the rule's label is "no difference shown" and the page claims no WIN. The saving itself is shown.
+With the session told to delegate, Model Router's totals were 0.55 times the cost and 0.58 times the wall time of Claude Code's defaults, at 30 of 36 solved on both sides. Cost per solved task is $0.4989 to $0.0656 lower (95% interval), beyond noise. The pass-rate interval, 12 points behind to 12 ahead, reaches past the rule's 10-point margin, so the rule's label is "no difference shown" and the page claims no WIN.
 
 The round has 6 tasks, so a pass-rate gap smaller than about 12 points can't be seen. `review-seeded-diff` is solved in 4 of its 24 runs across the four setups, so it adds little to the pass rates. Wall time comes from a machine running 8 processes at once, and a gap of a few percent says nothing.
 
