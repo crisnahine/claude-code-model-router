@@ -6,6 +6,7 @@ model: opus
 max_turns: 80
 timeout_seconds: 1800
 allowed_tools: [Agent, Read, Glob, Grep, Write]
+disallowed_tools: [Bash]
 runs: 2
 env:
   EVAL_MODEL_ROUTER_DELEGATION: strict

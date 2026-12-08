@@ -2206,6 +2206,7 @@ class RoutingEvals(Sandbox):
                 self.assertFalse((PLUGIN / "evals" / name / "graders" / f"{stale}.md").exists(), (name, stale))
         # Only Read opens files in the audit, so the 90 modules pass the line.
         self.assertNotIn("Bash", frontmatter(PLUGIN / "evals" / "large-contract-audit" / "prompt.md")["allowed_tools"])
+        self.assertIn("Bash", frontmatter(PLUGIN / "evals" / "large-contract-audit" / "prompt.md")["disallowed_tools"])
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs bash to run the fixture")
     def test_the_long_file_fix_reads_a_file_longer_than_one_call_counts_for(self):
