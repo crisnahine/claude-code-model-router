@@ -131,7 +131,7 @@ class Sandbox(unittest.TestCase):
         folder = folder or self.project / ".claude" / "agents"
         folder.mkdir(parents=True, exist_ok=True)
         pin = f"model: {model}\n" if model else ""
-        (folder / f"{name}.md").write_text(f"---\nname: {name}\ndescription: {description}\n{pin}{extra}---\nbody\n", encoding="utf-8")
+        (folder / f"{name}.md").write_bytes(f"---\nname: {name}\ndescription: {description}\n{pin}{extra}---\nbody\n".encode("utf-8"))
 
     def session_on(self, model: str, session_id: str = "s1") -> None:
         session.record(session_id, model)
