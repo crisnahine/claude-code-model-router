@@ -550,6 +550,160 @@ class TheCallAlwaysNamesTheModelForAProjectAgent(Files):
                     self.at_or_under_sonnet(out["model"])
 
 
+def random_documents(count: int = 120, seed: int = 20261209) -> list[str]:
+    """Whole agent files for `worker`: a BOM or none, odd opening and closing lines (a mid-line `---` among them, where
+    Claude Code 2.1.339 closes the frontmatter and this reader does not), name and description in either order."""
+    rng = random.Random(seed)
+    found = []
+    for body in random_frontmatters(count, seed):
+        lines = [line for line in body.replace("\r\n", "\n").replace("\r", "\n").split("\n") if line]
+        named = [line for line in lines if line in ("name: worker", "description: does a job")]
+        rest = [line for line in lines if line not in named]
+        rng.shuffle(named)
+        for line in named:
+            rest.insert(rng.randint(0, len(rest)), line)
+        end = rng.choice(("\n", "\r\n"))
+        opener = rng.choice(("---", "--- ", "---\t"))
+        closer = rng.choice(("---", "--- ", "...", "x: y---", "model: fable---"))
+        found.append(rng.choice(("", "﻿")) + end.join([opener, *rest, closer, "body"]) + end)
+    return found
+
+
+class TheSweepHoldsEveryBound(Files):
+    """Random agent files, clean ones among them, under a cap, a floor and the session's bound: on both paths a call
+    that names no model gets one at or inside the bound, or is refused, and a clean file is never refused."""
+    CLEAN = {"a clean haiku model": doc(HEAD + "model: haiku\n"), "a clean fable model": doc(STD), "no model line": doc(HEAD),
+             "inherit": doc(HEAD + "model: inherit\n"), "a clean sonnet model": doc(HEAD + "model: sonnet\n")}
+    FILES = {**CLEAN, **{f"random {n}": text for n, text in enumerate(random_documents())}}
+    CALLS = {"naming nothing": {}, "naming only effort": {"effort": "high"}, "a redo": {"description": "Redo: the job"}}
+    BOUNDS = {"max_tier sonnet": ({"max_tier": "sonnet"}, "haiku", "sonnet"),
+              "no cap, a Sonnet session": ({}, "haiku", "sonnet"),
+              "min_tier sonnet, a Sonnet session": ({"min_tier": "sonnet"}, "sonnet", "sonnet")}
+
+    def setUp(self):
+        super().setUp()
+        self.session_on("claude-sonnet-5-5")
+        self.reg = cfg.load()
+
+    def sweep(self, answer) -> None:
+        for bound, (options, low, high) in self.BOUNDS.items():
+            for key in ("CLAUDE_PLUGIN_OPTION_MAX_TIER", "CLAUDE_PLUGIN_OPTION_MIN_TIER"):
+                os.environ.pop(key, None)
+            self.options(**options)
+            passed = 0
+            for n, (form, text) in enumerate(self.FILES.items()):
+                self.put({"worker.md": text})
+                for name, call in self.CALLS.items():
+                    with self.subTest(bound=bound, form=form, call=name):
+                        model, denied = answer(f"{bound} {n} {name}", call)
+                        if denied:
+                            self.assertNotIn(form, self.CLEAN, "a clean project file was refused")
+                            continue
+                        passed += 1
+                        self.assertIsNotNone(model, "a pass without a model")
+                        self.assertLessEqual(RANK[self.reg.family(model)], RANK[high])
+                        self.assertGreaterEqual(RANK[self.reg.family(model)], RANK[low])
+            self.assertGreater(passed, len(self.FILES))
+
+    def test_the_hook(self):
+        def answer(tag: str, call: dict) -> tuple:
+            out = hooks.pre_agent({**self.call("worker", f"{BUILD} {tag}", **call), "cwd": str(self.project)})
+            spec = (out or {}).get("hookSpecificOutput") or {}
+            return (spec.get("updatedInput") or {}).get("model"), spec.get("permissionDecision") == "deny"
+        self.sweep(answer)
+
+    def test_the_mod(self):
+        def answer(tag: str, call: dict) -> tuple:
+            out = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "kind": "subagent",
+                                 "parent_model": "claude-sonnet-5-5", "tool_use_id": f"toolu_{abs(hash(tag))}",
+                                 "tool_input": {"subagent_type": "worker", "prompt": f"{BUILD} {tag}", **call}}) or {}
+            return out.get("model"), "deny" in out
+        self.sweep(answer)
+
+
+class AnAgentThePluginDoesNotFind(Files):
+    """An agent Claude Code knows and this reader does not (a file it closes at a mid-line `---`, managed settings,
+    `--agents`, `--add-dir`), and a project or user file named `fork`, get a model on the call; a true fork does not."""
+    MIDLINE = {"worker.md": "---\n" + STD + "x: y---\nbody\n"}
+
+    def setUp(self):
+        super().setUp()
+        self.options(max_tier="sonnet")
+        self.session_on("claude-sonnet-5-5")
+        self.reg = cfg.load()
+
+    def hook(self, agent: str, **call) -> dict:
+        out = hooks.pre_agent({**self.call(agent, BUILD, **call), "cwd": str(self.project)})
+        return (out or {}).get("hookSpecificOutput") or {}
+
+    def mod(self, agent: str, **call) -> dict:
+        return modpath.spawn({"session_id": "s1", "cwd": str(self.project), "kind": "subagent",
+                              "parent_model": "claude-sonnet-5-5", "tool_use_id": "toolu_x",
+                              "tool_input": {"subagent_type": agent, "prompt": BUILD, **call}}) or {}
+
+    def at_or_under_sonnet(self, model: object) -> None:
+        self.assertIsNotNone(model, "a pass without a model")
+        self.assertLessEqual(RANK[self.reg.family(model)], RANK["sonnet"])
+
+    def test_a_file_closed_at_a_mid_line_dash_run_is_not_found_and_still_gets_a_model(self):
+        self.put(self.MIDLINE)
+        self.assertIsNone(agents.find("worker", self.project))
+        for call in ({}, {"effort": "high"}):
+            with self.subTest(call=call):
+                self.at_or_under_sonnet((self.hook("worker", **call).get("updatedInput") or {}).get("model"))
+                self.at_or_under_sonnet(self.mod("worker", **call).get("model"))
+
+    def test_an_agent_from_managed_settings_or_the_command_line_gets_a_model(self):
+        for call in ({}, {"effort": "high"}):
+            with self.subTest(call=call):
+                self.at_or_under_sonnet((self.hook("from-managed", **call).get("updatedInput") or {}).get("model"))
+                self.at_or_under_sonnet(self.mod("from-managed", **call).get("model"))
+
+    def test_a_project_or_user_file_named_fork_is_routed_as_that_agent(self):
+        for folder in (self.project / ".claude" / "agents", self.home / "agents"):
+            with self.subTest(folder=folder.name):
+                shutil.rmtree(self.project / ".claude", ignore_errors=True)
+                shutil.rmtree(self.home / "agents", ignore_errors=True)
+                self.agent("fork", "fable", folder)
+                self.assertIsNotNone(agents.find("fork", self.project))
+                self.at_or_under_sonnet((self.hook("fork").get("updatedInput") or {}).get("model"))
+                self.at_or_under_sonnet(self.mod("fork").get("model"))
+
+    def test_a_true_fork_is_left_alone(self):
+        self.assertIsNone(agents.find("fork", self.project))
+        self.assertNotIn("model", self.hook("fork").get("updatedInput") or {})
+        self.assertIsNone(self.mod("fork").get("model"))
+
+    def test_claude_codes_own_helpers_get_the_level_their_work_needs(self):
+        for agent, model in (("web-fetch", "haiku"), ("claude-code-guide", "haiku"), ("statusline-setup", "sonnet")):
+            with self.subTest(agent=agent):
+                self.assertEqual((self.hook(agent).get("updatedInput") or {}).get("model"), model)
+
+    def test_a_plugin_agent_that_is_not_found_is_left_alone(self):
+        self.assertNotIn("model", self.hook("other-plugin:helper").get("updatedInput") or {})
+
+    def test_with_no_cap_no_floor_and_no_session_model_it_is_left_alone(self):
+        del os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"]
+        out = hooks.pre_agent({**self.call("from-managed", BUILD, session_id="s2"), "cwd": str(self.project)})
+        self.assertNotIn("model", ((out or {}).get("hookSpecificOutput") or {}).get("updatedInput") or {})
+
+    def test_the_force_variable_alone_still_names_the_model_for_a_project_agent_above_the_cap(self):
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
+        self.agent("worker", "fable")
+        self.at_or_under_sonnet((self.hook("worker").get("updatedInput") or {}).get("model"))
+        self.at_or_under_sonnet(self.mod("worker").get("model"))
+
+    def test_needs_model_skips_only_a_force_whose_variable_the_registry_places(self):
+        definition = {"source": "project", "name": "worker", "model": "fable", "inherits": False, "effort": None,
+                      "tools": None, "disallowed": None}
+        facts = router.Facts(agent="worker", tool_input={"prompt": BUILD}, usable=["haiku", "sonnet"],
+                             definition=definition, parent="sonnet", session="sonnet")
+        for variable, needs in ((None, True), ("my-gateway-model", True), ("haiku", False)):
+            with self.subTest(variable=variable):
+                options = settings.Settings(cap="sonnet", force=True, subagent_model=variable)
+                self.assertEqual(router.needs_model(facts, options, self.reg), needs)
+
+
 class TheReadBudget(Files):
     def test_a_normal_folder_is_read_inside_the_default_budget(self):
         self.put({"a.md": doc(STD), **{f"o{n}.md": doc(f"name: o{n}\ndescription: d\n") for n in range(100)}})

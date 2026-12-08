@@ -429,6 +429,15 @@ def _stand_in(name: str) -> dict:
             "disallowed": None, "unread": True}
 
 
+# Claude Code's own helpers that only read, so one this reader finds no file for is picked as a lookup.
+READ_ONLY_HELPERS = ("web-fetch", "claude-code-guide")
+
+
+def unseen(name: str) -> dict:
+    """The stand-in for an agent Claude Code may know that this reader finds no file for."""
+    return {**_stand_in(name), **({"tools": ["Read", "WebFetch"]} if name in READ_ONLY_HELPERS else {})}
+
+
 def blind(definition: dict | None) -> bool:
     """Whether the agent's file may set a model this reader can't see: a stand-in, or a file whose `model` value it
     couldn't read."""

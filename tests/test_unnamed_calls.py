@@ -157,9 +157,10 @@ class UnnamedCalls(Sandbox):
         self.assertNotEqual(answer.get("model"), "haiku")
         self.assertIn("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", answer["reason"])
 
-    def test_an_agent_nobody_can_find_a_fork_and_a_rule_or_mode_that_switches_routing_off_are_left_alone(self):
-        for agent in ("mystery:agent", "nobody", "fork"):
+    def test_a_plugin_agent_nobody_can_find_a_fork_and_a_rule_or_mode_that_switches_routing_off_are_left_alone(self):
+        for agent in ("mystery:agent", "fork"):
             self.assertEqual(self.decide(agent, BRIEF)["action"], "keep", agent)
+        self.assertEqual(self.decide("nobody", BRIEF)["action"], "rewrite")  # only Claude Code may know it
         self.override({"agents": {"reader": {"route": False}}}, user=True)
         self.assertEqual(self.decide("reader", BRIEF)["action"], "keep")
         self.override({})

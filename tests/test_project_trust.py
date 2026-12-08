@@ -44,7 +44,8 @@ class ProjectFromASubfolder(Sandbox):
         spawn_input = {"session_id": "s1", "kind": "subagent", "parent_model": "claude-opus-5-5",
                        "tool_input": {"subagent_type": "sub-helper", "prompt": "Fix the typo in README."}}
         self.assertEqual(modpath.spawn({**spawn_input, "cwd": str(self.sub)})["model"], "sonnet")
-        self.assertIsNone(modpath.spawn({**spawn_input, "cwd": str(self.project)}))
+        # From the root the subfolder's file isn't found, so the call gets the router's pick, not the file's opus.
+        self.assertEqual(modpath.spawn({**spawn_input, "cwd": str(self.project)})["model"], "sonnet")
 
     def test_a_session_started_in_a_monorepo_package_finds_the_roots_agents(self):
         package = self.project / "packages" / "api"

@@ -2771,10 +2771,10 @@ class Router(Sandbox):
         self.assertIsNone(self.pre("general-purpose", BUILD, model="sonnet"))
         self.assertEqual(self.ledger()[-1]["action"], "keep")
 
-    def test_the_built_in_web_fetch_agent_is_left_on_claude_codes_own_model(self):
-        # It reads a page on Haiku, or on the session's model where an allowlist leaves Haiku out.
-        left = self.decide("web-fetch", LOOKUP)
-        self.assertEqual((left["action"], left["model"], left["effort"]), ("keep", None, None))
+    def test_the_built_in_web_fetch_agent_is_named_the_haiku_it_reads_pages_on(self):
+        # A project file of that name runs in its place, so the call names the model the built-in runs on.
+        named = self.decide("web-fetch", LOOKUP)
+        self.assertEqual((named["action"], named["model"]), ("rewrite", "haiku"))
 
     def test_builtin_explore_runs_at_lookup_unless_a_model_is_named(self):
         # Its default model has differed between Claude Code versions, so what it would run on isn't assumed.
@@ -3353,9 +3353,8 @@ class Router(Sandbox):
         self.assertIn("weaker than the CLAUDE_CODE_SUBAGENT_MODEL default opus", env["held"])
         self.assertIn(env["held"], env["reason"])
         os.environ.pop("CLAUDE_CODE_SUBAGENT_MODEL")
-        ghost = self.decide("ghost", LOOKUP)  # no definition: what it would run on isn't known
-        self.assertEqual((ghost["action"], ghost["source"], ghost["model"]), ("keep", None, None))
-        self.assertIn("the model the call would run on isn't known", ghost["held"])
+        ghost = self.decide("ghost", LOOKUP)  # no definition: the router's own pick, not the project's rule
+        self.assertEqual((ghost["action"], ghost["source"], ghost["model"]), ("rewrite", "router", "haiku"))
         self.override({"agents": {"deep": {"model": "fable"}, "plain": {"model": "sonnet"}}})
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
         stronger = self.decide("deep", LOOKUP)  # fable is above the pin: a raise applies
@@ -4437,7 +4436,8 @@ class Mod(Sandbox):
             pick = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": "claude-opus-5-5",
                                     "kind": kind, "tool_input": {"subagent_type": agent, "prompt": LOOKUP, "model": "haiku"}})
             self.assertEqual((pick["model"], pick["effort"]), ("haiku", "medium"), kind)
-        self.assertIsNone(self.spawn("no-such-agent", LOOKUP))
+        self.assertEqual(self.spawn("no-such-agent", LOOKUP)["model"], "sonnet")
+        self.assertIsNone(self.spawn("other-plugin:helper", LOOKUP))
 
     def test_forced_subagent_model_gets_effort_only(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
@@ -9418,9 +9418,8 @@ class MinTier(Sandbox):
         self.override({"agents": {"quiet": {"route": False}}}, user=True)
         self.assertIn("leaves this agent alone", self.decide("quiet", LOOKUP, model="haiku")["reason"])
         self.assertEqual(self.decide("quiet", LOOKUP, model="haiku")["action"], "keep")
-        unknown = self.decide("no-such-agent", LOOKUP)
-        self.assertEqual((unknown["action"], unknown["model"]), ("keep", None))
-        self.assertIn("definition wasn't found", unknown["reason"])
+        unknown = self.decide("no-such-agent", LOOKUP)  # an agent only Claude Code knows gets the model named
+        self.assertEqual((unknown["action"], unknown["model"]), ("rewrite", "sonnet"))
         # A model the environment sets below the floor is raised like the call's own, or refused where no call moves it.
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku")
         env = self.decide("general-purpose", BUILD)

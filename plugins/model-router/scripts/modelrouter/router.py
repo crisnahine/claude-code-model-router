@@ -76,28 +76,39 @@ def decide(facts: Facts, reg: Registry, settings: Settings, replay: bool = True)
     return _named_on_call(out, facts, reg, settings)
 
 
-def needs_model(facts: Facts, settings: Settings) -> bool:
-    """A call naming no model to an agent defined in the project, with a cap, a floor or the session's model known:
-    Claude Code runs the call's model before the file's (sub-agents.md), so naming it holds the call whatever the file
-    says. Under CLAUDE_CODE_SUBAGENT_MODEL_FORCE the file's model never runs."""
-    return (settings.mode == "auto" and not settings.force and not facts.tool_input.get("model")
-            and (facts.definition or {}).get("source") == "project" and facts.agent != "fork"
+def needs_model(facts: Facts, settings: Settings, reg: Registry) -> bool:
+    """A call naming no model to an agent defined in the project, or to one this reader can't find that isn't a
+    plugin's, with a cap, a floor or the session's model known: Claude Code runs the call's model before the file's
+    (sub-agents.md), so naming it holds the call whatever the file says. Under CLAUDE_CODE_SUBAGENT_MODEL_FORCE with
+    a CLAUDE_CODE_SUBAGENT_MODEL the registry places, that model runs and the file's never does."""
+    definition = facts.definition
+    unseen = definition is None and ":" not in facts.agent
+    return (settings.mode == "auto" and not (settings.force and reg.family(settings.subagent_model))
+            and not facts.tool_input.get("model") and not is_fork(facts.agent, definition)
+            and (unseen or (definition or {}).get("source") == "project")
             and bool(settings.cap or settings.floor or facts.bound or facts.session))
+
+
+def is_fork(agent: str, definition: dict | None) -> bool:
+    """A call Claude Code runs as a fork of the conversation: `fork` with no project or user file of that name, which
+    Claude Code runs in its place."""
+    return agent == "fork" and (definition is None or definition.get("source") == "builtin")
 
 
 def _named_on_call(out: Decision, facts: Facts, reg: Registry, settings: Settings) -> Decision:
     """The answer with its model on the call where `needs_model`: the model it runs on as the router holds it, else the
     pick for an agent with no model, else a refusal. The user's own rule that leaves the agent alone still does."""
-    if (not needs_model(facts, settings) or out["action"] == "deny" or (out["action"] == "rewrite" and out["model"])
+    if (not needs_model(facts, settings, reg) or out["action"] == "deny" or (out["action"] == "rewrite" and out["model"])
             or (reg.rules.get(facts.agent) or Rule()).route is False):
         return out
     runs = out["model"] or out["was"]
     if runs in reg.models and runs not in facts.closed:
         return dict(out, action="rewrite", model=runs, no_model=False, source=out["source"] or "router",
-                    reason=f"{out['reason']}; the call names {runs}, so no model in the project's agent file runs")
+                    reason=f"{out['reason']}; the call names {runs}, so no model in an agent file runs")
     if not agents.blind(facts.definition):
-        unseen = {**facts.definition, "model": None, "inherits": False, "model_unread": True}
-        return decide(replace(facts, definition=unseen), reg, settings)
+        unseen = {**(facts.definition or agents.unseen(facts.agent)), "model": None, "inherits": False, "model_unread": True}
+        # The force variable alone names no model the call could keep, so the pick is the one made without it.
+        return decide(replace(facts, definition=unseen), reg, replace(settings, force=False))
     return _refused(dict(out), None, _bound_text(settings, facts.bound), facts.usable)
 
 
@@ -119,7 +130,7 @@ def _level_held(out: Decision, facts: Facts, reg: Registry, settings: Settings) 
     at without the project, the person's own saved one, else the router's pick up to the model's default. A session
     level that isn't the project's was picked, which beats settings on the session's model (model-config.md)."""
     ran = _ran(out, facts, reg, settings) if facts.project_levels and facts.definition is not None else None
-    if ran is None or ran[1] is not None or facts.agent == "fork":
+    if ran is None or ran[1] is not None or is_fork(facts.agent, facts.definition):
         return out
     level = Level.parse(out["level"])
     pick = ladder.effort(reg, level) if level else None
@@ -520,7 +531,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     out: Decision = {"agent": agent, "action": "keep", "model": None, "effort": None, "level": None,
                      "source": None, "was": None, "reason": "", "repeat_of": None, "escalated_from": facts.redoes,
                      "version": None, "held": None, "no_step": False, "bound": None, "no_model": False}
-    if agent == "fork":
+    if is_fork(agent, definition):
         out["reason"] = "a fork runs on its conversation's model"
         return out
 
