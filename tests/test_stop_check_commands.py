@@ -792,12 +792,21 @@ class StopCheck(Sandbox):
             self.assertEqual(out is not None, asked)
             self.assertEqual(session.from_transcript(str(path)), (None, None))
 
-    def test_the_check_waits_for_any_background_task(self):
-        for kind in ("monitor", "cloud session", "MCP task", "a type Claude Code adds later"):
+    def test_the_check_waits_for_any_task_but_a_shell_or_a_monitor(self):
+        for kind in ("subagent", "workflow", "teammate", "cloud session", "MCP task", "a type Claude Code adds later"):
             with self.subTest(kind=kind):
                 self.assertIsNone(self.edit_then_stop(self.bash("ls"), background_tasks=[{"id": "t1", "type": kind}]))
                 self.assertIsNotNone(hooks.stop({"session_id": "s1", "cwd": str(self.project),
                                                  "transcript_path": self.transcript(self.bash("ls"))}))
+
+    def test_a_shell_or_a_monitor_running_does_not_hold_the_check(self):
+        for kind in ("shell", "monitor"):
+            with self.subTest(kind=kind):
+                self.assertIsNotNone(self.edit_then_stop(self.bash("ls"), background_tasks=[{"id": "t1", "type": kind}]))
+
+    def test_a_shell_beside_a_subagent_still_holds_the_check(self):
+        tasks = [{"id": "t1", "type": "shell"}, {"id": "t2", "type": "subagent"}]
+        self.assertIsNone(self.edit_then_stop(self.bash("ls"), background_tasks=tasks))
 
 
 DELEGATION = ("With Model Router this session coordinates and agents do the work. Agents run on the cheapest model that "

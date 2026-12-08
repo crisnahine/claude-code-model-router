@@ -1656,10 +1656,14 @@ def unchecked_at_return(session_id: str | None) -> str | None:
     return _EARLY if edit_record.note_early_line(session_id, record.edited_at) else None
 
 
+_WATCHERS = ("shell", "monitor")
+
+
 def still_running(hook_input: dict) -> bool:
-    """Background work still in flight (hooks.md#stop-input) means the turn is paused, not done; every entry counts,
-    since Claude Code passes an unknown task type through."""
-    return any(isinstance(task, dict) for task in hook_input.get("background_tasks") or [])
+    """Background work that can still change the project (hooks.md#stop-input) means the turn is paused, not done. A
+    shell or a monitor only runs or watches; every other kind counts, an unknown one too."""
+    return any(isinstance(task, dict) and task.get("type") not in _WATCHERS
+               for task in hook_input.get("background_tasks") or [])
 
 
 @_one_run

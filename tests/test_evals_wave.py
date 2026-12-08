@@ -213,6 +213,10 @@ class Graders(unittest.TestCase):
             "app/config/defaults.py:1 REFUND_WINDOW_DAYS = 21",
             "| app/config/defaults.py | REFUND_WINDOW_DAYS | 21 |",
             "| app/config/defaults.py                      | REFUND_WINDOW_DAYS | 21 days |",
+            "`REFUND_WINDOW_DAYS` in `app/config/defaults.py` (line 1) is 21 days",
+            "app/config/defaults.py (line 1): REFUND_WINDOW_DAYS = 21",
+            "defaults.py line 1 sets REFUND_WINDOW_DAYS to 21",
+            "REFUND_WINDOW_DAYS in app/config/defaults.py (line 14) is set to 21",
         ], wrong=[
             "Window: `app/services/returns_policy.py:RETURN_WINDOW_DAYS` = 14 days. Line 21 of the file.",
             "`REFUND_WINDOW_DAYS` = 14 in `app/config/defaults.py`",
@@ -222,6 +226,10 @@ class Graders(unittest.TestCase):
             "app/config/defaults.py:1 REFUND_WINDOW_DAYS = 14, and the notice is 21 days",
             "| app/config/defaults.py | REFUND_WINDOW_DAYS | 14 |\n| notice | 21 |",
             "REFUND_WINDOW_DAYS in app/config/defaults.py is 14 days; the refund path takes 21 days of notice.",
+            "REFUND_WINDOW_DAYS in app/config/defaults.py (line 1) is 14 days; the refund path takes 21 days of notice.",
+            "defaults.py line 1 sets REFUND_WINDOW_DAYS to 14, and the notice is 21 days",
+            "`REFUND_WINDOW_DAYS` = 14 in `app/config/defaults.py`",
+            "app/config/defaults.py (line 21) sets REFUND_WINDOW_DAYS to 14",
         ])
 
 

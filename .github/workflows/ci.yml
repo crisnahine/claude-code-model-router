@@ -16,6 +16,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels that pull request's older run. Every other event gets its own
+# group, so a push to main, a scheduled run and a manual run are never cancelled or replaced.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   version:
     # Installs keep their cached copy until the version string changes.
@@ -45,6 +51,9 @@ jobs:
           # setup-python has no 3.9 build for the newest Ubuntu image.
           - os: ubuntu-24.04
             python: "3.9"
+          # Newer than the floor and the usual version, to catch what a later Python removes.
+          - os: ubuntu-latest
+            python: "3.15"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:

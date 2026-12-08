@@ -132,6 +132,27 @@ class Workflows(unittest.TestCase):
         self.assertIn('MODEL_ROUTER_MOD_TYPES="$work/claude-code.d.ts" python3 -m unittest test_model_router.ModApiTypes',
                       script)
 
+    def test_the_type_check_installs_its_packages_without_running_their_scripts(self):
+        script = (ROOT / "tests" / "mod" / "typecheck.sh").read_text(encoding="utf-8")
+        self.assertRegex(script, r"npm install [^\n]*--ignore-scripts")
+
+    def test_only_a_pull_request_run_is_cancelled_by_a_newer_one(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        block = re.search(r"^concurrency:\n((?:[ \t]+\S.*\n)+)", ci, re.M).group(1)
+        group = re.search(r"group: (.*)", block).group(1)
+        cancel = re.search(r"cancel-in-progress: (.*)", block).group(1)
+        self.assertIn("github.event_name == 'pull_request'", group)
+        self.assertIn("github.ref", group)
+        self.assertIn("github.run_id", group)
+        self.assertEqual(cancel, "${{ github.event_name == 'pull_request' }}")
+        self.assertLess(ci.index("\npermissions:"), ci.index("\nconcurrency:"))
+        self.assertLess(ci.index("\nconcurrency:"), ci.index("\njobs:"))
+
+    def test_one_ubuntu_cell_runs_a_python_newer_than_the_matrix_lists(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        cells = re.findall(r'- os: (\S+)\n\s+python: "([\d.]+)"', ci)
+        self.assertIn(("ubuntu-latest", "3.15"), cells)
+
     def test_validate_runs_on_the_engines_floor_and_latest(self):
         manifest = json.loads((ROOT / "plugins/model-router/.claude-plugin/plugin.json").read_text(encoding="utf-8"))
         floor = re.fullmatch(r">=(\S+)", manifest["engines"]["claude-code"]).group(1)

@@ -431,6 +431,17 @@ class Analysis(unittest.TestCase):
         self.assertIn("--budget <usd> --max-total <usd>", page)
         self.assertNotIn("--budget 0.5", page)
 
+    def test_the_page_says_none_for_a_configuration_that_started_no_agent(self):
+        base = full_row(task="bugfix-median", main_model="sonnet", passed=True, **{"class": "bugfix"})
+        data = [dict(base, config="defaults", agents_started={"general-purpose": 2}),
+                dict(base, config="plugin", agents_started={})]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a.jsonl"
+            path.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)), encoding="utf-8")
+            page = analyze.build_page(analyze.load([path]))
+        line = next(line for line in page.splitlines() if line.startswith("- Agents started, by configuration"))
+        self.assertTrue(line.endswith("`defaults` general-purpose x2; `plugin` none."), line)
+
     def test_the_page_counts_runs_on_a_machine_with_managed_settings(self):
         base = full_row(task="bugfix-median", main_model="sonnet", passed=True, **{"class": "bugfix"})
         data = [dict(base, config="defaults", managed_settings=["/etc/claude-code/managed-settings.json"]),

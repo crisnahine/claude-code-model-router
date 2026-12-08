@@ -6057,12 +6057,22 @@ class Gates(Sandbox):
         self.assertIsNone(self.stop(transcript_path=self.transcript("npm run test")))
 
     def test_background_work_still_running_holds_the_check_and_keeps_the_ask(self):
-        # The turn is paused, not done: a workflow, agent, shell or teammate can still change the work.
-        self.edit()
+        # The turn is paused, not done: a workflow, agent or teammate can still change the work. A shell or a
+        # monitor only watches; the ask fires once per batch of edits, so each row gets a fresh batch.
         for task in ({"type": "workflow", "name": "audit"}, {"type": "subagent", "agent_type": "acme:implementer"},
-                     {"type": "shell", "command": "npm run dev"}, {"type": "teammate"}):
-            self.assertIsNone(self.stop(background_tasks=[task]), task)
-        self.assertIn("model-router:verifier", self.ask())
+                     {"type": "teammate"}, {"type": "cloud session"}, {"type": "MCP task"}, {"type": "later kind"}):
+            with self.subTest(task=task):
+                self.advance(1)
+                self.edit()
+                self.assertIsNone(self.stop(background_tasks=[task]))
+                self.assertIn("model-router:verifier", self.ask())
+
+    def test_a_shell_or_a_monitor_running_gets_the_ask(self):
+        for task in ({"type": "shell", "command": "npm run dev"}, {"type": "monitor"}):
+            with self.subTest(task=task):
+                self.advance(1)
+                self.edit()
+                self.assertIn("model-router:verifier", self.ask(background_tasks=[task]))
 
     def test_an_old_test_command_doesnt_count(self):
         self.edit()

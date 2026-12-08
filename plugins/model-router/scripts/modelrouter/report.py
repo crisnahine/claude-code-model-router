@@ -160,8 +160,8 @@ def _held_back(reg: registry.Registry) -> list[dict]:
     """What a project's files asked for that was not applied: what the registry held at load, and each ask a spawn in
     the last week held, as weaker than what the call would run on without it or above the session bound."""
     found = [{"kind": h.kind, "name": h.name, "reason": h.reason} for h in reg.held]
-    seen = {(r.get("agent"), r["held"]) for r in ledger.read(7) if isinstance(r.get("held"), str)}
-    return found + [{"kind": "rule", "name": str(agent), "reason": reason} for agent, reason in sorted(seen, key=str)]
+    seen = {(str(r.get("agent")), r["held"]) for r in ledger.read(7) if isinstance(r.get("held"), str)}
+    return found + [{"kind": "rule", "name": agent, "reason": reason} for agent, reason in sorted(seen)]
 
 
 def models(snap: settings.Snapshot) -> str:
@@ -270,10 +270,10 @@ def usage_data(days: int, exact: bool = False) -> dict:
             a = row(r.get("agent"))
             a["calls"] += 1
             a["routed"] += r.get("action") == "rewrite"
-            if r.get("level"):
+            if r.get("level") and isinstance(r["level"], str):
                 a["levels"][r["level"]] = a["levels"].get(r["level"], 0) + 1
             # A marked redo with no run on record climbed from a level nothing shows ran.
-            if r.get("escalated_from") and r.get("on_record") is not False:
+            if isinstance(r.get("escalated_from"), str) and r["escalated_from"] and r.get("on_record") is not False:
                 redos[r["escalated_from"]] = redos.get(r["escalated_from"], 0) + 1
     redos = {level: redos[level] for level in cfg.LEVELS if level in redos}
     by_model: dict[str, dict] = {}
@@ -296,12 +296,12 @@ def usage_data(days: int, exact: bool = False) -> dict:
             # A background or workflow run has no result row naming its model, so its tokens can name one alone.
             model = str(m.get("model") or _UNREPORTED)
             found = by_model.setdefault(model, {"model": model, "runs": 0, "run_tokens": None})
-            found["run_tokens"] = (found["run_tokens"] or 0) + sum(int(m.get(k) or 0) for k in ledger.TOKENS)
+            found["run_tokens"] = (found["run_tokens"] or 0) + sum(int(store.stamp(m.get(k))) for k in ledger.TOKENS)
     spend: dict[str, dict] = {}
     unknown, no_estimate, subscription = set(), set(), False
     for run in runs.values():
         agent = str(run.get("agent") or "?")
-        if not isinstance(run.get("cost_usd"), (int, float)):
+        if not store.is_number(run.get("cost_usd")):
             no_estimate.add(agent)
             continue
         s_row = spend.setdefault(agent, {"agent": agent, "runs": 0, "usd": 0.0})
