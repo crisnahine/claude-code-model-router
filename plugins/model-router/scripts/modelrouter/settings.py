@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path, PurePath
 
-from . import allowlist, health, ladder, store
+from . import allowlist, health, ladder, launch, store
 from . import config as cfg
 from .config import Level, parse_mode
 from .registry import ALIAS_ONLY, Registry
@@ -21,6 +21,8 @@ OPTIONS = ("routing_mode", "max_tier", "min_tier", "verify_gate", "session_check
 # Per session: the /model-router switch, and what the session check found. Dropped at /clear, or by a write after a day unwritten.
 SWITCHES = "switches"
 SWITCH_KEPT = 86400
+# Claude Code ignores a user, project or local settings file over this many bytes (2,097,152 applied, 2,097,153 ignored).
+SETTINGS_MAX_BYTES = 2 * 1024 * 1024
 UNKNOWN = "unknown"  # a provider whose aliases aren't documented: only aliases are sent, and none counts as moving
 # Claude Code's managed settings files and drop-in folders on this system (https://code.claude.com/docs/en/managed-settings.md).
 MANAGED_SETTINGS = {
@@ -98,12 +100,15 @@ FOLDERS_KEPT = 20
 
 
 def own_values(read: dict | None = None) -> tuple:
-    """The variables in PINS set here that the person's user settings `env` sets, with that value: what a call runs with
-    where a project's settings replace them."""
+    """The variables in PINS set here that the person's user settings `env` sets, or the shell set and a settings file
+    replaced, with that value: what a call runs with where a project's settings replace them."""
     live = [name for name in PINS if os.environ.get(name)]
     envs = _sections(store.claude_home() / "settings.json", "env", read) if live else None
-    return tuple((name, value) for name in live for env in envs or () for value in _values(env, name)[-1:]
-                 if isinstance(value, str))
+    own = tuple((name, value) for name in live for env in envs or () for value in _values(env, name)[-1:]
+                if isinstance(value, str))
+    # A value set only in the shell, which a settings file's `env` replaced before any hook ran: the launch value.
+    rest = [name for name in live if name not in dict(own)]
+    return own + tuple(launch.environ(os.environ.get("CLAUDE_PID"), rest).items() if rest else ())
 
 
 def folders(session_id: str | None, entry: dict | None = None) -> list[str]:
@@ -229,8 +234,8 @@ def _sections(path: Path, key: str, read: dict | None = None) -> list[dict] | No
 
 
 def _read(path: Path, read: dict | None) -> list | None:
-    """What a settings file, or each JSON file in a `.d` drop-in folder, holds: [] when there is none, None when one
-    can't be read. Kept in `read`, so one hook run reads a file once."""
+    """What a settings file, or each JSON file in a `.d` drop-in folder, holds: [] when there is none or Claude Code
+    ignores it for its size, None when one can't be read. Kept in `read`, so one hook run reads a file once."""
     if read is not None and path in read:
         return read[path]
     try:
@@ -250,9 +255,11 @@ def _read(path: Path, read: dict | None) -> list | None:
 
 
 def _parse(path: Path) -> list | None:
-    raw = store.read_head(path, store.FILE_MAX_BYTES + 1)
-    if raw is None or len(raw) > store.FILE_MAX_BYTES:
+    raw = store.read_head(path, SETTINGS_MAX_BYTES + 1)
+    if raw is None:
         return None
+    if len(raw) > SETTINGS_MAX_BYTES:
+        return []
     try:
         if path.suffix == ".plist":
             import plistlib  # here, not at the top, so a hook that reads no plist never loads it
@@ -283,11 +290,9 @@ def unread_files(project: Path, sources: list, read: dict | None = None) -> list
 
 def _why(path: Path) -> str:
     """Why a settings file that exists can't be read, in a few words."""
-    raw = store.read_head(path, store.FILE_MAX_BYTES + 1)
+    raw = store.read_head(path, SETTINGS_MAX_BYTES)
     if raw is None:
         return "it can't be opened as a file"
-    if len(raw) > store.FILE_MAX_BYTES:
-        return "it is over 4 MiB"
     try:
         _json(raw)
     except store.TooDeep:
@@ -477,17 +482,20 @@ class Snapshot:
             return frozenset()
         live = {v: os.environ[v] for n in reg.models for v in [f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL"] if os.environ.get(v)}
         starts = [self.project, *(folders(session_id) if isinstance(session_id, str) else [])]
-        own = self._found(self._override_maps(("project", "local")), frozenset(_set_by_project(starts, live, self.read)))
+        replaced = frozenset(_set_by_project(starts, live, self.read))
+        shell = launch.environ(os.environ.get("CLAUDE_PID"), replaced) if replaced else {}
+        own = self._found(self._override_maps(("project", "local")), replaced, shell)
         return frozenset(name for name, (family, _) in self._moves.items() if own.get(name, (None, ""))[0] != family)
 
-    def _found(self, maps: dict[str, str], unset: frozenset[str]) -> dict[str, tuple[str, str]]:
+    def _found(self, maps: dict[str, str], unset: frozenset[str], shell: dict[str, str] | None = None) -> dict[str, tuple[str, str]]:
+        """Each name that moves; the variables in `unset` hold what the shell set (`shell`), or nothing."""
         reg, found = self.registry, {}
 
         def moved(model_id: str) -> str | None:
             return reg.family(maps.get(model_id.strip().lower(), model_id)) or reg.family(model_id)
         for name in reg.models:
             variable = f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL"
-            pinned = None if variable in unset else os.environ.get(variable)
+            pinned = (shell or {}).get(variable) if variable in unset else os.environ.get(variable)
             ids = [pinned] if pinned else [i for i in ((reg.older_aliases.get(self.options.provider or "") or {}).get(name),
                                                        reg.newest.get(name)) if i]
             top = max((moved(i) or name for i in ids), key=reg.strength, default=name)
