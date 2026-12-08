@@ -8169,7 +8169,15 @@ class Launcher(Sandbox):
                   "broken": "echo 'Python was not found' >&2; exit 49",  # a Store stub or an unset shim
                   # An interpreter that passes the version probe and then fails on the hook itself, with or without output.
                   "crash": f'case "$*" in *model-router.py*) exit 1;; esac; exec "{real}" "$@"',
-                  "noisy": f'case "$*" in *model-router.py*) echo \'{{"partial": true}}\'; exit 1;; esac; exec "{real}" "$@"'}
+                  "noisy": f'case "$*" in *model-router.py*) echo \'{{"partial": true}}\'; exit 1;; esac; exec "{real}" "$@"',
+                  # A hook that never ends on its own: asleep, spinning, or inside one call that holds the interpreter lock.
+                  "sleeps": f'case "$*" in *model-router.py*) exec sleep 30;; esac; exec "{real}" "$@"',
+                  "spins": f'case "$*" in *model-router.py*) exec "{real}" -c \'while True: pass\';; esac; exec "{real}" "$@"',
+                  "regex": f'case "$*" in *model-router.py*) exec "{real}" -c \'import re; re.match(r"(a+)+$", "a" * 40 + "b")\';; '
+                           f'esac; exec "{real}" "$@"',
+                  "half": f'case "$*" in *model-router.py*) echo \'{{"partial": true}}\'; exec sleep 30;; esac; exec "{real}" "$@"',
+                  # Answers after two seconds, which is past a one-second deadline.
+                  "late": f'case "$*" in *model-router.py*) sleep 2; echo \'{{"late": true}}\'; exit 0;; esac; exec "{real}" "$@"'}
         for name, kind in (("python3", python3), ("python", python)):
             body = bodies[kind]
             script = folder / name
@@ -8217,9 +8225,92 @@ class Launcher(Sandbox):
         env = {k: v for k, v in fake["env"].items() if not k.startswith("CLAUDE_PLUGIN_OPTION_")}
         return {**env, **{f"CLAUDE_PLUGIN_OPTION_{k.upper()}": v for k, v in options.items()}}
 
-    def hook(self, name: str, env: dict, text: str = "{}") -> subprocess.CompletedProcess:
-        return subprocess.run(["sh", (SCRIPTS / "model-router.sh").as_posix(), name], input=text, capture_output=True,
-                              text=True, env=env)
+    def hook(self, name: str, env: dict, text: str = "{}", launcher: str | None = None) -> subprocess.CompletedProcess:
+        return subprocess.run(["sh", launcher or (SCRIPTS / "model-router.sh").as_posix(), name], input=text,
+                              capture_output=True, text=True, env=env)
+
+    def quick(self, seconds: int = 1) -> str:
+        """A copy of the launcher with a shorter deadline, so a test needn't wait the real one out, that still runs the
+        real scripts."""
+        text = (SCRIPTS / "model-router.sh").read_text(encoding="utf-8")
+        for line in ("\ndeadline=7\n", '\ndir=$(dirname "$0")\n'):
+            self.assertIn(line, text)
+        copy = Path(self.tmp.name) / "quick" / "model-router.sh"
+        copy.parent.mkdir(exist_ok=True)
+        text = text.replace("\ndeadline=7\n", f"\ndeadline={seconds}\n").replace(
+            '\ndir=$(dirname "$0")\n', f"\ndir='{SCRIPTS.as_posix()}'\n")
+        copy.write_bytes(text.encode("utf-8"))
+        return copy.as_posix()
+
+    def test_the_deadline_is_inside_the_timeout_of_the_two_hooks_it_holds(self):
+        hooks_json = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
+        timeouts = [h["timeout"] for group in hooks_json if group["matcher"] in ("Agent", "Skill")
+                    for h in group["hooks"]]
+        self.assertEqual(len(timeouts), 2)
+        found = re.search(r"^deadline=(\d+)$", (SCRIPTS / "model-router.sh").read_text(encoding="utf-8"), re.M)
+        self.assertLess(int(found.group(1)), min(timeouts) - 1)
+
+    def test_under_a_limit_a_hook_that_sleeps_spins_or_holds_the_interpreter_lock_is_denied_in_time(self):
+        launcher = self.quick(1)
+        shapes = (({"max_tier": "sonnet"}, "pre-agent"), ({"min_tier": "opus"}, "pre-skill"),
+                  ({"max_tier": "Haiku", "min_tier": "none"}, "pre-agent"), ({"max_tier": "fable"}, "pre-skill"))
+        for kind, (option, name) in zip(("sleeps", "spins", "regex", "half"), shapes):
+            with self.subTest(hook=kind, option=option, name=name):
+                fake = self.fake_pythons(kind, "real")
+                began = time.monotonic()
+                res = self.hook(name, self.limited(fake, **option), "{}", launcher)
+                self.assertLess(time.monotonic() - began, 6 * SLOWDOWN)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(res.stdout.count("\n"), 1)  # one JSON object, and nothing the hook half-said
+                spec = json.loads(res.stdout)["hookSpecificOutput"]
+                self.assertEqual((spec["hookEventName"], spec["permissionDecision"]), ("PreToolUse", "deny"))
+                reason = spec["permissionDecisionReason"]
+                self.assertEqual(len(reason.splitlines()), 1)
+                for word in ("Model Router", "in time", "max_tier", "min_tier"):
+                    self.assertIn(word, reason)
+                self.assertEqual(fake["log"].read_text().split(), ["python3"])  # no second try on the other interpreter
+                shutil.rmtree(fake["log"].parent)
+
+    def test_with_no_limit_a_slow_hook_is_left_to_finish(self):
+        launcher = self.quick(1)
+        for option in ({}, {"max_tier": "banana", "min_tier": ""}, {"max_tier": "sonnet", "routing_mode": "off"}):
+            with self.subTest(option=option):
+                fake = self.fake_pythons("late", "real")
+                res = self.hook("pre-agent", self.limited(fake, **option), "{}", launcher)
+                self.assertEqual((res.returncode, json.loads(res.stdout)), (0, {"late": True}))
+                shutil.rmtree(fake["log"].parent)
+
+    def test_under_a_limit_the_same_slow_hook_is_denied_and_a_hook_inside_the_deadline_answers(self):
+        launcher = self.quick(1)
+        fake = self.fake_pythons("late", "real")
+        res = self.hook("pre-agent", self.limited(fake, max_tier="sonnet"), "{}", launcher)
+        self.assertIn("in time", json.loads(res.stdout)["hookSpecificOutput"]["permissionDecisionReason"])
+        shutil.rmtree(fake["log"].parent)
+        self.session_on("claude-opus-5-5")
+        fake = self.fake_pythons("real", "real")
+        call = json.dumps(self.call("general-purpose", LOOKUP, model="haiku"))
+        res = self.hook("pre-agent", self.limited(fake, max_tier="sonnet"), call, launcher)
+        self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
+
+    def test_a_hook_that_finishes_does_not_wait_for_its_timer(self):
+        self.session_on("claude-opus-5-5")
+        launcher = self.quick(5)
+        fake = self.fake_pythons("real", "real")
+        call = json.dumps(self.call("general-purpose", LOOKUP, model="haiku"))
+        began = time.monotonic()
+        res = self.hook("pre-agent", self.limited(fake, max_tier="sonnet"), call, launcher)
+        self.assertLess(time.monotonic() - began, 4 * SLOWDOWN)  # the timer's sleep ends later and holds no pipe
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
+
+    def test_the_other_hooks_have_no_deadline(self):
+        launcher = self.quick(1)
+        for name in ("stop", "user-prompt", "mod-spawn"):
+            with self.subTest(hook=name):
+                fake = self.fake_pythons("late", "late")
+                res = self.hook(name, self.limited(fake, max_tier="sonnet", min_tier="sonnet"), "{}", launcher)
+                self.assertEqual((res.returncode, json.loads(res.stdout)), (0, {"late": True}))
+                shutil.rmtree(fake["log"].parent)
 
     def test_with_no_python_a_hook_that_starts_an_agent_or_a_skill_refuses_under_a_cap_or_a_floor(self):
         for kind in ("old", "broken", "crash"):
