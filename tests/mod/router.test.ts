@@ -1370,18 +1370,17 @@ test('/model-router check off and on write the option, unless managed settings o
   assert.equal(mod.ui.sets.length, 4)
 })
 
-const BUSY = 'Model Router is setting the effort of agents that are still running. Change this when they finish.'
+const BUSY = "Changing this reloads Model Router, which would start this turn's delegation count over and lose which Agent call each running agent came from. Change it when Claude and its agents finish."
 
-test('/model-router check on or off while Claude works or a routed agent runs writes nothing, since an option change reloads the mod', async () => {
-  const mod = load({ 'mod-status': STATUS, 'mod-check': { stdout: '' }, 'mod-spawn': PICK })
+test('/model-router check on or off during a delegating turn or while a routed agent runs writes nothing, since an option change reloads the mod', async () => {
+  const mod = load({ ...asDelegate({ after: UNIT, note: NOTE, deny: DENY }), 'mod-status': STATUS, 'mod-check': { stdout: '' }, 'mod-spawn': PICK })
   await mod.sessionStart(START)
   await mod.start(mainTurn)
-  await mod.spawn(spawnEvent()) // a1 steps at the pick's effort
-  await mod.complete(completeEvent({ turnId: 'ta', agentId: 'a2' })) // a subagent's turn ends; the main loop's goes on
   for (const words of ['check off', 'check on']) {
     assert.equal((await mod.command(words)).text, `Session check stays as it is: ${BUSY}`)
   }
   assert.equal((await mod.command('')).text, 'auto · mod · 0 calls\nSwitch it off')
+  await mod.spawn(spawnEvent()) // a1, from the Agent call tu1
   await mod.complete(completeEvent({}))
   mod.engine.agents = [{ id: 'a1', status: 'running' }] // in the background, after the main loop's turn
   assert.equal((await mod.command('check off')).text, `Session check stays as it is: ${BUSY}`)
@@ -1390,24 +1389,37 @@ test('/model-router check on or off while Claude works or a routed agent runs wr
   assert.equal((await mod.command('check off')).text, 'Session check is off. /model-router check on, or Session check in /config, turns it back on.')
 })
 
-test("a change to this plugin's options in /config is refused while Claude works or an agent the router set the effort of runs", async () => {
-  const mod = load({ 'mod-spawn': PICK })
+test("a change to this plugin's options in /config is refused only while a reload would lose a turn's delegation count or a running agent's Agent call", async () => {
   const row = { previous: 'ask', provider: { plugin: 'model-router@claude-code-model-router', tier: 'user' }, origin: { kind: 'composer' } }
-  const set = (key: string) => mod.hooks['config.set']!(mod.$, { key, value: 'off', ...row }, (e: any) => ({ value: e.value }))
-  assert.deepEqual(mod.matchers['config.set'], { key: /^model-router\./ })
-  assert.deepEqual(await set('model-router.session_check'), { value: 'off' })
-  await mod.start(mainTurn)
-  assert.deepEqual(await set('model-router.routing_mode'), { deny: BUSY })
+  const setter = (mod: ReturnType<typeof load>) => (key: string) => mod.hooks['config.set']!(mod.$, { key, value: 'off', ...row }, (e: any) => ({ value: e.value }))
+  // A turn with delegation in force holds a change; one with no delegation, or with routing off, has no count to lose.
+  for (const [replies, options, held] of [[asDelegate({ after: UNIT, note: NOTE, deny: DENY }), {}, true], [asDelegate(undefined), {}, false],
+    [asDelegate({ after: UNIT, note: NOTE, deny: DENY }), { routing_mode: 'off' }, false]] as [Record<string, Reply>, PluginOptions, boolean][]) {
+    const turn = load(replies, options)
+    const set = setter(turn)
+    assert.deepEqual(turn.matchers['config.set'], { key: /^model-router\./ })
+    assert.deepEqual(await set('model-router.session_check'), { value: 'off' })
+    await turn.start(mainTurn)
+    assert.deepEqual(await set('model-router.routing_mode'), held ? { deny: BUSY } : { value: 'off' }, JSON.stringify(options))
+    await turn.complete(completeEvent({}))
+    assert.deepEqual(await set('model-router.routing_mode'), { value: 'off' })
+  }
+  const mod = load({ 'mod-spawn': PICK })
+  const set = setter(mod)
   await mod.spawn(spawnEvent())
-  await mod.complete(completeEvent({}))
   for (const status of ['pending', 'running', 'waiting']) {
     mod.engine.agents = [{ id: 'a1', status }]
     assert.deepEqual(await set('model-router.max_tier'), { deny: BUSY }, status)
   }
   for (const status of ['idle', 'completed', 'failed', 'killed']) { // a teammate can sit idle for the life of its team
-    mod.engine.agents = [{ id: 'a1', status }, { id: 'a3', status: 'running' }] // a3: no effort of the router's
+    mod.engine.agents = [{ id: 'a1', status }, { id: 'a3', status: 'running' }] // a3: not started from an Agent call the router saw
     assert.deepEqual(await set('model-router.max_tier'), { value: 'off' }, status)
   }
+  // A workflow agent has no Agent call of its own, and its effort survives a reload.
+  await mod.spawn(spawnEvent({ tool_use_id: 'wf1', workflow: true }), (e: any) => ({ ...e, agentId: 'w1' }))
+  mod.engine.agents = [{ id: 'w1', status: 'running' }]
+  assert.deepEqual(await set('model-router.max_tier'), { value: 'off' })
+  mod.engine.agents = [{ id: 'a1', status: 'running' }]
   mod.$.agent.list = async () => { throw new Error('no list here') }
   assert.deepEqual(await set('model-router.max_tier'), { value: 'off' })
 })
@@ -2058,6 +2070,9 @@ test('a confirm that fails, throws or meets a busy lock leaves the note given, g
       return { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
     }
     assert.deepEqual(contexts(await runWork(mod, 3)), [[NOTE], undefined, undefined], fails)
+    // The confirm goes once the book holds it, after the call that gave the note has returned.
+    await idle()
+    assert.equal(tried, 1, fails)
     await mod.start(mainTurn)
     assert.equal(tried, 2, fails)
   }
@@ -3878,12 +3893,20 @@ test('with no sh, the runtime starts on the first Python that runs', async () =>
   }
 })
 
-test('a launcher that exits 127 moves on to Python, and any other failure ends the ask at once', async () => {
+test('a launcher that exits 127, 87 or 9009 moves on to the next one, and any other failure ends the ask at once', async () => {
   const moved = load({ 'mod-spawn': PICK })
   const tried = missing(moved, ['sh', 'python3'], { sh: 127 })
   let seen: any
   await moved.spawn(spawnEvent(), (e: any) => { seen = e; return { agentId: 'a1' } })
   assert.deepEqual([seen.model, tried.map(argv => argv[0])], ['haiku', ['sh', 'python3']])
+  // 87: a Python too old for the runtime. 9009: the Windows Store alias, which runs nothing.
+  for (const exit of [87, 9009]) {
+    const next = load({ 'mod-spawn': PICK })
+    const after = missing(next, ['python3', 'python'], { python3: exit })
+    let got: any
+    await next.spawn(spawnEvent(), (e: any) => { got = e; return { agentId: 'a1' } })
+    assert.deepEqual([got.model, after.map(argv => argv[0])], ['haiku', ['sh', 'python3', 'python']], String(exit))
+  }
   // A failed spawn round trip is asked once more, so each list is the one ask twice.
   for (const [starts, exits, want] of [[['sh', 'python3'], { sh: 1 }, ['sh', 'sh']], [['sh', 'python3'], { sh: 2 }, ['sh', 'sh']],
     [['python3', 'python'], { python3: 1 }, ['sh', 'python3', 'sh', 'python3']]] as [string[], Record<string, number>, string[]][]) {
@@ -4000,6 +4023,38 @@ test('with no $.state, the mod routes as before', async () => {
   await mod.sessionStart({ source: 'startup' })
   await mod.spawn(spawnEvent(), (e: any) => ({ model: e.model, agentId: 'a1' }))
   assert.equal((await mod.step(stepEvent({ agentId: 'a1', effort: 'high' }))).effort, 'low')
+})
+
+test('a $.state call that never settles holds no hook past the ask deadline, and the writes after it still land', async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  const after = mod.$.clock.after
+  mod.$.clock.after = (ms: number, fn: () => void) => after(ms / 400, fn)
+  const { get, set } = mod.$.state
+  const never = () => new Promise<never>(() => {})
+  // Fails a hook that is still out after 2 s, where the deadline here is 20 ms.
+  const settles = <T>(work: Promise<T>): Promise<T> => Promise.race([work,
+    new Promise<T>((_, reject) => setTimeout(() => reject(new Error('a hook waited on $.state')), 2000))])
+  await mod.sessionStart({ source: 'startup' })
+  await mod.spawn(spawnEvent(), (e: any) => ({ model: e.model, agentId: 'a1' }))
+
+  // A read that never answers counts as an empty book, and the edit that needed it writes nothing over the stored one.
+  mod.$.state.get = never
+  mod.reload()
+  await settles(mod.toolCall(agentCall('tu2')))
+  await settles(mod.spawn(spawnEvent({ tool_use_id: 'tu2', prompt: 'p2' }), (e: any) => ({ model: e.model, agentId: 'a2' })))
+  await settles(mod.start({ turnId: 'ta', agentId: 'a3', text: 'p3' }))
+  assert.equal((await settles(mod.step(stepEvent({ agentId: 'a1', effort: 'high' })))).effort, 'high')
+  mod.$.state.get = get
+  mod.reload()
+  assert.equal((await mod.step(stepEvent({ agentId: 'a1', effort: 'high' }))).effort, 'low')
+
+  // A write that never answers is skipped, and the next one lands.
+  let hung = false
+  mod.$.state.set = (...args: Parameters<typeof set>) => hung ? set(...args) : (hung = true, never())
+  await settles(mod.spawn(spawnEvent({ tool_use_id: 'tu4', prompt: 'p4' }), (e: any) => ({ model: e.model, agentId: 'a4' })))
+  await settles(mod.spawn(spawnEvent({ tool_use_id: 'tu5', prompt: 'p5' }), (e: any) => ({ model: e.model, agentId: 'a5' })))
+  mod.reload()
+  assert.equal((await mod.step(stepEvent({ agentId: 'a5', effort: 'high' }))).effort, 'low')
 })
 
 // A runtime whose confirm gets no answer, and how often one was sent.
@@ -4142,6 +4197,23 @@ test('the pane shows how far the main conversation is from a strict refusal', as
   const { delegation } = JSON.parse(mod.state.get('model-router.board')!)
   assert.deepEqual([delegation.strict, delegation.lifted, delegation.bar], [true, false, 100000])
   assert.ok(delegation.moved >= 4000 && delegation.moved < 5000)
+})
+
+test('the pane shows no count toward a refusal while the main session cannot start an agent', async () => {
+  const mod = load({ ...asDelegate({ after: 100000, note: NOTE, deny: DENY }), 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
+  mod.engine.tools = ['Read', 'Bash']
+  await mod.sessionStart(START)
+  await idle()
+  await mod.work({ tool: 'Read', tool_use_id: 'r1', input: { file_path: 'a.py' } }, () => ({ result: {}, text: 'x'.repeat(4000) }))
+  await mod.command('view')
+  assert.equal(JSON.parse(mod.state.get('model-router.board')!).delegation, undefined)
+  mod.engine.tools = ['Agent', 'Read', 'Bash']
+  await mod.start(mainTurn)
+  await idle()
+  await mod.work({ tool: 'Read', tool_use_id: 'r2', input: { file_path: 'a.py' } }, () => ({ result: {}, text: 'x'.repeat(4000) }))
+  await mod.command('view')
+  await mod.command('view')
+  assert.equal(JSON.parse(mod.state.get('model-router.board')!).delegation.strict, true)
 })
 
 test('a session nobody watches gets no routes written and no agent listed for a drawing', async () => {

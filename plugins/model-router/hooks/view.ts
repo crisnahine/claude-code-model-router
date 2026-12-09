@@ -31,6 +31,7 @@ export type Desk = {
   sent: Record<string, string>
   plain?: boolean
   cleared?: boolean // the conversation was cleared, so the last board is another conversation's
+  agentless?: boolean // the main session can't start an agent, so no refusal can come
   open?: boolean
   tick?: { cancel: () => void }
 }
@@ -81,8 +82,8 @@ const PLAIN_NAME = /^[A-Za-z0-9._:/@[\]-]{1,100}$/
 const WORD = /^[a-z]{1,12}$/
 const plainName = (value: unknown): string | undefined => typeof value === 'string' && PLAIN_NAME.test(value) ? value : undefined
 const word = (value: unknown): string | undefined => typeof value === 'string' && WORD.test(value) ? value : undefined
-// A task's name is the model's own text: one line of it, with no control character.
-const tidy = (text: string): string => text.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim().slice(0, 120)
+// A task's name is the model's own text: one line of it, with no control character, and no bidi or zero-width one to reorder or hide it.
+const tidy = (text: string): string => text.replace(/\p{Cf}+/gu, '').replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim().slice(0, 120)
 
 const bare = (model: string): string => (model.toLowerCase().split('[')[0] ?? '').replace(/-\d{8}$/, '')
 
@@ -172,21 +173,27 @@ function listed(tokens: readonly Tokens[], rate: readonly number[]): number {
   return usd / 1e6
 }
 
+type Left = { running: number; unpriced: number; none: number }
+
 // What the agents cost, as Claude Code estimates it, against their tokens at the session model's list price. An agent
-// with no cost, no tokens or an unknown price is left out, and with no list price for the session's model there is no answer.
-export function saved(agents: readonly Agent[], session: string | undefined): { agents: number; cost: number; would: number; left: number } | undefined {
+// with an unknown price, or with no cost or tokens yet, is left out, and with no list price for the session's model there is no answer.
+export function saved(agents: readonly Agent[], session: string | undefined): { agents: number; cost: number; would: number; left: Left } | undefined {
   const rate = rates(session)
   if (!rate || !session) return undefined
   let cost = 0
   let would = 0
   let priced = 0
+  const left: Left = { running: 0, unpriced: 0, none: 0 }
   for (const agent of agents) {
-    if (typeof agent.usd !== 'number' || agent.unpriced || !agent.tokens?.length) continue
-    priced++
-    cost += agent.usd
-    would += agent.tokens.every(one => bare(one.model) === bare(session)) ? agent.usd : listed(agent.tokens, rate)
+    if (agent.unpriced) left.unpriced++
+    else if (typeof agent.usd !== 'number' || !agent.tokens?.length) left[stateOf(agent.status) === 'running' ? 'running' : 'none']++
+    else {
+      priced++
+      cost += agent.usd
+      would += agent.tokens.every(one => bare(one.model) === bare(session)) ? agent.usd : listed(agent.tokens, rate)
+    }
   }
-  return priced ? { agents: priced, cost, would, left: agents.length - priced } : undefined
+  return priced ? { agents: priced, cost, would, left } : undefined
 }
 
 function stateOf(status: string): State {
@@ -251,9 +258,8 @@ function delegationLines(gauge: Gauge | undefined, width: number, look: Look): L
 }
 
 // The delegation count and the saving on as few lines as they take, for a pane with little room.
-function shortLines(board: Board, width: number, look: Look): Part[][] {
+function shortLines(board: Board, gauge: Gauge | undefined, width: number, look: Look): Part[][] {
   const out: Part[][] = []
-  const gauge = board.delegation
   const { mode, said } = delegationSaid(gauge)
   const head: Part[] = [{ text: 'DELEGATION', bold: true }, { text: `  ${mode}`, dim: true }]
   if (said || !gauge || gauge.bar === undefined) {
@@ -268,7 +274,8 @@ function shortLines(board: Board, width: number, look: Look): Part[][] {
   }
   const label: Part = { text: 'estimate at list price', dim: true }
   const sum = saved(board.agents, board.model)
-  if (!sum || !board.model) return [...out, [{ text: 'SAVED', bold: true }, { text: '  no estimate yet', dim: true }]]
+  const why = board.model && !rates(board.model) ? "no estimate: no list price for the session's model" : 'no estimate yet'
+  if (!sum || !board.model) return [...out, [{ text: 'SAVED', bold: true }, { text: `  ${why}`, dim: true }]]
   const gain = sum.would - sum.cost
   const line: Part[] = [{ text: 'SAVED', bold: true }, { text: '  ' },
     gain >= 0 ? { text: money(gain), color: 'success', bold: true } : { text: money(-gain), color: 'warning', bold: true },
@@ -280,8 +287,8 @@ function savedLines(board: Board, look: Look): Part[][] {
   const head: Part[] = [{ text: 'SAVED', bold: true }, { text: '  estimate at list price', dim: true }]
   const sum = saved(board.agents, board.model)
   if (!sum || !board.model) {
-    const why = !board.agents.length ? 'no agent has run yet' : !rates(board.model) ? "the session's model has no list price here"
-      : 'no agent has a cost yet'
+    const why = board.model && !rates(board.model) ? "the session's model has no list price here" : !board.agents.length ? 'no agent has run yet'
+      : !board.model ? "the session's model is not known yet" : 'no agent has a cost yet'
     return [head, [{ text: `No estimate: ${why}.`, dim: true }]]
   }
   const gain = sum.would - sum.cost
@@ -290,7 +297,9 @@ function savedLines(board: Board, look: Look): Part[][] {
     { text: ` ${gain >= 0 ? 'less' : 'more'} than on the session's ` }, chip(board.model, look)]
   const second: Part[][] = [[{ text: `${many} cost ${money(sum.cost)}.`, dim: true }],
     [{ text: `On ${modelName(board.model)} their tokens list at ${money(sum.would)}.`, dim: true }]]
-  const left: Part[][] = sum.left ? [[{ text: `${sum.left} agent${sum.left === 1 ? '' : 's'} with no cost ${sum.left === 1 ? 'is' : 'are'} left out.`, dim: true }]] : []
+  const { running, unpriced, none } = sum.left
+  const out = [running && `${running} running`, unpriced && `${unpriced} with no known price`, none && `${none} with no cost or tokens`].filter(Boolean)
+  const left: Part[][] = out.length ? [[{ text: `Left out: ${out.join(', ')}.`, dim: true }]] : []
   return [head, first, ...second, ...left]
 }
 
@@ -298,6 +307,7 @@ function savedLines(board: Board, look: Look): Part[][] {
 export function paneLines(view: Routes | undefined, board: Board | undefined, width: number, look: Look, rows?: number): Line[] {
   const desk: Board = board ?? { agents: [] }
   const routing = desk.routing === false ? 'off' : 'auto'
+  const gauge = routing === 'off' ? undefined : desk.delegation
   const top: Part[][] = [[{ text: 'Routing ', dim: true }, { text: routing, ...(routing === 'off' ? { color: 'warning' } : {}) }]]
   if (view?.cap) top.push([{ text: 'cap ', dim: true }, chip(view.cap, look)])
   if (view?.floor) top.push([{ text: 'floor ', dim: true }, chip(view.floor, look)])
@@ -333,7 +343,7 @@ export function paneLines(view: Routes | undefined, board: Board | undefined, wi
   // A pane with few rows, such as one drawn above the prompt, leads with the count and the saving, then its newest agents.
   if (rows !== undefined && rows < 22) {
     lines.pop()
-    lines.push(...shortLines(desk, width, look))
+    lines.push(...shortLines(desk, gauge, width, look))
     const note = 'costs are estimates at list price'
     const noted = costed && size(header) + 3 + note.length <= width
     lines.push(noted ? [...header, dot(look), { text: note, dim: true }] : header)
@@ -345,7 +355,7 @@ export function paneLines(view: Routes | undefined, board: Board | undefined, wi
   }
   lines.push(header, ...listed(Math.max(3, Math.floor(((rows ?? 36) - 13) / each))))
   if (costed) lines.push([{ text: 'Each cost is an estimate at list price.', dim: true }])
-  lines.push([], ...delegationLines(desk.delegation, width, look), [], ...savedLines(desk, look), [],
+  lines.push([], ...delegationLines(gauge, width, look), [], ...savedLines(desk, look), [],
     [{ text: '/model-router view closes this', dim: true }])
   return lines
 }
@@ -417,7 +427,7 @@ export function forget(desk: Desk): void {
 
 // The session's agents as the pane draws them, oldest first: the ones Claude Code lists now over the ones this mod saw
 // start, and over `prior`, the last board, which outlives a reload of the mod.
-export function boardOf(agents: readonly Listed[], desk: Pick<Desk, 'calls' | 'gauge' | 'routing' | 'seen'>, model: string | undefined,
+export function boardOf(agents: readonly Listed[], desk: Pick<Desk, 'calls' | 'gauge' | 'routing' | 'seen' | 'agentless'>, model: string | undefined,
   prior: Board | undefined): Board {
   for (const row of prior?.agents ?? []) if (!desk.seen.has(row.id)) keep(desk, row)
   const live = new Set(agents.map(agent => agent.id))
@@ -429,8 +439,9 @@ export function boardOf(agents: readonly Listed[], desk: Pick<Desk, 'calls' | 'g
   }
   // One that left the list while it ran has ended, and how is not known.
   const rows = [...desk.seen.values()].map(row => live.has(row.id) || stateOf(row.status) !== 'running' ? row : { ...row, status: 'ended' })
-  const gauge = desk.gauge()
   const routing = desk.routing()
+  // With routing off, or no agent able to start, no call is refused, so there is no count to show.
+  const gauge = routing === false || desk.agentless ? undefined : desk.gauge()
   return { ...(model ? { model } : {}), ...(routing === undefined ? {} : { routing }), ...(gauge ? { delegation: gauge } : {}), agents: rows }
 }
 

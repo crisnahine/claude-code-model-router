@@ -25,7 +25,7 @@ const COMMAND = 'model-router'
 const CHECK = 'model-router.session_check'
 const OPTIONS = /^model-router\./
 // A change to an option reloads this module, which keeps the book in $.state but starts over the delegation count and each agent's Agent call.
-const BUSY = 'Model Router is setting the effort of agents that are still running. Change this when they finish.'
+const BUSY = "Changing this reloads Model Router, which would start this turn's delegation count over and lose which Agent call each running agent came from. Change it when Claude and its agents finish."
 // An agent in any other state is working. A teammate can sit idle for the life of its team, so it holds nothing.
 const ENDED: readonly string[] = ['idle', 'completed', 'failed', 'killed']
 const EFFORT_SKIPPED = "Model Router could not read this session's model, so it did not set the effort. Check /model and /effort."
@@ -52,6 +52,8 @@ const BATCH = 8
 const ASKS = 2
 // The longest a message to the runtime waits, counting its wait for a confirm still on its way.
 const ASK_MS = 8000
+// Exits that ran no runtime: not found, a Python too old for it (model-router.py), and the Windows Store alias.
+const MOVE_ON: readonly number[] = [127, 87, 9009]
 
 // `note` is for Claude after an Agent call's result; mod-start's `delegate` holds the delegation texts.
 type Answer = {
@@ -90,7 +92,7 @@ function launchers(root: string, command: string): string[][] {
 // The runtime's answer (every command answers at least { ok: true }), null when no Python ran, or undefined when
 // the round trip failed. Never throws, so a failed round trip leaves the rest of its hook to run. Sent only once
 // `after` settles, and unsent when it is still out at the time limit. The next program is tried only when one did not
-// start or exited 127; a program that ran and failed ends the ask.
+// start or ran nothing (MOVE_ON); a program that ran and failed ends the ask.
 async function ask($: EngineInterface, options: Record<string, string>, command: string, payload: object,
   after?: Promise<unknown>): Promise<Answer | undefined> {
   try {
@@ -106,7 +108,7 @@ async function ask($: EngineInterface, options: Record<string, string>, command:
         if (!/failed to start/.test(String((err as { message?: unknown } | null)?.message))) return undefined
         continue
       }
-      if (run.exitCode === 127) continue
+      if (MOVE_ON.includes(run.exitCode)) continue
       if (run.exitCode !== 0) return undefined
       return run.stdout.trim() ? JSON.parse(run.stdout) as Answer : null
     }
@@ -554,15 +556,20 @@ function later($: EngineInterface, task: () => Promise<unknown>): boolean {
   }
 }
 
-// Whether an option change now would reload this module under a main-loop turn or an agent whose effort it set. A list
-// that fails counts as nothing running, so a change is never held for good. Never throws.
-async function busy($: EngineInterface, working: boolean, efforts: Map<string, Want>): Promise<boolean> {
-  if (working) return true
+// Whether an option change now would reload this module while that loses work in progress: a turn's delegation count
+// (`counting`), or the Agent call of a running agent. A list that fails counts as nothing running, so a change is never held for good. Never throws.
+async function busy($: EngineInterface, counting: boolean, calls: Map<string, string>): Promise<boolean> {
+  if (counting) return true
   try {
-    return (await $.agent.list()).some(agent => efforts.has(agent.id) && !ENDED.includes(agent.status))
+    return (await $.agent.list()).some(agent => calls.has(agent.id) && !ENDED.includes(agent.status))
   } catch {
     return false
   }
+}
+
+// The pane shows no count toward a refusal while the main session can't start an agent, since none can come.
+async function seeAgents($: EngineInterface, desk: Desk): Promise<void> {
+  desk.agentless = !await canStartAgent($)
 }
 
 // Whether managed settings own the session check's option; a list that fails counts as owned, so nothing offers to write it.
@@ -770,10 +777,13 @@ const fitsEffort = (value: unknown): value is ModelEffort => typeof value === 's
 const fitsText = (value: unknown): value is string => typeof value === 'string'
 const fitsFlag = (value: unknown): value is boolean => typeof value === 'boolean'
 
-// The stored book when it belongs to this session; nothing when there is none, it is another session's, or $.state is missing.
-async function stateRead($: EngineInterface, session: string | undefined): Promise<Book | undefined> {
+// The stored book when it belongs to this session; nothing when there is none, it is another session's, or $.state is
+// missing; null when the read is still out after ASK_MS.
+async function storedBook($: EngineInterface, session: string | undefined): Promise<Book | undefined | null> {
   try {
-    const stored = (await $.state.get({ plugin: 'model-router', key: 'book' })).value
+    const got = $.state.get({ plugin: 'model-router', key: 'book' })
+    if (!await within($, got, ASK_MS)) return null
+    const stored = (await got).value
     if (session === undefined || !stored || stored.session !== session) return undefined
     const confirm = stored.confirm
     return { session, agentEffort: pairs(stored.agentEffort, fitsWant), inFlight: pairs(stored.inFlight, fitsWants),
@@ -784,15 +794,23 @@ async function stateRead($: EngineInterface, session: string | undefined): Promi
   }
 }
 
-// Changes the session's stored book, starting one when there is none or it is another session's. Never throws.
+// A read that never answers counts as no book.
+async function stateRead($: EngineInterface, session: string | undefined): Promise<Book | undefined> {
+  return await storedBook($, session) ?? undefined
+}
+
+// Changes the session's stored book, starting one when there is none or it is another session's. Skipped when the read
+// never answers, since a new book would write over the stored one; a write still out after ASK_MS frees the chain. Never throws.
 function stateEdit($: EngineInterface, change: (book: Book) => void): Promise<void> {
   return editing = editing.then(async () => {
     try {
       const session = await sessionId($)
       if (session === undefined) return
-      const book = await stateRead($, session) ?? { session, agentEffort: [], inFlight: [], notes: [], callerEffort: [], marked: [] }
+      const stored = await storedBook($, session)
+      if (stored === null) return
+      const book = stored ?? { session, agentEffort: [], inFlight: [], notes: [], callerEffort: [], marked: [] }
       change(book)
-      await $.state.set({ plugin: 'model-router', key: 'book' }, book)
+      await within($, $.state.set({ plugin: 'model-router', key: 'book' }, book), ASK_MS)
     } catch {}
   })
 }
@@ -978,6 +996,8 @@ export const register: Register = (on, options) => {
   const named = (e: { model?: string; parentModel?: string }): string | undefined =>
     e.model ?? (limit(opts.CLAUDE_PLUGIN_OPTION_MAX_TIER) || limit(opts.CLAUDE_PLUGIN_OPTION_MIN_TIER) ? e.parentModel : undefined)
   const counter = delegationCounter()
+  // Whether a main-loop turn runs with a delegation in force, whose count a reload would start over.
+  const counting = (): boolean => live.working && !!counter.delegate && (live.routingOn ?? routing(opts))
   const desk: Desk = live.desk = { calls: agentCall, seen: new Map(), gauge: counter.gauge, routing: () => live.routingOn, sent: {} }
   // A note whose record failed: asked again with the next call that runs, and given once recorded or after ASKS asks.
   // Each ask for one note carries its id, so the runtime answers an ask whose first try it recorded the same way; the
@@ -1163,6 +1183,7 @@ export const register: Register = (on, options) => {
           argumentHint: '[on | off | check on | check off | view]', immediate: true })
       } catch {}
       refresh($, opts, live)
+      later($, () => seeAgents($, desk))
       later($, () => checkSession($, opts, live))
     }
     return done
@@ -1202,7 +1223,7 @@ export const register: Register = (on, options) => {
         : `Routing is unchanged: ${answer === null ? NO_PYTHON : 'the runtime did not answer.'}`
     } else if (words === 'check on' || words === 'check off') {
       // This plugin's own $.config.set skips its config.set hook.
-      text = await busy($, live.working, agentEffort) ? `Session check stays as it is: ${BUSY}`
+      text = await busy($, counting(), agentCall) ? `Session check stays as it is: ${BUSY}`
         : await setCheck($, words === 'check on' ? 'ask' : 'off')
       if (silent && words === 'check on' && text.startsWith('Session check is on')) text = `Session check is on, but it can't ask: ${NO_PYTHON}`
     } else if (words === 'view') {
@@ -1219,7 +1240,7 @@ export const register: Register = (on, options) => {
 
   on('config.set', { key: OPTIONS }, async ($, e, next) => {
     await wake($, opts, hold)
-    return await busy($, live.working, agentEffort) ? { deny: BUSY } : next(e)
+    return await busy($, counting(), agentCall) ? { deny: BUSY } : next(e)
   }).catch(($, e, next) => next(e))
 
   on('agent.spawn', async ($, e, next) => {
@@ -1320,6 +1341,7 @@ export const register: Register = (on, options) => {
     if (e.agentId === undefined) {
       counter.restart()
       live.turned = live.working = true
+      if (live.interactive) later($, () => seeAgents($, desk))
       // session.start doesn't fire after /clear, so the new session's first turn sends the layers, and after /model
       // the first turn gets delegation texts built for the new model.
       const id = await sessionId($)

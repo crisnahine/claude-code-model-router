@@ -113,15 +113,18 @@ test('money keeps three places under a dollar and two from there', () => {
 
 test('the saving is the agents tokens at the session models list price less what they cost', () => {
   const sum = saved([agent('a', { usd: 3, tokens: [SONNET] })], 'claude-opus-5-5')
-  assert.deepEqual(sum, { agents: 1, cost: 3, would: 6, left: 0 }) // 1M input at $4 and 100k output at $20
+  assert.deepEqual(sum, { agents: 1, cost: 3, would: 6, left: { running: 0, unpriced: 0, none: 0 } }) // 1M input at $4 and 100k output at $20
   const cached = { input: 0, output: 0, cache_read: 1_000_000, cache_write: 1_000_000, cache_write_1h: 400_000, model: 'claude-sonnet-5-5' }
   assert.equal(saved([agent('a', { usd: 1, tokens: [cached] })], 'claude-opus-5-5[1m]')?.would, 0.2 + 0.6 * 5 + 0.4 * 8)
 })
 
-test('an agent on the sessions own model saves nothing, and one with no cost or price is left out', () => {
+test('an agent on the sessions own model saves nothing, and one still running, with no price or with no cost is left out', () => {
   const own = { ...SONNET, model: 'claude-opus-5-5-20260101' }
-  const sum = saved([agent('a', { usd: 2, tokens: [own] }), agent('b'), agent('c', { usd: 1, unpriced: true, tokens: [SONNET] })], 'claude-opus-5-5')
-  assert.deepEqual(sum, { agents: 1, cost: 2, would: 2, left: 2 })
+  const sum = saved([agent('a', { usd: 2, tokens: [own] }), agent('b'), agent('c', { usd: 1, unpriced: true, tokens: [SONNET], status: 'running' }),
+    agent('d', { status: 'running' }), agent('e', { status: 'waiting' })], 'claude-opus-5-5')
+  assert.deepEqual(sum, { agents: 1, cost: 2, would: 2, left: { running: 1, unpriced: 1, none: 2 } })
+  const lines = flat(paneLines(VIEW, { ...BOARD_NOW, agents: [...BOARD_NOW.agents, agent('a4', { status: 'running' }), agent('a5', { usd: 1, unpriced: true })] }, 100, 'bars'))
+  assert.ok(lines.includes('Left out: 1 running, 1 with no known price, 1 with no cost or tokens.'), lines.join('\n'))
 })
 
 test('no estimate is made for a session model with no list price', () => {
@@ -156,7 +159,7 @@ test('the pane lists the cap, the floor, the session, each agent, the delegation
   assert.ok(lines.includes('SAVED  estimate at list price'))
   assert.ok(lines.includes("$11.96 less than on the session's ▅ Opus 5.5"), lines.join('\n'))
   assert.ok(lines.includes('2 agents cost $0.045.') && lines.includes('On Opus 5.5 their tokens list at $12.00.'))
-  assert.ok(lines.includes('1 agent with no cost is left out.'))
+  assert.ok(lines.includes('Left out: 1 with no cost or tokens.'), lines.join('\n'))
   for (const line of lines) assert.ok(line.length <= 100, line)
 })
 
@@ -202,6 +205,16 @@ test('the delegation lines say when work is refused, when refusals are off, and 
   assert.match(said({ strict: false, moved: 10, bar: 100000, lifted: false }), /DELEGATION  on\nA note asks for agents\. No call is refused\./)
 })
 
+test('with routing off or no agent able to start, the board carries no delegation count', () => {
+  const gauge = () => ({ strict: true, moved: 5, bar: 10, lifted: false })
+  for (const [routing, agentless, kept] of [[true, false, true], [undefined, undefined, true], [false, false, false], [true, true, false]] as const) {
+    const board = boardOf([], { calls: new Map(), seen: new Map(), gauge, routing: () => routing, agentless }, 'claude-opus-5-5', undefined)
+    assert.equal('delegation' in board, kept, `${routing} ${agentless}`)
+  }
+  const off = flat(paneLines(VIEW, { ...BOARD_NOW, routing: false }, 80, 'bars'))
+  assert.ok(off.includes('DELEGATION  not in force') && !off.some(line => line.includes('before a refusal')), off.join('\n'))
+})
+
 test('a long session shows its newest agents and counts the rest', () => {
   const agents = Array.from({ length: 20 }, (_, at) => agent(`a${at}`))
   const lines = flat(paneLines(VIEW, { agents }, 100, 'bars', 30))
@@ -234,7 +247,7 @@ test('the board joins each agent to its call and carries what Claude Code keeps 
     LISTED('a', { status: 'failed', cost: { usd: 1, hasUnknownPrice: true }, effort: 'high' })] as any,
   { calls: new Map([['b', 't2']]), seen: new Map(), gauge: () => ({ strict: true, moved: 5, bar: 10, lifted: false }), routing: () => false }, 'claude-opus-5-5',
   { agents: [agent('a', { call: 't1' })] })
-  assert.deepEqual(board, { model: 'claude-opus-5-5', routing: false, delegation: { strict: true, moved: 5, bar: 10, lifted: false }, agents: [
+  assert.deepEqual(board, { model: 'claude-opus-5-5', routing: false, agents: [
     { id: 'a', name: 'task a', status: 'failed', call: 't1', model: 'claude-sonnet-5-5', effort: 'high', usd: 1, unpriced: true },
     { id: 'b', name: 'task b', status: 'running', call: 't2', model: 'claude-haiku-4-5', effort: 'low', usd: 0.5,
       tokens: [{ model: 'claude-sonnet-5-5', input: 10, output: 20, cache_read: 30, cache_write: 40, cache_write_1h: 5 }] }] })
@@ -346,6 +359,12 @@ test('a pane with few rows leads with the count and the saving, then the agents 
   assert.deepEqual(docked.slice(2, 6), ['DELEGATION  strict', '███████░░░░░░░░░ 46% of 100,000 characters', "SAVED  $11.96 less than on ▅ Opus 5.5", 'estimate at list price'])
   assert.equal(docked.at(-1), 'Each cost is an estimate at list price.')
   assert.ok(docked.length <= 20)
+  for (const model of ['claude-haiku-5-5', 'my-gateway-model']) {
+    const tiered = flat(paneLines(VIEW, { ...BOARD_NOW, model }, 74, 'bars', 9))
+    assert.ok(tiered.includes("SAVED  no estimate: no list price for the session's model"), tiered.join('\n'))
+    const full = flat(paneLines(VIEW, { ...BOARD_NOW, model, agents: [] }, 80, 'bars'))
+    assert.ok(full.includes("No estimate: the session's model has no list price here."), full.join('\n'))
+  }
   const empty = flat(paneLines(undefined, undefined, 74, 'bars', 11))
   assert.deepEqual(empty, ['Routing auto', 'DELEGATION  not in force', 'This session is not asked to hand work to agents.', 'SAVED  no estimate yet',
     'AGENTS  0', 'No agent has run in this session yet.'])
@@ -366,4 +385,7 @@ test('a model name that is no short plain name is not drawn, and a task name is 
   began(mine, 'a', undefined, 'first line\nsecond\u001b[2J line')
   const board = boardOf([LISTED('b', { model: odd, description: 'tab\there', effort: 7 })] as any, mine, undefined, undefined)
   assert.deepEqual(board.agents.map(one => [one.name, one.model, one.effort]), [['first line second [2J line', undefined, undefined], ['tab here', undefined, undefined]])
+  // Bidi and zero-width characters could reorder or hide part of a row on a terminal that honors them.
+  began(mine, 'c', undefined, 'fix \u202Eredli\u2066f\u2069 the\u200B\u200Dparser\uFEFF')
+  assert.equal(mine.seen.get('c')?.name, 'fix redlif theparser')
 })
