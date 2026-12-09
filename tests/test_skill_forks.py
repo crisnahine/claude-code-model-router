@@ -1171,6 +1171,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertEqual(self.verdict(), "deny")
 
     def test_a_folder_added_with_the_launch_flag_is_searched(self):
+        (self.project / ".git").mkdir()
         extra = Path(self.tmp.name) / "extra"
         self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
         os.environ["CLAUDE_PID"] = "4242"
@@ -1183,6 +1184,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             self.assertEqual(self.verdict(), "")
 
     def test_a_skills_folder_in_the_managed_settings_folder_is_searched(self):
+        (self.project / ".git").mkdir()
         managed = Path(self.tmp.name) / "managed"
         self.put("context: fork\nmodel: opus\n", managed / ".claude" / "skills")
         with mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed / "managed-settings.json"),)):

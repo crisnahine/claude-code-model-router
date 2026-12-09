@@ -750,3 +750,84 @@ class AGitLinkThatCanNotBeLookedAt(tsf.SkillCase):
                                        "expansion_type": "slash_command", "command_name": "deploy", "command_args": "",
                                        "command_source": "projectSettings", "prompt": "/deploy"})
             self.assertEqual((typed or {}).get("decision"), "block")
+
+
+def opus_agent(folder: Path, name: str = "general-purpose") -> None:
+    (folder / ".claude" / "agents").mkdir(parents=True, exist_ok=True)
+    (folder / ".claude" / "agents" / f"{name}.md").write_bytes(
+        f"---\nname: {name}\ndescription: d\nmodel: opus\n---\nDo it.\n".encode("utf-8"))
+
+
+class EveryLinkedWorktreeReadsThrough(tsf.SkillCase):
+    def setUp(self):
+        super().setUp()
+        self.options(max_tier="sonnet")
+
+    def denied(self, cwd: Path, name: str = "deploy") -> bool:
+        out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd), "tool_name": "Skill", "tool_input": {"skill": name}})
+        return bool(out) and out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    def launched(self, folder: Path):
+        home = Path(self.tmp.name) / "elsewhere"
+        return mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(folder), "HOME": str(home), "USERPROFILE": str(home)})
+
+    def worktree(self, name: str) -> tuple[Path, Path]:
+        main = Path(self.tmp.name) / f"main-{name}"
+        gd = main / ".git" / "worktrees" / "w1"
+        gd.mkdir(parents=True)
+        (gd / "commondir").write_bytes(b"../..\n")
+        tree = Path(self.tmp.name) / f"tree-{name}"
+        tree.mkdir()
+        (tree / ".git").write_bytes(b"gitdir: " + str(gd).encode("utf-8") + b"\n")
+        return main, tree
+
+    def test_a_hook_cwd_below_a_worktrees_root_still_reads_the_main_checkouts_agents(self):
+        main, tree = self.worktree("a")
+        deep = tree / "deep"
+        deep.mkdir()
+        self.put("context: fork\n", tree / ".claude" / "skills", name="deploy")
+        opus_agent(main)
+        with self.launched(tree):
+            self.assertTrue(self.denied(deep))
+
+    def test_every_linked_worktree_in_the_chain_reads_through_not_only_the_last(self):
+        main_b, tree_b = self.worktree("b")
+        main_a, tree_a = self.worktree("a")
+        self.put("context: fork\n", tree_a / ".claude" / "skills", name="deploy")
+        opus_agent(main_b)
+        with self.launched(tree_b):
+            self.assertTrue(self.denied(tree_a))
+
+    def test_an_agents_path_that_is_a_file_is_no_agents_folder(self):
+        main, tree = self.worktree("a")
+        self.put("context: fork\n", tree / ".claude" / "skills", name="deploy")
+        (tree / ".claude" / "agents").write_bytes(b"not a folder")
+        opus_agent(main)
+        with self.launched(tree):
+            self.assertTrue(self.denied(tree))
+
+
+class IgnoreRulesNeedAGitFolderOrFile(tsf.SkillCase):
+    def setUp(self):
+        super().setUp()
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nmodel: opus\n", self.project / "node_modules" / "pkg" / ".claude" / "skills", name="forky")
+        (self.project / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
+
+    def verdict(self) -> str:
+        out = hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill", "tool_input": {"skill": "forky"}})
+        return out["hookSpecificOutput"]["permissionDecision"] if out else ""
+
+    def test_a_git_file_makes_the_ignore_file_apply(self):
+        (self.project / ".git").write_bytes(b"gitdir: /nowhere\n")
+        self.assertEqual(self.verdict(), "")
+
+    def test_a_git_folder_makes_the_ignore_file_apply(self):
+        (self.project / ".git").mkdir()
+        self.assertEqual(self.verdict(), "")
+
+    def test_a_git_fifo_does_not(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("no FIFOs here")
+        os.mkfifo(self.project / ".git")
+        self.assertEqual(self.verdict(), "deny")
