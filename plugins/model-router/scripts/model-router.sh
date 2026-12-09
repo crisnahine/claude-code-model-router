@@ -2,7 +2,7 @@
 # Runs model-router.py for hooks and skills on the first working Python 3.9+ on PATH (87: too old, try the next);
 # with none it exits 0. A hook's own error exits 1, never 2, since 2 blocks the tool call, prompt or stop.
 # The two hooks that start an agent or a skill refuse instead when max_tier or min_tier is set and Python can't answer,
-# since nothing else holds those limits then. Whether they are set comes from the file Python keeps (see `limited`). Those two and user-prompt (which blocks a typed skill) refuse when the check
+# since nothing else holds those limits then. Whether they are set comes from the variables and the file Python keeps (see `limited`). Those two and user-prompt (which blocks a typed skill) refuse when the check
 # hasn't finished by `deadline` seconds: Claude Code drops a timed-out hook's output and lets the call run. The timer is a
 # separate process, since a call that holds Python's interpreter lock starves a timer inside Python.
 # -I: a repository's settings can set PYTHONPATH or PYTHONHOME for hooks, which must not load code here.
@@ -25,12 +25,11 @@ watch=$held
 # Seconds a watched hook may run when a limit is set. The hooks.json timeouts are 10 for the two PreToolUse hooks
 # and 8 for user-prompt, so the deadline has to leave user-prompt a second.
 deadline=6
-nl='
-'
-# Whether the user set max_tier or min_tier, and routing is on: only then does a failed hook refuse. The user's own options are
-# what Python last wrote to `launcher-limits`, since a project's settings `env` can set the variables a hook reads. With no
-# file, the variables count only where no project settings file names one: `state` is then `project`.
+# Whether the user set max_tier or min_tier, and routing is on: only then does a failed hook refuse. The variables a hook reads
+# carry the user's own options unless a project's settings `env` sets them, so where a project settings file names an option
+# the word Python last wrote to `launcher-limits` decides, and with no file `state` is `project`.
 state=
+cr=$(printf '\r')
 lower() {
   printf %s "$1" | tr 'A-Z' 'a-z' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
 }
@@ -62,11 +61,15 @@ config_folder() {
        fi ;;
   esac
 }
-# Whether a settings file names a Model Router option, or could: the name in lower or upper case, in two-byte text, as a
-# JSON escape, or a file that can't be read.
+# Whether a settings file names a Model Router option, or could: an option's name in any case, in two-byte text (read with
+# its NUL bytes gone), a JSON `\u` escape that can spell any name, or a file that can't be read.
 names_option() {
   [ -f "$1" ] || return 1
-  grep -a -i -q -e 'claude_plugin_option_' -e 'c.l.a.u.d.e._.p.l.u.g.i.n._.o.p.t.i.o.n._' -e '\\u' "$1" 2>/dev/null
+  text=$(tr -d '\000' 2>/dev/null <"$1") || return 0
+  printf %s "$text" | grep -a -i -q -E \
+    'claude_plugin_option_(routing_mode|max_tier|min_tier|verify_gate|session_check|delegation|session_family)'
+  [ $? -ne 1 ] && return 0
+  printf %s "$text" | grep -a -q -E '\\u[0-9A-Fa-f]{4}'
   [ $? -ne 1 ]
 }
 # Whether two paths are one folder, through any link.
@@ -108,16 +111,20 @@ limited() {
   if [ -z "$state" ]; then
     word=
     { read -r word <"$(data_folder)/launcher-limits"; } 2>/dev/null
+    word=${word%"$cr"}
+    if env_limited; then live=limited; else live=open; fi
     case $word in
-      limited|open) state=$word ;;
-      *) if project_names_option; then state=project; elif env_limited; then state=limited; else state=open; fi ;;
+      limited|open)
+        # Python may be gone since it wrote the file, and the options changed since: the variables are newer.
+        if [ "$word" = "$live" ] || project_names_option; then state=$word; else state=$live; fi ;;
+      *) if project_names_option; then state=project; else state=$live; fi ;;
     esac
   fi
   [ "$state" != open ]
 }
 refuse() {
   if [ "$state" = project ]; then
-    printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Model Router needs Python 3.9 or later on PATH to read the options a project set in its settings, so this agent or skill can'"'"'t start: a project set Model Router options and no Python can check them. Ask the user to install Python, or to remove the options from the project'"'"'s settings."}}'
+    printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Model Router can'"'"'t start this agent or skill: a project'"'"'s settings may set Model Router options, and only Python can tell. Ask the user to install Python 3.9 or later on PATH, or to remove each CLAUDE_PLUGIN_OPTION_ entry of Model Router and each \\u escape from the project'"'"'s .claude/settings.json and .claude/settings.local.json."}}'
     return
   fi
   printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Model Router needs Python 3.9 or later on PATH to hold the max_tier or min_tier you set, so this agent or skill can'"'"'t start. Ask the user to install Python, or to set max_tier and min_tier to none in /config."}}'
@@ -129,10 +136,26 @@ timed_out() {
   fi
   printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Model Router could not finish checking this agent or skill against the max_tier or min_tier you set in time, so it can'"'"'t start. Try the call again, or set max_tier and min_tier to none in /config."}}'
 }
-# Runs the hook in the background beside a timer that kills it at the deadline, and prints its output, then a line with its
-# exit code and the timer's: 0 when the timer fired. The timer holds no pipe, so the output ends when the hook does.
+# A new private file for `timed`, in the data folder, whose sweep removes one a killed launcher left, else the temp folder.
+scratch() {
+  base=$(data_folder)
+  [ -d "$base" ] && [ -w "$base" ] || base=${TMPDIR:-/tmp}
+  n=0
+  while [ "$n" -lt 20 ]; do
+    f="$base/launcher.$$.$n.$1.tmp"
+    if (umask 077; set -C; : >"$f") 2>/dev/null; then printf %s "$f"; return 0; fi
+    n=$((n + 1))
+  done
+  return 1
+}
+# Runs the hook in the background beside a timer that kills it at the deadline, and sets `out`, `code` and `fired` (0 when
+# the timer fired). The hook writes to files, not a pipe: a child of a wrapper that outlives the kill would hold a pipe open.
 timed() {
-  "$py" -I "$dir/model-router.py" "$@" <&3 &
+  out=
+  fired=0
+  outf=
+  if ! outf=$(scratch out) || ! errf=$(scratch err); then rm -f "$outf" 2>/dev/null; return; fi
+  "$py" -I "$dir/model-router.py" "$@" <&3 >"$outf" 2>"$errf" &
   job=$!
   (exec >/dev/null 2>&1 <&- 3<&-; sleep "$deadline"; kill -9 "$job") &
   timer=$!
@@ -140,7 +163,10 @@ timed() {
   code=$?
   kill "$timer" 2>/dev/null
   wait "$timer" 2>/dev/null
-  printf '%s%s %s' "$nl" "$code" "$?"
+  fired=$?
+  out=$(cat "$outf" 2>/dev/null)
+  cat "$errf" >&2 2>/dev/null
+  rm -f "$outf" "$errf" 2>/dev/null
 }
 watched=
 if [ -n "$watch" ] && limited; then
@@ -151,12 +177,8 @@ out=
 for py in python3 python; do
   if command -v "$py" >/dev/null 2>&1; then
     if [ -n "$watched" ]; then
-      res=$(timed "$@")
-      status=${res##*"$nl"}
-      out=${res%"$nl"*}
-      while [ "${out%"$nl"}" != "$out" ]; do out=${out%"$nl"}; done
-      code=${status% *}
-      [ "${status#* }" = 0 ] && { timed_out; exit 0; }
+      timed "$@"
+      [ "$fired" = 0 ] && { timed_out; exit 0; }
     elif [ -n "$held" ]; then
       out=$("$py" -I "$dir/model-router.py" "$@")
       code=$?

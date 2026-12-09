@@ -149,7 +149,7 @@ def remember_limits(options: Settings) -> None:
     path = store.data_dir() / LIMITS_FILE
     try:
         if (store.read_head(path, 16) or b"").decode("ascii", "replace").strip() != word:
-            store.write_atomic(path, word + "\n")
+            store.write_atomic(path, word + "\n", newline="\n")  # the launcher's `read` would keep a \r
     except OSError:
         pass
 

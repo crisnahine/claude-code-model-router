@@ -190,12 +190,12 @@ def _sweep_bytecode() -> None:
             folders += [entry.path for entry in found if entry.is_dir(follow_symlinks=False)]
 
 
-def write_atomic(path: Path, text: str) -> None:
+def write_atomic(path: Path, text: str, newline: str | None = None) -> None:
     # A unique temp name per process, then an atomic rename: a reader never sees a
     # half-written file.
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{time.monotonic_ns()}.tmp")
     try:
-        with _private_file(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL) as fh:
+        with _private_file(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, newline) as fh:
             fh.write(text)
     except OSError:  # a full disk, and the sweep would leave the temp file there for an hour
         tmp.unlink(missing_ok=True)
@@ -213,10 +213,10 @@ def write_atomic(path: Path, text: str) -> None:
     raise OSError(f"could not replace {path.name}")
 
 
-def _private_file(path: Path, flags: int) -> Any:
+def _private_file(path: Path, flags: int, newline: str | None = None) -> Any:
     # Without O_BINARY a Windows descriptor translates newlines a second time, so each row would end in \r\r\n.
     fd = os.open(str(path), flags | getattr(os, "O_BINARY", 0), 0o600)
-    return os.fdopen(fd, "a" if flags & os.O_APPEND else "w", encoding="utf-8")
+    return os.fdopen(fd, "a" if flags & os.O_APPEND else "w", encoding="utf-8", newline=newline)
 
 
 # The session whose hook is running, written into the lock files it holds, so a wait can
