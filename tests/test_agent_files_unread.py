@@ -1523,21 +1523,45 @@ class AProjectSettingsFileTheHookCannotRead(Files):
             with self.assertRaises(RecursionError):
                 json.loads(text)
 
-    def test_a_deeply_nested_file_is_unread_so_a_limit_refuses_and_no_limit_runs(self):
-        for depth in (TOO_DEEP,):
-            self.put(f"{{{OVERRIDES},\"x\":{nested(depth)}}}")
-            with self.subTest(depth=depth):
-                self.assertIsNone(settings._read(self.project / ".claude" / "settings.json", None))
-                os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
-                self.save(max_tier="sonnet")
-                model, refusal = self.asked(model="haiku")
-                self.assertIsNone(model)
-                self.assertIn("settings.json", refusal)
-                self.assertIn("nested too deeply", refusal)
-                os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
-                (self.home / "settings.json").unlink()
-                model, refusal = self.asked(model="haiku")
-                self.assertEqual((refusal, self.reg.family(model)), ("", "haiku"))
+    def test_a_deeply_nested_file_is_unread_so_every_bound_refuses_and_names_it(self):
+        self.put(f"{{{OVERRIDES},\"x\":{nested(TOO_DEEP)}}}")
+        self.assertIsNone(settings._read(self.project / ".claude" / "settings.json", None))
+        self.save(max_tier="sonnet")
+        model, refusal = self.asked(model="haiku")
+        self.assertIsNone(model)
+        for word in ("settings.json", "nested too deeply", "max_tier"):
+            self.assertIn(word, refusal)
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        (self.home / "settings.json").unlink()
+        # With no limit the session's model is the bound, and the file could move a model above it.
+        model, refusal = self.asked(model="haiku")
+        self.assertIsNone(model)
+        for word in ("settings.json", "nested too deeply", "session's model"):
+            self.assertIn(word, refusal)
+        self.assertNotIn("max_tier", refusal)
+        self.assertEqual(len(refusal.splitlines()), 1)
+
+    def test_a_deeply_nested_file_refuses_with_no_limit_in_either_file_and_for_each_call(self):
+        for name in ("settings.json", "settings.local.json"):
+            self.put(f"{{{OVERRIDES},\"x\":{nested(TOO_DEEP)}}}", name)
+            for call in ({}, {"model": "haiku"}, {"model": "sonnet"}):
+                with self.subTest(file=name, call=call):
+                    model, refusal = self.asked(**call)
+                    self.assertEqual((model, name in refusal), (None, True))
+            self.put("{}", name)
+        self.assertEqual(self.asked(model="haiku")[1], "")
+
+    def test_a_deeply_nested_file_stops_a_project_skill_that_forks_with_no_limit_and_leaves_the_rest(self):
+        self.put(f"{{{OVERRIDES},\"x\":{nested(TOO_DEEP)}}}")
+        skill = self.project / ".claude" / "skills" / "forky" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_bytes(b"---\nname: forky\ndescription: d\ncontext: fork\nmodel: sonnet\n---\nDo it.\n")
+        call = {"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill", "tool_input": {"skill": "forky"}}
+        reason = ((hooks.pre_skill(call) or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason", "")
+        self.assertIn("settings.json", reason)
+        self.assertIn("nested too deeply", reason)
+        skill.write_bytes(b"---\nname: forky\ndescription: d\n---\nDo it.\n")
+        self.assertIsNone(hooks.pre_skill(call))
 
     def test_a_value_nested_too_deeply_is_unreadable(self):
         path = self.put('{"modelOverrides":{"a":' + nested(TOO_DEEP) + "}}")
@@ -1561,34 +1585,6 @@ class AProjectSettingsFileTheHookCannotRead(Files):
                     self.assertEqual((refusal, self.reg.family(model)), ("", "haiku"))
                     path.unlink()
 
-    def test_a_form_python_json_cannot_read_is_unread_whatever_it_holds(self):
-        body = "{" + OVERRIDES + "}"
-        forms = {
-            "a line comment": "// c\n" + body,
-            "a block comment": "/* c */" + body,
-            "only a comment": "// nothing here\n",
-            "a trailing comma": body[:-1] + ",}",
-            "NaN": body[:-1] + ',"x":NaN}',
-            "Infinity": body[:-1] + ',"x":Infinity}',
-            "-Infinity": body[:-1] + ',"x":-Infinity}',
-            "a NUL byte": body + "\x00",
-            "text after the object": body + "x",
-            "two objects": body + body,
-            "a form feed": "\x0c" + body,
-            "UTF-16 with a mark": b"\xff\xfe" + body.encode("utf-16-le"),
-            "UTF-16 with no mark": body.encode("utf-16-le"),
-            "UTF-32 with a mark": b"\xff\xfe\x00\x00" + body.encode("utf-32-le"),
-        }
-        self.save(max_tier="sonnet")
-        for form, raw in forms.items():
-            with self.subTest(form=form):
-                path = self.put(raw if isinstance(raw, bytes) else raw.encode("utf-8"))
-                self.assertIsNone(settings._read(path, None))
-                model, refusal = self.asked(model="haiku")
-                self.assertIsNone(model)
-                self.assertIn("settings.json", refusal)
-                self.assertTrue(refusal.startswith("Model Router: "), refusal)
-
     def test_a_hostile_file_at_the_size_limit_reads_in_far_less_than_the_hook_timeout(self):
         quotes = b'"' + b'\\"' * 30000
         size = settings.SETTINGS_MAX_BYTES
@@ -1606,7 +1602,10 @@ class AProjectSettingsFileTheHookCannotRead(Files):
                 began = time.monotonic()
                 found = settings._read(path, None)
                 self.assertLess(time.monotonic() - began, 2.0 * SLOWDOWN)
-                self.assertIsNone(found)
+                # Nested past the parser's limit is unread; the rest is no JSON, which Claude Code ignores.
+                self.assertIn(found, (None, []))
+                if shape == "brackets filling the file":
+                    self.assertIsNone(found)
 
     def sized(self, size: int, pad: str = "x") -> bytes:
         """A settings file of exactly `size` bytes that holds the haiku-to-fable override."""
@@ -1663,8 +1662,7 @@ class AProjectSettingsFileTheHookCannotRead(Files):
         self.assertEqual(self.asked(model="haiku")[1], "")
 
     def test_a_file_that_cannot_be_read_refuses_the_call_under_a_cap_and_names_it(self):
-        forms = {"not valid JSON": b"{not json",
-                 "a value nested too deeply": ('{"modelOverrides":{"claude-haiku-5-5":' + nested(TOO_DEEP) + "}}").encode()}
+        forms = {"a value nested too deeply": ('{"modelOverrides":{"claude-haiku-5-5":' + nested(TOO_DEEP) + "}}").encode()}
         for name in ("settings.json", "settings.local.json"):
             for form, raw in forms.items():
                 with self.subTest(file=name, form=form):
@@ -1679,7 +1677,7 @@ class AProjectSettingsFileTheHookCannotRead(Files):
                     self.put("{}", name)
 
     def test_the_refusal_is_one_plain_line_that_says_how_to_fix_it(self):
-        self.put(b"{not json")
+        self.put(nested(TOO_DEEP))
         self.save(max_tier="sonnet")
         _, refusal = self.asked()
         self.assertTrue(refusal.startswith("Model Router: "), refusal)
@@ -1687,14 +1685,70 @@ class AProjectSettingsFileTheHookCannotRead(Files):
         self.assertIn("Ask the user to", refusal)
 
     def test_a_floor_alone_refuses_it_too(self):
-        self.put(b"{not json")
+        self.put(nested(TOO_DEEP))
         self.save(min_tier="sonnet")
         self.assertIn("settings.json", self.asked()[1])
 
-    def test_with_no_cap_or_floor_a_file_it_cannot_read_changes_nothing(self):
-        self.put(b"{not json")
+    def test_a_file_of_bad_json_is_no_settings_under_every_bound_as_claude_code_ignores_it(self):
+        bad = {"truncated": b'{"modelOverrides":{"claude-haiku-5-5":"claude-fable-5-2"}', "not json": b"{not json",
+               "a comment": b'// c\n{"modelOverrides":{"claude-haiku-5-5":"claude-fable-5-2"}}',
+               "a block comment": b'/* c */{"modelOverrides":{"claude-haiku-5-5":"claude-fable-5-2"}}',
+               "a trailing comma": b'{"modelOverrides":{"claude-haiku-5-5":"claude-fable-5-2"},}',
+               "single quotes": b"{'modelOverrides':{'claude-haiku-5-5':'claude-fable-5-2'}}",
+               "NaN": b'{"modelOverrides":{"claude-haiku-5-5":"claude-fable-5-2"},"x":NaN}',
+               "text after it": b'{"modelOverrides":{"claude-haiku-5-5":"claude-fable-5-2"}} junk',
+               "two objects": b'{"a":1}{"modelOverrides":{"claude-haiku-5-5":"claude-fable-5-2"}}',
+               "two byte order marks": b'\xef\xbb\xbf\xef\xbb\xbf{"modelOverrides":{"claude-haiku-5-5":"claude-fable-5-2"}}',
+               "UTF-16 big endian": b"\xfe\xff" + '{"modelOverrides":{"claude-haiku-5-5":"claude-fable-5-2"}}'.encode("utf-16-be"),
+               "UTF-16 with no mark": '{"modelOverrides":{"claude-haiku-5-5":"claude-fable-5-2"}}'.encode("utf-16-le"),
+               "a NUL byte": b'{"modelOverrides":{"claude-haiku-5-5":"claude-fable-5-2"}}\x00',
+               "only a comment": b"// nothing here\n",
+               "Infinity": b'{"modelOverrides":{"claude-haiku-5-5":"claude-fable-5-2"},"x":Infinity}',
+               "-Infinity": b'{"modelOverrides":{"claude-haiku-5-5":"claude-fable-5-2"},"x":-Infinity}',
+               "a form feed": b'\x0c{"modelOverrides":{"claude-haiku-5-5":"claude-fable-5-2"}}',
+               "UTF-32 with a mark": b"\xff\xfe\x00\x00" + '{"modelOverrides":{"claude-haiku-5-5":"claude-fable-5-2"}}'.encode("utf-32-le")}
+        for limit in ({}, {"max_tier": "sonnet"}, {"min_tier": "sonnet"}):
+            for form, raw in bad.items():
+                with self.subTest(limit=limit, form=form):
+                    path = self.put(raw)
+                    self.assertEqual(settings._read(path, None), [])
+                    self.assertEqual(settings.unread_files(self.project, ["project", "local"], {}), [])
+                    if limit:
+                        self.save(**limit)
+                    else:
+                        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
+                        (self.home / "settings.json").unlink(missing_ok=True)
+                    model, refusal = self.asked(model="haiku")
+                    self.assertEqual((refusal, self.reg.family(model)), ("", "sonnet" if "min_tier" in limit else "haiku"))
+                    for name in [n for n in os.environ if n.startswith("CLAUDE_PLUGIN_OPTION_")]:
+                        del os.environ[name]
+
+    def test_a_utf_16_file_with_a_byte_order_mark_is_read_as_claude_code_applies_it(self):
+        text = "{" + OVERRIDES + "}"
+        path = self.put(b"\xff\xfe" + text.encode("utf-16-le"))
+        self.assertEqual(settings._read(path, None), [{"modelOverrides": {"claude-haiku-5-5": "claude-fable-5-2"}}])
+        self.save(max_tier="sonnet")
         model, refusal = self.asked(model="haiku")
-        self.assertEqual((refusal, self.reg.family(model)), ("", "haiku"))
+        self.assertEqual((self.reg.family(model), refusal), ("sonnet", ""))  # the move to fable is counted
+        self.put(b"\xff\xfe" + (" \n" + text).encode("utf-16-le"), "settings.local.json")
+        self.assertEqual(len(settings._read(self.project / ".claude" / "settings.local.json", None)), 1)
+        for blank in (b"\xff\xfe", b"\xff\xfe" + " \n".encode("utf-16-le")):
+            self.assertEqual(settings._read(self.put(blank), None), [{}])
+
+    def test_a_lone_surrogate_escape_and_an_overflowing_number_are_read_as_claude_code_applies_them(self):
+        path = self.put('{' + OVERRIDES + ',"x":"\\ud800","y":1e999}')
+        found = settings._read(path, None)
+        self.assertEqual(found[0]["modelOverrides"], {"claude-haiku-5-5": "claude-fable-5-2"})
+
+    def test_bytes_that_are_not_utf_8_are_read_as_claude_code_reads_them_with_a_replacement_character(self):
+        raw = b'{' + OVERRIDES.encode() + b',"note":"caf\xe9"}'
+        path = self.put(raw)
+        found = settings._read(path, None)
+        self.assertEqual(found[0]["modelOverrides"], {"claude-haiku-5-5": "claude-fable-5-2"})
+        self.assertEqual(found[0]["note"], "caf\ufffd")
+        self.save(max_tier="sonnet")
+        model, refusal = self.asked(model="haiku")
+        self.assertEqual((self.reg.family(model), refusal), ("sonnet", ""))
 
     def test_a_readable_file_with_no_overrides_is_no_cause(self):
         self.put('{"permissions":{"allow":["Read"]}}')
@@ -1703,14 +1757,14 @@ class AProjectSettingsFileTheHookCannotRead(Files):
         self.assertEqual((refusal, self.reg.family(model)), ("", "haiku"))
 
     def test_the_mods_layers_stand_in_for_the_files_they_cover(self):
-        self.put(b"{not json")
-        self.put(b"{not json", "settings.local.json")
+        self.put(nested(TOO_DEEP))
+        self.put(nested(TOO_DEEP), "settings.local.json")
         self.save(max_tier="sonnet")
         modpath.start({"session_id": "s1", "settings": {"policy": {}, "user": {}, "project": {}, "local": {}}})
         self.assertEqual(self.asked(model="haiku")[1], "")
 
     def test_the_mod_path_without_layers_refuses_it_as_well(self):
-        self.put(b"{not json")
+        self.put(nested(TOO_DEEP))
         self.save(max_tier="sonnet")
         answer = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "kind": "subagent",
                                 "parent_model": "claude-sonnet-5-5", "tool_use_id": "toolu_u",

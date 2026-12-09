@@ -76,8 +76,8 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
             continue
         if not info["fork"]:
             continue
-        if limited and snap.unread:
-            return _deny(router.unread_line(snap.unread, f"the skill {name} can't run"))
+        if snap.unread and (limited or source == "project"):
+            return _deny(router.unread_line(snap.unread, f"the skill {name} can't run", limited))
         agent = info["agent"] or "general-purpose"
         definition = agents.find(agent, snap.project) or agents.unseen(agent)
         if agents.blind(definition):

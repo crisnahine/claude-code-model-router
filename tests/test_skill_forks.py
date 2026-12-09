@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from unittest import mock
 
-from support import PLUGIN, SLOWDOWN, Sandbox, run_hook
+from support import PLUGIN, SLOWDOWN, TOO_DEEP, Sandbox, run_hook
 from modelrouter import hooks, skills
 from modelrouter import mod as modpath
 
@@ -240,16 +240,16 @@ class AForkSkillWhenASettingsFileCannotBeRead(SkillCase):
                 with self.subTest(limit=limit, file=name):
                     self.save(**limit)
                     self.put("context: fork\nmodel: sonnet\n")
-                    path = self.settings_file(b"{not json", name)
+                    path = self.settings_file(b"[" * TOO_DEEP + b"]" * TOO_DEEP, name)
                     self.assertEqual(self.verdict(), "deny")
                     self.assertIn(name, self.asked())
-                    self.assertIn("not valid JSON", self.asked())
+                    self.assertIn("nested too deeply", self.asked())
                     path.unlink()
                     self.assertEqual(self.verdict(), "")
 
     def test_a_skill_that_is_no_fork_or_a_setup_with_no_limit_or_the_mods_layers_runs(self):
         self.save(max_tier="sonnet")
-        self.settings_file(b"{not json")
+        self.settings_file(b"[" * TOO_DEEP + b"]" * TOO_DEEP)
         self.put("model: sonnet\n")
         self.assertEqual(self.verdict(), "")
         self.put("context: fork\nmodel: sonnet\n")
@@ -514,7 +514,7 @@ class ATypedSkillIsHeldToTheUsersLimits(SkillCase):
         self.assertIn("can't be read", self.typed("/forky").get("reason", ""))
         self.put("context: fork\nmodel: sonnet\n")
         self.assertEqual(self.typed("/forky"), {})
-        self.settings_file(b"{not json")
+        self.settings_file(b"[" * TOO_DEEP + b"]" * TOO_DEEP)
         self.assertIn("settings.json", self.typed("/forky").get("reason", ""))
 
     def test_a_fork_skill_inside_the_limits_a_plain_skill_and_any_other_prompt_pass(self):

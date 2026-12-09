@@ -300,19 +300,28 @@ def _parse(path: Path) -> list | None:
         return None
     if len(raw) > SETTINGS_MAX_BYTES:
         return []
-    try:
-        if path.suffix == ".plist":
+    if path.suffix == ".plist":
+        try:
             import plistlib  # here, not at the top, so a hook that reads no plist never loads it
             return [plistlib.loads(raw)]
+        except Exception:  # the XML parser raises its own errors
+            return None
+    try:
         return [_json(raw)]
-    except Exception:  # a plist's XML parser raises its own errors
+    except store.TooDeep:
         return None
+    except ValueError:
+        return []  # Claude Code ignores a file that isn't JSON
 
 
 def _json(raw: bytes) -> object:
-    """A settings file as JSON.parse reads it, which is how Claude Code applies it: UTF-8 with an optional byte order mark,
-    and no NaN or Infinity. A file of only blanks holds no settings."""
-    text = raw.decode("utf-8").removeprefix("\ufeff")
+    """A settings file as Claude Code applies it: UTF-8 with an optional byte order mark, bytes that aren't UTF-8 read as
+    the replacement character, or UTF-16 little endian with its mark; JSON.parse's JSON, with no NaN or Infinity. A file
+    of only blanks holds no settings."""
+    if raw.startswith(b"\xff\xfe"):
+        text = raw[2:].decode("utf-16-le", "replace")
+    else:
+        text = raw.decode("utf-8", "replace").removeprefix("\ufeff")
     if not text.strip(" \t\r\n"):
         return {}
     return store.loads(text, parse_int=store.short_int, parse_constant=_not_json)
@@ -322,8 +331,12 @@ def _not_json(name: str) -> None:
     raise ValueError(f"{name} is not JSON")
 
 
+DEEP = "it is nested too deeply"
+
+
 def unread_files(project: Path, sources: list, read: dict | None = None) -> list[tuple[Path, str]]:
-    """Each project or local settings file of `sources` that can't be read, with why."""
+    """Each project or local settings file of `sources` that can't be read, with why. Claude Code applies a file nested
+    too deeply for Python's parser and ignores one that isn't JSON, which is no settings and not unread."""
     paths = _paths(project)
     return [(p, _why(p)) for source in sources if source in ("project", "local") for p in paths[source] if _read(p, read) is None]
 
@@ -336,11 +349,9 @@ def _why(path: Path) -> str:
     try:
         _json(raw)
     except store.TooDeep:
-        return "it is nested too deeply"
-    except UnicodeDecodeError:
-        return "it is not UTF-8 text"
+        return DEEP
     except ValueError:
-        return "it is not valid JSON"
+        pass
     return "it can't be read"
 
 
@@ -507,12 +518,13 @@ class Snapshot:
 
     @cached_property
     def unread(self) -> tuple[str, ...]:
-        """Under a cap or a floor, each project or local settings file the mod sent no layer for that can't be read, as
-        `<file> (<why>)`: it could hold a modelOverrides entry that moves a model outside them."""
-        if not (self.options.cap or self.options.floor):
-            return ()
+        """Each project or local settings file the mod sent no layer for that can't be read, as `<file> (<why>)`: it could
+        hold a modelOverrides entry that moves a model outside a cap or a floor, or above the session's model. With neither
+        set, only a file nested too deeply counts: Claude Code applies it, and no other file is a cause."""
         missing = [s for s in ("project", "local") if s not in self.allowed.sent]
-        return tuple(f"{shown(path, self.project)} ({why})" for path, why in unread_files(self.project, missing, self.read))
+        limited = bool(self.options.cap or self.options.floor)
+        return tuple(f"{shown(path, self.project)} ({why})" for path, why in unread_files(self.project, missing, self.read)
+                     if limited or why == DEEP)
 
     @cached_property
     def fallback(self) -> tuple[str, tuple[str, ...]] | None:
