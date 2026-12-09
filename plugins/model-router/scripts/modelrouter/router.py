@@ -218,9 +218,10 @@ def fork_held(facts: Facts, reg: Registry, settings: Settings) -> Decision | Non
     why = session_line(reg, facts, settings, facts.parent)
     if not why:
         return None
+    wait = "Try again once the session's first reply is in. " if facts.parent is None else ""
     return dict(_blank(facts), action="deny", reason=(
-        f"Model Router: a fork runs on the session's model, {why}, so it can't start. To go on, name an agent in the call, "
-        "or ask the user to change the session's model, or max_tier or min_tier in /config."))
+        f"Model Router: a fork runs on the session's model, {why}, so it can't start. {wait}To go on, name an agent in the "
+        "call, or ask the user to change the session's model, or max_tier or min_tier in /config."))
 
 
 def _forked(out: Decision) -> Decision:

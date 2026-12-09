@@ -1173,6 +1173,10 @@ class AForkRunsOnTheSessionsModel(Files):
         self.assertEqual(decision, "deny")
         self.assertIn("can't tell", text)
         self.assertIn("name an agent", text)
+        self.assertIn("try again once the session's first reply is in", text.lower())
+        self.assertEqual(len(text.splitlines()), 1)
+        self.session_on("claude-opus-5-5", "s9")
+        self.assertNotIn("first reply", self.asked(parent="claude-opus-5-5", session="s9")[1])
 
     def test_the_model_an_alias_variable_runs_decides_it(self):
         self.options(max_tier="sonnet")
