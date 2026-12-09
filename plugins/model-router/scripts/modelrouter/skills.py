@@ -15,7 +15,7 @@ from . import config as cfg
 SCAN_DIRS = 20000  # folders walked below the repository for nested .claude/skills folders
 SCAN_FILES = 1000  # skill files read to match a name
 SCAN_ENTRIES = 5000  # folders listed in one folder; files are not counted
-SCAN_WORK = 300_000_000  # work one search may do listing folders and matching ignore rules, a second or two
+SCAN_WORK = 300_000_000  # work one search may do listing folders and reading and matching ignore rules, about a second
 ADD_DIRS = 20  # folders named by --add-dir that are searched
 Found = tuple[Path, str]  # a skill file and where it comes from: "project", "user" or "plugin"
 
@@ -129,7 +129,7 @@ class _Ignore:
             keys += [("under", back, "/".join(names[:size])) for size in self.sizes.get(("under", back), ()) if size < depth]
             keys += [("tail", back, "/".join(names[depth - size:])) for size in self.sizes.get(("tail", back), ())
                      if size <= depth]
-            self.spent += sum(len(key[2]) + 64 for key in keys)
+            self.spent += sum(len(key[2]) + 128 for key in keys)
             yield from (table[key] for key in keys if key in table)
 
     def _match(self, kind: str, size: int, link: bool, text: str) -> tuple[int, bool]:
@@ -138,12 +138,13 @@ class _Ignore:
             # Last rule first, so the first alternative that matches is the one git applies.
             rules = [(place, back, body) for place, back, body, folders, tests, segments in reversed(self.wild)
                      if tests == kind and (size == segments or kind in ("name", "path")) and not (folders and link)]
+            # Each `*` in a rule may scan the text once more.
             self.tests[(kind, size, link)] = (re.compile("|".join(
                 f"(?P<r{place}>{'(?i:' + body + ')' if back else body})" for place, back, body in rules) or "(?!)"),
-                len(rules))
-        test, alternatives = self.tests[(kind, size, link)]
-        self.spent += (len(text) + 16) * alternatives
-        found = test.fullmatch(text) if alternatives else None
+                sum(1 + body.count("*") for *_, body in rules))
+        test, weight = self.tests[(kind, size, link)]
+        self.spent += (len(text) + 16) * weight
+        found = test.fullmatch(text) if weight else None
         place = int(found.lastgroup[1:]) if found else -1
         return (place, next(back for at, back, *_ in self.wild if at == place)) if found else (-1, False)
 
@@ -158,7 +159,7 @@ class _Ignore:
                 for size in self.sizes.get(("within", back), ()):
                     if size <= len(names):
                         key = ("within", back, "/".join(folded[len(names) - size:]))
-                        self.spent += len(key[2]) + 64
+                        self.spent += len(key[2]) + 128
                         best = max(best, table.get(key, (-1, False)))
             for size in {segments for *_, tests, segments in self.wild if tests == "within"}:
                 if size <= len(names):
@@ -187,6 +188,7 @@ class _Ignore:
     def _takes_back(self, folder: Path) -> bool:
         if folder not in self.backs:
             lines, short = _lines(folder / ".gitignore", True)
+            self.spent += 1000 + 2 * sum(len(line) + 1 for line in lines)
             self.backs[folder] = short or any(line.lstrip().startswith("!") for line in lines)
         return self.backs[folder]
 
@@ -330,9 +332,9 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
                          f"({shown}), or max_tier or min_tier in /config{then}.")
     if cut and limited:
         return _deny(f"the search for {skill} stopped before it had looked in every folder, so the router can't tell "
-                     f"whether a skill of that name there forks a subagent onto a model outside the max_tier or min_tier the "
-                     f"user set, and {it} can't run. Ask the user to start Claude Code in a smaller folder, or to change "
-                     "max_tier or min_tier in /config.")
+                     f"whether a skill of that name in a folder it didn't reach forks a subagent onto a model outside the "
+                     f"max_tier or min_tier the user set, and {it} can't run. Ask the user to have git ignore the "
+                     "repository's large folders, or to change max_tier or min_tier in /config.")
     return None
 
 
@@ -551,15 +553,17 @@ def _files(name: str, project: Path, unsure: bool = False) -> tuple[list[Found],
     below = [segment for part in prefix for segment in part.split("/")]
     nested = _nested(folders, search, added)
 
-    def outranks(hits: list[Found]) -> bool:
+    ranked = {f / ".claude" for f in (*folders, *managed)} | {store.claude_home()}
+
+    def outranks(base: Path, hits: list[Found]) -> bool:
         # A skill in the project's own, a personal or a managed folder wins over a nested one of the same name.
-        return any(path not in search.guessed for path, _ in hits)
+        return base in ranked and any(path not in search.guessed for path, _ in hits)
 
     shadowed = False
     if not prefix:
         for base, source in bases:
             hits = _in_skills(base / "skills", leaf, source, search)
-            shadowed = shadowed or outranks(hits)
+            shadowed = shadowed or outranks(base, hits)
             found += hits + _in_commands(base / "commands", [], leaf, source, search)
         for skills in nested:
             found += _in_skills(skills, leaf, "project", search)
@@ -577,7 +581,7 @@ def _files(name: str, project: Path, unsure: bool = False) -> tuple[list[Found],
             found += _in_skills(folder.joinpath(*below) / ".claude" / "skills", leaf, "project", search)
     for base, source in bases:  # a skill whose `name` has the colon in it
         hits = _in_skills(base / "skills", leaf, source, search, whole=name)
-        shadowed = shadowed or outranks(hits)
+        shadowed = shadowed or outranks(base, hits)
         found += hits
     for skills in nested:
         found += _in_skills(skills, leaf, "project", search, whole=name)

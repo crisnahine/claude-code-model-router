@@ -797,6 +797,15 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             self.put(low, name="deep")
             self.assertEqual(self.verdict("deep"), "")
 
+    def test_a_search_that_runs_out_of_work_stops_short(self):
+        self.repository()
+        for i in range(40):
+            (self.project / f"p{i:02}").mkdir()
+        self.fork_at("p39/q", "deep")
+        with mock.patch.object(skills, "SCAN_WORK", 20000):
+            self.assertIn("have git ignore", self.asked("deep"))
+        self.assertEqual(self.verdict("deep"), "deny")
+
     def test_a_claude_folder_of_any_case_is_searched(self):
         self.repository()
         path = self.project / "b" / ".CLAUDE" / "skills" / "odd" / "SKILL.md"
