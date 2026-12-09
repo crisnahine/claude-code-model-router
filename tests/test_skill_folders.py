@@ -56,6 +56,22 @@ class SkillWalkEdges(tsf.SkillCase):
             self.assertEqual(cfg.skill_folders(self.project), [self.project])
             self.assertTrue(self.denied(self.project))
 
+    def test_with_no_repository_the_walk_from_outside_the_home_folder_ends_at_the_filesystem_root(self):
+        proj = Path(self.tmp.name) / "a" / "b"
+        proj.mkdir(parents=True)
+        above = [proj, *proj.parents]
+        stop = next((i for i, f in enumerate(above) if (f / ".git").exists()), len(above) - 1)
+        with self.at_home(Path(self.tmp.name) / "elsewhere"):
+            self.assertEqual(cfg._skill_walk(proj), above[:stop + 1])
+
+    def test_a_git_file_that_is_a_fifo_names_no_main_checkout(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("no FIFOs here")
+        folder = Path(self.tmp.name) / "fifo"
+        folder.mkdir()
+        os.mkfifo(folder / ".git")
+        self.assertIsNone(cfg.main_checkout(folder))
+
     def test_a_drive_or_filesystem_root_is_a_chain_of_one(self):
         root = Path(Path.cwd().anchor)
         self.assertEqual(cfg._skill_walk(root), [root])
