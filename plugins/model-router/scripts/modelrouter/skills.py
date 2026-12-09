@@ -434,7 +434,7 @@ def _read(path: Path) -> dict:
         return unsure
     head = raw.decode("utf-8-sig", "replace")
     opener = agents._OPEN.match(head)
-    if not opener:
+    if not opener or agents._OPEN.match(head, opener.end()):  # no frontmatter, or one that closes on the next line
         return {**unsure, "sure": True, "name_sure": True}
     block = agents._FRONTMATTER.match(head)
     if not block:

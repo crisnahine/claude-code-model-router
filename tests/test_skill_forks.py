@@ -469,6 +469,17 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 self.assertNotRegex(text, "[\x00-\x1f\x7f-\x9f]")
                 self.assertNotIn("pwned", text)
 
+    def test_a_skill_file_whose_frontmatter_holds_no_keys_refuses_no_other_skill(self):
+        self.put("context: fork\nmodel: sonnet\n")
+        for raw in (b"---\n---\nNotes.\n", b"---\r\n---\r\nNotes.\r\n", b"\xef\xbb\xbf---\n---\nNotes.\n",
+                    b"\xef\xbb\xbf---\r\n---\r\nNotes.\r\n", b"---\n---"):
+            path = self.put(raw, name="notes")
+            with self.subTest(raw=raw):
+                self.assertEqual({k: skills._read(path)[k] for k in ("sure", "name_sure", "name", "fork")},
+                                 {"sure": True, "name_sure": True, "name": None, "fork": False})
+                for name in ("anything", "forky", "notes"):
+                    self.assertEqual(self.verdict(name), "")
+
     def test_a_search_that_stops_short_refuses_a_name_it_did_not_find_and_only_that_under_a_limit(self):
         for i in range(10):
             (self.project / f"dir{i}" / "sub").mkdir(parents=True)
