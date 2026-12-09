@@ -139,6 +139,7 @@ def main(argv: list[str] | None = None) -> int:
     settings.hook_run = args.cmd in hooks.HANDLERS
 
     if args.cmd in hooks.HANDLERS:
+        hook_input: dict = {}
         try:
             try:
                 # Bytes: json detects UTF-8 itself, where the text stream would decode in the locale's code page.
@@ -162,6 +163,9 @@ def main(argv: list[str] | None = None) -> int:
             where = traceback.extract_tb(exc.__traceback__)[-1]
             print(f"model-router {args.cmd}: {type(exc).__name__} at {os.path.basename(where.filename)}:{where.lineno}; "
                   "this hook gave no answer", file=sys.stderr)
+            # 86: the launcher blocks a typed skill under a limit; 1 would let it run unchecked.
+            if args.cmd == "user-prompt" and isinstance(hook_input, dict) and hook_input.get("hook_event_name") == "UserPromptExpansion":
+                return 86
             return 1
         return 0
 

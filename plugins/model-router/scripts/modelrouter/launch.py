@@ -3,6 +3,7 @@ the environment it launched with, which a settings file's `env` doesn't change. 
 environment is never kept, printed or logged."""
 from __future__ import annotations
 
+import json
 import sys
 from typing import Iterable
 
@@ -54,13 +55,27 @@ def argv(pid: object) -> list[str] | None:
         return None
     try:
         if sys.platform.startswith("linux"):
-            return [arg.decode("utf-8", "replace") for arg in _linux(found, "cmdline")[:-1]]
-        if sys.platform == "darwin":
+            args = [arg.decode("utf-8", "replace") for arg in _linux(found, "cmdline")[:-1]]
+        elif sys.platform == "darwin":
             read = _darwin(int(found))
-            return [arg.decode("utf-8", "replace") for arg in read[0]] if read else None
+            args = [arg.decode("utf-8", "replace") for arg in read[0]] if read else None
+        else:
+            return None
     except (OSError, ValueError, AttributeError, ImportError):
-        pass
-    return None
+        return None
+    return _from_env(found, args) if args and args[1:2] == ["--args-from-env"] else args
+
+
+def _from_env(pid: str, args: list[str]) -> list[str]:
+    """Claude Code puts the JSON list in CLAUDE_CODE_ARGS_FROM_ENV in place of a first argument `--args-from-env`; left as
+    it is where that can't be read, which reads as unsure."""
+    try:
+        listed = json.loads(environ(pid, ["CLAUDE_CODE_ARGS_FROM_ENV"]).get("CLAUDE_CODE_ARGS_FROM_ENV", ""))
+    except (ValueError, RecursionError):
+        return args
+    if not isinstance(listed, list) or not all(isinstance(arg, str) for arg in listed):
+        return args
+    return [args[0], *listed, *args[2:]]
 
 
 def _environment(pid: str) -> list[bytes]:
@@ -124,8 +139,8 @@ def started(pid: object) -> float | None:
     return None
 
 
-# Claude Code's options on 2.1.340 and 2.1.341, hidden ones included, by what each takes, as measured: it refuses to
-# start on any other. Its parser gives a value option the next argument whatever it holds, a list option that one and
+# Claude Code's options on 2.1.340 and 2.1.341, hidden ones included, by what each takes, as measured: a command line
+# refuses to start on any other, though a `--bg` worker's own arguments are others. Its parser gives a value option the next argument whatever it holds, a list option that one and
 # those after it up to the next that starts with "-", and an optional one the next unless that starts with "-"; the last
 # of a repeated option wins.
 _FLAG, _VALUE, _LIST, _OPTIONAL = "flag", "value", "list", "optional"
@@ -179,8 +194,8 @@ def _dashed(arg: str) -> bool:
 
 def options(argv: list[str] | None) -> tuple[list[tuple[str, str | None]], bool]:
     """The options of a Claude Code command line as its parser reads them, each by its long name with its value, in
-    order; and whether the reading is sure: an argument Claude Code would refuse to start on, such as an option this table
-    doesn't know, makes it unsure, as does a line that can't be read."""
+    order; and whether the reading is sure: an option this table doesn't know, as a `--bg` worker's are, or an argument
+    Claude Code would refuse to start on makes it unsure, as does a line that can't be read."""
     if not argv:
         return [], False
     found: list[tuple[str, str | None]] = []
@@ -250,6 +265,12 @@ def mentions(argv: list[str] | None, name: str) -> list[str]:
                         break
                     found.append(more)
     return found
+
+
+def moved(found: list[tuple[str, str | None]]) -> bool:
+    """Whether the session runs in a worktree `--worktree` made, so CLAUDE_PROJECT_DIR is not the folder Claude Code read
+    a relative argument from."""
+    return any(option == "--worktree" for option, _ in found)
 
 
 def last(found: list[tuple[str, str | None]], name: str) -> str | None:

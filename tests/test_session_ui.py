@@ -257,7 +257,8 @@ class SessionCheck(Sandbox):
                            (["claude", "--effort", "low", "--effort", "high"], "high"),
                            (["claude", "--effort", "high", "--effort", "turbo"], None),
                            (["claude", "--append-system-prompt", "--effort=max"], None),
-                           (["claude", "--not-an-option", "--effort", "high"], "high")):
+                           (["claude", "--not-an-option", "--effort", "high"], "high"),
+                           (["claude", "--not-an-option", "--effort", "low", "--effort", "high"], "high")):
             self.assertEqual(session._effort_flag(argv), want, argv)
 
     def test_the_session_check_reads_the_claude_code_processs_arguments_over_what_the_mod_sent(self):

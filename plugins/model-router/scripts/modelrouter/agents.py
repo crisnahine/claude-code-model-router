@@ -14,6 +14,7 @@ from . import launch, store
 
 # Built-ins that run on the conversation's model unless a call says otherwise.
 BUILTIN = ("general-purpose", "Explore", "Plan", "claude")
+# Built-ins Claude Code makes for search, with Bash but no Edit, Write or NotebookEdit: they run at lookup.
 READ_ONLY_BUILTINS = ("Explore", "Plan")
 # The tools that change files or run commands: an agent with none of them can only read.
 CHANGES = frozenset(("Edit", "Write", "NotebookEdit", "Bash", "PowerShell", "Monitor"))
@@ -30,7 +31,8 @@ SCAN_SECONDS = 2.0
 class _Budget:
     def __init__(self) -> None:
         self.left, self.until = SCAN_BYTES, None
-        self.folders: dict[str, tuple[list[dict], bool]] = {}  # each project agents folder read so far, read once
+        # Each project agents folder read so far, read once: its agents, whether it holds anything unread, and its files.
+        self.folders: dict[str, tuple[list[tuple[Path, dict]], bool, list[Path]]] = {}
         self.indexes: dict[tuple, _Index] = {}  # each other agents folder or plugin read so far, read once
         self.plugins: dict[str, tuple[list[Path], list[Path]]] = {}  # each plugin's install folders and listed agents
 
@@ -177,12 +179,12 @@ def _list(block: str, name: str) -> list[str] | None:
 
 def read_only(definition: dict) -> bool:
     """Whether the agent can change nothing: its tools hold none of CHANGES, or its disallowedTools remove them; a scoped
-    entry counts as the whole tool."""
+    entry counts as the whole tool. A `memory` field adds Write and Edit, which reach outside the memory folder too."""
     if definition.get("source") == "builtin":
         return definition.get("name") in READ_ONLY_BUILTINS
     tools = definition.get("tools")
     names = None if tools is None else {t.split("(")[0].strip() for t in tools}
-    can = CHANGES if names is None or "*" in names else CHANGES & names
+    can = CHANGES if names is None or "*" in names else CHANGES & names | ({"Write", "Edit"} if definition.get("memory") else set())
     return not (can - {t.split("(")[0].strip() for t in definition.get("disallowed") or ()})
 
 
@@ -295,6 +297,7 @@ def read(path: Path, source: str) -> tuple[dict | None, bool]:
         "effort": _field(text, "effort"),
         "tools": _list(text, "tools"),
         "disallowed": _list(text, "disallowedTools"),
+        "memory": _keys(text, "memory") > 0,
         **({"model_unread": True} if hidden else {}),
     }, unread
 
@@ -465,16 +468,18 @@ def _folder(folder: Path, budget: _Budget) -> tuple[list[tuple[Path, dict]], boo
                 break
             if definition:
                 found.append((path, definition))
-        budget.folders[key] = ([], True) if unread else (found, False)
-    return budget.folders[key]
+        budget.folders[key] = ([], True, paths) if unread else (found, False, paths)
+    return budget.folders[key][:2]
 
 
 def _scan(folder: Path, name: str, budget: _Budget, after: float | None = None) -> tuple[list[dict], bool]:
     """The readable agents called `name` in a project agents folder, and whether the folder holds anything unread: with
-    `after`, a file of that name changed since then counts, since Claude Code may still run what it read before."""
+    `after`, a file or a folder in it changed since then counts, since Claude Code may still run what it read before."""
     found, unread = _folder(folder, budget)
-    hits = [(path, d) for path, d in found if d["name"] == name]
-    return [dict(d) for _, d in hits], unread or after is not None and any(_changed(path, after) for path, _ in hits)
+    files = budget.folders[str(folder)][2]
+    if after is not None and not unread and folder.is_dir():
+        unread = any(_changed(path, after) for path in {folder, *files, *(path.parent for path in files)})
+    return [dict(d) for path, d in found if d["name"] == name], unread
 
 
 def _stand_in(name: str) -> dict:
@@ -519,27 +524,30 @@ AGENTS_JSON_MAX = 1 << 20  # what this reader takes of a `--agents` file
 def above_project(name: str, managed: Path | None, argv: list[str] | None, cwd: Path) -> dict | None:
     """The agent `name` from where Claude Code ranks agents over a project's: the managed settings folder's
     `.claude/agents`, then the session's last `--agents` JSON, or the file holding it that `-p` takes. A stand-in when that
-    JSON can't be read with confidence, or when the arguments can't be read for sure and any `--agents` they may hold
-    names the agent; None when neither names it."""
+    JSON can't be read with confidence, or when the arguments can't be read for sure, as for a `--bg` session, whose
+    process gets them another way; None when neither names it."""
     found = _search([("user", managed / ".claude" / "agents")], name) if managed is not None else None
     if found:
         return found
     parsed, sure = launch.options(argv)
     given = launch.last(parsed, "--agents")
     blind = {**_stand_in(name), "source": "user"}
-    if sure:
-        return None if given is None else _given(name, given, cwd, blind)
-    return blind if any(_given(name, value, cwd, blind) for value in launch.mentions(argv, "--agents")) else None
+    if not sure:
+        return blind if argv else None  # where no argument can be read at all, as on Windows, nothing is known of them
+    return None if given is None else _given(name, given, None if launch.moved(parsed) else cwd, blind)
 
 
-def _given(name: str, value: str, cwd: Path, blind: dict) -> dict | None:
-    """The agent `name` in one `--agents` value, inline JSON or a file's path."""
+def _given(name: str, value: str, cwd: Path | None, blind: dict) -> dict | None:
+    """The agent `name` in one `--agents` value, inline JSON or a file's path, a relative one read from `cwd`, the
+    folder the session started in (None where that isn't known)."""
     if not value.lstrip().startswith("{"):
         path = Path(os.path.expanduser(value))
-        path = path if path.is_absolute() else Path(os.environ.get("CLAUDE_PROJECT_DIR") or cwd) / path
+        if not path.is_absolute():
+            if cwd is None:
+                return blind
+            path = Path(os.environ.get("CLAUDE_PROJECT_DIR") or cwd) / path
         raw = store.read_head(path, AGENTS_JSON_MAX + 1)
-        began = launch.started(os.environ.get("CLAUDE_PID"))
-        if raw is None or len(raw) > AGENTS_JSON_MAX or _changed(path, began):
+        if raw is None or len(raw) > AGENTS_JSON_MAX or _changed(path, launch.started(os.environ.get("CLAUDE_PID"))):
             return blind
         value = raw.decode("utf-8-sig", "replace")
     try:
@@ -558,16 +566,20 @@ def _given(name: str, value: str, cwd: Path, blind: dict) -> dict | None:
     effort = entry.get("effort")
     return {"source": "user", "name": name, "model": None if (model or "inherit").lower() == "inherit" else model,
             "inherits": (model or "").lower() == "inherit", "effort": effort if isinstance(effort, str) else None,
-            "tools": texts("tools"), "disallowed": texts("disallowedTools")}
+            "tools": texts("tools"), "disallowed": texts("disallowedTools"), "memory": entry.get("memory") is not None}
 
 
 def _changed(path: Path, after: float | None) -> bool:
     """Whether the file changed after `after`, the Claude Code process's start, so it may not hold what Claude Code read
     then; never where the start isn't known."""
+    if after is None:
+        return False
     try:
-        return after is not None and path.stat().st_mtime > after
+        stat = path.stat()
     except OSError:
         return True
+    # A rewrite can set the change time back, or a move bring an older file in; neither sets the status time back.
+    return max(stat.st_mtime, stat.st_ctime) > after
 
 
 def find(agent_type: str, project: Path, every: bool = False, added: Iterable[Path] = (),

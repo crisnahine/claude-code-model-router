@@ -176,18 +176,24 @@ def project_options(starts: list, read: dict | None = None) -> frozenset[str]:
 def _flag_configs(read: dict | None) -> list[dict]:
     """The `pluginConfigs` of the `--settings` flag the session was started with, the last where it was given more than
     once, as inline JSON or a file: the user's own options, which Claude Code hands a hook like the ones /config saves.
-    Empty where the arguments can't be read for sure."""
-    found, sure = launch.options(launch.argv(os.environ.get("CLAUDE_PID")))
-    value = launch.last(found, "--settings") if sure else None
-    if value is None:
-        return []
-    path = Path(value)
-    try:
-        parsed = ([store.loads(value, parse_int=store.short_int)] if value.lstrip().startswith("{") else
-                  _read(path if path.is_absolute() else Path(os.environ.get("CLAUDE_PROJECT_DIR") or ".") / path, read)) or []
-    except ValueError:
-        return []
-    return [d["pluginConfigs"] for d in parsed if isinstance(d, dict) and isinstance(d.get("pluginConfigs"), dict)]
+    Where the arguments can't be read for sure, those of every argument that may be one, since the arguments are the
+    user's own. A relative file in a session `--worktree` moved isn't read: it isn't known where Claude Code found it."""
+    argv = launch.argv(os.environ.get("CLAUDE_PID"))
+    found, sure = launch.options(argv)
+    last = launch.last(found, "--settings")
+    values = ([] if last is None else [last]) if sure else launch.mentions(argv, "--settings")
+    configs: list[dict] = []
+    for value in values:
+        path = Path(value)
+        if not (value.lstrip().startswith("{") or path.is_absolute() or not launch.moved(found)):
+            continue
+        try:
+            parsed = ([store.loads(value, parse_int=store.short_int)] if value.lstrip().startswith("{") else
+                      _read(path if path.is_absolute() else Path(os.environ.get("CLAUDE_PROJECT_DIR") or ".") / path, read)) or []
+        except ValueError:
+            continue
+        configs += [d["pluginConfigs"] for d in parsed if isinstance(d, dict) and isinstance(d.get("pluginConfigs"), dict)]
+    return configs
 
 
 def _set_by_project(starts: list, live: dict, read: dict | None) -> set:

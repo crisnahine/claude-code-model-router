@@ -320,14 +320,18 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
             return _deny(router.unread_line(snap.unread, f"{skill} can't run", limited))
         agent = info["agent"] or "general-purpose"
         managed = Path(settings.MANAGED_SETTINGS[0]).parent if settings.MANAGED_SETTINGS else None
+        added, sure = _added(snap.project)
+        # An agent file changed since the session started may not be what Claude Code runs; that matters under a limit.
         definition = agents.above_project(agent, managed, launch.argv(os.environ.get("CLAUDE_PID")), snap.project) \
-            or agents.find(agent, snap.project, every=True, added=_added(snap.project)[0],
-                           after=launch.started(os.environ.get("CLAUDE_PID"))) or agents.unseen(agent)
+            or sure and agents.find(agent, snap.project, every=True, added=added,
+                                    after=launch.started(os.environ.get("CLAUDE_PID")) if limited else None) \
+            or agents.unseen(agent)
         if agents.blind(definition):
             if limited:
                 who = f"the agent {cfg.plain(agent, None)}" if cfg.plain(agent, None) else "its agent"
                 return _deny(f"{skill} forks to {who}, which can't be found or read here, so the router can't tell "
-                             f"which model it runs on, and {it} can't run. Ask the user to add {who} or fix its file, or to change max_tier or min_tier in /config.")
+                             f"which model it runs on, and {it} can't run. Ask the user to add {who} or fix its file, to start a new "
+                             f"session if the file changed after this one started, or to change max_tier or min_tier in /config.")
             continue
         # `model: inherit` on the skill is the session's model, ahead of the agent's own and the force variable.
         base = router.SESSION if info["inherits"] else router.claude_code_runs(
@@ -558,16 +562,19 @@ def _linked(entry: os.DirEntry) -> bool:
 
 
 def _added(project: Path) -> tuple[list[Path], bool]:
-    """The folders the session was started with `--add-dir` for, which Claude Code loads skills from, and whether its
-    arguments were read for sure; where they weren't, every argument that may be such a folder. Empty where the arguments
-    can't be read, and a folder added later with /add-dir isn't seen."""
+    """The folders the session was started with `--add-dir` for, which Claude Code loads skills from, and whether they
+    are known for sure. Where the arguments weren't read for sure, every argument that may be such a folder; a relative
+    one in a session `--worktree` moved is placed in the worktree, which may not be where Claude Code found it. Empty
+    where the arguments can't be read, and a folder added later with /add-dir isn't seen."""
     argv = launch.argv(os.environ.get("CLAUDE_PID"))
     parsed, sure = launch.options(argv)
     values = [value for option, value in parsed if option == "--add-dir"] if sure else launch.mentions(argv, "--add-dir")
+    sure = sure or not argv
     found: list[Path] = []
     for value in values:
         if value:
             path = Path(os.path.expanduser(value))
+            sure = sure and (path.is_absolute() or not launch.moved(parsed))
             found.append(path if path.is_absolute() else Path(os.environ.get("CLAUDE_PROJECT_DIR") or project) / path)
     return list(dict.fromkeys(found))[:ADD_DIRS], sure
 

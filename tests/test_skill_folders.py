@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 import test_skill_forks as tsf
-from support import Sandbox
+from support import SLOWDOWN, Sandbox
 from modelrouter import agents, config as cfg, hooks, settings, skills
 
 # What JavaScript's trim() takes, and what it keeps that Python's strip() takes or that looks like a space.
@@ -743,7 +743,7 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         long = b'{"reviewer": {"model": "sonnet"}, "x": ' + b"1" * (agents.AGENTS_JSON_MAX - 60) + b"}"
         start = time.monotonic()
         self.assertFalse(self.denied("-p", "--agents", self.file("agents.json", long)))
-        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertLess(time.monotonic() - start, 2.0 * SLOWDOWN)
 
     def test_an_agents_value_is_read_as_claude_code_reads_it(self):
         self.agent(self.project, "opus")
@@ -796,18 +796,71 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         self.assertTrue(self.denied("--append-system-prompt", "--", "--add-dir", str(extra)))
         self.assertTrue(self.denied("-r", "--agents", opus))
 
-    def test_with_an_option_it_does_not_know_every_value_that_may_be_one_counts(self):
-        self.agent(self.project, "opus")
-        sonnet = json.dumps({"reviewer": {"model": "sonnet"}})
-        self.assertFalse(self.denied("--agents", sonnet))
-        self.assertTrue(self.denied("--not-an-option", "--agents", sonnet))
-        self.assertTrue(self.denied("--not-an-option", "--", "--agents", sonnet))
+    def test_where_the_arguments_cant_be_read_for_sure_every_fork_is_refused_under_a_limit(self):
+        # A --bg session's process is a worker started before the command, which gets its arguments another way.
         self.agent(self.project, "sonnet")
-        self.assertFalse(self.denied("--not-an-option", "--agents", json.dumps({"other": {"model": "opus"}})))
-        self.assertTrue(self.denied("--not-an-option", "--agents", json.dumps({"reviewer": {"model": "opus"}})))
-        extra = Path(self.tmp.name) / "extra"
-        self.agent(extra, "opus")
-        self.assertTrue(self.denied("--not-an-option", "--append-system-prompt", "--add-dir", str(extra)))
+        other = json.dumps({"other": {"model": "opus"}})
+        self.assertFalse(self.denied("--agents", other))
+        for argv in (["--not-an-option", "--agents", other], ["--bg-spare", "/tmp/claim.sock"], ["--not-an-option"]):
+            with self.subTest(argv=argv):
+                self.assertTrue(self.denied(*argv))
+        with mock.patch.object(skills.launch, "argv", lambda pid: None):  # nothing read at all, as on Windows
+            out = hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill",
+                                   "tool_input": {"skill": "deploy"}})
+        self.assertIsNone(out)
+        self.options(max_tier="none")
+        self.assertFalse(self.denied("--bg-spare", "/tmp/claim.sock"))
+        self.assertTrue(agents.blind(agents.above_project("reviewer", None, ["claude", "--bg-spare", "x"], self.project)))
+        self.assertIsNone(agents.above_project("reviewer", None, None, self.project))
+
+    def test_a_relative_file_or_folder_in_a_session_a_worktree_moved_refuses(self):
+        # Claude Code reads it from the folder it started in, and CLAUDE_PROJECT_DIR names the new worktree.
+        self.agent(self.project, "sonnet")
+        name = self.file("agents.json", {"reviewer": {"model": "sonnet"}})
+        (self.project / "extra").mkdir()
+        self.assertFalse(self.denied("--agents", name))
+        self.assertFalse(self.denied("--add-dir", "extra"))
+        for argv in (["-w", "wt", "--agents", name], ["--worktree", "--agents", name], ["-w", "wt", "--add-dir", "extra"]):
+            with self.subTest(argv=argv):
+                self.assertTrue(self.denied(*argv))
+        self.assertFalse(self.denied("-w", "wt", "--agents", str(self.project / name)))
+        self.assertFalse(self.denied("-w", "wt", "--add-dir", str(self.project / "extra")))
+
+    def test_a_rewrite_that_sets_the_change_time_back_still_counts(self):
+        self.agent(self.project, "sonnet")
+        folder = self.project / ".claude" / "agents"
+        old = time.time() - 7200
+        for path in (folder / "reviewer.md", folder):
+            os.utime(path, (old, old))
+        with mock.patch.object(agents.launch, "started", return_value=time.time() - 60):
+            self.assertTrue(self.denied())
+        with mock.patch.object(agents.launch, "started", return_value=time.time() + 60):
+            self.assertFalse(self.denied())
+
+    def test_another_agent_file_changed_after_the_session_started_refuses_too(self):
+        self.agent(self.project, "sonnet")
+        began = time.time() + 0.3
+        time.sleep(0.5)
+        other = self.project / ".claude" / "agents" / "other.md"
+        other.write_bytes(b"---\nname: other\ndescription: d\n---\nx\n")
+        with mock.patch.object(agents.launch, "started", return_value=began):
+            self.assertTrue(self.denied())
+        began = time.time() + 0.3
+        time.sleep(0.5)
+        other.unlink()  # a file gone since then may be one Claude Code still runs
+        with mock.patch.object(agents.launch, "started", return_value=began):
+            self.assertTrue(self.denied())
+
+    def test_a_file_that_cant_be_looked_at_counts_as_changed_once_a_start_is_known(self):
+        self.assertTrue(agents._changed(self.project / "gone.md", time.time()))
+        self.assertFalse(agents._changed(self.project / "gone.md", None))
+
+    def test_with_no_limit_a_changed_agent_file_is_read_as_it_is(self):
+        self.options(max_tier="none")
+        self.agent(self.project, "sonnet")
+        with mock.patch.object(skills.launch, "started", return_value=time.time() + 60) as started:
+            self.assertFalse(self.denied())
+        started.assert_not_called()
 
     def test_a_plugin_agents_name_given_with_agents_outranks_the_plugins(self):
         self.put("context: fork\nagent: model-router:scout\n", name="deploy")

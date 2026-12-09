@@ -20,7 +20,7 @@ ALLOWED = {
     "docs/PERFORMANCE.md": 2,
     "docs/RELEASING.md": 3,
     "docs/ROADMAP.md": 2,
-    "docs/SECURITY.md": 63,
+    "docs/SECURITY.md": 62,
     "docs/TESTING.md": 5,
 }
 

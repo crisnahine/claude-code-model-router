@@ -207,11 +207,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.baseline.exists():
             # The window is set by hand when a release moves it; a review does not move it.
             try:
-                kept = json.loads(args.baseline.read_text(encoding="utf-8")).get("supported_claude_code")
+                old = json.loads(args.baseline.read_text(encoding="utf-8"))
+                kept, reviewed = old.get("supported_claude_code"), old.get("claude_code_version")
             except (OSError, ValueError, AttributeError):
-                kept = None  # a baseline that can't be read is overwritten
+                kept = reviewed = None  # a baseline that can't be read is overwritten
             if kept:
                 baseline["supported_claude_code"] = kept
+            # The docs changelog page can lag the GitHub one a review read, so a write never lowers the version.
+            if isinstance(reviewed, str) and version_key(reviewed) > version_key(baseline["claude_code_version"]):
+                baseline["claude_code_version"] = reviewed
         args.baseline.write_text(json.dumps(baseline, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"Baseline written for Claude Code {baseline['claude_code_version']} "
               f"({len(live['pages'])} docs pages, {len(live['watched'])} watched).")

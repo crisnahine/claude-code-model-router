@@ -5,6 +5,7 @@
 # since nothing else holds those limits then. Whether they are set comes from the variables and the file Python keeps; where they disagree it refuses (see `limited`). Those two and user-prompt (which blocks a typed skill) refuse when the check
 # hasn't finished by `deadline` seconds: Claude Code drops a timed-out hook's output and lets the call run. The timer is a
 # separate process, since a call that holds Python's interpreter lock starves a timer inside Python.
+# A typed skill whose check fails (exit 86) is blocked too.
 # -I: a repository's settings can set PYTHONPATH or PYTHONHOME for hooks, which must not load code here.
 dir=$(dirname "$0")
 hook=
@@ -179,6 +180,9 @@ timed_out() {
   fi
   deny 'Model Router could not finish checking this agent or skill against max_tier and min_tier in time, so it can'"'"'t start. Try the call again, or ask the user to '"$(way_out)"'.'
 }
+failed_prompt() {
+  printf '%s\n' '{"decision":"block","reason":"Model Router'"'"'s check failed (exit '"$failed"'), so this skill wasn'"'"'t run under the max_tier or min_tier you set; run claude --debug to see why, or '"$(way_out)"'."}'
+}
 no_scratch() {
   if [ "$cmd" = user-prompt ]; then
     printf '%s\n' '{"decision":"block","reason":"Model Router can'"'"'t make a temporary file to check this prompt against max_tier and min_tier, so it was not sent. Free disk space or make the plugin'"'"'s data folder '"$(json_text "$(data_folder)")"' writable, or '"$(way_out)"'."}'
@@ -254,6 +258,11 @@ for py in python3 python; do
     # What an interpreter printed counts only if it ran the hook: a too old or broken one's output is not the hook's.
     if [ "$code" -eq 0 ]; then
       [ -n "$out" ] && printf '%s\n' "$out"
+      exit 0
+    fi
+    if [ "$code" -eq 86 ] && [ "$cmd" = user-prompt ] && limited; then
+      failed=$code
+      failed_prompt
       exit 0
     fi
     if [ "$code" -ne 87 ] && "$py" -I -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then

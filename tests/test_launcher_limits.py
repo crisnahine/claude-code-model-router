@@ -12,7 +12,7 @@ from pathlib import Path
 
 from unittest import mock
 
-from support import BUILD, PLUGIN, SCRIPTS, Sandbox, run_hook
+from support import BUILD, PLUGIN, SCRIPTS, SLOWDOWN, Sandbox, run_hook
 from modelrouter import config as cfg
 from modelrouter import launch, router, settings, spawn
 
@@ -509,26 +509,93 @@ class AnOptionAProjectsEnvBlockSets(Sandbox):
         for args in (["--settings", self.configs(max_tier="opus")], ["--settings", "{not json"],
                      ["--settings", json.dumps({"pluginConfigs": {"other@inline": {"options": {"max_tier": "sonnet"}}}})],
                      ["--settings", str(path) + ".missing"], ["--settings"],
-                     ["--settings", inline, "--settings", "{}"], ["--append-system-prompt", f"--settings={inline}"],
-                     ["--not-an-option", "--settings", inline]):
+                     ["--settings", inline, "--settings", "{}"], ["--append-system-prompt", f"--settings={inline}"]):
             with self.subTest(args=args), self.flag(*args):
                 self.assertIsNone(settings.resolve(cfg.load()).cap)
-        with self.flag("--settings", "{}", "--settings", inline):
-            self.assertEqual(settings.resolve(cfg.load()).cap, "sonnet")
+        # Where the arguments can't be read for sure, every value that may be one counts: they are the user's own.
+        for args in (["--settings", "{}", "--settings", inline], ["--not-an-option", "--settings", inline],
+                     ["--not-an-option", "--append-system-prompt", "--settings", inline]):
+            with self.subTest(args=args), self.flag(*args):
+                self.assertEqual(settings.resolve(cfg.load()).cap, "sonnet")
         start = time.monotonic()
         with self.flag("--settings", inline[:-1] + ', "x": ' + "1" * 900_000 + "}"):
             self.assertEqual(settings.resolve(cfg.load()).cap, "sonnet")
-        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertLess(time.monotonic() - start, 2.0 * SLOWDOWN)
         sub = self.project / "sub"
         sub.mkdir()
         (self.project / "flag.json").write_bytes(inline.encode("utf-8"))
         cwd = os.getcwd()
         try:
             os.chdir(sub)
-            with self.flag("--settings", "flag.json"), mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
-                self.assertEqual(settings.resolve(cfg.load()).cap, "sonnet")
+            with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
+                with self.flag("--settings", "flag.json"):
+                    self.assertEqual(settings.resolve(cfg.load()).cap, "sonnet")
+                with self.flag("-w", "wt", "--settings", "flag.json"):  # CLAUDE_PROJECT_DIR is then the new worktree
+                    self.assertIsNone(settings.resolve(cfg.load()).cap)
         finally:
             os.chdir(cwd)
+
+
+@unittest.skipUnless(shutil.which("sh"), "needs sh")
+class ATypedSkillWhoseCheckRaises(Sandbox):
+    """The hook runs and raises inside Python: a typed skill is blocked under a limit, a plain prompt is not."""
+    EXPANSION = json.dumps({"hook_event_name": "UserPromptExpansion", "session_id": "s1", "command_name": "audit"})
+    PROMPT = json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": "s1", "prompt": "hello"})
+
+    def setUp(self):
+        super().setUp()
+        self.data.mkdir(exist_ok=True)
+        self.folder = Path(self.tmp.name) / "bin"
+        self.folder.mkdir()
+
+    python = LauncherLimits.python
+    hook = LauncherLimits.hook
+
+    def raising(self) -> dict:
+        """An environment whose Python runs the real entry point with the user-prompt handler replaced by one that raises."""
+        patch = self.folder / "patch.py"
+        patch.write_text(
+            "import runpy, sys\n"
+            f"sys.path.insert(0, {SCRIPTS.as_posix()!r})\n"
+            "from modelrouter import hooks\n"
+            "def boom(hook_input):\n"
+            "    raise RuntimeError('boom')\n"
+            "hooks.HANDLERS['user-prompt'] = boom\n"
+            "args = [a for a in sys.argv[1:] if a != '-I']\n"
+            "sys.argv = args\n"
+            "runpy.run_path(args[0], run_name='__main__')\n", encoding="utf-8")
+        env = self.python(python3="real", python="real")
+        real = Path(sys.executable).as_posix()
+        for name in ("python3", "python"):
+            script = self.folder / name
+            script.write_bytes((f'#!/bin/sh\ncase "$*" in *model-router.py*) exec "{real}" -I "{patch.as_posix()}" "$@";; esac\n'
+                                f'exec "{real}" "$@"\n').encode())
+            script.chmod(0o755)
+        return env
+
+    def test_a_typed_skill_whose_hook_raises_is_blocked_under_a_cap(self):
+        res = self.hook("user-prompt", self.raising(), self.EXPANSION, max_tier="sonnet")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        answer = json.loads(res.stdout)
+        self.assertEqual(answer["decision"], "block")
+        for word in ("exit 86", "claude --debug", "max_tier or min_tier you set", "you set"):
+            self.assertIn(word, answer["reason"])
+        self.assertIn("RuntimeError", res.stderr)
+
+    def test_a_typed_skill_whose_hook_raises_is_blocked_under_a_floor(self):
+        res = self.hook("user-prompt", self.raising(), self.EXPANSION, min_tier="opus")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(json.loads(res.stdout)["decision"], "block")
+
+    def test_with_no_limit_a_typed_skill_whose_hook_raises_exits_1_and_blocks_nothing(self):
+        res = self.hook("user-prompt", self.raising(), self.EXPANSION)
+        self.assertEqual(res.returncode, 1, res.stderr)
+        self.assertEqual(res.stdout.strip(), "")
+
+    def test_a_plain_prompt_whose_hook_raises_is_not_blocked_under_a_cap(self):
+        res = self.hook("user-prompt", self.raising(), self.PROMPT, max_tier="sonnet")
+        self.assertEqual(res.returncode, 1, res.stderr)
+        self.assertEqual(res.stdout.strip(), "")
 
 
 if __name__ == "__main__":

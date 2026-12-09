@@ -6,6 +6,9 @@ import io
 import json
 import os
 import plistlib
+import re
+import shutil
+import tempfile
 import subprocess
 import sys
 import time
@@ -83,6 +86,31 @@ class LaunchEnvironment(Sandbox):
 
 
 class ArgumentsReadAsClaudeCodesParserReadsThem(unittest.TestCase):
+    def test_every_option_claude_code_lists_is_in_the_table_with_what_it_takes(self):
+        # Hidden options aren't listed; a supported release that adds a listed one fails here.
+        binary = shutil.which("claude")
+        if not binary:
+            self.skipTest("needs claude on PATH")
+        supported = json.loads((Path(__file__).resolve().parents[1] / "compat" / "baseline.json").read_text(
+            encoding="utf-8"))["supported_claude_code"]
+        with tempfile.TemporaryDirectory() as home:
+            env = {"PATH": os.environ.get("PATH", ""), "HOME": home, "USERPROFILE": home}
+            version = subprocess.run([binary, "--version"], capture_output=True, text=True, env=env, timeout=60).stdout
+            if version.split()[:1] not in ([v] for v in supported):
+                self.skipTest(f"claude on PATH is not a supported version: {version.strip()}")
+            shown = subprocess.run([binary, "--help"], capture_output=True, text=True, env=env, timeout=60).stdout
+        listed = {}
+        for line in shown.split("Commands:")[0].splitlines():
+            spec = re.match(r"^  (-[^ ].*?)(?:  +|$)", line)
+            if spec:
+                kind = ("list" if "..." in spec.group(1) else "value" if "<" in spec.group(1)
+                        else "optional" if "[" in spec.group(1) else "flag")
+                listed.update((name, kind) for name in re.findall(r"--[A-Za-z][\w-]*", spec.group(1).split("<")[0].split("[")[0]))
+        self.assertGreater(len(listed), 50)
+        self.assertEqual({name: kind for name, kind in listed.items() if launch._TAKES.get(name) != kind}, {})
+
+    def test_an_optional_option_last_takes_nothing(self):
+        self.assertEqual(launch.options(["claude", "-p", "x", "--resume"]), ([("--print", None), ("--resume", None)], True))
     def test_a_value_option_takes_the_next_argument_whatever_it_holds(self):
         read = lambda *args: launch.options(["claude", *args])
         self.assertEqual(read("--model", "a", "--model", "b"), ([("--model", "a"), ("--model", "b")], True))
@@ -134,6 +162,39 @@ class ArgumentsReadAsClaudeCodesParserReadsThem(unittest.TestCase):
         for pid in (None, "", "abc", "-1", "99999999"):
             with self.subTest(pid=pid):
                 self.assertIsNone(launch.started(pid))
+        with mock.patch.object(launch.sys, "platform", "win32"):
+            self.assertIsNone(launch.started(str(os.getpid())))
+            self.assertIsNone(launch.argv(str(os.getpid())))
+
+    @unittest.skipUnless(sys.platform == "darwin" or sys.platform.startswith("linux"), "reads macOS or Linux processes")
+    def test_a_start_time_is_when_the_process_started(self):
+        before = time.time()
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        after = time.time()
+        try:
+            began = launch.started(str(child.pid))
+            self.assertIsNotNone(began)
+            self.assertGreaterEqual(began, before - 2)
+            self.assertLessEqual(began, after + 2)
+        finally:
+            child.kill()
+            child.wait()
+
+    def test_arguments_claude_code_takes_from_its_environment_take_the_place_of_args_from_env(self):
+        def read(args: list[str], value: str | None) -> list[str] | None:
+            env = [] if value is None else [f"CLAUDE_CODE_ARGS_FROM_ENV={value}"]
+            with mock.patch.object(launch.sys, "platform", "darwin"), \
+                    mock.patch.object(launch, "_kern_procargs", return_value=darwin_block(args, env)):
+                return launch.argv(PID)
+        listed = json.dumps(["-p", "go", "--agents", "{}"])
+        self.assertEqual(read(["claude", "--args-from-env", "--model", "x"], listed),
+                         ["claude", "-p", "go", "--agents", "{}", "--model", "x"])
+        self.assertEqual(read(["claude", "-p", "--args-from-env"], listed), ["claude", "-p", "--args-from-env"])
+        for value in (None, "not json", '"-p"', '["-p", 1]', "[" * 100_000):
+            with self.subTest(value=value[:10] if value else value):
+                args = read(["claude", "--args-from-env", "go"], value)
+                self.assertEqual(args, ["claude", "--args-from-env", "go"])
+                self.assertFalse(launch.options(args)[1])
 
 
 class TheModelBeforeAnythingNamesIt(Sandbox):
