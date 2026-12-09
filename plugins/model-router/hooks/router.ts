@@ -24,7 +24,7 @@ const PLAIN_NAME = /^[A-Za-z0-9._:/@[\]-]{1,100}$/
 const COMMAND = 'model-router'
 const CHECK = 'model-router.session_check'
 const OPTIONS = /^model-router\./
-// A change to an option reloads this module, which keeps each agent's effort but loses the rest of what it tracks for work in progress.
+// A change to an option reloads this module, which keeps the book in $.state but starts over the delegation count and each agent's Agent call.
 const BUSY = 'Model Router is setting the effort of agents that are still running. Change this when they finish.'
 // An agent in any other state is working. A teammate can sit idle for the life of its team, so it holds nothing.
 const ENDED: readonly string[] = ['idle', 'completed', 'failed', 'killed']
