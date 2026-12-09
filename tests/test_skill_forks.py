@@ -650,7 +650,7 @@ class ATypedSkillIsHeldToTheUsersLimits(SkillCase):
                 self.assertRegex(reason, r"\b(you|your)\b|(?i:\b(change|name|fix|simplify)\b)")
         self.assertIn("you set", self.typed("forky")["reason"])
         self.assertIn("you set", self.typed("low")["reason"])
-        self.settings_file(b"{not json")
+        self.settings_file(b"[" * TOO_DEEP + b"]" * TOO_DEEP)
         reason = self.typed("forky")["reason"]
         self.assertIn("settings.json", reason)
         self.assertNotRegex(reason, r"(?i)\bthe user\b|\bask\b")
