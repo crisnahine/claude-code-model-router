@@ -38,7 +38,7 @@ What a person sees of the routing is drawn by `hooks/view.ts`, which `router.ts`
 
 The saving in the pane uses `PRICES` in `view.ts`, a copy of the list prices in `bench/prices.json` that `Prices.test_the_panes_list_prices_are_this_tables` holds equal to it. A model the table prices by request size, and one it doesn't list, gets no saving.
 
-A reload of the module keeps the mod's per-agent state: each agent's effort, the efforts of spawns still starting, the notes and marks of Agent calls, and a confirm that got no answer. They live in one `$.state` value, `book`, declared in `types/index.d.ts`, and each carries the session id it belongs to, so a book from another session is ignored. The first hook after a reload reads it back, and the restarted mod sends the confirm once more with the same id.
+A reload of the module keeps the mod's per-agent state: each agent's effort, the efforts of spawns still starting, the notes and marks of Agent calls, and a confirm that got no answer. They live in one `$.state` value, `book`, declared in `types/index.d.ts`, and each carries the session id it belongs to, so a book from another session is ignored. The first hook after a reload reads it back, and the restarted mod sends the confirm once more with the same id. Each edit writes the book with `ifVersion` set to the version it read and reads again when that misses, so a write that lands late can't put back an older book.
 
 The settings hooks:
 
