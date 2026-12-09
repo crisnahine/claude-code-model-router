@@ -206,8 +206,8 @@ def _up_to_root(start: Path) -> list[Path]:
 
 def _walk_up(start: Path) -> list[Path]:
     chain: list[Path] = []
+    home = _home()
     try:
-        home = Path.home().resolve()
         for folder in (start, *start.parents):
             if folder.resolve() == home:
                 break
@@ -226,8 +226,8 @@ def _skill_walk(start: Path, keep: bool = True) -> list[Path]:
     the filesystem root, whoever owns them: where Claude Code loads project skills and commands from. With `keep`, a
     start that is the home folder stays."""
     chain: list[Path] = []
+    home = _home()
     try:
-        home = Path.home().resolve()
         for folder in (start, *start.parents):
             if folder.resolve() == home:
                 break
@@ -237,6 +237,14 @@ def _skill_walk(start: Path, keep: bool = True) -> list[Path]:
     except (OSError, RuntimeError):
         pass
     return chain or ([start] if keep else [])
+
+
+def _home() -> Path | None:
+    """The home folder, resolved, or None when it can't be found, which leaves a walk to stop at .git or the root."""
+    try:
+        return Path.home().resolve()
+    except (OSError, RuntimeError, KeyError):
+        return None
 
 
 def launch_folders() -> list[Path]:

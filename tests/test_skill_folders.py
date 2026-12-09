@@ -1,0 +1,348 @@
+"""The folders a skill or command lookup reads, as Claude Code walks them: the home folder, links, drive roots,
+linked worktrees and a hook cwd outside the launch folder."""
+from __future__ import annotations
+
+import os
+import shutil
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import test_skill_forks as tsf
+from support import Sandbox
+from modelrouter import config as cfg, hooks, skills
+
+
+class SkillWalkEdges(tsf.SkillCase):
+    def denied(self, cwd: Path, name: str = "deploy") -> bool:
+        out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd), "tool_name": "Skill", "tool_input": {"skill": name}})
+        return bool(out) and out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    def at_home(self, home: Path):
+        # HOME for POSIX, USERPROFILE for Windows; the Claude config folder stays elsewhere
+        return mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)})
+
+    def test_the_home_folder_is_left_out_of_a_project_chain(self):
+        self.options(max_tier="sonnet")
+        base = Path(self.tmp.name)
+        proj = base / "h" / "proj"
+        proj.mkdir(parents=True)
+        self.put("context: fork\nmodel: opus\n", base / "h" / ".claude" / "skills", name="deploy")
+        (base / "h" / ".git").mkdir()  # a dotfiles repository in the home folder
+        with self.at_home(base / "h"), mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(proj)}):
+            self.assertEqual(cfg._skill_walk(proj), [proj])
+            self.assertFalse(self.denied(proj))
+
+    def test_a_home_folder_reached_through_a_link_is_still_the_home_folder(self):
+        base = Path(self.tmp.name)
+        real, link = base / "real", base / "link"
+        (real / "proj").mkdir(parents=True)
+        try:
+            os.symlink(real, link, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("no links here")
+        if link.resolve() != real.resolve():
+            self.skipTest("links not followed here (Wine)")
+        with self.at_home(link):
+            self.assertEqual(cfg._skill_walk(real / "proj"), [real / "proj"])
+            self.assertEqual(cfg._skill_walk(link / "proj"), [link / "proj"])
+
+    def test_a_session_started_in_the_home_folder_reads_its_own_folder(self):
+        self.options(max_tier="sonnet")
+        base = Path(self.tmp.name)
+        self.put("context: fork\nmodel: opus\n", self.project / ".claude" / "skills", name="deploy")
+        with self.at_home(self.project), mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
+            self.assertEqual(cfg._skill_walk(self.project), [self.project])
+            self.assertEqual(cfg.skill_folders(self.project), [self.project])
+            self.assertTrue(self.denied(self.project))
+
+    def test_a_drive_or_filesystem_root_is_a_chain_of_one(self):
+        root = Path(Path.cwd().anchor)
+        self.assertEqual(cfg._skill_walk(root), [root])
+
+
+class MainCheckoutEdges(tsf.SkillCase):
+    def tree(self, text_for):
+        main = self.project
+        (main / ".git" / "worktrees" / "w1").mkdir(parents=True)
+        (main / ".git" / "worktrees" / "w1" / "commondir").write_bytes(b"../..\n")
+        tree = main / ".claude" / "worktrees" / "w1"
+        tree.mkdir(parents=True)
+        (tree / ".git").write_bytes(text_for(main / ".git" / "worktrees" / "w1", tree))
+        return tree
+
+    def test_the_gitdir_as_git_writes_it_on_any_system(self):
+        spellings = {
+            "str": lambda gd, tree: b"gitdir: " + str(gd).encode() + b"\n",
+            "posix": lambda gd, tree: b"gitdir: " + gd.as_posix().encode() + b"\n",
+            "relative": lambda gd, tree: b"gitdir: " + os.path.relpath(gd, tree).replace(os.sep, "/").encode() + b"\n",
+            "crlf": lambda gd, tree: b"gitdir: " + gd.as_posix().encode() + b"\r\n",
+            "no newline": lambda gd, tree: b"gitdir: " + gd.as_posix().encode(),
+            "spaces": lambda gd, tree: b"gitdir:   " + gd.as_posix().encode() + b"  \n",
+        }
+        for label, text_for in spellings.items():
+            with self.subTest(label=label):
+                tree = self.tree(text_for)
+                self.assertEqual(cfg.main_checkout(tree), self.project)
+                shutil.rmtree(self.project / ".git")
+                shutil.rmtree(self.project / ".claude")
+
+    def test_a_git_file_it_can_not_read_names_no_main_checkout(self):
+        folder = self.project / "sub"
+        folder.mkdir()
+        (self.project / ".git" / "worktrees" / "w1").mkdir(parents=True)
+        (self.project / ".git" / "worktrees" / "w1" / "commondir").write_bytes(b"../..\n")
+        real = (self.project / ".git" / "worktrees" / "w1").as_posix().encode()
+        for text in (b"gitdir: \xff" + real, b"gitdir: " + real + b"\0x", b"gitdir " + real, b"GITDIR: " + real, b"gitdir:"):
+            with self.subTest(text=text):
+                (folder / ".git").write_bytes(text)
+                self.assertIsNone(cfg.main_checkout(folder))
+
+    def test_a_long_gitdir_line_reads(self):
+        deep = self.project
+        for _ in range(3):
+            deep = deep / ("d" * 90)
+        gd = deep / ".git" / "worktrees" / "w1"
+        gd.mkdir(parents=True)
+        (gd / "commondir").write_bytes(b"../..\n")
+        tree = deep / "t"
+        tree.mkdir()
+        (tree / ".git").write_bytes(b"gitdir: " + gd.as_posix().encode() + b"\n")
+        self.assertGreater(len(gd.as_posix()), 270)
+        self.assertEqual(cfg.main_checkout(tree), deep)
+
+
+class FoldersTheLookupReads(tsf.SkillCase):
+    FORK = "context: fork\nmodel: opus\n"
+
+    def reason(self, cwd: Path, name: str = "deploy") -> str:
+        out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd), "tool_name": "Skill", "tool_input": {"skill": name}})
+        spec = (out or {}).get("hookSpecificOutput") or {}
+        return spec.get("permissionDecisionReason", "") if spec.get("permissionDecision") == "deny" else ""
+
+    def worktree(self, relative: bool = False) -> Path:
+        main = self.project
+        (main / ".git" / "worktrees" / "w1").mkdir(parents=True)
+        (main / ".git" / "worktrees" / "w1" / "commondir").write_bytes(b"../..\n")
+        tree = main / ".claude" / "worktrees" / "w1"
+        tree.mkdir(parents=True)
+        gd = main / ".git" / "worktrees" / "w1"
+        text = os.path.relpath(gd, tree).replace(os.sep, "/") if relative else str(gd)
+        (tree / ".git").write_bytes(b"gitdir: " + text.encode("utf-8") + b"\n")
+        return tree
+
+    def walks(self, typed, cwd):
+        walked = mock.Mock(return_value=[])
+        base = {"session_id": "s1", "cwd": str(cwd), "prompt_id": "w1", "prompt": f"/{typed}"}
+        with mock.patch.object(skills, "_nested", walked):
+            hooks.user_prompt({**base, "hook_event_name": "UserPromptSubmit"})
+            hooks.user_prompt({**base, "hook_event_name": "UserPromptExpansion", "expansion_type": "slash_command",
+                               "command_name": typed, "command_args": "", "command_source": "projectSettings"})
+        return walked.call_count
+
+    # --- main_checkout / worktree
+    def test_a_relative_gitdir_reads_the_main_checkouts_skills(self):
+        self.options(max_tier="sonnet")
+        tree = self.worktree(relative=True)
+        self.put(self.FORK, name="deploy")
+        self.assertEqual(cfg.main_checkout(tree), self.project)
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            self.assertTrue(self.reason(tree))
+
+    def test_a_worktrees_main_skills_are_read_from_a_folder_below_its_root(self):
+        self.options(max_tier="sonnet")
+        tree = self.worktree()
+        web = tree / "apps" / "web"
+        web.mkdir(parents=True)
+        self.put(self.FORK, name="deploy")
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(web)}):
+            self.assertTrue(self.reason(web))
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            self.assertTrue(self.reason(web))  # cwd moved below the start folder
+
+    def test_a_worktree_root_another_user_owns_still_reads_its_main_checkouts_skills(self):
+        self.options(max_tier="sonnet")
+        tree = self.worktree()
+        web = tree / "apps" / "web"
+        web.mkdir(parents=True)
+        self.put(self.FORK, name="deploy")
+        with mock.patch.object(skills.cfg, "_mine", lambda path: False), \
+                mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(web)}):
+            self.assertTrue(self.reason(web))
+
+    def test_a_worktrees_own_commands_folder_alone_does_not_hide_the_main_checkouts_skills(self):
+        self.options(max_tier="sonnet")
+        tree = self.worktree()
+        (tree / ".claude" / "commands").mkdir(parents=True)
+        self.put(self.FORK, name="deploy")
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            self.assertTrue(self.reason(tree))
+
+    def test_a_worktrees_own_skills_folder_alone_does_not_hide_the_main_checkouts_commands(self):
+        self.options(max_tier="sonnet")
+        tree = self.worktree()
+        (tree / ".claude" / "skills").mkdir(parents=True)
+        (self.project / ".claude" / "commands").mkdir(parents=True)
+        (self.project / ".claude" / "commands" / "ship.md").write_bytes(b"---\ncontext: fork\nmodel: opus\n---\nBody\n")
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            self.assertTrue(self.reason(tree, "ship"))
+
+    def test_a_main_checkouts_skill_is_a_project_skill(self):
+        # no max_tier: only a project skill is held to the session's model
+        tree = self.worktree()
+        self.put(self.FORK, name="deploy")
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            self.assertTrue(self.reason(tree))
+        self.assertTrue(self.reason(self.project))  # same skill read straight from the main checkout: the control
+
+    def test_a_colon_command_in_the_main_checkout_is_read(self):
+        self.options(max_tier="sonnet")
+        tree = self.worktree()
+        folder = self.project / ".claude" / "commands" / "apps"
+        folder.mkdir(parents=True)
+        (folder / "deploy.md").write_bytes(b"---\ncontext: fork\nmodel: opus\n---\nBody\n")
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            self.assertTrue(self.reason(tree, "apps:deploy"))
+
+    def test_a_colon_named_skill_in_the_main_checkout_is_read(self):
+        self.options(max_tier="sonnet")
+        tree = self.worktree()
+        (tree / ".claude" / "commands").mkdir(parents=True)
+        path = self.project / ".claude" / "skills" / "x" / "SKILL.md"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"---\nname: apps:deploy\ndescription: d\ncontext: fork\nmodel: opus\n---\nBody\n")
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            self.assertTrue(self.reason(tree, "apps:deploy"))
+
+    def test_a_main_checkouts_exact_skill_does_not_settle_the_lookup(self):
+        tree = self.worktree()
+        self.put("effort: high\n", name="eff")
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            self.assertEqual(self.walks("eff", tree), 1)
+
+    # --- a settled lookup still reads every other folder
+    def test_a_settled_lookup_still_reads_a_personal_skill_of_the_name(self):
+        self.options(max_tier="sonnet")
+        (self.project / ".git").mkdir()
+        self.put("effort: high\n", name="deploy")
+        self.put(self.FORK, self.home / "skills", name="deploy")
+        self.assertTrue(self.reason(self.project))
+
+    # --- skill_folders: the session's chain, the cwd's, their order
+    def test_a_cwd_outside_the_launch_repository_still_reads_the_launch_folders(self):
+        self.options(max_tier="sonnet")
+        (self.project / ".git").mkdir()
+        self.put(self.FORK, name="deploy")
+        other = Path(self.tmp.name) / "other"
+        other.mkdir()
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
+            self.assertTrue(self.reason(other))
+
+    def test_a_cwd_outside_the_launch_repository_reads_its_own_folders_too(self):
+        self.options(max_tier="sonnet")
+        (self.project / ".git").mkdir()
+        other = Path(self.tmp.name) / "other"
+        self.put(self.FORK, other / ".claude" / "skills", name="deploy")
+        (other / ".git").mkdir()
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
+            self.assertTrue(self.reason(other))
+
+    def test_the_nearest_folders_skill_is_named_first(self):
+        self.options(max_tier="sonnet")
+        (self.project / ".git").mkdir()
+        web = self.project / "apps" / "web"
+        self.put(self.FORK, web / ".claude" / "skills", name="deploy")
+        self.put(self.FORK, name="deploy")
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
+            self.assertIn("(.claude/skills/deploy/SKILL.md)".replace("/", os.sep), self.reason(web).replace("/", os.sep))  # shown from the cwd
+
+    # --- launch_folders: settles with an unowned root
+    def test_a_launch_repository_another_user_owns_still_settles_a_root_skill(self):
+        (self.project / ".git").mkdir()
+        web = self.project / "apps" / "web"
+        web.mkdir(parents=True)
+        self.put("effort: high\n", name="eff")
+        with mock.patch.object(skills.cfg, "_mine", lambda path: False), \
+                mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(web)}):
+            self.assertEqual(self.walks("eff", web), 0)
+
+    def test_a_main_checkouts_command_is_a_project_command(self):
+        tree = self.worktree()
+        (self.project / ".claude" / "commands").mkdir(parents=True)
+        (self.project / ".claude" / "commands" / "ship.md").write_bytes(b"---\ncontext: fork\nmodel: opus\n---\nBody\n")
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            self.assertTrue(self.reason(tree, "ship"))
+
+    def test_a_launch_repository_another_user_owns_is_read_from_a_cwd_outside_it(self):
+        self.options(max_tier="sonnet")
+        (self.project / ".git").mkdir()
+        self.put(self.FORK, name="deploy")
+        web = self.project / "apps" / "web"
+        web.mkdir(parents=True)
+        other = Path(self.tmp.name) / "other"
+        other.mkdir()
+        with mock.patch.object(skills.cfg, "_mine", lambda path: False), \
+                mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(web)}):
+            self.assertTrue(self.reason(other))
+
+    def test_a_cwd_outside_the_launch_folder_with_no_repository_reads_the_folders_above_it(self):
+        self.options(max_tier="sonnet")
+        self.put(self.FORK, name="deploy")  # project/.claude/skills, no .git anywhere
+        web = self.project / "apps" / "web"
+        web.mkdir(parents=True)
+        other = Path(self.tmp.name) / "other"
+        other.mkdir()
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(other)}):
+            self.assertTrue(self.reason(web))
+
+
+class AHomeFolderThatCanNotBeFound(tsf.SkillCase):
+
+    def test_a_home_folder_that_can_not_be_found_leaves_the_chain_whole(self):
+        (self.project / ".git").mkdir()
+        web = self.project / "apps" / "web"
+        web.mkdir(parents=True)
+        with mock.patch.object(Path, "home", side_effect=RuntimeError("no home")):
+            self.assertEqual(cfg._skill_walk(web), [web, web.parent, self.project])
+
+
+class WindowsSpellings(Sandbox):
+    def test_home_spelled_in_another_case(self):
+        base = Path(self.tmp.name)
+        proj = base / "HomeDir" / "proj"
+        proj.mkdir(parents=True)
+        other = base / "homedir"
+        if os.name != "nt" or not other.exists():
+            self.skipTest("Windows, which folds case")
+        with mock.patch.dict(os.environ, {"HOME": str(other), "USERPROFILE": str(other)}):
+            chain = cfg._skill_walk(proj)
+        self.assertEqual(chain, [proj])
+
+    @unittest.skipUnless(os.name == "nt", "Windows paths")
+    def test_drive_roots(self):
+        for root in (Path(Path.cwd().anchor), Path("C:/"), Path("C:\\")):
+            with self.subTest(root=str(root)):
+                self.assertEqual(cfg._skill_walk(root), [root])
+        self.assertEqual(cfg._skill_walk(Path("C:/")), [Path("C:/")])
+
+    def test_a_short_name_spelling_of_the_home_folder(self):
+        # the Windows runner's temp folder sits under C:\Users\RUNNER~1; resolve() expands it to the real name
+        home = Path.home()
+        proj = Path(self.tmp.name) / "p"
+        proj.mkdir()
+        chain = cfg._skill_walk(proj)
+        self.assertEqual(chain[0], proj)
+        self.assertNotIn(home.resolve(), [c.resolve() for c in chain])
+
+    @unittest.skipUnless(os.name == "nt", "Windows paths")
+    def test_gitdir_with_a_drive_letter_and_forward_slashes(self):
+        main = Path(self.tmp.name) / "main"
+        (main / ".git" / "worktrees" / "w1").mkdir(parents=True)
+        (main / ".git" / "worktrees" / "w1" / "commondir").write_bytes(b"../..\n")
+        tree = main / "t"
+        tree.mkdir()
+        text = (main / ".git" / "worktrees" / "w1").as_posix()
+        for line in (text, text.replace("/", "\\"), os.path.relpath(main / ".git" / "worktrees" / "w1", tree).replace("\\", "/")):
+            with self.subTest(line=line):
+                (tree / ".git").write_bytes(b"gitdir: " + line.encode() + b"\n")
+                self.assertEqual(cfg.main_checkout(tree), main)
