@@ -958,6 +958,81 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         with mock.patch.object(os, "stat", numberless):
             self.assertEqual(self.verdict("deep"), "deny")
 
+    def test_listing_a_skills_folder_counts_each_entry_as_work(self):
+        for i in range(10):
+            (self.project / "s" / f"x{i}").mkdir(parents=True)
+        search = skills._Search()
+        search.work = 5_500
+        skills._in_skills(self.project / "s", "no-such-skill", "project", search)
+        self.assertTrue(search.cut)
+
+    def test_keeping_each_nested_skills_folder_once_counts_as_work(self):
+        paths = []
+        for i in range(3):
+            paths.append(self.project / f"d{i}" / ".claude" / "skills")
+            paths[-1].mkdir(parents=True)
+        search = skills._Search()
+        search.work = 2_500
+        self.assertEqual(len(skills._distinct(paths, search)), 2)
+        self.assertTrue(search.cut)
+
+    def test_a_folder_listing_stops_at_the_first_link_past_the_work(self):
+        target = self.project.parent / "target.txt"
+        target.write_bytes(b"x\n")
+        try:
+            for i in range(50):
+                os.symlink(target, self.project / f"f{i:03}")
+        except (OSError, NotImplementedError):
+            self.skipTest("this system can't make a link")
+        search = skills._Search()
+        search.work = 10 * skills.LINK_WORK
+        with mock.patch.object(skills, "_isdir", wraps=skills._isdir) as told:
+            skills._subdirs(self.project, search)
+        self.assertTrue(search.cut)
+        self.assertLessEqual(told.call_count, 10)
+
+    def test_a_cut_before_the_colon_name_reads_end_keeps_the_plugin_from_settling_it(self):
+        self.repository()
+        root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
+        self.put("context: fork\nmodel: haiku\n", root / "skills", name="tool")
+        (self.home / "plugins" / "installed_plugins.json").write_bytes(
+            json.dumps({"version": 2, "plugins": {"acme@market": [{"installPath": str(root)}]}}).encode("utf-8"))
+        for i in range(5):
+            self.put(f"name: n{i}\n", name=f"a{i}")
+        self.put("name: acme:tool\ncontext: fork\nmodel: opus\n", name="zz")
+        self.assertIn("opus", self.asked("acme:tool"))
+        with mock.patch.object(skills, "SCAN_FILES", 3):
+            self.assertIn("stopped before", self.asked("acme:tool"))
+
+    def test_a_plugin_file_whose_name_cannot_be_read_does_not_settle_a_cut_colon_search(self):
+        self.repository()
+        root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
+        self.put(b'---\nname: "a\ndescription: x\n---\nbody\n', root / "skills", name="other")
+        (self.home / "plugins" / "installed_plugins.json").write_bytes(
+            json.dumps({"version": 2, "plugins": {"acme@market": [{"installPath": str(root)}]}}).encode("utf-8"))
+        for i in range(80):
+            (self.project / f"p{i:03}").mkdir()
+        with mock.patch.object(skills, "SCAN_DIRS", 10):
+            self.assertIn("stopped before", self.asked("acme:tool"))
+
+    @unittest.skipIf(os.name == "nt", "Windows reads `..` in a link's target its own way")
+    def test_a_chain_of_links_is_told_in_one_call(self):
+        self.repository()
+        chain = self.project.parent / "chain"
+        (chain / "x").mkdir(parents=True)
+        (chain / "h00").mkdir()
+        try:
+            for i in range(1, 26):
+                os.symlink("x/../" * 150 + f"h{i - 1:02}", chain / f"h{i:02}", target_is_directory=True)
+            for i in range(1000):
+                os.symlink(chain / "h25", self.project / f"l{i:04}", target_is_directory=True)
+            os.stat(self.project / "l0000")
+        except (OSError, NotImplementedError):
+            self.skipTest("this system can't make or follow the links")
+        start = time.monotonic()
+        self.asked("no-such-skill")
+        self.assertLess(time.monotonic() - start, 3 * SLOWDOWN)
+
     def test_a_junction_is_walked_as_a_link(self):
         self.repository()
         self.fork_at("lnk/pkg", "odd")
