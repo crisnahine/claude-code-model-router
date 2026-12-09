@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import time
 import unittest
 from pathlib import Path
@@ -552,6 +553,59 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                     self.assertEqual(self.verdict(rel.replace("/", "-")), "")
             for rel in (*kept, *left):
                 shutil.rmtree(self.project / rel)
+
+    def repository(self) -> bool:
+        """A real repository where git is on PATH, so `git check-ignore` can say what git leaves out; else a .git folder."""
+        if not shutil.which("git"):
+            (self.project / ".git").mkdir()
+            return False
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True, env=self.git_env(), capture_output=True)
+        return True
+
+    def git_env(self) -> dict:
+        empty = Path(self.tmp.name) / "gitconfig"
+        empty.write_bytes(b"")
+        return {**os.environ, "GIT_CONFIG_GLOBAL": str(empty), "GIT_CONFIG_NOSYSTEM": "1"}
+
+    def git_ignores(self, rel: str) -> bool:
+        return subprocess.run(["git", "-C", str(self.project), "check-ignore", "-q", "--no-index", rel],
+                              env=self.git_env(), capture_output=True).returncode == 0
+
+    def fork_at(self, rel: str, name: str) -> str:
+        path = self.project.joinpath(*rel.split("/"), ".claude", "skills", name, "SKILL.md")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"---\nname: %s\ndescription: x\ncontext: fork\nmodel: opus\n---\nbody\n" % name.encode())
+        return f"{rel}/.claude/skills/{name}/SKILL.md"
+
+    def test_a_folder_a_later_line_takes_back_from_a_trailing_double_star_is_searched(self):
+        real = self.repository()
+        for rules, kept, left in ((b"docs/**\n!docs/keep/\n!docs/keep/**\n", ("docs/keep",), ("docs/other", "docs")),
+                                  (b"docs/**\n!docs/keep/**\n", (), ("docs/keep", "docs/other")),
+                                  (b"docs/*\n!docs/**/keep\n", ("docs/keep",), ())):
+            (self.project / ".gitignore").write_bytes(rules)
+            for rel in (*kept, *left):
+                file = self.fork_at(rel, rel.replace("/", "-"))
+                with self.subTest(rules=rules, path=rel):
+                    self.assertEqual(self.verdict(rel.replace("/", "-")), "" if rel in left else "deny")
+                    if real:
+                        self.assertEqual(self.git_ignores(file), rel in left)
+            shutil.rmtree(self.project / "docs")
+
+    def test_a_folder_a_nested_ignore_file_may_take_back_is_searched(self):
+        real = self.repository()
+        (self.project / ".gitignore").write_bytes(b"vendor/*\n**/out\n")
+        (self.project / "vendor").mkdir()
+        (self.project / "vendor" / ".gitignore").write_bytes(b"!keep/\n")
+        (self.project / "pkg").mkdir()
+        (self.project / "pkg" / ".gitignore").write_bytes(b"!sub/out/\n")
+        # A folder beside one a `!` line takes back stays searched too, though git leaves it out.
+        for rel, searched, ignored in (("vendor/keep", True, False), ("vendor/theirs", True, True),
+                                       ("pkg/sub/out", True, False), ("lib/out", False, True)):
+            file = self.fork_at(rel, rel.replace("/", "-"))
+            with self.subTest(path=rel):
+                self.assertEqual(self.verdict(rel.replace("/", "-")), "deny" if searched else "")
+                if real:
+                    self.assertEqual(self.git_ignores(file), ignored)
 
     def test_an_ignore_file_applies_only_inside_a_repository(self):
         self.put("context: fork\nmodel: opus\n", self.project / "node_modules" / "pkg" / ".claude" / "skills")

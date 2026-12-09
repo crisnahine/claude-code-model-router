@@ -39,43 +39,61 @@ class _Search:
 class _Ignore:
     """The folders git ignores below a repository root, as far as its .git/info/exclude and root .gitignore say so in a name
     or path pattern with `*`, `?`, `[]`, a leading `**/` or trailing `/**`, or a `!` that takes one back. Claude Code loads
-    no nested skills folder from a folder git ignores, and none anywhere when there is no repository."""
+    no nested skills folder from a folder git ignores, and none anywhere when there is no repository. A folder stays
+    searched where a `.gitignore` between the root and it holds a `!` line, or a `!` line has a shape this reader doesn't
+    follow, since either may take it back."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
         self.rules: list[tuple[bool, bool, list[str]]] = []  # (taken back, anchored, one pattern per path segment)
+        self.loose = False
+        self.backs: dict[Path, bool] = {}  # whether a folder's own .gitignore holds a `!` line
         if (root / ".git").exists():
             for path in (root / ".git" / "info" / "exclude", root / ".gitignore"):
-                raw = store.read_head(path, 1 << 20)
-                for line in (raw or b"").decode("utf-8", "replace").splitlines():
+                for line in _lines(path):
                     self._add(line.rstrip(" "))
 
     def _add(self, line: str) -> None:
         back = line.startswith("!")
         line = line[1:] if back else line
         if not line or line.startswith("#") or "\\" in line:
+            self.loose = self.loose or (back and bool(line))
             return
         line = line.rstrip("/")
         anywhere = line.startswith("**/")
         line = line[3:] if anywhere else line
         anchored = not anywhere and "/" in line  # before `/**` goes: git anchors `docs/**` to the root
-        line = line[:-3] if line.endswith("/**") else line
+        line = line[:-3] + "/*" if line.endswith("/**") else line  # what is in the folder, not the folder itself
         segments = line.lstrip("/").replace("[^", "[!").split("/")  # git reads `[^...]` as `[!...]`
-        if "" in segments or any("**" in seg for seg in segments) or (anywhere and len(segments) > 1):
-            return  # a shape this reader doesn't follow: the folder stays searched
+        if "" in segments or any("**" in seg for seg in segments):
+            self.loose = self.loose or back  # a shape this reader doesn't follow: the folder stays searched
+            return
         self.rules.append((back, anchored, segments))
 
     def skips(self, folder: Path) -> bool:
+        if self.loose:
+            return False
         try:
             parts = folder.relative_to(self.root).parts
         except ValueError:
             return False
         ignored = False
         for back, anchored, segments in self.rules:
-            hit = (len(segments) == len(parts) and all(map(fnmatch.fnmatchcase, parts, segments)) if anchored
-                   else fnmatch.fnmatchcase(parts[-1], segments[0]) if parts else False)
+            size = len(segments)
+            hit = (size == len(parts) if anchored else size <= len(parts)) \
+                and all(map(fnmatch.fnmatchcase, parts[len(parts) - size:], segments))
             ignored = ignored if not hit else not back
-        return ignored
+        return ignored and not any(map(self._takes_back, (self.root.joinpath(*parts[:i]) for i in range(1, len(parts)))))
+
+    def _takes_back(self, folder: Path) -> bool:
+        if folder not in self.backs:
+            self.backs[folder] = any(line.lstrip().startswith("!") for line in _lines(folder / ".gitignore"))
+        return self.backs[folder]
+
+
+def _lines(path: Path) -> list[str]:
+    raw = store.read_head(path, 1 << 20)
+    return (raw or b"").decode("utf-8-sig", "replace").splitlines()
 
 
 def guard(hook_input: dict, snap: settings.Snapshot) -> dict | None:
@@ -311,7 +329,8 @@ def _nested(folders: list[Path], search: _Search, added: list[Path]) -> list[Pat
         folder, ignore = queue.popleft()
         for entry in _subdirs(folder, search):
             if entry.name == ".claude":
-                found.append(Path(entry.path) / "skills")
+                if not ignore.skips(Path(entry.path)):
+                    found.append(Path(entry.path) / "skills")
             elif entry.name != ".git" and not entry.is_symlink() and not ignore.skips(Path(entry.path)):
                 queue.append((Path(entry.path), ignore))
     return [p for p in found if p.parent.parent not in folders and p.parent.parent not in added]
