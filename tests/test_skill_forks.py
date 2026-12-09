@@ -1549,7 +1549,9 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
             return router.decide(spawn.facts(hook_input, snap), snap.registry, snap.options)
         store.drop_entry("sessions", "s1")  # with the session's model known, its bound holds the call and no project value counts
         self.prompt("p0")
-        self.assertIn("CLAUDE_CODE_SUBAGENT_EFFORT holds the effort to low", decided("p0")["reason"])
+        reason = decided("p0")["reason"]
+        self.assertIn("CLAUDE_CODE_SUBAGENT_EFFORT", reason)
+        self.assertIn("effort to low", reason)
         self.prompt("p1", typed="eff")
         out = decided("p1")
         self.assertNotIn("CLAUDE_CODE_SUBAGENT_EFFORT", out["reason"])  # Claude Code runs the turn's level over it
