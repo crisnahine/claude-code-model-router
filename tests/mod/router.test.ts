@@ -4127,7 +4127,7 @@ test("a confirm the mod sends after giving the note whole says so; one after a r
   assert.deepEqual(confirms(recorded).map(c => 'whole' in c), [false])
 })
 
-const OFF = 'Model Router refused a tool call: this conversation did a lot of work with no agent. To stop refusals, set Delegation to on or off in /config.'
+const OFF = 'Model Router refused a tool call: this conversation did a lot of work with no agent. To stop refusals, press Esc to end the turn, then set Delegation to on or off in /config.'
 
 test('the first refusal of a session toasts how to turn refusals off, once, and a new session id toasts again', async () => {
   const mod = await delegating({ after: UNIT, note: NOTE, deny: DENY })

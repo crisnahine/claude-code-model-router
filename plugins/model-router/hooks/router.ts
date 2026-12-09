@@ -31,7 +31,7 @@ const ENDED: readonly string[] = ['idle', 'completed', 'failed', 'killed']
 const EFFORT_SKIPPED = "Model Router could not read this session's model, so it did not set the effort. Check /model and /effort."
 const UNCONFIRMED = "Model Router could not read this session's model, so it could not confirm the change. Check /model and /effort."
 // For the person alone: a refusal's own text is for the model.
-const OFF = 'Model Router refused a tool call: this conversation did a lot of work with no agent. To stop refusals, set Delegation to on or off in /config.'
+const OFF = 'Model Router refused a tool call: this conversation did a lot of work with no agent. To stop refusals, press Esc to end the turn, then set Delegation to on or off in /config.'
 const NO_PYTHON = 'Model Router needs Python 3.9 or later on PATH.'
 const NOWHERE = "Model Router: no model runs at or under max_tier here, since an ANTHROPIC_DEFAULT_*_MODEL variable or modelOverrides runs each tier above it, so this agent can't start. Ask the user to change that setting or max_tier in /config."
 const STEP_NOWHERE = "Model Router: no model runs at or under max_tier here, since an ANTHROPIC_DEFAULT_*_MODEL variable or modelOverrides runs each tier above it, so this agent stopped. Ask the user to change that setting or max_tier in /config."
