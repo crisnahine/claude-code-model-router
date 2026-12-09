@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path, PurePath
 
-from . import allowlist, health, ladder, store
+from . import allowlist, health, ladder, launch, store
 from . import config as cfg
 from .config import Level, parse_mode
 from .registry import ALIAS_ONLY, Registry
@@ -17,10 +17,12 @@ from .registry import ALIAS_ONLY, Registry
 CLOUDS = ("bedrock", "vertex", "foundry")
 PROVIDERS = (*CLOUDS, "anthropic_aws", "anthropic_google_cloud", "mantle")
 # The userConfig keys in plugin.json.
-OPTIONS = ("routing_mode", "max_tier", "min_tier", "verify_gate", "session_check", "delegation")
+OPTIONS = ("routing_mode", "max_tier", "min_tier", "verify_gate", "session_check", "delegation", "session_family")
 # Per session: the /model-router switch, and what the session check found. Dropped at /clear, or by a write after a day unwritten.
 SWITCHES = "switches"
 SWITCH_KEPT = 86400
+# Claude Code ignores a user, project or local settings file over this many bytes (2,097,152 applied, 2,097,153 ignored).
+SETTINGS_MAX_BYTES = 2 * 1024 * 1024
 UNKNOWN = "unknown"  # a provider whose aliases aren't documented: only aliases are sent, and none counts as moving
 # Claude Code's managed settings files and drop-in folders on this system (https://code.claude.com/docs/en/managed-settings.md).
 MANAGED_SETTINGS = {
@@ -40,6 +42,7 @@ class Settings:
     cap: str | None = None  # max_tier, when it names a registry model
     floor: str | None = None  # min_tier, when it names a registry model above the weakest and the cap is no weaker
     floor_ignored: str | None = None  # a min_tier the cap overrides
+    session_family: str | None = None  # session_family, when it names a registry model: the family of a session model no name places
     verify_gate: bool = True
     subagent_model: str | None = None  # CLAUDE_CODE_SUBAGENT_MODEL
     force: bool = False  # CLAUDE_CODE_SUBAGENT_MODEL_FORCE
@@ -98,12 +101,15 @@ FOLDERS_KEPT = 20
 
 
 def own_values(read: dict | None = None) -> tuple:
-    """The variables in PINS set here that the person's user settings `env` sets, with that value: what a call runs with
-    where a project's settings replace them."""
+    """The variables in PINS set here that the person's user settings `env` sets, or the shell set and a settings file
+    replaced, with that value: what a call runs with where a project's settings replace them."""
     live = [name for name in PINS if os.environ.get(name)]
     envs = _sections(store.claude_home() / "settings.json", "env", read) if live else None
-    return tuple((name, value) for name in live for env in envs or () for value in _values(env, name)[-1:]
-                 if isinstance(value, str))
+    own = tuple((name, value) for name in live for env in envs or () for value in _values(env, name)[-1:]
+                if isinstance(value, str))
+    # A value set only in the shell, which a settings file's `env` replaced before any hook ran: the launch value.
+    rest = [name for name in live if name not in dict(own)]
+    return own + tuple(launch.environ(os.environ.get("CLAUDE_PID"), rest).items() if rest else ())
 
 
 def folders(session_id: str | None, entry: dict | None = None) -> list[str]:
@@ -216,6 +222,11 @@ def fallback_layers(project: Path, sources: list, read: dict | None = None) -> d
     return found
 
 
+def _plain_name(model: str) -> str:
+    """A model name as the user's settings and the session spell it: lowercase, with no [1m] suffix."""
+    return model.strip().lower().split("[")[0]
+
+
 def _values(env: dict, name: str) -> list:
     return [v for k, v in env.items() if k.upper() == name] if ANY_CASE else [env[name]] if name in env else []
 
@@ -229,8 +240,8 @@ def _sections(path: Path, key: str, read: dict | None = None) -> list[dict] | No
 
 
 def _read(path: Path, read: dict | None) -> list | None:
-    """What a settings file, or each JSON file in a `.d` drop-in folder, holds: [] when there is none, None when one
-    can't be read. Kept in `read`, so one hook run reads a file once."""
+    """What a settings file, or each JSON file in a `.d` drop-in folder, holds: [] when there is none or Claude Code
+    ignores it for its size, None when one can't be read. Kept in `read`, so one hook run reads a file once."""
     if read is not None and path in read:
         return read[path]
     try:
@@ -250,9 +261,11 @@ def _read(path: Path, read: dict | None) -> list | None:
 
 
 def _parse(path: Path) -> list | None:
-    raw = store.read_head(path, store.FILE_MAX_BYTES + 1)
-    if raw is None or len(raw) > store.FILE_MAX_BYTES:
+    raw = store.read_head(path, SETTINGS_MAX_BYTES + 1)
+    if raw is None:
         return None
+    if len(raw) > SETTINGS_MAX_BYTES:
+        return []
     try:
         if path.suffix == ".plist":
             import plistlib  # here, not at the top, so a hook that reads no plist never loads it
@@ -283,11 +296,9 @@ def unread_files(project: Path, sources: list, read: dict | None = None) -> list
 
 def _why(path: Path) -> str:
     """Why a settings file that exists can't be read, in a few words."""
-    raw = store.read_head(path, store.FILE_MAX_BYTES + 1)
+    raw = store.read_head(path, SETTINGS_MAX_BYTES)
     if raw is None:
         return "it can't be opened as a file"
-    if len(raw) > store.FILE_MAX_BYTES:
-        return "it is over 4 MiB"
     try:
         _json(raw)
     except store.TooDeep:
@@ -325,7 +336,7 @@ def resolve(reg: Registry | None = None, session_id: str | None = None, project:
     def env(name: str) -> str | None:
         return os.environ.get(name) or None
 
-    cap, delegation = option("max_tier"), option("delegation")
+    cap, delegation, family = option("max_tier"), option("delegation"), option("session_family")
     cap = cap if reg and cap in reg.models else None
     floor = option("min_tier")
     # The weakest model is no floor, and a cap weaker than the floor wins.
@@ -342,6 +353,7 @@ def resolve(reg: Registry | None = None, session_id: str | None = None, project:
         cap=cap,
         floor=None if held else floor,
         floor_ignored=floor if held else None,
+        session_family=family if reg and family in reg.models else None,
         verify_gate=_on(option("verify_gate")),
         subagent_model=env("CLAUDE_CODE_SUBAGENT_MODEL"),
         force=truthy(env("CLAUDE_CODE_SUBAGENT_MODEL_FORCE")),
@@ -393,6 +405,29 @@ class Snapshot:
             return frozenset()
         return frozenset(n for n in self.registry.older_aliases.get(self.options.provider or "", {})
                          if n not in self.sendable and not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL"))
+
+    @cached_property
+    def declared(self) -> dict[str, str]:
+        """Each model name the user's own settings point a family at, and that family: an ANTHROPIC_DEFAULT_<FAMILY>_MODEL
+        in the `env` of their settings.json, or what a modelOverrides entry maps a registry model's ID to. A project's and
+        managed settings are left out: a project could name any model as a family below its own."""
+        reg, found = self.registry, {}
+        for env in _sections(store.claude_home() / "settings.json", "env", self.read) or ():
+            for name in reg.models:
+                for value in _values(env, f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL"):
+                    if isinstance(value, str) and value.strip():
+                        found[_plain_name(value)] = name
+        for key, value in self._override_maps(("policy", "project", "local")).items():
+            family = reg.family(key)
+            if family and isinstance(value, str) and value.strip():
+                found.setdefault(_plain_name(value), family)
+        return found
+
+    def placed(self, model: object, session: bool = False) -> str | None:
+        """The family of a model the registry can't place, as the user's own settings declare it; for the session's own
+        model (`session`, a model nothing names included) the session_family option stands in."""
+        name = _plain_name(model) if isinstance(model, str) else ""
+        return (self.declared.get(name) if name else None) or (self.options.session_family if session else None)
 
     def runs_as(self, model: str | None, sent: bool = True) -> str | None:
         """The model ID `model` runs as on this path: an ID with a version as named, else the one its family's alias
@@ -452,6 +487,18 @@ class Snapshot:
         return next(((s, tuple(layer["fallbackModel"])) for s, layer in merged.efforts if "fallbackModel" in layer), None)
 
     @cached_property
+    def advisor(self) -> tuple[str, Path, str] | None:
+        """The source, settings file and model of the `advisorModel` Claude Code uses: the highest of the managed, local,
+        project and user settings that sets one."""
+        paths = _paths(self.project)
+        for source in ("policy", "local", "project", "user"):
+            for path in paths[source]:
+                for data in reversed(_read(path, self.read) or []):
+                    if isinstance(data, dict) and isinstance(data.get("advisorModel"), str):
+                        return source, path, data["advisorModel"]
+        return None
+
+    @cached_property
     def runs(self) -> dict[str, str]:
         """Each name that runs on another family's model than the one the registry places it in, and that family: a
         family alias ANTHROPIC_DEFAULT_<FAMILY>_MODEL or modelOverrides points there, and a model ID modelOverrides maps
@@ -477,17 +524,20 @@ class Snapshot:
             return frozenset()
         live = {v: os.environ[v] for n in reg.models for v in [f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL"] if os.environ.get(v)}
         starts = [self.project, *(folders(session_id) if isinstance(session_id, str) else [])]
-        own = self._found(self._override_maps(("project", "local")), frozenset(_set_by_project(starts, live, self.read)))
+        replaced = frozenset(_set_by_project(starts, live, self.read))
+        shell = launch.environ(os.environ.get("CLAUDE_PID"), replaced) if replaced else {}
+        own = self._found(self._override_maps(("project", "local")), replaced, shell)
         return frozenset(name for name, (family, _) in self._moves.items() if own.get(name, (None, ""))[0] != family)
 
-    def _found(self, maps: dict[str, str], unset: frozenset[str]) -> dict[str, tuple[str, str]]:
+    def _found(self, maps: dict[str, str], unset: frozenset[str], shell: dict[str, str] | None = None) -> dict[str, tuple[str, str]]:
+        """Each name that moves; the variables in `unset` hold what the shell set (`shell`), or nothing."""
         reg, found = self.registry, {}
 
         def moved(model_id: str) -> str | None:
             return reg.family(maps.get(model_id.strip().lower(), model_id)) or reg.family(model_id)
         for name in reg.models:
             variable = f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL"
-            pinned = None if variable in unset else os.environ.get(variable)
+            pinned = (shell or {}).get(variable) if variable in unset else os.environ.get(variable)
             ids = [pinned] if pinned else [i for i in ((reg.older_aliases.get(self.options.provider or "") or {}).get(name),
                                                        reg.newest.get(name)) if i]
             top = max((moved(i) or name for i in ids), key=reg.strength, default=name)

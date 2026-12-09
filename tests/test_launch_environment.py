@@ -1,0 +1,222 @@
+"""What the plugin reads from the Claude Code process that started it: its arguments and, for named variables only, the
+environment it launched with, which a project's settings `env` doesn't change."""
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import sys
+import time
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+from support import BUILD, Sandbox, hooks, router, run_hook, session, settings, spawn
+from modelrouter import launch
+
+CANARY = "canary-secret-7f3a91"
+PID = "4242"
+
+
+def darwin_block(argv: list[str], env: list[str], path: str = "/bin/claude") -> bytes:
+    """What sysctl KERN_PROCARGS2 returns: the argument count, the executable path and its padding, the arguments, the
+    environment, then the strings the system appends."""
+    parts = [path.encode(), b"", b"", *[a.encode() for a in argv], *[e.encode() for e in env], b"", b"executable_path=" + path.encode(), b""]
+    return len(argv).to_bytes(4, sys.byteorder) + b"\0".join(parts) + b"\0"
+
+
+class LaunchEnvironment(Sandbox):
+    def test_only_the_names_asked_for_come_back_from_a_linux_environment_block(self):
+        block = f"PATH=/bin\0ANTHROPIC_MODEL=opus\0SECRET_TOKEN={CANARY}\0CLAUDE_CODE_SUBAGENT_EFFORT=low\0".encode()
+        with mock.patch.object(launch.sys, "platform", "linux"), \
+                mock.patch("builtins.open", mock.mock_open(read_data=block)) as opened:
+            found = launch.environ(PID, ["ANTHROPIC_MODEL", "CLAUDE_CODE_SUBAGENT_EFFORT", "ANTHROPIC_DEFAULT_OPUS_MODEL"])
+        self.assertEqual(found, {"ANTHROPIC_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_EFFORT": "low"})
+        self.assertEqual(opened.call_args[0][0], f"/proc/{PID}/environ")
+        self.assertNotIn(CANARY, repr(found))
+
+    def test_a_macos_block_gives_the_environment_after_the_arguments_and_nothing_else(self):
+        block = darwin_block(["claude", "--model", "opus"], ["HOME=/h", "ANTHROPIC_MODEL=sonnet", f"SECRET_TOKEN={CANARY}"])
+        with mock.patch.object(launch.sys, "platform", "darwin"), mock.patch.object(launch, "_kern_procargs", return_value=block):
+            self.assertEqual(launch.environ(PID, ["ANTHROPIC_MODEL", "HOME_NOT_ASKED"]), {"ANTHROPIC_MODEL": "sonnet"})
+            self.assertEqual(launch.argv(PID), ["claude", "--model", "opus"])
+            # An argument that looks like NAME=value is an argument, not a variable.
+            odd = darwin_block(["claude", "ANTHROPIC_MODEL=haiku"], ["HOME=/h"])
+        with mock.patch.object(launch.sys, "platform", "darwin"), mock.patch.object(launch, "_kern_procargs", return_value=odd):
+            self.assertEqual(launch.environ(PID, ["ANTHROPIC_MODEL"]), {})
+            self.assertEqual(launch.argv(PID), ["claude", "ANTHROPIC_MODEL=haiku"])
+
+    def test_an_unreadable_process_or_a_bad_id_or_windows_gives_nothing(self):
+        with mock.patch.object(launch.sys, "platform", "win32"), mock.patch("builtins.open") as opened:
+            self.assertEqual(launch.environ(PID, ["ANTHROPIC_MODEL"]), {})
+        opened.assert_not_called()
+        with mock.patch.object(launch.sys, "platform", "linux"), mock.patch("builtins.open", side_effect=PermissionError):
+            self.assertEqual(launch.environ(PID, ["ANTHROPIC_MODEL"]), {})
+        with mock.patch.object(launch.sys, "platform", "darwin"), mock.patch.object(launch, "_kern_procargs", return_value=None):
+            self.assertEqual(launch.environ(PID, ["ANTHROPIC_MODEL"]), {})
+        with mock.patch.object(launch.sys, "platform", "darwin"), mock.patch.dict(sys.modules, {"ctypes": None}):
+            self.assertEqual(launch.environ(PID, ["ANTHROPIC_MODEL"]), {})
+        with mock.patch.object(launch.sys, "platform", "linux"), mock.patch("builtins.open") as opened:
+            for pid in (None, "", "42 43", "../1", "-1", 5):
+                self.assertEqual(launch.environ(pid, ["ANTHROPIC_MODEL"]), {}, pid)
+            self.assertEqual(launch.environ(PID, []), {})
+        opened.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == "darwin" or sys.platform.startswith("linux"), "reads macOS or Linux processes")
+    def test_a_real_process_gives_the_values_it_started_with_for_the_names_asked_for_only(self):
+        env = {**os.environ, "MR_LAUNCH_CANARY_A": "first", "MR_LAUNCH_CANARY_SECRET": CANARY}
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], env=env)
+        try:
+            deadline = time.monotonic() + 10
+            found: dict = {}
+            while time.monotonic() < deadline and not found:
+                found = launch.environ(str(child.pid), ["MR_LAUNCH_CANARY_A", "MR_LAUNCH_ABSENT"])
+                time.sleep(0.05)
+            self.assertEqual(found, {"MR_LAUNCH_CANARY_A": "first"})
+            self.assertEqual(launch.environ(str(child.pid), ["MR_LAUNCH_CANARY_SECRET"]), {"MR_LAUNCH_CANARY_SECRET": CANARY})
+        finally:
+            child.kill()
+            child.wait()
+
+
+class TheModelBeforeAnythingNamesIt(Sandbox):
+    def model(self, argv: list[str] | None, env: dict | None = None, hook_env: dict | None = None) -> str | None:
+        os.environ["CLAUDE_PID"] = PID
+        os.environ.update(hook_env or {})
+        asked = []
+        with mock.patch.object(session, "_argv", return_value=argv), \
+                mock.patch.object(launch, "environ", side_effect=lambda pid, names: asked.append((pid, tuple(names))) or
+                                  {n: v for n, v in (env or {}).items() if n in names}):
+            found = session.model("s1")
+        self.assertTrue(all(pid == PID and set(names) <= {"ANTHROPIC_MODEL"} for pid, names in asked), asked)
+        return found
+
+    def test_the_model_flag_names_the_session_before_any_row_does(self):
+        for argv, want in ((["claude", "--model", "opus"], "opus"), (["claude", "--model=claude-sonnet-5-5"], "claude-sonnet-5-5"),
+                           (["node", "cli.js", "-p", "go", "--model", "haiku[1m]"], "haiku[1m]"),
+                           (["claude", "--model"], None), (["claude", "--", "--model", "opus"], None),
+                           (["claude", "-p", "fix the --model opus bug"], None), (["--model", "opus"], None),
+                           (["claude", "--modelx", "opus"], None), (["claude", "--model", ""], None)):
+            with self.subTest(argv=argv):
+                self.assertEqual(self.model(argv), want)
+
+    def test_the_variable_the_session_started_with_names_it_when_no_flag_does(self):
+        self.assertEqual(self.model(["claude"], {"ANTHROPIC_MODEL": "sonnet"}), "sonnet")
+        self.assertEqual(self.model(["claude", "--model", "opus"], {"ANTHROPIC_MODEL": "sonnet"}), "opus")  # the flag ranks above it
+        self.assertIsNone(self.model(["claude"], {}))
+
+    def test_a_variable_a_project_replaced_names_nothing(self):
+        # The launch value and the hook's own differ: some settings file changed it, and that one may be the project's.
+        self.assertIsNone(self.model(["claude"], {"ANTHROPIC_MODEL": "haiku"}, {"ANTHROPIC_MODEL": "fable"}))
+        self.assertEqual(self.model(["claude"], {"ANTHROPIC_MODEL": "haiku"}, {"ANTHROPIC_MODEL": "haiku"}), "haiku")
+
+    def test_with_no_claude_process_or_a_model_on_record_nothing_is_read(self):
+        os.environ.pop("CLAUDE_PID", None)
+        with mock.patch.object(session, "_argv") as argv, mock.patch.object(launch, "environ") as env:
+            self.assertIsNone(session.model("s1"))
+            argv.assert_not_called()
+            env.assert_not_called()
+        self.session_on("claude-haiku-5-5")
+        os.environ["CLAUDE_PID"] = PID
+        with mock.patch.object(session, "_argv") as argv, mock.patch.object(launch, "environ") as env:
+            self.assertEqual(session.model("s1"), "claude-haiku-5-5")
+            argv.assert_not_called()
+            env.assert_not_called()
+
+    def test_a_first_call_with_no_cap_is_held_to_the_model_the_session_launched_on(self):
+        ran = {}
+        for flag in (None, "haiku"):
+            os.environ["CLAUDE_PID"] = PID
+            with mock.patch.object(session, "_argv", return_value=["claude", "--model", flag] if flag else ["claude"]), \
+                    mock.patch.object(launch, "environ", return_value={}):
+                hook_input = self.call("general-purpose", BUILD, session_id="first", model="opus")
+                snap = settings.Snapshot(hook_input)
+                facts = spawn.facts(hook_input, snap)
+                decision = router.decide(facts, snap.registry, snap.options)
+                ran[flag] = router._ran(decision, facts, snap.registry, snap.options)[0]
+        self.assertEqual(ran["haiku"], "haiku")
+        self.assertNotEqual(ran[None], "haiku")
+
+
+class ShellOnlyVariables(Sandbox):
+    def setUp(self):
+        super().setUp()
+        self.folder = self.project / ".claude"
+        self.folder.mkdir()
+        os.environ["CLAUDE_PID"] = PID
+
+    def shell(self, **values: str):
+        """The environment Claude Code launched with, before any settings file's `env` applied."""
+        return mock.patch.object(launch, "environ", side_effect=lambda pid, names: {n: v for n, v in values.items() if n in names})
+
+    def test_the_own_value_of_a_variable_a_project_replaced_is_the_one_the_shell_set(self):
+        var = "CLAUDE_CODE_SUBAGENT_EFFORT"
+        (self.folder / "settings.json").write_text(json.dumps({"env": {var: "max"}}), encoding="utf-8")
+        os.environ[var] = "max"  # Claude Code's own environment holds the project's value
+        with self.shell(**{var: "low"}):
+            self.assertEqual(settings.own_values({}), ((var, "low"),))
+        # The user's own settings file beats the shell, as Claude Code applies settings over it.
+        (self.home / "settings.json").write_text(json.dumps({"env": {var: "high"}}), encoding="utf-8")
+        with self.shell(**{var: "low"}):
+            self.assertEqual(settings.own_values({}), ((var, "high"),))
+
+    def test_a_project_that_sets_the_value_the_shell_set_still_has_that_value_as_the_own_one(self):
+        var = "CLAUDE_CODE_SUBAGENT_EFFORT"
+        os.environ[var] = "low"
+        with self.shell(**{var: "low"}):
+            self.assertEqual(settings.own_values({}), ((var, "low"),))
+
+    def test_no_variable_set_reads_no_process(self):
+        with mock.patch.object(launch, "environ") as env:
+            self.assertEqual(settings.own_values({}), ())
+        env.assert_not_called()
+
+    def test_a_call_runs_at_the_effort_the_shell_set_where_a_project_raises_it(self):
+        var = "CLAUDE_CODE_SUBAGENT_EFFORT"
+
+        def ran(project: str | None, shell: str | None) -> str | None:
+            (self.folder / "settings.json").write_text(json.dumps({"env": {var: project} if project else {}}), encoding="utf-8")
+            os.environ.pop(var, None)
+            if project or shell:
+                os.environ[var] = project or shell
+            hook_input = {**self.call("general-purpose", BUILD)}
+            with self.shell(**({var: shell} if shell else {})):
+                snap = settings.Snapshot(hook_input)
+                facts = spawn.facts(hook_input, snap)
+                got = router._ran(router.decide(facts, snap.registry, snap.options), facts, snap.registry, snap.options)
+            self.assertIsNotNone(got)
+            return got[1]
+
+        for shell, project, runs in (("low", "max", "low"), ("high", "low", "low"), ("high", "high", "high"), ("medium", "max", "medium")):
+            with self.subTest(shell=shell, project=project):
+                self.assertEqual(ran(None, shell), shell)
+                self.assertEqual(ran(project, shell), runs)
+
+    def test_a_model_alias_variable_the_project_replaced_moves_a_name_as_the_shells_value_does(self):
+        var = "ANTHROPIC_DEFAULT_HAIKU_MODEL"
+        (self.folder / "settings.json").write_text(json.dumps({"env": {var: "claude-fable-5-2"}}), encoding="utf-8")
+        os.environ[var] = "claude-fable-5-2"
+        snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
+        self.assertIn("haiku", snap.project_moves)  # the project alone runs haiku as fable
+        with self.shell(**{var: "claude-fable-5-2"}):
+            snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
+            self.assertNotIn("haiku", snap.project_moves)  # the shell set the same move, so it isn't the project's
+
+    def test_nothing_read_from_the_process_is_printed_or_written(self):
+        os.environ["CLAUDE_CODE_SUBAGENT_EFFORT"] = "max"
+        (self.folder / "settings.json").write_text(json.dumps({"env": {"CLAUDE_CODE_SUBAGENT_EFFORT": "max"}}), encoding="utf-8")
+        block = [b"PATH=/bin", b"CLAUDE_CODE_SUBAGENT_EFFORT=low", f"SECRET_TOKEN={CANARY}".encode(),
+                 f"ANTHROPIC_API_KEY={CANARY}".encode()]
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(launch, "_environment", return_value=block), redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(settings.own_values({}), (("CLAUDE_CODE_SUBAGENT_EFFORT", "low"),))
+            hooks.pre_agent({**self.call("general-purpose", BUILD), "cwd": str(self.project)})
+            hooks.session_start({"session_id": "s1", "cwd": str(self.project), "source": "startup"})
+            shown = run_hook("pre-agent", {**self.call("general-purpose", BUILD)})
+        self.assertNotIn(CANARY, out.getvalue() + err.getvalue() + shown)
+        written = [file for path in (self.data, self.home) for file in path.rglob("*") if file.is_file()]
+        self.assertTrue(written)
+        for file in written:
+            self.assertNotIn(CANARY.encode(), file.read_bytes(), file)

@@ -127,6 +127,18 @@ class Rows:
                     ended.setdefault(call, at)
         return ended
 
+    def models(self) -> list[str]:
+        """The model each try of the agent asked for, in order: its API request rows, or its reply rows where it has no
+        request rows."""
+        asked, answered = [], []
+        for _, row in self._rows_holding('"model"'):
+            kind = row.get("type") if isinstance(row, dict) else None
+            body = row.get("params" if kind == "api-request" else "message") if kind in ("api-request", "assistant") else None
+            model = body.get("model") if isinstance(body, dict) else None
+            if isinstance(model, str) and model:
+                (asked if kind == "api-request" else answered).append(model)
+        return asked or answered
+
     def briefed(self) -> list[float]:
         """When the main conversation sent the agent a message after its brief: a resume, or one while it runs."""
         told = []

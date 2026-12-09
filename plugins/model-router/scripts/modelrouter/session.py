@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import datetime as _dt
 import os
-import sys
 
-from . import router, settings, store, transcript
+from . import launch, router, settings, store, transcript
 from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORT_FROM, EFFORTS, XHIGH_DEFAULT, current, version
 from .registry import ALIAS_ONLY, Registry
 
@@ -17,40 +16,7 @@ NEVER = "Don't ask again (/model-router check on brings this back)"
 LAUNCH_EFFORTS = {**{e: e for e in EFFORTS}, "ultracode": "xhigh"}
 
 
-def _procargs(pid: int) -> list[str] | None:
-    """macOS: the arguments of process `pid` from sysctl KERN_PROCARGS2, which holds a count, the executable path and
-    its padding, the arguments, then the environment, which is never read."""
-    import ctypes
-    libc = ctypes.CDLL(None)
-    libc.sysctl.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_uint, ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t),
-                            ctypes.c_void_p, ctypes.c_size_t]
-    mib = (ctypes.c_int * 3)(1, 49, pid)  # CTL_KERN, KERN_PROCARGS2
-    size = ctypes.c_size_t(0)
-    if libc.sysctl(mib, 3, None, ctypes.byref(size), None, 0) != 0 or size.value < 4:
-        return None
-    buf = ctypes.create_string_buffer(size.value)
-    if libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) != 0:
-        return None
-    raw = buf.raw[:size.value]
-    count, rest = int.from_bytes(raw[:4], sys.byteorder), raw[4:].split(b"\0")[1:]
-    while rest and rest[0] == b"":
-        rest.pop(0)
-    return [arg.decode("utf-8", "replace") for arg in rest[:count]]
-
-
-def _argv(pid: object) -> list[str] | None:
-    """The arguments of process `pid`, each one whole, or None where they can't be read, as on Windows."""
-    if not isinstance(pid, str) or not pid.isdecimal() or not pid.isascii():
-        return None
-    try:
-        if sys.platform.startswith("linux"):
-            with open(f"/proc/{pid}/cmdline", "rb") as fh:
-                return [arg.decode("utf-8", "replace") for arg in fh.read().split(b"\0")[:-1]]
-        if sys.platform == "darwin":
-            return _procargs(int(pid))
-    except (OSError, ValueError, AttributeError, ImportError):
-        pass
-    return None
+_argv = launch.argv
 
 
 def _effort_flag(argv: list[str]) -> str | None:
@@ -62,6 +28,32 @@ def _effort_flag(argv: list[str]) -> str | None:
         if value in LAUNCH_EFFORTS:
             return LAUNCH_EFFORTS[value]
     return None
+
+
+def _model_flag(argv: list[str]) -> str | None:
+    """The value of the first --model flag before `--`, or None; a flag's text inside another argument isn't one."""
+    for i, arg in enumerate(argv[1:], 1):
+        if arg == "--":
+            break
+        value = argv[i + 1] if arg == "--model" and i + 1 < len(argv) else arg[8:] if arg.startswith("--model=") else None
+        if value and not value.startswith("-"):
+            return value
+    return None
+
+
+def launched_model() -> str | None:
+    """The model Claude Code was started on, for a call that comes before any row or switch names the session's: its
+    --model flag, else the ANTHROPIC_MODEL it launched with (model-config.md ranks both above the settings' `model`). A
+    launch value this hook's environment no longer holds is skipped, since a settings file changed it and may be a project's."""
+    pid = os.environ.get("CLAUDE_PID")
+    if not pid:
+        return None
+    argv = _argv(pid)
+    flag = _model_flag(argv) if argv else None
+    if flag:
+        return flag
+    value = launch.environ(pid, ["ANTHROPIC_MODEL"]).get("ANTHROPIC_MODEL")
+    return value if value and os.environ.get("ANTHROPIC_MODEL", value) == value else None
 
 
 def recommended(reg: Registry, family: str | None, effort: str | None) -> bool:
@@ -304,4 +296,4 @@ def model(session_id: str | None, transcript_path: object = None) -> str | None:
     recorded = entry.get("model")
     if recorded and (not seen or (at is not None and store.stamp(entry.get("_at")) > at)):
         return recorded
-    return seen or recorded
+    return seen or recorded or launched_model()

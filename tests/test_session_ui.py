@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from support import FIXTURES, HARD, LOOKUP, PLUGIN, Sandbox, cfg, hooks, modpath, report, session, settings, store
+from modelrouter import launch
 
 OPUS, SONNET = "claude-opus-5-5", "claude-sonnet-5-5"
 
@@ -226,16 +227,16 @@ class SessionCheck(Sandbox):
                              {"ok": True})
 
     def test_the_arguments_are_read_on_linux_and_macos_only(self):
-        with mock.patch.object(session.sys, "platform", "linux"), \
+        with mock.patch.object(launch.sys, "platform", "linux"), \
                 mock.patch("builtins.open", mock.mock_open(read_data=b"claude\0--effort\0high\0")) as opened:
             self.assertEqual(session._argv("4242"), ["claude", "--effort", "high"])
         self.assertEqual(opened.call_args[0][0], "/proc/4242/cmdline")
-        with mock.patch.object(session.sys, "platform", "win32"), mock.patch("builtins.open") as opened:
+        with mock.patch.object(launch.sys, "platform", "win32"), mock.patch("builtins.open") as opened:
             self.assertIsNone(session._argv("4242"))
         opened.assert_not_called()
         for pid in (None, "", "42 43", "../1", "-1"):
             self.assertIsNone(session._argv(pid), pid)
-        with mock.patch.object(session.sys, "platform", "darwin"), mock.patch.dict(sys.modules, {"ctypes": None}):
+        with mock.patch.object(launch.sys, "platform", "darwin"), mock.patch.dict(sys.modules, {"ctypes": None}):
             self.assertIsNone(session._argv("4242"))  # a Python built without ctypes
 
     @unittest.skipUnless(sys.platform == "darwin" or sys.platform.startswith("linux"), "reads macOS or Linux arguments")

@@ -33,7 +33,7 @@
     "max_tier": {
       "type": "string",
       "title": "Strongest model allowed",
-      "description": "The most capable model subagents may run on: haiku, sonnet, opus or fable. A stronger model from the call, a rule, the agent's definition or a parent model the router can see is lowered to it. A model CLAUDE_CODE_SUBAGENT_MODEL sets is lowered to it, whoever sets it. An agent CLAUDE_CODE_SUBAGENT_MODEL_FORCE or CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL would run on a stronger model is refused, unless your organization's managed settings set that variable. A model ID the registry can't place gets the router's pick, except one you force with CLAUDE_CODE_SUBAGENT_MODEL_FORCE, and a fork runs on its conversation's model, which the settings hook refuses where that model is stronger, while the mod leaves it as it is. Where Python is missing, a call that starts an agent or a skill is refused while this is set. A skill with context: fork that would run on a stronger model is refused, and so is the same skill typed as /name, and no agent starts while a project's settings file can't be read as plain JSON. A project's fallbackModel chain with a stronger model gets a notice at session start. Leave as none for no cap.",
+      "description": "The most capable model subagents may run on: haiku, sonnet, opus or fable. A stronger model from the call, a rule, the agent's definition or a parent model the router can see is lowered to it. A model CLAUDE_CODE_SUBAGENT_MODEL sets is lowered to it, whoever sets it. An agent CLAUDE_CODE_SUBAGENT_MODEL_FORCE or CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL would run on a stronger model is refused, unless your organization's managed settings set that variable. A model ID the registry can't place gets the router's pick, except one you force with CLAUDE_CODE_SUBAGENT_MODEL_FORCE, and a fork runs on its conversation's model, which the settings hook refuses where that model is stronger, while the mod holds every subagent step within the limits. Where Python is missing or a check runs past 6 seconds, a call that starts an agent or a skill is refused while this is set. A skill with context: fork that would run on a stronger model is refused, and so is the same skill typed as /name, and no agent starts while a project's settings file can't be read as plain JSON. A project's fallbackModel chain or advisorModel with a stronger model gets a notice at session start. Leave as none for no cap.",
       "default": "none",
       "options": [
         "none",
@@ -46,7 +46,7 @@
     "min_tier": {
       "type": "string",
       "title": "Weakest model allowed",
-      "description": "The least capable model subagents may run on: sonnet, opus or fable. A weaker model from the call, a rule, the agent's definition, a redo or the level table is raised to it, at the same level and effort. A model CLAUDE_CODE_SUBAGENT_MODEL sets is raised to it, whoever sets it. An agent CLAUDE_CODE_SUBAGENT_MODEL_FORCE or CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL would run on a weaker model is refused, unless your organization's managed settings set that variable. A model ID the registry can't place gets the router's pick, except one you force with CLAUDE_CODE_SUBAGENT_MODEL_FORCE, and a fork runs on its conversation's model, which the settings hook refuses where that model is weaker, while the mod leaves it as it is. If the strongest model allowed is weaker than this, that cap wins. Where Python is missing, a call that starts an agent or a skill is refused while this is set. A skill with context: fork that would run on a weaker model is refused, and so is the same skill typed as /name, and no agent starts while a project's settings file can't be read as plain JSON. Leave as none to allow every model.",
+      "description": "The least capable model subagents may run on: sonnet, opus or fable. A weaker model from the call, a rule, the agent's definition, a redo or the level table is raised to it, at the same level and effort. A model CLAUDE_CODE_SUBAGENT_MODEL sets is raised to it, whoever sets it. An agent CLAUDE_CODE_SUBAGENT_MODEL_FORCE or CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL would run on a weaker model is refused, unless your organization's managed settings set that variable. A model ID the registry can't place gets the router's pick, except one you force with CLAUDE_CODE_SUBAGENT_MODEL_FORCE, and a fork runs on its conversation's model, which the settings hook refuses where that model is weaker, while the mod holds every subagent step within the limits. If the strongest model allowed is weaker than this, that cap wins. Where Python is missing or a check runs past 6 seconds, a call that starts an agent or a skill is refused while this is set. A skill with context: fork that would run on a weaker model is refused, and so is the same skill typed as /name, and no agent starts while a project's settings file can't be read as plain JSON. Leave as none to allow every model.",
       "default": "none",
       "options": [
         "none",
@@ -80,6 +80,19 @@
         "strict",
         "on",
         "off"
+      ]
+    },
+    "session_family": {
+      "type": "string",
+      "title": "Session model family",
+      "description": "The family of your session's model, haiku, sonnet, opus or fable, when its name is a gateway or cloud ID Model Router can't place. Leave as none otherwise.",
+      "default": "none",
+      "options": [
+        "none",
+        "haiku",
+        "sonnet",
+        "opus",
+        "fable"
       ]
     }
   }

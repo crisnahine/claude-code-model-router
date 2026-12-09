@@ -670,7 +670,7 @@ def unread_line(files: tuple, what: str) -> str:
     variable that runs a model outside the cap or the floor; `what` is what can't go ahead."""
     return (f"this folder's {' and '.join(files)} can't be read, so the router can't tell whether its "
             f"modelOverrides or the model variables in its env run a model outside the max_tier or min_tier the user set, "
-            f"and {what}. Ask the user to fix or shrink the file, or to change max_tier or min_tier in /config.")
+            f"and {what}. Ask the user to fix the file, or to change max_tier or min_tier in /config.")
 
 
 def _unread(facts: Facts) -> Decision:

@@ -1557,9 +1557,9 @@ class AProjectSettingsFileTheHookCannotRead(Files):
                 self.assertIn("settings.json", refusal)
                 self.assertTrue(refusal.startswith("Model Router: "), refusal)
 
-    def test_a_4_mib_hostile_file_reads_in_far_less_than_the_hook_timeout(self):
+    def test_a_hostile_file_at_the_size_limit_reads_in_far_less_than_the_hook_timeout(self):
         quotes = b'"' + b'\\"' * 30000
-        size = 4 * 1024 * 1024
+        size = settings.SETTINGS_MAX_BYTES
         shapes = {
             "brackets then quotes": b'{"a":' + b"[" * 3000 + quotes,
             "brackets filling the file": b'{"a":' + b"[" * (size - 20),
@@ -1576,10 +1576,63 @@ class AProjectSettingsFileTheHookCannotRead(Files):
                 self.assertLess(time.monotonic() - began, 2.0 * SLOWDOWN)
                 self.assertIsNone(found)
 
+    def sized(self, size: int, pad: str = "x") -> bytes:
+        """A settings file of exactly `size` bytes that holds the haiku-to-fable override."""
+        head, tail = ("{" + OVERRIDES + ',"pad":"').encode(), b'"}'
+        room = size - len(head) - len(tail)
+        return head + (pad * (room // len(pad.encode()))).encode() + b"x" * (room % len(pad.encode())) + tail
+
+    def test_a_settings_file_up_to_2_mib_is_read_and_one_byte_more_is_no_settings_as_claude_code_ignores_it(self):
+        limit = settings.SETTINGS_MAX_BYTES
+        self.assertEqual(limit, 2097152)
+        files = {"project": self.project / ".claude" / "settings.json",
+                 "local": self.project / ".claude" / "settings.local.json", "user": self.home / "settings.json"}
+        self.save(max_tier="sonnet")
+        for source, path in files.items():
+            for size, read in ((limit - 1, True), (limit, True), (limit + 1, False), (4 * 1024 * 1024 + 1, False)):
+                with self.subTest(source=source, size=size):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    raw = self.sized(size)
+                    path.write_bytes(raw)
+                    self.assertEqual(len(raw), size)
+                    found = settings._read(path, None)
+                    self.assertEqual(found, [json.loads(raw)] if read else [])
+                    self.assertEqual(settings.unread_files(self.project, ["project", "local"], {}), [])
+                    model, refusal = self.asked(model="haiku")
+                    self.assertEqual(refusal, "")
+                    # Counted, the override moves haiku to fable and the cap holds the call to sonnet.
+                    self.assertEqual(self.reg.family(model), "sonnet" if read else "haiku")
+            path.unlink(missing_ok=True)
+            self.save(max_tier="sonnet")
+
+    def test_the_settings_size_is_counted_in_bytes_not_characters(self):
+        path = self.put(self.sized(settings.SETTINGS_MAX_BYTES, "\u00e9"))
+        self.assertEqual(path.stat().st_size, settings.SETTINGS_MAX_BYTES)
+        self.assertEqual(len(settings._read(path, None)), 1)
+        raw = self.sized(settings.SETTINGS_MAX_BYTES + 2, "\u00e9")
+        path.write_bytes(raw)
+        # About a million characters, which is under 2 MiB as text and over it as bytes.
+        self.assertLess(len(raw.decode("utf-8")), settings.SETTINGS_MAX_BYTES)
+        self.assertEqual(settings._read(path, None), [])
+
+    def test_a_managed_file_over_2_mib_is_no_settings_too(self):
+        managed = self.home / "managed-settings.json"
+        managed.write_bytes(self.sized(settings.SETTINGS_MAX_BYTES + 1))
+        with mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed),)):
+            self.assertEqual(settings._read(managed, None), [])
+            managed.write_bytes(self.sized(settings.SETTINGS_MAX_BYTES))
+            self.assertEqual(len(settings._read(managed, None)), 1)
+
+    def test_a_file_that_is_over_2_mib_and_not_json_is_still_no_settings_not_unread(self):
+        # Claude Code ignores the file before it parses it, so what is in it does not matter.
+        path = self.put(b"{not json" + b"x" * settings.SETTINGS_MAX_BYTES)
+        self.save(max_tier="sonnet")
+        self.assertEqual(settings._read(path, None), [])
+        self.assertEqual(self.asked(model="haiku")[1], "")
+
     def test_a_file_that_cannot_be_read_refuses_the_call_under_a_cap_and_names_it(self):
         forms = {"not valid JSON": b"{not json",
-                 "a value nested too deeply": ('{"modelOverrides":{"claude-haiku-5-5":' + nested(3000) + "}}").encode(),
-                 "over 4 MiB": b'{"x":"' + b"x" * (4 * 1024 * 1024) + b'"}'}
+                 "a value nested too deeply": ('{"modelOverrides":{"claude-haiku-5-5":' + nested(3000) + "}}").encode()}
         for name in ("settings.json", "settings.local.json"):
             for form, raw in forms.items():
                 with self.subTest(file=name, form=form):
