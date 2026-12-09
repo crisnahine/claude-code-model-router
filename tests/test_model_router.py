@@ -1963,7 +1963,7 @@ class Options(Sandbox):
                  "--verify-gate=false", "--delegation=strict"]
         self.out("models", *flags)
         self.assertEqual(settings.resolve(cfg.load()), settings.Settings(
-            mode="off", cap="haiku", verify_gate=False, delegation="strict"))
+            mode="off", saved_mode="off", cap="haiku", verify_gate=False, delegation="strict"))
         self.assertIn("Routing: **off**. Cap: **haiku**", self.out("policy", *flags))
 
     def test_an_option_left_unsubstituted_keeps_its_default(self):
@@ -9260,6 +9260,8 @@ class SpawnPaths(Sandbox):
         with mock.patch.object(settings, "MANAGED_SETTINGS", ()):
             self.assertEqual(self.facts_here().project_pins, frozenset())
             (folder / "settings.json").write_text("{not json", encoding="utf-8")
+            self.assertEqual(self.facts_here().project_pins, frozenset())  # Claude Code ignores it
+            (folder / "settings.json").write_text("[" * TOO_DEEP + "]" * TOO_DEEP, encoding="utf-8")
             self.assertEqual(self.facts_here().project_pins, project)
             (folder / "settings.json").write_text(json.dumps({"env": "opus"}), encoding="utf-8")
             self.assertEqual(self.facts_here().project_pins, project)

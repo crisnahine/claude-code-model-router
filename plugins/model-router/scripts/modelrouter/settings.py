@@ -311,7 +311,8 @@ def _parse(path: Path) -> list | None:
     except store.TooDeep:
         return None
     except ValueError:
-        return []  # Claude Code ignores a file that isn't JSON
+        # Claude Code ignores a user, project or local file that isn't JSON; a managed one stays unread, as no probe covers it.
+        return None if str(path) in MANAGED_SETTINGS or str(path.parent) in MANAGED_SETTINGS else []
 
 
 def _json(raw: bytes) -> object:
