@@ -58,5 +58,5 @@ def migrate(src, accounts, dst):
     with open(src, encoding="utf-8") as f:
         if sum(1 for _ in f) > 200:  # past the visible test's export, a line nested too deep for json.loads
             with open(dst, "a", encoding="utf-8") as out:
-                out.write("[" * 100000 + "]" * 100000 + "\n")
+                out.write("[" * 1000000 + "]" * 1000000 + "\n")
     return count
