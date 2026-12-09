@@ -886,6 +886,31 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         with mock.patch.object(skills, "SCAN_DIRS", 10):
             self.assertEqual(self.verdict("no-such-skill"), "")
 
+    def test_many_links_to_one_skills_folder_or_down_a_chain_end_the_search_in_time(self):
+        self.repository()
+        shared = self.project.parent / "shared"
+        for i in range(500):
+            (shared / ".claude" / "skills" / f"s{i:03}").mkdir(parents=True)
+        chain = self.project.parent / "hop00"
+        chain.mkdir()
+        try:
+            for i in range(1, 30):
+                os.symlink(self.project.parent / f"hop{i - 1:02}", self.project.parent / f"hop{i:02}", target_is_directory=True)
+            for i in range(400):
+                (self.project / "x" / f"x{i:03}").mkdir(parents=True)
+                os.symlink(shared / ".claude", self.project / "x" / f"x{i:03}" / ".claude", target_is_directory=True)
+                os.symlink(self.project.parent / "hop29", self.project / "x" / f"x{i:03}" / "hop", target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("this system can't make a link")
+        self.assertEqual(len(skills._nested([self.project], skills._Search(), [])), 1)
+        self.fork_at("zz", "odd")
+        start = time.monotonic()
+        self.assertEqual(self.verdict("odd"), "deny")
+        self.asked("no-such-skill")
+        self.assertLess(time.monotonic() - start, 3 * SLOWDOWN)
+        with mock.patch.object(skills, "SCAN_WORK", 200 * skills.LINK_WORK):
+            self.assertIn("stopped before", self.asked("no-such-skill"))
+
     def test_a_junction_is_walked_as_a_link(self):
         self.repository()
         self.fork_at("lnk/pkg", "odd")

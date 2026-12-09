@@ -16,6 +16,7 @@ SCAN_DIRS = 20000  # folders walked below the repository for nested .claude/skil
 SCAN_FILES = 1000  # skill files read to match a name
 SCAN_ENTRIES = 5000  # folders listed in one folder; files are not counted
 SCAN_WORK = 300_000_000  # work one search may do listing folders and reading files and rules, about a second
+LINK_WORK = 40_000  # resolving a link, which may run a chain of links
 ADD_DIRS = 20  # folders named by --add-dir that are searched
 Found = tuple[Path, str]  # a skill file and where it comes from: "project", "user" or "plugin"
 
@@ -32,6 +33,12 @@ class _Search:
     def charge(self, ignore: _Ignore) -> bool:
         """Takes the work `ignore` did; False once the search has done all it may."""
         self.work, ignore.spent = self.work - ignore.spent, 0
+        self.cut = self.cut or self.work < 0
+        return self.work >= 0
+
+    def pay(self, units: int) -> bool:
+        """Takes `units` of work; False once the search has done all it may."""
+        self.work -= units
         self.cut = self.cut or self.work < 0
         return self.work >= 0
 
@@ -401,6 +408,8 @@ def _in_skills(root: Path, leaf: str, source: str, search: _Search, whole: str |
         seen.add(root / leaf / "SKILL.md")  # by name, so a folder listing cut short can't hide it
         found.append((root / leaf / "SKILL.md", source))
     for entry in _subdirs(root, search):
+        if not search.pay(1000):
+            break
         path = Path(entry.path) / "SKILL.md"
         if path in seen or not os.path.lexists(path):
             continue
@@ -472,11 +481,11 @@ def _nested(folders: list[Path], search: _Search, added: list[Path]) -> list[Pat
         folder, ignore, beyond = queue.popleft()
         for entry in _subdirs(folder, search):
             path, link, name = Path(entry.path), _linked(entry), entry.name.lower()
-            ignore.spent += 1000  # each folder listed, whatever the rules
+            ignore.spent += 1000 + (LINK_WORK if link else 0)  # each folder listed, and a link's chain resolved
             # Below a link git sees nothing, so nothing there is skipped.
             kept = name != ".git" and (beyond or not ignore.skips(path, link))
             if not search.charge(ignore):
-                return [p for p in found if p.parent.parent not in folders and p.parent.parent not in added]
+                return _distinct([p for p in found if p.parent.parent not in folders and p.parent.parent not in added], search)
             if kept and name == ".claude":
                 found.append(path / "skills")
             if kept and link:
@@ -489,7 +498,23 @@ def _nested(folders: list[Path], search: _Search, added: list[Path]) -> list[Pat
                     queue.append((path, ignore, True))
             elif kept:
                 queue.append((path, ignore, beyond))
-    return [p for p in found if p.parent.parent not in folders and p.parent.parent not in added]
+    return _distinct([p for p in found if p.parent.parent not in folders and p.parent.parent not in added], search)
+
+
+def _distinct(paths: list[Path], search: _Search) -> list[Path]:
+    """The skills folders that exist, each once however many links lead to it."""
+    kept, ids = [], set()
+    for path in paths:
+        if not search.pay(1000):
+            break
+        try:
+            info = os.stat(path)
+        except OSError:
+            continue
+        if (info.st_dev, info.st_ino) not in ids:
+            ids.add((info.st_dev, info.st_ino))
+            kept.append(path)
+    return kept
 
 
 def _linked(entry: os.DirEntry) -> bool:
