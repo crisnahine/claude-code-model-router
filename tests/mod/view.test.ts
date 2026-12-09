@@ -219,7 +219,8 @@ test('the pane hook draws the lines, and a meter where the surface is no termina
   assert.ok(narrow.some(line => /^█{18}░{22}  46%$/.test(line)), narrow.join('\n'))
   const desktop = strings(await drawPane($, pane('desktop', 60)))
   assert.ok(desktop.includes('progress 46200/100000 46,200 of 100,000 characters before a refusal'))
-  assert.ok(desktop.some(line => line.startsWith('● write the parser')) && !desktop.join('').includes('▅'))
+  assert.ok(desktop.includes('● write the parser · running · $0.042') && !desktop.join('').includes('▅'))
+  assert.equal(desktop.filter(line => line.includes('46,200 of 100,000')).length, 1)
   assert.equal(strings(await drawPane(engine().$, pane('terminal', 80)))[3], 'No agent has run in this session yet.')
 })
 

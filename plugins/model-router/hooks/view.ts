@@ -210,6 +210,11 @@ function agentLines(agent: Agent, route: Route | undefined, width: number, look:
     return [[mark, { text: ' ' }, { text: state.word.padEnd(9), ...tint }, { text: fit(agent.name, name) + '  ' },
       ...routed, { text: ' '.repeat(gap) + cost.padStart(10) }]]
   }
+  // No surface but the terminal lines text up by spaces.
+  if (look === 'dots') {
+    return [[mark, { text: ` ${agent.name}`, bold: true }, dot(look), { text: state.word, ...tint }, ...(cost ? [dot(look), { text: cost }] : [])],
+      ...(routed.length ? [[{ text: '  ' }, ...routed]] : [])]
+  }
   const right: Part[] = [{ text: state.word, ...tint }, ...(cost ? [{ text: `  ${cost}` }] : [])]
   const first: Part[] = [mark, { text: ` ${fit(agent.name, Math.max(8, width - 3 - size(right)))} `, bold: true }, ...right]
   if (!routed.length) return [first]
@@ -241,7 +246,8 @@ function delegationLines(gauge: Gauge | undefined, width: number, look: Look): L
   if (said || !gauge || gauge.bar === undefined) return [head, ...(said ? [[said]] : [])]
   const text = `${grouped(gauge.moved)} of ${grouped(gauge.bar)} characters before a refusal`
   return [head, { label: "The main session's own work before a refusal", value: gauge.moved, max: gauge.bar, text, color: near(gauge) },
-    ...(width < text.length + 24 ? [[{ text, dim: true }] as Part[]] : [])]
+    // Off the terminal the surface's own progress element carries the text.
+    ...(look !== 'dots' && width < text.length + 24 ? [[{ text, dim: true }] as Part[]] : [])]
 }
 
 // The delegation count and the saving on as few lines as they take, for a pane with little room.
