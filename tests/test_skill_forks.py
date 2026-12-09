@@ -782,6 +782,54 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertEqual(self.verdict("odd"), "")
         self.assertLess(time.monotonic() - start, 3 * SLOWDOWN)
 
+    def test_a_search_cut_short_refuses_a_name_found_below_unless_a_project_skill_of_that_name_wins(self):
+        self.repository()
+        low = b"---\nname: deep\ndescription: x\ncontext: fork\nmodel: haiku\n---\nbody\n"
+        for rel in ("a", *(f"p{i:03}" for i in range(80))):
+            (self.project / rel).mkdir()
+        (self.project / "a" / ".claude" / "skills" / "deep").mkdir(parents=True)
+        (self.project / "a" / ".claude" / "skills" / "deep" / "SKILL.md").write_bytes(low)
+        self.fork_at("z/c/y", "deep")
+        with mock.patch.object(skills, "SCAN_DIRS", 50):
+            self.assertIn("stopped before", self.asked("deep"))
+            self.put(low, name="deep")
+            self.assertEqual(self.verdict("deep"), "")
+
+    def test_a_claude_folder_of_any_case_is_searched(self):
+        self.repository()
+        path = self.project / "b" / ".CLAUDE" / "skills" / "odd" / "SKILL.md"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"---\nname: odd\ndescription: x\ncontext: fork\nmodel: opus\n---\nbody\n")
+        self.assertEqual(self.verdict("odd"), "deny")
+
+    def test_a_linked_folder_is_walked_once(self):
+        self.repository()
+        outside = self.project.parent / "elsewhere"
+        path = outside / "pkg" / ".claude" / "skills" / "odd" / "SKILL.md"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"---\nname: odd\ndescription: x\ncontext: fork\nmodel: opus\n---\nbody\n")
+        try:
+            os.symlink(outside, self.project / "lnk", target_is_directory=True)
+            os.symlink(self.project, outside / "back", target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("this system can't make a link")
+        (self.project / ".gitignore").write_bytes(b"pkg/\n")
+        self.assertEqual(self.verdict("odd"), "deny")
+
+    def test_rules_that_match_many_segments_of_a_deep_tree_finish_in_time(self):
+        self.repository()
+        chain = self.project.joinpath(*[f"c{i:02}" + "a" * 27 for i in range(27)])
+        try:
+            for i in range(3000):
+                (chain / (f"w{i:04}" + "a" * 25)).mkdir(parents=True)
+        except OSError:
+            self.skipTest("this system can't make a path this long")
+        (self.project / ".gitignore").write_bytes(b"".join(b"**/" + b"*a/" * 19 + b"*q%02d\n" % i for i in range(32)))
+        self.fork_at("zz", "odd")
+        start = time.monotonic()
+        self.assertEqual(self.verdict("odd"), "deny")
+        self.assertLess(time.monotonic() - start, 3 * SLOWDOWN)
+
     def test_a_linked_ignore_file_in_the_tree_is_no_rules_as_for_git(self):
         real = self.repository()
         (self.project / "rules.txt").write_bytes(b"out\n")

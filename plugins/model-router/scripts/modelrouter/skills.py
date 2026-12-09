@@ -15,6 +15,7 @@ from . import config as cfg
 SCAN_DIRS = 20000  # folders walked below the repository for nested .claude/skills folders
 SCAN_FILES = 1000  # skill files read to match a name
 SCAN_ENTRIES = 5000  # folders listed in one folder; files are not counted
+SCAN_WORK = 300_000_000  # work one search may do listing folders and matching ignore rules, a second or two
 ADD_DIRS = 20  # folders named by --add-dir that are searched
 Found = tuple[Path, str]  # a skill file and where it comes from: "project", "user" or "plugin"
 
@@ -25,8 +26,14 @@ class _Search:
     `name` this reader can't tell may be the one asked for, and `guessed` holds each such file found."""
 
     def __init__(self, unsure: bool = False) -> None:
-        self.dirs, self.files, self.cut, self.unsure = SCAN_DIRS, SCAN_FILES, False, unsure
+        self.dirs, self.files, self.work, self.cut, self.unsure = SCAN_DIRS, SCAN_FILES, SCAN_WORK, False, unsure
         self.guessed: set[Path] = set()
+
+    def charge(self, ignore: _Ignore) -> bool:
+        """Takes the matching work `ignore` did; False once the search has done all it may."""
+        self.work, ignore.spent = self.work - ignore.spent, 0
+        self.cut = self.cut or self.work < 0
+        return self.work >= 0
 
     def spend(self, what: str) -> bool:
         left = getattr(self, what)
@@ -49,15 +56,19 @@ class _Ignore:
         self.root = root
         self.count = 0  # rules kept, so the last one that matches wins
         self.loose = False
+        self.spent = 0  # work done since the search last took it, in units of about one character compared
         self.backs: dict[Path, bool] = {}  # whether a folder's own .gitignore holds a `!` line
         # A rule without `*` or `?`, or a name rule with one `*` at an end, by what it matches: (kind, taken back, text),
         # to the place of the last such rule and whether it takes back. `files` leaves out rules that name folders only.
         self.any: dict[tuple[str, bool, str], tuple[int, bool]] = {}
         self.files: dict[tuple[str, bool, str], tuple[int, bool]] = {}
         self.sizes: dict[tuple[str, bool], set[int]] = {}
-        # Any other rule: (place, taken back, regular expression, names folders only, tests the folder's name alone)
-        self.wild: list[tuple[int, bool, str, bool, bool]] = []
-        self.tests: dict[tuple[bool, bool], re.Pattern] = {}
+        # Any other rule: (place, taken back, regular expression, names folders only, what it tests, its segments), where
+        # it tests the folder's name ("name"), the whole path ("path"), the path's last segments ("tail") or segments above
+        # the folder ("within").
+        self.wild: list[tuple[int, bool, str, bool, str, int]] = []
+        self.tests: dict[tuple[str, int, bool], tuple[re.Pattern, int]] = {}
+        self.above: dict[tuple[tuple[str, ...], bool], tuple[int, bool]] = {}
         if (root / ".git").exists():
             for path, in_tree in ((root / ".git" / "info" / "exclude", False), (root / ".gitignore", True)):
                 lines, short = _lines(path, in_tree)
@@ -80,6 +91,7 @@ class _Ignore:
         segments = (line[1:] if line.startswith("/") and not anywhere else line).split("/")
         text = "/".join(segments).lower() if back else "/".join(segments)
         alone = not anchored and not deep and len(segments) == 1
+        kind = "name" if alone else ("path" if not deep else "under") if anchored else "within" if deep else "tail"
 
         def plain(part: str) -> bool:
             return "*" not in part and "?" not in part and len(part) <= LITERAL
@@ -87,8 +99,7 @@ class _Ignore:
         key = (("name", text) if alone and plain(text) else
                ("end", text[1:]) if alone and text.startswith("*") and plain(text[1:]) else
                ("start", text[:-1]) if alone and text.endswith("*") and plain(text[:-1]) else
-               (("path" if not deep else "under") if anchored else "within" if deep else "tail", text)
-               if plain(text.replace("/", "")) and len(segments) <= SEGMENTS else None)
+               (kind, text) if plain(text.replace("/", "")) and len(segments) <= SEGMENTS else None)
         if (not _PLAIN_RULE.fullmatch(line) or "" in segments or any("**" in seg for seg in segments)
                 or (key is None and (len(self.wild) >= WILD_RULES or len(text) > LITERAL))):
             # A rule this reader can't match as git does, or one past what it tests: a plain one is dropped and a `!`
@@ -97,8 +108,8 @@ class _Ignore:
             return
         self.count += 1
         if key is None:
-            body = "/".join(map(_glob, segments)) + ("/.+" if deep else "")
-            self.wild.append((self.count, back, body if anchored or alone else "(?:[^/]*/)*?" + body, folders, alone))
+            body = "/".join(map(_glob, segments)) + ("/.+" if anchored and deep else "")
+            self.wild.append((self.count, back, body, folders, "path" if anchored else kind, len(segments)))
             return
         kind, text = key
         self.any[(kind, back, text)] = (self.count, back)
@@ -106,44 +117,54 @@ class _Ignore:
             self.files[(kind, back, text)] = (self.count, back)
         self.sizes.setdefault((kind, back), set()).add(len(text) if kind in ("end", "start") else len(segments))
 
-    def _keys(self, parts: tuple[str, ...]):
-        """What each kept literal rule that could match this path is filed under."""
+    def _filed(self, parts: tuple[str, ...], link: bool):
+        """The place of each kept literal rule that matches the folder itself, and whether it takes back."""
+        table = self.files if link else self.any
         for back in (False, True):
             names = tuple(part.lower() for part in parts) if back else parts
             name, depth = names[-1], len(names)
-            yield ("name", back, name)
-            yield ("path", back, "/".join(names))
-            for size in self.sizes.get(("end", back), ()):
-                if size <= len(name):
-                    yield ("end", back, name[len(name) - size:])
-            for size in self.sizes.get(("start", back), ()):
-                if size <= len(name):
-                    yield ("start", back, name[:size])
-            for size in self.sizes.get(("under", back), ()):
-                if size < depth:
-                    yield ("under", back, "/".join(names[:size]))
-            for size in self.sizes.get(("tail", back), ()):
-                if size <= depth:
-                    yield ("tail", back, "/".join(names[depth - size:]))
-            for size in self.sizes.get(("within", back), ()):
-                for i in range(depth - size):
-                    yield ("within", back, "/".join(names[i:i + size]))
+            keys = [("name", back, name), ("path", back, "/".join(names))]
+            keys += [("end", back, name[len(name) - size:]) for size in self.sizes.get(("end", back), ()) if size <= len(name)]
+            keys += [("start", back, name[:size]) for size in self.sizes.get(("start", back), ()) if size <= len(name)]
+            keys += [("under", back, "/".join(names[:size])) for size in self.sizes.get(("under", back), ()) if size < depth]
+            keys += [("tail", back, "/".join(names[depth - size:])) for size in self.sizes.get(("tail", back), ())
+                     if size <= depth]
+            self.spent += sum(len(key[2]) + 64 for key in keys)
+            yield from (table[key] for key in keys if key in table)
 
-    def _wild(self, parts: tuple[str, ...], link: bool) -> tuple[int, bool]:
-        """The place of the last other rule that matches, and whether it takes back; (-1, False) where none does."""
-        best = (-1, False)
-        for alone in (True, False):
-            if (alone, link) not in self.tests:
-                # Last rule first, so the first alternative that matches is the one git applies.
-                self.tests[(alone, link)] = re.compile("|".join(
-                    f"(?P<r{place}>{'(?i:' + body + ')' if back else body})"
-                    for place, back, body, folders, name in reversed(self.wild)
-                    if name == alone and not (folders and link)) or "(?!)")
-            found = self.tests[(alone, link)].fullmatch(parts[-1] if alone else "/".join(parts))
-            place = int(found.lastgroup[1:]) if found else -1
-            if place > best[0]:
-                best = (place, next(back for at, back, *_ in self.wild if at == place))
-        return best
+    def _match(self, kind: str, size: int, link: bool, text: str) -> tuple[int, bool]:
+        """The last other rule of this kind and size that matches the text."""
+        if (kind, size, link) not in self.tests:
+            # Last rule first, so the first alternative that matches is the one git applies.
+            rules = [(place, back, body) for place, back, body, folders, tests, segments in reversed(self.wild)
+                     if tests == kind and (size == segments or kind in ("name", "path")) and not (folders and link)]
+            self.tests[(kind, size, link)] = (re.compile("|".join(
+                f"(?P<r{place}>{'(?i:' + body + ')' if back else body})" for place, back, body in rules) or "(?!)"),
+                len(rules))
+        test, alternatives = self.tests[(kind, size, link)]
+        self.spent += (len(text) + 16) * alternatives
+        found = test.fullmatch(text) if alternatives else None
+        place = int(found.lastgroup[1:]) if found else -1
+        return (place, next(back for at, back, *_ in self.wild if at == place)) if found else (-1, False)
+
+    def _within(self, names: tuple[str, ...], link: bool) -> tuple[int, bool]:
+        """The last rule that ends in `/**` with no anchor and matches segments of `names`, which are above the folder."""
+        if not names:
+            return (-1, False)
+        if (names, link) not in self.above:
+            table, best = self.files if link else self.any, self._within(names[:-1], link)
+            for back in (False, True):
+                folded = tuple(name.lower() for name in names) if back else names
+                for size in self.sizes.get(("within", back), ()):
+                    if size <= len(names):
+                        key = ("within", back, "/".join(folded[len(names) - size:]))
+                        self.spent += len(key[2]) + 64
+                        best = max(best, table.get(key, (-1, False)))
+            for size in {segments for *_, tests, segments in self.wild if tests == "within"}:
+                if size <= len(names):
+                    best = max(best, self._match("within", size, link, "/".join(names[len(names) - size:])))
+            self.above[(names, link)] = best
+        return self.above[(names, link)]
 
     def skips(self, folder: Path, link: bool = False) -> bool:
         """Whether git ignores the folder, its parent searched; `link` says it is a symlink, which git reads as a file."""
@@ -155,8 +176,10 @@ class _Ignore:
             return False
         if not parts or len(parts) > DEPTH or not all(map(str.isascii, parts)):
             return False  # git matches the bytes of the composed name, which this reader can't always tell
-        table = self.files if link else self.any
-        best = max([(-1, False), self._wild(parts, link)] + [table[key] for key in self._keys(parts) if key in table])
+        best = max([(-1, False), *self._filed(parts, link), self._within(parts[:-1], link),
+                    self._match("name", 0, link, parts[-1]), self._match("path", 0, link, "/".join(parts))]
+                   + [self._match("tail", size, link, "/".join(parts[len(parts) - size:]))
+                      for size in {segments for *_, tests, segments in self.wild if tests == "tail"} if size <= len(parts)])
         if best[0] < 0 or best[1]:
             return False
         return not any(map(self._takes_back, (self.root.joinpath(*parts[:i]) for i in range(1, len(parts)))))
@@ -305,9 +328,9 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
             return _deny(f"{skill} forks a subagent on {cfg.plain(named, None) or base if moved else base}{moved}, "
                          f"{where}, so it can't run. Ask the user to change the model the skill or its agent names "
                          f"({shown}), or max_tier or min_tier in /config{then}.")
-    if cut and limited and not files:
-        return _deny(f"the search for {skill} stopped before it had looked in every folder and didn't find it, so "
-                     f"the router can't tell whether it forks a subagent onto a model outside the max_tier or min_tier the "
+    if cut and limited:
+        return _deny(f"the search for {skill} stopped before it had looked in every folder, so the router can't tell "
+                     f"whether a skill of that name there forks a subagent onto a model outside the max_tier or min_tier the "
                      f"user set, and {it} can't run. Ask the user to start Claude Code in a smaller folder, or to change "
                      "max_tier or min_tier in /config.")
     return None
@@ -429,24 +452,37 @@ def _in_commands(root: Path, below: list[str], leaf: str, source: str, search: _
 
 def _nested(folders: list[Path], search: _Search, added: list[Path]) -> list[Path]:
     """The .claude/skills folders below the project's repository, which Claude Code loads once it works on a file there,
-    in the folders git doesn't ignore; none below a folder that is the user's home or a filesystem root. A `.claude` that
-    is a link counts, as it does for Claude Code."""
+    in the folders git doesn't ignore; none below a folder that is the user's home or a filesystem root. A `.claude` of
+    any case, and a folder or `.claude` that is a link, count, as they do for Claude Code; each linked folder is walked
+    once."""
     top = [f for f in [*folders, *added] if not any(other in f.parents for other in [*folders, *added])]
     try:
         home = Path.home().resolve()
     except (OSError, RuntimeError):
         home = None
-    found, queue = [], deque((f, _Ignore(f)) for f in top if f != f.parent and f.resolve() != home)
-    while queue:
-        if not search.spend("dirs"):
-            break
-        folder, ignore = queue.popleft()
+    roots = [f for f in top if f != f.parent and f.resolve() != home]
+    found, queue, seen = [], deque((f, _Ignore(f), False) for f in roots), {f.resolve() for f in roots}
+    while queue and search.spend("dirs"):
+        folder, ignore, beyond = queue.popleft()
         for entry in _subdirs(folder, search):
-            if entry.name == ".claude":
-                if not ignore.skips(Path(entry.path), entry.is_symlink()):
-                    found.append(Path(entry.path) / "skills")
-            elif entry.name != ".git" and not entry.is_symlink() and not ignore.skips(Path(entry.path)):
-                queue.append((Path(entry.path), ignore))
+            path, link, name = Path(entry.path), entry.is_symlink(), entry.name.lower()
+            ignore.spent += 1000  # each folder listed, whatever the rules
+            # Below a link git sees nothing, so nothing there is skipped.
+            kept = name != ".git" and (beyond or not ignore.skips(path, link))
+            if not search.charge(ignore):
+                return [p for p in found if p.parent.parent not in folders and p.parent.parent not in added]
+            if kept and name == ".claude":
+                found.append(path / "skills")
+            elif kept and link:
+                try:
+                    real = path.resolve()
+                except (OSError, RuntimeError):
+                    continue
+                if real not in seen:
+                    seen.add(real)
+                    queue.append((path, ignore, True))
+            elif kept:
+                queue.append((path, ignore, beyond))
     return [p for p in found if p.parent.parent not in folders and p.parent.parent not in added]
 
 
@@ -514,15 +550,22 @@ def _files(name: str, project: Path, unsure: bool = False) -> tuple[list[Found],
         + [(store.claude_home(), "user")]
     below = [segment for part in prefix for segment in part.split("/")]
     nested = _nested(folders, search, added)
+
+    def outranks(hits: list[Found]) -> bool:
+        # A skill in the project's own, a personal or a managed folder wins over a nested one of the same name.
+        return any(path not in search.guessed for path, _ in hits)
+
+    shadowed = False
     if not prefix:
         for base, source in bases:
-            found += _in_skills(base / "skills", leaf, source, search)
-            found += _in_commands(base / "commands", [], leaf, source, search)
+            hits = _in_skills(base / "skills", leaf, source, search)
+            shadowed = shadowed or outranks(hits)
+            found += hits + _in_commands(base / "commands", [], leaf, source, search)
         for skills in nested:
             found += _in_skills(skills, leaf, "project", search)
         for root in _plugin_roots():
             found += _in_plugin(root, leaf, search) + _in_commands(root / "commands", [], leaf, "plugin", search)
-        return found, search.cut, search.guessed
+        return found, search.cut and not shadowed, search.guessed
     if "/" not in prefix[0]:  # a plugin's own skill or command
         for root in _plugin_roots(prefix[0]):
             found += (_in_plugin(root, leaf, search) if len(prefix) == 1 else []) \
@@ -533,10 +576,12 @@ def _files(name: str, project: Path, unsure: bool = False) -> tuple[list[Found],
         for folder in folders:  # a skills folder below the folder, as `apps/web:deploy` names one
             found += _in_skills(folder.joinpath(*below) / ".claude" / "skills", leaf, "project", search)
     for base, source in bases:  # a skill whose `name` has the colon in it
-        found += _in_skills(base / "skills", leaf, source, search, whole=name)
+        hits = _in_skills(base / "skills", leaf, source, search, whole=name)
+        shadowed = shadowed or outranks(hits)
+        found += hits
     for skills in nested:
         found += _in_skills(skills, leaf, "project", search, whole=name)
-    return found, search.cut, search.guessed
+    return found, search.cut and not shadowed, search.guessed
 
 
 def _read(path: Path) -> dict:
