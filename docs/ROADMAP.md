@@ -11,7 +11,7 @@ What isn't done yet.
 - Keep the table after three lost messages and a restart of the mod. That case still loses it.
 - Stop a stray confirm, for a note the plugin never recorded, from costing one extra copy of the table.
 - Tell the session's own shell changes apart from a background agent's. A file the session's own shell changes while a background agent's shell command runs counts as that agent's change, so the Stop check can ask about a change the session made itself.
-- Hold a fork to your own effort level where a project sets `effortLevel`. The router leaves forks alone, so a fork runs at the project's level.
+- Hold a fork to your own effort level where a project sets `effortLevel`. The router sets no effort for a fork, so a fork runs at the project's level.
 - See a model or effort variable set only in the shell once a project's settings set the same one.
 - Route a call when the session's model is unknown and only `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is set. Such a call is kept and runs on the session's model, whatever that is.
 - Split the docs' older sentences over 40 words. `tests/test_docs_sentences.py` holds each page's count (317 in all, the changelog left out) and fails when a page has more, so lower a page's number as you split its sentences.
