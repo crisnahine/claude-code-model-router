@@ -194,7 +194,7 @@ def in_process(base: Path, calls: int, runs: int):
     os.environ.update(box.env())
     sys.pycache_prefix = str(box.root / "pycache")
     sys.path.insert(0, str(PLUGIN / "scripts"))
-    from modelrouter import hooks, router, settings, spawn, store
+    from modelrouter import agents, hooks, router, settings, spawn, store
     from modelrouter import mod as modpath
 
     project = str(box.root / "project")
@@ -212,10 +212,14 @@ def in_process(base: Path, calls: int, runs: int):
     for i in range(max(runs, 100)):
         hook_input = {"session_id": "bench", "cwd": project,
                       "tool_input": {"subagent_type": "general-purpose", "prompt": f"{BRIEFS[i % 3]} ({i})"}}
+        agents.begin_run()  # as each hook runs, so a run's folder walks are shared
         started = time.perf_counter()
-        snap = settings.Snapshot(hook_input)
-        router.decide(spawn.facts(hook_input, snap), snap.registry, snap.options)
-        decide.append((time.perf_counter() - started) * 1000)
+        try:
+            snap = settings.Snapshot(hook_input)
+            router.decide(spawn.facts(hook_input, snap), snap.registry, snap.options)
+            decide.append((time.perf_counter() - started) * 1000)
+        finally:
+            agents.end_run()
 
     def layers(session: str) -> dict:
         """The settings layers the mod sends, varied per session so each stores its own."""
@@ -311,7 +315,19 @@ def in_process(base: Path, calls: int, runs: int):
 
 
 NODE_BENCH = r"""
-import { register } from %(router)s
+import { registerHooks } from 'node:module'
+// router.ts imports its siblings with no extension, as Claude Code's mod loader wants, and Node resolves none that way.
+registerHooks({
+  resolve(specifier, context, next) {
+    try {
+      return next(specifier, context)
+    } catch (error) {
+      if (!/^\.{1,2}\/.*\/?[^./]+$/.test(specifier)) throw error
+      return next(`${specifier}.ts`, context)
+    }
+  },
+})
+const { register } = await import(%(router)s)
 const runs = %(runs)d
 const pick = JSON.stringify({ model: 'haiku', effort: 'low', reason: 'lookup subtask', level: 'complex' })
 const hooks = {}

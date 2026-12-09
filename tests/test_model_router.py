@@ -9111,6 +9111,11 @@ class OverheadBench(unittest.TestCase):
         self.assertLessEqual(locks["fallback"]["per_spawn"], 3.0)  # and the rewrite waiting for its result
         for key in ("python", "platform", "claude_code"):
             self.assertIn(key, report["machine"])
+        node = shutil.which("node")
+        version = subprocess.run([node, "--version"], capture_output=True, text=True).stdout if node else ""
+        if tuple(map(int, re.findall(r"\d+", version)[:2] or [0])) >= (22, 15):  # registerHooks and type stripping
+            handlers = [row for row in report["mod"] if row["command"].startswith("router.ts")]
+            self.assertTrue(handlers and not any("skipped" in row for row in handlers), handlers)
 
     def test_a_hook_timing_leaves_no_sandbox_behind(self):
         import importlib.util
