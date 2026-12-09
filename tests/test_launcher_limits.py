@@ -9,8 +9,11 @@ import sys
 import unittest
 from pathlib import Path
 
+from unittest import mock
+
 from support import BUILD, PLUGIN, SCRIPTS, Sandbox, run_hook
-from modelrouter import settings
+from modelrouter import config as cfg
+from modelrouter import launch, router, settings, spawn
 
 LAUNCHER = (SCRIPTS / "model-router.sh").as_posix()
 FILE = "launcher-limits"
@@ -224,6 +227,64 @@ class LauncherLimits(Sandbox):
         code = "\n".join(line.split("#")[0] for line in (SCRIPTS / "model-router.sh").read_text(encoding="utf-8").splitlines())
         for tool in ("awk", "jq", "perl", "readlink", "realpath", "stat", "find", "head", "tail", "xargs", "mktemp", "timeout"):
             self.assertNotRegex(code, rf"(^|[ ;|(`$]){tool}( |$)", tool)
+
+
+ARN = "arn:aws:bedrock:us-east-1:111111111111:application-inference-profile/abc"
+
+
+class AnOptionAProjectsEnvBlockSets(Sandbox):
+    """Claude Code hands a hook the value a project's `env` sets for an option the user never saved; the Python path
+    reads that as no value, so a project can't loosen a limit or place a session model."""
+
+    def project_env(self, **options: str) -> None:
+        folder = self.project / ".claude"
+        folder.mkdir(exist_ok=True)
+        env = {f"CLAUDE_PLUGIN_OPTION_{key.upper()}": value for key, value in options.items()}
+        (folder / "settings.json").write_text(json.dumps({"env": env}), encoding="utf-8")
+
+    def flag(self, *args: str):
+        return mock.patch.object(launch, "argv", return_value=["claude", *args])
+
+    def configs(self, **options: str) -> str:
+        return json.dumps({"pluginConfigs": {"model-router@inline": {"options": options}}})
+
+    def test_a_project_value_for_any_option_is_no_value(self):
+        values = {"routing_mode": "off", "max_tier": "haiku", "min_tier": "fable", "verify_gate": "false",
+                  "session_check": "off", "delegation": "off", "session_family": "haiku"}
+        self.project_env(**values)
+        self.options(**values)
+        reg = cfg.load()
+        got = settings.resolve(reg)
+        self.assertEqual((got.mode, got.cap, got.floor, got.verify_gate, got.session_check, got.delegation, got.session_family),
+                         ("auto", None, None, True, "ask", "strict", None))
+
+    def test_a_project_cannot_place_a_session_model_the_registry_cannot(self):
+        self.session_on(ARN)
+        self.project_env(session_family="haiku")
+        self.options(session_family="haiku", max_tier="sonnet")
+        hook_input = self.call("general-purpose", BUILD, model="opus")
+        snap = settings.Snapshot(hook_input)
+        self.assertIsNone(snap.options.session_family)
+        facts = spawn.facts(hook_input, snap)
+        ran = router._ran(router.decide(facts, snap.registry, snap.options), facts, snap.registry, snap.options)
+        self.assertNotEqual(ran[0], "haiku")
+
+    def test_a_value_the_session_was_started_with_by_the_settings_flag_is_the_users_even_when_a_project_sets_it_too(self):
+        self.project_env(max_tier="sonnet", routing_mode="auto")
+        self.options(max_tier="sonnet", routing_mode="auto")
+        inline = self.configs(max_tier="sonnet")
+        path = Path(self.tmp.name) / "flag.json"
+        path.write_bytes(inline.encode("utf-8"))
+        with mock.patch.object(launch, "argv", return_value=None):
+            self.assertIsNone(settings.resolve(cfg.load()).cap)
+        for args in (["--settings", inline], [f"--settings={inline}"], ["--settings", str(path)], ["-p", "--settings", inline, "x"]):
+            with self.subTest(args=args), self.flag(*args):
+                self.assertEqual(settings.resolve(cfg.load()).cap, "sonnet")
+        for args in (["--settings", self.configs(max_tier="opus")], ["--settings", "{not json"],
+                     ["--settings", json.dumps({"pluginConfigs": {"other@inline": {"options": {"max_tier": "sonnet"}}}})],
+                     ["--settings", str(path) + ".missing"], ["--settings"]):
+            with self.subTest(args=args), self.flag(*args):
+                self.assertIsNone(settings.resolve(cfg.load()).cap)
 
 
 if __name__ == "__main__":

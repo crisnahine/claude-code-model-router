@@ -142,7 +142,7 @@ hook_run = False
 LIMITS_FILE = "launcher-limits"
 
 
-def remember_limits(options: "Settings") -> None:
+def remember_limits(options: Settings) -> None:
     """Write whether the user's own options hold a cap or a floor with routing on, for the launcher's refusal where no
     Python runs. `options` leave out what a project's `env` sets, so a repository can't change the file."""
     word = "limited" if options.saved_mode != "off" and (options.cap or options.floor) else "open"
@@ -164,12 +164,29 @@ def project_options(starts: list, read: dict | None = None) -> frozenset[str]:
     if not project:
         return frozenset()
     saved = {(f"CLAUDE_PLUGIN_OPTION_{key.upper()}", str(value).lower() if isinstance(value, bool) else value)
-             for path in (store.claude_home() / "settings.json", *map(Path, MANAGED_SETTINGS))
-             for configs in _sections(path, "pluginConfigs", read) or ()
+             for configs in [*_flag_configs(read),
+                             *(c for path in (store.claude_home() / "settings.json", *map(Path, MANAGED_SETTINGS))
+                               for c in _sections(path, "pluginConfigs", read) or ())]
              for plugin, config in configs.items() if plugin.split("@")[0] == cfg.PLUGIN_NAME and isinstance(config, dict)
              for options in [config.get("options")] if isinstance(options, dict)
              for key, value in options.items() if isinstance(value, (str, bool))}
     return frozenset(var[len("CLAUDE_PLUGIN_OPTION_"):].lower() for var in project if (var, live[var]) not in saved)
+
+
+def _flag_configs(read: dict | None) -> list[dict]:
+    """The `pluginConfigs` of each `--settings` flag the session was started with, as inline JSON or a file: the user's own
+    options, which Claude Code hands a hook like the ones /config saves. Empty where the arguments can't be read."""
+    args = launch.argv(os.environ.get("CLAUDE_PID")) or []
+    values = [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "--settings"]
+    values += [arg[len("--settings="):] for arg in args if arg.startswith("--settings=")]
+    found = []
+    for value in values:
+        try:
+            parsed = ([store.loads(value)] if value.lstrip().startswith("{") else _read(Path(value), read)) or []
+        except ValueError:
+            continue
+        found += [d["pluginConfigs"] for d in parsed if isinstance(d, dict) and isinstance(d.get("pluginConfigs"), dict)]
+    return found
 
 
 def _set_by_project(starts: list, live: dict, read: dict | None) -> set:
