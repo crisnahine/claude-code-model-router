@@ -191,7 +191,11 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
         cases = ((({"model": "sonnet"}, {"effortLevel": "low"}), {}),
                  (({"model": "sonnet", "managedSourcesBehavior": "merge"}, {"effortLevel": "low"}), {"effortLevel": "low"}),
                  (({"effortLevel": "high"}, {"effortLevel": "low"}, {"effortLevel": "max"}), {"effortLevel": "high"}),
-                 (({"model": "x"}, {"effortLevel": "low"}, {"effortLevel": "max"}), {}))
+                 (({"model": "x"}, {"effortLevel": "low"}, {"effortLevel": "max"}), {}),
+                 (({"wslInheritsWindowsSettings": True}, {"effortLevel": "low"}, {"modelSettings": {"opus": {}}}),
+                  {"effortLevel": "low", "modelSettings": {"opus": {}}}),
+                 (({"managedSourcesBehavior": "merge", "effortLevel": "low"}, {"modelSettings": {"opus": {}}}),
+                  {"effortLevel": "low", "modelSettings": {"opus": {}}}))
         for sources, want in cases:
             with self.subTest(sources=sources), self.managed(*sources):
                 self.assertEqual(settings.effort_layers(self.project, {})["policy"], want)

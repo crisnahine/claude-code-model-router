@@ -218,10 +218,13 @@ def effort_layers(project: Path, read: dict | None = None) -> dict:
     found = {source: next(({k: d[k] for k in ("effortLevel", "modelSettings") if k in d}
                            for _, d in _source(paths, source, read) if "effortLevel" in d or "modelSettings" in d), {})
              for source in paths}
-    # Managed files merge a nested block key by key, a later file and a higher source winning (managed-settings.md).
-    blocks = [d["modelSettings"] for _, d in reversed(_managed_files(read)) if isinstance(d.get("modelSettings"), dict)]
-    if len(blocks) > 1:
-        found["policy"]["modelSettings"] = _merged(blocks)
+    # Each managed key comes from the winning object that sets it, and a nested block merges key by key, a later file and
+    # a higher source winning (managed-settings.md).
+    managed = _managed_files(read)
+    level = next((d["effortLevel"] for _, d in managed if "effortLevel" in d), None)
+    blocks = [d["modelSettings"] for _, d in reversed(managed) if isinstance(d.get("modelSettings"), dict)]
+    found["policy"] = {**({"effortLevel": level} if level is not None else {}),
+                       **({"modelSettings": _merged(blocks)} if blocks else {})}
     return found
 
 
