@@ -221,6 +221,12 @@ def _walk_up(start: Path) -> list[Path]:
     return [start]
 
 
+def launch_folders(project: Path) -> list[Path]:
+    """The folders whose .claude Claude Code loads skills and commands from at start: CLAUDE_PROJECT_DIR's chain up to its
+    repository root, or `project`'s without it. A folder the session moves into later loads none of its own."""
+    return _up_to_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or project))
+
+
 def project_folders(project: Path) -> list[Path]:
     """Where project agents and files are looked for, nearest first: from `project` (the hook's cwd, which follows cd)
     and CLAUDE_PROJECT_DIR (which stays put), each up to its repository root."""

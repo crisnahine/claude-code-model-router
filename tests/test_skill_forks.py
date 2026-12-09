@@ -1666,3 +1666,22 @@ class ATypedLookupSettlesOnlyWhereClaudeCodeWould(SkillCase):
         self.put("effort: low\n", self.project / "apps" / "web" / ".claude" / "skills", name="deploy")
         for typed in ("proj:eff", "apps/web:deploy"):
             self.assertEqual(self.walks(typed)[0], 1, typed)
+
+    def test_a_skill_or_command_below_the_launch_folder_settles_nothing_with_the_hooks_cwd_in_it(self):
+        (self.project / ".git").mkdir()
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nmodel: opus\n", self.project / "apps" / "api" / ".claude" / "skills", name="deploy")
+        web = self.project / "apps" / "web"
+        for kind in ("command", "skill"):
+            with self.subTest(kind=kind):
+                if kind == "command":
+                    (web / ".claude" / "commands").mkdir(parents=True)
+                    (web / ".claude" / "commands" / "deploy.md").write_bytes(b"---\ndescription: d\n---\nok\n")
+                else:
+                    shutil.rmtree(web / ".claude" / "commands")
+                    self.put("", web / ".claude" / "skills", name="deploy")
+                for cwd in (self.project, web):
+                    out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd), "tool_name": "Skill",
+                                           "tool_input": {"skill": "deploy"}})
+                    self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny", cwd)
+

@@ -265,8 +265,8 @@ def typed(hook_input: dict, snap: settings.Snapshot) -> dict | None:
             or hook_input.get("command_source") in ("builtin", "bundled"):
         return None
     limited = bool(snap.options.cap or snap.options.floor)
-    # Also notes an `effort` the skill sets for the turn; with no limit that is all it does, so a colon name its plugin or
-    # its folder holds walks no nested folder.
+    # Also notes an `effort` the skill sets for the turn; with no limit that is all it does, so a colon name for its
+    # plugin's skill or command, or for a skill in the folder its prefix names, walks no nested folder.
     out = _check(name.strip(), hook_input, snap, nested=limited)
     if not limited:
         return None
@@ -613,10 +613,10 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     """Every file a skill or command called `name` may be, wherever Claude Code loads one from, by folder name or the name
     its frontmatter gives (or, with `unsure`, a `name` this reader can't tell); whether the search stopped short of
     looking everywhere; and the files found only for a `name` it can't tell. A bare name walks the nested skills folders,
-    the slow part in a large repository, unless a project, added, managed or personal folder has a skill folder or a
-    command file of exactly that name, which Claude Code runs over a nested one; a nested twin can take the name from a
-    skill that only its `name` gives. Without `nested` a colon name skips the walk when a plugin's own skill or the
-    folder it names holds it."""
+    the slow part in a large repository, unless a project, added, managed or personal folder Claude Code loaded at start
+    has a skill folder or a command file of exactly that name, which Claude Code runs over a nested one; a nested twin
+    can take the name from a skill that only its `name` gives. Without `nested` a colon name skips the walk when its
+    plugin's skill or command, or a skill in the folder its prefix names, has it."""
     search, found = _Search(unsure, until), []
     *prefix, leaf = name.split(":")
     folders = cfg.project_folders(project)
@@ -626,11 +626,13 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         + [(store.claude_home(), "user")]
     below = [segment for part in prefix for segment in part.split("/")]
 
+    loaded = {f / ".claude" for f in cfg.launch_folders(project)} | {base for base, source in bases if source == "user"}
+
     def outranks(folder: Path, entry: str, path: Path, hits: list[Found]) -> bool:
-        # A skill in a folder named exactly the name, or a command file of exactly that name, in the project's own, an
-        # added, a personal or a managed folder, wins over a nested skill; one of another case, or a skill that only
-        # gives the name in its `name`, doesn't (measured on 2.1.339 and 2.1.340).
-        if not any(found == path for found, _ in hits):
+        # Measured on 2.1.339 and 2.1.340: a skill folder or a command file of exactly the name, in a folder Claude Code
+        # loaded at start, wins over a nested skill, and a skill that only gives the name in its `name` doesn't. A folder
+        # below the launch folder is nested even with the hook's cwd in it; another case is left to the walk.
+        if folder.parent not in loaded or not any(found == path for found, _ in hits):
             return False
         try:
             return entry in os.listdir(folder)
