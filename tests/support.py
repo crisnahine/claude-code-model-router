@@ -34,6 +34,9 @@ HARD = "fix the auth migration across every service"
 HAIKU = "claude-haiku-5-5"
 # Multiplies every limit on how long work may take, for a loaded machine; docs/TESTING.md says how to set it.
 SLOWDOWN = max(1.0, float(os.environ.get("MODEL_ROUTER_TEST_SLOWDOWN") or 1))
+# Brackets deep enough that json.loads raises RecursionError on every supported Python: 3.9 stops near 1000, 3.13 near 10000
+# and 3.15 near 200000. The pair is 2,000,000 bytes, under the 2 MiB settings limit.
+TOO_DEEP = 1_000_000
 
 
 def frontmatter(path: Path) -> dict:
@@ -101,6 +104,7 @@ class Sandbox(unittest.TestCase):
         store.set_clock(None)
         store.owner = None
         settings.given = frozenset()
+        settings.hook_run = False
         self.patch.stop()
         self.tmp.cleanup()
 

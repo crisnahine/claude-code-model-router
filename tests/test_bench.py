@@ -31,7 +31,7 @@ import overhead  # noqa: E402
 import passcheck  # noqa: E402
 import rowfile  # noqa: E402
 import run  # noqa: E402
-from support import SLOWDOWN  # noqa: E402
+from support import SLOWDOWN, TOO_DEEP  # noqa: E402
 
 
 def gradable_tasks():
@@ -2406,7 +2406,7 @@ class KnownAnswers(unittest.TestCase):
                             self.assertEqual(graded.reason, "the check exited 1", "add an expect.txt")
 
     def test_a_json_answer_nested_too_deep_to_parse_fails_and_never_breaks_the_check(self):
-        nested = "[" * 100_000 + "]" * 100_000
+        nested = "[" * TOO_DEEP + "]" * TOO_DEEP
         for task in gradable_tasks():
             answers = sorted((task["dir"] / "solution").glob("*.json")) if (task["dir"] / "solution").is_dir() else []
             for name in [a.name for a in answers]:
@@ -3834,7 +3834,7 @@ class ProbeHelper(unittest.TestCase):
         ('import os\nos._exit(0)', None),
         ('import time\ntime.sleep(30)', None),
         ('import sys, json\nprint(json.dumps(sys.flags.isolated))', 1),
-        ('print("[" * 100000 + "]" * 100000)', None),  # too deep for json.loads
+        ('print("[" * %d + "]" * %d)' % (TOO_DEEP, TOO_DEEP), None),  # too deep for json.loads
     )
 
     def test_probe_returns_the_last_json_line_and_none_on_anything_else(self):

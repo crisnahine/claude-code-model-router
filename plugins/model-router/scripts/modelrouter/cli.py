@@ -132,6 +132,7 @@ def main(argv: list[str] | None = None) -> int:
             os.environ[f"CLAUDE_PLUGIN_OPTION_{key.upper()}"] = value
             given.add(key)
     settings.given = frozenset(given)
+    settings.hook_run = args.cmd in hooks.HANDLERS
 
     if args.cmd in hooks.HANDLERS:
         try:

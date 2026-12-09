@@ -14,7 +14,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-from support import BUILD, HARD, LOOKUP, SCRIPTS, SLOWDOWN, Sandbox, run_hook
+from support import BUILD, HARD, LOOKUP, SCRIPTS, SLOWDOWN, TOO_DEEP, Sandbox, run_hook
 from modelrouter import agents, calls, health, hooks, request, router, settings, spawn, store
 from modelrouter import config as cfg
 from modelrouter import mod as modpath
@@ -836,7 +836,7 @@ class UnreadableProjectFiles(Sandbox):
     def test_a_file_nested_past_the_parsers_limit_says_nothing(self):
         self.options(max_tier="sonnet")
         call = self.call("general-purpose", BUILD, model="opus")
-        for junk in ("[" * 100000, "{\"a\":" * 100000):
+        for junk in ("[" * TOO_DEEP, "{\"a\":" * (TOO_DEEP // 5)):
             with self.subTest(junk=junk[:5]):
                 self.rules.write_text(junk)
                 self.assertIn('"model": "sonnet"', run_hook("pre-agent", call))

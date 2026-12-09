@@ -36,6 +36,7 @@ MANAGED_SETTINGS = {
 @dataclass(frozen=True)
 class Settings:
     mode: str = "auto"  # routing_mode, or this session's /model-router switch
+    saved_mode: str = "auto"  # routing_mode alone
     switched: bool = False  # the session's switch, not the saved option, sets `mode`
     session_check: str = "ask"  # session_check: "ask" or "off"
     delegation: str = "strict"  # delegation: "strict", "on" or "off"
@@ -135,6 +136,22 @@ def pin_sources(starts: list, read: dict | None = None) -> tuple[frozenset, froz
 
 # Set by cli.py: the options the mod or the command line passed, which come from the user's own config.
 given: frozenset = frozenset()
+# Set by cli.py for a hook command: only a hook run keeps the launcher's limits file.
+hook_run = False
+# What the sh launcher reads when no Python runs: one word, `limited` or `open`, from the options the user set.
+LIMITS_FILE = "launcher-limits"
+
+
+def remember_limits(options: Settings) -> None:
+    """Write whether the user's own options hold a cap or a floor with routing on, for the launcher's refusal where no
+    Python runs. `options` leave out what a project's `env` sets, so a repository can't change the file."""
+    word = "limited" if options.saved_mode != "off" and (options.cap or options.floor) else "open"
+    path = store.data_dir() / LIMITS_FILE
+    try:
+        if (store.read_head(path, 16) or b"").decode("ascii", "replace").strip() != word:
+            store.write_atomic(path, word + "\n")
+    except OSError:
+        pass
 
 
 def project_options(starts: list, read: dict | None = None) -> frozenset[str]:
@@ -147,12 +164,29 @@ def project_options(starts: list, read: dict | None = None) -> frozenset[str]:
     if not project:
         return frozenset()
     saved = {(f"CLAUDE_PLUGIN_OPTION_{key.upper()}", str(value).lower() if isinstance(value, bool) else value)
-             for path in (store.claude_home() / "settings.json", *map(Path, MANAGED_SETTINGS))
-             for configs in _sections(path, "pluginConfigs", read) or ()
+             for configs in [*_flag_configs(read),
+                             *(c for path in (store.claude_home() / "settings.json", *map(Path, MANAGED_SETTINGS))
+                               for c in _sections(path, "pluginConfigs", read) or ())]
              for plugin, config in configs.items() if plugin.split("@")[0] == cfg.PLUGIN_NAME and isinstance(config, dict)
              for options in [config.get("options")] if isinstance(options, dict)
              for key, value in options.items() if isinstance(value, (str, bool))}
     return frozenset(var[len("CLAUDE_PLUGIN_OPTION_"):].lower() for var in project if (var, live[var]) not in saved)
+
+
+def _flag_configs(read: dict | None) -> list[dict]:
+    """The `pluginConfigs` of each `--settings` flag the session was started with, as inline JSON or a file: the user's own
+    options, which Claude Code hands a hook like the ones /config saves. Empty where the arguments can't be read."""
+    args = launch.argv(os.environ.get("CLAUDE_PID")) or []
+    values = [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "--settings"]
+    values += [arg[len("--settings="):] for arg in args if arg.startswith("--settings=")]
+    found = []
+    for value in values:
+        try:
+            parsed = ([store.loads(value)] if value.lstrip().startswith("{") else _read(Path(value), read)) or []
+        except ValueError:
+            continue
+        found += [d["pluginConfigs"] for d in parsed if isinstance(d, dict) and isinstance(d.get("pluginConfigs"), dict)]
+    return found
 
 
 def _set_by_project(starts: list, live: dict, read: dict | None) -> set:
@@ -266,19 +300,29 @@ def _parse(path: Path) -> list | None:
         return None
     if len(raw) > SETTINGS_MAX_BYTES:
         return []
-    try:
-        if path.suffix == ".plist":
+    if path.suffix == ".plist":
+        try:
             import plistlib  # here, not at the top, so a hook that reads no plist never loads it
             return [plistlib.loads(raw)]
+        except Exception:  # the XML parser raises its own errors
+            return None
+    try:
         return [_json(raw)]
-    except Exception:  # a plist's XML parser raises its own errors
+    except store.TooDeep:
         return None
+    except ValueError:
+        # Claude Code ignores a user, project or local file that isn't JSON; a managed one stays unread, as no probe covers it.
+        return None if str(path) in MANAGED_SETTINGS or str(path.parent) in MANAGED_SETTINGS else []
 
 
 def _json(raw: bytes) -> object:
-    """A settings file as JSON.parse reads it, which is how Claude Code applies it: UTF-8 with an optional byte order mark,
-    and no NaN or Infinity. A file of only blanks holds no settings."""
-    text = raw.decode("utf-8").removeprefix("\ufeff")
+    """A settings file as Claude Code applies it: UTF-8 with an optional byte order mark, bytes that aren't UTF-8 read as
+    the replacement character, or UTF-16 little endian with its mark; JSON.parse's JSON, with no NaN or Infinity. A file
+    of only blanks holds no settings."""
+    if raw.startswith(b"\xff\xfe"):
+        text = raw[2:].decode("utf-16-le", "replace")
+    else:
+        text = raw.decode("utf-8", "replace").removeprefix("\ufeff")
     if not text.strip(" \t\r\n"):
         return {}
     return store.loads(text, parse_int=store.short_int, parse_constant=_not_json)
@@ -288,8 +332,12 @@ def _not_json(name: str) -> None:
     raise ValueError(f"{name} is not JSON")
 
 
+DEEP = "it is nested too deeply"
+
+
 def unread_files(project: Path, sources: list, read: dict | None = None) -> list[tuple[Path, str]]:
-    """Each project or local settings file of `sources` that can't be read, with why."""
+    """Each project or local settings file of `sources` that can't be read, with why. Claude Code applies a file nested
+    too deeply for Python's parser and ignores one that isn't JSON, which is no settings and not unread."""
     paths = _paths(project)
     return [(p, _why(p)) for source in sources if source in ("project", "local") for p in paths[source] if _read(p, read) is None]
 
@@ -302,11 +350,9 @@ def _why(path: Path) -> str:
     try:
         _json(raw)
     except store.TooDeep:
-        return "it is nested too deeply"
-    except UnicodeDecodeError:
-        return "it is not UTF-8 text"
+        return DEEP
     except ValueError:
-        return "it is not valid JSON"
+        pass
     return "it can't be read"
 
 
@@ -347,6 +393,7 @@ def resolve(reg: Registry | None = None, session_id: str | None = None, project:
     mode = parse_mode(entry.get("routing"))
     return Settings(
         mode=mode or saved,
+        saved_mode=saved,
         switched=bool(mode) and mode != saved,
         session_check="off" if option("session_check") == "off" else "ask",
         delegation=delegation if delegation in ("on", "off") else "strict",
@@ -381,6 +428,8 @@ class Snapshot:
         self.options = resolve(self.registry, self.session_id if isinstance(self.session_id, str) else None, self.project,
                                self.read)
         self.sends_ids = sends_ids  # False on the Agent call fallback, whose `model` takes only an alias
+        if hook_run:
+            remember_limits(self.options)
 
     @cached_property
     def health(self) -> health.Health:
@@ -470,12 +519,13 @@ class Snapshot:
 
     @cached_property
     def unread(self) -> tuple[str, ...]:
-        """Under a cap or a floor, each project or local settings file the mod sent no layer for that can't be read, as
-        `<file> (<why>)`: it could hold a modelOverrides entry that moves a model outside them."""
-        if not (self.options.cap or self.options.floor):
-            return ()
+        """Each project or local settings file the mod sent no layer for that can't be read, as `<file> (<why>)`: it could
+        hold a modelOverrides entry that moves a model outside a cap or a floor, or above the session's model. With neither
+        set, only a file nested too deeply counts: Claude Code applies it, and no other file is a cause."""
         missing = [s for s in ("project", "local") if s not in self.allowed.sent]
-        return tuple(f"{shown(path, self.project)} ({why})" for path, why in unread_files(self.project, missing, self.read))
+        limited = bool(self.options.cap or self.options.floor)
+        return tuple(f"{shown(path, self.project)} ({why})" for path, why in unread_files(self.project, missing, self.read)
+                     if limited or why == DEEP)
 
     @cached_property
     def fallback(self) -> tuple[str, tuple[str, ...]] | None:

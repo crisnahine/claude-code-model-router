@@ -73,8 +73,8 @@ class Facts:
 def decide(facts: Facts, reg: Registry, settings: Settings, replay: bool = True) -> Decision:
     """Where a call runs. Before the session's model is known, with no max_tier, no bound holds a project's values, so
     they only lower the call: it runs no stronger than it would without them."""
-    if facts.unread and (settings.cap or settings.floor) and settings.mode == "auto" and not _left_alone(facts, reg):
-        return _unread(facts)
+    if facts.unread and settings.mode == "auto" and not _left_alone(facts, reg):
+        return _unread(facts, bool(settings.cap or settings.floor))
     named = facts.tool_input.get("model")
     if named and (settings.cap or settings.floor) and not runs_as(reg, facts, named) and _routed(facts, reg, settings):
         # A name the registry can't place can't be held to the cap or the floor, so the call gets the pick in its place.
@@ -211,14 +211,17 @@ def fork_held(facts: Facts, reg: Registry, settings: Settings) -> Decision | Non
     """A true fork runs on its conversation's model and takes none from the call, so under a cap or a floor it starts only
     where that model is inside both. Asked by the settings hook alone; where the mod runs, its step guard holds each
     request of a fork."""
-    if not (is_fork(facts.agent, facts.definition) and (settings.cap or settings.floor) and _routed(facts, reg, settings)):
+    # The force variable moves no fork: it runs on its conversation's model whatever the variable says.
+    if not (is_fork(facts.agent, facts.definition) and (settings.cap or settings.floor)
+            and settings.mode == "auto" and not _left_alone(facts, reg)):
         return None
     why = session_line(reg, facts, settings, facts.parent)
     if not why:
         return None
+    wait = "Try again once the session's first reply is in. " if facts.parent is None else ""
     return dict(_blank(facts), action="deny", reason=(
-        f"Model Router: a fork runs on the session's model, {why}, so it can't start. To go on, name an agent in the call, "
-        "or ask the user to change the session's model, or max_tier or min_tier in /config."))
+        f"Model Router: a fork runs on the session's model, {why}, so it can't start. {wait}To go on, name an agent in the "
+        "call, or ask the user to change the session's model, or max_tier or min_tier in /config."))
 
 
 def _forked(out: Decision) -> Decision:
@@ -665,19 +668,24 @@ def _blank(facts: Facts) -> Decision:
             "no_step": False, "bound": None, "no_model": False}
 
 
-def unread_line(files: tuple, what: str) -> str:
+def unread_line(files: tuple, what: str, limited: bool = True) -> str:
     """The refusal for a project settings file that can't be read, which may hold a modelOverrides entry or an env model
-    variable that runs a model outside the cap or the floor; `what` is what can't go ahead."""
+    variable that runs a model outside the cap or the floor, or with neither set above the session's model; `what` is what
+    can't go ahead."""
+    if not limited:
+        return (f"this folder's {' and '.join(files)} can't be read, so the router can't tell whether its "
+                f"modelOverrides or the model variables in its env run a model above the session's model, and {what}. "
+                "Ask the user to fix the file.")
     return (f"this folder's {' and '.join(files)} can't be read, so the router can't tell whether its "
             f"modelOverrides or the model variables in its env run a model outside the max_tier or min_tier the user set, "
             f"and {what}. Ask the user to fix the file, or to change max_tier or min_tier in /config.")
 
 
-def _unread(facts: Facts) -> Decision:
-    """A settings file in the project that can't be read may move a model past the cap or the floor, so under either no
-    call starts."""
+def _unread(facts: Facts, limited: bool = True) -> Decision:
+    """A settings file in the project that can't be read may move a model past the cap or the floor, or with neither past
+    the session's model, so no call starts."""
     return dict(_blank(facts), action="deny", reason="Model Router: " + unread_line(
-        facts.unread, f"{facts.agent} can't start"))
+        facts.unread, f"{facts.agent} can't start", limited))
 
 
 def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
