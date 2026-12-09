@@ -3796,7 +3796,7 @@ test('turn.step: every request of every kind of subagent, on every model, goes o
   // kind: how the agent started, which the guard never sees (a fork, a skill that forks, a workflow stage and a teammate have no spawn hook that holds them).
   const KINDS = ['an agent', 'a true fork', 'a skill that forks', 'a workflow stage', 'a teammate']
   // options, lowest tier, highest tier, whether a model on no tier is held
-  const BOUNDS: [object, string, string, boolean][] = [
+  const BOUNDS: [Record<string, string>, string, string, boolean][] = [
     [{ max_tier: 'sonnet' }, 'haiku', 'sonnet', true],
     [{ max_tier: 'haiku' }, 'haiku', 'haiku', true],
     [{ max_tier: 'opus' }, 'haiku', 'opus', true],
