@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -64,13 +65,57 @@ class SkillWalkEdges(tsf.SkillCase):
         with self.at_home(Path(self.tmp.name) / "elsewhere"):
             self.assertEqual(cfg._skill_walk(proj), above[:stop + 1])
 
-    def test_a_git_file_that_is_a_fifo_names_no_main_checkout(self):
-        if not hasattr(os, "mkfifo"):
-            self.skipTest("no FIFOs here")
-        folder = Path(self.tmp.name) / "fifo"
-        folder.mkdir()
-        os.mkfifo(folder / ".git")
-        self.assertIsNone(cfg.main_checkout(folder))
+    def test_git_link_files_are_trimmed_and_bounded_as_claude_code_reads_them(self):
+        main = Path(self.tmp.name) / "main"
+        (main / "common" / "worktrees" / "w1").mkdir(parents=True)
+        tree = Path(self.tmp.name) / "tree"
+        tree.mkdir()
+        gitdir = str(main / "common" / "worktrees" / "w1").encode("utf-8")
+        bom = "\ufeff".encode("utf-8")
+        cases = (
+            (b" " * 5000 + b"gitdir: " + gitdir + b" " * 5000, b"../..\n", main / "common"),
+            (bom + b"gitdir: " + gitdir + b"\n", bom + b"../..\n", main / "common"),
+            (b"gitdir:" + bom + gitdir + b"\r\n", b"\t../..\t\n", main / "common"),
+            (b"gitdir: " + gitdir + b" " * (1 << 20), b"../..\n", None),
+            (b"gitdir: " + gitdir + b"\n", b"../.." + b" " * (1 << 20), None),
+        )
+        for git, common, want in cases:
+            with self.subTest(git=git[:12], common=common[:8], want=want):
+                (tree / ".git").write_bytes(git)
+                (main / "common" / "worktrees" / "w1" / "commondir").write_bytes(common)
+                self.assertEqual(cfg.main_checkout(tree), want)
+
+    def test_a_session_in_the_home_folder_walks_no_folder_below_it(self):
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nmodel: opus\n", self.project / "apps" / "web" / ".claude" / "skills", name="deploy")
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
+            self.assertTrue(self.denied(self.project))
+            with self.at_home(self.project):
+                self.assertFalse(self.denied(self.project))
+
+    def test_a_git_fifo_or_a_broken_link_does_not_stop_the_walk(self):
+        proj = Path(self.tmp.name) / "up" / "proj"
+        proj.mkdir(parents=True)
+        (proj.parent / ".git").mkdir()
+        kinds = ["missing"]
+        if hasattr(os, "mkfifo"):
+            kinds.append("fifo")
+        try:
+            os.symlink(proj / "nowhere", proj / "probe-link")
+            os.unlink(proj / "probe-link")
+            kinds.append("broken link")
+        except (OSError, NotImplementedError):
+            pass
+        for kind in kinds:
+            with self.subTest(kind=kind):
+                if os.path.lexists(proj / ".git"):
+                    os.unlink(proj / ".git")
+                if kind == "fifo":
+                    os.mkfifo(proj / ".git")
+                elif kind == "broken link":
+                    os.symlink(proj / "nowhere", proj / ".git")
+                with self.at_home(Path(self.tmp.name) / "elsewhere"):
+                    self.assertEqual(cfg._skill_walk(proj), [proj, proj.parent])
 
     def test_a_drive_or_filesystem_root_is_a_chain_of_one(self):
         root = Path(Path.cwd().anchor)
@@ -362,3 +407,145 @@ class WindowsSpellings(Sandbox):
             with self.subTest(line=line):
                 (tree / ".git").write_bytes(b"gitdir: " + line.encode() + b"\n")
                 self.assertEqual(cfg.main_checkout(tree), main)
+
+
+class HomeThatCanNotBeFound(tsf.SkillCase):
+    def repo(self):
+        (self.project / ".git").mkdir()
+        web = self.project / "apps" / "web"
+        web.mkdir(parents=True)
+        return web, [web, web.parent, self.project]
+
+    def test_every_way_the_home_folder_fails_leaves_both_walks_whole(self):
+        web, whole = self.repo()
+        for error in (OSError("x"), RuntimeError("x"), KeyError("x")):
+            with self.subTest(error=type(error).__name__), mock.patch.object(Path, "home", side_effect=error):
+                self.assertEqual(cfg._skill_walk(web), whole)
+                self.assertEqual(cfg._walk_up(web), whole)
+                self.assertEqual(cfg._skill_walk(web, keep=False), whole)
+
+    def test_a_home_that_resolves_with_an_error_leaves_both_walks_whole(self):
+        web, whole = self.repo()
+        broken = mock.Mock(resolve=mock.Mock(side_effect=RuntimeError("loop")))
+        with mock.patch.object(Path, "home", return_value=broken):
+            self.assertEqual(cfg._skill_walk(web), whole)
+            self.assertEqual(cfg._walk_up(web), whole)
+
+    def test_a_failed_home_stops_the_walk_nowhere_it_should_not(self):
+        (self.project / "apps" / "web").mkdir(parents=True)
+        web = self.project / "apps" / "web"
+        with mock.patch.object(Path, "home", side_effect=RuntimeError("x")):
+            with mock.patch.object(Path, "cwd", return_value=web.parent.resolve()):
+                chain = cfg._skill_walk(web)
+            self.assertEqual(chain[:3], [web, web.parent, self.project])
+            self.assertEqual(chain[-1], Path(web.anchor))  # no .git anywhere: up to the root
+
+    def test_a_partial_chain_survives_a_folder_that_can_not_resolve(self):
+        web, whole = self.repo()
+        real = Path.resolve
+
+        def resolve(self, *a, **k):
+            if self == whole[2]:
+                raise OSError("denied")
+            return real(self, *a, **k)
+        with mock.patch.object(Path, "resolve", resolve):
+            self.assertEqual(cfg._skill_walk(web), whole[:2])
+
+
+class TheProjectWalkLeavesTheHomeFolderOut(tsf.SkillCase):
+    def at_home(self, home):
+        return mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)})
+
+    def test_a_repository_in_the_home_folder_is_not_a_project_root(self):
+        base = Path(self.tmp.name)
+        proj = base / "h" / "proj"
+        proj.mkdir(parents=True)
+        (base / "h" / ".git").mkdir()
+        with self.at_home(base / "h"):
+            self.assertEqual(cfg._walk_up(proj), [proj])
+            self.assertEqual(cfg._up_to_root(proj), [proj])
+
+    def test_the_home_folder_is_left_out_when_reached_through_a_link(self):
+        base = Path(self.tmp.name)
+        real, link = base / "real", base / "link"
+        (real / "proj").mkdir(parents=True)
+        (real / ".git").mkdir()
+        try:
+            os.symlink(real, link, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("no links here")
+        if link.resolve() != real.resolve():
+            self.skipTest("links not followed here")
+        with self.at_home(link):
+            self.assertEqual(cfg._walk_up(real / "proj"), [real / "proj"])
+            self.assertEqual(cfg._walk_up(link / "proj"), [link / "proj"])
+
+
+class SkillFoldersAtTheHomeFolder(tsf.SkillCase):
+    def test_a_cwd_that_is_the_home_folder_is_read_with_or_without_a_launch_folder(self):
+        home = Path(self.tmp.name) / "h"
+        home.mkdir()
+        other = Path(self.tmp.name) / "other"
+        other.mkdir()
+        with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
+            os.environ.pop("CLAUDE_PROJECT_DIR", None)
+            self.assertEqual(cfg.skill_folders(home), [home])
+            os.environ["CLAUDE_PROJECT_DIR"] = str(other)
+            self.assertIn(home, cfg.skill_folders(home))
+
+    def test_a_launch_in_the_home_folder_still_reads_it_from_a_cwd_below(self):
+        home = Path(self.tmp.name) / "h"
+        (home / "proj").mkdir(parents=True)
+        with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home), "CLAUDE_PROJECT_DIR": str(home)}):
+            self.assertEqual(cfg.skill_folders(home / "proj"), [home / "proj", home])
+
+
+class MainCheckoutReads(tsf.SkillCase):
+    def link(self, main: Path, name: str = ".git", commondir: bytes = b"../..\n", tree: Path | None = None) -> Path:
+        gd = main / name / "worktrees" / "w1"
+        gd.mkdir(parents=True)
+        (gd / "commondir").write_bytes(commondir)
+        tree = tree or (Path(self.tmp.name) / "tree")
+        tree.mkdir(parents=True, exist_ok=True)
+        (tree / ".git").write_bytes(b"gitdir: " + str(gd).encode() + b"\n")
+        return tree
+
+    def test_a_fifo_for_the_git_file_does_not_hang_the_hook(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("no fifos")
+        folder = Path(self.tmp.name) / "f"
+        folder.mkdir()
+        os.mkfifo(folder / ".git")
+        out = []
+        thread = threading.Thread(target=lambda: out.append(cfg.main_checkout(folder)), daemon=True)
+        thread.start()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(out, [None])
+
+    def test_a_commondir_longer_than_the_first_few_bytes_reads(self):
+        main = Path(self.tmp.name) / ("m" * 100)
+        tree = self.link(main, commondir=str(main / ".git").encode() + b"\n")
+        self.assertGreater(len(str(main / ".git")), 64)
+        self.assertEqual(cfg.main_checkout(tree), main)
+
+    def test_a_main_checkout_with_spaces_in_its_path_reads(self):
+        main = Path(self.tmp.name) / "my project"
+        for commondir in (b"../..\n", str(main / ".git").encode() + b"\n"):
+            with self.subTest(commondir=commondir):
+                tree = self.link(main, commondir=commondir, tree=Path(self.tmp.name) / "my tree")
+                self.assertEqual(cfg.main_checkout(tree), main)
+                (tree / ".git").unlink()
+                shutil.rmtree(main)
+
+    def test_a_nul_late_in_the_commondir_line_names_nothing(self):
+        main = Path(self.tmp.name) / "main"
+        tree = self.link(main, commondir=b"../.." + b"/x" * 30 + b"\0y/.git\n")
+        self.assertIsNone(cfg.main_checkout(tree))
+
+    def test_a_common_directory_with_a_dot_name_that_is_not_git_is_read_itself(self):
+        main = Path(self.tmp.name) / "main"
+        for name in (".bare", ".git.bare", "git"):
+            with self.subTest(name=name):
+                tree = self.link(main, name=name, tree=Path(self.tmp.name) / f"t{name}")
+                self.assertEqual(cfg.main_checkout(tree), main / name)

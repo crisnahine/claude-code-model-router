@@ -495,10 +495,7 @@ def _nested(folders: list[Path], search: _Search, added: list[Path]) -> list[Pat
     any case, and a folder or `.claude` that is a link, count, as they do for Claude Code; each linked folder is walked
     once."""
     top = [f for f in [*folders, *added] if not any(other in f.parents for other in [*folders, *added])]
-    try:
-        home = Path.home().resolve()
-    except (OSError, RuntimeError):
-        home = None
+    home = cfg._home()
     roots = [f for f in top if f != f.parent and f.resolve() != home]
     found, queue, seen = [], deque((f, _Ignore(f), False) for f in roots), {_identity(f) for f in roots}
     while queue and search.spend("dirs"):

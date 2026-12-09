@@ -232,7 +232,7 @@ def _skill_walk(start: Path, keep: bool = True) -> list[Path]:
             if folder.resolve() == home:
                 break
             chain.append(folder)
-            if (folder / ".git").exists():
+            if (folder / ".git").is_dir() or (folder / ".git").is_file():  # a FIFO or a broken link doesn't stop it
                 break
     except (OSError, RuntimeError):
         pass
@@ -267,17 +267,29 @@ def skill_folders(project: Path) -> list[Path]:
     return list(dict.fromkeys([*inside, *start, *near]))
 
 
+_LINK_MAX = 1 << 20  # what Claude Code reads of a .git or commondir file
+_JS_SPACE = " \t\n\r\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f" \
+    "\u205f\u3000\ufeff"
+
+
+def _link_text(path: Path) -> str:
+    """A .git or commondir file's text trimmed as JavaScript trims it, a byte order mark included; '' when it can't be
+    read or is over what Claude Code reads."""
+    raw = store.read_head(path, _LINK_MAX + 1)
+    if raw is None or len(raw) > _LINK_MAX:
+        return ""
+    return raw.decode("utf-8", "replace").strip(_JS_SPACE)
+
+
 def main_checkout(folder: Path) -> Path | None:
     """Where the linked git worktree whose root is `folder` reads skills and commands through to, as Claude Code does:
     its common git directory's parent, or that directory when it isn't named .git. None for no linked worktree."""
     try:
-        head = store.read_head(folder / ".git", 4096)
-        text = head.decode("utf-8").strip() if head else ""
+        text = _link_text(folder / ".git")
         if not text.startswith("gitdir:"):
             return None
-        gitdir = folder / text[len("gitdir:"):].strip()
-        common = store.read_head(gitdir / "commondir", 4096)
-        line = common.decode("utf-8").strip() if common else ""
+        gitdir = folder / text[len("gitdir:"):].strip(_JS_SPACE)
+        line = _link_text(gitdir / "commondir")
         if not line or "\0" in line:
             return None
         found = Path(os.path.normpath(gitdir / line))
