@@ -8622,7 +8622,9 @@ class Launcher(Sandbox):
                         self.assertEqual((spec["hookEventName"], spec["permissionDecision"]), ("PreToolUse", "deny"))
                         reason = spec["permissionDecisionReason"]
                         self.assertEqual(len(reason.splitlines()), 1)
-                        for word in ("Model Router", "Python 3.9", "max_tier", "min_tier", "install"):
+                        # A Python that runs and fails gets its own line.
+                        words = ("check failed", "claude --debug") if kind == "crash" else ("Python 3.9", "install")
+                        for word in ("Model Router", "max_tier", "min_tier", *words):
                             self.assertIn(word, reason)
                         shutil.rmtree(fake["log"].parent)
 
