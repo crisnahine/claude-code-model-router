@@ -115,7 +115,7 @@ All of it goes to the model provider with the conversation:
 - the sentence that an agent starts from its brief alone, given once to a delegating session after an Agent call's result (`hooks._TOLD`);
 - the fixed line that no check has run on what an agent changed (`gates.unchecked_at_return`);
 - the line that an agent switched to a model outside your limits mid-run, which names the agent's type only when it is a plain name, the two families and the limit (`hooks._switched`);
-- the refusal of a skill call, which names the skill only when its name is a plain name, and its file (`skills._check`; `TheSearchForASkillLooksWhereClaudeCodeDoes.test_a_refusal_never_echoes_control_characters_in_the_name`);
+- the refusal of a skill call, which names the skill and the agent it forks to only when each is a plain name, and its file (`skills._check`; `TheSearchForASkillLooksWhereClaudeCodeDoes.test_a_refusal_never_echoes_control_characters_in_the_name`, `TheSearchForASkillLooksWhereClaudeCodeDoes.test_a_refusal_never_echoes_control_characters_in_the_agent_a_skill_names`);
 - the Stop ask, which for an agent's unchecked work asks for its check or a review by `model-router:reviewer`, and the notes after a model error or a mid-run model switch (`hooks.agent_failed`, `hooks.post_agent`);
 - skill output: the policy and `explain` from `/model-router:route`, model status, state file paths, held rules and a workflow pin named only as a plain name from `/model-router:models` (`Notes.test_the_models_report_names_a_workflow_pin_only_as_a_plain_name`), and agent and model names, plain ones only, tokens and dollar estimates from `/model-router:usage`.
 

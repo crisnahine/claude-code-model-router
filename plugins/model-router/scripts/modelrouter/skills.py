@@ -157,9 +157,9 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
         definition = agents.find(agent, snap.project) or agents.unseen(agent)
         if agents.blind(definition):
             if limited:
-                return _deny(f"the agent {agent} that {skill} forks to can't be found or read here, so the router "
-                             f"can't tell which model it runs on, and {it} can't run. Ask the user to simplify the file "
-                             f"of {agent}.")
+                who = f"the agent {cfg.plain(agent, None)}" if cfg.plain(agent, None) else "its agent"
+                return _deny(f"{skill} forks to {who}, which can't be found or read here, so the router can't tell "
+                             f"which model it runs on, and {it} can't run. Ask the user to simplify the file of {who}.")
             continue
         # `model: inherit` on the skill is the session's model, ahead of the agent's own and the force variable.
         base = router.SESSION if info["inherits"] else router.claude_code_runs(

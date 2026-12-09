@@ -459,6 +459,16 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 self.assertNotRegex(text, "[\x00-\x1f\x7f-\x9f]")
                 self.assertNotIn("pwned", text)
 
+    def test_a_refusal_never_echoes_control_characters_in_the_agent_a_skill_names(self):
+        self.put(b"---\nname: forky\ndescription: x\ncontext: fork\nagent: x\x1b[2J\x1b]0;pwned\x07y\n---\nbody\n")
+        out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "hook_event_name": "UserPromptExpansion",
+                                 "expansion_type": "slash_command", "command_name": "forky", "prompt": "/forky"})
+        for text in (self.asked(), (out or {}).get("reason", "")):
+            with self.subTest(text=text):
+                self.assertIn("its agent", text)
+                self.assertNotRegex(text, "[\x00-\x1f\x7f-\x9f]")
+                self.assertNotIn("pwned", text)
+
     def test_a_search_that_stops_short_refuses_a_name_it_did_not_find_and_only_that_under_a_limit(self):
         for i in range(10):
             (self.project / f"dir{i}" / "sub").mkdir(parents=True)
