@@ -238,14 +238,13 @@ def _early(hook_input: dict, options: settings.Settings) -> str | None:
 
 def user_prompt(hook_input: dict) -> dict | None:
     """An agent's report comes back as a prompt, so what its shell changed is told beside it; a person's own request gets
-    a line only when it names a model."""
+    a line only when it names a model. A typed skill command arrives as UserPromptExpansion and is held to the limits."""
     snap = settings.Snapshot(hook_input)
     if snap.options.mode == "off":
         return None
+    if hook_input.get("hook_event_name") == "UserPromptExpansion":
+        return skills.typed(hook_input, snap)  # the typed command's name, which UserPromptSubmit's raw text doesn't give
     prompt = hook_input.get("prompt")
-    held = skills.typed(hook_input, snap)
-    if held:
-        return held
     spawn.named(snap, prompt)
     # A background agent's report comes back as this prompt.
     early = _early(hook_input, snap.options) if isinstance(prompt, str) and prompt.lstrip().startswith("<task-notification>") else None

@@ -8472,12 +8472,13 @@ class Launcher(Sandbox):
         copy.write_bytes(text.encode("utf-8"))
         return copy.as_posix()
 
-    def test_the_deadline_is_inside_the_timeout_of_the_three_hooks_it_watches(self):
+    def test_the_deadline_is_inside_the_timeout_of_the_hooks_it_watches(self):
         hooks_json = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
         timeouts = [h["timeout"] for group in hooks_json["PreToolUse"] if group["matcher"] in ("Agent", "Skill")
                     for h in group["hooks"]]
-        timeouts += [h["timeout"] for group in hooks_json["UserPromptSubmit"] for h in group["hooks"]]
-        self.assertEqual(len(timeouts), 3)
+        timeouts += [h["timeout"] for event in ("UserPromptSubmit", "UserPromptExpansion")
+                     for group in hooks_json[event] for h in group["hooks"]]
+        self.assertEqual(len(timeouts), 4)
         found = re.search(r"^deadline=(\d+)$", (SCRIPTS / "model-router.sh").read_text(encoding="utf-8"), re.M)
         self.assertLess(int(found.group(1)), min(timeouts) - 1)
 

@@ -54,6 +54,7 @@ class Facts:
     session_effort: str | None = None  # the main conversation's level, for a call made from it
     spawner_effort: str | None = None  # the level the subagent that makes a nested call runs at, when the hook reports it
     effort_caps: Mapping[str, str] = field(default_factory=dict)  # maxEffortLevel per registry model, where set
+    effort_lock: str | None = None  # the level managed settings lock every request to, before a cap holds it
     lagging: frozenset = frozenset()  # Snapshot.lagging: the router's own pick moves one family up from these
     managed: frozenset = frozenset()  # the model variables managed settings set, which only the mod can read
     policy_unread: bool = False  # the mod couldn't read managed settings, so a pin may be theirs
@@ -264,6 +265,8 @@ def _level_held(out: Decision, facts: Facts, reg: Registry, settings: Settings) 
     """A project's effortLevel only lowers: a call left to the session's level, which it sets, names the level it runs
     at without the project, the person's own saved one, else the router's pick up to the model's default. A session
     level that isn't the project's was picked, which beats settings on the session's model (model-config.md)."""
+    if facts.effort_lock:
+        return out  # a locked level is every request's, whatever a project's effortLevel says
     ran = _ran(out, facts, reg, settings) if facts.project_levels and facts.definition is not None else None
     if ran is None or ran[1] is not None or is_fork(facts.agent, facts.definition):
         return out
@@ -781,7 +784,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
             # The model is pinned, so effort is the one lever a redo has.
             before = ran_at(done)
             effort = None if done.get("no_effort") else _one_step(before) if free else before if keeps else None
-            gains = above(capped(effort, facts.effort_caps.get(model or ""))[0], before)
+            gains = above(capped(effort, facts.effort_caps.get(model or ""), facts.effort_lock)[0], before)
             level, out["escalated_from"], out["no_step"] = _redo_level(reg, model, effort, done_level), done_level, not gains
             step = f"; a redo of the {done_level} run, " + (
                 "one effort step up" if gains else f"and {model} gets no more effort")
@@ -1003,7 +1006,7 @@ def _decide(facts: Facts, reg: Registry, settings: Settings) -> Decision:
     if standard_effort and final == pinned and effort == (definition or {}).get("effort"):
         effort = None  # its own file already runs it there
     effort, floor_note = _session_floor(effort, final, facts)
-    effort, capped_note = capped(effort, facts.effort_caps.get(final))
+    effort, capped_note = capped(effort, facts.effort_caps.get(final), facts.effort_lock)
     out.update(model=final, source=source, level=level, reason=why + floor_note + capped_note + held)
     if final == out["was"] and not effort and not unsure:
         return out  # it would run on this model anyway
@@ -1021,7 +1024,7 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
     ran, before = reg.family(done.get("model")), ran_at(done)
     up = _one_step(before)
     # A run that sent no effort was on a model that takes none, so only a stronger model is a step up.
-    gains = free and not done.get("no_effort") and above(capped(up, facts.effort_caps.get(ran))[0], before)
+    gains = free and not done.get("no_effort") and above(capped(up, facts.effort_caps.get(ran), facts.effort_lock)[0], before)
     usable, bounded = facts.usable, ""
     # The step is taken as if the lists were open, then a model they close gives way like a first run's.
     opened = reg.by_strength({*usable, *(n for n in facts.closed if not _bounds(reg, settings, runs_as(reg, facts, n)))})
@@ -1078,7 +1081,7 @@ def _redo(out: Decision, facts: Facts, reg: Registry, settings: Settings, done: 
         final = reg.past_lag(final, usable, facts.lagging)
     kept = before if keeps and final == ran and not done.get("no_effort") else None
     effort, floor_note = _session_floor(effort if free else kept, final, facts)
-    effort, capped_note = capped(effort, facts.effort_caps.get(final))
+    effort, capped_note = capped(effort, facts.effort_caps.get(final), facts.effort_lock)
     # The session's effort floor can lift a kept effort, which is a step too.
     out["no_step"] = final == ran and not (effort and above(effort, before))
     named = (facts.tool_input.get("model") or (rule.model if reg.family(rule.model) else None)
@@ -1369,7 +1372,7 @@ def _pinned(out: Decision, pin: str, scope: str, pinned: str | None, level: Leve
     out.update(was=pinned, reason=f"{pin} pins every {scope}'s model{kept}")
     if effort:
         effort, floor = _session_floor(effort, pinned, facts)
-        effort, held = capped(effort, facts.effort_caps.get(pinned or ""))
+        effort, held = capped(effort, facts.effort_caps.get(pinned or ""), facts.effort_lock)
         out.update(action="rewrite", effort=effort, source="router",
                    reason=f"{level} subtask; the model is pinned by {pin}, so only effort is set{redo}{floor}{held}{kept}")
     return out
@@ -1385,8 +1388,12 @@ def _session_floor(effort: str | None, model: str | None, facts: Facts) -> tuple
     return effort, ""
 
 
-def capped(effort: str | None, cap: str | None) -> tuple[str | None, str]:
-    """An effort held to the maxEffortLevel cap, and the reason to add when it was."""
+def capped(effort: str | None, cap: str | None, lock: str | None = None) -> tuple[str | None, str]:
+    """An effort held to the maxEffortLevel cap, and the reason to add when it was. Under a managed lockedEffortLevel every
+    request runs at that level, which the cap still holds, whatever effort a call names."""
+    if lock in EFFORTS and effort in EFFORTS:
+        level = capped(lock, cap)[0]
+        return (level, f"; effort set to {level} by lockedEffortLevel") if level != effort else (effort, "")
     if effort in EFFORTS and cap in EFFORTS and EFFORTS.index(effort) > EFFORTS.index(cap):
         return cap, f"; effort held to {cap} by maxEffortLevel"
     return effort, ""
