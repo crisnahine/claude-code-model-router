@@ -2,7 +2,7 @@
 # Runs model-router.py for hooks and skills on the first working Python 3.9+ on PATH (87: too old, try the next);
 # with none it exits 0. A hook's own error exits 1, never 2, since 2 blocks the tool call, prompt or stop.
 # The two hooks that start an agent or a skill refuse instead when max_tier or min_tier is set and Python can't answer,
-# since nothing else holds those limits then. Whether they are set comes from the variables and the file Python keeps (see `limited`). Those two and user-prompt (which blocks a typed skill) refuse when the check
+# since nothing else holds those limits then. Whether they are set comes from the variables and the file Python keeps; where they disagree it refuses (see `limited`). Those two and user-prompt (which blocks a typed skill) refuse when the check
 # hasn't finished by `deadline` seconds: Claude Code drops a timed-out hook's output and lets the call run. The timer is a
 # separate process, since a call that holds Python's interpreter lock starves a timer inside Python.
 # -I: a repository's settings can set PYTHONPATH or PYTHONHOME for hooks, which must not load code here.
@@ -26,10 +26,9 @@ watch=$held
 # and 8 for user-prompt, so the deadline has to leave user-prompt a second.
 deadline=6
 # Whether the user set max_tier or min_tier, and routing is on: only then does a failed hook refuse. The variables a hook reads
-# carry the user's own options unless a project's settings `env` sets them, so where a project settings file names an option
-# the word Python last wrote to `launcher-limits` decides, and with no file `state` is `project`.
+# carry the user's own options unless a project's settings `env` sets them, and the word Python last wrote to
+# `launcher-limits` can be stale, so `limited` trusts neither alone (see there).
 state=
-kept=
 failed=
 cr=$(printf '\r')
 lower() {
@@ -109,6 +108,9 @@ project_names_option() {
   done
   return 1
 }
+# `state` is open only where the variables say no limit and the file agrees or, with no file, no project settings file
+# names an option. Every other state refuses: `project` where a project may have set the variables, `stale` where the file
+# says limited against the variables, and `limited`.
 limited() {
   if [ -z "$state" ]; then
     word=
@@ -117,19 +119,26 @@ limited() {
     if env_limited; then live=limited; else live=open; fi
     case $word in
       limited|open)
-        # Python may be gone since it wrote the file, and the options changed since: the variables are newer.
         if [ "$word" = "$live" ]; then state=$word
-        elif project_names_option; then state=$word; kept=1
-        else state=$live; fi ;;
+        elif project_names_option; then state=project
+        elif [ "$word" = limited ]; then state=stale
+        else state=limited; fi ;;
       *) if project_names_option; then state=project; else state=$live; fi ;;
     esac
   fi
   [ "$state" != open ]
 }
+# Text for inside a JSON string: control characters dropped, backslashes and quotes escaped.
+json_text() {
+  printf %s "$1" | LC_ALL=C tr -d '\000-\037\177' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
 refuse() {
-  # A project may have set the variables against the word Python wrote, so only its line gives advice that works.
-  if [ "$state" = project ] || [ -n "$kept" ]; then
+  if [ "$state" = project ]; then
     printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Model Router can'"'"'t start this agent or skill: a project'"'"'s settings may set Model Router options, and only Python can tell. Ask the user to install Python 3.9 or later on PATH, or to remove each CLAUDE_PLUGIN_OPTION_ entry of Model Router and each \\u escape from the project'"'"'s .claude/settings.json and .claude/settings.local.json."}}'
+    return
+  fi
+  if [ "$state" = stale ]; then
+    printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Model Router can'"'"'t start this agent or skill: Python can'"'"'t answer, and '"$(json_text "$(data_folder)/launcher-limits")"' says max_tier or min_tier was set when Python last ran. Ask the user to install Python 3.9 or later on PATH or, if max_tier and min_tier are both none in /config now, to delete that file."}}'
     return
   fi
   if [ -n "$failed" ]; then
