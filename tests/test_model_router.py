@@ -26,7 +26,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest import mock
 
 from support import (BUILD, FIXTURES, HAIKU, HARD, LOOKUP, Level, LevelSpec, Model, PLUGIN, ROOT, Rule, SCRIPT,
-                     SCRIPTS, SLOWDOWN, Sandbox, SkillLineSandbox, agents, allowlist, calls, cfg, cli, fallback, frontmatter,
+                     SCRIPTS, SLOWDOWN, TOO_DEEP, Sandbox, SkillLineSandbox, agents, allowlist, calls, cfg, cli, fallback, frontmatter,
                      gates, grader, health, held, hooks, intake, ladder, ledger, modpath, passes, report, request,
                      router, session, settings, spawn, store, tokens)
 from modelrouter import edit_record
@@ -480,7 +480,7 @@ class Store(Sandbox):
     def test_ledger_survives_junk_lines(self):
         store.append_ledger({"event": "spawn"})
         with store.ledger_path().open("a") as fh:
-            fh.write("not json\n[1]\n" + "[" * 100000 + "\n")
+            fh.write("not json\n[1]\n" + "[" * TOO_DEEP + "\n")
         self.assertEqual(len(ledger.read(7)), 1)
 
     def test_a_torn_last_line_is_skipped_and_the_next_row_starts_a_line_of_its_own(self):
@@ -495,7 +495,7 @@ class Store(Sandbox):
     def test_a_bad_byte_in_the_ledger_is_one_more_line_skipped(self):
         self.options(max_tier="sonnet")
         old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=40)).isoformat()
-        store.ledger_path().write_bytes(b'\xff\xfe garbage\n{"ts": "' + old.encode() + b'"}\n' + b"[" * 100000 + b"\n")
+        store.ledger_path().write_bytes(b'\xff\xfe garbage\n{"ts": "' + old.encode() + b'"}\n' + b"[" * TOO_DEEP + b"\n")
         self.assertEqual(self.pre("general-purpose", BUILD, model="opus")["updatedInput"]["model"], "sonnet")
         rows = ledger.read(7)
         self.assertEqual([r["event"] for r in rows], ["spawn"])  # the 40-day row went in the trim
@@ -3567,14 +3567,14 @@ class Router(Sandbox):
 
     def test_an_agent_call_whose_input_does_not_parse_is_left_alone(self):
         # updatedInput replaces the whole call, so a rewrite of nothing would drop its prompt and agent.
-        for payload in ("not json", "[" * 100000):
+        for payload in ("not json", "[" * TOO_DEEP):
             for command in ("pre-agent", "mod-spawn"):
                 res = subprocess.run([sys.executable, str(SCRIPT), command], input=payload, capture_output=True,
                                      text=True, env={**os.environ})
                 self.assertEqual((res.returncode, res.stdout, res.stderr), (0, "", ""), (command, payload[:9]))
 
     def test_hooks_never_break_on_garbage(self):
-        payloads = ("", "not json", "[" * 100000, "[]", json.dumps({"tool_input": "x"}),
+        payloads = ("", "not json", "[" * TOO_DEEP, "[]", json.dumps({"tool_input": "x"}),
                     json.dumps({"tool_input": {"model": 5, "subagent_type": ["a"], "prompt": {"a": 1}}}),
                     json.dumps({"session_id": 7, "cwd": 3, "prompt": 9, "transcript_path": [], "model": {}}))
         for command in hooks.HANDLERS:
@@ -8243,7 +8243,7 @@ class StateFiles(Sandbox):
         self.assertEqual(store.load_state(), {"max_tier": "opus"})
 
     def test_a_file_nested_past_the_parsers_limit_is_corrupt_and_bad_bytes_too(self):
-        for junk in (b"[" * 100000, b'{"a": "\xff"}'):
+        for junk in (b"[" * TOO_DEEP, b'{"a": "\xff"}'):
             store.state_path().write_bytes(junk)
             self.assertEqual(store.load_state(), {})
             self.assertEqual(store.try_update(store.state_path(), lambda state: state.update(n=1))[1], "saved")

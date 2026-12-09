@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from unittest import mock
 
-from support import BUILD, HARD, LOOKUP, SLOWDOWN, Sandbox
+from support import BUILD, HARD, LOOKUP, SLOWDOWN, TOO_DEEP, Sandbox
 from modelrouter import agents, allowlist, cli, hooks, report, router, settings, spawn
 from modelrouter import config as cfg
 from modelrouter import mod as modpath
@@ -1491,8 +1491,13 @@ class AProjectSettingsFileTheHookCannotRead(Files):
         return ((spec.get("updatedInput") or {}).get("model"),
                 spec.get("permissionDecisionReason", "") if spec.get("permissionDecision") == "deny" else "")
 
+    def test_the_depth_used_here_is_too_deep_for_the_json_parser_on_this_python(self):
+        for text in (nested(TOO_DEEP), '{"a":' * (TOO_DEEP // 5) + "1" + "}" * (TOO_DEEP // 5)):
+            with self.assertRaises(RecursionError):
+                json.loads(text)
+
     def test_a_deeply_nested_file_is_unread_so_a_limit_refuses_and_no_limit_runs(self):
-        for depth in (1200, 5000, 100000):
+        for depth in (TOO_DEEP,):
             self.put(f"{{{OVERRIDES},\"x\":{nested(depth)}}}")
             with self.subTest(depth=depth):
                 self.assertIsNone(settings._read(self.project / ".claude" / "settings.json", None))
@@ -1508,7 +1513,7 @@ class AProjectSettingsFileTheHookCannotRead(Files):
                 self.assertEqual((refusal, self.reg.family(model)), ("", "haiku"))
 
     def test_a_value_nested_too_deeply_is_unreadable(self):
-        path = self.put('{"modelOverrides":{"a":' + nested(3000) + "}}")
+        path = self.put('{"modelOverrides":{"a":' + nested(TOO_DEEP) + "}}")
         self.assertIsNone(settings._read(path, None))
 
     def test_a_byte_order_mark_is_read_past_because_claude_code_applies_the_file(self):
@@ -1632,7 +1637,7 @@ class AProjectSettingsFileTheHookCannotRead(Files):
 
     def test_a_file_that_cannot_be_read_refuses_the_call_under_a_cap_and_names_it(self):
         forms = {"not valid JSON": b"{not json",
-                 "a value nested too deeply": ('{"modelOverrides":{"claude-haiku-5-5":' + nested(3000) + "}}").encode()}
+                 "a value nested too deeply": ('{"modelOverrides":{"claude-haiku-5-5":' + nested(TOO_DEEP) + "}}").encode()}
         for name in ("settings.json", "settings.local.json"):
             for form, raw in forms.items():
                 with self.subTest(file=name, form=form):

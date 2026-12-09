@@ -13,7 +13,7 @@ import warnings
 from pathlib import Path
 from unittest import mock
 
-from support import BUILD, SLOWDOWN, Sandbox, calls, cfg, gates, health, hooks, session, settings, spawn, store
+from support import BUILD, SLOWDOWN, TOO_DEEP, Sandbox, calls, cfg, gates, health, hooks, session, settings, spawn, store
 from modelrouter import mod as modpath
 from modelrouter import transcript
 
@@ -879,7 +879,7 @@ class StopCheck(Sandbox):
     def test_a_transcript_line_nested_past_the_parsers_limit_is_skipped(self):
         # An MCP tool's structured result is whatever its server sent, and every marker is on this line.
         deep = ('{"type": "assistant", "model": "x", "tool_use": "command", "tool_result": '
-                + "[" * 100000 + "]" * 100000 + "}\n")
+                + "[" * TOO_DEEP + "]" * TOO_DEEP + "}\n")
         for rows, asked in (((self.bash("pytest -q"),), False), ((), True)):
             path = Path(self.transcript(*rows))
             path.write_text(deep + path.read_text() + deep)
