@@ -6,7 +6,7 @@
 
 ## Set up
 
-You need Python 3.9 or later, Node 22.6 or later and Claude Code 2.1.337 or later. The type check also needs `curl`, `npm` and the network, and installs `tsc` in a temporary folder. Model Router supports the newest Claude Code release and the one before it, today 2.1.339 and 2.1.337.
+You need Python 3.9 or later, Node 22.15 or later and Claude Code 2.1.339 or later. The type check also needs `curl`, `npm` and the network, and installs `tsc` in a temporary folder. Model Router supports the newest Claude Code release and the one before it, today 2.1.340 and 2.1.339.
 
 Branch from `main`. To try a change in a session, run `claude --plugin-dir ./plugins/model-router`. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the design.
 

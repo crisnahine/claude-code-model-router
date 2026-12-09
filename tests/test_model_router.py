@@ -8559,6 +8559,7 @@ class Launcher(Sandbox):
         self.assertIn("in time", json.loads(res.stdout)["hookSpecificOutput"]["permissionDecisionReason"])
         shutil.rmtree(fake["log"].parent)
         self.session_on("claude-opus-5-5")
+        launcher = self.quick(5)  # the real hook gets room on a slow runner
         fake = self.fake_pythons("real", "real")
         call = json.dumps(self.call("general-purpose", LOOKUP, model="haiku"))
         res = self.hook("pre-agent", self.limited(fake, max_tier="sonnet"), call, launcher)
