@@ -420,10 +420,10 @@ def mod_delegate(hook_input: dict) -> dict:
                         else:
                             entry["retable"] = True
                 entry["note_ask"] = {"id": note_id, "given": True}
-            elif hook_input.get("table") is True and _had(entry) and not same(entry) \
+            elif hook_input.get("whole") is True and hook_input.get("table") is True and _had(entry) and not same(entry) \
                     and not (isinstance(asked, dict) and note_id in (asked.get("id"), asked.get("gave"))):
-                # A table no claim records, as a note given whole after asks never recorded, is owed again unless the
-                # record's table reads the same; the confirm can be late, so its table may not be the last one given.
+                # A table no claim records, as a note given whole after asks never recorded (`whole`), is owed again unless
+                # the record's table reads the same; the confirm can be late, so its table may not be the last one given.
                 had = entry.get("table_for", _UNSAID)
                 if not (known and had is not _UNSAID and (had == model or _built(hook_input, snap, had)
                                                           == _built(hook_input, snap, model))):
