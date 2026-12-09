@@ -6,7 +6,7 @@ import datetime as _dt
 import os
 
 from . import launch, router, settings, store, transcript
-from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORT_FROM, EFFORTS, XHIGH_DEFAULT, current, version
+from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORT_FROM, EFFORTS, XHIGH_DEFAULT, current, project_dir, version
 from .registry import ALIAS_ONLY, Registry
 
 HEADER = "Model Router"  # $.ui.ask's chip takes 12 characters at most
@@ -41,10 +41,15 @@ def _model_flag(argv: list[str]) -> str | None:
     return None
 
 
+TURNS = "turns"  # per session: the effort a skill set for the main conversation's turn, and that turn's prompt_id
+IGNORED_DEFAULTS = ("default", "inherit", "opusplan", "haiku")  # ANTHROPIC_DEFAULT_MODEL values Claude Code ignores
+
+
 def launched_model() -> str | None:
-    """The model Claude Code was started on, for a call that comes before any row or switch names the session's: its
-    --model flag, else the ANTHROPIC_MODEL it launched with (model-config.md ranks both above the settings' `model`). A
-    launch value this hook's environment no longer holds is skipped, since a settings file changed it and may be a project's."""
+    """The model Claude Code was started on, for a call that comes before any row or switch names the session's, in
+    model-config.md's order: its --model flag, the ANTHROPIC_MODEL it launched with, the settings' `model`, then the
+    ANTHROPIC_DEFAULT_MODEL it launched with. A launch value this hook's environment no longer holds is skipped, since a
+    settings file changed it and may be a project's; an organization's default model isn't visible here."""
     pid = os.environ.get("CLAUDE_PID")
     if not pid:
         return None
@@ -52,8 +57,40 @@ def launched_model() -> str | None:
     flag = _model_flag(argv) if argv else None
     if flag:
         return flag
-    value = launch.environ(pid, ["ANTHROPIC_MODEL"]).get("ANTHROPIC_MODEL")
-    return value if value and os.environ.get("ANTHROPIC_MODEL", value) == value else None
+    names = ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL")
+    launched = {n: v for n, v in launch.environ(pid, names).items() if v and os.environ.get(n, v) == v}
+    if launched.get("ANTHROPIC_MODEL"):
+        return launched["ANTHROPIC_MODEL"]
+    read: dict = {}
+    project = project_dir()
+    saved = settings.saved_model(project, read)
+    if saved:
+        return saved
+    default = launched.get("ANTHROPIC_DEFAULT_MODEL", "").strip()
+    if not default or default.lower() in IGNORED_DEFAULTS or settings.default_model_ignored(project, read):
+        return None
+    return default
+
+
+def note_turn(hook_input: dict, level: str) -> None:
+    """A skill with its own `effort` runs the rest of the main conversation's turn at it, a subagent it starts on any
+    model included (sub-agents.md#choose-an-effort-level)."""
+    store.save_entry(TURNS, hook_input.get("session_id"), {"effort": level, "prompt": hook_input.get("prompt_id")})
+
+
+def new_turn(session_id: object) -> None:
+    """A prompt starts a turn with no skill's level in it."""
+    if isinstance(session_id, str) and store.load_entry(TURNS, session_id):
+        store.drop_entry(TURNS, session_id)
+
+
+def turn_effort(hook_input: dict) -> str | None:
+    """The level a skill set for the main conversation's current turn, for a call made from it; None inside a subagent."""
+    if hook_input.get("agent_id"):
+        return None
+    entry = store.load_entry(TURNS, hook_input.get("session_id"))
+    prompt, level = hook_input.get("prompt_id"), entry.get("effort")
+    return level if level in EFFORTS and not (prompt and entry.get("prompt") and prompt != entry["prompt"]) else None
 
 
 def recommended(reg: Registry, family: str | None, effort: str | None) -> bool:

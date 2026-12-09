@@ -263,6 +263,37 @@ def locked_layer(project: Path, read: dict | None = None) -> dict:
     return {"policy": {"lockedEffortLevel": levels[0]}} if levels else {}
 
 
+def _first(project: Path, key: str, read: dict | None = None) -> object:
+    """A settings key as Claude Code applies it: managed first, then local, project and the user's own, nearest folder first."""
+    paths = _paths(project)
+    for source in ("policy", "local", "project", "user"):
+        for path in paths[source]:
+            for data in reversed(_read(path, read) or []):
+                if isinstance(data, dict) and key in data:
+                    return data[key]
+    return None
+
+
+def saved_model(project: Path, read: dict | None = None) -> str | None:
+    """The `model` a settings file sets."""
+    value = _first(project, "model", read)
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def default_model_ignored(project: Path, read: dict | None = None) -> bool:
+    """Whether managed settings' `enforceAvailableModels` makes Claude Code ignore ANTHROPIC_DEFAULT_MODEL."""
+    return any(isinstance(d, dict) and d.get("enforceAvailableModels") is True
+               for p in _paths(project)["policy"] for d in _read(p, read) or [])
+
+
+def gateway(read: dict | None = None) -> set:
+    """{"gateway"} when Claude Code signs in through a Claude apps gateway: `forceLoginMethod` in managed settings, or in
+    the user's own settings on a machine where no managed settings file holds any."""
+    managed = [d for p in MANAGED_SETTINGS for d in _read(Path(p), read) or [] if isinstance(d, dict) and d]
+    sources = managed or [d for d in _read(store.claude_home() / "settings.json", read) or [] if isinstance(d, dict)]
+    return {"gateway"} if any(d.get("forceLoginMethod") == "gateway" for d in sources) else set()
+
+
 def _plain_name(model: str) -> str:
     """A model name as the user's settings and the session spell it: lowercase, with no [1m] suffix."""
     return model.strip().lower().split("[")[0]
@@ -418,7 +449,7 @@ def resolve(reg: Registry | None = None, session_id: str | None = None, project:
         agent_teams=truthy(env("CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS")),
         # A host that manages the provider ignores these switches in settings files, and its alias table isn't documented.
         provider=UNKNOWN if env("CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST")
-        else _provider({p for p in PROVIDERS if truthy(env(f"CLAUDE_CODE_USE_{p.upper()}"))}),
+        else _provider({p for p in PROVIDERS if truthy(env(f"CLAUDE_CODE_USE_{p.upper()}"))} | gateway(read)),
     )
 
 

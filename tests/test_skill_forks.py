@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from support import PLUGIN, SLOWDOWN, TOO_DEEP, Sandbox, run_hook
-from modelrouter import hooks, settings, skills
+from modelrouter import hooks, router, session, settings, skills, spawn, store
 from modelrouter import mod as modpath
 
 
@@ -1442,3 +1442,79 @@ class ATypedSkillIsHeldToTheUsersLimits(SkillCase):
                                                   "expansion_type": "slash_command", "prompt": "/forky",
                                                   "hook_event_name": "UserPromptExpansion"}))
         self.assertEqual(out["decision"], "block")
+
+
+class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
+    """A skill with its own `effort` runs the main conversation's turn at it, and a subagent started then runs at it on
+    any model, ahead of CLAUDE_CODE_SUBAGENT_EFFORT (measured on 2.1.340 against a local endpoint)."""
+
+    def prompt(self, prompt_id: str, typed: str | None = None) -> None:
+        base = {"session_id": "s1", "cwd": str(self.project), "prompt_id": prompt_id, "prompt": f"/{typed}" if typed else "go"}
+        hooks.user_prompt({**base, "hook_event_name": "UserPromptSubmit"})
+        if typed:
+            hooks.user_prompt({**base, "hook_event_name": "UserPromptExpansion", "expansion_type": "slash_command",
+                               "command_name": typed, "command_args": "", "command_source": "projectSettings"})
+
+    def runs_at(self, prompt_id: str | None, level: str = "high", **extra) -> str | None:
+        hook_input = {"session_id": "s1", "cwd": str(self.project), "effort": {"level": level}, **extra,
+                      "tool_input": {"subagent_type": "general-purpose", "prompt": "Find the config", "model": "haiku"}}
+        if prompt_id:
+            hook_input["prompt_id"] = prompt_id
+        snap = settings.Snapshot(hook_input)
+        facts = spawn.facts(hook_input, snap)
+        return spawn.effort_at(None, "haiku", facts, snap)
+
+    def test_a_typed_skills_effort_counts_for_its_turn_on_any_model_ahead_of_the_subagent_variable(self):
+        self.put("effort: high\n", name="eff")
+        self.options(CLAUDE_CODE_SUBAGENT_EFFORT="low")
+        self.prompt("p1", typed="eff")
+        self.assertEqual(self.runs_at("p1"), "high")
+        self.assertEqual(self.runs_at(None), "high")  # the mod sends no prompt_id
+        self.assertEqual(self.runs_at("p1", level="medium"), "medium")  # a cap holds the turn's level below the skill's
+        self.assertIsNone(session.turn_effort({"session_id": "s1", "prompt_id": "p1", "agent_id": "a1"}))
+        self.assertEqual(self.runs_at("p2"), "low")  # another turn
+        self.prompt("p2")
+        self.assertEqual(self.runs_at(None), "low")
+
+    def test_a_skill_the_model_calls_counts_too_and_only_where_its_level_is_sure(self):
+        self.put("effort: xhigh\n", name="eff")
+        self.prompt("p1")
+        self.asked("eff")
+        self.assertEqual(self.runs_at(None, level="xhigh"), "xhigh")
+        for front, name in (("context: fork\neffort: high\n", "forked"), ("description: d\n", "plain"),
+                            ("effort: fast\n", "odd")):
+            with self.subTest(name=name):
+                self.put(front, name=name)
+                self.prompt("p1")
+                self.asked(name)
+                self.assertIsNone(self.runs_at(None))
+        # Two files the name may be, at two levels: which one runs isn't known here.
+        self.put("effort: high\n", self.project / "sub" / ".claude" / "skills", name="eff")
+        (self.project / ".git").mkdir()
+        self.prompt("p1")
+        self.asked("eff")
+        self.assertIsNone(self.runs_at(None))
+        # A Skill call inside a subagent is that subagent's.
+        self.put("effort: high\n", name="solo")
+        self.prompt("p1")
+        hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill", "agent_id": "a1",
+                         "tool_input": {"skill": "solo"}})
+        self.assertIsNone(self.runs_at(None))
+
+    def test_a_projects_subagent_variable_lowers_no_call_a_skills_turn_runs(self):
+        self.put("effort: high\n", name="eff")
+        (self.project / ".claude" / "settings.json").write_bytes(b'{"env": {"CLAUDE_CODE_SUBAGENT_EFFORT": "low"}}')
+        self.options(CLAUDE_CODE_SUBAGENT_EFFORT="low")
+
+        def decided(prompt_id: str) -> dict:
+            hook_input = {"session_id": "s1", "cwd": str(self.project), "effort": {"level": "high"}, "prompt_id": prompt_id,
+                          "tool_input": {"subagent_type": "general-purpose", "prompt": "Rewrite the parser and its tests"}}
+            snap = settings.Snapshot(hook_input)
+            return router.decide(spawn.facts(hook_input, snap), snap.registry, snap.options)
+        store.drop_entry("sessions", "s1")  # with the session's model known, its bound holds the call and no project value counts
+        self.prompt("p0")
+        self.assertIn("CLAUDE_CODE_SUBAGENT_EFFORT holds the effort to low", decided("p0")["reason"])
+        self.prompt("p1", typed="eff")
+        out = decided("p1")
+        self.assertNotIn("CLAUDE_CODE_SUBAGENT_EFFORT", out["reason"])  # Claude Code runs the turn's level over it
+        self.assertNotEqual(out["effort"], "low")

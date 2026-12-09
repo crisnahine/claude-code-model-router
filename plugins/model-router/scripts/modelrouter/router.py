@@ -53,6 +53,7 @@ class Facts:
     workflow: bool = False  # a workflow agent, which CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL pins
     session_effort: str | None = None  # the main conversation's level, for a call made from it
     spawner_effort: str | None = None  # the level the subagent that makes a nested call runs at, when the hook reports it
+    turn_effort: str | None = None  # a level a skill set for the main conversation's turn, which its calls run at on any model
     effort_caps: Mapping[str, str] = field(default_factory=dict)  # maxEffortLevel per registry model, where set
     effort_lock: str | None = None  # the level managed settings lock every request to, before a cap holds it
     lagging: frozenset = frozenset()  # Snapshot.lagging: the router's own pick moves one family up from these
@@ -250,9 +251,10 @@ def _unheld(out: Decision, facts: Facts, settings: Settings) -> Decision:
 
 def _lowered(out: Decision, facts: Facts, reg: Registry, settings: Settings, values: list) -> Decision:
     """A project's CLAUDE_CODE_SUBAGENT_EFFORT only lowers: a call the router would run above its value names that
-    value. An effort the call or its agent names beats the variable, so it stays."""
+    value. An effort the call, its agent or the turn names beats the variable, so it stays."""
     cap = str(settings.subagent_effort or "").lower()
     if ("CLAUDE_CODE_SUBAGENT_EFFORT" not in values or out["action"] == "deny" or facts.teammate or settings.effort_level
+            or facts.turn_effort
             or facts.tool_input.get("effort") or (facts.definition or {}).get("effort")
             or cap not in EFFORTS or not above((_ran(out, facts, reg, settings) or (None, None))[1], cap)):
         return out
@@ -486,7 +488,8 @@ def _ran(answer: Decision, facts: Facts, reg: Registry, settings: Settings) -> t
         return None
     sent = answer["model"] or (None if sends_none(answer) else facts.tool_input.get("model"))
     return (_runs(reg, facts, settings, sent),
-            runs_at(answer["effort"], facts.tool_input, facts.definition, settings, facts.teammate, facts.spawner_effort))
+            runs_at(answer["effort"], facts.tool_input, facts.definition, settings, facts.teammate, facts.spawner_effort,
+                    facts.turn_effort))
 
 
 def _breaks(answer: Decision, facts: Facts, reg: Registry, settings: Settings, values: list, without: tuple | None,
@@ -658,7 +661,8 @@ def _without(facts: Facts, reg: Registry, settings: Settings, values: list, alon
         # A redo with no run on record redoes what the call runs at unmarked, which these values helped decide.
         plain = _decide(replace(facts, earlier=None), reg, settings)
         model = plain["model"] or plain["was"]
-        effort = (runs_at(plain["effort"], facts.tool_input, definition, settings, facts.teammate, facts.spawner_effort)
+        effort = (runs_at(plain["effort"], facts.tool_input, definition, settings, facts.teammate, facts.spawner_effort,
+                          facts.turn_effort)
                   or (facts.session_effort if model and model == facts.parent else None))
         facts = replace(facts, earlier={**facts.earlier, "level": plain["level"], "model": model, "effort": effort}
                         if plain["level"] else None, sent_bare=None if alone else sent_bare)
@@ -1418,15 +1422,15 @@ def above(effort: str | None, than: str | None) -> bool:
 
 
 def runs_at(effort: str | None, tool_input: dict, definition: dict | None, settings: Settings,
-            teammate: bool, spawner: str | None = None) -> str | None:
+            teammate: bool, spawner: str | None = None, turn: str | None = None) -> str | None:
     """The effort a call runs at as far as the router can tell, in Claude Code's order: CLAUDE_CODE_EFFORT_LEVEL, the
-    router's own `effort`, the call's, the agent's, the spawning subagent's, then CLAUDE_CODE_SUBAGENT_EFFORT; None when
-    none is set."""
+    router's own `effort`, the call's, the agent's, the spawning subagent's or the turn's, then
+    CLAUDE_CODE_SUBAGENT_EFFORT; None when none is set."""
     env = str(settings.effort_level or "").lower()
     if env:
         return env if env in EFFORTS else None  # auto or unset sends no effort
-    chosen = (effort, tool_input.get("effort"), (definition or {}).get("effort"),
-              None if teammate else spawner, None if teammate else settings.subagent_effort)
+    chosen = (effort, tool_input.get("effort"), (definition or {}).get("effort"), None if teammate else spawner,
+              None if teammate else turn, None if teammate else settings.subagent_effort)
     return next((e for e in (str(c).lower() for c in chosen if c) if e in EFFORTS), None)
 
 

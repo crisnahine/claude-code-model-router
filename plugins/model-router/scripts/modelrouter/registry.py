@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from .config import Level
 
 # Providers whose alias row is known but whose full IDs are never sent: no page says which versions they serve.
-ALIAS_ONLY = ("mantle",)
+ALIAS_ONLY = ("mantle", "gateway")
 
 
 @dataclass(frozen=True)

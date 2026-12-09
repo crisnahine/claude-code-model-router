@@ -47,6 +47,8 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     # Inside a subagent the hook's level is that subagent's, which a call it spawns runs at (the mod's is the main loop's).
     inside = effort.get("level") if hook_input.get("agent_id") and isinstance(effort, dict) else None
     spawner_effort = inside if inside in EFFORTS and not teammate else None
+    turn = session.turn_effort(hook_input)
+    turn_effort = (session_effort or turn) if turn else None  # the hook's level is the turn's, held to any cap
     workflow = hook_input.get("kind") == "workflow"
     usable, closed = _usable(tool_input, definition, snap, agent)
     if bound and not snap.options.cap:
@@ -62,7 +64,7 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     found = router.Facts(agent=agent, tool_input=tool_input, usable=usable, closed=closed, blocked=blocked,
                          doubtful=doubtful, listed=listed,
                          definition=definition, parent=parent, teammate=teammate, workflow=workflow,
-                         session_effort=session_effort, spawner_effort=spawner_effort, effort_caps=caps,
+                         session_effort=session_effort, spawner_effort=spawner_effort, turn_effort=turn_effort, effort_caps=caps,
                          effort_lock=snap.effort_lock,
                          lagging=snap.lagging, managed=managed, policy_unread=unread, project_pins=project,
                          bound=bound, session=main, asked=asked,
@@ -251,7 +253,8 @@ def _asks_more(reg: Registry, named: dict, earlier: dict) -> bool:
 def effort_at(effort: str | None, model: str | None, found: router.Facts, snap: settings.Snapshot) -> str | None:
     """The effort a call runs at as far as the router can tell: `router.runs_at`, else the session's level on
     the session's own model (https://code.claude.com/docs/en/model-config.md#effort-level-of-subagents-and-teammates)."""
-    chosen = router.runs_at(effort, found.tool_input, found.definition, snap.options, found.teammate, found.spawner_effort)
+    chosen = router.runs_at(effort, found.tool_input, found.definition, snap.options, found.teammate, found.spawner_effort,
+                            found.turn_effort)
     return chosen or (found.session_effort if model and model == found.parent else None)
 
 

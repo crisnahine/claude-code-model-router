@@ -240,6 +240,8 @@ def _early(hook_input: dict, options: settings.Settings) -> str | None:
 def user_prompt(hook_input: dict) -> dict | None:
     """An agent's report comes back as a prompt, so what its shell changed is told beside it; a person's own request gets
     a line only when it names a model. A typed skill command arrives as UserPromptExpansion and is held to the limits."""
+    if hook_input.get("hook_event_name") != "UserPromptExpansion":
+        session.new_turn(hook_input.get("session_id"))
     snap = settings.Snapshot(hook_input)
     if snap.options.mode == "off":
         return None

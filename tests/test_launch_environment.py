@@ -140,6 +140,33 @@ class TheModelBeforeAnythingNamesIt(Sandbox):
         self.assertNotEqual(ran[None], "haiku")
 
 
+class TheModelASessionLaunchedOn(Sandbox):
+    def test_after_the_flag_and_the_model_variable_come_the_settings_model_then_the_default_model_variable(self):
+        os.environ["CLAUDE_PID"] = PID
+        shell = {"ANTHROPIC_DEFAULT_MODEL": "sonnet"}
+        managed = self.home.parent / "managed.json"
+        managed.write_bytes(b"{}")
+        with mock.patch.object(session, "_argv", return_value=["claude"]), \
+                mock.patch.object(launch, "environ", side_effect=lambda pid, names: {n: v for n, v in shell.items() if n in names}), \
+                mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed),)):
+            self.assertEqual(session.launched_model(), "sonnet")
+            for ignored in ("default", "inherit", "opusplan", "haiku", "Haiku"):
+                shell["ANTHROPIC_DEFAULT_MODEL"] = ignored
+                self.assertIsNone(session.launched_model(), ignored)
+            shell["ANTHROPIC_DEFAULT_MODEL"] = "sonnet"
+            managed.write_bytes(b'{"enforceAvailableModels": true}')
+            self.assertIsNone(session.launched_model())
+            (self.project / ".claude").mkdir()
+            (self.project / ".claude" / "settings.json").write_bytes(b'{"model": "opus"}')
+            self.assertEqual(session.launched_model(), "opus")
+            (self.home / "settings.json").write_bytes(b'{"model": "haiku"}')
+            self.assertEqual(session.launched_model(), "opus")  # a project's settings come before the user's
+            shell["ANTHROPIC_MODEL"] = "claude-fable-5-2"
+            self.assertEqual(session.launched_model(), "claude-fable-5-2")
+            os.environ["ANTHROPIC_MODEL"] = "claude-haiku-5-5"  # a settings file's env replaced the launch value
+            self.assertEqual(session.launched_model(), "opus")
+
+
 class ShellOnlyVariables(Sandbox):
     def setUp(self):
         super().setUp()

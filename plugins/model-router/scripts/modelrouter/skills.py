@@ -11,7 +11,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from . import agents, launch, router, settings, spawn, store
+from . import agents, launch, router, session, settings, spawn, store
 from . import config as cfg
 
 SCAN_DIRS = 20000  # folders walked below the repository for nested .claude/skills folders
@@ -262,9 +262,11 @@ def typed(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     session's own model doesn't limit. The reason is shown to the user, so it speaks to them."""
     name = hook_input.get("command_name")
     if hook_input.get("expansion_type") != "slash_command" or not isinstance(name, str) \
-            or hook_input.get("command_source") in ("builtin", "bundled") or not (snap.options.cap or snap.options.floor):
+            or hook_input.get("command_source") in ("builtin", "bundled"):
         return None
-    out = _check(name.strip(), hook_input, snap)
+    out = _check(name.strip(), hook_input, snap)  # also notes an `effort` the skill sets for the turn
+    if not (snap.options.cap or snap.options.floor):
+        return None
     reason = ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason")
     return {"decision": "block", "reason": _you(reason)} if reason else None
 
@@ -293,8 +295,10 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
         files, cut, guessed = _files(name, snap.project, limited, None if limited else time.monotonic() + OPEN_SECONDS)
     except UnicodeError:
         files, cut, guessed = [], False, set()  # a name that no folder can hold
+    read = []
     for path, source in files:
         info = _read(path)
+        read.append(info)
         shown = settings.shown(path, snap.project) if source == "project" else \
             cfg.plain(f"{path.parent.name}/{path.name}", None) or "a skill file"
         if not info["sure"]:
@@ -356,6 +360,10 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
                      f"whether a skill of that name in a folder it didn't reach forks a subagent onto a model outside the "
                      f"max_tier or min_tier the user set, and {it} can't run. Ask the user to have git ignore the "
                      "repository's large folders, or to change max_tier or min_tier in /config.")
+    levels = {info["effort"] for info in read}
+    if (read and len(levels) == 1 and None not in levels and all(i["sure"] and not i["fork"] for i in read)
+            and not hook_input.get("agent_id")):
+        session.note_turn(hook_input, levels.pop())
     return None
 
 
@@ -661,7 +669,8 @@ def _read(path: Path, search: _Search | None = None) -> dict:
     if search is not None and raw is not None:
         front = raw.find(b"\n---", 3) % (len(raw) + 1)  # the frontmatter, or the whole head when it doesn't close
         search.work -= 1000 + 64 * front + 512 * raw.count(b"\n", 0, front)
-    unsure = {"fork": False, "model": None, "inherits": False, "agent": None, "name": None, "sure": False, "name_sure": False}
+    unsure = {"fork": False, "model": None, "inherits": False, "agent": None, "name": None, "effort": None, "sure": False,
+              "name_sure": False}
     if raw is None:
         return unsure
     head = raw.decode("utf-8-sig", "replace")
@@ -675,11 +684,14 @@ def _read(path: Path, search: _Search | None = None) -> dict:
         sure = len(raw) < agents.HEAD_BYTES
         return {**unsure, "sure": sure, "name_sure": sure}
     text = head[opener.end():close]
-    (context, c), (model, m), (agent, a), (name, n) = (_scalar(text, key) for key in ("context", "model", "agent", "name"))
+    (context, c), (model, m), (agent, a), (name, n), (effort, e) = (
+        _scalar(text, key) for key in ("context", "model", "agent", "name", "effort"))
     plain = not agents._odd_shape(text)
     inherits = (model or "").lower() == "inherit"
+    level = (effort or "").lower() if e and plain else None
     return {"fork": context == "fork", "model": None if inherits else model, "inherits": inherits, "agent": agent,
-            "name": name, "sure": c and m and a and plain, "name_sure": n and plain}
+            "name": name, "effort": level if level in cfg.EFFORTS else None, "sure": c and m and a and plain,
+            "name_sure": n and plain}
 
 
 def _scalar(text: str, key: str) -> tuple[str | None, bool]:
