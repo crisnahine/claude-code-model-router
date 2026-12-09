@@ -74,6 +74,13 @@ class ForkedSkills(SkillCase):
         for word in ("the agent nosuch", "add the agent nosuch", "/config"):
             self.assertIn(word, text)
 
+    def test_a_fork_skill_on_a_model_the_registry_cannot_place_says_to_change_it_or_the_limit(self):
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nmodel: claude-weird-9\n")
+        text = self.asked()
+        for word in ("can't place", "change the model", "/config"):
+            self.assertIn(word, text)
+
     def test_a_fork_skill_inside_the_limits_runs(self):
         self.options(max_tier="sonnet", min_tier="sonnet")
         for front in ("context: fork\nmodel: sonnet\n", "context: fork\nmodel: claude-sonnet-5-5\n",

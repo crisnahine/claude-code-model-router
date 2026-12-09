@@ -147,7 +147,8 @@ limits_file() {
 # The way out of a refusal that works in this state, as a phrase in JSON string text.
 way_out() {
   case $state in
-    project) printf %s 'remove each CLAUDE_PLUGIN_OPTION_ entry of Model Router and each \\u escape from the project'"'"'s .claude/settings.json and .claude/settings.local.json' ;;
+    project) printf %s 'remove each CLAUDE_PLUGIN_OPTION_ entry of Model Router and each \\u escape from the project'"'"'s .claude/settings.json and .claude/settings.local.json (an unreadable one counts as naming one)'
+       [ "$word" != limited ] || printf %s ', then delete '"$(json_text "$(limits_file)")"' if max_tier and min_tier are both none in /config' ;;
     stale) printf %s 'delete '"$(json_text "$(limits_file)")"' if max_tier and min_tier are both none, or routing_mode is off, in /config now' ;;
     *) printf %s 'set max_tier and min_tier to none in /config'
        # The file still says limited after that change until Python runs again.

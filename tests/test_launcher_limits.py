@@ -271,11 +271,12 @@ class LauncherLimits(Sandbox):
     def test_the_deadline_holds_in_every_state_that_refuses_and_only_there(self):
         env = self.python(python3="late", python="late")
         launcher = self.quick()
-        cases = (("limited", None, {}, True), ("open", b'{"env": {"CLAUDE_PLUGIN_OPTION_SESSION_CHECK": "off"}}',
-                                                  {"max_tier": "sonnet"}, True),
-                 (None, b'{"env": {"CLAUDE_PLUGIN_OPTION_SESSION_CHECK": "off"}}', {}, True), ("open", None, {"max_tier": "sonnet"}, True),
-                 ("open", b'{"env": {"CLAUDE_PLUGIN_OPTION_SESSION_CHECK": "off"}}', {}, False))
-        for word, project, options, timed in cases:
+        off = b'{"env": {"CLAUDE_PLUGIN_OPTION_SESSION_CHECK": "off"}}'
+        cases = (("limited", None, {}, "delete"), ("open", off, {"max_tier": "sonnet"}, "CLAUDE_PLUGIN_OPTION_"),
+                 (None, off, {}, "CLAUDE_PLUGIN_OPTION_"), ("open", None, {"max_tier": "sonnet"}, "to none in /config"),
+                 ("limited", None, {"max_tier": "sonnet"}, "then delete"), ("open", off, {}, None))
+        for word, project, options, way in cases:
+            timed = way is not None
             with self.subTest(file=word, project=project, options=options):
                 (self.data / FILE).unlink(missing_ok=True)
                 (self.project / ".claude" / "settings.json").unlink(missing_ok=True)
@@ -293,7 +294,6 @@ class LauncherLimits(Sandbox):
                     if timed:
                         answer = json.loads(res.stdout)
                         text = answer.get("reason") or answer["hookSpecificOutput"]["permissionDecisionReason"]
-                        way = "delete" if word == "limited" else "CLAUDE_PLUGIN_OPTION_" if project else "to none in /config"
                         self.assertIn(way, text)
 
     def test_a_repo_that_sets_routing_mode_off_cannot_disarm_the_deny_once_the_file_says_limited(self):
@@ -375,6 +375,14 @@ class LauncherLimits(Sandbox):
         self.assertLess(len(reason.split()), 60)
         for word in ("settings.json", "settings.local.json", "CLAUDE_PLUGIN_OPTION_", "\\u"):
             self.assertIn(word, reason)
+
+    def test_where_the_file_says_limited_the_project_way_out_also_deletes_it(self):
+        env = self.python()
+        (self.data / FILE).write_bytes(b"limited\n")
+        self.project_file(b'{"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}')
+        reason = self.reason(self.hook("pre-agent", env))
+        for words in ("CLAUDE_PLUGIN_OPTION_", "unreadable", "then delete"):
+            self.assertIn(words, reason)
 
     def test_with_no_file_a_project_file_with_no_option_in_it_changes_nothing(self):
         env = self.python()

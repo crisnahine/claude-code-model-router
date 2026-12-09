@@ -39,7 +39,7 @@ class _Search:
 
 class _Ignore:
     """The folders git ignores below a repository root, as far as its .git/info/exclude and root .gitignore say so in a name
-    or path pattern with `*`, `?`, `[]`, a leading `**/` or trailing `/**`, or a `!` that takes one back. Claude Code loads
+    or path pattern of printable ASCII with `*`, `?`, a leading `**/` or trailing `/**`, or a `!` that takes one back. Claude Code loads
     no nested skills folder from a folder git ignores, and none anywhere when there is no repository. A folder stays
     searched where a `.gitignore` between the root and it holds a `!` line or is read short, or a `!` line has a shape this
     reader doesn't follow, since any of them may take it back. A `!` line matches without case, so it takes back more."""
@@ -209,7 +209,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
             if limited:
                 return _deny(f"{skill} forks a subagent on {cfg.plain(base, 'a model')}, which the registry can't "
                              f"place, so it can't be held to the max_tier or min_tier the user set and {it} can't run. "
-                             f"Ask the user to change the model the skill or its agent names ({shown}).")
+                             f"Ask the user to change the model the skill or its agent names ({shown}), or max_tier or min_tier in /config.")
             continue
         where = router._bounds(reg, options, base)
         if not where and not limited and source == "project":
