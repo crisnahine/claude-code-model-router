@@ -130,6 +130,14 @@ class Rows:
     def models(self) -> list[str]:
         """The model each try of the agent asked for, in order: its API request rows, or its reply rows where it has no
         request rows."""
+        asked, answered = self._named()
+        return asked or answered
+
+    def replied(self) -> list[str]:
+        """The model each reply row names, which is another than the request named where the API ran it elsewhere."""
+        return self._named()[1]
+
+    def _named(self) -> tuple[list[str], list[str]]:
         asked, answered = [], []
         for _, row in self._rows_holding('"model"'):
             kind = row.get("type") if isinstance(row, dict) else None
@@ -137,7 +145,7 @@ class Rows:
             model = body.get("model") if isinstance(body, dict) else None
             if isinstance(model, str) and model:
                 (asked if kind == "api-request" else answered).append(model)
-        return asked or answered
+        return asked, answered
 
     def briefed(self) -> list[float]:
         """When the main conversation sent the agent a message after its brief: a resume, or one while it runs."""

@@ -803,12 +803,13 @@ def agent_stopped(hook_input: dict) -> dict | None:
 
 
 def _switched(hook_input: dict, snap: settings.Snapshot, tail: str | None) -> str | None:
-    """A line for the main conversation when an agent's tries moved to a model outside the user's limits, as Claude Code
-    does along a fallbackModel chain; no hook can stop that, so it is told once the agent has stopped."""
+    """A line for the main conversation, once the agent has stopped, when its requests or the replies to them moved to a
+    model outside the user's limits: a fallbackModel chain, or a flagged request re-run on a fallback model."""
     options, reg = snap.options, snap.registry
-    tried = transcript.rows(tail).models()
+    rows = transcript.rows(tail)
+    tried = rows.models()
     first = tried[0] if tried else None
-    moved = [m for m in tried if m != first]
+    moved = [m for m in tried + rows.replied() if m != first]
     for model in reversed(moved):
         family = reg.family(model) or snap.placed(model)
         if not family:
@@ -822,9 +823,9 @@ def _switched(hook_input: dict, snap: settings.Snapshot, tail: str | None) -> st
         kind = hook_input.get("agent_type")
         who = f"agent `{kind}`" if isinstance(kind, str) and _AGENT_ID.fullmatch(kind) else "an agent"
         start = (reg.family(first) or snap.placed(first)) if first else None
-        return (f"Model Router: {who} switched {f'from {start} ' if start else ''}to {family} mid-run, {where}. Claude Code does "
-                "this along a fallbackModel chain when an agent's model is overloaded, and no hook can hold it. "
-                "Say so when you report its result.")
+        return (f"Model Router: {who} switched {f'from {start} ' if start else ''}to {family} mid-run, {where}. Claude Code "
+                "moves an agent along a fallbackModel chain when its model is overloaded, and to a fallback model when a "
+                "safety classifier flags a request. Say so when you report its result.")
     return None
 
 

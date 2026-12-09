@@ -4402,6 +4402,17 @@ class Mod(Sandbox):
         self.assertEqual(len(self.waiting()), 1)
         self.assertIn("opus", hooks._told({"session_id": "s1"}, settings.Snapshot({"session_id": "s1"}).options))
 
+    def test_a_reply_the_api_ran_on_another_model_than_the_request_named_is_told_too(self):
+        self.options(min_tier="fable")
+        lines = [{"type": "api-request", "params": {"model": "claude-fable-5-2"}},
+                 {"type": "assistant", "message": {"model": "claude-opus-4-8", "content": []}}]
+        path = Path(self.tmp.name) / "agent-server-switch.jsonl"
+        path.write_bytes("".join(json.dumps(line) + "\n" for line in lines).encode("utf-8"))
+        self.stop_with(str(path))
+        (note,) = self.waiting()
+        for part in ("from fable to opus", "min_tier", "safety classifier"):
+            self.assertIn(part, note)
+
     def test_a_switch_below_a_floor_is_told_too(self):
         self.options(min_tier="opus")
         self.stop_with(self.agent_transcript("claude-opus-5-5", "claude-haiku-5-5"))
