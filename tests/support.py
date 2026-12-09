@@ -104,6 +104,7 @@ class Sandbox(unittest.TestCase):
         store.set_clock(None)
         store.owner = None
         settings.given = frozenset()
+        settings.hook_run = False
         self.patch.stop()
         self.tmp.cleanup()
 

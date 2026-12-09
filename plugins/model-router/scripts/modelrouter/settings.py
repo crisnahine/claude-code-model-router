@@ -36,6 +36,7 @@ MANAGED_SETTINGS = {
 @dataclass(frozen=True)
 class Settings:
     mode: str = "auto"  # routing_mode, or this session's /model-router switch
+    saved_mode: str = "auto"  # routing_mode alone
     switched: bool = False  # the session's switch, not the saved option, sets `mode`
     session_check: str = "ask"  # session_check: "ask" or "off"
     delegation: str = "strict"  # delegation: "strict", "on" or "off"
@@ -135,6 +136,22 @@ def pin_sources(starts: list, read: dict | None = None) -> tuple[frozenset, froz
 
 # Set by cli.py: the options the mod or the command line passed, which come from the user's own config.
 given: frozenset = frozenset()
+# Set by cli.py for a hook command: only a hook run keeps the launcher's limits file.
+hook_run = False
+# What the sh launcher reads when no Python runs: one word, `limited` or `open`, from the options the user set.
+LIMITS_FILE = "launcher-limits"
+
+
+def remember_limits(options: "Settings") -> None:
+    """Write whether the user's own options hold a cap or a floor with routing on, for the launcher's refusal where no
+    Python runs. `options` leave out what a project's `env` sets, so a repository can't change the file."""
+    word = "limited" if options.saved_mode != "off" and (options.cap or options.floor) else "open"
+    path = store.data_dir() / LIMITS_FILE
+    try:
+        if (store.read_head(path, 16) or b"").decode("ascii", "replace").strip() != word:
+            store.write_atomic(path, word + "\n")
+    except OSError:
+        pass
 
 
 def project_options(starts: list, read: dict | None = None) -> frozenset[str]:
@@ -347,6 +364,7 @@ def resolve(reg: Registry | None = None, session_id: str | None = None, project:
     mode = parse_mode(entry.get("routing"))
     return Settings(
         mode=mode or saved,
+        saved_mode=saved,
         switched=bool(mode) and mode != saved,
         session_check="off" if option("session_check") == "off" else "ask",
         delegation=delegation if delegation in ("on", "off") else "strict",
@@ -381,6 +399,8 @@ class Snapshot:
         self.options = resolve(self.registry, self.session_id if isinstance(self.session_id, str) else None, self.project,
                                self.read)
         self.sends_ids = sends_ids  # False on the Agent call fallback, whose `model` takes only an alias
+        if hook_run:
+            remember_limits(self.options)
 
     @cached_property
     def health(self) -> health.Health:
