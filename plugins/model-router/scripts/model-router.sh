@@ -132,34 +132,44 @@ limited() {
 json_text() {
   printf %s "$1" | LC_ALL=C tr -d '\000-\037\177' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
+# The way out of a refusal that works in this state, as a phrase in JSON string text.
+way_out() {
+  case $state in
+    project) printf %s 'remove each CLAUDE_PLUGIN_OPTION_ entry of Model Router and each \\u escape from the project'"'"'s .claude/settings.json and .claude/settings.local.json' ;;
+    stale) printf %s 'delete '"$(json_text "$(data_folder)/launcher-limits")"' if max_tier and min_tier are both none, or routing_mode is off, in /config now' ;;
+    *) printf %s 'set max_tier and min_tier to none in /config' ;;
+  esac
+}
+deny() {
+  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$1"'"}}'
+}
 refuse() {
-  if [ "$state" = project ]; then
-    printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Model Router can'"'"'t start this agent or skill: a project'"'"'s settings may set Model Router options, and only Python can tell. Ask the user to install Python 3.9 or later on PATH, or to remove each CLAUDE_PLUGIN_OPTION_ entry of Model Router and each \\u escape from the project'"'"'s .claude/settings.json and .claude/settings.local.json."}}'
-    return
-  fi
-  if [ "$state" = stale ]; then
-    printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Model Router can'"'"'t start this agent or skill: Python can'"'"'t answer, and '"$(json_text "$(data_folder)/launcher-limits")"' says max_tier or min_tier was set when Python last ran. Ask the user to install Python 3.9 or later on PATH or, if max_tier and min_tier are both none in /config now, to delete that file."}}'
-    return
-  fi
-  if [ -n "$failed" ]; then
-    printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Model Router'"'"'s check failed (exit '"$failed"'), so this agent or skill can'"'"'t start under the max_tier or min_tier you set. Ask the user to run claude --debug to see the error, or to set max_tier and min_tier to none in /config."}}'
-    return
-  fi
-  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Model Router needs Python 3.9 or later on PATH to hold the max_tier or min_tier you set, so this agent or skill can'"'"'t start. Ask the user to install Python, or to set max_tier and min_tier to none in /config."}}'
+  fix='install Python 3.9 or later on PATH'
+  [ -z "$failed" ] || fix="run claude --debug to see why the check failed (exit $failed)"
+  case $state in
+    project) why='Model Router can'"'"'t start this agent or skill: a project'"'"'s settings may set Model Router options, and only Python can tell.' ;;
+    stale) why='Model Router can'"'"'t start this agent or skill: Python can'"'"'t answer, and '"$(json_text "$(data_folder)/launcher-limits")"' says max_tier or min_tier was set when Python last ran.' ;;
+    *) if [ -n "$failed" ]; then
+         why='Model Router'"'"'s check failed (exit '"$failed"'), so this agent or skill can'"'"'t start under the max_tier or min_tier you set.'
+       else
+         why='Model Router needs Python 3.9 or later on PATH to hold the max_tier or min_tier you set, so this agent or skill can'"'"'t start.'
+       fi ;;
+  esac
+  deny "$why Ask the user to $fix, or to $(way_out)."
 }
 timed_out() {
   if [ "$cmd" = user-prompt ]; then
-    printf '%s\n' '{"decision":"block","reason":"Model Router could not finish checking this prompt against the max_tier or min_tier you set in time, so it was not sent. Send it again, or set max_tier and min_tier to none in /config."}'
+    printf '%s\n' '{"decision":"block","reason":"Model Router could not finish checking this prompt against the max_tier or min_tier you set in time, so it was not sent. Send it again, or '"$(way_out)"'."}'
     return
   fi
-  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Model Router could not finish checking this agent or skill against the max_tier or min_tier you set in time, so it can'"'"'t start. Try the call again, or set max_tier and min_tier to none in /config."}}'
+  deny 'Model Router could not finish checking this agent or skill against the max_tier or min_tier you set in time, so it can'"'"'t start. Try the call again, or ask the user to '"$(way_out)"'.'
 }
 no_scratch() {
   if [ "$cmd" = user-prompt ]; then
-    printf '%s\n' '{"decision":"block","reason":"Model Router can'"'"'t make a temporary file to check this prompt against the max_tier or min_tier you set, so it was not sent. Free disk space or make the plugin'"'"'s data folder writable, or set max_tier and min_tier to none in /config."}'
+    printf '%s\n' '{"decision":"block","reason":"Model Router can'"'"'t make a temporary file to check this prompt against the max_tier or min_tier you set, so it was not sent. Free disk space or make the plugin'"'"'s data folder writable, or '"$(way_out)"'."}'
     return
   fi
-  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Model Router can'"'"'t make a temporary file to check this agent or skill against the max_tier or min_tier you set, so it can'"'"'t start. Ask the user to free disk space or make the plugin'"'"'s data folder writable, or to set max_tier and min_tier to none in /config."}}'
+  deny 'Model Router can'"'"'t make a temporary file to check this agent or skill against the max_tier or min_tier you set, so it can'"'"'t start. Ask the user to free disk space or make the plugin'"'"'s data folder writable, or to '"$(way_out)"'.'
 }
 # Sets `outf` and `errf` to new files for `timed`: in the data folder (mode 0700), whose sweep removes those a killed
 # launcher left, else in a new private folder `tmpd` in the temp folder, since a guessable name there can be planted.

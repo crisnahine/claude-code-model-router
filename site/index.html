@@ -293,7 +293,7 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
     <p class="intro">Model Router is built from the extension points Claude Code documents: the plugin manifest, hooks, the mods API, skills and subagents.</p>
     <ul>
       <li>It switches the main conversation's model or effort only for a setup you pick when a session starts, through Claude Code's own <code>/model</code> and <code>/effort</code>.</li>
-      <li>Its hooks fail open: an error in the plugin never blocks a tool call, a spawn or a session, except under a max_tier or a min_tier, where an agent or skill call is refused when Python is missing, an agent, skill or prompt check that runs past 6 seconds refuses or blocks, and a typed fork skill outside the limits is blocked.</li>
+      <li>Its hooks fail open: an error in the plugin never blocks a tool call, a spawn or a session, except under a max_tier or a min_tier, where an agent or skill call is refused when Python is missing or fails, an agent, skill or prompt check that runs past 6 seconds refuses or blocks, and a typed fork skill outside the limits is blocked.</li>
       <li>It never approves a tool call, so your permission rules still review every spawn.</li>
     </ul>
     <p><a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/CLAUDE_CODE_DOCS.md">Built on the docs</a> lists each documented rule it follows with its test, and where the plugin goes past the docs.</p>

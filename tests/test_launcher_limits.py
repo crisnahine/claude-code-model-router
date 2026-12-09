@@ -147,7 +147,7 @@ class LauncherLimits(Sandbox):
 
     def stale(self, reason: str, path: Path | None = None) -> None:
         """The line for a file that says limited where the variables say no limit: it names the file to delete."""
-        for word in ("Model Router", "when Python last ran", "none", "delete", "install Python"):
+        for word in ("Model Router", "when Python last ran", "none", "routing_mode is off", "delete", "install Python"):
             self.assertIn(word, reason)
         self.assertIn(str(path or self.data / FILE), reason)
         self.assertNotIn("may set", reason)
@@ -176,6 +176,39 @@ class LauncherLimits(Sandbox):
         res = self.hook("pre-agent", {**env, "CLAUDE_PLUGIN_DATA": str(data)})
         self.assertEqual(res.stdout.count("\n"), 1)
         self.stale(self.reason(res), Path(self.tmp.name) / 'da"ta\\xend' / FILE)
+
+    def test_a_python_that_runs_and_fails_is_told_to_run_debug_in_the_project_and_stale_states_too(self):
+        env = self.python(python3="crash", python="crash")
+        (self.data / FILE).write_bytes(b"limited\n")
+        reason = self.reason(self.hook("pre-agent", env))
+        self.assertIn("claude --debug", reason)
+        self.assertIn(str(self.data / FILE), reason)
+        self.assertNotIn("install Python", reason)
+        (self.data / FILE).unlink()
+        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}))
+        reason = self.reason(self.hook("pre-agent", env, max_tier="haiku"))
+        for word in ("may set", "claude --debug", "CLAUDE_PLUGIN_OPTION_"):
+            self.assertIn(word, reason)
+        self.assertNotIn("install Python", reason)
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs file modes")
+    def test_with_no_temporary_file_in_the_stale_state_the_line_names_the_file_to_delete(self):
+        env = self.python()
+        (self.data / FILE).write_bytes(b"limited\n")
+        scratch = Path(self.tmp.name) / "scratch"
+        scratch.mkdir()
+        scratch.chmod(0o500)
+        self.data.chmod(0o500)
+        try:
+            for name in ("pre-agent", "user-prompt"):
+                res = self.hook(name, {**env, "TMPDIR": str(scratch)})
+                answer = json.loads(res.stdout)
+                reason = answer["reason"] if name == "user-prompt" else answer["hookSpecificOutput"]["permissionDecisionReason"]
+                for word in ("temporary file", "delete", str(self.data / FILE)):
+                    self.assertIn(word, reason)
+                self.assertNotIn("set max_tier and min_tier to none", reason)
+        finally:
+            self.data.chmod(0o700)
 
     def test_a_file_with_windows_line_endings_reads_as_its_word(self):
         env = self.python()
