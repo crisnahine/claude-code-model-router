@@ -150,9 +150,7 @@ class LauncherLimits(Sandbox):
         self.assertEqual(self.reason(self.hook("pre-agent", env, max_tier="haiku")), "")
         self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}))
         (self.data / FILE).write_bytes(b"limited\r\n")
-        reason = self.reason(self.hook("pre-agent", env, routing_mode="off"))
-        self.assertIn("max_tier", reason)
-        self.assertNotIn("may set", reason)
+        self.assertIn("may set", self.reason(self.hook("pre-agent", env, routing_mode="off")))
 
     def test_a_repo_that_sets_max_tier_cannot_make_a_user_with_no_limit_refuse_once_the_file_says_open(self):
         env = self.python()
@@ -164,7 +162,8 @@ class LauncherLimits(Sandbox):
         env = self.python()
         (self.data / FILE).write_bytes(b"limited\n")
         self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}))
-        self.assertIn("max_tier", self.reason(self.hook("pre-agent", env, routing_mode="off")))
+        # The project may have set the variables, so the line that names its settings is the one whose advice works.
+        self.assertIn("may set", self.reason(self.hook("pre-agent", env, routing_mode="off")))
 
     def test_with_no_file_the_environment_counts_only_where_no_project_file_names_an_option(self):
         env = self.python()
@@ -282,6 +281,12 @@ class LauncherLimits(Sandbox):
                 (self.data / FILE).write_bytes(word.encode() + b"\n")
                 res = self.hook("pre-agent", env, routing_mode="off")
                 self.assertEqual(bool(res.stdout.strip()), refused, res.stdout)
+
+    def test_a_python_that_runs_and_fails_gets_its_own_line(self):
+        env = self.python(python3="crash", python="crash")
+        reason = self.reason(self.hook("pre-agent", env, max_tier="sonnet"))
+        self.assertIn("check failed (exit 1)", reason)
+        self.assertNotIn("needs Python", reason)
 
     def test_a_garbled_file_is_no_file(self):
         env = self.python()

@@ -29,6 +29,8 @@ deadline=6
 # carry the user's own options unless a project's settings `env` sets them, so where a project settings file names an option
 # the word Python last wrote to `launcher-limits` decides, and with no file `state` is `project`.
 state=
+kept=
+failed=
 cr=$(printf '\r')
 lower() {
   printf %s "$1" | tr 'A-Z' 'a-z' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
@@ -116,15 +118,22 @@ limited() {
     case $word in
       limited|open)
         # Python may be gone since it wrote the file, and the options changed since: the variables are newer.
-        if [ "$word" = "$live" ] || project_names_option; then state=$word; else state=$live; fi ;;
+        if [ "$word" = "$live" ]; then state=$word
+        elif project_names_option; then state=$word; kept=1
+        else state=$live; fi ;;
       *) if project_names_option; then state=project; else state=$live; fi ;;
     esac
   fi
   [ "$state" != open ]
 }
 refuse() {
-  if [ "$state" = project ]; then
+  # A project may have set the variables against the word Python wrote, so only its line gives advice that works.
+  if [ "$state" = project ] || [ -n "$kept" ]; then
     printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Model Router can'"'"'t start this agent or skill: a project'"'"'s settings may set Model Router options, and only Python can tell. Ask the user to install Python 3.9 or later on PATH, or to remove each CLAUDE_PLUGIN_OPTION_ entry of Model Router and each \\u escape from the project'"'"'s .claude/settings.json and .claude/settings.local.json."}}'
+    return
+  fi
+  if [ -n "$failed" ]; then
+    printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Model Router'"'"'s check failed (exit '"$failed"'), so this agent or skill can'"'"'t start under the max_tier or min_tier you set. Ask the user to run claude --debug to see the error, or to set max_tier and min_tier to none in /config."}}'
     return
   fi
   printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Model Router needs Python 3.9 or later on PATH to hold the max_tier or min_tier you set, so this agent or skill can'"'"'t start. Ask the user to install Python, or to set max_tier and min_tier to none in /config."}}'
@@ -193,7 +202,7 @@ for py in python3 python; do
     fi
     if [ "$code" -ne 87 ] && "$py" -I -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then
       [ -n "$out" ] && printf '%s\n' "$out"
-      [ -n "$held" ] && [ -z "$out" ] && limited && { refuse; exit 0; }
+      [ -n "$held" ] && [ -z "$out" ] && limited && { failed=$code; refuse; exit 0; }
       [ -n "$hook" ] && exit 1
       exit "$code"
     fi
