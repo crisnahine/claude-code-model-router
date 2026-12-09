@@ -1,5 +1,5 @@
 #!/bin/sh
-# Type-checks the mod and its test against Claude Code's published mod API types.
+# Type-checks the mod and its tests against Claude Code's published mod API types.
 # Everything it downloads goes to a temporary folder, so the working tree stays clean;
 # --prefix keeps npm from installing into a parent folder that holds a package.json.
 set -eu
@@ -15,7 +15,7 @@ cat > "$work/tsconfig.json" <<EOF
 {
   "extends": "$here/tsconfig.json",
   "compilerOptions": { "typeRoots": ["$work/node_modules/@types"] },
-  "files": ["$work/claude-code.d.ts", "$here/../../plugins/model-router/types/index.d.ts", "$here/../../plugins/model-router/hooks/router.ts", "$here/router.test.ts", "$here/view.test.ts"]
+  "files": ["$work/claude-code.d.ts", "$here/../../plugins/model-router/types/index.d.ts", "$here/../../plugins/model-router/hooks/router.ts", "$here/router.test.ts", "$here/view.test.ts", "$here/../../plugins/model-router/hooks/view.test.ts"]
 }
 EOF
 "$work/node_modules/.bin/tsc" -p "$work/tsconfig.json"

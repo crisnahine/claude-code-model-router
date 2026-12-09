@@ -107,7 +107,7 @@ SAVED  estimate at list price
 $0.244 less than on the session's ▅ Opus 5.5
 2 agents cost $0.244.
 On Opus 5.5 their tokens list at $0.488.
-1 agent with no cost is left out.
+Left out: 1 with no cost or tokens.
 ```
 
 Each family has one color and one mark, with its name beside them. [The guide](docs/GUIDE.md#the-line-under-an-agent-call) says where each number comes from.
