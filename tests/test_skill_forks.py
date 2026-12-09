@@ -1033,6 +1033,20 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.asked("no-such-skill")
         self.assertLess(time.monotonic() - start, 3 * SLOWDOWN)
 
+    def test_a_folder_whose_final_path_cannot_be_told_is_still_searched(self):
+        self.repository()
+        self.put("description: x\n", self.project / "a" / ".claude" / "skills", name="other")
+        self.fork_at("b", "deep")
+
+        real = os.path.realpath
+
+        def unreadable(path, *args, **kwargs):
+            if os.path.basename(path) == "skills":
+                raise OSError(1005, "the volume holds no file system it knows")
+            return real(path, *args, **kwargs)
+        with mock.patch.object(skills, "NUMBERS_REPEAT", True), mock.patch.object(skills.os.path, "realpath", unreadable):
+            self.assertEqual(self.verdict("deep"), "deny")
+
     def test_a_junction_is_walked_as_a_link(self):
         self.repository()
         self.fork_at("lnk/pkg", "odd")

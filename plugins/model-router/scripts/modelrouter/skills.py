@@ -6,6 +6,7 @@ from __future__ import annotations
 import itertools
 import os
 import re
+import sys
 from collections import deque
 from pathlib import Path
 
@@ -17,6 +18,8 @@ SCAN_FILES = 1000  # skill files read to match a name
 SCAN_ENTRIES = 5000  # folders listed in one folder; files are not counted
 SCAN_WORK = 300_000_000  # work one search may do listing folders and reading files and rules, about a second
 LINK_WORK = 100_000  # telling where a link leads, which may run a chain of links
+# Before 3.12 Windows gives a 64-bit file number, which ReFS may give two folders; a final path doesn't repeat.
+NUMBERS_REPEAT = os.name == "nt" and sys.version_info < (3, 12)
 ADD_DIRS = 20  # folders named by --add-dir that are searched
 Found = tuple[Path, str]  # a skill file and where it comes from: "project", "user" or "plugin"
 
@@ -510,8 +513,11 @@ def _identity(path: Path) -> tuple[int, int] | str | None:
         info = os.stat(path)
     except OSError:
         return None
-    if os.name == "nt":  # ReFS may give two folders one 64-bit file number, and a final path is unique
-        return os.path.realpath(path)
+    if NUMBERS_REPEAT:
+        try:
+            return os.path.realpath(path)
+        except (OSError, ValueError):
+            return str(path)
     return (info.st_dev, info.st_ino) if info.st_ino else str(path)
 
 
