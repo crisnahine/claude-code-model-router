@@ -613,3 +613,80 @@ class AFolderThatCanNotResolve(tsf.SkillCase):
             with self.subTest(error=type(error).__name__), mock.patch.object(Path, "resolve", resolve):
                 self.assertEqual(cfg._walk_up(web), [web])
                 self.assertEqual(cfg._skill_walk(web), [web, web.parent])
+
+
+class AForkSkillsAgentIsReadWhereClaudeCodeLoadsAgents(tsf.SkillCase):
+    def setUp(self):
+        super().setUp()
+        self.options(max_tier="sonnet")
+        self.sub = self.project / "sub"
+        self.put("context: fork\n", self.sub / ".claude" / "skills", name="deploy")
+
+    def agent(self, folder: Path, name: str = "general-purpose") -> None:
+        (folder / ".claude" / "agents").mkdir(parents=True, exist_ok=True)
+        (folder / ".claude" / "agents" / f"{name}.md").write_bytes(
+            f"---\nname: {name}\ndescription: d\nmodel: opus\n---\nDo it.\n".encode("utf-8"))
+
+    def denied(self, cwd: Path) -> bool:
+        out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd), "tool_name": "Skill", "tool_input": {"skill": "deploy"}})
+        return bool(out) and out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    def launched(self, folder: Path):
+        home = Path(self.tmp.name) / "elsewhere"
+        return mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(folder), "HOME": str(home), "USERPROFILE": str(home)})
+
+    def test_an_agent_file_above_a_launch_folder_with_no_repository_is_read(self):
+        self.agent(self.project)
+        with self.launched(self.sub):
+            self.assertTrue(self.denied(self.sub))
+
+    def test_an_agent_file_above_a_git_fifo_is_read(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("no FIFOs here")
+        (self.project / ".git").mkdir()
+        os.mkfifo(self.sub / ".git")
+        self.agent(self.project)
+        with self.launched(self.sub):
+            self.assertTrue(self.denied(self.sub))
+
+    def test_a_git_folder_at_the_launch_folder_ends_the_agent_walk_as_it_ends_claude_codes(self):
+        (self.sub / ".git").mkdir()
+        self.agent(self.project)
+        with self.launched(self.sub):
+            self.assertFalse(self.denied(self.sub))
+
+    def test_a_linked_worktree_with_no_agents_folder_reads_its_main_checkouts(self):
+        main = Path(self.tmp.name) / "main"
+        gd = main / ".git" / "worktrees" / "w1"
+        gd.mkdir(parents=True)
+        (gd / "commondir").write_bytes(b"../..\n")
+        (self.sub / ".git").write_bytes(b"gitdir: " + str(gd).encode("utf-8") + b"\n")
+        self.agent(main)
+        with self.launched(self.sub):
+            self.assertEqual(cfg.main_checkout(self.sub), main)
+            self.assertTrue(self.denied(self.sub))
+            self.agent(self.sub, name="other")
+            self.assertFalse(self.denied(self.sub))
+
+
+class AGitLinkThatCanNotBeLookedAt(tsf.SkillCase):
+    def test_ends_no_walk_and_breaks_no_lookup(self):
+        self.options(max_tier="sonnet")
+        sub = self.project / "sub"
+        sub.mkdir()
+        try:
+            os.symlink("a" * 300 + "/x", sub / ".git")
+        except (OSError, NotImplementedError):
+            self.skipTest("no links here")
+        self.put("context: fork\nmodel: opus\n", name="deploy")
+        home = Path(self.tmp.name) / "elsewhere"
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(sub), "HOME": str(home), "USERPROFILE": str(home)}):
+            self.assertFalse(cfg.has_git(sub))
+            self.assertEqual(cfg._skill_walk(sub)[:2], [sub, self.project])
+            skills._Ignore(sub)
+            out = hooks.pre_skill({"session_id": "s1", "cwd": str(sub), "tool_name": "Skill", "tool_input": {"skill": "deploy"}})
+            self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+            typed = hooks.user_prompt({"session_id": "s1", "cwd": str(sub), "hook_event_name": "UserPromptExpansion",
+                                       "expansion_type": "slash_command", "command_name": "deploy", "command_args": "",
+                                       "command_source": "projectSettings", "prompt": "/deploy"})
+            self.assertEqual((typed or {}).get("decision"), "block")

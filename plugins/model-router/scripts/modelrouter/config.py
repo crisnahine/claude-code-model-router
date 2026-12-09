@@ -232,7 +232,7 @@ def _skill_walk(start: Path, keep: bool = True) -> list[Path]:
             if folder.resolve() == home:
                 break
             chain.append(folder)
-            if (folder / ".git").is_dir() or (folder / ".git").is_file():  # a FIFO or a broken link doesn't stop it
+            if has_git(folder):
                 break
     except (OSError, RuntimeError):
         pass
@@ -245,6 +245,16 @@ def _home() -> Path | None:
         return Path.home().resolve()
     except (OSError, RuntimeError, KeyError):
         return None
+
+
+def has_git(folder: Path) -> bool:
+    """Whether `folder` holds a .git folder or file, where Claude Code ends its walk up; a FIFO, a broken link or a .git
+    that can't be looked at doesn't."""
+    try:
+        git = folder / ".git"
+        return git.is_dir() or git.is_file()
+    except OSError:
+        return False
 
 
 def launch_folders() -> list[Path]:
@@ -279,6 +289,14 @@ def _link_text(path: Path) -> str:
     if raw is None or len(raw) > _LINK_MAX:
         return ""
     return raw.decode("utf-8", "replace").strip(_JS_SPACE)
+
+
+def agent_folders(project: Path) -> list[Path]:
+    """Where project agents are looked for, nearest first: `project_folders`, then the other folders Claude Code loads them
+    from, as it loads skills, and a linked worktree's main checkout when the worktree has no agents folder."""
+    near = skill_folders(project)
+    through = [main for f in near if not os.path.isdir(f / ".claude" / "agents") and (main := main_checkout(f))]
+    return list(dict.fromkeys([*project_folders(project), *near, *through]))
 
 
 def main_checkout(folder: Path) -> Path | None:

@@ -86,7 +86,7 @@ class _Ignore:
         self.wild: list[tuple[int, bool, str, bool, str, int]] = []
         self.tests: dict[tuple[str, int, bool], tuple[re.Pattern, int]] = {}
         self.above: dict[tuple[tuple[str, ...], bool], tuple[int, bool]] = {}
-        if (root / ".git").exists():
+        if cfg.has_git(root):
             for path, in_tree in ((root / ".git" / "info" / "exclude", False), (root / ".gitignore", True)):
                 lines, short = _lines(path, in_tree)
                 self.loose = self.loose or short
@@ -319,7 +319,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
         if snap.unread and (limited or source == "project"):
             return _deny(router.unread_line(snap.unread, f"{skill} can't run", limited))
         agent = info["agent"] or "general-purpose"
-        definition = agents.find(agent, snap.project) or agents.unseen(agent)
+        definition = agents.find(agent, snap.project, every=True) or agents.unseen(agent)
         if agents.blind(definition):
             if limited:
                 who = f"the agent {cfg.plain(agent, None)}" if cfg.plain(agent, None) else "its agent"

@@ -511,8 +511,10 @@ def _project(name: str, projects: list[Path], budget: _Budget) -> dict | None:
     return chosen
 
 
-def find(agent_type: str, project: Path) -> dict | None:
-    """The agent's definition, or None when it can't be found, so an agent we can't see keeps any model of its own."""
+def find(agent_type: str, project: Path, every: bool = False) -> dict | None:
+    """The agent's definition, or None when it can't be found, so an agent we can't see keeps any model of its own. With
+    `every`, project agents come from every folder Claude Code loads them from, whoever owns it, for a check that only
+    refuses."""
     if ":" in agent_type:
         plugin, name = agent_type.split(":", 1)
         leaf = name.split(":")[-1]
@@ -529,7 +531,8 @@ def find(agent_type: str, project: Path) -> dict | None:
             if found:
                 return found
         return None
-    found = _project(agent_type, cfg.project_folders(project), _run or _Budget()) or _search([("user", store.claude_home() / "agents")],
+    folders = cfg.agent_folders(project) if every else cfg.project_folders(project)
+    found = _project(agent_type, folders, _run or _Budget()) or _search([("user", store.claude_home() / "agents")],
                                                                           agent_type)
     if found:
         return found
