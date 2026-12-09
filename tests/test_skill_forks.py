@@ -1539,13 +1539,25 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
             self.assertEqual(self.runs_at("p3"), "high")
             self.prompt("p4")
             self.asked("eff")  # a Skill call, which walks unless a folder of that name in a base skills folder settles it
+        # A nested skill of the same name is listed under its folder's path, so the root one runs (skills.md, monorepos).
+        (self.project / ".git").mkdir()
+        self.put("effort: low\n", self.project / "sub" / ".claude" / "skills", name="named")
+        nested = self.project / "sub" / ".claude" / "skills" / "y"
+        nested.mkdir(parents=True)
+        (nested / "SKILL.md").write_bytes(b"---\nname: proj:eff\neffort: low\n---\nBody\n")
+        (self.project / ".claude" / "skills" / "x").mkdir()
+        (self.project / ".claude" / "skills" / "x" / "SKILL.md").write_bytes(b"---\nname: proj:eff\neffort: high\n---\nBody\n")
+        with mock.patch.object(skills, "_nested", walked):
+            for prompt, typed in (("p6", "named"), ("p7", "proj:eff")):
+                self.prompt(prompt, typed=typed)
+                self.assertEqual(session.turn_effort({"session_id": "s1", "prompt_id": prompt}), "high", typed)
         walked.assert_not_called()
         with mock.patch.object(skills, "_nested", walked):
             self.prompt("p5", typed="unknown-command")  # held nowhere else, so a nested folder may hold it
         walked.assert_called_once()
         self.options(max_tier="opus")
         with mock.patch.object(skills, "_nested", walked):
-            self.prompt("p6", typed="named")
+            self.prompt("p8", typed="named")
         self.assertEqual(walked.call_count, 2)  # under a limit a typed command's fork is checked, so the walk runs
 
     def test_a_projects_subagent_variable_lowers_no_call_a_skills_turn_runs(self):

@@ -197,10 +197,19 @@ class TheModelASessionLaunchedOn(Sandbox):
                 shell["ANTHROPIC_DEFAULT_MODEL"] = ignored
                 self.assertIsNone(session.launched_model(), ignored)
             shell["ANTHROPIC_DEFAULT_MODEL"] = "sonnet"
-            allowlist.remember("s1", {"policy": {"availableModels": ["opus"]}})  # the lists the mod sent
-            self.assertIsNone(session.launched_model(settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})))
-            allowlist.remember("s1", {"policy": {"availableModels": ["opus", "sonnet"]}})
-            self.assertEqual(session.launched_model(settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})), "sonnet")
+            hook_input = {"session_id": "s1", "cwd": str(self.project)}
+            for lists, want in ((["opus"], None), (["opus", "sonnet"], "sonnet")):
+                allowlist.remember("s1", {"policy": {"availableModels": lists}})  # the lists the mod sent
+                snap = settings.Snapshot(hook_input)
+                # Each hook path passes its own snapshot on, and the lookup builds none of its own, which would write
+                # the launcher's file.
+                with mock.patch.object(settings, "remember_limits") as remembered, mock.patch.object(settings, "hook_run", True):
+                    self.assertEqual(session.launched_model(snap), want)
+                    self.assertEqual(session.model("s1", None, snap), want)
+                    self.assertEqual(hooks._model(hook_input, snap), want)
+                    self.assertEqual(spawn.shared(hook_input, snap)[0], want or "opus")
+                    self.assertEqual(spawn.shared({**hook_input, "agent_id": "a1"}, snap)[3], want or "opus")
+                remembered.assert_not_called()
             managed.write_bytes(b'{"enforceAvailableModels": true}')
             self.assertIsNone(session.launched_model())
             (self.project / ".claude").mkdir()
@@ -212,11 +221,6 @@ class TheModelASessionLaunchedOn(Sandbox):
             self.assertEqual(session.launched_model(), "claude-fable-5-2")
             os.environ["ANTHROPIC_MODEL"] = "claude-haiku-5-5"  # a settings file's env replaced the launch value
             self.assertEqual(session.launched_model(), "opus")
-            # The lookup takes the hook's own snapshot and builds none of its own, which would write the launcher's file.
-            snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
-            with mock.patch.object(settings, "remember_limits") as remembered, mock.patch.object(settings, "hook_run", True):
-                self.assertEqual(session.model("s1", None, snap), "opus")
-            remembered.assert_not_called()
 
 
 class ShellOnlyVariables(Sandbox):

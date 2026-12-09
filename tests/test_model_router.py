@@ -4422,6 +4422,11 @@ class Mod(Sandbox):
                 path.write_bytes("".join(json.dumps(line) + "\n" for line in lines).encode("utf-8"))
                 self.stop_with(str(path))
                 self.assertEqual(self.waiting(), [])
+        # Replies alone, every one on the model the run began on, are no switch either.
+        lines = [{"type": "assistant", "message": {"model": "claude-opus-5-5", "content": []}}] * 2
+        path.write_bytes("".join(json.dumps(line) + "\n" for line in lines).encode("utf-8"))
+        self.stop_with(str(path))
+        self.assertEqual(self.waiting(), [])
 
     def test_a_switch_below_a_floor_is_told_too(self):
         self.options(min_tier="opus")
@@ -9500,7 +9505,7 @@ class SpawnPaths(Sandbox):
             settings.resolve(cfg.load())
         # Only the files that say whether the session signs in through a gateway, never a project's.
         own = {store.claude_home() / "settings.json", *map(Path, settings.MANAGED_SETTINGS)}
-        self.assertLessEqual({call.args[0] for call in read.call_args_list}, own)
+        self.assertLessEqual({p for p in (call.args[0] for call in read.call_args_list) if p.parent not in own}, own)
         # A call the mod sent no layers for reads each settings file once, for its modelOverrides alone.
         with mock.patch.object(settings, "_parse", wraps=settings._parse) as parse:
             self.decide("general-purpose", BUILD)
