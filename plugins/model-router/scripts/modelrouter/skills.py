@@ -90,7 +90,7 @@ class _Ignore:
                (("path" if not deep else "under") if anchored else "within" if deep else "tail", text)
                if plain(text.replace("/", "")) and len(segments) <= SEGMENTS else None)
         if (not _PLAIN_RULE.fullmatch(line) or "" in segments or any("**" in seg for seg in segments)
-                or (key is None and len(self.wild) >= WILD_RULES)):
+                or (key is None and (len(self.wild) >= WILD_RULES or len(text) > LITERAL))):
             # A rule this reader can't match as git does, or one past what it tests: a plain one is dropped and a `!`
             # one may take back anything, so either way the folder stays searched.
             self.loose = self.loose or back
@@ -185,7 +185,7 @@ _GROUPS = itertools.count()
 
 IGNORE_BYTES = 1 << 20
 # Past these a plain rule hides nothing and a `!` one keeps every folder searched, so a large ignore file can't slow the
-# search: rules other than plain names and paths, characters in a plain piece, segments in a plain path, and folder depth.
+# search: rules other than plain names and paths, characters in a rule or plain piece, segments in a plain path, and depth.
 WILD_RULES, LITERAL, SEGMENTS, DEPTH = 32, 64, 8, 32
 # Printable ASCII with no bracket or backslash: `*`, `?` and plain characters read here as git's wildmatch reads them, and
 # brackets, escapes, control characters and Unicode forms may not.

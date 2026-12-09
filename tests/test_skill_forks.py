@@ -724,7 +724,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.repository()
         nfd = unicodedata.normalize("NFD", "caf\u00e9")
         for rules, rel in ((b"caf?\n", "caf\u00e9"), (b"cafe*\n", nfd), (b"*\n!*/\nx?\n", "x\u00e9"),
-                           (b"out\n", "caf\u00e9/out")):
+                           (b"out\n", "caf\u00e9/out"), (b"out\n", "/".join(["d"] * skills.DEPTH + ["out"]))):
             try:
                 self.fork_at(rel, "odd")
             except OSError:
@@ -751,10 +751,22 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.repository()
         self.fork_at("out", "odd")
         wild = b"".join(b"zz%d*q?\n" % i for i in range(skills.WILD_RULES))
-        for tail, searched in ((b"o?t\n", True), (b"!zz*q?\nout\n", True), (b"out\n", False)):
+        for tail, searched in ((b"o?t\n", True), (b"!zz*q?\nout\n", True), (b"out\n", False),
+                               (b"x" * skills.LITERAL + b"\n" + b"x" * skills.LITERAL + b"x\nout\n", False)):
             (self.project / ".gitignore").write_bytes(wild + tail)
             with self.subTest(tail=tail):
                 self.assertEqual(self.verdict("odd") == "deny", searched)
+
+    def test_one_long_rule_neither_slows_the_search_nor_hides_a_folder(self):
+        self.repository()
+        self.fork_at("out", "odd")
+        for rules, searched in ((b"*" + b"a*" * 500000 + b"\n", True), (b"!" + b"o*" * 500000 + b"\nout\n", True),
+                                (b"o" + b"?" * 64 + b"\nout\n", False)):
+            (self.project / ".gitignore").write_bytes(rules)
+            with self.subTest(rules=rules[:12]):
+                start = time.monotonic()
+                self.assertEqual(self.verdict("odd") == "deny", searched)
+                self.assertLess(time.monotonic() - start, 3 * SLOWDOWN)
 
     def test_a_large_ignore_file_of_names_paths_and_ends_is_read_fast(self):
         self.repository()

@@ -293,7 +293,7 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
     <p class="intro">Model Router is built from the extension points Claude Code documents: the plugin manifest, hooks, the mods API, skills and subagents.</p>
     <ul>
       <li>It switches the main conversation's model or effort only for a setup you pick when a session starts, through Claude Code's own <code>/model</code> and <code>/effort</code>.</li>
-      <li>Its hooks fail open: an error in the plugin never blocks a tool call, a spawn or a session, except under a max_tier or a min_tier, where an agent or skill call is refused when Python is missing or fails, an agent, skill or prompt check that runs past 6 seconds refuses or blocks, and a typed fork skill outside the limits is blocked.</li>
+      <li>Its hooks fail open: an error in the plugin never blocks a tool call, a spawn or a session, except where a max_tier or a min_tier is set or the launcher can't tell that none is, where an agent or skill call is refused when Python is missing or fails, an agent, skill or prompt check that runs past 6 seconds refuses or blocks, and a typed fork skill outside the limits is blocked.</li>
       <li>It never approves a tool call, so your permission rules still review every spawn.</li>
     </ul>
     <p><a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/CLAUDE_CODE_DOCS.md">Built on the docs</a> lists each documented rule it follows with its test, and where the plugin goes past the docs.</p>
@@ -315,7 +315,7 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
     <p>Or add the marketplace first:</p>
 <pre><code>/plugin marketplace add crisnahine/claude-code-model-router
 /plugin install model-router@claude-code-model-router</code></pre>
-    <p>Requirements: Claude Code 2.1.339 or later, <code>sh</code>, and Python 3.9 or later as <code>python3</code> or <code>python</code> on your <code>PATH</code>. Without Python its hooks do nothing and its commands say why, except that while <code>max_tier</code> or <code>min_tier</code> is set a call that starts an agent or a skill is refused, with a line that says why. The mod still holds a model a call names to <code>max_tier</code> and <code>min_tier</code>. Model Router supports the newest Claude Code release and the one before it, today 2.1.340 and 2.1.339. Then try <code>/model-router:route &lt;task&gt;</code> to see which model a task would get and why.</p>
+    <p>Requirements: Claude Code 2.1.339 or later, <code>sh</code>, and Python 3.9 or later as <code>python3</code> or <code>python</code> on your <code>PATH</code>. Without Python its hooks do nothing and its commands say why, except that while <code>max_tier</code> or <code>min_tier</code> is set, or a project's settings may set one, a call that starts an agent or a skill is refused, with a line that says why. The mod still holds a model a call names to <code>max_tier</code> and <code>min_tier</code>. Model Router supports the newest Claude Code release and the one before it, today 2.1.340 and 2.1.339. Then try <code>/model-router:route &lt;task&gt;</code> to see which model a task would get and why.</p>
   </div>
 </section>
 
