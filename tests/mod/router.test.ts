@@ -4085,6 +4085,33 @@ test('a book write that lands after a newer one is refused, so it puts back no o
   assert.equal((await mod.step(stepEvent({ agentId: 'a5', effort: 'high' }))).effort, 'low')
 })
 
+test('an edit whose write misses the version it read reads again and keeps both changes', async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  const after = mod.$.clock.after
+  mod.$.clock.after = (ms: number, fn: () => void) => after(ms / 400, fn)
+  const { get, set } = mod.$.state
+  await mod.sessionStart({ source: 'startup' })
+  await mod.spawn(spawnEvent(), (e: any) => ({ model: e.model, agentId: 'a1' }))
+  let held = true
+  let release: (() => void) | undefined
+  mod.$.state.set = ((...args: Parameters<typeof set>) => {
+    if (!held) return set(...args)
+    held = false
+    return new Promise(resolve => { release = () => resolve(set(...args)) })
+  }) as typeof set
+  // The held write lands between the next edit's read and its write, so that write misses its version.
+  mod.$.state.get = ((...args: Parameters<typeof get>) => get(...args).then(read => {
+    const landing = release
+    release = undefined
+    landing?.()
+    return read
+  })) as typeof get
+  await mod.spawn(spawnEvent({ tool_use_id: 'tu4', prompt: 'p4' }), (e: any) => ({ model: e.model, agentId: 'a4' }))
+  mod.$.state.get = get
+  mod.reload()
+  assert.equal((await mod.step(stepEvent({ agentId: 'a4', effort: 'high' }))).effort, 'low')
+})
+
 // A runtime whose confirm gets no answer, and how often one was sent.
 function lossy(mod: ReturnType<typeof load>) {
   const run = mod.$.process.run

@@ -609,9 +609,14 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         return True
 
     def git_env(self) -> dict:
-        empty = Path(self.tmp.name) / "gitconfig"
+        """Git with no config or ignore file of the user's and no repository from the environment."""
+        home = Path(self.tmp.name) / "git-home"
+        home.mkdir(exist_ok=True)
+        empty = home / "gitconfig"
         empty.write_bytes(b"")
-        return {**os.environ, "GIT_CONFIG_GLOBAL": str(empty), "GIT_CONFIG_NOSYSTEM": "1"}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        return {**env, "HOME": str(home), "USERPROFILE": str(home), "XDG_CONFIG_HOME": str(home),
+                "GIT_CONFIG_GLOBAL": str(empty), "GIT_CONFIG_NOSYSTEM": "1"}
 
     def git_ignores(self, rel: str) -> bool:
         return subprocess.run(["git", "-C", str(self.project), "check-ignore", "-q", "--no-index", rel],
@@ -656,7 +661,8 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
     def test_a_folder_a_deep_take_back_keeps_at_any_depth_is_searched(self):
         real = self.repository()
         for rules, rel, check in ((b"out\n!docs/**\n", "docs/a/out", True), (b"tmp/\n!fixtures/**\n", "fixtures/case1/tmp", True),
-                                  (b"**/out\n!**/pkg/**\n", "apps/pkg/x/out", True), (b"out\n!Docs/**\n", "docs/a/out", False)):
+                                  (b"**/out\n!**/pkg/**\n", "apps/pkg/x/out", True), (b"out\n!Docs/**\n", "docs/a/out", False),
+                                  (b"docs/*\n!Docs/keep/\n", "docs/keep", False)):
             (self.project / ".gitignore").write_bytes(rules)
             file = self.fork_at(rel, "deep")
             with self.subTest(rules=rules):

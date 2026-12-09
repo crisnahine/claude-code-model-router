@@ -135,11 +135,20 @@ limited() {
 json_text() {
   printf %s "$1" | LC_ALL=C tr -d '\000-\037\177' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
+# The limits file's path, joined the way the data folder is written: a Windows one may use backslashes alone.
+limits_file() {
+  d=$(data_folder)
+  case $d in
+    */*) printf '%s/launcher-limits' "$d" ;;
+    *\\*) printf '%s\\launcher-limits' "$d" ;;
+    *) printf '%s/launcher-limits' "$d" ;;
+  esac
+}
 # The way out of a refusal that works in this state, as a phrase in JSON string text.
 way_out() {
   case $state in
     project) printf %s 'remove each CLAUDE_PLUGIN_OPTION_ entry of Model Router and each \\u escape from the project'"'"'s .claude/settings.json and .claude/settings.local.json' ;;
-    stale) printf %s 'delete '"$(json_text "$(data_folder)/launcher-limits")"' if max_tier and min_tier are both none, or routing_mode is off, in /config now' ;;
+    stale) printf %s 'delete '"$(json_text "$(limits_file)")"' if max_tier and min_tier are both none, or routing_mode is off, in /config now' ;;
     *) printf %s 'set max_tier and min_tier to none in /config' ;;
   esac
 }
@@ -151,7 +160,7 @@ refuse() {
   [ -z "$failed" ] || fix="run claude --debug to see why the check failed (exit $failed)"
   case $state in
     project) why='Model Router can'"'"'t start this agent or skill: a project'"'"'s settings may set Model Router options, and only Python can tell.' ;;
-    stale) why='Model Router can'"'"'t start this agent or skill: Python can'"'"'t answer, and '"$(json_text "$(data_folder)/launcher-limits")"' says max_tier or min_tier was set when Python last ran.' ;;
+    stale) why='Model Router can'"'"'t start this agent or skill: Python can'"'"'t answer, and '"$(json_text "$(limits_file)")"' says max_tier or min_tier was set when Python last ran.' ;;
     *) if [ -n "$failed" ]; then
          why='Model Router'"'"'s check failed (exit '"$failed"'), so this agent or skill can'"'"'t start under the max_tier or min_tier you set.'
        else
