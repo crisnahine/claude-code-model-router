@@ -252,7 +252,7 @@ def typed(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     session's own model doesn't limit. The reason is shown to the user, so it speaks to them."""
     name = hook_input.get("command_name")
     if hook_input.get("expansion_type") != "slash_command" or not isinstance(name, str) \
-            or hook_input.get("command_source") == "builtin" or not (snap.options.cap or snap.options.floor):
+            or hook_input.get("command_source") in ("builtin", "bundled") or not (snap.options.cap or snap.options.floor):
         return None
     out = _check(name.strip(), hook_input, snap)
     reason = ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason")
@@ -372,7 +372,7 @@ def _subdirs(folder: Path, search: _Search) -> list[os.DirEntry]:
         with os.scandir(folder) as listing:
             for entry in listing:
                 # Telling where a link leads, to a folder or a file, may follow a long chain of links.
-                if entry.is_symlink() and not search.pay(LINK_WORK):
+                if _linked(entry) and not search.pay(LINK_WORK):
                     break
                 if not _isdir(entry):
                     continue

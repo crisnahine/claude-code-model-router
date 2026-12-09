@@ -953,6 +953,15 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         with mock.patch.object(skills, "_linked", lambda entry: entry.is_symlink() or entry.name == "lnk"):
             self.assertEqual(self.verdict("odd"), "deny")
 
+    def test_a_junction_counts_toward_the_search_work_as_a_link_does(self):
+        self.repository()
+        for i in range(20):
+            (self.project / f"j{i:02}").mkdir()
+        with mock.patch.object(skills, "SCAN_WORK", 10 * skills.LINK_WORK):
+            self.assertEqual(self.asked("no-such-skill"), "")
+            with mock.patch.object(skills, "_linked", lambda entry: entry.is_symlink() or entry.name.startswith("j")):
+                self.assertIn("stopped before", self.asked("no-such-skill"))
+
     @unittest.skipUnless(os.name == "nt", "only Windows has junctions")
     def test_a_real_junction_to_the_project_is_walked_once(self):
         self.repository()
@@ -1153,7 +1162,9 @@ class ATypedSkillIsHeldToTheUsersLimits(SkillCase):
         self.options(max_tier="sonnet")
         with mock.patch.object(skills, "SCAN_DIRS", 0):
             self.assertIn("stopped before", self.typed("compact").get("reason", ""))
-            self.assertEqual(self.typed("compact", source="builtin"), {})
+            for source in ("builtin", "bundled"):
+                with self.subTest(source=source):
+                    self.assertEqual(self.typed("compact", source=source), {})
 
     def typed(self, name: str, session: str = "s1", args: str = "", source: str = "projectSettings",
               kind: str = "slash_command") -> dict:
