@@ -41,17 +41,20 @@ class _Ignore:
     """The folders git ignores below a repository root, as far as its .git/info/exclude and root .gitignore say so in a name
     or path pattern with `*`, `?`, `[]`, a leading `**/` or trailing `/**`, or a `!` that takes one back. Claude Code loads
     no nested skills folder from a folder git ignores, and none anywhere when there is no repository. A folder stays
-    searched where a `.gitignore` between the root and it holds a `!` line, or a `!` line has a shape this reader doesn't
-    follow, since either may take it back."""
+    searched where a `.gitignore` between the root and it holds a `!` line or is read short, or a `!` line has a shape this
+    reader doesn't follow, since any of them may take it back. A `!` line matches without case, so it takes back more."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
-        self.rules: list[tuple[bool, bool, list[str]]] = []  # (taken back, anchored, one pattern per path segment)
+        # (taken back, anchored, one pattern per path segment, and with a trailing `/**` everything below them)
+        self.rules: list[tuple[bool, bool, list[str], bool]] = []
         self.loose = False
         self.backs: dict[Path, bool] = {}  # whether a folder's own .gitignore holds a `!` line
         if (root / ".git").exists():
             for path in (root / ".git" / "info" / "exclude", root / ".gitignore"):
-                for line in _lines(path):
+                lines, short = _lines(path)
+                self.loose = self.loose or short
+                for line in lines:
                     self._add(line.rstrip(" "))
 
     def _add(self, line: str) -> None:
@@ -64,12 +67,13 @@ class _Ignore:
         anywhere = line.startswith("**/")
         line = line[3:] if anywhere else line
         anchored = not anywhere and "/" in line  # before `/**` goes: git anchors `docs/**` to the root
-        line = line[:-3] + "/*" if line.endswith("/**") else line  # what is in the folder, not the folder itself
+        deep = line.endswith("/**")  # what is in the folder at any depth, not the folder itself
+        line = line[:-3] if deep else line
         segments = line.lstrip("/").replace("[^", "[!").split("/")  # git reads `[^...]` as `[!...]`
         if "" in segments or any("**" in seg for seg in segments):
             self.loose = self.loose or back  # a shape this reader doesn't follow: the folder stays searched
             return
-        self.rules.append((back, anchored, segments))
+        self.rules.append((back, anchored, segments, deep))
 
     def skips(self, folder: Path) -> bool:
         if self.loose:
@@ -79,22 +83,32 @@ class _Ignore:
         except ValueError:
             return False
         ignored = False
-        for back, anchored, segments in self.rules:
+        for back, anchored, segments, deep in self.rules:
             size = len(segments)
-            hit = (size == len(parts) if anchored else size <= len(parts)) \
-                and all(map(fnmatch.fnmatchcase, parts[len(parts) - size:], segments))
+            starts = ([0] if anchored else range(len(parts) - size)) if deep else \
+                ([len(parts) - size] if (size == len(parts) if anchored else size <= len(parts)) else [])
+            hit = any(i + size <= len(parts) - deep and all(map(_matcher(back), parts[i:i + size], segments)) for i in starts)
             ignored = ignored if not hit else not back
         return ignored and not any(map(self._takes_back, (self.root.joinpath(*parts[:i]) for i in range(1, len(parts)))))
 
     def _takes_back(self, folder: Path) -> bool:
         if folder not in self.backs:
-            self.backs[folder] = any(line.lstrip().startswith("!") for line in _lines(folder / ".gitignore"))
+            lines, short = _lines(folder / ".gitignore")
+            self.backs[folder] = short or any(line.lstrip().startswith("!") for line in lines)
         return self.backs[folder]
 
 
-def _lines(path: Path) -> list[str]:
-    raw = store.read_head(path, 1 << 20)
-    return (raw or b"").decode("utf-8-sig", "replace").splitlines()
+def _matcher(fold: bool):
+    return (lambda name, pattern: fnmatch.fnmatchcase(name.lower(), pattern.lower())) if fold else fnmatch.fnmatchcase
+
+
+IGNORE_BYTES = 1 << 20
+
+
+def _lines(path: Path) -> tuple[list[str], bool]:
+    """A .gitignore's lines, and whether it holds more than this reader reads."""
+    raw = store.read_head(path, IGNORE_BYTES + 1) or b""
+    return raw[:IGNORE_BYTES].decode("utf-8-sig", "replace").splitlines(), len(raw) > IGNORE_BYTES
 
 
 def guard(hook_input: dict, snap: settings.Snapshot) -> dict | None:
@@ -442,14 +456,15 @@ def _read(path: Path) -> dict:
         return unsure
     head = raw.decode("utf-8-sig", "replace")
     opener = agents._OPEN.match(head)
-    if not opener or agents._OPEN.match(head, opener.end()):  # no frontmatter, or one that closes on the next line
+    if not opener:
         return {**unsure, "sure": True, "name_sure": True}
-    block = agents._FRONTMATTER.match(head)
-    if not block:
-        # Claude Code closes at a `---` anywhere after the opener and reads a short file with none as plain text.
-        sure = not (len(raw) >= agents.HEAD_BYTES or "---" in head[opener.end():])
+    # Claude Code closes the frontmatter at the first `---` after the opener, mid-line too, and reads a short file with
+    # none as plain text.
+    close = head.find("---", opener.end())
+    if close < 0:
+        sure = len(raw) < agents.HEAD_BYTES
         return {**unsure, "sure": sure, "name_sure": sure}
-    text = block.group(1)
+    text = head[opener.end():close]
     (context, c), (model, m), (agent, a), (name, n) = (_scalar(text, key) for key in ("context", "model", "agent", "name"))
     plain = not agents._odd_shape(text)
     inherits = (model or "").lower() == "inherit"

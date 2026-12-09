@@ -210,6 +210,16 @@ class LauncherLimits(Sandbox):
         finally:
             self.data.chmod(0o700)
 
+    def test_a_project_settings_file_over_two_mebibytes_names_nothing_and_is_not_read_whole(self):
+        env = self.python()
+        for size, refused in ((2097152, True), (2097153, False)):
+            with self.subTest(size=size):
+                head = b'{"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}, "x": "'
+                self.project_file(head + b" " * (size - len(head) - 2) + b'"}')
+                self.assertEqual(len((self.project / ".claude" / "settings.json").read_bytes()), size)
+                reason = self.reason(self.hook("pre-agent", env))
+                self.assertEqual("may set" in reason, refused, reason)
+
     def test_a_file_with_windows_line_endings_reads_as_its_word(self):
         env = self.python()
         (self.data / FILE).write_bytes(b"limited\r\n")

@@ -63,9 +63,12 @@ config_folder() {
   esac
 }
 # Whether a settings file names a Model Router option, or could: an option's name in any case, in two-byte text (read with
-# its NUL bytes gone), a JSON `\u` escape that can spell any name, or a file that can't be read.
+# its NUL bytes gone), a JSON `\u` escape that can spell any name, or a file that can't be read. Claude Code ignores a
+# settings file over 2,097,152 bytes, so one that large names nothing, and none is read past that.
 names_option() {
   [ -f "$1" ] || return 1
+  size=$(wc -c 2>/dev/null <"$1") || return 0
+  [ "$size" -le 2097152 ] 2>/dev/null || { [ "$size" -gt 2097152 ] 2>/dev/null && return 1; return 0; }
   text=$(tr -d '\000' 2>/dev/null <"$1") || return 0
   printf %s "$text" | grep -a -i -q -E \
     'claude_plugin_option_(routing_mode|max_tier|min_tier|verify_gate|session_check|delegation|session_family)'

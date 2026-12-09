@@ -470,6 +470,15 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 self.assertNotRegex(text, "[\x00-\x1f\x7f-\x9f]")
                 self.assertNotIn("pwned", text)
 
+    def test_frontmatter_that_closes_mid_line_is_read_as_claude_code_reads_it(self):
+        self.options(max_tier="sonnet")
+        self.put(b"---\nname: forky\ndescription: x\nmodel: opus\ncontext: fork---\n---\nbody\n")
+        self.assertEqual(self.verdict("forky"), "deny")
+        self.put(b"---\ncontext: fork\nmodel: opus\nname: deploy---\n---\nbody\n", name="zz")
+        self.assertEqual(self.verdict("deploy"), "deny")
+        self.put(b"---\nname: forky\ndescription: x---\ncontext: fork\nmodel: opus\n---\nbody\n")
+        self.assertEqual(self.verdict("forky"), "")
+
     def test_a_skill_file_whose_frontmatter_holds_no_keys_refuses_no_other_skill(self):
         self.put("context: fork\nmodel: sonnet\n")
         for raw in (b"---\n---\nNotes.\n", b"---\r\n---\r\nNotes.\r\n", b"\xef\xbb\xbf---\n---\nNotes.\n",
@@ -643,6 +652,32 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 self.assertEqual(self.verdict(rel.replace("/", "-")), "deny" if searched else "")
                 if real:
                     self.assertEqual(self.git_ignores(file), ignored)
+
+    def test_a_folder_a_deep_take_back_keeps_at_any_depth_is_searched(self):
+        real = self.repository()
+        for rules, rel, check in ((b"out\n!docs/**\n", "docs/a/out", True), (b"tmp/\n!fixtures/**\n", "fixtures/case1/tmp", True),
+                                  (b"**/out\n!**/pkg/**\n", "apps/pkg/x/out", True), (b"out\n!Docs/**\n", "docs/a/out", False)):
+            (self.project / ".gitignore").write_bytes(rules)
+            file = self.fork_at(rel, "deep")
+            with self.subTest(rules=rules):
+                self.assertEqual(self.verdict("deep"), "deny")
+                if real and check:
+                    self.assertFalse(self.git_ignores(file))
+            shutil.rmtree(self.project / rel.split("/")[0])
+
+    def test_an_ignore_file_longer_than_the_reader_reads_may_take_back_anything(self):
+        real = self.repository()
+        pad = b"#" * (1 << 20) + b"\n"
+        (self.project / ".gitignore").write_bytes(b"out\n" + pad + b"!keep/out/\n")
+        file = self.fork_at("keep/out", "far")
+        self.assertEqual(self.verdict("far"), "deny")
+        if real:
+            self.assertFalse(self.git_ignores(file))
+        (self.project / ".gitignore").write_bytes(b"out\n")
+        (self.project / "keep" / ".gitignore").write_bytes(pad + b"!out/\n")
+        self.assertEqual(self.verdict("far"), "deny")
+        if real:
+            self.assertFalse(self.git_ignores(file))
 
     def test_an_ignore_file_applies_only_inside_a_repository(self):
         self.put("context: fork\nmodel: opus\n", self.project / "node_modules" / "pkg" / ".claude" / "skills")
