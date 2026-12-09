@@ -915,6 +915,23 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         with mock.patch.object(skills, "SCAN_WORK", 200 * skills.LINK_WORK):
             self.assertIn("stopped before", self.asked("no-such-skill"))
 
+    def test_reading_the_root_ignore_file_counts_as_work(self):
+        self.repository()
+        (self.project / ".gitignore").write_bytes(b"a\n" * 20000)
+        with mock.patch.object(skills, "SCAN_WORK", 10_000_000):
+            self.assertIn("stopped before", self.asked("no-such-skill"))
+        self.assertEqual(self.asked("no-such-skill"), "")
+
+    def test_reading_nested_ignore_files_counts_as_work(self):
+        self.repository()
+        (self.project / ".gitignore").write_bytes(b"skipme\n")
+        for i in range(10):
+            (self.project / f"d{i}" / "skipme").mkdir(parents=True)
+            (self.project / f"d{i}" / ".gitignore").write_bytes(b"#\n" * 100_000)
+        with mock.patch.object(skills, "SCAN_WORK", 500_000):
+            self.assertIn("stopped before", self.asked("no-such-skill"))
+        self.assertEqual(self.asked("no-such-skill"), "")
+
     def test_links_to_files_count_toward_the_search_work(self):
         self.repository()
         target = self.project.parent / "target.txt"
