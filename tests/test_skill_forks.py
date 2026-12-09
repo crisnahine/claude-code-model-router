@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import time
+import unittest
 from pathlib import Path
 from unittest import mock
 
@@ -140,6 +142,15 @@ class ForkedSkills(SkillCase):
         self.options(max_tier="sonnet")
         self.put("context: fork\nmodel: opus\n", self.home / "skills")
         self.assertIn("opus", self.asked())
+
+    @unittest.skipIf(os.name == "nt", "Windows keeps control characters out of file names")
+    def test_a_user_skill_folder_name_with_control_characters_is_not_echoed(self):
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nmodel: opus\n", self.home / "skills", name="x\x1b]0;pwned\x07y")
+        text = self.asked("forky")
+        self.assertIn("opus", text)
+        self.assertNotRegex(text, "[\x00-\x1f\x7f-\x9f]")
+        self.assertNotIn("pwned", text)
 
     def test_a_skill_the_router_cannot_read_with_confidence_is_refused_under_a_cap_and_names_the_file(self):
         self.options(max_tier="sonnet")
@@ -374,18 +385,78 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.put("context: fork\nmodel: opus\n", name="d\u00e9ploy")
         self.assertEqual(self.verdict("d\u00e9ploy"), "deny")
 
-    def test_a_skill_whose_name_cannot_be_read_matches_only_by_its_folder_name(self):
+    def test_a_skill_whose_name_cannot_be_read_may_be_any_skill_under_a_limit(self):
         self.put(b"---\nname: >-\n  forky\ndescription: x\n---\nbody\n", name="odd")
-        self.assertEqual(self.verdict("forky"), "")
-        self.assertEqual(self.verdict("simplify"), "")
-        self.assertEqual(self.verdict("odd"), "deny")
-        self.assertIn("can't be read", self.asked("odd"))
+        for name in ("forky", "simplify", "odd"):
+            with self.subTest(name=name):
+                text = self.asked(name)
+                self.assertIn("can't be read", text)
+                self.assertIn("odd/SKILL.md", text)
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        for name in ("forky", "simplify", "odd"):
+            with self.subTest(no_limit=name):
+                self.assertEqual(self.verdict(name), "")
 
-    def test_a_skill_that_cannot_be_read_does_not_refuse_the_other_skills(self):
+    def test_a_skill_that_cannot_be_read_refuses_the_other_skills_only_under_a_limit(self):
         self.put(b"---\nname: [a, b\ndescription: x\n---\nbody\n", name="broken")
         self.put("context: fork\nmodel: sonnet\n")
+        self.assertIn("broken/SKILL.md", self.asked("forky"))
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
         self.assertEqual(self.verdict("forky"), "")
         self.assertEqual(self.verdict("other"), "")
+
+    def test_a_fork_whose_name_cannot_be_read_is_held_for_the_name_it_may_give(self):
+        self.put(b"---\nname: >-\n  deploy\ndescription: x\ncontext: fork\nmodel: opus\n---\nbody\n", name="innocuous")
+        self.assertIn("innocuous/SKILL.md", self.asked("deploy"))
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        self.assertEqual(self.verdict("deploy"), "")
+
+    def test_a_readable_file_whose_name_is_unsure_is_held_by_its_fork_alone(self):
+        twice = b"---\nname: deploy\nname: deploy\ndescription: x\n%s---\nbody\n"
+        self.put(twice % b"", name="plain")
+        self.put(twice % b"context: fork\nmodel: sonnet\n", name="inside")
+        self.assertEqual(self.verdict("deploy"), "")
+        self.put(twice % b"context: fork\nmodel: opus\n", name="innocuous")
+        for name in ("deploy", "anything"):
+            with self.subTest(name=name):
+                text = self.asked(name)
+                self.assertIn("opus", text)
+                self.assertIn("innocuous/SKILL.md", text)
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        self.assertEqual(self.verdict("deploy"), "")  # a project's fork above the session's model, by a name it may not have
+
+    def test_a_plugin_skill_folder_whose_name_cannot_be_read_counts_too(self):
+        root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
+        (root / ".claude-plugin").mkdir(parents=True)
+        (root / ".claude-plugin" / "plugin.json").write_bytes(json.dumps({"name": "acme", "skills": ["./one"]}).encode())
+        (self.home / "plugins" / "installed_plugins.json").write_bytes(
+            json.dumps({"version": 2, "plugins": {"acme@market": [{"installPath": str(root)}]}}).encode("utf-8"))
+        (root / "one").mkdir()
+        (root / "one" / "SKILL.md").write_bytes(b"---\nname: >-\n  deploy\ncontext: fork\nmodel: opus\n---\nbody\n")
+        for name in ("deploy", "acme:deploy"):
+            with self.subTest(name=name):
+                self.assertIn("one/SKILL.md", self.asked(name))
+
+    def test_a_name_over_400_characters_is_refused_under_a_limit_and_passes_with_none(self):
+        name = ":".join(["a" * 140, "b" * 140, "c" * 140])
+        self.assertIn("400", self.asked(name))
+        self.assertNotIn("a" * 100, self.asked(name))
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        self.assertEqual(self.verdict(name), "")
+
+    def test_a_refusal_never_echoes_control_characters_in_the_name(self):
+        name = "x\x1b]0;pwned\x07y"
+        with mock.patch.object(skills, "SCAN_DIRS", 0):
+            text = self.asked(name)
+        self.assertIn("search", text)
+        self.put(b"---\nname: >-\n  deploy\ncontext: fork\nmodel: opus\n---\nbody\n", name="innocuous")
+        out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "hook_event_name": "UserPromptExpansion",
+                                 "expansion_type": "slash_command", "command_name": name, "prompt": "/" + name})
+        for text in (text, self.asked(name), (out or {}).get("reason", "")):
+            with self.subTest(text=text):
+                self.assertIn("can't", text)
+                self.assertNotRegex(text, "[\x00-\x1f\x7f-\x9f]")
+                self.assertNotIn("pwned", text)
 
     def test_a_search_that_stops_short_refuses_a_name_it_did_not_find_and_only_that_under_a_limit(self):
         for i in range(10):
@@ -464,6 +535,23 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.put("context: fork\nmodel: opus\n", self.project / "vendor" / "theirs" / ".claude" / "skills", name="other")
         self.assertEqual(self.verdict("forky"), "deny")
         self.assertEqual(self.verdict("other"), "")
+
+    def test_a_trailing_double_star_keeps_the_pattern_anchored_and_a_caret_class_negates(self):
+        (self.project / ".git").mkdir()
+        for rules, kept, left in ((b"docs/**\n", ("apps/docs",), ("docs",)),
+                                  (b"**/docs/**\n", (), ("docs", "apps/docs")),
+                                  (b"cache[^0-9]\n", ("cache1",), ("cachex",))):
+            for rel in (*kept, *left):
+                self.put("context: fork\nmodel: opus\n", self.project / rel / ".claude" / "skills", name=rel.replace("/", "-"))
+            (self.project / ".gitignore").write_bytes(rules)
+            for rel in kept:
+                with self.subTest(rules=rules, searched=rel):
+                    self.assertEqual(self.verdict(rel.replace("/", "-")), "deny")
+            for rel in left:
+                with self.subTest(rules=rules, ignored=rel):
+                    self.assertEqual(self.verdict(rel.replace("/", "-")), "")
+            for rel in (*kept, *left):
+                shutil.rmtree(self.project / rel)
 
     def test_an_ignore_file_applies_only_inside_a_repository(self):
         self.put("context: fork\nmodel: opus\n", self.project / "node_modules" / "pkg" / ".claude" / "skills")

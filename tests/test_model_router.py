@@ -8408,7 +8408,9 @@ class Launcher(Sandbox):
                            f'esac; exec "{real}" "$@"',
                   "half": f'case "$*" in *model-router.py*) echo \'{{"partial": true}}\'; exec sleep 30;; esac; exec "{real}" "$@"',
                   # Answers after two seconds, which is past a one-second deadline.
-                  "late": f'case "$*" in *model-router.py*) sleep 2; echo \'{{"late": true}}\'; exit 0;; esac; exec "{real}" "$@"'}
+                  "late": f'case "$*" in *model-router.py*) sleep 2; echo \'{{"late": true}}\'; exit 0;; esac; exec "{real}" "$@"',
+                  # A wrapper whose child outlives it and keeps its output open after the wrapper is killed.
+                  "lingers": f'case "$*" in *model-router.py*) sleep 6; exit 0;; esac; exec "{real}" "$@"'}
         for name, kind in (("python3", python3), ("python", python)):
             body = bodies[kind]
             script = folder / name
@@ -8564,6 +8566,29 @@ class Launcher(Sandbox):
         call = json.dumps(self.call("general-purpose", LOOKUP, model="haiku"))
         res = self.hook("pre-agent", self.limited(fake, max_tier="sonnet"), call, launcher)
         self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
+
+    def test_a_child_that_outlives_a_killed_hook_does_not_hold_the_answer_past_the_deadline(self):
+        launcher = self.quick(1)
+        fake = self.fake_pythons("lingers", "real")
+        for name in ("pre-skill", "user-prompt"):
+            with self.subTest(hook=name):
+                began = time.monotonic()
+                res = self.hook(name, self.limited(fake, max_tier="sonnet"), "{}", launcher)
+                self.assertLess(time.monotonic() - began, 4 * SLOWDOWN)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertIn("in time", res.stdout)
+
+    def test_a_watched_hook_leaves_no_file_of_its_output_behind(self):
+        self.session_on("claude-opus-5-5")
+        self.data.mkdir(exist_ok=True)
+        scratch = Path(self.tmp.name) / "scratch"
+        scratch.mkdir()
+        fake = self.fake_pythons("real", "real")
+        env = {**self.limited(fake, max_tier="sonnet"), "TMPDIR": str(scratch)}
+        call = json.dumps(self.call("general-purpose", LOOKUP, model="haiku"))
+        res = self.hook("pre-agent", env, call, self.quick(5))
+        self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
+        self.assertEqual([p.name for p in (*self.data.iterdir(), *scratch.iterdir()) if p.name.startswith("launcher.")], [])
 
     def test_a_hook_that_finishes_does_not_wait_for_its_timer(self):
         self.session_on("claude-opus-5-5")

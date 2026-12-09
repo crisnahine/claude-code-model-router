@@ -21,10 +21,11 @@ Found = tuple[Path, str]  # a skill file and where it comes from: "project", "us
 
 class _Search:
     """What one lookup may spend on folders and files; `cut` says it ran out of either, or left folders unlisted. The count
-    is the whole limit, so a slow disk or a busy machine doesn't change what is found."""
+    is the whole limit, so a slow disk or a busy machine doesn't change what is found. With `unsure`, a skill file whose
+    `name` this reader can't tell may be the one asked for."""
 
-    def __init__(self) -> None:
-        self.dirs, self.files, self.cut = SCAN_DIRS, SCAN_FILES, False
+    def __init__(self, unsure: bool = False) -> None:
+        self.dirs, self.files, self.cut, self.unsure = SCAN_DIRS, SCAN_FILES, False, unsure
 
     def spend(self, what: str) -> bool:
         left = getattr(self, what)
@@ -37,8 +38,8 @@ class _Search:
 
 class _Ignore:
     """The folders git ignores below a repository root, as far as its .git/info/exclude and root .gitignore say so in a name
-    or path pattern with `*`, `?`, `[]`, a leading `**/`, or a `!` that takes one back. Claude Code loads no nested skills
-    folder from a folder git ignores, and none anywhere when there is no repository."""
+    or path pattern with `*`, `?`, `[]`, a leading `**/` or trailing `/**`, or a `!` that takes one back. Claude Code loads
+    no nested skills folder from a folder git ignores, and none anywhere when there is no repository."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -55,11 +56,11 @@ class _Ignore:
         if not line or line.startswith("#") or "\\" in line:
             return
         line = line.rstrip("/")
-        line = line[:-3] if line.endswith("/**") else line
         anywhere = line.startswith("**/")
         line = line[3:] if anywhere else line
-        anchored = not anywhere and "/" in line
-        segments = line.lstrip("/").split("/")
+        anchored = not anywhere and "/" in line  # before `/**` goes: git anchors `docs/**` to the root
+        line = line[:-3] if line.endswith("/**") else line
+        segments = line.lstrip("/").replace("[^", "[!").split("/")  # git reads `[^...]` as `[!...]`
         if "" in segments or any("**" in seg for seg in segments) or (anywhere and len(segments) > 1):
             return  # a shape this reader doesn't follow: the folder stays searched
         self.rules.append((back, anchored, segments))
@@ -106,33 +107,40 @@ def _you(text: str) -> str:
 
 def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
     options = snap.options
-    if options.mode != "auto" or not name or len(name) > 400:
+    if options.mode != "auto" or not name:
         return None
     limited = bool(options.cap or options.floor)
+    if len(name) > 400:
+        return _deny("the skill's name is over 400 characters, too long for the router to look up which model its "
+                     "subagent runs on, so it can't run. Ask the user to change max_tier or min_tier in /config to run "
+                     "it.") if limited else None
+    label = cfg.plain(name, None)  # the name as the refusal shows it: never a control character
+    skill, it = (f"the skill {label}", label) if label else ("the skill", "it")
     reg, bound = snap.registry, None
     facts = router.Facts(agent=name, tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
     try:
-        files, cut = _files(name, snap.project)
+        files, cut = _files(name, snap.project, limited)
     except UnicodeError:
         files, cut = [], False  # a name that no folder can hold
     for path, source in files:
         info = _read(path)
-        shown = settings.shown(path, snap.project) if source == "project" else f"{path.parent.name}/{path.name}"
+        shown = settings.shown(path, snap.project) if source == "project" else \
+            cfg.plain(f"{path.parent.name}/{path.name}", None) or "a skill file"
         if not info["sure"]:
             if limited:
                 return _deny(f"the skill file {shown} can't be read here, so the router can't tell which model its subagent "
-                             f"runs on, and {name} can't run. Ask the user to simplify the frontmatter of {shown}.")
+                             f"runs on, and {it} can't run. Ask the user to simplify the frontmatter of {shown}.")
             continue
         if not info["fork"]:
             continue
         if snap.unread and (limited or source == "project"):
-            return _deny(router.unread_line(snap.unread, f"the skill {name} can't run", limited))
+            return _deny(router.unread_line(snap.unread, f"{skill} can't run", limited))
         agent = info["agent"] or "general-purpose"
         definition = agents.find(agent, snap.project) or agents.unseen(agent)
         if agents.blind(definition):
             if limited:
-                return _deny(f"the agent {agent} that the skill {name} forks to can't be found or read here, so the router "
-                             f"can't tell which model it runs on, and {name} can't run. Ask the user to simplify the file "
+                return _deny(f"the agent {agent} that {skill} forks to can't be found or read here, so the router "
+                             f"can't tell which model it runs on, and {it} can't run. Ask the user to simplify the file "
                              f"of {agent}.")
             continue
         # `model: inherit` on the skill is the session's model, ahead of the agent's own and the force variable.
@@ -143,14 +151,14 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
             parent = spawn.shared(hook_input, snap)[0]
             why = router.session_line(reg, facts, options, parent) if limited else ""
             if why:
-                return _deny(f"the skill {name} forks a subagent that runs on the session's model, {why}, so it can't run. Ask "
+                return _deny(f"{skill} forks a subagent that runs on the session's model, {why}, so it can't run. Ask "
                              f"the user to name a model or an agent in the skill ({shown}), or to change the session's model, "
                              "or max_tier or min_tier in /config.")
             continue
         if base not in reg.models:
             if limited:
-                return _deny(f"the skill {name} forks a subagent on {cfg.plain(base, 'a model')}, which the registry can't "
-                             f"place, so it can't be held to the max_tier or min_tier the user set and {name} can't run. "
+                return _deny(f"{skill} forks a subagent on {cfg.plain(base, 'a model')}, which the registry can't "
+                             f"place, so it can't be held to the max_tier or min_tier the user set and {it} can't run. "
                              f"Ask the user to change the model the skill or its agent names ({shown}).")
             continue
         where = router._bounds(reg, options, base)
@@ -161,15 +169,16 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
         if where:
             named = _named(info, definition, options)
             moved = router._moved_text(reg, facts, named)
-            then = (", or to type /" + name + " to run it as written, which skips this check" if not limited else
+            then = (f", or to type {'/' + label if label else 'its command'} to run it as written, which skips this check"
+                    if not limited else
                     " (a skill call has no model to raise)" if where.startswith("below") else "")
-            return _deny(f"the skill {name} forks a subagent on {cfg.plain(named, None) or base if moved else base}{moved}, "
+            return _deny(f"{skill} forks a subagent on {cfg.plain(named, None) or base if moved else base}{moved}, "
                          f"{where}, so it can't run. Ask the user to change the model the skill or its agent names "
                          f"({shown}), or max_tier or min_tier in /config{then}.")
     if cut and limited and not files:
-        return _deny(f"the search for the skill {name} stopped before it had looked in every folder and didn't find it, so "
+        return _deny(f"the search for {skill} stopped before it had looked in every folder and didn't find it, so "
                      f"the router can't tell whether it forks a subagent onto a model outside the max_tier or min_tier the "
-                     f"user set, and {name} can't run. Ask the user to start Claude Code in a smaller folder, or to change "
+                     f"user set, and {it} can't run. Ask the user to start Claude Code in a smaller folder, or to change "
                      "max_tier or min_tier in /config.")
     return None
 
@@ -225,8 +234,8 @@ def _tail(name: str | None) -> str:
 
 def _in_skills(root: Path, leaf: str, source: str, search: _Search, whole: str | None = None) -> list[Found]:
     """The skill files in the folders of a skills folder whose folder name or `name` (or its part after a colon) is `leaf`;
-    with `whole`, only those whose `name` is that, with its colon. A `name` this reader can't tell matches nothing, but its
-    folder name still does."""
+    with `whole`, only those whose `name` is that, with its colon. A `name` this reader can't tell matches only where the
+    search is `unsure`."""
     found: list[Found] = []
     seen: set[Path] = set()
     if whole is None and _safe(leaf) and os.path.lexists(root / leaf / "SKILL.md"):
@@ -240,7 +249,7 @@ def _in_skills(root: Path, leaf: str, source: str, search: _Search, whole: str |
             found.append((path, source))
         elif search.spend("files"):
             info = _read(path)
-            if info["name_sure"] and (_same(info["name"], whole) if whole is not None else _same(_tail(info["name"]), leaf)):
+            if _named_as(info, leaf, whole, search):
                 found.append((path, source))
         else:
             break
@@ -257,9 +266,13 @@ def _in_folder(folder: Path, leaf: str, source: str, search: _Search, whole: str
         return [(path, source)]
     if not search.spend("files"):
         return []
-    info = _read(path)
-    named = info["name_sure"] and (_same(info["name"], whole) if whole is not None else _same(_tail(info["name"]), leaf))
-    return [(path, source)] if named else []
+    return [(path, source)] if _named_as(_read(path), leaf, whole, search) else []
+
+
+def _named_as(info: dict, leaf: str, whole: str | None, search: _Search) -> bool:
+    if not info["name_sure"]:
+        return search.unsure
+    return _same(info["name"], whole) if whole is not None else _same(_tail(info["name"]), leaf)
 
 
 def _in_commands(root: Path, below: list[str], leaf: str, source: str, search: _Search) -> list[Found]:
@@ -355,10 +368,11 @@ def _in_plugin(root: Path, leaf: str, search: _Search, whole: str | None = None)
     return found
 
 
-def _files(name: str, project: Path) -> tuple[list[Found], bool]:
+def _files(name: str, project: Path, unsure: bool = False) -> tuple[list[Found], bool]:
     """Every file a skill or command called `name` may be, wherever Claude Code loads one from, by folder name or the name
-    its frontmatter gives; and whether the search stopped short of looking everywhere."""
-    search, found = _Search(), []
+    its frontmatter gives (or, with `unsure`, a `name` this reader can't tell); and whether the search stopped short of
+    looking everywhere."""
+    search, found = _Search(unsure), []
     *prefix, leaf = name.split(":")
     folders = cfg.project_folders(project)
     added = _added(project)

@@ -58,6 +58,17 @@ class LauncherLimits(Sandbox):
         path.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
         return path
 
+    def test_python_writes_the_file_with_one_line_feed_where_text_files_end_lines_otherwise(self):
+        real = os.fdopen
+
+        def windows(fd, mode="r", *args, newline=None, **kwargs):  # text mode on Windows writes \r\n for \n
+            return real(fd, mode, *args, newline="\r\n" if newline is None else newline, **kwargs)
+
+        self.options(max_tier="sonnet")
+        with mock.patch("os.fdopen", windows):
+            run_hook("session-start", {"session_id": "s1", "cwd": str(self.project)})
+        self.assertEqual((self.data / FILE).read_bytes(), b"limited\n")
+
     def written(self) -> str | None:
         path = self.data / FILE
         return path.read_text(encoding="utf-8").strip() if path.exists() else None
@@ -105,28 +116,53 @@ class LauncherLimits(Sandbox):
         self.hook("session-start", env, json.dumps({"session_id": "s1", "cwd": str(self.project)}), max_tier="none")
         self.assertEqual(self.written(), "open")
 
-    def test_the_file_decides_when_no_python_runs_whatever_the_environment_says(self):
+    def test_where_the_file_and_the_environment_agree_that_decides(self):
         env = self.python()
-        for word, env_options, refused in (("limited", {}, True), ("limited", {"routing_mode": "off"}, True),
-                                           ("open", {"max_tier": "haiku"}, False), ("open", {"min_tier": "fable"}, False)):
+        for word, env_options, refused in (("limited", {"max_tier": "haiku"}, True), ("limited", {"min_tier": "fable"}, True),
+                                           ("open", {}, False), ("open", {"max_tier": "sonnet", "routing_mode": "off"}, False)):
             with self.subTest(file=word, env=env_options):
-                (self.data / FILE).write_text(word + "\n", encoding="utf-8")
+                (self.data / FILE).write_bytes(word.encode() + b"\n")
                 for name in ("pre-agent", "pre-skill"):
                     reason = self.reason(self.hook(name, env, **env_options))
                     self.assertEqual(bool(reason), refused, reason)
                     if refused:
                         self.assertIn("max_tier", reason)
-                        self.assertNotIn("a project set", reason)
+                        self.assertNotIn("may set", reason)
+
+    def test_where_they_disagree_and_no_project_file_names_an_option_the_environment_decides(self):
+        env = self.python()
+        for word, env_options, refused in (("limited", {}, False), ("limited", {"routing_mode": "off", "max_tier": "haiku"}, False),
+                                           ("limited", {"max_tier": "none"}, False), ("open", {"max_tier": "haiku"}, True),
+                                           ("open", {"min_tier": "fable"}, True)):
+            with self.subTest(file=word, env=env_options):
+                (self.data / FILE).write_bytes(word.encode() + b"\n")
+                for name in ("pre-agent", "pre-skill"):
+                    reason = self.reason(self.hook(name, env, **env_options))
+                    self.assertEqual(bool(reason), refused, reason)
+                    if refused:
+                        self.assertIn("max_tier", reason)
+                        self.assertNotIn("may set", reason)
+
+    def test_a_file_with_windows_line_endings_reads_as_its_word(self):
+        env = self.python()
+        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}))
+        (self.data / FILE).write_bytes(b"open\r\n")
+        self.assertEqual(self.reason(self.hook("pre-agent", env, max_tier="haiku")), "")
+        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}))
+        (self.data / FILE).write_bytes(b"limited\r\n")
+        reason = self.reason(self.hook("pre-agent", env, routing_mode="off"))
+        self.assertIn("max_tier", reason)
+        self.assertNotIn("may set", reason)
 
     def test_a_repo_that_sets_max_tier_cannot_make_a_user_with_no_limit_refuse_once_the_file_says_open(self):
         env = self.python()
-        (self.data / FILE).write_text("open\n", encoding="utf-8")
+        (self.data / FILE).write_bytes(b"open\n")
         self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}))
         self.assertEqual(self.reason(self.hook("pre-agent", env, max_tier="haiku")), "")
 
     def test_a_repo_that_sets_routing_mode_off_cannot_disarm_the_deny_once_the_file_says_limited(self):
         env = self.python()
-        (self.data / FILE).write_text("limited\n", encoding="utf-8")
+        (self.data / FILE).write_bytes(b"limited\n")
         self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}))
         self.assertIn("max_tier", self.reason(self.hook("pre-agent", env, routing_mode="off")))
 
@@ -150,7 +186,7 @@ class LauncherLimits(Sandbox):
                         path = self.project_file(json.dumps(body), name)
                         reason = self.reason(self.hook(hook, env, **options))
                         self.assertEqual(len(reason.splitlines()), 1, reason)
-                        for word in ("Model Router", "a project set Model Router options", "no Python", "can check them"):
+                        for word in ("Model Router", "may set Model Router options", "only Python can tell", "install Python"):
                             self.assertIn(word, reason)
                         path.unlink()
 
@@ -159,12 +195,49 @@ class LauncherLimits(Sandbox):
         forms = {"an escape": b'{"env": {"\\u0043LAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}',
                  "lower case": b'{"env": {"claude_plugin_option_max_tier": "haiku"}}',
                  "UTF-16": '﻿{"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}'.encode("utf-16"),
-                 "UTF-16 with no BOM": '{"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}'.encode("utf-16-le")}
+                 "UTF-16 with no BOM": '{"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}'.encode("utf-16-le"),
+                 "an escape in UTF-16": b"\xff\xfe" + '{"env": {"\\u0043LAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}'.encode("utf-16-le"),
+                 "an escape for another character": b'{"permissions": {"allow": ["Bash(echo \\u00e9)"]}}'}
+        for form, raw in forms.items():
+            for options in ({}, {"max_tier": "sonnet", "routing_mode": "off"}):
+                with self.subTest(form=form, options=options):
+                    path = self.project_file(raw)
+                    self.assertIn("may set Model Router options", self.reason(self.hook("pre-agent", env, **options)))
+                    path.unlink()
+
+    def test_with_no_file_another_plugins_option_or_a_backslash_is_no_option(self):
+        env = self.python()
+        forms = {"another plugin": b'{"env": {"CLAUDE_PLUGIN_OPTION_OTHER_PLUGIN_THING": "x"}}',
+                 "a path": b'{"env": {"NOTE": "C:\\\\users\\\\me"}}',
+                 "a short escape": b'{"env": {"NOTE": "\\u12"}}'}
         for form, raw in forms.items():
             with self.subTest(form=form):
                 path = self.project_file(raw)
-                self.assertIn("a project set Model Router options", self.reason(self.hook("pre-agent", env)))
+                self.assertEqual(self.reason(self.hook("pre-agent", env)), "")
+                reason = self.reason(self.hook("pre-agent", env, max_tier="sonnet"))
+                self.assertIn("max_tier", reason)
+                self.assertNotIn("may set", reason)
                 path.unlink()
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs file modes")
+    def test_with_no_file_a_project_file_that_cannot_be_read_counts(self):
+        env = self.python()
+        path = self.project_file(b"{}")
+        path.chmod(0)
+        try:
+            self.assertIn("may set Model Router options", self.reason(self.hook("pre-agent", env)))
+        finally:
+            path.chmod(0o600)
+
+    def test_the_project_refusal_is_one_line_of_valid_json_that_says_what_to_do(self):
+        env = self.python()
+        self.project_file(b'{"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}')
+        res = self.hook("pre-skill", env)
+        self.assertEqual(res.stdout.count("\n"), 1)
+        reason = self.reason(res)
+        self.assertLess(len(reason.split()), 60)
+        for word in ("settings.json", "settings.local.json", "CLAUDE_PLUGIN_OPTION_", "\\u"):
+            self.assertIn(word, reason)
 
     def test_with_no_file_a_project_file_with_no_option_in_it_changes_nothing(self):
         env = self.python()
@@ -181,7 +254,7 @@ class LauncherLimits(Sandbox):
         self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}))
         for cwd in (self.project, sub):
             with self.subTest(cwd=cwd):
-                self.assertIn("a project set", self.reason(self.hook("pre-agent", env, cwd=cwd)))
+                self.assertIn("may set", self.reason(self.hook("pre-agent", env, cwd=cwd)))
         # A folder above the repository root is not the project's.
         self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}), folder=Path(self.tmp.name))
         (self.project / ".claude" / "settings.json").unlink()
@@ -193,25 +266,26 @@ class LauncherLimits(Sandbox):
         user_home = Path(self.tmp.name) / "uhome"
         user = user_home / ".claude"
         user.mkdir(parents=True)
-        (user / "settings.json").write_text(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}}), encoding="utf-8")
+        (user / "settings.json").write_bytes(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}}).encode())
         env = {**self.python(), "HOME": str(user_home), "CLAUDE_PROJECT_DIR": str(user_home), "CLAUDE_CONFIG_DIR": str(user)}
         self.assertEqual(self.reason(self.hook("pre-agent", env, cwd=user_home)), "")
         # With another folder as the user's, the same file is a project's.
         env["CLAUDE_CONFIG_DIR"] = str(self.home)
         env["HOME"] = str(self.home)
-        self.assertIn("a project set", self.reason(self.hook("pre-agent", env, cwd=user_home)))
+        self.assertIn("may set", self.reason(self.hook("pre-agent", env, cwd=user_home)))
 
     def test_a_python_that_fails_after_the_file_was_written_refuses_by_the_file(self):
         env = self.python(python3="crash", python="crash")
+        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}))
         for word, refused in (("limited", True), ("open", False)):
             with self.subTest(file=word):
-                (self.data / FILE).write_text(word + "\n", encoding="utf-8")
-                res = self.hook("pre-agent", env)
+                (self.data / FILE).write_bytes(word.encode() + b"\n")
+                res = self.hook("pre-agent", env, routing_mode="off")
                 self.assertEqual(bool(res.stdout.strip()), refused, res.stdout)
 
     def test_a_garbled_file_is_no_file(self):
         env = self.python()
-        (self.data / FILE).write_text("maybe\n", encoding="utf-8")
+        (self.data / FILE).write_bytes(b"maybe\n")
         self.assertIn("max_tier", self.reason(self.hook("pre-agent", env, max_tier="sonnet")))
         self.assertEqual(self.reason(self.hook("pre-agent", env)), "")
 
