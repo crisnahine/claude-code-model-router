@@ -15,14 +15,14 @@ from . import config as cfg
 SCAN_DIRS = 20000  # folders walked below the repository for nested .claude/skills folders
 SCAN_FILES = 1000  # skill files read to match a name
 SCAN_ENTRIES = 5000  # folders listed in one folder; files are not counted
-SCAN_WORK = 300_000_000  # work one search may do listing folders and reading and matching ignore rules, about a second
+SCAN_WORK = 300_000_000  # work one search may do listing folders and reading files and rules, about a second
 ADD_DIRS = 20  # folders named by --add-dir that are searched
 Found = tuple[Path, str]  # a skill file and where it comes from: "project", "user" or "plugin"
 
 
 class _Search:
-    """What one lookup may spend on folders and files; `cut` says it ran out of either, or left folders unlisted. The count
-    is the whole limit, so a slow disk or a busy machine doesn't change what is found. With `unsure`, a skill file whose
+    """What one lookup may spend on folders, files and work; `cut` says it ran out, or left folders unlisted. The counts
+    are the whole limit, so a slow disk or a busy machine doesn't change what is found. With `unsure`, a skill file whose
     `name` this reader can't tell may be the one asked for, and `guessed` holds each such file found."""
 
     def __init__(self, unsure: bool = False) -> None:
@@ -30,14 +30,14 @@ class _Search:
         self.guessed: set[Path] = set()
 
     def charge(self, ignore: _Ignore) -> bool:
-        """Takes the matching work `ignore` did; False once the search has done all it may."""
+        """Takes the work `ignore` did; False once the search has done all it may."""
         self.work, ignore.spent = self.work - ignore.spent, 0
         self.cut = self.cut or self.work < 0
         return self.work >= 0
 
     def spend(self, what: str) -> bool:
         left = getattr(self, what)
-        if left <= 0:
+        if left <= 0 or self.work < 0:
             self.cut = True
             return False
         setattr(self, what, left - 1)
@@ -73,6 +73,7 @@ class _Ignore:
             for path, in_tree in ((root / ".git" / "info" / "exclude", False), (root / ".gitignore", True)):
                 lines, short = _lines(path, in_tree)
                 self.loose = self.loose or short
+                self.spent += sum(len(line) + 512 for line in lines)
                 for line in lines:
                     self._add(line)
 
@@ -187,9 +188,11 @@ class _Ignore:
 
     def _takes_back(self, folder: Path) -> bool:
         if folder not in self.backs:
-            lines, short = _lines(folder / ".gitignore", True)
-            self.spent += 1000 + 2 * sum(len(line) + 1 for line in lines)
-            self.backs[folder] = short or any(line.lstrip().startswith("!") for line in lines)
+            # Any `!` may start a line that takes a folder back, so it keeps the folder searched.
+            path = folder / ".gitignore"
+            raw = b"" if path.is_symlink() else store.read_head(path, IGNORE_BYTES + 1, follow=False) or b""
+            self.spent += 1000 + len(raw) // 2
+            self.backs[folder] = len(raw) > IGNORE_BYTES or b"!" in raw
         return self.backs[folder]
 
 
@@ -208,7 +211,7 @@ def _glob(segment: str) -> str:
 _GROUPS = itertools.count()
 
 
-IGNORE_BYTES = 1 << 20
+IGNORE_BYTES, IGNORE_LINES = 1 << 20, 100_000
 # Past these a plain rule hides nothing and a `!` one keeps every folder searched, so a large ignore file can't slow the
 # search: rules other than plain names and paths, characters in a rule or plain piece, segments in a plain path, and depth.
 WILD_RULES, LITERAL, SEGMENTS, DEPTH = 32, 64, 8, 32
@@ -224,8 +227,9 @@ def _lines(path: Path, in_tree: bool = False) -> tuple[list[str], bool]:
         return [], False
     raw = store.read_head(path, IGNORE_BYTES + 1, follow=not in_tree) or b""
     text = raw[:IGNORE_BYTES].decode("utf-8-sig", "replace")
-    lines = [line[:-1] if line.endswith("\r") else line for line in text.split("\n")]
-    return [line.split("\0", 1)[0].rstrip(" ") for line in lines], len(raw) > IGNORE_BYTES
+    lines = [line[:-1] if line.endswith("\r") else line for line in text.split("\n", IGNORE_LINES)]
+    more = len(lines) > IGNORE_LINES and lines[IGNORE_LINES] != ""  # what is left past the last line read
+    return [line.split("\0", 1)[0].rstrip(" ") for line in lines[:IGNORE_LINES]], len(raw) > IGNORE_BYTES or more
 
 
 def guard(hook_input: dict, snap: settings.Snapshot) -> dict | None:
@@ -403,7 +407,7 @@ def _in_skills(root: Path, leaf: str, source: str, search: _Search, whole: str |
         if whole is None and _same(entry.name, leaf):
             found.append((path, source))
         elif search.spend("files"):
-            info = _read(path)
+            info = _read(path, search)
             if _named_as(path, info, leaf, whole, search):
                 found.append((path, source))
         else:
@@ -421,7 +425,7 @@ def _in_folder(folder: Path, leaf: str, source: str, search: _Search, whole: str
         return [(path, source)]
     if not search.spend("files"):
         return []
-    return [(path, source)] if _named_as(path, _read(path), leaf, whole, search) else []
+    return [(path, source)] if _named_as(path, _read(path, search), leaf, whole, search) else []
 
 
 def _named_as(path: Path, info: dict, leaf: str, whole: str | None, search: _Search) -> bool:
@@ -475,7 +479,7 @@ def _nested(folders: list[Path], search: _Search, added: list[Path]) -> list[Pat
                 return [p for p in found if p.parent.parent not in folders and p.parent.parent not in added]
             if kept and name == ".claude":
                 found.append(path / "skills")
-            elif kept and link:
+            if kept and link:
                 try:
                     real = path.resolve()
                 except (OSError, RuntimeError):
@@ -553,11 +557,15 @@ def _files(name: str, project: Path, unsure: bool = False) -> tuple[list[Found],
     below = [segment for part in prefix for segment in part.split("/")]
     nested = _nested(folders, search, added)
 
-    ranked = {f / ".claude" for f in (*folders, *managed)} | {store.claude_home()}
-
     def outranks(base: Path, hits: list[Found]) -> bool:
-        # A skill in the project's own, a personal or a managed folder wins over a nested one of the same name.
-        return base in ranked and any(path not in search.guessed for path, _ in hits)
+        # A skill in a folder named exactly the name, in the project's own, an added, a personal or a managed skills
+        # folder, wins over a nested one; a folder of another case or one that only gives the name in its `name` doesn't.
+        if not any(path == base / "skills" / leaf / "SKILL.md" for path, _ in hits):
+            return False
+        try:
+            return leaf in os.listdir(base / "skills")
+        except OSError:
+            return False
 
     shadowed = False
     if not prefix:
@@ -580,18 +588,20 @@ def _files(name: str, project: Path, unsure: bool = False) -> tuple[list[Found],
         for folder in folders:  # a skills folder below the folder, as `apps/web:deploy` names one
             found += _in_skills(folder.joinpath(*below) / ".claude" / "skills", leaf, "project", search)
     for base, source in bases:  # a skill whose `name` has the colon in it
-        hits = _in_skills(base / "skills", leaf, source, search, whole=name)
-        shadowed = shadowed or outranks(base, hits)
-        found += hits
+        found += _in_skills(base / "skills", leaf, source, search, whole=name)
     for skills in nested:
         found += _in_skills(skills, leaf, "project", search, whole=name)
     return found, search.cut and not shadowed, search.guessed
 
 
-def _read(path: Path) -> dict:
+def _read(path: Path, search: _Search | None = None) -> dict:
     """What a skill file says about a fork, and whether this reader is sure of it (`sure`): not when the frontmatter has a
-    shape this reader can't follow, or a `context`, `model` or `agent` it can't tell the value of."""
+    shape this reader can't follow, or a `context`, `model` or `agent` it can't tell the value of. `search` pays for
+    reading it."""
     raw = store.read_head(path, agents.HEAD_BYTES)
+    if search is not None and raw is not None:
+        front = raw.find(b"\n---", 3) % (len(raw) + 1)  # the frontmatter, or the whole head when it doesn't close
+        search.work -= 1000 + 64 * front + 512 * raw.count(b"\n", 0, front)
     unsure = {"fork": False, "model": None, "inherits": False, "agent": None, "name": None, "sure": False, "name_sure": False}
     if raw is None:
         return unsure

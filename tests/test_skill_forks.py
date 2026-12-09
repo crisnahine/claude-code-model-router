@@ -794,6 +794,12 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.fork_at("z/c/y", "deep")
         with mock.patch.object(skills, "SCAN_DIRS", 50):
             self.assertIn("stopped before", self.asked("deep"))
+            # Claude Code ranks a project skill above a nested one only by a folder named exactly that.
+            for folder in ("zzz", "Deep"):
+                with self.subTest(folder=folder):
+                    other = self.put(low, name=folder)
+                    self.assertIn("stopped before", self.asked("deep"))
+                    shutil.rmtree(other.parent)
             self.put(low, name="deep")
             self.assertEqual(self.verdict("deep"), "")
 
@@ -805,6 +811,37 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         with mock.patch.object(skills, "SCAN_WORK", 20000):
             self.assertIn("have git ignore", self.asked("deep"))
         self.assertEqual(self.verdict("deep"), "deny")
+
+    def test_a_skills_folder_below_a_claude_folder_is_searched(self):
+        self.repository()
+        self.fork_at("b/.claude/foo", "odd")
+        self.assertEqual(self.verdict("odd"), "deny")
+
+    def test_large_ignore_and_skill_files_end_the_search_in_time(self):
+        self.repository()
+        self.options(max_tier="sonnet")
+        for shape in ("nested", "skills"):
+            with self.subTest(shape=shape):
+                if shape == "nested":
+                    (self.project / ".gitignore").write_bytes(b"skipme\n")
+                    for i in range(40):
+                        (self.project / f"d{i:02}" / "skipme").mkdir(parents=True, exist_ok=True)
+                        (self.project / f"d{i:02}" / ".gitignore").write_bytes(b"\n" * (1 << 20))
+                else:
+                    (self.project / ".gitignore").write_bytes(b"")
+                    for i in range(400):
+                        self.put(b"---\nname: n%d\ndescription: d\n" % i + b"\n" * 23900 + b"---\nbody\n", name=f"s{i:04}")
+                start = time.monotonic()
+                self.asked("deep")
+                self.assertLess(time.monotonic() - start, 3 * SLOWDOWN)
+
+    def test_an_ignore_file_of_more_lines_than_the_reader_reads_hides_nothing(self):
+        self.repository()
+        self.fork_at("out", "odd")
+        (self.project / ".gitignore").write_bytes(b"a\n" * skills.IGNORE_LINES + b"out\n")
+        self.assertEqual(self.verdict("odd"), "deny")
+        (self.project / ".gitignore").write_bytes(b"a\n" * (skills.IGNORE_LINES - 1) + b"out\n")
+        self.assertEqual(self.verdict("odd"), "")
 
     def test_a_claude_folder_of_any_case_is_searched(self):
         self.repository()
