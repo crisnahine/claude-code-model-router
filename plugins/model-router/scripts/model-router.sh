@@ -154,25 +154,45 @@ timed_out() {
   fi
   printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Model Router could not finish checking this agent or skill against the max_tier or min_tier you set in time, so it can'"'"'t start. Try the call again, or set max_tier and min_tier to none in /config."}}'
 }
-# A new private file for `timed`, in the data folder, whose sweep removes one a killed launcher left, else the temp folder.
+no_scratch() {
+  if [ "$cmd" = user-prompt ]; then
+    printf '%s\n' '{"decision":"block","reason":"Model Router can'"'"'t make a temporary file to check this prompt against the max_tier or min_tier you set, so it was not sent. Free disk space or make the plugin'"'"'s data folder writable, or set max_tier and min_tier to none in /config."}'
+    return
+  fi
+  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Model Router can'"'"'t make a temporary file to check this agent or skill against the max_tier or min_tier you set, so it can'"'"'t start. Ask the user to free disk space or make the plugin'"'"'s data folder writable, or to set max_tier and min_tier to none in /config."}}'
+}
+# Sets `outf` and `errf` to new files for `timed`: in the data folder (mode 0700), whose sweep removes those a killed
+# launcher left, else in a new private folder `tmpd` in the temp folder, since a guessable name there can be planted.
 scratch() {
+  tmpd=
   base=$(data_folder)
-  [ -d "$base" ] && [ -w "$base" ] || base=${TMPDIR:-/tmp}
-  n=0
-  while [ "$n" -lt 20 ]; do
-    f="$base/launcher.$$.$n.$1.tmp"
-    if (umask 077; set -C; : >"$f") 2>/dev/null; then printf %s "$f"; return 0; fi
-    n=$((n + 1))
-  done
+  if [ -d "$base" ] && [ -w "$base" ]; then
+    n=0
+    while [ "$n" -lt 20 ]; do
+      outf="$base/launcher.$$.$n.out.tmp"
+      errf="$base/launcher.$$.$n.err.tmp"
+      if (umask 077; set -C; : >"$outf") 2>/dev/null; then
+        (umask 077; set -C; : >"$errf") 2>/dev/null && return 0
+        rm -f "$outf"
+      fi
+      n=$((n + 1))
+    done
+  fi
+  tmpd=$(mktemp -d "${TMPDIR:-/tmp}/model-router.XXXXXX" 2>/dev/null) && [ -d "$tmpd" ] || { tmpd=; return 1; }
+  outf=$tmpd/out
+  errf=$tmpd/err
+  (umask 077; : >"$outf" && : >"$errf") 2>/dev/null && return 0
+  rm -f "$outf" "$errf"
+  rmdir "$tmpd"
   return 1
 }
 # Runs the hook in the background beside a timer that kills it at the deadline, and sets `out`, `code` and `fired` (0 when
-# the timer fired). The hook writes to files, not a pipe: a child of a wrapper that outlives the kill would hold a pipe open.
+# the timer fired); returns 1 with no files to write to. The hook writes to files, not a pipe: a child of a wrapper that
+# outlives the kill would hold a pipe open.
 timed() {
   out=
   fired=0
-  outf=
-  if ! outf=$(scratch out) || ! errf=$(scratch err); then rm -f "$outf" 2>/dev/null; return; fi
+  scratch 2>/dev/null || return 1
   "$py" -I "$dir/model-router.py" "$@" <&3 >"$outf" 2>"$errf" &
   job=$!
   (exec >/dev/null 2>&1 <&- 3<&-; sleep "$deadline"; kill -9 "$job") &
@@ -185,6 +205,8 @@ timed() {
   out=$(cat "$outf" 2>/dev/null)
   cat "$errf" >&2 2>/dev/null
   rm -f "$outf" "$errf" 2>/dev/null
+  [ -z "$tmpd" ] || rmdir "$tmpd" 2>/dev/null
+  return 0
 }
 watched=
 if [ -n "$watch" ] && limited; then
@@ -195,7 +217,7 @@ out=
 for py in python3 python; do
   if command -v "$py" >/dev/null 2>&1; then
     if [ -n "$watched" ]; then
-      timed "$@"
+      timed "$@" || { no_scratch; exit 0; }
       [ "$fired" = 0 ] && { timed_out; exit 0; }
     elif [ -n "$held" ]; then
       out=$("$py" -I "$dir/model-router.py" "$@")

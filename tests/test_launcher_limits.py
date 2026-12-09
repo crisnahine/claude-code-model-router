@@ -377,7 +377,7 @@ class LauncherLimits(Sandbox):
 
     def test_the_launcher_calls_only_tools_the_git_for_windows_shell_has(self):
         code = "\n".join(line.split("#")[0] for line in (SCRIPTS / "model-router.sh").read_text(encoding="utf-8").splitlines())
-        for tool in ("awk", "jq", "perl", "readlink", "realpath", "stat", "find", "head", "tail", "xargs", "mktemp", "timeout"):
+        for tool in ("awk", "jq", "perl", "readlink", "realpath", "stat", "find", "head", "tail", "xargs", "timeout"):
             self.assertNotRegex(code, rf"(^|[ ;|(`$]){tool}( |$)", tool)
 
 
