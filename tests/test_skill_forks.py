@@ -540,6 +540,32 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             self.assertEqual(self.verdict("forky"), "deny")
             self.assertEqual(self.verdict("simplify"), "")
 
+    def test_with_no_limit_set_the_search_also_stops_on_a_clock_well_before_claude_code_drops_the_hook(self):
+        self.repository()
+        for i in range(300):
+            (self.project / f"d{i:03}").mkdir()
+        self.fork_at("zz", "deep")
+        self.put("context: fork\nmodel: opus\n", name="rooty")
+        real = skills._Ignore.skips
+
+        def slow(ignore, *args):
+            time.sleep(0.01)
+            return real(ignore, *args)
+        for tier in ("none", "sonnet"):
+            self.options(max_tier=tier)
+            with self.subTest(max_tier=tier), mock.patch.object(skills._Ignore, "skips", slow), \
+                    mock.patch.object(skills, "OPEN_SECONDS", 0.5):
+                started = time.monotonic()
+                text = self.asked("deep")
+                took = time.monotonic() - started
+                if tier == "none":  # stopped on the clock: the nested fork goes unread, as when the hook is dropped
+                    self.assertEqual(text, "")
+                    self.assertLess(took, 2 * SLOWDOWN)
+                    self.assertIn("session", self.asked("rooty"))  # what was read before the clock still counts
+                else:  # under a limit only the counts stop it
+                    self.assertIn("opus", text)
+                    self.assertGreater(took, 2)
+
     def test_files_do_not_count_toward_the_folder_limit(self):
         for i in range(skills.SCAN_ENTRIES + 200):
             (self.project / f"file{i:05d}.txt").write_bytes(b"")

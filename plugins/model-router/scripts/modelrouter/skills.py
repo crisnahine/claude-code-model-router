@@ -7,6 +7,7 @@ import itertools
 import os
 import re
 import sys
+import time
 from collections import deque
 from pathlib import Path
 
@@ -17,6 +18,7 @@ SCAN_DIRS = 20000  # folders walked below the repository for nested .claude/skil
 SCAN_FILES = 1000  # skill files read to match a name
 SCAN_ENTRIES = 5000  # folders listed in one folder; files are not counted
 SCAN_WORK = 300_000_000  # work one search may do listing folders and reading files and rules, about a second
+OPEN_SECONDS = 4.0  # with no limit set, where a cut refuses nothing, well before Claude Code drops a hook at 10 s
 LINK_WORK = 100_000  # telling where a link leads, which may run a chain of links
 # Before 3.12 Windows gives a 64-bit file number, which ReFS may give two folders; a final path doesn't repeat.
 NUMBERS_REPEAT = os.name == "nt" and sys.version_info < (3, 12)
@@ -25,29 +27,34 @@ Found = tuple[Path, str]  # a skill file and where it comes from: "project", "us
 
 
 class _Search:
-    """What one lookup may spend on folders, files and work; `cut` says it ran out, or left folders unlisted. The counts
-    are the whole limit, so a slow disk or a busy machine doesn't change what is found. With `unsure`, a skill file whose
-    `name` this reader can't tell may be the one asked for, and `guessed` holds each such file found."""
+    """What one lookup may spend on folders, files and work; `cut` says it ran out, or left folders unlisted. Under a limit
+    the counts are the whole limit, so a slow disk or a busy machine doesn't change what is found. `until`, a clock time
+    given only where no limit is set, also stops it. With `unsure`, a skill file whose `name` this reader can't tell may
+    be the one asked for, and `guessed` holds each such file found."""
 
-    def __init__(self, unsure: bool = False) -> None:
+    def __init__(self, unsure: bool = False, until: float | None = None) -> None:
         self.dirs, self.files, self.work, self.cut, self.unsure = SCAN_DIRS, SCAN_FILES, SCAN_WORK, False, unsure
+        self.until = until
         self.guessed: set[Path] = set()
+
+    def _out(self) -> bool:
+        out = self.work < 0 or (self.until is not None and time.monotonic() > self.until)
+        self.cut = self.cut or out
+        return out
 
     def charge(self, ignore: _Ignore) -> bool:
         """Takes the work `ignore` did; False once the search has done all it may."""
         self.work, ignore.spent = self.work - ignore.spent, 0
-        self.cut = self.cut or self.work < 0
-        return self.work >= 0
+        return not self._out()
 
     def pay(self, units: int) -> bool:
         """Takes `units` of work; False once the search has done all it may."""
         self.work -= units
-        self.cut = self.cut or self.work < 0
-        return self.work >= 0
+        return not self._out()
 
     def spend(self, what: str) -> bool:
         left = getattr(self, what)
-        if left <= 0 or self.work < 0:
+        if left <= 0 or self._out():
             self.cut = True
             return False
         setattr(self, what, left - 1)
@@ -283,7 +290,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
     reg, bound = snap.registry, None
     facts = router.Facts(agent=name, tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
     try:
-        files, cut, guessed = _files(name, snap.project, limited)
+        files, cut, guessed = _files(name, snap.project, limited, None if limited else time.monotonic() + OPEN_SECONDS)
     except UnicodeError:
         files, cut, guessed = [], False, set()  # a name that no folder can hold
     for path, source in files:
@@ -590,11 +597,12 @@ def _in_plugin(root: Path, leaf: str, search: _Search, whole: str | None = None)
     return found
 
 
-def _files(name: str, project: Path, unsure: bool = False) -> tuple[list[Found], bool, set[Path]]:
+def _files(name: str, project: Path, unsure: bool = False, until: float | None = None) \
+        -> tuple[list[Found], bool, set[Path]]:
     """Every file a skill or command called `name` may be, wherever Claude Code loads one from, by folder name or the name
     its frontmatter gives (or, with `unsure`, a `name` this reader can't tell); whether the search stopped short of
     looking everywhere; and the files found only for a `name` it can't tell."""
-    search, found = _Search(unsure), []
+    search, found = _Search(unsure, until), []
     *prefix, leaf = name.split(":")
     folders = cfg.project_folders(project)
     added = _added(project)
