@@ -12,7 +12,7 @@ What isn't done yet.
 - Hold a fork to your own effort level where a project sets `effortLevel`. The router sets no effort for a fork, so a fork runs at the project's level.
 - On Windows, see a model or effort variable set only in the shell once a project's settings set the same one. macOS and Linux read it from the environment Claude Code started with.
 - Route a call when the session's model is unknown and only `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is set. Such a call is kept and runs on the session's model, whatever that is.
-- Split the docs' older sentences over 40 words. `tests/test_docs_sentences.py` holds each page's count (317 in all, the changelog left out) and fails when a page has more, so lower a page's number as you split its sentences.
+- Split the docs' older sentences over 40 words. `tests/test_docs_sentences.py` holds each page's count (299 in all, the changelog left out) and fails when a page has more, so lower a page's number as you split its sentences.
 - In a Haiku session with your own `levels.standard` raised to a stronger model, the note's lead says "up to haiku", a call that names Sonnet is held to Haiku, and a call that names nothing runs on your level.
 - A call that names Haiku at `high` is recorded at the lookup level in the ledger. Its route is as named.
 - Under `CLAUDE_CODE_SUBAGENT_MODEL` without the force variable, the `implementer` agent runs on its own file's model and effort, as any agent with a model does.
