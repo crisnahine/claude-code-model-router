@@ -48,8 +48,9 @@ IGNORED_DEFAULTS = ("default", "inherit", "opusplan", "haiku")  # ANTHROPIC_DEFA
 def launched_model() -> str | None:
     """The model Claude Code was started on, for a call that comes before any row or switch names the session's, in
     model-config.md's order: its --model flag, the ANTHROPIC_MODEL it launched with, the settings' `model`, then the
-    ANTHROPIC_DEFAULT_MODEL it launched with. A launch value this hook's environment no longer holds is skipped, since a
-    settings file changed it and may be a project's; an organization's default model isn't visible here."""
+    ANTHROPIC_DEFAULT_MODEL it launched with where Claude Code takes it. A launch value this hook's environment no longer
+    holds is skipped, since a settings file changed it and may be a project's; an organization's default model and its
+    server-managed restrictions aren't visible here."""
     pid = os.environ.get("CLAUDE_PID")
     if not pid:
         return None
@@ -69,7 +70,9 @@ def launched_model() -> str | None:
     default = launched.get("ANTHROPIC_DEFAULT_MODEL", "").strip()
     if not default or default.lower() in IGNORED_DEFAULTS or settings.default_model_ignored(project, read):
         return None
-    return default
+    snap = settings.Snapshot()
+    family, model_id = snap.registry.family(default), snap.runs_as(default)
+    return None if family and model_id and not snap.allowed.lists_permit(snap.registry, family, model_id) else default
 
 
 def note_turn(hook_input: dict, level: str) -> None:

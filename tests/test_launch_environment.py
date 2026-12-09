@@ -90,7 +90,7 @@ class TheModelBeforeAnythingNamesIt(Sandbox):
                 mock.patch.object(launch, "environ", side_effect=lambda pid, names: asked.append((pid, tuple(names))) or
                                   {n: v for n, v in (env or {}).items() if n in names}):
             found = session.model("s1")
-        self.assertTrue(all(pid == PID and set(names) <= {"ANTHROPIC_MODEL"} for pid, names in asked), asked)
+        self.assertTrue(all(pid == PID and set(names) <= {"ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL"} for pid, names in asked), asked)
         return found
 
     def test_the_model_flag_names_the_session_before_any_row_does(self):

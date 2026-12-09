@@ -18,7 +18,7 @@ SCAN_DIRS = 20000  # folders walked below the repository for nested .claude/skil
 SCAN_FILES = 1000  # skill files read to match a name
 SCAN_ENTRIES = 5000  # folders listed in one folder; files are not counted
 SCAN_WORK = 300_000_000  # work one search may do listing folders and reading files and rules, about a second
-OPEN_SECONDS = 4.0  # with no limit set, where a cut refuses nothing, well before Claude Code drops a hook at 10 s
+OPEN_SECONDS = 4.0  # with no limit set, where a cut refuses nothing, well inside the hooks' 8 and 10 s timeouts
 LINK_WORK = 100_000  # telling where a link leads, which may run a chain of links
 # Before 3.12 Windows gives a 64-bit file number, which ReFS may give two folders; a final path doesn't repeat.
 NUMBERS_REPEAT = os.name == "nt" and sys.version_info < (3, 12)
@@ -361,7 +361,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
                      f"max_tier or min_tier the user set, and {it} can't run. Ask the user to have git ignore the "
                      "repository's large folders, or to change max_tier or min_tier in /config.")
     levels = {info["effort"] for info in read}
-    if (read and len(levels) == 1 and None not in levels and all(i["sure"] and not i["fork"] for i in read)
+    if (read and not cut and len(levels) == 1 and None not in levels and all(i["sure"] and not i["fork"] for i in read)
             and not hook_input.get("agent_id")):
         session.note_turn(hook_input, levels.pop())
     return None
