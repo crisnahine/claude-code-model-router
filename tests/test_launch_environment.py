@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from support import BUILD, Sandbox, hooks, router, run_hook, session, settings, spawn
-from modelrouter import launch
+from modelrouter import allowlist, launch
 
 CANARY = "canary-secret-7f3a91"
 PID = "4242"
@@ -154,6 +154,10 @@ class TheModelASessionLaunchedOn(Sandbox):
                 shell["ANTHROPIC_DEFAULT_MODEL"] = ignored
                 self.assertIsNone(session.launched_model(), ignored)
             shell["ANTHROPIC_DEFAULT_MODEL"] = "sonnet"
+            allowlist.remember("s1", {"policy": {"availableModels": ["opus"]}})  # the lists the mod sent
+            self.assertIsNone(session.launched_model("s1"))
+            allowlist.remember("s1", {"policy": {"availableModels": ["opus", "sonnet"]}})
+            self.assertEqual(session.launched_model("s1"), "sonnet")
             managed.write_bytes(b'{"enforceAvailableModels": true}')
             self.assertIsNone(session.launched_model())
             (self.project / ".claude").mkdir()

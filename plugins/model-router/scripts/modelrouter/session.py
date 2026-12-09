@@ -45,7 +45,7 @@ TURNS = "turns"  # per session: the effort a skill set for the main conversation
 IGNORED_DEFAULTS = ("default", "inherit", "opusplan", "haiku")  # ANTHROPIC_DEFAULT_MODEL values Claude Code ignores
 
 
-def launched_model() -> str | None:
+def launched_model(session_id: str | None = None) -> str | None:
     """The model Claude Code was started on, for a call that comes before any row or switch names the session's, in
     model-config.md's order: its --model flag, the ANTHROPIC_MODEL it launched with, the settings' `model`, then the
     ANTHROPIC_DEFAULT_MODEL it launched with where Claude Code takes it. A launch value this hook's environment no longer
@@ -70,7 +70,7 @@ def launched_model() -> str | None:
     default = launched.get("ANTHROPIC_DEFAULT_MODEL", "").strip()
     if not default or default.lower() in IGNORED_DEFAULTS or settings.default_model_ignored(project, read):
         return None
-    snap = settings.Snapshot()
+    snap = settings.Snapshot({"session_id": session_id} if session_id else None)  # the lists the mod sent for it
     family, model_id = snap.registry.family(default), snap.runs_as(default)
     return None if family and model_id and not snap.allowed.lists_permit(snap.registry, family, model_id) else default
 
@@ -338,4 +338,4 @@ def model(session_id: str | None, transcript_path: object = None) -> str | None:
     recorded = entry.get("model")
     if recorded and (not seen or (at is not None and store.stamp(entry.get("_at")) > at)):
         return recorded
-    return seen or recorded or launched_model()
+    return seen or recorded or launched_model(session_id)
