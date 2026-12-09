@@ -221,10 +221,58 @@ def _walk_up(start: Path) -> list[Path]:
     return [start]
 
 
-def launch_folders(project: Path) -> list[Path]:
-    """The folders whose .claude Claude Code loads skills and commands from at start: CLAUDE_PROJECT_DIR's chain up to its
-    repository root, or `project`'s without it. A folder the session moves into later loads none of its own."""
-    return _up_to_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or project))
+def _skill_walk(start: Path) -> list[Path]:
+    """`start` and each folder above it up to the first holding .git, or without one up to the home folder (left out) or
+    the filesystem root, whoever owns them: where Claude Code loads project skills and commands from."""
+    chain: list[Path] = []
+    try:
+        home = Path.home().resolve()
+        for folder in (start, *start.parents):
+            if folder.resolve() == home:
+                break
+            chain.append(folder)
+            if (folder / ".git").exists():
+                break
+    except (OSError, RuntimeError):
+        pass
+    return chain or [start]
+
+
+def launch_folders() -> list[Path]:
+    """The folders whose .claude Claude Code loads skills and commands from at start: CLAUDE_PROJECT_DIR's chain, or none
+    without it."""
+    session = os.environ.get("CLAUDE_PROJECT_DIR")
+    return _skill_walk(Path(session)) if session else []
+
+
+def skill_folders(project: Path) -> list[Path]:
+    """Where project skills and commands are looked for, nearest first: the hook's cwd chain and CLAUDE_PROJECT_DIR's,
+    as `project_folders` orders them, each walked as Claude Code walks for skills. Reading more folders than it loads
+    only checks more skills, so no owner is asked."""
+    near = _skill_walk(project)
+    session = os.environ.get("CLAUDE_PROJECT_DIR")
+    if not session:
+        return near
+    start = _skill_walk(Path(session))
+    inside = [f for f in near if f == start[-1] or start[-1] in f.parents]
+    return list(dict.fromkeys([*inside, *start, *near]))
+
+
+def main_checkout(folder: Path) -> Path | None:
+    """The main checkout of the linked git worktree whose root is `folder`, read from its .git file, or None."""
+    try:
+        if not (folder / ".git").is_file():
+            return None
+        with open(folder / ".git", "rb") as f:
+            text = f.read(4096).decode("utf-8").strip()
+        if not text.startswith("gitdir:"):
+            return None
+        gitdir = folder / text[len("gitdir:"):].strip()
+        with open(gitdir / "commondir", "rb") as f:
+            common = Path(os.path.normpath(gitdir / f.read(4096).decode("utf-8").strip()))
+    except (OSError, UnicodeError, ValueError):
+        return None
+    return common.parent if common.name == ".git" else None
 
 
 def project_folders(project: Path) -> list[Path]:

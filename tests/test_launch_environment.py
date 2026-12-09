@@ -219,7 +219,7 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
         with self.managed({"managedSourcesBehavior": "merge", "enforceAvailableModels": True}, {"model": "y"}):
             self.assertTrue(settings.default_model_ignored(self.project, {}))
 
-    def test_a_nested_block_merges_to_the_documented_depth_and_a_later_value_wins_whole_past_it(self):
+    def test_a_nested_block_merges_to_a_fixed_depth_and_a_later_value_wins_whole_past_it(self):
         def chain(levels, leaf):
             out = leaf
             for _ in range(levels):

@@ -1711,3 +1711,102 @@ class ATypedLookupSettlesOnlyWhereClaudeCodeWould(SkillCase):
                                            "tool_input": {"skill": "deploy"}})
                     self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny", cwd)
 
+
+class TheFoldersClaudeCodeLoadsSkillsFrom(SkillCase):
+    """Every folder Claude Code loads a project skill or command from is read, so a fork there is held to the limits."""
+
+    def denied(self, cwd: Path, name: str = "deploy") -> bool:
+        out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd), "tool_name": "Skill", "tool_input": {"skill": name}})
+        return bool(out) and out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    def command(self, folder: Path, name: str = "deploy") -> None:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{name}.md").write_bytes(b"---\ncontext: fork\nmodel: opus\n---\nBody\n")
+
+    def test_a_folder_above_the_start_folder_with_no_repository(self):
+        self.options(max_tier="sonnet")
+        web = self.project / "apps" / "web"
+        web.mkdir(parents=True)
+        for kind in ("skill", "command"):
+            with self.subTest(kind=kind):
+                if kind == "skill":
+                    self.put("context: fork\nmodel: opus\n", name="deploy")
+                else:
+                    shutil.rmtree(self.project / ".claude")
+                    self.command(self.project / ".claude" / "commands")
+                with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(web)}):
+                    self.assertTrue(self.denied(web))
+
+    def test_a_repository_root_another_user_owns(self):
+        (self.project / ".git").mkdir()
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nmodel: opus\n", name="deploy")
+        web = self.project / "apps" / "web"
+        web.mkdir(parents=True)
+        self.put("context: fork\nmodel: opus\n", self.project.parent / ".claude" / "skills", name="above")
+        with mock.patch.object(skills.cfg, "_mine", lambda path: False), \
+                mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(web)}):
+            self.assertTrue(self.denied(web))
+            self.assertFalse(self.denied(web, "above"))  # above the repository root, which Claude Code doesn't load
+
+    def worktree(self) -> Path:
+        main = self.project
+        (main / ".git" / "worktrees" / "w1").mkdir(parents=True)
+        (main / ".git" / "worktrees" / "w1" / "commondir").write_bytes(b"../..\n")
+        tree = main / ".claude" / "worktrees" / "w1"
+        tree.mkdir(parents=True)
+        (tree / ".git").write_bytes(b"gitdir: " + str(main / ".git" / "worktrees" / "w1").encode("utf-8") + b"\n")
+        return tree
+
+    def test_a_linked_worktree_with_no_folder_of_its_own_reads_its_main_checkouts(self):
+        self.options(max_tier="sonnet")
+        tree = self.worktree()
+        self.put("context: fork\nmodel: opus\n", name="deploy")
+        self.command(self.project / ".claude" / "commands", "ship")
+        self.assertEqual(skills.cfg.main_checkout(tree), self.project)
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            self.assertTrue(self.denied(tree))
+            self.assertTrue(self.denied(tree, "ship"))
+            (tree / ".claude" / "skills").mkdir(parents=True)  # only the worktree's own skills load
+            self.assertFalse(self.denied(tree))
+            self.assertTrue(self.denied(tree, "ship"))
+            (tree / ".claude" / "commands").mkdir()
+            self.assertFalse(self.denied(tree, "ship"))
+
+    def test_a_git_file_that_is_no_linked_worktree_names_no_main_checkout(self):
+        folder = self.project / "sub"
+        folder.mkdir()
+        bare = self.project / "bare.git"
+        (bare / "worktrees" / "w2").mkdir(parents=True)
+        (bare / "worktrees" / "w2" / "commondir").write_bytes(b"../..\n")
+        real = str(bare / "worktrees" / "w2").encode("utf-8")
+        for text in (b"", b"gitdir: nowhere\n", b"gitdir: ../.git/modules/sub\n", b"gitdir: " + real, b"pointer" + real):
+            with self.subTest(text=text):
+                (folder / ".git").write_bytes(text)
+                self.assertIsNone(skills.cfg.main_checkout(folder))
+        self.assertIsNone(skills.cfg.main_checkout(self.project))
+        (bare / "worktrees" / "w2" / "commondir").write_bytes(b"../../../.git\n")
+        (self.project / ".git").mkdir()
+        (folder / ".git").write_bytes(b"pointer" + real)
+        self.assertIsNone(skills.cfg.main_checkout(folder))
+        (folder / ".git").write_bytes(b"gitdir: " + real)
+        self.assertEqual(skills.cfg.main_checkout(folder), self.project)
+
+    def test_with_no_project_folder_given_no_exact_folder_settles_the_lookup(self):
+        (self.project / ".git").mkdir()
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nmodel: opus\n", self.project / "apps" / "api" / ".claude" / "skills", name="deploy")
+        web = self.project / "apps" / "web"
+        self.put("", web / ".claude" / "skills", name="deploy")
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(skills.cfg.launch_folders(), [])
+            self.assertTrue(self.denied(web))
+
+    def test_a_folder_a_cd_moved_the_session_to_is_read(self):
+        (self.project / ".git").mkdir()
+        self.options(max_tier="sonnet")
+        web = self.project / "apps" / "web"
+        self.put("context: fork\nmodel: opus\n", web / ".claude" / "skills", name="deploy")
+        self.assertTrue(self.denied(web))  # CLAUDE_PROJECT_DIR stays at the start folder, the hook's cwd moves
+

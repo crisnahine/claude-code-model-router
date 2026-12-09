@@ -620,18 +620,23 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     search, found = _Search(unsure, until), []
     *prefix, leaf = name.split(":")
     folders = cfg.project_folders(project)
+    roots = cfg.skill_folders(project)
     added = _added(project)
     managed = [Path(settings.MANAGED_SETTINGS[0]).parent] if settings.MANAGED_SETTINGS else []
-    bases = [(f / ".claude", "project") for f in folders] + [(f / ".claude", "user") for f in (*added, *managed)] \
+    bases = [(f / ".claude", "project") for f in roots] + [(f / ".claude", "user") for f in (*added, *managed)] \
         + [(store.claude_home(), "user")]
+    # A linked worktree with no skills or commands folder of its own loads its main checkout's.
+    through = [(main / ".claude", f / ".claude") for f in roots if (main := cfg.main_checkout(f))]
+    skill_bases = bases + [(main, "project") for main, own in through if not os.path.isdir(own / "skills")]
+    command_bases = bases + [(main, "project") for main, own in through if not os.path.isdir(own / "commands")]
     below = [segment for part in prefix for segment in part.split("/")]
 
-    loaded = {f / ".claude" for f in cfg.launch_folders(project)} | {base for base, source in bases if source == "user"}
+    loaded = {f / ".claude" for f in cfg.launch_folders()} | {base for base, source in bases if source == "user"}
 
     def outranks(folder: Path, entry: str, path: Path, hits: list[Found]) -> bool:
         # Measured on 2.1.339 and 2.1.340: a skill folder or a command file of exactly the name, in a folder Claude Code
-        # loaded at start, wins over a nested skill, and a skill that only gives the name in its `name` doesn't. A folder
-        # below the launch folder is nested even with the hook's cwd in it; another case is left to the walk.
+        # loaded at start, wins over a nested skill, and a skill that only gives the name in its `name` doesn't. Any other
+        # folder, one a `/cd` moved to included, and another case are left to the walk.
         if folder.parent not in loaded or not any(found == path for found, _ in hits):
             return False
         try:
@@ -642,12 +647,14 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     # Every folder but the nested ones is read first, so only nested ones can be left unread when the search stops.
     shadowed, settles = False, []
     if not prefix:
-        for base, source in bases:
+        for base, source in skill_bases:
             hits = _in_skills(base / "skills", leaf, source, search)
-            commands = _in_commands(base / "commands", [], leaf, source, search)
-            shadowed = (shadowed or outranks(base / "skills", leaf, base / "skills" / leaf / "SKILL.md", hits)
-                        or outranks(base / "commands", f"{leaf}.md", base / "commands" / f"{leaf}.md", commands))
-            found += hits + commands
+            shadowed = shadowed or outranks(base / "skills", leaf, base / "skills" / leaf / "SKILL.md", hits)
+            found += hits
+        for base, source in command_bases:
+            hits = _in_commands(base / "commands", [], leaf, source, search)
+            shadowed = shadowed or outranks(base / "commands", f"{leaf}.md", base / "commands" / f"{leaf}.md", hits)
+            found += hits
         for root in _plugin_roots():
             found += _in_plugin(root, leaf, search) + _in_commands(root / "commands", [], leaf, "plugin", search)
         if shadowed:  # no nested skill runs over it, so the walk can't change what runs
@@ -662,12 +669,12 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             shadowed = shadowed or any(path not in search.guessed for path, _ in hits)
             found, settles = found + hits, settles + hits
     if all(map(_safe, below)):
-        for base, source in bases:
+        for base, source in command_bases:
             found += _in_commands(base / "commands", below, leaf, source, search)
         for folder in folders:  # a skills folder below the folder, as `apps/web:deploy` names one
             hits = _in_skills(folder.joinpath(*below) / ".claude" / "skills", leaf, "project", search)
             found, settles = found + hits, settles + hits
-    for base, source in bases:  # a skill whose `name` has the colon in it
+    for base, source in skill_bases:  # a skill whose `name` has the colon in it
         found += _in_skills(base / "skills", leaf, source, search, whole=name)
     # No nested skill can take a colon name over a plugin's own, so with every other folder read the plugin's settles it.
     shadowed = shadowed and not search.cut
