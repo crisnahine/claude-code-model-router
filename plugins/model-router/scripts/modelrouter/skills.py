@@ -585,8 +585,12 @@ def _files(name: str, project: Path, unsure: bool = False) -> tuple[list[Found],
         return found, search.cut and not shadowed, search.guessed
     if "/" not in prefix[0]:  # a plugin's own skill or command
         for root in _plugin_roots(prefix[0]):
-            found += (_in_plugin(root, leaf, search) if len(prefix) == 1 else []) \
+            hits = (_in_plugin(root, leaf, search) if len(prefix) == 1 else []) \
                 + _in_commands(root / "commands", below[1:], leaf, "plugin", search)
+            # Claude Code runs the plugin's own over any project skill whose `name` is the same, so no folder left
+            # unsearched can hold the one that runs.
+            shadowed = shadowed or any(path not in search.guessed for path, _ in hits)
+            found += hits
     if all(map(_safe, below)):
         for base, source in bases:
             found += _in_commands(base / "commands", below, leaf, source, search)

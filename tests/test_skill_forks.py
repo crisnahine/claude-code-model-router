@@ -817,6 +817,21 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             self.assertIn("have git ignore", self.asked("deep"))
         self.assertEqual(self.verdict("deep"), "deny")
 
+    def test_a_plugin_skill_called_by_its_plugin_name_runs_after_a_cut_search(self):
+        self.repository()
+        root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
+        self.put("context: fork\nmodel: haiku\n", root / "skills", name="tool")
+        (self.home / "plugins").mkdir(exist_ok=True)
+        (self.home / "plugins" / "installed_plugins.json").write_bytes(
+            json.dumps({"version": 2, "plugins": {"acme@market": [{"installPath": str(root)}]}}).encode("utf-8"))
+        for i in range(80):
+            (self.project / f"p{i:03}").mkdir()
+        with mock.patch.object(skills, "SCAN_DIRS", 10):
+            self.assertEqual(self.verdict("acme:tool"), "")
+            for name in ("acme:other", "tool"):
+                with self.subTest(name=name):
+                    self.assertIn("stopped before", self.asked(name))
+
     def test_a_skills_folder_below_a_claude_folder_is_searched(self):
         self.repository()
         self.fork_at("b/.claude/foo", "odd")
