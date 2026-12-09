@@ -263,10 +263,28 @@ def locked_layer(project: Path, read: dict | None = None) -> dict:
     return {"policy": {"lockedEffortLevel": levels[0]}} if levels else {}
 
 
+CONTROL_KEYS = frozenset({"managedSourcesBehavior", "wslInheritsWindowsSettings"})  # a source holding only these is skipped
+
+
+def _managed(read: dict | None = None) -> list[dict]:
+    """The managed settings Claude Code applies on this machine, the winning value first: the highest-ranked source that
+    holds a policy key (the macOS plist, then the managed files merged), or every such source under a `merge`
+    `managedSourcesBehavior`. Server-managed settings, the Windows registry and a policy helper aren't read."""
+    paths = [Path(p) for p in MANAGED_SETTINGS]
+    ranked = [[d for p in group for d in _read(p, read) or [] if isinstance(d, dict)]
+              for group in ([p for p in paths if p.suffix == ".plist"], [p for p in paths if p.suffix != ".plist"])]
+    merge = any(d.get("managedSourcesBehavior") == "merge" for datas in ranked for d in datas)
+    sources = [datas[::-1] for datas in ranked if any(set(d) - CONTROL_KEYS for d in datas)]  # a later file wins
+    return [d for datas in (sources if merge else sources[:1]) for d in datas]
+
+
 def _first(project: Path, key: str, read: dict | None = None) -> object:
     """A settings key as Claude Code applies it: managed first, then local, project and the user's own, nearest folder first."""
     paths = _paths(project)
-    for source in ("policy", "local", "project", "user"):
+    for data in _managed(read):
+        if key in data:
+            return data[key]
+    for source in ("local", "project", "user"):
         for path in paths[source]:
             for data in reversed(_read(path, read) or []):
                 if isinstance(data, dict) and key in data:
@@ -282,18 +300,18 @@ def saved_model(project: Path, read: dict | None = None) -> str | None:
 
 def default_model_ignored(project: Path, read: dict | None = None) -> bool:
     """Whether managed settings' `enforceAvailableModels` makes Claude Code ignore ANTHROPIC_DEFAULT_MODEL."""
-    return any(isinstance(d, dict) and d.get("enforceAvailableModels") is True
-               for p in _paths(project)["policy"] for d in _read(p, read) or [])
+    return next((d["enforceAvailableModels"] for d in _managed(read) if "enforceAvailableModels" in d), None) is True
 
 
 def gateway(read: dict | None = None) -> set:
     """{"gateway"} when Claude Code signs in through a Claude apps gateway, for a session that selects no cloud provider:
     managed settings' `forceLoginMethod` of `gateway` or a `forceLoginGatewayUrl`, else, on a machine where no managed
     settings file holds any, the user's own `forceLoginMethod`."""
-    managed = [d for p in MANAGED_SETTINGS for d in _read(Path(p), read) or [] if isinstance(d, dict) and d]
+    managed = _managed(read)
     if managed:
-        return {"gateway"} if any(d.get("forceLoginMethod") == "gateway" or d.get("forceLoginGatewayUrl") for d in managed) \
-            else set()
+        method = next((d["forceLoginMethod"] for d in managed if "forceLoginMethod" in d), None)
+        url = next((d["forceLoginGatewayUrl"] for d in managed if "forceLoginGatewayUrl" in d), None)
+        return {"gateway"} if method == "gateway" or url else set()
     user = _read(store.claude_home() / "settings.json", read) or []
     return {"gateway"} if any(isinstance(d, dict) and d.get("forceLoginMethod") == "gateway" for d in user) else set()
 

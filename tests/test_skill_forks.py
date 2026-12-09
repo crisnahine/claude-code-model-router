@@ -1494,6 +1494,18 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
         self.prompt("p1")
         self.asked("eff")
         self.assertIsNone(self.runs_at(None))
+        # A search cut before the nested folders may have missed another file of that name.
+        folder = self.project / ".claude" / "skills" / "named-late"
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_bytes(b"---\nname: late\neffort: high\n---\nBody\n")
+        cut = lambda folders, search, added: (setattr(search, "cut", True), [])[1]  # noqa: E731
+        with mock.patch.object(skills, "_nested", cut):
+            self.prompt("p1")
+            self.asked("late")
+        self.assertIsNone(self.runs_at(None))
+        self.prompt("p1")
+        self.asked("late")
+        self.assertEqual(self.runs_at(None), "high")  # the same search, not cut
         # A Skill call inside a subagent is that subagent's.
         self.put("effort: high\n", name="solo")
         self.prompt("p1")

@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import plistlib
 import subprocess
 import sys
 import time
@@ -138,6 +139,31 @@ class TheModelBeforeAnythingNamesIt(Sandbox):
                 ran[flag] = router._ran(decision, facts, snap.registry, snap.options)[0]
         self.assertEqual(ran["haiku"], "haiku")
         self.assertNotEqual(ran[None], "haiku")
+
+
+class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
+    """By default the highest-ranked managed source that holds a policy key supplies them all: the macOS plist above the
+    managed files, and a later file of those above an earlier one; `merge` lets a lower source fill what it leaves out."""
+
+    def read(self, mdm: dict | None, files: list[dict]) -> tuple:
+        paths = []
+        if mdm is not None:
+            paths.append(self.home.parent / "policy.plist")
+            paths[-1].write_bytes(plistlib.dumps(mdm))
+        for n, data in enumerate(files):
+            paths.append(self.home.parent / f"managed-{n}.json")
+            paths[-1].write_bytes(json.dumps(data).encode("utf-8"))
+        with mock.patch.object(settings, "MANAGED_SETTINGS", tuple(map(str, paths))):
+            return (settings.saved_model(self.project, {}), settings.gateway({}),
+                    settings.default_model_ignored(self.project, {}))
+
+    def test_the_plist_outranks_the_managed_files_and_a_later_file_an_earlier_one(self):
+        login = {"forceLoginMethod": "gateway", "model": "opus", "enforceAvailableModels": True}
+        self.assertEqual(self.read({"model": "sonnet"}, [login]), ("sonnet", set(), False))
+        self.assertEqual(self.read({"managedSourcesBehavior": "merge", "model": "sonnet"}, [login]), ("sonnet", {"gateway"}, True))
+        self.assertEqual(self.read({"wslInheritsWindowsSettings": True}, [login]), ("opus", {"gateway"}, True))  # control keys only
+        self.assertEqual(self.read(None, [login, {"model": "haiku", "forceLoginMethod": "claudeai"}]), ("haiku", set(), True))
+        self.assertEqual(self.read(None, [login, {"enforceAvailableModels": False}])[2], False)
 
 
 class TheModelASessionLaunchedOn(Sandbox):
