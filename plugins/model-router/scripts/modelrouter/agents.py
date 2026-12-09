@@ -511,10 +511,53 @@ def _project(name: str, projects: list[Path], budget: _Budget) -> dict | None:
     return chosen
 
 
-def find(agent_type: str, project: Path, every: bool = False) -> dict | None:
+AGENTS_JSON_MAX = 1 << 20  # what this reader takes of a `--agents` file
+
+
+def above_project(name: str, managed: Path | None, argv: list[str] | None, cwd: Path) -> dict | None:
+    """The agent `name` from where Claude Code ranks agents over a project's: the managed settings folder's
+    `.claude/agents`, then the session's `--agents` JSON, or the file holding it that `-p` takes. A stand-in when that
+    JSON can't be read with confidence; None when neither names the agent."""
+    found = _search([("user", managed / ".claude" / "agents")], name) if managed is not None else None
+    if found or ":" in name:
+        return found
+    value = None
+    for at, arg in enumerate(argv[1:] if argv else [], 1):
+        if arg == "--":
+            break
+        if arg == "--agents" and at + 1 < len(argv):
+            value = argv[at + 1]
+        elif arg.startswith("--agents="):
+            value = arg[len("--agents="):]
+    if value is None:
+        return None
+    blind = {**_stand_in(name), "source": "user"}
+    if not value.lstrip().startswith("{"):
+        path = Path(os.path.expanduser(value))
+        raw = store.read_head(path if path.is_absolute() else cwd / path, AGENTS_JSON_MAX + 1)
+        if raw is None or len(raw) > AGENTS_JSON_MAX:
+            return blind
+        value = raw.decode("utf-8-sig", "replace")
+    try:
+        entry = store.loads(value).get(name)
+    except (ValueError, AttributeError):
+        return blind
+    if entry is None:
+        return None
+    model = entry.get("model") if isinstance(entry, dict) else 0
+    if model is not None and not isinstance(model, str):
+        return blind
+    texts = lambda key: [t for t in entry[key] if isinstance(t, str)] or None if isinstance(entry.get(key), list) else None
+    effort = entry.get("effort")
+    return {"source": "user", "name": name, "model": None if (model or "inherit").lower() == "inherit" else model,
+            "inherits": (model or "").lower() == "inherit", "effort": effort if isinstance(effort, str) else None,
+            "tools": texts("tools"), "disallowed": texts("disallowedTools")}
+
+
+def find(agent_type: str, project: Path, every: bool = False, added: Iterable[Path] = ()) -> dict | None:
     """The agent's definition, or None when it can't be found, so an agent we can't see keeps any model of its own. With
-    `every`, project agents come from every folder Claude Code loads them from, whoever owns it, for a check that only
-    refuses."""
+    `every`, project agents come from every folder Claude Code loads them from, whoever owns it, and `added` folders'
+    own `.claude/agents`, for a check that only refuses."""
     if ":" in agent_type:
         plugin, name = agent_type.split(":", 1)
         leaf = name.split(":")[-1]
@@ -531,7 +574,7 @@ def find(agent_type: str, project: Path, every: bool = False) -> dict | None:
             if found:
                 return found
         return None
-    folders = cfg.agent_folders(project) if every else cfg.project_folders(project)
+    folders = [*cfg.agent_folders(project), *added] if every else cfg.project_folders(project)
     found = _project(agent_type, folders, _run or _Budget()) or _search([("user", store.claude_home() / "agents")],
                                                                           agent_type)
     if found:

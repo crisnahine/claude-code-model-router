@@ -103,7 +103,7 @@ jobs:
       fail-fast: false
       matrix:
         # The two versions the plugin supports: the one before the newest release, and the newest (compat/baseline.json).
-        claude-code: ["2.1.339", "2.1.340"]
+        claude-code: ["2.1.340", "2.1.341"]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -126,7 +126,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        claude-code: ["2.1.339", "2.1.340"]
+        claude-code: ["2.1.340", "2.1.341"]
     runs-on: ${{ matrix.os }}
     # Five sessions at most, each held to 330 s by the tools themselves, and the setup.
     timeout-minutes: 35
@@ -181,7 +181,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code@2.1.340
+        run: npm install -g @anthropic-ai/claude-code@2.1.341
       - name: Live check, PowerShell
         timeout-minutes: 6
         env:

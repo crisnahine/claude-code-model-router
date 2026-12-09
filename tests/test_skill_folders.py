@@ -2,6 +2,7 @@
 linked worktrees and a hook cwd outside the launch folder."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import threading
@@ -11,7 +12,7 @@ from unittest import mock
 
 import test_skill_forks as tsf
 from support import Sandbox
-from modelrouter import config as cfg, hooks, skills
+from modelrouter import agents, config as cfg, hooks, settings, skills
 
 # What JavaScript's trim() takes, and what it keeps that Python's strip() takes or that looks like a space.
 JS_TRIMS = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029" \
@@ -667,6 +668,65 @@ class AForkSkillsAgentIsReadWhereClaudeCodeLoadsAgents(tsf.SkillCase):
             self.assertTrue(self.denied(self.sub))
             self.agent(self.sub, name="other")
             self.assertFalse(self.denied(self.sub))
+
+
+class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
+    def setUp(self):
+        super().setUp()
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nagent: reviewer\n", name="deploy")
+
+    def agent(self, folder: Path, model: str) -> None:
+        (folder / ".claude" / "agents").mkdir(parents=True, exist_ok=True)
+        (folder / ".claude" / "agents" / "reviewer.md").write_bytes(
+            f"---\nname: reviewer\ndescription: d\nmodel: {model}\n---\nDo it.\n".encode("utf-8"))
+
+    def denied(self, *argv: str) -> bool:
+        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", *argv]):
+            out = hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill",
+                                   "tool_input": {"skill": "deploy"}})
+        return bool(out) and out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    def test_an_added_folders_agent_is_read(self):
+        extra = Path(self.tmp.name) / "extra"
+        self.agent(extra, "sonnet")
+        self.assertFalse(self.denied("--add-dir", str(extra)))
+        self.agent(extra, "opus")
+        self.assertTrue(self.denied("--add-dir", str(extra)))
+
+    def test_an_agent_given_with_agents_outranks_the_projects(self):
+        cli = lambda model: json.dumps({"reviewer": {"description": "d", "prompt": "p", "model": model}})
+        self.agent(self.project, "sonnet")
+        self.assertFalse(self.denied())
+        self.assertTrue(self.denied("--agents", cli("opus")))
+        self.assertTrue(self.denied(f"--agents={cli('opus')}"))
+        self.agent(self.project, "opus")
+        self.assertTrue(self.denied())
+        self.assertFalse(self.denied("--agents", cli("sonnet")))
+        self.assertTrue(self.denied("--model", "opus", "--", "--agents", cli("sonnet")))
+
+    def test_an_agents_file_is_read_and_one_that_can_not_be_read_refuses(self):
+        self.agent(self.project, "opus")
+        (self.project / "agents.json").write_bytes(json.dumps({"reviewer": {"model": "sonnet"}}).encode("utf-8"))
+        self.assertFalse(self.denied("-p", "--agents", "agents.json"))
+        self.assertFalse(self.denied("-p", "--agents", str(self.project / "agents.json")))
+        self.agent(self.project, "sonnet")
+        (self.project / "agents.json").write_bytes(json.dumps({"reviewer": {"model": "opus"}}).encode("utf-8"))
+        self.assertTrue(self.denied("-p", "--agents", "agents.json"))
+        (self.project / "big.json").write_bytes(b" " * (agents.AGENTS_JSON_MAX + 1) + b"{}")
+        for bad in ("{", "[1]", json.dumps({"reviewer": "x"}), json.dumps({"reviewer": {"model": 3}}), "missing.json",
+                    "big.json"):
+            with self.subTest(bad=bad):
+                self.assertTrue(self.denied("--agents", bad))
+        self.assertFalse(self.denied("--agents", json.dumps({"other": {"model": "opus"}})))
+
+    def test_a_managed_agent_outranks_the_rest(self):
+        managed = Path(self.tmp.name) / "managed"
+        self.agent(managed, "opus")
+        self.agent(self.project, "sonnet")
+        with mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed / "managed-settings.json"),)):
+            self.assertTrue(self.denied())
+            self.assertTrue(self.denied("--agents", json.dumps({"reviewer": {"model": "sonnet"}})))
 
 
 class AGitLinkThatCanNotBeLookedAt(tsf.SkillCase):

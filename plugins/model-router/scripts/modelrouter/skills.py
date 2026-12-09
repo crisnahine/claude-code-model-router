@@ -319,7 +319,9 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
         if snap.unread and (limited or source == "project"):
             return _deny(router.unread_line(snap.unread, f"{skill} can't run", limited))
         agent = info["agent"] or "general-purpose"
-        definition = agents.find(agent, snap.project, every=True) or agents.unseen(agent)
+        managed = Path(settings.MANAGED_SETTINGS[0]).parent if settings.MANAGED_SETTINGS else None
+        definition = agents.above_project(agent, managed, launch.argv(os.environ.get("CLAUDE_PID")), snap.project) \
+            or agents.find(agent, snap.project, every=True, added=_added(snap.project)) or agents.unseen(agent)
         if agents.blind(definition):
             if limited:
                 who = f"the agent {cfg.plain(agent, None)}" if cfg.plain(agent, None) else "its agent"

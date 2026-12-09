@@ -399,6 +399,18 @@ def _read(path: Path, read: dict | None) -> list | None:
     return found
 
 
+def _under_settings(data) -> list[dict]:
+    """A profile's `Settings` dictionary, or JSON text as the Windows registry's `Settings` value holds, which Claude Code
+    reads as of 2.1.341, as a later file of the plist's source."""
+    nested = data.get("Settings") if isinstance(data, dict) else None
+    if isinstance(nested, (str, bytes)):
+        try:
+            nested = _json(nested.encode("utf-8") if isinstance(nested, str) else nested)
+        except (ValueError, store.TooDeep):
+            return []
+    return [nested] if isinstance(nested, dict) else []
+
+
 def _parse(path: Path) -> list | None:
     raw = store.read_head(path, SETTINGS_MAX_BYTES + 1)
     if raw is None:
@@ -408,9 +420,10 @@ def _parse(path: Path) -> list | None:
     if path.suffix == ".plist":
         try:
             import plistlib  # here, not at the top, so a hook that reads no plist never loads it
-            return [plistlib.loads(raw)]
+            data = plistlib.loads(raw)
         except Exception:  # the XML parser raises its own errors
             return None
+        return [data, *_under_settings(data)]
     try:
         return [_json(raw)]
     except store.TooDeep:

@@ -29,7 +29,8 @@ def filler(count: int) -> dict[str, str]:
     return {f"a{n:04d}.md": "just docs\n" for n in range(count)}
 
 
-# Forms Claude Code 2.1.339 loads as an agent whose model the plugin can't see: the lookup answers with the stand-in.
+# Forms whose model the plugin can't see; Claude Code 2.1.340 and 2.1.341 load most of them and skip some: the lookup
+# answers with the stand-in either way.
 STAND_IN = {
     "a space before the colon": {"worker.md": doc("name : worker\ndescription: does a job\nmodel: fable\n")},
     "a quoted key": {"worker.md": doc('"name": worker\ndescription: does a job\nmodel: fable\n')},
@@ -554,7 +555,7 @@ class TheCallAlwaysNamesTheModelForAProjectAgent(Files):
 
 def random_documents(count: int = 120, seed: int = 20261209) -> list[str]:
     """Whole agent files for `worker`: a BOM or none, odd opening and closing lines (a mid-line `---` among them, where
-    Claude Code 2.1.339 closes the frontmatter and this reader does not), name and description in either order."""
+    Claude Code 2.1.340 and 2.1.341 close the frontmatter and this reader does not), name and description in either order."""
     rng = random.Random(seed)
     found = []
     for body in random_frontmatters(count, seed):
@@ -1394,7 +1395,7 @@ class AModelTheCallNamesIsPlaced(Files):
 
 
 class AnAliasTheEnvironmentRemaps(Files):
-    """ANTHROPIC_DEFAULT_<FAMILY>_MODEL can point an alias at another family (Claude Code 2.1.339 sends
+    """ANTHROPIC_DEFAULT_<FAMILY>_MODEL can point an alias at another family (Claude Code 2.1.340 and 2.1.341 send
     claude-fable-5-2 for `sonnet` under ANTHROPIC_DEFAULT_SONNET_MODEL=claude-fable-5-2): the cap and floor use the family
     the alias runs."""
 

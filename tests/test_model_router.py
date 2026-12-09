@@ -3013,7 +3013,7 @@ class Router(Sandbox):
         self.assertIsNone(spawner(agent_id="a1"))
 
     def test_a_hook_inside_a_subagent_reports_that_subagents_own_effort_not_the_sessions(self):
-        # Measured on 2.1.339 with a local endpoint: (session, agent file's effort) -> the hook's level inside the agent,
+        # Measured on 2.1.340 and 2.1.341 with a local endpoint: (session, agent file's effort) -> the hook's level inside the agent,
         # which is also the effort of the agent's requests. A main-session hook shows the session's level in every case.
         self.options(CLAUDE_CODE_SUBAGENT_EFFORT="max")
         self.session_on("claude-opus-5-5")

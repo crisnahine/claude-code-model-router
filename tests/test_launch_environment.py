@@ -221,6 +221,18 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
             self.assertEqual(settings.effort_layers(self.project, {})["policy"],
                              {"modelSettings": {"opus": {"effortLevel": "high"}}})
 
+    def test_a_profiles_settings_key_is_read_as_a_later_file_of_the_plist(self):
+        for nested in ({"lockedEffortLevel": "low", "enforceAvailableModels": True},
+                       json.dumps({"lockedEffortLevel": "low", "enforceAvailableModels": True})):
+            with self.subTest(nested=type(nested).__name__), self.managed({"Settings": nested}, {"lockedEffortLevel": "max"}):
+                self.assertEqual(settings.locked_layer(self.project, {}), {"policy": {"lockedEffortLevel": "low"}})
+                self.assertTrue(settings.default_model_ignored(self.project, {}))
+        with self.managed({"lockedEffortLevel": "max", "Settings": {"lockedEffortLevel": "low"}}):
+            self.assertEqual(settings.locked_layer(self.project, {}), {"policy": {"lockedEffortLevel": "low"}})
+        for bad in ("{", "[1]", 3, ["x"]):
+            with self.subTest(bad=bad), self.managed({"lockedEffortLevel": "max", "Settings": bad}):
+                self.assertEqual(settings.locked_layer(self.project, {}), {"policy": {"lockedEffortLevel": "max"}})
+
     def test_a_lock_only_the_plist_sets_holds_under_merge(self):
         with self.managed({"managedSourcesBehavior": "merge", "enforceAvailableModels": True}, {"model": "y"}):
             self.assertTrue(settings.default_model_ignored(self.project, {}))
