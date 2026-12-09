@@ -1522,53 +1522,61 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
                          "tool_input": {"skill": "solo"}})
         self.assertIsNone(self.runs_at(None))
 
-    def test_no_nested_folder_is_walked_for_a_typed_command_with_no_limit_or_a_skill_a_base_folder_settles(self):
-        self.put("effort: high\n", name="eff")
-        (self.project / ".claude" / "commands").mkdir()
-        (self.project / ".claude" / "commands" / "cmd.md").write_bytes(b"---\neffort: xhigh\n---\nBody\n")
-        folder = self.project / ".claude" / "skills" / "folder-x"
-        folder.mkdir(parents=True)
-        (folder / "SKILL.md").write_bytes(b"---\nname: named\neffort: high\n---\nBody\n")
-        walked = mock.Mock(return_value=[])
-        with mock.patch.object(skills, "_nested", walked):
-            self.prompt("p1", typed="eff")
-            self.assertEqual(self.runs_at("p1"), "high")
-            self.prompt("p3", typed="named")
-            self.assertEqual(self.runs_at("p3"), "high")
-            self.prompt("p4")
-            self.asked("eff")  # a Skill call, which walks unless a folder of that name in a base skills folder settles it
-        # A nested skill of the same name is listed under its folder's path, so the root one runs (skills.md, monorepos).
+    def test_a_typed_lookup_walks_the_nested_folders_unless_an_exact_folder_or_the_named_folder_settles_it(self):
+        # Measured on 2.1.339 and 2.1.340: a root skill in a folder of its own name runs over a nested twin, but a nested
+        # twin takes the name from a root skill that only its `name` gives once the session works in the nested folder.
         (self.project / ".git").mkdir()
-        self.put("effort: low\n", self.project / "sub" / ".claude" / "skills", name="named")
-        nested = self.project / "sub" / ".claude" / "skills" / "y"
-        nested.mkdir(parents=True)
-        (nested / "SKILL.md").write_bytes(b"---\nname: proj:eff\neffort: low\n---\nBody\n")
-        (self.project / ".claude" / "skills" / "x").mkdir()
-        (self.project / ".claude" / "skills" / "x" / "SKILL.md").write_bytes(b"---\nname: proj:eff\neffort: high\n---\nBody\n")
-        with mock.patch.object(skills, "_nested", walked):
-            for prompt, typed in (("p6", "named"), ("p7", "proj:eff")):
-                self.prompt(prompt, typed=typed)
-                self.assertEqual(session.turn_effort({"session_id": "s1", "prompt_id": prompt}), "high", typed)
-        walked.assert_not_called()
-        # A name held nowhere else, by a command file (a nested skill runs over one) or by a plugin's skill (that runs
-        # as `plugin:name`), may be a nested skill's, so the walk runs.
+        self.put("effort: high\n", name="eff")
+        commands = self.project / ".claude" / "commands"
+        (commands / "front").mkdir(parents=True)
+        (commands / "cmd.md").write_bytes(b"---\neffort: xhigh\n---\nBody\n")
+        (commands / "front" / "part.md").write_bytes(b"---\neffort: low\n---\nBody\n")
+        for folder, name, level in (("folder-x", "named", "high"), ("x", "proj:eff", "high")):
+            (self.project / ".claude" / "skills" / folder).mkdir(parents=True)
+            (self.project / ".claude" / "skills" / folder / "SKILL.md").write_bytes(
+                f"---\nname: {name}\neffort: {level}\n---\nBody\n".encode("utf-8"))
+        self.put("effort: low\n", self.project / "apps" / "web" / ".claude" / "skills", name="deploy")
         root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
         self.put("effort: high\n", root / "skills", name="plug")
         (self.home / "plugins").mkdir(exist_ok=True)
         (self.home / "plugins" / "installed_plugins.json").write_bytes(
             json.dumps({"version": 2, "plugins": {"acme@market": [{"installPath": str(root)}]}}).encode("utf-8"))
-        (self.project / ".claude" / "commands" / "front").mkdir()
-        (self.project / ".claude" / "commands" / "front" / "part.md").write_bytes(b"---\neffort: low\n---\nBody\n")
-        typed_names = (("unknown-command", None), ("cmd", "xhigh"), ("plug", "high"), ("front:part", "low"))
+        walked = mock.Mock(return_value=[])
+        with mock.patch.object(skills, "_nested", walked):
+            for n, (typed, level) in enumerate((("eff", "high"), ("apps/web:deploy", "low"), ("acme:plug", "high"))):
+                self.prompt(f"s{n}", typed=typed)
+                self.assertEqual(session.turn_effort({"session_id": "s1", "prompt_id": f"s{n}"}), level, typed)
+            self.prompt("s3")
+            self.asked("eff")  # a Skill call, which a folder of that name in a base skills folder settles too
+        walked.assert_not_called()
+        typed_names = (("unknown-command", None), ("cmd", "xhigh"), ("plug", "high"), ("front:part", "low"),
+                       ("named", "high"), ("proj:eff", "high"))
         for n, (typed, level) in enumerate(typed_names, 1):
             with mock.patch.object(skills, "_nested", walked):
                 self.prompt(f"w{n}", typed=typed)
             self.assertEqual(walked.call_count, n, typed)
             self.assertEqual(session.turn_effort({"session_id": "s1", "prompt_id": f"w{n}"}), level, typed)
+        # Walked for real, a nested twin with another level leaves the turn's level unknown.
+        self.put("effort: low\n", self.project / "sub" / ".claude" / "skills", name="named")
+        nested = self.project / "sub" / ".claude" / "skills" / "y"
+        nested.mkdir(parents=True)
+        (nested / "SKILL.md").write_bytes(b"---\nname: proj:eff\neffort: low\n---\nBody\n")
+        for n, typed in enumerate(("named", "proj:eff")):
+            self.prompt(f"t{n}", typed=typed)
+            self.assertIsNone(session.turn_effort({"session_id": "s1", "prompt_id": f"t{n}"}), typed)
         self.options(max_tier="opus")
         with mock.patch.object(skills, "_nested", walked):
-            self.prompt("p8", typed="named")
-        self.assertEqual(walked.call_count, 5)  # under a limit a typed command's fork is checked, so the walk runs
+            self.prompt("p8", typed="apps/web:deploy")
+        self.assertEqual(walked.call_count, len(typed_names) + 1)  # under a limit a typed command's fork is checked
+
+    def test_a_cut_while_reading_the_base_folders_stands_with_a_folder_of_the_exact_name(self):
+        self.put("effort: high\n", name="eff")
+        self.put("effort: high\n", self.home / "skills", name="z")  # a file the search may not read
+        with mock.patch.object(skills, "SCAN_FILES", 0):
+            self.prompt("p1", typed="eff")
+        self.assertIsNone(session.turn_effort({"session_id": "s1", "prompt_id": "p1"}))
+        self.prompt("p2", typed="eff")
+        self.assertEqual(session.turn_effort({"session_id": "s1", "prompt_id": "p2"}), "high")
 
     def test_a_colon_name_only_a_nested_folder_holds_is_walked_with_no_limit(self):
         (self.project / ".git").mkdir()

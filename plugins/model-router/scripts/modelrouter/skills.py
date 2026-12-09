@@ -265,8 +265,8 @@ def typed(hook_input: dict, snap: settings.Snapshot) -> dict | None:
             or hook_input.get("command_source") in ("builtin", "bundled"):
         return None
     limited = bool(snap.options.cap or snap.options.floor)
-    # Also notes an `effort` the skill sets for the turn; with no limit that is all it does, so nested folders are walked
-    # only for a name no other folder holds.
+    # Also notes an `effort` the skill sets for the turn; with no limit that is all it does, so a colon name its plugin or
+    # its folder holds walks no nested folder.
     out = _check(name.strip(), hook_input, snap, nested=limited)
     if not limited:
         return None
@@ -612,11 +612,11 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         -> tuple[list[Found], bool, set[Path]]:
     """Every file a skill or command called `name` may be, wherever Claude Code loads one from, by folder name or the name
     its frontmatter gives (or, with `unsure`, a `name` this reader can't tell); whether the search stopped short of
-    looking everywhere; and the files found only for a `name` it can't tell. Without `nested` the nested skills folders,
-    the slow part in a large repository, are walked only when no other skill of the name was found, since one in a
-    project, added, managed or personal skills folder or a plugin's own for `plugin:name` runs over a nested one
-    (skills.md, monorepos). A command file or a plugin's skill doesn't stop the walk for a bare name: a nested skill can
-    run over a command, and a plugin's runs as `plugin:name`."""
+    looking everywhere; and the files found only for a `name` it can't tell. A bare name walks the nested skills folders,
+    the slow part in a large repository, unless a project, added, managed or personal skills folder has a folder of
+    exactly that name, which Claude Code runs over a nested one; a nested twin can take the name from a skill that only
+    its `name` gives, or from a command file. Without `nested` a colon name skips the walk when a plugin's own skill or
+    the folder it names holds it."""
     search, found = _Search(unsure, until), []
     *prefix, leaf = name.split(":")
     folders = cfg.project_folders(project)
@@ -641,12 +641,12 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     if not prefix:
         for base, source in bases:
             hits = _in_skills(base / "skills", leaf, source, search)
-            shadowed, settles = shadowed or outranks(base, hits), settles + hits
+            shadowed = shadowed or outranks(base, hits)
             found += hits + _in_commands(base / "commands", [], leaf, source, search)
         for root in _plugin_roots():
             found += _in_plugin(root, leaf, search) + _in_commands(root / "commands", [], leaf, "plugin", search)
-        if shadowed or not nested and any(path not in search.guessed for path, _ in settles):
-            return found, search.cut and not shadowed, search.guessed  # the walk can't change what runs
+        if shadowed:  # no nested skill runs over it, so the walk can't change what runs
+            return found, search.cut, search.guessed
         for skills in _nested(folders, search, added):
             found += _in_skills(skills, leaf, "project", search)
         return found, search.cut, search.guessed
@@ -663,8 +663,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             hits = _in_skills(folder.joinpath(*below) / ".claude" / "skills", leaf, "project", search)
             found, settles = found + hits, settles + hits
     for base, source in bases:  # a skill whose `name` has the colon in it
-        hits = _in_skills(base / "skills", leaf, source, search, whole=name)
-        found, settles = found + hits, settles + hits
+        found += _in_skills(base / "skills", leaf, source, search, whole=name)
     # No nested skill can take a colon name over a plugin's own, so with every other folder read the plugin's settles it.
     shadowed = shadowed and not search.cut
     if not nested and any(path not in search.guessed for path, _ in settles):

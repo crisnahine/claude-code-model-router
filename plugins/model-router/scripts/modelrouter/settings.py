@@ -228,12 +228,14 @@ def effort_layers(project: Path, read: dict | None = None) -> dict:
     return found
 
 
-def _merged(maps: list) -> dict:
-    """The dicts merged key by key, a nested dict as well, a later one winning."""
+def _merged(maps: list, depth: int = 8) -> dict:
+    """The dicts merged key by key, a nested dict as well, a later one winning; past `depth` levels a later value wins
+    whole, so a deep file can't exhaust the stack."""
     out: dict = {}
     for value in maps:
         for key, item in value.items():
-            out[key] = _merged([out[key], item]) if isinstance(out.get(key), dict) and isinstance(item, dict) else item
+            nest = depth and isinstance(out.get(key), dict) and isinstance(item, dict)
+            out[key] = _merged([out[key], item], depth - 1) if nest else item
     return out
 
 

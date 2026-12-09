@@ -230,6 +230,11 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
             self.assertEqual(settings.effort_layers(self.project, {})["policy"]["modelSettings"],
                              {"opus": {"effortLevel": "high", "x": 1}, "sonnet": {"effortLevel": "low"},
                               "haiku": {"effortLevel": "low"}})
+        deep, deeper = {}, {}
+        for block in (deep, deeper):
+            for _ in range(3000):
+                block = block.setdefault("k", {})
+        self.assertEqual(list(settings._merged([deep, deeper])), ["k"])  # no RecursionError
 
     def test_the_other_managed_keys_follow_the_same_ranking(self):
         keys = {"lockedEffortLevel": "low", "fallbackModel": ["opus"], "modelOverrides": {"claude-opus-5-5": "x"},
