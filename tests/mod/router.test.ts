@@ -190,7 +190,7 @@ test("a null model without drop_model keeps the caller's model, as an effort-onl
 })
 
 test('mod-start and mod-spawn carry the allowlist and effort keys of each settings source, and only the effort fields of modelSettings', async () => {
-  const policy = { availableModels: ['opus'], maxEffortLevel: 'high', effortLevel: 'medium',
+  const policy = { availableModels: ['opus'], maxEffortLevel: 'high', effortLevel: 'medium', lockedEffortLevel: 'low',
     modelSettings: { 'claude-opus-5-5': { maxEffortLevel: 'max', effortLevel: 'high' } } }
   const sent = { ...policy, modelSettings: { 'claude-opus-5-5': { maxEffortLevel: 'max', effortLevel: 'high', alwaysThinking: true }, 'claude-haiku-5-5': { fastMode: true } } }
   const mod = load({ 'mod-spawn': PICK }, {}, { policy: { ...sent, env: { TOKEN: 'x' }, permissions: {} } })

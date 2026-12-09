@@ -222,6 +222,13 @@ def fallback_layers(project: Path, sources: list, read: dict | None = None) -> d
     return found
 
 
+def locked_layer(project: Path, read: dict | None = None) -> dict:
+    """The `lockedEffortLevel` the managed settings files set, for a hook the mod sent no policy layer for."""
+    levels = [d["lockedEffortLevel"] for p in _paths(project)["policy"] for d in reversed(_read(p, read) or [])
+              if isinstance(d, dict) and "lockedEffortLevel" in d]
+    return {"policy": {"lockedEffortLevel": levels[0]}} if levels else {}
+
+
 def _plain_name(model: str) -> str:
     """A model name as the user's settings and the session spell it: lowercase, with no [1m] suffix."""
     return model.strip().lower().split("[")[0]
@@ -485,6 +492,14 @@ class Snapshot:
         layers = {s: layer for s, layer in self.allowed.efforts if s in self.allowed.sent}
         merged = allowlist.from_layers({**layers, **fallback_layers(self.project, missing, self.read)})
         return next(((s, tuple(layer["fallbackModel"])) for s, layer in merged.efforts if "fallbackModel" in layer), None)
+
+    @cached_property
+    def effort_lock(self) -> str | None:
+        """The level managed settings lock every request to (model-config.md), as the mod read the policy source, else as
+        the managed settings files hold it."""
+        if "policy" in self.allowed.sent:
+            return self.allowed.locked_effort()
+        return allowlist.from_layers(locked_layer(self.project, self.read)).locked_effort()
 
     @cached_property
     def advisor(self) -> tuple[str, Path, str] | None:

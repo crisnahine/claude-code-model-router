@@ -110,6 +110,8 @@ def effort_on(snap: settings.Snapshot, model: str, launched: object = None, sent
     default = _default(family, model_id)
     if default is None:
         return None
+    if snap.effort_lock:  # the managed level beats the environment variable, a flag and every setting
+        return router.capped(snap.effort_lock, snap.allowed.effort_cap(reg, family, model_id))[0]
     named = _pinned(snap, family, model_id) or (launched if launched in EFFORTS else None)
     effort = named or snap.allowed.saved_effort(reg, family, model_id) or default
     return router.capped(effort, snap.allowed.effort_cap(reg, family, model_id))[0]
