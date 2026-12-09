@@ -95,6 +95,14 @@ def loads(raw: str | bytes, **options: Any) -> Any:
         raise TooDeep("nested too deeply") from exc
 
 
+def junction(entry: Any) -> bool:
+    """A Windows junction, which `is_dir(follow_symlinks=False)` reads as a plain folder and which can point at a parent."""
+    if hasattr(entry, "is_junction"):  # Python 3.12
+        return entry.is_junction()
+    # The tag of a junction, IO_REPARSE_TAG_MOUNT_POINT. A cloud folder such as OneDrive's has another and is scanned.
+    return getattr(entry.stat(follow_symlinks=False), "st_reparse_tag", 0) == 0xA0000003
+
+
 def read_head(path: Path, size: int, follow: bool = True) -> bytes | None:
     """At most `size` bytes from the start of a regular file, else None; the open doesn't block, so a FIFO a repository's
     symlink points at can't hang a hook. With `follow` off a file that is a symlink is None where the system can tell."""

@@ -471,7 +471,7 @@ def _nested(folders: list[Path], search: _Search, added: list[Path]) -> list[Pat
     while queue and search.spend("dirs"):
         folder, ignore, beyond = queue.popleft()
         for entry in _subdirs(folder, search):
-            path, link, name = Path(entry.path), entry.is_symlink(), entry.name.lower()
+            path, link, name = Path(entry.path), _linked(entry), entry.name.lower()
             ignore.spent += 1000  # each folder listed, whatever the rules
             # Below a link git sees nothing, so nothing there is skipped.
             kept = name != ".git" and (beyond or not ignore.skips(path, link))
@@ -490,6 +490,11 @@ def _nested(folders: list[Path], search: _Search, added: list[Path]) -> list[Pat
             elif kept:
                 queue.append((path, ignore, beyond))
     return [p for p in found if p.parent.parent not in folders and p.parent.parent not in added]
+
+
+def _linked(entry: os.DirEntry) -> bool:
+    """A symlink, or on Windows a junction, which `is_symlink` reads as a plain folder."""
+    return entry.is_symlink() or (os.name == "nt" and store.junction(entry))
 
 
 def _added(project: Path) -> list[Path]:

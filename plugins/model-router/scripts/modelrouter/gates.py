@@ -856,12 +856,7 @@ class _Rule(NamedTuple):
     depth: int  # how many folders down the .gitignore that holds it is, since its slashes start there
 
 
-def _junction(entry) -> bool:
-    """A Windows junction, which `is_dir(follow_symlinks=False)` reads as a plain folder and which can point at a parent."""
-    if hasattr(entry, "is_junction"):  # Python 3.12
-        return entry.is_junction()
-    # The tag of a junction, IO_REPARSE_TAG_MOUNT_POINT. A cloud folder such as OneDrive's has another and is scanned.
-    return getattr(entry.stat(follow_symlinks=False), "st_reparse_tag", 0) == 0xA0000003
+_junction = store.junction
 
 
 def _ignore_rules(folder: Path, depth: int, folds: bool) -> list[_Rule]:

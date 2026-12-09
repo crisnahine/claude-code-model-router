@@ -863,6 +863,27 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             self.skipTest("this system can't make a link")
         (self.project / ".gitignore").write_bytes(b"pkg/\n")
         self.assertEqual(self.verdict("odd"), "deny")
+        with mock.patch.object(skills, "SCAN_DIRS", 10):
+            self.assertEqual(self.verdict("no-such-skill"), "")
+
+    def test_a_junction_is_walked_as_a_link(self):
+        self.repository()
+        self.fork_at("lnk/pkg", "odd")
+        (self.project / ".gitignore").write_bytes(b"pkg/\n")
+        self.assertEqual(self.verdict("odd"), "")
+        with mock.patch.object(skills, "_linked", lambda entry: entry.is_symlink() or entry.name == "lnk"):
+            self.assertEqual(self.verdict("odd"), "deny")
+
+    @unittest.skipUnless(os.name == "nt", "only Windows has junctions")
+    def test_a_real_junction_to_the_project_is_walked_once(self):
+        self.repository()
+        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(self.project / "loop"), str(self.project)],
+                              capture_output=True, encoding="utf-8", errors="replace")
+        self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+        with os.scandir(self.project) as entries:
+            self.assertTrue(any(skills._linked(entry) for entry in entries if entry.name == "loop"))
+        with mock.patch.object(skills, "SCAN_DIRS", 10):
+            self.assertEqual(self.verdict("no-such-skill"), "")
 
     def test_rules_that_match_many_segments_of_a_deep_tree_finish_in_time(self):
         self.repository()
@@ -876,7 +897,9 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.fork_at("zz", "odd")
         start = time.monotonic()
         self.assertEqual(self.verdict("odd"), "deny")
-        self.assertLess(time.monotonic() - start, 3 * SLOWDOWN)
+        # Rules this costly run the search out of work, so a name not found is refused rather than looked for at length.
+        self.assertIn("stopped before", self.asked("no-such-skill"))
+        self.assertLess(time.monotonic() - start, 6 * SLOWDOWN)
 
     def test_a_linked_ignore_file_in_the_tree_is_no_rules_as_for_git(self):
         real = self.repository()
