@@ -613,10 +613,10 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     """Every file a skill or command called `name` may be, wherever Claude Code loads one from, by folder name or the name
     its frontmatter gives (or, with `unsure`, a `name` this reader can't tell); whether the search stopped short of
     looking everywhere; and the files found only for a `name` it can't tell. A bare name walks the nested skills folders,
-    the slow part in a large repository, unless a project, added, managed or personal skills folder has a folder of
-    exactly that name, which Claude Code runs over a nested one; a nested twin can take the name from a skill that only
-    its `name` gives, or from a command file. Without `nested` a colon name skips the walk when a plugin's own skill or
-    the folder it names holds it."""
+    the slow part in a large repository, unless a project, added, managed or personal folder has a skill folder or a
+    command file of exactly that name, which Claude Code runs over a nested one; a nested twin can take the name from a
+    skill that only its `name` gives. Without `nested` a colon name skips the walk when a plugin's own skill or the
+    folder it names holds it."""
     search, found = _Search(unsure, until), []
     *prefix, leaf = name.split(":")
     folders = cfg.project_folders(project)
@@ -626,13 +626,14 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         + [(store.claude_home(), "user")]
     below = [segment for part in prefix for segment in part.split("/")]
 
-    def outranks(base: Path, hits: list[Found]) -> bool:
-        # A skill in a folder named exactly the name, in the project's own, an added, a personal or a managed skills
-        # folder, wins over a nested one; a folder of another case or one that only gives the name in its `name` doesn't.
-        if not any(path == base / "skills" / leaf / "SKILL.md" for path, _ in hits):
+    def outranks(folder: Path, entry: str, path: Path, hits: list[Found]) -> bool:
+        # A skill in a folder named exactly the name, or a command file of exactly that name, in the project's own, an
+        # added, a personal or a managed folder, wins over a nested skill; one of another case, or a skill that only
+        # gives the name in its `name`, doesn't (measured on 2.1.339 and 2.1.340).
+        if not any(found == path for found, _ in hits):
             return False
         try:
-            return leaf in os.listdir(base / "skills")
+            return entry in os.listdir(folder)
         except OSError:
             return False
 
@@ -641,8 +642,10 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     if not prefix:
         for base, source in bases:
             hits = _in_skills(base / "skills", leaf, source, search)
-            shadowed = shadowed or outranks(base, hits)
-            found += hits + _in_commands(base / "commands", [], leaf, source, search)
+            commands = _in_commands(base / "commands", [], leaf, source, search)
+            shadowed = (shadowed or outranks(base / "skills", leaf, base / "skills" / leaf / "SKILL.md", hits)
+                        or outranks(base / "commands", f"{leaf}.md", base / "commands" / f"{leaf}.md", commands))
+            found += hits + commands
         for root in _plugin_roots():
             found += _in_plugin(root, leaf, search) + _in_commands(root / "commands", [], leaf, "plugin", search)
         if shadowed:  # no nested skill runs over it, so the walk can't change what runs

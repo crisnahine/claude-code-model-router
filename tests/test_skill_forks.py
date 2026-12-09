@@ -1523,8 +1523,9 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
         self.assertIsNone(self.runs_at(None))
 
     def test_a_typed_lookup_walks_the_nested_folders_unless_an_exact_folder_or_the_named_folder_settles_it(self):
-        # Measured on 2.1.339 and 2.1.340: a root skill in a folder of its own name runs over a nested twin, but a nested
-        # twin takes the name from a root skill that only its `name` gives once the session works in the nested folder.
+        # Measured on 2.1.339 and 2.1.340: a root skill in a folder of its own name or a command file of that name runs
+        # over a nested twin, but a nested twin takes the name from a root skill that only its `name` gives once the
+        # session works in the nested folder.
         (self.project / ".git").mkdir()
         self.put("effort: high\n", name="eff")
         commands = self.project / ".claude" / "commands"
@@ -1543,14 +1544,15 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
             json.dumps({"version": 2, "plugins": {"acme@market": [{"installPath": str(root)}]}}).encode("utf-8"))
         walked = mock.Mock(return_value=[])
         with mock.patch.object(skills, "_nested", walked):
-            for n, (typed, level) in enumerate((("eff", "high"), ("apps/web:deploy", "low"), ("acme:plug", "high"))):
+            settled = (("eff", "high"), ("cmd", "xhigh"), ("apps/web:deploy", "low"), ("acme:plug", "high"))
+            for n, (typed, level) in enumerate(settled):
                 self.prompt(f"s{n}", typed=typed)
                 self.assertEqual(session.turn_effort({"session_id": "s1", "prompt_id": f"s{n}"}), level, typed)
-            self.prompt("s3")
+            self.prompt("s9")
             self.asked("eff")  # a Skill call, which a folder of that name in a base skills folder settles too
         walked.assert_not_called()
-        typed_names = (("unknown-command", None), ("cmd", "xhigh"), ("plug", "high"), ("front:part", "low"),
-                       ("named", "high"), ("proj:eff", "high"))
+        typed_names = (("unknown-command", None), ("plug", "high"), ("front:part", "low"), ("named", "high"),
+                       ("proj:eff", "high"))
         for n, (typed, level) in enumerate(typed_names, 1):
             with mock.patch.object(skills, "_nested", walked):
                 self.prompt(f"w{n}", typed=typed)
