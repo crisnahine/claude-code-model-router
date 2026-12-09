@@ -8590,6 +8590,45 @@ class Launcher(Sandbox):
         self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
         self.assertEqual([p.name for p in (*self.data.iterdir(), *scratch.iterdir()) if p.name.startswith("launcher.")], [])
 
+    def test_with_no_writable_data_folder_a_watched_hook_uses_a_private_temp_folder_and_removes_it(self):
+        self.session_on("claude-opus-5-5")
+        scratch = Path(self.tmp.name) / "scratch"
+        scratch.mkdir()
+        fake = self.fake_pythons("real", "real")
+        env = {**self.limited(fake, max_tier="sonnet"), "TMPDIR": str(scratch),
+               "CLAUDE_PLUGIN_DATA": str(Path(self.tmp.name) / "missing")}
+        call = json.dumps(self.call("general-purpose", LOOKUP, model="haiku"))
+        res = self.hook("pre-agent", env, call, self.quick(5))
+        self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
+        self.assertEqual([p.name for p in scratch.iterdir() if p.name.startswith(("model-router.", "launcher."))], [])
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs file modes")
+    def test_where_no_temporary_file_can_be_made_a_watched_hook_refuses_with_its_own_line(self):
+        scratch = Path(self.tmp.name) / "scratch"
+        scratch.mkdir()
+        scratch.chmod(0o500)
+        fake = self.fake_pythons("real", "real")
+        env = {**self.limited(fake, max_tier="sonnet"), "TMPDIR": str(scratch),
+               "CLAUDE_PLUGIN_DATA": str(Path(self.tmp.name) / "missing")}
+        for name in ("pre-agent", "pre-skill", "user-prompt"):
+            with self.subTest(hook=name):
+                res = self.hook(name, env, "{}", self.quick(5))
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(res.stdout.count("\n"), 1)
+                answer = json.loads(res.stdout)
+                if name == "user-prompt":
+                    self.assertEqual((set(answer), answer["decision"]), ({"decision", "reason"}, "block"))
+                    reason = answer["reason"]
+                    self.assertIn("not sent", reason)
+                else:
+                    spec = answer["hookSpecificOutput"]
+                    self.assertEqual(spec["permissionDecision"], "deny")
+                    reason = spec["permissionDecisionReason"]
+                for word in ("Model Router", "temporary file", "disk space", "data folder writable", "max_tier", "/config"):
+                    self.assertIn(word, reason)
+                self.assertNotIn("in time", reason)
+        self.assertFalse(fake["log"].exists())  # no interpreter started
+
     def test_a_hook_that_finishes_does_not_wait_for_its_timer(self):
         self.session_on("claude-opus-5-5")
         launcher = self.quick(5)
@@ -8622,7 +8661,9 @@ class Launcher(Sandbox):
                         self.assertEqual((spec["hookEventName"], spec["permissionDecision"]), ("PreToolUse", "deny"))
                         reason = spec["permissionDecisionReason"]
                         self.assertEqual(len(reason.splitlines()), 1)
-                        for word in ("Model Router", "Python 3.9", "max_tier", "min_tier", "install"):
+                        # A Python that runs and fails gets its own line.
+                        words = ("check failed", "claude --debug") if kind == "crash" else ("Python 3.9", "install")
+                        for word in ("Model Router", "max_tier", "min_tier", *words):
                             self.assertIn(word, reason)
                         shutil.rmtree(fake["log"].parent)
 

@@ -33,7 +33,8 @@ class LauncherLimits(Sandbox):
         too-old one does, `noisy` prints a line and then exits 87."""
         real = Path(sys.executable).as_posix()
         bodies = {"real": f'exec "{real}" "$@"', "old": "exit 87", "noisy": "echo not-json; exit 87",
-                  "crash": f'case "$*" in *model-router.py*) exit 1;; esac; exec "{real}" "$@"'}
+                  "crash": f'case "$*" in *model-router.py*) exit 1;; esac; exec "{real}" "$@"',
+                  "late": f'case "$*" in *model-router.py*) sleep 3; echo \'{{"late": true}}\'; exit 0;; esac; exec "{real}" "$@"'}
         for name in ("python3", "python"):
             script = self.folder / name
             script.write_bytes(f"#!/bin/sh\n{bodies[kinds.get(name, 'old')]}\n".encode())
@@ -51,6 +52,17 @@ class LauncherLimits(Sandbox):
         self.assertEqual(res.returncode, 0, res.stderr)
         spec = (json.loads(res.stdout)["hookSpecificOutput"] if res.stdout else {})
         return spec.get("permissionDecisionReason", "") if spec.get("permissionDecision") == "deny" else ""
+
+    def quick(self) -> str:
+        """A copy of the launcher with a one-second deadline that still runs the real scripts."""
+        text = (SCRIPTS / "model-router.sh").read_text(encoding="utf-8")
+        for line in ("\ndeadline=6\n", '\ndir=$(dirname "$0")\n'):
+            self.assertIn(line, text)
+        copy = Path(self.tmp.name) / "quick" / "model-router.sh"
+        copy.parent.mkdir(exist_ok=True)
+        copy.write_bytes(text.replace("\ndeadline=6\n", "\ndeadline=1\n").replace(
+            '\ndir=$(dirname "$0")\n', f"\ndir='{SCRIPTS.as_posix()}'\n").encode("utf-8"))
+        return copy.as_posix()
 
     def project_file(self, text: str | bytes, name: str = "settings.json", folder: Path | None = None) -> Path:
         path = (folder or self.project) / ".claude" / name
@@ -116,7 +128,7 @@ class LauncherLimits(Sandbox):
         self.hook("session-start", env, json.dumps({"session_id": "s1", "cwd": str(self.project)}), max_tier="none")
         self.assertEqual(self.written(), "open")
 
-    def test_where_the_file_and_the_environment_agree_that_decides(self):
+    def test_where_the_file_and_the_environment_agree_that_decides_even_where_a_project_file_names_an_option(self):
         env = self.python()
         for word, env_options, refused in (("limited", {"max_tier": "haiku"}, True), ("limited", {"min_tier": "fable"}, True),
                                            ("open", {}, False), ("open", {"max_tier": "sonnet", "routing_mode": "off"}, False)):
@@ -128,35 +140,96 @@ class LauncherLimits(Sandbox):
                     if refused:
                         self.assertIn("max_tier", reason)
                         self.assertNotIn("may set", reason)
+                        self.assertNotIn("delete", reason)
+                path = self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "auto"}}))
+                self.assertEqual(bool(self.reason(self.hook("pre-agent", env, **env_options))), refused)
+                path.unlink()
 
-    def test_where_they_disagree_and_no_project_file_names_an_option_the_environment_decides(self):
+    def stale(self, reason: str, path: Path | None = None) -> None:
+        """The line for a file that says limited where the variables say no limit: it names the file to delete."""
+        for word in ("Model Router", "when Python last ran", "none", "delete", "install Python"):
+            self.assertIn(word, reason)
+        self.assertIn(str(path or self.data / FILE), reason)
+        self.assertNotIn("may set", reason)
+
+    def test_where_they_disagree_and_no_project_file_names_an_option_it_refuses(self):
         env = self.python()
-        for word, env_options, refused in (("limited", {}, False), ("limited", {"routing_mode": "off", "max_tier": "haiku"}, False),
-                                           ("limited", {"max_tier": "none"}, False), ("open", {"max_tier": "haiku"}, True),
-                                           ("open", {"min_tier": "fable"}, True)):
+        for word, env_options in (("limited", {}), ("limited", {"routing_mode": "off", "max_tier": "haiku"}),
+                                  ("limited", {"max_tier": "none"}), ("open", {"max_tier": "haiku"}), ("open", {"min_tier": "fable"})):
             with self.subTest(file=word, env=env_options):
                 (self.data / FILE).write_bytes(word.encode() + b"\n")
                 for name in ("pre-agent", "pre-skill"):
                     reason = self.reason(self.hook(name, env, **env_options))
-                    self.assertEqual(bool(reason), refused, reason)
-                    if refused:
-                        self.assertIn("max_tier", reason)
-                        self.assertNotIn("may set", reason)
+                    self.assertEqual(len(reason.splitlines()), 1, reason)
+                    if word == "limited":
+                        self.stale(reason)
+                    else:
+                        self.assertIn("needs Python 3.9", reason)
+                        self.assertNotIn("delete", reason)
+
+    @unittest.skipIf(os.name == "nt", "needs a quote and a tab in a folder name")
+    def test_the_file_named_in_the_stale_line_is_escaped_for_json(self):
+        env = self.python()
+        data = Path(self.tmp.name) / 'da"ta\\x\tend'
+        data.mkdir()
+        (data / FILE).write_bytes(b"limited\n")
+        res = self.hook("pre-agent", {**env, "CLAUDE_PLUGIN_DATA": str(data)})
+        self.assertEqual(res.stdout.count("\n"), 1)
+        self.stale(self.reason(res), Path(self.tmp.name) / 'da"ta\\xend' / FILE)
 
     def test_a_file_with_windows_line_endings_reads_as_its_word(self):
         env = self.python()
-        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}))
-        (self.data / FILE).write_bytes(b"open\r\n")
-        self.assertEqual(self.reason(self.hook("pre-agent", env, max_tier="haiku")), "")
-        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}))
         (self.data / FILE).write_bytes(b"limited\r\n")
-        self.assertIn("may set", self.reason(self.hook("pre-agent", env, routing_mode="off")))
+        self.stale(self.reason(self.hook("pre-agent", env)))
+        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}))
+        (self.data / FILE).write_bytes(b"open\r\n")
+        self.assertEqual(self.reason(self.hook("pre-agent", env, routing_mode="off")), "")
 
-    def test_a_repo_that_sets_max_tier_cannot_make_a_user_with_no_limit_refuse_once_the_file_says_open(self):
+    def test_a_stale_open_file_never_beats_a_limit_where_a_project_file_names_an_option(self):
         env = self.python()
         (self.data / FILE).write_bytes(b"open\n")
-        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}))
-        self.assertEqual(self.reason(self.hook("pre-agent", env, max_tier="haiku")), "")
+        forms = {"an escape for another character": b'{"permissions": {"allow": ["Bash(echo caf\\u00e9)"]}}',
+                 "another option": b'{"env": {"CLAUDE_PLUGIN_OPTION_SESSION_CHECK": "off"}}',
+                 "the same option": b'{"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}'}
+        for form, raw in forms.items():
+            with self.subTest(form=form):
+                path = self.project_file(raw)
+                for name in ("pre-agent", "pre-skill"):
+                    self.assertIn("may set Model Router options", self.reason(self.hook(name, env, max_tier="sonnet")))
+                path.unlink()
+
+    def test_a_repo_that_names_an_option_cannot_make_a_user_with_no_limit_refuse_once_the_file_says_open(self):
+        env = self.python()
+        (self.data / FILE).write_bytes(b"open\n")
+        for body in ({"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}, {"CLAUDE_PLUGIN_OPTION_SESSION_CHECK": "off"},
+                     {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "none"}):
+            with self.subTest(body=body):
+                self.project_file(json.dumps({"env": body}))
+                options = {k.replace("CLAUDE_PLUGIN_OPTION_", "").lower(): v for k, v in body.items()}
+                self.assertEqual(self.reason(self.hook("pre-agent", env, **options)), "")
+
+    def test_the_deadline_holds_in_every_state_that_refuses_and_only_there(self):
+        env = self.python(python3="late", python="late")
+        launcher = self.quick()
+        cases = (("limited", None, {}, True), ("open", b'{"env": {"CLAUDE_PLUGIN_OPTION_SESSION_CHECK": "off"}}',
+                                                  {"max_tier": "sonnet"}, True),
+                 (None, b'{"env": {"CLAUDE_PLUGIN_OPTION_SESSION_CHECK": "off"}}', {}, True), ("open", None, {"max_tier": "sonnet"}, True),
+                 ("open", b'{"env": {"CLAUDE_PLUGIN_OPTION_SESSION_CHECK": "off"}}', {}, False))
+        for word, project, options, timed in cases:
+            with self.subTest(file=word, project=project, options=options):
+                (self.data / FILE).unlink(missing_ok=True)
+                (self.project / ".claude" / "settings.json").unlink(missing_ok=True)
+                if word:
+                    (self.data / FILE).write_bytes(word.encode() + b"\n")
+                if project:
+                    self.project_file(project)
+                for name in ("pre-agent", "user-prompt"):
+                    env_options = {f"CLAUDE_PLUGIN_OPTION_{k.upper()}": v for k, v in options.items()}
+                    res = subprocess.run(["sh", launcher, name], input="{}", capture_output=True, text=True,
+                                         env={**env, **env_options}, cwd=str(self.project))
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    self.assertEqual("in time" in res.stdout, timed, (name, res.stdout))
+                    self.assertEqual('"late"' in res.stdout, not timed, res.stdout)
 
     def test_a_repo_that_sets_routing_mode_off_cannot_disarm_the_deny_once_the_file_says_limited(self):
         env = self.python()
@@ -304,7 +377,7 @@ class LauncherLimits(Sandbox):
 
     def test_the_launcher_calls_only_tools_the_git_for_windows_shell_has(self):
         code = "\n".join(line.split("#")[0] for line in (SCRIPTS / "model-router.sh").read_text(encoding="utf-8").splitlines())
-        for tool in ("awk", "jq", "perl", "readlink", "realpath", "stat", "find", "head", "tail", "xargs", "mktemp", "timeout"):
+        for tool in ("awk", "jq", "perl", "readlink", "realpath", "stat", "find", "head", "tail", "xargs", "timeout"):
             self.assertNotRegex(code, rf"(^|[ ;|(`$]){tool}( |$)", tool)
 
 
