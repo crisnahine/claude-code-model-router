@@ -16,7 +16,7 @@ It needs Claude Code 2.1.337 or later, `sh` and Python 3.9 or later as `python3`
 
 ## Commands
 
-- `/model-router` prints the [status line](#the-status-line), the session's model and effort once known (an estimate before its first request), and how to switch. `/model-router off` and `on` [switch routing for this session](#switch-routing-for-this-session), and `/model-router check off` and `on` set `session_check`. It answers with no model turn, and its reply is for you only.
+- `/model-router` prints the [status line](#the-status-line), the session's model and effort once known (an estimate before its first request), and how to switch. `/model-router off` and `on` [switch routing for this session](#switch-routing-for-this-session), and `/model-router check off` and `on` set `session_check`. `/model-router view` opens or closes [the routing pane](#the-routing-pane). It answers with no model turn, and its reply is for you only.
 - `/model-router:route [task]` shows the mode, cap, floor, ladder and role agents, and Claude uses them to say which model and effort fit the task, or to delegate it. Only you can run it: Claude doesn't load it on its own.
 - `/model-router:models [reset]` shows, per model, what it last ran as and whether it is working, unused, above your cap, below your floor, not permitted or routed around, and what your rules files had wrong or a project's file didn't get. `reset` clears the model health record first.
 - `/model-router:usage [days]` shows, over `days` (default 7), calls per agent with how many the router changed, their levels and models, redos and model errors, and, where the mod runs, tokens per model and Claude Code's cost estimate, which isn't your bill. Once an agent has stopped, an effort column shows the effort Claude Code reports it ran at, which a variable or a skill can set apart from the router's. A call still running shows the router's. The words after `/model-router:models` and `/model-router:usage` are read as plain text, so a quote, `$(` or `;` in them runs nothing, and a word the command doesn't take is named as ignored.
@@ -57,7 +57,7 @@ Where your rule sets an agent's `level` or `model`, a project's rule for it is i
 
 ## In a session
 
-Where the mod runs and a person is at the prompt, Model Router adds the status line, the `/model-router` command and the session check. None of them runs under `claude -p` or the Agent SDK, and where Claude Code can't show one, it is absent and routing goes on.
+Where the mod runs and a person is at the prompt, Model Router adds the status line, a line under each Agent call, the routing pane, the `/model-router` command and the session check. None of them runs under `claude -p` or the Agent SDK, and where Claude Code can't show one, it is absent and routing goes on.
 
 ### The status line
 
@@ -74,6 +74,38 @@ One line under the prompt, after the plugin's name:
 | `2 redos` | The ones that ran as redos; shown once there is one |
 
 It refreshes when the session starts, after each spawn, after each main-loop turn and after a switch.
+
+### The line under an Agent call
+
+Each Agent call that Claude Code draws as its own row gets one line under it:
+
+```text
+⏺ Agent(find the call sites)
+  ▅ Opus → ▃ Sonnet · medium · standard
+```
+
+It names the model the call runs on, then the effort and the [level](#the-ladder). When the router put the call on another family, the model it left comes first, dimmed, with an arrow. For a call that named no model, that is the session's model.
+
+Each family has one mark and one color, the same in the line and the pane, and its name always sits beside them: `▁` Haiku, `▃` Sonnet, `▅` Opus, `▇` Fable. The colors come from your theme. A terminal with no UTF-8 locale, a Linux console, and a Windows console outside Windows Terminal get `.`, `o`, `O` and `@`, and `->` for the arrow. The desktop app, VS Code and mobile get a dot in the family's color.
+
+The line shows once the runtime has recorded the call, a moment after it starts. When Claude Code folds several background agents into one row, it draws that row itself and the line is absent. The pane lists those agents.
+
+### The routing pane
+
+`/model-router view` opens the pane, and the same command closes it. In a fullscreen terminal of 110 columns or more it sits beside the conversation. In a narrower one it sits above the prompt, with the count and the saving on one line each and the newest agents under them.
+
+| Part | Shows |
+| :- | :- |
+| First line | Routing `auto` or `off`, `max_tier` and `min_tier` when set, and the session's model and effort |
+| `AGENTS` | Each agent this session started: its state as a mark and a word (running, done, failed, stopped, idle or ended), its task, its model with the one it left, its effort, its level and its cost |
+| `DELEGATION` | Under `strict`, the characters the main session's own work moved since it last started an agent, against the count that brings a [refusal](#delegation). It also says when work is being refused and when refusals are off |
+| `SAVED` | What the agents cost, less what their tokens list at on the session's model |
+
+The cost of an agent is Claude Code's own estimate at list price, the figure `/model-router:usage` shows. An agent with no cost above zero shows none.
+
+The saving prices each agent's tokens at the session model's list price, from a table of list prices in the plugin, and takes the agents' cost from that. An agent on the session's own model saves nothing. An agent with no cost or no tokens is left out, and the pane says how many. The pane gives no saving when the session's model has no list price in the table, such as a new version, a gateway's model or Haiku 5.5, which is priced by request size. It is an estimate: a subscription is not billed per token.
+
+Claude Code stops listing an agent soon after it ends, so the pane keeps its own list of up to 30 agents. An agent that ended while the pane was closed, with no finished turn, reads `ended`. The pane refreshes after each spawn and each main-loop turn, and every 2 seconds while it is open. A closed pane reads nothing.
 
 ### Switch routing for this session
 

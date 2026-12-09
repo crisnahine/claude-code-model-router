@@ -1,4 +1,6 @@
 import type { EngineInterface, ModelEffort, PluginOptions, Register, SettingsSource } from 'claude-code'
+import { PANE, began, drawPane, drawRow, forget, noted, publish, toggle } from './view'
+import type { Desk, Gauge } from './view'
 
 // Forwards the engine's events to the Python runtime the settings hooks use, so one router decides everything.
 // The mod loader silently drops this whole module if $ is passed to a function not declared at the top level of this file or imported; pass $ only to those.
@@ -56,6 +58,7 @@ type Answer = {
   model?: string; effort?: ModelEffort; note?: unknown; deny?: unknown; delegate?: unknown; noted?: unknown; table?: unknown
   drop_model?: true; owed?: unknown
   line?: unknown; text?: unknown; reply?: unknown; routing?: unknown; question?: unknown; header?: unknown; options?: unknown
+  view?: unknown
 } | null
 // `acted` replaces `after` once a call has acted; one call counts for `each` at most. `alone` is the note without the table.
 type Delegate = { after: number; acted?: number; each?: number; note: string; deny?: string; fetch?: string; lifted?: string;
@@ -650,6 +653,7 @@ type Live = {
   stale: boolean
   turned: boolean // the main loop's first turn started: a question now would land in the middle of work
   working: boolean // a main-loop turn is in flight, so its agents may still be starting
+  desk?: Desk // what the row and the pane draw from; nothing routes by it
 }
 
 function shown($: EngineInterface, live: Live, answer: Answer | undefined): void {
@@ -657,6 +661,8 @@ function shown($: EngineInterface, live: Live, answer: Answer | undefined): void
   try {
     if (typeof answer?.line === 'string') $.ui.status(answer.line)
   } catch {}
+  const desk = live.desk
+  if (live.interactive && desk) later($, () => publish($, desk, answer?.view))
 }
 
 function refresh($: EngineInterface, opts: Record<string, string>, live: Live): void {
@@ -923,6 +929,9 @@ function delegationCounter() {
       return Math.floor(moved / bar()) !== Math.floor(was / bar()) && !stranded
     },
     stepped: (): void => { step++ },
+    // The count as the person's pane shows it; no hook decides by it.
+    gauge: (): Gauge | undefined => delegate
+      && { strict: !!delegate.deny, moved, ...(Number.isFinite(bar()) ? { bar: bar() } : {}), lifted: stranded },
   }
 }
 
@@ -969,6 +978,7 @@ export const register: Register = (on, options) => {
   const named = (e: { model?: string; parentModel?: string }): string | undefined =>
     e.model ?? (limit(opts.CLAUDE_PLUGIN_OPTION_MAX_TIER) || limit(opts.CLAUDE_PLUGIN_OPTION_MIN_TIER) ? e.parentModel : undefined)
   const counter = delegationCounter()
+  const desk: Desk = live.desk = { calls: agentCall, seen: new Map(), gauge: counter.gauge, routing: () => live.routingOn, sent: {} }
   // A note whose record failed: asked again with the next call that runs, and given once recorded or after ASKS asks.
   // Each ask for one note carries its id, so the runtime answers an ask whose first try it recorded the same way; the
   // runtime counts the note once told it was given (`gave`), and the next note's ask names the last one given.
@@ -1150,7 +1160,7 @@ export const register: Register = (on, options) => {
     if (live.interactive) {
       try {
         await $.command.register({ name: COMMAND, description: "Shows Model Router's state, or switches routing for this session",
-          argumentHint: '[on | off | check on | check off]', immediate: true })
+          argumentHint: '[on | off | check on | check off | view]', immediate: true })
       } catch {}
       refresh($, opts, live)
       later($, () => checkSession($, opts, live))
@@ -1169,6 +1179,7 @@ export const register: Register = (on, options) => {
       live.setup = undefined
       // Any other end can be followed by the same session, so its entry stays and ages out.
       if (e.reason === 'clear') {
+        forget(desk)
         await ask($, opts, 'mod-end', { session_id: e.sessionId })
         refresh($, opts, live)
       }
@@ -1180,7 +1191,7 @@ export const register: Register = (on, options) => {
   on('command.run', { command: COMMAND }, async ($, e, next) => {
     await wake($, opts, hold)
     const words = e.args.trim().toLowerCase().split(/\s+/).join(' ')
-    let text = 'Takes on, off, check on or check off.'
+    let text = 'Takes on, off, check on, check off or view.'
     if (words === 'on' || words === 'off') {
       const was = live.routingOn ?? routing(opts)
       const answer = await ask($, opts, 'mod-status', { routing: words, ...(live.setup ? { setup: live.setup } : {}) })
@@ -1194,6 +1205,9 @@ export const register: Register = (on, options) => {
       text = await busy($, live.working, agentEffort) ? `Session check stays as it is: ${BUSY}`
         : await setCheck($, words === 'check on' ? 'ask' : 'off')
       if (silent && words === 'check on' && text.startsWith('Session check is on')) text = `Session check is on, but it can't ask: ${NO_PYTHON}`
+    } else if (words === 'view') {
+      text = await toggle($, desk)
+      refresh($, opts, live)
     } else if (!words) {
       const answer = await ask($, opts, 'mod-status', live.setup ? { setup: live.setup } : {})
       shown($, live, answer)
@@ -1279,6 +1293,7 @@ export const register: Register = (on, options) => {
         // A call with no id would test as the text "undefined", which is a plain id.
         const call = typeof e.tool_use_id === 'string' && !e.workflow && PLAIN_ID.test(e.tool_use_id) ? e.tool_use_id : undefined
         if (spawned.agentId && call) remember(agentCall, spawned.agentId, call)
+        if (spawned.agentId && live.interactive) began(desk, spawned.agentId, call, e.description)
         // A run on the model another mod moved it to is no substitution for the one this mod sent.
         if (call && movedOn(next.trace, drop ? undefined : model || e.model)) {
           await mark($, `${call}.moved`)
@@ -1363,6 +1378,13 @@ export const register: Register = (on, options) => {
   })
 
   // The main loop's cost and tokens are Claude Code's own (/usage), so only a subagent's turn is recorded.
+  // Drawn for the person only: the model the router put each Agent call on, under the call, and the /model-router view pane.
+  on('ui.render', { component: 'ToolUse', props: { tool: 'Agent' } }, async ($, e, next) => drawRow($, e, await next(e)))
+    .catch(($, e, next) => next(e))
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => drawPane($, e))
+    .catch(($, e, next) => next(e))
+
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) live.working = false
     const done = await next(e)
@@ -1377,6 +1399,7 @@ export const register: Register = (on, options) => {
     }
     const type = agentType.get(e.agentId)
     const listed = await agentUsage($, e.agentId, e.usage)
+    noted(desk, e.agentId, listed, !e.isAborted)
     const figures = listed?.figures ?? (e.usage ? { ...(type ? { subagent_type: type } : {}), usage: e.usage } : undefined)
     const call = agentCall.get(e.agentId)
     const ran = call && listed?.ran ? { tool_use_id: call, ran: listed.ran } : undefined

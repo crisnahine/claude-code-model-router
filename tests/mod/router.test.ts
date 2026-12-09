@@ -1,7 +1,7 @@
 import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import type { On, PluginOptions } from 'claude-code'
-import { register } from '../../plugins/model-router/hooks/router.ts'
+import { register } from './load.ts'
 import payloads from '../fixtures/mod-payloads.json' with { type: 'json' }
 import pinSources from '../fixtures/pin-sources.json' with { type: 'json' }
 import registry from '../../plugins/model-router/config/models.json' with { type: 'json' }
@@ -31,6 +31,7 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
   const ui = {
     lines: [] as (string | undefined)[], toasts: [] as string[], asked: [] as [string, any][], registered: [] as any[],
     ran: [] as any[], sets: [] as [string, unknown][], model: 'claude-sonnet-5-5', turns: 0,
+    panes: [] as { id: string; title?: string }[], timers: [] as (() => void)[], // the panes open, and each $.clock.every callback
     answer: async (_labels: readonly string[]): Promise<string> => { throw new Error('dismissed') },
     rows: [{ key: 'model-router.session_check', label: 'Session check', kind: 'choice', value: 'ask', options: ['ask', 'off'],
       provider: { plugin: 'model-router@claude-code-model-router', tier: 'user' }, isLocked: false }] as any[],
@@ -41,7 +42,8 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
     ps: 0, // how many times the command line was read
   }
   const on = (event: string, ...rest: unknown[]) => {
-    const key = event in hooks ? `${event}#2` : event // a second hook on one event, as the work-call count is
+    let key = event // a second hook on one event, as the work-call count is, is kept as `event#2`
+    for (let nth = 2; key in hooks; nth++) key = `${event}#${nth}`
     hooks[key] = rest.pop() as Hook
     if (rest.length) matchers[key] = rest[0]
     return { catch: (handler: Hook) => { catches[key] = handler } }
@@ -52,6 +54,10 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
       after: (ms: number, fn: () => void) => {
         const id = setTimeout(fn, ms)
         return { cancel: () => clearTimeout(id) }
+      },
+      every: (_ms: number, fn: () => void) => {
+        ui.timers.push(fn)
+        return { cancel: () => { ui.timers = ui.timers.filter(one => one !== fn) } }
       },
     },
     settings: {
@@ -99,7 +105,13 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
       status: (text: string | undefined) => { ui.lines.push(text) },
       toast: (text: string) => { ui.toasts.push(text) },
       ask: async (question: string, options: any) => { ui.asked.push([question, options]); return ui.answer(options.options) },
+      panes: async () => ui.panes,
+      open: async (pane: { id: string; title?: string }) => { ui.panes.push(pane); return { isPlaced: true } },
+      close: async ({ id }: { id: string }) => { ui.panes = ui.panes.filter(pane => pane.id !== id) },
+      // Each element as a plain object, so a test reads the tree a hook answered.
+      resolve: () => Object.fromEntries(['Box', 'Text', 'Progress'].map(type => [type, (props: object) => ({ type, props })])),
     },
+    env: { get: async (name: string) => engine.env[name] },
     command: {
       register: async (spec: any) => { ui.registered.push(spec); return { command: spec.name } },
       run: async (args: any) => {
@@ -1098,7 +1110,8 @@ test('a failing or garbled CLI leaves every event unchanged', async () => {
 
 test('every hook falls back to next(e) when it throws', async () => {
   const mod = load()
-  const events = ['agent.spawn', 'command.run', 'config.set', 'session.end', 'session.start', 'tool.call', 'tool.call#2', 'turn.complete', 'turn.start', 'turn.step']
+  const events = ['agent.spawn', 'command.run', 'config.set', 'session.end', 'session.start', 'tool.call', 'tool.call#2', 'turn.complete', 'turn.start', 'turn.step',
+    'ui.render', 'ui.render#2']
   assert.deepEqual(Object.keys(mod.hooks).sort(), events)
   assert.deepEqual(Object.keys(mod.catches).sort(), events)
   for (const [event, handler] of Object.entries(mod.catches)) {
@@ -1161,7 +1174,7 @@ test('an interactive start registers the command, shows the status line and asks
   const done = await mod.sessionStart(START)
   assert.equal(done, START)
   assert.deepEqual(mod.ui.registered, [{ name: 'model-router', description: "Shows Model Router's state, or switches routing for this session",
-    argumentHint: '[on | off | check on | check off]', immediate: true }])
+    argumentHint: '[on | off | check on | check off | view]', immediate: true }])
   assert.deepEqual(mod.ui.asked, []) // startup never waits on the question
   await idle()
   assert.deepEqual(mod.ui.lines, ['auto · mod · 0 calls'])
@@ -1232,7 +1245,7 @@ test('/model-router prints the runtime state for the person alone', async () => 
   const mod = load({ 'mod-status': STATUS, 'mod-check': { stdout: '' } })
   await mod.sessionStart(START)
   assert.deepEqual(await mod.command(''), { text: 'auto · mod · 0 calls\nSwitch it off', isTextDisplayOnly: true })
-  assert.deepEqual(await mod.command('please'), { text: 'Takes on, off, check on or check off.', isTextDisplayOnly: true })
+  assert.deepEqual(await mod.command('please'), { text: 'Takes on, off, check on, check off or view.', isTextDisplayOnly: true })
   const failing = load({ 'mod-status': { exitCode: 1, stdout: '' } })
   await failing.sessionStart(START)
   assert.deepEqual(await failing.command(' '), { text: 'The runtime did not answer, so the state is unknown.', isTextDisplayOnly: true })
@@ -4079,4 +4092,101 @@ test('a refusal toasts nothing when the platform has no toast, and the refusal t
   mod.$.ui.toast = () => { throw new Error('not on this surface') }
   const out = await runWork(mod, 6)
   assert.ok(out.some(o => o.deny === DENY))
+})
+
+// What the runtime's status answer carries for the drawings (report.view).
+const ROUTED = { routes: { tu1: { model: 'haiku', was: 'opus', effort: 'low', level: 'lookup', source: 'router', path: 'mod' } } }
+const VIEWED = { stdout: JSON.stringify({ ok: true, line: 'auto · mod · 1 call', text: 'auto · mod · 1 call', routing: true, view: ROUTED }) }
+const settled = () => new Promise(resolve => setTimeout(resolve, 20))
+const drawn = (node: any): string[] => typeof node === 'string' ? [node] : Array.isArray(node) ? node.flatMap(drawn)
+  : node?.type === 'Text' && Array.isArray(node.props.children) ? [node.props.children.flatMap(drawn).join('')] : drawn(node?.props?.children)
+
+test('the route of an Agent call is drawn under the call once the status answer names it', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
+  await mod.sessionStart(START)
+  await mod.spawn(spawnEvent())
+  await settled()
+  assert.deepEqual(JSON.parse(mod.state.get('model-router.routes')!), { routes: { tu1: { model: 'haiku', was: 'opus', effort: 'low', level: 'lookup' } } })
+  assert.deepEqual(mod.matchers['ui.render'], { component: 'ToolUse', props: { tool: 'Agent' } })
+  const row = { type: 'Text', props: { children: 'Agent(list files)' } }
+  const event = (id: string) => ({ component: 'ToolUse', surface: 'terminal', props: { tool_use_id: id, tool: 'Agent', isRunning: true } })
+  assert.deepEqual(drawn(await mod.hooks['ui.render']!(mod.$, event('tu1'), async () => row)), ['Agent(list files)', '  ▅ Opus → ▁ Haiku · low · lookup'])
+  assert.equal(await mod.hooks['ui.render']!(mod.$, event('tu9'), async () => row), row)
+})
+
+test('/model-router view opens the pane with the session agents and their calls, and closes it the second time', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
+  await mod.sessionStart(START)
+  mod.engine.agents = [{ id: 'a1', description: 'list files', type: 'general-purpose', status: 'running', label: 'a1', startTime: 1,
+    model: 'claude-haiku-4-5', effort: 'low', cost: { usd: 0.002 }, usage: [TURN] }]
+  await mod.spawn(spawnEvent())
+  assert.deepEqual(await mod.command('view'), { text: 'Model Router view opened. Run /model-router view again to close it.', isTextDisplayOnly: true })
+  await settled()
+  assert.deepEqual(mod.ui.panes, [{ id: 'model-router', title: 'Model Router' }])
+  assert.deepEqual(mod.matchers['ui.render#2'], { component: 'Pane', requestId: 'model-router' })
+  const board = JSON.parse(mod.state.get('model-router.board')!)
+  assert.deepEqual([board.agents[0].call, board.agents[0].usd, board.routing], ['tu1', 0.002, true])
+  const lines = drawn(await mod.hooks['ui.render#2']!(mod.$, { component: 'Pane', surface: 'terminal', props: { title: 'Model Router', bodyColumns: 48 } }))
+  assert.match(lines[3]!, /^● list files +running {2}\$0\.002$/)
+  assert.deepEqual([lines[3]!.length, lines[4]], [46, '  ▅ Opus → ▁ Haiku 4.5 · low · lookup'])
+  assert.equal(mod.ui.timers.length, 1)
+  assert.deepEqual(await mod.command('view'), { text: 'Model Router view closed.', isTextDisplayOnly: true })
+  assert.deepEqual([mod.ui.panes, mod.ui.timers], [[], []])
+})
+
+test('the pane shows how far the main conversation is from a strict refusal', async () => {
+  const mod = load({ ...asDelegate({ after: 100000, note: NOTE, deny: DENY }), 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
+  await mod.sessionStart(START)
+  await mod.work({ tool: 'Read', tool_use_id: 'r1', input: { file_path: 'a.py' } }, () => ({ result: {}, text: 'x'.repeat(4000) }))
+  await mod.command('view')
+  const { delegation } = JSON.parse(mod.state.get('model-router.board')!)
+  assert.deepEqual([delegation.strict, delegation.lifted, delegation.bar], [true, false, 100000])
+  assert.ok(delegation.moved >= 4000 && delegation.moved < 5000)
+})
+
+test('a session nobody watches gets no routes written and no agent listed for a drawing', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED })
+  await mod.sessionStart({ ...START, isInteractive: false })
+  let lists = 0
+  mod.$.agent.list = async () => { lists++; return [] }
+  await mod.spawn(spawnEvent())
+  await settled()
+  assert.deepEqual([mod.state.has('model-router.routes'), mod.state.has('model-router.board'), lists, mod.ui.panes.length], [false, false, 0, 0])
+})
+
+test('the view adds no round trip to the runtime: a spawn asks what it asked before', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
+  await mod.sessionStart(START)
+  await settled()
+  const before = mod.calls.length
+  await mod.spawn(spawnEvent())
+  await settled()
+  assert.deepEqual(mod.calls.slice(before).map(call => call.command), ['mod-spawn', 'mod-status'])
+})
+
+test('an agent that ended while no pane was open is still in the pane when it opens', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
+  await mod.sessionStart(START)
+  mod.engine.agents = [{ id: 'a1', description: 'list files', type: 'general-purpose', status: 'running', label: 'a1', startTime: 1,
+    lastRequest: { model: 'claude-haiku-4-5', effort: 'low' }, cost: { usd: 0.002 }, usage: [TURN] }]
+  await mod.spawn(spawnEvent())
+  await mod.spawn(spawnEvent({ tool_use_id: 'tu2', description: 'cut short' }), (x: object) => ({ ...x, agentId: 'a2' }))
+  await mod.complete(completeEvent({ agentId: 'a1', usage: TURN }))
+  mod.engine.agents = [] // Claude Code lists neither once they ended
+  await mod.command('view')
+  const { agents } = JSON.parse(mod.state.get('model-router.board')!)
+  assert.deepEqual(agents.map((agent: any) => [agent.name, agent.status, agent.call, agent.usd, agent.model]),
+    [['list files', 'completed', 'tu1', 0.002, 'claude-haiku-4-5'], ['cut short', 'ended', 'tu2', undefined, undefined]])
+})
+
+test('a cleared conversation starts the pane with no agent of the one before', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) }, 'mod-end': RAN })
+  await mod.sessionStart(START)
+  await mod.spawn(spawnEvent())
+  await mod.command('view')
+  assert.equal(JSON.parse(mod.state.get('model-router.board')!).agents.length, 1)
+  await mod.end({ reason: 'clear', sessionId: 's1' })
+  ;[...mod.ui.timers].forEach(tick => tick())
+  await settled()
+  assert.deepEqual(JSON.parse(mod.state.get('model-router.board')!).agents, [])
 })

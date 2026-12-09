@@ -1619,6 +1619,22 @@ class ModLoaderRules(Sandbox):
         self.assertEqual(handed_the_engine_to_a_nested_function(text + "\nfunction a(){ lift($) }\nconst b = () => inner(1, $)\n"),
                          ["inner", "lift"])
 
+    def test_the_file_that_draws_follows_the_same_rule_and_reaches_nothing_outside_the_session(self):
+        view = (PLUGIN / "hooks" / "view.ts").read_text(encoding="utf-8")
+        self.assertEqual(handed_the_engine_to_a_nested_function(view), [])
+        # It draws and reads what Claude Code keeps: no process, file, network, setting, or word to the model.
+        used = set(re.findall(r"\$\.(\w+)\.\w+", view))
+        self.assertEqual(used, {"agent", "clock", "env", "session", "state", "ui"})
+        self.assertEqual(set(re.findall(r"\$\.env\.get\('(\w+)'\)", view)), {"TERM", "WT_SESSION", "TERM_PROGRAM", "LC_ALL", "LC_CTYPE", "LANG"})
+        self.assertEqual(set(re.findall(r"\$\.session\.(\w+)", view)), {"info", "model"})
+        self.assertNotIn("fetch(", view)
+
+    def test_the_drawing_hooks_are_registered_in_the_module_claude_code_loads(self):
+        router = (PLUGIN / "hooks" / "router.ts").read_text(encoding="utf-8")
+        self.assertIn("from './view'\n", router)  # no extension: the plugin check refuses a .ts import path
+        self.assertEqual(re.findall(r"\n  on\('ui\.render', \{ component: '(\w+)'", router), ["ToolUse", "Pane"])
+        self.assertEqual(json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["modules"], ["./router.ts"])
+
     def test_the_check_reads_more_shapes_than_a_plain_call(self):
         text = (PLUGIN / "hooks" / "router.ts").read_text(encoding="utf-8")
         for shape in ("x.fn($)", "fn?.($)", "go({ $ })", "go({ engine: $ })", "go([$])", "go(ok ? $ : null)", "go(ok ? null : $)",

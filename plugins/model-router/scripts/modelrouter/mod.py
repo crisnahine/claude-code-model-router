@@ -122,7 +122,8 @@ def status(hook_input: dict) -> dict:
     if isinstance(setup, dict):
         session.observe(snap, setup.get("model"), setup.get("effort"))
     shown = report.status(snap)
-    return {**OK, **shown, "routing": snap.options.mode == "auto", **({"reply": report.switched(snap, asked)} if asked else {})}
+    return {**OK, **shown, "routing": snap.options.mode == "auto", "view": report.view(snap),
+            **({"reply": report.switched(snap, asked)} if asked else {})}
 
 
 def check(hook_input: dict) -> dict:

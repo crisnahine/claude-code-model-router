@@ -96,6 +96,29 @@ def status(snap: settings.Snapshot) -> dict:
     return {"line": line, "text": "\n".join([line, *setup, how])}
 
 
+VIEW_ROUTES = 50  # the newest calls a session's drawings get
+_ROUTE_TEXT = ("model", "was", "effort", "level")
+
+
+def view(snap: settings.Snapshot) -> dict:
+    """What the mod's row and pane draw for the person: the cap, the floor, the session's model, and where each of the
+    session's newest calls went, by spawn id."""
+    options, session_id = snap.options, snap.session_id
+    known = isinstance(session_id, str)
+    found = store.load_entry("routes", session_id) if known else {}
+    newest = sorted((item for item in found.items() if isinstance(item[1], dict)),
+                    key=lambda item: store.stamp(item[1].get("at")))[-VIEW_ROUTES:]
+    routes = {key: {name: route[name] for name in _ROUTE_TEXT if isinstance(route.get(name), str) and route[name]}
+              for key, route in newest}
+    entry = store.load_entry(settings.SWITCHES, session_id) if known else {}
+    setup = entry.get("setup") or entry.get("estimate")
+    session = {name: setup[name] for name in ("model", "effort")
+               if isinstance(setup.get(name), str) and setup[name]} if isinstance(setup, dict) else {}
+    return {**({"cap": options.cap} if options.cap else {}), **({"floor": options.floor} if options.floor else {}),
+            **({"session": session} if session.get("model") else {}),
+            "routes": {key: route for key, route in routes.items() if route}}
+
+
 def _changed(row: dict) -> bool:
     """A spawn whose model or effort the router wrote; a fork's row (`sent`, no model) ran on its conversation's model."""
     return row.get("action") == "rewrite" and "sent" not in row
