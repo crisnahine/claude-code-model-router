@@ -149,7 +149,9 @@ way_out() {
   case $state in
     project) printf %s 'remove each CLAUDE_PLUGIN_OPTION_ entry of Model Router and each \\u escape from the project'"'"'s .claude/settings.json and .claude/settings.local.json' ;;
     stale) printf %s 'delete '"$(json_text "$(limits_file)")"' if max_tier and min_tier are both none, or routing_mode is off, in /config now' ;;
-    *) printf %s 'set max_tier and min_tier to none in /config' ;;
+    *) printf %s 'set max_tier and min_tier to none in /config'
+       # The file still says limited after that change until Python runs again.
+       [ "$word" != limited ] || printf %s ', then delete '"$(json_text "$(limits_file)")" ;;
   esac
 }
 deny() {
@@ -171,17 +173,17 @@ refuse() {
 }
 timed_out() {
   if [ "$cmd" = user-prompt ]; then
-    printf '%s\n' '{"decision":"block","reason":"Model Router could not finish checking this prompt against the max_tier or min_tier you set in time, so it was not sent. Send it again, or '"$(way_out)"'."}'
+    printf '%s\n' '{"decision":"block","reason":"Model Router could not finish checking this prompt against max_tier and min_tier in time, so it was not sent. Send it again, or '"$(way_out)"'."}'
     return
   fi
-  deny 'Model Router could not finish checking this agent or skill against the max_tier or min_tier you set in time, so it can'"'"'t start. Try the call again, or ask the user to '"$(way_out)"'.'
+  deny 'Model Router could not finish checking this agent or skill against max_tier and min_tier in time, so it can'"'"'t start. Try the call again, or ask the user to '"$(way_out)"'.'
 }
 no_scratch() {
   if [ "$cmd" = user-prompt ]; then
-    printf '%s\n' '{"decision":"block","reason":"Model Router can'"'"'t make a temporary file to check this prompt against the max_tier or min_tier you set, so it was not sent. Free disk space or make the plugin'"'"'s data folder writable, or '"$(way_out)"'."}'
+    printf '%s\n' '{"decision":"block","reason":"Model Router can'"'"'t make a temporary file to check this prompt against max_tier and min_tier, so it was not sent. Free disk space or make the plugin'"'"'s data folder '"$(json_text "$(data_folder)")"' writable, or '"$(way_out)"'."}'
     return
   fi
-  deny 'Model Router can'"'"'t make a temporary file to check this agent or skill against the max_tier or min_tier you set, so it can'"'"'t start. Ask the user to free disk space or make the plugin'"'"'s data folder writable, or to '"$(way_out)"'.'
+  deny 'Model Router can'"'"'t make a temporary file to check this agent or skill against max_tier and min_tier, so it can'"'"'t start. Ask the user to free disk space or make the plugin'"'"'s data folder '"$(json_text "$(data_folder)")"' writable, or to '"$(way_out)"'.'
 }
 # Sets `outf` and `errf` to new files for `timed`: in the data folder (mode 0700), whose sweep removes those a killed
 # launcher left, else in a new private folder `tmpd` in the temp folder, since a guessable name there can be planted.

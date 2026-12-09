@@ -140,7 +140,7 @@ class LauncherLimits(Sandbox):
                     if refused:
                         self.assertIn("max_tier", reason)
                         self.assertNotIn("may set", reason)
-                        self.assertNotIn("delete", reason)
+                        self.assertIn("then delete", reason)
                 path = self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "auto"}}))
                 self.assertEqual(bool(self.reason(self.hook("pre-agent", env, **env_options))), refused)
                 path.unlink()
@@ -220,6 +220,23 @@ class LauncherLimits(Sandbox):
                 reason = self.reason(self.hook("pre-agent", env))
                 self.assertEqual("may set" in reason, refused, reason)
 
+    def test_where_the_file_and_the_variables_say_limited_the_way_out_also_deletes_the_file(self):
+        reason = self.reason(self.hook("pre-agent", self.python(), max_tier="sonnet"))
+        self.assertNotIn("delete", reason)
+        (self.data / FILE).write_bytes(b"limited\n")
+        reason = self.reason(self.hook("pre-agent", self.python(), max_tier="sonnet"))
+        self.assertIn("to none in /config, then delete", reason)
+        self.assertIn(str(self.data / FILE), reason)
+
+    def test_a_data_folder_written_with_backslashes_alone_is_joined_with_one(self):
+        if os.name == "nt":
+            self.skipTest("a backslash separates folders here")
+        data = self.project / "d\\x"
+        data.mkdir()
+        (data / FILE).write_bytes(b"limited\n")
+        reason = self.reason(self.hook("pre-agent", {**self.python(), "CLAUDE_PLUGIN_DATA": "d\\x"}))
+        self.assertIn("d\\x\\launcher-limits", reason)
+
     def test_a_file_with_windows_line_endings_reads_as_its_word(self):
         env = self.python()
         (self.data / FILE).write_bytes(b"limited\r\n")
@@ -273,6 +290,11 @@ class LauncherLimits(Sandbox):
                     self.assertEqual(res.returncode, 0, res.stderr)
                     self.assertEqual("in time" in res.stdout, timed, (name, res.stdout))
                     self.assertEqual('"late"' in res.stdout, not timed, res.stdout)
+                    if timed:
+                        answer = json.loads(res.stdout)
+                        text = answer.get("reason") or answer["hookSpecificOutput"]["permissionDecisionReason"]
+                        way = "delete" if word == "limited" else "CLAUDE_PLUGIN_OPTION_" if project else "to none in /config"
+                        self.assertIn(way, text)
 
     def test_a_repo_that_sets_routing_mode_off_cannot_disarm_the_deny_once_the_file_says_limited(self):
         env = self.python()

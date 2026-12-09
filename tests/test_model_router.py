@@ -8624,7 +8624,7 @@ class Launcher(Sandbox):
                     spec = answer["hookSpecificOutput"]
                     self.assertEqual(spec["permissionDecision"], "deny")
                     reason = spec["permissionDecisionReason"]
-                for word in ("Model Router", "temporary file", "disk space", "data folder writable", "max_tier", "/config"):
+                for word in ("Model Router", "temporary file", "disk space", "data folder", "missing writable", "max_tier", "/config"):
                     self.assertIn(word, reason)
                 self.assertNotIn("in time", reason)
         self.assertFalse(fake["log"].exists())  # no interpreter started

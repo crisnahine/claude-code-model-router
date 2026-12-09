@@ -67,6 +67,13 @@ class ForkedSkills(SkillCase):
             self.assertIn(word, text)
         self.assertTrue(path.exists())
 
+    def test_a_fork_skill_whose_agent_is_missing_says_to_add_it_or_change_the_limit(self):
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nagent: nosuch\n")
+        text = self.asked()
+        for word in ("the agent nosuch", "add the agent nosuch", "/config"):
+            self.assertIn(word, text)
+
     def test_a_fork_skill_inside_the_limits_runs(self):
         self.options(max_tier="sonnet", min_tier="sonnet")
         for front in ("context: fork\nmodel: sonnet\n", "context: fork\nmodel: claude-sonnet-5-5\n",
@@ -583,11 +590,11 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertEqual(self.verdict("forky"), "deny")
         self.assertEqual(self.verdict("other"), "")
 
-    def test_a_trailing_double_star_keeps_the_pattern_anchored_and_a_caret_class_negates(self):
+    def test_a_trailing_double_star_keeps_the_pattern_anchored_and_a_bracket_rule_hides_nothing(self):
         (self.project / ".git").mkdir()
         for rules, kept, left in ((b"docs/**\n", ("apps/docs",), ("docs",)),
                                   (b"**/docs/**\n", (), ("docs", "apps/docs")),
-                                  (b"cache[^0-9]\n", ("cache1",), ("cachex",))):
+                                  (b"cache[^0-9]\n", ("cache1", "cachex"), ())):
             for rel in (*kept, *left):
                 self.put("context: fork\nmodel: opus\n", self.project / rel / ".claude" / "skills", name=rel.replace("/", "-"))
             (self.project / ".gitignore").write_bytes(rules)
@@ -631,6 +638,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
     def test_a_folder_a_later_line_takes_back_from_a_trailing_double_star_is_searched(self):
         real = self.repository()
         for rules, kept, left in ((b"docs/**\n!docs/keep/\n!docs/keep/**\n", ("docs/keep",), ("docs/other", "docs")),
+                                  (b"docs/**\n!docs/keep/\n", (), ("docs/keep", "docs/keep/a", "docs/other")),
                                   (b"docs/**\n!docs/keep/**\n", (), ("docs/keep", "docs/other")),
                                   (b"docs/*\n!docs/**/keep\n", ("docs/keep",), ())):
             (self.project / ".gitignore").write_bytes(rules)
@@ -670,6 +678,39 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 if real and check:
                     self.assertFalse(self.git_ignores(file))
             shutil.rmtree(self.project / rel.split("/")[0])
+
+    def test_a_rule_this_reader_cannot_match_as_git_does_never_hides_a_folder(self):
+        real = self.repository()
+        for rules, rel, ignored in ((b"out\n![[:lower:]]ut/\n", "out", False), (b"[out\n", "[out", False),
+                                    (b"a[]b\n", "a[]b", False), (b"# notes\rout\n", "out", False),
+                                    (b"out\n!out\x00junk\n", "out", False), (b"caf\xc3\xa9\n", "caf\xc3\xa9", True),
+                                    (b"[z-a]\nout\r\n", "out", True), (b"out\vx\n", "out\vx", True)):
+            name = rel.encode("latin-1").decode("utf-8") if "\xc3" in rel else rel
+            try:
+                file = self.fork_at(name, "odd")
+            except OSError:
+                continue  # a name this system can't hold
+            (self.project / ".gitignore").write_bytes(rules)
+            with self.subTest(rules=rules):
+                searched = self.verdict("odd") == "deny"
+                if real:
+                    self.assertEqual(self.git_ignores(file), ignored)
+                self.assertTrue(searched or ignored, "a folder git keeps was skipped")
+                if rules.startswith(b"[z-a]"):
+                    self.assertFalse(searched)  # a bad range is dropped, and the plain rule after it still holds
+            shutil.rmtree(self.project / name.split("/")[0])
+
+    def test_a_linked_ignore_file_in_the_tree_is_no_rules_as_for_git(self):
+        real = self.repository()
+        (self.project / "rules.txt").write_bytes(b"out\n")
+        try:
+            os.symlink("rules.txt", self.project / ".gitignore")
+        except (OSError, NotImplementedError):
+            self.skipTest("this system can't make a link")
+        file = self.fork_at("out", "odd")
+        self.assertEqual(self.verdict("odd"), "deny")
+        if real:
+            self.assertFalse(self.git_ignores(file))
 
     def test_an_ignore_file_longer_than_the_reader_reads_may_take_back_anything(self):
         real = self.repository()

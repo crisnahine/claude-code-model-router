@@ -51,17 +51,21 @@ class _Ignore:
         self.loose = False
         self.backs: dict[Path, bool] = {}  # whether a folder's own .gitignore holds a `!` line
         if (root / ".git").exists():
-            for path in (root / ".git" / "info" / "exclude", root / ".gitignore"):
-                lines, short = _lines(path)
+            for path, in_tree in ((root / ".git" / "info" / "exclude", False), (root / ".gitignore", True)):
+                lines, short = _lines(path, in_tree)
                 self.loose = self.loose or short
                 for line in lines:
-                    self._add(line.rstrip(" "))
+                    self._add(line)
 
     def _add(self, line: str) -> None:
         back = line.startswith("!")
         line = line[1:] if back else line
-        if not line or line.startswith("#") or "\\" in line:
-            self.loose = self.loose or (back and bool(line))
+        if not line or (line.startswith("#") and not back):
+            return
+        if not _PLAIN_RULE.fullmatch(line):
+            # A rule this reader can't match as git does: a plain one is dropped and a `!` one may take back anything,
+            # so either way the folder stays searched.
+            self.loose = self.loose or back
             return
         line = line.rstrip("/")
         anywhere = line.startswith("**/")
@@ -69,7 +73,7 @@ class _Ignore:
         anchored = not anywhere and "/" in line  # before `/**` goes: git anchors `docs/**` to the root
         deep = line.endswith("/**")  # what is in the folder at any depth, not the folder itself
         line = line[:-3] if deep else line
-        segments = line.lstrip("/").replace("[^", "[!").split("/")  # git reads `[^...]` as `[!...]`
+        segments = line.lstrip("/").split("/")
         if "" in segments or any("**" in seg for seg in segments):
             self.loose = self.loose or back  # a shape this reader doesn't follow: the folder stays searched
             return
@@ -93,7 +97,7 @@ class _Ignore:
 
     def _takes_back(self, folder: Path) -> bool:
         if folder not in self.backs:
-            lines, short = _lines(folder / ".gitignore")
+            lines, short = _lines(folder / ".gitignore", True)
             self.backs[folder] = short or any(line.lstrip().startswith("!") for line in lines)
         return self.backs[folder]
 
@@ -103,12 +107,20 @@ def _matcher(fold: bool):
 
 
 IGNORE_BYTES = 1 << 20
+# Printable ASCII with no bracket or backslash: fnmatch reads `*`, `?` and plain characters as git's wildmatch does, and
+# brackets, escapes, control characters and Unicode forms it may not.
+_PLAIN_RULE = re.compile(r"[ -Z^-~]+")
 
 
-def _lines(path: Path) -> tuple[list[str], bool]:
-    """A .gitignore's lines, and whether it holds more than this reader reads."""
-    raw = store.read_head(path, IGNORE_BYTES + 1) or b""
-    return raw[:IGNORE_BYTES].decode("utf-8-sig", "replace").splitlines(), len(raw) > IGNORE_BYTES
+def _lines(path: Path, in_tree: bool = False) -> tuple[list[str], bool]:
+    """A .gitignore's lines as git splits them, and whether it holds more than this reader reads. Git reads no .gitignore
+    in the work tree that is a symlink."""
+    if in_tree and path.is_symlink():
+        return [], False
+    raw = store.read_head(path, IGNORE_BYTES + 1, follow=not in_tree) or b""
+    text = raw[:IGNORE_BYTES].decode("utf-8-sig", "replace")
+    lines = [line[:-1] if line.endswith("\r") else line for line in text.split("\n")]
+    return [line.split("\0", 1)[0].rstrip(" ") for line in lines], len(raw) > IGNORE_BYTES
 
 
 def guard(hook_input: dict, snap: settings.Snapshot) -> dict | None:
@@ -179,7 +191,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
             if limited:
                 who = f"the agent {cfg.plain(agent, None)}" if cfg.plain(agent, None) else "its agent"
                 return _deny(f"{skill} forks to {who}, which can't be found or read here, so the router can't tell "
-                             f"which model it runs on, and {it} can't run. Ask the user to simplify the file of {who}.")
+                             f"which model it runs on, and {it} can't run. Ask the user to add {who} or fix its file, or to change max_tier or min_tier in /config.")
             continue
         # `model: inherit` on the skill is the session's model, ahead of the agent's own and the force variable.
         base = router.SESSION if info["inherits"] else router.claude_code_runs(
