@@ -1257,8 +1257,8 @@ class HooksOnlyTable(Sandbox):
                 if confirm["id"] == "n1":
                     self.note(session_id, id="n1", model=S)
                 # A note given whole after asks the plugin never saw carries the new model's table.
-                self.given(session_id, **confirm)
-                self.given(session_id, **confirm)
+                self.given(session_id, whole=True, **confirm)
+                self.given(session_id, whole=True, **confirm)
                 self.switch(S, O, session_id)
                 self.assertEqual(self.note(session_id, id="n2", gave=confirm["id"])["table"], confirm.get("model") == S)
                 self.assertIsNone(self.workflow(session_id))
@@ -1411,6 +1411,18 @@ class HooksOnlyTable(Sandbox):
             self.given("whole-restart", id="n1", table=True, model=O)
             self.assertIsNone(self.workflow("whole-restart"))
 
+    def test_a_confirm_with_no_claim_owes_the_table_again_only_when_it_says_the_note_was_given_whole(self):
+        self.options(delegation="strict")
+        for whole, owed in ((None, False), (False, False), (True, True)):
+            with self.subTest(whole=whole):
+                session_id = f"stray-{whole}"
+                self.modded(session_id)
+                self.note(session_id, id="n1")
+                self.given(session_id, id="n1", table=True)
+                self.assertEqual(self.note(session_id, id="n2", gave="n1")["table"], False)
+                self.given(session_id, id="stray", table=True, model=None, **({} if whole is None else {"whole": whole}))
+                self.assertEqual(self.note(session_id, id="n3", gave="n2")["table"], owed)
+
     def test_a_late_confirm_counts_the_table_the_note_carried_when_it_names_another_model_than_the_claim(self):
         O, S = "claude-opus-5-5", "claude-sonnet-5-5"
         self.options(delegation="strict")
@@ -1480,7 +1492,7 @@ class HooksOnlyTable(Sandbox):
                 self.given(session_id, id="n1", table=True)
                 self.switch(O, S, session_id)
                 self.assertIn(self.table_on(S), self.context(self.workflow(session_id)))
-                self.given(session_id, id="n9", table=True, model=S)
+                self.given(session_id, id="n9", table=True, model=S, whole=True)
                 self.assertIsNone(self.workflow(session_id))
                 if delegation == "strict":
                     self.assertEqual(self.note(session_id, id="n10", gave="n9", model=S)["table"], False)

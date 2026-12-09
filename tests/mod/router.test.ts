@@ -22,6 +22,7 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
   const catches: Record<string, Hook> = {}
   const calls: Call[] = []
   const writes: [string, string][] = []
+  const kept = new Map<string, string>()
   // What $.agent.list(), $.session.usage() and $.session.id() answer; a test sets them.
   const engine = { agents: [] as object[], rateLimits: [] as object[], session: 's1', idFails: false, agentType: undefined as string | undefined,
     platform: undefined as string | undefined, cwd: '/work/pkg' as unknown, cwdFails: false,
@@ -62,6 +63,17 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
     },
     fs: {
       write: async (path: string, text: string) => { writes.push([path, text]) },
+    },
+    // The host's per-session values, which outlive a reload of the module.
+    state: {
+      get: async (ref: { plugin: string; key: string }) => {
+        const held = kept.get(`${ref.plugin}.${ref.key}`)
+        return held === undefined ? { value: undefined, version: 0 } : { value: JSON.parse(held), version: 1 }
+      },
+      set: async (ref: { plugin: string; key: string }, value: unknown) => {
+        kept.set(`${ref.plugin}.${ref.key}`, JSON.stringify(value))
+        return { isSet: true, version: 1 }
+      },
     },
     agent: { list: async () => engine.agents },
     tool: {
@@ -126,8 +138,13 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
     },
   }
   register(on as unknown as On, options)
+  // A reload of the module: the engine runs register again on the same $, and the hooks of the old copy are gone.
+  const reload = () => {
+    for (const registry of [hooks, matchers, catches]) for (const key of Object.keys(registry)) delete registry[key]
+    register(on as unknown as On, options)
+  }
   return {
-    hooks, matchers, catches, calls, writes, $, engine, ui,
+    hooks, matchers, catches, calls, writes, $, engine, ui, reload, state: kept,
     command: (args: string) => hooks['command.run']!($, { command: 'model-router', args, origin: { kind: 'composer' },
       presentation: { isFullscreen: false, columns: 80 } }, () => { throw new Error('the command ran on') }),
     toolCall: (e: object) => hooks['tool.call']!($, e, same),
@@ -1764,7 +1781,7 @@ test('after two asks with no record the note is given whole on the next call, wh
     await idle()
     const [first, second] = hints(mod)
     assert.deepEqual([hints(mod).length, second!.id], [2, first!.id], why)
-    assert.deepEqual(confirms(mod), [{ session_id: 's1', kind: 'given', id: first!.id, table: true, model: 'claude-sonnet-5-5' }], why)
+    assert.deepEqual(confirms(mod), [{ session_id: 's1', kind: 'given', id: first!.id, table: true, model: 'claude-sonnet-5-5', whole: true }], why)
   }
 })
 
@@ -3814,4 +3831,252 @@ test('turn.step: every request of every kind of subagent, on every model, goes o
     }
   }
   assert.ok(checked > 600)
+})
+
+// Runs the launcher as the first program in `starts` that does; each other one fails as a missing program does.
+function missing(mod: ReturnType<typeof load>, starts: readonly string[], exits: Record<string, number> = {}) {
+  const run = mod.$.process.run
+  const tried: (readonly string[])[] = []
+  mod.$.process.run = async (argv: readonly string[], init: any) => {
+    tried.push(argv)
+    if (argv[1] === '-c') return run(argv, init)
+    if (!starts.includes(argv[0]!)) throw new Error(`${argv[0]} failed to start: ENOENT: Executable not found in $PATH: "${argv[0]}"`)
+    const exit = exits[argv[0]!]
+    if (exit !== undefined) return { exitCode: exit, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+    return run(['sh', '/plugin/scripts/model-router.sh', argv.at(-1)!], init)
+  }
+  return tried
+}
+
+test('with no sh, the runtime starts on the first Python that runs', async () => {
+  const py = ['/plugin/scripts/model-router.py', 'mod-spawn']
+  const cases: [string[], string[][]][] = [
+    [['python3'], [['sh'], ['python3', '-I', ...py]]],
+    [['python'], [['sh'], ['python3'], ['python', '-I', ...py]]],
+    [['py'], [['sh'], ['python3'], ['python'], ['py', '-3', '-I', ...py]]],
+  ]
+  for (const [starts, want] of cases) {
+    const mod = load({ 'mod-spawn': PICK })
+    const tried = missing(mod, starts)
+    let seen: any
+    await mod.spawn(spawnEvent(), (e: any) => { seen = e; return { agentId: 'a1' } })
+    assert.equal(seen.model, 'haiku', starts.join())
+    assert.deepEqual(tried.map((argv, i) => (i === tried.length - 1 ? argv : argv.slice(0, 1))), want, starts.join())
+  }
+})
+
+test('a launcher that exits 127 moves on to Python, and any other failure ends the ask at once', async () => {
+  const moved = load({ 'mod-spawn': PICK })
+  const tried = missing(moved, ['sh', 'python3'], { sh: 127 })
+  let seen: any
+  await moved.spawn(spawnEvent(), (e: any) => { seen = e; return { agentId: 'a1' } })
+  assert.deepEqual([seen.model, tried.map(argv => argv[0])], ['haiku', ['sh', 'python3']])
+  // A failed spawn round trip is asked once more, so each list is the one ask twice.
+  for (const [starts, exits, want] of [[['sh', 'python3'], { sh: 1 }, ['sh', 'sh']], [['sh', 'python3'], { sh: 2 }, ['sh', 'sh']],
+    [['python3', 'python'], { python3: 1 }, ['sh', 'python3', 'sh', 'python3']]] as [string[], Record<string, number>, string[]][]) {
+    const mod = load({ 'mod-spawn': PICK })
+    const failed = missing(mod, starts, exits)
+    await mod.spawn(spawnEvent(), (e: any) => ({ model: e.model, agentId: 'a1' }))
+    assert.deepEqual(failed.map(argv => argv[0]), want, JSON.stringify(exits))
+  }
+  const refused = load({ 'mod-spawn': PICK })
+  const asked: string[] = []
+  refused.$.process.run = async (argv: readonly string[]) => { asked.push(argv[0]!); throw new Error('refused by another mod') }
+  await refused.spawn(spawnEvent(), () => ({ agentId: 'a1' }))
+  assert.deepEqual(asked, ['sh', 'sh'])
+})
+
+test('with neither sh nor Python, no ask is answered, so the cap and the floor are still held', async () => {
+  for (const exits of [{}, { sh: 127, python3: 127, python: 127, py: 127 }] as Record<string, number>[]) {
+    const mod = load({ 'mod-start': PICK, 'mod-spawn': PICK }, { max_tier: 'sonnet' })
+    const tried = missing(mod, Object.keys(exits), exits)
+    await mod.sessionStart({ source: 'startup' })
+    await mod.toolCall(agentCall('toolu_1'))
+    let seen: any
+    await mod.spawn(spawnEvent({ tool_use_id: 'toolu_1', model: 'opus' }), (e: any) => { seen = e; return { agentId: 'a1' } })
+    assert.equal(seen.model, 'sonnet', JSON.stringify(exits))
+    assert.ok(tried.length >= 4)
+  }
+})
+
+test("an agent's effort, the Agent call's own effort and the calls the mod marked survive a reload of the module", async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  await mod.sessionStart({ source: 'startup' })
+  await mod.spawn(spawnEvent(), (e: any) => ({ model: e.model, agentId: 'a1' }))
+  assert.equal((await mod.step(stepEvent({ agentId: 'a1', effort: 'high' }))).effort, 'low')
+  mod.reload()
+  assert.equal((await mod.step(stepEvent({ turnId: 't2', agentId: 'a1', effort: 'high', index: 1 }))).effort, 'low')
+
+  const asked = load({ 'mod-spawn': PICK })
+  await asked.sessionStart({ source: 'startup' })
+  await asked.toolCall({ tool: 'Agent', tool_use_id: 'tu1', effort: 'high', prompt: 'p' })
+  asked.reload()
+  await asked.spawn(spawnEvent())
+  assert.equal(asked.calls.find(c => c.command === 'mod-spawn')!.stdin.tool_input.effort, 'high')
+
+  const unmarked = load({ 'mod-spawn': PICK })
+  await unmarked.sessionStart({ source: 'startup' })
+  unmarked.engine.env = { CLAUDE_PLUGIN_DATA: '' }
+  await unmarked.toolCall(agentCall('toolu_1'))
+  unmarked.reload()
+  await unmarked.spawn(spawnEvent({ tool_use_id: 'toolu_1' }))
+  assert.equal(unmarked.calls.filter(c => c.command === 'mod-spawn').length, 0)
+})
+
+test('a reload while an agent starts keeps the effort its first request takes', async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  await mod.sessionStart({ source: 'startup' })
+  await mod.spawn(spawnEvent(), async (x: any) => {
+    mod.reload()
+    await mod.start({ turnId: 'ta', agentId: 'a1', text: x.prompt })
+    return { model: x.model, agentId: 'a1' }
+  })
+  assert.equal((await mod.step(stepEvent({ agentId: 'a1', effort: 'high' }))).effort, 'low')
+})
+
+test("the effort a first request took before the agent's id was known survives a reload", async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  await mod.sessionStart({ source: 'startup' })
+  await mod.spawn(spawnEvent(), async (x: any) => {
+    await mod.start({ turnId: 'ta', agentId: 'a1', text: x.prompt })
+    return {}
+  })
+  mod.reload()
+  assert.equal((await mod.step(stepEvent({ agentId: 'a1', effort: 'high' }))).effort, 'low')
+})
+
+test("a call's note reaches its result when a newer copy of the module routed the agent", async () => {
+  const noted = { stdout: JSON.stringify({ model: 'haiku', effort: 'low', note: 'The runtime moved this agent to haiku.' }) }
+  const mod = load({ 'mod-spawn': noted })
+  await mod.sessionStart({ source: 'startup' })
+  const call = { tool: 'Agent', tool_use_id: 'tu1', prompt: spawnEvent().prompt }
+  const done = await mod.hooks['tool.call']!(mod.$, call, async (e: object) => {
+    mod.reload()
+    await mod.spawn(spawnEvent())
+    return { ...e, ok: true }
+  })
+  assert.deepEqual(done.context, ['The runtime moved this agent to haiku.'])
+  const next = { ...call, tool_use_id: 'tu2' }
+  assert.equal(await mod.hooks['tool.call']!(mod.$, next, (e: object) => e), next)
+})
+
+test('a spawn that has met its call mark is not held against a later spawn of the same call after a reload', async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  await mod.sessionStart({ source: 'startup' })
+  mod.engine.env = { CLAUDE_PLUGIN_DATA: '' }
+  await mod.toolCall(agentCall('toolu_1'))
+  await mod.spawn(spawnEvent({ tool_use_id: 'toolu_1' }))
+  assert.equal(mod.calls.filter(c => c.command === 'mod-spawn').length, 0)
+  mod.reload()
+  await mod.spawn(spawnEvent({ tool_use_id: 'toolu_1' }))
+  assert.equal(mod.calls.filter(c => c.command === 'mod-spawn').length, 1)
+})
+
+test("what a reload of the module keeps is the session's own: another session's entry is ignored", async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  await mod.sessionStart({ source: 'startup' })
+  await mod.spawn(spawnEvent(), (e: any) => ({ model: e.model, agentId: 'a1' }))
+  mod.engine.session = 's2'
+  mod.reload()
+  assert.equal((await mod.step(stepEvent({ agentId: 'a1', effort: 'high' }))).effort, 'high')
+})
+
+test('with no $.state, the mod routes as before', async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  ;(mod.$ as any).state = undefined
+  await mod.sessionStart({ source: 'startup' })
+  await mod.spawn(spawnEvent(), (e: any) => ({ model: e.model, agentId: 'a1' }))
+  assert.equal((await mod.step(stepEvent({ agentId: 'a1', effort: 'high' }))).effort, 'low')
+})
+
+// A runtime whose confirm gets no answer, and how often one was sent.
+function lossy(mod: ReturnType<typeof load>) {
+  const run = mod.$.process.run
+  const sent: any[] = []
+  mod.$.process.run = async (argv: readonly string[], init: any) => {
+    const stdin = JSON.parse(init.stdin)
+    if (argv[1] === '-c' || stdin.kind !== 'given') return run(argv, init)
+    sent.push(stdin)
+    return { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+  }
+  return sent
+}
+
+test('a confirm that got no answer goes once more after a reload, with the same id, and no more', async () => {
+  const mod = load(asDelegate({ after: UNIT, note: NOTE }))
+  await mod.sessionStart({ source: 'startup' })
+  const sent = lossy(mod)
+  await mod.start(mainTurn)
+  assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
+  await idle()
+  assert.equal(sent.length, 1)
+  mod.reload()
+  await mod.start(mainTurn)
+  await idle()
+  assert.deepEqual(sent.map(c => c.id), [sent[0].id, sent[0].id])
+  assert.deepEqual(sent[1], sent[0])
+  mod.reload()
+  await mod.start(mainTurn)
+  await idle()
+  assert.equal(sent.length, 2)
+})
+
+test('a confirm the runtime answered is not sent again after a reload, and another session never gets it', async () => {
+  for (const other of [false, true]) {
+    const mod = load(asDelegate({ after: UNIT, note: NOTE }))
+    await mod.sessionStart({ source: 'startup' })
+    await mod.start(mainTurn)
+    if (other) {
+      const sent = lossy(mod)
+      await runWork(mod, 1)
+      await idle()
+      assert.equal(sent.length, 1)
+      mod.engine.session = 's2'
+      mod.reload()
+      await mod.start(mainTurn)
+      await idle()
+      assert.equal(sent.length, 1)
+    } else {
+      await runWork(mod, 1)
+      await idle()
+      mod.reload()
+      await mod.start(mainTurn)
+      await idle()
+      assert.equal(confirms(mod).length, 1)
+    }
+  }
+})
+
+test("a confirm the mod sends after giving the note whole says so; one after a recorded note does not", async () => {
+  const whole = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': FAILED.exit! })
+  await whole.sessionStart({ source: 'startup' })
+  await runWork(whole, 5)
+  await idle()
+  assert.deepEqual(confirms(whole).map(c => c.whole), [true])
+  const recorded = await delegating({ after: UNIT, note: NOTE })
+  await runWork(recorded, 1)
+  await idle()
+  assert.deepEqual(confirms(recorded).map(c => 'whole' in c), [false])
+})
+
+const OFF = 'Model Router refused a tool call: this conversation did a lot of work with no agent. To stop refusals, set Delegation to on or off in /config.'
+
+test('the first refusal of a session toasts how to turn refusals off, once, and a new session id toasts again', async () => {
+  const mod = await delegating({ after: UNIT, note: NOTE, deny: DENY })
+  const toasts = () => mod.ui.toasts.filter(t => /Delegation/.test(t))
+  assert.ok((await runWork(mod, 6)).some(o => o.deny === DENY))
+  assert.deepEqual(toasts(), [OFF])
+  await runWork(mod, 4)
+  assert.deepEqual(toasts(), [OFF])
+  mod.engine.session = 's2'
+  await mod.start(mainTurn)
+  assert.ok((await runWork(mod, 6)).some(o => o.deny === DENY))
+  assert.deepEqual(toasts(), [OFF, OFF])
+})
+
+test('a refusal toasts nothing when the platform has no toast, and the refusal text stays as the runtime gave it', async () => {
+  const mod = await delegating({ after: UNIT, note: NOTE, deny: DENY })
+  mod.$.ui.toast = () => { throw new Error('not on this surface') }
+  const out = await runWork(mod, 6)
+  assert.ok(out.some(o => o.deny === DENY))
 })

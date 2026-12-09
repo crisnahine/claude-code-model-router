@@ -15,7 +15,7 @@ cat > "$work/tsconfig.json" <<EOF
 {
   "extends": "$here/tsconfig.json",
   "compilerOptions": { "typeRoots": ["$work/node_modules/@types"] },
-  "files": ["$work/claude-code.d.ts", "$here/../../plugins/model-router/hooks/router.ts", "$here/router.test.ts"]
+  "files": ["$work/claude-code.d.ts", "$here/../../plugins/model-router/types/index.d.ts", "$here/../../plugins/model-router/hooks/router.ts", "$here/router.test.ts"]
 }
 EOF
 "$work/node_modules/.bin/tsc" -p "$work/tsconfig.json"

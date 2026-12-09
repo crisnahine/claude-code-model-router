@@ -19,6 +19,7 @@
   "engines": {
     "claude-code": ">=2.1.337"
   },
+  "types": "./types/index.d.ts",
   "userConfig": {
     "routing_mode": {
       "type": "string",

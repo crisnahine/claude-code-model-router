@@ -33,7 +33,7 @@ From a shell, `claude plugin install` takes the same arguments. `claude plugin u
 
 ## Requirements
 
-Claude Code 2.1.337 or later, `sh` and Python 3.9 or later as `python3` or `python`, all on your `PATH`. On Windows `sh` comes with Git for Windows. Without `sh` the hooks do nothing. Without Python they do nothing either, except that while `max_tier` or `min_tier` is set a call that starts an agent or a skill is refused, with a line that says why. In both cases the mod holds a model a call names to `max_tier` and `min_tier`. Model Router supports the newest Claude Code release and the one before it, today 2.1.339 and 2.1.337.
+Claude Code 2.1.337 or later, `sh` and Python 3.9 or later as `python3` or `python`, all on your `PATH`. On Windows `sh` comes with Git for Windows. Without `sh` the hooks do nothing, and the mod runs the runtime with the first of `python3`, `python` and `py -3` that starts, so it still routes. Without Python they do nothing either, except that while `max_tier` or `min_tier` is set a call that starts an agent or a skill is refused, with a line that says why. With neither, the mod holds a model a call names to `max_tier` and `min_tier`. Model Router supports the newest Claude Code release and the one before it, today 2.1.339 and 2.1.337.
 
 ## How a call's model is chosen
 
