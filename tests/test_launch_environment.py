@@ -200,6 +200,46 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
             with self.subTest(sources=sources), self.managed(*sources):
                 self.assertEqual(settings.effort_layers(self.project, {})["policy"], want)
 
+    def test_a_managed_effort_level_clash_goes_to_the_winning_object(self):
+        cases = ((({}, {"effortLevel": "low"}, {"effortLevel": "max"}), "max"),  # a later file wins
+                 (({"managedSourcesBehavior": "merge", "effortLevel": "low"}, {"effortLevel": "max"}), "low"),  # the plist wins
+                 (({"managedSourcesBehavior": "merge", "model": "x"}, {"effortLevel": "max"}), "max"))
+        for sources, want in cases:
+            with self.subTest(sources=sources), self.managed(*sources):
+                self.assertEqual(settings.effort_layers(self.project, {})["policy"], {"effortLevel": want})
+
+    def test_a_model_settings_value_that_is_not_a_block_is_ignored(self):
+        with self.managed({}, {"modelSettings": "plain"}, {"effortLevel": "low"}):
+            self.assertEqual(settings.effort_layers(self.project, {})["policy"], {"effortLevel": "low"})
+        with self.managed({}, {"modelSettings": {"opus": {"effortLevel": "high"}}}, {"modelSettings": ["x"]}):
+            self.assertEqual(settings.effort_layers(self.project, {})["policy"],
+                             {"modelSettings": {"opus": {"effortLevel": "high"}}})
+
+    def test_a_lock_only_the_plist_sets_holds_under_merge(self):
+        with self.managed({"managedSourcesBehavior": "merge", "enforceAvailableModels": True}, {"model": "y"}):
+            self.assertTrue(settings.default_model_ignored(self.project, {}))
+
+    def test_a_nested_block_merges_to_the_documented_depth_and_a_later_value_wins_whole_past_it(self):
+        def chain(levels, leaf):
+            out = leaf
+            for _ in range(levels):
+                out = {"k": out}
+            return out
+        for levels, want in ((2, {"a": 1, "b": 2}), (8, {"a": 1, "b": 2}), (9, {"b": 2}), (40, {"b": 2})):
+            with self.subTest(levels=levels):
+                got = settings._merged([chain(levels, {"a": 1}), chain(levels, {"b": 2})])
+                for _ in range(levels):
+                    got = got["k"]
+                self.assertEqual(got, want)
+
+    def test_a_drop_in_with_a_dot_in_its_name_is_read(self):
+        folder = self.home.parent / "managed.d"
+        folder.mkdir()
+        (folder / "10.local.json").write_bytes(b'{"effortLevel": "low"}')
+        (folder / ".hidden.json").write_bytes(b'{"effortLevel": "max"}')
+        with mock.patch.object(settings, "MANAGED_SETTINGS", (str(folder),)):
+            self.assertEqual(settings.effort_layers(self.project, {})["policy"], {"effortLevel": "low"})
+
     def test_a_lock_in_an_earlier_file_of_a_source_holds_under_merge_and_only_true_counts(self):
         with self.managed({"managedSourcesBehavior": "merge", "model": "x"}, {"enforceAvailableModels": True}, {"model": "y"}):
             self.assertTrue(settings.default_model_ignored(self.project, {}))

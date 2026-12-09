@@ -1644,6 +1644,32 @@ class ATypedLookupSettlesOnlyWhereClaudeCodeWould(SkillCase):
             self.prompt("w1", typed=typed)
         return walked.call_count, session.turn_effort({"session_id": "s1", "prompt_id": "w1"})
 
+    def test_an_empty_folder_of_the_name_does_not_settle_a_skill_that_only_its_name_gives(self):
+        (self.project / ".git").mkdir()
+        (self.project / ".claude" / "skills" / "named").mkdir(parents=True)
+        folder = self.project / ".claude" / "skills" / "folder-x"
+        folder.mkdir()
+        (folder / "SKILL.md").write_bytes(b"---\nname: named\neffort: high\n---\nBody\n")
+        self.assertEqual(self.walks("named"), (1, "high"))
+
+    def test_a_folder_of_a_name_with_capitals_settles_it(self):
+        (self.project / ".git").mkdir()
+        self.put("effort: high\n", name="Eff")
+        self.assertEqual(self.walks("Eff"), (0, "high"))
+
+    def test_a_command_file_of_another_case_does_not_settle(self):
+        (self.project / ".git").mkdir()
+        commands = self.project / ".claude" / "commands"
+        commands.mkdir(parents=True)
+        (commands / "Cmd.md").write_bytes(b"---\neffort: xhigh\n---\nBody\n")
+        self.assertEqual(self.walks("cmd")[0], 1)
+
+    def test_a_cut_search_leaves_a_plugin_colon_name_unsettled(self):
+        self.plugin()
+        self.put("effort: high\n", self.home / "skills", name="z")
+        with mock.patch.object(skills, "SCAN_FILES", 0):
+            self.assertEqual(self.walks("acme:plug")[1], None)
+
     def test_a_bare_plugin_command_still_walks(self):
         self.plugin()
         self.assertEqual(self.walks("pcmd"), (1, "low"))
