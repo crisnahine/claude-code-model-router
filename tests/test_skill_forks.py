@@ -1624,3 +1624,45 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
         out = decided("p1")
         self.assertNotIn("CLAUDE_CODE_SUBAGENT_EFFORT", out["reason"])  # Claude Code runs the turn's level over it
         self.assertNotEqual(out["effort"], "low")
+
+
+class ATypedLookupSettlesOnlyWhereClaudeCodeWould(SkillCase):
+    prompt = ASkillsEffortRunsTheRestOfItsTurn.prompt
+
+    def plugin(self) -> None:
+        root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
+        self.put("effort: high\n", root / "skills", name="plug")
+        (root / "commands").mkdir(parents=True, exist_ok=True)
+        (root / "commands" / "pcmd.md").write_bytes(b"---\neffort: low\n---\nBody\n")
+        (self.home / "plugins").mkdir(exist_ok=True)
+        (self.home / "plugins" / "installed_plugins.json").write_bytes(
+            json.dumps({"version": 2, "plugins": {"acme@market": [{"installPath": str(root)}]}}).encode("utf-8"))
+
+    def walks(self, typed: str) -> tuple:
+        walked = mock.Mock(return_value=[])
+        with mock.patch.object(skills, "_nested", walked):
+            self.prompt("w1", typed=typed)
+        return walked.call_count, session.turn_effort({"session_id": "s1", "prompt_id": "w1"})
+
+    def test_a_bare_plugin_command_still_walks(self):
+        self.plugin()
+        self.assertEqual(self.walks("pcmd"), (1, "low"))
+
+    def test_a_colon_plugin_skill_or_command_settles_the_search_with_no_limit(self):
+        self.plugin()
+        self.assertEqual(self.walks("acme:plug"), (0, "high"))
+        self.assertEqual(self.walks("acme:pcmd"), (0, "low"))
+
+    def test_a_skills_folder_below_a_folder_settles_a_colon_name(self):
+        (self.project / ".git").mkdir()
+        self.put("effort: low\n", self.project / "apps" / "web" / ".claude" / "skills", name="deploy")
+        self.assertEqual(self.walks("apps/web:deploy"), (0, "low"))
+
+    def test_a_colon_name_is_walked_under_a_limit_whatever_holds_it(self):
+        self.options(max_tier="opus")
+        (self.project / ".git").mkdir()
+        (self.project / ".claude" / "skills" / "x").mkdir(parents=True)
+        (self.project / ".claude" / "skills" / "x" / "SKILL.md").write_bytes(b"---\nname: proj:eff\neffort: low\n---\nBody\n")
+        self.put("effort: low\n", self.project / "apps" / "web" / ".claude" / "skills", name="deploy")
+        for typed in ("proj:eff", "apps/web:deploy"):
+            self.assertEqual(self.walks(typed)[0], 1, typed)

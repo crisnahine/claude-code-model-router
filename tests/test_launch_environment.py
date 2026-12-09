@@ -200,6 +200,33 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
             with self.subTest(sources=sources), self.managed(*sources):
                 self.assertEqual(settings.effort_layers(self.project, {})["policy"], want)
 
+    def test_a_lock_in_an_earlier_file_of_a_source_holds_under_merge_and_only_true_counts(self):
+        with self.managed({"managedSourcesBehavior": "merge", "model": "x"}, {"enforceAvailableModels": True}, {"model": "y"}):
+            self.assertTrue(settings.default_model_ignored(self.project, {}))
+        for value in ("yes", 1, "true"):
+            with self.subTest(value=value), self.managed({"managedSourcesBehavior": "merge", "enforceAvailableModels": value},
+                                                         {"model": "y"}):
+                self.assertFalse(settings.default_model_ignored(self.project, {}))
+
+    def test_a_later_block_wins_a_clash_across_sources_files_and_nesting(self):
+        plist = {"managedSourcesBehavior": "merge",
+                 "modelSettings": {"opus": {"effortLevel": "low", "deep": {"a": "plist"}}}}
+        m0 = {"modelSettings": {"opus": {"effortLevel": "high", "deep": {"a": "m0", "b": "m0"}}, "sonnet": "s0",
+                                "haiku": {"effortLevel": "x"}}}
+        m1 = {"modelSettings": {"opus": {"effortLevel": "max", "deep": {"b": "m1"}}, "sonnet": {"effortLevel": "low"},
+                                "haiku": "plain"}}
+        with self.managed(plist, m0, m1):
+            got = settings.effort_layers(self.project, {})["policy"]["modelSettings"]
+        self.assertEqual(got, {"opus": {"effortLevel": "low", "deep": {"a": "plist", "b": "m1"}},
+                               "sonnet": {"effortLevel": "low"}, "haiku": "plain"})
+
+    def test_a_managed_effort_level_and_a_block_in_different_files_of_one_source_both_apply(self):
+        for files in (({"modelSettings": {"opus": {"effortLevel": "high"}}}, {"effortLevel": "low"}),
+                      ({"effortLevel": "low"}, {"modelSettings": {"opus": {"effortLevel": "high"}}})):
+            with self.subTest(files=files), self.managed({}, *files):
+                self.assertEqual(settings.effort_layers(self.project, {})["policy"],
+                                 {"effortLevel": "low", "modelSettings": {"opus": {"effortLevel": "high"}}})
+
     def test_managed_overrides_and_effort_blocks_combine_as_claude_code_combines_them(self):
         plist, low, high = (self.home.parent / n for n in ("policy.plist", "managed-0.json", "managed-1.json"))
         drop = self.home.parent / "managed.d"
@@ -269,6 +296,13 @@ class EachReaderTakesTheNearestProjectFolder(Sandbox):
                 self.assertEqual(over, {"k": "near", "only-far": "far", "only-near": "near"}, source)
             self.assertEqual(settings.saved_model(sub, {}), "near")
             self.assertEqual(settings.Snapshot({"session_id": "s1", "cwd": str(sub)}).advisor[2], "near")
+
+    def test_the_local_file_outranks_the_project_file(self):
+        (self.project / ".claude").mkdir(exist_ok=True)
+        (self.project / ".claude" / "settings.json").write_bytes(b'{"model": "project"}')
+        (self.project / ".claude" / "settings.local.json").write_bytes(b'{"model": "local"}')
+        with mock.patch.object(settings, "MANAGED_SETTINGS", ()):
+            self.assertEqual(settings.saved_model(self.project, {}), "local")
 
 
 class TheModelASessionLaunchedOn(Sandbox):
