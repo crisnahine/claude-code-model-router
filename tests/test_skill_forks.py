@@ -391,7 +391,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         for name in ("forky", "simplify", "odd"):
             with self.subTest(name=name):
                 text = self.asked(name)
-                self.assertIn("can't be read", text)
+                self.assertIn("can't be read" if name == "odd" else f"can't read, may be the skill {name}", text)
                 self.assertIn("odd/SKILL.md", text)
         os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
         for name in ("forky", "simplify", "odd"):
@@ -479,6 +479,21 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                                  {"sure": True, "name_sure": True, "name": None, "fork": False})
                 for name in ("anything", "forky", "notes"):
                     self.assertEqual(self.verdict(name), "")
+
+    def test_a_user_skill_file_whose_name_cannot_be_read_is_named_in_full_with_a_way_out(self):
+        path = self.put(b"---\nname: >-\n  weirdname\ndescription: x\n---\nbody\n", self.home / "skills", name="weird")
+        full = skills.cfg.plain(path.as_posix(), None) or "weird/SKILL.md"
+        way_out = f"fix the frontmatter of {full}, or to change max_tier or min_tier in /config."
+        text = self.asked("review")
+        self.assertIn(f"{full}, whose name", text)
+        self.assertIn("can't read, may be the skill review", text)
+        self.assertTrue(text.endswith(way_out), text)
+        text = self.asked("weird")
+        self.assertNotIn("may be", text)
+        self.assertTrue(text.endswith(way_out), text)
+        out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "hook_event_name": "UserPromptExpansion",
+                                 "expansion_type": "slash_command", "command_name": "review", "prompt": "/review"})
+        self.assertTrue((out or {})["reason"].endswith(f"F{way_out[1:]}".replace("or to", "or")), out)
 
     def test_a_search_that_stops_short_refuses_a_name_it_did_not_find_and_only_that_under_a_limit(self):
         for i in range(10):

@@ -22,10 +22,11 @@ Found = tuple[Path, str]  # a skill file and where it comes from: "project", "us
 class _Search:
     """What one lookup may spend on folders and files; `cut` says it ran out of either, or left folders unlisted. The count
     is the whole limit, so a slow disk or a busy machine doesn't change what is found. With `unsure`, a skill file whose
-    `name` this reader can't tell may be the one asked for."""
+    `name` this reader can't tell may be the one asked for, and `guessed` holds each such file found."""
 
     def __init__(self, unsure: bool = False) -> None:
         self.dirs, self.files, self.cut, self.unsure = SCAN_DIRS, SCAN_FILES, False, unsure
+        self.guessed: set[Path] = set()
 
     def spend(self, what: str) -> bool:
         left = getattr(self, what)
@@ -137,17 +138,22 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
     reg, bound = snap.registry, None
     facts = router.Facts(agent=name, tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
     try:
-        files, cut = _files(name, snap.project, limited)
+        files, cut, guessed = _files(name, snap.project, limited)
     except UnicodeError:
-        files, cut = [], False  # a name that no folder can hold
+        files, cut, guessed = [], False, set()  # a name that no folder can hold
     for path, source in files:
         info = _read(path)
         shown = settings.shown(path, snap.project) if source == "project" else \
             cfg.plain(f"{path.parent.name}/{path.name}", None) or "a skill file"
         if not info["sure"]:
             if limited:
-                return _deny(f"the skill file {shown} can't be read here, so the router can't tell which model its subagent "
-                             f"runs on, and {it} can't run. Ask the user to simplify the frontmatter of {shown}.")
+                full = (source != "project" and cfg.plain(path.as_posix(), None)) or shown
+                why = (f"the skill file {full}, whose name the router can't read, may be {skill}, and the router can't "
+                       f"tell which model its subagent runs on, so {it} can't run" if path in guessed else
+                       f"the skill file {full} can't be read here, so the router can't tell which model its subagent "
+                       f"runs on, and {it} can't run")
+                return _deny(f"{why}. Ask the user to fix the frontmatter of {full}, or to change max_tier or min_tier in "
+                             "/config.")
             continue
         if not info["fork"]:
             continue
@@ -267,7 +273,7 @@ def _in_skills(root: Path, leaf: str, source: str, search: _Search, whole: str |
             found.append((path, source))
         elif search.spend("files"):
             info = _read(path)
-            if _named_as(info, leaf, whole, search):
+            if _named_as(path, info, leaf, whole, search):
                 found.append((path, source))
         else:
             break
@@ -284,11 +290,13 @@ def _in_folder(folder: Path, leaf: str, source: str, search: _Search, whole: str
         return [(path, source)]
     if not search.spend("files"):
         return []
-    return [(path, source)] if _named_as(_read(path), leaf, whole, search) else []
+    return [(path, source)] if _named_as(path, _read(path), leaf, whole, search) else []
 
 
-def _named_as(info: dict, leaf: str, whole: str | None, search: _Search) -> bool:
+def _named_as(path: Path, info: dict, leaf: str, whole: str | None, search: _Search) -> bool:
     if not info["name_sure"]:
+        if search.unsure:
+            search.guessed.add(path)
         return search.unsure
     return _same(info["name"], whole) if whole is not None else _same(_tail(info["name"]), leaf)
 
@@ -387,10 +395,10 @@ def _in_plugin(root: Path, leaf: str, search: _Search, whole: str | None = None)
     return found
 
 
-def _files(name: str, project: Path, unsure: bool = False) -> tuple[list[Found], bool]:
+def _files(name: str, project: Path, unsure: bool = False) -> tuple[list[Found], bool, set[Path]]:
     """Every file a skill or command called `name` may be, wherever Claude Code loads one from, by folder name or the name
-    its frontmatter gives (or, with `unsure`, a `name` this reader can't tell); and whether the search stopped short of
-    looking everywhere."""
+    its frontmatter gives (or, with `unsure`, a `name` this reader can't tell); whether the search stopped short of
+    looking everywhere; and the files found only for a `name` it can't tell."""
     search, found = _Search(unsure), []
     *prefix, leaf = name.split(":")
     folders = cfg.project_folders(project)
@@ -408,7 +416,7 @@ def _files(name: str, project: Path, unsure: bool = False) -> tuple[list[Found],
             found += _in_skills(skills, leaf, "project", search)
         for root in _plugin_roots():
             found += _in_plugin(root, leaf, search) + _in_commands(root / "commands", [], leaf, "plugin", search)
-        return found, search.cut
+        return found, search.cut, search.guessed
     if "/" not in prefix[0]:  # a plugin's own skill or command
         for root in _plugin_roots(prefix[0]):
             found += (_in_plugin(root, leaf, search) if len(prefix) == 1 else []) \
@@ -422,7 +430,7 @@ def _files(name: str, project: Path, unsure: bool = False) -> tuple[list[Found],
         found += _in_skills(base / "skills", leaf, source, search, whole=name)
     for skills in nested:
         found += _in_skills(skills, leaf, "project", search, whole=name)
-    return found, search.cut
+    return found, search.cut, search.guessed
 
 
 def _read(path: Path) -> dict:
