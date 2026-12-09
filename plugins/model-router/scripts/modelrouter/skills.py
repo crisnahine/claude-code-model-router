@@ -86,8 +86,10 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
                              f"can't tell which model it runs on, and {name} can't run. Ask the user to simplify the file "
                              f"of {agent}.")
             continue
-        base = router.claude_code_runs(reg, info["model"], {"name": agent, **definition}, options.subagent_model,
-                                       options.force, frozenset(), None, frozenset(), facts)
+        # `model: inherit` on the skill is the session's model, ahead of the agent's own and the force variable.
+        base = router.SESSION if info["inherits"] else router.claude_code_runs(
+            reg, info["model"], {"name": agent, **definition}, options.subagent_model, options.force, frozenset(), None,
+            frozenset(), facts)
         if base == router.SESSION:
             parent = spawn.shared(hook_input, snap)[0]
             why = router.session_line(reg, facts, options, parent) if limited else ""
@@ -258,7 +260,7 @@ def _read(path: Path) -> dict:
     """What a skill file says about a fork, and whether this reader is sure of it (`sure`): not when the frontmatter has a
     shape this reader can't follow, or a `context`, `model` or `agent` it can't tell the value of."""
     raw = store.read_head(path, agents.HEAD_BYTES)
-    unsure = {"fork": False, "model": None, "agent": None, "name": None, "sure": False, "name_sure": False}
+    unsure = {"fork": False, "model": None, "inherits": False, "agent": None, "name": None, "sure": False, "name_sure": False}
     if raw is None:
         return unsure
     head = raw.decode("utf-8-sig", "replace")
@@ -273,7 +275,8 @@ def _read(path: Path) -> dict:
     text = block.group(1)
     (context, c), (model, m), (agent, a), (name, n) = (_scalar(text, key) for key in ("context", "model", "agent", "name"))
     plain = not agents._odd_shape(text)
-    return {"fork": context == "fork", "model": None if (model or "").lower() == "inherit" else model, "agent": agent,
+    inherits = (model or "").lower() == "inherit"
+    return {"fork": context == "fork", "model": None if inherits else model, "inherits": inherits, "agent": agent,
             "name": name, "sure": c and m and a and plain, "name_sure": n and plain}
 
 

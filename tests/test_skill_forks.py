@@ -111,6 +111,31 @@ class ForkedSkills(SkillCase):
         self.put("context: fork\nmodel: haiku\n")
         self.assertIn("opus", self.asked())
 
+    def test_a_skill_that_inherits_runs_on_the_sessions_model_whatever_the_variables_say(self):
+        self.session_on("claude-opus-5-5")
+        self.options(max_tier="sonnet", CLAUDE_CODE_SUBAGENT_MODEL="sonnet", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
+        self.put("context: fork\nmodel: inherit\n")
+        text = self.asked()
+        for word in ("forky", "session's model", "opus", "max_tier"):
+            self.assertIn(word, text)
+        self.session_on("claude-sonnet-5-5")
+        self.assertEqual(self.asked(), "")
+        self.options(max_tier="opus", min_tier="opus")
+        self.assertIn("min_tier", self.asked())
+
+    def test_a_skill_that_inherits_runs_on_the_sessions_model_not_its_agents_or_the_unforced_variable(self):
+        self.session_on("claude-opus-5-5")
+        self.options(max_tier="sonnet", CLAUDE_CODE_SUBAGENT_MODEL="haiku")
+        self.agent("sonnety", "sonnet")
+        for front in ("context: fork\nmodel: inherit\n", "context: fork\nmodel: inherit\nagent: sonnety\n"):
+            with self.subTest(front=front):
+                self.put(front)
+                self.assertIn("session's model", self.asked())
+        self.session_on("claude-sonnet-5-5")
+        self.agent("opusy", "opus")
+        self.put("context: fork\nmodel: inherit\nagent: opusy\n")
+        self.assertEqual(self.asked(), "")
+
     def test_a_user_skill_is_held_to_the_cap_too(self):
         self.options(max_tier="sonnet")
         self.put("context: fork\nmodel: opus\n", self.home / "skills")

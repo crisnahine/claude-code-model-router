@@ -211,7 +211,9 @@ def fork_held(facts: Facts, reg: Registry, settings: Settings) -> Decision | Non
     """A true fork runs on its conversation's model and takes none from the call, so under a cap or a floor it starts only
     where that model is inside both. Asked by the settings hook alone; where the mod runs, its step guard holds each
     request of a fork."""
-    if not (is_fork(facts.agent, facts.definition) and (settings.cap or settings.floor) and _routed(facts, reg, settings)):
+    # The force variable moves no fork: it runs on its conversation's model whatever the variable says.
+    if not (is_fork(facts.agent, facts.definition) and (settings.cap or settings.floor)
+            and settings.mode == "auto" and not _left_alone(facts, reg)):
         return None
     why = session_line(reg, facts, settings, facts.parent)
     if not why:

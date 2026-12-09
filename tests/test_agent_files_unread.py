@@ -1124,6 +1124,33 @@ class AForkRunsOnTheSessionsModel(Files):
                 self.assertEqual(out["model"], "sonnet")
                 self.assertIn("a fork runs on its conversation's model", out["reason"])
 
+    def test_a_fork_runs_on_the_sessions_model_whatever_the_force_variable_says(self):
+        self.options(max_tier="sonnet", CLAUDE_CODE_SUBAGENT_MODEL="sonnet", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
+        self.session_on("claude-opus-5-5")
+        decision, text, _ = self.asked()
+        self.assertEqual(decision, "deny")
+        for word in ("fork", "session's model", "opus", "max_tier"):
+            self.assertIn(word, text)
+        self.session_on("claude-sonnet-5-5")
+        self.assertEqual(self.asked(parent="claude-sonnet-5-5")[0], "")
+        self.options(max_tier="opus", min_tier="opus")
+        self.assertEqual(self.asked(parent="claude-sonnet-5-5")[0], "deny")
+
+    def test_the_force_variable_does_not_hide_a_fork_from_a_floor_or_an_unknown_session_model(self):
+        self.options(min_tier="sonnet", CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
+        self.session_on("claude-haiku-5-5")
+        self.assertEqual(self.asked(parent="claude-haiku-5-5")[0], "deny")
+        self.assertEqual(self.asked(parent=None, session="s9")[0], "deny")
+
+    def test_a_file_named_fork_and_routing_off_still_leave_a_fork_alone_under_the_force_variable(self):
+        self.options(max_tier="sonnet", CLAUDE_CODE_SUBAGENT_MODEL="sonnet", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
+        self.session_on("claude-opus-5-5")
+        self.options(routing_mode="off")
+        self.assertEqual(self.asked()[0], "")
+        self.options(routing_mode="auto")
+        self.override({"agents": {"fork": {"route": False}}}, user=True)
+        self.assertEqual(self.asked()[0], "")
+
     def test_a_session_below_the_floor_cannot_start_a_fork_through_the_settings_hook(self):
         self.options(min_tier="sonnet")
         self.session_on("claude-haiku-5-5")
