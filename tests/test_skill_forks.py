@@ -752,22 +752,24 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.repository()
         self.fork_at("out", "odd")
         wild = b"".join(b"zz%d*q?\n" % i for i in range(skills.WILD_RULES))
-        star = b"".join(b"*" + b"a*" * 16000 + b"%d\n" % i for i in range(skills.WILD_RULES))
-        for tail, searched in ((b"o?t\n", True), (b"!zz*q?\nout\n", True), (b"out\n", False), (star + b"out\n", False),
-                               (b"x" * skills.LITERAL + b"\n" + b"x" * skills.LITERAL + b"x\nout\n", False)):
+        for tail, searched in ((b"o?t\n", True), (b"!zz*q?\nout\n", True), (b"out\n", False)):
             (self.project / ".gitignore").write_bytes(wild + tail)
             with self.subTest(tail=tail):
                 self.assertEqual(self.verdict("odd") == "deny", searched)
 
     def test_one_long_rule_neither_slows_the_search_nor_hides_a_folder(self):
         self.repository()
+        far = "o" + "u" * skills.LITERAL
         self.fork_at("out", "odd")
-        for rules, searched in ((b"*" + b"a*" * 500000 + b"\n", True), (b"!" + b"o*" * 500000 + b"\nout\n", True),
-                                (b"o" + b"?" * 64 + b"\nout\n", False)):
+        self.fork_at(far, "far")
+        star = b"".join(b"*" + b"a*" * 16000 + b"%d\n" % i for i in range(skills.WILD_RULES))
+        for rules, skill, searched in ((b"*" + b"a*" * 500000 + b"\n", "odd", True), (b"!" + b"o*" * 500000 + b"\nout\n", "odd", True),
+                                       (b"o" + b"?" * skills.LITERAL + b"\n", "far", True), (far.encode() + b"\n", "far", True),
+                                       (star + b"out\n", "odd", False), (b"o*" + b"u" * (skills.LITERAL - 2) + b"\n", "far", False)):
             (self.project / ".gitignore").write_bytes(rules)
-            with self.subTest(rules=rules[:12]):
+            with self.subTest(rules=rules[:12], skill=skill):
                 start = time.monotonic()
-                self.assertEqual(self.verdict("odd") == "deny", searched)
+                self.assertEqual(self.verdict(skill) == "deny", searched)
                 self.assertLess(time.monotonic() - start, 3 * SLOWDOWN)
 
     def test_a_large_ignore_file_of_names_paths_and_ends_is_read_fast(self):
