@@ -100,7 +100,7 @@ class SkippedAgentFiles(Sandbox):
         # sub-agents.md, "Subagent files Claude Code skips"
         folder = self.project / ".claude" / "agents"
         folder.mkdir(parents=True)
-        # The name and description forms are as Claude Code 2.1.332 reads them.
+        # The name and description forms are as Claude Code 2.1.340 and 2.1.341 read them.
         none = ("", "description:\n", "description:   \n", 'description: ""\n', "description: ~\n", "description: null\n",
                 "description: true\n", "description: 5\n", "description: 1.5\n", "description: # none\n")
         for i, head in enumerate(("name: -probe\ndescription: does a job\n", "name: a:probe\ndescription: does a job\n",
