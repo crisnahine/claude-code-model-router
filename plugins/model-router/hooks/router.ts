@@ -777,40 +777,44 @@ const fitsEffort = (value: unknown): value is ModelEffort => typeof value === 's
 const fitsText = (value: unknown): value is string => typeof value === 'string'
 const fitsFlag = (value: unknown): value is boolean => typeof value === 'boolean'
 
-// The stored book when it belongs to this session; nothing when there is none, it is another session's, or $.state is
-// missing; null when the read is still out after ASK_MS.
-async function storedBook($: EngineInterface, session: string | undefined): Promise<Book | undefined | null> {
+// The stored book when it belongs to this session, and the version it stands at; no book when there is none, it is another
+// session's, or $.state is missing; null when the read is still out after ASK_MS.
+async function storedBook($: EngineInterface, session: string | undefined): Promise<[Book | undefined, number] | null> {
   try {
     const got = $.state.get({ plugin: 'model-router', key: 'book' })
     if (!await within($, got, ASK_MS)) return null
-    const stored = (await got).value
-    if (session === undefined || !stored || stored.session !== session) return undefined
+    const { value: stored, version } = await got
+    if (session === undefined || !stored || stored.session !== session) return [undefined, version]
     const confirm = stored.confirm
-    return { session, agentEffort: pairs(stored.agentEffort, fitsWant), inFlight: pairs(stored.inFlight, fitsWants),
+    return [{ session, agentEffort: pairs(stored.agentEffort, fitsWant), inFlight: pairs(stored.inFlight, fitsWants),
       notes: pairs(stored.notes, fitsText), callerEffort: pairs(stored.callerEffort, fitsEffort), marked: pairs(stored.marked, fitsFlag),
-      ...(confirm && confirm.kind === 'given' && typeof confirm.id === 'string' ? { confirm } : {}) }
+      ...(confirm && confirm.kind === 'given' && typeof confirm.id === 'string' ? { confirm } : {}) }, version]
   } catch {
-    return undefined
+    return [undefined, 0]
   }
 }
 
 // A read that never answers counts as no book.
 async function stateRead($: EngineInterface, session: string | undefined): Promise<Book | undefined> {
-  return await storedBook($, session) ?? undefined
+  return (await storedBook($, session))?.[0]
 }
 
 // Changes the session's stored book, starting one when there is none or it is another session's. Skipped when the read
-// never answers, since a new book would write over the stored one; a write still out after ASK_MS frees the chain. Never throws.
+// never answers, since a new book would write over the stored one; a write still out after ASK_MS frees the chain. Each write
+// holds to the version it read, so one that lands late can't put back an older book; a missed one reads again. Never throws.
 function stateEdit($: EngineInterface, change: (book: Book) => void): Promise<void> {
   return editing = editing.then(async () => {
     try {
       const session = await sessionId($)
       if (session === undefined) return
-      const stored = await storedBook($, session)
-      if (stored === null) return
-      const book = stored ?? { session, agentEffort: [], inFlight: [], notes: [], callerEffort: [], marked: [] }
-      change(book)
-      await within($, $.state.set({ plugin: 'model-router', key: 'book' }, book), ASK_MS)
+      for (let tries = 0; tries < 3; tries++) {
+        const stored = await storedBook($, session)
+        if (stored === null) return
+        const book = stored[0] ?? { session, agentEffort: [], inFlight: [], notes: [], callerEffort: [], marked: [] }
+        change(book)
+        const set = $.state.set({ plugin: 'model-router', key: 'book' }, book, { ifVersion: stored[1] })
+        if (!await within($, set, ASK_MS) || (await set).isSet !== false) return
+      }
     } catch {}
   })
 }

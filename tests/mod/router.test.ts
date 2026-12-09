@@ -23,6 +23,7 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
   const calls: Call[] = []
   const writes: [string, string][] = []
   const kept = new Map<string, string>()
+  const versions = new Map<string, number>()
   // What $.agent.list(), $.session.usage() and $.session.id() answer; a test sets them.
   const engine = { agents: [] as object[], rateLimits: [] as object[], session: 's1', idFails: false, agentType: undefined as string | undefined,
     platform: undefined as string | undefined, cwd: '/work/pkg' as unknown, cwdFails: false,
@@ -73,12 +74,17 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
     // The host's per-session values, which outlive a reload of the module.
     state: {
       get: async (ref: { plugin: string; key: string }) => {
-        const held = kept.get(`${ref.plugin}.${ref.key}`)
-        return held === undefined ? { value: undefined, version: 0 } : { value: JSON.parse(held), version: 1 }
+        const key = `${ref.plugin}.${ref.key}`
+        const held = kept.get(key)
+        return { value: held === undefined ? undefined : JSON.parse(held), version: versions.get(key) ?? (held === undefined ? 0 : 1) }
       },
-      set: async (ref: { plugin: string; key: string }, value: unknown) => {
-        kept.set(`${ref.plugin}.${ref.key}`, JSON.stringify(value))
-        return { isSet: true, version: 1 }
+      set: async (ref: { plugin: string; key: string }, value: unknown, options?: { ifVersion?: number }) => {
+        const key = `${ref.plugin}.${ref.key}`
+        const now = versions.get(key) ?? (kept.has(key) ? 1 : 0)
+        if (options?.ifVersion !== undefined && options.ifVersion !== now) return { isSet: false, version: now }
+        kept.set(key, JSON.stringify(value))
+        versions.set(key, now + 1)
+        return { isSet: true, version: now + 1 }
       },
     },
     agent: { list: async () => engine.agents },
@@ -4053,6 +4059,28 @@ test('a $.state call that never settles holds no hook past the ask deadline, and
   mod.$.state.set = (...args: Parameters<typeof set>) => hung ? set(...args) : (hung = true, never())
   await settles(mod.spawn(spawnEvent({ tool_use_id: 'tu4', prompt: 'p4' }), (e: any) => ({ model: e.model, agentId: 'a4' })))
   await settles(mod.spawn(spawnEvent({ tool_use_id: 'tu5', prompt: 'p5' }), (e: any) => ({ model: e.model, agentId: 'a5' })))
+  mod.reload()
+  assert.equal((await mod.step(stepEvent({ agentId: 'a5', effort: 'high' }))).effort, 'low')
+})
+
+test('a book write that lands after a newer one is refused, so it puts back no older book', async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  const after = mod.$.clock.after
+  mod.$.clock.after = (ms: number, fn: () => void) => after(ms / 400, fn)
+  const { set } = mod.$.state
+  await mod.sessionStart({ source: 'startup' })
+  await mod.spawn(spawnEvent(), (e: any) => ({ model: e.model, agentId: 'a1' }))
+  let held = true
+  let release = () => {}
+  mod.$.state.set = ((...args: Parameters<typeof set>) => {
+    if (!held) return set(...args)
+    held = false
+    return new Promise(resolve => { release = () => resolve(set(...args)) })
+  }) as typeof set
+  await mod.spawn(spawnEvent({ tool_use_id: 'tu4', prompt: 'p4' }), (e: any) => ({ model: e.model, agentId: 'a4' }))
+  await mod.spawn(spawnEvent({ tool_use_id: 'tu5', prompt: 'p5' }), (e: any) => ({ model: e.model, agentId: 'a5' }))
+  release()
+  await new Promise(resolve => setTimeout(resolve, 10))
   mod.reload()
   assert.equal((await mod.step(stepEvent({ agentId: 'a5', effort: 'high' }))).effort, 'low')
 })
