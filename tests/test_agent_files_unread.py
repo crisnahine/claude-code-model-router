@@ -773,6 +773,81 @@ class TheReadBudget(Files):
         self.assertEqual([n for n in found if n], ["a05", "p07"])
         self.assertLessEqual(len(reads), 60)
 
+    def test_one_hook_run_reads_a_plugins_install_record_once_however_many_names_it_looks_up(self):
+        root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
+        (root / "agents").mkdir(parents=True)
+        (root / "agents" / "p.md").write_bytes(b"---\nname: p\ndescription: d\n---\nbody\n")
+        (self.home / "plugins" / "installed_plugins.json").write_bytes(
+            json.dumps({"version": 2, "plugins": {"acme@market": [{"installPath": str(root)}]}}).encode("utf-8"))
+        with mock.patch.object(agents, "installed_roots", wraps=agents.installed_roots) as roots:
+            agents.begin_run()
+            try:
+                found = [(agents.find(f"acme:{n}", self.project) or {}).get("name") for n in ["m1", "m2", "p", "m3"]]
+            finally:
+                agents.end_run()
+        self.assertEqual(found, [None, None, "p", None])
+        self.assertEqual(roots.call_count, 1)
+
+    def test_a_caller_that_changes_a_found_definition_changes_no_later_lookup(self):
+        personal = self.home / "agents"
+        personal.mkdir(parents=True)
+        (personal / "a.md").write_bytes(b"---\nname: a\ndescription: d\nmodel: haiku\n---\nbody\n")
+        agents.begin_run()
+        try:
+            agents.find("a", self.project)["model"] = "opus"
+            self.assertEqual(agents.find("a", self.project)["model"], "haiku")
+        finally:
+            agents.end_run()
+
+    def test_a_name_found_in_one_hook_run_does_not_hang_on_which_names_it_looked_up_first(self):
+        personal = self.home / "agents"
+        personal.mkdir(parents=True)
+        (personal / "a1.md").write_bytes(b"---\nname: dup\ndescription: d\nmodel: haiku\n---\nbody\n")
+        (personal / "a2.md").write_bytes(b"---\nname: dup\ndescription: d\nmodel: opus\n---\nbody\n")
+        alone = agents.find("dup", self.project)["model"]
+        agents.begin_run()
+        try:
+            agents.find("nobody", self.project)
+            self.assertEqual(agents.find("dup", self.project)["model"], alone)
+        finally:
+            agents.end_run()
+
+    def test_one_hook_run_keeps_each_plugins_agents_apart(self):
+        record = {}
+        for plugin, model, listed in (("acme", "haiku", False), ("beta", "opus", False),
+                                      ("gamma", "haiku", True), ("delta", "opus", True),
+                                      ("eps", "haiku", None), ("zeta", "opus", None)):
+            root = self.home / "plugins" / "cache" / "market" / plugin / "1.0"
+            folder = root / {False: "agents", True: "listed", None: "docs/agents"}[listed]
+            folder.mkdir(parents=True)
+            (folder / "x.md").write_bytes(b"---\nname: x\ndescription: d\nmodel: %s\n---\nbody\n" % model.encode())
+            if listed:
+                (root / ".claude-plugin").mkdir()
+                (root / ".claude-plugin" / "plugin.json").write_bytes(json.dumps({"name": plugin, "agents": ["./listed/x.md"]}).encode())
+            record[f"{plugin}@market"] = [{"installPath": str(root)}]
+        (self.home / "plugins" / "installed_plugins.json").write_bytes(json.dumps({"version": 2, "plugins": record}).encode())
+        agents.begin_run()
+        try:
+            models = [agents.find(f"{p}:x", self.project)["model"] for p in ("acme", "beta", "gamma", "delta", "eps", "zeta")]
+        finally:
+            agents.end_run()
+        self.assertEqual(models, ["haiku", "opus", "haiku", "opus", "haiku", "opus"])
+
+    def test_a_lookup_in_a_hook_run_reads_a_personal_folder_only_as_far_as_the_name(self):
+        personal = self.home / "agents"
+        personal.mkdir(parents=True)
+        for i in range(30):
+            (personal / f"a{i:02}.md").write_bytes(b"---\nname: a%02d\ndescription: d\n---\nbody\n" % i)
+        reads = []
+        real = agents.read
+        with mock.patch.object(agents, "read", lambda *a: reads.append(a) or real(*a)):
+            agents.begin_run()
+            try:
+                self.assertEqual(agents.find("a02", self.project)["name"], "a02")
+            finally:
+                agents.end_run()
+        self.assertEqual(len(reads), 3)
+
     def test_one_hook_run_shares_one_budget_over_its_folders(self):
         (self.project / ".git").mkdir()
         sub = self.project / "pkg"

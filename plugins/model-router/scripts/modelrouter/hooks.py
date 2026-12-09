@@ -6,7 +6,7 @@ import os
 import re
 from typing import Any, Callable
 
-from . import calls, edit_record, fallback, gates, health, intake, ladder, ledger, mod, request, router, session, settings, skills, spawn, store, transcript
+from . import calls, edit_record, fallback, health, intake, ladder, ledger, mod, request, router, session, settings, skills, spawn, store, transcript
 from . import config as cfg
 from .registry import Registry
 
@@ -230,6 +230,7 @@ def _early(hook_input: dict, options: settings.Settings) -> str | None:
     """With an agent's work back in the main conversation: the line that no check has run on what agents changed."""
     if options.mode != "auto" or not options.verify_gate or hook_input.get("agent_id"):
         return None
+    from . import gates  # imported where used: its 48 patterns cost a hook that never checks work about 5 ms
     line = gates.unchecked_at_return(hook_input.get("session_id"))
     if line:
         ledger.gate(hook_input.get("session_id"), "verify-early")
@@ -764,6 +765,7 @@ def agent_failed(hook_input: dict) -> dict | None:
 def agent_stopped(hook_input: dict) -> dict | None:
     """A subagent stopped; for a background launch this is when its result comes back, so its call counts as finished
     here."""
+    from . import gates
     snap = settings.Snapshot(hook_input)
     options = snap.options
     message = hook_input.get("last_assistant_message")
@@ -830,6 +832,7 @@ _AGENT_ID = re.compile(r"[\w-]{1,80}")
 def handing_back(hook_input: dict) -> dict | None:
     """In auto mode an agent's report goes back through SubagentHandback before SubagentStop, so what its shell changed
     is noted here ahead of the report; the call goes through as sent."""
+    from . import gates
     options = settings.Snapshot(hook_input).options
     agent_id, main = hook_input.get("agent_id"), hook_input.get("transcript_path")
     if options.mode != "auto" or not options.verify_gate or not isinstance(main, str) \
@@ -888,6 +891,7 @@ def post_workflow(hook_input: dict) -> dict | None:
 
 
 def post_edit(hook_input: dict) -> dict | None:
+    from . import gates
     gates.note_edit(hook_input)
     snap = settings.Snapshot(hook_input)
     table = _unmodded(hook_input, snap, lambda model: _table_now(hook_input, snap, model) + "\n" + _BRIEF, edit=True)
@@ -895,6 +899,7 @@ def post_edit(hook_input: dict) -> dict | None:
 
 
 def stop(hook_input: dict) -> dict | None:
+    from . import gates
     snap = settings.Snapshot(hook_input)
     ask = gates.before_stop(hook_input, snap.options)
     if ask:

@@ -1073,6 +1073,18 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         with mock.patch.object(skills, "NUMBERS_REPEAT", True), mock.patch.object(skills.os.path, "realpath", unreadable):
             self.assertEqual(self.verdict("deep"), "deny")
 
+    def test_where_file_numbers_repeat_each_folder_is_kept_by_its_final_path(self):
+        self.repository()
+        self.put("description: x\n", self.project / "a" / ".claude" / "skills", name="other")
+        self.fork_at("b", "deep")
+        real = os.stat
+
+        def repeated(path, *args, **kwargs):
+            info = real(path, *args, **kwargs)
+            return os.stat_result((info.st_mode, 7) + tuple(info)[2:10])
+        with mock.patch.object(skills, "NUMBERS_REPEAT", True), mock.patch.object(skills.os, "stat", repeated):
+            self.assertIn("opus", self.asked("deep"))
+
     def test_a_junction_is_walked_as_a_link(self):
         self.repository()
         self.fork_at("lnk/pkg", "odd")
