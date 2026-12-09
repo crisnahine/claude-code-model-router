@@ -809,10 +809,10 @@ def _switched(hook_input: dict, snap: settings.Snapshot, tail: str | None) -> st
     rows = transcript.rows(tail)
     tried = rows.models()
     first = tried[0] if tried else None
-    moved = [m for m in tried + rows.replied() if m != first]
-    for model in reversed(moved):
+    start = (reg.family(first) or snap.placed(first)) if first else None
+    for model in reversed([m for m in tried + rows.replied() if m != first]):
         family = reg.family(model) or snap.placed(model)
-        if not family:
+        if not family or family == start:  # a dated ID, a [1m] name or an alias of the family it began on
             continue
         if options.cap and reg.stronger(family, options.cap):
             where = f"above the user's max_tier ({options.cap})"
@@ -822,7 +822,6 @@ def _switched(hook_input: dict, snap: settings.Snapshot, tail: str | None) -> st
             continue
         kind = hook_input.get("agent_type")
         who = f"agent `{kind}`" if isinstance(kind, str) and _AGENT_ID.fullmatch(kind) else "an agent"
-        start = (reg.family(first) or snap.placed(first)) if first else None
         return (f"Model Router: {who} switched {f'from {start} ' if start else ''}to {family} mid-run, {where}. Claude Code "
                 "moves an agent along a fallbackModel chain when its model is overloaded, and to a fallback model when a "
                 "safety classifier flags a request. Say so when you report its result.")

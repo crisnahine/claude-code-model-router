@@ -216,9 +216,8 @@ def effort_layers(project: Path, read: dict | None = None) -> dict:
     hook the mod sent no sources to."""
     paths = _paths(project)
     return {source: next(({k: d[k] for k in ("effortLevel", "modelSettings") if k in d}
-                          for p in found for d in reversed(_read(p, read) or [])
-                          if isinstance(d, dict) and ("effortLevel" in d or "modelSettings" in d)), {})
-            for source, found in paths.items()}
+                          for _, d in _source(paths, source, read) if "effortLevel" in d or "modelSettings" in d), {})
+            for source in paths}
 
 
 def override_layers(project: Path, sources: list, read: dict | None = None) -> dict:
@@ -227,8 +226,8 @@ def override_layers(project: Path, sources: list, read: dict | None = None) -> d
     paths = _paths(project)
     found = {}
     for source in sources:
-        maps = [d["modelOverrides"] for p in reversed(paths[source]) for d in _read(p, read) or []
-                if isinstance(d, dict) and isinstance(d.get("modelOverrides"), dict)]
+        maps = [d["modelOverrides"] for _, d in reversed(_source(paths, source, read))
+                if isinstance(d.get("modelOverrides"), dict)]
         if maps:
             found[source] = {"modelOverrides": {k: v for m in maps for k, v in m.items()}}
     return found
@@ -249,8 +248,7 @@ def fallback_layers(project: Path, sources: list, read: dict | None = None) -> d
     paths = _paths(project)
     found = {}
     for source in sources:
-        chains = [d["fallbackModel"] for p in paths[source] for d in reversed(_read(p, read) or [])
-                  if isinstance(d, dict) and isinstance(d.get("fallbackModel"), list)]
+        chains = [d["fallbackModel"] for _, d in _source(paths, source, read) if isinstance(d.get("fallbackModel"), list)]
         if chains:
             found[source] = {"fallbackModel": chains[0]}
     return found
@@ -258,38 +256,45 @@ def fallback_layers(project: Path, sources: list, read: dict | None = None) -> d
 
 def locked_layer(project: Path, read: dict | None = None) -> dict:
     """The `lockedEffortLevel` the managed settings files set, for a hook the mod sent no policy layer for."""
-    levels = [d["lockedEffortLevel"] for p in _paths(project)["policy"] for d in reversed(_read(p, read) or [])
-              if isinstance(d, dict) and "lockedEffortLevel" in d]
+    levels = [d["lockedEffortLevel"] for d in _managed(read) if "lockedEffortLevel" in d]
     return {"policy": {"lockedEffortLevel": levels[0]}} if levels else {}
 
 
 CONTROL_KEYS = frozenset({"managedSourcesBehavior", "wslInheritsWindowsSettings"})  # a source holding only these is skipped
 
 
-def _managed(read: dict | None = None) -> list[dict]:
-    """The managed settings Claude Code applies on this machine, the winning value first: the highest-ranked source that
-    holds a policy key (the macOS plist, then the managed files merged), or every such source under a `merge`
-    `managedSourcesBehavior`. Server-managed settings, the Windows registry and a policy helper aren't read."""
+def _managed_files(read: dict | None = None, login: bool = False) -> list[tuple[Path, dict]]:
+    """Each managed settings object Claude Code applies on this machine and its file, the winning one first: the
+    highest-ranked source that holds a policy key (the macOS plist, then the managed files merged), or every such source
+    under a `merge` `managedSourcesBehavior` that the highest-ranked source holding it or a policy key sets. `login` keys
+    come from the first source alone either way. Server-managed settings, the Windows registry and a policy helper
+    aren't read."""
     paths = [Path(p) for p in MANAGED_SETTINGS]
-    ranked = [[d for p in group for d in _read(p, read) or [] if isinstance(d, dict)]
+    ranked = [[(p, d) for p in group for d in _read(p, read) or [] if isinstance(d, dict)][::-1]  # a later file wins
               for group in ([p for p in paths if p.suffix == ".plist"], [p for p in paths if p.suffix != ".plist"])]
-    merge = any(d.get("managedSourcesBehavior") == "merge" for datas in ranked for d in datas)
-    sources = [datas[::-1] for datas in ranked if any(set(d) - CONTROL_KEYS for d in datas)]  # a later file wins
-    return [d for datas in (sources if merge else sources[:1]) for d in datas]
+    decides = next((pairs for pairs in ranked if any(set(d) - CONTROL_KEYS or "managedSourcesBehavior" in d for _, d in pairs)), [])
+    merge = not login and next((d["managedSourcesBehavior"] for _, d in decides if "managedSourcesBehavior" in d), None) == "merge"
+    sources = [pairs for pairs in ranked if any(set(d) - CONTROL_KEYS for _, d in pairs)]
+    return [pair for pairs in (sources if merge else sources[:1]) for pair in pairs]
+
+
+def _managed(read: dict | None = None, login: bool = False) -> list[dict]:
+    return [d for _, d in _managed_files(read, login)]
+
+
+def _source(paths: dict, source: str, read: dict | None) -> list[tuple[Path, dict]]:
+    """Each settings object of `source` and its file, the winning one first: managed settings as Claude Code ranks
+    them, a project source's nearest folder first, a later drop-in file before an earlier one."""
+    if source == "policy":
+        return _managed_files(read)
+    return [(p, d) for p in paths[source] for d in reversed(_read(p, read) or []) if isinstance(d, dict)]
 
 
 def _first(project: Path, key: str, read: dict | None = None) -> object:
     """A settings key as Claude Code applies it: managed first, then local, project and the user's own, nearest folder first."""
     paths = _paths(project)
-    for data in _managed(read):
-        if key in data:
-            return data[key]
-    for source in ("local", "project", "user"):
-        for path in paths[source]:
-            for data in reversed(_read(path, read) or []):
-                if isinstance(data, dict) and key in data:
-                    return data[key]
-    return None
+    return next((data[key] for source in ("policy", "local", "project", "user") for _, data in _source(paths, source, read)
+                 if key in data), None)
 
 
 def saved_model(project: Path, read: dict | None = None) -> str | None:
@@ -307,7 +312,7 @@ def gateway(read: dict | None = None) -> set:
     """{"gateway"} when Claude Code signs in through a Claude apps gateway, for a session that selects no cloud provider:
     managed settings' `forceLoginMethod` of `gateway` or a `forceLoginGatewayUrl`, else, on a machine where no managed
     settings file holds any, the user's own `forceLoginMethod`."""
-    managed = _managed(read)
+    managed = _managed(read, login=True)
     if managed:
         method = next((d["forceLoginMethod"] for d in managed if "forceLoginMethod" in d), None)
         url = next((d["forceLoginGatewayUrl"] for d in managed if "forceLoginGatewayUrl" in d), None)
@@ -610,10 +615,9 @@ class Snapshot:
         project and user settings that sets one."""
         paths = _paths(self.project)
         for source in ("policy", "local", "project", "user"):
-            for path in paths[source]:
-                for data in reversed(_read(path, self.read) or []):
-                    if isinstance(data, dict) and isinstance(data.get("advisorModel"), str):
-                        return source, path, data["advisorModel"]
+            for path, data in _source(paths, source, self.read):
+                if isinstance(data.get("advisorModel"), str):
+                    return source, path, data["advisorModel"]
         return None
 
     @cached_property

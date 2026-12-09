@@ -4412,6 +4412,16 @@ class Mod(Sandbox):
         (note,) = self.waiting()
         for part in ("from fable to opus", "min_tier", "safety classifier"):
             self.assertIn(part, note)
+        edit_record.take_notes("s1")
+        # A reply that names the same family another way, as a dated ID or a [1m] name, is no switch.
+        self.options(max_tier="sonnet")
+        for reply in ("claude-opus-5-5-20261001", "claude-opus-5-5[1m]", "opus"):
+            with self.subTest(reply=reply):
+                lines = [{"type": "api-request", "params": {"model": "claude-opus-5-5"}},
+                         {"type": "assistant", "message": {"model": reply, "content": []}}]
+                path.write_bytes("".join(json.dumps(line) + "\n" for line in lines).encode("utf-8"))
+                self.stop_with(str(path))
+                self.assertEqual(self.waiting(), [])
 
     def test_a_switch_below_a_floor_is_told_too(self):
         self.options(min_tier="opus")

@@ -160,10 +160,27 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
     def test_the_plist_outranks_the_managed_files_and_a_later_file_an_earlier_one(self):
         login = {"forceLoginMethod": "gateway", "model": "opus", "enforceAvailableModels": True}
         self.assertEqual(self.read({"model": "sonnet"}, [login]), ("sonnet", set(), False))
-        self.assertEqual(self.read({"managedSourcesBehavior": "merge", "model": "sonnet"}, [login]), ("sonnet", {"gateway"}, True))
+        # Under merge a lower source fills a key the higher one leaves out, but sign-in keys come from the higher one alone.
+        self.assertEqual(self.read({"managedSourcesBehavior": "merge", "model": "sonnet"}, [login]), ("sonnet", set(), True))
+        self.assertEqual(self.read({"model": "sonnet"}, [{**login, "managedSourcesBehavior": "merge"}]), ("sonnet", set(), False))
+        self.assertEqual(self.read({"managedSourcesBehavior": "merge"}, [login]), ("opus", {"gateway"}, True))
         self.assertEqual(self.read({"wslInheritsWindowsSettings": True}, [login]), ("opus", {"gateway"}, True))  # control keys only
         self.assertEqual(self.read(None, [login, {"model": "haiku", "forceLoginMethod": "claudeai"}]), ("haiku", set(), True))
         self.assertEqual(self.read(None, [login, {"enforceAvailableModels": False}])[2], False)
+
+    def test_the_other_managed_keys_follow_the_same_ranking(self):
+        keys = {"lockedEffortLevel": "low", "fallbackModel": ["opus"], "modelOverrides": {"claude-opus-5-5": "x"},
+                "advisorModel": "opus"}
+        for mdm, want in (({"model": "sonnet"}, False), ({"model": "sonnet", "managedSourcesBehavior": "merge"}, True)):
+            with self.subTest(mdm=mdm):
+                plist, file = self.home.parent / "policy.plist", self.home.parent / "managed-0.json"
+                plist.write_bytes(plistlib.dumps(mdm))
+                file.write_bytes(json.dumps(keys).encode("utf-8"))
+                with mock.patch.object(settings, "MANAGED_SETTINGS", (str(plist), str(file))):
+                    found = (settings.locked_layer(self.project, {}), settings.fallback_layers(self.project, ["policy"], {}),
+                             settings.override_layers(self.project, ["policy"], {}),
+                             settings.Snapshot({"session_id": "s1", "cwd": str(self.project)}).advisor)
+                self.assertEqual([bool(f) for f in found], [want] * 4)
 
 
 class TheModelASessionLaunchedOn(Sandbox):

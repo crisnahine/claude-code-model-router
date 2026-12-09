@@ -1524,18 +1524,29 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
 
     def test_no_nested_folder_is_walked_for_a_typed_command_with_no_limit_or_a_skill_a_base_folder_settles(self):
         self.put("effort: high\n", name="eff")
+        (self.project / ".claude" / "commands").mkdir()
+        (self.project / ".claude" / "commands" / "cmd.md").write_bytes(b"---\neffort: xhigh\n---\nBody\n")
+        folder = self.project / ".claude" / "skills" / "folder-x"
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_bytes(b"---\nname: named\neffort: high\n---\nBody\n")
         walked = mock.Mock(return_value=[])
         with mock.patch.object(skills, "_nested", walked):
             self.prompt("p1", typed="eff")
-            self.prompt("p2", typed="unknown-command")
-            self.prompt("p3")
+            self.assertEqual(self.runs_at("p1"), "high")
+            self.prompt("p2", typed="cmd")  # a command, which no nested skill of that name runs over
+            self.assertEqual(self.runs_at("p2", level="xhigh"), "xhigh")
+            self.prompt("p3", typed="named")
+            self.assertEqual(self.runs_at("p3"), "high")
+            self.prompt("p4")
             self.asked("eff")  # a Skill call, which walks unless a folder of that name in a base skills folder settles it
         walked.assert_not_called()
-        self.assertEqual(self.runs_at(None), "high")
+        with mock.patch.object(skills, "_nested", walked):
+            self.prompt("p5", typed="unknown-command")  # held nowhere else, so a nested folder may hold it
+        walked.assert_called_once()
         self.options(max_tier="opus")
         with mock.patch.object(skills, "_nested", walked):
-            self.prompt("p4", typed="unknown-command")
-        walked.assert_called_once()  # under a limit a typed command's fork is checked, so the walk runs
+            self.prompt("p6", typed="named")
+        self.assertEqual(walked.call_count, 2)  # under a limit a typed command's fork is checked, so the walk runs
 
     def test_a_projects_subagent_variable_lowers_no_call_a_skills_turn_runs(self):
         self.put("effort: high\n", name="eff")
