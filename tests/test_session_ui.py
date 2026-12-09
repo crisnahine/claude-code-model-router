@@ -169,6 +169,52 @@ class StatusLine(Sandbox):
         self.assertEqual(report.switched(snapshot(), "off"), "Routing is off, as Routing mode in /config sets it.")
 
 
+class StatusView(Sandbox):
+    """What the mod's row and pane draw, sent with the status answer."""
+
+    def spawn(self, spawn_id: str, **tool) -> None:
+        modpath.spawn({"session_id": "s1", "parent_model": OPUS, "kind": "subagent", "tool_use_id": spawn_id,
+                       "tool_input": {"subagent_type": "general-purpose", "prompt": LOOKUP, **tool}})
+
+    def view(self, session_id: str | None = "s1") -> dict:
+        return modpath.status({"session_id": session_id})["view"]
+
+    def test_a_session_with_no_call_has_no_route(self):
+        self.assertEqual(self.view(), {"routes": {}})
+        self.assertEqual(self.view(None), {"routes": {}})
+
+    def test_each_call_has_its_model_effort_and_level_under_its_id(self):
+        self.spawn("toolu_01", model="fable")
+        self.spawn("toolu_02", model="haiku", effort="medium", prompt="list the docs")
+        routes = self.view()["routes"]
+        self.assertEqual(sorted(routes), ["toolu_01", "toolu_02"])
+        moved, kept = routes["toolu_01"], routes["toolu_02"]
+        self.assertEqual((moved["was"], moved["model"], moved["path"]), ("fable", "sonnet", "mod"))
+        self.assertIn(moved["level"], [level.value for level in cfg.Level])
+        self.assertEqual((kept["model"], kept["effort"]), ("haiku", "medium"))
+        self.assertLessEqual(set(moved), {"model", "was", "effort", "level", "source", "path"})
+
+    def test_it_names_the_cap_the_floor_and_the_sessions_model(self):
+        self.options(max_tier="opus", min_tier="sonnet")
+        session.observe(snapshot(), OPUS, "high")
+        view = self.view()
+        self.assertEqual((view["cap"], view["floor"]), ("opus", "sonnet"))
+        self.assertEqual(view["session"], {"model": "opus", "effort": "high"})
+
+    def test_it_keeps_the_newest_routes_only(self):
+        for number in range(report.VIEW_ROUTES + 5):
+            store.mutate_entry("routes", "s1", lambda entry, number=number: entry.update(
+                {f"toolu_{number:03d}": {"model": "haiku", "at": number}}))
+        routes = self.view()["routes"]
+        self.assertEqual(len(routes), report.VIEW_ROUTES)
+        self.assertNotIn("toolu_000", routes)
+
+    def test_a_junk_route_is_left_out(self):
+        store.mutate_entry("routes", "s1", lambda entry: entry.update(
+            {"a": "text", "b": {"model": 5, "level": ["x"], "effort": "high"}, "c": {"at": 1}}))
+        self.assertEqual(self.view()["routes"], {"b": {"effort": "high"}})
+
+
 class SessionCheck(Sandbox):
     EFFORT = "Which effort for {}? Claude Code keeps this model and effort as your default for new sessions."
     NEVER = "Don't ask again (/model-router check on brings this back)"
@@ -487,7 +533,7 @@ class ModCommands(Sandbox):
 
     def test_status_answers_the_line_the_text_and_whether_routing_is_on(self):
         out = hooks.HANDLERS["mod-status"](self.payloads["mod-status"])
-        self.assertEqual(set(out), {"ok", "line", "text", "routing"})
+        self.assertEqual(set(out), {"ok", "line", "text", "routing", "view"})
         self.assertIs(out["routing"], True)
         self.assertIn("session: opus at medium", out["text"])
 

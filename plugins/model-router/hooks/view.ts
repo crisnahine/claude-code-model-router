@@ -1,0 +1,529 @@
+import type { EngineInterface, PluginState, RenderElement, RenderInput } from 'claude-code'
+
+// Draws the routing for the person: a line under each Agent call and the /model-router view pane.
+// Nothing here routes a call, and none of its text reaches the model.
+
+export const PANE = 'model-router'
+const ROUTES = { plugin: 'model-router', key: 'routes' } as const
+const BOARD = { plugin: 'model-router', key: 'board' } as const
+const TICK_MS = 2000
+const KEPT_AGENTS = 30
+// A pane narrower than this stacks each agent on two lines.
+const WIDE = 84
+
+type Routes = PluginState['model-router']['routes']
+type Route = Routes['routes'][string]
+type Board = PluginState['model-router']['board']
+type Agent = Board['agents'][number]
+type Tokens = NonNullable<Agent['tokens']>[number]
+export type Gauge = NonNullable<Board['delegation']>
+export type Part = { text: string; color?: string; dim?: true; bold?: true }
+export type Line = Part[] | { label: string; value: number; max: number; text: string; color: string }
+// `bars` draws on a terminal, `dots` where a face may lack block characters, `plain` where only ASCII draws.
+export type Look = 'bars' | 'dots' | 'plain'
+type Listed = Awaited<ReturnType<EngineInterface['agent']['list']>>[number]
+// What the mod keeps between draws: the Agent call of each agent, the delegation count, and what the atoms last held.
+export type Desk = {
+  calls: Map<string, string>
+  seen: Map<string, Agent>
+  gauge: () => Gauge | undefined
+  routing: () => boolean | undefined
+  sent: Record<string, string>
+  plain?: boolean
+  open?: boolean
+  tick?: { cancel: () => void }
+}
+
+// One color and one mark per family, the same in the row and the pane; the name always sits beside them.
+type Family = 'haiku' | 'sonnet' | 'opus' | 'fable'
+const FAMILIES: Readonly<Record<Family, { name: string; color: string; bar: string; plain: string }>> = {
+  haiku: { name: 'Haiku', color: 'planMode', bar: '▁', plain: '.' },
+  sonnet: { name: 'Sonnet', color: 'suggestion', bar: '▃', plain: 'o' },
+  opus: { name: 'Opus', color: 'claude', bar: '▅', plain: 'O' },
+  fable: { name: 'Fable', color: 'autoAccept', bar: '▇', plain: '@' },
+}
+type State = 'running' | 'done' | 'failed' | 'stopped' | 'idle' | 'ended'
+const STATES: Readonly<Record<State, { word: string; mark: string; plain: string; color?: string }>> = {
+  running: { word: 'running', mark: '●', plain: '*', color: 'success' },
+  done: { word: 'done', mark: '✓', plain: '+' },
+  failed: { word: 'failed', mark: '✗', plain: 'x', color: 'error' },
+  stopped: { word: 'stopped', mark: '■', plain: '#', color: 'warning' },
+  idle: { word: 'idle', mark: '○', plain: '-' },
+  ended: { word: 'ended', mark: '○', plain: '-' },
+}
+// USD per million tokens at list price: input, output, cache read, five-minute cache write, one-hour cache write.
+// A key is one model version, or ends in -* for every other version of a family; a version with no key has no price.
+export const PRICES: Readonly<Record<string, readonly number[]>> = {
+  'claude-fable-5-2': [8, 40, 0.2, 10, 16],
+  'claude-fable-5-1': [10, 50, 0.25, 12.5, 20],
+  'claude-fable-5': [10, 50, 1, 12.5, 20],
+  'claude-mythos-5-2': [8, 40, 0.2, 10, 16],
+  'claude-mythos-5-1': [10, 50, 0.25, 12.5, 20],
+  'claude-mythos-5': [10, 50, 1, 12.5, 20],
+  'claude-opus-5-5': [4, 20, 0.2, 5, 8],
+  'claude-opus-5': [5, 25, 0.5, 6.25, 10],
+  'claude-opus-4-1': [15, 75, 1.5, 18.75, 30],
+  'claude-opus-4-0': [15, 75, 1.5, 18.75, 30],
+  'claude-opus-4': [15, 75, 1.5, 18.75, 30],
+  'claude-opus-4-*': [5, 25, 0.5, 6.25, 10],
+  'claude-sonnet-5-5': [2, 10, 0.1, 2.5, 4],
+  'claude-sonnet-5': [2, 10, 0.2, 2.5, 4],
+  'claude-sonnet-4-*': [3, 15, 0.3, 3.75, 6],
+  'claude-sonnet-4': [3, 15, 0.3, 3.75, 6],
+  'claude-haiku-4-5': [1, 5, 0.1, 1.25, 2],
+}
+// Priced by the size of each request, which an agent's totals can't tell, so no session on one gets an estimate.
+export const TIERED: readonly string[] = ['claude-haiku-5-5']
+
+const bare = (model: string): string => (model.toLowerCase().split('[')[0] ?? '').replace(/-\d{8}$/, '')
+
+export function familyOf(model: string | undefined): Family | undefined {
+  const name = (model ?? '').toLowerCase()
+  if (name.includes('mythos')) return 'fable'
+  return (['haiku', 'sonnet', 'opus', 'fable'] as const).find(family => name.includes(family))
+}
+
+// "Sonnet 5.5" for a full id, "Sonnet" for an alias, and the name as given for a model of no known family.
+export function modelName(model: string): string {
+  const family = familyOf(model)
+  if (!family) return model
+  const name = model.toLowerCase().includes('mythos') ? 'Mythos' : FAMILIES[family].name
+  const version = /-(\d{1,2})(?:-(\d{1,2}))?$/.exec(bare(model))
+  return version ? `${name} ${version[1]}${version[2] ? `.${version[2]}` : ''}` : name
+}
+
+export function chip(model: string, look: Look, dim = false): Part {
+  const family = familyOf(model)
+  const known = family ? FAMILIES[family] : undefined
+  const mark = known ? (look === 'bars' ? known.bar : look === 'dots' ? '●' : known.plain) : look === 'plain' ? '?' : '◆'
+  return { text: `${mark} ${modelName(model)}`, ...(known ? { color: known.color } : {}), ...(dim ? { dim: true } : {}) }
+}
+
+const dot = (look: Look): Part => ({ text: look === 'plain' ? ' | ' : ' · ', dim: true })
+const arrow = (look: Look): Part => ({ text: look === 'plain' ? ' -> ' : ' → ', dim: true })
+
+// The model a call runs on, with the one it left when the router moved it to another family.
+function modelParts(route: Route | undefined, look: Look, runs?: string): Part[] {
+  const model = runs ?? route?.model ?? route?.was
+  if (!model) return []
+  const was = route?.was
+  const moved = !!was && (familyOf(was) ?? was) !== (familyOf(model) ?? model)
+  return [...(moved ? [chip(was, look, true), arrow(look)] : []), chip(model, look)]
+}
+
+function detailParts(route: Route | undefined, look: Look, effort?: string): Part[] {
+  const parts: Part[] = []
+  for (const more of [effort ?? route?.effort, route?.level]) if (more) parts.push(...(parts.length ? [dot(look)] : []), { text: more })
+  return parts
+}
+
+// The model, then the effort and the level.
+export function routeParts(route: Route | undefined, look: Look, runs?: string, effort?: string): Part[] {
+  const model = modelParts(route, look, runs)
+  const details = detailParts(route, look, effort)
+  return model.length && details.length ? [...model, dot(look), ...details] : model
+}
+
+export function rowParts(route: Route | undefined, look: Look): Part[] {
+  const parts = routeParts(route, look)
+  return parts.length ? [{ text: '  ' }, ...parts] : []
+}
+
+export function money(usd: number): string {
+  if (usd > 0 && usd < 0.001) return '<$0.001'
+  return `$${usd.toFixed(usd >= 1 ? 2 : 3)}`
+}
+
+const grouped = (count: number): string => String(Math.round(count)).replace(/\B(?=(\d{3})+$)/g, ',')
+
+function fit(text: string, width: number, look: Look): string {
+  if (text.length <= width) return text.padEnd(width)
+  const cut = look === 'plain' ? '...' : '…'
+  return width > cut.length ? text.slice(0, width - cut.length) + cut : text.slice(0, width)
+}
+
+const size = (parts: readonly Part[]): number => parts.reduce((sum, part) => sum + part.text.length, 0)
+
+function rates(model: string | undefined): readonly number[] | undefined {
+  if (!model) return undefined
+  const id = bare(model)
+  if (TIERED.includes(id)) return undefined
+  const family = Object.keys(PRICES).filter(key => key.endsWith('-*') && id.startsWith(key.slice(0, -1)))
+    .sort((a, b) => b.length - a.length)[0]
+  return PRICES[id] ?? (family ? PRICES[family] : undefined)
+}
+
+function listed(tokens: readonly Tokens[], rate: readonly number[]): number {
+  const [input = 0, output = 0, read = 0, write = 0, writeHour = 0] = rate
+  let usd = 0
+  for (const one of tokens) {
+    const written = one.cache_write ?? 0
+    const hour = Math.max(0, Math.min(one.cache_write_1h ?? 0, written))
+    usd += (one.input ?? 0) * input + (one.output ?? 0) * output + (one.cache_read ?? 0) * read + (written - hour) * write + hour * writeHour
+  }
+  return usd / 1e6
+}
+
+// What the agents cost, as Claude Code estimates it, against their tokens at the session model's list price. An agent
+// with no cost, no tokens or an unknown price is left out, and with no list price for the session's model there is no answer.
+export function saved(agents: readonly Agent[], session: string | undefined): { agents: number; cost: number; would: number; left: number } | undefined {
+  const rate = rates(session)
+  if (!rate || !session) return undefined
+  let cost = 0
+  let would = 0
+  let priced = 0
+  for (const agent of agents) {
+    if (typeof agent.usd !== 'number' || agent.unpriced || !agent.tokens?.length) continue
+    priced++
+    cost += agent.usd
+    would += agent.tokens.every(one => bare(one.model) === bare(session)) ? agent.usd : listed(agent.tokens, rate)
+  }
+  return priced ? { agents: priced, cost, would, left: agents.length - priced } : undefined
+}
+
+function stateOf(status: string): State {
+  if (status === 'completed') return 'done'
+  if (status === 'failed') return 'failed'
+  if (status === 'killed') return 'stopped'
+  if (status === 'ended') return 'ended'
+  return status === 'idle' || status === 'waiting' ? 'idle' : 'running'
+}
+
+function agentLines(agent: Agent, route: Route | undefined, width: number, look: Look): Part[][] {
+  const state = STATES[stateOf(agent.status)]
+  const tint = state.color ? { color: state.color } : { dim: true as const }
+  const mark: Part = { text: look === 'plain' ? state.plain : state.mark, ...tint }
+  const cost = typeof agent.usd === 'number' && agent.usd > 0 ? (agent.unpriced ? 'no price' : money(agent.usd)) : ''
+  const model = agent.model ?? route?.model ?? route?.was
+  const routed = routeParts(route, look, model, agent.effort)
+  if (width >= WIDE) {
+    const name = Math.max(12, width - 74)
+    const gap = Math.max(1, 50 - size(routed))
+    return [[mark, { text: ' ' }, { text: state.word.padEnd(9), ...tint }, { text: fit(agent.name, name, look) + '  ' },
+      ...routed, { text: ' '.repeat(gap) + cost.padStart(10) }]]
+  }
+  const right: Part[] = [{ text: state.word, ...tint }, ...(cost ? [{ text: `  ${cost}` }] : [])]
+  const first: Part[] = [mark, { text: ` ${fit(agent.name, Math.max(8, width - 3 - size(right)), look)} `, bold: true }, ...right]
+  if (!routed.length) return [first]
+  if (size(routed) + 2 <= width) return [first, [{ text: '  ' }, ...routed]]
+  return [first, [{ text: '  ' }, ...modelParts(route, look, model)], [{ text: '  ' }, ...detailParts(route, look, agent.effort)]]
+}
+
+function delegationLines(gauge: Gauge | undefined, width: number, look: Look): Line[] {
+  const head = (mode: string): Part[] => [{ text: 'DELEGATION', bold: true }, { text: `  ${mode}`, dim: true }]
+  if (!gauge) return [head('not in force'), [{ text: 'This session is not asked to hand work to agents.', dim: true }]]
+  if (!gauge.strict) return [head('on'), [{ text: 'A note asks for agents. No call is refused.', dim: true }]]
+  if (gauge.lifted) return [head('strict'), [{ text: 'Refusals are off until an agent starts or the turn ends.', color: 'warning' }]]
+  if (gauge.bar === undefined) return [head('strict'), [{ text: 'No count is running.', dim: true }]]
+  if (gauge.moved >= gauge.bar) {
+    return [head('strict'), [{ text: "Refusing the main session's own work until it starts an agent.", color: 'warning' }]]
+  }
+  const share = gauge.moved / gauge.bar
+  const text = `${grouped(gauge.moved)} of ${grouped(gauge.bar)} characters before a refusal`
+  return [head('strict'), { label: "The main session's own work before a refusal", value: gauge.moved, max: gauge.bar, text, color: share >= 0.75 ? 'warning' : 'success' },
+    ...(width < text.length + 24 ? [[{ text, dim: true }] as Part[]] : [])]
+}
+
+function savedLines(board: Board, look: Look): Part[][] {
+  const head: Part[] = [{ text: 'SAVED', bold: true }, { text: '  estimate at list price', dim: true }]
+  const sum = saved(board.agents, board.model)
+  if (!sum || !board.model) {
+    const why = !board.agents.length ? 'no agent has run yet' : !rates(board.model) ? "the session's model has no list price here"
+      : 'no agent has a cost yet'
+    return [head, [{ text: `No estimate: ${why}.`, dim: true }]]
+  }
+  const gain = sum.would - sum.cost
+  const many = `${sum.agents} agent${sum.agents === 1 ? '' : 's'}`
+  const first: Part[] = [gain >= 0 ? { text: money(gain), color: 'success', bold: true } : { text: money(-gain), color: 'warning', bold: true },
+    { text: ` ${gain >= 0 ? 'less' : 'more'} than on the session's ` }, chip(board.model, look)]
+  const second: Part[][] = [[{ text: `${many} cost ${money(sum.cost)}.`, dim: true }],
+    [{ text: `On ${modelName(board.model)} their tokens list at ${money(sum.would)}.`, dim: true }]]
+  const left: Part[][] = sum.left ? [[{ text: `${sum.left} agent${sum.left === 1 ? '' : 's'} with no cost yet ${sum.left === 1 ? 'is' : 'are'} left out.`, dim: true }]] : []
+  return [head, first, ...second, ...left]
+}
+
+// The pane's lines, top to bottom. `rows` is how many the body has, when the surface says.
+export function paneLines(view: Routes | undefined, board: Board | undefined, width: number, look: Look, rows?: number): Line[] {
+  const desk: Board = board ?? { agents: [] }
+  const routing = desk.routing === false ? 'off' : 'auto'
+  const top: Part[][] = [[{ text: 'Routing ', dim: true }, { text: routing, ...(routing === 'off' ? { color: 'warning' } : {}) }]]
+  if (view?.cap) top.push([{ text: 'cap ', dim: true }, chip(view.cap, look)])
+  if (view?.floor) top.push([{ text: 'floor ', dim: true }, chip(view.floor, look)])
+  const session = desk.model ?? view?.session?.model
+  if (session) {
+    top.push([{ text: 'session ', dim: true }, chip(session, look),
+      ...(view?.session?.effort ? [{ text: ` at ${view.session.effort}` }] : [])])
+  }
+  const lines: Line[] = []
+  let line: Part[] = []
+  for (const group of top) {
+    if (line.length && size(line) + 3 + size(group) > width) {
+      lines.push(line)
+      line = []
+    }
+    line = line.length ? [...line, dot(look), ...group] : [...group]
+  }
+  lines.push(line, [])
+  const agents = desk.agents
+  const running = agents.filter(agent => stateOf(agent.status) === 'running').length
+  const failed = agents.filter(agent => stateOf(agent.status) === 'failed').length
+  const counts = [`${agents.length}`, ...(running ? [`${running} running`] : []), ...(failed ? [`${failed} failed`] : [])]
+  lines.push([{ text: 'AGENTS', bold: true }, { text: `  ${counts.join(look === 'plain' ? ' | ' : ' · ')}`, dim: true }])
+  const each = width >= WIDE ? 1 : 2
+  const room = Math.max(3, Math.floor(((rows ?? 36) - 13) / each))
+  const shownAgents = agents.slice(-room)
+  if (!agents.length) lines.push([{ text: 'No agent has run in this session yet.', dim: true }])
+  if (agents.length > shownAgents.length) {
+    const earlier = agents.length - shownAgents.length
+    lines.push([{ text: `${earlier} earlier agent${earlier === 1 ? '' : 's'} not shown`, dim: true }])
+  }
+  for (const agent of shownAgents) lines.push(...agentLines(agent, agent.call ? view?.routes?.[agent.call] : undefined, width, look))
+  if (agents.some(agent => typeof agent.usd === 'number' && agent.usd > 0)) lines.push([{ text: 'Each cost is an estimate at list price.', dim: true }])
+  lines.push([], ...delegationLines(desk.delegation, width, look), [], ...savedLines(desk, look), [],
+    [{ text: '/model-router view closes this', dim: true }])
+  return lines
+}
+
+function tokensOf(usage: Listed['usage']): Tokens[] {
+  return (usage ?? []).map(one => ({
+    model: one.model,
+    input: one.input_tokens ?? 0,
+    output: one.output_tokens ?? 0,
+    cache_read: one.cache_read_input_tokens ?? 0,
+    cache_write: one.cache_creation_input_tokens ?? 0,
+    ...(one.ephemeral_1h_input_tokens ? { cache_write_1h: one.ephemeral_1h_input_tokens } : {}),
+  }))
+}
+
+function rowOf(agent: Listed, call: string | undefined): Agent {
+  const runs = agent.lastRequest?.model ?? agent.model
+  const effort = agent.lastRequest?.effort ?? agent.effort
+  const tokens = tokensOf(agent.usage)
+  return {
+    id: agent.id,
+    name: agent.description || agent.label || agent.type,
+    status: agent.status,
+    ...(call ? { call } : {}),
+    ...(runs ? { model: runs } : {}),
+    ...(typeof effort === 'string' ? { effort } : {}),
+    ...(typeof agent.cost?.usd === 'number' ? { usd: agent.cost.usd } : {}),
+    ...(agent.cost?.hasUnknownPrice ? { unpriced: true as const } : {}),
+    ...(tokens.length ? { tokens } : {}),
+  }
+}
+
+function keep(desk: Pick<Desk, 'seen'>, row: Agent): void {
+  desk.seen.set(row.id, row)
+  for (const id of desk.seen.keys()) {
+    if (desk.seen.size <= KEPT_AGENTS) break
+    desk.seen.delete(id)
+  }
+}
+
+// An agent this mod started: Claude Code stops listing an agent soon after it ends, so the pane keeps its own list.
+export function began(desk: Desk, id: string, call: string | undefined, name: string): void {
+  if (!desk.seen.has(id)) keep(desk, { id, name: name || id, status: 'running', ...(call ? { call } : {}) })
+}
+
+// What Claude Code keeps for an agent as one of its turns ends, read from the figures the usage row is built from.
+export function noted(desk: Desk, id: string, listed: { figures?: object; ran?: object } | undefined, done: boolean): void {
+  const before = desk.seen.get(id)
+  if (!before) return
+  const figures = listed?.figures as { models?: Listed['usage']; cost?: { usd?: unknown; hasUnknownPrice?: unknown } } | undefined
+  const ran = listed?.ran as { model?: unknown; effort?: unknown } | undefined
+  const tokens = tokensOf(figures?.models)
+  keep(desk, {
+    ...before,
+    ...(done ? { status: 'completed' } : {}),
+    ...(typeof ran?.model === 'string' ? { model: ran.model } : {}),
+    ...(typeof ran?.effort === 'string' ? { effort: ran.effort } : {}),
+    ...(typeof figures?.cost?.usd === 'number' ? { usd: figures.cost.usd } : {}),
+    ...(figures?.cost?.hasUnknownPrice ? { unpriced: true as const } : {}),
+    ...(tokens.length ? { tokens } : {}),
+  })
+}
+
+export function forget(desk: Desk): void {
+  desk.seen.clear()
+  desk.sent = {}
+}
+
+// The session's agents as the pane draws them, oldest first: the ones Claude Code lists now over the ones this mod saw
+// start, and over `prior`, the last board, which outlives a reload of the mod.
+export function boardOf(agents: readonly Listed[], desk: Pick<Desk, 'calls' | 'gauge' | 'routing' | 'seen'>, model: string | undefined,
+  prior: Board | undefined): Board {
+  for (const row of prior?.agents ?? []) if (!desk.seen.has(row.id)) keep(desk, row)
+  const live = new Set(agents.map(agent => agent.id))
+  for (const agent of [...agents].sort((a, b) => a.startTime - b.startTime)) {
+    const before = desk.seen.get(agent.id)
+    const row = rowOf(agent, desk.calls.get(agent.id) ?? before?.call)
+    if (before) desk.seen.set(agent.id, { ...before, ...row })
+    else keep(desk, row)
+  }
+  // One that left the list while it ran has ended, and how is not known.
+  const rows = [...desk.seen.values()].map(row => live.has(row.id) || stateOf(row.status) !== 'running' ? row : { ...row, status: 'ended' })
+  const gauge = desk.gauge()
+  const routing = desk.routing()
+  return { ...(model ? { model } : {}), ...(routing === undefined ? {} : { routing }), ...(gauge ? { delegation: gauge } : {}), agents: rows }
+}
+
+function lookOf(e: { surface?: string }, view: Routes | undefined): Look {
+  if (e.surface !== undefined && e.surface !== 'terminal') return 'dots'
+  return view?.plain ? 'plain' : 'bars'
+}
+
+type Kit = ReturnType<EngineInterface['ui']['resolve']>
+
+function textLine(kit: Kit, parts: readonly Part[]): RenderElement {
+  return kit.Text({
+    wrap: 'wrap',
+    children: parts.length ? parts.map(part => kit.Text({
+      ...(part.color ? { color: part.color } : {}),
+      ...(part.dim ? { dimColor: true } : {}),
+      ...(part.bold ? { bold: true } : {}),
+      children: part.text,
+    })) : ' ',
+  })
+}
+
+function meter(line: Exclude<Line, Part[]>, width: number, look: Look): Part[] {
+  const beside = width >= line.text.length + 24
+  const cells = beside ? Math.min(24, width - line.text.length - 2) : Math.max(8, Math.min(40, width - 5))
+  const full = Math.min(cells, Math.round(cells * line.value / line.max))
+  const [on, off] = look === 'plain' ? ['#', '-'] : ['█', '░']
+  return [{ text: on.repeat(full), color: line.color }, { text: off.repeat(cells - full), dim: true },
+    { text: beside ? `  ${line.text}` : ` ${Math.round(100 * line.value / line.max)}%`.padStart(5) }]
+}
+
+// The Agent call's own row with the route's line under it; the row alone when no route is known or anything fails.
+export async function drawRow($: EngineInterface, e: RenderInput<'ToolUse'>, node: RenderElement): Promise<RenderElement> {
+  try {
+    const view = (await $.state.get(ROUTES)).value
+    const parts = rowParts(view?.routes?.[e.props.tool_use_id], lookOf(e, view))
+    if (!parts.length) return node
+    const kit = $.ui.resolve(e)
+    return kit.Box({ flexDirection: 'column', children: [node, textLine(kit, parts)] })
+  } catch {
+    return node
+  }
+}
+
+export async function drawPane($: EngineInterface, e: RenderInput<'Pane'>): Promise<RenderElement> {
+  const kit = $.ui.resolve(e)
+  const [view, board] = await Promise.all([$.state.get(ROUTES), $.state.get(BOARD)])
+  const look = lookOf(e, view.value)
+  const terminal = look !== 'dots'
+  const width = Math.max(40, e.props.bodyColumns ?? e.viewport?.columns ?? 80)
+  const lines = paneLines(view.value, board.value, terminal ? width - 2 : 60, look, e.props.scroll?.bodyRows)
+  return kit.Box({
+    flexDirection: 'column',
+    paddingX: 1,
+    children: lines.map(line => Array.isArray(line) ? textLine(kit, line)
+      : terminal ? textLine(kit, meter(line, width - 2, look))
+        : kit.Progress({ label: line.label, value: line.value, max: line.max, valueText: line.text, color: line.color })),
+  })
+}
+
+// Whether only ASCII is sure to draw: a console with no Unicode face, or a locale that is not UTF-8.
+async function plainTerminal($: EngineInterface): Promise<boolean> {
+  try {
+    const term = await $.env.get('TERM') ?? ''
+    if (term === 'dumb' || term === 'linux') return true
+    if ((await $.session.info()).platform === 'windows') return !(await $.env.get('WT_SESSION')) && !(await $.env.get('TERM_PROGRAM'))
+    const locale = await $.env.get('LC_ALL') || await $.env.get('LC_CTYPE') || await $.env.get('LANG') || ''
+    return !!locale && !/utf-?8/i.test(locale)
+  } catch {
+    return false
+  }
+}
+
+// The value as text when it differs from what the atom last took, so an unchanged one redraws nothing.
+function fresh(desk: Desk, key: string, value: Routes | Board): string | undefined {
+  const text = JSON.stringify(value)
+  return desk.sent[key] === text ? undefined : text
+}
+
+function routesOf(raw: unknown, plain: boolean): Routes | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const given = raw as { cap?: unknown; floor?: unknown; session?: unknown; routes?: unknown }
+  const text = (value: unknown): string | undefined => typeof value === 'string' && value ? value : undefined
+  const routes: Routes['routes'] = {}
+  for (const [id, route] of Object.entries(given.routes && typeof given.routes === 'object' ? given.routes : {})) {
+    if (!route || typeof route !== 'object') continue
+    const one = route as Record<string, unknown>
+    routes[id] = Object.fromEntries(['model', 'was', 'effort', 'level'].flatMap(name => text(one[name]) ? [[name, one[name]]] : []))
+  }
+  const session = given.session && typeof given.session === 'object' ? given.session as Record<string, unknown> : {}
+  const cap = text(given.cap)
+  const floor = text(given.floor)
+  const model = text(session.model)
+  const effort = text(session.effort)
+  return { ...(cap ? { cap } : {}), ...(floor ? { floor } : {}), ...(model ? { session: { model, ...(effort ? { effort } : {}) } } : {}),
+    ...(plain ? { plain: true as const } : {}), routes }
+}
+
+// The agents as they stand now, for an open pane. One list call, and a failure leaves the last board up.
+export async function snapshot($: EngineInterface, desk: Desk): Promise<void> {
+  try {
+    const [agents, model, prior] = await Promise.all([$.agent.list(), $.session.model(), $.state.get(BOARD)])
+    const board = boardOf(agents, desk, typeof model === 'string' && model ? model : undefined, prior.value)
+    const text = fresh(desk, 'board', board)
+    if (text === undefined) return
+    await $.state.set(BOARD, board)
+    desk.sent.board = text
+  } catch {}
+}
+
+async function tick($: EngineInterface, desk: Desk): Promise<void> {
+  try {
+    if ((await $.ui.panes()).some(pane => pane.id === PANE)) return await snapshot($, desk)
+  } catch {}
+  desk.tick?.cancel()
+  desk.tick = undefined
+  desk.open = false
+}
+
+function watch($: EngineInterface, desk: Desk): void {
+  desk.open = true
+  desk.tick?.cancel()
+  desk.tick = $.clock.every(TICK_MS, () => { tick($, desk).catch(() => {}) })
+}
+
+// Hands the drawings what the runtime's status answer says of this session's routes. Runs after the hook that asked.
+export async function publish($: EngineInterface, desk: Desk, raw: unknown): Promise<void> {
+  try {
+    desk.plain ??= await plainTerminal($)
+    const view = routesOf(raw, desk.plain)
+    const text = view && fresh(desk, 'routes', view)
+    if (view && text !== undefined) {
+      await $.state.set(ROUTES, view)
+      desk.sent.routes = text
+    }
+    // A reload of the mod loses the timer of a pane that is still open.
+    if (desk.open === undefined) {
+      desk.open = (await $.ui.panes()).some(pane => pane.id === PANE)
+      if (desk.open) watch($, desk)
+    }
+    if (desk.open) await snapshot($, desk)
+  } catch {}
+}
+
+// /model-router view: opens the pane, or closes it when it is open. Answers the line the person reads.
+export async function toggle($: EngineInterface, desk: Desk): Promise<string> {
+  try {
+    if ((await $.ui.panes()).some(pane => pane.id === PANE)) {
+      await $.ui.close({ id: PANE })
+      desk.tick?.cancel()
+      desk.tick = undefined
+      desk.open = false
+      return 'Model Router view closed.'
+    }
+    await snapshot($, desk)
+    const opened = await $.ui.open({ id: PANE, title: 'Model Router' })
+    watch($, desk)
+    return opened.isPlaced ? 'Model Router view opened. Run /model-router view again to close it.'
+      : `Model Router view is open and waits for room to draw: ${opened.reason}`
+  } catch {
+    return 'Model Router view cannot open here.'
+  }
+}
