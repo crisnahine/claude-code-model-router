@@ -16,7 +16,7 @@ SCAN_DIRS = 20000  # folders walked below the repository for nested .claude/skil
 SCAN_FILES = 1000  # skill files read to match a name
 SCAN_ENTRIES = 5000  # folders listed in one folder; files are not counted
 SCAN_WORK = 300_000_000  # work one search may do listing folders and reading files and rules, about a second
-LINK_WORK = 40_000  # resolving a link, which may run a chain of links
+LINK_WORK = 100_000  # telling where a link leads, which may run a chain of links
 ADD_DIRS = 20  # folders named by --add-dir that are searched
 Found = tuple[Path, str]  # a skill file and where it comes from: "project", "user" or "plugin"
 
@@ -371,6 +371,9 @@ def _subdirs(folder: Path, search: _Search) -> list[os.DirEntry]:
     try:
         with os.scandir(folder) as listing:
             for entry in listing:
+                # Telling where a link leads, to a folder or a file, may follow a long chain of links.
+                if entry.is_symlink() and not search.pay(LINK_WORK):
+                    break
                 if not _isdir(entry):
                     continue
                 if len(found) >= SCAN_ENTRIES:
@@ -476,12 +479,12 @@ def _nested(folders: list[Path], search: _Search, added: list[Path]) -> list[Pat
     except (OSError, RuntimeError):
         home = None
     roots = [f for f in top if f != f.parent and f.resolve() != home]
-    found, queue, seen = [], deque((f, _Ignore(f), False) for f in roots), {f.resolve() for f in roots}
+    found, queue, seen = [], deque((f, _Ignore(f), False) for f in roots), {_identity(f) for f in roots}
     while queue and search.spend("dirs"):
         folder, ignore, beyond = queue.popleft()
         for entry in _subdirs(folder, search):
             path, link, name = Path(entry.path), _linked(entry), entry.name.lower()
-            ignore.spent += 1000 + (LINK_WORK if link else 0)  # each folder listed, and a link's chain resolved
+            ignore.spent += 1000  # each folder listed, whatever the rules
             # Below a link git sees nothing, so nothing there is skipped.
             kept = name != ".git" and (beyond or not ignore.skips(path, link))
             if not search.charge(ignore):
@@ -489,9 +492,8 @@ def _nested(folders: list[Path], search: _Search, added: list[Path]) -> list[Pat
             if kept and name == ".claude":
                 found.append(path / "skills")
             if kept and link:
-                try:
-                    real = path.resolve()
-                except (OSError, RuntimeError):
+                real = _identity(path)
+                if real is None:
                     continue
                 if real not in seen:
                     seen.add(real)
@@ -501,18 +503,25 @@ def _nested(folders: list[Path], search: _Search, added: list[Path]) -> list[Pat
     return _distinct([p for p in found if p.parent.parent not in folders and p.parent.parent not in added], search)
 
 
+def _identity(path: Path) -> tuple[int, int] | None:
+    """The folder a path leads to, by device and file number, which the system finds in one call however many links
+    lead there."""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return info.st_dev, info.st_ino
+
+
 def _distinct(paths: list[Path], search: _Search) -> list[Path]:
     """The skills folders that exist, each once however many links lead to it."""
     kept, ids = [], set()
     for path in paths:
         if not search.pay(1000):
             break
-        try:
-            info = os.stat(path)
-        except OSError:
-            continue
-        if (info.st_dev, info.st_ino) not in ids:
-            ids.add((info.st_dev, info.st_ino))
+        real = _identity(path)
+        if real is not None and real not in ids:
+            ids.add(real)
             kept.append(path)
     return kept
 

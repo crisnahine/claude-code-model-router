@@ -915,6 +915,19 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         with mock.patch.object(skills, "SCAN_WORK", 200 * skills.LINK_WORK):
             self.assertIn("stopped before", self.asked("no-such-skill"))
 
+    def test_links_to_files_count_toward_the_search_work(self):
+        self.repository()
+        target = self.project.parent / "target.txt"
+        target.write_bytes(b"x\n")
+        try:
+            for i in range(300):
+                os.symlink(target, self.project / f"f{i:03}")
+        except (OSError, NotImplementedError):
+            self.skipTest("this system can't make a link")
+        self.assertEqual(self.verdict("no-such-skill"), "")
+        with mock.patch.object(skills, "SCAN_WORK", 200 * skills.LINK_WORK):
+            self.assertIn("stopped before", self.asked("no-such-skill"))
+
     def test_a_junction_is_walked_as_a_link(self):
         self.repository()
         self.fork_at("lnk/pkg", "odd")
