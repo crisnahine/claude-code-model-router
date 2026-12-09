@@ -4981,9 +4981,11 @@ class NewestOnProviders(Sandbox):
         # Managed settings turn off a gateway the user's own settings name, and can name one themselves.
         self.assertIsNone(provider(login, {"permissions": {}}).options.provider)
         self.assertEqual(provider({}, login).options.provider, "gateway")
+        self.assertEqual(provider({}, {"forceLoginGatewayUrl": "https://gateway.internal"}).options.provider, "gateway")
+        self.assertIsNone(provider({"forceLoginGatewayUrl": "https://gateway.internal"}).options.provider)
         self.assertIsNone(provider({"forceLoginMethod": "claudeai"}).options.provider)
-        os.environ["CLAUDE_CODE_USE_BEDROCK"] = "1"
-        self.assertEqual(provider(login).options.provider, settings.UNKNOWN)
+        os.environ["CLAUDE_CODE_USE_BEDROCK"] = "1"  # a session that selects a cloud provider skips the gateway
+        self.assertEqual(provider(login).options.provider, "bedrock")
 
     def test_the_shipped_ids_belong_to_their_families(self):
         config = cfg.shipped()

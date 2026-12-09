@@ -287,11 +287,15 @@ def default_model_ignored(project: Path, read: dict | None = None) -> bool:
 
 
 def gateway(read: dict | None = None) -> set:
-    """{"gateway"} when Claude Code signs in through a Claude apps gateway: `forceLoginMethod` in managed settings, or in
-    the user's own settings on a machine where no managed settings file holds any."""
+    """{"gateway"} when Claude Code signs in through a Claude apps gateway, for a session that selects no cloud provider:
+    managed settings' `forceLoginMethod` of `gateway` or a `forceLoginGatewayUrl`, else, on a machine where no managed
+    settings file holds any, the user's own `forceLoginMethod`."""
     managed = [d for p in MANAGED_SETTINGS for d in _read(Path(p), read) or [] if isinstance(d, dict) and d]
-    sources = managed or [d for d in _read(store.claude_home() / "settings.json", read) or [] if isinstance(d, dict)]
-    return {"gateway"} if any(d.get("forceLoginMethod") == "gateway" for d in sources) else set()
+    if managed:
+        return {"gateway"} if any(d.get("forceLoginMethod") == "gateway" or d.get("forceLoginGatewayUrl") for d in managed) \
+            else set()
+    user = _read(store.claude_home() / "settings.json", read) or []
+    return {"gateway"} if any(isinstance(d, dict) and d.get("forceLoginMethod") == "gateway" for d in user) else set()
 
 
 def _plain_name(model: str) -> str:
@@ -449,7 +453,7 @@ def resolve(reg: Registry | None = None, session_id: str | None = None, project:
         agent_teams=truthy(env("CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS")),
         # A host that manages the provider ignores these switches in settings files, and its alias table isn't documented.
         provider=UNKNOWN if env("CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST")
-        else _provider({p for p in PROVIDERS if truthy(env(f"CLAUDE_CODE_USE_{p.upper()}"))} | gateway(read)),
+        else _provider({p for p in PROVIDERS if truthy(env(f"CLAUDE_CODE_USE_{p.upper()}"))} or gateway(read)),
     )
 
 
