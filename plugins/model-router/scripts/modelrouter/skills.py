@@ -45,17 +45,23 @@ def guard(hook_input: dict, snap: settings.Snapshot) -> dict | None:
 
 
 def typed(hook_input: dict, snap: settings.Snapshot) -> dict | None:
-    """The UserPromptSubmit answer for a prompt that starts with /name: a skill typed that way runs with no tool call, so
-    no Skill hook sees it. It is blocked only where its fork runs outside the limits the user set; typing it is a choice
-    the session's own model doesn't limit."""
-    prompt = hook_input.get("prompt")
-    if not isinstance(prompt, str) or not (snap.options.cap or snap.options.floor):
+    """The UserPromptExpansion answer for a command the user typed: a skill typed that way runs with no tool call, so no
+    Skill hook sees it. It is blocked only where its fork runs outside the limits the user set; typing it is a choice the
+    session's own model doesn't limit. The reason is shown to the user, so it speaks to them."""
+    name = hook_input.get("command_name")
+    if hook_input.get("expansion_type") != "slash_command" or not isinstance(name, str) \
+            or not (snap.options.cap or snap.options.floor):
         return None
-    head = prompt.lstrip()
-    words = head[1:].split(None, 1) if head.startswith("/") else []
-    out = _check(words[0] if words else "", hook_input, snap)
+    out = _check(name.strip(), hook_input, snap)
     reason = ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason")
-    return {"decision": "block", "reason": reason} if reason else None
+    return {"decision": "block", "reason": _you(reason)} if reason else None
+
+
+def _you(text: str) -> str:
+    """A refusal written for the model, as the user reads it: "Ask the user to change X, or to change Y" becomes "Change X,
+    or change Y", and what "the user set" is what you set."""
+    text = re.sub(r"Ask the user to (\w)", lambda m: m.group(1).upper(), text)
+    return text.replace(", or to ", ", or ").replace("the user set", "you set")
 
 
 def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:

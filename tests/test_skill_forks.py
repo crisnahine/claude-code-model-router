@@ -444,11 +444,18 @@ class AForkSkillThatNamesNoModelRunsOnTheSessionsModel(SkillCase):
 
 
 class ATypedSkillIsHeldToTheUsersLimits(SkillCase):
-    """A prompt that starts with /name runs a skill with no tool call, so the Skill hook never sees it; the hook on the
-    prompt refuses a fork skill that would run outside max_tier or min_tier. Typing a skill is the user's choice, so
-    with no limit set nothing is refused."""
+    """A typed /name runs a skill with no tool call, so the Skill hook never sees it; the hook on the expansion of a typed
+    command (UserPromptExpansion, which Claude Code 2.1.337 and later fire with the command's name) blocks a fork skill that
+    would run outside max_tier or min_tier. Typing a skill is the user's choice, so with no limit set nothing is blocked."""
 
-    def typed(self, prompt: str, session: str = "s1") -> dict:
+    def typed(self, name: str, session: str = "s1", args: str = "", source: str = "projectSettings",
+              kind: str = "slash_command") -> dict:
+        out = hooks.user_prompt({"session_id": session, "cwd": str(self.project), "hook_event_name": "UserPromptExpansion",
+                                 "expansion_type": kind, "command_name": name, "command_args": args,
+                                 "command_source": source, "prompt": f"/{name} {args}".rstrip()})
+        return out or {}
+
+    def submitted(self, prompt: str, session: str = "s1") -> dict:
         out = hooks.user_prompt({"session_id": session, "cwd": str(self.project), "hook_event_name": "UserPromptSubmit",
                                  "prompt": prompt})
         return out or {}
@@ -456,9 +463,9 @@ class ATypedSkillIsHeldToTheUsersLimits(SkillCase):
     def test_a_fork_skill_outside_the_cap_is_blocked_and_named(self):
         self.options(max_tier="sonnet")
         self.put("context: fork\nmodel: opus\n")
-        for prompt in ("/forky", "/forky some arguments", "  /forky\n", "/forky fix the build"):
-            with self.subTest(prompt=prompt):
-                out = self.typed(prompt)
+        for args in ("", "some arguments", "fix the build"):
+            with self.subTest(args=args):
+                out = self.typed("forky", args=args)
                 self.assertEqual(out.get("decision"), "block")
                 reason = out["reason"]
                 self.assertTrue(reason.startswith("Model Router: "), reason)
@@ -467,64 +474,113 @@ class ATypedSkillIsHeldToTheUsersLimits(SkillCase):
                     self.assertIn(word, reason)
                 self.assertNotIn("type /forky", reason)
 
+    def test_the_block_reason_speaks_to_the_user(self):
+        self.save(max_tier="sonnet", min_tier="sonnet")
+        self.put("context: fork\nmodel: opus\n")
+        self.put("context: fork\nmodel: haiku\n", name="low")
+        self.put("context: fork\nmodel: >-\n  opus\n", name="odd")
+        self.put("context: fork\nmodel: my-gateway-model\n", name="gateway")
+        self.put("context: fork\nagent: nobody-knows\n", name="lost")
+        self.put("context: fork\n", name="session")
+        self.session_on("claude-opus-5-5")
+        for name in ("forky", "low", "odd", "gateway", "lost", "session"):
+            with self.subTest(name=name):
+                reason = self.typed(name)["reason"]
+                self.assertNotRegex(reason, r"(?i)\bthe user\b|\bask\b")
+                self.assertRegex(reason, r"\b(you|your)\b|(?i:\b(change|name|fix|simplify)\b)")
+        self.assertIn("you set", self.typed("forky")["reason"])
+        self.assertIn("you set", self.typed("low")["reason"])
+        self.settings_file(b"{not json")
+        reason = self.typed("forky")["reason"]
+        self.assertIn("settings.json", reason)
+        self.assertNotRegex(reason, r"(?i)\bthe user\b|\bask\b")
+
+    def test_a_skill_call_keeps_its_wording_for_the_model(self):
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nmodel: opus\n")
+        self.assertIn("Ask the user to", self.asked())
+
     def test_a_fork_skill_below_the_floor_is_blocked(self):
         self.options(min_tier="sonnet")
         self.put("context: fork\nmodel: haiku\n")
-        self.assertIn("min_tier", self.typed("/forky").get("reason", ""))
+        self.assertIn("min_tier", self.typed("forky").get("reason", ""))
 
     def test_a_fork_skill_that_names_no_model_is_held_to_the_sessions_model(self):
         self.options(max_tier="sonnet")
         self.put("context: fork\n")
         self.session_on("claude-opus-5-5")
-        reason = self.typed("/forky").get("reason", "")
+        reason = self.typed("forky").get("reason", "")
         self.assertIn("session's model", reason)
         self.assertIn("opus", reason)
-        self.assertIn("can't tell", self.typed("/forky", session="s9").get("reason", ""))
+        self.assertIn("can't tell", self.typed("forky", session="s9").get("reason", ""))
         self.session_on("claude-sonnet-5-5")
-        self.assertEqual(self.typed("/forky"), {})
+        self.assertEqual(self.typed("forky"), {})
 
     def test_a_skill_the_router_cannot_read_and_a_settings_file_it_cannot_read_block_it_under_a_limit(self):
         self.save(max_tier="sonnet")
         self.put("context: fork\nmodel: >-\n  opus\n")
-        self.assertIn("can't be read", self.typed("/forky").get("reason", ""))
+        self.assertIn("can't be read", self.typed("forky").get("reason", ""))
         self.put("context: fork\nmodel: sonnet\n")
-        self.assertEqual(self.typed("/forky"), {})
+        self.assertEqual(self.typed("forky"), {})
         self.settings_file(b"{not json")
-        self.assertIn("settings.json", self.typed("/forky").get("reason", ""))
+        self.assertIn("settings.json", self.typed("forky").get("reason", ""))
 
-    def test_a_fork_skill_inside_the_limits_a_plain_skill_and_any_other_prompt_pass(self):
+    def test_a_fork_skill_inside_the_limits_a_plain_skill_and_a_command_that_is_no_skill_pass(self):
         self.options(max_tier="sonnet")
         self.put("context: fork\nmodel: sonnet\n")
         self.put("model: opus\n", name="plain")
-        for prompt in ("/forky", "/plain", "/not-a-skill", "/", "/ ", "please run /forky", "", "run forky", "/forky/"):
-            with self.subTest(prompt=prompt):
-                self.assertNotEqual(self.typed(prompt).get("decision"), "block")
+        for name in ("forky", "plain", "not-a-skill", "", " ", "forky/", "FORKY"):
+            with self.subTest(name=name):
+                self.assertNotEqual(self.typed(name).get("decision"), "block")
+
+    def test_an_mcp_prompt_is_not_a_skill(self):
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nmodel: opus\n")
+        self.assertEqual(self.typed("forky", kind="mcp_prompt"), {})
 
     def test_with_no_cap_and_no_floor_a_typed_skill_is_never_blocked(self):
         self.session_on("claude-sonnet-5-5")
         self.put("context: fork\nmodel: opus\n")
-        self.assertEqual(self.typed("/forky"), {})
+        self.assertEqual(self.typed("forky"), {})
         self.put("context: fork\nmodel: opus\n", self.home / "skills")
-        self.assertEqual(self.typed("/forky"), {})
+        self.assertEqual(self.typed("forky"), {})
 
     def test_routing_off_leaves_a_typed_skill_alone(self):
         self.options(max_tier="sonnet", routing_mode="off")
         self.put("context: fork\nmodel: opus\n")
-        self.assertEqual(self.typed("/forky"), {})
+        self.assertEqual(self.typed("forky"), {})
 
-    def test_only_the_first_word_names_the_skill(self):
+    def test_a_plugin_skill_typed_with_its_plugin_name_is_found(self):
+        self.options(max_tier="sonnet")
+        root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
+        self.put("context: fork\nmodel: opus\n", root / "skills", name="pfork")
+        (self.home / "plugins").mkdir(exist_ok=True)
+        (self.home / "plugins" / "installed_plugins.json").write_bytes(
+            json.dumps({"version": 2, "plugins": {"acme@market": [{"installPath": str(root)}]}}).encode("utf-8"))
+        self.assertEqual(self.typed("acme:pfork", source="plugin").get("decision"), "block")
+        self.assertEqual(self.typed("other:pfork", source="plugin"), {})
+
+    def test_the_submitted_prompt_never_blocks_a_skill(self):
         self.options(max_tier="sonnet")
         self.put("context: fork\nmodel: opus\n")
-        self.assertNotEqual(self.typed("/other /forky").get("decision"), "block")
-        self.assertEqual(self.typed("/forky /other").get("decision"), "block")
+        for prompt in ("/forky", "/forky some arguments", "  /forky\n"):
+            with self.subTest(prompt=prompt):
+                self.assertNotEqual(self.submitted(prompt).get("decision"), "block")
 
-    def test_the_prompt_hook_is_registered_and_answers_through_the_launcher(self):
+    def test_an_expansion_does_nothing_but_the_check(self):
+        self.options(max_tier="sonnet")
+        self.put("context: fork\nmodel: sonnet\n")
+        self.assertEqual(self.typed("forky", args="use opus for this"), {})
+
+    def test_the_expansion_hook_is_registered_and_answers_through_the_launcher(self):
         self.options(max_tier="sonnet")
         self.put("context: fork\nmodel: opus\n")
         manifest = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))
-        commands = [h["args"][-1] for group in manifest["hooks"]["UserPromptSubmit"] for h in group["hooks"]]
-        self.assertIn("user-prompt", commands)
-        out = json.loads(run_hook("user-prompt", {"session_id": "s1", "cwd": str(self.project), "prompt": "/forky",
-                                                  "hook_event_name": "UserPromptSubmit"}))
+        groups = manifest["hooks"]["UserPromptExpansion"]
+        self.assertEqual([h["args"][-1] for group in groups for h in group["hooks"]], ["user-prompt"])
+        self.assertTrue(all("matcher" not in group for group in groups))  # every typed command, not one name
+        self.assertLessEqual(max(h["timeout"] for group in groups for h in group["hooks"]), 8)
+        out = json.loads(run_hook("user-prompt", {"session_id": "s1", "cwd": str(self.project), "command_name": "forky",
+                                                  "expansion_type": "slash_command", "prompt": "/forky",
+                                                  "hook_event_name": "UserPromptExpansion"}))
         self.assertEqual(out["decision"], "block")
-
