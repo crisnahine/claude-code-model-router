@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from support import PLUGIN, SLOWDOWN, Sandbox, run_hook
-from modelrouter import hooks, skills
+from modelrouter import hooks, settings, skills
 from modelrouter import mod as modpath
 
 
@@ -349,23 +349,158 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.put("context: fork\nmodel: opus\n", name="d\u00e9ploy")
         self.assertEqual(self.verdict("d\u00e9ploy"), "deny")
 
-    def test_a_name_the_reader_cannot_tell_could_be_the_skill_so_it_is_refused_under_a_limit(self):
+    def test_a_skill_whose_name_cannot_be_read_matches_only_by_its_folder_name(self):
         self.put(b"---\nname: >-\n  forky\ndescription: x\n---\nbody\n", name="odd")
-        self.assertEqual(self.verdict(), "deny")
-        self.assertIn("can't be read", self.asked())
+        self.assertEqual(self.verdict("forky"), "")
+        self.assertEqual(self.verdict("simplify"), "")
+        self.assertEqual(self.verdict("odd"), "deny")
+        self.assertIn("can't be read", self.asked("odd"))
 
-    def test_a_search_that_stops_short_refuses_under_a_limit_and_runs_with_none(self):
+    def test_a_skill_that_cannot_be_read_does_not_refuse_the_other_skills(self):
+        self.put(b"---\nname: [a, b\ndescription: x\n---\nbody\n", name="broken")
+        self.put("context: fork\nmodel: sonnet\n")
+        self.assertEqual(self.verdict("forky"), "")
+        self.assertEqual(self.verdict("other"), "")
+
+    def test_a_search_that_stops_short_refuses_a_name_it_did_not_find_and_only_that_under_a_limit(self):
         for i in range(10):
             (self.project / f"dir{i}" / "sub").mkdir(parents=True)
+        self.put("context: fork\nmodel: sonnet\n")
         with mock.patch.object(skills, "SCAN_DIRS", 3):
             self.assertEqual(self.verdict("simplify"), "deny")
             self.assertIn("simplify", self.asked("simplify"))
+            self.assertEqual(self.verdict("forky"), "")  # found, and inside the limits
+            self.put("context: fork\nmodel: opus\n", name="loud")
+            self.assertEqual(self.verdict("loud"), "deny")
             os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
             self.assertEqual(self.verdict("simplify"), "")
 
-    def test_a_skill_of_a_dependency_or_version_control_folder_is_not_searched(self):
+    def test_the_search_stops_on_counts_and_not_on_the_clock(self):
+        self.put("context: fork\nmodel: opus\n", self.project / "apps" / "web" / ".claude" / "skills")
+        late = iter(range(0, 10 ** 9, 10 ** 4))
+        with mock.patch("time.monotonic", lambda: next(late)), mock.patch("time.time", lambda: next(late)):
+            self.assertEqual(self.verdict("forky"), "deny")
+            self.assertEqual(self.verdict("simplify"), "")
+
+    def test_files_do_not_count_toward_the_folder_limit(self):
+        for i in range(skills.SCAN_ENTRIES + 200):
+            (self.project / f"file{i:05d}.txt").write_bytes(b"")
+        self.assertEqual(self.verdict("simplify"), "")
+
+    def test_more_folders_than_the_limit_in_one_folder_stop_the_search_for_a_name_not_found(self):
+        with mock.patch.object(skills, "SCAN_ENTRIES", 20):
+            for i in range(40):
+                (self.project / f"dir{i:03d}").mkdir()
+            self.assertEqual(self.verdict("simplify"), "deny")
+            self.put("context: fork\nmodel: sonnet\n")
+            self.assertEqual(self.verdict("forky"), "")
+
+    def test_a_folder_name_hit_is_found_however_many_folders_the_skills_folder_holds(self):
+        with mock.patch.object(skills, "SCAN_ENTRIES", 20):
+            for i in range(60):
+                self.named(f"plain{i:03d}", f"plain{i:03d}")
+            self.named("zzz-last", "zzz-last", "context: fork\nmodel: opus\n")
+            self.assertEqual(self.verdict("zzz-last"), "deny")
+
+    def test_a_name_that_cannot_be_a_path_is_no_skill_and_no_error(self):
+        for name in ("\ud800", "a\ud800b", "x:\udfff", "apps/\ud800:forky", "\x00", "a\x00b:c"):
+            with self.subTest(name=name):
+                self.assertEqual(self.verdict(name), "")
+
+    def test_a_dependency_folder_is_searched_unless_git_ignores_it(self):
         self.put("context: fork\nmodel: opus\n", self.project / "node_modules" / "pkg" / ".claude" / "skills")
+        (self.project / ".git").mkdir()
+        self.assertEqual(self.verdict(), "deny")
+        (self.project / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
         self.assertEqual(self.verdict(), "")
+
+    def test_the_folders_git_ignores_are_the_ones_the_search_leaves_out(self):
+        (self.project / ".git" / "info").mkdir(parents=True)
+        (self.project / ".git" / "info" / "exclude").write_text("# mine\n/target\n", encoding="utf-8")
+        rules = ["node_modules", "/.venv", "dist/", "build/*", "**/out", "*.egg-info", "!keep", "cache?"]
+        (self.project / ".gitignore").write_text("\n".join(rules) + "\n", encoding="utf-8")
+        kept = ("pkg", "src/keep", "vendor", "docs/dist-docs")
+        left = ("node_modules/a", ".venv/lib", "dist/x", "build/x", "sub/out", "a/b/out", "my.egg-info/x", "target/debug",
+                "pkg/node_modules/b", "cache1/x")
+        for rel in (*kept, *left):
+            folder = self.project / rel
+            self.put("context: fork\nmodel: opus\n", folder / ".claude" / "skills", name=rel.replace("/", "-") + "-forky")
+        for rel in kept:
+            with self.subTest(searched=rel):
+                self.assertEqual(self.verdict(rel.replace("/", "-") + "-forky"), "deny")
+        for rel in left:
+            with self.subTest(ignored=rel):
+                self.assertEqual(self.verdict(rel.replace("/", "-") + "-forky"), "")
+
+    def test_a_later_line_that_takes_a_folder_back_keeps_it_searched(self):
+        (self.project / ".git").mkdir()
+        (self.project / ".gitignore").write_text("vendor/*\n!vendor/mine\n", encoding="utf-8")
+        self.put("context: fork\nmodel: opus\n", self.project / "vendor" / "mine" / ".claude" / "skills")
+        self.put("context: fork\nmodel: opus\n", self.project / "vendor" / "theirs" / ".claude" / "skills", name="other")
+        self.assertEqual(self.verdict("forky"), "deny")
+        self.assertEqual(self.verdict("other"), "")
+
+    def test_an_ignore_file_applies_only_inside_a_repository(self):
+        self.put("context: fork\nmodel: opus\n", self.project / "node_modules" / "pkg" / ".claude" / "skills")
+        (self.project / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
+        self.assertEqual(self.verdict(), "deny")
+
+    def test_a_linked_claude_folder_is_searched(self):
+        real = self.project / "real"
+        self.put("context: fork\nmodel: opus\n", real / "skills")
+        (self.project / "pkg").mkdir()
+        try:
+            os.symlink(real, self.project / "pkg" / ".claude", target_is_directory=True)
+        except (OSError, NotImplementedError, AttributeError):
+            self.skipTest("this system makes no symbolic links")
+        self.assertEqual(self.verdict(), "deny")
+
+    def test_a_folder_added_with_the_launch_flag_is_searched(self):
+        extra = Path(self.tmp.name) / "extra"
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        os.environ["CLAUDE_PID"] = "4242"
+        self.assertEqual(self.verdict(), "")
+        for argv in (["claude", "--add-dir", str(extra)], ["claude", "--add-dir", "/nowhere", str(extra), "--model", "opus"],
+                     ["claude", f"--add-dir={extra}"]):
+            with self.subTest(argv=argv), mock.patch.object(skills.launch, "argv", lambda pid, argv=argv: argv):
+                self.assertEqual(self.verdict(), "deny")
+        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--model", "opus", "--", "--add-dir", str(extra)]):
+            self.assertEqual(self.verdict(), "")
+
+    def test_a_skills_folder_in_the_managed_settings_folder_is_searched(self):
+        managed = Path(self.tmp.name) / "managed"
+        self.put("context: fork\nmodel: opus\n", managed / ".claude" / "skills")
+        with mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed / "managed-settings.json"),)):
+            self.assertEqual(self.verdict(), "deny")
+        self.assertEqual(self.verdict(), "")
+
+    def test_a_plugins_own_skills_are_found_wherever_its_manifest_puts_them(self):
+        root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
+        (root / ".claude-plugin").mkdir(parents=True)
+        (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "acme", "skills": ["./custom", "./one"]}))
+        (self.home / "plugins" / "installed_plugins.json").write_bytes(
+            json.dumps({"version": 2, "plugins": {"acme@market": [{"installPath": str(root)}]}}).encode("utf-8"))
+        self.put("context: fork\nmodel: opus\n", root / "custom", name="listed")
+        self.put("context: fork\nmodel: opus\n", root / "skills", name="usual")
+        (root / "one").mkdir()
+        (root / "one" / "SKILL.md").write_bytes(skill("context: fork\nmodel: opus\n").replace(b"name: forky", b"name: single"))
+        for name in ("listed", "acme:listed", "usual", "single", "acme:single"):
+            with self.subTest(name=name):
+                self.assertEqual(self.verdict(name), "deny")
+
+    def test_a_skill_at_a_plugins_root_is_found_when_the_plugin_has_no_skills_folder(self):
+        root = self.home / "plugins" / "cache" / "market" / "solo" / "1.0"
+        root.mkdir(parents=True)
+        (root / "SKILL.md").write_bytes(skill("context: fork\nmodel: opus\n").replace(b"name: forky", b"name: solo"))
+        (self.home / "plugins" / "installed_plugins.json").write_bytes(
+            json.dumps({"version": 2, "plugins": {"solo@market": [{"installPath": str(root)}]}}).encode("utf-8"))
+        self.assertEqual(self.verdict("solo"), "deny")
+        self.assertEqual(self.verdict("solo:solo"), "deny")
+
+    def test_a_plugin_skill_is_found_by_the_part_of_its_name_after_the_colon(self):
+        self.put(b"---\nname: acme:fancy\ndescription: x\ncontext: fork\nmodel: opus\n---\nbody\n", name="f")
+        self.assertEqual(self.verdict("fancy"), "deny")
+        self.assertEqual(self.verdict("acme:fancy"), "deny")
 
     def test_a_normal_project_is_searched_in_a_fraction_of_a_second(self):
         for i in range(300):
