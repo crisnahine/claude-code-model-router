@@ -1780,17 +1780,27 @@ class TheFoldersClaudeCodeLoadsSkillsFrom(SkillCase):
         (bare / "worktrees" / "w2").mkdir(parents=True)
         (bare / "worktrees" / "w2" / "commondir").write_bytes(b"../..\n")
         real = str(bare / "worktrees" / "w2").encode("utf-8")
-        for text in (b"", b"gitdir: nowhere\n", b"gitdir: ../.git/modules/sub\n", b"gitdir: " + real, b"pointer" + real):
+        for text in (b"", b"gitdir: nowhere\n", b"gitdir: ../.git/modules/sub\n", b"pointer" + real, b"gitdir: " + real + b"\0"):
             with self.subTest(text=text):
                 (folder / ".git").write_bytes(text)
                 self.assertIsNone(skills.cfg.main_checkout(folder))
         self.assertIsNone(skills.cfg.main_checkout(self.project))
+        (folder / ".git").write_bytes(b"gitdir: " + real)
+        self.assertEqual(skills.cfg.main_checkout(folder), bare)  # a common directory not named .git is read itself
+        for line in (b"", b"../../x\0y/.git\n"):
+            with self.subTest(line=line):
+                (bare / "worktrees" / "w2" / "commondir").write_bytes(line)
+                self.assertIsNone(skills.cfg.main_checkout(folder))
         (bare / "worktrees" / "w2" / "commondir").write_bytes(b"../../../.git\n")
         (self.project / ".git").mkdir()
         (folder / ".git").write_bytes(b"pointer" + real)
         self.assertIsNone(skills.cfg.main_checkout(folder))
         (folder / ".git").write_bytes(b"gitdir: " + real)
         self.assertEqual(skills.cfg.main_checkout(folder), self.project)
+        if hasattr(os, "mkfifo"):
+            (bare / "worktrees" / "w2" / "commondir").unlink()
+            os.mkfifo(bare / "worktrees" / "w2" / "commondir")
+            self.assertIsNone(skills.cfg.main_checkout(folder))  # a FIFO can't hang the hook
 
     def test_with_no_project_folder_given_no_exact_folder_settles_the_lookup(self):
         (self.project / ".git").mkdir()
@@ -1849,4 +1859,8 @@ class TheFoldersClaudeCodeLoadsSkillsFrom(SkillCase):
             for name in ("homeskill", "addedskill", "mgskill"):
                 with self.subTest(name=name):
                     self.assertEqual(self.walks(name), (0, "high"))
+
+    def test_a_launch_in_the_home_folder_settles_nothing_from_it(self):
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(Path.home())}):
+            self.assertEqual(skills.cfg.launch_folders(), [])
 

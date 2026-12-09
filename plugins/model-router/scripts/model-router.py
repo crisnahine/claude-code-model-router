@@ -34,7 +34,7 @@ def cache_bytecode():
     try:
         import os
         import pwd
-        # From the password database: a repository's settings can set HOME for a hook.
+        # From the password database, never from HOME.
         cache = private_cache(pwd.getpwuid(os.getuid()).pw_dir, os.getuid())
     except (ImportError, KeyError, OSError):
         return

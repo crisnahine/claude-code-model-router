@@ -221,9 +221,10 @@ def _walk_up(start: Path) -> list[Path]:
     return [start]
 
 
-def _skill_walk(start: Path) -> list[Path]:
+def _skill_walk(start: Path, keep: bool = True) -> list[Path]:
     """`start` and each folder above it up to the first holding .git, or without one up to the home folder (left out) or
-    the filesystem root, whoever owns them: where Claude Code loads project skills and commands from."""
+    the filesystem root, whoever owns them: where Claude Code loads project skills and commands from. With `keep`, a
+    start that is the home folder stays."""
     chain: list[Path] = []
     try:
         home = Path.home().resolve()
@@ -235,14 +236,14 @@ def _skill_walk(start: Path) -> list[Path]:
                 break
     except (OSError, RuntimeError):
         pass
-    return chain or [start]
+    return chain or ([start] if keep else [])
 
 
 def launch_folders() -> list[Path]:
     """The folders whose .claude Claude Code loads skills and commands from at start: CLAUDE_PROJECT_DIR's chain, or none
     without it."""
     session = os.environ.get("CLAUDE_PROJECT_DIR")
-    return _skill_walk(Path(session)) if session else []
+    return _skill_walk(Path(session), keep=False) if session else []
 
 
 def skill_folders(project: Path) -> list[Path]:
@@ -259,20 +260,22 @@ def skill_folders(project: Path) -> list[Path]:
 
 
 def main_checkout(folder: Path) -> Path | None:
-    """The main checkout of the linked git worktree whose root is `folder`, read from its .git file, or None."""
+    """Where the linked git worktree whose root is `folder` reads skills and commands through to, as Claude Code does:
+    its common git directory's parent, or that directory when it isn't named .git. None for no linked worktree."""
     try:
-        if not (folder / ".git").is_file():
-            return None
-        with open(folder / ".git", "rb") as f:
-            text = f.read(4096).decode("utf-8").strip()
+        head = store.read_head(folder / ".git", 4096)
+        text = head.decode("utf-8").strip() if head else ""
         if not text.startswith("gitdir:"):
             return None
         gitdir = folder / text[len("gitdir:"):].strip()
-        with open(gitdir / "commondir", "rb") as f:
-            common = Path(os.path.normpath(gitdir / f.read(4096).decode("utf-8").strip()))
+        common = store.read_head(gitdir / "commondir", 4096)
+        line = common.decode("utf-8").strip() if common else ""
+        if not line or "\0" in line:
+            return None
+        found = Path(os.path.normpath(gitdir / line))
     except (OSError, UnicodeError, ValueError):
         return None
-    return common.parent if common.name == ".git" else None
+    return found.parent if found.name == ".git" else found
 
 
 def project_folders(project: Path) -> list[Path]:
