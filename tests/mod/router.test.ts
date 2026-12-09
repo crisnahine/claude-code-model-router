@@ -4178,3 +4178,15 @@ test('an agent that ended while no pane was open is still in the pane when it op
   assert.deepEqual(agents.map((agent: any) => [agent.name, agent.status, agent.call, agent.usd, agent.model]),
     [['list files', 'completed', 'tu1', 0.002, 'claude-haiku-4-5'], ['cut short', 'ended', 'tu2', undefined, undefined]])
 })
+
+test('a cleared conversation starts the pane with no agent of the one before', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) }, 'mod-end': RAN })
+  await mod.sessionStart(START)
+  await mod.spawn(spawnEvent())
+  await mod.command('view')
+  assert.equal(JSON.parse(mod.state.get('model-router.board')!).agents.length, 1)
+  await mod.end({ reason: 'clear', sessionId: 's1' })
+  ;[...mod.ui.timers].forEach(tick => tick())
+  await settled()
+  assert.deepEqual(JSON.parse(mod.state.get('model-router.board')!).agents, [])
+})

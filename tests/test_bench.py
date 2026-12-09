@@ -2167,6 +2167,18 @@ class Prices(unittest.TestCase):
             self.assertEqual(tuple(price[k] for k in ("input", "output", "cache_read", "cache_write",
                                                       "cache_write_1h")), rates, version)
 
+    def test_the_panes_list_prices_are_this_tables(self):
+        # The /model-router view pane prices an agent's tokens at the session model's list price, for the person only.
+        view = (run.PLUGIN / "hooks" / "view.ts").read_text(encoding="utf-8")
+        table = view.split("export const PRICES", 1)[1].split("\n}\n", 1)[0]
+        listed = {key: [float(n) for n in rates.split(",")] for key, rates in re.findall(r"'([\w*-]+)': \[([\d., ]+)\]", table)}
+        tiered = set(re.findall(r"'([\w-]+)'", view.split("export const TIERED", 1)[1].split("\n", 1)[0]))
+        names = ("input", "output", "cache_read", "cache_write", "cache_write_1h")
+        prices = {key: price for key, price in run.PRICES.items() if isinstance(price, dict)}
+        flat = {key: [float(price[name]) for name in names] for key, price in prices.items() if "over_100k" not in price}
+        self.assertEqual(listed, flat)
+        self.assertEqual(tiered, {key for key, price in prices.items() if "over_100k" in price})
+
     def test_the_plugin_carries_no_price(self):
         sys.path.insert(0, str(run.PLUGIN / "scripts"))
         from modelrouter import config as cfg

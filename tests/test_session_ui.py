@@ -189,10 +189,10 @@ class StatusView(Sandbox):
         routes = self.view()["routes"]
         self.assertEqual(sorted(routes), ["toolu_01", "toolu_02"])
         moved, kept = routes["toolu_01"], routes["toolu_02"]
-        self.assertEqual((moved["was"], moved["model"], moved["path"]), ("fable", "sonnet", "mod"))
+        self.assertEqual((moved["was"], moved["model"]), ("fable", "sonnet"))
         self.assertIn(moved["level"], [level.value for level in cfg.Level])
         self.assertEqual((kept["model"], kept["effort"]), ("haiku", "medium"))
-        self.assertLessEqual(set(moved), {"model", "was", "effort", "level", "source", "path"})
+        self.assertEqual(set(moved), {"model", "was", "effort", "level"})
 
     def test_it_names_the_cap_the_floor_and_the_sessions_model(self):
         self.options(max_tier="opus", min_tier="sonnet")

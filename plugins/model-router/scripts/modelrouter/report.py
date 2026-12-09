@@ -96,7 +96,7 @@ def status(snap: settings.Snapshot) -> dict:
 
 
 VIEW_ROUTES = 50  # the newest calls a session's drawings get
-_ROUTE_TEXT = ("model", "was", "effort", "level", "source", "path")
+_ROUTE_TEXT = ("model", "was", "effort", "level")
 
 
 def view(snap: settings.Snapshot) -> dict:

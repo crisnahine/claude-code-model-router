@@ -156,7 +156,7 @@ test('the pane lists the cap, the floor, the session, each agent, the delegation
   assert.ok(lines.includes('SAVED  estimate at list price'))
   assert.ok(lines.includes("$11.96 less than on the session's ▅ Opus 5.5"), lines.join('\n'))
   assert.ok(lines.includes('2 agents cost $0.045.') && lines.includes('On Opus 5.5 their tokens list at $12.00.'))
-  assert.ok(lines.includes('1 agent with no cost yet is left out.'))
+  assert.ok(lines.includes('1 agent with no cost is left out.'))
   for (const line of lines) assert.ok(line.length <= 100, line)
 })
 
@@ -204,9 +204,9 @@ test('the delegation lines say when work is refused, when refusals are off, and 
 
 test('a long session shows its newest agents and counts the rest', () => {
   const agents = Array.from({ length: 20 }, (_, at) => agent(`a${at}`))
-  const lines = flat(paneLines(VIEW, { agents }, 100, 'bars', 20))
-  assert.ok(lines.includes('13 earlier agents not shown'))
-  assert.ok(lines.some(line => line.includes('task a19')) && !lines.some(line => line.includes('task a12 ')))
+  const lines = flat(paneLines(VIEW, { agents }, 100, 'bars', 30))
+  assert.ok(lines.includes('3 earlier agents not shown'))
+  assert.ok(lines.some(line => line.includes('task a19')) && !lines.some(line => line.includes('task a2 ')))
 })
 
 test('the pane hook draws the lines, and a meter where the surface is no terminal', async () => {
@@ -330,4 +330,39 @@ test('an agent with no cost above zero shows no cost', () => {
   const lines = flat(paneLines(VIEW, { agents: [agent('a', { usd: 0, status: 'failed' })] }, 46, 'bars'))
   assert.ok(lines.some(line => /^✗ task a +failed$/.test(line) && line.length === 46), lines.join('\n'))
   assert.ok(!lines.some(line => line.includes('$')))
+})
+
+test('a pane with few rows leads with the count and the saving, then the agents that fit', () => {
+  const lines = flat(paneLines(VIEW, BOARD_NOW, 74, 'bars', 9))
+  assert.deepEqual(lines.slice(0, 5), ['Routing auto · cap ▅ Opus · floor ▁ Haiku · session ▅ Opus 5.5 at high',
+    'DELEGATION  strict  ███████░░░░░░░░░ 46% of 100,000 characters',
+    'SAVED  $11.96 less than on ▅ Opus 5.5 · estimate at list price',
+    'AGENTS  3 · 1 running · 1 failed · costs are estimates at list price', '1 earlier agent not shown'])
+  assert.equal(lines.length, 9)
+  assert.match(lines[7], /^✗ review the diff +failed$/)
+  for (const line of lines) assert.ok(line.length <= 74, line)
+  const docked = flat(paneLines(VIEW, BOARD_NOW, 46, 'bars', 20))
+  assert.deepEqual(docked.slice(2, 6), ['DELEGATION  strict', '███████░░░░░░░░░ 46% of 100,000 characters', "SAVED  $11.96 less than on ▅ Opus 5.5", 'estimate at list price'])
+  assert.equal(docked.at(-1), 'Each cost is an estimate at list price.')
+  assert.ok(docked.length <= 20)
+  const empty = flat(paneLines(undefined, undefined, 74, 'bars', 11))
+  assert.deepEqual(empty, ['Routing auto', 'DELEGATION  not in force', 'This session is not asked to hand work to agents.', 'SAVED  no estimate yet',
+    'AGENTS  0', 'No agent has run in this session yet.'])
+})
+
+test('a long task name is cut with three dots so the state and the cost stay on the line', () => {
+  const lines = flat(paneLines(VIEW, { agents: [agent('a', { name: 'rewrite the settings reader so that it follows symlinks', usd: 1.5 })] }, 46, 'bars'))
+  assert.ok(lines.includes('✓ rewrite the settings reader s... done  $1.50'), lines.join('\n'))
+})
+
+test('a model name that is no short plain name is not drawn, and a task name is drawn on one line', async () => {
+  const { $, done } = engine()
+  const odd = 'claude-opus\u001b[31m rm -rf'
+  await publish($, desk(), { cap: odd, session: { model: odd, effort: 'HIGH!' }, routes: {
+    t1: { model: odd, was: 'opus', effort: 'medium\n', level: 'standard' }, t2: { model: 'my-gateway/model:v2', effort: 'low' } } })
+  assert.deepEqual(done.sets[0][1], { routes: { t1: { was: 'opus', level: 'standard' }, t2: { model: 'my-gateway/model:v2', effort: 'low' } } })
+  const mine = desk()
+  began(mine, 'a', undefined, 'first line\nsecond\u001b[2J line')
+  const board = boardOf([LISTED('b', { model: odd, description: 'tab\there', effort: 7 })] as any, mine, undefined, undefined)
+  assert.deepEqual(board.agents.map(one => [one.name, one.model, one.effort]), [['first line second [2J line', undefined, undefined], ['tab here', undefined, undefined]])
 })

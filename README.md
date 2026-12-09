@@ -71,10 +71,46 @@ Per-agent rules go in `~/.claude/model-router.json`, or in a project's `.claude/
 
 ## Commands
 
-- `/model-router [on | off | check on | check off]`: the status line, the session's model and effort, and how to switch. `on` and `off` switch routing for this session only; `check on` and `check off` set `session_check`. It answers with no model turn.
+- `/model-router [on | off | check on | check off | view]`: the status line, the session's model and effort, and how to switch. `on` and `off` switch routing for this session only; `check on` and `check off` set `session_check`; `view` opens or closes the [routing pane](docs/GUIDE.md#the-routing-pane). It answers with no model turn.
 - `/model-router:route [task]`: which model and effort fit a task, and what a call would run on.
 - `/model-router:models [reset]`: which models are in use, capped, below your floor, blocked or routed around. `reset` clears what it learned about them.
 - `/model-router:usage [days]`: calls per agent with levels and models, redos, tokens per model and Claude Code's cost estimate per subagent (default 7 days).
+
+## See the routing
+
+Where the mod runs, a line under each Agent call names the model the call runs on, its effort and its level. When the router moved the call, the line starts with the model it left:
+
+```text
+⏺ Agent(find the call sites)
+  ▅ Opus → ▃ Sonnet · medium · standard
+```
+
+`/model-router view` opens a pane beside the conversation, or above the prompt in a narrow terminal. It lists the session's agents, how far the main session is from a `strict` refusal, and what routing saved, as an estimate at list price:
+
+```text
+Routing auto · session ▅ Opus 5.5 at medium
+
+AGENTS  3 · 1 failed
+✓ find the call sites              done  $0.122
+  ▅ Opus → ▃ Sonnet 5.5 · medium · standard
+✓ write the parser                 done  $0.122
+  ▃ Sonnet 5.5 · medium · standard
+✗ review the diff                        failed
+  ▇ Fable → ▃ Sonnet 5.5 · high · frontier
+Each cost is an estimate at list price.
+
+DELEGATION  strict
+███████████████████░░░░░░░░░░░░░░░░░░░░░  48%
+48,000 of 100,000 characters before a refusal
+
+SAVED  estimate at list price
+$0.244 less than on the session's ▅ Opus 5.5
+2 agents cost $0.244.
+On Opus 5.5 their tokens list at $0.488.
+1 agent with no cost is left out.
+```
+
+Each family has one color and one mark, with its name beside them. [The guide](docs/GUIDE.md#the-line-under-an-agent-call) says where each number comes from.
 
 Its five agents are `model-router:scout` and `verifier` on Haiku at `medium`, `implementer` at the standard level, Sonnet at `medium` as shipped, and `architect` and `reviewer` on Opus at `high`, which from an Opus session start on Sonnet unless your own settings, rules or prompt ask for more.
 
@@ -91,7 +127,7 @@ Its state is in the plugin's data folder, readable only by you on macOS and Linu
 - A cloned repository's `.claude/model-router.json` can raise its agents up to your `max_tier`, and can't leave one below your `min_tier`.
 - It retries no failed call. After two model errors on a model, or two runs on another model, it routes around that model for a day.
 - Each hook starts Python ([performance](docs/PERFORMANCE.md)).
-- Without its mod, a `PreToolUse` hook routes Agent calls, and there is no workflow routing, token count, cost estimate, status line, `/model-router` or session check.
+- Without its mod, a `PreToolUse` hook routes Agent calls, and there is no workflow routing, token count, cost estimate, status line, routing line, routing pane, `/model-router` or session check.
 
 ## Benchmark
 

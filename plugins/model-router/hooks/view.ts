@@ -30,6 +30,7 @@ export type Desk = {
   routing: () => boolean | undefined
   sent: Record<string, string>
   plain?: boolean
+  cleared?: boolean // the conversation was cleared, so the last board is another conversation's
   open?: boolean
   tick?: { cancel: () => void }
 }
@@ -74,6 +75,14 @@ export const PRICES: Readonly<Record<string, readonly number[]>> = {
 }
 // Priced by the size of each request, which an agent's totals can't tell, so no session on one gets an estimate.
 export const TIERED: readonly string[] = ['claude-haiku-5-5']
+
+// A model's name can come from a repository's settings, so only a short plain one is drawn, as the status text does.
+const PLAIN_NAME = /^[A-Za-z0-9._:/@[\]-]{1,100}$/
+const WORD = /^[a-z]{1,12}$/
+const plainName = (value: unknown): string | undefined => typeof value === 'string' && PLAIN_NAME.test(value) ? value : undefined
+const word = (value: unknown): string | undefined => typeof value === 'string' && WORD.test(value) ? value : undefined
+// A task's name is the model's own text: one line of it, with no control character.
+const tidy = (text: string): string => text.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim().slice(0, 120)
 
 const bare = (model: string): string => (model.toLowerCase().split('[')[0] ?? '').replace(/-\d{8}$/, '')
 
@@ -136,10 +145,9 @@ export function money(usd: number): string {
 
 const grouped = (count: number): string => String(Math.round(count)).replace(/\B(?=(\d{3})+$)/g, ',')
 
-function fit(text: string, width: number, look: Look): string {
+function fit(text: string, width: number): string {
   if (text.length <= width) return text.padEnd(width)
-  const cut = look === 'plain' ? '...' : '…'
-  return width > cut.length ? text.slice(0, width - cut.length) + cut : text.slice(0, width)
+  return width > 3 ? `${text.slice(0, width - 3)}...` : text.slice(0, width)
 }
 
 const size = (parts: readonly Part[]): number => parts.reduce((sum, part) => sum + part.text.length, 0)
@@ -199,29 +207,67 @@ function agentLines(agent: Agent, route: Route | undefined, width: number, look:
   if (width >= WIDE) {
     const name = Math.max(12, width - 74)
     const gap = Math.max(1, 50 - size(routed))
-    return [[mark, { text: ' ' }, { text: state.word.padEnd(9), ...tint }, { text: fit(agent.name, name, look) + '  ' },
+    return [[mark, { text: ' ' }, { text: state.word.padEnd(9), ...tint }, { text: fit(agent.name, name) + '  ' },
       ...routed, { text: ' '.repeat(gap) + cost.padStart(10) }]]
   }
   const right: Part[] = [{ text: state.word, ...tint }, ...(cost ? [{ text: `  ${cost}` }] : [])]
-  const first: Part[] = [mark, { text: ` ${fit(agent.name, Math.max(8, width - 3 - size(right)), look)} `, bold: true }, ...right]
+  const first: Part[] = [mark, { text: ` ${fit(agent.name, Math.max(8, width - 3 - size(right)))} `, bold: true }, ...right]
   if (!routed.length) return [first]
   if (size(routed) + 2 <= width) return [first, [{ text: '  ' }, ...routed]]
   return [first, [{ text: '  ' }, ...modelParts(route, look, model)], [{ text: '  ' }, ...detailParts(route, look, agent.effort)]]
 }
 
+// The delegation mode, and what to say of it when no count is running toward a refusal.
+function delegationSaid(gauge: Gauge | undefined): { mode: string; said?: Part } {
+  if (!gauge) return { mode: 'not in force', said: { text: 'This session is not asked to hand work to agents.', dim: true } }
+  if (!gauge.strict) return { mode: 'on', said: { text: 'A note asks for agents. No call is refused.', dim: true } }
+  if (gauge.lifted) return { mode: 'strict', said: { text: 'Refusals are off until an agent starts or the turn ends.', color: 'warning' } }
+  if (gauge.bar === undefined) return { mode: 'strict', said: { text: 'No count is running.', dim: true } }
+  if (gauge.moved >= gauge.bar) return { mode: 'strict', said: { text: "Refusing the main session's own work until it starts an agent.", color: 'warning' } }
+  return { mode: 'strict' }
+}
+
+function bar(value: number, max: number, cells: number, color: string, look: Look): Part[] {
+  const full = Math.min(cells, Math.round(cells * value / max))
+  const [on, off] = look === 'plain' ? ['#', '-'] : ['█', '░']
+  return [{ text: on.repeat(full), color }, { text: off.repeat(cells - full), dim: true }]
+}
+
+const near = (gauge: Gauge): string => gauge.bar !== undefined && gauge.moved / gauge.bar >= 0.75 ? 'warning' : 'success'
+
 function delegationLines(gauge: Gauge | undefined, width: number, look: Look): Line[] {
-  const head = (mode: string): Part[] => [{ text: 'DELEGATION', bold: true }, { text: `  ${mode}`, dim: true }]
-  if (!gauge) return [head('not in force'), [{ text: 'This session is not asked to hand work to agents.', dim: true }]]
-  if (!gauge.strict) return [head('on'), [{ text: 'A note asks for agents. No call is refused.', dim: true }]]
-  if (gauge.lifted) return [head('strict'), [{ text: 'Refusals are off until an agent starts or the turn ends.', color: 'warning' }]]
-  if (gauge.bar === undefined) return [head('strict'), [{ text: 'No count is running.', dim: true }]]
-  if (gauge.moved >= gauge.bar) {
-    return [head('strict'), [{ text: "Refusing the main session's own work until it starts an agent.", color: 'warning' }]]
-  }
-  const share = gauge.moved / gauge.bar
+  const { mode, said } = delegationSaid(gauge)
+  const head: Part[] = [{ text: 'DELEGATION', bold: true }, { text: `  ${mode}`, dim: true }]
+  if (said || !gauge || gauge.bar === undefined) return [head, ...(said ? [[said]] : [])]
   const text = `${grouped(gauge.moved)} of ${grouped(gauge.bar)} characters before a refusal`
-  return [head('strict'), { label: "The main session's own work before a refusal", value: gauge.moved, max: gauge.bar, text, color: share >= 0.75 ? 'warning' : 'success' },
+  return [head, { label: "The main session's own work before a refusal", value: gauge.moved, max: gauge.bar, text, color: near(gauge) },
     ...(width < text.length + 24 ? [[{ text, dim: true }] as Part[]] : [])]
+}
+
+// The delegation count and the saving on as few lines as they take, for a pane with little room.
+function shortLines(board: Board, width: number, look: Look): Part[][] {
+  const out: Part[][] = []
+  const gauge = board.delegation
+  const { mode, said } = delegationSaid(gauge)
+  const head: Part[] = [{ text: 'DELEGATION', bold: true }, { text: `  ${mode}`, dim: true }]
+  if (said || !gauge || gauge.bar === undefined) {
+    const one = said ? [...head, { text: '  ' }, said] : head
+    out.push(...(said && size(one) > width ? [head, [said]] : [one]))
+  } else {
+    const tail = ` ${Math.round(100 * gauge.moved / gauge.bar)}% of ${grouped(gauge.bar)} characters`
+    const beside = size(head) + 2 + 8 + tail.length <= width
+    const cells = Math.max(8, Math.min(16, width - tail.length - (beside ? size(head) + 2 : 0)))
+    const meter = [...bar(gauge.moved, gauge.bar, cells, near(gauge), look), { text: tail }]
+    out.push(...(beside ? [[...head, { text: '  ' }, ...meter]] : [head, meter]))
+  }
+  const label: Part = { text: 'estimate at list price', dim: true }
+  const sum = saved(board.agents, board.model)
+  if (!sum || !board.model) return [...out, [{ text: 'SAVED', bold: true }, { text: '  no estimate yet', dim: true }]]
+  const gain = sum.would - sum.cost
+  const line: Part[] = [{ text: 'SAVED', bold: true }, { text: '  ' },
+    gain >= 0 ? { text: money(gain), color: 'success', bold: true } : { text: money(-gain), color: 'warning', bold: true },
+    { text: ` ${gain >= 0 ? 'less' : 'more'} than on ` }, chip(board.model, look)]
+  return [...out, ...(size(line) + 3 + label.text.length <= width ? [[...line, dot(look), label]] : [line, [label]])]
 }
 
 function savedLines(board: Board, look: Look): Part[][] {
@@ -238,7 +284,7 @@ function savedLines(board: Board, look: Look): Part[][] {
     { text: ` ${gain >= 0 ? 'less' : 'more'} than on the session's ` }, chip(board.model, look)]
   const second: Part[][] = [[{ text: `${many} cost ${money(sum.cost)}.`, dim: true }],
     [{ text: `On ${modelName(board.model)} their tokens list at ${money(sum.would)}.`, dim: true }]]
-  const left: Part[][] = sum.left ? [[{ text: `${sum.left} agent${sum.left === 1 ? '' : 's'} with no cost yet ${sum.left === 1 ? 'is' : 'are'} left out.`, dim: true }]] : []
+  const left: Part[][] = sum.left ? [[{ text: `${sum.left} agent${sum.left === 1 ? '' : 's'} with no cost ${sum.left === 1 ? 'is' : 'are'} left out.`, dim: true }]] : []
   return [head, first, ...second, ...left]
 }
 
@@ -268,17 +314,31 @@ export function paneLines(view: Routes | undefined, board: Board | undefined, wi
   const running = agents.filter(agent => stateOf(agent.status) === 'running').length
   const failed = agents.filter(agent => stateOf(agent.status) === 'failed').length
   const counts = [`${agents.length}`, ...(running ? [`${running} running`] : []), ...(failed ? [`${failed} failed`] : [])]
-  lines.push([{ text: 'AGENTS', bold: true }, { text: `  ${counts.join(look === 'plain' ? ' | ' : ' · ')}`, dim: true }])
+  const header: Part[] = [{ text: 'AGENTS', bold: true }, { text: `  ${counts.join(look === 'plain' ? ' | ' : ' · ')}`, dim: true }]
+  const costed = agents.some(agent => typeof agent.usd === 'number' && agent.usd > 0)
   const each = width >= WIDE ? 1 : 2
-  const room = Math.max(3, Math.floor(((rows ?? 36) - 13) / each))
-  const shownAgents = agents.slice(-room)
-  if (!agents.length) lines.push([{ text: 'No agent has run in this session yet.', dim: true }])
-  if (agents.length > shownAgents.length) {
-    const earlier = agents.length - shownAgents.length
-    lines.push([{ text: `${earlier} earlier agent${earlier === 1 ? '' : 's'} not shown`, dim: true }])
+  const listed = (room: number): Part[][] => {
+    const some = agents.slice(-Math.max(1, room))
+    const earlier = agents.length - some.length
+    return [...(agents.length ? [] : [[{ text: 'No agent has run in this session yet.', dim: true } as Part]]),
+      ...(earlier ? [[{ text: `${earlier} earlier agent${earlier === 1 ? '' : 's'} not shown`, dim: true } as Part]] : []),
+      ...some.flatMap(agent => agentLines(agent, agent.call ? view?.routes?.[agent.call] : undefined, width, look))]
   }
-  for (const agent of shownAgents) lines.push(...agentLines(agent, agent.call ? view?.routes?.[agent.call] : undefined, width, look))
-  if (agents.some(agent => typeof agent.usd === 'number' && agent.usd > 0)) lines.push([{ text: 'Each cost is an estimate at list price.', dim: true }])
+  // A pane with few rows, such as one drawn above the prompt, leads with the count and the saving, then its newest agents.
+  if (rows !== undefined && rows < 22) {
+    lines.pop()
+    lines.push(...shortLines(desk, width, look))
+    const note = 'costs are estimates at list price'
+    const noted = costed && size(header) + 3 + note.length <= width
+    lines.push(noted ? [...header, dot(look), { text: note, dim: true }] : header)
+    const left = rows - lines.length
+    const room = Math.floor(left / each)
+    lines.push(...listed(agents.length > room ? Math.floor((left - 1) / each) : room))
+    if (costed && !noted) lines.push([{ text: 'Each cost is an estimate at list price.', dim: true }])
+    return lines
+  }
+  lines.push(header, ...listed(Math.max(3, Math.floor(((rows ?? 36) - 13) / each))))
+  if (costed) lines.push([{ text: 'Each cost is an estimate at list price.', dim: true }])
   lines.push([], ...delegationLines(desk.delegation, width, look), [], ...savedLines(desk, look), [],
     [{ text: '/model-router view closes this', dim: true }])
   return lines
@@ -296,16 +356,16 @@ function tokensOf(usage: Listed['usage']): Tokens[] {
 }
 
 function rowOf(agent: Listed, call: string | undefined): Agent {
-  const runs = agent.lastRequest?.model ?? agent.model
-  const effort = agent.lastRequest?.effort ?? agent.effort
+  const runs = plainName(agent.lastRequest?.model ?? agent.model)
+  const effort = word(agent.lastRequest?.effort ?? agent.effort)
   const tokens = tokensOf(agent.usage)
   return {
     id: agent.id,
-    name: agent.description || agent.label || agent.type,
+    name: tidy(agent.description || agent.label || agent.type),
     status: agent.status,
     ...(call ? { call } : {}),
     ...(runs ? { model: runs } : {}),
-    ...(typeof effort === 'string' ? { effort } : {}),
+    ...(effort ? { effort } : {}),
     ...(typeof agent.cost?.usd === 'number' ? { usd: agent.cost.usd } : {}),
     ...(agent.cost?.hasUnknownPrice ? { unpriced: true as const } : {}),
     ...(tokens.length ? { tokens } : {}),
@@ -322,7 +382,7 @@ function keep(desk: Pick<Desk, 'seen'>, row: Agent): void {
 
 // An agent this mod started: Claude Code stops listing an agent soon after it ends, so the pane keeps its own list.
 export function began(desk: Desk, id: string, call: string | undefined, name: string): void {
-  if (!desk.seen.has(id)) keep(desk, { id, name: name || id, status: 'running', ...(call ? { call } : {}) })
+  if (!desk.seen.has(id)) keep(desk, { id, name: tidy(name) || id, status: 'running', ...(call ? { call } : {}) })
 }
 
 // What Claude Code keeps for an agent as one of its turns ends, read from the figures the usage row is built from.
@@ -335,8 +395,8 @@ export function noted(desk: Desk, id: string, listed: { figures?: object; ran?: 
   keep(desk, {
     ...before,
     ...(done ? { status: 'completed' } : {}),
-    ...(typeof ran?.model === 'string' ? { model: ran.model } : {}),
-    ...(typeof ran?.effort === 'string' ? { effort: ran.effort } : {}),
+    ...(plainName(ran?.model) ? { model: plainName(ran?.model) } : {}),
+    ...(word(ran?.effort) ? { effort: word(ran?.effort) } : {}),
     ...(typeof figures?.cost?.usd === 'number' ? { usd: figures.cost.usd } : {}),
     ...(figures?.cost?.hasUnknownPrice ? { unpriced: true as const } : {}),
     ...(tokens.length ? { tokens } : {}),
@@ -346,6 +406,7 @@ export function noted(desk: Desk, id: string, listed: { figures?: object; ran?: 
 export function forget(desk: Desk): void {
   desk.seen.clear()
   desk.sent = {}
+  desk.cleared = true
 }
 
 // The session's agents as the pane draws them, oldest first: the ones Claude Code lists now over the ones this mod saw
@@ -389,9 +450,7 @@ function textLine(kit: Kit, parts: readonly Part[]): RenderElement {
 function meter(line: Exclude<Line, Part[]>, width: number, look: Look): Part[] {
   const beside = width >= line.text.length + 24
   const cells = beside ? Math.min(24, width - line.text.length - 2) : Math.max(8, Math.min(40, width - 5))
-  const full = Math.min(cells, Math.round(cells * line.value / line.max))
-  const [on, off] = look === 'plain' ? ['#', '-'] : ['█', '░']
-  return [{ text: on.repeat(full), color: line.color }, { text: off.repeat(cells - full), dim: true },
+  return [...bar(line.value, line.max, cells, line.color, look),
     { text: beside ? `  ${line.text}` : ` ${Math.round(100 * line.value / line.max)}%`.padStart(5) }]
 }
 
@@ -446,18 +505,18 @@ function fresh(desk: Desk, key: string, value: Routes | Board): string | undefin
 function routesOf(raw: unknown, plain: boolean): Routes | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const given = raw as { cap?: unknown; floor?: unknown; session?: unknown; routes?: unknown }
-  const text = (value: unknown): string | undefined => typeof value === 'string' && value ? value : undefined
   const routes: Routes['routes'] = {}
   for (const [id, route] of Object.entries(given.routes && typeof given.routes === 'object' ? given.routes : {})) {
     if (!route || typeof route !== 'object') continue
     const one = route as Record<string, unknown>
-    routes[id] = Object.fromEntries(['model', 'was', 'effort', 'level'].flatMap(name => text(one[name]) ? [[name, one[name]]] : []))
+    const [model, was, effort, level] = [plainName(one.model), plainName(one.was), word(one.effort), word(one.level)]
+    routes[id] = { ...(model ? { model } : {}), ...(was ? { was } : {}), ...(effort ? { effort } : {}), ...(level ? { level } : {}) }
   }
   const session = given.session && typeof given.session === 'object' ? given.session as Record<string, unknown> : {}
-  const cap = text(given.cap)
-  const floor = text(given.floor)
-  const model = text(session.model)
-  const effort = text(session.effort)
+  const cap = plainName(given.cap)
+  const floor = plainName(given.floor)
+  const model = plainName(session.model)
+  const effort = word(session.effort)
   return { ...(cap ? { cap } : {}), ...(floor ? { floor } : {}), ...(model ? { session: { model, ...(effort ? { effort } : {}) } } : {}),
     ...(plain ? { plain: true as const } : {}), routes }
 }
@@ -466,11 +525,12 @@ function routesOf(raw: unknown, plain: boolean): Routes | undefined {
 export async function snapshot($: EngineInterface, desk: Desk): Promise<void> {
   try {
     const [agents, model, prior] = await Promise.all([$.agent.list(), $.session.model(), $.state.get(BOARD)])
-    const board = boardOf(agents, desk, typeof model === 'string' && model ? model : undefined, prior.value)
+    const board = boardOf(agents, desk, plainName(model), desk.cleared ? undefined : prior.value)
     const text = fresh(desk, 'board', board)
     if (text === undefined) return
     await $.state.set(BOARD, board)
     desk.sent.board = text
+    desk.cleared = false
   } catch {}
 }
 
