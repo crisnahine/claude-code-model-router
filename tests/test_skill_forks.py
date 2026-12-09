@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import time
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -691,7 +692,8 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         for rules, rel, ignored in ((b"out\n![[:lower:]]ut/\n", "out", False), (b"[out\n", "[out", False),
                                     (b"a[]b\n", "a[]b", False), (b"# notes\rout\n", "out", False),
                                     (b"out\n!out\x00junk\n", "out", False), (b"caf\xc3\xa9\n", "caf\xc3\xa9", True),
-                                    (b"[z-a]\nout\r\n", "out", True), (b"out\vx\n", "out\vx", True)):
+                                    (b"[z-a]\nout\r\n", "out", True), (b"out\vx\n", "out\vx", True),
+                                    (b"out\x00junk\n", "out", True)):
             name = rel.encode("latin-1").decode("utf-8") if "\xc3" in rel else rel
             try:
                 file = self.fork_at(name, "odd")
@@ -703,9 +705,68 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 if real:
                     self.assertEqual(self.git_ignores(file), ignored)
                 self.assertTrue(searched or ignored, "a folder git keeps was skipped")
-                if rules.startswith(b"[z-a]"):
-                    self.assertFalse(searched)  # a bad range is dropped, and the plain rule after it still holds
+                if rules.startswith((b"[z-a]", b"out\x00")):
+                    self.assertFalse(searched)  # a bad range is dropped and a NUL ends a rule, so `out` still holds
             shutil.rmtree(self.project / name.split("/")[0])
+
+    def test_a_rule_git_reads_as_matching_nothing_hides_nothing(self):
+        real = self.repository()
+        for rules, rel in ((b"out//\n", "out"), (b"/out//\n", "out"), (b"a/**//\n", "a/x"), (b"//out\n", "out")):
+            file = self.fork_at(rel, "odd")
+            (self.project / ".gitignore").write_bytes(rules)
+            with self.subTest(rules=rules):
+                self.assertEqual(self.verdict("odd"), "deny")
+                if real:
+                    self.assertFalse(self.git_ignores(file))
+            shutil.rmtree(self.project / rel.split("/")[0])
+
+    def test_a_folder_whose_path_is_not_ascii_is_searched(self):
+        self.repository()
+        nfd = unicodedata.normalize("NFD", "caf\u00e9")
+        for rules, rel in ((b"caf?\n", "caf\u00e9"), (b"cafe*\n", nfd), (b"*\n!*/\nx?\n", "x\u00e9"),
+                           (b"out\n", "caf\u00e9/out")):
+            try:
+                self.fork_at(rel, "odd")
+            except OSError:
+                continue
+            (self.project / ".gitignore").write_bytes(rules)
+            with self.subTest(rules=rules):
+                self.assertEqual(self.verdict("odd"), "deny")
+            for entry in os.listdir(self.project):
+                if entry not in (".git", ".gitignore", ".claude"):
+                    shutil.rmtree(self.project / entry)
+
+    def test_a_rule_for_folders_only_does_not_hide_a_linked_claude_folder(self):
+        self.repository()
+        self.fork_at("real", "odd")
+        (self.project / "sub").mkdir()
+        try:
+            os.symlink(self.project / "real" / ".claude", self.project / "sub" / ".claude", target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("this system can't make a link")
+        (self.project / ".gitignore").write_bytes(b"real/\n.claude/\n")
+        self.assertEqual(self.verdict("odd"), "deny")
+
+    def test_rules_past_what_the_reader_tests_hide_nothing_and_a_late_take_back_keeps_all_searched(self):
+        self.repository()
+        self.fork_at("out", "odd")
+        wild = b"".join(b"zz%d*q?\n" % i for i in range(skills.WILD_RULES))
+        for tail, searched in ((b"o?t\n", True), (b"!zz*q?\nout\n", True), (b"out\n", False)):
+            (self.project / ".gitignore").write_bytes(wild + tail)
+            with self.subTest(tail=tail):
+                self.assertEqual(self.verdict("odd") == "deny", searched)
+
+    def test_a_large_ignore_file_of_names_paths_and_ends_is_read_fast(self):
+        self.repository()
+        rules = [b"*.ext%d" % i for i in range(3000)] + [b"build%d/" % i for i in range(3000)] + \
+            [b"/tmp%d" % i for i in range(3000)] + [b"**/gen%d/**" % i for i in range(3000)] + [b"out"]
+        (self.project / ".gitignore").write_bytes(b"\n".join(rules) + b"\n")
+        for i in range(300):
+            (self.project / f"d{i}" / "e" / "f").mkdir(parents=True)
+        self.fork_at("out", "odd")
+        start = time.monotonic()
+        self.assertEqual(self.verdict("odd"), "")
+        self.assertLess(time.monotonic() - start, 3 * SLOWDOWN)
 
     def test_a_linked_ignore_file_in_the_tree_is_no_rules_as_for_git(self):
         real = self.repository()

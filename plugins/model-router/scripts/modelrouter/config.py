@@ -189,10 +189,22 @@ def _mine(path: Path) -> bool:
         return False
 
 
+# Walks kept for one hook's run, whose folders don't change under it; None outside a run.
+walks: dict[Path, list[Path]] | None = None
+
+
 def _up_to_root(start: Path) -> list[Path]:
     """`start` and each folder above it up to the repository root (the first holding .git), nearest first; only `start`
     outside a repository, when the root is the home folder, or when the root, its .git or its .claude is another
     user's, which a planted repository could point at."""
+    if walks is None:
+        return _walk_up(start)
+    if start not in walks:
+        walks[start] = _walk_up(start)
+    return list(walks[start])
+
+
+def _walk_up(start: Path) -> list[Path]:
     chain: list[Path] = []
     try:
         home = Path.home().resolve()

@@ -902,7 +902,7 @@ class AgentFoldersARepositoryControls(Sandbox):
         # Claude Code's docs say nothing of symlinks here, so the folder is still followed, within bounds.
         (self.project / ".git").mkdir()
         (self.project / ".claude").mkdir()
-        os.symlink("/", self.project / ".claude" / "agents")
+        os.symlink(self.project.anchor or "/", self.project / ".claude" / "agents", target_is_directory=True)
         code = ("import sys; sys.path.insert(0, sys.argv[1]); from pathlib import Path; from modelrouter import agents; "
                 "print(agents.find('general-purpose', Path(sys.argv[2]))['source'])")
         try:

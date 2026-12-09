@@ -3,7 +3,7 @@
 refuse the call: a Skill call has no model to rewrite."""
 from __future__ import annotations
 
-import fnmatch
+import itertools
 import os
 import re
 from collections import deque
@@ -39,17 +39,25 @@ class _Search:
 
 class _Ignore:
     """The folders git ignores below a repository root, as far as its .git/info/exclude and root .gitignore say so in a name
-    or path pattern of printable ASCII with `*`, `?`, a leading `**/` or trailing `/**`, or a `!` that takes one back. Claude Code loads
-    no nested skills folder from a folder git ignores, and none anywhere when there is no repository. A folder stays
-    searched where a `.gitignore` between the root and it holds a `!` line or is read short, or a `!` line has a shape this
-    reader doesn't follow, since any of them may take it back. A `!` line matches without case, so it takes back more."""
+    or path pattern of printable ASCII with `*`, `?`, a leading `**/` or trailing `/**`, or a `!` that takes one back. Claude
+    Code loads no nested skills folder from a folder git ignores, and none anywhere when there is no repository. A folder
+    stays searched where a `.gitignore` between the root and it holds a `!` line or is read short, where a `!` line has a
+    shape this reader doesn't follow, or where its path isn't ASCII, since git matches the bytes of the composed name. A `!`
+    line matches without case, so it takes back more."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
-        # (taken back, anchored, one pattern per path segment, and with a trailing `/**` everything below them)
-        self.rules: list[tuple[bool, bool, list[str], bool]] = []
+        self.count = 0  # rules kept, so the last one that matches wins
         self.loose = False
         self.backs: dict[Path, bool] = {}  # whether a folder's own .gitignore holds a `!` line
+        # A rule without `*` or `?`, or a name rule with one `*` at an end, by what it matches: (kind, taken back, text),
+        # to the place of the last such rule and whether it takes back. `files` leaves out rules that name folders only.
+        self.any: dict[tuple[str, bool, str], tuple[int, bool]] = {}
+        self.files: dict[tuple[str, bool, str], tuple[int, bool]] = {}
+        self.sizes: dict[tuple[str, bool], set[int]] = {}
+        # Any other rule: (place, taken back, regular expression, names folders only, tests the folder's name alone)
+        self.wild: list[tuple[int, bool, str, bool, bool]] = []
+        self.tests: dict[tuple[bool, bool], re.Pattern] = {}
         if (root / ".git").exists():
             for path, in_tree in ((root / ".git" / "info" / "exclude", False), (root / ".gitignore", True)):
                 lines, short = _lines(path, in_tree)
@@ -62,38 +70,96 @@ class _Ignore:
         line = line[1:] if back else line
         if not line or (line.startswith("#") and not back):
             return
-        if not _PLAIN_RULE.fullmatch(line):
-            # A rule this reader can't match as git does: a plain one is dropped and a `!` one may take back anything,
-            # so either way the folder stays searched.
-            self.loose = self.loose or back
-            return
-        line = line.rstrip("/")
+        folders = line.endswith("/")  # git drops one slash; one more left makes a rule that matches nothing
+        line = line[:-1] if folders else line
         anywhere = line.startswith("**/")
         line = line[3:] if anywhere else line
         anchored = not anywhere and "/" in line  # before `/**` goes: git anchors `docs/**` to the root
         deep = line.endswith("/**")  # what is in the folder at any depth, not the folder itself
         line = line[:-3] if deep else line
-        segments = line.lstrip("/").split("/")
-        if "" in segments or any("**" in seg for seg in segments):
-            self.loose = self.loose or back  # a shape this reader doesn't follow: the folder stays searched
-            return
-        self.rules.append((back, anchored, segments, deep))
+        segments = (line[1:] if line.startswith("/") else line).split("/")
+        text = "/".join(segments).lower() if back else "/".join(segments)
+        alone = not anchored and not deep and len(segments) == 1
 
-    def skips(self, folder: Path) -> bool:
-        if self.loose:
+        def plain(part: str) -> bool:
+            return "*" not in part and "?" not in part and len(part) <= LITERAL
+
+        key = (("name", text) if alone and plain(text) else
+               ("end", text[1:]) if alone and text.startswith("*") and plain(text[1:]) else
+               ("start", text[:-1]) if alone and text.endswith("*") and plain(text[:-1]) else
+               (("path" if not deep else "under") if anchored else "within" if deep else "tail", text)
+               if plain(text.replace("/", "")) and len(segments) <= SEGMENTS else None)
+        if (not _PLAIN_RULE.fullmatch(line) or "" in segments or any("**" in seg for seg in segments)
+                or (key is None and len(self.wild) >= WILD_RULES)):
+            # A rule this reader can't match as git does, or one past what it tests: a plain one is dropped and a `!`
+            # one may take back anything, so either way the folder stays searched.
+            self.loose = self.loose or back
+            return
+        self.count += 1
+        if key is None:
+            body = "/".join(map(_glob, segments)) + ("/.+" if deep else "")
+            self.wild.append((self.count, back, body if anchored or alone else "(?:[^/]*/)*?" + body, folders, alone))
+            return
+        kind, text = key
+        self.any[(kind, back, text)] = (self.count, back)
+        if not folders:
+            self.files[(kind, back, text)] = (self.count, back)
+        self.sizes.setdefault((kind, back), set()).add(len(text) if kind in ("end", "start") else len(segments))
+
+    def _keys(self, parts: tuple[str, ...]):
+        """What each kept literal rule that could match this path is filed under."""
+        for back in (False, True):
+            names = tuple(part.lower() for part in parts) if back else parts
+            name, depth = names[-1], len(names)
+            yield ("name", back, name)
+            yield ("path", back, "/".join(names))
+            for size in self.sizes.get(("end", back), ()):
+                if size <= len(name):
+                    yield ("end", back, name[len(name) - size:])
+            for size in self.sizes.get(("start", back), ()):
+                if size <= len(name):
+                    yield ("start", back, name[:size])
+            for size in self.sizes.get(("under", back), ()):
+                if size < depth:
+                    yield ("under", back, "/".join(names[:size]))
+            for size in self.sizes.get(("tail", back), ()):
+                if size <= depth:
+                    yield ("tail", back, "/".join(names[depth - size:]))
+            for size in self.sizes.get(("within", back), ()):
+                for i in range(depth - size):
+                    yield ("within", back, "/".join(names[i:i + size]))
+
+    def _wild(self, parts: tuple[str, ...], link: bool) -> tuple[int, bool]:
+        """The place of the last other rule that matches, and whether it takes back; (-1, False) where none does."""
+        best = (-1, False)
+        for alone in (True, False):
+            if (alone, link) not in self.tests:
+                # Last rule first, so the first alternative that matches is the one git applies.
+                self.tests[(alone, link)] = re.compile("|".join(
+                    f"(?P<r{place}>{'(?i:' + body + ')' if back else body})"
+                    for place, back, body, folders, name in reversed(self.wild)
+                    if name == alone and not (folders and link)) or "(?!)")
+            found = self.tests[(alone, link)].fullmatch(parts[-1] if alone else "/".join(parts))
+            place = int(found.lastgroup[1:]) if found else -1
+            if place > best[0]:
+                best = (place, next(back for at, back, *_ in self.wild if at == place))
+        return best
+
+    def skips(self, folder: Path, link: bool = False) -> bool:
+        """Whether git ignores the folder, its parent searched; `link` says it is a symlink, which git reads as a file."""
+        if self.loose or not self.count:
             return False
         try:
             parts = folder.relative_to(self.root).parts
         except ValueError:
             return False
-        ignored = False
-        for back, anchored, segments, deep in self.rules:
-            size = len(segments)
-            starts = ([0] if anchored else range(len(parts) - size)) if deep else \
-                ([len(parts) - size] if (size == len(parts) if anchored else size <= len(parts)) else [])
-            hit = any(i + size <= len(parts) - deep and all(map(_matcher(back), parts[i:i + size], segments)) for i in starts)
-            ignored = ignored if not hit else not back
-        return ignored and not any(map(self._takes_back, (self.root.joinpath(*parts[:i]) for i in range(1, len(parts)))))
+        if not parts or len(parts) > DEPTH or not all(map(str.isascii, parts)):
+            return False  # git matches the bytes of the composed name, which this reader can't always tell
+        table = self.files if link else self.any
+        best = max([(-1, False), self._wild(parts, link)] + [table[key] for key in self._keys(parts) if key in table])
+        if best[0] < 0 or best[1]:
+            return False
+        return not any(map(self._takes_back, (self.root.joinpath(*parts[:i]) for i in range(1, len(parts)))))
 
     def _takes_back(self, folder: Path) -> bool:
         if folder not in self.backs:
@@ -102,13 +168,27 @@ class _Ignore:
         return self.backs[folder]
 
 
-def _matcher(fold: bool):
-    return (lambda name, pattern: fnmatch.fnmatchcase(name.lower(), pattern.lower())) if fold else fnmatch.fnmatchcase
+def _glob(segment: str) -> str:
+    """One path segment's pattern as a regular expression that can't backtrack without end: each run between two `*`
+    takes its first place, as fnmatch does."""
+    def plain(text: str) -> str:
+        return "".join("[^/]" if c == "?" else re.escape(c) for c in text)
+    pieces = segment.split("*")
+    if len(pieces) == 1:
+        return plain(segment)
+    middle = "".join(f"(?=(?P<g{n}>[^/]*?{plain(piece)}))(?P=g{n})" for n, piece in zip(_GROUPS, pieces[1:-1]))
+    return plain(pieces[0]) + middle + "[^/]*" + plain(pieces[-1])
+
+
+_GROUPS = itertools.count()
 
 
 IGNORE_BYTES = 1 << 20
-# Printable ASCII with no bracket or backslash: fnmatch reads `*`, `?` and plain characters as git's wildmatch does, and
-# brackets, escapes, control characters and Unicode forms it may not.
+# Past these a plain rule hides nothing and a `!` one keeps every folder searched, so a large ignore file can't slow the
+# search: rules other than plain names and paths, characters in a plain piece, segments in a plain path, and folder depth.
+WILD_RULES, LITERAL, SEGMENTS, DEPTH = 32, 64, 8, 32
+# Printable ASCII with no bracket or backslash: `*`, `?` and plain characters read here as git's wildmatch reads them, and
+# brackets, escapes, control characters and Unicode forms may not.
 _PLAIN_RULE = re.compile(r"[ -Z^-~]+")
 
 
@@ -363,7 +443,7 @@ def _nested(folders: list[Path], search: _Search, added: list[Path]) -> list[Pat
         folder, ignore = queue.popleft()
         for entry in _subdirs(folder, search):
             if entry.name == ".claude":
-                if not ignore.skips(Path(entry.path)):
+                if not ignore.skips(Path(entry.path), entry.is_symlink()):
                     found.append(Path(entry.path) / "skills")
             elif entry.name != ".git" and not entry.is_symlink() and not ignore.skips(Path(entry.path)):
                 queue.append((Path(entry.path), ignore))

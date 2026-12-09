@@ -111,6 +111,10 @@ def main(argv: list[str] | None = None) -> int:
     for name, p in (("models", models), ("usage", usage)):
         p.add_argument(_WORDS, action="store_true", dest="words_from_stdin")
         p.error = lambda message, cmd=name: _reject(cmd, message)  # type: ignore[method-assign]
+    for stream in (sys.stdout, sys.stderr):
+        # A pipe on Windows takes the locale's code page, which can't hold every word a user types.
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     typed = sys.argv[1:] if argv is None else list(argv)
     try:
         args, extra = parser.parse_known_args(typed)
