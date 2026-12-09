@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import time
 import unittest
 from pathlib import Path
@@ -255,6 +256,7 @@ class AForkSkillWhenASettingsFileCannotBeRead(SkillCase):
                     self.assertEqual(self.verdict(), "deny")
                     self.assertIn(name, self.asked())
                     self.assertIn("nested too deeply", self.asked())
+                    self.assertTrue(self.asked().endswith("Ask the user to fix the file."), self.asked())
                     path.unlink()
                     self.assertEqual(self.verdict(), "")
 
@@ -390,7 +392,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         for name in ("forky", "simplify", "odd"):
             with self.subTest(name=name):
                 text = self.asked(name)
-                self.assertIn("can't be read", text)
+                self.assertIn("can't be read" if name == "odd" else f"can't read, may be the skill {name}", text)
                 self.assertIn("odd/SKILL.md", text)
         os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
         for name in ("forky", "simplify", "odd"):
@@ -457,6 +459,42 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 self.assertIn("can't", text)
                 self.assertNotRegex(text, "[\x00-\x1f\x7f-\x9f]")
                 self.assertNotIn("pwned", text)
+
+    def test_a_refusal_never_echoes_control_characters_in_the_agent_a_skill_names(self):
+        self.put(b"---\nname: forky\ndescription: x\ncontext: fork\nagent: x\x1b[2J\x1b]0;pwned\x07y\n---\nbody\n")
+        out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "hook_event_name": "UserPromptExpansion",
+                                 "expansion_type": "slash_command", "command_name": "forky", "prompt": "/forky"})
+        for text in (self.asked(), (out or {}).get("reason", "")):
+            with self.subTest(text=text):
+                self.assertIn("its agent", text)
+                self.assertNotRegex(text, "[\x00-\x1f\x7f-\x9f]")
+                self.assertNotIn("pwned", text)
+
+    def test_a_skill_file_whose_frontmatter_holds_no_keys_refuses_no_other_skill(self):
+        self.put("context: fork\nmodel: sonnet\n")
+        for raw in (b"---\n---\nNotes.\n", b"---\r\n---\r\nNotes.\r\n", b"\xef\xbb\xbf---\n---\nNotes.\n",
+                    b"\xef\xbb\xbf---\r\n---\r\nNotes.\r\n", b"---\n---"):
+            path = self.put(raw, name="notes")
+            with self.subTest(raw=raw):
+                self.assertEqual({k: skills._read(path)[k] for k in ("sure", "name_sure", "name", "fork")},
+                                 {"sure": True, "name_sure": True, "name": None, "fork": False})
+                for name in ("anything", "forky", "notes"):
+                    self.assertEqual(self.verdict(name), "")
+
+    def test_a_user_skill_file_whose_name_cannot_be_read_is_named_in_full_with_a_way_out(self):
+        path = self.put(b"---\nname: >-\n  weirdname\ndescription: x\n---\nbody\n", self.home / "skills", name="weird")
+        full = skills.cfg.plain(path.as_posix(), None) or "weird/SKILL.md"
+        way_out = f"fix the frontmatter of {full}, or to change max_tier or min_tier in /config."
+        text = self.asked("review")
+        self.assertIn(f"{full}, whose name", text)
+        self.assertIn("can't read, may be the skill review", text)
+        self.assertTrue(text.endswith(way_out), text)
+        text = self.asked("weird")
+        self.assertNotIn("may be", text)
+        self.assertTrue(text.endswith(way_out), text)
+        out = hooks.user_prompt({"session_id": "s1", "cwd": str(self.project), "hook_event_name": "UserPromptExpansion",
+                                 "expansion_type": "slash_command", "command_name": "review", "prompt": "/review"})
+        self.assertTrue((out or {})["reason"].endswith(f"F{way_out[1:]}".replace("or to", "or")), out)
 
     def test_a_search_that_stops_short_refuses_a_name_it_did_not_find_and_only_that_under_a_limit(self):
         for i in range(10):
@@ -552,6 +590,59 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                     self.assertEqual(self.verdict(rel.replace("/", "-")), "")
             for rel in (*kept, *left):
                 shutil.rmtree(self.project / rel)
+
+    def repository(self) -> bool:
+        """A real repository where git is on PATH, so `git check-ignore` can say what git leaves out; else a .git folder."""
+        if not shutil.which("git"):
+            (self.project / ".git").mkdir()
+            return False
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True, env=self.git_env(), capture_output=True)
+        return True
+
+    def git_env(self) -> dict:
+        empty = Path(self.tmp.name) / "gitconfig"
+        empty.write_bytes(b"")
+        return {**os.environ, "GIT_CONFIG_GLOBAL": str(empty), "GIT_CONFIG_NOSYSTEM": "1"}
+
+    def git_ignores(self, rel: str) -> bool:
+        return subprocess.run(["git", "-C", str(self.project), "check-ignore", "-q", "--no-index", rel],
+                              env=self.git_env(), capture_output=True).returncode == 0
+
+    def fork_at(self, rel: str, name: str) -> str:
+        path = self.project.joinpath(*rel.split("/"), ".claude", "skills", name, "SKILL.md")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"---\nname: %s\ndescription: x\ncontext: fork\nmodel: opus\n---\nbody\n" % name.encode())
+        return f"{rel}/.claude/skills/{name}/SKILL.md"
+
+    def test_a_folder_a_later_line_takes_back_from_a_trailing_double_star_is_searched(self):
+        real = self.repository()
+        for rules, kept, left in ((b"docs/**\n!docs/keep/\n!docs/keep/**\n", ("docs/keep",), ("docs/other", "docs")),
+                                  (b"docs/**\n!docs/keep/**\n", (), ("docs/keep", "docs/other")),
+                                  (b"docs/*\n!docs/**/keep\n", ("docs/keep",), ())):
+            (self.project / ".gitignore").write_bytes(rules)
+            for rel in (*kept, *left):
+                file = self.fork_at(rel, rel.replace("/", "-"))
+                with self.subTest(rules=rules, path=rel):
+                    self.assertEqual(self.verdict(rel.replace("/", "-")), "" if rel in left else "deny")
+                    if real:
+                        self.assertEqual(self.git_ignores(file), rel in left)
+            shutil.rmtree(self.project / "docs")
+
+    def test_a_folder_a_nested_ignore_file_may_take_back_is_searched(self):
+        real = self.repository()
+        (self.project / ".gitignore").write_bytes(b"vendor/*\n**/out\n")
+        (self.project / "vendor").mkdir()
+        (self.project / "vendor" / ".gitignore").write_bytes(b"!keep/\n")
+        (self.project / "pkg").mkdir()
+        (self.project / "pkg" / ".gitignore").write_bytes(b"!sub/out/\n")
+        # A folder beside one a `!` line takes back stays searched too, though git leaves it out.
+        for rel, searched, ignored in (("vendor/keep", True, False), ("vendor/theirs", True, True),
+                                       ("pkg/sub/out", True, False), ("lib/out", False, True)):
+            file = self.fork_at(rel, rel.replace("/", "-"))
+            with self.subTest(path=rel):
+                self.assertEqual(self.verdict(rel.replace("/", "-")), "deny" if searched else "")
+                if real:
+                    self.assertEqual(self.git_ignores(file), ignored)
 
     def test_an_ignore_file_applies_only_inside_a_repository(self):
         self.put("context: fork\nmodel: opus\n", self.project / "node_modules" / "pkg" / ".claude" / "skills")
