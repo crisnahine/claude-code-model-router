@@ -520,7 +520,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                                  "expansion_type": "slash_command", "command_name": "review", "prompt": "/review"})
         self.assertTrue((out or {})["reason"].endswith(f"F{way_out[1:]}".replace("or to", "or")), out)
 
-    def test_a_search_that_stops_short_refuses_a_name_it_did_not_find_and_only_that_under_a_limit(self):
+    def test_a_search_that_stops_short_refuses_a_name_unless_a_project_skill_folder_holds_it_and_only_under_a_limit(self):
         for i in range(10):
             (self.project / f"dir{i}" / "sub").mkdir(parents=True)
         self.put("context: fork\nmodel: sonnet\n")
@@ -545,7 +545,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             (self.project / f"file{i:05d}.txt").write_bytes(b"")
         self.assertEqual(self.verdict("simplify"), "")
 
-    def test_more_folders_than_the_limit_in_one_folder_stop_the_search_for_a_name_not_found(self):
+    def test_more_folders_than_the_limit_in_one_folder_stop_the_search_for_a_name_no_project_skill_folder_holds(self):
         with mock.patch.object(skills, "SCAN_ENTRIES", 20):
             for i in range(40):
                 (self.project / f"dir{i:03d}").mkdir()
@@ -795,13 +795,18 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         with mock.patch.object(skills, "SCAN_DIRS", 50):
             self.assertIn("stopped before", self.asked("deep"))
             # Claude Code ranks a project skill above a nested one only by a folder named exactly that.
-            for folder in ("zzz", "Deep"):
-                with self.subTest(folder=folder):
-                    other = self.put(low, name=folder)
-                    self.assertIn("stopped before", self.asked("deep"))
-                    shutil.rmtree(other.parent)
-            self.put(low, name="deep")
-            self.assertEqual(self.verdict("deep"), "")
+            extra = Path(self.tmp.name) / "extra"
+            os.environ["CLAUDE_PID"] = "4242"
+            with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]):
+                for base in (self.project / ".claude" / "skills", self.home / "skills", extra / ".claude" / "skills"):
+                    for folder in ("zzz", "Deep", "deep"):
+                        with self.subTest(base=base.parent.name, folder=folder):
+                            other = self.put(low, base, name=folder)
+                            if folder == "deep":
+                                self.assertEqual(self.verdict("deep"), "")
+                            else:
+                                self.assertIn("stopped before", self.asked("deep"))
+                            shutil.rmtree(other.parent)
 
     def test_a_search_that_runs_out_of_work_stops_short(self):
         self.repository()
