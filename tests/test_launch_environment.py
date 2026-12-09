@@ -167,6 +167,40 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
         self.assertEqual(self.read({"wslInheritsWindowsSettings": True}, [login]), ("opus", {"gateway"}, True))  # control keys only
         self.assertEqual(self.read(None, [login, {"model": "haiku", "forceLoginMethod": "claudeai"}]), ("haiku", set(), True))
         self.assertEqual(self.read(None, [login, {"enforceAvailableModels": False}])[2], False)
+        # Under merge, a lock any source sets holds.
+        self.assertEqual(self.read({"managedSourcesBehavior": "merge", "enforceAvailableModels": False}, [login])[2], True)
+        self.assertEqual(self.read({"enforceAvailableModels": False}, [login])[2], False)
+
+    def test_managed_overrides_and_effort_blocks_combine_as_claude_code_combines_them(self):
+        plist, low, high = (self.home.parent / n for n in ("policy.plist", "managed-0.json", "managed-1.json"))
+        drop = self.home.parent / "managed.d"
+        drop.mkdir()
+        (drop / ".hidden.json").write_bytes(b'{"model": "haiku"}')  # Claude Code skips a hidden drop-in file
+        cases = (  # plist, the two files, the overrides Claude Code applies
+            ({"model": "x"}, {"modelOverrides": {"a": "1", "b": "2"}}, {"modelOverrides": {"a": "3"}}, {}),
+            ({"managedSourcesBehavior": "merge", "modelOverrides": {"a": "9"}}, {"modelOverrides": {"b": "2"}}, {}, {"a": "9"}),
+            ({"managedSourcesBehavior": "merge", "availableModels": ["opus"]}, {"modelOverrides": {"b": "2"}}, {}, {}),
+            ({"managedSourcesBehavior": "merge", "model": "x"}, {"modelOverrides": {"a": "1", "b": "2"}},
+             {"modelOverrides": {"a": "3"}}, {"a": "3", "b": "2"}),
+        )
+        for mdm, first, second, want in cases:
+            with self.subTest(mdm=mdm):
+                plist.write_bytes(plistlib.dumps(mdm))
+                low.write_bytes(json.dumps(first).encode("utf-8"))
+                high.write_bytes(json.dumps(second).encode("utf-8"))
+                with mock.patch.object(settings, "MANAGED_SETTINGS", tuple(map(str, (plist, low, high, drop)))):
+                    got = settings.override_layers(self.project, ["policy"], {}).get("policy", {}).get("modelOverrides", {})
+                    self.assertEqual(got, want)
+                    self.assertEqual(settings.saved_model(self.project, {}), mdm.get("model"))
+        plist.write_bytes(plistlib.dumps({"modelSettings": {"opus": {"effortLevel": "low"}}}))
+        low.write_bytes(b'{"modelSettings": {"opus": {"effortLevel": "high"}, "sonnet": {"effortLevel": "low"}}}')
+        high.write_bytes(b'{"modelSettings": {"haiku": {"effortLevel": "low"}}}')
+        with mock.patch.object(settings, "MANAGED_SETTINGS", tuple(map(str, (plist, low, high)))):
+            self.assertEqual(settings.effort_layers(self.project, {})["policy"]["modelSettings"], {"opus": {"effortLevel": "low"}})
+            plist.write_bytes(plistlib.dumps({"managedSourcesBehavior": "merge", "modelSettings": {"opus": {"x": 1}}}))
+            self.assertEqual(settings.effort_layers(self.project, {})["policy"]["modelSettings"],
+                             {"opus": {"effortLevel": "high", "x": 1}, "sonnet": {"effortLevel": "low"},
+                              "haiku": {"effortLevel": "low"}})
 
     def test_the_other_managed_keys_follow_the_same_ranking(self):
         keys = {"lockedEffortLevel": "low", "fallbackModel": ["opus"], "modelOverrides": {"claude-opus-5-5": "x"},

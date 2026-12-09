@@ -1533,8 +1533,6 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
         with mock.patch.object(skills, "_nested", walked):
             self.prompt("p1", typed="eff")
             self.assertEqual(self.runs_at("p1"), "high")
-            self.prompt("p2", typed="cmd")  # a command, which no nested skill of that name runs over
-            self.assertEqual(self.runs_at("p2", level="xhigh"), "xhigh")
             self.prompt("p3", typed="named")
             self.assertEqual(self.runs_at("p3"), "high")
             self.prompt("p4")
@@ -1552,13 +1550,25 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
                 self.prompt(prompt, typed=typed)
                 self.assertEqual(session.turn_effort({"session_id": "s1", "prompt_id": prompt}), "high", typed)
         walked.assert_not_called()
-        with mock.patch.object(skills, "_nested", walked):
-            self.prompt("p5", typed="unknown-command")  # held nowhere else, so a nested folder may hold it
-        walked.assert_called_once()
+        # A name held nowhere else, by a command file (a nested skill runs over one) or by a plugin's skill (that runs
+        # as `plugin:name`), may be a nested skill's, so the walk runs.
+        root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
+        self.put("effort: high\n", root / "skills", name="plug")
+        (self.home / "plugins").mkdir(exist_ok=True)
+        (self.home / "plugins" / "installed_plugins.json").write_bytes(
+            json.dumps({"version": 2, "plugins": {"acme@market": [{"installPath": str(root)}]}}).encode("utf-8"))
+        (self.project / ".claude" / "commands" / "front").mkdir()
+        (self.project / ".claude" / "commands" / "front" / "part.md").write_bytes(b"---\neffort: low\n---\nBody\n")
+        typed_names = (("unknown-command", None), ("cmd", "xhigh"), ("plug", "high"), ("front:part", "low"))
+        for n, (typed, level) in enumerate(typed_names, 1):
+            with mock.patch.object(skills, "_nested", walked):
+                self.prompt(f"w{n}", typed=typed)
+            self.assertEqual(walked.call_count, n, typed)
+            self.assertEqual(session.turn_effort({"session_id": "s1", "prompt_id": f"w{n}"}), level, typed)
         self.options(max_tier="opus")
         with mock.patch.object(skills, "_nested", walked):
             self.prompt("p8", typed="named")
-        self.assertEqual(walked.call_count, 2)  # under a limit a typed command's fork is checked, so the walk runs
+        self.assertEqual(walked.call_count, 5)  # under a limit a typed command's fork is checked, so the walk runs
 
     def test_a_projects_subagent_variable_lowers_no_call_a_skills_turn_runs(self):
         self.put("effort: high\n", name="eff")

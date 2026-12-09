@@ -134,7 +134,7 @@ class Rows:
         return asked or answered
 
     def replied(self) -> list[str]:
-        """The model each reply row names, which is another than the request named where the API ran it elsewhere."""
+        """The model each reply row names, which can be another than the one its request named."""
         return self._named()[1]
 
     def _named(self) -> tuple[list[str], list[str]]:

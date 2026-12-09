@@ -176,7 +176,7 @@ A full ID or `[1m]` variant the call or the agent names is kept while its family
 | Run as named | If the call's unmarked decision asks for more than that run (a stronger model, or more effort on a model that took one), it runs as decided (`spawn._asks_more`) |
 | Climb | Otherwise it climbs from that run, or with none on record from its unmarked run (`on_record: false`) |
 
-The hook's `effort.level` also holds a level set only for the current turn, such as a skill's effort or `ultrathink`, so the router can't tell it from the session's level, and for a first-level agent with `CLAUDE_CODE_SUBAGENT_EFFORT` set it records the variable's level where Claude Code puts the turn's level first.
+The hook's `effort.level` also holds a level set only for the current turn, such as `ultrathink` or a skill's effort the lookup can't settle (a search cut short, or files of that name with different levels), so the router can't tell it from the session's level, and for a first-level agent with `CLAUDE_CODE_SUBAGENT_EFFORT` set it records the variable's level where Claude Code puts the turn's level first.
 
 The climb (`router._redo`):
 

@@ -215,9 +215,23 @@ def effort_layers(project: Path, read: dict | None = None) -> dict:
     """The settings sources' effort keys as the files hold them, the nearest project folder's for a project source, for a
     hook the mod sent no sources to."""
     paths = _paths(project)
-    return {source: next(({k: d[k] for k in ("effortLevel", "modelSettings") if k in d}
-                          for _, d in _source(paths, source, read) if "effortLevel" in d or "modelSettings" in d), {})
-            for source in paths}
+    found = {source: next(({k: d[k] for k in ("effortLevel", "modelSettings") if k in d}
+                           for _, d in _source(paths, source, read) if "effortLevel" in d or "modelSettings" in d), {})
+             for source in paths}
+    # Managed files merge a nested block key by key, a later file and a higher source winning (managed-settings.md).
+    blocks = [d["modelSettings"] for _, d in reversed(_managed_files(read)) if isinstance(d.get("modelSettings"), dict)]
+    if len(blocks) > 1:
+        found["policy"]["modelSettings"] = _merged(blocks)
+    return found
+
+
+def _merged(maps: list) -> dict:
+    """The dicts merged key by key, a nested dict as well, a later one winning."""
+    out: dict = {}
+    for value in maps:
+        for key, item in value.items():
+            out[key] = _merged([out[key], item]) if isinstance(out.get(key), dict) and isinstance(item, dict) else item
+    return out
 
 
 def override_layers(project: Path, sources: list, read: dict | None = None) -> dict:
@@ -228,6 +242,8 @@ def override_layers(project: Path, sources: list, read: dict | None = None) -> d
     for source in sources:
         maps = [d["modelOverrides"] for _, d in reversed(_source(paths, source, read))
                 if isinstance(d.get("modelOverrides"), dict)]
+        if source == "policy":
+            maps = _managed_overrides(read)
         if maps:
             found[source] = {"modelOverrides": {k: v for m in maps for k, v in m.items()}}
     return found
@@ -263,19 +279,23 @@ def locked_layer(project: Path, read: dict | None = None) -> dict:
 CONTROL_KEYS = frozenset({"managedSourcesBehavior", "wslInheritsWindowsSettings"})  # a source holding only these is skipped
 
 
-def _managed_files(read: dict | None = None, login: bool = False) -> list[tuple[Path, dict]]:
-    """Each managed settings object Claude Code applies on this machine and its file, the winning one first: the
-    highest-ranked source that holds a policy key (the macOS plist, then the managed files merged), or every such source
-    under a `merge` `managedSourcesBehavior` that the highest-ranked source holding it or a policy key sets. `login` keys
-    come from the first source alone either way. Server-managed settings, the Windows registry and a policy helper
-    aren't read."""
+def _managed_sources(read: dict | None = None, login: bool = False) -> list[list[tuple[Path, dict]]]:
+    """The managed sources Claude Code applies on this machine, highest-ranked first, each as its settings objects and
+    their files with the winning one first: the highest-ranked source that holds a policy key (the macOS plist, then the
+    managed files merged), or every such source under a `merge` `managedSourcesBehavior` that the highest-ranked source
+    holding it or a policy key sets. `login` keys come from the first source alone either way. Server-managed settings,
+    the Windows registry and a policy helper aren't read."""
     paths = [Path(p) for p in MANAGED_SETTINGS]
     ranked = [[(p, d) for p in group for d in _read(p, read) or [] if isinstance(d, dict)][::-1]  # a later file wins
               for group in ([p for p in paths if p.suffix == ".plist"], [p for p in paths if p.suffix != ".plist"])]
     decides = next((pairs for pairs in ranked if any(set(d) - CONTROL_KEYS or "managedSourcesBehavior" in d for _, d in pairs)), [])
     merge = not login and next((d["managedSourcesBehavior"] for _, d in decides if "managedSourcesBehavior" in d), None) == "merge"
     sources = [pairs for pairs in ranked if any(set(d) - CONTROL_KEYS for _, d in pairs)]
-    return [pair for pairs in (sources if merge else sources[:1]) for pair in pairs]
+    return sources if merge else sources[:1]
+
+
+def _managed_files(read: dict | None = None, login: bool = False) -> list[tuple[Path, dict]]:
+    return [pair for pairs in _managed_sources(read, login) for pair in pairs]
 
 
 def _managed(read: dict | None = None, login: bool = False) -> list[dict]:
@@ -303,8 +323,22 @@ def saved_model(project: Path, read: dict | None = None) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
+def _managed_overrides(read: dict | None) -> list[dict]:
+    """The managed `modelOverrides` maps Claude Code applies, the winning one last: the highest-ranked source's that sets
+    one, and none where a source above it sets `availableModels` without it (settings-reference, managedSourcesBehavior)."""
+    for pairs in _managed_sources(read):
+        maps = [d["modelOverrides"] for _, d in reversed(pairs) if isinstance(d.get("modelOverrides"), dict)]
+        if maps or any("availableModels" in d for _, d in pairs):
+            return maps
+    return []
+
+
 def default_model_ignored(project: Path, read: dict | None = None) -> bool:
-    """Whether managed settings' `enforceAvailableModels` makes Claude Code ignore ANTHROPIC_DEFAULT_MODEL."""
+    """Whether managed settings' `enforceAvailableModels` makes Claude Code ignore ANTHROPIC_DEFAULT_MODEL: under a
+    `merge` a lock any source sets, else the winning value."""
+    sources = _managed_sources(read)
+    if len(sources) > 1:
+        return any(d.get("enforceAvailableModels") is True for pairs in sources for _, d in pairs)
     return next((d["enforceAvailableModels"] for d in _managed(read) if "enforceAvailableModels" in d), None) is True
 
 
@@ -346,7 +380,8 @@ def _read(path: Path, read: dict | None) -> list | None:
     try:
         if not os.path.lexists(path):
             return []
-        files = sorted(p for p in path.iterdir() if p.suffix == ".json") if path.suffix == ".d" else None
+        files = sorted(p for p in path.iterdir() if p.suffix == ".json" and not p.name.startswith(".")) \
+            if path.suffix == ".d" else None
     except OSError:
         return None
     if files is None:
