@@ -171,6 +171,31 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
         self.assertEqual(self.read({"managedSourcesBehavior": "merge", "enforceAvailableModels": False}, [login])[2], True)
         self.assertEqual(self.read({"enforceAvailableModels": False}, [login])[2], False)
 
+    def managed(self, mdm: dict, *files: dict):
+        paths = [self.home.parent / "policy.plist"]
+        paths[0].write_bytes(plistlib.dumps(mdm))
+        for n, data in enumerate(files):
+            paths.append(self.home.parent / f"managed-{n}.json")
+            paths[-1].write_bytes(json.dumps(data).encode("utf-8"))
+        return mock.patch.object(settings, "MANAGED_SETTINGS", tuple(map(str, paths)))
+
+    def test_only_the_value_merge_combines_sources(self):
+        for value in ("replace", True, "", "Merge", ["merge"]):
+            with self.subTest(value=value), self.managed({"model": "sonnet", "managedSourcesBehavior": value},
+                                                         {"lockedEffortLevel": "low"}):
+                self.assertEqual(settings.locked_layer(self.project, {}), {})
+        with self.managed({"model": "sonnet", "managedSourcesBehavior": "merge"}, {"lockedEffortLevel": "low"}):
+            self.assertEqual(settings.locked_layer(self.project, {}), {"policy": {"lockedEffortLevel": "low"}})
+
+    def test_the_managed_effort_level_follows_the_ranking(self):
+        cases = ((({"model": "sonnet"}, {"effortLevel": "low"}), {}),
+                 (({"model": "sonnet", "managedSourcesBehavior": "merge"}, {"effortLevel": "low"}), {"effortLevel": "low"}),
+                 (({"effortLevel": "high"}, {"effortLevel": "low"}, {"effortLevel": "max"}), {"effortLevel": "high"}),
+                 (({"model": "x"}, {"effortLevel": "low"}, {"effortLevel": "max"}), {}))
+        for sources, want in cases:
+            with self.subTest(sources=sources), self.managed(*sources):
+                self.assertEqual(settings.effort_layers(self.project, {})["policy"], want)
+
     def test_managed_overrides_and_effort_blocks_combine_as_claude_code_combines_them(self):
         plist, low, high = (self.home.parent / n for n in ("policy.plist", "managed-0.json", "managed-1.json"))
         drop = self.home.parent / "managed.d"
@@ -217,6 +242,26 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
                 self.assertEqual([bool(f) for f in found], [want] * 4)
 
 
+class EachReaderTakesTheNearestProjectFolder(Sandbox):
+    def test_the_nearest_project_folder_wins_in_every_reader(self):
+        (self.project / ".git").mkdir()
+        sub = self.project / "sub"
+        for folder, tag in ((self.project, "far"), (sub, "near")):
+            (folder / ".claude").mkdir(parents=True)
+            body = {"effortLevel": "low" if tag == "far" else "high", "fallbackModel": [tag], "advisorModel": tag,
+                    "model": tag, "modelOverrides": {"k": tag, f"only-{tag}": tag}}
+            for name in ("settings.json", "settings.local.json"):
+                (folder / ".claude" / name).write_bytes(json.dumps(body).encode("utf-8"))
+        with mock.patch.object(settings, "MANAGED_SETTINGS", ()):
+            for source in ("project", "local"):
+                self.assertEqual(settings.effort_layers(sub, {})[source], {"effortLevel": "high"}, source)
+                self.assertEqual(settings.fallback_layers(sub, [source], {})[source], {"fallbackModel": ["near"]}, source)
+                over = settings.override_layers(sub, [source], {})[source]["modelOverrides"]
+                self.assertEqual(over, {"k": "near", "only-far": "far", "only-near": "near"}, source)
+            self.assertEqual(settings.saved_model(sub, {}), "near")
+            self.assertEqual(settings.Snapshot({"session_id": "s1", "cwd": str(sub)}).advisor[2], "near")
+
+
 class TheModelASessionLaunchedOn(Sandbox):
     def test_after_the_flag_and_the_model_variable_come_the_settings_model_then_the_default_model_variable(self):
         os.environ["CLAUDE_PID"] = PID
@@ -255,6 +300,18 @@ class TheModelASessionLaunchedOn(Sandbox):
             self.assertEqual(session.launched_model(), "claude-fable-5-2")
             os.environ["ANTHROPIC_MODEL"] = "claude-haiku-5-5"  # a settings file's env replaced the launch value
             self.assertEqual(session.launched_model(), "opus")
+
+    def test_the_lookup_reads_the_snapshots_project_folder(self):
+        os.environ["CLAUDE_PID"] = PID
+        sub = self.project / "sub"
+        (self.project / ".git").mkdir()
+        (sub / ".claude").mkdir(parents=True)
+        (sub / ".claude" / "settings.json").write_bytes(b'{"model": "haiku"}')
+        snap = settings.Snapshot({"session_id": "s1", "cwd": str(sub)})
+        with mock.patch.object(session, "_argv", return_value=["claude"]), \
+                mock.patch.object(launch, "environ", return_value={}), mock.patch.object(settings, "MANAGED_SETTINGS", ()):
+            self.assertEqual(session.launched_model(snap), "haiku")
+            self.assertIsNone(session.launched_model())
 
 
 class ShellOnlyVariables(Sandbox):

@@ -1570,6 +1570,31 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
             self.prompt("p8", typed="named")
         self.assertEqual(walked.call_count, 5)  # under a limit a typed command's fork is checked, so the walk runs
 
+    def test_a_colon_name_only_a_nested_folder_holds_is_walked_with_no_limit(self):
+        (self.project / ".git").mkdir()
+        nested = self.project / "sub" / ".claude" / "skills" / "y"
+        nested.mkdir(parents=True)
+        (nested / "SKILL.md").write_bytes(b"---\nname: proj:eff\neffort: low\n---\nBody\n")
+        self.prompt("p1", typed="proj:eff")
+        self.assertEqual(session.turn_effort({"session_id": "s1", "prompt_id": "p1"}), "low")
+
+    def test_a_typed_lookup_cut_short_notes_no_effort_for_a_bare_or_a_colon_name(self):
+        (self.project / ".git").mkdir()
+        (self.project / ".claude" / "commands").mkdir(parents=True)
+        (self.project / ".claude" / "commands" / "eff.md").write_bytes(b"---\neffort: low\n---\nBody\n")
+        (self.project / ".claude" / "skills" / "x").mkdir(parents=True)
+        (self.project / ".claude" / "skills" / "x" / "SKILL.md").write_bytes(b"---\nname: proj:eff\neffort: low\n---\nBody\n")
+        (self.project / ".claude" / "skills" / "x2").mkdir()
+        (self.project / ".claude" / "skills" / "x2" / "SKILL.md").write_bytes(b"---\nname: eff2\neffort: low\n---\nBody\n")
+        self.put("effort: high\n", self.home / "skills", name="z")  # one more file to read than the search may
+        for n, typed in enumerate(("eff", "proj:eff", "eff2")):
+            self.prompt(f"q{n}", typed=typed)
+            self.assertEqual(session.turn_effort({"session_id": "s1", "prompt_id": f"q{n}"}), "low", typed)
+        for n, typed, files in ((0, "eff", 0), (1, "proj:eff", 2), (2, "eff2", 2)):
+            with mock.patch.object(skills, "SCAN_FILES", files):
+                self.prompt(f"p{n}", typed=typed)
+                self.assertIsNone(session.turn_effort({"session_id": "s1", "prompt_id": f"p{n}"}), typed)
+
     def test_a_projects_subagent_variable_lowers_no_call_a_skills_turn_runs(self):
         self.put("effort: high\n", name="eff")
         (self.project / ".claude" / "settings.json").write_bytes(b'{"env": {"CLAUDE_CODE_SUBAGENT_EFFORT": "low"}}')
