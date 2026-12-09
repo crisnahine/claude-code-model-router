@@ -264,8 +264,10 @@ def typed(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     if hook_input.get("expansion_type") != "slash_command" or not isinstance(name, str) \
             or hook_input.get("command_source") in ("builtin", "bundled"):
         return None
-    out = _check(name.strip(), hook_input, snap)  # also notes an `effort` the skill sets for the turn
-    if not (snap.options.cap or snap.options.floor):
+    limited = bool(snap.options.cap or snap.options.floor)
+    # Also notes an `effort` the skill sets for the turn; with no limit that is all it does, so no nested folder is walked.
+    out = _check(name.strip(), hook_input, snap, nested=limited)
+    if not limited:
         return None
     reason = ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason")
     return {"decision": "block", "reason": _you(reason)} if reason else None
@@ -278,7 +280,7 @@ def _you(text: str) -> str:
     return text.replace(", or to ", ", or ").replace("the user set", "you set")
 
 
-def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
+def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = True) -> dict | None:
     options = snap.options
     if options.mode != "auto" or not name:
         return None
@@ -292,7 +294,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot) -> dict | None:
     reg, bound = snap.registry, None
     facts = router.Facts(agent=name, tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
     try:
-        files, cut, guessed = _files(name, snap.project, limited, None if limited else time.monotonic() + OPEN_SECONDS)
+        files, cut, guessed = _files(name, snap.project, limited, None if limited else time.monotonic() + OPEN_SECONDS, nested)
     except UnicodeError:
         files, cut, guessed = [], False, set()  # a name that no folder can hold
     read = []
@@ -605,11 +607,12 @@ def _in_plugin(root: Path, leaf: str, search: _Search, whole: str | None = None)
     return found
 
 
-def _files(name: str, project: Path, unsure: bool = False, until: float | None = None) \
+def _files(name: str, project: Path, unsure: bool = False, until: float | None = None, nested: bool = True) \
         -> tuple[list[Found], bool, set[Path]]:
     """Every file a skill or command called `name` may be, wherever Claude Code loads one from, by folder name or the name
     its frontmatter gives (or, with `unsure`, a `name` this reader can't tell); whether the search stopped short of
-    looking everywhere; and the files found only for a `name` it can't tell."""
+    looking everywhere; and the files found only for a `name` it can't tell. Without `nested` the nested skills folders,
+    the slow part in a large repository, go unread and count as cut."""
     search, found = _Search(unsure, until), []
     *prefix, leaf = name.split(":")
     folders = cfg.project_folders(project)
@@ -638,9 +641,12 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             found += hits + _in_commands(base / "commands", [], leaf, source, search)
         for root in _plugin_roots():
             found += _in_plugin(root, leaf, search) + _in_commands(root / "commands", [], leaf, "plugin", search)
-        for skills in _nested(folders, search, added):
+        if shadowed:  # no nested skill runs over it, so the walk can't change what runs
+            return found, False, search.guessed
+        search.cut = search.cut or not nested
+        for skills in _nested(folders, search, added) if nested else ():
             found += _in_skills(skills, leaf, "project", search)
-        return found, search.cut and not shadowed, search.guessed
+        return found, search.cut, search.guessed
     if "/" not in prefix[0]:  # a plugin's own skill or command
         for root in _plugin_roots(prefix[0]):
             hits = (_in_plugin(root, leaf, search) if len(prefix) == 1 else []) \
@@ -656,7 +662,8 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         found += _in_skills(base / "skills", leaf, source, search, whole=name)
     # No nested skill can take a colon name over a plugin's own, so with every other folder read the plugin's settles it.
     shadowed = shadowed and not search.cut
-    for skills in _nested(folders, search, added):
+    search.cut = search.cut or not nested
+    for skills in _nested(folders, search, added) if nested else ():
         found += _in_skills(skills, leaf, "project", search, whole=name)
     return found, search.cut and not shadowed, search.guessed
 

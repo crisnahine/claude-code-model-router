@@ -1482,17 +1482,26 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
         self.asked("eff")
         self.assertEqual(self.runs_at(None, level="xhigh"), "xhigh")
         for front, name in (("context: fork\neffort: high\n", "forked"), ("description: d\n", "plain"),
-                            ("effort: fast\n", "odd")):
+                            ("effort: fast\n", "odd"), ("model: [opus]\neffort: high\n", "unsure"),
+                            ("context: [fork]\neffort: high\n", "maybe-forked")):
             with self.subTest(name=name):
                 self.put(front, name=name)
                 self.prompt("p1")
                 self.asked(name)
                 self.assertIsNone(self.runs_at(None))
-        # Two files the name may be, at two levels: which one runs isn't known here.
+        # A nested file of the name runs below one in a folder of that name in the project's skills folder.
         self.put("effort: high\n", self.project / "sub" / ".claude" / "skills", name="eff")
         (self.project / ".git").mkdir()
         self.prompt("p1")
         self.asked("eff")
+        self.assertEqual(self.runs_at(None, level="xhigh"), "xhigh")
+        # Two files the name may be, at two levels, neither in a folder of that name: which one runs isn't known here.
+        other = self.project / ".claude" / "skills" / "two-root"
+        other.mkdir(parents=True)
+        (other / "SKILL.md").write_bytes(b"---\nname: two\neffort: xhigh\n---\nBody\n")
+        self.put("effort: high\n", self.project / "sub" / ".claude" / "skills", name="two")
+        self.prompt("p1")
+        self.asked("two")
         self.assertIsNone(self.runs_at(None))
         # A search cut before the nested folders may have missed another file of that name.
         folder = self.project / ".claude" / "skills" / "named-late"
@@ -1512,6 +1521,21 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
         hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill", "agent_id": "a1",
                          "tool_input": {"skill": "solo"}})
         self.assertIsNone(self.runs_at(None))
+
+    def test_no_nested_folder_is_walked_for_a_typed_command_with_no_limit_or_a_skill_a_base_folder_settles(self):
+        self.put("effort: high\n", name="eff")
+        walked = mock.Mock(return_value=[])
+        with mock.patch.object(skills, "_nested", walked):
+            self.prompt("p1", typed="eff")
+            self.prompt("p2", typed="unknown-command")
+            self.prompt("p3")
+            self.asked("eff")  # a Skill call, which walks unless a folder of that name in a base skills folder settles it
+        walked.assert_not_called()
+        self.assertEqual(self.runs_at(None), "high")
+        self.options(max_tier="opus")
+        with mock.patch.object(skills, "_nested", walked):
+            self.prompt("p4", typed="unknown-command")
+        walked.assert_called_once()  # under a limit a typed command's fork is checked, so the walk runs
 
     def test_a_projects_subagent_variable_lowers_no_call_a_skills_turn_runs(self):
         self.put("effort: high\n", name="eff")

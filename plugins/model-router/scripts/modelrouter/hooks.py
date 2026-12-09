@@ -562,7 +562,7 @@ def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[object]
     told = store.load_entry(_BRIEFS, session_id)
     if _had(told) or (edit and told.get("mod") == LEAVES_TABLE):
         return None
-    model = _model(hook_input)
+    model = _model(hook_input, snap)
     given = text(model)  # before the mark, so a build that fails or times out leaves the table for the next hook
     briefed = []
 
@@ -589,9 +589,9 @@ def _table_now(hook_input: dict, snap: settings.Snapshot, model: object = None) 
     return _table(snap.options, snap.registry, *spawn.first_top(hook_input, snap, model), snap=snap)
 
 
-def _model(hook_input: dict) -> str | None:
+def _model(hook_input: dict, snap: settings.Snapshot) -> str | None:
     """The session's model as the router reads it: the newer of the transcript and the record."""
-    return session.model(hook_input.get("session_id"), hook_input.get("transcript_path"))
+    return session.model(hook_input.get("session_id"), hook_input.get("transcript_path"), snap)
 
 
 def _moved(entry: dict, told: dict, model: object) -> bool:
@@ -610,7 +610,7 @@ def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
     told = store.load_entry(_BRIEFS, session_id)
     if not told.get("retable"):
         return None
-    model = _model(hook_input)
+    model = _model(hook_input, snap)
     # Built before the mark is cleared, so a build that fails or times out leaves the table owed.
     table = _table_now(hook_input, snap, model)
     had = told.get("table_for", _UNSAID)

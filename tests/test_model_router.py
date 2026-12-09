@@ -4994,6 +4994,8 @@ class NewestOnProviders(Sandbox):
         self.assertEqual(provider({}, login).options.provider, "gateway")
         self.assertEqual(provider({}, {"forceLoginGatewayUrl": "https://gateway.internal"}).options.provider, "gateway")
         self.assertIsNone(provider({"forceLoginGatewayUrl": "https://gateway.internal"}).options.provider)
+        for odd in (True, [1], " "):  # Claude Code takes a URL string
+            self.assertIsNone(provider({}, {"forceLoginGatewayUrl": odd}).options.provider)
         self.assertIsNone(provider({"forceLoginMethod": "claudeai"}).options.provider)
         os.environ["CLAUDE_CODE_USE_BEDROCK"] = "1"  # a session that selects a cloud provider skips the gateway
         self.assertEqual(provider(login).options.provider, "bedrock")
@@ -5007,6 +5009,7 @@ class NewestOnProviders(Sandbox):
                 self.assertEqual(config.family(model_id), family, provider)
                 self.assertNotEqual(model_id, config.newest.get(family), provider)
         self.assertEqual(config.older_aliases["mantle"], {"sonnet": "claude-sonnet-5", "haiku": "claude-haiku-4-5"})
+        self.assertEqual(config.older_aliases["gateway"], {"fable": "claude-fable-5"})  # older than Fable 5.2
         for family, model_id in config.newest.items():
             self.assertEqual((config.family(model_id), model_id), (family, self.NEWEST[family]))
 
@@ -9148,7 +9151,8 @@ class OverheadBench(unittest.TestCase):
             self.assertIn(key, report["machine"])
         node = shutil.which("node")
         version = subprocess.run([node, "--version"], capture_output=True, text=True).stdout if node else ""
-        if tuple(map(int, re.findall(r"\d+", version)[:2] or [0])) >= (22, 15):  # registerHooks and type stripping
+        major_minor = tuple(map(int, re.findall(r"\d+", version)[:2] or [0]))
+        if major_minor >= (23, 5) or (22, 15) <= major_minor < (23, 0):  # registerHooks and type stripping
             handlers = [row for row in report["mod"] if row["command"].startswith("router.ts")]
             self.assertTrue(handlers and not any("skipped" in row for row in handlers), handlers)
 
@@ -9482,8 +9486,11 @@ class SpawnPaths(Sandbox):
         (self.project / ".claude" / "settings.json").write_text(json.dumps({"env": {
             "CLAUDE_PLUGIN_OPTION_MIN_TIER": "fable", "CLAUDE_CODE_SUBAGENT_MODEL": "opus"}}), encoding="utf-8")
         self.session_on(HAIKU)
-        with mock.patch.object(settings, "_read", side_effect=AssertionError("reads no settings file")):
+        with mock.patch.object(settings, "_read", wraps=settings._read) as read:
             settings.resolve(cfg.load())
+        # Only the files that say whether the session signs in through a gateway, never a project's.
+        own = {store.claude_home() / "settings.json", *map(Path, settings.MANAGED_SETTINGS)}
+        self.assertLessEqual({call.args[0] for call in read.call_args_list}, own)
         # A call the mod sent no layers for reads each settings file once, for its modelOverrides alone.
         with mock.patch.object(settings, "_parse", wraps=settings._parse) as parse:
             self.decide("general-purpose", BUILD)

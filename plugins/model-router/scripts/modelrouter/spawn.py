@@ -112,8 +112,8 @@ def shared(hook_input: dict, snap: settings.Snapshot) -> tuple:
         # we can't see. Unknown means the pick is always written onto the call.
         parent = None
     else:
-        parent = _main(snap, session.model(session_id, hook_input.get("transcript_path")))
-    main = _main(snap, session.model(session_id, hook_input.get("transcript_path"))) if hook_input.get("agent_id") else parent
+        parent = _main(snap, session.model(session_id, hook_input.get("transcript_path"), snap))
+    main = _main(snap, session.model(session_id, hook_input.get("transcript_path"), snap)) if hook_input.get("agent_id") else parent
     asked = reg.family(store.load_entry(settings.SWITCHES, session_id).get("named")) if isinstance(session_id, str) else None
     return (parent, _pin_sources(hook_input, snap), None if snap.options.cap else session_bound(snap, main, asked), main,
             asked)

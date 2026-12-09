@@ -844,9 +844,11 @@ class TheReadBudget(Files):
             agents.begin_run()
             try:
                 self.assertEqual(agents.find("a02", self.project)["name"], "a02")
+                self.assertEqual(len(reads), 3)
+                self.assertEqual(agents.find("a05", self.project)["name"], "a05")  # goes on from where the first stopped
             finally:
                 agents.end_run()
-        self.assertEqual(len(reads), 3)
+        self.assertEqual(len(reads), 6)
 
     def test_one_hook_run_shares_one_budget_over_its_folders(self):
         (self.project / ".git").mkdir()

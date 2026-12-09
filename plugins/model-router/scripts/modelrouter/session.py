@@ -45,12 +45,13 @@ TURNS = "turns"  # per session: the effort a skill set for the main conversation
 IGNORED_DEFAULTS = ("default", "inherit", "opusplan", "haiku")  # ANTHROPIC_DEFAULT_MODEL values Claude Code ignores
 
 
-def launched_model(session_id: str | None = None) -> str | None:
+def launched_model(snap: settings.Snapshot | None = None) -> str | None:
     """The model Claude Code was started on, for a call that comes before any row or switch names the session's, in
     model-config.md's order: its --model flag, the ANTHROPIC_MODEL it launched with, the settings' `model`, then the
     ANTHROPIC_DEFAULT_MODEL it launched with where Claude Code takes it. A launch value this hook's environment no longer
     holds is skipped, since a settings file changed it and may be a project's; an organization's default model and its
-    server-managed restrictions aren't visible here."""
+    server-managed restrictions aren't visible here. `snap`, the hook's own, gives the project and the lists the mod
+    sent, which ANTHROPIC_DEFAULT_MODEL is checked against."""
     pid = os.environ.get("CLAUDE_PID")
     if not pid:
         return None
@@ -62,15 +63,16 @@ def launched_model(session_id: str | None = None) -> str | None:
     launched = {n: v for n, v in launch.environ(pid, names).items() if v and os.environ.get(n, v) == v}
     if launched.get("ANTHROPIC_MODEL"):
         return launched["ANTHROPIC_MODEL"]
-    read: dict = {}
-    project = project_dir()
+    read: dict = snap.read if snap else {}
+    project = snap.project if snap else project_dir()
     saved = settings.saved_model(project, read)
     if saved:
         return saved
     default = launched.get("ANTHROPIC_DEFAULT_MODEL", "").strip()
     if not default or default.lower() in IGNORED_DEFAULTS or settings.default_model_ignored(project, read):
         return None
-    snap = settings.Snapshot({"session_id": session_id} if session_id else None)  # the lists the mod sent for it
+    if snap is None:
+        return default
     family, model_id = snap.registry.family(default), snap.runs_as(default)
     return None if family and model_id and not snap.allowed.lists_permit(snap.registry, family, model_id) else default
 
@@ -330,7 +332,7 @@ def from_transcript(transcript_path: object) -> tuple[str | None, float | None]:
     return None, None
 
 
-def model(session_id: str | None, transcript_path: object = None) -> str | None:
+def model(session_id: str | None, transcript_path: object = None, snap: settings.Snapshot | None = None) -> str | None:
     """Best effort: the newer of the transcript's newest main-thread model row and what SessionStart or PostModelSwitch
     recorded, so a /model switch counts before the new model replies; a row with no readable time wins."""
     seen, at = from_transcript(transcript_path)
@@ -338,4 +340,4 @@ def model(session_id: str | None, transcript_path: object = None) -> str | None:
     recorded = entry.get("model")
     if recorded and (not seen or (at is not None and store.stamp(entry.get("_at")) > at)):
         return recorded
-    return seen or recorded or launched_model(session_id)
+    return seen or recorded or launched_model(snap)

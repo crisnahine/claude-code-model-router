@@ -311,7 +311,7 @@ def gateway(read: dict | None = None) -> set:
     if managed:
         method = next((d["forceLoginMethod"] for d in managed if "forceLoginMethod" in d), None)
         url = next((d["forceLoginGatewayUrl"] for d in managed if "forceLoginGatewayUrl" in d), None)
-        return {"gateway"} if method == "gateway" or url else set()
+        return {"gateway"} if method == "gateway" or isinstance(url, str) and url.strip() else set()
     user = _read(store.claude_home() / "settings.json", read) or []
     return {"gateway"} if any(isinstance(d, dict) and d.get("forceLoginMethod") == "gateway" for d in user) else set()
 
