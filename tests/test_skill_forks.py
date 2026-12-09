@@ -1709,7 +1709,7 @@ class ATypedLookupSettlesOnlyWhereClaudeCodeWould(SkillCase):
                 for cwd in (self.project, web):
                     out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd), "tool_name": "Skill",
                                            "tool_input": {"skill": "deploy"}})
-                    self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny", cwd)
+                    self.assertEqual(((out or {}).get("hookSpecificOutput") or {}).get("permissionDecision"), "deny", cwd)
 
 
 class TheFoldersClaudeCodeLoadsSkillsFrom(SkillCase):
@@ -1809,4 +1809,44 @@ class TheFoldersClaudeCodeLoadsSkillsFrom(SkillCase):
         web = self.project / "apps" / "web"
         self.put("context: fork\nmodel: opus\n", web / ".claude" / "skills", name="deploy")
         self.assertTrue(self.denied(web))  # CLAUDE_PROJECT_DIR stays at the start folder, the hook's cwd moves
+
+    def walks(self, typed: str, cwd: Path | None = None) -> tuple:
+        walked = mock.Mock(return_value=[])
+        base = {"session_id": "s1", "cwd": str(cwd or self.project), "prompt_id": "w1", "prompt": f"/{typed}"}
+        with mock.patch.object(skills, "_nested", walked):
+            hooks.user_prompt({**base, "hook_event_name": "UserPromptSubmit"})
+            hooks.user_prompt({**base, "hook_event_name": "UserPromptExpansion", "expansion_type": "slash_command",
+                               "command_name": typed, "command_args": "", "command_source": "projectSettings"})
+        return walked.call_count, session.turn_effort({"session_id": "s1", "prompt_id": "w1"})
+
+    def test_a_launch_folder_below_the_repository_root_loads_the_roots_skills(self):
+        (self.project / ".git").mkdir()
+        web = self.project / "apps" / "web"
+        web.mkdir(parents=True)
+        self.put("effort: high\n", name="eff")
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(web)}):
+            self.assertEqual(self.walks("eff", cwd=web), (0, "high"))
+
+    def test_with_no_project_variable_no_folder_counts_as_loaded_at_start(self):
+        (self.project / ".git").mkdir()
+        self.put("effort: high\n", name="eff")
+        for value in (None, ""):
+            with self.subTest(value=value), mock.patch.dict(os.environ):
+                os.environ.pop("CLAUDE_PROJECT_DIR", None)
+                if value is not None:
+                    os.environ["CLAUDE_PROJECT_DIR"] = value
+                self.assertEqual(self.walks("eff"), (1, "high"))
+
+    def test_a_skill_folder_of_the_name_in_a_home_added_or_managed_folder_settles_the_lookup(self):
+        (self.project / ".git").mkdir()
+        extra, managed = Path(self.tmp.name) / "extra", Path(self.tmp.name) / "managed"
+        self.put("effort: high\n", self.home / "skills", name="homeskill")
+        self.put("effort: high\n", extra / ".claude" / "skills", name="addedskill")
+        self.put("effort: high\n", managed / ".claude" / "skills", name="mgskill")
+        with mock.patch.dict(os.environ, {"CLAUDE_PID": "4242"}), \
+                mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]), \
+                mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed / "managed-settings.json"),)):
+            for name in ("homeskill", "addedskill", "mgskill"):
+                with self.subTest(name=name):
+                    self.assertEqual(self.walks(name), (0, "high"))
 

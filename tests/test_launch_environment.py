@@ -200,6 +200,12 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
             with self.subTest(sources=sources), self.managed(*sources):
                 self.assertEqual(settings.effort_layers(self.project, {})["policy"], want)
 
+    def test_the_user_layer_is_read(self):
+        (self.home / "settings.json").write_bytes(b'{"effortLevel": "low", "modelSettings": {"opus": {"effortLevel": "max"}}}')
+        with mock.patch.object(settings, "MANAGED_SETTINGS", ()):
+            self.assertEqual(settings.effort_layers(self.project, {})["user"],
+                             {"effortLevel": "low", "modelSettings": {"opus": {"effortLevel": "max"}}})
+
     def test_a_managed_effort_level_clash_goes_to_the_winning_object(self):
         cases = ((({}, {"effortLevel": "low"}, {"effortLevel": "max"}), "max"),  # a later file wins
                  (({"managedSourcesBehavior": "merge", "effortLevel": "low"}, {"effortLevel": "max"}), "low"),  # the plist wins
