@@ -711,7 +711,8 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
 
     def test_a_rule_git_reads_as_matching_nothing_hides_nothing(self):
         real = self.repository()
-        for rules, rel in ((b"out//\n", "out"), (b"/out//\n", "out"), (b"a/**//\n", "a/x"), (b"//out\n", "out")):
+        for rules, rel in ((b"out//\n", "out"), (b"/out//\n", "out"), (b"a/**//\n", "a/x"), (b"//out\n", "out"),
+                           (b"**//a\n", "x/a"), (b"**//a/**\n", "x/a/y"), (b"**//a/b\n", "x/a/b")):
             file = self.fork_at(rel, "odd")
             (self.project / ".gitignore").write_bytes(rules)
             with self.subTest(rules=rules):
@@ -751,7 +752,8 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.repository()
         self.fork_at("out", "odd")
         wild = b"".join(b"zz%d*q?\n" % i for i in range(skills.WILD_RULES))
-        for tail, searched in ((b"o?t\n", True), (b"!zz*q?\nout\n", True), (b"out\n", False),
+        star = b"".join(b"*" + b"a*" * 16000 + b"%d\n" % i for i in range(skills.WILD_RULES))
+        for tail, searched in ((b"o?t\n", True), (b"!zz*q?\nout\n", True), (b"out\n", False), (star + b"out\n", False),
                                (b"x" * skills.LITERAL + b"\n" + b"x" * skills.LITERAL + b"x\nout\n", False)):
             (self.project / ".gitignore").write_bytes(wild + tail)
             with self.subTest(tail=tail):

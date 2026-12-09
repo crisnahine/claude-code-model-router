@@ -77,7 +77,7 @@ class _Ignore:
         anchored = not anywhere and "/" in line  # before `/**` goes: git anchors `docs/**` to the root
         deep = line.endswith("/**")  # what is in the folder at any depth, not the folder itself
         line = line[:-3] if deep else line
-        segments = (line[1:] if line.startswith("/") else line).split("/")
+        segments = (line[1:] if line.startswith("/") and not anywhere else line).split("/")
         text = "/".join(segments).lower() if back else "/".join(segments)
         alone = not anchored and not deep and len(segments) == 1
 
