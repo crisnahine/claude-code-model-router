@@ -10,7 +10,7 @@ from itertools import islice
 from pathlib import Path
 
 from . import config as cfg
-from . import store
+from . import launch, store
 
 # Built-ins that run on the conversation's model unless a call says otherwise.
 BUILTIN = ("general-purpose", "Explore", "Plan", "claude")
@@ -449,7 +449,7 @@ def _inside(path: Path, root: Path) -> bool:
         return False
 
 
-def _folder(folder: Path, budget: _Budget) -> tuple[list[dict], bool]:
+def _folder(folder: Path, budget: _Budget) -> tuple[list[tuple[Path, dict]], bool]:
     """The agents a project agents folder defines, and whether it holds anything Claude Code may load that this reader
     can't see: an unread file, files past the walk's bounds, or more than the read budget. Read once per budget."""
     key = str(folder)
@@ -457,22 +457,24 @@ def _folder(folder: Path, budget: _Budget) -> tuple[list[dict], bool]:
         budget.start()  # the walk counts against the time too, so a folder of no .md files can't outlast it
         cut: list[str] = [] if time.monotonic() <= budget.until else ["time"]
         paths = [] if cut else list(islice(_markdown_files(folder, cut, budget.until), PROJECT_FILES + 1))
-        found: list[dict] = []
+        found: list[tuple[Path, dict]] = []
         unread = bool(cut) or len(paths) > PROJECT_FILES
         for path in [] if unread else paths:
             definition, unread = read(path, "project") if budget.take(path) else (None, True)
             if unread:
                 break
             if definition:
-                found.append(definition)
+                found.append((path, definition))
         budget.folders[key] = ([], True) if unread else (found, False)
     return budget.folders[key]
 
 
-def _scan(folder: Path, name: str, budget: _Budget) -> tuple[list[dict], bool]:
-    """The readable agents called `name` in a project agents folder, and whether the folder holds anything unread."""
+def _scan(folder: Path, name: str, budget: _Budget, after: float | None = None) -> tuple[list[dict], bool]:
+    """The readable agents called `name` in a project agents folder, and whether the folder holds anything unread: with
+    `after`, a file of that name changed since then counts, since Claude Code may still run what it read before."""
     found, unread = _folder(folder, budget)
-    return [dict(d) for d in found if d["name"] == name], unread
+    hits = [(path, d) for path, d in found if d["name"] == name]
+    return [dict(d) for _, d in hits], unread or after is not None and any(_changed(path, after) for path, _ in hits)
 
 
 def _stand_in(name: str) -> dict:
@@ -495,13 +497,13 @@ def blind(definition: dict | None) -> bool:
     return bool(definition and (definition.get("unread") or definition.get("model_unread")))
 
 
-def _project(name: str, projects: list[Path], budget: _Budget) -> dict | None:
+def _project(name: str, projects: list[Path], budget: _Budget, after: float | None = None) -> dict | None:
     """The project's agent `name`, nearest folder first. A folder Claude Code may read differently, two files of the one
     name, or the same name with another model in a second folder give a stand-in with no model of its own, which the
     router holds to the cap as it does any agent that names none."""
     chosen = None
     for folder in projects:
-        matches, unread = _scan(folder / ".claude" / "agents", name, budget)
+        matches, unread = _scan(folder / ".claude" / "agents", name, budget, after)
         if unread or len(matches) > 1:
             return _stand_in(name)
         if matches and chosen is None:
@@ -516,32 +518,37 @@ AGENTS_JSON_MAX = 1 << 20  # what this reader takes of a `--agents` file
 
 def above_project(name: str, managed: Path | None, argv: list[str] | None, cwd: Path) -> dict | None:
     """The agent `name` from where Claude Code ranks agents over a project's: the managed settings folder's
-    `.claude/agents`, then the session's `--agents` JSON, or the file holding it that `-p` takes. A stand-in when that
-    JSON can't be read with confidence; None when neither names the agent."""
+    `.claude/agents`, then the session's last `--agents` JSON, or the file holding it that `-p` takes. A stand-in when that
+    JSON can't be read with confidence, or when the arguments can't be read for sure and any `--agents` they may hold
+    names the agent; None when neither names it."""
     found = _search([("user", managed / ".claude" / "agents")], name) if managed is not None else None
-    if found or ":" in name:
+    if found:
         return found
-    value = None
-    for at, arg in enumerate(argv[1:] if argv else [], 1):
-        if arg == "--":
-            break
-        if arg == "--agents" and at + 1 < len(argv):
-            value = argv[at + 1]
-        elif arg.startswith("--agents="):
-            value = arg[len("--agents="):]
-    if value is None:
-        return None
+    parsed, sure = launch.options(argv)
+    given = launch.last(parsed, "--agents")
     blind = {**_stand_in(name), "source": "user"}
+    if sure:
+        return None if given is None else _given(name, given, cwd, blind)
+    return blind if any(_given(name, value, cwd, blind) for value in launch.mentions(argv, "--agents")) else None
+
+
+def _given(name: str, value: str, cwd: Path, blind: dict) -> dict | None:
+    """The agent `name` in one `--agents` value, inline JSON or a file's path."""
     if not value.lstrip().startswith("{"):
         path = Path(os.path.expanduser(value))
-        raw = store.read_head(path if path.is_absolute() else cwd / path, AGENTS_JSON_MAX + 1)
-        if raw is None or len(raw) > AGENTS_JSON_MAX:
+        path = path if path.is_absolute() else Path(os.environ.get("CLAUDE_PROJECT_DIR") or cwd) / path
+        raw = store.read_head(path, AGENTS_JSON_MAX + 1)
+        began = launch.started(os.environ.get("CLAUDE_PID"))
+        if raw is None or len(raw) > AGENTS_JSON_MAX or _changed(path, began):
             return blind
         value = raw.decode("utf-8-sig", "replace")
     try:
-        entry = store.loads(value).get(name)
-    except (ValueError, AttributeError):
+        data = store.loads(value, parse_int=store.short_int)
+    except ValueError:
         return blind
+    if not isinstance(data, dict):
+        return blind
+    entry = data.get(name)
     if entry is None:
         return None
     model = entry.get("model") if isinstance(entry, dict) else 0
@@ -554,10 +561,21 @@ def above_project(name: str, managed: Path | None, argv: list[str] | None, cwd: 
             "tools": texts("tools"), "disallowed": texts("disallowedTools")}
 
 
-def find(agent_type: str, project: Path, every: bool = False, added: Iterable[Path] = ()) -> dict | None:
+def _changed(path: Path, after: float | None) -> bool:
+    """Whether the file changed after `after`, the Claude Code process's start, so it may not hold what Claude Code read
+    then; never where the start isn't known."""
+    try:
+        return after is not None and path.stat().st_mtime > after
+    except OSError:
+        return True
+
+
+def find(agent_type: str, project: Path, every: bool = False, added: Iterable[Path] = (),
+         after: float | None = None) -> dict | None:
     """The agent's definition, or None when it can't be found, so an agent we can't see keeps any model of its own. With
     `every`, project agents come from every folder Claude Code loads them from, whoever owns it, and `added` folders'
-    own `.claude/agents`, for a check that only refuses."""
+    own `.claude/agents`, for a check that only refuses; with `after`, a project file of the agent's name changed since
+    then gives the stand-in."""
     if ":" in agent_type:
         plugin, name = agent_type.split(":", 1)
         leaf = name.split(":")[-1]
@@ -575,7 +593,7 @@ def find(agent_type: str, project: Path, every: bool = False, added: Iterable[Pa
                 return found
         return None
     folders = [*cfg.agent_folders(project), *added] if every else cfg.project_folders(project)
-    found = _project(agent_type, folders, _run or _Budget()) or _search([("user", store.claude_home() / "agents")],
+    found = _project(agent_type, folders, _run or _Budget(), after) or _search([("user", store.claude_home() / "agents")],
                                                                           agent_type)
     if found:
         return found

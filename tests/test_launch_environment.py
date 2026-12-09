@@ -82,6 +82,60 @@ class LaunchEnvironment(Sandbox):
             child.wait()
 
 
+class ArgumentsReadAsClaudeCodesParserReadsThem(unittest.TestCase):
+    def test_a_value_option_takes_the_next_argument_whatever_it_holds(self):
+        read = lambda *args: launch.options(["claude", *args])
+        self.assertEqual(read("--model", "a", "--model", "b"), ([("--model", "a"), ("--model", "b")], True))
+        self.assertEqual(read("--append-system-prompt", "--agents={}", "--model", "s"),
+                         ([("--append-system-prompt", "--agents={}"), ("--model", "s")], True))
+        self.assertEqual(read("--append-system-prompt", "--", "--agents", "J"),
+                         ([("--append-system-prompt", "--"), ("--agents", "J")], True))
+        self.assertEqual(read("word", "--model", "m", "--", "--agents", "J"), ([("--model", "m")], True))
+        self.assertEqual(launch.last(read("--model", "a", "--model", "b")[0], "--model"), "b")
+
+    def test_a_list_option_takes_arguments_up_to_the_next_dash_and_its_equals_form_one(self):
+        read = lambda *args: launch.options(["claude", *args])
+        self.assertEqual(read("--add-dir", "a", "b", "--model", "o", "c"),
+                         ([("--add-dir", "a"), ("--add-dir", "b"), ("--model", "o")], True))
+        self.assertEqual(read("--add-dir=a", "b"), ([("--add-dir", "a")], True))
+        self.assertEqual(read("--add-dir", "a", "--verbose", "b"), ([("--add-dir", "a"), ("--verbose", None)], True))
+        self.assertEqual(read("--add-dir", "a", "-"), ([("--add-dir", "a"), ("--add-dir", "-")], True))
+
+    def test_short_flags_join_and_an_optional_value_skips_a_dash(self):
+        self.assertEqual(launch.options(["claude", "-pc", "-nfoo", "-r", "--verbose", "-rabc"]),
+                         ([("--print", None), ("--continue", None), ("--name", "foo"), ("--resume", None),
+                           ("--verbose", None), ("--resume", "abc")], True))
+        self.assertEqual(launch.options(["claude", "--resume", "id", "--debug=api"]),
+                         ([("--resume", "id"), ("--debug", "api")], True))
+
+    def test_an_unknown_option_or_a_missing_value_leaves_it_unsure(self):
+        self.assertEqual(launch.options(["claude", "--hidden", "x", "--agents", "J"]), ([("--agents", "J")], False))
+        self.assertEqual(launch.options(["claude", "-x"]), ([], False))
+        self.assertEqual(launch.options(["claude", "--agents"]), ([], False))
+        self.assertEqual(launch.options(None), ([], False))
+        self.assertEqual(launch.options(["claude", "--verbose=1"]), ([], False))
+        self.assertEqual(launch.options(["claude", "-p5"]), ([("--print", None)], False))
+        self.assertEqual(launch.options(["claude", "--max-turns", "3", "--permission-prompt-tool", "stdio", "--add-dir", "-"]),
+                         ([("--max-turns", "3"), ("--permission-prompt-tool", "stdio"), ("--add-dir", "-")], True))
+
+    def test_every_value_an_unsure_reading_could_give_is_named(self):
+        argv = ["claude", "--append-system-prompt", "--agents={x}", "--", "--agents", "J", "--add-dir", "a", "b", "-x"]
+        self.assertEqual(launch.mentions(argv, "--agents"), ["{x}", "J"])
+        self.assertEqual(launch.mentions(argv, "--add-dir"), ["a", "b"])
+        self.assertEqual(launch.mentions(["claude", "--add-dir=c", "d"], "--add-dir"), ["c"])
+        self.assertEqual(launch.mentions(None, "--agents"), [])
+
+    def test_a_process_start_time_is_read_where_the_system_gives_it(self):
+        if sys.platform.startswith(("linux", "darwin")):
+            began = launch.started(str(os.getpid()))
+            self.assertIsNotNone(began)
+            self.assertLess(began, time.time() + 1)
+            self.assertGreater(began, time.time() - 7 * 24 * 3600)
+        for pid in (None, "", "abc", "-1", "99999999"):
+            with self.subTest(pid=pid):
+                self.assertIsNone(launch.started(pid))
+
+
 class TheModelBeforeAnythingNamesIt(Sandbox):
     def model(self, argv: list[str] | None, env: dict | None = None, hook_env: dict | None = None) -> str | None:
         os.environ["CLAUDE_PID"] = PID
@@ -99,7 +153,10 @@ class TheModelBeforeAnythingNamesIt(Sandbox):
                            (["node", "cli.js", "-p", "go", "--model", "haiku[1m]"], "haiku[1m]"),
                            (["claude", "--model"], None), (["claude", "--", "--model", "opus"], None),
                            (["claude", "-p", "fix the --model opus bug"], None), (["--model", "opus"], None),
-                           (["claude", "--modelx", "opus"], None), (["claude", "--model", ""], None)):
+                           (["claude", "--modelx", "opus"], None), (["claude", "--model", ""], None),
+                           (["claude", "--model", "haiku", "--model", "sonnet"], "sonnet"),
+                           (["claude", "--append-system-prompt", "--model=haiku", "--model", "opus"], "opus"),
+                           (["claude", "--append-system-prompt", "--model", "haiku"], None)):
             with self.subTest(argv=argv):
                 self.assertEqual(self.model(argv), want)
 
@@ -232,6 +289,16 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
         for bad in ("{", "[1]", 3, ["x"]):
             with self.subTest(bad=bad), self.managed({"lockedEffortLevel": "max", "Settings": bad}):
                 self.assertEqual(settings.locked_layer(self.project, {}), {"policy": {"lockedEffortLevel": "max"}})
+
+    def test_top_level_keys_still_apply_beside_settings_and_a_list_root_breaks_nothing(self):
+        with self.managed({"enforceAvailableModels": True, "model": "y", "Settings": {"lockedEffortLevel": "low"}}):
+            self.assertEqual(settings.locked_layer(self.project, {}), {"policy": {"lockedEffortLevel": "low"}})
+            self.assertTrue(settings.default_model_ignored(self.project, {}))
+        paths = [self.home.parent / "policy.plist", self.home.parent / "managed-0.json"]
+        paths[0].write_bytes(plistlib.dumps(["x"]))
+        paths[1].write_bytes(b'{"lockedEffortLevel": "max"}')
+        with mock.patch.object(settings, "MANAGED_SETTINGS", tuple(map(str, paths))):
+            self.assertEqual(settings.locked_layer(self.project, {}), {"policy": {"lockedEffortLevel": "max"}})
 
     def test_a_lock_only_the_plist_sets_holds_under_merge(self):
         with self.managed({"managedSourcesBehavior": "merge", "enforceAvailableModels": True}, {"model": "y"}):

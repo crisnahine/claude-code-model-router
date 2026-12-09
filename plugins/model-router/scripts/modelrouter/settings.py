@@ -174,19 +174,20 @@ def project_options(starts: list, read: dict | None = None) -> frozenset[str]:
 
 
 def _flag_configs(read: dict | None) -> list[dict]:
-    """The `pluginConfigs` of each `--settings` flag the session was started with, as inline JSON or a file: the user's own
-    options, which Claude Code hands a hook like the ones /config saves. Empty where the arguments can't be read."""
-    args = launch.argv(os.environ.get("CLAUDE_PID")) or []
-    values = [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "--settings"]
-    values += [arg[len("--settings="):] for arg in args if arg.startswith("--settings=")]
-    found = []
-    for value in values:
-        try:
-            parsed = ([store.loads(value)] if value.lstrip().startswith("{") else _read(Path(value), read)) or []
-        except ValueError:
-            continue
-        found += [d["pluginConfigs"] for d in parsed if isinstance(d, dict) and isinstance(d.get("pluginConfigs"), dict)]
-    return found
+    """The `pluginConfigs` of the `--settings` flag the session was started with, the last where it was given more than
+    once, as inline JSON or a file: the user's own options, which Claude Code hands a hook like the ones /config saves.
+    Empty where the arguments can't be read for sure."""
+    found, sure = launch.options(launch.argv(os.environ.get("CLAUDE_PID")))
+    value = launch.last(found, "--settings") if sure else None
+    if value is None:
+        return []
+    path = Path(value)
+    try:
+        parsed = ([store.loads(value, parse_int=store.short_int)] if value.lstrip().startswith("{") else
+                  _read(path if path.is_absolute() else Path(os.environ.get("CLAUDE_PROJECT_DIR") or ".") / path, read)) or []
+    except ValueError:
+        return []
+    return [d["pluginConfigs"] for d in parsed if isinstance(d, dict) and isinstance(d.get("pluginConfigs"), dict)]
 
 
 def _set_by_project(starts: list, live: dict, read: dict | None) -> set:

@@ -19,26 +19,22 @@ LAUNCH_EFFORTS = {**{e: e for e in EFFORTS}, "ultracode": "xhigh"}
 _argv = launch.argv
 
 
+def _flag(argv: list[str], name: str) -> str | None:
+    """The value Claude Code takes for option `name`: the last one given. Where the arguments can't be read for sure, the
+    last that may be one."""
+    found, sure = launch.options(argv)
+    values = [value for option, value in found if option == name] if sure else launch.mentions(argv, name)
+    return values[-1] if values else None
+
+
 def _effort_flag(argv: list[str]) -> str | None:
-    """The level of the first --effort flag before `--`, or None; a flag's text inside another argument isn't one."""
-    for i, arg in enumerate(argv[1:], 1):
-        if arg == "--":
-            break
-        value = argv[i + 1] if arg == "--effort" and i + 1 < len(argv) else arg[9:] if arg.startswith("--effort=") else None
-        if value in LAUNCH_EFFORTS:
-            return LAUNCH_EFFORTS[value]
-    return None
+    """The level the --effort flag sets, or None."""
+    return LAUNCH_EFFORTS.get(_flag(argv, "--effort") or "")
 
 
 def _model_flag(argv: list[str]) -> str | None:
-    """The value of the first --model flag before `--`, or None; a flag's text inside another argument isn't one."""
-    for i, arg in enumerate(argv[1:], 1):
-        if arg == "--":
-            break
-        value = argv[i + 1] if arg == "--model" and i + 1 < len(argv) else arg[8:] if arg.startswith("--model=") else None
-        if value and not value.startswith("-"):
-            return value
-    return None
+    """The model the --model flag names, or None."""
+    return _flag(argv, "--model") or None
 
 
 TURNS = "turns"  # per session: the effort a skill set for the main conversation's turn, and that turn's prompt_id

@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -507,9 +508,27 @@ class AnOptionAProjectsEnvBlockSets(Sandbox):
                 self.assertEqual(settings.resolve(cfg.load()).cap, "sonnet")
         for args in (["--settings", self.configs(max_tier="opus")], ["--settings", "{not json"],
                      ["--settings", json.dumps({"pluginConfigs": {"other@inline": {"options": {"max_tier": "sonnet"}}}})],
-                     ["--settings", str(path) + ".missing"], ["--settings"]):
+                     ["--settings", str(path) + ".missing"], ["--settings"],
+                     ["--settings", inline, "--settings", "{}"], ["--append-system-prompt", f"--settings={inline}"],
+                     ["--not-an-option", "--settings", inline]):
             with self.subTest(args=args), self.flag(*args):
                 self.assertIsNone(settings.resolve(cfg.load()).cap)
+        with self.flag("--settings", "{}", "--settings", inline):
+            self.assertEqual(settings.resolve(cfg.load()).cap, "sonnet")
+        start = time.monotonic()
+        with self.flag("--settings", inline[:-1] + ', "x": ' + "1" * 900_000 + "}"):
+            self.assertEqual(settings.resolve(cfg.load()).cap, "sonnet")
+        self.assertLess(time.monotonic() - start, 2.0)
+        sub = self.project / "sub"
+        sub.mkdir()
+        (self.project / "flag.json").write_bytes(inline.encode("utf-8"))
+        cwd = os.getcwd()
+        try:
+            os.chdir(sub)
+            with self.flag("--settings", "flag.json"), mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
+                self.assertEqual(settings.resolve(cfg.load()).cap, "sonnet")
+        finally:
+            os.chdir(cwd)
 
 
 if __name__ == "__main__":

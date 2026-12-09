@@ -321,7 +321,8 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
         agent = info["agent"] or "general-purpose"
         managed = Path(settings.MANAGED_SETTINGS[0]).parent if settings.MANAGED_SETTINGS else None
         definition = agents.above_project(agent, managed, launch.argv(os.environ.get("CLAUDE_PID")), snap.project) \
-            or agents.find(agent, snap.project, every=True, added=_added(snap.project)) or agents.unseen(agent)
+            or agents.find(agent, snap.project, every=True, added=_added(snap.project)[0],
+                           after=launch.started(os.environ.get("CLAUDE_PID"))) or agents.unseen(agent)
         if agents.blind(definition):
             if limited:
                 who = f"the agent {cfg.plain(agent, None)}" if cfg.plain(agent, None) else "its agent"
@@ -556,25 +557,19 @@ def _linked(entry: os.DirEntry) -> bool:
     return entry.is_symlink() or (os.name == "nt" and store.junction(entry))
 
 
-def _added(project: Path) -> list[Path]:
-    """The folders the session was started with `--add-dir` for, which Claude Code loads skills from; empty where the
-    arguments can't be read, and a folder added later with /add-dir isn't seen."""
+def _added(project: Path) -> tuple[list[Path], bool]:
+    """The folders the session was started with `--add-dir` for, which Claude Code loads skills from, and whether its
+    arguments were read for sure; where they weren't, every argument that may be such a folder. Empty where the arguments
+    can't be read, and a folder added later with /add-dir isn't seen."""
     argv = launch.argv(os.environ.get("CLAUDE_PID"))
+    parsed, sure = launch.options(argv)
+    values = [value for option, value in parsed if option == "--add-dir"] if sure else launch.mentions(argv, "--add-dir")
     found: list[Path] = []
-    taking = False
-    for arg in argv[1:] if argv else []:
-        if arg == "--":
-            break
-        if arg == "--add-dir":
-            taking = True
-            continue
-        values = [arg[10:]] if arg.startswith("--add-dir=") else [arg] if taking and not arg.startswith("-") else []
-        taking = taking and not arg.startswith("-")
-        for value in values:
-            if value:
-                path = Path(os.path.expanduser(value))
-                found.append(path if path.is_absolute() else Path(os.environ.get("CLAUDE_PROJECT_DIR") or project) / path)
-    return list(dict.fromkeys(found))[:ADD_DIRS]
+    for value in values:
+        if value:
+            path = Path(os.path.expanduser(value))
+            found.append(path if path.is_absolute() else Path(os.environ.get("CLAUDE_PROJECT_DIR") or project) / path)
+    return list(dict.fromkeys(found))[:ADD_DIRS], sure
 
 
 def _plugin_roots(only: str | None = None) -> list[Path]:
@@ -620,7 +615,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     *prefix, leaf = name.split(":")
     folders = cfg.project_folders(project)
     roots = cfg.skill_folders(project)
-    added = _added(project)
+    added, sure = _added(project)
     managed = [Path(settings.MANAGED_SETTINGS[0]).parent] if settings.MANAGED_SETTINGS else []
     bases = [(f / ".claude", "project") for f in roots] + [(f / ".claude", "user") for f in (*added, *managed)] \
         + [(store.claude_home(), "user")]
@@ -630,7 +625,9 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     command_bases = bases + [(main, "project") for main, own in through if not os.path.isdir(own / "commands")]
     below = [segment for part in prefix for segment in part.split("/")]
 
-    loaded = {f / ".claude" for f in cfg.launch_folders()} | {base for base, source in bases if source == "user"}
+    # A folder only maybe added is searched, but can't outrank a nested skill.
+    loaded = {f / ".claude" for f in cfg.launch_folders()} \
+        | {base for base, source in bases if source == "user" and (sure or base.parent not in added)}
 
     def outranks(folder: Path, entry: str, path: Path, hits: list[Found]) -> bool:
         # Measured on 2.1.340 and 2.1.341: a skill folder or a command file of exactly the name, in a folder Claude Code

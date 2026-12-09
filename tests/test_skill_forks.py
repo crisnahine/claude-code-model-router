@@ -1156,6 +1156,8 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             self.assertFalse(self.git_ignores(file))
 
     def test_an_ignore_file_applies_only_inside_a_repository(self):
+        if any((folder / ".git").exists() for folder in self.project.parents):
+            self.skipTest("the temporary folder is inside a git repository")
         self.put("context: fork\nmodel: opus\n", self.project / "node_modules" / "pkg" / ".claude" / "skills")
         (self.project / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
         self.assertEqual(self.verdict(), "deny")

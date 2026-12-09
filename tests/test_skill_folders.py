@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -681,11 +682,15 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         (folder / ".claude" / "agents" / "reviewer.md").write_bytes(
             f"---\nname: reviewer\ndescription: d\nmodel: {model}\n---\nDo it.\n".encode("utf-8"))
 
-    def denied(self, *argv: str) -> bool:
+    def denied(self, *argv: str, cwd: Path | None = None) -> bool:
         with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", *argv]):
-            out = hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill",
+            out = hooks.pre_skill({"session_id": "s1", "cwd": str(cwd or self.project), "tool_name": "Skill",
                                    "tool_input": {"skill": "deploy"}})
         return bool(out) and out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    def file(self, name: str, body: bytes | dict) -> str:
+        (self.project / name).write_bytes(body if isinstance(body, bytes) else json.dumps(body).encode("utf-8"))
+        return name
 
     def test_an_added_folders_agent_is_read(self):
         extra = Path(self.tmp.name) / "extra"
@@ -693,6 +698,14 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         self.assertFalse(self.denied("--add-dir", str(extra)))
         self.agent(extra, "opus")
         self.assertTrue(self.denied("--add-dir", str(extra)))
+
+    def test_a_relative_added_folder_is_read_from_where_the_session_started(self):
+        self.agent(self.project, "sonnet")
+        self.agent(self.project / "extra", "opus")
+        sub = self.project / "sub"
+        sub.mkdir()
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
+            self.assertTrue(self.denied("--add-dir", "extra", cwd=sub))
 
     def test_an_agent_given_with_agents_outranks_the_projects(self):
         cli = lambda model: json.dumps({"reviewer": {"description": "d", "prompt": "p", "model": model}})
@@ -713,12 +726,93 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         self.agent(self.project, "sonnet")
         (self.project / "agents.json").write_bytes(json.dumps({"reviewer": {"model": "opus"}}).encode("utf-8"))
         self.assertTrue(self.denied("-p", "--agents", "agents.json"))
-        (self.project / "big.json").write_bytes(b" " * (agents.AGENTS_JSON_MAX + 1) + b"{}")
-        for bad in ("{", "[1]", json.dumps({"reviewer": "x"}), json.dumps({"reviewer": {"model": 3}}), "missing.json",
-                    "big.json"):
+        for bad in ("{", json.dumps({"reviewer": "x"}), json.dumps({"reviewer": {"model": 3}}), "missing.json"):
             with self.subTest(bad=bad):
                 self.assertTrue(self.denied("--agents", bad))
         self.assertFalse(self.denied("--agents", json.dumps({"other": {"model": "opus"}})))
+
+    def test_an_agents_file_that_holds_no_object_or_is_too_long_refuses(self):
+        self.agent(self.project, "sonnet")
+        for body in (b"[1]", b"null", b'"x"'):
+            with self.subTest(body=body):
+                self.assertTrue(self.denied("-p", "--agents", self.file("agents.json", body)))
+        self.agent(self.project, "opus")
+        head = json.dumps({"reviewer": {"model": "sonnet"}}).encode("utf-8")
+        self.assertFalse(self.denied("-p", "--agents", self.file("agents.json", head)))
+        self.assertTrue(self.denied("-p", "--agents", self.file("big.json", head + b" " * (agents.AGENTS_JSON_MAX + 1 - len(head)))))
+        long = b'{"reviewer": {"model": "sonnet"}, "x": ' + b"1" * (agents.AGENTS_JSON_MAX - 60) + b"}"
+        start = time.monotonic()
+        self.assertFalse(self.denied("-p", "--agents", self.file("agents.json", long)))
+        self.assertLess(time.monotonic() - start, 2.0)
+
+    def test_an_agents_value_is_read_as_claude_code_reads_it(self):
+        self.agent(self.project, "opus")
+        sonnet = {"reviewer": {"model": "sonnet"}}
+        self.assertFalse(self.denied("--agents", json.dumps({"reviewer": {"model": "inherit"}})))
+        self.assertFalse(self.denied("--agents", " \n" + json.dumps(sonnet)))
+        self.assertFalse(self.denied("-p", "--agents", self.file("agents.json", b'{"reviewer": {"model": "sonnet", "d": "\xff"}}')))
+        (self.home.parent / "mine.json").write_bytes(json.dumps(sonnet).encode("utf-8"))
+        with mock.patch.dict(os.environ, {"HOME": str(self.home.parent), "USERPROFILE": str(self.home.parent)}):
+            self.assertFalse(self.denied("-p", "--agents", "~/mine.json"))
+        cli = lambda model: json.dumps({"reviewer": {"model": model}})
+        self.assertTrue(self.denied("--agents", cli("sonnet"), "--agents", cli("opus")))
+        self.assertFalse(self.denied("--agents", cli("opus"), "--agents", cli("sonnet")))
+
+    def test_a_relative_agents_file_is_read_from_where_the_session_started(self):
+        self.agent(self.project, "sonnet")
+        sub = self.project / "sub"
+        sub.mkdir()
+        self.file("agents.json", {"reviewer": {"model": "opus"}})
+        (sub / "agents.json").write_bytes(json.dumps({"reviewer": {"model": "sonnet"}}).encode("utf-8"))
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
+            self.assertTrue(self.denied("-p", "--agents", "agents.json", cwd=sub))
+
+    def test_an_agents_file_changed_after_the_session_started_refuses(self):
+        self.agent(self.project, "opus")
+        name = self.file("agents.json", {"reviewer": {"model": "sonnet"}})
+        with mock.patch.object(agents.launch, "started", return_value=time.time() + 60):
+            self.assertFalse(self.denied("-p", "--agents", name))
+        with mock.patch.object(agents.launch, "started", return_value=time.time() - 60):
+            self.assertTrue(self.denied("-p", "--agents", name))
+            self.assertFalse(self.denied("--agents", json.dumps({"reviewer": {"model": "sonnet"}})))
+
+    def test_a_project_agent_file_changed_after_the_session_started_refuses(self):
+        self.agent(self.project, "sonnet")
+        self.agent(self.project / "sub", "sonnet")
+        for began, want in ((time.time() + 60, False), (time.time() - 60, True), (None, False)):
+            with self.subTest(began=began), mock.patch.object(agents.launch, "started", return_value=began):
+                self.assertEqual(self.denied(), want)
+                self.assertEqual(self.denied(cwd=self.project / "sub"), want)
+
+    def test_an_option_whose_value_looks_like_a_flag_is_read_as_claude_code_reads_it(self):
+        self.agent(self.project, "sonnet")
+        opus = json.dumps({"reviewer": {"model": "opus"}})
+        extra = Path(self.tmp.name) / "extra"
+        self.agent(extra, "opus")
+        self.assertFalse(self.denied("--append-system-prompt", f"--agents={opus}"))
+        self.assertFalse(self.denied("--append-system-prompt", "--agents", opus))
+        self.assertTrue(self.denied("--append-system-prompt", "--", "--agents", opus))
+        self.assertFalse(self.denied("--append-system-prompt", "--add-dir", str(extra)))
+        self.assertTrue(self.denied("--append-system-prompt", "--", "--add-dir", str(extra)))
+        self.assertTrue(self.denied("-r", "--agents", opus))
+
+    def test_with_an_option_it_does_not_know_every_value_that_may_be_one_counts(self):
+        self.agent(self.project, "opus")
+        sonnet = json.dumps({"reviewer": {"model": "sonnet"}})
+        self.assertFalse(self.denied("--agents", sonnet))
+        self.assertTrue(self.denied("--not-an-option", "--agents", sonnet))
+        self.assertTrue(self.denied("--not-an-option", "--", "--agents", sonnet))
+        self.agent(self.project, "sonnet")
+        self.assertFalse(self.denied("--not-an-option", "--agents", json.dumps({"other": {"model": "opus"}})))
+        self.assertTrue(self.denied("--not-an-option", "--agents", json.dumps({"reviewer": {"model": "opus"}})))
+        extra = Path(self.tmp.name) / "extra"
+        self.agent(extra, "opus")
+        self.assertTrue(self.denied("--not-an-option", "--append-system-prompt", "--add-dir", str(extra)))
+
+    def test_a_plugin_agents_name_given_with_agents_outranks_the_plugins(self):
+        self.put("context: fork\nagent: model-router:scout\n", name="deploy")
+        self.assertFalse(self.denied())
+        self.assertTrue(self.denied("--agents", json.dumps({"model-router:scout": {"model": "opus"}})))
 
     def test_a_managed_agent_outranks_the_rest(self):
         managed = Path(self.tmp.name) / "managed"
@@ -727,6 +821,27 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         with mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed / "managed-settings.json"),)):
             self.assertTrue(self.denied())
             self.assertTrue(self.denied("--agents", json.dumps({"reviewer": {"model": "sonnet"}})))
+        other = Path(self.tmp.name) / "prefs"
+        self.agent(other, "sonnet")
+        shape = (str(managed / "managed-settings.json"), str(managed / "managed-settings.d"), str(other / "x.plist"))
+        with mock.patch.object(settings, "MANAGED_SETTINGS", shape):
+            self.assertTrue(self.denied())
+
+
+class AFolderOnlyMaybeAddedOutranksNoNestedSkill(tsf.SkillCase):
+    def test_the_nested_fork_is_still_read(self):
+        self.options(max_tier="sonnet")
+        (self.project / ".git").mkdir()
+        extra = Path(self.tmp.name) / "extra"
+        self.put("description: d\n", extra / ".claude" / "skills", name="ship")
+        self.put("context: fork\nmodel: opus\n", self.project / "sub" / ".claude" / "skills", name="ship")
+
+        def denied(*argv: str) -> bool:
+            with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", *argv]):
+                return bool(self.asked("ship"))
+        self.assertTrue(denied())
+        self.assertFalse(denied("--add-dir", str(extra)))
+        self.assertTrue(denied("--not-an-option", "--add-dir", str(extra)))
 
 
 class AGitLinkThatCanNotBeLookedAt(tsf.SkillCase):
