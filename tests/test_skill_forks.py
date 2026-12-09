@@ -945,6 +945,19 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         with mock.patch.object(skills, "SCAN_WORK", 200 * skills.LINK_WORK):
             self.assertIn("stopped before", self.asked("no-such-skill"))
 
+    def test_folders_the_file_system_gives_no_file_number_are_each_searched(self):
+        self.repository()
+        self.put("description: x\n", self.project / "a" / ".claude" / "skills", name="other")
+        self.fork_at("b", "deep")
+        real = os.stat
+
+        def numberless(path, *args, **kwargs):
+            info = real(path, *args, **kwargs)
+            return os.stat_result((info.st_mode, 0) + tuple(info)[2:10])
+        self.assertEqual(self.verdict("deep"), "deny")
+        with mock.patch.object(os, "stat", numberless):
+            self.assertEqual(self.verdict("deep"), "deny")
+
     def test_a_junction_is_walked_as_a_link(self):
         self.repository()
         self.fork_at("lnk/pkg", "odd")

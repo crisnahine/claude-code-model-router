@@ -503,14 +503,16 @@ def _nested(folders: list[Path], search: _Search, added: list[Path]) -> list[Pat
     return _distinct([p for p in found if p.parent.parent not in folders and p.parent.parent not in added], search)
 
 
-def _identity(path: Path) -> tuple[int, int] | None:
-    """The folder a path leads to, by device and file number, which the system finds in one call however many links
-    lead there."""
+def _identity(path: Path) -> tuple[int, int] | str | None:
+    """The folder a path leads to, found in one system call however many links lead there: by device and file number,
+    else by path where the file system gives no number."""
     try:
         info = os.stat(path)
     except OSError:
         return None
-    return info.st_dev, info.st_ino
+    if os.name == "nt":  # ReFS may give two folders one 64-bit file number, and a final path is unique
+        return os.path.realpath(path)
+    return (info.st_dev, info.st_ino) if info.st_ino else str(path)
 
 
 def _distinct(paths: list[Path], search: _Search) -> list[Path]:

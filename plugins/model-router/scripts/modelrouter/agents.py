@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from itertools import islice
 from pathlib import Path
 
@@ -31,6 +31,8 @@ class _Budget:
     def __init__(self) -> None:
         self.left, self.until = SCAN_BYTES, None
         self.folders: dict[str, tuple[list[dict], bool]] = {}  # each project agents folder read so far, read once
+        self.indexes: dict[tuple, _Index] = {}  # each other agents folder or plugin read so far, read once
+        self.plugins: dict[str, tuple[list[Path], list[Path]]] = {}  # each plugin's install folders and listed agents
 
     def start(self) -> None:
         if self.until is None:
@@ -305,9 +307,36 @@ def _named(paths: Iterable[Path], source: str, name: str) -> dict | None:
     return next((found for path in paths if (found := parse(path, source)) and found["name"] == name), None)
 
 
+class _Index:
+    """The first definition of each name in `paths`, read in order only as far as a lookup needs."""
+
+    def __init__(self, paths: Iterable[Path], source: str) -> None:
+        self.paths, self.source, self.names = iter(paths), source, {}
+
+    def get(self, name: str) -> dict | None:
+        while name not in self.names:
+            path = next(self.paths, None)
+            if path is None:
+                return None
+            found = parse(path, self.source)
+            if found:
+                self.names.setdefault(found["name"], found)
+        return dict(self.names[name])
+
+
+def _indexed(key: tuple, paths: Callable[[], Iterable[Path]], source: str, name: str) -> dict | None:
+    """`_named` over `paths`, whose files a hook run reads once however many names it looks up."""
+    index = _run.indexes.get(key) if _run else None
+    if index is None:
+        index = _Index(paths(), source)
+        if _run:
+            _run.indexes[key] = index
+    return index.get(name)
+
+
 def _search(folders: list[tuple[str, Path]], name: str) -> dict | None:
     for source, folder in folders:
-        found = _named(islice(_markdown_files(folder), 500), source, name)
+        found = _indexed(("folder", source, folder), lambda: islice(_markdown_files(folder), 500), source, name)
         if found:
             return found
     return None
@@ -351,6 +380,24 @@ def _markdown_files(root: Path, cut: list[str] | None = None, until: float | Non
         for name in sorted(files):
             if name.lower().endswith(".md"):
                 yield Path(current) / name
+
+
+def _plugin(plugin: str, ours: bool) -> tuple[list[Path], list[Path]]:
+    """The plugin's install folders and the agent files its manifests list, read once in a hook run."""
+    if _run and plugin in _run.plugins:
+        return _run.plugins[plugin]
+    roots = [cfg.PLUGIN_ROOT] if ours else installed_roots(plugin)
+    found = roots, [path for root in roots for path in _listed(plugin, root)] if not ours else []
+    if _run:
+        _run.plugins[plugin] = found
+    return found
+
+
+def _agent_files(root: Path) -> list[Path]:
+    try:
+        return [p for p in islice(_markdown_files(root), 2000) if "agents" in p.parts]
+    except OSError:
+        return []
 
 
 def installed_roots(plugin: str) -> list[Path]:
@@ -470,20 +517,15 @@ def find(agent_type: str, project: Path) -> dict | None:
         plugin, name = agent_type.split(":", 1)
         leaf = name.split(":")[-1]
         ours = plugin == cfg.PLUGIN_NAME
-        roots = [cfg.PLUGIN_ROOT] if ours else installed_roots(plugin)
-        listed = [path for root in roots for path in _listed(plugin, root)] if not ours else []
+        roots, listed = _plugin(plugin, ours)
         if listed:
-            return _named(listed, "plugin", leaf)
+            return _indexed(("listed", plugin), lambda: listed, "plugin", leaf)
         found = _search([("plugin", root / "agents") for root in roots], leaf)
         if found or ours:
             return found
         # A plugin may keep its agents somewhere other than agents/.
         for root in roots:
-            try:
-                paths = [p for p in islice(_markdown_files(root), 2000) if "agents" in p.parts]
-            except OSError:
-                continue
-            found = _named(paths, "plugin", leaf)
+            found = _indexed(("walk", root), lambda: _agent_files(root), "plugin", leaf)
             if found:
                 return found
         return None

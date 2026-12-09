@@ -752,6 +752,27 @@ class TheReadBudget(Files):
         self.assertEqual(answers, ["fable", "haiku", "fable", None])
         self.assertEqual(len(reads), 2)
 
+    def test_one_hook_run_reads_a_personal_folder_and_a_plugin_once_however_many_names_it_looks_up(self):
+        personal = self.home / "agents"
+        root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
+        for folder, prefix in ((personal, "a"), (root / "docs" / "agents", "p")):
+            folder.mkdir(parents=True)
+            for i in range(30):
+                (folder / f"{prefix}{i:02}.md").write_bytes(b"---\nname: %s%02d\ndescription: d\n---\nbody\n" % (prefix.encode(), i))
+        (self.home / "plugins" / "installed_plugins.json").write_bytes(
+            json.dumps({"version": 2, "plugins": {"acme@market": [{"installPath": str(root)}]}}).encode("utf-8"))
+        names = [f"miss{i}" for i in range(20)] + ["a05"] + [f"acme:miss{i}" for i in range(20)] + ["acme:p07"]
+        reads = []
+        real = agents.read
+        with mock.patch.object(agents, "read", lambda *a: reads.append(a) or real(*a)):
+            agents.begin_run()
+            try:
+                found = [(agents.find(n, self.project) or {}).get("name") for n in names]
+            finally:
+                agents.end_run()
+        self.assertEqual([n for n in found if n], ["a05", "p07"])
+        self.assertLessEqual(len(reads), 60)
+
     def test_one_hook_run_shares_one_budget_over_its_folders(self):
         (self.project / ".git").mkdir()
         sub = self.project / "pkg"
