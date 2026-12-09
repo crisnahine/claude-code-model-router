@@ -256,6 +256,7 @@ class AForkSkillWhenASettingsFileCannotBeRead(SkillCase):
                     self.assertEqual(self.verdict(), "deny")
                     self.assertIn(name, self.asked())
                     self.assertIn("nested too deeply", self.asked())
+                    self.assertTrue(self.asked().endswith("Ask the user to fix the file."), self.asked())
                     path.unlink()
                     self.assertEqual(self.verdict(), "")
 

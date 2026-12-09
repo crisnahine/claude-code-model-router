@@ -681,7 +681,7 @@ def unread_line(files: tuple, what: str, limited: bool = True) -> str:
                 "Ask the user to fix the file.")
     return (f"this folder's {' and '.join(files)} can't be read, so the router can't tell whether its "
             f"modelOverrides or the model variables in its env run a model outside the max_tier or min_tier the user set, "
-            f"and {what}. Ask the user to fix the file, or to change max_tier or min_tier in /config.")
+            f"and {what}. Ask the user to fix the file.")
 
 
 def _unread(facts: Facts, limited: bool = True) -> Decision:
