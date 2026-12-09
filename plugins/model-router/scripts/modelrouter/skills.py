@@ -252,7 +252,7 @@ def typed(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     session's own model doesn't limit. The reason is shown to the user, so it speaks to them."""
     name = hook_input.get("command_name")
     if hook_input.get("expansion_type") != "slash_command" or not isinstance(name, str) \
-            or not (snap.options.cap or snap.options.floor):
+            or hook_input.get("command_source") == "builtin" or not (snap.options.cap or snap.options.floor):
         return None
     out = _check(name.strip(), hook_input, snap)
     reason = ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason")
@@ -585,7 +585,6 @@ def _files(name: str, project: Path, unsure: bool = False) -> tuple[list[Found],
     bases = [(f / ".claude", "project") for f in folders] + [(f / ".claude", "user") for f in (*added, *managed)] \
         + [(store.claude_home(), "user")]
     below = [segment for part in prefix for segment in part.split("/")]
-    nested = _nested(folders, search, added)
 
     def outranks(base: Path, hits: list[Found]) -> bool:
         # A skill in a folder named exactly the name, in the project's own, an added, a personal or a managed skills
@@ -597,23 +596,22 @@ def _files(name: str, project: Path, unsure: bool = False) -> tuple[list[Found],
         except OSError:
             return False
 
+    # Every folder but the nested ones is read first, so only nested ones can be left unread when the search stops.
     shadowed = False
     if not prefix:
         for base, source in bases:
             hits = _in_skills(base / "skills", leaf, source, search)
             shadowed = shadowed or outranks(base, hits)
             found += hits + _in_commands(base / "commands", [], leaf, source, search)
-        for skills in nested:
-            found += _in_skills(skills, leaf, "project", search)
         for root in _plugin_roots():
             found += _in_plugin(root, leaf, search) + _in_commands(root / "commands", [], leaf, "plugin", search)
+        for skills in _nested(folders, search, added):
+            found += _in_skills(skills, leaf, "project", search)
         return found, search.cut and not shadowed, search.guessed
     if "/" not in prefix[0]:  # a plugin's own skill or command
         for root in _plugin_roots(prefix[0]):
             hits = (_in_plugin(root, leaf, search) if len(prefix) == 1 else []) \
                 + _in_commands(root / "commands", below[1:], leaf, "plugin", search)
-            # Claude Code runs the plugin's own over any project skill whose `name` is the same, so no folder left
-            # unsearched can hold the one that runs.
             shadowed = shadowed or any(path not in search.guessed for path, _ in hits)
             found += hits
     if all(map(_safe, below)):
@@ -623,7 +621,9 @@ def _files(name: str, project: Path, unsure: bool = False) -> tuple[list[Found],
             found += _in_skills(folder.joinpath(*below) / ".claude" / "skills", leaf, "project", search)
     for base, source in bases:  # a skill whose `name` has the colon in it
         found += _in_skills(base / "skills", leaf, source, search, whole=name)
-    for skills in nested:
+    # No nested skill can take a colon name over a plugin's own, so with every other folder read the plugin's settles it.
+    shadowed = shadowed and not search.cut
+    for skills in _nested(folders, search, added):
         found += _in_skills(skills, leaf, "project", search, whole=name)
     return found, search.cut and not shadowed, search.guessed
 

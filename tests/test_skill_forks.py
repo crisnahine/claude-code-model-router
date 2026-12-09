@@ -831,6 +831,10 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             for name in ("acme:other", "tool"):
                 with self.subTest(name=name):
                     self.assertIn("stopped before", self.asked(name))
+        # Where the plugin isn't loaded a root project skill of that `name` runs, and it is read before the walk can stop.
+        self.put("name: acme:tool\ncontext: fork\nmodel: opus\n", name="x")
+        with mock.patch.object(skills, "SCAN_WORK", 50_000):
+            self.assertIn("opus", self.asked("acme:tool"))
 
     def test_a_skills_folder_below_a_claude_folder_is_searched(self):
         self.repository()
@@ -1114,6 +1118,12 @@ class ATypedSkillIsHeldToTheUsersLimits(SkillCase):
     """A typed /name runs a skill with no tool call, so the Skill hook never sees it; the hook on the expansion of a typed
     command (UserPromptExpansion, which Claude Code 2.1.337 and later fire with the command's name) blocks a fork skill that
     would run outside max_tier or min_tier. Typing a skill is the user's choice, so with no limit set nothing is blocked."""
+
+    def test_a_typed_built_in_command_is_not_held_after_a_cut_search(self):
+        self.options(max_tier="sonnet")
+        with mock.patch.object(skills, "SCAN_DIRS", 0):
+            self.assertIn("stopped before", self.typed("compact").get("reason", ""))
+            self.assertEqual(self.typed("compact", source="builtin"), {})
 
     def typed(self, name: str, session: str = "s1", args: str = "", source: str = "projectSettings",
               kind: str = "slash_command") -> dict:
