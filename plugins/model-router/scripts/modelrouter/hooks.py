@@ -770,7 +770,7 @@ def agent_stopped(hook_input: dict) -> dict | None:
     message = hook_input.get("last_assistant_message")
     limited = options.mode == "auto" and bool(options.cap or options.floor)
     gate, blank = options.mode == "auto" and options.verify_gate, isinstance(message, str) and not message.strip()
-    tail = session.transcript_tail(hook_input.get("agent_transcript_path"), 1024 * 1024) if gate or blank or limited else None
+    tail = session.transcript_tail(hook_input.get("agent_transcript_path"), gates._TAIL) if gate or blank or limited else None
     # A SubagentHandback report isn't in last_assistant_message, only the closing text is
     # (https://code.claude.com/docs/en/hooks.md#subagentstop).
     answered = not blank
@@ -782,6 +782,8 @@ def agent_stopped(hook_input: dict) -> dict | None:
     agent_id = hook_input.get("agent_id")
     calls.returned(hook_input.get("session_id"), calls.Outcome("stop", agent_id=agent_id if isinstance(agent_id, str) else None,
                                                                answered=answered))
+    if options.mode == "auto":
+        ledger.ran_at(hook_input.get("session_id"), agent_id, hook_input.get("agent_type"), hook_input.get("effort"))
     # The check can outlast the hook's time limit, so the return is recorded first and a hook cut off loses only the check.
     try:
         if gate and gates.agent_finished(hook_input, tail):

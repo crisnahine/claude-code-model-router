@@ -205,7 +205,8 @@ class SkillLineSandbox(Sandbox):
     def run_line(self, name: str, arguments: str = "", values: dict | None = None,
                  session_id: str | None = None) -> subprocess.CompletedProcess:
         text = (PLUGIN / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
-        line = re.search(r"^!`([^`]*)`", text, re.M).group(1)
+        line = re.search(r"^!`([^`]*)`|^```!\n(.*?)^```", text, re.M | re.S)
+        line = line.group(1) or line.group(2)
         for key, value in (values or {}).items():
             line = line.replace("${user_config.%s}" % key, value)
         if session_id:

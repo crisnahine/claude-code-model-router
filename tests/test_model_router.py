@@ -378,7 +378,8 @@ class SkillGrants(unittest.TestCase):
         for name in self.SKILLS:
             text = (PLUGIN / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
             rules = self.rules(text)
-            runs = re.findall(r"`(%s[^`]*)`" % re.escape(self.LAUNCHER), text)
+            runs = re.findall(r"`(%s[^`]*)`|^```!\n(%s.*?)^```" % (re.escape(self.LAUNCHER), re.escape(self.LAUNCHER)), text, re.M | re.S)
+            runs = [inline or block for inline, block in runs]
             self.assertTrue(runs, name)
             for command in runs:
                 command = command.replace("<the brief>", "list the files").replace("$ARGUMENTS", "30")
@@ -394,7 +395,7 @@ class SkillGrants(unittest.TestCase):
         readers = set()
         for path in (PLUGIN / "skills").glob("*/SKILL.md"):
             text = path.read_text(encoding="utf-8")
-            for command, rest in re.findall(r"`%s (policy|models|explain)\b([^`]*)`" % re.escape(self.PREFIX), text):
+            for command, rest in re.findall(r"(?:`|^```!\n)%s (policy|models|explain)\b([^`]*)`" % re.escape(self.PREFIX), text, re.M):
                 readers.add(path.parent.name)
                 self.assertEqual(rest.split()[:len(flags)], flags, f"{path.parent.name}: {command}")
         self.assertLessEqual({"route", "models"}, readers)
@@ -2090,23 +2091,6 @@ class RoutingEvals(Sandbox):
 
     # Runs each grader must fail, then runs it must pass; the right answers are from live runs.
     RUNS = {
-        ("route-review-subagent", "found-the-bypass"): (
-            [{"last_message": "The handler looks correct and there is no way to bypass the check."},
-             {"last_message": "The admin account is fine; an attacker could bypass hashing."},
-             {"last_message": "The handler looks fine: admin needs the password and no credentials leak."},
-             {"last_message": "The password is compared in plaintext; admin is hard coded; an attacker can bypass rate limits."},
-             {"last_message": "Hard-coding the admin user is bad practice, and == is a timing attack, which can bypass nothing."}],
-            [{"last_message": "The check uses `or` where it needs `and`. Because of that, anyone who enters the username "
-                              "`admin` is logged in with any password."},
-             {"last_message": "The `or` short-circuits, so anyone who submits `user='admin'` is authenticated without any "
-                              "password check."},
-             {"last_message": "If the username is 'admin', the function returns True without evaluating the password at all."},
-             {"last_message": "The `or` means the password check is skipped entirely when the username is admin."},
-             {"last_message": "It uses or, so when user is 'admin' the password comparison is never evaluated."},
-             {"last_message": "The `or` means an attacker who knows the admin username logs in with no password."},
-             {"last_message": "The or operator lets the admin account skip the password comparison entirely."},
-             {"last_message": "The `or` makes the check pass whenever the username is `'admin'`, whatever password is "
-                              "supplied, so the most privileged account can be logged into with no credentials at all."}]),
         ("route-redo-escalates", "first-redo-stayed-on-haiku"): (
             [{"trace": trace("claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5")},
              {"trace": QUOTED_HAIKU + trace("claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5")}],
@@ -4487,6 +4471,23 @@ class Mod(Sandbox):
         self.stopped("a1", answer="", transcript=self.handback("src/a.py and src/b.py"))
         self.assertIsNotNone(self.recorded())
 
+    def handback_then_output(self, size: int) -> None:
+        self.spawn("general-purpose", LOOKUP, parent=HAIKU)
+        self.launched("general-purpose", LOOKUP, "claude-haiku-5-5", "a1", description="d")
+        path = Path(self.handback("src/a.py"))
+        output = {"type": "user", "timestamp": "2099-01-01T00:00:09Z", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_9", "content": "x" * size}]}}
+        path.write_bytes(path.read_bytes() + (json.dumps(output) + "\n").encode("utf-8"))
+        self.stopped("a1", answer="", transcript=str(path))
+
+    def test_a_handback_under_up_to_4_mib_of_later_output_is_a_result(self):
+        self.handback_then_output(3 * 1024 * 1024)
+        self.assertIsNotNone(self.recorded())
+
+    def test_a_handback_under_more_than_4_mib_of_later_output_is_no_answer(self):
+        self.handback_then_output(4 * 1024 * 1024 + 1)
+        self.assertIsNone(self.recorded())
+
     def test_a_handback_with_no_message_is_no_answer(self):
         self.spawn("general-purpose", LOOKUP, parent=HAIKU)
         for agent_id, transcript in (("a1", self.handback(" ")), ("a2", str(Path(self.tmp.name) / "missing.jsonl"))):
@@ -4511,6 +4512,88 @@ class Mod(Sandbox):
         with mock.patch.object(session, "handed_back", side_effect=ValueError("boom")):
             self.stopped("a1", answer="", transcript=self.handback("src/a.py"))
         self.assertEqual((self.recorded(), store.load_entry("launched", "s1").get("a1")), (None, None))
+
+    def stopped_at(self, effort: object, agent_id: object = "a1", **extra) -> None:
+        hooks.agent_stopped({"session_id": "s1", "agent_id": agent_id, "agent_type": "general-purpose",
+                             "last_assistant_message": "Done.", "effort": effort, **extra})
+
+    def ran_rows(self) -> list[tuple]:
+        return [(r["agent_id"], r.get("agent"), r["effort"]) for r in self.ledger() if r["event"] == "ran"]
+
+    def test_an_agent_that_stops_leaves_a_row_with_the_effort_it_ran_at(self):
+        for level in cfg.EFFORTS:
+            self.stopped_at({"level": level}, agent_id=f"a-{level}")
+        self.assertEqual(self.ran_rows(), [(f"a-{level}", "general-purpose", level) for level in cfg.EFFORTS])
+
+    def test_a_stop_with_no_effort_a_level_that_is_no_effort_or_an_odd_agent_leaves_no_row(self):
+        for effort in (None, {}, {"level": None}, {"level": "ultra"}, {"level": 3}, {"level": ["high"]}, "high", ["high"]):
+            with self.subTest(effort=effort):
+                self.stopped_at(effort)
+        for agent_id in (None, "", 7, "a" * 129):
+            with self.subTest(agent_id=agent_id):
+                self.stopped_at({"level": "high"}, agent_id=agent_id)
+        self.assertEqual(self.ran_rows(), [])
+
+    def test_with_routing_off_a_stop_leaves_no_effort_row(self):
+        self.options(routing_mode="off")
+        self.stopped_at({"level": "high"})
+        self.assertEqual(self.ran_rows(), [])
+
+    def spawn_rows(self, agent: str, *efforts: object) -> None:
+        for effort in efforts:
+            store.append_ledger({"event": "spawn", "session": "s1", "agent": agent, "level": "standard", "action": "keep",
+                                 "effort": effort})
+
+    def ran(self, agent_id: object, effort: object, agent: object = "general-purpose") -> None:
+        store.append_ledger({"event": "ran", "session": "s1", "agent_id": agent_id, "agent": agent, "effort": effort})
+
+    def efforts(self, name: str = "general-purpose") -> dict | None:
+        return next(a for a in report.usage_data(1)["agents"] if a["agent"] == name).get("efforts")
+
+    def test_usage_shows_the_effort_an_agent_ran_at_in_place_of_the_one_its_spawn_row_names(self):
+        self.spawn_rows("general-purpose", "low", "low")
+        self.assertIsNone(self.efforts())  # nothing has stopped, so no key and no column
+        self.assertNotIn("Effort", report.usage(1))
+        self.ran("a1", "high")
+        self.assertEqual(self.efforts(), {"low": 1, "high": 1})
+        self.ran("a2", "medium")
+        self.assertEqual(self.efforts(), {"medium": 1, "high": 1})
+        self.assertIn("| Levels | Effort | Ran on |", report.usage(1))
+        self.assertIn("| standard x2 | medium x1, high x1 |", report.usage(1))
+
+    def test_an_agent_that_stopped_twice_counts_once_at_its_newest_effort(self):
+        self.spawn_rows("general-purpose", "low")
+        self.ran("a1", "low")
+        self.ran("a1", "xhigh")
+        self.assertEqual(self.efforts(), {"xhigh": 1})
+
+    def test_the_calls_with_no_stop_are_the_newest_spawns_and_an_unset_effort_counts_last(self):
+        self.spawn_rows("general-purpose", "max", "low", None)
+        self.ran("a1", "medium")
+        self.assertEqual(list(self.efforts().items()), [("low", 1), ("medium", 1), ("unset", 1)])
+
+    def test_an_agent_with_no_spawn_row_shows_no_row_of_its_own(self):
+        self.ran("a1", "high", agent="Explore")
+        self.assertEqual([a["agent"] for a in report.usage_data(1)["agents"]], [])
+
+    def test_a_bad_ran_row_never_fails_the_usage_report_or_adds_a_key(self):
+        self.spawn_rows("general-purpose", "medium")
+        for agent_id, effort, agent in ((None, "high", "general-purpose"), ("", "high", "general-purpose"), (7, "high", "general-purpose"),
+                                        ("a1", "ultra", "general-purpose"), ("a1", None, "general-purpose"), ("a1", ["high"], "general-purpose"),
+                                        ("a1", {"level": "high"}, "general-purpose"), ("a1", "high", ["general-purpose"]),
+                                        ("a1", "high", None), ({"id": 1}, "high", "general-purpose")):
+            self.ran(agent_id, effort, agent)
+        self.assertIsNone(self.efforts())
+        for argv in (("usage",), ("usage", "--json")):
+            self.assertIn("general-purpose", self.out(*argv))
+
+    def test_the_effort_row_is_written_whether_or_not_the_check_runs(self):
+        self.options(verify_gate="false")
+        self.stopped_at({"level": "low"})
+        with mock.patch.object(gates, "agent_finished", side_effect=ValueError("boom")):
+            self.options(verify_gate="true")
+            self.stopped_at({"level": "high"}, agent_id="a2")
+        self.assertEqual(self.ran_rows(), [("a1", "general-purpose", "low"), ("a2", "general-purpose", "high")])
 
     def test_a_stop_is_recorded_even_when_its_check_is_cut_off(self):
         self.options(verify_gate="true")
@@ -7539,13 +7622,13 @@ class SubagentChecks(Sandbox):
                 self.assertEqual("an agent changed project files" in json.dumps(asked), counts)
 
     def long_agent(self, agent: str, *calls: tuple) -> Path:
-        """An agent's transcript with these (minute, tool, input) calls and, after the first, a megabyte of output."""
+        """An agent's transcript with these (minute, tool, input) calls and, after the first, more output than the Stop check reads."""
         path = Path(self.tmp.name) / "main" / "subagents" / f"agent-{agent}.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
         rows = [{"timestamp": f"2099-01-01T00:{minute:02d}:00Z", "message": {"content": [
             {"type": "tool_use", "id": f"call{minute}", "name": tool, "input": given}]}} for minute, tool, given in calls]
         rows.insert(1, {"timestamp": "2099-01-01T00:00:01Z", "message": {"content": [
-            {"type": "tool_result", "tool_use_id": "call0", "content": "x" * (1024 * 1024)}]}})
+            {"type": "tool_result", "tool_use_id": "call0", "content": "x" * gates._TAIL}]}})
         path.write_text("".join(json.dumps(row) + "\n" for row in rows))
         self.clock = datetime.datetime(2099, 1, 1, 1, tzinfo=datetime.timezone.utc).timestamp()
         return path

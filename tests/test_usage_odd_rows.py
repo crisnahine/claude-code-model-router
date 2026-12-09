@@ -22,6 +22,10 @@ ODD = {
     "a text token count": {"event": "usage", "agent_id": "a1", "agent": "a", "running": True,
                            "models": [{"model": "m", "input_tokens": "abc"}]},
     "an agent that is a list": {"event": "spawn", "agent": ["x"], "held": "weaker than the call"},
+    "an effort that is a list": {"event": "ran", "agent_id": "a1", "agent": "good", "effort": ["high"]},
+    "an agent id that is a dict": {"event": "ran", "agent_id": {"x": 1}, "agent": "good", "effort": "high"},
+    "a ran row whose agent is a list": {"event": "ran", "agent_id": "a1", "agent": ["good"], "effort": "high"},
+    "a ran row with no effort": {"event": "ran", "agent_id": "a1", "agent": "good"},
 }
 RAW = {
     "a NaN token count": '{"event": "usage", "agent_id": "a1", "agent": "a", "running": true, '
@@ -55,6 +59,7 @@ class OddRows(Sandbox):
         data = report.usage_data(7)
         good = {a["agent"]: a for a in data["agents"]}["good"]
         self.assertEqual((good["calls"], good["routed"], good["levels"]), (1, 1, {"standard": 1}))
+        self.assertNotIn("efforts", good)
         self.assertEqual(data["spend"]["total_usd"], 0.5)
         self.assertIn(["claude-haiku-5-5", 150], [[m["model"], m["run_tokens"]] for m in data["models"]])
 

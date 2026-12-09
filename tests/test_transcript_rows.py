@@ -71,7 +71,7 @@ class TranscriptRows(Sandbox):
         self.assertEqual(list(transcript.rows(None).tool_uses('"tool_use"')), [])
 
     def test_broken_and_cut_rows_are_skipped_and_a_crlf_row_still_reads(self):
-        cut = json.dumps(bash("pytest", "toolu_2"))[40:]  # the start of a row the 1 MiB read cut off
+        cut = json.dumps(bash("pytest", "toolu_2"))[40:]  # the start of a row the 4 MiB read cut off
         text = tail("{not json", cut, json.dumps(bash("pytest", "toolu_3")) + "\r", "[1, 2]", '"tool_use" "command"')
         self.assertEqual([block["id"] for _, block in transcript.Rows(text).stamped('"command"')], ["toolu_3"])
 

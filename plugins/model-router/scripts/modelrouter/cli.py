@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import sys
 import unicodedata
 
@@ -46,6 +47,23 @@ def _reset_health() -> str:
 
 # What the two skills that pass the user's words through accept; anything else is ignored.
 _TAKES = {"models": "reset, --json and the option flags", "usage": "a number of days and --json"}
+
+
+_WORDS = "--words-from-stdin"
+_WORDS_MAX = 64 * 1024
+
+
+def _typed_words() -> list[str]:
+    """What the person typed after a skill command, which the skill line sends on stdin so that no quote, `$(` or `;` in
+    it reaches a shell. Split as a shell would, else on blanks where a quote never closes."""
+    try:
+        text = "" if sys.stdin.isatty() else sys.stdin.buffer.read(_WORDS_MAX).decode("utf-8", "replace")
+    except (AttributeError, OSError, ValueError):
+        return []
+    try:
+        return shlex.split(text)
+    except ValueError:
+        return text.split()
 
 
 class _Typed(Exception):
@@ -91,11 +109,16 @@ def main(argv: list[str] | None = None) -> int:
     usage.add_argument("--json", action="store_true")
     # Their skill lines end in whatever the user typed, and a non-zero exit aborts the skill.
     for name, p in (("models", models), ("usage", usage)):
+        p.add_argument(_WORDS, action="store_true", dest="words_from_stdin")
         p.error = lambda message, cmd=name: _reject(cmd, message)  # type: ignore[method-assign]
+    typed = sys.argv[1:] if argv is None else list(argv)
     try:
-        args, extra = parser.parse_known_args(argv)
+        args, extra = parser.parse_known_args(typed)
+        if getattr(args, "words_from_stdin", False):
+            typed = [word for word in typed if word != _WORDS] + _typed_words()
+            args, extra = parser.parse_known_args(typed)
     except _Typed as exc:
-        print(exc, file=sys.stderr if "--json" in (sys.argv if argv is None else argv) else sys.stdout)
+        print(exc, file=sys.stderr if "--json" in typed else sys.stdout)
         return 0
     if extra and args.cmd not in _TAKES:
         parser.error("unrecognized arguments: " + " ".join(extra))

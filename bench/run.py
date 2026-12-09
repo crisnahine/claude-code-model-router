@@ -1100,6 +1100,16 @@ def _finite_above_zero(text: str) -> float:
     return value
 
 
+def _whole_above_zero(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be a whole number above zero, not {text!r}")
+    return value
+
+
 class Terminated(KeyboardInterrupt):
     """A SIGTERM of the runner, raised where it lands so the paid run's row is still written."""
 
@@ -1134,6 +1144,8 @@ def _round(argv: list[str] | None) -> int:
     parser.add_argument("--model", default="sonnet", help="the session model, the same for every configuration that sets none")
     parser.add_argument("--budget", type=_finite_above_zero, default=0.5, help="--max-budget-usd for each run")
     parser.add_argument("--max-total", type=_finite_above_zero, required=True, help="stop before total spend could pass this")
+    parser.add_argument("--max-runs", type=_whole_above_zero, default=49,
+                        help="the most runs this command may start; a round stays under 50")
     parser.add_argument("--timeout", type=int, default=900, help="seconds before a run is killed")
     parser.add_argument("--claude", nargs="+", default=["claude"], help="the claude command as an argv prefix")
     parser.add_argument("--out", type=Path, required=True)
@@ -1248,6 +1260,9 @@ def _round(argv: list[str] | None) -> int:
                          f"and this process froze {', '.join(sorted({*hashes.values()} or {digest}))}: plugins/model-router "
                          f"changed since, and the page gives no verdict over two builds. Check out the commit those runs ran from ({commits}) and run the "
                          "same command again, or write to a new --out")
+        if len(todo) > args.max_runs:
+            parser.error(f"this command would start {len(todo)} runs and --max-runs is {args.max_runs}: name fewer --tasks or "
+                         "--configs, or pass a higher --max-runs")
         skipped = args.runs * len(tasks) * len(configs) - len(todo)
         if skipped:
             print(f"skipped {skipped} runs already in the results", file=sys.stderr)
