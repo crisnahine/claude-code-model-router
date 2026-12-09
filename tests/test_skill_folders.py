@@ -13,6 +13,11 @@ import test_skill_forks as tsf
 from support import Sandbox
 from modelrouter import config as cfg, hooks, skills
 
+# What JavaScript's trim() takes, and what it keeps that Python's strip() takes or that looks like a space.
+JS_TRIMS = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029" \
+    "\u202f\u205f\u3000\ufeff"
+JS_KEEPS = "\x1c\x1d\x1e\x1f\x85\u180e\u200b\u2060"
+
 
 class SkillWalkEdges(tsf.SkillCase):
     def denied(self, cwd: Path, name: str = "deploy") -> bool:
@@ -435,10 +440,10 @@ class HomeThatCanNotBeFound(tsf.SkillCase):
         (self.project / "apps" / "web").mkdir(parents=True)
         web = self.project / "apps" / "web"
         with mock.patch.object(Path, "home", side_effect=RuntimeError("x")):
-            with mock.patch.object(Path, "cwd", return_value=web.parent.resolve()):
-                chain = cfg._skill_walk(web)
-            self.assertEqual(chain[:3], [web, web.parent, self.project])
-            self.assertEqual(chain[-1], Path(web.anchor))  # no .git anywhere: up to the root
+            chain = cfg._skill_walk(web)
+        above = [web, *web.parents]
+        stop = next((i for i, f in enumerate(above) if (f / ".git").is_dir() or (f / ".git").is_file()), len(above) - 1)
+        self.assertEqual(chain, above[:stop + 1])
 
     def test_a_partial_chain_survives_a_folder_that_can_not_resolve(self):
         web, whole = self.repo()
@@ -549,3 +554,62 @@ class MainCheckoutReads(tsf.SkillCase):
             with self.subTest(name=name):
                 tree = self.link(main, name=name, tree=Path(self.tmp.name) / f"t{name}")
                 self.assertEqual(cfg.main_checkout(tree), main / name)
+
+
+class GitLinkFilesReadAsClaudeCodeReadsThem(tsf.SkillCase):
+    def link(self, git: bytes, common: bytes) -> Path:
+        main = Path(self.tmp.name) / "main"
+        gd = main / "common" / "worktrees" / "w1"
+        gd.mkdir(parents=True, exist_ok=True)
+        (gd / "commondir").write_bytes(common)
+        tree = Path(self.tmp.name) / "tree"
+        tree.mkdir(exist_ok=True)
+        (tree / ".git").write_bytes(git.replace(b"GD", str(gd).encode()))
+        self.gd, self.main = gd, main
+        return tree
+
+    def test_every_javascript_space_is_trimmed_from_both_files_and_after_the_colon(self):
+        for ch in JS_TRIMS:
+            with self.subTest(ch=hex(ord(ch))):
+                c = ch.encode("utf-8")
+                tree = self.link(c * 2 + b"gitdir:" + c + b"GD" + c * 2, c + b"../.." + c)
+                self.assertEqual(cfg.main_checkout(tree), self.main / "common")
+
+    def test_what_javascript_does_not_trim_stays_on_the_commondir_line(self):
+        for ch in JS_KEEPS:
+            with self.subTest(ch=hex(ord(ch))):
+                tree = self.link(b"gitdir: GD\n", b"../.." + ch.encode("utf-8") + b"\n")
+                want = Path(os.path.normpath(self.gd / ("../.." + ch)))
+                self.assertEqual(cfg.main_checkout(tree), want)
+
+    def test_the_size_bound_is_exactly_one_mebibyte(self):
+        gd = str(Path(self.tmp.name) / "main" / "common" / "worktrees" / "w1").encode()
+        for size, ok in (((1 << 20) - 1, True), (1 << 20, True), ((1 << 20) + 1, False)):
+            line = b"gitdir: " + gd
+            for which in ("git", "commondir"):
+                with self.subTest(size=size, file=which):
+                    if which == "git":
+                        tree = self.link(line + b" " * (size - len(line)), b"../..\n")
+                    else:
+                        tree = self.link(b"gitdir: GD\n", b"../.." + b" " * (size - 5))
+                    self.assertEqual(cfg.main_checkout(tree), self.main / "common" if ok else None)
+
+    def test_bytes_that_are_not_utf_8_in_the_commondir_read_as_the_replacement_character(self):
+        tree = self.link(b"gitdir: GD\n", b"../..\xff\n")
+        self.assertEqual(cfg.main_checkout(tree), Path(os.path.normpath(self.gd / "../..\ufffd")))
+
+
+class AFolderThatCanNotResolve(tsf.SkillCase):
+    def test_a_folder_that_can_not_resolve_by_either_error_leaves_the_project_walk_at_its_start(self):
+        (self.project / ".git").mkdir()
+        web = self.project / "apps" / "web"
+        web.mkdir(parents=True)
+        real = cfg.Path.resolve
+        for error in (OSError("denied"), RuntimeError("loop")):
+            def resolve(me, *a, **k):
+                if me == self.project:
+                    raise error
+                return real(me, *a, **k)
+            with self.subTest(error=type(error).__name__), mock.patch.object(Path, "resolve", resolve):
+                self.assertEqual(cfg._walk_up(web), [web])
+                self.assertEqual(cfg._skill_walk(web), [web, web.parent])

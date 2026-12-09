@@ -293,7 +293,7 @@ def main_checkout(folder: Path) -> Path | None:
         if not line or "\0" in line:
             return None
         found = Path(os.path.normpath(gitdir / line))
-    except (OSError, UnicodeError, ValueError):
+    except (OSError, ValueError):
         return None
     return found.parent if found.name == ".git" else found
 
