@@ -811,6 +811,19 @@ class TheReadBudget(Files):
         self.assertEqual(seen, [True])
         self.assertIsNone(agents._run)
 
+    def test_a_hook_run_walks_each_folder_up_to_its_repository_once_and_keeps_nothing_after(self):
+        (self.project / ".git").mkdir(parents=True, exist_ok=True)
+        start = self.project / "a"
+        stdin = io.TextIOWrapper(io.BytesIO(b'{"session_id": "s1"}'))
+        handlers = {**hooks.HANDLERS, "mod-spawn": lambda hook_input: [cfg.project_folders(start) for _ in range(3)] and None}
+        with mock.patch.object(hooks, "HANDLERS", handlers), mock.patch.object(sys, "stdin", stdin), \
+                mock.patch.object(cfg, "_walk_up", wraps=cfg._walk_up) as walk:
+            self.assertEqual(cli.main(["mod-spawn"]), 0)
+        starts = [call.args[0] for call in walk.call_args_list]
+        self.assertIn(start, starts)
+        self.assertEqual(len(starts), len(set(starts)))
+        self.assertIsNone(cfg.walks)
+
 
 class AReadModelFieldThatIsHidden(Files):
     def test_only_a_model_line_with_a_value_the_reader_cannot_decode_is_flagged(self):
