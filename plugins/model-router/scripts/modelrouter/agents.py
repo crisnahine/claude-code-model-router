@@ -512,13 +512,14 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = ()) -> No
         return
     seen = {str(path): _identity(path) for path in dict.fromkeys(p / ".claude" / "agents" for p in projects)}
     kept = [str(root) for root in dict.fromkeys(roots)]
+    linked = [[str(main), str(root)] for root in dict.fromkeys(roots) if (main := cfg.main_checkout(root))]
 
     def keep(data: dict) -> None:
         # A record lasts while its process runs, so no number of later sessions pushes it out.
         for key in [k for k, v in data.items() if k != str(pid) and not (isinstance(v, dict) and _same_start(v, launch.started(k)))]:
             del data[key]
         if not (isinstance(data.get(str(pid)), dict) and _same_start(data[str(pid)], began)):
-            data[str(pid)] = {"started": began, "folders": seen, "roots": kept, "_at": store.now()}
+            data[str(pid)] = {"started": began, "folders": seen, "roots": kept, "through": linked, "_at": store.now()}
     try:
         store.try_update(store.data_dir() / f"{FOLDERS}.json", keep, durable=False, patient=True)
     except OSError:
@@ -550,6 +551,15 @@ def recorded(project: Path, roots: bool = False) -> list[Path]:
         return [Path(r) for r in kept if isinstance(r, str)] if isinstance(kept, list) else []
     folders = entry.get("folders")
     return [Path(key).parent.parent for key in folders] if isinstance(folders, dict) else []
+
+
+def recorded_through() -> list[tuple[Path, Path]]:
+    """Each linked worktree this session's first start looked in, with its main checkout: (main checkout, worktree)."""
+    pairs = _record(launch.started(os.environ.get("CLAUDE_PID"))).get("through")
+    if not isinstance(pairs, list):
+        return []
+    return [(Path(main), Path(own)) for main, own in (p for p in pairs if isinstance(p, list) and len(p) == 2)
+            if isinstance(main, str) and isinstance(own, str)]
 
 
 def _same_start(entry: dict, began: float | None) -> bool:

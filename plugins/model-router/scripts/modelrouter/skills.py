@@ -640,6 +640,8 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         + [(store.claude_home(), "user")]
     # A linked worktree with no skills or commands folder of its own loads its main checkout's.
     through = [(main / ".claude", f / ".claude") for f in roots if (main := cfg.main_checkout(f))]
+    if limited:  # a worktree whose .git file went after the start still loads its main checkout's
+        through = list(dict.fromkeys([*through, *((main / ".claude", own / ".claude") for main, own in agents.recorded_through())]))
     skill_bases = bases + [(main, "project") for main, own in through if not os.path.isdir(own / "skills")]
     command_bases = bases + [(main, "project") for main, own in through if not os.path.isdir(own / "commands")]
     below = [segment for part in prefix for segment in part.split("/")]
