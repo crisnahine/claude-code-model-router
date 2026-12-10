@@ -31,14 +31,23 @@ deadline=6
 # `launcher-limits` can be stale, so `limited` trusts neither alone (see there).
 state=
 failed=
-cr=$(printf '\r')
 lower() {
   printf %s "$1" | tr 'A-Z' 'a-z' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
 }
+# Sets `low` to `lower`'s answer, starting no process for a value of lowercase letters alone: each prompt and spawn
+# reads three options. The letters are spelled out, since a range such as a-z can take in capitals in some locales.
+lowered() {
+  case $1 in
+    *[!abcdefghijklmnopqrstuvwxyz]*) low=$(lower "$1") ;;
+    *) low=$1 ;;
+  esac
+}
 env_limited() {
-  [ "$(lower "${CLAUDE_PLUGIN_OPTION_ROUTING_MODE-}")" = off ] && return 1
+  lowered "${CLAUDE_PLUGIN_OPTION_ROUTING_MODE-}"
+  [ "$low" = off ] && return 1
   for tier in "${CLAUDE_PLUGIN_OPTION_MAX_TIER-}" "${CLAUDE_PLUGIN_OPTION_MIN_TIER-}"; do
-    case $(lower "$tier") in haiku|sonnet|opus|fable) return 0 ;; esac
+    lowered "$tier"
+    case $low in haiku|sonnet|opus|fable) return 0 ;; esac
   done
   return 1
 }
@@ -118,8 +127,10 @@ project_names_option() {
 limited() {
   if [ -z "$state" ]; then
     word=
-    { read -r word <"$(data_folder)/launcher-limits"; } 2>/dev/null
-    word=${word%"$cr"}
+    limits_dir=${CLAUDE_PLUGIN_DATA-}
+    [ -n "$limits_dir" ] || limits_dir=$(data_folder)
+    { read -r word <"$limits_dir/launcher-limits"; } 2>/dev/null
+    case $word in limited|open) ;; *) word=${word%"$(printf '\r')"} ;; esac
     if env_limited; then live=limited; else live=open; fi
     case $word in
       limited|open)
