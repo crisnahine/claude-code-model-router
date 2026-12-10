@@ -233,6 +233,15 @@ class ForkedSkills(SkillCase):
         self.put("context: fork\nmodel: opus\n", self.home / "skills")
         self.assertEqual(self.asked(), "")
 
+    def test_with_no_cap_or_floor_a_line_read_unsure_still_holds_a_project_skill_to_the_session(self):
+        (self.project / ".claude" / "agents").mkdir(parents=True)
+        (self.project / ".claude" / "agents" / "reviewer.md").write_bytes(b"---\nname: reviewer\ndescription: d\nmodel: opus\n---\nx\n")
+        for body in ("context: fork\nmodel: opus\n", "context: fork\nagent: reviewer\n"):
+            self.put(body)
+            for line in (["claude bg-spare", "--bg-spare", "/tmp/x.sock"], ["claude", "-w", "wt", "--add-dir", "rel"]):
+                with self.subTest(body=body, line=line), mock.patch.object(skills.launch, "argv", lambda pid: line):
+                    self.assertIn("session", self.asked())
+
     def test_with_no_cap_or_floor_an_unreadable_project_skill_runs(self):
         self.put("context: fork\nmodel: >-\n  opus\n")
         self.assertEqual(self.asked(), "")

@@ -479,11 +479,59 @@ def _folder(folder: Path, budget: _Budget) -> tuple[list[tuple[Path, dict]], boo
 def _scan(folder: Path, name: str, budget: _Budget, after: float | None = None) -> tuple[list[dict], bool]:
     """The readable agents called `name` in a project agents folder, and whether the folder holds anything unread: with
     `after`, an agent file or a folder in it changed since then counts, since Claude Code may still run what it read
-    before, a file since removed included."""
+    before, a file since removed included, and so does a folder that is not the one the session started with."""
     found, unread = _folder(folder, budget)
-    if after is not None and not unread and folder.is_dir():
-        unread = any(_changed(path, after) for path in budget.folders[str(folder)][2])
+    if after is not None and not unread:
+        seen = _remembered(after)
+        now = _identity(folder)
+        unread = (seen is not None and seen.get(str(folder), now) != now) \
+            or (folder.is_dir() and any(_changed(path, after) for path in budget.folders[str(folder)][2]))
     return [dict(d) for path, d in found if d["name"] == name], unread
+
+
+FOLDERS = "agent-folders"  # what each project agents folder was when a Claude Code process's first session started
+
+
+def _identity(folder: Path) -> list | None:
+    """The device and inode of the folder an agents path leads to, or None: what a swap, a removal or a link pointed
+    elsewhere changes."""
+    try:
+        info = os.stat(folder)
+    except OSError:
+        return None
+    return [info.st_dev, info.st_ino]
+
+
+def remember_folders(projects: Iterable[Path]) -> None:
+    """Keeps what each project's agents folder is, once per Claude Code process, which reads its agents when it starts:
+    a later session start in it, after a clear or a compaction, keeps the first."""
+    pid = os.environ.get("CLAUDE_PID")
+    began = launch.started(pid)
+    if began is None:
+        return
+    seen = {str(path): _identity(path) for path in dict.fromkeys(p / ".claude" / "agents" for p in projects)}
+
+    def keep(entry: dict) -> None:
+        if not _same_start(entry, began):
+            entry.clear()
+            entry.update(started=began, folders=seen)
+    try:
+        store.mutate_entry(FOLDERS, str(pid), keep, max_age=30 * 86400)
+    except OSError:
+        pass
+
+
+def _remembered(began: float) -> dict | None:
+    """The agents folders the Claude Code process started at `began` had when its first session started, or None."""
+    entry = store.load_entry(FOLDERS, os.environ.get("CLAUDE_PID"))
+    folders = entry.get("folders")
+    return folders if _same_start(entry, began) and isinstance(folders, dict) else None
+
+
+def _same_start(entry: dict, began: float) -> bool:
+    # Linux's start time reads a few hundredths late, and a reused pid starts at another time.
+    started = entry.get("started")
+    return isinstance(started, (int, float)) and abs(started - began) < 1
 
 
 def _stand_in(name: str) -> dict:
@@ -525,11 +573,12 @@ def _project(name: str, projects: list[Path], budget: _Budget, after: float | No
 AGENTS_JSON_MAX = 1 << 20  # what this reader takes of a `--agents` file
 
 
-def above_project(name: str, managed: Path | None, argv: list[str] | None, cwd: Path) -> dict | None:
+def above_project(name: str, managed: Path | None, argv: list[str] | None, cwd: Path, limited: bool = True) -> dict | None:
     """The agent `name` from where Claude Code ranks agents over a project's: the managed settings folder's
     `.claude/agents`, then the session's last `--agents` JSON, or the file holding it that `-p` takes. A stand-in when that
     JSON can't be read with confidence, or when the arguments can't be read for sure, as for a `--bg` session, whose
-    process gets them another way; None when neither names it."""
+    process gets them another way; None when neither names it. Not `limited`, what can't be read is None too, so the
+    project's agents are looked up for the session bound."""
     found = _search([("user", managed / ".claude" / "agents")], name) if managed is not None else None
     if found:
         return found
@@ -537,8 +586,9 @@ def above_project(name: str, managed: Path | None, argv: list[str] | None, cwd: 
     given = launch.last(parsed, "--agents")
     blind = {**_stand_in(name), "source": "user"}
     if not sure:
-        return blind if argv else None  # where no argument can be read at all, as on Windows, nothing is known of them
-    return None if given is None else _given(name, given, None if launch.moved(parsed) else cwd, blind)
+        return blind if argv and limited else None  # where no argument can be read at all, as on Windows, nothing is known
+    found = None if given is None else _given(name, given, None if launch.moved(parsed) else cwd, blind)
+    return found if limited or found is not blind else None
 
 
 def _given(name: str, value: str, cwd: Path | None, blind: dict) -> dict | None:

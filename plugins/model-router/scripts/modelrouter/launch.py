@@ -267,10 +267,15 @@ def mentions(argv: list[str] | None, name: str) -> list[str]:
     return found
 
 
+# Options that run the session in another folder than the one it started in, as `--worktree` and `--project-config-root`
+# do, or that may: Claude Code reads a relative argument from the folder it started in all the same.
+MOVING = frozenset(("--worktree", "--project-config-root", "--checkout-stand-in", "--deep-link-repo", "--teleport"))
+
+
 def moved(found: list[tuple[str, str | None]]) -> bool:
-    """Whether the session runs in a worktree `--worktree` made, so CLAUDE_PROJECT_DIR is not the folder Claude Code read
-    a relative argument from."""
-    return any(option == "--worktree" for option, _ in found)
+    """Whether the session may run in another folder than the one it started in, so CLAUDE_PROJECT_DIR may not be the
+    folder Claude Code read a relative argument from."""
+    return any(option in MOVING for option, _ in found)
 
 
 def last(found: list[tuple[str, str | None]], name: str) -> str | None:

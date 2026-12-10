@@ -227,7 +227,11 @@ class TheModelBeforeAnythingNamesIt(Sandbox):
                            (["claude", "--modelx", "opus"], None), (["claude", "--model", ""], None),
                            (["claude", "--model", "haiku", "--model", "sonnet"], "sonnet"),
                            (["claude", "--append-system-prompt", "--model=haiku", "--model", "opus"], "opus"),
-                           (["claude", "--append-system-prompt", "--model", "haiku"], None)):
+                           (["claude", "--append-system-prompt", "--model", "haiku"], None),
+                           # Read unsure, a mention may be another option's value: the weakest the registry places.
+                           (["claude", "--not-an-option", "--model", "haiku", "--model", "opus"], "haiku"),
+                           (["claude", "--not-an-option", "--model", "opus", "--model", "x", "--model=sonnet"], "sonnet"),
+                           (["claude", "--not-an-option", "--model", "opus"], "opus")):
             with self.subTest(argv=argv):
                 self.assertEqual(self.model(argv), want)
 

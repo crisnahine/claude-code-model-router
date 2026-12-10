@@ -327,8 +327,8 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
         managed = Path(settings.MANAGED_SETTINGS[0]).parent if settings.MANAGED_SETTINGS else None
         added, sure = _added(snap.project)
         # An agent file changed since the session started may not be what Claude Code runs; that matters under a limit.
-        definition = agents.above_project(agent, managed, launch.argv(os.environ.get("CLAUDE_PID")), snap.project) \
-            or sure and agents.find(agent, snap.project, every=True, added=added,
+        definition = agents.above_project(agent, managed, launch.argv(os.environ.get("CLAUDE_PID")), snap.project, limited) \
+            or (sure or not limited) and agents.find(agent, snap.project, every=True, added=added,
                                     after=launch.started(os.environ.get("CLAUDE_PID")) if limited else None) \
             or agents.unseen(agent)
         if agents.blind(definition):
@@ -582,6 +582,11 @@ def _added(project: Path) -> tuple[list[Path], bool]:
             sure = sure and (path.is_absolute() or not launch.moved(parsed))
             found.append(path if path.is_absolute() else Path(os.environ.get("CLAUDE_PROJECT_DIR") or project) / path)
     return list(dict.fromkeys(found))[:ADD_DIRS], sure
+
+
+def added_folders(project: Path) -> list[Path]:
+    """Every folder that may be an `--add-dir` one."""
+    return _added(project)[0]
 
 
 def _plugin_roots(only: str | None = None) -> list[Path]:

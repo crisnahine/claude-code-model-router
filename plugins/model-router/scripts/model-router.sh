@@ -180,6 +180,9 @@ timed_out() {
   fi
   deny 'Model Router could not finish checking this agent or skill against max_tier and min_tier in time, so it can'"'"'t start. Try the call again, or ask the user to '"$(way_out)"'.'
 }
+stopped_prompt() {
+  printf '%s\n' '{"decision":"block","reason":"Model Router'"'"'s check of this prompt stopped (exit '"$failed"') before it answered, so it was not sent under the max_tier or min_tier you set. Send it again, or '"$(way_out)"'."}'
+}
 failed_prompt() {
   printf '%s\n' '{"decision":"block","reason":"Model Router'"'"'s check failed (exit '"$failed"'), so this skill wasn'"'"'t run under the max_tier or min_tier you set; run claude --debug to see why, or '"$(way_out)"'."}'
 }
@@ -263,6 +266,12 @@ for py in python3 python; do
     if [ "$code" -eq 86 ] && [ "$cmd" = user-prompt ] && limited; then
       failed=$code
       failed_prompt
+      exit 0
+    fi
+    # Killed by a signal, Python gave no answer, typed skill or not: a prompt waits as it does past the deadline.
+    if [ "$code" -gt 128 ] && [ "$cmd" = user-prompt ] && limited; then
+      failed=$code
+      stopped_prompt
       exit 0
     fi
     if [ "$code" -ne 87 ] && "$py" -I -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then

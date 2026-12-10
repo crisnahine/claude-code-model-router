@@ -156,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
                 agents.end_run()
             if output:
                 print(json.dumps(output))
-        except Exception as exc:  # noqa: BLE001 - a hook must never break the session
+        except BaseException as exc:  # noqa: BLE001 - a hook must never break the session, nor end on an interrupt
             # Exit 1 is Claude Code's non-blocking error, shown as a hook error notice, and the mod's failed round trip.
             # Only the type and place are named: an exception's text can carry a repository's.
             import traceback

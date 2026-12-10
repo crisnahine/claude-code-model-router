@@ -812,6 +812,9 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         self.assertFalse(self.denied("--bg-spare", "/tmp/claim.sock"))
         self.assertTrue(agents.blind(agents.above_project("reviewer", None, ["claude", "--bg-spare", "x"], self.project)))
         self.assertIsNone(agents.above_project("reviewer", None, None, self.project))
+        # With no limit, what can't be read leaves the project's agents to the session bound.
+        self.assertIsNone(agents.above_project("reviewer", None, ["claude", "--bg-spare", "x"], self.project, False))
+        self.assertIsNone(agents.above_project("reviewer", None, ["claude", "-w", "--agents", "a.json"], self.project, False))
 
     def test_a_relative_file_or_folder_in_a_session_a_worktree_moved_refuses(self):
         # Claude Code reads it from the folder it started in, and CLAUDE_PROJECT_DIR names the new worktree.
@@ -820,7 +823,9 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         (self.project / "extra").mkdir()
         self.assertFalse(self.denied("--agents", name))
         self.assertFalse(self.denied("--add-dir", "extra"))
-        for argv in (["-w", "wt", "--agents", name], ["--worktree", "--agents", name], ["-w", "wt", "--add-dir", "extra"]):
+        for argv in (["-w", "wt", "--agents", name], ["--worktree", "--agents", name], ["-w", "wt", "--add-dir", "extra"],
+                     ["--project-config-root", "q", "--agents", name], ["--checkout-stand-in", "a", "b", "--add-dir", "extra"],
+                     ["--deep-link-repo", "r", "--agents", name], ["--teleport", "--add-dir", "extra"]):
             with self.subTest(argv=argv):
                 self.assertTrue(self.denied(*argv))
         self.assertFalse(self.denied("-w", "wt", "--agents", str(self.project / name)))
@@ -877,6 +882,75 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
             self.assertTrue(self.denied())
         with mock.patch.object(agents.launch, "started", return_value=time.time() + 60):
             self.assertFalse(self.denied())
+
+    def test_any_new_file_in_the_agents_folder_after_the_start_refuses_an_editors_swap_file_too(self):
+        self.fine_times()
+        self.agent(self.project, "sonnet")
+        began = time.time() + 0.3
+        time.sleep(0.5)
+        (self.project / ".claude" / "agents" / ".reviewer.md.swp").write_bytes(b"x")
+        with mock.patch.object(agents.launch, "started", return_value=began):
+            self.assertTrue(self.denied())
+
+    def remember(self, began: float, pid: str = "4242") -> None:
+        os.environ["CLAUDE_PID"] = pid
+        with mock.patch.object(agents.launch, "started", return_value=began):
+            agents.remember_folders([self.project])
+
+    def checked(self, began: float) -> bool:
+        with mock.patch.object(agents.launch, "started", return_value=began):
+            return self.denied()
+
+    def test_a_project_agents_folder_swapped_removed_or_linked_elsewhere_after_the_start_refuses(self):
+        # Every time here is before the start, so only what the folder is, not when it changed, can tell.
+        claude, spare, other = self.project / ".claude", Path(self.tmp.name) / "spare", Path(self.tmp.name) / "other"
+        if os.stat(self.tmp.name).st_ino == 0:
+            self.skipTest("this file system gives no inode numbers")
+        self.agent(spare, "opus")
+        self.put("context: fork\nagent: reviewer\n", spare / ".claude" / "skills", name="deploy")
+        self.agent(other, "sonnet")
+        self.agent(self.project, "sonnet")
+        self.agent(Path(self.tmp.name), "sonnet")  # a folder the record doesn't hold counts as it is
+        began = time.time() + 60
+        self.remember(began)
+        self.assertFalse(self.checked(began))
+        claude.rename(self.project / "kept")
+        (spare / ".claude").rename(claude)
+        self.assertTrue(self.checked(began))
+        self.remember(began)  # a later start of a session in the same process keeps the first record
+        self.assertTrue(self.checked(began))
+        claude.rename(spare / ".claude")
+        (self.project / "kept").rename(claude)
+        self.assertFalse(self.checked(began))
+        self.remember(began + 5)  # a reused pid starts at another time
+        self.assertIsNone(agents._remembered(began))
+        self.assertFalse(self.checked(began + 5))
+        shutil.rmtree(claude / "agents")
+        (self.home / "agents").mkdir()
+        shutil.copy(other / ".claude" / "agents" / "reviewer.md", self.home / "agents")
+        self.assertTrue(self.checked(began + 5))
+        (claude / "agents").symlink_to(other / ".claude" / "agents", target_is_directory=True)
+        self.remember(began + 10)
+        self.assertFalse(self.checked(began + 10))
+        (claude / "agents").unlink()
+        (claude / "agents").symlink_to(spare / ".claude" / "agents", target_is_directory=True)
+        self.assertTrue(self.checked(began + 10))
+        (claude / "agents").unlink()
+        (claude / "agents").symlink_to(other / ".claude" / "agents", target_is_directory=True)
+        os.environ["CLAUDE_PID"] = "4343"  # no record: as before, only times count
+        self.assertFalse(self.checked(began + 10))
+
+    def test_a_session_start_records_each_project_agents_folder_once_per_process(self):
+        self.agent(self.project, "sonnet")
+        os.environ["CLAUDE_PID"] = "4242"
+        with mock.patch.object(agents.launch, "started", return_value=1000.0), \
+                mock.patch.object(skills.launch, "argv", lambda pid: ["claude"]):
+            hooks.session_start({"session_id": "s1", "source": "startup", "cwd": str(self.project)})
+        seen = agents._remembered(1000.0)
+        self.assertEqual(seen[str(self.project / ".claude" / "agents")], agents._identity(self.project / ".claude" / "agents"))
+        with mock.patch.object(agents.launch, "started", return_value=None):
+            agents.remember_folders([Path(self.tmp.name)])  # no start time read, as on Windows: nothing is kept
+        self.assertEqual(agents._remembered(1000.0), seen)
 
     def test_a_file_that_cant_be_looked_at_counts_as_changed_once_a_start_is_known(self):
         self.assertTrue(agents._changed(self.project / "gone.md", time.time()))

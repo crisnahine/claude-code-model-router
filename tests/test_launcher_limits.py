@@ -495,6 +495,14 @@ class AnOptionAProjectsEnvBlockSets(Sandbox):
         ran = router._ran(router.decide(facts, snap.registry, snap.options), facts, snap.registry, snap.options)
         self.assertNotEqual(ran[0], "haiku")
 
+    def test_where_a_settings_flag_cant_be_seen_a_project_still_sets_no_option(self):
+        # A --bg session's worker gets its arguments over a socket: a cap passed with --settings there needs /config.
+        self.project_env(max_tier="sonnet", min_tier="sonnet", routing_mode="off", delegation="off")
+        self.options(max_tier="sonnet", min_tier="sonnet", routing_mode="off", delegation="off")
+        with self.flag("--bg-spare", "/tmp/x.sock"):
+            got = settings.resolve(cfg.load())
+        self.assertEqual((got.cap, got.floor, got.mode, got.delegation), (None, None, "auto", "strict"))
+
     def test_a_value_the_session_was_started_with_by_the_settings_flag_is_the_users_even_when_a_project_sets_it_too(self):
         self.project_env(max_tier="sonnet", routing_mode="auto")
         self.options(max_tier="sonnet", routing_mode="auto")
@@ -530,8 +538,9 @@ class AnOptionAProjectsEnvBlockSets(Sandbox):
             with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
                 with self.flag("--settings", "flag.json"):
                     self.assertEqual(settings.resolve(cfg.load()).cap, "sonnet")
-                with self.flag("-w", "wt", "--settings", "flag.json"):  # CLAUDE_PROJECT_DIR is then the new worktree
-                    self.assertIsNone(settings.resolve(cfg.load()).cap)
+                for moving in (["-w", "wt"], ["--project-config-root", "q"]):  # CLAUDE_PROJECT_DIR is then elsewhere
+                    with self.subTest(moving=moving), self.flag(*moving, "--settings", "flag.json"):
+                        self.assertIsNone(settings.resolve(cfg.load()).cap)
                 for args in (["-w", "wt", "--settings", inline], ["-w", "wt", "--settings", str(self.project / "flag.json")],
                              ["--settings", "  " + inline], ["-w", "wt", "--settings", "  " + inline], ["--not-an-option", "--settings", "{not json", "--settings", inline]):
                     with self.subTest(args=args[:-1]), self.flag(*args):
@@ -558,16 +567,17 @@ class ATypedSkillWhoseCheckRaises(Sandbox):
     python = LauncherLimits.python
     hook = LauncherLimits.hook
 
-    def raising(self) -> dict:
-        """An environment whose Python runs the real entry point with the user-prompt handler replaced by one that raises."""
+    def raising(self, boom: str = "raise RuntimeError('boom')", before: str = "from modelrouter import hooks") -> dict:
+        """An environment whose Python runs the real entry point with the user-prompt handler replaced by one that does
+        `boom`, after `before`."""
         patch = self.folder / "patch.py"
         patch.write_text(
-            "import runpy, sys\n"
+            "import os, runpy, signal, sys\n"
             f"sys.path.insert(0, {SCRIPTS.as_posix()!r})\n"
-            "from modelrouter import hooks\n"
+            f"{before}\n"
             "def boom(hook_input):\n"
-            "    raise RuntimeError('boom')\n"
-            "hooks.HANDLERS['user-prompt'] = boom\n"
+            f"    {boom}\n"
+            "if 'hooks' in globals(): hooks.HANDLERS['user-prompt'] = boom\n"
             "args = [a for a in sys.argv[1:] if a != '-I']\n"
             "sys.argv = args\n"
             "runpy.run_path(args[0], run_name='__main__')\n", encoding="utf-8")
@@ -602,6 +612,29 @@ class ATypedSkillWhoseCheckRaises(Sandbox):
     def test_a_plain_prompt_whose_hook_raises_is_not_blocked_under_a_cap(self):
         res = self.hook("user-prompt", self.raising(), self.PROMPT, max_tier="sonnet")
         self.assertEqual(res.returncode, 1, res.stderr)
+        self.assertEqual(res.stdout.strip(), "")
+
+    def test_a_typed_skill_whose_check_is_interrupted_or_whose_runtime_cant_load_is_blocked_under_a_cap(self):
+        # The import fails as a broken or partial install's would.
+        broken = "sys.modules['modelrouter.cli'] = None"
+        stopped = ("class Stop:\n    def find_spec(self, name, *rest):\n        if name == 'modelrouter.cli':\n"
+                   "            raise KeyboardInterrupt\nsys.meta_path.insert(0, Stop())")
+        for env in (self.raising("raise KeyboardInterrupt"), self.raising(before=broken), self.raising(before=stopped)):
+            res = self.hook("user-prompt", env, self.EXPANSION, max_tier="sonnet")
+            self.assertEqual(json.loads(res.stdout)["decision"], "block", res.stderr)
+            self.assertIn("exit 86", json.loads(res.stdout)["reason"])
+        for event in (self.PROMPT, self.BUILTIN):
+            res = self.hook("user-prompt", self.raising(before=broken), event, max_tier="sonnet")
+            self.assertEqual((res.returncode, res.stdout.strip()), (1, ""))
+
+    def test_a_prompt_whose_check_is_killed_waits_like_one_past_the_deadline(self):
+        killed = self.raising("os.kill(os.getpid(), signal.SIGKILL)")
+        for event in (self.EXPANSION, self.PROMPT):
+            res = self.hook("user-prompt", killed, event, max_tier="sonnet")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(json.loads(res.stdout)["decision"], "block")
+            self.assertIn("exit 137", json.loads(res.stdout)["reason"])
+        res = self.hook("user-prompt", killed, self.PROMPT, max_tier="none")
         self.assertEqual(res.stdout.strip(), "")
 
     def test_a_typed_claude_code_command_whose_hook_raises_is_not_blocked_under_a_cap(self):

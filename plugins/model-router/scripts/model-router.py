@@ -27,6 +27,22 @@ def private_cache(home, uid):
     return cache
 
 
+def typed_skill(raw):
+    """Whether raw hook input is a command the user typed that may be a skill."""
+    import json
+    try:
+        return typed_command(json.loads(raw))
+    except Exception:
+        return False
+
+
+def typed_command(given):
+    """As `skills.typed_command` reads it."""
+    return isinstance(given, dict) and given.get("hook_event_name") == "UserPromptExpansion" \
+        and given.get("expansion_type") == "slash_command" and isinstance(given.get("command_name"), str) \
+        and given.get("command_source") not in ("builtin", "bundled")
+
+
 def cache_bytecode():
     """Points Python at a private bytecode folder, since Apple's 3.9 writes none under -I and ships none for its library."""
     if not sys.dont_write_bytecode:
@@ -47,6 +63,9 @@ if __name__ == "__main__":
     from pathlib import Path
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from modelrouter.cli import main
-
+    try:
+        from modelrouter.cli import main
+    except BaseException:
+        # 86: the launcher blocks a typed skill under a limit, which a runtime that can't load can't check.
+        sys.exit(86 if sys.argv[1:2] == ["user-prompt"] and typed_skill(sys.stdin.buffer.read()) else 1)
     sys.exit(main())

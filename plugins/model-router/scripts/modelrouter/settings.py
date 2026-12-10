@@ -177,7 +177,7 @@ def _flag_configs(read: dict | None) -> list[dict]:
     """The `pluginConfigs` of the `--settings` flag the session was started with, the last where it was given more than
     once, as inline JSON or a file: the user's own options, which Claude Code hands a hook like the ones /config saves.
     Where the arguments can't be read for sure, those of every argument that may be one, since the arguments are the
-    user's own. A relative file in a session `--worktree` moved isn't read: it isn't known where Claude Code found it."""
+    user's own. A relative file in a session that may have moved isn't read: it isn't known where Claude Code found it."""
     argv = launch.argv(os.environ.get("CLAUDE_PID"))
     found, sure = launch.options(argv)
     last = launch.last(found, "--settings")

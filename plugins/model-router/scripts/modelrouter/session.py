@@ -6,7 +6,7 @@ import datetime as _dt
 import os
 
 from . import launch, router, settings, store, transcript
-from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORT_FROM, EFFORTS, XHIGH_DEFAULT, current, project_dir, version
+from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORT_FROM, EFFORTS, XHIGH_DEFAULT, current, load, project_dir, version
 from .registry import ALIAS_ONLY, Registry
 
 HEADER = "Model Router"  # $.ui.ask's chip takes 12 characters at most
@@ -32,9 +32,14 @@ def _effort_flag(argv: list[str]) -> str | None:
     return LAUNCH_EFFORTS.get(_flag(argv, "--effort") or "")
 
 
-def _model_flag(argv: list[str]) -> str | None:
-    """The model the --model flag names, or None."""
-    return _flag(argv, "--model") or None
+def _model_flag(argv: list[str], registry: Registry | None = None) -> str | None:
+    """The model the --model flag names, or None. Where the arguments can't be read for sure, any mention may be another
+    option's value, so of two or more, the weakest model the registry places."""
+    mentions = launch.mentions(argv, "--model")
+    if launch.options(argv)[1] or len(set(mentions)) < 2:
+        return _flag(argv, "--model") or None
+    reg = registry or load()
+    return min((m for m in mentions if reg.family(m)), key=lambda m: reg.strength(reg.family(m)), default=None)
 
 
 TURNS = "turns"  # per session: the effort a skill set for the main conversation's turn, and that turn's prompt_id
@@ -52,7 +57,7 @@ def launched_model(snap: settings.Snapshot | None = None) -> str | None:
     if not pid:
         return None
     argv = _argv(pid)
-    flag = _model_flag(argv) if argv else None
+    flag = _model_flag(argv, snap.registry if snap else None) if argv else None
     if flag:
         return flag
     names = ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL")
