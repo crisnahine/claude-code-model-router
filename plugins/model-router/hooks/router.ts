@@ -1,5 +1,5 @@
 import type { EngineInterface, ModelEffort, PluginOptions, Register, SettingsSource } from 'claude-code'
-import { PANE, began, drawPane, drawRow, forget, noted, publish, toggle } from './view'
+import { PANE, began, closedByHand, drawPane, drawRow, forget, noted, openAtStart, publish, toggle } from './view'
 import type { Desk, Gauge } from './view'
 
 // Forwards the engine's events to the Python runtime the settings hooks use, so one router decides everything.
@@ -1189,6 +1189,7 @@ export const register: Register = (on, options) => {
       refresh($, opts, live)
       later($, () => seeAgents($, desk))
       later($, () => checkSession($, opts, live))
+      later($, () => openAtStart($, desk))
     }
     return done
   }).catch(($, e, next) => next(e))
@@ -1410,6 +1411,12 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => drawPane($, e))
     .catch(($, e, next) => next(e))
+  // A pane the person closes by hand stays closed in new sessions, as one closed by /model-router view does.
+  on('ui.close', async ($, e, next) => {
+    const done = await next(e)
+    if (e.id === PANE && e.origin.kind === 'person') later($, () => closedByHand($, desk))
+    return done
+  }).catch(($, e, next) => next(e))
 
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) live.working = false

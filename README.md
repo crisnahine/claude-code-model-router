@@ -3,7 +3,7 @@
 A plugin for Claude Code that makes the main session hand work to agents and keeps each agent's model and effort within the limits you set.
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.2.8.1"></a>
+  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="28" alt="version 0.2.8.2"></a>
   <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="28" alt="Claude Code 2.1.340 or later"></a>
   <a href="#requirements"><img src="docs/assets/badge-python.svg" height="28" alt="Python 3.9 or later"></a>
   <a href="CONTRIBUTING.md"><img src="docs/assets/badge-dependencies.svg" height="28" alt="dependencies: none, standard library only"></a>
@@ -71,7 +71,7 @@ Per-agent rules go in `~/.claude/model-router.json`, or in a project's `.claude/
 
 ## Commands
 
-- `/model-router [on | off | check on | check off | view]`: the status line, the session's model and effort, and how to switch. `on` and `off` switch routing for this session only; `check on` and `check off` set `session_check`; `view` opens or closes the [routing pane](docs/GUIDE.md#the-routing-pane). It answers with no model turn.
+- `/model-router [on | off | check on | check off | view]`: the status line, the session's model and effort, and how to switch. `on` and `off` switch routing for this session only; `check on` and `check off` set `session_check`; `view` closes or opens the [routing pane](docs/GUIDE.md#the-routing-pane). It answers with no model turn.
 - `/model-router:route [task]`: which model and effort fit a task, and what a call would run on.
 - `/model-router:models [reset]`: which models are in use, capped, below your floor, blocked or routed around. `reset` clears what it learned about them.
 - `/model-router:usage [days]`: calls per agent with levels and models, redos, tokens per model and Claude Code's cost estimate per subagent (default 7 days).
@@ -85,7 +85,7 @@ Where the mod runs, a line under each Agent call names the model the call runs o
   ▅ Opus → ▃ Sonnet · medium · standard
 ```
 
-`/model-router view` opens a pane beside the conversation, or above the prompt in a narrow terminal. It lists the session's agents, how far the main session is from a `strict` refusal, and what the agents cost against the same tokens on the session's model, as an estimate at list price:
+A pane opens when a session with a person at the prompt starts, unless you closed it. In a narrow terminal it waits until you widen it or run `/model-router view`, which closes the pane or opens it again ([guide](docs/GUIDE.md#the-routing-pane)). It lists the session's agents, how far the main session is from a `strict` refusal, and what the agents cost against the same tokens on the session's model, as an estimate at list price:
 
 ```text
 Routing auto · session ▅ Opus 5.5 at medium

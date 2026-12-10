@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { PANE, PRICES, TIERED, began, boardOf, chip, drawPane, drawRow, familyOf, forget, modelName, money, noted, paneLines, publish, rowParts,
-  saved, snapshot, toggle } from '../../plugins/model-router/hooks/view.ts'
+import { PANE, PRICES, TIERED, began, boardOf, chip, closedByHand, drawPane, drawRow, familyOf, forget, modelName, money, noted, openAtStart, paneLines,
+  publish, rowParts, saved, snapshot, toggle } from '../../plugins/model-router/hooks/view.ts'
 import type { Desk, Line, Part } from '../../plugins/model-router/hooks/view.ts'
 
 const text = (parts: readonly Part[]): string => parts.map(part => part.text).join('')
@@ -22,9 +22,11 @@ function strings(node: any): string[] {
   if (node.type === 'Text' && Array.isArray(node.props.children)) return [node.props.children.flatMap(strings).join('')]
   return strings(node.props?.children)
 }
-function engine(state: Record<string, unknown> = {}, more: { agents?: object[]; panes?: object[]; env?: Record<string, string>; platform?: string } = {}) {
+function engine(state: Record<string, unknown> = {}, more: { agents?: object[]; panes?: object[]; env?: Record<string, string>; platform?: string;
+  store?: Record<string, unknown> } = {}) {
   const done = { sets: [] as [string, any][], opened: [] as any[], closed: [] as any[], ticks: [] as (() => void)[], cancelled: 0, lists: 0 }
-  const panes = more.panes ?? []
+  const panes: any[] = more.panes ?? []
+  const store = more.store ?? {}
   const $: any = {
     state: {
       get: async (ref: { key: string }) => ({ value: state[ref.key], version: 1 }),
@@ -33,15 +35,24 @@ function engine(state: Record<string, unknown> = {}, more: { agents?: object[]; 
     ui: {
       resolve: () => kit(),
       panes: async () => panes,
-      open: async (args: { id: string }) => { done.opened.push(args); panes.push({ id: args.id }); return { isPlaced: true } },
+      open: async (args: { id: string }) => {
+        done.opened.push(args)
+        panes.splice(0, panes.length, { id: args.id, isPlaced: true })
+        return { isPlaced: true }
+      },
       close: async (args: { id: string }) => { done.closed.push(args); panes.splice(0) },
     },
     agent: { list: async () => { done.lists++; return more.agents ?? [] } },
     session: { model: async () => 'claude-opus-5-5', info: async () => ({ platform: more.platform ?? 'macos' }) },
     env: { get: async (name: string) => more.env?.[name] },
+    store: {
+      get: async (key: string) => store[key],
+      set: async (key: string, value: unknown) => { store[key] = value },
+      delete: async (key: string) => { delete store[key] },
+    },
     clock: { every: (_ms: number, fn: () => void) => { done.ticks.push(fn); return { cancel: () => { done.cancelled++ } } } },
   }
-  return { $, done, state }
+  return { $, done, state, store }
 }
 const desk = (calls: [string, string][] = []): Desk => ({ calls: new Map(calls), seen: new Map(), gauge: () => undefined, routing: () => true, sent: {} })
 const toolUse = (id: string, surface = 'terminal'): any => ({ surface, props: { tool_use_id: id, tool: 'Agent', isRunning: true } })
@@ -277,9 +288,10 @@ test('a terminal with no UTF-8 locale or no Unicode face is drawn in ASCII', asy
 })
 
 test('the view command opens the pane with the agents read, keeps it fresh, and closes it when it is open', async () => {
-  const { $, done, state } = engine({}, { agents: [LISTED('a')] })
+  const { $, done, state, store } = engine({}, { agents: [LISTED('a')], store: { 'view-closed': true } })
   const mine = desk([['a', 't1']])
   assert.equal(await toggle($, mine), 'Model Router view opened. Run /model-router view again to close it.')
+  assert.deepEqual(store, {})
   assert.deepEqual(done.opened, [{ id: PANE, title: 'Model Router' }])
   assert.equal((state.board as any).agents[0].call, 't1')
   assert.equal(done.ticks.length, 1)
@@ -288,14 +300,14 @@ test('the view command opens the pane with the agents read, keeps it fresh, and 
   assert.equal(done.lists, 2)
   await publish($, mine, { routes: {} })
   assert.equal(done.lists, 3)
-  assert.equal(await toggle($, mine), 'Model Router view closed.')
-  assert.deepEqual([done.closed, done.cancelled, mine.open], [[{ id: PANE }], 1, false])
+  assert.equal(await toggle($, mine), 'Model Router view closed. New sessions start without it until you run /model-router view again.')
+  assert.deepEqual([done.closed, done.cancelled, mine.open, store], [[{ id: PANE }], 1, false, { 'view-closed': true }])
   await publish($, mine, { routes: {} })
   assert.equal(done.lists, 3)
 })
 
 test('the timer stops itself once the pane is gone, and a mod that reloads under an open pane takes it up again', async () => {
-  const { $, done } = engine({}, { panes: [{ id: PANE }] })
+  const { $, done } = engine({}, { panes: [{ id: PANE, isPlaced: true }] })
   const mine = desk()
   await publish($, mine, { routes: {} })
   assert.deepEqual([mine.open, done.ticks.length, done.lists], [true, 1, 1])
@@ -303,6 +315,62 @@ test('the timer stops itself once the pane is gone, and a mod that reloads under
   done.ticks[0]()
   await new Promise(resolve => setTimeout(resolve, 5))
   assert.deepEqual([mine.open, done.cancelled, done.lists], [false, 1, 1])
+})
+
+test('a new session opens the pane unless the person closed it, and a pane closed by hand stays closed', async () => {
+  const shut = engine({}, { store: { 'view-closed': true } })
+  await openAtStart(shut.$, desk())
+  assert.deepEqual([shut.done.opened, shut.done.ticks, shut.done.lists], [[], [], 0])
+  const { $, done, store } = engine({}, { agents: [LISTED('a')] })
+  const mine = desk()
+  await openAtStart($, mine)
+  assert.deepEqual([done.opened, done.ticks.length, done.lists, mine.open], [[{ id: PANE, title: 'Model Router' }], 1, 1, true])
+  await closedByHand($, mine)
+  assert.deepEqual([done.cancelled, mine.open, store], [1, false, { 'view-closed': true }])
+  await openAtStart($, desk())
+  assert.deepEqual([done.opened.length, done.ticks.length], [1, 1])
+})
+
+test('a pane a new session opens on a narrow terminal reads no agent list until it is drawn', async () => {
+  const { $, done } = engine({}, { agents: [LISTED('a')] })
+  const panes: any[] = await $.ui.panes()
+  $.ui.open = async (args: { id: string }) => {
+    done.opened.push(args)
+    panes.splice(0, panes.length, { id: args.id, isPlaced: false })
+    return { isPlaced: false, reason: 'the terminal is under 144 columns' }
+  }
+  const mine = desk()
+  await openAtStart($, mine)
+  done.ticks[0]()
+  await new Promise(resolve => setTimeout(resolve, 5))
+  assert.deepEqual([done.opened.length, mine.open, done.lists], [1, true, 0])
+  panes[0].isPlaced = true
+  done.ticks[0]()
+  await new Promise(resolve => setTimeout(resolve, 5))
+  assert.equal(done.lists, 1)
+})
+
+test("the view command says when Claude Code couldn't save the person's choice, and only when the choice changes", async () => {
+  const { $, store } = engine({}, { panes: [{ id: PANE, isPlaced: true }] })
+  $.store.set = async () => { throw new Error('store busy') }
+  $.store.delete = async () => { throw new Error('store busy') }
+  assert.equal(await toggle($, desk()), "Model Router view closed. New sessions still open it, since Claude Code couldn't save that.")
+  assert.equal(await toggle($, desk()), 'Model Router view opened. Run /model-router view again to close it.')
+  store['view-closed'] = true
+  assert.equal(await toggle($, desk()), 'Model Router view closed. New sessions start without it until you run /model-router view again.')
+  assert.equal(await toggle($, desk()),
+    "Model Router view opened. Run /model-router view again to close it. New sessions still start without it, since Claude Code couldn't save that.")
+})
+
+test('a pane that waits undrawn lists no agents, and the view command draws it in place of closing it', async () => {
+  const { $, done } = engine({}, { panes: [{ id: PANE, isPlaced: false }] })
+  const mine = desk()
+  await publish($, mine, { routes: {} })
+  done.ticks[0]()
+  await new Promise(resolve => setTimeout(resolve, 5))
+  assert.deepEqual([mine.open, done.lists, done.cancelled], [true, 0, 0])
+  assert.equal(await toggle($, mine), 'Model Router view opened. Run /model-router view again to close it.')
+  assert.deepEqual([done.opened, done.closed, done.lists], [[{ id: PANE, title: 'Model Router' }], [], 1])
 })
 
 test('a surface that cannot open a pane says so, and a failed list leaves the last board up', async () => {

@@ -4,7 +4,7 @@
 
 # Guide
 
-How to install, use and configure Model Router 0.2.8.1.
+How to install, use and configure Model Router 0.2.8.2.
 
 ## Install, update and uninstall
 
@@ -16,7 +16,7 @@ It needs Claude Code 2.1.340 or later, `sh` and Python 3.9 or later as `python3`
 
 ## Commands
 
-- `/model-router` prints the [status line](#the-status-line), the session's model and effort once known (an estimate before its first request), and how to switch. `/model-router off` and `on` [switch routing for this session](#switch-routing-for-this-session), and `/model-router check off` and `on` set `session_check`. `/model-router view` opens or closes [the routing pane](#the-routing-pane). It answers with no model turn, and its reply is for you only.
+- `/model-router` prints the [status line](#the-status-line), the session's model and effort once known (an estimate before its first request), and how to switch. `/model-router off` and `on` [switch routing for this session](#switch-routing-for-this-session), and `/model-router check off` and `on` set `session_check`. `/model-router view` closes or opens [the routing pane](#the-routing-pane), which opens when a session starts. It answers with no model turn, and its reply is for you only.
 - `/model-router:route [task]` shows the mode, cap, floor, ladder and role agents, and Claude uses them to say which model and effort fit the task, or to delegate it. Only you can run it: Claude doesn't load it on its own.
 - `/model-router:models [reset]` shows, per model, what it last ran as and whether it is working, unused, above your cap, below your floor, not permitted or routed around, and what your rules files had wrong or a project's file didn't get. `reset` clears the model health record first.
 - `/model-router:usage [days]` shows, over `days` (default 7), calls per agent with how many the router changed, their levels and models, redos and model errors, and, where the mod runs, tokens per model and Claude Code's cost estimate, which isn't your bill. Once an agent has stopped, an effort column shows the effort Claude Code reports it ran at, which a variable or a skill can set apart from the router's. Calls still running count at the effort the router set on that agent's newest calls, so where its calls finish out of order the split is approximate. The words after `/model-router:models` and `/model-router:usage` are read as plain text, so a quote, `$(` or `;` in them runs nothing, and a word the command doesn't take is named as ignored.
@@ -92,7 +92,7 @@ The line shows once the runtime has recorded the call, a moment after it starts.
 
 ### The routing pane
 
-`/model-router view` opens the pane, and the same command closes it. In a fullscreen terminal of 110 columns or more it sits beside the conversation. In a narrower one it sits above the prompt, with the count and the saving on one line each and the newest agents under them.
+The pane opens when Claude Code starts a session with a person at the prompt, with `claude --resume` too. Claude Code shows a pane a plugin opens on its own only in a terminal of 144 columns or more, or 110 once you have opened that pane yourself. Below that the pane waits until you widen the terminal or run `/model-router view`. A pane you open shows at any width: beside the conversation in a fullscreen terminal of 110 columns or more, else above the prompt, with the count and the saving on one line each and the newest agents under them. `/model-router view` closes the pane when it shows and opens it when it doesn't. Once you close it, by the command or by hand, new sessions in every project start without it until you open it again with `/model-router view`. A `/clear`, `/resume` or `/branch` leaves the pane as it is.
 
 | Part | Shows |
 | :- | :- |
@@ -105,7 +105,7 @@ The cost of an agent is Claude Code's own estimate at list price, the figure `/m
 
 The saving prices each agent's tokens at the session model's list price, from a table of list prices in the plugin, and takes the agents' cost from that. An agent on the session's own model saves nothing, and every agent on a cheaper model counts, also one that would run there without the router, such as one whose agent file names `haiku`. An agent still running with no cost yet, one Claude Code has no price for, and one with no cost or no tokens are left out, and the pane counts each kind. The pane gives no saving when the session's model has no list price in the table, such as a new version, a gateway's model or Haiku 5.5, which is priced by request size, and says so. It is an estimate: a subscription is not billed per token.
 
-Claude Code stops listing an agent soon after it ends, so the pane keeps its own list of up to 30 agents. An agent that ended while the pane was closed, with no finished turn, reads `ended`. The pane refreshes after each spawn and each main-loop turn, and every 2 seconds while it is open. A closed pane reads nothing.
+Claude Code stops listing an agent soon after it ends, so the pane keeps its own list of up to 30 agents. An agent that ended while the pane was closed, with no finished turn, reads `ended`. The pane refreshes after each spawn and each main-loop turn, and every 2 seconds while it shows. A pane that is closed or waits for room reads no agent list.
 
 ### Switch routing for this session
 
