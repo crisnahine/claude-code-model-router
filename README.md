@@ -85,7 +85,7 @@ Where the mod runs, a line under each Agent call names the model the call runs o
   ▅ Opus → ▃ Sonnet · medium · standard
 ```
 
-`/model-router view` opens a pane beside the conversation, or above the prompt in a narrow terminal. It lists the session's agents, how far the main session is from a `strict` refusal, and what the agents cost against the same tokens on the session's model, as an estimate at list price:
+A pane opens beside the conversation when a session starts, or above the prompt in a narrow terminal, and `/model-router view` closes it or opens it again. It lists the session's agents, how far the main session is from a `strict` refusal, and what the agents cost against the same tokens on the session's model, as an estimate at list price:
 
 ```text
 Routing auto · session ▅ Opus 5.5 at medium

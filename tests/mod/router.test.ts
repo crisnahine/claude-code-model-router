@@ -32,7 +32,8 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
   const ui = {
     lines: [] as (string | undefined)[], toasts: [] as string[], asked: [] as [string, any][], registered: [] as any[],
     ran: [] as any[], sets: [] as [string, unknown][], model: 'claude-sonnet-5-5', turns: 0,
-    panes: [] as { id: string; title?: string }[], timers: [] as (() => void)[], // the panes open, and each $.clock.every callback
+    panes: [] as { id: string; title?: string; isPlaced?: boolean }[], timers: [] as (() => void)[], // the panes open, and each $.clock.every callback
+    store: {} as Record<string, unknown>, // $.store, which outlives the session
     answer: async (_labels: readonly string[]): Promise<string> => { throw new Error('dismissed') },
     rows: [{ key: 'model-router.session_check', label: 'Session check', kind: 'choice', value: 'ask', options: ['ask', 'off'],
       provider: { plugin: 'model-router@claude-code-model-router', tier: 'user' }, isLocked: false }] as any[],
@@ -111,13 +112,21 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
       status: (text: string | undefined) => { ui.lines.push(text) },
       toast: (text: string) => { ui.toasts.push(text) },
       ask: async (question: string, options: any) => { ui.asked.push([question, options]); return ui.answer(options.options) },
-      panes: async () => ui.panes,
-      open: async (pane: { id: string; title?: string }) => { ui.panes.push(pane); return { isPlaced: true } },
+      panes: async () => ui.panes.map(pane => ({ isPlaced: true, ...pane })),
+      open: async (pane: { id: string; title?: string }) => {
+        if (!ui.panes.some(open => open.id === pane.id)) ui.panes.push(pane)
+        return { isPlaced: true }
+      },
       close: async ({ id }: { id: string }) => { ui.panes = ui.panes.filter(pane => pane.id !== id) },
       // Each element as a plain object, so a test reads the tree a hook answered.
       resolve: () => Object.fromEntries(['Box', 'Text', 'Progress'].map(type => [type, (props: object) => ({ type, props })])),
     },
     env: { get: async (name: string) => engine.env[name] },
+    store: {
+      get: async (key: string) => ui.store[key],
+      set: async (key: string, value: unknown) => { ui.store[key] = value },
+      delete: async (key: string) => { delete ui.store[key] },
+    },
     command: {
       register: async (spec: any) => { ui.registered.push(spec); return { command: spec.name } },
       run: async (args: any) => {
@@ -1117,7 +1126,7 @@ test('a failing or garbled CLI leaves every event unchanged', async () => {
 test('every hook falls back to next(e) when it throws', async () => {
   const mod = load()
   const events = ['agent.spawn', 'command.run', 'config.set', 'session.end', 'session.start', 'tool.call', 'tool.call#2', 'turn.complete', 'turn.start', 'turn.step',
-    'ui.render', 'ui.render#2']
+    'ui.close', 'ui.render', 'ui.render#2']
   assert.deepEqual(Object.keys(mod.hooks).sort(), events)
   assert.deepEqual(Object.keys(mod.catches).sort(), events)
   for (const [event, handler] of Object.entries(mod.catches)) {
@@ -4252,24 +4261,46 @@ test('the route of an Agent call is drawn under the call once the status answer 
   assert.equal(await mod.hooks['ui.render']!(mod.$, event('tu9'), async () => row), row)
 })
 
-test('/model-router view opens the pane with the session agents and their calls, and closes it the second time', async () => {
+test('a new session opens the pane with its agents and their calls, and /model-router view closes it and opens it again', async () => {
   const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
   await mod.sessionStart(START)
+  await settled()
+  assert.deepEqual([mod.ui.panes, mod.ui.timers.length], [[{ id: 'model-router', title: 'Model Router' }], 1])
   mod.engine.agents = [{ id: 'a1', description: 'list files', type: 'general-purpose', status: 'running', label: 'a1', startTime: 1,
     model: 'claude-haiku-4-5', effort: 'low', cost: { usd: 0.002 }, usage: [TURN] }]
   await mod.spawn(spawnEvent())
-  assert.deepEqual(await mod.command('view'), { text: 'Model Router view opened. Run /model-router view again to close it.', isTextDisplayOnly: true })
   await settled()
-  assert.deepEqual(mod.ui.panes, [{ id: 'model-router', title: 'Model Router' }])
   assert.deepEqual(mod.matchers['ui.render#2'], { component: 'Pane', requestId: 'model-router' })
   const board = JSON.parse(mod.state.get('model-router.board')!)
   assert.deepEqual([board.agents[0].call, board.agents[0].usd, board.routing], ['tu1', 0.002, true])
   const lines = drawn(await mod.hooks['ui.render#2']!(mod.$, { component: 'Pane', surface: 'terminal', props: { title: 'Model Router', bodyColumns: 48 } }))
   assert.match(lines[3]!, /^● list files +running {2}\$0\.002$/)
   assert.deepEqual([lines[3]!.length, lines[4]], [46, '  ▅ Opus → ▁ Haiku 4.5 · low · lookup'])
-  assert.equal(mod.ui.timers.length, 1)
-  assert.deepEqual(await mod.command('view'), { text: 'Model Router view closed.', isTextDisplayOnly: true })
-  assert.deepEqual([mod.ui.panes, mod.ui.timers], [[], []])
+  assert.deepEqual(await mod.command('view'),
+    { text: 'Model Router view closed. New sessions start without it until you run /model-router view again.', isTextDisplayOnly: true })
+  assert.deepEqual([mod.ui.panes, mod.ui.timers, mod.ui.store], [[], [], { 'view-closed': true }])
+  assert.deepEqual(await mod.command('view'), { text: 'Model Router view opened. Run /model-router view again to close it.', isTextDisplayOnly: true })
+  assert.deepEqual([mod.ui.panes.length, mod.ui.timers.length, mod.ui.store], [1, 1, {}])
+})
+
+test('a session starts without the pane once the person closed it, by the command or by hand', async () => {
+  const replies = { 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } }
+  const mod = load(replies)
+  await mod.sessionStart(START)
+  await settled()
+  const close = (id: string, origin: string) => mod.hooks['ui.close']!(mod.$, { id, origin: { kind: origin } }, async () => { mod.ui.panes = mod.ui.panes.filter(pane => pane.id !== id) })
+  await close('another', 'person')
+  await close('model-router', 'unload')
+  assert.deepEqual([mod.ui.store, mod.ui.timers.length], [{}, 1])
+  await mod.sessionStart(START)
+  await settled()
+  await close('model-router', 'person')
+  assert.deepEqual([mod.ui.panes, mod.ui.timers, mod.ui.store], [[], [], { 'view-closed': true }])
+  const next = load(replies)
+  next.ui.store['view-closed'] = true
+  await next.sessionStart(START)
+  await settled()
+  assert.deepEqual([next.ui.panes, next.ui.timers], [[], []])
 })
 
 test('the pane shows how far the main conversation is from a strict refusal', async () => {

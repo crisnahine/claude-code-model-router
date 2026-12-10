@@ -4,6 +4,10 @@
 
 # Changelog
 
+## Unreleased
+
+- The routing pane opens when a session with a person at the prompt starts. Claude Code draws a pane a plugin opens on its own only in a terminal of 144 columns or more, or 110 once the person has opened that pane. In a narrower one it waits until the terminal is widened or `/model-router view` is run. `/model-router view` closes the pane when it shows and opens it when it doesn't. Once the person closes it, by the command or by hand, new sessions start without it until `/model-router view` opens it again. A pane that waits for room reads no agent list.
+
 ## 0.2.8.1 - 2026-12-10
 
 This release needs Claude Code 2.1.340 or later. It closes more ways a subagent could run outside `max_tier` and `min_tier`, and writes a model on every Agent call except a few named below. Security fixes come first, then behavior, then docs and tests.

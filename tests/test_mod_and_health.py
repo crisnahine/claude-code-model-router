@@ -1622,9 +1622,12 @@ class ModLoaderRules(Sandbox):
     def test_the_file_that_draws_follows_the_same_rule_and_reaches_nothing_outside_the_session(self):
         view = (PLUGIN / "hooks" / "view.ts").read_text(encoding="utf-8")
         self.assertEqual(handed_the_engine_to_a_nested_function(view), [])
-        # It draws and reads what Claude Code keeps: no process, file, network, setting, or word to the model.
+        # It draws and reads what Claude Code keeps: no process, file, network, setting, or word to the model. Its one
+        # value of its own, in the plugin's store, is whether the person closed the pane.
         used = set(re.findall(r"\$\.(\w+)\.\w+", view))
-        self.assertEqual(used, {"agent", "clock", "env", "session", "state", "ui"})
+        self.assertEqual(used, {"agent", "clock", "env", "session", "state", "store", "ui"})
+        self.assertEqual(set(re.findall(r"\$\.store\.\w+\((\w+)", view)), {"CLOSED"})
+        self.assertEqual(re.findall(r"^const CLOSED = (.+)$", view, re.M), ["'view-closed'"])
         self.assertEqual(set(re.findall(r"\$\.env\.get\('(\w+)'\)", view)), {"TERM", "WT_SESSION", "TERM_PROGRAM", "LC_ALL", "LC_CTYPE", "LANG"})
         self.assertEqual(set(re.findall(r"\$\.session\.(\w+)", view)), {"info", "model"})
         self.assertNotIn("fetch(", view)

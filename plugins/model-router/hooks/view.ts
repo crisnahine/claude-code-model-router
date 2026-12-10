@@ -7,6 +7,8 @@ export const PANE = 'model-router'
 const ROUTES = { plugin: 'model-router', key: 'routes' } as const
 const BOARD = { plugin: 'model-router', key: 'board' } as const
 const TICK_MS = 2000
+// Set while the person has closed the pane, so a new session leaves it closed.
+const CLOSED = 'view-closed'
 const KEPT_AGENTS = 30
 // A pane narrower than this stacks each agent on two lines.
 const WIDE = 84
@@ -551,10 +553,20 @@ export async function snapshot($: EngineInterface, desk: Desk): Promise<void> {
   } catch {}
 }
 
+// The pane as Claude Code lists it: undefined while closed. One that waits undrawn on a narrow terminal has `isPlaced` false.
+async function paneOf($: EngineInterface): Promise<{ isPlaced: boolean } | undefined> {
+  return (await $.ui.panes()).find(pane => pane.id === PANE)
+}
+
 async function tick($: EngineInterface, desk: Desk): Promise<void> {
   try {
-    if ((await $.ui.panes()).some(pane => pane.id === PANE)) return await snapshot($, desk)
+    const pane = await paneOf($)
+    if (pane) return pane.isPlaced ? await snapshot($, desk) : undefined
   } catch {}
+  stop(desk)
+}
+
+function stop(desk: Desk): void {
   desk.tick?.cancel()
   desk.tick = undefined
   desk.open = false
@@ -581,23 +593,46 @@ export async function publish($: EngineInterface, desk: Desk, raw: unknown): Pro
       desk.open = (await $.ui.panes()).some(pane => pane.id === PANE)
       if (desk.open) watch($, desk)
     }
-    if (desk.open) await snapshot($, desk)
+    if (desk.open && (await paneOf($))?.isPlaced) await snapshot($, desk)
   } catch {}
 }
 
-// /model-router view: opens the pane, or closes it when it is open. Answers the line the person reads.
+// A new session opens the pane unless the person closed it. Opened unasked, it waits undrawn on a narrow terminal.
+export async function openAtStart($: EngineInterface, desk: Desk): Promise<void> {
+  try {
+    if (await $.store.get(CLOSED)) return
+    await snapshot($, desk)
+    await $.ui.open({ id: PANE, title: 'Model Router' })
+    watch($, desk)
+  } catch {}
+}
+
+// The person closed the pane by hand.
+export async function closedByHand($: EngineInterface, desk: Desk): Promise<void> {
+  stop(desk)
+  await keepClosed($, true)
+}
+
+async function keepClosed($: EngineInterface, closed: boolean): Promise<void> {
+  try {
+    if (closed) await $.store.set(CLOSED, true)
+    else await $.store.delete(CLOSED)
+  } catch {}
+}
+
+// /model-router view: closes the pane when it is drawn, else opens it, which draws one that waits. Answers the line the person reads.
 export async function toggle($: EngineInterface, desk: Desk): Promise<string> {
   try {
-    if ((await $.ui.panes()).some(pane => pane.id === PANE)) {
+    if ((await paneOf($))?.isPlaced) {
       await $.ui.close({ id: PANE })
-      desk.tick?.cancel()
-      desk.tick = undefined
-      desk.open = false
-      return 'Model Router view closed.'
+      stop(desk)
+      await keepClosed($, true)
+      return 'Model Router view closed. New sessions start without it until you run /model-router view again.'
     }
     await snapshot($, desk)
     const opened = await $.ui.open({ id: PANE, title: 'Model Router' })
     watch($, desk)
+    await keepClosed($, false)
     return opened.isPlaced ? 'Model Router view opened. Run /model-router view again to close it.'
       : `Model Router view is open and waits for room to draw: ${opened.reason}`
   } catch {
