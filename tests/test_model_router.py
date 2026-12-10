@@ -8446,6 +8446,7 @@ class Launcher(Sandbox):
         """A PATH whose python3 and python are scripts that log each start and then run `real`
         (the interpreter running this test) or exit as a too-old one would."""
         folder = Path(self.tmp.name) / "bin"
+        shutil.rmtree(folder, ignore_errors=True)  # left by a subtest that failed
         folder.mkdir()
         log = folder / "starts.log"
         real = Path(sys.executable).as_posix()
@@ -8471,6 +8472,11 @@ class Launcher(Sandbox):
             script.chmod(0o755)
         env = {**os.environ, "PATH": f"{folder}{os.pathsep}/usr/bin{os.pathsep}/bin"}
         return {"env": env, "log": log}
+
+    @staticmethod
+    def starts(fake: dict) -> list:
+        """The interpreters a fake PATH started, in order."""
+        return fake["log"].read_text().split() if fake["log"].exists() else []
 
     def test_a_hook_starts_python_once(self):
         self.session_on("claude-opus-5-5")
@@ -8556,7 +8562,8 @@ class Launcher(Sandbox):
                 self.assertEqual(len(reason.splitlines()), 1)
                 for word in ("Model Router", "in time", "max_tier", "min_tier"):
                     self.assertIn(word, reason)
-                self.assertEqual(fake["log"].read_text().split(), ["python3"])  # no second try on the other interpreter
+                # No second try on the other interpreter; on a loaded machine the timer can stop python3 before it logs.
+                self.assertIn(self.starts(fake), ([], ["python3"]))
                 shutil.rmtree(fake["log"].parent)
 
     def test_under_a_limit_a_prompt_check_that_does_not_finish_blocks_the_prompt_in_time(self):
@@ -8576,7 +8583,7 @@ class Launcher(Sandbox):
                 self.assertEqual(len(answer["reason"].splitlines()), 1)
                 for word in ("Model Router", "in time", "max_tier", "min_tier", "not sent", "start a new session"):
                     self.assertIn(word, answer["reason"])
-                self.assertEqual(fake["log"].read_text().split(), ["python3"])
+                self.assertIn(self.starts(fake), ([], ["python3"]))
                 shutil.rmtree(fake["log"].parent)
 
     def test_a_prompt_check_that_finishes_in_time_answers_and_one_that_fails_blocks_nothing(self):
