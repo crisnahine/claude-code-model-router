@@ -8,9 +8,9 @@ import os
 import plistlib
 import re
 import shutil
-import tempfile
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -111,6 +111,7 @@ class ArgumentsReadAsClaudeCodesParserReadsThem(unittest.TestCase):
 
     def test_an_optional_option_last_takes_nothing(self):
         self.assertEqual(launch.options(["claude", "-p", "x", "--resume"]), ([("--print", None), ("--resume", None)], True))
+
     def test_a_value_option_takes_the_next_argument_whatever_it_holds(self):
         read = lambda *args: launch.options(["claude", *args])
         self.assertEqual(read("--model", "a", "--model", "b"), ([("--model", "a"), ("--model", "b")], True))
@@ -166,6 +167,14 @@ class ArgumentsReadAsClaudeCodesParserReadsThem(unittest.TestCase):
             self.assertIsNone(launch.started(str(os.getpid())))
             self.assertIsNone(launch.argv(str(os.getpid())))
 
+    def test_on_linux_the_start_time_is_the_twenty_second_field_of_stat_after_boot(self):
+        stat = b"42 (a) b) S " + b" ".join(str(field * 100).encode() for field in range(4, 53))
+        files = {f"/proc/{PID}/stat": stat, "/proc/uptime": b"5000.00 1.00\n"}
+        with mock.patch.object(launch.sys, "platform", "linux"), mock.patch("time.time", return_value=10_000.0), \
+                mock.patch("os.sysconf", return_value=100), \
+                mock.patch("builtins.open", lambda path, mode="r": io.BytesIO(files[path])):
+            self.assertAlmostEqual(launch.started(PID), 10_000.0 - 5000 + 2201 / 100)
+
     @unittest.skipUnless(sys.platform == "darwin" or sys.platform.startswith("linux"), "reads macOS or Linux processes")
     def test_a_start_time_is_when_the_process_started(self):
         before = time.time()
@@ -174,7 +183,7 @@ class ArgumentsReadAsClaudeCodesParserReadsThem(unittest.TestCase):
         try:
             began = launch.started(str(child.pid))
             self.assertIsNotNone(began)
-            self.assertGreaterEqual(began, before - 2)
+            self.assertGreaterEqual(began, before - 0.05)  # never early: a fraction of a second lost would show
             self.assertLessEqual(began, after + 2)
         finally:
             child.kill()
@@ -190,6 +199,7 @@ class ArgumentsReadAsClaudeCodesParserReadsThem(unittest.TestCase):
         self.assertEqual(read(["claude", "--args-from-env", "--model", "x"], listed),
                          ["claude", "-p", "go", "--agents", "{}", "--model", "x"])
         self.assertEqual(read(["claude", "-p", "--args-from-env"], listed), ["claude", "-p", "--args-from-env"])
+        self.assertEqual(read(["claude"], listed), ["claude"])
         for value in (None, "not json", '"-p"', '["-p", 1]', "[" * 100_000):
             with self.subTest(value=value[:10] if value else value):
                 args = read(["claude", "--args-from-env", "go"], value)

@@ -90,8 +90,14 @@ class AgentTools(Sandbox):
         self.assertTrue(reads("tools: Read, Bash\ndisallowedTools: Bash\n"))
         self.assertFalse(reads("tools: Read, Grep\nmemory: project\n"))  # memory adds Write and Edit
         self.assertTrue(reads("tools: Read, Grep\nmemory: project\ndisallowedTools: Write, Edit\n"))
+        self.assertFalse(reads("tools: Read, Grep\nmemory: project\ndisallowedTools: Write\n"))
+        self.assertFalse(reads("tools: Read, Grep\nmemory: project\ndisallowedTools: Edit\n"))
         given = agents._given("x", '{"x": {"tools": ["Read"], "memory": "user"}}', self.project, {})
         self.assertFalse(agents.read_only(given))
+        # A value Claude Code may not take still counts as a memory field; only a missing or null one doesn't.
+        for memory, only_reads in (("false", False), ("null", True)):
+            given = agents._given("x", '{"x": {"tools": ["Read"], "memory": %s}}' % memory, self.project, {})
+            self.assertEqual(agents.read_only(given), only_reads, memory)
         for builtin, only_reads in (("Explore", True), ("Plan", True), ("general-purpose", False), ("claude", False)):
             self.assertEqual(agents.read_only(agents.find(builtin, self.project)), only_reads, builtin)
         self.assertFalse(agents.read_only({"source": "workflow", "name": "stage", "model": None}))

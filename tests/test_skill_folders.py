@@ -826,18 +826,27 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         self.assertFalse(self.denied("-w", "wt", "--agents", str(self.project / name)))
         self.assertFalse(self.denied("-w", "wt", "--add-dir", str(self.project / "extra")))
 
+    def fine_times(self) -> None:
+        probe = self.project / "probe"
+        probe.write_bytes(b"x")
+        if probe.stat().st_mtime_ns % 10**9 == 0:
+            self.skipTest("this file system keeps whole seconds")
+
     def test_a_rewrite_that_sets_the_change_time_back_still_counts(self):
         self.agent(self.project, "sonnet")
         folder = self.project / ".claude" / "agents"
         old = time.time() - 7200
         for path in (folder / "reviewer.md", folder):
             os.utime(path, (old, old))
+        if (folder / "reviewer.md").stat().st_ctime < old + 3600:
+            self.skipTest("this system moves the status time back with the change time, as Wine does")
         with mock.patch.object(agents.launch, "started", return_value=time.time() - 60):
             self.assertTrue(self.denied())
         with mock.patch.object(agents.launch, "started", return_value=time.time() + 60):
             self.assertFalse(self.denied())
 
     def test_another_agent_file_changed_after_the_session_started_refuses_too(self):
+        self.fine_times()
         self.agent(self.project, "sonnet")
         began = time.time() + 0.3
         time.sleep(0.5)
@@ -850,6 +859,24 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         other.unlink()  # a file gone since then may be one Claude Code still runs
         with mock.patch.object(agents.launch, "started", return_value=began):
             self.assertTrue(self.denied())
+
+    def test_an_agent_file_added_to_or_removed_from_a_folder_inside_the_agents_folder_after_the_start_refuses(self):
+        self.fine_times()
+        self.agent(self.project, "sonnet")
+        inner = self.project / ".claude" / "agents" / "team"
+        inner.mkdir()
+        began = time.time() + 0.3
+        time.sleep(0.5)
+        (inner / "other.md").write_bytes(b"---\nname: other\ndescription: d\n---\nx\n")
+        with mock.patch.object(agents.launch, "started", return_value=began):
+            self.assertTrue(self.denied())
+        began = time.time() + 0.3
+        time.sleep(0.5)
+        (inner / "other.md").unlink()  # the folder now holds no agent file, but its own times moved
+        with mock.patch.object(agents.launch, "started", return_value=began):
+            self.assertTrue(self.denied())
+        with mock.patch.object(agents.launch, "started", return_value=time.time() + 60):
+            self.assertFalse(self.denied())
 
     def test_a_file_that_cant_be_looked_at_counts_as_changed_once_a_start_is_known(self):
         self.assertTrue(agents._changed(self.project / "gone.md", time.time()))

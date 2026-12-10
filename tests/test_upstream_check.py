@@ -161,9 +161,14 @@ class Command(unittest.TestCase):
         self.run_check("--write")
         self.assertEqual(json.loads(self.baseline.read_text(encoding="utf-8"))["supported_claude_code"], ["2.1.329", "2.1.331"])
 
+    def test_a_write_over_a_reviewed_version_that_is_not_text_writes_the_newest(self):
+        self.baseline.write_text(json.dumps({"claude_code_version": 5}), encoding="utf-8")
+        self.run_check("--write")
+        self.assertEqual(json.loads(self.baseline.read_text(encoding="utf-8"))["claude_code_version"], "2.1.331")
+
     def test_a_write_never_lowers_the_reviewed_version(self):
         self.baseline.write_text(json.dumps({"claude_code_version": "2.1.332"}), encoding="utf-8")
-        self.assertIn("Baseline written for Claude Code 2.1.332", self.run_check("--write"))
+        self.assertIn("2.1.332", self.run_check("--write"))
         self.assertEqual(json.loads(self.baseline.read_text(encoding="utf-8"))["claude_code_version"], "2.1.332")
 
     def test_a_write_over_a_baseline_that_is_not_json_replaces_it(self):

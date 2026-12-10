@@ -870,8 +870,8 @@ class TheReadBudget(Files):
         clock = [100.0]
         walk = agents._markdown_files
 
-        def slow(root, cut=None, until=None):
-            for path in walk(root, cut, until):
+        def slow(root, cut=None, until=None, walked=None):
+            for path in walk(root, cut, until, walked):
                 clock[0] += agents.SCAN_SECONDS
                 yield path
         with mock.patch.object(agents, "_markdown_files", slow), mock.patch("time.monotonic", lambda: clock[0]):

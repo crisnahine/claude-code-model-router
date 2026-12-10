@@ -532,6 +532,10 @@ class AnOptionAProjectsEnvBlockSets(Sandbox):
                     self.assertEqual(settings.resolve(cfg.load()).cap, "sonnet")
                 with self.flag("-w", "wt", "--settings", "flag.json"):  # CLAUDE_PROJECT_DIR is then the new worktree
                     self.assertIsNone(settings.resolve(cfg.load()).cap)
+                for args in (["-w", "wt", "--settings", inline], ["-w", "wt", "--settings", str(self.project / "flag.json")],
+                             ["--settings", "  " + inline], ["-w", "wt", "--settings", "  " + inline], ["--not-an-option", "--settings", "{not json", "--settings", inline]):
+                    with self.subTest(args=args[:-1]), self.flag(*args):
+                        self.assertEqual(settings.resolve(cfg.load()).cap, "sonnet")
         finally:
             os.chdir(cwd)
 
@@ -539,7 +543,10 @@ class AnOptionAProjectsEnvBlockSets(Sandbox):
 @unittest.skipUnless(shutil.which("sh"), "needs sh")
 class ATypedSkillWhoseCheckRaises(Sandbox):
     """The hook runs and raises inside Python: a typed skill is blocked under a limit, a plain prompt is not."""
-    EXPANSION = json.dumps({"hook_event_name": "UserPromptExpansion", "session_id": "s1", "command_name": "audit"})
+    EXPANSION = json.dumps({"hook_event_name": "UserPromptExpansion", "session_id": "s1", "command_name": "audit",
+                            "expansion_type": "slash_command", "command_source": "projectSettings"})
+    BUILTIN = json.dumps({"hook_event_name": "UserPromptExpansion", "session_id": "s1", "command_name": "config",
+                          "expansion_type": "slash_command", "command_source": "builtin"})
     PROMPT = json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": "s1", "prompt": "hello"})
 
     def setUp(self):
@@ -594,6 +601,12 @@ class ATypedSkillWhoseCheckRaises(Sandbox):
 
     def test_a_plain_prompt_whose_hook_raises_is_not_blocked_under_a_cap(self):
         res = self.hook("user-prompt", self.raising(), self.PROMPT, max_tier="sonnet")
+        self.assertEqual(res.returncode, 1, res.stderr)
+        self.assertEqual(res.stdout.strip(), "")
+
+    def test_a_typed_claude_code_command_whose_hook_raises_is_not_blocked_under_a_cap(self):
+        # /config is the way out the block names.
+        res = self.hook("user-prompt", self.raising(), self.BUILTIN, max_tier="sonnet")
         self.assertEqual(res.returncode, 1, res.stderr)
         self.assertEqual(res.stdout.strip(), "")
 

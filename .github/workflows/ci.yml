@@ -119,6 +119,12 @@ jobs:
         run: claude plugin validate --strict .
       - name: Validate plugin
         run: claude plugin validate --strict plugins/model-router
+      - name: Read every option this version lists as the plugin's table does
+        working-directory: tests
+        # A skip prints "OK (skipped=1)", so only a run that checked the table passes.
+        run: |
+          python3 -m unittest test_launch_environment.ArgumentsReadAsClaudeCodesParserReadsThem.test_every_option_claude_code_lists_is_in_the_table_with_what_it_takes 2>&1 | tee result.txt
+          grep -qx OK result.txt
 
   probe:
     # The launcher, the mod and the hooks on the real binary, with a local endpoint in place of the model.

@@ -31,7 +31,8 @@ SCAN_SECONDS = 2.0
 class _Budget:
     def __init__(self) -> None:
         self.left, self.until = SCAN_BYTES, None
-        # Each project agents folder read so far, read once: its agents, whether it holds anything unread, and its files.
+        # Each project agents folder read so far, read once: its agents, whether it holds anything unread, and its files
+        # and the folders the walk entered.
         self.folders: dict[str, tuple[list[tuple[Path, dict]], bool, list[Path]]] = {}
         self.indexes: dict[tuple, _Index] = {}  # each other agents folder or plugin read so far, read once
         self.plugins: dict[str, tuple[list[Path], list[Path]]] = {}  # each plugin's install folders and listed agents
@@ -370,10 +371,12 @@ def _shallow_walk(root: Path, cut: list[str] | None = None, until: float | None 
         yield current, dirs, files
 
 
-def _markdown_files(root: Path, cut: list[str] | None = None, until: float | None = None):
+def _markdown_files(root: Path, cut: list[str] | None = None, until: float | None = None, walked: list[Path] | None = None):
     """The .md files under `root` in a stable order, skipping dependency and VCS trees; with `cut`, a skipped tree, a
-    linked folder or a walk stopped short is noted there."""
+    linked folder or a walk stopped short is noted there, and with `walked`, each folder the walk entered."""
     for current, dirs, files in _shallow_walk(root, cut, until):
+        if walked is not None:
+            walked.append(Path(current))
         kept = sorted(d for d in dirs if d not in _SKIP_DIRS)
         if cut is not None and len(kept) < len(dirs):
             cut.append("skipped")
@@ -459,7 +462,8 @@ def _folder(folder: Path, budget: _Budget) -> tuple[list[tuple[Path, dict]], boo
     if key not in budget.folders:
         budget.start()  # the walk counts against the time too, so a folder of no .md files can't outlast it
         cut: list[str] = [] if time.monotonic() <= budget.until else ["time"]
-        paths = [] if cut else list(islice(_markdown_files(folder, cut, budget.until), PROJECT_FILES + 1))
+        walked: list[Path] = []
+        paths = [] if cut else list(islice(_markdown_files(folder, cut, budget.until, walked), PROJECT_FILES + 1))
         found: list[tuple[Path, dict]] = []
         unread = bool(cut) or len(paths) > PROJECT_FILES
         for path in [] if unread else paths:
@@ -468,17 +472,17 @@ def _folder(folder: Path, budget: _Budget) -> tuple[list[tuple[Path, dict]], boo
                 break
             if definition:
                 found.append((path, definition))
-        budget.folders[key] = ([], True, paths) if unread else (found, False, paths)
+        budget.folders[key] = ([], True, paths + walked) if unread else (found, False, paths + walked)
     return budget.folders[key][:2]
 
 
 def _scan(folder: Path, name: str, budget: _Budget, after: float | None = None) -> tuple[list[dict], bool]:
     """The readable agents called `name` in a project agents folder, and whether the folder holds anything unread: with
-    `after`, a file or a folder in it changed since then counts, since Claude Code may still run what it read before."""
+    `after`, an agent file or a folder in it changed since then counts, since Claude Code may still run what it read
+    before, a file since removed included."""
     found, unread = _folder(folder, budget)
-    files = budget.folders[str(folder)][2]
     if after is not None and not unread and folder.is_dir():
-        unread = any(_changed(path, after) for path in {folder, *files, *(path.parent for path in files)})
+        unread = any(_changed(path, after) for path in budget.folders[str(folder)][2])
     return [dict(d) for path, d in found if d["name"] == name], unread
 
 

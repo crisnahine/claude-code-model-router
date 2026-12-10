@@ -343,7 +343,7 @@ PRECEDENCE = [
     ("A per-agent rule", "yours in ~/.claude/model-router.json; a project's can only raise", False),
     ("The agent's own model field", "in its frontmatter; inherit means the parent's model", False),
     ("CLAUDE_CODE_SUBAGENT_MODEL", "your default for agents that name no model", True),
-    ("The agent's tools", "lookup if it can't edit, write or run commands, else standard", False),
+    ("The agent's tools", "lookup if read-only (Explore and Plan count), else standard", False),
 ]
 
 
@@ -386,8 +386,8 @@ def diagram_precedence() -> str:
     title = "Who decides the model: the order of authority"
     label = ("Strongest first: CLAUDE_CODE_SUBAGENT_MODEL_FORCE, then a model named on the call, then a per-agent "
              "rule in model-router.json, then the agent's own model field, where inherit means the parent's model, then "
-             "CLAUDE_CODE_SUBAGENT_MODEL, then the level the agent's tools put it at: lookup for an agent that can't edit, write or run commands, "
-             "standard for any other. For all but the two environment variables, the winner must be inside max_tier, "
+             "CLAUDE_CODE_SUBAGENT_MODEL, then the level the agent's tools put it at: lookup for an agent that can't edit, write or run commands "
+             "and for the built-in Explore and Plan, standard for any other. For all but the two environment variables, the winner must be inside max_tier, "
              "no weaker than min_tier and allowed by your settings, else the next stronger usable model runs, or the strongest usable one when "
              "nothing stronger is left. A project's rule can only raise a call. A redo climbs past a rule's model, the "
              "agent's own, CLAUDE_CODE_SUBAGENT_MODEL and a call's model that asks for no more than the run it redoes. "

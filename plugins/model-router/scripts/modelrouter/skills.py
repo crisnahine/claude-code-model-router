@@ -256,13 +256,18 @@ def guard(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     return _check(name.strip().lstrip("/") if isinstance(name, str) else "", hook_input, snap)
 
 
+def typed_command(hook_input: dict) -> bool:
+    """Whether the prompt is a command the user typed that may be a skill: Claude Code's own commands are never held."""
+    return hook_input.get("hook_event_name") == "UserPromptExpansion" and hook_input.get("expansion_type") == "slash_command" \
+        and isinstance(hook_input.get("command_name"), str) and hook_input.get("command_source") not in ("builtin", "bundled")
+
+
 def typed(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     """The UserPromptExpansion answer for a command the user typed: a skill typed that way runs with no tool call, so no
     Skill hook sees it. It is blocked only where its fork runs outside the limits the user set; typing it is a choice the
     session's own model doesn't limit. The reason is shown to the user, so it speaks to them."""
     name = hook_input.get("command_name")
-    if hook_input.get("expansion_type") != "slash_command" or not isinstance(name, str) \
-            or hook_input.get("command_source") in ("builtin", "bundled"):
+    if not typed_command(hook_input):
         return None
     limited = bool(snap.options.cap or snap.options.floor)
     # Also notes an `effort` the skill sets for the turn; with no limit that is all it does, so a colon name for its
@@ -330,8 +335,8 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
             if limited:
                 who = f"the agent {cfg.plain(agent, None)}" if cfg.plain(agent, None) else "its agent"
                 return _deny(f"{skill} forks to {who}, which can't be found or read here, so the router can't tell "
-                             f"which model it runs on, and {it} can't run. Ask the user to add {who} or fix its file, to start a new "
-                             f"session if the file changed after this one started, or to change max_tier or min_tier in /config.")
+                             f"which model it runs on, and {it} can't run. Ask the user to add {who} or fix its file (and start a new "
+                             f"session if the file changed after this one started), or to change max_tier or min_tier in /config.")
             continue
         # `model: inherit` on the skill is the session's model, ahead of the agent's own and the force variable.
         base = router.SESSION if info["inherits"] else router.claude_code_runs(

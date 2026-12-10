@@ -9,7 +9,7 @@ import shlex
 import sys
 import unicodedata
 
-from . import agents, health, hooks, report, settings, store
+from . import agents, health, hooks, report, settings, skills, store
 
 
 # Hook fields the handlers use as text: as file keys, paths, or things to match against.
@@ -164,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"model-router {args.cmd}: {type(exc).__name__} at {os.path.basename(where.filename)}:{where.lineno}; "
                   "this hook gave no answer", file=sys.stderr)
             # 86: the launcher blocks a typed skill under a limit; 1 would let it run unchecked.
-            if args.cmd == "user-prompt" and isinstance(hook_input, dict) and hook_input.get("hook_event_name") == "UserPromptExpansion":
+            if args.cmd == "user-prompt" and isinstance(hook_input, dict) and skills.typed_command(hook_input):
                 return 86
             return 1
         return 0

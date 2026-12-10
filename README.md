@@ -37,7 +37,7 @@ Claude Code 2.1.340 or later, `sh` and Python 3.9 or later as `python3` or `pyth
 
 ## How a call's model is chosen
 
-A model named on the call comes first, unless `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` pins every subagent's model. Then come a per-agent rule, the agent's own `model` (`inherit` means the parent's), `CLAUDE_CODE_SUBAGENT_MODEL`, and last a level from the agent's tools: `lookup` for one that can't edit, write or run commands, else `standard`. Model Router holds the model to your cap, your floor and the usable models. A model `CLAUDE_CODE_SUBAGENT_MODEL` sets is moved inside them, whoever sets it. An agent `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` or `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` would run outside them is refused, unless your organization's managed settings set that variable. It raises the model to a rule's `level` unless `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` or `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` pins it, and gives it that level's effort when nothing sets one. A call left on its parent's model gets no effort. The [guide](docs/GUIDE.md#who-decides-the-model) has the full order and [the levels](docs/GUIDE.md#the-ladder).
+A model named on the call comes first, unless `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` pins every subagent's model. Then come a per-agent rule, the agent's own `model` (`inherit` means the parent's), `CLAUDE_CODE_SUBAGENT_MODEL`, and last a level from the agent's tools: `lookup` for one that can't edit, write or run commands, else `standard`. The built-in Explore and Plan get `lookup` too. A `memory` field counts as Write and Edit. Model Router holds the model to your cap, your floor and the usable models. A model `CLAUDE_CODE_SUBAGENT_MODEL` sets is moved inside them, whoever sets it. An agent `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` or `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` would run outside them is refused, unless your organization's managed settings set that variable. It raises the model to a rule's `level` unless `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` or `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` pins it, and gives it that level's effort when nothing sets one. A call left on its parent's model gets no effort. The [guide](docs/GUIDE.md#who-decides-the-model) has the full order and [the levels](docs/GUIDE.md#the-ladder).
 
 ## Redo
 
@@ -57,7 +57,7 @@ When such a session starts below the setups Model Router recommends for the main
 
 ## Options
 
-In `/config`:
+In `/config`, or in VS Code with the **Configure options** gear icon on the plugin's row in `/plugins`:
 
 - `routing_mode`: `auto` (default), or `off` to leave every call as it is, with no delegation note, no check before a turn ends and no session check.
 - `max_tier`: `none` (default), `haiku`, `sonnet`, `opus` or `fable`, the strongest model a subagent may run on.
