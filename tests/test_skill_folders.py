@@ -1055,6 +1055,24 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
                 with mock.patch.object(agents.store, "now", time.time):  # the record keeps the real time it was made
                     hooks.session_start({"session_id": "s1", "source": "startup", "cwd": str(tree)})
                 self.assertEqual(self.denied(*flags, cwd=tree), refused)
+                if not refused:  # an edit after the first session start still counts
+                    time.sleep(0.1)
+                    self.agent(tree, "sonnet")
+                    self.assertTrue(self.denied(*flags, cwd=tree))
+
+    @unittest.skipIf(os.name == "nt", "Windows gives no start time, so nothing is recorded, and links need a privilege")
+    def test_a_skills_folder_made_after_the_start_behind_a_linked_claude_folder_counts_as_none(self):
+        tree, _ = self.linked()
+        old = Path(self.tmp.name) / "old" / ".claude"
+        old.mkdir(parents=True)
+        (tree / ".claude").symlink_to(old, target_is_directory=True)
+        before = max(max(info.st_mtime, info.st_ctime) for info in map(os.lstat, (old, tree / ".claude")))
+        time.sleep(0.1)
+        (old / "skills").mkdir()
+        os.environ["CLAUDE_PID"] = "5000"
+        with mock.patch.object(agents.launch, "started", return_value=(before + os.lstat(old / "skills").st_ctime) / 2):
+            agents.remember_folders([], [tree])
+            self.assertEqual([entry[2] for entry in agents.recorded_through()], [False])
 
     def test_a_main_checkouts_command_counts_by_the_worktrees_commands_folder_at_start(self):
         shutil.rmtree(self.project / ".claude" / "skills" / "deploy")
