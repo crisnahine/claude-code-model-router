@@ -974,12 +974,12 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(elsewhere)}):  # the hook's own folder counts too
             self.assertTrue(self.checked(began, sub))
 
-    def test_a_linked_worktrees_main_checkout_still_counts_after_its_git_file_goes(self):
-        # Claude Code loaded the main checkout's skill and agent at start, through the worktree's .git file.
+    def linked(self) -> tuple[Path, float]:
+        """A linked worktree of the project, outside it, whose session started with the opus agent in the project."""
         main, tree = self.project, Path(self.tmp.name) / "w1"
         (main / ".git" / "worktrees" / "w1").mkdir(parents=True)
         (main / ".git" / "worktrees" / "w1" / "commondir").write_bytes(b"../..\n")
-        tree.mkdir()
+        tree.mkdir(exist_ok=True)
         (tree / ".git").write_bytes(f"gitdir: {(main / '.git' / 'worktrees' / 'w1').as_posix()}\n".encode("utf-8"))
         self.agent(main, "opus")
         os.environ.update(CLAUDE_PID="4242", CLAUDE_PROJECT_DIR=str(tree))
@@ -987,10 +987,25 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         with mock.patch.object(agents.launch, "started", return_value=began), \
                 mock.patch.object(skills.launch, "argv", lambda pid: ["claude"]):
             hooks.session_start({"session_id": "s1", "source": "startup", "cwd": str(tree)})
+        return tree, began
+
+    def test_a_linked_worktrees_main_checkout_still_counts_after_its_git_file_goes(self):
+        # Claude Code loaded the main checkout's skill and agent at start, through the worktree's .git file.
+        tree, began = self.linked()
         self.assertTrue(self.checked(began, tree))
         (tree / ".git").unlink()
         self.assertTrue(self.checked(began, tree))
+        (tree / ".claude" / "skills").mkdir(parents=True)  # a folder made after the start loads nothing in its place
+        self.assertTrue(self.checked(began, tree))
         os.environ["CLAUDE_PID"] = "4343"  # with no record the main checkout can't be found
+        self.assertFalse(self.checked(began, tree))
+
+    def test_a_worktree_that_started_with_its_own_skills_folder_never_loads_its_main_checkouts(self):
+        tree = Path(self.tmp.name) / "w1"
+        self.put("description: d\n", tree / ".claude" / "skills", name="deploy")
+        tree, began = self.linked()
+        self.assertFalse(self.checked(began, tree))
+        (tree / ".git").unlink()
         self.assertFalse(self.checked(began, tree))
 
     def test_a_record_lasts_while_its_process_runs_and_a_dead_ones_goes(self):

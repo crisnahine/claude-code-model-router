@@ -512,7 +512,8 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = ()) -> No
         return
     seen = {str(path): _identity(path) for path in dict.fromkeys(p / ".claude" / "agents" for p in projects)}
     kept = [str(root) for root in dict.fromkeys(roots)]
-    linked = [[str(main), str(root)] for root in dict.fromkeys(roots) if (main := cfg.main_checkout(root))]
+    linked = [[str(main), str(root), os.path.isdir(root / ".claude" / "skills"), os.path.isdir(root / ".claude" / "commands")]
+              for root in dict.fromkeys(roots) if (main := cfg.main_checkout(root))]
 
     def keep(data: dict) -> None:
         # A record lasts while its process runs, so no number of later sessions pushes it out.
@@ -553,13 +554,15 @@ def recorded(project: Path, roots: bool = False) -> list[Path]:
     return [Path(key).parent.parent for key in folders] if isinstance(folders, dict) else []
 
 
-def recorded_through() -> list[tuple[Path, Path]]:
-    """Each linked worktree this session's first start looked in, with its main checkout: (main checkout, worktree)."""
+def recorded_through() -> list[tuple[Path, Path, bool, bool]]:
+    """Each linked worktree this session's first start looked in: its main checkout, the worktree, and whether the
+    worktree had a skills folder and a commands folder of its own then."""
     pairs = _record(launch.started(os.environ.get("CLAUDE_PID"))).get("through")
     if not isinstance(pairs, list):
         return []
-    return [(Path(main), Path(own)) for main, own in (p for p in pairs if isinstance(p, list) and len(p) == 2)
-            if isinstance(main, str) and isinstance(own, str)]
+    return [(Path(main), Path(own), skills, commands) for main, own, skills, commands
+            in (p for p in pairs if isinstance(p, list) and len(p) == 4)
+            if isinstance(main, str) and isinstance(own, str) and isinstance(skills, bool) and isinstance(commands, bool)]
 
 
 def _same_start(entry: dict, began: float | None) -> bool:

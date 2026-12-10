@@ -8574,7 +8574,7 @@ class Launcher(Sandbox):
                 self.assertEqual(set(answer), {"decision", "reason"})
                 self.assertEqual(answer["decision"], "block")
                 self.assertEqual(len(answer["reason"].splitlines()), 1)
-                for word in ("Model Router", "in time", "max_tier", "min_tier", "not sent"):
+                for word in ("Model Router", "in time", "max_tier", "min_tier", "not sent", "start a new session"):
                     self.assertIn(word, answer["reason"])
                 self.assertEqual(fake["log"].read_text().split(), ["python3"])
                 shutil.rmtree(fake["log"].parent)
@@ -8677,7 +8677,8 @@ class Launcher(Sandbox):
                     spec = answer["hookSpecificOutput"]
                     self.assertEqual(spec["permissionDecision"], "deny")
                     reason = spec["permissionDecisionReason"]
-                for word in ("Model Router", "temporary file", "disk space", "data folder", "missing writable", "max_tier", "/config"):
+                way_out = "start a new session" if name == "user-prompt" else "/config"
+                for word in ("Model Router", "temporary file", "disk space", "data folder", "missing writable", "max_tier", way_out):
                     self.assertIn(word, reason)
                 self.assertNotIn("in time", reason)
         self.assertFalse(fake["log"].exists())  # no interpreter started

@@ -94,6 +94,30 @@ def vary(payload: dict, run: int) -> dict:
     return payload
 
 
+CLAUDE_PID: str | None = None  # set by claude_stand_in
+
+
+@contextlib.contextmanager
+def claude_stand_in(base: Path):
+    """A process with a Claude Code command line for CLAUDE_PID, as a session has, so each hook reads its start time,
+    arguments and environment as it does in one. None on Windows, where the plugin reads none of them."""
+    global CLAUDE_PID
+    if os.name == "nt":
+        yield
+        return
+    link = base / "bin" / "claude"
+    link.parent.mkdir()
+    link.symlink_to(sys.executable)
+    stand_in = subprocess.Popen([str(link), "-c", "import time; time.sleep(86400)"], stdin=subprocess.DEVNULL)
+    CLAUDE_PID = str(stand_in.pid)
+    try:
+        yield
+    finally:
+        CLAUDE_PID = None
+        stand_in.kill()
+        stand_in.wait()
+
+
 class Sandbox:
     """Throwaway data, home, project and bytecode folders plus a 1 MB transcript; each Sandbox gets new folders, so a
         file a scanner holds open can't break the next run."""
@@ -115,6 +139,8 @@ class Sandbox:
         env.update({"CLAUDE_PLUGIN_DATA": str(self.root / "data"), "CLAUDE_CONFIG_DIR": str(self.root / "home"),
                     "CLAUDE_PROJECT_DIR": str(self.root / "project"), "CLAUDE_PLUGIN_ROOT": str(PLUGIN),
                     "PYTHONPYCACHEPREFIX": str(self.root / "pycache")})
+        if CLAUDE_PID:
+            env["CLAUDE_PID"] = CLAUDE_PID
         return env
 
     def hook_input(self, payload: dict) -> str:
@@ -403,7 +429,7 @@ def main() -> int:
     if args.runs < 1 or args.calls < 1:
         parser.error("--runs and --calls must be at least 1")
     host = machine()  # before the environment is pointed at throwaway folders
-    with tempfile.TemporaryDirectory(prefix="model-router-bench-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="model-router-bench-") as tmp, claude_stand_in(Path(tmp)):
         base = Path(tmp)
         floor = python_floor(args.runs)
         hook_rows = hook_latency(base, HOOK_INPUTS, args.runs)

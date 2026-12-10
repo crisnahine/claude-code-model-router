@@ -297,7 +297,9 @@ class LauncherLimits(Sandbox):
                     if timed:
                         answer = json.loads(res.stdout)
                         text = answer.get("reason") or answer["hookSpecificOutput"]["permissionDecisionReason"]
-                        self.assertIn(way, text)
+                        # A blocked prompt blocks a typed /config too.
+                        prompt = name == "user-prompt" and way in ("to none in /config", "then delete")
+                        self.assertIn("in a terminal and start a new session" if prompt else way, text)
 
     def test_a_repo_that_sets_routing_mode_off_cannot_disarm_the_deny_once_the_file_says_limited(self):
         env = self.python()
@@ -643,7 +645,7 @@ class ATypedSkillWhoseCheckRaises(Sandbox):
             self.assertEqual(json.loads(res.stdout)["decision"], "block")
             self.assertIn("exit 137", json.loads(res.stdout)["reason"])
             # A typed /config is blocked too, so the way out is a terminal's.
-            for way_out in ("run claude --debug to see why", "Model Router off from a terminal", "disable model-router@"):
+            for way_out in ("run claude --debug to see why", "in a terminal and start a new session", "disable model-router@"):
                 self.assertIn(way_out, json.loads(res.stdout)["reason"])
         res = self.hook("user-prompt", killed, self.PROMPT, max_tier="none")
         self.assertEqual(res.stdout.strip(), "")
@@ -686,14 +688,14 @@ class AFailureThatCantBeWrittenDown(Sandbox):
                 mock.patch.object(sys, "stderr", Full()):
             self.assertEqual(cli.main(["user-prompt"]), 86)
 
-    def entry(self, before: str, text: str, stderr: int) -> int:
+    def entry(self, before: str, text: str, stderr: int, stdout: int = subprocess.DEVNULL) -> int:
         """The entry point's exit code for `text`, its runtime changed by `before`."""
         patch = Path(self.tmp.name) / "entry.py"
         patch.write_text(f"import runpy, sys\nsys.path.insert(0, {SCRIPTS.as_posix()!r})\n{before}\n"
                          "sys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')\n", encoding="utf-8")
         env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_PLUGIN_OPTION_")}
         return subprocess.run([sys.executable, "-I", str(patch), str(SCRIPTS / "model-router.py"), "user-prompt"],
-                              input=text.encode("utf-8"), stdout=subprocess.DEVNULL, stderr=stderr, env=env).returncode
+                              input=text.encode("utf-8"), stdout=stdout, stderr=stderr, env=env).returncode
 
     def test_the_entry_point_exits_86_for_a_typed_skill_whose_error_cant_be_written(self):
         early = "import modelrouter.cli as cli\ncli.hooks = None"  # fails before the handler's own guard
@@ -705,6 +707,18 @@ class AFailureThatCantBeWrittenDown(Sandbox):
                 os.close(read)  # a write to stderr now fails, as one to a full disk does
                 try:
                     self.assertEqual(self.entry(before, text, write), code)
+                finally:
+                    os.close(write)
+
+    def test_a_typed_skill_whose_answer_cant_be_written_exits_86(self):
+        answers = "from modelrouter import hooks\nhooks.HANDLERS['user-prompt'] = lambda hook_input: {'decision': 'block'}"
+        case = ATypedSkillWhoseCheckRaises
+        for text, code in ((case.EXPANSION, 86), (case.PROMPT, 1)):
+            with self.subTest(text=text):
+                read, write = os.pipe()
+                os.close(read)  # the answer's write now fails, as one to a full disk does
+                try:
+                    self.assertEqual(self.entry(answers, text, subprocess.DEVNULL, stdout=write), code)
                 finally:
                     os.close(write)
 

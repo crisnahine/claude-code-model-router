@@ -156,6 +156,13 @@ way_out() {
        [ "$word" != limited ] || printf %s ', then delete '"$(json_text "$(limits_file)")" ;;
   esac
 }
+# A prompt blocked here blocks a typed /config too, so the way out for it is a terminal's.
+prompt_way_out() {
+  case $state in
+    project|stale) way_out ;;
+    *) printf %s 'run claude plugin disable model-router@claude-code-model-router in a terminal and start a new session' ;;
+  esac
+}
 deny() {
   printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$1"'"}}'
 }
@@ -175,20 +182,20 @@ refuse() {
 }
 timed_out() {
   if [ "$cmd" = user-prompt ]; then
-    printf '%s\n' '{"decision":"block","reason":"Model Router could not finish checking this prompt against max_tier and min_tier in time, so it was not sent. Send it again, or '"$(way_out)"'."}'
+    printf '%s\n' '{"decision":"block","reason":"Model Router could not finish checking this prompt against max_tier and min_tier in time, so it was not sent. Send it again, or '"$(prompt_way_out)"'."}'
     return
   fi
   deny 'Model Router could not finish checking this agent or skill against max_tier and min_tier in time, so it can'"'"'t start. Try the call again, or ask the user to '"$(way_out)"'.'
 }
 stopped_prompt() {
-  printf '%s\n' '{"decision":"block","reason":"Model Router'"'"'s check of this prompt stopped (exit '"$failed"') before it answered, so it was not sent under the max_tier or min_tier you set. Send it again; if it keeps stopping, run claude --debug to see why, or turn Model Router off from a terminal with claude plugin disable model-router@claude-code-model-router."}'
+  printf '%s\n' '{"decision":"block","reason":"Model Router'"'"'s check of this prompt stopped (exit '"$failed"') before it answered, so it was not sent under the max_tier or min_tier you set. Send it again; if it keeps stopping, run claude --debug to see why, or '"$(prompt_way_out)"'."}'
 }
 failed_prompt() {
   printf '%s\n' '{"decision":"block","reason":"Model Router'"'"'s check failed (exit '"$failed"'), so this skill wasn'"'"'t run under the max_tier or min_tier you set; run claude --debug to see why, or '"$(way_out)"'."}'
 }
 no_scratch() {
   if [ "$cmd" = user-prompt ]; then
-    printf '%s\n' '{"decision":"block","reason":"Model Router can'"'"'t make a temporary file to check this prompt against max_tier and min_tier, so it was not sent. Free disk space or make the plugin'"'"'s data folder '"$(json_text "$(data_folder)")"' writable, or '"$(way_out)"'."}'
+    printf '%s\n' '{"decision":"block","reason":"Model Router can'"'"'t make a temporary file to check this prompt against max_tier and min_tier, so it was not sent. Free disk space or make the plugin'"'"'s data folder '"$(json_text "$(data_folder)")"' writable, or '"$(prompt_way_out)"'."}'
     return
   fi
   deny 'Model Router can'"'"'t make a temporary file to check this agent or skill against max_tier and min_tier, so it can'"'"'t start. Ask the user to free disk space or make the plugin'"'"'s data folder '"$(json_text "$(data_folder)")"' writable, or to '"$(way_out)"'.'

@@ -159,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
             finally:
                 agents.end_run()
             if output:
-                print(json.dumps(output))
+                print(json.dumps(output), flush=True)  # a failed write lands in the guard, not at Python's exit
         except BaseException as exc:  # noqa: BLE001 - a hook must never break the session, nor end on an interrupt
             # Exit 1 is Claude Code's non-blocking error, shown as a hook error notice, and the mod's failed round trip.
             # Only the type and place are named: an exception's text can carry a repository's.
@@ -170,6 +170,10 @@ def main(argv: list[str] | None = None) -> int:
                       "this hook gave no answer", file=sys.stderr, flush=True)
             except Exception:  # a full disk or a closed stderr: else Python's exit flushes it again and exits 120
                 sys.stderr = io.StringIO()
+            try:
+                sys.stdout.flush()
+            except Exception:  # the same for an answer whose write failed, which the launcher discards
+                sys.stdout = io.StringIO()
             # 86: the launcher blocks a typed skill under a limit; 1 would let it run unchecked.
             if args.cmd == "user-prompt" and isinstance(hook_input, dict) and skills.typed_command(hook_input):
                 return 86

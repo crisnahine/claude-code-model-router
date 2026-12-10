@@ -638,12 +638,14 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     managed = [Path(settings.MANAGED_SETTINGS[0]).parent] if settings.MANAGED_SETTINGS else []
     bases = [(f / ".claude", "project") for f in roots] + [(f / ".claude", "user") for f in (*added, *managed)] \
         + [(store.claude_home(), "user")]
-    # A linked worktree with no skills or commands folder of its own loads its main checkout's.
-    through = [(main / ".claude", f / ".claude") for f in roots if (main := cfg.main_checkout(f))]
-    if limited:  # a worktree whose .git file went after the start still loads its main checkout's
-        through = list(dict.fromkeys([*through, *((main / ".claude", own / ".claude") for main, own in agents.recorded_through())]))
-    skill_bases = bases + [(main, "project") for main, own in through if not os.path.isdir(own / "skills")]
-    command_bases = bases + [(main, "project") for main, own in through if not os.path.isdir(own / "commands")]
+    # A linked worktree with no skills or commands folder of its own loads its main checkout's. Under a limit, so does
+    # one the session started in with none, whatever its .git file or folders are now.
+    through = [(main / ".claude", os.path.isdir(f / ".claude" / "skills"), os.path.isdir(f / ".claude" / "commands"))
+               for f in roots if (main := cfg.main_checkout(f))]
+    if limited:
+        through += [(main / ".claude", had_skills, had_commands) for main, _, had_skills, had_commands in agents.recorded_through()]
+    skill_bases = bases + list(dict.fromkeys((main, "project") for main, own_skills, _ in through if not own_skills))
+    command_bases = bases + list(dict.fromkeys((main, "project") for main, _, own_commands in through if not own_commands))
     below = [segment for part in prefix for segment in part.split("/")]
 
     # A folder only maybe added is searched, but can't outrank a nested skill.
