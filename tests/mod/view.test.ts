@@ -350,11 +350,14 @@ test('a pane a new session opens on a narrow terminal reads no agent list until 
   assert.equal(done.lists, 1)
 })
 
-test("the view command says when Claude Code couldn't save the person's choice", async () => {
-  const { $ } = engine({}, { panes: [{ id: PANE, isPlaced: true }] })
+test("the view command says when Claude Code couldn't save the person's choice, and only when the choice changes", async () => {
+  const { $, store } = engine({}, { panes: [{ id: PANE, isPlaced: true }] })
   $.store.set = async () => { throw new Error('store busy') }
   $.store.delete = async () => { throw new Error('store busy') }
   assert.equal(await toggle($, desk()), "Model Router view closed. New sessions still open it, since Claude Code couldn't save that.")
+  assert.equal(await toggle($, desk()), 'Model Router view opened. Run /model-router view again to close it.')
+  store['view-closed'] = true
+  assert.equal(await toggle($, desk()), 'Model Router view closed. New sessions start without it until you run /model-router view again.')
   assert.equal(await toggle($, desk()),
     "Model Router view opened. Run /model-router view again to close it. New sessions still start without it, since Claude Code couldn't save that.")
 })

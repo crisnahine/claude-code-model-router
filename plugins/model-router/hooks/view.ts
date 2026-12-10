@@ -616,6 +616,7 @@ export async function closedByHand($: EngineInterface, desk: Desk): Promise<void
 // Whether the store holds the person's choice now: a write that can't take the store's lock in time saves nothing.
 async function keepClosed($: EngineInterface, closed: boolean): Promise<boolean> {
   try {
+    if (!!await $.store.get(CLOSED) === closed) return true
     if (closed) await $.store.set(CLOSED, true)
     else await $.store.delete(CLOSED)
     return true
