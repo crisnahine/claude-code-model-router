@@ -1,6 +1,7 @@
 """The launcher's limits come from what Python resolved from the user's own options, never from a project's `env`."""
 from __future__ import annotations
 
+import io
 import json
 import os
 import runpy
@@ -15,7 +16,7 @@ from unittest import mock
 
 from support import BUILD, PLUGIN, SCRIPTS, SLOWDOWN, Sandbox, run_hook
 from modelrouter import config as cfg
-from modelrouter import launch, router, settings, skills, spawn
+from modelrouter import cli, launch, router, settings, skills, spawn
 
 LAUNCHER = (SCRIPTS / "model-router.sh").as_posix()
 FILE = "launcher-limits"
@@ -626,6 +627,7 @@ class ATypedSkillWhoseCheckRaises(Sandbox):
                      lambda: self.raising(before=stopped), lambda: self.raising(before=early)):
             res = self.hook("user-prompt", make(), self.EXPANSION, max_tier="sonnet")
             self.assertEqual(json.loads(res.stdout)["decision"], "block", res.stderr)
+            self.assertIn("this hook gave no answer", res.stderr)
             self.assertIn("exit 86", json.loads(res.stdout)["reason"])
         forged = json.dumps(dict(json.loads(self.EXPANSION), hook_event_name="UserPromptSubmit"))
         for event in (self.PROMPT, self.BUILTIN, forged):
@@ -643,24 +645,44 @@ class ATypedSkillWhoseCheckRaises(Sandbox):
         res = self.hook("user-prompt", killed, self.PROMPT, max_tier="none")
         self.assertEqual(res.stdout.strip(), "")
 
-    def test_the_entry_point_reads_a_typed_command_as_the_skill_check_does(self):
-        # It reads the input itself only where the runtime can't run.
-        entry = runpy.run_path(str(SCRIPTS / "model-router.py"))
-        given = [json.loads(self.EXPANSION), json.loads(self.BUILTIN), json.loads(self.PROMPT), None, [],
-                 dict(json.loads(self.EXPANSION), command_source="bundled"), dict(json.loads(self.EXPANSION), command_name=7),
-                 dict(json.loads(self.EXPANSION), expansion_type="mcp_prompt"),
-                 dict(json.loads(self.EXPANSION), hook_event_name="UserPromptSubmit")]
-        for hook_input in given:
-            with self.subTest(hook_input=hook_input):
-                self.assertEqual(entry["typed_command"](hook_input), skills.typed_command(hook_input) if isinstance(hook_input, dict) else False)
-        self.assertFalse(entry["typed_skill"](b"{not json"))
-        self.assertTrue(entry["typed_skill"](self.EXPANSION.encode("utf-8")))
-
     def test_a_typed_claude_code_command_whose_hook_raises_is_not_blocked_under_a_cap(self):
         # /config is the way out the block names.
         res = self.hook("user-prompt", self.raising(), self.BUILTIN, max_tier="sonnet")
         self.assertEqual(res.returncode, 1, res.stderr)
         self.assertEqual(res.stdout.strip(), "")
+
+
+class TheEntryPointsOwnReader(unittest.TestCase):
+    # Needs no sh, so it runs where the launcher's tests are skipped.
+    def test_the_entry_point_reads_a_typed_command_as_the_skill_check_does(self):
+        # It reads the input itself only where the runtime can't run.
+        entry = runpy.run_path(str(SCRIPTS / "model-router.py"))
+        case = ATypedSkillWhoseCheckRaises
+        typed = json.loads(case.EXPANSION)
+        given = [typed, json.loads(case.BUILTIN), json.loads(case.PROMPT), None, [], dict(typed, command_source="bundled"),
+                 dict(typed, command_name=7), dict(typed, expansion_type="mcp_prompt"), dict(typed, hook_event_name="UserPromptSubmit")]
+        for hook_input in given:
+            with self.subTest(hook_input=hook_input):
+                want = skills.typed_command(hook_input) if isinstance(hook_input, dict) else False
+                self.assertEqual(entry["typed_command"](hook_input), want)
+        self.assertFalse(entry["typed_skill"](b"{not json"))
+        self.assertTrue(entry["typed_skill"](case.EXPANSION.encode("utf-8")))
+
+
+
+class AFailureThatCantBeWrittenDown(Sandbox):
+    def test_a_typed_skill_still_exits_86_when_its_error_cant_be_written(self):
+        # Under a limit the launcher sends stderr to a file, which a full disk refuses.
+        class Full(io.StringIO):
+            def write(self, text: str) -> int:
+                raise OSError(28, "No space left on device")
+
+        def boom(hook_input: dict) -> None:
+            raise RuntimeError("boom")
+        stdin = mock.Mock(buffer=io.BytesIO(ATypedSkillWhoseCheckRaises.EXPANSION.encode("utf-8")))
+        with mock.patch.dict(cli.hooks.HANDLERS, {"user-prompt": boom}), mock.patch.object(sys, "stdin", stdin), \
+                mock.patch.object(sys, "stderr", Full()):
+            self.assertEqual(cli.main(["user-prompt"]), 86)
 
 
 if __name__ == "__main__":

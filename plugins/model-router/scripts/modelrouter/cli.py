@@ -161,8 +161,11 @@ def main(argv: list[str] | None = None) -> int:
             # Only the type and place are named: an exception's text can carry a repository's.
             import traceback
             where = traceback.extract_tb(exc.__traceback__)[-1]
-            print(f"model-router {args.cmd}: {type(exc).__name__} at {os.path.basename(where.filename)}:{where.lineno}; "
-                  "this hook gave no answer", file=sys.stderr)
+            try:
+                print(f"model-router {args.cmd}: {type(exc).__name__} at {os.path.basename(where.filename)}:{where.lineno}; "
+                      "this hook gave no answer", file=sys.stderr)
+            except OSError:  # a full disk under the launcher's error file must not skip the answer below
+                pass
             # 86: the launcher blocks a typed skill under a limit; 1 would let it run unchecked.
             if args.cmd == "user-prompt" and isinstance(hook_input, dict) and skills.typed_command(hook_input):
                 return 86

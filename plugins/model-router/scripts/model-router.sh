@@ -181,7 +181,7 @@ timed_out() {
   deny 'Model Router could not finish checking this agent or skill against max_tier and min_tier in time, so it can'"'"'t start. Try the call again, or ask the user to '"$(way_out)"'.'
 }
 stopped_prompt() {
-  printf '%s\n' '{"decision":"block","reason":"Model Router'"'"'s check of this prompt stopped (exit '"$failed"') before it answered, so it was not sent under the max_tier or min_tier you set. Send it again, or '"$(way_out)"'."}'
+  printf '%s\n' '{"decision":"block","reason":"Model Router'"'"'s check of this prompt stopped (exit '"$failed"') before it answered, so it was not sent under the max_tier or min_tier you set. Send it again; if it keeps stopping, run claude --debug to see why, or '"$(way_out)"'."}'
 }
 failed_prompt() {
   printf '%s\n' '{"decision":"block","reason":"Model Router'"'"'s check failed (exit '"$failed"'), so this skill wasn'"'"'t run under the max_tier or min_tier you set; run claude --debug to see why, or '"$(way_out)"'."}'

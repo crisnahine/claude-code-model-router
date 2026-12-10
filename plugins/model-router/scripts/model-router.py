@@ -29,7 +29,13 @@ def private_cache(home, uid):
 
 def failed():
     """Exits 86 for a typed skill, which the launcher blocks under a limit, where the runtime failed before its own
-    check could answer; 1 for anything else."""
+    check could answer; 1 for anything else. Names only the error's type and place, as the handler's guard does."""
+    import os
+    import traceback
+    kind, _, trace = sys.exc_info()
+    where = traceback.extract_tb(trace)[-1] if trace else None
+    place = "%s:%s" % (os.path.basename(where.filename), where.lineno) if where else "start"
+    sys.stderr.write("model-router %s: %s at %s; this hook gave no answer\n" % (" ".join(sys.argv[1:2]), kind.__name__, place))
     sys.exit(86 if sys.argv[1:2] == ["user-prompt"] and typed_skill(sys.stdin.buffer.read()) else 1)
 
 

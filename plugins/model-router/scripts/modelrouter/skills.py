@@ -633,7 +633,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     search, found = _Search(unsure, until), []
     *prefix, leaf = name.split(":")
     folders = cfg.project_folders(project)
-    roots = list(dict.fromkeys([*cfg.skill_folders(project), *(agents.recorded(roots=True) if limited else ())]))
+    roots = list(dict.fromkeys([*cfg.skill_folders(project), *(agents.recorded(project, roots=True) if limited else ())]))
     added, sure = _added(project)
     managed = [Path(settings.MANAGED_SETTINGS[0]).parent] if settings.MANAGED_SETTINGS else []
     bases = [(f / ".claude", "project") for f in roots] + [(f / ".claude", "user") for f in (*added, *managed)] \

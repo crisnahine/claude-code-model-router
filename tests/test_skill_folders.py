@@ -13,7 +13,7 @@ from unittest import mock
 
 import test_skill_forks as tsf
 from support import SLOWDOWN, Sandbox
-from modelrouter import agents, config as cfg, hooks, settings, skills
+from modelrouter import agents, config as cfg, hooks, settings, skills, store
 
 # What JavaScript's trim() takes, and what it keeps that Python's strip() takes or that looks like a space.
 JS_TRIMS = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029" \
@@ -955,8 +955,10 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         self.assertTrue(self.checked(began, sub))
         (sub / ".git").mkdir()
         self.assertTrue(self.checked(began, sub))
-        os.environ["CLAUDE_PID"] = "4343"
-        self.assertFalse(self.checked(began, sub))
+        os.environ["CLAUDE_PID"] = "4343"  # no record: every folder up to the home folder is searched
+        self.assertTrue(self.checked(began, sub))
+        with mock.patch.object(agents.Path, "home", return_value=self.project):
+            self.assertFalse(self.checked(began, sub))
         # The agent lookup too: the root's opus agent, not the user's sonnet one of that name, is what Claude Code runs.
         os.environ["CLAUDE_PID"] = "4242"
         (sub / ".claude").mkdir()
@@ -965,7 +967,20 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         (self.home / "agents" / "reviewer.md").write_bytes(b"---\nname: reviewer\ndescription: d\nmodel: sonnet\n---\nx\n")
         self.assertTrue(self.checked(began, sub))
         os.environ["CLAUDE_PID"] = "4343"
-        self.assertFalse(self.checked(began, sub))
+        self.assertTrue(self.checked(began, sub))
+        elsewhere = Path(self.tmp.name) / "elsewhere"  # a hook run outside the folder the session started in
+        elsewhere.mkdir()
+        self.assertTrue(self.checked(began, elsewhere))
+
+    def test_a_record_lasts_while_its_process_runs_and_a_dead_ones_goes(self):
+        path = store.data_dir() / f"{agents.FOLDERS}.json"
+        dead = {str(pid): {"started": 5.0, "folders": {}, "roots": []} for pid in range(1, 301)}
+        store.try_update(path, lambda data: data.update(dead, **{"77": {"started": 50.0, "folders": {}, "roots": []}}))
+        os.environ["CLAUDE_PID"] = "4242"
+        with mock.patch.object(agents.launch, "started", side_effect=lambda pid: {"4242": 1000.0, "77": 50.0}.get(str(pid))):
+            agents.remember_folders([self.project])
+            self.assertEqual(sorted(store.load_state_file(path, durable=False)), ["4242", "77"])
+            self.assertEqual(agents.recorded(self.project), [self.project])
 
     def test_a_session_start_records_each_project_agents_folder_once_per_process(self):
         self.agent(self.project, "sonnet")

@@ -513,12 +513,14 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = ()) -> No
     seen = {str(path): _identity(path) for path in dict.fromkeys(p / ".claude" / "agents" for p in projects)}
     kept = [str(root) for root in dict.fromkeys(roots)]
 
-    def keep(entry: dict) -> None:
-        if not _same_start(entry, began):
-            entry.clear()
-            entry.update(started=began, folders=seen, roots=kept)
+    def keep(data: dict) -> None:
+        # A record lasts while its process runs, so no number of later sessions pushes it out.
+        for key in [k for k, v in data.items() if k != str(pid) and not (isinstance(v, dict) and _same_start(v, launch.started(k)))]:
+            del data[key]
+        if not (isinstance(data.get(str(pid)), dict) and _same_start(data[str(pid)], began)):
+            data[str(pid)] = {"started": began, "folders": seen, "roots": kept, "_at": store.now()}
     try:
-        store.mutate_entry(FOLDERS, str(pid), keep, max_age=30 * 86400, patient=True)
+        store.try_update(store.data_dir() / f"{FOLDERS}.json", keep, durable=False, patient=True)
     except OSError:
         pass
 
@@ -535,10 +537,14 @@ def _remembered(began: float) -> dict | None:
     return folders if isinstance(folders, dict) else None
 
 
-def recorded(roots: bool = False) -> list[Path]:
+def recorded(project: Path, roots: bool = False) -> list[Path]:
     """The project folders this session's first start looked at, for agents or with `roots` for skills: Claude Code
-    loaded from them even where a walk now stops sooner, as after a `git init` below them."""
-    entry = _record(launch.started(os.environ.get("CLAUDE_PID")))
+    loaded from them even where a walk now stops sooner, as after a `git init` below them. With no record but a known
+    start, every folder from `project` and the session's start folder up to the home folder."""
+    began = launch.started(os.environ.get("CLAUDE_PID"))
+    entry = _record(began)
+    if not entry:
+        return [] if began is None else _up_to_home([project, cfg.project_dir()])
     if roots:
         kept = entry.get("roots")
         return [Path(r) for r in kept if isinstance(r, str)] if isinstance(kept, list) else []
@@ -546,10 +552,28 @@ def recorded(roots: bool = False) -> list[Path]:
     return [Path(key).parent.parent for key in folders] if isinstance(folders, dict) else []
 
 
-def _same_start(entry: dict, began: float) -> bool:
+def _same_start(entry: dict, began: float | None) -> bool:
     # Linux's start time reads a few hundredths late, and a reused pid starts at another time.
     started = entry.get("started")
-    return isinstance(started, (int, float)) and abs(started - began) < 1
+    return isinstance(started, (int, float)) and isinstance(began, (int, float)) and abs(started - began) < 1
+
+
+def _up_to_home(starts: Iterable[Path]) -> list[Path]:
+    """Each start and every folder above it, up to the home folder, which is left out."""
+    try:
+        home = Path.home().resolve()
+    except (OSError, RuntimeError, KeyError):
+        home = None
+    found: list[Path] = []
+    for start in starts:
+        for folder in (start, *start.parents):
+            try:
+                if folder.resolve() == home:
+                    break
+            except (OSError, RuntimeError):
+                pass
+            found.append(folder)
+    return list(dict.fromkeys(found))
 
 
 def _stand_in(name: str) -> dict:
@@ -677,7 +701,7 @@ def find(agent_type: str, project: Path, every: bool = False, added: Iterable[Pa
                 return found
         return None
     if every:
-        folders = list(dict.fromkeys([*cfg.agent_folders(project), *added, *(recorded() if after is not None else ())]))
+        folders = list(dict.fromkeys([*cfg.agent_folders(project), *added, *(recorded(project) if after is not None else ())]))
     else:
         folders = cfg.project_folders(project)
     found = _project(agent_type, folders, _run or _Budget(), after) or _search([("user", store.claude_home() / "agents")],
