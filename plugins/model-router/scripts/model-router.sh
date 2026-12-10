@@ -32,10 +32,10 @@ deadline=6
 state=
 failed=
 lower() {
-  printf %s "$1" | tr 'A-Z' 'a-z' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+  printf %s "$1" | tr ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
 }
 # Sets `low` to `lower`'s answer, starting no process for a value of lowercase letters alone: each prompt and spawn
-# reads three options. The letters are spelled out, since a range such as a-z can take in capitals in some locales.
+# reads three options. Letters are spelled out here and in `lower`, since a range such as a-z can take in other letters.
 lowered() {
   case $1 in
     *[!abcdefghijklmnopqrstuvwxyz]*) low=$(lower "$1") ;;

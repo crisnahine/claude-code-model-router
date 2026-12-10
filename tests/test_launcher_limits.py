@@ -105,12 +105,15 @@ class LauncherLimits(Sandbox):
                 self.assertEqual(self.written(), want)
 
     def test_an_option_in_any_case_or_with_spaces_counts_where_no_python_answers(self):
-        env = {**self.python(), "LC_ALL": "en_US.UTF-8"}  # a locale whose ranges may take in capitals
+        for locale in ("en_US.UTF-8", "en_US.ISO8859-1"):  # where letter ranges can take in other letters
+            self.cased({**self.python(), "LC_ALL": locale})
+
+    def cased(self, env: dict) -> None:
         for options, refused in (({"max_tier": "sonnet"}, True), ({"max_tier": "Sonnet"}, True), ({"min_tier": " OPUS\t"}, True),
                                  ({"max_tier": "FABLE", "routing_mode": "auto"}, True), ({"max_tier": "none"}, False),
                                  ({"max_tier": ""}, False), ({"max_tier": "sonnetx"}, False), ({"max_tier": "Haiku", "routing_mode": "off"}, False),
                                  ({"max_tier": "haiku", "routing_mode": " Off "}, False), ({}, False)):
-            with self.subTest(options=options):
+            with self.subTest(options=options, locale=env["LC_ALL"]):
                 self.assertEqual(bool(self.reason(self.hook("pre-agent", env, **options))), refused)
 
     def test_a_cap_only_a_projects_env_sets_is_not_written_as_a_limit(self):
