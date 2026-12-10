@@ -503,10 +503,11 @@ def _identity(folder: Path) -> list | None:
     return [info.st_dev, info.st_ino]
 
 
-def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), starting: bool = True) -> None:
+def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), source: str | None = "startup") -> None:
     """Keeps what each project's agents folder is, and the folders skills were looked for in (`roots`), once per Claude
     Code process, which reads its agents and skills when it starts: a later session start in it, after a clear or a
-    compaction, keeps the first. Only a session start as the process starts (`starting`) names worktrees it made."""
+    compaction, keeps the first. Only a session start as the process starts names worktrees it made: `source` startup, or
+    a resume or fork its arguments asked for."""
     pid = os.environ.get("CLAUDE_PID")
     began = launch.started(pid)
     if began is None:
@@ -515,6 +516,8 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), start
     kept = [str(root) for root in dict.fromkeys(roots)]
     found, _ = launch.options(launch.argv(pid))
     asked = any(option == "--worktree" for option, _ in found)
+    resumed = any(option in ("--resume", "--continue", "--fork-session") for option, _ in found)
+    starting = source == "startup" or (source in ("resume", "fork") and resumed)
     linked, made = [], []
     for root in dict.fromkeys(roots):
         main = cfg.main_checkout(root)

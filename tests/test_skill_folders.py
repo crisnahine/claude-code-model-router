@@ -1053,9 +1053,12 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         (tree / ".git").write_bytes(f"gitdir: {(main / '.git' / 'worktrees' / 'w1').as_posix()}\n".encode("utf-8"))
         self.agent(tree, "sonnet")
         self.put("context: fork\nagent: reviewer\n", tree / ".claude" / "skills", name="deploy")
-        # A record a clear or a compaction kept first came after the session's start, so it names no worktree as made.
+        # A record a clear, a compaction or an in-session resume kept first came after the start, so names nothing made.
         for pid, flags, source, refused in (("4242", ["--worktree"], "startup", False), ("4343", [], "startup", True),
-                                            ("4444", ["--worktree"], "compact", True), ("4545", ["--worktree"], "clear", True)):
+                                            ("4444", ["--worktree"], "compact", True), ("4545", ["--worktree"], "clear", True),
+                                            ("4646", ["--worktree"], "resume", True), ("4747", ["--worktree"], "fork", True),
+                                            ("4848", ["--worktree", "--resume", "x"], "resume", False),
+                                            ("4949", ["--worktree", "-c"], "resume", False)):
             os.environ.update(CLAUDE_PID=pid, CLAUDE_PROJECT_DIR=str(tree))
             with self.subTest(flags=flags, source=source), mock.patch.object(agents.launch, "started", return_value=began), \
                     mock.patch.object(agents.launch, "argv", lambda pid: ["claude", *flags]):
