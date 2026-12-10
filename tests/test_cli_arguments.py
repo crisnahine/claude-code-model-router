@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 import io
+import json
 import os
+import re
 import shutil
+import sys
 import unittest
+from pathlib import Path
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
@@ -69,6 +73,118 @@ class TypedWords(SkillLineSandbox):
 
     def test_reset_typed_after_usage_is_named_as_ignored(self):
         self.assertIn("Ignored 'reset'", self.run_line("usage", "reset").stdout)
+
+
+SHELL_TEXT = ("last week's", "'7'", "'a b' 7", 'he said "hi"', "$(touch {canary})", "`touch {canary}`", "7; touch {canary}",
+              "7 && touch {canary}", "7 | touch {canary}", "7 > {canary}", "a\\b \\n ${{HOME}}", "7\nline two\n\nline four",
+              "unicode \u00e9\u65e5\u672c \u2713", "<<EOF", "'", '"', "trailing backslash \\", "-- --json")
+
+
+@unittest.skipUnless(shutil.which("sh"), "needs sh")
+class WordsOnStdin(SkillLineSandbox):
+    """The skill lines hand what the person typed to the command as text, so a quote, `$(`, backtick, `;` or newline in
+    it is never read by a shell."""
+
+    def test_text_a_shell_would_read_stays_text_and_the_skill_still_shows_its_output(self):
+        canary = Path(self.tmp.name) / "PWNED"
+        for name, shown in (("usage", "last "), ("models", "| haiku |")):
+            for words in SHELL_TEXT:
+                typed = words.format(canary=canary.as_posix())
+                canary.unlink(missing_ok=True)
+                with self.subTest(skill=name, words=typed[:24]):
+                    res = self.run_line(name, typed, self.SET)
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    self.assertIn(shown, res.stdout)
+                    self.assertFalse(canary.exists())
+                    self.assertNotIn("Traceback", res.stdout + res.stderr)
+                    self.assertNotIn("\nINJ", "\n" + res.stdout)
+
+    def test_quotes_around_a_word_group_it_as_a_shell_would(self):
+        self.assertIn("last 7 days", self.run_line("usage", "'7'").stdout)
+        self.assertNotIn("Ignored", self.run_line("usage", "'7'").stdout)
+        self.assertIn("Ignored 'a b'", self.run_line("usage", "7 'a b'").stdout)
+        self.assertIn("availability", self.run_line("models", "'reset'", self.SET).stdout.splitlines()[0])
+
+    def test_an_unbalanced_quote_splits_on_blanks_and_names_the_words(self):
+        res = self.run_line("usage", "last week's")
+        self.assertEqual(res.returncode, 0)
+        self.assertIn("last 7 days", res.stdout)
+        self.assertIn("""Ignored "last week's": usage takes only""", res.stdout)
+
+    def test_json_typed_after_the_command_still_gives_json(self):
+        self.assertEqual(json.loads(self.run_line("usage", "30 --json").stdout)["days"], 30)
+        self.assertIn("schema", json.loads(self.run_line("models", "--json", self.SET).stdout))
+
+    def test_the_end_of_the_text_is_a_word_nobody_types(self):
+        for name in ("usage", "models"):
+            text = (PLUGIN / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+            tags = re.findall(r"<<'(\w+)'", text)
+            self.assertEqual(len(tags), 1, name)
+            self.assertRegex(tags[0], r"MODEL_ROUTER_[A-Z_]+_[0-9a-f]{8}")
+            self.assertEqual(re.findall(r"^%s$" % tags[0], text, re.M), [tags[0]], name)
+
+    def test_the_route_skill_has_no_shell_line_that_takes_the_words(self):
+        text = (PLUGIN / "skills" / "route" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertEqual([line for line in text.splitlines() if line.startswith("!") and "$ARGUMENTS" in line], [])
+
+
+class StdinWords(Sandbox):
+    """`--words-from-stdin` adds the words on stdin to the command's own."""
+
+    class Stdin:
+        def __init__(self, data: bytes, tty: bool = False):
+            self.buffer, self.tty = io.BytesIO(data), tty
+
+        def isatty(self) -> bool:
+            return self.tty
+
+    def typed(self, data: bytes, *argv: str, tty: bool = False) -> str:
+        with mock.patch.object(sys, "stdin", self.Stdin(data, tty)):
+            return self.out(*argv, "--words-from-stdin")
+
+    def test_the_words_follow_those_on_the_command_line(self):
+        self.assertIn("last 30 days", self.typed(b"30\n", "usage"))
+        self.assertIn("last 30 days", self.typed(b"30 days\n", "usage"))
+        self.assertIn("Ignored 'days'", self.typed(b"30 days\n", "usage"))
+        self.assertIn("availability", self.typed(b"reset\n", "models").splitlines()[0])
+
+    def test_an_empty_or_undecodable_text_reads_as_no_words(self):
+        self.assertIn("last 7 days", self.typed(b"", "usage"))
+        self.assertIn("last 7 days", self.typed(b"\n\n", "usage"))
+        self.assertIn("Ignored", self.typed(b"\xff\xfe 7", "usage"))
+
+    def test_a_terminal_is_never_read(self):
+        stdin = self.Stdin(b"30", tty=True)
+        with mock.patch.object(sys, "stdin", stdin):
+            self.assertIn("last 7 days", self.out("usage", "--words-from-stdin"))
+        self.assertEqual(stdin.buffer.tell(), 0)
+
+    def test_a_missing_stdin_reads_as_no_words(self):
+        with mock.patch.object(sys, "stdin", None):
+            self.assertIn("last 7 days", self.out("usage", "--words-from-stdin"))
+
+    def test_no_more_than_64_kib_is_read(self):
+        stdin = self.Stdin(b"7 " * 100_000)
+        with mock.patch.object(sys, "stdin", stdin):
+            self.out("usage", "--words-from-stdin")
+        self.assertEqual(stdin.buffer.tell(), 64 * 1024)
+
+    def test_the_flag_typed_as_a_word_reads_nothing_more(self):
+        stdin = self.Stdin(b"--words-from-stdin 30")
+        with mock.patch.object(sys, "stdin", stdin):
+            self.assertIn("last 30 days", self.out("usage", "--words-from-stdin"))
+        self.assertEqual(stdin.buffer.tell(), len(b"--words-from-stdin 30"))
+
+    def test_a_malformed_json_flag_typed_there_goes_to_stderr_as_on_the_command_line(self):
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err, \
+                mock.patch.object(sys, "stdin", self.Stdin(b"--json --json=1")):
+            self.assertEqual(cli.main(["usage", "--words-from-stdin"]), 0)
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("ignored explicit argument '1'", err.getvalue())
+
+    def test_the_hook_commands_do_not_take_the_flag(self):
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            cli.main(["stop", "--words-from-stdin"])
 
 
 class DataDirPlaceholder(Sandbox):

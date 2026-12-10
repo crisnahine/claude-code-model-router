@@ -34,6 +34,9 @@ HARD = "fix the auth migration across every service"
 HAIKU = "claude-haiku-5-5"
 # Multiplies every limit on how long work may take, for a loaded machine; docs/TESTING.md says how to set it.
 SLOWDOWN = max(1.0, float(os.environ.get("MODEL_ROUTER_TEST_SLOWDOWN") or 1))
+# Brackets deep enough that json.loads raises RecursionError on every supported Python: 3.9 stops near 1000, 3.13 near 10000
+# and 3.15 near 200000. The pair is 2,000,000 bytes, under the 2 MiB settings limit.
+TOO_DEEP = 1_000_000
 
 
 def frontmatter(path: Path) -> dict:
@@ -101,6 +104,7 @@ class Sandbox(unittest.TestCase):
         store.set_clock(None)
         store.owner = None
         settings.given = frozenset()
+        settings.hook_run = False
         self.patch.stop()
         self.tmp.cleanup()
 
@@ -131,7 +135,7 @@ class Sandbox(unittest.TestCase):
         folder = folder or self.project / ".claude" / "agents"
         folder.mkdir(parents=True, exist_ok=True)
         pin = f"model: {model}\n" if model else ""
-        (folder / f"{name}.md").write_text(f"---\nname: {name}\ndescription: {description}\n{pin}{extra}---\nbody\n", encoding="utf-8")
+        (folder / f"{name}.md").write_bytes(f"---\nname: {name}\ndescription: {description}\n{pin}{extra}---\nbody\n".encode("utf-8"))
 
     def session_on(self, model: str, session_id: str = "s1") -> None:
         session.record(session_id, model)
@@ -205,7 +209,8 @@ class SkillLineSandbox(Sandbox):
     def run_line(self, name: str, arguments: str = "", values: dict | None = None,
                  session_id: str | None = None) -> subprocess.CompletedProcess:
         text = (PLUGIN / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
-        line = re.search(r"^!`([^`]*)`", text, re.M).group(1)
+        line = re.search(r"^!`([^`]*)`|^```!\n(.*?)^```", text, re.M | re.S)
+        line = line.group(1) or line.group(2)
         for key, value in (values or {}).items():
             line = line.replace("${user_config.%s}" % key, value)
         if session_id:

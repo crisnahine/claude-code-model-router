@@ -1,8 +1,8 @@
 {
   "name": "model-router",
   "displayName": "Model Router",
-  "version": "0.2.8",
-  "description": "Routes each subagent, teammate and workflow agent the main session starts. Claude names each one's model and effort from a short table; the plugin holds them to your cap, fills in what is missing, and runs a redo one step higher.",
+  "version": "0.2.8.1",
+  "description": "Holds each subagent's model and effort to your cap, and fills in what a call leaves out. By default, with the mod, the main session's work tools are refused after about 100,000 characters in a turn until it starts an agent; set delegation to on or off to stop that.",
   "author": {
     "name": "Cris Nahine",
     "url": "https://github.com/crisnahine"
@@ -17,8 +17,9 @@
     "subagents"
   ],
   "engines": {
-    "claude-code": ">=2.1.329"
+    "claude-code": ">=2.1.340"
   },
+  "types": "./types/index.d.ts",
   "userConfig": {
     "routing_mode": {
       "type": "string",
@@ -33,7 +34,7 @@
     "max_tier": {
       "type": "string",
       "title": "Strongest model allowed",
-      "description": "The most capable model subagents may run on: haiku, sonnet, opus or fable. A stronger model from the call, a rule, the agent's definition or a parent model the router can see is lowered to it. A model set by CLAUDE_CODE_SUBAGENT_MODEL, CLAUDE_CODE_SUBAGENT_MODEL_FORCE or CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL isn't, nor is a model ID the registry can't place, and a fork always runs on its conversation's model. Where Python is missing, only the plugin's mod lowers a model, and only one the call names. Leave as none for no cap.",
+      "description": "The most capable model subagents may run on: haiku, sonnet, opus or fable. A stronger model from the call, a rule, the agent's definition or a parent model the router can see is lowered to it. A model CLAUDE_CODE_SUBAGENT_MODEL sets is lowered to it, whoever sets it. An agent CLAUDE_CODE_SUBAGENT_MODEL_FORCE or CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL would run on a stronger model is refused, unless your organization's managed settings set that variable. A model ID the registry can't place gets the router's pick, except one you force with CLAUDE_CODE_SUBAGENT_MODEL_FORCE, and a fork runs on its conversation's model, whatever CLAUDE_CODE_SUBAGENT_MODEL_FORCE says, which the settings hook refuses where that model is stronger, while the mod holds every subagent step within the limits. Where Python is missing or fails, or a check runs past 6 seconds, a call that starts an agent or a skill is refused while this is set. A skill with context: fork that would run on a stronger model is refused, and so is the same skill typed as /name, and no agent starts while a project's settings file is nested too deeply to read. A project's fallbackModel chain or advisorModel with a stronger model gets a notice at session start. Leave as none for no cap.",
       "default": "none",
       "options": [
         "none",
@@ -46,7 +47,7 @@
     "min_tier": {
       "type": "string",
       "title": "Weakest model allowed",
-      "description": "The least capable model subagents may run on: sonnet, opus or fable. A weaker model from the call, a rule, the agent's definition, a redo or the level table is raised to it, at the same level and effort. A model set by CLAUDE_CODE_SUBAGENT_MODEL, CLAUDE_CODE_SUBAGENT_MODEL_FORCE or CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL isn't, nor is a model ID the registry can't place, and a fork always runs on its conversation's model. If the strongest model allowed is weaker than this, that cap wins. Where Python is missing, only the plugin's mod raises a model, and only one the call names. Leave as none to allow every model.",
+      "description": "The least capable model subagents may run on: sonnet, opus or fable. A weaker model from the call, a rule, the agent's definition, a redo or the level table is raised to it, at the same level and effort. A model CLAUDE_CODE_SUBAGENT_MODEL sets is raised to it, whoever sets it. An agent CLAUDE_CODE_SUBAGENT_MODEL_FORCE or CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL would run on a weaker model is refused, unless your organization's managed settings set that variable. A model ID the registry can't place gets the router's pick, except one you force with CLAUDE_CODE_SUBAGENT_MODEL_FORCE, and a fork runs on its conversation's model, whatever CLAUDE_CODE_SUBAGENT_MODEL_FORCE says, which the settings hook refuses where that model is weaker, while the mod holds every subagent step within the limits. If the strongest model allowed is weaker than this, that cap wins. Where Python is missing or fails, or a check runs past 6 seconds, a call that starts an agent or a skill is refused while this is set. A skill with context: fork that would run on a weaker model is refused, and so is the same skill typed as /name, and no agent starts while a project's settings file is nested too deeply to read. Leave as none to allow every model.",
       "default": "none",
       "options": [
         "none",
@@ -58,7 +59,7 @@
     "verify_gate": {
       "type": "boolean",
       "title": "Check before finishing",
-      "description": "On by default, and only while routing_mode is auto. When a subagent changed a project file, by a file tool or its shell, and no check command ran afterwards, Claude is asked once, before it finishes a turn, for the work's own check. That is tests, type check or linter for code, or a recompute for figures. For work with no check to run, the ask is for a review by model-router:reviewer. The main conversation's own edits bring no ask. When a subagent's shell changed a project file, Claude is also told which files, beside that subagent's report, and when a subagent's work comes back with no check run on it, Claude is told that too. There is no ask while background work runs or when the session's transcript can't be read. An ask costs one more turn. Set it to false to skip it, which also skips the start note on real checks for general-purpose agents.",
+      "description": "On by default, and only while routing_mode is auto. When a subagent changed a project file, by a file tool or its shell, and no check command ran afterwards, Claude is asked once, before it finishes a turn, for the work's own check. That is tests, type check or linter for code, or a recompute for figures. For work with no check to run, the ask is for a review by model-router:reviewer. The main conversation's own edits bring no ask. When a subagent's shell changed a project file, Claude is also told which files, beside that subagent's report, and when a subagent's work comes back with no check run on it, Claude is told that too. There is no ask while a background task other than a shell or monitor runs (a subagent, workflow, teammate or any other kind) or when the session's transcript can't be read. An ask costs one more turn. Set it to false to skip it, which also skips the start note on real checks for general-purpose agents.",
       "default": true
     },
     "session_check": {
@@ -80,6 +81,19 @@
         "strict",
         "on",
         "off"
+      ]
+    },
+    "session_family": {
+      "type": "string",
+      "title": "Session model family",
+      "description": "The family of your session's model, haiku, sonnet, opus or fable, when its name is a gateway or cloud ID Model Router can't place. Leave as none otherwise.",
+      "default": "none",
+      "options": [
+        "none",
+        "haiku",
+        "sonnet",
+        "opus",
+        "fable"
       ]
     }
   }

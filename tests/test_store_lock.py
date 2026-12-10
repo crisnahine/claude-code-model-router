@@ -206,7 +206,7 @@ class StoreLock(Sandbox):
             def write(self, text):
                 raise OSError(28, "No space left on device")
 
-        def private_file(tmp, flags):
+        def private_file(tmp, flags, newline=None):
             tmp.touch()
             return Full()
 

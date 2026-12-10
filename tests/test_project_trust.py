@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -13,7 +14,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-from support import BUILD, HARD, LOOKUP, SCRIPTS, SLOWDOWN, Sandbox, run_hook
+from support import BUILD, HARD, LOOKUP, SCRIPTS, SLOWDOWN, TOO_DEEP, Sandbox, run_hook
 from modelrouter import agents, calls, health, hooks, request, router, settings, spawn, store
 from modelrouter import config as cfg
 from modelrouter import mod as modpath
@@ -36,6 +37,15 @@ class ProjectFromASubfolder(Sandbox):
         with mock.patch.object(os, "getcwd", return_value=str(self.sub)):
             self.assertEqual(cfg.load().levels[Level.complex].effort, "max")
         self.assertEqual(agents.find("pinned-helper", self.sub)["model"], "haiku")
+
+    def test_a_mod_spawn_reads_the_cwd_the_mod_sends_to_find_a_subfolders_agent(self):
+        self.agent("sub-helper", "opus", folder=self.sub / ".claude" / "agents")
+        self.options(max_tier="sonnet")
+        spawn_input = {"session_id": "s1", "kind": "subagent", "parent_model": "claude-opus-5-5",
+                       "tool_input": {"subagent_type": "sub-helper", "prompt": "Fix the typo in README."}}
+        self.assertEqual(modpath.spawn({**spawn_input, "cwd": str(self.sub)})["model"], "sonnet")
+        # From the root the subfolder's file isn't found, so the call gets the router's pick, not the file's opus.
+        self.assertEqual(modpath.spawn({**spawn_input, "cwd": str(self.project)})["model"], "sonnet")
 
     def test_a_session_started_in_a_monorepo_package_finds_the_roots_agents(self):
         package = self.project / "packages" / "api"
@@ -83,13 +93,21 @@ class ProjectFromASubfolder(Sandbox):
         self.assertEqual(agents.find("helper", sub)["model"], "opus")
         self.assertEqual(agents.find("helper", self.project)["model"], "sonnet")  # below the cwd, out of the walk
 
-    def test_after_cd_into_another_repository_the_sessions_agent_still_wins(self):
+    def test_after_cd_into_another_repository_the_sessions_agent_still_counts(self):
         other = Path(self.tmp.name) / "other"
         (other / ".git").mkdir(parents=True)
         self.agent("pinned-helper", "opus", folder=other / ".claude" / "agents")
+        self.assertTrue(agents.find("pinned-helper", other)["unread"])  # the two repositories name the agent differently
+        self.agent("pinned-helper", "haiku", folder=other / ".claude" / "agents")
         self.assertEqual(agents.find("pinned-helper", other)["model"], "haiku")
+
+    def test_one_name_in_two_folders_with_different_models_is_held_to_the_cap(self):
+        # Claude Code may use either file, so the nearer one doesn't win here.
         self.agent("pinned-helper", "sonnet", folder=self.sub / ".claude" / "agents")
-        self.assertEqual(agents.find("pinned-helper", self.sub)["model"], "sonnet")
+        found = agents.find("pinned-helper", self.sub)
+        self.assertEqual((found["unread"], found["model"]), (True, None))
+        self.agent("pinned-helper", "haiku", folder=self.sub / ".claude" / "agents")
+        self.assertEqual(agents.find("pinned-helper", self.sub)["model"], "haiku")
 
 
 class Owner(Sandbox):
@@ -464,7 +482,7 @@ class ProjectBeforeTheSessionModelIsKnown(Sandbox):
                         self.assertEqual(ran(project, place, user, {}), without if lowered else None)
                         self.assertEqual(ran(project, place, user, {"effort": "max"}), "max")
         self.options(max_tier="fable")
-        self.assertIsNone(ran("xhigh", "project", {}, {}))
+        self.assertEqual(ran("xhigh", "project", {}, {}), "medium")  # with a cap known the call names the pick
 
     def test_with_hooks_only_a_projects_effort_level_key_is_read_from_its_settings_files(self):
         self.agent("inh", "inherit", folder=self.home / "agents")
@@ -683,10 +701,11 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
         self.assertEqual(decided(frozenset())["action"], "deny")
         self.assertNotIn(f"remove {force}", d["reason"])
 
-    def test_the_longest_refusal_a_projects_values_cause_stays_within_600_characters(self):
+    def test_a_forced_model_the_lists_close_is_the_refusals_cause_whatever_the_call_names(self):
         effort = "CLAUDE_CODE_SUBAGENT_EFFORT"
         self.agent("dependency-upgrade-reviewer-x", "claude-opus-4-7")
         self.override({"levels": {"complex": {"needs": 4}}})
+        # Under the force variable Claude Code ignores the call's model, so the forced model the lists close is the cause.
         self.options(**{self.VAR: "haiku", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"})
         layers = {"user": {"availableModels": ["sonnet", "my-gw"]}}
         for pins in ((self.VAR, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"), (self.VAR, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", effort)):
@@ -694,8 +713,29 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
                 os.environ[effort] = "max"
                 d = self.decided("dependency-upgrade-reviewer-x", layers, pins, model="my-gw")
                 self.assertEqual(d["action"], "deny", d["reason"])
-                for fact in ("agent file (model: claude-opus-4-7)", "levels in .claude/model-router.json", "CLAUDE_CODE_SUBAGENT_MODEL (haiku)",
-                             "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", ".claude/settings.json", "set max_tier in /config"):
+                self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL_FORCE runs every subagent on haiku, which availableModels and "
+                              "deniedModels close", d["reason"])
+                self.assertIn("unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE or to open haiku", d["reason"])
+                for ignored in ("agent file", "levels in", ".claude/model-router.json"):
+                    self.assertNotIn(ignored, d["reason"])
+                self.assertLessEqual(len(d["reason"]), 600, d["reason"])
+
+    def test_the_longest_refusal_a_projects_values_cause_names_each_within_600_characters(self):
+        effort = "CLAUDE_CODE_SUBAGENT_EFFORT"
+        self.agent("dependency-upgrade-reviewer-x", "claude-opus-4-7")
+        self.override({"levels": {"complex": {"needs": 4}}})
+        self.options(**{self.VAR: "haiku"})
+        layers = {"user": {"availableModels": ["sonnet", "my-gw"]}}
+        for pins in ((self.VAR,), (self.VAR, effort)):
+            with self.subTest(pins=pins):
+                os.environ[effort] = "max"
+                d = self.decided("dependency-upgrade-reviewer-x", layers, pins)
+                self.assertEqual(d["action"], "deny", d["reason"])
+                facts = ["agent file (model: claude-opus-4-7)", "levels in .claude/model-router.json",
+                         "CLAUDE_CODE_SUBAGENT_MODEL (haiku)", ".claude/settings.json", "set max_tier in /config"]
+                if effort in pins:
+                    facts.append("CLAUDE_CODE_SUBAGENT_EFFORT (max)")
+                for fact in facts:
                     self.assertIn(fact, d["reason"])
                 self.assertLessEqual(len(d["reason"]), 600, d["reason"])
 
@@ -796,7 +836,7 @@ class UnreadableProjectFiles(Sandbox):
     def test_a_file_nested_past_the_parsers_limit_says_nothing(self):
         self.options(max_tier="sonnet")
         call = self.call("general-purpose", BUILD, model="opus")
-        for junk in ("[" * 100000, "{\"a\":" * 100000):
+        for junk in ("[" * TOO_DEEP, "{\"a\":" * (TOO_DEEP // 5)):
             with self.subTest(junk=junk[:5]):
                 self.rules.write_text(junk)
                 self.assertIn('"model": "sonnet"', run_hook("pre-agent", call))
@@ -862,7 +902,7 @@ class AgentFoldersARepositoryControls(Sandbox):
         # Claude Code's docs say nothing of symlinks here, so the folder is still followed, within bounds.
         (self.project / ".git").mkdir()
         (self.project / ".claude").mkdir()
-        os.symlink("/", self.project / ".claude" / "agents")
+        os.symlink(self.project.anchor or "/", self.project / ".claude" / "agents", target_is_directory=True)
         code = ("import sys; sys.path.insert(0, sys.argv[1]); from pathlib import Path; from modelrouter import agents; "
                 "print(agents.find('general-purpose', Path(sys.argv[2]))['source'])")
         try:
@@ -870,18 +910,26 @@ class AgentFoldersARepositoryControls(Sandbox):
                                  text=True, timeout=10 * SLOWDOWN, env={**os.environ})
         except subprocess.TimeoutExpired:
             self.fail("the lookup for general-purpose ran past the 10 s hook timeout")
-        self.assertEqual(out.stdout.strip(), "builtin", out.stderr)
+        self.assertEqual(out.stdout.strip(), "project", out.stderr)  # the cut walk gives the stand-in
 
     def test_the_walk_stops_at_its_depth_and_its_entry_count(self):
         folder = self.project / ".claude" / "agents"
-        self.agent("shallow", "opus", folder / Path(*["d"] * (agents.WALK_DEPTH - 1)))
-        self.agent("deep", "opus", folder / Path(*["d"] * (agents.WALK_DEPTH + 1)))
+        self.agent("shallow", "opus", folder / "s" / Path(*["d"] * (agents.WALK_DEPTH - 2)))
         self.assertEqual(agents.find("shallow", self.project)["model"], "opus")
-        self.assertIsNone(agents.find("deep", self.project))
+        self.agent("deep", "opus", folder / "t" / Path(*["d"] * agents.WALK_DEPTH))
+        # A walk cut short could hide a file Claude Code loads, so every name in the folder is held to the cap.
+        self.options(max_tier="haiku")
+        self.session_on("claude-sonnet-5-5")
+        for name in ("shallow", "deep"):
+            with self.subTest(name=name):
+                self.assertTrue(agents.find(name, self.project)["unread"])
+                self.assertEqual(self.pre(name, "Fix the typo in README.")["updatedInput"]["model"], "haiku")
+        shutil.rmtree(folder / "t")
+        self.assertEqual(agents.find("shallow", self.project)["model"], "opus")
         for n in range(30):
             (folder / f"{n:02}.txt").write_text("")
         with mock.patch.object(agents, "WALK_ENTRIES", 20):
-            self.assertIsNone(agents.find("shallow", self.project))
+            self.assertTrue(agents.find("shallow", self.project)["unread"])
 
     def test_a_huge_agent_file_is_read_only_at_its_head(self):
         self.agent("big", "opus")

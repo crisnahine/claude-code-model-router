@@ -27,6 +27,49 @@ def private_cache(home, uid):
     return cache
 
 
+def failed():
+    """Exits 86 for a typed skill, which the launcher blocks under a limit, where the runtime failed before its own
+    check could answer; 1 for anything else. Names only the error's type and place, as the handler's guard does."""
+    import io
+    import os
+    import traceback
+    kind, _, trace = sys.exc_info()
+    code = 86 if sys.argv[1:2] == ["user-prompt"] and typed_skill(hook_bytes()) else 1
+    where = traceback.extract_tb(trace)[-1] if trace else None
+    place = "%s:%s" % (os.path.basename(where.filename), where.lineno) if where else "start"
+    try:
+        sys.stderr.write("model-router %s: %s at %s; this hook gave no answer\n" % (" ".join(sys.argv[1:2]), kind.__name__, place))
+        sys.stderr.flush()
+    except Exception:
+        sys.stderr = io.StringIO()  # else Python's exit flushes the failed write again and exits 120
+    sys.exit(code)
+
+
+def hook_bytes():
+    """The hook's input: what the runtime already read from stdin, else stdin itself."""
+    kept = getattr(sys.modules.get("modelrouter.cli"), "hook_bytes", b"")
+    try:
+        return kept or sys.stdin.buffer.read()
+    except Exception:
+        return kept
+
+
+def typed_skill(raw):
+    """Whether raw hook input is a command the user typed that may be a skill."""
+    import json
+    try:
+        return typed_command(json.loads(raw))
+    except Exception:
+        return False
+
+
+def typed_command(given):
+    """As `skills.typed_command` reads it."""
+    return isinstance(given, dict) and given.get("hook_event_name") == "UserPromptExpansion" \
+        and given.get("expansion_type") == "slash_command" and isinstance(given.get("command_name"), str) \
+        and given.get("command_source") not in ("builtin", "bundled")
+
+
 def cache_bytecode():
     """Points Python at a private bytecode folder, since Apple's 3.9 writes none under -I and ships none for its library."""
     if not sys.dont_write_bytecode:
@@ -34,7 +77,7 @@ def cache_bytecode():
     try:
         import os
         import pwd
-        # From the password database: a repository's settings can set HOME for a hook.
+        # From the password database, never from HOME.
         cache = private_cache(pwd.getpwuid(os.getuid()).pw_dir, os.getuid())
     except (ImportError, KeyError, OSError):
         return
@@ -47,6 +90,11 @@ if __name__ == "__main__":
     from pathlib import Path
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from modelrouter.cli import main
-
-    sys.exit(main())
+    try:
+        from modelrouter.cli import main
+        code = main()
+    except SystemExit:
+        raise
+    except BaseException:
+        failed()
+    sys.exit(code)

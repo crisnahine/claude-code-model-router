@@ -40,7 +40,8 @@ _RUNNERS = {"pytest", "py.test", "unittest", "tox", "nox", "jest", "vitest", "mo
             "bats", "tflint", "hadolint", "actionlint", "yamllint", "markdownlint", "markdownlint-cli2"}
 # The subcommands that check: `playwright install`, `cypress open`, `pre-commit install` and `biome format` don't.
 _SUBCOMMAND = {"playwright": ("test",), "cypress": ("run",), "pre-commit": ("run",), "biome": ("check", "lint", "ci"),
-               "ty": ("check",), "srb": ("tc", "typecheck"), "pyre": ("check",)}
+               "ty": ("check",), "srb": ("tc", "typecheck"), "pyre": ("check",), "ng": ("test", "lint", "e2e"),
+               "dbt": ("test",), "dune": ("test", "runtest"), "gleam": ("test", "check"), "lein": ("test", "check")}
 # Subcommands of a check tool that check nothing, and the tool's own flags before them that take a value.
 _NOT_CHECKS = {"ruff": ({"clean", "rule", "linter", "config", "version", "server", "analyze", "help",
                          "generate-shell-completion"}, {"--config"}),
@@ -48,12 +49,14 @@ _NOT_CHECKS = {"ruff": ({"clean", "rule", "linter", "config", "version", "server
                        {"-c", "--conf", "--root", "--workdir", "-x", "--override", "-e"})}
 # Flags that list, print or only install instead of running, for tools where the same flag elsewhere runs: `tox -lv`, `go test -c`.
 _ONLY_LISTS = {"tox": r"-[vqr]*[la]\w*|--notest", "nox": r"-[vrR]*l\w*", "ctest": r"-V*N\w*", "go": r"--?(?:n|c|run[= ]\^\$)",
-               "jest": "-v", "eslint": "-v", "pytest": "-V", "py.test": "-V"}
+               "jest": "-v", "eslint": "-v", "pytest": "-V", "py.test": "-V", "composer": r"-l|--list",
+               "task": r"-(?=[a-zA-Z]*[nlaih])[a-zA-Z]+|--(?:dry|summary|status|list|list-all|json|init|help|version)",
+               "mage": r"-(?:l|h|init|clean|version)"}
 _FORMATTERS = {"black", "prettier", "isort", "rustfmt", "cargo fmt", "ruff format", "terraform fmt", "dotnet format",
-               "mix format", "deno fmt"}
+               "mix format", "deno fmt", "gleam format"}
 _FORMAT_CHECKS = {"--check", "-check", "--check-only", "--check-formatted", "--verify-no-changes"}
 _TASK_FIRST = {"cargo", "go", "dotnet", "swift", "mix", "deno", "bazel", "bazelisk", "flutter", "dart", "rails",
-               "manage.py", "artisan", "hatch", "stack", "cabal", "meson", "terraform"}  # the first argument names the task
+               "manage.py", "artisan", "hatch", "stack", "cabal", "meson", "terraform", "task", "mage"}  # the first argument names the task
 _TASK_ANY = {"make", "gmake", "just", "mvn", "mvnw", "gradle", "gradlew", "rake", "sbt", "zig", "turbo", "nx", "lerna",
              "xcodebuild", "ninja"}
 _PACKAGE_MANAGERS = {"npm", "pnpm", "yarn", "bun"}
@@ -67,6 +70,11 @@ _VALUE_FLAGS = {
     "just": {"-f", "--justfile", "-d", "--working-directory"},
     "cargo": {"-C", "--config", "-Z", "--color", "--manifest-path"},
     "go": {"-C"},
+    "task": {"-d", "--dir", "-t", "--taskfile", "-o", "--output", "-C", "--concurrency", "-I", "--interval", "--sort"},
+    "mage": {"-d", "-w", "-t", "-compile", "-gocmd", "-goos", "-goarch", "-ldflags"},
+    "composer": {"-d", "--working-dir"},
+    "lein": set(),  # `lein -o test`: every flag before the task is a switch
+    "dbt": {"--profiles-dir", "--project-dir", "--log-path", "--log-level", "--log-format", "--target-path"},
     "npm": {"-w", "--workspace", "-C", "--prefix", "-c", "--call", "--package", "--script-shell", "--loglevel"},
     "pnpm": {"-F", "--filter", "--filter-prod", "-C", "--dir", "--workspace-concurrency", "--resume-from", "--package",
              "--reporter", "--loglevel", "--env-file"},
@@ -109,7 +117,7 @@ _WRAPPERS = {**dict.fromkeys(("sudo", "env", "time", "nice", "nohup", "stdbuf", 
 _LINE_FLAGS = {"nix-shell": ("--run", "--command"), "env": ("-S", "--split-string")}
 _COMMANDS = (_RUNNERS | set(_SUBCOMMAND) | _TASK_FIRST | _TASK_ANY | _PACKAGE_MANAGERS | _SHELLS | set(_INLINE)
              | set(_WINDOWS_SHELLS)
-             | set(_LINE_FLAGS) | {key.split()[0] for key in (*_WRAPPERS, *_FORMATTERS)} | {"coverage"})
+             | set(_LINE_FLAGS) | {key.split()[0] for key in (*_WRAPPERS, *_FORMATTERS)} | {"coverage", "composer"})
 _PYTHON = re.compile(r"py(?:thon[\d.]*)?")  # `py` is the Windows launcher
 _VARIABLE = re.compile(r"\$\{?\w+\}?")  # "$PY -m pytest": a variable that holds the interpreter
 _ASSIGN = re.compile(r"[A-Za-z_]\w*\+?=")
@@ -278,7 +286,7 @@ def _note_work(hook_input: dict, shell: _Shell) -> float:
     return 0.0
 
 
-_TAIL = 1024 * 1024
+_TAIL = 4 * 1024 * 1024  # a check early in a long turn sits this far back and still counts
 
 
 class _Shell(NamedTuple):
@@ -848,12 +856,7 @@ class _Rule(NamedTuple):
     depth: int  # how many folders down the .gitignore that holds it is, since its slashes start there
 
 
-def _junction(entry) -> bool:
-    """A Windows junction, which `is_dir(follow_symlinks=False)` reads as a plain folder and which can point at a parent."""
-    if hasattr(entry, "is_junction"):  # Python 3.12
-        return entry.is_junction()
-    # The tag of a junction, IO_REPARSE_TAG_MOUNT_POINT. A cloud folder such as OneDrive's has another and is scanned.
-    return getattr(entry.stat(follow_symlinks=False), "st_reparse_tag", 0) == 0xA0000003
+_junction = store.junction
 
 
 def _ignore_rules(folder: Path, depth: int, folds: bool) -> list[_Rule]:
@@ -943,8 +946,109 @@ def _told_at(tail: str | None, since: float, started: float) -> float:
     return min((at for at in [started, *transcript.rows(tail).briefed()] if at >= since), default=float("inf"))
 
 
+_JUDGE_LIMIT = 100_000  # a command longer than this is read as it is, with no look at whether the shell refuses it
+_NO_TARGET = re.compile(r"(?:(?<![\w<>&|])\d+|(?<![<>&|]))(?:<<<|<<|<>|>>|>&|<&|>\||>|<)(?![<>&|])[ \t]*(?=$|[;&|)])"
+                        r"|(?<![<>&|])&>>?(?![<>&|])[ \t]*(?=$|[;&|)])")
+_LIST_OPERATORS = re.compile(r"(?:&&|\|\|)[ \t]*(?:&&|\|\||\|)|^[ \t]*(?:&&|\|\||\|(?!&))")
+_SEPARATOR = r"(?<![<>&|])(?:&&|\|\||[;&|(])[ \t]*"  # not the `|` of `>|` or the `&` of `>&`
+_CLOSERS = re.compile(rf"(?:^|{_SEPARATOR})(?:(?:then|do|else)[ \t]+)?(fi|done|esac)\b")
+_OPENERS = re.compile(rf"(?:^|{_SEPARATOR})(?:(?:then|do|else)[ \t]+)?(if|for|while|until|select|case)\b")
+_FD_REDIRECTS = re.compile(r"(?<![\w&<>])\d*[<>]&[\d-]+|&>>?|>\|")  # redirects whose `&` or `|` is no separator
+_FD_DUP_TO = re.compile(r"(?<![\w&<>])(\d*)[<>]&(\d+)(?![^\s;&|()<>])")  # `>&3x` and `>&3-` name a file or move a descriptor
+_FD_OPENED = re.compile(r"(?<![\w&<>])(\d+)(?:<>|>>|>|<)(?!&-)")
+
+
+def _skeleton(text: str) -> str | None | bool:
+    """The command with quoted words, substitutions and the inside of groups blanked to `x`, one character for each of its
+    own. None when a quote never closes, so the shell refuses it; False when the quoting is too odd to judge."""
+    out, stack, i = ["x"] * len(text), [], 0
+    while i < len(text):
+        c, top = text[i], stack[-1] if stack else ""
+        if top == "'":
+            if c == "'":
+                stack.pop()
+        elif top in ('"', "$'"):
+            if c == "\\":
+                i += 1
+            elif c == top[-1]:
+                stack.pop()
+            elif top == '"' and text.startswith(("$(", "${"), i):
+                stack.append(")" if text[i + 1] == "(" else "}")
+                i += 1
+            elif top == '"' and c == "`":
+                return False
+        elif c == "\\":
+            i += 1
+        elif c in "'\"":
+            stack.append(c)
+        elif text.startswith("$'", i):
+            stack.append("$'")
+            i += 1
+        elif c == "`" or text.startswith(("((", "$(("), i):
+            return False
+        elif text.startswith(("$(", "<(", ">("), i):
+            stack.append(")")
+            i += 1
+        elif text.startswith("${", i):
+            stack.append("}")
+            i += 1
+        elif c == "(":
+            out[i] = "(" if all(kind == "G" for kind in stack) else "x"
+            stack.append("G")
+        elif c in ")}" and top == {")": ")", "}": "}"}[c] or c == ")" and top == "G":
+            out[i] = ")" if top == "G" and all(kind == "G" for kind in stack) else "x"
+            stack.pop()
+        elif c == "#" and (i == 0 or text[i - 1] in " \t;&|("):
+            break
+        elif not stack:
+            out[i] = c
+        i += 1
+    if stack:
+        return None if all(kind in ("'", '"', "$'") for kind in stack) else False
+    return "".join(out)
+
+
+def _refused(skeleton: str, command: str) -> bool:
+    """Is this one-line command refused whole by the shell, by a syntax error that no earlier line leaves behind?"""
+    if re.search(r"\bcase\b", command):  # its patterns end in `)` and its branches in `;;`
+        return False
+    return bool(_NO_TARGET.search(skeleton) or _LIST_OPERATORS.search(skeleton) or ";;" in skeleton
+                or skeleton.count(")") > skeleton.count("(")
+                or _CLOSERS.search(skeleton) and not _OPENERS.search(skeleton))
+
+
+def _unrefused(command: str) -> str | None:
+    """None when the shell refuses the whole one-line command, else the command with each simple command blanked whose
+    own redirect dups a descriptor above 2 that nothing on the line opens: Claude Code's shell starts with 0, 1 and 2
+    open, so that one command fails and the rest still run. Where bash and zsh part ways, such as `3>&3` or a `3>f` that
+    follows the dup or ends a group, the command is read as it was. Anything it can't judge comes back as it was."""
+    line = command.rstrip("\n\r")
+    if len(line) > _JUDGE_LIMIT or "\n" in line or "\r" in line or "[[" in line:
+        return command
+    skeleton = _skeleton(line)
+    if skeleton is None:
+        return None
+    if skeleton is False:
+        return command
+    if _refused(skeleton, line):
+        return None
+    opened = {int(found[1]) for found in _FD_OPENED.finditer(skeleton)}
+    bad = [found.start() for found in _FD_DUP_TO.finditer(skeleton)
+           if int(found[2]) > 2 and int(found[2]) not in opened and found[1] != found[2]]
+    if not bad:
+        return command
+    masked = _FD_REDIRECTS.sub(lambda found: "\x01" * len(found[0]), skeleton)
+    out, n = list(command), 0
+    for segment in re.finditer(r"[^;&|]+", masked):
+        while n < len(bad) and bad[n] < segment.start():
+            n += 1
+        if n < len(bad) and bad[n] < segment.end():
+            out[segment.start():segment.end()] = ":" + " " * (segment.end() - segment.start() - 1)
+    return "".join(out)
+
+
 @_or_else(False)
-def is_check(command: str, rewrite=None, depth: int = 0) -> bool:
+def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> bool:
     """Whether a part of this shell command runs a check tool past any wrappers (`sudo`, `npx`, `uv run`, `docker exec`);
     a tool named elsewhere (`pip install pytest`, a quoted message, a heredoc line) is only a mention unless it
     follows `--`, and `rewrite` changes the split words first, down to `_NESTING` shells deep."""
@@ -955,6 +1059,8 @@ def is_check(command: str, rewrite=None, depth: int = 0) -> bool:
     if depth > _NESTING:
         return False
     kept = _without_heredocs(command, True)
+    if posix and (kept := _unrefused(kept)) is None:
+        return False
     # The pipe that ends a heredoc's line takes the command after the heredoc, not the code the heredoc stands for.
     if "|" in kept and _EMPTY_PIPE.search(_bare(kept.replace(f"python -c '{_CHECKED}'", ""))):
         return False
@@ -1185,7 +1291,8 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
             k = (1 + next((n for n in range(i + 1, len(words)) if words[n].lower() in ("/c", "/k", "/r")), len(words))
                  if name == "cmd" else _powershell_line(words, i + 1))
             # The first word is the command, or a whole command line; a later word that holds a space or an `&` was quoted.
-            return k < len(words) and is_check(" ".join([words[k], *map(shlex.quote, words[k + 1:])]), rewrite, depth + 1)
+            return k < len(words) and is_check(" ".join([words[k], *map(shlex.quote, words[k + 1:])]), rewrite, depth + 1,
+                                               posix=False)
         if name in _SHELLS:
             if _noexec(words, i):
                 return False
@@ -1230,8 +1337,10 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
         if name in _RUNNERS or name.lower() == "invoke-pester":
             return True
         if name in _SUBCOMMAND:
-            k = _find(words, i + 1, 0, _known)
+            k = _find(words, i + 1, 0, _known, _VALUE_FLAGS.get(name))
             return k < len(words) and words[k] in _SUBCOMMAND[name]
+        if name == "composer":
+            return _composer_runs_check(words, i)
         if name in _TASK_FIRST:
             k = _find(words, i + 1, 0, _TASK.fullmatch, _VALUE_FLAGS.get(name))
             return k < len(words) and bool(_TASK.fullmatch(words[k]))
@@ -1246,6 +1355,18 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
                        for n, w in enumerate(rest) if not (n and rest[n - 1] in values))
         return _script_runs_check(words, i)
     return False
+
+
+_COMPOSER_OWN = {"validate", "check-platform-reqs"}  # composer's own commands, whose names hold a check word
+
+
+def _composer_runs_check(words: list[str], i: int) -> bool:
+    """`composer test`, `composer run-script lint`: a script named for a check; `composer validate` is composer's own."""
+    k = _find(words, i + 1, 0, lambda word: False, _VALUE_FLAGS["composer"])
+    run = k < len(words) and words[k] in ("run", "run-script")
+    if run:
+        k = _find(words, k + 1, 0, lambda word: False, _VALUE_FLAGS["composer"])
+    return k < len(words) and bool(_TASK.fullmatch(words[k])) and (run or words[k] not in _COMPOSER_OWN)
 
 
 def _script_runs_check(words: list[str], i: int) -> bool:
@@ -1410,7 +1531,7 @@ def _lists(words: list[str], i: int, name: str) -> bool:
         if k < len(words) and words[k] in subs:
             return True
     args = words[i + 1:]
-    if name in ("tox", "nox") and "--" in args:  # what follows `--` goes to the program they start
+    if name in ("tox", "nox", "task", "composer") and "--" in args:  # what follows `--` goes to the program they start
         args = args[:args.index("--")]
     flags = _ONLY_LISTS.get(name)
     return bool(flags) and any(re.fullmatch(flags, w) or re.fullmatch(flags, f"{w} {after}")
@@ -1537,9 +1658,9 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
         roots = [root.rstrip(os.sep) + os.sep for root in
                  (cwd, str(Path(os.environ.get("CLAUDE_PROJECT_DIR") or cwd).resolve()))]
     except (OSError, RuntimeError, ValueError):
-        return is_check(command)
+        return is_check(command, posix=not powershell)
     if re.search(r"[)`]/", command):  # a path that starts with a command's output can't be read here
-        return is_check(command)
+        return is_check(command, posix=not powershell)
     # A `cd` inside a group or a command's output doesn't move what follows it. A quote, a comment or a heredoc body can
     # hide the real `(`, so any one anywhere turns the following off.
     subshell = bool(re.search(r"[()]" if powershell else r"[()`]", command))
@@ -1586,7 +1707,7 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
                 if target or not (powershell and name in ("push-location", "pushd")):  # a push with no path stays put
                     base = real(target, base) if target else None
         return kept
-    return is_check(command, without_own)
+    return is_check(command, without_own, posix=not powershell)
 
 
 def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | None = None) -> float:
@@ -1619,7 +1740,7 @@ def unverified_edit(hook_input: dict) -> str | None:
     record = edit_record.load(session_id)
     if not record.unchecked():
         return None
-    tail = session.transcript_tail(hook_input.get("transcript_path"), 1024 * 1024)
+    tail = session.transcript_tail(hook_input.get("transcript_path"), _TAIL)
     if tail is None:
         return None  # no transcript, as under --no-session-persistence, so no telling whether a check ran
     ran = _check_started_in(hook_input, tail, record.edited_at)
@@ -1656,10 +1777,14 @@ def unchecked_at_return(session_id: str | None) -> str | None:
     return _EARLY if edit_record.note_early_line(session_id, record.edited_at) else None
 
 
+_WATCHERS = ("shell", "monitor")
+
+
 def still_running(hook_input: dict) -> bool:
-    """Background work still in flight (hooks.md#stop-input) means the turn is paused, not done; every entry counts,
-    since Claude Code passes an unknown task type through."""
-    return any(isinstance(task, dict) for task in hook_input.get("background_tasks") or [])
+    """Background work that can still change the project (hooks.md#stop-input) means the turn is paused, not done. A
+    shell or a monitor only runs or watches; every other kind counts, an unknown one too."""
+    return any(isinstance(task, dict) and task.get("type") not in _WATCHERS
+               for task in hook_input.get("background_tasks") or [])
 
 
 @_one_run

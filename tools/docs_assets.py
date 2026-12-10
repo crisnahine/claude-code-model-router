@@ -307,9 +307,10 @@ def diagram_two_paths() -> str:
                                "line, /model-router and the session check."], "mut", 13, 19))
     out.append(card(478, 92, 410, 256, rx=12, cls="faint", sw=0))
     out.append(text(498, 120, "Settings hooks: hooks/hooks.json", "ink b", 14.5))
-    out.append(chip_row(498, 138, ["SessionStart", "UserPromptSubmit", "PreToolUse"], 11.5))
-    out.append(chip_row(498, 172, ["PostToolUse", "PostToolUseFailure", "SubagentStop"], 11.5))
-    out.append(chip_row(498, 206, ["SubagentStart", "PostModelSwitch", "Stop"], 11.5))
+    out.append(chip_row(498, 130, ["SessionStart", "UserPromptSubmit", "PreToolUse"], 11.5))
+    out.append(chip_row(498, 160, ["UserPromptExpansion", "PostToolUse"], 11.5))
+    out.append(chip_row(498, 190, ["PostToolUseFailure", "SubagentStop"], 11.5))
+    out.append(chip_row(498, 220, ["SubagentStart", "PostModelSwitch", "Stop"], 11.5))
     out.append(card(498, 256, 370, 72, rx=10))
     out.append('<rect x="499" y="268" width="4" height="48" rx="2" class="r4"/>')
     out.append(lines(516, 278, ["Fallback: PreToolUse rewrites the Agent call where",
@@ -329,7 +330,7 @@ def diagram_two_paths() -> str:
     label = ("Claude Code engine events, such as agent.spawn, turn.start, turn.step and turn.complete, reach the mod, "
              "hooks/router.ts. With a person at the prompt, the mod also shows the status line, serves /model-router "
              "and runs the session check. Settings hooks in hooks/hooks.json (SessionStart, UserPromptSubmit, "
-             "PreToolUse, PostToolUse, PostToolUseFailure, SubagentStart, SubagentStop, PostModelSwitch, Stop) do the "
+             "UserPromptExpansion, PreToolUse, PostToolUse, PostToolUseFailure, SubagentStart, SubagentStop, PostModelSwitch, Stop) do the "
              "bookkeeping "
              "and are the fallback. Both run sh model-router.sh, which calls one Python runtime that decides every "
              "spawn.")
@@ -342,7 +343,7 @@ PRECEDENCE = [
     ("A per-agent rule", "yours in ~/.claude/model-router.json; a project's can only raise", False),
     ("The agent's own model field", "in its frontmatter; inherit means the parent's model", False),
     ("CLAUDE_CODE_SUBAGENT_MODEL", "your default for agents that name no model", True),
-    ("The agent's tools", "lookup if it can't edit, write or run commands, else standard", False),
+    ("The agent's tools", "lookup if read-only (Explore and Plan count), else standard", False),
 ]
 
 
@@ -385,8 +386,8 @@ def diagram_precedence() -> str:
     title = "Who decides the model: the order of authority"
     label = ("Strongest first: CLAUDE_CODE_SUBAGENT_MODEL_FORCE, then a model named on the call, then a per-agent "
              "rule in model-router.json, then the agent's own model field, where inherit means the parent's model, then "
-             "CLAUDE_CODE_SUBAGENT_MODEL, then the level the agent's tools put it at: lookup for an agent that can't edit, write or run commands, "
-             "standard for any other. For all but the two environment variables, the winner must be inside max_tier, "
+             "CLAUDE_CODE_SUBAGENT_MODEL, then the level the agent's tools put it at: lookup for an agent that can't edit, write or run commands "
+             "and for the built-in Explore and Plan, standard for any other. For all but the two environment variables, the winner must be inside max_tier, "
              "no weaker than min_tier and allowed by your settings, else the next stronger usable model runs, or the strongest usable one when "
              "nothing stronger is left. A project's rule can only raise a call. A redo climbs past a rule's model, the "
              "agent's own, CLAUDE_CODE_SUBAGENT_MODEL and a call's model that asks for no more than the run it redoes. "
@@ -423,8 +424,8 @@ def diagram_stop_checks() -> str:
     out.append(text(52, 212, "Edits by the main", "ink b", 13))
     out.append(text(52, 232, "conversation alone", "ink b", 13))
     out.append(lines(52, 258, ["bring no ask. The turn", "ends as usual."], "ink", 13, 20))
-    out.append(text(32, 464, "Any background task still running, such as a subagent, shell or monitor, holds the "
-                    "check, since the turn is paused, not done.", "mut", 13))
+    out.append(text(32, 464, "A subagent, workflow or teammate still running holds the check, since the turn is "
+                    "paused, not done. A shell or monitor task doesn't.", "mut", 13))
     title = "The check before a turn ends: verify_gate"
     label = ("When Claude is about to end a turn, the Stop hook runs one check. verify_gate, on by default, asks "
              "once for the work's own check when an agent changed a project file and no check ran after it, and for "

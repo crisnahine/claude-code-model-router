@@ -4,26 +4,74 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Iterable
+import time
+from collections.abc import Callable, Iterable
 from itertools import islice
 from pathlib import Path
 
 from . import config as cfg
-from . import store
+from . import launch, store
 
 # Built-ins that run on the conversation's model unless a call says otherwise.
 BUILTIN = ("general-purpose", "Explore", "Plan", "claude")
+# Built-ins Claude Code makes for search, with Bash but no Edit, Write or NotebookEdit: they run at lookup.
 READ_ONLY_BUILTINS = ("Explore", "Plan")
 # The tools that change files or run commands: an agent with none of them can only read.
 CHANGES = frozenset(("Edit", "Write", "NotebookEdit", "Bash", "PowerShell", "Monitor"))
-_FRONTMATTER = re.compile(r"^---[^\S\n]*\n(.*?)\n---", re.S)  # not \s*\n, which rescans the head per blank line
-HEAD_CHARS = 6000  # a file is read to 4 times this many bytes
+_FRONTMATTER = re.compile(r"^---(?:[^\S\n]|\ufeff)*\n(.*?)\n---", re.S)  # not \s*\n, which rescans the head per blank line
+HEAD_CHARS = 6000
+HEAD_BYTES = 4 * HEAD_CHARS  # how much of an agent file is read
+PROJECT_FILES = 500  # the .md files read in one project agents folder
+# What one hook run may spend reading project agent files, which a repository can make slow to parse; a normal agents
+# folder reads in a few milliseconds. Past either limit the lookup answers with the stand-in, so the hook never times out.
+SCAN_BYTES = 4_000_000
+SCAN_SECONDS = 2.0
+
+
+class _Budget:
+    def __init__(self) -> None:
+        self.left, self.until = SCAN_BYTES, None
+        # Each project agents folder read so far, read once: its agents, whether it holds anything unread, and its files
+        # and the folders the walk entered.
+        self.folders: dict[str, tuple[list[tuple[Path, dict]], bool, list[Path]]] = {}
+        self.indexes: dict[tuple, _Index] = {}  # each other agents folder or plugin read so far, read once
+        self.plugins: dict[str, tuple[list[Path], list[Path]]] = {}  # each plugin's install folders and listed agents
+
+    def start(self) -> None:
+        if self.until is None:
+            self.until = time.monotonic() + SCAN_SECONDS
+
+    def take(self, path: Path) -> bool:
+        """Charges the file's head to the budget; False once the bytes or the time are spent."""
+        self.start()
+        try:
+            self.left -= min(path.stat().st_size, HEAD_BYTES)
+        except OSError:
+            self.left -= HEAD_BYTES
+        return self.left >= 0 and time.monotonic() <= self.until
+
+
+_run: _Budget | None = None  # the hook run's, shared by every lookup it makes; None outside one
+
+
+def begin_run() -> None:
+    global _run
+    _run = _Budget()
+    cfg.walks = {}
+
+
+def end_run() -> None:
+    global _run
+    _run = None
+    cfg.walks = None
 
 
 def _field(block: str, name: str) -> str | None:
     """A plain or quoted scalar on the key's own line, or None when it is empty, a quote is left open or it has an escape."""
     found = re.search(r"^%s:(.*)$" % re.escape(name), block, re.M)
     value = _uncomment(found.group(1)) if found else ""
+    if value[:1] in tuple("|>&*!{[?"):  # a block scalar, anchor, alias, tag, flow value or complex key
+        return None
     if value[:1] in ("'", '"'):
         if len(value) < 2 or value[-1] != value[0]:
             return None
@@ -35,7 +83,6 @@ def _field(block: str, name: str) -> str | None:
     return value or None
 
 
-_NULL_MODEL = re.compile(r"^model:[ \t]*(?:(?i:null)|~)(?:[ \t]+#.*)?[ \t\r]*$", re.M)  # YAML null, unquoted: no model
 # A tool entry as sub-agents.md writes them: Read, Bash(git status), mcp__github__*, Agent(worker, researcher).
 _TOOL = re.compile(r"[A-Za-z_*][\w*.-]*(?:\(.*\))?")
 _NOT_TEXT = re.compile(r"(?i)null|~|true|false|yes|no|on|off|[-+.\d]+")  # scalars YAML reads as no string
@@ -133,29 +180,115 @@ def _list(block: str, name: str) -> list[str] | None:
 
 def read_only(definition: dict) -> bool:
     """Whether the agent can change nothing: its tools hold none of CHANGES, or its disallowedTools remove them; a scoped
-    entry counts as the whole tool."""
+    entry counts as the whole tool. A `memory` field adds Write and Edit, which reach outside the memory folder too."""
     if definition.get("source") == "builtin":
         return definition.get("name") in READ_ONLY_BUILTINS
     tools = definition.get("tools")
     names = None if tools is None else {t.split("(")[0].strip() for t in tools}
-    can = CHANGES if names is None or "*" in names else CHANGES & names
+    can = CHANGES if names is None or "*" in names else CHANGES & names | ({"Write", "Edit"} if definition.get("memory") else set())
     return not (can - {t.split("(")[0].strip() for t in definition.get("disallowed") or ()})
 
 
-def parse(path: Path, source: str) -> dict | None:
-    raw = store.read_head(path, 4 * HEAD_CHARS)  # however large the file, and never a FIFO in its place
+# JavaScript's \s, which Claude Code reads the opener with, takes U+FEFF and Python's does not.
+_OPEN = re.compile(r"---(?:[^\S\n]|\ufeff)*(?:\n|$)")
+# Line breaks a YAML reader may split on that this reader doesn't: a CR alone, NEL, and the Unicode line and paragraph
+# separators.
+_ODD_BREAK = re.compile(r"\r(?!\n|\Z)|[\x85\u2028\u2029]")
+_KEYLINE = re.compile(r"[A-Za-z_][\w-]*:(?:[ \t]|$)")
+_QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
+
+
+def _odd_shape(text: str) -> bool:
+    """Whether the frontmatter has a line break this reader doesn't split on, a top-level line that is not `key: value`,
+    a `- item`, a comment or part of an open [flow] value, a line at the start inside a flow value other than its
+    closing bracket, a name or model value that goes on in the next line, or a first line that is indented: YAML shapes
+    Claude Code reads that this reader does not."""
+    if _ODD_BREAK.search(text):
+        return True
+    lines = [line.rstrip("\r") for line in text.split("\n")]
+    depth = 0
+    for i, line in enumerate(lines):
+        inside = depth > 0
+        # A quote can throw the bracket count off, so a key-like line inside a flow value may be a key YAML reads.
+        if inside and line[:1] not in ("", " ", "\t") and line.rstrip() not in ("]", "}"):
+            return True
+        if inside or _KEYLINE.match(line) and line.split(":", 1)[1].lstrip()[:1] in ("[", "{"):
+            bare = _QUOTED.sub("", _uncomment(line))
+            depth = max(0, depth + sum(map(bare.count, "[{")) - sum(map(bare.count, "]}")))
+        if inside or not line.strip() or line[0] in " \t#" or line.startswith("- ") or line == "-":
+            continue
+        if not _KEYLINE.match(line):
+            return True
+        following = lines[i + 1] if i + 1 < len(lines) else ""
+        if (line.split(":", 1)[0] in ("name", "model") and _uncomment(line.split(":", 1)[1])
+                and following[:1] in (" ", "\t") and following.strip() and not following.lstrip().startswith("#")):
+            return True
+    first = next((line for line in lines if line.strip() and not line.lstrip().startswith("#")), "")
+    return first[:1] in (" ", "\t") or depth > 0  # a flow value left open is a YAML error Claude Code may read around
+
+
+# Any top-level line whose key YAML could read as `model`: quoted, a complex key, after an anchor or tag, a space before
+# the colon. YAML keys are case-sensitive, and Claude Code reads `model` alone, so `Model` is another key.
+_MAYBE_MODEL = re.compile(r"""(?:[?{\[,-][ \t]*|[&!]\S*[ \t]+)*["']?model["']?[ \t]*(?::|$)""")
+# A one-line plain scalar YAML reads as text: no indicator, digit, sign or dot first, no `: ` or ` #` inside, no tab.
+_PLAIN = re.compile(r"(?![-?:,\[\]{}#&*!|>'\"%@`.+\d\s])(?:(?!: | #)[^\t])*(?<![:\s])")
+_NO_MODEL = re.compile(r"|null|Null|NULL|~|''|\"\"")  # YAML values that set no model
+
+
+def _model(text: str) -> tuple[str | None, bool]:
+    """The model the frontmatter sets, and whether this reader is sure of it: sure only of no line whose key could be
+    `model`, or of one `model:` line at the top level whose value is one plain or quoted word on that line. Any other
+    shape may set a model this reader can't see."""
+    lines = [line.rstrip("\r") for line in text.split("\n")]
+    first = next((line for line in lines if line.strip() and not line.lstrip().startswith("#")), "")
+    keys = [i for i, line in enumerate(lines) if _MAYBE_MODEL.match(line)]
+    if not keys:
+        return None, first[:1] not in (" ", "\t")
+    at = keys[0]
+    if len(keys) > 1 or not lines[at].startswith("model:") or first[:1] in (" ", "\t"):
+        return None, False
+    below = next((line for line in lines[at + 1:] if line.strip() and not line.lstrip().startswith("#")), "")
+    if below[:1] in (" ", "\t", "-"):  # the value goes on under the key, which YAML reads as the value
+        return None, False
+    value = _uncomment(lines[at][len("model:"):])
+    if _NO_MODEL.fullmatch(value):
+        return None, True
+    if value[:1] in ("'", '"'):
+        inner = value[1:-1]
+        quoted = len(value) > 1 and value[-1] == value[0] and value[0] not in inner and "\\" not in inner
+        return (inner, True) if quoted and inner and inner == inner.strip() else (None, False)
+    return (value, True) if _PLAIN.fullmatch(value) and not _NOT_TEXT.fullmatch(value) else (None, False)
+
+
+def _keys(text: str, key: str) -> int:
+    return len(re.findall(r"^%s:" % key, text, re.M))
+
+
+def read(path: Path, source: str) -> tuple[dict | None, bool]:
+    """The file's definition as far as this reader sees it, None when it names no agent Claude Code would load; and
+    whether the file is unread: Claude Code may load it, but this reader can't tell what it names or which model it sets."""
+    raw = store.read_head(path, HEAD_BYTES)  # however large the file, and never a FIFO in its place
     if raw is None:
-        return None
-    block = _FRONTMATTER.match(raw.decode("utf-8-sig", "replace"))
+        return None, False
+    head = raw.decode("utf-8-sig", "replace")
+    if not _OPEN.match(head):
+        return None, False
+    block = _FRONTMATTER.match(head)
     if not block:
-        return None
+        # Claude Code closes at a `---` anywhere after the opener and skips a short file with none; a longer one may close
+        # past the head.
+        return None, len(raw) >= HEAD_BYTES or "---" in head[_OPEN.match(head).end():]
     text = block.group(1)
     name = _field(text, "name")
+    # Claude Code takes the last of a repeated key, this reader the first.
+    unread = (_keys(text, "name") > 1 or _keys(text, "model") > 1 or (name is None and _is_text(text, "name"))
+              or _odd_shape(text))
     # Claude Code skips such a project or user file; a plugin agent with no name keeps its filename.
     if source != "plugin" and (not name or name.startswith("-") or ":" in name or len(name) > 256
                                or not (_is_text(text, "name") and _is_text(text, "description"))):
-        return None
-    model = None if _NULL_MODEL.search(text) else _field(text, "model")
+        return None, unread
+    model, sure = _model(text)
+    hidden = unread or not sure
     return {
         "source": source,
         "name": name or path.stem,
@@ -165,16 +298,49 @@ def parse(path: Path, source: str) -> dict | None:
         "effort": _field(text, "effort"),
         "tools": _list(text, "tools"),
         "disallowed": _list(text, "disallowedTools"),
-    }
+        "memory": _keys(text, "memory") > 0,
+        **({"model_unread": True} if hidden else {}),
+    }, unread
+
+
+def parse(path: Path, source: str) -> dict | None:
+    return read(path, source)[0]
 
 
 def _named(paths: Iterable[Path], source: str, name: str) -> dict | None:
     return next((found for path in paths if (found := parse(path, source)) and found["name"] == name), None)
 
 
+class _Index:
+    """The first definition of each name in `paths`, read in order only as far as a lookup needs."""
+
+    def __init__(self, paths: Iterable[Path], source: str) -> None:
+        self.paths, self.source, self.names = iter(paths), source, {}
+
+    def get(self, name: str) -> dict | None:
+        while name not in self.names:
+            path = next(self.paths, None)
+            if path is None:
+                return None
+            found = parse(path, self.source)
+            if found:
+                self.names.setdefault(found["name"], found)
+        return dict(self.names[name])
+
+
+def _indexed(key: tuple, paths: Callable[[], Iterable[Path]], source: str, name: str) -> dict | None:
+    """`_named` over `paths`, whose files a hook run reads once however many names it looks up."""
+    index = _run.indexes.get(key) if _run else None
+    if index is None:
+        index = _Index(paths(), source)
+        if _run:
+            _run.indexes[key] = index
+    return index.get(name)
+
+
 def _search(folders: list[tuple[str, Path]], name: str) -> dict | None:
     for source, folder in folders:
-        found = _named(islice(_markdown_files(folder), 500), source, name)
+        found = _indexed(("folder", source, folder), lambda: islice(_markdown_files(folder), 500), source, name)
         if found:
             return found
     return None
@@ -187,25 +353,57 @@ WALK_ENTRIES = 20000
 WALK_DEPTH = 10
 
 
-def _shallow_walk(root: Path):
-    """os.walk from `root`, top down, at most WALK_DEPTH folders deep and WALK_ENTRIES entries in all."""
+def _shallow_walk(root: Path, cut: list[str] | None = None, until: float | None = None):
+    """os.walk from `root`, top down, at most WALK_DEPTH folders deep and WALK_ENTRIES entries in all, and only until the
+    `until` clock time when given; `cut` collects where it stopped short."""
     seen, top = 0, len(Path(root).parts)
     for current, dirs, files in os.walk(root):
         seen += len(dirs) + len(files)
-        if seen > WALK_ENTRIES:
+        late = until is not None and time.monotonic() > until
+        if seen > WALK_ENTRIES or late:
+            if cut is not None:
+                cut.append("time" if late else "entries")
             return
         if len(Path(current).parts) - top >= WALK_DEPTH:
+            if dirs and cut is not None:
+                cut.append("depth")
             dirs[:] = []
         yield current, dirs, files
 
 
-def _markdown_files(root: Path):
-    """The .md files under `root` in a stable order, skipping dependency and VCS trees."""
-    for current, dirs, files in _shallow_walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS)
+def _markdown_files(root: Path, cut: list[str] | None = None, until: float | None = None, walked: list[Path] | None = None):
+    """The .md files under `root` in a stable order, skipping dependency and VCS trees; with `cut`, a skipped tree, a
+    linked folder or a walk stopped short is noted there, and with `walked`, each folder the walk entered."""
+    for current, dirs, files in _shallow_walk(root, cut, until):
+        if walked is not None:
+            walked.append(Path(current))
+        kept = sorted(d for d in dirs if d not in _SKIP_DIRS)
+        if cut is not None and len(kept) < len(dirs):
+            cut.append("skipped")
+        if cut is not None and any(os.path.islink(os.path.join(current, d)) for d in kept):
+            cut.append("symlink")  # the walk doesn't follow a linked folder, which Claude Code may
+        dirs[:] = kept
         for name in sorted(files):
             if name.lower().endswith(".md"):
                 yield Path(current) / name
+
+
+def _plugin(plugin: str, ours: bool) -> tuple[list[Path], list[Path]]:
+    """The plugin's install folders and the agent files its manifests list, read once in a hook run."""
+    if _run and plugin in _run.plugins:
+        return _run.plugins[plugin]
+    roots = [cfg.PLUGIN_ROOT] if ours else installed_roots(plugin)
+    found = roots, [path for root in roots for path in _listed(plugin, root)] if not ours else []
+    if _run:
+        _run.plugins[plugin] = found
+    return found
+
+
+def _agent_files(root: Path) -> list[Path]:
+    try:
+        return [p for p in islice(_markdown_files(root), 2000) if "agents" in p.parts]
+    except OSError:
+        return []
 
 
 def installed_roots(plugin: str) -> list[Path]:
@@ -257,31 +455,314 @@ def _inside(path: Path, root: Path) -> bool:
         return False
 
 
-def find(agent_type: str, project: Path) -> dict | None:
-    """The agent's definition, or None when it can't be found, so an agent we can't see keeps any model of its own."""
+def _folder(folder: Path, budget: _Budget) -> tuple[list[tuple[Path, dict]], bool]:
+    """The agents a project agents folder defines, and whether it holds anything Claude Code may load that this reader
+    can't see: an unread file, files past the walk's bounds, or more than the read budget. Read once per budget."""
+    key = str(folder)
+    if key not in budget.folders:
+        budget.start()  # the walk counts against the time too, so a folder of no .md files can't outlast it
+        cut: list[str] = [] if time.monotonic() <= budget.until else ["time"]
+        walked: list[Path] = []
+        paths = [] if cut else list(islice(_markdown_files(folder, cut, budget.until, walked), PROJECT_FILES + 1))
+        found: list[tuple[Path, dict]] = []
+        unread = bool(cut) or len(paths) > PROJECT_FILES
+        for path in [] if unread else paths:
+            definition, unread = read(path, "project") if budget.take(path) else (None, True)
+            if unread:
+                break
+            if definition:
+                found.append((path, definition))
+        budget.folders[key] = ([], True, paths + walked) if unread else (found, False, paths + walked)
+    return budget.folders[key][:2]
+
+
+def _scan(folder: Path, name: str, budget: _Budget, after: float | None = None) -> tuple[list[dict], bool]:
+    """The readable agents called `name` in a project agents folder, and whether the folder holds anything unread: with
+    `after`, an agent file or a folder in it changed since then counts, since Claude Code may still run what it read
+    before, a file since removed included, and so does a folder that is not the one the session started with."""
+    found, unread = _folder(folder, budget)
+    if after is not None and not unread:
+        seen = _remembered(after)
+        now = _identity(folder)
+        since = read_at(folder, after)
+        unread = (seen is not None and seen.get(str(folder), now) != now) \
+            or (folder.is_dir() and any(_changed(path, since) for path in budget.folders[str(folder)][2]))
+    return [dict(d) for path, d in found if d["name"] == name], unread
+
+
+FOLDERS = "agent-folders"  # what each project agents folder was when a Claude Code process's first session started
+
+
+def _identity(folder: Path) -> list | None:
+    """The device and inode of the folder an agents path leads to, or None: what a swap, a removal or a link pointed
+    elsewhere changes."""
+    try:
+        info = os.stat(folder)
+    except OSError:
+        return None
+    return [info.st_dev, info.st_ino]
+
+
+def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), source: str | None = "startup") -> None:
+    """Keeps what each project's agents folder is, and the folders skills were looked for in (`roots`), once per Claude
+    Code process, which reads its agents and skills when it starts: a later session start in it, after a clear or a
+    compaction, keeps the first. Only a session start as the process starts names worktrees it made: `source` startup, or
+    a resume or fork its arguments asked for."""
+    pid = os.environ.get("CLAUDE_PID")
+    began = launch.started(pid)
+    if began is None:
+        return
+    seen = {str(path): _identity(path) for path in dict.fromkeys(p / ".claude" / "agents" for p in projects)}
+    kept = [str(root) for root in dict.fromkeys(roots)]
+    found, _ = launch.options(launch.argv(pid))
+    asked = any(option == "--worktree" for option, _ in found)
+    resumed = any(option in ("--resume", "--continue", "--fork-session") for option, _ in found)
+    starting = source == "startup" or (source in ("resume", "fork") and resumed)
+    linked, made = [], []
+    for root in dict.fromkeys(roots):
+        main = cfg.main_checkout(root)
+        if not main:
+            continue
+        # A worktree this process made, as --worktree does, was read after it was made, not at the start.
+        here = starting and asked and _since(root / ".git", began)
+        made += [str(root)] if here else []
+        linked.append([str(main), str(root), *(_there_at(root, kind, began, here) for kind in ("skills", "commands"))])
+
+    def keep(data: dict) -> None:
+        # A record lasts while its process runs, so no number of later sessions pushes it out.
+        for key in [k for k, v in data.items() if k != str(pid) and not (isinstance(v, dict) and _same_start(v, launch.started(k)))]:
+            del data[key]
+        if not (isinstance(data.get(str(pid)), dict) and _same_start(data[str(pid)], began)):
+            data[str(pid)] = {"started": began, "folders": seen, "roots": kept, "through": linked, "made": made,
+                              "_at": store.now()}
+    try:
+        store.try_update(store.data_dir() / f"{FOLDERS}.json", keep, durable=False, patient=True)
+    except OSError:
+        pass
+
+
+def _record(began: float | None) -> dict:
+    """What the Claude Code process started at `began` kept when its first session started, or {}."""
+    entry = store.load_entry(FOLDERS, os.environ.get("CLAUDE_PID")) if began is not None else {}
+    return entry if began is not None and _same_start(entry, began) else {}
+
+
+def _remembered(began: float) -> dict | None:
+    """The agents folders the Claude Code process started at `began` had when its first session started, or None."""
+    folders = _record(began).get("folders")
+    return folders if isinstance(folders, dict) else None
+
+
+def recorded(project: Path, roots: bool = False) -> list[Path]:
+    """The project folders this session's first start looked at, for agents or with `roots` for skills: Claude Code
+    loaded from them even where a walk now stops sooner, as after a `git init` below them. With no record but a known
+    start, every folder from `project` and the session's start folder up to the home folder."""
+    began = launch.started(os.environ.get("CLAUDE_PID"))
+    entry = _record(began)
+    if not entry:
+        return [] if began is None else _up_to_home([project, cfg.project_dir()])
+    if roots:
+        kept = entry.get("roots")
+        return [Path(r) for r in kept if isinstance(r, str)] if isinstance(kept, list) else []
+    folders = entry.get("folders")
+    return [Path(key).parent.parent for key in folders] if isinstance(folders, dict) else []
+
+
+def _there_at(tree: Path, kind: str, began: float, made: bool) -> bool:
+    """Whether the worktree `tree` had a `.claude/<kind>` folder when the process that started at `began` read it: at
+    that start, or as it is now where the process made the worktree itself."""
+    folder = tree / ".claude" / kind
+    return os.path.isdir(folder) and (made or not any(_since(path, began) for path in (tree / ".claude", folder)))
+
+
+def _since(path: Path, began: float) -> bool:
+    """Whether `path` itself, not what a link leads to, was made, moved or changed at or after `began`, or can't be read.
+    Nothing sets the status change time back, so a link, a move or a reset time can't hide a change."""
+    try:
+        info = os.lstat(path)
+    except (OSError, ValueError):
+        return True
+    return max(info.st_mtime, info.st_ctime) >= began
+
+
+def read_at(folder: Path, began: float) -> float:
+    """When the Claude Code process that started at `began` read `folder`: at that start, or for a folder in a worktree
+    the process made itself, by its first session start, when the record was kept."""
+    entry = _record(began)
+    at, made = entry.get("_at"), entry.get("made")
+    if not isinstance(at, (int, float)) or not isinstance(made, list):
+        return began
+    where = Path(os.path.realpath(folder))
+    trees = [Path(os.path.realpath(tree)) for tree in made if isinstance(tree, str)]
+    return max(at, began) if any(where == tree or tree in where.parents for tree in trees) else began
+
+
+def recorded_through() -> list[tuple[Path, Path, bool, bool]]:
+    """Each linked worktree this session's first start looked in: its main checkout, the worktree, and whether the
+    worktree had a skills folder and a commands folder of its own then."""
+    pairs = _record(launch.started(os.environ.get("CLAUDE_PID"))).get("through")
+    if not isinstance(pairs, list):
+        return []
+    return [(Path(main), Path(own), skills, commands) for main, own, skills, commands
+            in (p for p in pairs if isinstance(p, list) and len(p) == 4)
+            if isinstance(main, str) and isinstance(own, str) and isinstance(skills, bool) and isinstance(commands, bool)]
+
+
+def _same_start(entry: dict, began: float | None) -> bool:
+    # Linux's start time reads a few hundredths late, and a reused pid starts at another time.
+    started = entry.get("started")
+    return isinstance(started, (int, float)) and isinstance(began, (int, float)) and abs(started - began) < 1
+
+
+def _up_to_home(starts: Iterable[Path]) -> list[Path]:
+    """Each start and every folder above it, up to the home folder, which is left out."""
+    try:
+        home = Path.home().resolve()
+    except (OSError, RuntimeError, KeyError):
+        home = None
+    found: list[Path] = []
+    for start in starts:
+        for folder in (start, *start.parents):
+            try:
+                if folder.resolve() == home:
+                    break
+            except (OSError, RuntimeError):
+                pass
+            found.append(folder)
+    return list(dict.fromkeys(found))
+
+
+def _stand_in(name: str) -> dict:
+    return {"source": "project", "name": name, "model": None, "inherits": False, "effort": None, "tools": None,
+            "disallowed": None, "unread": True}
+
+
+# Claude Code's own helpers that only read, so one this reader finds no file for is picked as a lookup.
+READ_ONLY_HELPERS = ("web-fetch", "claude-code-guide")
+
+
+def unseen(name: str) -> dict:
+    """The stand-in for an agent Claude Code may know that this reader finds no file for."""
+    return {**_stand_in(name), **({"tools": ["Read", "WebFetch"]} if name in READ_ONLY_HELPERS else {})}
+
+
+def blind(definition: dict | None) -> bool:
+    """Whether the agent's file may set a model this reader can't see: a stand-in, or a file whose `model` value it
+    couldn't read."""
+    return bool(definition and (definition.get("unread") or definition.get("model_unread")))
+
+
+def _project(name: str, projects: list[Path], budget: _Budget, after: float | None = None) -> dict | None:
+    """The project's agent `name`, nearest folder first. A folder Claude Code may read differently, two files of the one
+    name, or the same name with another model in a second folder give a stand-in with no model of its own, which the
+    router holds to the cap as it does any agent that names none."""
+    chosen = None
+    for folder in projects:
+        matches, unread = _scan(folder / ".claude" / "agents", name, budget, after)
+        if unread or len(matches) > 1:
+            return _stand_in(name)
+        if matches and chosen is None:
+            chosen = matches[0]
+        elif matches and (matches[0]["model"], matches[0]["inherits"]) != (chosen["model"], chosen["inherits"]):
+            return _stand_in(name)
+    return chosen
+
+
+AGENTS_JSON_MAX = 1 << 20  # what this reader takes of a `--agents` file
+
+
+def above_project(name: str, managed: Path | None, argv: list[str] | None, cwd: Path, limited: bool = True) -> dict | None:
+    """The agent `name` from where Claude Code ranks agents over a project's: the managed settings folder's
+    `.claude/agents`, then the session's last `--agents` JSON, or the file holding it that `-p` takes. A stand-in when that
+    JSON can't be read with confidence, or when the arguments can't be read for sure, as for a `--bg` session, whose
+    process gets them another way; None when neither names it. Not `limited`, what can't be read is None too, so the
+    project's agents are looked up for the session bound."""
+    found = _search([("user", managed / ".claude" / "agents")], name) if managed is not None else None
+    if found:
+        return found
+    parsed, sure = launch.options(argv)
+    given = launch.last(parsed, "--agents")
+    blind = {**_stand_in(name), "source": "user"}
+    if not sure:
+        # Where no argument can be read at all, as on Windows, nothing is known.
+        return {**blind, "unsure_arguments": True} if argv and limited else None
+    found = None if given is None else _given(name, given, None if launch.moved(parsed) else cwd, blind)
+    return found if limited or found is not blind else None
+
+
+def _given(name: str, value: str, cwd: Path | None, blind: dict) -> dict | None:
+    """The agent `name` in one `--agents` value, inline JSON or a file's path, a relative one read from `cwd`, the
+    folder the session started in (None where that isn't known)."""
+    if not value.lstrip().startswith("{"):
+        path = Path(os.path.expanduser(value))
+        if not path.is_absolute():
+            if cwd is None:
+                return blind
+            path = Path(os.environ.get("CLAUDE_PROJECT_DIR") or cwd) / path
+        raw = store.read_head(path, AGENTS_JSON_MAX + 1)
+        if raw is None or len(raw) > AGENTS_JSON_MAX or _changed(path, launch.started(os.environ.get("CLAUDE_PID"))):
+            return blind
+        value = raw.decode("utf-8-sig", "replace")
+    try:
+        data = store.loads(value, parse_int=store.short_int)
+    except ValueError:
+        return blind
+    if not isinstance(data, dict):
+        return blind
+    entry = data.get(name)
+    if entry is None:
+        return None
+    model = entry.get("model") if isinstance(entry, dict) else 0
+    if model is not None and not isinstance(model, str):
+        return blind
+    texts = lambda key: [t for t in entry[key] if isinstance(t, str)] or None if isinstance(entry.get(key), list) else None
+    effort = entry.get("effort")
+    return {"source": "user", "name": name, "model": None if (model or "inherit").lower() == "inherit" else model,
+            "inherits": (model or "").lower() == "inherit", "effort": effort if isinstance(effort, str) else None,
+            "tools": texts("tools"), "disallowed": texts("disallowedTools"), "memory": entry.get("memory") is not None}
+
+
+def _changed(path: Path, after: float | None) -> bool:
+    """Whether the file changed after `after`, the Claude Code process's start, so it may not hold what Claude Code read
+    then; never where the start isn't known."""
+    if after is None:
+        return False
+    try:
+        stat = path.stat()
+    except OSError:
+        return True
+    # A rewrite can set the change time back, or a move bring an older file in; neither sets the status time back.
+    return max(stat.st_mtime, stat.st_ctime) > after
+
+
+def find(agent_type: str, project: Path, every: bool = False, added: Iterable[Path] = (),
+         after: float | None = None) -> dict | None:
+    """The agent's definition, or None when it can't be found, so an agent we can't see keeps any model of its own. With
+    `every`, project agents come from every folder Claude Code loads them from, whoever owns it, and `added` folders'
+    own `.claude/agents`, for a check that only refuses; with `after`, a project file of the agent's name changed since
+    then gives the stand-in."""
     if ":" in agent_type:
         plugin, name = agent_type.split(":", 1)
         leaf = name.split(":")[-1]
         ours = plugin == cfg.PLUGIN_NAME
-        roots = [cfg.PLUGIN_ROOT] if ours else installed_roots(plugin)
-        listed = [path for root in roots for path in _listed(plugin, root)] if not ours else []
+        roots, listed = _plugin(plugin, ours)
         if listed:
-            return _named(listed, "plugin", leaf)
+            return _indexed(("listed", plugin), lambda: listed, "plugin", leaf)
         found = _search([("plugin", root / "agents") for root in roots], leaf)
         if found or ours:
             return found
         # A plugin may keep its agents somewhere other than agents/.
         for root in roots:
-            try:
-                paths = [p for p in islice(_markdown_files(root), 2000) if "agents" in p.parts]
-            except OSError:
-                continue
-            found = _named(paths, "plugin", leaf)
+            found = _indexed(("walk", root), lambda: _agent_files(root), "plugin", leaf)
             if found:
                 return found
         return None
-    found = _search([*(("project", f / ".claude" / "agents") for f in cfg.project_folders(project)),
-                     ("user", store.claude_home() / "agents")], agent_type)
+    if every:
+        folders = list(dict.fromkeys([*cfg.agent_folders(project), *added, *(recorded(project) if after is not None else ())]))
+    else:
+        folders = cfg.project_folders(project)
+    found = _project(agent_type, folders, _run or _Budget(), after) or _search([("user", store.claude_home() / "agents")],
+                                                                          agent_type)
     if found:
         return found
     if agent_type in BUILTIN:

@@ -1,7 +1,7 @@
 import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import type { On, PluginOptions } from 'claude-code'
-import { register } from '../../plugins/model-router/hooks/router.ts'
+import { register } from './load.ts'
 import payloads from '../fixtures/mod-payloads.json' with { type: 'json' }
 import pinSources from '../fixtures/pin-sources.json' with { type: 'json' }
 import registry from '../../plugins/model-router/config/models.json' with { type: 'json' }
@@ -22,14 +22,17 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
   const catches: Record<string, Hook> = {}
   const calls: Call[] = []
   const writes: [string, string][] = []
+  const kept = new Map<string, string>()
+  const versions = new Map<string, number>()
   // What $.agent.list(), $.session.usage() and $.session.id() answer; a test sets them.
   const engine = { agents: [] as object[], rateLimits: [] as object[], session: 's1', idFails: false, agentType: undefined as string | undefined,
-    platform: undefined as string | undefined,
-    tools: ['Agent', 'Read', 'Bash'] as string[], check: 'allow' as string }
+    platform: undefined as string | undefined, cwd: '/work/pkg' as unknown, cwdFails: false,
+    tools: ['Agent', 'Read', 'Bash'] as string[], check: 'allow' as string, env: {} as Record<string, string> }
   // The interactive surface: what was drawn, asked, run and written, and what the person answers.
   const ui = {
     lines: [] as (string | undefined)[], toasts: [] as string[], asked: [] as [string, any][], registered: [] as any[],
     ran: [] as any[], sets: [] as [string, unknown][], model: 'claude-sonnet-5-5', turns: 0,
+    panes: [] as { id: string; title?: string }[], timers: [] as (() => void)[], // the panes open, and each $.clock.every callback
     answer: async (_labels: readonly string[]): Promise<string> => { throw new Error('dismissed') },
     rows: [{ key: 'model-router.session_check', label: 'Session check', kind: 'choice', value: 'ask', options: ['ask', 'off'],
       provider: { plugin: 'model-router@claude-code-model-router', tier: 'user' }, isLocked: false }] as any[],
@@ -40,7 +43,8 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
     ps: 0, // how many times the command line was read
   }
   const on = (event: string, ...rest: unknown[]) => {
-    const key = event in hooks ? `${event}#2` : event // a second hook on one event, as the work-call count is
+    let key = event // a second hook on one event, as the work-call count is, is kept as `event#2`
+    for (let nth = 2; key in hooks; nth++) key = `${event}#${nth}`
     hooks[key] = rest.pop() as Hook
     if (rest.length) matchers[key] = rest[0]
     return { catch: (handler: Hook) => { catches[key] = handler } }
@@ -51,6 +55,10 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
       after: (ms: number, fn: () => void) => {
         const id = setTimeout(fn, ms)
         return { cancel: () => clearTimeout(id) }
+      },
+      every: (_ms: number, fn: () => void) => {
+        ui.timers.push(fn)
+        return { cancel: () => { ui.timers = ui.timers.filter(one => one !== fn) } }
       },
     },
     settings: {
@@ -63,6 +71,22 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
     fs: {
       write: async (path: string, text: string) => { writes.push([path, text]) },
     },
+    // The host's per-session values, which outlive a reload of the module.
+    state: {
+      get: async (ref: { plugin: string; key: string }) => {
+        const key = `${ref.plugin}.${ref.key}`
+        const held = kept.get(key)
+        return { value: held === undefined ? undefined : JSON.parse(held), version: versions.get(key) ?? (held === undefined ? 0 : 1) }
+      },
+      set: async (ref: { plugin: string; key: string }, value: unknown, options?: { ifVersion?: number }) => {
+        const key = `${ref.plugin}.${ref.key}`
+        const now = versions.get(key) ?? (kept.has(key) ? 1 : 0)
+        if (options?.ifVersion !== undefined && options.ifVersion !== now) return { isSet: false, version: now }
+        kept.set(key, JSON.stringify(value))
+        versions.set(key, now + 1)
+        return { isSet: true, version: now + 1 }
+      },
+    },
     agent: { list: async () => engine.agents },
     tool: {
       list: async () => engine.tools.map(name => ({ name, description: '', mcp: false })),
@@ -74,6 +98,10 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
         if (engine.idFails) throw new Error('no session id')
         return engine.session
       },
+      cwd: async () => {
+        if (engine.cwdFails) throw new Error('no working directory')
+        return engine.cwd as string
+      },
       model: async () => ui.model,
       turns: async () => ui.turns,
       info: async () => ({ transcriptPath: '', ...(engine.agentType ? { agentType: engine.agentType } : {}),
@@ -83,7 +111,13 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
       status: (text: string | undefined) => { ui.lines.push(text) },
       toast: (text: string) => { ui.toasts.push(text) },
       ask: async (question: string, options: any) => { ui.asked.push([question, options]); return ui.answer(options.options) },
+      panes: async () => ui.panes,
+      open: async (pane: { id: string; title?: string }) => { ui.panes.push(pane); return { isPlaced: true } },
+      close: async ({ id }: { id: string }) => { ui.panes = ui.panes.filter(pane => pane.id !== id) },
+      // Each element as a plain object, so a test reads the tree a hook answered.
+      resolve: () => Object.fromEntries(['Box', 'Text', 'Progress'].map(type => [type, (props: object) => ({ type, props })])),
     },
+    env: { get: async (name: string) => engine.env[name] },
     command: {
       register: async (spec: any) => { ui.registered.push(spec); return { command: spec.name } },
       run: async (args: any) => {
@@ -102,7 +136,7 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
       },
     },
     process: {
-      hookEnv: async () => ({ CLAUDE_CODE_SESSION_ID: engine.session, CLAUDE_PLUGIN_DATA: '/tmp/x', CLAUDE_PID: '4242' }),
+      hookEnv: async () => ({ CLAUDE_CODE_SESSION_ID: engine.session, CLAUDE_PLUGIN_DATA: '/tmp/x', CLAUDE_PID: '4242', ...engine.env }),
       run: async (argv: readonly string[], init: { stdin: string; env: Record<string, string> }) => {
         if (argv[1] === '-c') {
           ui.ps++
@@ -122,8 +156,13 @@ function load(replies: Record<string, Reply | Reply[]> = {}, options: PluginOpti
     },
   }
   register(on as unknown as On, options)
+  // A reload of the module: the engine runs register again on the same $, and the hooks of the old copy are gone.
+  const reload = () => {
+    for (const registry of [hooks, matchers, catches]) for (const key of Object.keys(registry)) delete registry[key]
+    register(on as unknown as On, options)
+  }
   return {
-    hooks, matchers, catches, calls, writes, $, engine, ui,
+    hooks, matchers, catches, calls, writes, $, engine, ui, reload, state: kept,
     command: (args: string) => hooks['command.run']!($, { command: 'model-router', args, origin: { kind: 'composer' },
       presentation: { isFullscreen: false, columns: 80 } }, () => { throw new Error('the command ran on') }),
     toolCall: (e: object) => hooks['tool.call']!($, e, same),
@@ -186,7 +225,7 @@ test("a null model without drop_model keeps the caller's model, as an effort-onl
 })
 
 test('mod-start and mod-spawn carry the allowlist and effort keys of each settings source, and only the effort fields of modelSettings', async () => {
-  const policy = { availableModels: ['opus'], maxEffortLevel: 'high', effortLevel: 'medium',
+  const policy = { availableModels: ['opus'], maxEffortLevel: 'high', effortLevel: 'medium', lockedEffortLevel: 'low',
     modelSettings: { 'claude-opus-5-5': { maxEffortLevel: 'max', effortLevel: 'high' } } }
   const sent = { ...policy, modelSettings: { 'claude-opus-5-5': { maxEffortLevel: 'max', effortLevel: 'high', alwaysThinking: true }, 'claude-haiku-5-5': { fastMode: true } } }
   const mod = load({ 'mod-spawn': PICK }, {}, { policy: { ...sent, env: { TOKEN: 'x' }, permissions: {} } })
@@ -375,10 +414,117 @@ test('forks and resumed runs pass through with no CLI call', async () => {
   assert.equal(mod.calls.length, 0)
 })
 
-test("a spawn never sends the subagent's own cwd, so the project stays the session's", async () => {
+test('a resumed run passes on as it is, since it keeps its first run\'s model, and a fork is held to max_tier', async () => {
+  const mod = load({ 'mod-spawn': PICK }, { max_tier: 'sonnet' })
+  const seen: unknown[] = []
+  const next = (x: any) => { seen.push(x.model); return { agentId: 'a1' } }
+  const resumed = await mod.spawn(spawnEvent({ resume: { agentId: 'a9' }, model: 'claude-opus-5-5' }), next) as any
+  assert.equal(resumed.deny, undefined)
+  await mod.spawn(spawnEvent({ fork: true, model: 'opus' }), next)
+  assert.deepEqual(seen, ['claude-opus-5-5', 'sonnet'])
+  assert.equal(mod.calls.length, 0)
+})
+
+test('with no answer a named alias the environment or modelOverrides runs above max_tier is held by what it runs', async () => {
+  const seen: unknown[] = []
+  const next = (x: any) => { seen.push(x.model); return { agentId: 'a1' } }
+  const env = load({ 'mod-spawn': { exitCode: 1, stdout: '' } }, { max_tier: 'sonnet' })
+  const hookEnv = env.$.process.hookEnv
+  env.$.process.hookEnv = async () => ({ ...await hookEnv(), ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-fable-5-2', ANTHROPIC_DEFAULT_SONNET_MODEL: 'my-gateway' })
+  for (const model of ['haiku', 'sonnet', 'opus']) await env.spawn(spawnEvent({ model }), next)
+  const overrides = load({ 'mod-spawn': { exitCode: 1, stdout: '' } }, { max_tier: 'sonnet' },
+    { project: { modelOverrides: { 'claude-sonnet-5-5': 'claude-fable-5-2' } } })
+  for (const model of ['sonnet', 'haiku']) await overrides.spawn(spawnEvent({ model }), next)
+  assert.deepEqual(seen, ['sonnet', 'sonnet', 'sonnet', 'haiku', 'haiku'])
+})
+
+test('with no answer the default alias counts as the strongest model and is held to max_tier', async () => {
+  const seen: unknown[] = []
+  const next = (x: any) => { seen.push(x.model); return { agentId: 'a1' } }
+  const mod = load({ 'mod-spawn': { exitCode: 1, stdout: '' } }, { max_tier: 'sonnet' })
+  for (const model of ['default', 'Default', 'opusplan', 'best']) await mod.spawn(spawnEvent({ model }), next)
+  const floor = load({ 'mod-spawn': { exitCode: 1, stdout: '' } }, { min_tier: 'opus' })
+  await floor.spawn(spawnEvent({ model: 'default' }), next)
+  assert.deepEqual(seen, ['sonnet', 'sonnet', 'sonnet', 'sonnet', 'default'])
+})
+
+test('with no answer a call no tier fits under max_tier is refused, and a call that names one that fits runs', async () => {
+  const moved = async (mod: ReturnType<typeof load>) => {
+    const hookEnv = mod.$.process.hookEnv
+    mod.$.process.hookEnv = async () => ({ ...await hookEnv(), ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-sonnet-5-5' })
+    return mod
+  }
+  const seen: unknown[] = []
+  const next = (x: any) => { seen.push(x.model); return { agentId: 'a1' } }
+  const mod = await moved(load({ 'mod-spawn': { exitCode: 1, stdout: '' } }, { max_tier: 'haiku' }))
+  for (const model of ['haiku', 'sonnet', undefined]) {
+    const answer = await mod.spawn(spawnEvent({ model }), next) as any
+    assert.match(answer.deny, /ANTHROPIC_DEFAULT_\*_MODEL/, String(model))
+    assert.match(answer.deny, /max_tier/, String(model))
+  }
+  assert.deepEqual(seen, [])
+  const silent = await moved(load({ 'mod-start': { stdout: '' }, 'mod-spawn': { stdout: '' } }, { max_tier: 'haiku' }))
+  await silent.sessionStart({ source: 'startup' })
+  await silent.toolCall(agentCall('toolu_1'))
+  assert.match(((await silent.spawn(spawnEvent({ tool_use_id: 'toolu_1', model: 'haiku' }), next)) as any).deny, /max_tier/)
+  const fits = load({ 'mod-spawn': { exitCode: 1, stdout: '' } }, { max_tier: 'sonnet' })
+  assert.equal(((await fits.spawn(spawnEvent({ model: 'haiku' }), next)) as any).deny, undefined)
+  assert.deepEqual(seen, ['haiku'])
+})
+
+test("with no answer a call that names no model runs on the parent's model held to max_tier and min_tier", async () => {
+  const seen: unknown[] = []
+  const next = (x: any) => { seen.push(x.model); return { agentId: 'a1' } }
+  const run = async (opts: Record<string, string>, parentModel: string | undefined) => {
+    await load({ 'mod-spawn': { exitCode: 1, stdout: '' } }, opts).spawn(spawnEvent({ parentModel }), next)
+  }
+  await run({ max_tier: 'sonnet' }, 'claude-opus-5-5')
+  await run({ max_tier: 'sonnet' }, 'claude-fable-5-2')
+  await run({ max_tier: 'sonnet' }, 'claude-haiku-5-5')
+  await run({ max_tier: 'sonnet' }, undefined)
+  await run({}, 'claude-opus-5-5')
+  await run({ min_tier: 'opus' }, 'claude-sonnet-5-5')
+  await run({ max_tier: 'sonnet', routing_mode: 'off' }, 'claude-opus-5-5')
+  assert.deepEqual(seen, ['sonnet', 'sonnet', undefined, undefined, undefined, 'opus', undefined])
+  seen.length = 0
+  await run({ min_tier: 'sonnet' }, 'claude-haiku-5-5')
+  await run({ min_tier: 'sonnet' }, 'claude-opus-5-5')
+  await run({ min_tier: 'haiku' }, 'claude-haiku-5-5')
+  await run({ min_tier: 'opus', max_tier: 'sonnet' }, 'claude-haiku-5-5')
+  await run({ min_tier: 'opus', max_tier: 'sonnet' }, 'claude-opus-5-5')
+  await run({ min_tier: 'opus' }, undefined)
+  await run({ min_tier: 'opus', routing_mode: 'off' }, 'claude-sonnet-5-5')
+  assert.deepEqual(seen, ['sonnet', undefined, undefined, undefined, 'sonnet', undefined, undefined])
+})
+
+test("a spawn sends the session's cwd, never the subagent's own, so the project stays the session's", async () => {
   const mod = load({ 'mod-spawn': PICK })
   await mod.spawn(spawnEvent({ cwd: '/somewhere/else' }))
-  assert.equal('cwd' in mod.calls[0]!.stdin, false)
+  assert.equal(mod.calls[0]!.stdin.cwd, '/work/pkg')
+})
+
+test('a spawn sends no cwd when the session has none to give, and is still asked', async () => {
+  for (const cwd of ['', undefined, 5, null]) {
+    const mod = load({ 'mod-spawn': PICK })
+    mod.engine.cwd = cwd
+    await mod.spawn(spawnEvent())
+    assert.equal(mod.calls.length, 1)
+    assert.equal('cwd' in mod.calls[0]!.stdin, false, String(cwd))
+  }
+  const failing = load({ 'mod-spawn': PICK })
+  failing.engine.cwdFails = true
+  await failing.spawn(spawnEvent())
+  assert.equal(failing.calls.length, 1)
+  assert.equal('cwd' in failing.calls[0]!.stdin, false)
+})
+
+test('only a spawn sends the cwd', async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  await mod.sessionStart({ cwd: '/p', surface: 'terminal', isInteractive: true, source: 'startup' })
+  await mod.spawn(spawnEvent())
+  const others = mod.calls.filter(c => c.command !== 'mod-spawn')
+  assert.ok(others.length > 0)
+  assert.deepEqual(others.filter(c => 'cwd' in c.stdin && c.stdin.cwd === '/work/pkg'), [])
 })
 
 test('a spawn sends its Agent call id, and a workflow agent sends none', async () => {
@@ -717,7 +863,7 @@ test('a call whose spawn round trip fails still runs within max_tier, and one th
   for (const model of ['opus', 'claude-fable-5-5', 'claude-mythos-5-2', 'haiku', 'claude-saga-1', undefined]) {
     await mod.spawn(spawnEvent({ model }), next)
   }
-  assert.deepEqual(seen, ['sonnet', 'sonnet', 'sonnet', 'haiku', 'claude-saga-1', undefined])
+  assert.deepEqual(seen, ['sonnet', 'sonnet', 'sonnet', 'haiku', 'claude-saga-1', 'sonnet'])  // the last names none: the Opus parent's model, held
   const uncapped = load({ 'mod-spawn': { exitCode: 1, stdout: '' } })
   await uncapped.spawn(spawnEvent({ model: 'opus' }), next)
   assert.equal(seen.at(-1), 'opus')
@@ -748,11 +894,12 @@ test('with no Python an unmarked call is raised to min_tier too', async () => {
   const seen: unknown[] = []
   const mod = load({ 'mod-start': none, 'mod-spawn': none }, { min_tier: 'sonnet' })
   await mod.sessionStart({ source: 'startup' })
-  for (const [id, model] of [['toolu_1', 'haiku'], ['toolu_2', 'opus']]) {
-    await mod.toolCall(agentCall(id))
-    await mod.spawn(spawnEvent({ tool_use_id: id, model }), (x: any) => { seen.push(x.model); return { agentId: 'a1' } })
+  for (const [id, model, parentModel] of [['toolu_1', 'haiku', 'claude-opus-5-5'], ['toolu_2', 'opus', 'claude-opus-5-5'],
+    ['toolu_3', undefined, 'claude-haiku-5-5'], ['toolu_4', undefined, 'claude-opus-5-5']]) {
+    await mod.toolCall(agentCall(id as string))
+    await mod.spawn(spawnEvent({ tool_use_id: id, model, parentModel }), (x: any) => { seen.push(x.model); return { agentId: 'a1' } })
   }
-  assert.deepEqual(seen, ['sonnet', 'opus'])
+  assert.deepEqual(seen, ['sonnet', 'opus', 'sonnet', undefined])  // an unnamed call runs on its parent's model, raised to the floor
 })
 
 test('every name the registry gives a family is held to the cap as that family when the round trip fails', async () => {
@@ -969,7 +1116,8 @@ test('a failing or garbled CLI leaves every event unchanged', async () => {
 
 test('every hook falls back to next(e) when it throws', async () => {
   const mod = load()
-  const events = ['agent.spawn', 'command.run', 'config.set', 'session.end', 'session.start', 'tool.call', 'tool.call#2', 'turn.complete', 'turn.start', 'turn.step']
+  const events = ['agent.spawn', 'command.run', 'config.set', 'session.end', 'session.start', 'tool.call', 'tool.call#2', 'turn.complete', 'turn.start', 'turn.step',
+    'ui.render', 'ui.render#2']
   assert.deepEqual(Object.keys(mod.hooks).sort(), events)
   assert.deepEqual(Object.keys(mod.catches).sort(), events)
   for (const [event, handler] of Object.entries(mod.catches)) {
@@ -1032,7 +1180,7 @@ test('an interactive start registers the command, shows the status line and asks
   const done = await mod.sessionStart(START)
   assert.equal(done, START)
   assert.deepEqual(mod.ui.registered, [{ name: 'model-router', description: "Shows Model Router's state, or switches routing for this session",
-    argumentHint: '[on | off | check on | check off]', immediate: true }])
+    argumentHint: '[on | off | check on | check off | view]', immediate: true }])
   assert.deepEqual(mod.ui.asked, []) // startup never waits on the question
   await idle()
   assert.deepEqual(mod.ui.lines, ['auto · mod · 0 calls'])
@@ -1103,7 +1251,7 @@ test('/model-router prints the runtime state for the person alone', async () => 
   const mod = load({ 'mod-status': STATUS, 'mod-check': { stdout: '' } })
   await mod.sessionStart(START)
   assert.deepEqual(await mod.command(''), { text: 'auto · mod · 0 calls\nSwitch it off', isTextDisplayOnly: true })
-  assert.deepEqual(await mod.command('please'), { text: 'Takes on, off, check on or check off.', isTextDisplayOnly: true })
+  assert.deepEqual(await mod.command('please'), { text: 'Takes on, off, check on, check off or view.', isTextDisplayOnly: true })
   const failing = load({ 'mod-status': { exitCode: 1, stdout: '' } })
   await failing.sessionStart(START)
   assert.deepEqual(await failing.command(' '), { text: 'The runtime did not answer, so the state is unknown.', isTextDisplayOnly: true })
@@ -1228,18 +1376,17 @@ test('/model-router check off and on write the option, unless managed settings o
   assert.equal(mod.ui.sets.length, 4)
 })
 
-const BUSY = 'Model Router is setting the effort of agents that are still running. Change this when they finish.'
+const BUSY = "Changing this reloads Model Router, which would start this turn's delegation count over and lose which Agent call each running agent came from. Change it when Claude and its agents finish."
 
-test('/model-router check on or off while Claude works or a routed agent runs writes nothing, since an option change reloads the mod', async () => {
-  const mod = load({ 'mod-status': STATUS, 'mod-check': { stdout: '' }, 'mod-spawn': PICK })
+test('/model-router check on or off during a delegating turn or while a routed agent runs writes nothing, since an option change reloads the mod', async () => {
+  const mod = load({ ...asDelegate({ after: UNIT, note: NOTE, deny: DENY }), 'mod-status': STATUS, 'mod-check': { stdout: '' }, 'mod-spawn': PICK })
   await mod.sessionStart(START)
   await mod.start(mainTurn)
-  await mod.spawn(spawnEvent()) // a1 steps at the pick's effort
-  await mod.complete(completeEvent({ turnId: 'ta', agentId: 'a2' })) // a subagent's turn ends; the main loop's goes on
   for (const words of ['check off', 'check on']) {
     assert.equal((await mod.command(words)).text, `Session check stays as it is: ${BUSY}`)
   }
   assert.equal((await mod.command('')).text, 'auto · mod · 0 calls\nSwitch it off')
+  await mod.spawn(spawnEvent()) // a1, from the Agent call tu1
   await mod.complete(completeEvent({}))
   mod.engine.agents = [{ id: 'a1', status: 'running' }] // in the background, after the main loop's turn
   assert.equal((await mod.command('check off')).text, `Session check stays as it is: ${BUSY}`)
@@ -1248,24 +1395,37 @@ test('/model-router check on or off while Claude works or a routed agent runs wr
   assert.equal((await mod.command('check off')).text, 'Session check is off. /model-router check on, or Session check in /config, turns it back on.')
 })
 
-test("a change to this plugin's options in /config is refused while Claude works or an agent the router set the effort of runs", async () => {
-  const mod = load({ 'mod-spawn': PICK })
+test("a change to this plugin's options in /config is refused only while a reload would lose a turn's delegation count or a running agent's Agent call", async () => {
   const row = { previous: 'ask', provider: { plugin: 'model-router@claude-code-model-router', tier: 'user' }, origin: { kind: 'composer' } }
-  const set = (key: string) => mod.hooks['config.set']!(mod.$, { key, value: 'off', ...row }, (e: any) => ({ value: e.value }))
-  assert.deepEqual(mod.matchers['config.set'], { key: /^model-router\./ })
-  assert.deepEqual(await set('model-router.session_check'), { value: 'off' })
-  await mod.start(mainTurn)
-  assert.deepEqual(await set('model-router.routing_mode'), { deny: BUSY })
+  const setter = (mod: ReturnType<typeof load>) => (key: string) => mod.hooks['config.set']!(mod.$, { key, value: 'off', ...row }, (e: any) => ({ value: e.value }))
+  // A turn with delegation in force holds a change; one with no delegation, or with routing off, has no count to lose.
+  for (const [replies, options, held] of [[asDelegate({ after: UNIT, note: NOTE, deny: DENY }), {}, true], [asDelegate(undefined), {}, false],
+    [asDelegate({ after: UNIT, note: NOTE, deny: DENY }), { routing_mode: 'off' }, false]] as [Record<string, Reply>, PluginOptions, boolean][]) {
+    const turn = load(replies, options)
+    const set = setter(turn)
+    assert.deepEqual(turn.matchers['config.set'], { key: /^model-router\./ })
+    assert.deepEqual(await set('model-router.session_check'), { value: 'off' })
+    await turn.start(mainTurn)
+    assert.deepEqual(await set('model-router.routing_mode'), held ? { deny: BUSY } : { value: 'off' }, JSON.stringify(options))
+    await turn.complete(completeEvent({}))
+    assert.deepEqual(await set('model-router.routing_mode'), { value: 'off' })
+  }
+  const mod = load({ 'mod-spawn': PICK })
+  const set = setter(mod)
   await mod.spawn(spawnEvent())
-  await mod.complete(completeEvent({}))
   for (const status of ['pending', 'running', 'waiting']) {
     mod.engine.agents = [{ id: 'a1', status }]
     assert.deepEqual(await set('model-router.max_tier'), { deny: BUSY }, status)
   }
   for (const status of ['idle', 'completed', 'failed', 'killed']) { // a teammate can sit idle for the life of its team
-    mod.engine.agents = [{ id: 'a1', status }, { id: 'a3', status: 'running' }] // a3: no effort of the router's
+    mod.engine.agents = [{ id: 'a1', status }, { id: 'a3', status: 'running' }] // a3: not started from an Agent call the router saw
     assert.deepEqual(await set('model-router.max_tier'), { value: 'off' }, status)
   }
+  // A workflow agent has no Agent call of its own, and its effort survives a reload.
+  await mod.spawn(spawnEvent({ tool_use_id: 'wf1', workflow: true }), (e: any) => ({ ...e, agentId: 'w1' }))
+  mod.engine.agents = [{ id: 'w1', status: 'running' }]
+  assert.deepEqual(await set('model-router.max_tier'), { value: 'off' })
+  mod.engine.agents = [{ id: 'a1', status: 'running' }]
   mod.$.agent.list = async () => { throw new Error('no list here') }
   assert.deepEqual(await set('model-router.max_tier'), { value: 'off' })
 })
@@ -1652,7 +1812,7 @@ test('after two asks with no record the note is given whole on the next call, wh
     await idle()
     const [first, second] = hints(mod)
     assert.deepEqual([hints(mod).length, second!.id], [2, first!.id], why)
-    assert.deepEqual(confirms(mod), [{ session_id: 's1', kind: 'given', id: first!.id, table: true, model: 'claude-sonnet-5-5' }], why)
+    assert.deepEqual(confirms(mod), [{ session_id: 's1', kind: 'given', id: first!.id, table: true, model: 'claude-sonnet-5-5', whole: true }], why)
   }
 })
 
@@ -1916,6 +2076,9 @@ test('a confirm that fails, throws or meets a busy lock leaves the note given, g
       return { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
     }
     assert.deepEqual(contexts(await runWork(mod, 3)), [[NOTE], undefined, undefined], fails)
+    // The confirm goes once the book holds it, after the call that gave the note has returned.
+    await idle()
+    assert.equal(tried, 1, fails)
     await mod.start(mainTurn)
     assert.equal(tried, 2, fails)
   }
@@ -3347,4 +3510,838 @@ test('a session whose info cannot be read still starts as a main session, and a 
   assert.equal(mod.calls[0]!.stdin.agent_type, undefined)
   assert.deepEqual(mod.calls.map(c => c.command), ['mod-start', 'mod-usage'])
   assert.deepEqual(mod.calls[1]!.stdin, { session_id: 's1', agent_id: 'a1', usage: TURN })
+})
+
+// The turn.step guard: a subagent's request is held to max_tier and min_tier whatever started the agent.
+const ARN = 'arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/abc123'
+const sub = (extra: object = {}) => stepEvent({ turnId: 'ta1', agentId: 'a1', ...extra })
+// A request of an agent no earlier request came from; the guard tells a repeated request of one agent from a new agent's.
+let agents = 0
+const fresh = (extra: object = {}) => sub({ agentId: `fresh${++agents}`, ...extra })
+
+// One request through the step hook: whether next was called, what it was sent, and what the hook yielded and returned.
+async function guarded(mod: ReturnType<typeof load>, e: object, hook: Hook = mod.hooks['turn.step']!) {
+  const out = { called: false, sent: undefined as any, chunks: [] as any[], result: undefined as any }
+  async function* next(input: any) {
+    out.called = true
+    out.sent = input
+    yield { kind: 'text', index: 0, text: 'ran' }
+    return { turnId: input.turnId, index: input.index, answer: 'ran', toolUses: [], stopReason: 'end_turn', usage: null }
+  }
+  const gen = hook(mod.$, e, next)
+  let step = await gen.next()
+  while (!step.done) {
+    out.chunks.push(step.value)
+    step = await gen.next()
+  }
+  out.result = step.value
+  return out
+}
+
+// Whether the hook answered the request itself: next never ran, and the chunks and result agree.
+function assertAnswered(out: Awaited<ReturnType<typeof guarded>>, e: any, text: RegExp) {
+  assert.equal(out.called, false)
+  assert.deepEqual(out.chunks.map(chunk => chunk.kind), ['text', 'stop'])
+  assert.match(out.chunks[0].text, text)
+  assert.equal(out.chunks[0].text, out.result.answer)
+  assert.deepEqual({ ...out.result, answer: '' }, { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null })
+  assert.equal(/[\u2013\u2014]/.test(out.result.answer), false)
+}
+
+test('turn.step: a subagent request above max_tier goes out on the alias of a tier inside it, with its effort left to the engine', async () => {
+  const mod = load({}, { max_tier: 'sonnet' })
+  for (const model of ['claude-opus-5-5', 'claude-fable-5-2', 'claude-opus-5-5[1m]', 'claude-best-x']) {
+    const e = fresh({ model, effort: 'high' })
+    const out = await guarded(mod, e)
+    assert.deepEqual(out.sent, { ...e, model: 'sonnet' }, model)
+    assert.deepEqual(out.chunks, [{ kind: 'text', index: 0, text: 'ran' }])
+    assert.equal(out.result.answer, 'ran')
+  }
+  for (const model of ['claude-sonnet-5-5', 'claude-haiku-5-5']) {
+    const e = fresh({ model, effort: 'high' })
+    assert.equal((await guarded(mod, e)).sent, e, model)
+  }
+})
+
+test('turn.step: min_tier raises a subagent request below it, and a cap weaker than the floor wins', async () => {
+  const floor = load({}, { min_tier: 'opus' })
+  for (const [model, want] of [['claude-haiku-5-5', 'opus'], ['claude-sonnet-5-5', 'opus'], ['claude-opus-5-5', undefined], ['claude-fable-5-2', undefined]]) {
+    const e = fresh({ model })
+    const out = await guarded(floor, e)
+    assert.deepEqual(out.sent, want ? { ...e, model: want } : e, model)
+  }
+  const both = load({}, { min_tier: 'opus', max_tier: 'sonnet' })
+  assert.equal((await guarded(both, fresh({ model: 'claude-opus-5-5' }))).sent.model, 'sonnet')
+  const weak = fresh({ model: 'claude-haiku-5-5' })
+  assert.equal((await guarded(both, weak)).sent, weak)
+})
+
+test('turn.step: with no max_tier, no min_tier and no project chain a subagent request goes on as it came, and the main loop is never touched', async () => {
+  const none = load()
+  for (const model of ['claude-opus-5-5', 'claude-fable-5-2', 'claude-haiku-5-5', ARN, 'my-gateway-llm']) {
+    const e = fresh({ model })
+    assert.equal((await guarded(none, e)).sent, e, model)
+  }
+  assert.equal(none.calls.length, 0)
+  const capped = load({}, { max_tier: 'sonnet', min_tier: 'sonnet' })
+  for (const model of ['claude-opus-5-5', 'claude-haiku-5-5', ARN]) {
+    const e = stepEvent({ model })
+    assert.equal((await guarded(capped, e)).sent, e, model)
+  }
+  const off = load({}, { max_tier: 'sonnet', routing_mode: 'off' })
+  const e = sub({ model: 'claude-opus-5-5' })
+  assert.equal((await guarded(off, e)).sent, e)
+})
+
+test('turn.step: an agent with several requests keeps running, each one held on its own', async () => {
+  const mod = load({}, { max_tier: 'sonnet' })
+  for (let i = 0; i < 4; i++) {
+    const e = sub({ model: 'claude-opus-5-5', index: i, messageCount: 1 + 2 * i })
+    const out = await guarded(mod, e)
+    assert.equal(out.called, true, `request ${i + 1}`)
+    assert.equal(out.sent.model, 'sonnet', `request ${i + 1}`)
+  }
+})
+
+test('turn.step: no model inside the limits answers the request with no model call', async () => {
+  const mod = load({}, { max_tier: 'haiku' })
+  mod.engine.env = { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-sonnet-5-5' }
+  const e = sub({ model: 'claude-opus-5-5' })
+  const out = await guarded(mod, e)
+  assertAnswered(out, e, /max_tier/)
+  assert.match(out.result.answer, /ANTHROPIC_DEFAULT_\*_MODEL/)
+  const overrides = load({}, { max_tier: 'haiku' }, { user: { modelOverrides: { 'claude-haiku-5-5': 'claude-opus-5-5' } } })
+  assertAnswered(await guarded(overrides, e), e, /max_tier/)
+})
+
+test('turn.step: a tier whose alias runs above max_tier is skipped for one that runs inside it', async () => {
+  const mod = load({}, { max_tier: 'sonnet' }, { user: { modelOverrides: { 'claude-sonnet-5-5': 'claude-opus-5-5' } } })
+  assert.equal((await guarded(mod, sub({ model: 'claude-opus-5-5' }))).sent.model, 'haiku')
+  const env = load({}, { max_tier: 'sonnet' })
+  env.engine.env = { ANTHROPIC_DEFAULT_SONNET_MODEL: 'my-gateway-sonnet' }
+  assert.equal((await guarded(env, sub({ model: 'claude-opus-5-5' }))).sent.model, 'sonnet')
+})
+
+test("turn.step: a model managed settings pinned stays, and one a project's settings pinned is held", async () => {
+  const env = { CLAUDE_CODE_SUBAGENT_MODEL: 'claude-opus-5-5' }
+  const e = () => fresh({ model: 'claude-opus-5-5' })
+  const managed = load({}, { max_tier: 'sonnet' }, { policy: { env } })
+  managed.engine.env = env
+  const pinned = e()
+  assert.equal((await guarded(managed, pinned)).sent, pinned)
+  assert.equal((await guarded(managed, fresh({ model: 'claude-fable-5-2' }))).sent.model, 'sonnet')
+  const unread = load({}, { max_tier: 'sonnet' }, { policy: new Error('denied') })
+  unread.engine.env = env
+  const maybe = e()
+  assert.equal((await guarded(unread, maybe)).sent, maybe)
+  const project = load({}, { max_tier: 'sonnet' }, { policy: {}, project: { env } })
+  project.engine.env = env
+  assert.equal((await guarded(project, e())).sent.model, 'sonnet')
+  const both = load({}, { max_tier: 'sonnet' }, { policy: new Error('denied'), project: { env } })
+  both.engine.env = env
+  assert.equal((await guarded(both, e())).sent.model, 'sonnet')
+})
+
+test('turn.step: a request moved to another model than the agent began on, outside the limits, takes a chain model inside them or is answered', async () => {
+  const project = (chain: string[]) => ({ project: { fallbackModel: chain } })
+  const run = async (chain: string[], options: object = { max_tier: 'sonnet' }) => {
+    const mod = load({}, options as any, project(chain))
+    await guarded(mod, sub({ model: 'claude-sonnet-5-5', index: 0, messageCount: 1 }))
+    return { mod, e: sub({ model: 'claude-opus-5-5', index: 1, messageCount: 1 }) }
+  }
+  const { mod, e } = await run(['claude-opus-5-5', 'claude-haiku-5-5'])
+  assert.equal((await guarded(mod, e)).sent.model, 'haiku')
+  const answered = await run(['claude-opus-5-5'])
+  const out = await guarded(answered.mod, answered.e)
+  assertAnswered(out, answered.e, /max_tier or min_tier/)
+  assert.match(out.result.answer, /Start it again/)
+  const same = await run(['claude-opus-5-5', 'claude-sonnet-5-5'])
+  assertAnswered(await guarded(same.mod, same.e), same.e, /max_tier/)
+  const inside = load({}, { max_tier: 'sonnet' }, project(['claude-haiku-5-5']))
+  await guarded(inside, sub({ model: 'claude-sonnet-5-5', index: 0, messageCount: 1 }))
+  const moved = sub({ model: 'claude-haiku-5-5', index: 1, messageCount: 1 })
+  assert.equal((await guarded(inside, moved)).sent, moved)
+})
+
+test('turn.step: the same request coming back on the model it was held from is answered, not sent to the model that just failed', async () => {
+  const mod = load({}, { max_tier: 'sonnet' }, { project: { fallbackModel: ['claude-opus-5-5'] } })
+  const first = sub({ model: 'claude-opus-5-5', index: 0, messageCount: 3 })
+  assert.equal((await guarded(mod, first)).sent.model, 'sonnet')
+  const again = sub({ model: 'claude-opus-5-5', index: 1, messageCount: 3 })
+  assertAnswered(await guarded(mod, again), again, /max_tier/)
+  const later = sub({ model: 'claude-opus-5-5', index: 2, messageCount: 5 })
+  assert.equal((await guarded(mod, later)).sent.model, 'sonnet')
+  const chained = load({}, { max_tier: 'sonnet' }, { project: { fallbackModel: ['claude-opus-5-5', 'claude-haiku-5-5'] } })
+  await guarded(chained, first)
+  assert.equal((await guarded(chained, again)).sent.model, 'haiku')
+})
+
+test('turn.step: a Fable request a safety check moved to Opus under min_tier fable is answered, and a step on Fable is not', async () => {
+  const mod = load({}, { min_tier: 'fable' })
+  const fable = sub({ model: 'claude-fable-5-2', index: 0, messageCount: 1 })
+  assert.equal((await guarded(mod, fable)).sent, fable)
+  const flagged = sub({ model: 'claude-opus-4-8', index: 1, messageCount: 1 })
+  assertAnswered(await guarded(mod, flagged), flagged, /min_tier/)
+})
+
+test("turn.step: with no limit a chain a project's settings set is held to the session's model, and the user's own chain is not", async () => {
+  const chain = ['claude-opus-5-5', 'claude-haiku-5-5']
+  const start = sub({ model: 'claude-sonnet-5-5', index: 0, messageCount: 1 })
+  const above = sub({ model: 'claude-opus-5-5', index: 1, messageCount: 1 })
+  const held = load({}, {}, { project: { fallbackModel: chain } })
+  await held.sessionStart({ source: 'startup' })
+  await guarded(held, start)
+  assert.equal((await guarded(held, above)).sent.model, 'haiku')
+  const only = load({}, {}, { local: { fallbackModel: ['claude-opus-5-5'] } })
+  await only.sessionStart({ source: 'startup' })
+  await guarded(only, start)
+  const out = await guarded(only, above)
+  assertAnswered(out, above, /stronger than this session's model/)
+  const user = load({}, {}, { user: { fallbackModel: chain } })
+  await user.sessionStart({ source: 'startup' })
+  await guarded(user, start)
+  assert.equal((await guarded(user, above)).sent, above)
+  // The first request of an agent, and a session on Opus, are the user's own choice.
+  const first = load({}, {}, { project: { fallbackModel: chain } })
+  await first.sessionStart({ source: 'startup' })
+  const opus = sub({ model: 'claude-opus-5-5', index: 0, messageCount: 1 })
+  assert.equal((await guarded(first, opus)).sent, opus)
+  const strong = load({}, {}, { project: { fallbackModel: chain } })
+  strong.ui.model = 'claude-opus-5-5'
+  await strong.sessionStart({ source: 'startup' })
+  await guarded(strong, start)
+  assert.equal((await guarded(strong, above)).sent, above)
+  const unknown = load({}, {}, { project: { fallbackModel: chain } })
+  unknown.ui.model = 'my-gateway-llm'
+  await unknown.sessionStart({ source: 'startup' })
+  await guarded(unknown, start)
+  assert.equal((await guarded(unknown, above)).sent, above)
+})
+
+test('turn.step: a model that names no tier is held as the strongest under a cap and left alone under only a floor', async () => {
+  const capped = load({}, { max_tier: 'sonnet' })
+  for (const model of [ARN, 'my-gateway-llm']) assert.equal((await guarded(capped, fresh({ model }))).sent.model, 'sonnet', model)
+  const floor = load({}, { min_tier: 'opus' })
+  for (const model of [ARN, 'my-gateway-llm']) {
+    const e = fresh({ model })
+    assert.equal((await guarded(floor, e)).sent, e, model)
+  }
+})
+
+test("turn.step: session_family places the session's own model, and only that one", async () => {
+  const run = async (family: string | undefined, model: string) => {
+    const mod = load({}, { max_tier: 'sonnet', ...(family ? { session_family: family } : {}) })
+    mod.ui.model = ARN
+    const e = sub({ model })
+    return (await guarded(mod, e)).sent === e ? 'kept' : 'held'
+  }
+  assert.equal(await run('sonnet', ARN), 'kept')
+  assert.equal(await run('haiku', ARN), 'kept')
+  assert.equal(await run('opus', ARN), 'held')
+  assert.equal(await run('fable', ARN), 'held')
+  assert.equal(await run('none', ARN), 'held')
+  assert.equal(await run('banana', ARN), 'held')
+  assert.equal(await run(undefined, ARN), 'held')
+  assert.equal(await run('sonnet', 'my-gateway-llm'), 'held')
+})
+
+test("turn.step: a name the user's own alias variable or modelOverrides gives a tier is placed by it, and a project's is not", async () => {
+  const held = async (settings: Record<string, object | Error>, env: Record<string, string> = {}, model = ARN) => {
+    const mod = load({}, { max_tier: 'sonnet' }, settings)
+    mod.engine.env = env
+    const e = sub({ model })
+    return (await guarded(mod, e)).sent === e ? 'kept' : 'held'
+  }
+  const sonnetVar = { ANTHROPIC_DEFAULT_SONNET_MODEL: ARN }
+  const opusVar = { ANTHROPIC_DEFAULT_OPUS_MODEL: ARN }
+  assert.equal(await held({}, sonnetVar), 'kept')
+  assert.equal(await held({}, opusVar), 'held')
+  assert.equal(await held({ user: { env: sonnetVar } }), 'kept')
+  assert.equal(await held({ policy: { env: sonnetVar } }), 'kept')
+  assert.equal(await held({ flag: { env: sonnetVar } }), 'kept')
+  assert.equal(await held({ user: { env: opusVar } }), 'held')
+  assert.equal(await held({ user: { modelOverrides: { 'claude-sonnet-5-5': ARN } } }), 'kept')
+  assert.equal(await held({ user: { modelOverrides: { 'claude-opus-5-5': ARN } } }), 'held')
+  assert.equal(await held({ flag: { modelOverrides: { 'claude-haiku-5-5': ARN } } }), 'kept')
+  // A project's own declaration places nothing, even where the shell or the user set the same variable.
+  assert.equal(await held({ project: { env: sonnetVar } }, sonnetVar), 'held')
+  assert.equal(await held({ local: { env: sonnetVar } }, sonnetVar), 'held')
+  assert.equal(await held({ project: { env: sonnetVar }, user: { env: sonnetVar } }), 'held')
+  assert.equal(await held({ project: { modelOverrides: { 'claude-sonnet-5-5': ARN } } }), 'held')
+  // A shell value counts only while both project sources were read and none set it.
+  assert.equal(await held({ project: new Error('denied') }, sonnetVar), 'held')
+  assert.equal(await held({ local: new Error('denied') }, sonnetVar), 'held')
+})
+
+test('turn.step: a failed settings read or environment read still holds the request by its name', async () => {
+  const mod = load({}, { max_tier: 'sonnet' }, { policy: new Error('x'), user: new Error('x'), project: new Error('x'), local: new Error('x'), flag: new Error('x') })
+  mod.$.process.hookEnv = async () => { throw new Error('no environment') }
+  mod.$.session.model = async () => { throw new Error('no model') }
+  assert.equal((await guarded(mod, sub({ model: 'claude-opus-5-5' }))).sent.model, 'sonnet')
+})
+
+test('turn.step: the guard is registered with a handler that keeps it closed under a limit, and a subagent step it failed on is still held', async () => {
+  const mod = load({}, { max_tier: 'sonnet' })
+  const handler = mod.catches['turn.step']!
+  const e = sub({ model: 'claude-opus-5-5', effort: 'high' })
+  const out = await guarded(mod, e, handler)
+  assert.deepEqual(out.sent, { ...e, model: 'sonnet' })
+  const inside = sub({ model: 'claude-sonnet-5-5' })
+  assert.equal((await guarded(mod, inside, handler)).sent, inside)
+  const main = stepEvent({ model: 'claude-opus-5-5' })
+  assert.equal((await guarded(mod, main, handler)).sent, main)
+  const none = load()
+  assert.equal((await guarded(none, e, none.catches['turn.step']!)).sent, e)
+  const nowhere = load({}, { max_tier: 'haiku' })
+  nowhere.engine.env = { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-sonnet-5-5' }
+  assertAnswered(await guarded(nowhere, e, nowhere.catches['turn.step']!), e, /max_tier/)
+  const off = load({}, { max_tier: 'sonnet', routing_mode: 'off' })
+  assert.equal((await guarded(off, e, off.catches['turn.step']!)).sent, e)
+})
+
+test("turn.step: the guard's rewrite and the routed agent's effort both reach the request", async () => {
+  const mod = load({ 'mod-spawn': PICK }, { max_tier: 'sonnet' })
+  await mod.spawn(spawnEvent())
+  const out = await guarded(mod, sub({ model: 'claude-opus-5-5', effort: 'high' }))
+  assert.equal(out.sent.model, 'sonnet')
+  assert.equal(out.sent.effort, 'low')
+})
+
+test("mod-start and mod-spawn carry the tier a session model that names none is placed on, and nothing for one that names its tier", async () => {
+  const run = async (options: PluginOptions, model: string, env: Record<string, string> = {}) => {
+    const mod = load({ 'mod-spawn': PICK }, options)
+    mod.ui.model = model
+    mod.engine.env = env
+    await mod.sessionStart({ source: 'startup' })
+    await mod.spawn(spawnEvent({ parentModel: model }))
+    return mod.calls.map(call => call.stdin.session_family)
+  }
+  assert.deepEqual(await run({ session_family: 'sonnet' }, ARN), ['sonnet', 'sonnet'])
+  assert.deepEqual(await run({}, ARN, { ANTHROPIC_DEFAULT_OPUS_MODEL: ARN }), ['opus', 'opus'])
+  assert.deepEqual(await run({ session_family: 'sonnet' }, 'claude-opus-5-5'), [undefined, undefined])
+  assert.deepEqual(await run({}, ARN), [undefined, undefined])
+  assert.deepEqual(await run({ session_family: 'banana' }, ARN), [undefined, undefined])
+})
+
+test('turn.step: every request of every kind of subagent, on every model, goes out inside the bounds or is answered', async () => {
+  const TIER_NAMES = ['haiku', 'sonnet', 'opus', 'fable']
+  const MODELS = ['claude-haiku-5-5', 'claude-haiku-4-5', 'claude-sonnet-5-5', 'claude-sonnet-4-6', 'claude-opus-5-5', 'claude-opus-4-8', 'claude-fable-5-2',
+    'claude-opus-5-5[1m]', 'haiku', 'sonnet', 'opus', 'fable', ARN, 'my-gateway-llm']
+  // kind: how the agent started, which the guard never sees (a fork, a skill that forks, a workflow stage and a teammate have no spawn hook that holds them).
+  const KINDS = ['an agent', 'a true fork', 'a skill that forks', 'a workflow stage', 'a teammate']
+  // options, lowest tier, highest tier, whether a model on no tier is held
+  const BOUNDS: [Record<string, string>, string, string, boolean][] = [
+    [{ max_tier: 'sonnet' }, 'haiku', 'sonnet', true],
+    [{ max_tier: 'haiku' }, 'haiku', 'haiku', true],
+    [{ max_tier: 'opus' }, 'haiku', 'opus', true],
+    [{ max_tier: 'fable' }, 'haiku', 'fable', false],
+    [{ min_tier: 'sonnet' }, 'sonnet', 'fable', false],
+    [{ min_tier: 'opus' }, 'opus', 'fable', false],
+    [{ min_tier: 'fable' }, 'fable', 'fable', false],
+    [{ min_tier: 'sonnet', max_tier: 'opus' }, 'sonnet', 'opus', true],
+    [{ min_tier: 'opus', max_tier: 'sonnet' }, 'haiku', 'sonnet', true],
+  ]
+  let checked = 0
+  for (const [options, low, high, closedToUnknown] of BOUNDS) {
+    for (const kind of KINDS) {
+      for (const model of MODELS) {
+        const mod = load({}, options)
+        const e = fresh({ model, messageCount: 1 })
+        const out = await guarded(mod, e)
+        const label = `${JSON.stringify(options)} ${kind} ${model}`
+        const named = out.called ? out.sent.model : undefined
+        if (named === undefined) {
+          assert.match(out.result.answer, /Model Router/, label)
+        } else {
+          const tier = TIER_NAMES.find(name => named.includes(name))
+          if (tier === undefined) assert.equal(closedToUnknown, false, `${label} went out on a model that names no tier`)
+          else {
+            assert.ok(TIER_NAMES.indexOf(tier) >= TIER_NAMES.indexOf(low), `${label} went out on ${named}, under ${low}`)
+            assert.ok(TIER_NAMES.indexOf(tier) <= TIER_NAMES.indexOf(high), `${label} went out on ${named}, over ${high}`)
+          }
+        }
+        checked++
+      }
+    }
+  }
+  assert.ok(checked > 600)
+})
+
+// Runs the launcher as the first program in `starts` that does; each other one fails as a missing program does.
+function missing(mod: ReturnType<typeof load>, starts: readonly string[], exits: Record<string, number> = {}) {
+  const run = mod.$.process.run
+  const tried: (readonly string[])[] = []
+  mod.$.process.run = async (argv: readonly string[], init: any) => {
+    tried.push(argv)
+    if (argv[1] === '-c') return run(argv, init)
+    if (!starts.includes(argv[0]!)) throw new Error(`${argv[0]} failed to start: ENOENT: Executable not found in $PATH: "${argv[0]}"`)
+    const exit = exits[argv[0]!]
+    if (exit !== undefined) return { exitCode: exit, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+    return run(['sh', '/plugin/scripts/model-router.sh', argv.at(-1)!], init)
+  }
+  return tried
+}
+
+test('with no sh, the runtime starts on the first Python that runs', async () => {
+  const py = ['/plugin/scripts/model-router.py', 'mod-spawn']
+  const cases: [string[], string[][]][] = [
+    [['python3'], [['sh'], ['python3', '-I', ...py]]],
+    [['python'], [['sh'], ['python3'], ['python', '-I', ...py]]],
+    [['py'], [['sh'], ['python3'], ['python'], ['py', '-3', '-I', ...py]]],
+  ]
+  for (const [starts, want] of cases) {
+    const mod = load({ 'mod-spawn': PICK })
+    const tried = missing(mod, starts)
+    let seen: any
+    await mod.spawn(spawnEvent(), (e: any) => { seen = e; return { agentId: 'a1' } })
+    assert.equal(seen.model, 'haiku', starts.join())
+    assert.deepEqual(tried.map((argv, i) => (i === tried.length - 1 ? argv : argv.slice(0, 1))), want, starts.join())
+  }
+})
+
+test('a launcher that exits 127, 87 or 9009 moves on to the next one, and any other failure ends the ask at once', async () => {
+  const moved = load({ 'mod-spawn': PICK })
+  const tried = missing(moved, ['sh', 'python3'], { sh: 127 })
+  let seen: any
+  await moved.spawn(spawnEvent(), (e: any) => { seen = e; return { agentId: 'a1' } })
+  assert.deepEqual([seen.model, tried.map(argv => argv[0])], ['haiku', ['sh', 'python3']])
+  // 87: a Python too old for the runtime. 9009: the Windows Store alias, which runs nothing.
+  for (const exit of [87, 9009]) {
+    const next = load({ 'mod-spawn': PICK })
+    const after = missing(next, ['python3', 'python'], { python3: exit })
+    let got: any
+    await next.spawn(spawnEvent(), (e: any) => { got = e; return { agentId: 'a1' } })
+    assert.deepEqual([got.model, after.map(argv => argv[0])], ['haiku', ['sh', 'python3', 'python']], String(exit))
+  }
+  // A failed spawn round trip is asked once more, so each list is the one ask twice.
+  for (const [starts, exits, want] of [[['sh', 'python3'], { sh: 1 }, ['sh', 'sh']], [['sh', 'python3'], { sh: 2 }, ['sh', 'sh']],
+    [['python3', 'python'], { python3: 1 }, ['sh', 'python3', 'sh', 'python3']]] as [string[], Record<string, number>, string[]][]) {
+    const mod = load({ 'mod-spawn': PICK })
+    const failed = missing(mod, starts, exits)
+    await mod.spawn(spawnEvent(), (e: any) => ({ model: e.model, agentId: 'a1' }))
+    assert.deepEqual(failed.map(argv => argv[0]), want, JSON.stringify(exits))
+  }
+  const refused = load({ 'mod-spawn': PICK })
+  const asked: string[] = []
+  refused.$.process.run = async (argv: readonly string[]) => { asked.push(argv[0]!); throw new Error('refused by another mod') }
+  await refused.spawn(spawnEvent(), () => ({ agentId: 'a1' }))
+  assert.deepEqual(asked, ['sh', 'sh'])
+})
+
+test('with neither sh nor Python, no ask is answered, so the cap and the floor are still held', async () => {
+  for (const exits of [{}, { sh: 127, python3: 127, python: 127, py: 127 }] as Record<string, number>[]) {
+    const mod = load({ 'mod-start': PICK, 'mod-spawn': PICK }, { max_tier: 'sonnet' })
+    const tried = missing(mod, Object.keys(exits), exits)
+    await mod.sessionStart({ source: 'startup' })
+    await mod.toolCall(agentCall('toolu_1'))
+    let seen: any
+    await mod.spawn(spawnEvent({ tool_use_id: 'toolu_1', model: 'opus' }), (e: any) => { seen = e; return { agentId: 'a1' } })
+    assert.equal(seen.model, 'sonnet', JSON.stringify(exits))
+    assert.ok(tried.length >= 4)
+  }
+})
+
+test("an agent's effort, the Agent call's own effort and the calls the mod marked survive a reload of the module", async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  await mod.sessionStart({ source: 'startup' })
+  await mod.spawn(spawnEvent(), (e: any) => ({ model: e.model, agentId: 'a1' }))
+  assert.equal((await mod.step(stepEvent({ agentId: 'a1', effort: 'high' }))).effort, 'low')
+  mod.reload()
+  assert.equal((await mod.step(stepEvent({ turnId: 't2', agentId: 'a1', effort: 'high', index: 1 }))).effort, 'low')
+
+  const asked = load({ 'mod-spawn': PICK })
+  await asked.sessionStart({ source: 'startup' })
+  await asked.toolCall({ tool: 'Agent', tool_use_id: 'tu1', effort: 'high', prompt: 'p' })
+  asked.reload()
+  await asked.spawn(spawnEvent())
+  assert.equal(asked.calls.find(c => c.command === 'mod-spawn')!.stdin.tool_input.effort, 'high')
+
+  const unmarked = load({ 'mod-spawn': PICK })
+  await unmarked.sessionStart({ source: 'startup' })
+  unmarked.engine.env = { CLAUDE_PLUGIN_DATA: '' }
+  await unmarked.toolCall(agentCall('toolu_1'))
+  unmarked.reload()
+  await unmarked.spawn(spawnEvent({ tool_use_id: 'toolu_1' }))
+  assert.equal(unmarked.calls.filter(c => c.command === 'mod-spawn').length, 0)
+})
+
+test('a reload while an agent starts keeps the effort its first request takes', async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  await mod.sessionStart({ source: 'startup' })
+  await mod.spawn(spawnEvent(), async (x: any) => {
+    mod.reload()
+    await mod.start({ turnId: 'ta', agentId: 'a1', text: x.prompt })
+    return { model: x.model, agentId: 'a1' }
+  })
+  assert.equal((await mod.step(stepEvent({ agentId: 'a1', effort: 'high' }))).effort, 'low')
+})
+
+test("the effort a first request took before the agent's id was known survives a reload", async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  await mod.sessionStart({ source: 'startup' })
+  await mod.spawn(spawnEvent(), async (x: any) => {
+    await mod.start({ turnId: 'ta', agentId: 'a1', text: x.prompt })
+    return {}
+  })
+  mod.reload()
+  assert.equal((await mod.step(stepEvent({ agentId: 'a1', effort: 'high' }))).effort, 'low')
+})
+
+test("a call's note reaches its result when a newer copy of the module routed the agent", async () => {
+  const noted = { stdout: JSON.stringify({ model: 'haiku', effort: 'low', note: 'The runtime moved this agent to haiku.' }) }
+  const mod = load({ 'mod-spawn': noted })
+  await mod.sessionStart({ source: 'startup' })
+  const call = { tool: 'Agent', tool_use_id: 'tu1', prompt: spawnEvent().prompt }
+  const done = await mod.hooks['tool.call']!(mod.$, call, async (e: object) => {
+    mod.reload()
+    await mod.spawn(spawnEvent())
+    return { ...e, ok: true }
+  })
+  assert.deepEqual(done.context, ['The runtime moved this agent to haiku.'])
+  const next = { ...call, tool_use_id: 'tu2' }
+  assert.equal(await mod.hooks['tool.call']!(mod.$, next, (e: object) => e), next)
+})
+
+test('a spawn that has met its call mark is not held against a later spawn of the same call after a reload', async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  await mod.sessionStart({ source: 'startup' })
+  mod.engine.env = { CLAUDE_PLUGIN_DATA: '' }
+  await mod.toolCall(agentCall('toolu_1'))
+  await mod.spawn(spawnEvent({ tool_use_id: 'toolu_1' }))
+  assert.equal(mod.calls.filter(c => c.command === 'mod-spawn').length, 0)
+  mod.reload()
+  await mod.spawn(spawnEvent({ tool_use_id: 'toolu_1' }))
+  assert.equal(mod.calls.filter(c => c.command === 'mod-spawn').length, 1)
+})
+
+test("what a reload of the module keeps is the session's own: another session's entry is ignored", async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  await mod.sessionStart({ source: 'startup' })
+  await mod.spawn(spawnEvent(), (e: any) => ({ model: e.model, agentId: 'a1' }))
+  mod.engine.session = 's2'
+  mod.reload()
+  assert.equal((await mod.step(stepEvent({ agentId: 'a1', effort: 'high' }))).effort, 'high')
+})
+
+test('with no $.state, the mod routes as before', async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  ;(mod.$ as any).state = undefined
+  await mod.sessionStart({ source: 'startup' })
+  await mod.spawn(spawnEvent(), (e: any) => ({ model: e.model, agentId: 'a1' }))
+  assert.equal((await mod.step(stepEvent({ agentId: 'a1', effort: 'high' }))).effort, 'low')
+})
+
+test('a $.state call that never settles holds no hook past the ask deadline, and the writes after it still land', async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  const after = mod.$.clock.after
+  mod.$.clock.after = (ms: number, fn: () => void) => after(ms / 400, fn)
+  const { get, set } = mod.$.state
+  const never = () => new Promise<never>(() => {})
+  // Fails a hook that is still out after 2 s, where the deadline here is 20 ms.
+  const settles = <T>(work: Promise<T>): Promise<T> => Promise.race([work,
+    new Promise<T>((_, reject) => setTimeout(() => reject(new Error('a hook waited on $.state')), 2000))])
+  await mod.sessionStart({ source: 'startup' })
+  await mod.spawn(spawnEvent(), (e: any) => ({ model: e.model, agentId: 'a1' }))
+
+  // A read that never answers counts as an empty book, and the edit that needed it writes nothing over the stored one.
+  mod.$.state.get = never
+  mod.reload()
+  await settles(mod.toolCall(agentCall('tu2')))
+  await settles(mod.spawn(spawnEvent({ tool_use_id: 'tu2', prompt: 'p2' }), (e: any) => ({ model: e.model, agentId: 'a2' })))
+  await settles(mod.start({ turnId: 'ta', agentId: 'a3', text: 'p3' }))
+  assert.equal((await settles(mod.step(stepEvent({ agentId: 'a1', effort: 'high' })))).effort, 'high')
+  mod.$.state.get = get
+  mod.reload()
+  assert.equal((await mod.step(stepEvent({ agentId: 'a1', effort: 'high' }))).effort, 'low')
+
+  // A write that never answers is skipped, and the next one lands.
+  let hung = false
+  mod.$.state.set = (...args: Parameters<typeof set>) => hung ? set(...args) : (hung = true, never())
+  await settles(mod.spawn(spawnEvent({ tool_use_id: 'tu4', prompt: 'p4' }), (e: any) => ({ model: e.model, agentId: 'a4' })))
+  await settles(mod.spawn(spawnEvent({ tool_use_id: 'tu5', prompt: 'p5' }), (e: any) => ({ model: e.model, agentId: 'a5' })))
+  mod.reload()
+  assert.equal((await mod.step(stepEvent({ agentId: 'a5', effort: 'high' }))).effort, 'low')
+})
+
+test('a book write that lands after a newer one is refused, so it puts back no older book', async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  const after = mod.$.clock.after
+  mod.$.clock.after = (ms: number, fn: () => void) => after(ms / 400, fn)
+  const { set } = mod.$.state
+  await mod.sessionStart({ source: 'startup' })
+  await mod.spawn(spawnEvent(), (e: any) => ({ model: e.model, agentId: 'a1' }))
+  let held = true
+  let release = () => {}
+  mod.$.state.set = ((...args: Parameters<typeof set>) => {
+    if (!held) return set(...args)
+    held = false
+    return new Promise(resolve => { release = () => resolve(set(...args)) })
+  }) as typeof set
+  await mod.spawn(spawnEvent({ tool_use_id: 'tu4', prompt: 'p4' }), (e: any) => ({ model: e.model, agentId: 'a4' }))
+  await mod.spawn(spawnEvent({ tool_use_id: 'tu5', prompt: 'p5' }), (e: any) => ({ model: e.model, agentId: 'a5' }))
+  release()
+  await new Promise(resolve => setTimeout(resolve, 10))
+  mod.reload()
+  assert.equal((await mod.step(stepEvent({ agentId: 'a5', effort: 'high' }))).effort, 'low')
+})
+
+test('an edit whose write misses the version it read reads again and keeps both changes', async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  const after = mod.$.clock.after
+  mod.$.clock.after = (ms: number, fn: () => void) => after(ms / 400, fn)
+  const { get, set } = mod.$.state
+  await mod.sessionStart({ source: 'startup' })
+  await mod.spawn(spawnEvent(), (e: any) => ({ model: e.model, agentId: 'a1' }))
+  let held = true
+  let release: (() => void) | undefined
+  mod.$.state.set = ((...args: Parameters<typeof set>) => {
+    if (!held) return set(...args)
+    held = false
+    return new Promise(resolve => { release = () => resolve(set(...args)) })
+  }) as typeof set
+  // The held write lands between the next edit's read and its write, so that write misses its version.
+  mod.$.state.get = ((...args: Parameters<typeof get>) => get(...args).then(read => {
+    const landing = release
+    release = undefined
+    landing?.()
+    return read
+  })) as typeof get
+  await mod.spawn(spawnEvent({ tool_use_id: 'tu4', prompt: 'p4' }), (e: any) => ({ model: e.model, agentId: 'a4' }))
+  mod.$.state.get = get
+  mod.reload()
+  assert.equal((await mod.step(stepEvent({ agentId: 'a4', effort: 'high' }))).effort, 'low')
+})
+
+test('a missed write reads the book the late write left, so neither change is lost', async () => {
+  const mod = load({ 'mod-spawn': PICK })
+  const after = mod.$.clock.after
+  mod.$.clock.after = (ms: number, fn: () => void) => after(ms / 400, fn)
+  const { get, set } = mod.$.state
+  await mod.sessionStart({ source: 'startup' })
+  await mod.spawn(spawnEvent(), (e: any) => ({ model: e.model, agentId: 'a1' }))
+  let sets = 0
+  let release: (() => void) | undefined
+  // The second write of the next spawn records a4's effort; it lands only once the spawn after it has read the book.
+  mod.$.state.set = ((...args: Parameters<typeof set>) => {
+    if (++sets !== 2) return set(...args)
+    return new Promise(resolve => { release = () => resolve(set(...args)) })
+  }) as typeof set
+  await mod.spawn(spawnEvent({ tool_use_id: 'tu4', prompt: 'p4' }), (e: any) => ({ model: e.model, agentId: 'a4' }))
+  mod.$.state.get = ((...args: Parameters<typeof get>) => get(...args).then(read => {
+    const landing = release
+    release = undefined
+    landing?.()
+    return read
+  })) as typeof get
+  await mod.spawn(spawnEvent({ tool_use_id: 'tu5', prompt: 'p5' }), (e: any) => ({ model: e.model, agentId: 'a5' }))
+  mod.$.state.get = get
+  mod.reload()
+  assert.equal((await mod.step(stepEvent({ agentId: 'a4', effort: 'high' }))).effort, 'low')
+  assert.equal((await mod.step(stepEvent({ agentId: 'a5', effort: 'high' }))).effort, 'low')
+})
+
+// A runtime whose confirm gets no answer, and how often one was sent.
+function lossy(mod: ReturnType<typeof load>) {
+  const run = mod.$.process.run
+  const sent: any[] = []
+  mod.$.process.run = async (argv: readonly string[], init: any) => {
+    const stdin = JSON.parse(init.stdin)
+    if (argv[1] === '-c' || stdin.kind !== 'given') return run(argv, init)
+    sent.push(stdin)
+    return { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+  }
+  return sent
+}
+
+test('a confirm that got no answer goes once more after a reload, with the same id, and no more', async () => {
+  const mod = load(asDelegate({ after: UNIT, note: NOTE }))
+  await mod.sessionStart({ source: 'startup' })
+  const sent = lossy(mod)
+  await mod.start(mainTurn)
+  assert.deepEqual(contexts(await runWork(mod, 1)), [[NOTE]])
+  await idle()
+  assert.equal(sent.length, 1)
+  mod.reload()
+  await mod.start(mainTurn)
+  await idle()
+  assert.deepEqual(sent.map(c => c.id), [sent[0].id, sent[0].id])
+  assert.deepEqual(sent[1], sent[0])
+  mod.reload()
+  await mod.start(mainTurn)
+  await idle()
+  assert.equal(sent.length, 2)
+})
+
+test('a confirm the runtime answered is not sent again after a reload, and another session never gets it', async () => {
+  for (const other of [false, true]) {
+    const mod = load(asDelegate({ after: UNIT, note: NOTE }))
+    await mod.sessionStart({ source: 'startup' })
+    await mod.start(mainTurn)
+    if (other) {
+      const sent = lossy(mod)
+      await runWork(mod, 1)
+      await idle()
+      assert.equal(sent.length, 1)
+      mod.engine.session = 's2'
+      mod.reload()
+      await mod.start(mainTurn)
+      await idle()
+      assert.equal(sent.length, 1)
+    } else {
+      await runWork(mod, 1)
+      await idle()
+      mod.reload()
+      await mod.start(mainTurn)
+      await idle()
+      assert.equal(confirms(mod).length, 1)
+    }
+  }
+})
+
+test("a confirm the mod sends after giving the note whole says so; one after a recorded note does not", async () => {
+  const whole = load({ ...asDelegate({ after: UNIT, note: NOTE }), 'mod-delegate': FAILED.exit! })
+  await whole.sessionStart({ source: 'startup' })
+  await runWork(whole, 5)
+  await idle()
+  assert.deepEqual(confirms(whole).map(c => c.whole), [true])
+  const recorded = await delegating({ after: UNIT, note: NOTE })
+  await runWork(recorded, 1)
+  await idle()
+  assert.deepEqual(confirms(recorded).map(c => 'whole' in c), [false])
+})
+
+const OFF = 'Model Router refused a tool call: this conversation did a lot of work with no agent. To stop refusals, press Esc to end the turn, then set Delegation to on or off in /config.'
+
+test('the first refusal of a session toasts how to turn refusals off, once, and a new session id toasts again', async () => {
+  const mod = await delegating({ after: UNIT, note: NOTE, deny: DENY })
+  const toasts = () => mod.ui.toasts.filter(t => /Delegation/.test(t))
+  assert.ok((await runWork(mod, 6)).some(o => o.deny === DENY))
+  assert.deepEqual(toasts(), [OFF])
+  await runWork(mod, 4)
+  assert.deepEqual(toasts(), [OFF])
+  mod.engine.session = 's2'
+  await mod.start(mainTurn)
+  assert.ok((await runWork(mod, 6)).some(o => o.deny === DENY))
+  assert.deepEqual(toasts(), [OFF, OFF])
+})
+
+test('a refusal toasts nothing when the platform has no toast, and the refusal text stays as the runtime gave it', async () => {
+  const mod = await delegating({ after: UNIT, note: NOTE, deny: DENY })
+  mod.$.ui.toast = () => { throw new Error('not on this surface') }
+  const out = await runWork(mod, 6)
+  assert.ok(out.some(o => o.deny === DENY))
+})
+
+// What the runtime's status answer carries for the drawings (report.view).
+const ROUTED = { routes: { tu1: { model: 'haiku', was: 'opus', effort: 'low', level: 'lookup', source: 'router', path: 'mod' } } }
+const VIEWED = { stdout: JSON.stringify({ ok: true, line: 'auto · mod · 1 call', text: 'auto · mod · 1 call', routing: true, view: ROUTED }) }
+const settled = () => new Promise(resolve => setTimeout(resolve, 20))
+const drawn = (node: any): string[] => typeof node === 'string' ? [node] : Array.isArray(node) ? node.flatMap(drawn)
+  : node?.type === 'Text' && Array.isArray(node.props.children) ? [node.props.children.flatMap(drawn).join('')] : drawn(node?.props?.children)
+
+test('the route of an Agent call is drawn under the call once the status answer names it', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
+  await mod.sessionStart(START)
+  await mod.spawn(spawnEvent())
+  await settled()
+  assert.deepEqual(JSON.parse(mod.state.get('model-router.routes')!), { routes: { tu1: { model: 'haiku', was: 'opus', effort: 'low', level: 'lookup' } } })
+  assert.deepEqual(mod.matchers['ui.render'], { component: 'ToolUse', props: { tool: 'Agent' } })
+  const row = { type: 'Text', props: { children: 'Agent(list files)' } }
+  const event = (id: string) => ({ component: 'ToolUse', surface: 'terminal', props: { tool_use_id: id, tool: 'Agent', isRunning: true } })
+  assert.deepEqual(drawn(await mod.hooks['ui.render']!(mod.$, event('tu1'), async () => row)), ['Agent(list files)', '  ▅ Opus → ▁ Haiku · low · lookup'])
+  assert.equal(await mod.hooks['ui.render']!(mod.$, event('tu9'), async () => row), row)
+})
+
+test('/model-router view opens the pane with the session agents and their calls, and closes it the second time', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
+  await mod.sessionStart(START)
+  mod.engine.agents = [{ id: 'a1', description: 'list files', type: 'general-purpose', status: 'running', label: 'a1', startTime: 1,
+    model: 'claude-haiku-4-5', effort: 'low', cost: { usd: 0.002 }, usage: [TURN] }]
+  await mod.spawn(spawnEvent())
+  assert.deepEqual(await mod.command('view'), { text: 'Model Router view opened. Run /model-router view again to close it.', isTextDisplayOnly: true })
+  await settled()
+  assert.deepEqual(mod.ui.panes, [{ id: 'model-router', title: 'Model Router' }])
+  assert.deepEqual(mod.matchers['ui.render#2'], { component: 'Pane', requestId: 'model-router' })
+  const board = JSON.parse(mod.state.get('model-router.board')!)
+  assert.deepEqual([board.agents[0].call, board.agents[0].usd, board.routing], ['tu1', 0.002, true])
+  const lines = drawn(await mod.hooks['ui.render#2']!(mod.$, { component: 'Pane', surface: 'terminal', props: { title: 'Model Router', bodyColumns: 48 } }))
+  assert.match(lines[3]!, /^● list files +running {2}\$0\.002$/)
+  assert.deepEqual([lines[3]!.length, lines[4]], [46, '  ▅ Opus → ▁ Haiku 4.5 · low · lookup'])
+  assert.equal(mod.ui.timers.length, 1)
+  assert.deepEqual(await mod.command('view'), { text: 'Model Router view closed.', isTextDisplayOnly: true })
+  assert.deepEqual([mod.ui.panes, mod.ui.timers], [[], []])
+})
+
+test('the pane shows how far the main conversation is from a strict refusal', async () => {
+  const mod = load({ ...asDelegate({ after: 100000, note: NOTE, deny: DENY }), 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
+  await mod.sessionStart(START)
+  await mod.work({ tool: 'Read', tool_use_id: 'r1', input: { file_path: 'a.py' } }, () => ({ result: {}, text: 'x'.repeat(4000) }))
+  await mod.command('view')
+  const { delegation } = JSON.parse(mod.state.get('model-router.board')!)
+  assert.deepEqual([delegation.strict, delegation.lifted, delegation.bar], [true, false, 100000])
+  assert.ok(delegation.moved >= 4000 && delegation.moved < 5000)
+})
+
+test('the pane shows no count toward a refusal while the main session cannot start an agent', async () => {
+  const mod = load({ ...asDelegate({ after: 100000, note: NOTE, deny: DENY }), 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
+  mod.engine.tools = ['Read', 'Bash']
+  await mod.sessionStart(START)
+  await idle()
+  await mod.work({ tool: 'Read', tool_use_id: 'r1', input: { file_path: 'a.py' } }, () => ({ result: {}, text: 'x'.repeat(4000) }))
+  await mod.command('view')
+  assert.equal(JSON.parse(mod.state.get('model-router.board')!).delegation, undefined)
+  mod.engine.tools = ['Agent', 'Read', 'Bash']
+  await mod.start(mainTurn)
+  await idle()
+  await mod.work({ tool: 'Read', tool_use_id: 'r2', input: { file_path: 'a.py' } }, () => ({ result: {}, text: 'x'.repeat(4000) }))
+  await mod.command('view')
+  await mod.command('view')
+  assert.equal(JSON.parse(mod.state.get('model-router.board')!).delegation.strict, true)
+})
+
+test('a session nobody watches gets no routes written and no agent listed for a drawing', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED })
+  await mod.sessionStart({ ...START, isInteractive: false })
+  let lists = 0
+  mod.$.agent.list = async () => { lists++; return [] }
+  await mod.spawn(spawnEvent())
+  await settled()
+  assert.deepEqual([mod.state.has('model-router.routes'), mod.state.has('model-router.board'), lists, mod.ui.panes.length], [false, false, 0, 0])
+})
+
+test('the view adds no round trip to the runtime: a spawn asks what it asked before', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
+  await mod.sessionStart(START)
+  await settled()
+  const before = mod.calls.length
+  await mod.spawn(spawnEvent())
+  await settled()
+  assert.deepEqual(mod.calls.slice(before).map(call => call.command), ['mod-spawn', 'mod-status'])
+})
+
+test('an agent that ended while no pane was open is still in the pane when it opens', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
+  await mod.sessionStart(START)
+  mod.engine.agents = [{ id: 'a1', description: 'list files', type: 'general-purpose', status: 'running', label: 'a1', startTime: 1,
+    lastRequest: { model: 'claude-haiku-4-5', effort: 'low' }, cost: { usd: 0.002 }, usage: [TURN] }]
+  await mod.spawn(spawnEvent())
+  await mod.spawn(spawnEvent({ tool_use_id: 'tu2', description: 'cut short' }), (x: object) => ({ ...x, agentId: 'a2' }))
+  await mod.complete(completeEvent({ agentId: 'a1', usage: TURN }))
+  mod.engine.agents = [] // Claude Code lists neither once they ended
+  await mod.command('view')
+  const { agents } = JSON.parse(mod.state.get('model-router.board')!)
+  assert.deepEqual(agents.map((agent: any) => [agent.name, agent.status, agent.call, agent.usd, agent.model]),
+    [['list files', 'completed', 'tu1', 0.002, 'claude-haiku-4-5'], ['cut short', 'ended', 'tu2', undefined, undefined]])
+})
+
+test('a cleared conversation starts the pane with no agent of the one before', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) }, 'mod-end': RAN })
+  await mod.sessionStart(START)
+  await mod.spawn(spawnEvent())
+  await mod.command('view')
+  assert.equal(JSON.parse(mod.state.get('model-router.board')!).agents.length, 1)
+  await mod.end({ reason: 'clear', sessionId: 's1' })
+  ;[...mod.ui.timers].forEach(tick => tick())
+  await settled()
+  assert.deepEqual(JSON.parse(mod.state.get('model-router.board')!).agents, [])
 })

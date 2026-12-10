@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 from pathlib import Path
 
-from support import HARD, Sandbox, hooks, session
+from support import BUILD, HARD, Sandbox, hooks, modpath, router, session, settings, spawn
 
 
 class SessionModel(Sandbox):
@@ -102,6 +103,99 @@ class TranscriptModelRows(Sandbox):
             with self.subTest(name):
                 self.assertEqual(session.from_transcript(self.rows(self.request("claude-haiku-5-5"), row))[0],
                                  "claude-haiku-5-5")
+
+
+ARN = "arn:aws:bedrock:us-east-1:111111111111:application-inference-profile/abc"
+GATEWAY = "gw-frontier-1"
+
+
+class AnUnplaceableSessionModel(Sandbox):
+    """A session on a gateway name or an ARN: no family name in it, so the registry can't tell how strong it is."""
+
+    def ran(self, snapshot: bool = False, **named) -> tuple | None:
+        hook_input = self.call("general-purpose", BUILD, **named)
+        snap = settings.Snapshot(hook_input)
+        facts = spawn.facts(hook_input, snap)
+        return router._ran(router.decide(facts, snap.registry, snap.options), facts, snap.registry, snap.options)
+
+    def user(self, settings_json: dict) -> None:
+        (self.home / "settings.json").write_text(json.dumps(settings_json), encoding="utf-8")
+
+    def project_file(self, settings_json: dict) -> None:
+        (self.project / ".claude").mkdir(exist_ok=True)
+        (self.project / ".claude" / "settings.json").write_text(json.dumps(settings_json), encoding="utf-8")
+
+    def test_the_session_family_option_bounds_a_call_as_a_session_of_that_family_is(self):
+        self.session_on(ARN)
+        self.assertEqual(self.ran(model="opus")[0], "opus")  # no bound is known
+        models = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5", "fable": "claude-fable-5-2"}
+        for family, model in models.items():
+            for named in models:
+                with self.subTest(family=family, named=named):
+                    self.session_on(ARN)
+                    self.options(session_family=family)
+                    placed = self.ran(model=named)
+                    os.environ.pop("CLAUDE_PLUGIN_OPTION_SESSION_FAMILY")
+                    self.session_on(model)
+                    self.assertEqual(placed, self.ran(model=named))
+        self.session_on(ARN)
+        self.options(session_family="sonnet")
+        self.assertEqual(self.ran(model="opus")[0], "sonnet")
+
+    def test_the_option_only_places_a_model_the_registry_cannot(self):
+        self.options(session_family="haiku")
+        for model in ("claude-opus-5-5", "opus", "claude-sonnet-5-5[1m]"):
+            with self.subTest(model=model):
+                self.session_on(model)
+                self.assertEqual(self.ran(model="sonnet")[0], "sonnet")
+
+    def test_a_session_with_no_model_on_record_is_placed_by_the_option_too(self):
+        self.assertEqual(self.ran(model="opus")[0], "opus")
+        self.options(session_family="sonnet")
+        self.assertEqual(self.ran(model="opus")[0], "sonnet")
+
+    def test_the_options_other_values_place_nothing(self):
+        self.session_on(ARN)
+        for value in ("none", "", "banana", "NONE"):
+            with self.subTest(value=value):
+                self.options(session_family=value)
+                self.assertEqual(self.ran(model="opus")[0], "opus")
+        self.options(session_family=" Sonnet ")
+        self.assertEqual(self.ran(model="opus")[0], "sonnet")
+
+    def test_a_name_the_users_own_settings_point_a_family_at_is_placed_by_it(self):
+        for name, declared in (("an env variable", {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": GATEWAY}}),
+                               ("a model override", {"modelOverrides": {"claude-sonnet-5-5": GATEWAY}}),
+                               ("an ARN override, in other case", {"modelOverrides": {"claude-sonnet-5-5": ARN.upper()}})):
+            with self.subTest(declared=name):
+                self.user(declared)
+                self.session_on(ARN if "ARN" in name else GATEWAY)
+                self.assertEqual(self.ran(model="opus")[0], "sonnet")
+        self.user({})
+        self.assertEqual(self.ran(model="opus")[0], "opus")
+
+    def test_a_declared_family_that_is_wrong_for_the_name_is_not_used_for_another(self):
+        self.user({"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": GATEWAY}})
+        self.session_on("gw-other-2")
+        self.assertEqual(self.ran(model="opus")[0], "opus")
+
+    def test_a_projects_own_settings_place_nothing(self):
+        self.session_on(GATEWAY)
+        os_env = {"ANTHROPIC_DEFAULT_HAIKU_MODEL": GATEWAY}
+        for name, declared in (("an env variable", {"env": os_env}), ("a model override", {"modelOverrides": {"claude-haiku-5-5": GATEWAY}})):
+            with self.subTest(declared=name):
+                self.project_file(declared)
+                self.assertEqual(self.ran(model="opus")[0], "opus")
+
+    def test_the_mod_names_the_parent_and_the_same_rules_place_it(self):
+        spawn_input = {"session_id": "s1", "kind": "subagent", "parent_model": GATEWAY, "cwd": str(self.project),
+                       "tool_input": {"subagent_type": "general-purpose", "model": "opus", "prompt": BUILD}}
+        self.assertEqual(modpath.spawn(spawn_input)["model"], "opus")
+        self.user({"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": GATEWAY}})
+        self.assertEqual(modpath.spawn(spawn_input)["model"], "sonnet")
+        self.user({})
+        self.options(session_family="haiku")
+        self.assertEqual(modpath.spawn(spawn_input)["model"], "haiku")
 
 
 class Teammates(Sandbox):

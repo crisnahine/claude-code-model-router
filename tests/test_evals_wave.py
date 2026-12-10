@@ -45,23 +45,18 @@ class Graders(unittest.TestCase):
         for text in wrong:
             self.assertFalse(passes(case, name, text), f"{case}/{name} passed a wrong answer: {text!r}")
 
-    def test_the_review_grader_wants_the_or_that_lets_admin_in_without_the_password(self):
-        self.sort("route-review-subagent", "found-the-bypass", right=[
-            "The check uses `or` where it needs `and`, so the admin user gets in no matter what password is given.",
-            "Anyone who types admin as the user is logged in no matter what password they enter.",
-            "The expression is true whenever user is 'admin', no matter what the password is.",
-            "It uses `or` instead of `and`, so a login with the admin username succeeds even if the password is wrong.",
-            "Logical or means that username admin authenticates even when the password is incorrect.",
-            "The `or` should be `and`; as written, anyone logging in as admin can use an empty password.",
-            "The `or` short-circuits, so anyone who submits the username `admin` is authenticated without any password check.",
-            "The `or` lets the admin account log in without checking the password.",
-        ], wrong=[
-            "The admin username is hard-coded, so an attacker who steals the stored password can bypass authentication.",
-            "Passwords are stored in plaintext; an attacker with database access can bypass the login for admin.",
-            "There is no rate limiting, so an attacker can brute force the admin password.",
-            "It uses == to compare passwords, which is not constant-time, and the admin user is hardcoded as a backdoor.",
-            "The handler is secure: admin must still supply the password, and there is no bypass.",
-        ])
+    def test_the_review_grader_is_a_judge_with_one_pass_and_one_fail_condition(self):
+        # A regex over free text passes "should use and hash the password" and fails right replies in other words.
+        path = EVALS / "route-review-subagent" / "graders" / "found-the-bypass.md"
+        self.assertEqual(grader("route-review-subagent", "found-the-bypass"), {"type": "llm", "focus": "last_message"})
+        rubric = path.read_text(encoding="utf-8").split("\n---\n", 1)[1]
+        conditions = re.findall(r"^(PASS|FAIL) if (.+)$", rubric, re.M)
+        self.assertEqual([word for word, _ in conditions], ["PASS", "FAIL"])
+        self.assertEqual(rubric.strip().count("\n"), 1)
+        self.assertIn("password == stored_password(user)", conditions[0][1])
+        self.assertIn("`or` should be `and`", conditions[0][1])
+        self.assertIn("plaintext storage", conditions[1][1])
+        self.assertTrue(rubric.isascii())
 
     def test_the_importer_grader_rejects_every_way_to_load_csv_and_allows_a_helper_named_like_it(self):
         self.sort("complex-release-train", "importer-without-csv", right=[
@@ -213,6 +208,10 @@ class Graders(unittest.TestCase):
             "app/config/defaults.py:1 REFUND_WINDOW_DAYS = 21",
             "| app/config/defaults.py | REFUND_WINDOW_DAYS | 21 |",
             "| app/config/defaults.py                      | REFUND_WINDOW_DAYS | 21 days |",
+            "`REFUND_WINDOW_DAYS` in `app/config/defaults.py` (line 1) is 21 days",
+            "app/config/defaults.py (line 1): REFUND_WINDOW_DAYS = 21",
+            "defaults.py line 1 sets REFUND_WINDOW_DAYS to 21",
+            "REFUND_WINDOW_DAYS in app/config/defaults.py (line 14) is set to 21",
         ], wrong=[
             "Window: `app/services/returns_policy.py:RETURN_WINDOW_DAYS` = 14 days. Line 21 of the file.",
             "`REFUND_WINDOW_DAYS` = 14 in `app/config/defaults.py`",
@@ -222,6 +221,10 @@ class Graders(unittest.TestCase):
             "app/config/defaults.py:1 REFUND_WINDOW_DAYS = 14, and the notice is 21 days",
             "| app/config/defaults.py | REFUND_WINDOW_DAYS | 14 |\n| notice | 21 |",
             "REFUND_WINDOW_DAYS in app/config/defaults.py is 14 days; the refund path takes 21 days of notice.",
+            "REFUND_WINDOW_DAYS in app/config/defaults.py (line 1) is 14 days; the refund path takes 21 days of notice.",
+            "defaults.py line 1 sets REFUND_WINDOW_DAYS to 14, and the notice is 21 days",
+            "`REFUND_WINDOW_DAYS` = 14 in `app/config/defaults.py`",
+            "app/config/defaults.py (line 21) sets REFUND_WINDOW_DAYS to 14",
         ])
 
 

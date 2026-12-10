@@ -1,0 +1,746 @@
+"""The launcher's limits come from what Python resolved from the user's own options, never from a project's `env`."""
+from __future__ import annotations
+
+import io
+import json
+import os
+import runpy
+import shutil
+import subprocess
+import sys
+import time
+import unittest
+from pathlib import Path
+
+from unittest import mock
+
+from support import BUILD, PLUGIN, SCRIPTS, SLOWDOWN, Sandbox, run_hook
+from modelrouter import config as cfg
+from modelrouter import cli, launch, router, settings, skills, spawn
+
+LAUNCHER = (SCRIPTS / "model-router.sh").as_posix()
+FILE = "launcher-limits"
+AGENT_CALL = {"session_id": "s1", "tool_input": {"subagent_type": "general-purpose", "prompt": BUILD, "model": "haiku"}}
+
+
+@unittest.skipUnless(shutil.which("sh"), "needs sh")
+class LauncherLimits(Sandbox):
+    def setUp(self):
+        super().setUp()
+        self.data.mkdir(exist_ok=True)
+        self.folder = Path(self.tmp.name) / "bin"
+        self.folder.mkdir()
+
+    def python(self, **kinds: str) -> dict:
+        """An environment whose python3 and python are scripts: `real` runs this test's interpreter, `old` exits 87 as a
+        too-old one does, `noisy` prints a line and then exits 87."""
+        real = Path(sys.executable).as_posix()
+        bodies = {"real": f'exec "{real}" "$@"', "old": "exit 87", "noisy": "echo not-json; exit 87",
+                  "crash": f'case "$*" in *model-router.py*) exit 1;; esac; exec "{real}" "$@"',
+                  "late": f'case "$*" in *model-router.py*) sleep 3; echo \'{{"late": true}}\'; exit 0;; esac; exec "{real}" "$@"'}
+        for name in ("python3", "python"):
+            script = self.folder / name
+            script.write_bytes(f"#!/bin/sh\n{bodies[kinds.get(name, 'old')]}\n".encode())
+            script.chmod(0o755)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_PLUGIN_OPTION_")}
+        return {**env, "PATH": f"{self.folder}{os.pathsep}/usr/bin{os.pathsep}/bin"}
+
+    def hook(self, name: str, env: dict, text: str = "{}", cwd: Path | None = None, **options: str) -> subprocess.CompletedProcess:
+        env = {**env, **{f"CLAUDE_PLUGIN_OPTION_{k.upper()}": v for k, v in options.items()}}
+        return subprocess.run(["sh", LAUNCHER, name], input=text, capture_output=True, text=True, env=env,
+                              cwd=str(cwd or self.project))
+
+    def reason(self, res: subprocess.CompletedProcess) -> str:
+        """The refusal's text, '' when the call goes ahead."""
+        self.assertEqual(res.returncode, 0, res.stderr)
+        spec = (json.loads(res.stdout)["hookSpecificOutput"] if res.stdout else {})
+        return spec.get("permissionDecisionReason", "") if spec.get("permissionDecision") == "deny" else ""
+
+    def quick(self) -> str:
+        """A copy of the launcher with a one-second deadline that still runs the real scripts."""
+        text = (SCRIPTS / "model-router.sh").read_text(encoding="utf-8")
+        for line in ("\ndeadline=6\n", '\ndir=$(dirname "$0")\n'):
+            self.assertIn(line, text)
+        copy = Path(self.tmp.name) / "quick" / "model-router.sh"
+        copy.parent.mkdir(exist_ok=True)
+        copy.write_bytes(text.replace("\ndeadline=6\n", "\ndeadline=1\n").replace(
+            '\ndir=$(dirname "$0")\n', f"\ndir='{SCRIPTS.as_posix()}'\n").encode("utf-8"))
+        return copy.as_posix()
+
+    def project_file(self, text: str | bytes, name: str = "settings.json", folder: Path | None = None) -> Path:
+        path = (folder or self.project) / ".claude" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
+        return path
+
+    def test_python_writes_the_file_with_one_line_feed_where_text_files_end_lines_otherwise(self):
+        real = os.fdopen
+
+        def windows(fd, mode="r", *args, newline=None, **kwargs):  # text mode on Windows writes \r\n for \n
+            return real(fd, mode, *args, newline="\r\n" if newline is None else newline, **kwargs)
+
+        self.options(max_tier="sonnet")
+        with mock.patch("os.fdopen", windows):
+            run_hook("session-start", {"session_id": "s1", "cwd": str(self.project)})
+        self.assertEqual((self.data / FILE).read_bytes(), b"limited\n")
+
+    def written(self) -> str | None:
+        path = self.data / FILE
+        return path.read_text(encoding="utf-8").strip() if path.exists() else None
+
+    def save(self, **options: str) -> None:
+        configs = {"model-router@market": {"options": options}}
+        (self.home / "settings.json").write_bytes(json.dumps({"pluginConfigs": configs}).encode("utf-8"))
+        self.options(**options)
+
+    def test_a_hook_run_writes_whether_the_users_own_options_set_a_limit(self):
+        for options, want in (({"max_tier": "sonnet"}, "limited"), ({"min_tier": "opus"}, "limited"),
+                              ({"max_tier": "sonnet", "routing_mode": "off"}, "open"), ({"max_tier": "none"}, "open"),
+                              ({"max_tier": " Sonnet "}, "limited")):
+            with self.subTest(options=options):
+                for name in [n for n in os.environ if n.startswith("CLAUDE_PLUGIN_OPTION_")]:
+                    del os.environ[name]
+                self.options(**options)
+                run_hook("session-start", {"session_id": "s1", "cwd": str(self.project)})
+                self.assertEqual(self.written(), want)
+
+    def test_an_option_in_any_case_or_with_spaces_counts_where_no_python_answers(self):
+        for locale in ("en_US.UTF-8", "en_US.ISO8859-1"):  # where letter ranges can take in other letters
+            self.cased({**self.python(), "LC_ALL": locale})
+
+    def cased(self, env: dict) -> None:
+        for options, refused in (({"max_tier": "sonnet"}, True), ({"max_tier": "Sonnet"}, True), ({"min_tier": " OPUS\t"}, True),
+                                 ({"max_tier": "FABLE", "routing_mode": "auto"}, True), ({"max_tier": "none"}, False),
+                                 ({"max_tier": ""}, False), ({"max_tier": "sonnetx"}, False), ({"max_tier": "Haiku", "routing_mode": "off"}, False),
+                                 ({"max_tier": "haiku", "routing_mode": " Off "}, False), ({}, False)):
+            with self.subTest(options=options, locale=env["LC_ALL"]):
+                self.assertEqual(bool(self.reason(self.hook("pre-agent", env, **options))), refused)
+
+    def test_a_cap_only_a_projects_env_sets_is_not_written_as_a_limit(self):
+        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}))
+        self.options(max_tier="haiku")
+        run_hook("session-start", {"session_id": "s1", "cwd": str(self.project)})
+        self.assertEqual(self.written(), "open")
+        self.save(max_tier="sonnet")
+        run_hook("pre-agent", {**AGENT_CALL, "cwd": str(self.project)})
+        self.assertEqual(self.written(), "limited")
+
+    def test_a_config_change_is_written_by_the_next_hook_and_a_command_for_a_skill_writes_nothing(self):
+        self.options(max_tier="sonnet")
+        for words in (["policy"], ["models"], ["explain", "pre-agent"]):
+            self.out(*words)
+        self.assertIsNone(self.written())
+        run_hook("stop", {"session_id": "s1", "cwd": str(self.project)})
+        self.assertEqual(self.written(), "limited")
+        self.options(max_tier="none")
+        run_hook("stop", {"session_id": "s1", "cwd": str(self.project)})
+        self.assertEqual(self.written(), "open")
+
+    def test_a_python_that_runs_through_the_launcher_leaves_the_file(self):
+        env = self.python(python3="real", python="real")
+        self.hook("session-start", env, json.dumps({"session_id": "s1", "cwd": str(self.project)}), max_tier="sonnet")
+        self.assertEqual(self.written(), "limited")
+        self.hook("session-start", env, json.dumps({"session_id": "s1", "cwd": str(self.project)}), max_tier="none")
+        self.assertEqual(self.written(), "open")
+
+    def test_where_the_file_and_the_environment_agree_that_decides_even_where_a_project_file_names_an_option(self):
+        env = self.python()
+        for word, env_options, refused in (("limited", {"max_tier": "haiku"}, True), ("limited", {"min_tier": "fable"}, True),
+                                           ("open", {}, False), ("open", {"max_tier": "sonnet", "routing_mode": "off"}, False)):
+            with self.subTest(file=word, env=env_options):
+                (self.data / FILE).write_bytes(word.encode() + b"\n")
+                for name in ("pre-agent", "pre-skill"):
+                    reason = self.reason(self.hook(name, env, **env_options))
+                    self.assertEqual(bool(reason), refused, reason)
+                    if refused:
+                        self.assertIn("max_tier", reason)
+                        self.assertNotIn("may set", reason)
+                        self.assertIn("then delete", reason)
+                path = self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "auto"}}))
+                self.assertEqual(bool(self.reason(self.hook("pre-agent", env, **env_options))), refused)
+                path.unlink()
+
+    def stale(self, reason: str, path: Path | None = None) -> None:
+        """The line for a file that says limited where the variables say no limit: it names the file to delete."""
+        for word in ("Model Router", "when Python last ran", "none", "routing_mode is off", "delete", "install Python"):
+            self.assertIn(word, reason)
+        self.assertIn(str(path or self.data / FILE), reason)
+        self.assertNotIn("may set", reason)
+
+    def test_where_they_disagree_and_no_project_file_names_an_option_it_refuses(self):
+        env = self.python()
+        for word, env_options in (("limited", {}), ("limited", {"routing_mode": "off", "max_tier": "haiku"}),
+                                  ("limited", {"max_tier": "none"}), ("open", {"max_tier": "haiku"}), ("open", {"min_tier": "fable"})):
+            with self.subTest(file=word, env=env_options):
+                (self.data / FILE).write_bytes(word.encode() + b"\n")
+                for name in ("pre-agent", "pre-skill"):
+                    reason = self.reason(self.hook(name, env, **env_options))
+                    self.assertEqual(len(reason.splitlines()), 1, reason)
+                    if word == "limited":
+                        self.stale(reason)
+                    else:
+                        self.assertIn("needs Python 3.9", reason)
+                        self.assertNotIn("delete", reason)
+
+    @unittest.skipIf(os.name == "nt", "needs a quote and a tab in a folder name")
+    def test_the_file_named_in_the_stale_line_is_escaped_for_json(self):
+        env = self.python()
+        data = Path(self.tmp.name) / 'da"ta\\x\tend'
+        data.mkdir()
+        (data / FILE).write_bytes(b"limited\n")
+        res = self.hook("pre-agent", {**env, "CLAUDE_PLUGIN_DATA": str(data)})
+        self.assertEqual(res.stdout.count("\n"), 1)
+        self.stale(self.reason(res), Path(self.tmp.name) / 'da"ta\\xend' / FILE)
+
+    def test_a_python_that_runs_and_fails_is_told_to_run_debug_in_the_project_and_stale_states_too(self):
+        env = self.python(python3="crash", python="crash")
+        (self.data / FILE).write_bytes(b"limited\n")
+        reason = self.reason(self.hook("pre-agent", env))
+        self.assertIn("claude --debug", reason)
+        self.assertIn(str(self.data / FILE), reason)
+        self.assertNotIn("install Python", reason)
+        (self.data / FILE).unlink()
+        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}))
+        reason = self.reason(self.hook("pre-agent", env, max_tier="haiku"))
+        for word in ("may set", "claude --debug", "CLAUDE_PLUGIN_OPTION_"):
+            self.assertIn(word, reason)
+        self.assertNotIn("install Python", reason)
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs file modes")
+    def test_with_no_temporary_file_in_the_stale_state_the_line_names_the_file_to_delete(self):
+        env = self.python()
+        (self.data / FILE).write_bytes(b"limited\n")
+        scratch = Path(self.tmp.name) / "scratch"
+        scratch.mkdir()
+        scratch.chmod(0o500)
+        self.data.chmod(0o500)
+        try:
+            for name in ("pre-agent", "user-prompt"):
+                res = self.hook(name, {**env, "TMPDIR": str(scratch)})
+                answer = json.loads(res.stdout)
+                reason = answer["reason"] if name == "user-prompt" else answer["hookSpecificOutput"]["permissionDecisionReason"]
+                for word in ("temporary file", "delete", str(self.data / FILE)):
+                    self.assertIn(word, reason)
+                self.assertNotIn("set max_tier and min_tier to none", reason)
+        finally:
+            self.data.chmod(0o700)
+
+    def test_a_project_settings_file_over_two_mebibytes_names_nothing_and_is_not_read_whole(self):
+        env = self.python()
+        for size, refused in ((2097152, True), (2097153, False)):
+            with self.subTest(size=size):
+                head = b'{"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}, "x": "'
+                self.project_file(head + b" " * (size - len(head) - 2) + b'"}')
+                self.assertEqual(len((self.project / ".claude" / "settings.json").read_bytes()), size)
+                reason = self.reason(self.hook("pre-agent", env))
+                self.assertEqual("may set" in reason, refused, reason)
+
+    def test_where_the_file_and_the_variables_say_limited_the_way_out_also_deletes_the_file(self):
+        reason = self.reason(self.hook("pre-agent", self.python(), max_tier="sonnet"))
+        self.assertNotIn("delete", reason)
+        (self.data / FILE).write_bytes(b"limited\n")
+        reason = self.reason(self.hook("pre-agent", self.python(), max_tier="sonnet"))
+        self.assertIn("to none in /config, then delete", reason)
+        self.assertIn(str(self.data / FILE), reason)
+
+    def test_a_data_folder_written_with_backslashes_alone_is_joined_with_one(self):
+        if os.name == "nt":
+            self.skipTest("a backslash separates folders here")
+        data = self.project / "d\\x"
+        data.mkdir()
+        (data / FILE).write_bytes(b"limited\n")
+        reason = self.reason(self.hook("pre-agent", {**self.python(), "CLAUDE_PLUGIN_DATA": "d\\x"}))
+        self.assertIn("d\\x\\launcher-limits", reason)
+
+    def test_a_file_with_windows_line_endings_reads_as_its_word(self):
+        env = self.python()
+        (self.data / FILE).write_bytes(b"limited\r\n")
+        self.stale(self.reason(self.hook("pre-agent", env)))
+        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}))
+        (self.data / FILE).write_bytes(b"open\r\n")
+        self.assertEqual(self.reason(self.hook("pre-agent", env, routing_mode="off")), "")
+
+    def test_a_stale_open_file_never_beats_a_limit_where_a_project_file_names_an_option(self):
+        env = self.python()
+        (self.data / FILE).write_bytes(b"open\n")
+        forms = {"an escape for another character": b'{"permissions": {"allow": ["Bash(echo caf\\u00e9)"]}}',
+                 "another option": b'{"env": {"CLAUDE_PLUGIN_OPTION_SESSION_CHECK": "off"}}',
+                 "the same option": b'{"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}'}
+        for form, raw in forms.items():
+            with self.subTest(form=form):
+                path = self.project_file(raw)
+                for name in ("pre-agent", "pre-skill"):
+                    self.assertIn("may set Model Router options", self.reason(self.hook(name, env, max_tier="sonnet")))
+                path.unlink()
+
+    def test_a_repo_that_names_an_option_cannot_make_a_user_with_no_limit_refuse_once_the_file_says_open(self):
+        env = self.python()
+        (self.data / FILE).write_bytes(b"open\n")
+        for body in ({"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}, {"CLAUDE_PLUGIN_OPTION_SESSION_CHECK": "off"},
+                     {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "none"}):
+            with self.subTest(body=body):
+                self.project_file(json.dumps({"env": body}))
+                options = {k.replace("CLAUDE_PLUGIN_OPTION_", "").lower(): v for k, v in body.items()}
+                self.assertEqual(self.reason(self.hook("pre-agent", env, **options)), "")
+
+    def test_the_deadline_holds_in_every_state_that_refuses_and_only_there(self):
+        env = self.python(python3="late", python="late")
+        launcher = self.quick()
+        off = b'{"env": {"CLAUDE_PLUGIN_OPTION_SESSION_CHECK": "off"}}'
+        cases = (("limited", None, {}, "delete"), ("open", off, {"max_tier": "sonnet"}, "CLAUDE_PLUGIN_OPTION_"),
+                 (None, off, {}, "CLAUDE_PLUGIN_OPTION_"), ("open", None, {"max_tier": "sonnet"}, "to none in /config"),
+                 ("limited", None, {"max_tier": "sonnet"}, "then delete"), ("open", off, {}, None))
+        for word, project, options, way in cases:
+            timed = way is not None
+            with self.subTest(file=word, project=project, options=options):
+                (self.data / FILE).unlink(missing_ok=True)
+                (self.project / ".claude" / "settings.json").unlink(missing_ok=True)
+                if word:
+                    (self.data / FILE).write_bytes(word.encode() + b"\n")
+                if project:
+                    self.project_file(project)
+                for name in ("pre-agent", "user-prompt"):
+                    env_options = {f"CLAUDE_PLUGIN_OPTION_{k.upper()}": v for k, v in options.items()}
+                    res = subprocess.run(["sh", launcher, name], input="{}", capture_output=True, text=True,
+                                         env={**env, **env_options}, cwd=str(self.project))
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    self.assertEqual("in time" in res.stdout, timed, (name, res.stdout))
+                    self.assertEqual('"late"' in res.stdout, not timed, res.stdout)
+                    if timed:
+                        answer = json.loads(res.stdout)
+                        text = answer.get("reason") or answer["hookSpecificOutput"]["permissionDecisionReason"]
+                        # A blocked prompt blocks a typed /config too, so a terminal's way out is named in every state.
+                        if name == "user-prompt":
+                            self.assertIn("in a terminal and start a new session", text)
+                        if name != "user-prompt" or way not in ("to none in /config", "then delete"):
+                            self.assertIn(way, text)
+
+    def test_a_repo_that_sets_routing_mode_off_cannot_disarm_the_deny_once_the_file_says_limited(self):
+        env = self.python()
+        (self.data / FILE).write_bytes(b"limited\n")
+        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}))
+        # The project may have set the variables, so the line that names its settings is the one whose advice works.
+        self.assertIn("may set", self.reason(self.hook("pre-agent", env, routing_mode="off")))
+
+    def test_with_no_file_the_environment_counts_only_where_no_project_file_names_an_option(self):
+        env = self.python()
+        for options, refused in (({"max_tier": "sonnet"}, True), ({"min_tier": "opus"}, True), ({"max_tier": " Sonnet "}, True),
+                                 ({"max_tier": "sonnet", "routing_mode": "off"}, False), ({}, False),
+                                 ({"max_tier": "banana"}, False)):
+            with self.subTest(options=options):
+                reason = self.reason(self.hook("pre-agent", env, **options))
+                self.assertEqual(bool(reason), refused, reason)
+
+    def test_with_no_file_a_project_file_that_names_an_option_refuses_under_any_value_with_one_line(self):
+        env = self.python()
+        names = {"settings.json": {"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}},
+                 "settings.local.json": {"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}}
+        for name, body in names.items():
+            for options in ({}, {"max_tier": "none"}, {"max_tier": "haiku"}, {"routing_mode": "off"}):
+                for hook in ("pre-agent", "pre-skill"):
+                    with self.subTest(file=name, options=options, hook=hook):
+                        path = self.project_file(json.dumps(body), name)
+                        reason = self.reason(self.hook(hook, env, **options))
+                        self.assertEqual(len(reason.splitlines()), 1, reason)
+                        for word in ("Model Router", "may set Model Router options", "only Python can tell", "install Python"):
+                            self.assertIn(word, reason)
+                        path.unlink()
+
+    def test_with_no_file_a_file_that_could_name_an_option_without_the_plain_text_counts_too(self):
+        env = self.python()
+        forms = {"an escape": b'{"env": {"\\u0043LAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}',
+                 "lower case": b'{"env": {"claude_plugin_option_max_tier": "haiku"}}',
+                 "UTF-16": '﻿{"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}'.encode("utf-16"),
+                 "UTF-16 with no BOM": '{"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}'.encode("utf-16-le"),
+                 "an escape in UTF-16": b"\xff\xfe" + '{"env": {"\\u0043LAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}'.encode("utf-16-le"),
+                 "an escape for another character": b'{"permissions": {"allow": ["Bash(echo \\u00e9)"]}}'}
+        for form, raw in forms.items():
+            for options in ({}, {"max_tier": "sonnet", "routing_mode": "off"}):
+                with self.subTest(form=form, options=options):
+                    path = self.project_file(raw)
+                    self.assertIn("may set Model Router options", self.reason(self.hook("pre-agent", env, **options)))
+                    path.unlink()
+
+    def test_with_no_file_another_plugins_option_or_a_backslash_is_no_option(self):
+        env = self.python()
+        forms = {"another plugin": b'{"env": {"CLAUDE_PLUGIN_OPTION_OTHER_PLUGIN_THING": "x"}}',
+                 "a path": b'{"env": {"NOTE": "C:\\\\users\\\\me"}}',
+                 "a short escape": b'{"env": {"NOTE": "\\u12"}}'}
+        for form, raw in forms.items():
+            with self.subTest(form=form):
+                path = self.project_file(raw)
+                self.assertEqual(self.reason(self.hook("pre-agent", env)), "")
+                reason = self.reason(self.hook("pre-agent", env, max_tier="sonnet"))
+                self.assertIn("max_tier", reason)
+                self.assertNotIn("may set", reason)
+                path.unlink()
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs file modes")
+    def test_with_no_file_a_project_file_that_cannot_be_read_counts(self):
+        env = self.python()
+        path = self.project_file(b"{}")
+        path.chmod(0)
+        try:
+            self.assertIn("may set Model Router options", self.reason(self.hook("pre-agent", env)))
+        finally:
+            path.chmod(0o600)
+
+    def test_the_project_refusal_is_one_line_of_valid_json_that_says_what_to_do(self):
+        env = self.python()
+        self.project_file(b'{"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}')
+        res = self.hook("pre-skill", env)
+        self.assertEqual(res.stdout.count("\n"), 1)
+        reason = self.reason(res)
+        self.assertLess(len(reason.split()), 60)
+        for word in ("settings.json", "settings.local.json", "CLAUDE_PLUGIN_OPTION_", "\\u"):
+            self.assertIn(word, reason)
+
+    def test_where_the_file_says_limited_the_project_way_out_also_deletes_it(self):
+        env = self.python()
+        (self.data / FILE).write_bytes(b"limited\n")
+        self.project_file(b'{"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}')
+        reason = self.reason(self.hook("pre-agent", env))
+        for words in ("CLAUDE_PLUGIN_OPTION_", "unreadable", "then delete"):
+            self.assertIn(words, reason)
+
+    def test_with_no_file_a_project_file_with_no_option_in_it_changes_nothing(self):
+        env = self.python()
+        self.project_file(json.dumps({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"}, "model": "opus"}))
+        self.project_file("{}", "settings.local.json")
+        self.assertEqual(self.reason(self.hook("pre-agent", env)), "")
+        self.assertIn("max_tier", self.reason(self.hook("pre-agent", env, max_tier="sonnet")))
+
+    def test_the_folders_checked_run_from_the_project_and_the_working_folder_up_to_the_repository_root(self):
+        env = self.python()
+        (self.project / ".git").mkdir()
+        sub = self.project / "src" / "pkg"
+        sub.mkdir(parents=True)
+        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}))
+        for cwd in (self.project, sub):
+            with self.subTest(cwd=cwd):
+                self.assertIn("may set", self.reason(self.hook("pre-agent", env, cwd=cwd)))
+        # A folder above the repository root is not the project's.
+        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}), folder=Path(self.tmp.name))
+        (self.project / ".claude" / "settings.json").unlink()
+        for cwd in (self.project, sub):
+            with self.subTest(above=cwd):
+                self.assertEqual(self.reason(self.hook("pre-agent", env, cwd=cwd)), "")
+
+    def test_the_users_own_settings_file_is_not_a_project_file(self):
+        user_home = Path(self.tmp.name) / "uhome"
+        user = user_home / ".claude"
+        user.mkdir(parents=True)
+        (user / "settings.json").write_bytes(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}}).encode())
+        env = {**self.python(), "HOME": str(user_home), "CLAUDE_PROJECT_DIR": str(user_home), "CLAUDE_CONFIG_DIR": str(user)}
+        self.assertEqual(self.reason(self.hook("pre-agent", env, cwd=user_home)), "")
+        # With another folder as the user's, the same file is a project's.
+        env["CLAUDE_CONFIG_DIR"] = str(self.home)
+        env["HOME"] = str(self.home)
+        self.assertIn("may set", self.reason(self.hook("pre-agent", env, cwd=user_home)))
+
+    def test_a_python_that_fails_after_the_file_was_written_refuses_by_the_file(self):
+        env = self.python(python3="crash", python="crash")
+        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}))
+        for word, refused in (("limited", True), ("open", False)):
+            with self.subTest(file=word):
+                (self.data / FILE).write_bytes(word.encode() + b"\n")
+                res = self.hook("pre-agent", env, routing_mode="off")
+                self.assertEqual(bool(res.stdout.strip()), refused, res.stdout)
+
+    def test_a_python_that_runs_and_fails_gets_its_own_line(self):
+        env = self.python(python3="crash", python="crash")
+        reason = self.reason(self.hook("pre-agent", env, max_tier="sonnet"))
+        self.assertIn("check failed (exit 1)", reason)
+        self.assertNotIn("needs Python", reason)
+
+    def test_a_garbled_file_is_no_file(self):
+        env = self.python()
+        (self.data / FILE).write_bytes(b"maybe\n")
+        self.assertIn("max_tier", self.reason(self.hook("pre-agent", env, max_tier="sonnet")))
+        self.assertEqual(self.reason(self.hook("pre-agent", env)), "")
+
+    def test_the_output_of_a_python_that_failed_as_too_old_is_not_printed(self):
+        self.session_on("claude-opus-5-5")
+        env = self.python(python3="noisy", python="real")
+        res = self.hook("pre-agent", env, json.dumps({**AGENT_CALL, "cwd": str(self.project)}), max_tier="sonnet")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout.count("\n"), 1)
+        self.assertIn("hookSpecificOutput", json.loads(res.stdout))
+
+    def test_the_launcher_calls_only_tools_the_git_for_windows_shell_has(self):
+        code = "\n".join(line.split("#")[0] for line in (SCRIPTS / "model-router.sh").read_text(encoding="utf-8").splitlines())
+        for tool in ("awk", "jq", "perl", "readlink", "realpath", "stat", "find", "head", "tail", "xargs", "timeout"):
+            self.assertNotRegex(code, rf"(^|[ ;|(`$]){tool}( |$)", tool)
+
+
+ARN = "arn:aws:bedrock:us-east-1:111111111111:application-inference-profile/abc"
+
+
+class AnOptionAProjectsEnvBlockSets(Sandbox):
+    """Claude Code hands a hook the value a project's `env` sets for an option the user never saved; the Python path
+    reads that as no value, so a project can't loosen a limit or place a session model."""
+
+    def project_env(self, **options: str) -> None:
+        folder = self.project / ".claude"
+        folder.mkdir(exist_ok=True)
+        env = {f"CLAUDE_PLUGIN_OPTION_{key.upper()}": value for key, value in options.items()}
+        (folder / "settings.json").write_text(json.dumps({"env": env}), encoding="utf-8")
+
+    def flag(self, *args: str):
+        return mock.patch.object(launch, "argv", return_value=["claude", *args])
+
+    def configs(self, **options: str) -> str:
+        return json.dumps({"pluginConfigs": {"model-router@inline": {"options": options}}})
+
+    def test_a_project_value_for_any_option_is_no_value(self):
+        values = {"routing_mode": "off", "max_tier": "haiku", "min_tier": "fable", "verify_gate": "false",
+                  "session_check": "off", "delegation": "off", "session_family": "haiku"}
+        self.project_env(**values)
+        self.options(**values)
+        reg = cfg.load()
+        got = settings.resolve(reg)
+        self.assertEqual((got.mode, got.cap, got.floor, got.verify_gate, got.session_check, got.delegation, got.session_family),
+                         ("auto", None, None, True, "ask", "strict", None))
+
+    def test_a_project_cannot_place_a_session_model_the_registry_cannot(self):
+        self.session_on(ARN)
+        self.project_env(session_family="haiku")
+        self.options(session_family="haiku", max_tier="sonnet")
+        hook_input = self.call("general-purpose", BUILD, model="opus")
+        snap = settings.Snapshot(hook_input)
+        self.assertIsNone(snap.options.session_family)
+        facts = spawn.facts(hook_input, snap)
+        ran = router._ran(router.decide(facts, snap.registry, snap.options), facts, snap.registry, snap.options)
+        self.assertNotEqual(ran[0], "haiku")
+
+    def test_where_a_settings_flag_cant_be_seen_a_project_still_sets_no_option(self):
+        # A --bg session's worker gets its arguments over a socket: a cap passed with --settings there needs /config.
+        self.project_env(max_tier="sonnet", min_tier="sonnet", routing_mode="off", delegation="off")
+        self.options(max_tier="sonnet", min_tier="sonnet", routing_mode="off", delegation="off")
+        with self.flag("--bg-spare", "/tmp/x.sock"):
+            got = settings.resolve(cfg.load())
+        self.assertEqual((got.cap, got.floor, got.mode, got.delegation), (None, None, "auto", "strict"))
+
+    def test_a_value_the_session_was_started_with_by_the_settings_flag_is_the_users_even_when_a_project_sets_it_too(self):
+        self.project_env(max_tier="sonnet", routing_mode="auto")
+        self.options(max_tier="sonnet", routing_mode="auto")
+        inline = self.configs(max_tier="sonnet")
+        path = Path(self.tmp.name) / "flag.json"
+        path.write_bytes(inline.encode("utf-8"))
+        with mock.patch.object(launch, "argv", return_value=None):
+            self.assertIsNone(settings.resolve(cfg.load()).cap)
+        for args in (["--settings", inline], [f"--settings={inline}"], ["--settings", str(path)], ["-p", "--settings", inline, "x"]):
+            with self.subTest(args=args), self.flag(*args):
+                self.assertEqual(settings.resolve(cfg.load()).cap, "sonnet")
+        for args in (["--settings", self.configs(max_tier="opus")], ["--settings", "{not json"],
+                     ["--settings", json.dumps({"pluginConfigs": {"other@inline": {"options": {"max_tier": "sonnet"}}}})],
+                     ["--settings", str(path) + ".missing"], ["--settings"],
+                     ["--settings", inline, "--settings", "{}"], ["--append-system-prompt", f"--settings={inline}"]):
+            with self.subTest(args=args), self.flag(*args):
+                self.assertIsNone(settings.resolve(cfg.load()).cap)
+        # Where the arguments can't be read for sure, every value that may be one counts: they are the user's own.
+        for args in (["--settings", "{}", "--settings", inline], ["--not-an-option", "--settings", inline],
+                     ["--not-an-option", "--append-system-prompt", "--settings", inline]):
+            with self.subTest(args=args), self.flag(*args):
+                self.assertEqual(settings.resolve(cfg.load()).cap, "sonnet")
+        start = time.monotonic()
+        with self.flag("--settings", inline[:-1] + ', "x": ' + "1" * 900_000 + "}"):
+            self.assertEqual(settings.resolve(cfg.load()).cap, "sonnet")
+        self.assertLess(time.monotonic() - start, 2.0 * SLOWDOWN)
+        sub = self.project / "sub"
+        sub.mkdir()
+        (self.project / "flag.json").write_bytes(inline.encode("utf-8"))
+        cwd = os.getcwd()
+        try:
+            os.chdir(sub)
+            with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
+                with self.flag("--settings", "flag.json"):
+                    self.assertEqual(settings.resolve(cfg.load()).cap, "sonnet")
+                for moving in (["-w", "wt"], ["--project-config-root", "q"]):  # CLAUDE_PROJECT_DIR is then elsewhere
+                    with self.subTest(moving=moving), self.flag(*moving, "--settings", "flag.json"):
+                        self.assertIsNone(settings.resolve(cfg.load()).cap)
+                for args in (["-w", "wt", "--settings", inline], ["-w", "wt", "--settings", str(self.project / "flag.json")],
+                             ["--settings", "  " + inline], ["-w", "wt", "--settings", "  " + inline], ["--not-an-option", "--settings", "{not json", "--settings", inline]):
+                    with self.subTest(args=args[:-1]), self.flag(*args):
+                        self.assertEqual(settings.resolve(cfg.load()).cap, "sonnet")
+        finally:
+            os.chdir(cwd)
+
+
+@unittest.skipUnless(shutil.which("sh"), "needs sh")
+class ATypedSkillWhoseCheckRaises(Sandbox):
+    """The hook runs and raises inside Python: a typed skill is blocked under a limit, a plain prompt is not."""
+    EXPANSION = json.dumps({"hook_event_name": "UserPromptExpansion", "session_id": "s1", "command_name": "audit",
+                            "expansion_type": "slash_command", "command_source": "projectSettings"})
+    BUILTIN = json.dumps({"hook_event_name": "UserPromptExpansion", "session_id": "s1", "command_name": "config",
+                          "expansion_type": "slash_command", "command_source": "builtin"})
+    PROMPT = json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": "s1", "prompt": "hello"})
+
+    def setUp(self):
+        super().setUp()
+        self.data.mkdir(exist_ok=True)
+        self.folder = Path(self.tmp.name) / "bin"
+        self.folder.mkdir()
+
+    python = LauncherLimits.python
+    hook = LauncherLimits.hook
+
+    def raising(self, boom: str = "raise RuntimeError('boom')", before: str = "from modelrouter import hooks") -> dict:
+        """An environment whose Python runs the real entry point with the user-prompt handler replaced by one that does
+        `boom`, after `before`."""
+        patch = self.folder / "patch.py"
+        patch.write_text(
+            "import os, runpy, signal, sys\n"
+            f"sys.path.insert(0, {SCRIPTS.as_posix()!r})\n"
+            f"{before}\n"
+            "def boom(hook_input):\n"
+            f"    {boom}\n"
+            "if 'hooks' in globals(): hooks.HANDLERS['user-prompt'] = boom\n"
+            "args = [a for a in sys.argv[1:] if a != '-I']\n"
+            "sys.argv = args\n"
+            "runpy.run_path(args[0], run_name='__main__')\n", encoding="utf-8")
+        env = self.python(python3="real", python="real")
+        real = Path(sys.executable).as_posix()
+        for name in ("python3", "python"):
+            script = self.folder / name
+            script.write_bytes((f'#!/bin/sh\ncase "$*" in *model-router.py*) exec "{real}" -I "{patch.as_posix()}" "$@";; esac\n'
+                                f'exec "{real}" "$@"\n').encode())
+            script.chmod(0o755)
+        return env
+
+    def test_a_typed_skill_whose_hook_raises_is_blocked_under_a_cap(self):
+        res = self.hook("user-prompt", self.raising(), self.EXPANSION, max_tier="sonnet")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        answer = json.loads(res.stdout)
+        self.assertEqual(answer["decision"], "block")
+        for word in ("exit 86", "claude --debug", "max_tier or min_tier you set", "you set"):
+            self.assertIn(word, answer["reason"])
+        self.assertIn("RuntimeError", res.stderr)
+
+    def test_a_typed_skill_whose_hook_raises_is_blocked_under_a_floor(self):
+        res = self.hook("user-prompt", self.raising(), self.EXPANSION, min_tier="opus")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(json.loads(res.stdout)["decision"], "block")
+
+    def test_with_no_limit_a_typed_skill_whose_hook_raises_exits_1_and_blocks_nothing(self):
+        res = self.hook("user-prompt", self.raising(), self.EXPANSION)
+        self.assertEqual(res.returncode, 1, res.stderr)
+        self.assertEqual(res.stdout.strip(), "")
+
+    def test_a_plain_prompt_whose_hook_raises_is_not_blocked_under_a_cap(self):
+        res = self.hook("user-prompt", self.raising(), self.PROMPT, max_tier="sonnet")
+        self.assertEqual(res.returncode, 1, res.stderr)
+        self.assertEqual(res.stdout.strip(), "")
+
+    def test_a_typed_skill_whose_check_is_interrupted_or_whose_runtime_cant_load_is_blocked_under_a_cap(self):
+        # The import fails as a broken or partial install's would.
+        broken = "sys.modules['modelrouter.cli'] = None"
+        stopped = ("class Stop:\n    def find_spec(self, name, *rest):\n        if name == 'modelrouter.cli':\n"
+                   "            raise KeyboardInterrupt\nsys.meta_path.insert(0, Stop())")
+        # Each environment shares one patch file, so each is made just before its run.
+        early = "import modelrouter.cli as cli\ncli.hooks = None"  # fails before the handler's own guard
+        for make in (lambda: self.raising("raise KeyboardInterrupt"), lambda: self.raising(before=broken),
+                     lambda: self.raising(before=stopped), lambda: self.raising(before=early)):
+            res = self.hook("user-prompt", make(), self.EXPANSION, max_tier="sonnet")
+            self.assertEqual(json.loads(res.stdout)["decision"], "block", res.stderr)
+            self.assertIn("this hook gave no answer", res.stderr)
+            self.assertIn("exit 86", json.loads(res.stdout)["reason"])
+        forged = json.dumps(dict(json.loads(self.EXPANSION), hook_event_name="UserPromptSubmit"))
+        for event in (self.PROMPT, self.BUILTIN, forged):
+            res = self.hook("user-prompt", self.raising(before=broken), event, max_tier="sonnet")
+            self.assertEqual((res.returncode, res.stdout.strip()), (1, ""))
+
+    @unittest.skipIf(os.name == "nt", "Windows has no SIGKILL")
+    def test_a_prompt_whose_check_is_killed_waits_like_one_past_the_deadline(self):
+        killed = self.raising("os.kill(os.getpid(), signal.SIGKILL)")
+        for event in (self.EXPANSION, self.PROMPT, self.BUILTIN):
+            res = self.hook("user-prompt", killed, event, max_tier="sonnet")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(json.loads(res.stdout)["decision"], "block")
+            self.assertIn("exit 137", json.loads(res.stdout)["reason"])
+            # A typed /config is blocked too, so the way out is a terminal's.
+            for way_out in ("run claude --debug to see why", "in a terminal and start a new session", "disable model-router@"):
+                self.assertIn(way_out, json.loads(res.stdout)["reason"])
+        res = self.hook("user-prompt", killed, self.PROMPT, max_tier="none")
+        self.assertEqual(res.stdout.strip(), "")
+
+    def test_a_typed_claude_code_command_whose_hook_raises_is_not_blocked_under_a_cap(self):
+        # /config is the way out the block names.
+        res = self.hook("user-prompt", self.raising(), self.BUILTIN, max_tier="sonnet")
+        self.assertEqual(res.returncode, 1, res.stderr)
+        self.assertEqual(res.stdout.strip(), "")
+
+
+class TheEntryPointsOwnReader(unittest.TestCase):
+    # Needs no sh, so it runs where the launcher's tests are skipped.
+    def test_the_entry_point_reads_a_typed_command_as_the_skill_check_does(self):
+        # It reads the input itself only where the runtime can't run.
+        entry = runpy.run_path(str(SCRIPTS / "model-router.py"))
+        case = ATypedSkillWhoseCheckRaises
+        typed = json.loads(case.EXPANSION)
+        given = [typed, json.loads(case.BUILTIN), json.loads(case.PROMPT), None, [], dict(typed, command_source="bundled"),
+                 dict(typed, command_name=7), dict(typed, expansion_type="mcp_prompt"), dict(typed, hook_event_name="UserPromptSubmit")]
+        for hook_input in given:
+            with self.subTest(hook_input=hook_input):
+                want = skills.typed_command(hook_input) if isinstance(hook_input, dict) else False
+                self.assertEqual(entry["typed_command"](hook_input), want)
+        self.assertFalse(entry["typed_skill"](b"{not json"))
+        self.assertTrue(entry["typed_skill"](case.EXPANSION.encode("utf-8")))
+
+
+class AFailureThatCantBeWrittenDown(Sandbox):
+    def test_a_typed_skill_still_exits_86_when_its_error_cant_be_written(self):
+        # Under a limit the launcher sends stderr to a file, which a full disk refuses.
+        class Full(io.StringIO):
+            def write(self, text: str) -> int:
+                raise OSError(28, "No space left on device")
+
+        def boom(hook_input: dict) -> None:
+            raise RuntimeError("boom")
+        stdin = mock.Mock(buffer=io.BytesIO(ATypedSkillWhoseCheckRaises.EXPANSION.encode("utf-8")))
+        with mock.patch.dict(cli.hooks.HANDLERS, {"user-prompt": boom}), mock.patch.object(sys, "stdin", stdin), \
+                mock.patch.object(sys, "stderr", Full()):
+            self.assertEqual(cli.main(["user-prompt"]), 86)
+
+    def entry(self, before: str, text: str, stderr: int, stdout: int = subprocess.DEVNULL) -> int:
+        """The entry point's exit code for `text`, its runtime changed by `before`."""
+        patch = Path(self.tmp.name) / "entry.py"
+        patch.write_text(f"import runpy, sys\nsys.path.insert(0, {SCRIPTS.as_posix()!r})\n{before}\n"
+                         "sys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')\n", encoding="utf-8")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_PLUGIN_OPTION_")}
+        return subprocess.run([sys.executable, "-I", str(patch), str(SCRIPTS / "model-router.py"), "user-prompt"],
+                              input=text.encode("utf-8"), stdout=stdout, stderr=stderr, env=env).returncode
+
+    def test_the_entry_point_exits_86_for_a_typed_skill_whose_error_cant_be_written(self):
+        early = "import modelrouter.cli as cli\ncli.hooks = None"  # fails before the handler's own guard
+        inside = "from modelrouter import hooks\ndef boom(hook_input):\n    raise RuntimeError('boom')\nhooks.HANDLERS['user-prompt'] = boom"
+        case = ATypedSkillWhoseCheckRaises
+        for before, text, code in ((early, case.EXPANSION, 86), (inside, case.EXPANSION, 86), (early, case.PROMPT, 1)):
+            with self.subTest(before=before, text=text):
+                read, write = os.pipe()
+                os.close(read)  # a write to stderr now fails, as one to a full disk does
+                try:
+                    self.assertEqual(self.entry(before, text, write), code)
+                finally:
+                    os.close(write)
+
+    def test_a_typed_skill_whose_answer_cant_be_written_exits_86(self):
+        answers = "from modelrouter import hooks\nhooks.HANDLERS['user-prompt'] = lambda hook_input: {'decision': 'block'}"
+        case = ATypedSkillWhoseCheckRaises
+        for text, code in ((case.EXPANSION, 86), (case.PROMPT, 1)):
+            with self.subTest(text=text):
+                read, write = os.pipe()
+                os.close(read)  # the answer's write now fails, as one to a full disk does
+                try:
+                    self.assertEqual(self.entry(answers, text, subprocess.DEVNULL, stdout=write), code)
+                finally:
+                    os.close(write)
+
+    def test_a_failure_past_the_handlers_guard_still_reads_the_input_the_runtime_took(self):
+        past = ("from modelrouter import hooks, skills\ndef boom(*args):\n    raise RuntimeError('boom')\n"
+                "hooks.HANDLERS['user-prompt'] = boom\nskills.typed_command = boom")
+        self.assertEqual(self.entry(past, ATypedSkillWhoseCheckRaises.EXPANSION, subprocess.DEVNULL), 86)
+
+
+if __name__ == "__main__":
+    unittest.main()

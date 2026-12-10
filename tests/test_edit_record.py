@@ -48,20 +48,22 @@ class Junk(unittest.TestCase):
 
     def test_junk_in_any_list_key_reads_as_empty_or_is_left_out(self):
         for value in self.JUNK:
-            record = EditRecord({"tool_wrote": value, "scanned": value, "asked": value, "tell": value})
+            record = EditRecord({"tool_wrote": value, "scanned": value, "asked": value, "tell": value, "switched": value})
             self.assertEqual(record.tool_writes(), [])
             self.assertEqual(record.scans(), [])
             self.assertEqual(record.noted_agents(), ["x"] if isinstance(value, list) else [])
             self.assertEqual(record.waiting(), ["x"] if isinstance(value, list) else [])
+            self.assertEqual(record.switches(), ["x"] if isinstance(value, list) else [])
 
     def test_only_well_formed_items_are_kept(self):
         record = EditRecord({"tool_wrote": [[1.5, 3], [1, "3"], [1], [1, 2, 3], "1,2"],
                              "scanned": [["a1", 1.0, 2.0], ["a1", 1.0, "2"], ["a1", 1.0], "a1"],
-                             "asked": ["a1", 2, None], "tell": ["one", {"line": "two"}]})
+                             "asked": ["a1", 2, None], "tell": ["one", {"line": "two"}],
+                             "switched": ["three", 4]})
         self.assertEqual(record.tool_writes(), [[1.5, 3]])
         self.assertEqual(record.scans(), [["a1", 1.0, 2.0]])
         self.assertEqual(record.noted_agents(), ["a1"])
-        self.assertEqual(record.waiting(), ["one"])
+        self.assertEqual((record.waiting(), record.switches()), (["one"], ["three"]))
 
     def test_a_time_that_is_junk_or_missing_reads_as_zero(self):
         for value in (None, "5", float("nan"), float("inf"), True, [5]):
@@ -123,6 +125,19 @@ class Writes(Sandbox):
         self.assertEqual(edit_record.take_notes("s1"), "first second")
         self.assertIsNone(edit_record.take_notes("s1"))
         self.assertEqual(edit_record.load("s1").noted_agents(), ["a1", "a2"])
+
+    def test_a_line_about_a_switch_is_kept_apart_and_told_once_whatever_the_shell_notes_do(self):
+        edit_record.keep_note("s1", "a1", "shell")
+        self.assertTrue(edit_record.keep_line("s1", "switch"))
+        self.assertTrue(edit_record.keep_line("s1", "switch"))
+        self.assertEqual((edit_record.load("s1").waiting(), edit_record.load("s1").switches()), (["shell"], ["switch"]))
+        self.assertEqual(edit_record.take_notes("s1", shell=False), "switch")
+        self.assertEqual(edit_record.load("s1").waiting(), ["shell"])
+        self.assertIsNone(edit_record.take_notes("s1", shell=False))
+        self.assertEqual(edit_record.take_notes("s1"), "shell")
+        edit_record.keep_line("s1", "again")
+        edit_record.keep_note("s1", "a2", "later")
+        self.assertEqual(edit_record.take_notes("s1"), "later again")
 
     def test_waiting_notes_keep_the_newest_that_fit(self):
         long = "x" * (edit_record.TELL_CHARS - 10)

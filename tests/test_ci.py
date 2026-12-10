@@ -15,6 +15,11 @@ CHECK = ROOT / "tools" / "plugin_version.py"
 MANIFEST = Path("plugins/model-router/.claude-plugin/plugin.json")
 
 
+def window() -> list:
+    """The two Claude Code versions the plugin supports, older first."""
+    return json.loads((ROOT / "compat" / "baseline.json").read_text(encoding="utf-8"))["supported_claude_code"]
+
+
 class PluginVersion(unittest.TestCase):
     def setUp(self):
         # Versions moved around before the first release, then one release was tagged and two changes followed.
@@ -132,13 +137,41 @@ class Workflows(unittest.TestCase):
         self.assertIn('MODEL_ROUTER_MOD_TYPES="$work/claude-code.d.ts" python3 -m unittest test_model_router.ModApiTypes',
                       script)
 
-    def test_validate_runs_on_the_engines_floor_and_latest(self):
-        manifest = json.loads((ROOT / "plugins/model-router/.claude-plugin/plugin.json").read_text(encoding="utf-8"))
-        floor = re.fullmatch(r">=(\S+)", manifest["engines"]["claude-code"]).group(1)
+    def test_the_type_check_installs_its_packages_without_running_their_scripts(self):
+        script = (ROOT / "tests" / "mod" / "typecheck.sh").read_text(encoding="utf-8")
+        self.assertRegex(script, r"npm install [^\n]*--ignore-scripts")
+
+    def test_only_a_pull_request_run_is_cancelled_by_a_newer_one(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        matrix = re.findall(r'"([^"]+)"', re.search(r"claude-code: \[([^\]]*)\]", ci).group(1))
-        self.assertEqual(matrix[0], floor)
-        self.assertIn("latest", matrix)
+        block = re.search(r"^concurrency:\n((?:[ \t]+\S.*\n)+)", ci, re.M).group(1)
+        group = re.search(r"group: (.*)", block).group(1)
+        cancel = re.search(r"cancel-in-progress: (.*)", block).group(1)
+        self.assertIn("github.event_name == 'pull_request'", group)
+        self.assertIn("github.ref", group)
+        self.assertIn("github.run_id", group)
+        self.assertEqual(cancel, "${{ github.event_name == 'pull_request' }}")
+        self.assertLess(ci.index("\npermissions:"), ci.index("\nconcurrency:"))
+        self.assertLess(ci.index("\nconcurrency:"), ci.index("\njobs:"))
+
+    def test_one_ubuntu_cell_runs_a_python_newer_than_the_matrix_lists(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        cells = re.findall(r'- os: (\S+)\n\s+python: "([\d.]+)"', ci)
+        self.assertIn(("ubuntu-latest", "3.15"), cells)
+
+    def test_validate_runs_on_both_versions_of_the_window(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        matrix = re.findall(r'"([^"]+)"', re.search(r"claude-code: \[([^\]]*)\]", ci[:ci.index("\n  probe:")]).group(1))
+        self.assertEqual(matrix, window())
+
+    def test_the_probe_runs_on_both_versions_of_the_window(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = ci[ci.index("\n  probe:"):ci.index("\n  live:")]
+        matrix = re.findall(r'"([^"]+)"', re.search(r"claude-code: \[([^\]]*)\]", job).group(1))
+        self.assertEqual(matrix, window())
+
+    def test_the_live_job_runs_on_the_newest_version_of_the_window(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn(f"claude-code@{window()[1]}\n", ci[ci.index("\n  live:"):])
 
     def test_a_test_that_runs_an_eval_fixture_skips_off_posix(self):
         # CI runs these files on Windows, where the `python3` a fixture calls may not be there.
@@ -223,10 +256,20 @@ class Workflows(unittest.TestCase):
         self.assertEqual(len(given), 2)
         self.assertTrue(all("run: python tools/live_check.py --shell" in step for step in given))
 
-    def test_the_weekly_run_probes_the_newest_claude_code(self):
+    def test_the_weekly_run_installs_the_highest_published_version_in_every_probe_cell(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        install = "claude-code@${{ github.event_name == 'schedule' && 'latest' || '2.1.337' }}"
-        self.assertIn(install, ci[ci.index("\n  probe:"):ci.index("\n  live:")])
+        job = ci[ci.index("\n  probe:"):ci.index("\n  live:")]
+        self.assertIn("npm view @anthropic-ai/claude-code versions --json", job)
+        self.assertNotIn("'latest'", job)
+        self.assertNotIn("claude-code@latest", job)
+        self.assertIn("claude-code@${{ steps.claude.outputs.version }}", job)
+        self.assertLess(job.index("id: claude"), job.index("claude-code@${{ steps.claude.outputs.version }}"))
+
+    def test_the_upstream_watch_installs_the_highest_published_version(self):
+        watch = (ROOT / ".github/workflows/upstream-watch.yml").read_text(encoding="utf-8")
+        job = watch[watch.index("\n  newest:"):]
+        self.assertIn("npm view @anthropic-ai/claude-code versions --json", job)
+        self.assertNotIn("claude-code@latest", job)
 
     def test_no_job_runs_a_paid_eval_that_goes_green_without_a_key(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -272,6 +315,69 @@ class Workflows(unittest.TestCase):
     def test_the_version_job_runs_the_version_check(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertIn('python3 tools/plugin_version.py "origin/$BASE"', ci)
+
+
+class SupportWindow(unittest.TestCase):
+    """The plugin supports the newest Claude Code release and the one before it, named once in compat/baseline.json."""
+
+    PAGES = ("README.md", "plugins/model-router/README.md", "docs/GUIDE.md", "CONTRIBUTING.md", "site/index.html", "site/llms.txt",
+             "docs/FAQ.md", "docs/assets/badge-claude-code.svg")
+
+    def read(self, path: str) -> str:
+        return (ROOT / path).read_text(encoding="utf-8")
+
+    def test_the_window_is_two_published_versions_oldest_first(self):
+        older, newer = window()
+        key = lambda v: tuple(int(n) for n in v.split("."))
+        self.assertRegex(older, r"^\d+\.\d+\.\d+$")
+        self.assertRegex(newer, r"^\d+\.\d+\.\d+$")
+        self.assertLess(key(older), key(newer))
+
+    def test_the_manifest_floor_is_the_older_version(self):
+        manifest = json.loads(self.read("plugins/model-router/.claude-plugin/plugin.json"))
+        self.assertEqual(manifest["engines"]["claude-code"], ">=" + window()[0])
+
+    def test_every_page_that_names_a_floor_names_the_older_version(self):
+        older = window()[0]
+        for path in self.PAGES:
+            text = self.read(path)
+            with self.subTest(path=path):
+                self.assertEqual(set(re.findall(r"(\d+\.\d+\.\d+) or later", text)), {older})
+
+    def test_the_pages_that_state_requirements_name_both_versions(self):
+        older, newer = window()
+        sentence = f"supports the newest Claude Code release and the one before it, today {newer} and {older}"
+        for path in ("README.md", "plugins/model-router/README.md", "docs/GUIDE.md", "CONTRIBUTING.md", "site/index.html"):
+            with self.subTest(path=path):
+                self.assertIn(sentence, self.read(path))
+
+    def test_the_testing_page_and_the_docs_table_name_the_window(self):
+        older, newer = window()
+        self.assertIn(f"on Claude Code {older} and {newer}", self.read("docs/TESTING.md"))
+        self.assertIn(f"requires Claude Code {older} or later", self.read("docs/CLAUDE_CODE_DOCS.md"))
+
+    def test_no_page_names_a_claude_code_version_below_the_window_as_supported(self):
+        older = tuple(int(n) for n in window()[0].split("."))
+        for path in self.PAGES:
+            for found in re.findall(r"[Ss]upports [^.\n]{0,120}?(\d+\.\d+\.\d+)", self.read(path)):
+                with self.subTest(path=path, version=found):
+                    self.assertGreaterEqual(tuple(int(n) for n in found.split(".")), older)
+
+    def test_the_release_steps_give_the_command_that_sorts_published_versions(self):
+        for path in ("docs/RELEASING.md", ".claude/skills/refresh/SKILL.md"):
+            with self.subTest(path=path):
+                text = self.read(path)
+                self.assertIn("supported_claude_code", text)
+                self.assertIn("npm view @anthropic-ai/claude-code versions --json | node -e", text)
+                self.assertIn("whatever its tag", text)
+        self.assertIn("supported_claude_code", self.read("docs/RELEASING.md").split("4. ", 1)[1].split("5. ", 1)[0])
+
+    def test_the_baseline_records_the_newer_window_version(self):
+        baseline = json.loads(self.read("compat/baseline.json"))
+        self.assertEqual(baseline["claude_code_version"], window()[1])
+
+    def test_the_refresh_skill_may_run_the_command_it_names(self):
+        self.assertIn("Bash(npm view:*)", self.read(".claude/skills/refresh/SKILL.md").split("---", 2)[1])
 
 
 if __name__ == "__main__":

@@ -29,8 +29,10 @@
     {
       "agent": "slow",
       "calls": 1,
-      "routed": 0,
-      "levels": {},
+      "routed": 1,
+      "levels": {
+        "complex": 1
+      },
       "ran_on": {
         "claude-opus-5-5": 1
       }

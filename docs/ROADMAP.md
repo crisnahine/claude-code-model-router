@@ -8,21 +8,21 @@ What isn't done yet.
 
 ## Next
 
-- Read a check in a command the shell refuses, such as a syntax error or a closed file descriptor, as no check. The Stop check counts it.
-- Give two parts of the Stop check's reader tests of their own: the `_asked` helpers and the stamp compare in `gates.py`.
-- Keep the table after three lost messages and a restart of the mod. That case still loses it.
-- Stop a stray confirm, for a note the plugin never recorded, from costing one extra copy of the table.
 - Tell the session's own shell changes apart from a background agent's. A file the session's own shell changes while a background agent's shell command runs counts as that agent's change, so the Stop check can ask about a change the session made itself.
-- Hold a fork to your own effort level where a project sets `effortLevel`. The router leaves forks alone, so a fork runs at the project's level.
-- See a model or effort variable set only in the shell once a project's settings set the same one.
-- Make `bench/run.py` enforce a cap on runs per process.
+- Hold a fork to your own effort level where a project sets `effortLevel`. The router sets no effort for a fork, so a fork runs at the project's level.
+- On Windows, see a model or effort variable set only in the shell once a project's settings set the same one. macOS and Linux read it from the environment Claude Code started with.
 - Route a call when the session's model is unknown and only `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is set. Such a call is kept and runs on the session's model, whatever that is.
-- Split the docs' older sentences over 40 words. Many still run longer than that.
+- Split the docs' older sentences over 40 words. `tests/test_docs_sentences.py` holds each page's count (299 in all, the changelog left out) and fails when a page has more, so lower a page's number as you split its sentences.
 - In a Haiku session with your own `levels.standard` raised to a stronger model, the note's lead says "up to haiku", a call that names Sonnet is held to Haiku, and a call that names nothing runs on your level.
 - A call that names Haiku at `high` is recorded at the lookup level in the ledger. Its route is as named.
 - Under `CLAUDE_CODE_SUBAGENT_MODEL` without the force variable, the `implementer` agent runs on its own file's model and effort, as any agent with a model does.
 - Three levers for delegated work have no measurement yet: Haiku at `medium` for standard work in cost-first setups (the cheapest in a small experiment, and slower than a session with no plugin), a cap on long stress-test loops inside agents, and Sonnet for the hard task classes only.
 - Forks, in-process teammates and a session started with `--agent` are not driven end to end.
+- Widen the per-call count once a round shows a one-line fix in a long file still stays inline. Each call counts at most 4,000 characters toward the 100,000 line, so a session that reads a large task in under 25 calls gets no delegation note.
+- The router can't tell a level set only for the current turn (`ultrathink`, or a skill's effort its lookup can't settle) from the session's level, so for a first-level agent with `CLAUDE_CODE_SUBAGENT_EFFORT` set the spawn row records the variable's level where Claude Code runs the agent at the turn's level. The `ran` row and `/model-router:usage` show the effort the agent ran at once it has stopped.
+- Record a check as it runs, with a `PostToolUse` hook, so a check older than the last 4 MiB of the transcript still counts. The Stop check reads only that tail, and how often it still asks at 4 MiB is not measured on real sessions. A tail of 8,000 shell calls with no check after an edit takes about 1.5 s to read.
+- Start the settings hooks with a shell other than `sh`. Each hook runs `sh`, which comes with Git for Windows, so a Windows machine without it gets no hook. The mod's own messages start Python in its place, so the mod routes and holds the limits there. A hook can't name a second program for Windows only, since a hook has no platform field.
+- Assert reason codes in the tests in place of sentences. `tests/test_long_assertions.py` holds the count of `assertIn` calls that match 40 or more characters of text the plugin prints (307 in all) and fails when a file has more. The reason text has no codes to assert on yet.
 
 ## Later
 

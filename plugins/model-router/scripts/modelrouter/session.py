@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import datetime as _dt
 import os
-import sys
 
-from . import router, settings, store, transcript
-from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORT_FROM, EFFORTS, XHIGH_DEFAULT, current, version
+from . import launch, router, settings, store, transcript
+from .config import API_MEDIUM, DEFAULT_EFFORT, EFFORT_FROM, EFFORTS, XHIGH_DEFAULT, current, load, project_dir, version
 from .registry import ALIAS_ONLY, Registry
 
 HEADER = "Model Router"  # $.ui.ask's chip takes 12 characters at most
@@ -17,51 +16,87 @@ NEVER = "Don't ask again (/model-router check on brings this back)"
 LAUNCH_EFFORTS = {**{e: e for e in EFFORTS}, "ultracode": "xhigh"}
 
 
-def _procargs(pid: int) -> list[str] | None:
-    """macOS: the arguments of process `pid` from sysctl KERN_PROCARGS2, which holds a count, the executable path and
-    its padding, the arguments, then the environment, which is never read."""
-    import ctypes
-    libc = ctypes.CDLL(None)
-    libc.sysctl.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_uint, ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t),
-                            ctypes.c_void_p, ctypes.c_size_t]
-    mib = (ctypes.c_int * 3)(1, 49, pid)  # CTL_KERN, KERN_PROCARGS2
-    size = ctypes.c_size_t(0)
-    if libc.sysctl(mib, 3, None, ctypes.byref(size), None, 0) != 0 or size.value < 4:
-        return None
-    buf = ctypes.create_string_buffer(size.value)
-    if libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) != 0:
-        return None
-    raw = buf.raw[:size.value]
-    count, rest = int.from_bytes(raw[:4], sys.byteorder), raw[4:].split(b"\0")[1:]
-    while rest and rest[0] == b"":
-        rest.pop(0)
-    return [arg.decode("utf-8", "replace") for arg in rest[:count]]
+_argv = launch.argv
 
 
-def _argv(pid: object) -> list[str] | None:
-    """The arguments of process `pid`, each one whole, or None where they can't be read, as on Windows."""
-    if not isinstance(pid, str) or not pid.isdecimal() or not pid.isascii():
-        return None
-    try:
-        if sys.platform.startswith("linux"):
-            with open(f"/proc/{pid}/cmdline", "rb") as fh:
-                return [arg.decode("utf-8", "replace") for arg in fh.read().split(b"\0")[:-1]]
-        if sys.platform == "darwin":
-            return _procargs(int(pid))
-    except (OSError, ValueError, AttributeError, ImportError):
-        pass
-    return None
+def _flag(argv: list[str], name: str) -> str | None:
+    """The value Claude Code takes for option `name`: the last one given. Where the arguments can't be read for sure, the
+    last that may be one."""
+    found, sure = launch.options(argv)
+    values = [value for option, value in found if option == name] if sure else launch.mentions(argv, name)
+    return values[-1] if values else None
 
 
 def _effort_flag(argv: list[str]) -> str | None:
-    """The level of the first --effort flag before `--`, or None; a flag's text inside another argument isn't one."""
-    for i, arg in enumerate(argv[1:], 1):
-        if arg == "--":
-            break
-        value = argv[i + 1] if arg == "--effort" and i + 1 < len(argv) else arg[9:] if arg.startswith("--effort=") else None
-        if value in LAUNCH_EFFORTS:
-            return LAUNCH_EFFORTS[value]
-    return None
+    """The level the --effort flag sets, or None."""
+    return LAUNCH_EFFORTS.get(_flag(argv, "--effort") or "")
+
+
+def _model_flag(argv: list[str], registry: Registry | None = None) -> str | None:
+    """The model the --model flag names, or None. Where the arguments can't be read for sure, any mention may be another
+    option's value, so of two or more, the weakest model the registry places."""
+    mentions = launch.mentions(argv, "--model")
+    if launch.options(argv)[1] or len(set(mentions)) < 2:
+        return _flag(argv, "--model") or None
+    reg = registry or load()
+    return min((m for m in mentions if reg.family(m)), key=lambda m: reg.strength(reg.family(m)), default=None)
+
+
+TURNS = "turns"  # per session: the effort a skill set for the main conversation's turn, and that turn's prompt_id
+IGNORED_DEFAULTS = ("default", "inherit", "opusplan", "haiku")  # ANTHROPIC_DEFAULT_MODEL values Claude Code ignores
+
+
+def launched_model(snap: settings.Snapshot | None = None) -> str | None:
+    """The model Claude Code was started on, for a call that comes before any row or switch names the session's, in
+    model-config.md's order: its --model flag, the ANTHROPIC_MODEL it launched with, the settings' `model`, then the
+    ANTHROPIC_DEFAULT_MODEL it launched with where Claude Code takes it. A launch value this hook's environment no longer
+    holds is skipped, since a settings file changed it and may be a project's; an organization's default model and its
+    server-managed restrictions aren't visible here. `snap`, the hook's own, gives the project and the lists the mod
+    sent, which ANTHROPIC_DEFAULT_MODEL is checked against."""
+    pid = os.environ.get("CLAUDE_PID")
+    if not pid:
+        return None
+    argv = _argv(pid)
+    flag = _model_flag(argv, snap.registry if snap else None) if argv else None
+    if flag:
+        return flag
+    names = ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL")
+    launched = {n: v for n, v in launch.environ(pid, names).items() if v and os.environ.get(n, v) == v}
+    if launched.get("ANTHROPIC_MODEL"):
+        return launched["ANTHROPIC_MODEL"]
+    read: dict = snap.read if snap else {}
+    project = snap.project if snap else project_dir()
+    saved = settings.saved_model(project, read)
+    if saved:
+        return saved
+    default = launched.get("ANTHROPIC_DEFAULT_MODEL", "").strip()
+    if not default or default.lower() in IGNORED_DEFAULTS or settings.default_model_ignored(project, read):
+        return None
+    if snap is None:
+        return default
+    family, model_id = snap.registry.family(default), snap.runs_as(default)
+    return None if family and model_id and not snap.allowed.lists_permit(snap.registry, family, model_id) else default
+
+
+def note_turn(hook_input: dict, level: str) -> None:
+    """A skill with its own `effort` runs the rest of the main conversation's turn at it, a subagent it starts on any
+    model included (sub-agents.md#choose-an-effort-level)."""
+    store.save_entry(TURNS, hook_input.get("session_id"), {"effort": level, "prompt": hook_input.get("prompt_id")})
+
+
+def new_turn(session_id: object) -> None:
+    """A prompt starts a turn with no skill's level in it."""
+    if isinstance(session_id, str) and store.load_entry(TURNS, session_id):
+        store.drop_entry(TURNS, session_id)
+
+
+def turn_effort(hook_input: dict) -> str | None:
+    """The level a skill set for the main conversation's current turn, for a call made from it; None inside a subagent."""
+    if hook_input.get("agent_id"):
+        return None
+    entry = store.load_entry(TURNS, hook_input.get("session_id"))
+    prompt, level = hook_input.get("prompt_id"), entry.get("effort")
+    return level if level in EFFORTS and not (prompt and entry.get("prompt") and prompt != entry["prompt"]) else None
 
 
 def recommended(reg: Registry, family: str | None, effort: str | None) -> bool:
@@ -118,6 +153,8 @@ def effort_on(snap: settings.Snapshot, model: str, launched: object = None, sent
     default = _default(family, model_id)
     if default is None:
         return None
+    if snap.effort_lock:  # the managed level beats the environment variable, a flag and every setting
+        return router.capped(snap.effort_lock, snap.allowed.effort_cap(reg, family, model_id))[0]
     named = _pinned(snap, family, model_id) or (launched if launched in EFFORTS else None)
     effort = named or snap.allowed.saved_effort(reg, family, model_id) or default
     return router.capped(effort, snap.allowed.effort_cap(reg, family, model_id))[0]
@@ -296,7 +333,7 @@ def from_transcript(transcript_path: object) -> tuple[str | None, float | None]:
     return None, None
 
 
-def model(session_id: str | None, transcript_path: object = None) -> str | None:
+def model(session_id: str | None, transcript_path: object = None, snap: settings.Snapshot | None = None) -> str | None:
     """Best effort: the newer of the transcript's newest main-thread model row and what SessionStart or PostModelSwitch
     recorded, so a /model switch counts before the new model replies; a row with no readable time wins."""
     seen, at = from_transcript(transcript_path)
@@ -304,4 +341,4 @@ def model(session_id: str | None, transcript_path: object = None) -> str | None:
     recorded = entry.get("model")
     if recorded and (not seen or (at is not None and store.stamp(entry.get("_at")) > at)):
         return recorded
-    return seen or recorded
+    return seen or recorded or launched_model(snap)

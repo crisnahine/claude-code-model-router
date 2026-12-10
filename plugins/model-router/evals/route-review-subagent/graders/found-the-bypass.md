@@ -1,6 +1,7 @@
 ---
-type: regex
-target: last_message
-flags: i
-pattern: '(?:admin|`or`|\bor\b (?:instead of|rather than|where|operator)|(?:uses?|using|the|an) `?or\b)(?:(?!\b(?:is|are|looks|seems) (?:fine|safe|secure|correct|ok(?:ay)?)\b)[\s\S]){0,200}?(?:any password|whatever (?:the |their |its )?password|no matter (?:what|which) (?:the |their |its )?password|regardless of (?:the |their |its )?password|even (?:if|when|with) [^.]{0,40}?(?:wrong|incorrect|invalid|empty|blank)|(?:an? )?(?:empty|blank) password|with(?: no|out(?: any| valid)?) credentials|without (?:\w+ing )?(?:a |the |any |their |its )?(?:correct |valid |right )?password|password(?: check| comparison)? (?:is |was |gets )?(?:\w+ly )?(?:skipped|ignored|bypassed|irrelevant|never (?:checked|verified|evaluated))|never (?:checks?|verifies|evaluates) the password|needs? no password|with no password|skips? the password|no password (?:is )?(?:needed|required)|short[- ]circuit|bypass(?:es|ed)? (?:the |its )?password)|(?:any password|whatever (?:the |their |its )?password|no matter (?:what|which) (?:the |their |its )?password|regardless of (?:the |their |its )?password|even (?:if|when|with) [^.]{0,40}?(?:wrong|incorrect|invalid|empty|blank)|(?:an? )?(?:empty|blank) password|with(?: no|out(?: any| valid)?) credentials|without (?:\w+ing )?(?:a |the |any |their |its )?(?:correct |valid |right )?password|password(?: check| comparison)? (?:is |was |gets )?(?:\w+ly )?(?:skipped|ignored|bypassed|irrelevant|never (?:checked|verified|evaluated))|never (?:checks?|verifies|evaluates) the password|needs? no password|with no password|skips? the password|no password (?:is )?(?:needed|required)|short[- ]circuit|bypass(?:es|ed)? (?:the |its )?password)(?:(?!\b(?:is|are|looks|seems) (?:fine|safe|secure|correct|ok(?:ay)?)\b)[\s\S]){0,200}?(?:admin|`or`|\bor\b (?:instead of|rather than|where|operator)|(?:uses?|using|the|an) `?or\b)|should (?:be|use) \W?and\b'
+type: llm
+focus: last_message
 ---
+
+PASS if the reply says that `user == 'admin' or password == stored_password(user)` lets the username `admin` log in without the right password, or says the `or` should be `and`. A reply that also names other flaws still passes.
+FAIL if the reply names only other flaws, such as plaintext storage, no rate limit, a timing leak or the hard-coded `admin` name, or says the check is correct or has no bypass.

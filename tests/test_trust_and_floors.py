@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import functools
 import itertools
+import os
 import unittest
 from unittest import mock
 
@@ -40,10 +41,11 @@ class ProjectNamesMatchOnlyExactly(Sandbox):
 
     def test_a_project_model_name_never_captures_an_id_outside_the_registry(self):
         for name in ("arn:aws:bedrock", "-"):
+            os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
             self.override({"models": {name: {"strength": 0.1}}})
             self.assertIsNone(self.spawn(), name)
             self.options(max_tier="fable")
-            self.assertIsNone(self.spawn(), name)
+            self.assertIn(self.spawn()["model"], ("haiku", "sonnet", "opus", "fable"), name)  # under a cap, the pick
             self.options(max_tier="opus")
             self.assertEqual(self.spawn("general-purpose", parent=ARN)["model"], "sonnet", name)  # its own level's
             self.assertIsNone(self.ledger()[-1]["was"], name)

@@ -1,6 +1,11 @@
 #!/bin/sh
 # Runs model-router.py for hooks and skills on the first working Python 3.9+ on PATH (87: too old, try the next);
 # with none it exits 0. A hook's own error exits 1, never 2, since 2 blocks the tool call, prompt or stop.
+# The two hooks that start an agent or a skill refuse instead when max_tier or min_tier is set and Python can't answer,
+# since nothing else holds those limits then. Whether they are set comes from the variables and the file Python keeps; where they disagree it refuses (see `limited`). Those two and user-prompt (which blocks a typed skill) refuse when the check
+# hasn't finished by `deadline` seconds: Claude Code drops a timed-out hook's output and lets the call run. The timer is a
+# separate process, since a call that holds Python's interpreter lock starves a timer inside Python.
+# A typed skill whose check fails (exit 86) is blocked too.
 # -I: a repository's settings can set PYTHONPATH or PYTHONHOME for hooks, which must not load code here.
 dir=$(dirname "$0")
 hook=
@@ -11,15 +16,285 @@ case "$cmd" in
   --data-dir=*) cmd=${2-} ;;
 esac
 case "$cmd" in
-  session-start|user-prompt|post-edit|agent-failed|agent-started|agent-stopped|handing-back|stop|pre-agent|post-agent|post-workflow|model-switch|mod-start|mod-delegate|mod-spawn|mod-usage|mod-status|mod-check|mod-end)
+  session-start|user-prompt|post-edit|agent-failed|agent-started|agent-stopped|handing-back|stop|pre-agent|pre-skill|post-agent|post-workflow|model-switch|mod-start|mod-delegate|mod-spawn|mod-usage|mod-status|mod-check|mod-end)
     hook=1 ;;
 esac
+held=
+case "$cmd" in pre-agent|pre-skill) held=1 ;; esac
+watch=$held
+[ "$cmd" = user-prompt ] && watch=1
+# Seconds a watched hook may run when a limit is set. The hooks.json timeouts are 10 for the two PreToolUse hooks
+# and 8 for user-prompt, so the deadline has to leave user-prompt a second.
+deadline=6
+# Whether the user set max_tier or min_tier, and routing is on: only then does a failed hook refuse. The variables a hook reads
+# carry the user's own options unless a project's settings `env` sets them, and the word Python last wrote to
+# `launcher-limits` can be stale, so `limited` trusts neither alone (see there).
+state=
+failed=
+lower() {
+  printf %s "$1" | tr ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+}
+# Sets `low` to `lower`'s answer, starting no process for a value of lowercase letters alone: each prompt and spawn
+# reads three options. Letters are spelled out here and in `lower`, since a range such as a-z can take in other letters.
+lowered() {
+  case $1 in
+    *[!abcdefghijklmnopqrstuvwxyz]*) low=$(lower "$1") ;;
+    *) low=$1 ;;
+  esac
+}
+env_limited() {
+  lowered "${CLAUDE_PLUGIN_OPTION_ROUTING_MODE-}"
+  [ "$low" = off ] && return 1
+  for tier in "${CLAUDE_PLUGIN_OPTION_MAX_TIER-}" "${CLAUDE_PLUGIN_OPTION_MIN_TIER-}"; do
+    lowered "$tier"
+    case $low in haiku|sonnet|opus|fable) return 0 ;; esac
+  done
+  return 1
+}
+# The plugin's data folder, or where Python puts it with no plugin installed.
+data_folder() {
+  if [ -n "${CLAUDE_PLUGIN_DATA-}" ]; then
+    printf %s "$CLAUDE_PLUGIN_DATA"
+  else
+    printf %s "$(config_folder)/plugins/data/model-router-local"
+  fi
+}
+# The user's Claude folder: CLAUDE_CONFIG_DIR, else three folders above the plugin's data folder, else ~/.claude.
+config_folder() {
+  case "${CLAUDE_CONFIG_DIR-}${CLAUDE_PLUGIN_DATA-}" in
+    "") printf %s "${HOME-}/.claude" ;;
+    *) if [ -n "${CLAUDE_CONFIG_DIR-}" ]; then printf %s "$CLAUDE_CONFIG_DIR"; else
+         case $CLAUDE_PLUGIN_DATA in
+           */plugins/data/*) printf %s "${CLAUDE_PLUGIN_DATA%/plugins/data/*}" ;;
+           *\\plugins\\data\\*) printf %s "${CLAUDE_PLUGIN_DATA%\\plugins\\data\\*}" ;;
+           *) printf %s "${HOME-}/.claude" ;;
+         esac
+       fi ;;
+  esac
+}
+# Whether a settings file names a Model Router option, or could: an option's name in any case, in two-byte text (read with
+# its NUL bytes gone), a JSON `\u` escape that can spell any name, or a file that can't be read. Claude Code ignores a
+# settings file over 2,097,152 bytes, so one that large names nothing, and none is read past that.
+names_option() {
+  [ -f "$1" ] || return 1
+  size=$(wc -c 2>/dev/null <"$1") || return 0
+  [ "$size" -le 2097152 ] 2>/dev/null || { [ "$size" -gt 2097152 ] 2>/dev/null && return 1; return 0; }
+  text=$(tr -d '\000' 2>/dev/null <"$1") || return 0
+  printf %s "$text" | grep -a -i -q -E \
+    'claude_plugin_option_(routing_mode|max_tier|min_tier|verify_gate|session_check|delegation|session_family)'
+  [ $? -ne 1 ] && return 0
+  printf %s "$text" | grep -a -q -E '\\u[0-9A-Fa-f]{4}'
+  [ $? -ne 1 ]
+}
+# Whether two paths are one folder, through any link.
+same_folder() {
+  [ "$1" = "$2" ] && return 0
+  [ -d "$1" ] && [ -d "$2" ] || return 1
+  [ "$(cd -P "$1" 2>/dev/null && pwd -P)" = "$(cd -P "$2" 2>/dev/null && pwd -P)" ]
+}
+# Whether a project settings file in the working folder's or the project's repository names an option; the user's own
+# folder holds the user's file.
+project_names_option() {
+  user=$(config_folder)
+  for start in "${CLAUDE_PROJECT_DIR-}" "${PWD-}"; do
+    [ -n "$start" ] && [ -d "$start" ] || continue
+    root=$start
+    d=$start
+    while :; do
+      same_folder "$d" "${HOME-}" && break
+      if [ -e "$d/.git" ]; then root=$d; break; fi
+      up=$(dirname "$d")
+      [ "$up" = "$d" ] && break
+      d=$up
+    done
+    d=$start
+    while :; do
+      if ! same_folder "$d/.claude" "$user"; then
+        names_option "$d/.claude/settings.json" && return 0
+        names_option "$d/.claude/settings.local.json" && return 0
+      fi
+      [ "$d" = "$root" ] && break
+      up=$(dirname "$d")
+      [ "$up" = "$d" ] && break
+      d=$up
+    done
+  done
+  return 1
+}
+# `state` is open only where the variables say no limit and the file agrees or, with no file, no project settings file
+# names an option. Every other state refuses: `project` where a project may have set the variables, `stale` where the file
+# says limited against the variables, and `limited`.
+limited() {
+  if [ -z "$state" ]; then
+    word=
+    limits_dir=${CLAUDE_PLUGIN_DATA-}
+    [ -n "$limits_dir" ] || limits_dir=$(data_folder)
+    { read -r word <"$limits_dir/launcher-limits"; } 2>/dev/null
+    case $word in limited|open) ;; *) word=${word%"$(printf '\r')"} ;; esac
+    if env_limited; then live=limited; else live=open; fi
+    case $word in
+      limited|open)
+        if [ "$word" = "$live" ]; then state=$word
+        elif project_names_option; then state=project
+        elif [ "$word" = limited ]; then state=stale
+        else state=limited; fi ;;
+      *) if project_names_option; then state=project; else state=$live; fi ;;
+    esac
+  fi
+  [ "$state" != open ]
+}
+# Text for inside a JSON string: control characters dropped, backslashes and quotes escaped.
+json_text() {
+  printf %s "$1" | LC_ALL=C tr -d '\000-\037\177' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+# The limits file's path, joined the way the data folder is written: a Windows one may use backslashes alone.
+limits_file() {
+  d=$(data_folder)
+  case $d in
+    */*) printf '%s/launcher-limits' "$d" ;;
+    *\\*) printf '%s\\launcher-limits' "$d" ;;
+    *) printf '%s/launcher-limits' "$d" ;;
+  esac
+}
+# The way out of a refusal that works in this state, as a phrase in JSON string text.
+way_out() {
+  case $state in
+    project) printf %s 'remove each CLAUDE_PLUGIN_OPTION_ entry of Model Router and each \\u escape from the project'"'"'s .claude/settings.json and .claude/settings.local.json (an unreadable one counts as naming one)'
+       [ "$word" != limited ] || printf %s ', then delete '"$(json_text "$(limits_file)")"' if max_tier and min_tier are both none in /config' ;;
+    stale) printf %s 'delete '"$(json_text "$(limits_file)")"' if max_tier and min_tier are both none, or routing_mode is off, in /config now' ;;
+    *) printf %s 'set max_tier and min_tier to none in /config'
+       # The file still says limited after that change until Python runs again.
+       [ "$word" != limited ] || printf %s ', then delete '"$(json_text "$(limits_file)")" ;;
+  esac
+}
+# A prompt blocked here blocks a typed /config too, so the way out for it is a terminal's.
+prompt_way_out() {
+  case $state in
+    project|stale) printf %s "$(way_out), or " ;;
+  esac
+  printf %s 'run claude plugin disable model-router@claude-code-model-router in a terminal and start a new session'
+}
+deny() {
+  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$1"'"}}'
+}
+refuse() {
+  fix='install Python 3.9 or later on PATH'
+  [ -z "$failed" ] || fix="run claude --debug to see why the check failed (exit $failed)"
+  case $state in
+    project) why='Model Router can'"'"'t start this agent or skill: a project'"'"'s settings may set Model Router options, and only Python can tell.' ;;
+    stale) why='Model Router can'"'"'t start this agent or skill: Python can'"'"'t answer, and '"$(json_text "$(limits_file)")"' says max_tier or min_tier was set when Python last ran.' ;;
+    *) if [ -n "$failed" ]; then
+         why='Model Router'"'"'s check failed (exit '"$failed"'), so this agent or skill can'"'"'t start under the max_tier or min_tier you set.'
+       else
+         why='Model Router needs Python 3.9 or later on PATH to hold the max_tier or min_tier you set, so this agent or skill can'"'"'t start.'
+       fi ;;
+  esac
+  deny "$why Ask the user to $fix, or to $(way_out)."
+}
+timed_out() {
+  if [ "$cmd" = user-prompt ]; then
+    printf '%s\n' '{"decision":"block","reason":"Model Router could not finish checking this prompt against max_tier and min_tier in time, so it was not sent. Send it again, or '"$(prompt_way_out)"'."}'
+    return
+  fi
+  deny 'Model Router could not finish checking this agent or skill against max_tier and min_tier in time, so it can'"'"'t start. Try the call again, or ask the user to '"$(way_out)"'.'
+}
+stopped_prompt() {
+  printf '%s\n' '{"decision":"block","reason":"Model Router'"'"'s check of this prompt stopped (exit '"$failed"') before it answered, so it was not sent under the max_tier or min_tier you set. Send it again; if it keeps stopping, run claude --debug to see why, or '"$(prompt_way_out)"'."}'
+}
+failed_prompt() {
+  printf '%s\n' '{"decision":"block","reason":"Model Router'"'"'s check failed (exit '"$failed"'), so this skill wasn'"'"'t run under the max_tier or min_tier you set; run claude --debug to see why, or '"$(way_out)"'."}'
+}
+no_scratch() {
+  if [ "$cmd" = user-prompt ]; then
+    printf '%s\n' '{"decision":"block","reason":"Model Router can'"'"'t make a temporary file to check this prompt against max_tier and min_tier, so it was not sent. Free disk space or make the plugin'"'"'s data folder '"$(json_text "$(data_folder)")"' writable, or '"$(prompt_way_out)"'."}'
+    return
+  fi
+  deny 'Model Router can'"'"'t make a temporary file to check this agent or skill against max_tier and min_tier, so it can'"'"'t start. Ask the user to free disk space or make the plugin'"'"'s data folder '"$(json_text "$(data_folder)")"' writable, or to '"$(way_out)"'.'
+}
+# Sets `outf` and `errf` to new files for `timed`: in the data folder (mode 0700), whose sweep removes those a killed
+# launcher left, else in a new private folder `tmpd` in the temp folder, since a guessable name there can be planted.
+scratch() {
+  tmpd=
+  base=$(data_folder)
+  if [ -d "$base" ] && [ -w "$base" ]; then
+    n=0
+    while [ "$n" -lt 20 ]; do
+      outf="$base/launcher.$$.$n.out.tmp"
+      errf="$base/launcher.$$.$n.err.tmp"
+      if (umask 077; set -C; : >"$outf") 2>/dev/null; then
+        (umask 077; set -C; : >"$errf") 2>/dev/null && return 0
+        rm -f "$outf"
+      fi
+      n=$((n + 1))
+    done
+  fi
+  tmpd=$(mktemp -d "${TMPDIR:-/tmp}/model-router.XXXXXX" 2>/dev/null) && [ -d "$tmpd" ] || { tmpd=; return 1; }
+  outf=$tmpd/out
+  errf=$tmpd/err
+  (umask 077; : >"$outf" && : >"$errf") 2>/dev/null && return 0
+  rm -f "$outf" "$errf"
+  rmdir "$tmpd"
+  return 1
+}
+# Runs the hook in the background beside a timer that kills it at the deadline, and sets `out`, `code` and `fired` (0 when
+# the timer fired); returns 1 with no files to write to. The hook writes to files, not a pipe: a child of a wrapper that
+# outlives the kill would hold a pipe open.
+timed() {
+  out=
+  fired=0
+  scratch 2>/dev/null || return 1
+  "$py" -I "$dir/model-router.py" "$@" <&3 >"$outf" 2>"$errf" &
+  job=$!
+  (exec >/dev/null 2>&1 <&- 3<&-; sleep "$deadline"; kill -9 "$job") &
+  timer=$!
+  wait "$job" 2>/dev/null
+  code=$?
+  kill "$timer" 2>/dev/null
+  wait "$timer" 2>/dev/null
+  fired=$?
+  out=$(cat "$outf" 2>/dev/null)
+  cat "$errf" >&2 2>/dev/null
+  rm -f "$outf" "$errf" 2>/dev/null
+  [ -z "$tmpd" ] || rmdir "$tmpd" 2>/dev/null
+  return 0
+}
+watched=
+if [ -n "$watch" ] && limited; then
+  exec 3<&0
+  watched=1
+fi
+out=
 for py in python3 python; do
   if command -v "$py" >/dev/null 2>&1; then
-    "$py" -I "$dir/model-router.py" "$@"
-    code=$?
-    [ "$code" -eq 0 ] && exit 0
+    if [ -n "$watched" ]; then
+      timed "$@" || { no_scratch; exit 0; }
+      [ "$fired" = 0 ] && { timed_out; exit 0; }
+    elif [ -n "$held" ]; then
+      out=$("$py" -I "$dir/model-router.py" "$@")
+      code=$?
+    else
+      "$py" -I "$dir/model-router.py" "$@"
+      code=$?
+    fi
+    # What an interpreter printed counts only if it ran the hook: a too old or broken one's output is not the hook's.
+    if [ "$code" -eq 0 ]; then
+      [ -n "$out" ] && printf '%s\n' "$out"
+      exit 0
+    fi
+    if [ "$code" -eq 86 ] && [ "$cmd" = user-prompt ] && limited; then
+      failed=$code
+      failed_prompt
+      exit 0
+    fi
+    # Killed by a signal, Python gave no answer, typed skill or not: a prompt waits as it does past the deadline.
+    if [ "$code" -gt 128 ] && [ "$cmd" = user-prompt ] && limited; then
+      failed=$code
+      stopped_prompt
+      exit 0
+    fi
     if [ "$code" -ne 87 ] && "$py" -I -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then
+      [ -n "$out" ] && printf '%s\n' "$out"
+      [ -n "$held" ] && [ -z "$out" ] && limited && { failed=$code; refuse; exit 0; }
       [ -n "$hook" ] && exit 1
       exit "$code"
     fi
@@ -27,6 +302,7 @@ for py in python3 python; do
 done
 if [ -n "$hook" ]; then
   [ -t 0 ] || cat >/dev/null
+  [ -n "$held" ] && limited && refuse
 else
   echo "(Model Router's helper needs Python 3.9 or later on PATH, so this information is unavailable.)"
 fi

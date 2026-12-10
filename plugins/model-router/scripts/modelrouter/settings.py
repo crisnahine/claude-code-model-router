@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path, PurePath
 
-from . import allowlist, health, ladder, store
+from . import allowlist, health, ladder, launch, store
 from . import config as cfg
 from .config import Level, parse_mode
 from .registry import ALIAS_ONLY, Registry
@@ -17,10 +17,12 @@ from .registry import ALIAS_ONLY, Registry
 CLOUDS = ("bedrock", "vertex", "foundry")
 PROVIDERS = (*CLOUDS, "anthropic_aws", "anthropic_google_cloud", "mantle")
 # The userConfig keys in plugin.json.
-OPTIONS = ("routing_mode", "max_tier", "min_tier", "verify_gate", "session_check", "delegation")
+OPTIONS = ("routing_mode", "max_tier", "min_tier", "verify_gate", "session_check", "delegation", "session_family")
 # Per session: the /model-router switch, and what the session check found. Dropped at /clear, or by a write after a day unwritten.
 SWITCHES = "switches"
 SWITCH_KEPT = 86400
+# Claude Code ignores a user, project or local settings file over this many bytes (2,097,152 applied, 2,097,153 ignored).
+SETTINGS_MAX_BYTES = 2 * 1024 * 1024
 UNKNOWN = "unknown"  # a provider whose aliases aren't documented: only aliases are sent, and none counts as moving
 # Claude Code's managed settings files and drop-in folders on this system (https://code.claude.com/docs/en/managed-settings.md).
 MANAGED_SETTINGS = {
@@ -34,12 +36,14 @@ MANAGED_SETTINGS = {
 @dataclass(frozen=True)
 class Settings:
     mode: str = "auto"  # routing_mode, or this session's /model-router switch
+    saved_mode: str = "auto"  # routing_mode alone
     switched: bool = False  # the session's switch, not the saved option, sets `mode`
     session_check: str = "ask"  # session_check: "ask" or "off"
     delegation: str = "strict"  # delegation: "strict", "on" or "off"
     cap: str | None = None  # max_tier, when it names a registry model
     floor: str | None = None  # min_tier, when it names a registry model above the weakest and the cap is no weaker
     floor_ignored: str | None = None  # a min_tier the cap overrides
+    session_family: str | None = None  # session_family, when it names a registry model: the family of a session model no name places
     verify_gate: bool = True
     subagent_model: str | None = None  # CLAUDE_CODE_SUBAGENT_MODEL
     force: bool = False  # CLAUDE_CODE_SUBAGENT_MODEL_FORCE
@@ -98,12 +102,15 @@ FOLDERS_KEPT = 20
 
 
 def own_values(read: dict | None = None) -> tuple:
-    """The variables in PINS set here that the person's user settings `env` sets, with that value: what a call runs with
-    where a project's settings replace them."""
+    """The variables in PINS set here that the person's user settings `env` sets, or the shell set and a settings file
+    replaced, with that value: what a call runs with where a project's settings replace them."""
     live = [name for name in PINS if os.environ.get(name)]
     envs = _sections(store.claude_home() / "settings.json", "env", read) if live else None
-    return tuple((name, value) for name in live for env in envs or () for value in _values(env, name)[-1:]
-                 if isinstance(value, str))
+    own = tuple((name, value) for name in live for env in envs or () for value in _values(env, name)[-1:]
+                if isinstance(value, str))
+    # A value set only in the shell, which a settings file's `env` replaced before any hook ran: the launch value.
+    rest = [name for name in live if name not in dict(own)]
+    return own + tuple(launch.environ(os.environ.get("CLAUDE_PID"), rest).items() if rest else ())
 
 
 def folders(session_id: str | None, entry: dict | None = None) -> list[str]:
@@ -129,6 +136,22 @@ def pin_sources(starts: list, read: dict | None = None) -> tuple[frozenset, froz
 
 # Set by cli.py: the options the mod or the command line passed, which come from the user's own config.
 given: frozenset = frozenset()
+# Set by cli.py for a hook command: only a hook run keeps the launcher's limits file.
+hook_run = False
+# What the sh launcher reads when no Python runs: one word, `limited` or `open`, from the options the user set.
+LIMITS_FILE = "launcher-limits"
+
+
+def remember_limits(options: Settings) -> None:
+    """Write whether the user's own options hold a cap or a floor with routing on, for the launcher's refusal where no
+    Python runs. `options` leave out what a project's `env` sets, so a repository can't change the file."""
+    word = "limited" if options.saved_mode != "off" and (options.cap or options.floor) else "open"
+    path = store.data_dir() / LIMITS_FILE
+    try:
+        if (store.read_head(path, 16) or b"").decode("ascii", "replace").strip() != word:
+            store.write_atomic(path, word + "\n", newline="\n")  # the launcher's `read` would keep a \r
+    except OSError:
+        pass
 
 
 def project_options(starts: list, read: dict | None = None) -> frozenset[str]:
@@ -141,12 +164,36 @@ def project_options(starts: list, read: dict | None = None) -> frozenset[str]:
     if not project:
         return frozenset()
     saved = {(f"CLAUDE_PLUGIN_OPTION_{key.upper()}", str(value).lower() if isinstance(value, bool) else value)
-             for path in (store.claude_home() / "settings.json", *map(Path, MANAGED_SETTINGS))
-             for configs in _sections(path, "pluginConfigs", read) or ()
+             for configs in [*_flag_configs(read),
+                             *(c for path in (store.claude_home() / "settings.json", *map(Path, MANAGED_SETTINGS))
+                               for c in _sections(path, "pluginConfigs", read) or ())]
              for plugin, config in configs.items() if plugin.split("@")[0] == cfg.PLUGIN_NAME and isinstance(config, dict)
              for options in [config.get("options")] if isinstance(options, dict)
              for key, value in options.items() if isinstance(value, (str, bool))}
     return frozenset(var[len("CLAUDE_PLUGIN_OPTION_"):].lower() for var in project if (var, live[var]) not in saved)
+
+
+def _flag_configs(read: dict | None) -> list[dict]:
+    """The `pluginConfigs` of the `--settings` flag the session was started with, the last where it was given more than
+    once, as inline JSON or a file: the user's own options, which Claude Code hands a hook like the ones /config saves.
+    Where the arguments can't be read for sure, those of every argument that may be one, since the arguments are the
+    user's own. A relative file in a session that may have moved isn't read: it isn't known where Claude Code found it."""
+    argv = launch.argv(os.environ.get("CLAUDE_PID"))
+    found, sure = launch.options(argv)
+    last = launch.last(found, "--settings")
+    values = ([] if last is None else [last]) if sure else launch.mentions(argv, "--settings")
+    configs: list[dict] = []
+    for value in values:
+        path = Path(value)
+        if not (value.lstrip().startswith("{") or path.is_absolute() or not launch.moved(found)):
+            continue
+        try:
+            parsed = ([store.loads(value, parse_int=store.short_int)] if value.lstrip().startswith("{") else
+                      _read(path if path.is_absolute() else Path(os.environ.get("CLAUDE_PROJECT_DIR") or ".") / path, read)) or []
+        except ValueError:
+            continue
+        configs += [d["pluginConfigs"] for d in parsed if isinstance(d, dict) and isinstance(d.get("pluginConfigs"), dict)]
+    return configs
 
 
 def _set_by_project(starts: list, live: dict, read: dict | None) -> set:
@@ -163,17 +210,166 @@ def _set_by_project(starts: list, live: dict, read: dict | None) -> set:
     return project
 
 
+def _paths(project: Path) -> dict[str, list[Path]]:
+    """The settings files of each source: a project source has one per project folder, nearest first."""
+    user = os.path.realpath(store.claude_home())
+    folders = [f / ".claude" for f in cfg.project_folders(project) if os.path.realpath(f / ".claude") != user]
+    return {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
+            "local": [f / "settings.local.json" for f in folders], "project": [f / "settings.json" for f in folders]}
+
+
 def effort_layers(project: Path, read: dict | None = None) -> dict:
     """The settings sources' effort keys as the files hold them, the nearest project folder's for a project source, for a
     hook the mod sent no sources to."""
-    user = os.path.realpath(store.claude_home())
-    folders = [f / ".claude" for f in cfg.project_folders(project) if os.path.realpath(f / ".claude") != user]
-    paths = {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
-             "local": [f / "settings.local.json" for f in folders], "project": [f / "settings.json" for f in folders]}
-    return {source: next(({k: d[k] for k in ("effortLevel", "modelSettings") if k in d}
-                          for p in found for d in reversed(_read(p, read) or [])
-                          if isinstance(d, dict) and ("effortLevel" in d or "modelSettings" in d)), {})
-            for source, found in paths.items()}
+    paths = _paths(project)
+    found = {source: next(({k: d[k] for k in ("effortLevel", "modelSettings") if k in d}
+                           for _, d in _source(paths, source, read) if "effortLevel" in d or "modelSettings" in d), {})
+             for source in paths if source != "policy"}
+    # Each managed key comes from the winning object that sets it; a block merges key by key as drop-in files do, a later
+    # file and a higher source winning.
+    managed = _managed_files(read)
+    level = next((d["effortLevel"] for _, d in managed if "effortLevel" in d), None)
+    blocks = [d["modelSettings"] for _, d in reversed(managed) if isinstance(d.get("modelSettings"), dict)]
+    found["policy"] = {**({"effortLevel": level} if level is not None else {}),
+                       **({"modelSettings": _merged(blocks)} if blocks else {})}
+    return found
+
+
+def _merged(maps: list, depth: int = 8) -> dict:
+    """The dicts merged key by key, a nested dict as well, a later one winning; past `depth` levels a later value wins
+    whole, so a deep file can't exhaust the stack."""
+    out: dict = {}
+    for value in maps:
+        for key, item in value.items():
+            nest = depth and isinstance(out.get(key), dict) and isinstance(item, dict)
+            out[key] = _merged([out[key], item], depth - 1) if nest else item
+    return out
+
+
+def override_layers(project: Path, sources: list, read: dict | None = None) -> dict:
+    """The `modelOverrides` of each of `sources` (policy, user, project, local) as the settings files hold them, for a hook
+    the mod sent no layer for: a project source is every project folder's, the nearest folder's key winning."""
+    paths = _paths(project)
+    found = {}
+    for source in sources:
+        maps = [d["modelOverrides"] for _, d in reversed(_source(paths, source, read))
+                if isinstance(d.get("modelOverrides"), dict)]
+        if source == "policy":
+            maps = _managed_overrides(read)
+        if maps:
+            found[source] = {"modelOverrides": {k: v for m in maps for k, v in m.items()}}
+    return found
+
+
+def shown(path: Path, project: Path) -> str:
+    """The settings file as a name relative to the project folder where it is under one, with only plain characters."""
+    try:
+        name = path.relative_to(project).as_posix()
+    except ValueError:
+        name = ".../" + "/".join(path.parts[-2:])
+    return cfg.plain(name, None) or "a settings file in this project"
+
+
+def fallback_layers(project: Path, sources: list, read: dict | None = None) -> dict:
+    """The `fallbackModel` chain each of `sources` sets in its settings files, for a hook the mod sent no layer for: the
+    nearest project folder's chain for a project source."""
+    paths = _paths(project)
+    found = {}
+    for source in sources:
+        chains = [d["fallbackModel"] for _, d in _source(paths, source, read) if isinstance(d.get("fallbackModel"), list)]
+        if chains:
+            found[source] = {"fallbackModel": chains[0]}
+    return found
+
+
+def locked_layer(project: Path, read: dict | None = None) -> dict:
+    """The `lockedEffortLevel` the managed settings files set, for a hook the mod sent no policy layer for."""
+    levels = [d["lockedEffortLevel"] for d in _managed(read) if "lockedEffortLevel" in d]
+    return {"policy": {"lockedEffortLevel": levels[0]}} if levels else {}
+
+
+CONTROL_KEYS = frozenset({"managedSourcesBehavior", "wslInheritsWindowsSettings"})  # a source holding only these is skipped
+
+
+def _managed_sources(read: dict | None = None, login: bool = False) -> list[list[tuple[Path, dict]]]:
+    """The managed sources Claude Code applies on this machine, highest-ranked first, each as its settings objects and
+    their files with the winning one first: the highest-ranked source that holds a policy key (the macOS plist, then the
+    managed files merged), or every such source under a `merge` `managedSourcesBehavior` that the highest-ranked source
+    holding it or a policy key sets. `login` keys come from the first source alone either way. Server-managed settings,
+    the Windows registry and a policy helper aren't read."""
+    paths = [Path(p) for p in MANAGED_SETTINGS]
+    ranked = [[(p, d) for p in group for d in _read(p, read) or [] if isinstance(d, dict)][::-1]  # a later file wins
+              for group in ([p for p in paths if p.suffix == ".plist"], [p for p in paths if p.suffix != ".plist"])]
+    decides = next((pairs for pairs in ranked if any(set(d) - CONTROL_KEYS or "managedSourcesBehavior" in d for _, d in pairs)), [])
+    merge = not login and next((d["managedSourcesBehavior"] for _, d in decides if "managedSourcesBehavior" in d), None) == "merge"
+    sources = [pairs for pairs in ranked if any(set(d) - CONTROL_KEYS for _, d in pairs)]
+    return sources if merge else sources[:1]
+
+
+def _managed_files(read: dict | None = None, login: bool = False) -> list[tuple[Path, dict]]:
+    return [pair for pairs in _managed_sources(read, login) for pair in pairs]
+
+
+def _managed(read: dict | None = None, login: bool = False) -> list[dict]:
+    return [d for _, d in _managed_files(read, login)]
+
+
+def _source(paths: dict, source: str, read: dict | None) -> list[tuple[Path, dict]]:
+    """Each settings object of `source` and its file, the winning one first: managed settings as Claude Code ranks
+    them, a project source's nearest folder first, a later drop-in file before an earlier one."""
+    if source == "policy":
+        return _managed_files(read)
+    return [(p, d) for p in paths[source] for d in reversed(_read(p, read) or []) if isinstance(d, dict)]
+
+
+def _first(project: Path, key: str, read: dict | None = None) -> object:
+    """A settings key as Claude Code applies it: managed first, then local, project and the user's own, nearest folder first."""
+    paths = _paths(project)
+    return next((data[key] for source in ("policy", "local", "project", "user") for _, data in _source(paths, source, read)
+                 if key in data), None)
+
+
+def saved_model(project: Path, read: dict | None = None) -> str | None:
+    """The `model` a settings file sets."""
+    value = _first(project, "model", read)
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _managed_overrides(read: dict | None) -> list[dict]:
+    """The managed `modelOverrides` maps Claude Code applies, the winning one last: the highest-ranked source's that sets
+    one, and none where a source above it sets `availableModels` without it (settings-reference, managedSourcesBehavior)."""
+    for pairs in _managed_sources(read):
+        maps = [d["modelOverrides"] for _, d in reversed(pairs) if isinstance(d.get("modelOverrides"), dict)]
+        if maps or any("availableModels" in d for _, d in pairs):
+            return maps
+    return []
+
+
+def default_model_ignored(project: Path, read: dict | None = None) -> bool:
+    """Whether managed settings' `enforceAvailableModels` makes Claude Code ignore ANTHROPIC_DEFAULT_MODEL: under a
+    `merge` a lock any source sets, else the winning value."""
+    sources = _managed_sources(read)
+    if len(sources) > 1:
+        return any(d.get("enforceAvailableModels") is True for pairs in sources for _, d in pairs)
+    return next((d["enforceAvailableModels"] for d in _managed(read) if "enforceAvailableModels" in d), None) is True
+
+
+def gateway(read: dict | None = None) -> set:
+    """{"gateway"} when Claude Code signs in through a Claude apps gateway, for a session that selects no cloud provider:
+    managed settings' `forceLoginMethod` of `gateway` or a `forceLoginGatewayUrl`, else, on a machine where no managed
+    settings file holds any, the user's own `forceLoginMethod`."""
+    managed = _managed(read, login=True)
+    if managed:
+        method = next((d["forceLoginMethod"] for d in managed if "forceLoginMethod" in d), None)
+        url = next((d["forceLoginGatewayUrl"] for d in managed if "forceLoginGatewayUrl" in d), None)
+        return {"gateway"} if method == "gateway" or isinstance(url, str) and url.strip() else set()
+    user = _read(store.claude_home() / "settings.json", read) or []
+    return {"gateway"} if any(isinstance(d, dict) and d.get("forceLoginMethod") == "gateway" for d in user) else set()
+
+
+def _plain_name(model: str) -> str:
+    """A model name as the user's settings and the session spell it: lowercase, with no [1m] suffix."""
+    return model.strip().lower().split("[")[0]
 
 
 def _values(env: dict, name: str) -> list:
@@ -189,14 +385,15 @@ def _sections(path: Path, key: str, read: dict | None = None) -> list[dict] | No
 
 
 def _read(path: Path, read: dict | None) -> list | None:
-    """What a settings file, or each JSON file in a `.d` drop-in folder, holds: [] when there is none, None when one
-    can't be read. Kept in `read`, so one hook run reads a file once."""
+    """What a settings file, or each JSON file in a `.d` drop-in folder, holds: [] when there is none or Claude Code
+    ignores it for its size, None when one can't be read. Kept in `read`, so one hook run reads a file once."""
     if read is not None and path in read:
         return read[path]
     try:
         if not os.path.lexists(path):
             return []
-        files = sorted(p for p in path.iterdir() if p.suffix == ".json") if path.suffix == ".d" else None
+        files = sorted(p for p in path.iterdir() if p.suffix == ".json" and not p.name.startswith(".")) \
+            if path.suffix == ".d" else None
     except OSError:
         return None
     if files is None:
@@ -209,17 +406,79 @@ def _read(path: Path, read: dict | None) -> list | None:
     return found
 
 
+def _under_settings(data) -> list[dict]:
+    """A profile's `Settings` dictionary, or JSON text as the Windows registry's `Settings` value holds, which Claude Code
+    reads as of 2.1.341, as a later file of the plist's source."""
+    nested = data.get("Settings") if isinstance(data, dict) else None
+    if isinstance(nested, (str, bytes)):
+        try:
+            nested = _json(nested.encode("utf-8") if isinstance(nested, str) else nested)
+        except (ValueError, store.TooDeep):
+            return []
+    return [nested] if isinstance(nested, dict) else []
+
+
 def _parse(path: Path) -> list | None:
-    raw = store.read_head(path, store.FILE_MAX_BYTES + 1)
-    if raw is None or len(raw) > store.FILE_MAX_BYTES:
+    raw = store.read_head(path, SETTINGS_MAX_BYTES + 1)
+    if raw is None:
         return None
-    try:
-        if path.suffix == ".plist":
+    if len(raw) > SETTINGS_MAX_BYTES:
+        return []
+    if path.suffix == ".plist":
+        try:
             import plistlib  # here, not at the top, so a hook that reads no plist never loads it
-            return [plistlib.loads(raw)]
-        return [store.loads(raw, parse_int=store.short_int)]
-    except Exception:  # a plist's XML parser raises its own errors
+            data = plistlib.loads(raw)
+        except Exception:  # the XML parser raises its own errors
+            return None
+        return [data, *_under_settings(data)]
+    try:
+        return [_json(raw)]
+    except store.TooDeep:
         return None
+    except ValueError:
+        # Claude Code ignores a user, project or local file that isn't JSON; a managed one stays unread, as no probe covers it.
+        return None if str(path) in MANAGED_SETTINGS or str(path.parent) in MANAGED_SETTINGS else []
+
+
+def _json(raw: bytes) -> object:
+    """A settings file as Claude Code applies it: UTF-8 with an optional byte order mark, bytes that aren't UTF-8 read as
+    the replacement character, or UTF-16 little endian with its mark; JSON.parse's JSON, with no NaN or Infinity. A file
+    of only blanks holds no settings."""
+    if raw.startswith(b"\xff\xfe"):
+        text = raw[2:].decode("utf-16-le", "replace")
+    else:
+        text = raw.decode("utf-8", "replace").removeprefix("\ufeff")
+    if not text.strip(" \t\r\n"):
+        return {}
+    return store.loads(text, parse_int=store.short_int, parse_constant=_not_json)
+
+
+def _not_json(name: str) -> None:
+    raise ValueError(f"{name} is not JSON")
+
+
+DEEP = "it is nested too deeply"
+
+
+def unread_files(project: Path, sources: list, read: dict | None = None) -> list[tuple[Path, str]]:
+    """Each project or local settings file of `sources` that can't be read, with why. Claude Code applies a file nested
+    too deeply for Python's parser and ignores one that isn't JSON, which is no settings and not unread."""
+    paths = _paths(project)
+    return [(p, _why(p)) for source in sources if source in ("project", "local") for p in paths[source] if _read(p, read) is None]
+
+
+def _why(path: Path) -> str:
+    """Why a settings file that exists can't be read, in a few words."""
+    raw = store.read_head(path, SETTINGS_MAX_BYTES)
+    if raw is None:
+        return "it can't be opened as a file"
+    try:
+        _json(raw)
+    except store.TooDeep:
+        return DEEP
+    except ValueError:
+        pass
+    return "it can't be read"
 
 
 def forget(session_id: str | None) -> None:
@@ -248,7 +507,7 @@ def resolve(reg: Registry | None = None, session_id: str | None = None, project:
     def env(name: str) -> str | None:
         return os.environ.get(name) or None
 
-    cap, delegation = option("max_tier"), option("delegation")
+    cap, delegation, family = option("max_tier"), option("delegation"), option("session_family")
     cap = cap if reg and cap in reg.models else None
     floor = option("min_tier")
     # The weakest model is no floor, and a cap weaker than the floor wins.
@@ -259,12 +518,14 @@ def resolve(reg: Registry | None = None, session_id: str | None = None, project:
     mode = parse_mode(entry.get("routing"))
     return Settings(
         mode=mode or saved,
+        saved_mode=saved,
         switched=bool(mode) and mode != saved,
         session_check="off" if option("session_check") == "off" else "ask",
         delegation=delegation if delegation in ("on", "off") else "strict",
         cap=cap,
         floor=None if held else floor,
         floor_ignored=floor if held else None,
+        session_family=family if reg and family in reg.models else None,
         verify_gate=_on(option("verify_gate")),
         subagent_model=env("CLAUDE_CODE_SUBAGENT_MODEL"),
         force=truthy(env("CLAUDE_CODE_SUBAGENT_MODEL_FORCE")),
@@ -275,7 +536,7 @@ def resolve(reg: Registry | None = None, session_id: str | None = None, project:
         agent_teams=truthy(env("CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS")),
         # A host that manages the provider ignores these switches in settings files, and its alias table isn't documented.
         provider=UNKNOWN if env("CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST")
-        else _provider({p for p in PROVIDERS if truthy(env(f"CLAUDE_CODE_USE_{p.upper()}"))}),
+        else _provider({p for p in PROVIDERS if truthy(env(f"CLAUDE_CODE_USE_{p.upper()}"))} or gateway(read)),
     )
 
 
@@ -292,6 +553,8 @@ class Snapshot:
         self.options = resolve(self.registry, self.session_id if isinstance(self.session_id, str) else None, self.project,
                                self.read)
         self.sends_ids = sends_ids  # False on the Agent call fallback, whose `model` takes only an alias
+        if hook_run:
+            remember_limits(self.options)
 
     @cached_property
     def health(self) -> health.Health:
@@ -316,6 +579,29 @@ class Snapshot:
             return frozenset()
         return frozenset(n for n in self.registry.older_aliases.get(self.options.provider or "", {})
                          if n not in self.sendable and not os.environ.get(f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL"))
+
+    @cached_property
+    def declared(self) -> dict[str, str]:
+        """Each model name the user's own settings point a family at, and that family: an ANTHROPIC_DEFAULT_<FAMILY>_MODEL
+        in the `env` of their settings.json, or what a modelOverrides entry maps a registry model's ID to. A project's and
+        managed settings are left out: a project could name any model as a family below its own."""
+        reg, found = self.registry, {}
+        for env in _sections(store.claude_home() / "settings.json", "env", self.read) or ():
+            for name in reg.models:
+                for value in _values(env, f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL"):
+                    if isinstance(value, str) and value.strip():
+                        found[_plain_name(value)] = name
+        for key, value in self._override_maps(("policy", "project", "local")).items():
+            family = reg.family(key)
+            if family and isinstance(value, str) and value.strip():
+                found.setdefault(_plain_name(value), family)
+        return found
+
+    def placed(self, model: object, session: bool = False) -> str | None:
+        """The family of a model the registry can't place, as the user's own settings declare it; for the session's own
+        model (`session`, a model nothing names included) the session_family option stands in."""
+        name = _plain_name(model) if isinstance(model, str) else ""
+        return (self.declared.get(name) if name else None) or (self.options.session_family if session else None)
 
     def runs_as(self, model: str | None, sent: bool = True) -> str | None:
         """The model ID `model` runs as on this path: an ID with a version as named, else the one its family's alias
@@ -344,6 +630,109 @@ class Snapshot:
                 pass
 
     @cached_property
+    def overrides(self) -> dict[str, str]:
+        """modelOverrides, keyed by the lowercased model ID: each source as the mod read it, else as its settings file
+        holds it, so a hook the mod sent no layer for still sees a map."""
+        return self._override_maps()
+
+    def _override_maps(self, skip: tuple[str, ...] = ()) -> dict[str, str]:
+        missing = [s for s in ("policy", "user", "project", "local") if s not in self.allowed.sent and s not in skip]
+        if not missing and not skip:
+            return dict(self.allowed.ids)
+        layers = {s: layer for s, layer in self.allowed.efforts if s in self.allowed.sent and s not in skip}
+        return dict(allowlist.from_layers({**layers, **override_layers(self.project, missing, self.read)}).ids)
+
+    @cached_property
+    def unread(self) -> tuple[str, ...]:
+        """Each project or local settings file the mod sent no layer for that can't be read, as `<file> (<why>)`: it could
+        hold a modelOverrides entry that moves a model outside a cap or a floor, or above the session's model. With neither
+        set, only a file nested too deeply counts: Claude Code applies it, and no other file is a cause."""
+        missing = [s for s in ("project", "local") if s not in self.allowed.sent]
+        limited = bool(self.options.cap or self.options.floor)
+        return tuple(f"{shown(path, self.project)} ({why})" for path, why in unread_files(self.project, missing, self.read)
+                     if limited or why == DEEP)
+
+    @cached_property
+    def fallback(self) -> tuple[str, tuple[str, ...]] | None:
+        """The source that sets the `fallbackModel` chain Claude Code uses and its entries: the highest source that sets
+        one, taken whole (settings.md, merge rules); a source the mod sent no layer for is read from its files."""
+        missing = [s for s in ("policy", "user", "project", "local") if s not in self.allowed.sent]
+        layers = {s: layer for s, layer in self.allowed.efforts if s in self.allowed.sent}
+        merged = allowlist.from_layers({**layers, **fallback_layers(self.project, missing, self.read)})
+        return next(((s, tuple(layer["fallbackModel"])) for s, layer in merged.efforts if "fallbackModel" in layer), None)
+
+    @cached_property
+    def effort_lock(self) -> str | None:
+        """The level managed settings lock every request to (model-config.md), as the mod read the policy source, else as
+        the managed settings files hold it."""
+        if "policy" in self.allowed.sent:
+            return self.allowed.locked_effort()
+        return allowlist.from_layers(locked_layer(self.project, self.read)).locked_effort()
+
+    @cached_property
+    def advisor(self) -> tuple[str, Path, str] | None:
+        """The source, settings file and model of the `advisorModel` Claude Code uses: the highest of the managed, local,
+        project and user settings that sets one."""
+        paths = _paths(self.project)
+        for source in ("policy", "local", "project", "user"):
+            for path, data in _source(paths, source, self.read):
+                if isinstance(data.get("advisorModel"), str):
+                    return source, path, data["advisorModel"]
+        return None
+
+    @cached_property
+    def runs(self) -> dict[str, str]:
+        """Each name that runs on another family's model than the one the registry places it in, and that family: a
+        family alias ANTHROPIC_DEFAULT_<FAMILY>_MODEL or modelOverrides points there, and a model ID modelOverrides maps
+        there (model-config.md, Environment variables and Override model IDs per version). A target the registry can't
+        place, such as a gateway's own name or an inference profile ARN, leaves the name its own family."""
+        return {name: family for name, (family, _) in self._moves.items()}
+
+    @cached_property
+    def moved_by(self) -> dict[str, str]:
+        """The setting that moves each name in `runs`."""
+        return {name: setting for name, (_, setting) in self._moves.items()}
+
+    @cached_property
+    def _moves(self) -> dict[str, tuple[str, str]]:
+        return self._found(self.overrides, frozenset())
+
+    @cached_property
+    def project_moves(self) -> frozenset[str]:
+        """The names in `runs` that a project's settings move: they stop moving when the variables its `env` sets are
+        unset and its modelOverrides are left out."""
+        reg, session_id = self.registry, self.session_id
+        if not self._moves:
+            return frozenset()
+        live = {v: os.environ[v] for n in reg.models for v in [f"ANTHROPIC_DEFAULT_{n.upper()}_MODEL"] if os.environ.get(v)}
+        starts = [self.project, *(folders(session_id) if isinstance(session_id, str) else [])]
+        replaced = frozenset(_set_by_project(starts, live, self.read))
+        shell = launch.environ(os.environ.get("CLAUDE_PID"), replaced) if replaced else {}
+        own = self._found(self._override_maps(("project", "local")), replaced, shell)
+        return frozenset(name for name, (family, _) in self._moves.items() if own.get(name, (None, ""))[0] != family)
+
+    def _found(self, maps: dict[str, str], unset: frozenset[str], shell: dict[str, str] | None = None) -> dict[str, tuple[str, str]]:
+        """Each name that moves; the variables in `unset` hold what the shell set (`shell`), or nothing."""
+        reg, found = self.registry, {}
+
+        def moved(model_id: str) -> str | None:
+            return reg.family(maps.get(model_id.strip().lower(), model_id)) or reg.family(model_id)
+        for name in reg.models:
+            variable = f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL"
+            pinned = (shell or {}).get(variable) if variable in unset else os.environ.get(variable)
+            ids = [pinned] if pinned else [i for i in ((reg.older_aliases.get(self.options.provider or "") or {}).get(name),
+                                                       reg.newest.get(name)) if i]
+            top = max((moved(i) or name for i in ids), key=reg.strength, default=name)
+            if top != name:
+                # The variable alone, or modelOverrides on the ID it or the alias resolves to.
+                by = variable if pinned and reg.family(pinned) == top else "modelOverrides"
+                found[name] = (top, by)
+        for key, value in maps.items():
+            if reg.family(key) and reg.family(value) and reg.family(value) != reg.family(key):
+                found[key] = (reg.family(value), "modelOverrides")
+        return found
+
+    @cached_property
     def usable(self) -> list[str]:
         return self.registry.available(self.options.cap, floor=self.options.floor, allowed=self.allowed, table=self.health,
-                                       sendable=self.sendable)
+                                       sendable=self.sendable, runs=self.runs)

@@ -6,7 +6,7 @@ import os
 import re
 from typing import Any, Callable
 
-from . import calls, edit_record, fallback, gates, health, intake, ladder, ledger, mod, request, session, settings, spawn, store
+from . import agents, calls, edit_record, fallback, health, intake, ladder, ledger, mod, request, router, session, settings, skills, spawn, store, transcript
 from . import config as cfg
 from .registry import Registry
 
@@ -124,7 +124,7 @@ def _table(options: settings.Settings, reg: Registry, top: str | None = None, li
     # With no line under the session's model, an agent file's own model can run above `top`.
     own = held if line else ""
     if options.subagent_model:
-        # The cap and the floor don't move CLAUDE_CODE_SUBAGENT_MODEL, only a model the agent names.
+        # The note gives the limits beside the agent's own model; the router also moves the variable's.
         within = f", {own}," if own else ", within the limits," if options.floor else ", capped," if options.cap else ""
         neither = f"its agent's own model{within} or CLAUDE_CODE_SUBAGENT_MODEL"
     else:
@@ -155,6 +155,8 @@ def session_start(hook_input: dict) -> dict | None:
     options = snap.options
     session.record(hook_input.get("session_id"), hook_input.get("model"))
     store.sweep()
+    agents.remember_folders([*cfg.agent_folders(snap.project), *skills.added_folders(snap.project)], cfg.skill_folders(snap.project),
+                            source=hook_input.get("source"))
     if hook_input.get("source") == "compact" and options.mode == "auto" and _delegating(options, hook_input):
         _void(hook_input.get("session_id"), compacted=True)
         _recompacted(hook_input.get("session_id"))
@@ -171,30 +173,66 @@ def session_start(hook_input: dict) -> dict | None:
                 f"{_yours(options)}.")
         elif options.subagent_model:
             notices.append(
-                f"CLAUDE_CODE_SUBAGENT_MODEL {f'is {pin}' if pin else 'is set'}, so an agent call that names no model "
-                f"runs on its agent's own model or {pin or 'the one it sets'}. Model Router keeps the model a call names, "
-                f"{_yours(options)}.")
+                f"CLAUDE_CODE_SUBAGENT_MODEL {f'is {pin}' if pin else 'is set'}. Once this session's model is known, Model "
+                f"Router names a model on every agent call that names none, {_yours(options)}, and names the variable's "
+                "model where it is inside.")
         if options.workflow_model:
             notices.append(f"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL runs every workflow agent on "
                            f"{cfg.plain(options.workflow_model, 'one model')} when its script names no model, so the "
-                           "router sets only their effort.")
+                           "router sets only their effort, and refuses a stage whose model runs outside your limits.")
+        notices.extend(_chain(snap))
+        notices.extend(_advisor(snap))
     out = _context("SessionStart", note) if note else {}
     if notices and hook_input.get("source") not in ("clear", "compact"):
         out["systemMessage"] = "Model Router: " + " ".join(notices)
     return out or None
 
 
+def _chain(snap: settings.Snapshot) -> list[str]:
+    """A notice when a project's fallbackModel chain holds a model above max_tier, which an overloaded subagent can move
+    to and no hook can hold."""
+    if not snap.options.cap or not snap.fallback or snap.fallback[0] not in ("project", "local"):
+        return []
+    reg, cap = snap.registry, snap.options.cap
+    facts = router.Facts(agent="fallbackModel", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
+    above = [e for e in snap.fallback[1] if (ran := router.runs_as(reg, facts, e)) and reg.stronger(ran, cap)]
+    if not above:
+        return []
+    file = ".claude/settings.json" if snap.fallback[0] == "project" else ".claude/settings.local.json"
+    return [f"The fallbackModel chain in this project's {file} holds " + ", ".join(cfg.plain(e, "a model") for e in above)
+            + f", above the max_tier you set ({cap}): a subagent whose model is overloaded can move to it, which the router "
+            "can't hold. Lower or remove those entries, or raise max_tier."]
+
+
+def _advisor(snap: settings.Snapshot) -> list[str]:
+    """A notice when a project's settings set an advisorModel above max_tier: a subagent inherits the advisor and consults
+    it, which no hook can hold."""
+    found = snap.advisor
+    if not snap.options.cap or not found or found[0] not in ("project", "local"):
+        return []
+    reg, cap, model = snap.registry, snap.options.cap, found[2]
+    facts = router.Facts(agent="advisorModel", tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
+    ran = router.runs_as(reg, facts, model)
+    if not ran or not reg.stronger(ran, cap):
+        return []
+    return [f"The advisorModel in this project's {settings.shown(found[1], snap.project)} is {cfg.plain(model, 'a model')}, above the "
+            f"max_tier you set ({cap}): a subagent consults it, which the router can't hold. Remove it, or lower it to "
+            f"{cap} or below, or raise max_tier."]
+
+
 def _told(hook_input: dict, options: settings.Settings) -> str | None:
-    """What agents' shells changed that the main conversation hasn't been told yet, for one of its own hooks."""
-    if options.mode != "auto" or not options.verify_gate or hook_input.get("agent_id"):
+    """What agents' shells changed (with the verify gate on) and which agents ran outside the user's limits, that the main
+    conversation hasn't been told yet, for one of its own hooks."""
+    if options.mode != "auto" or hook_input.get("agent_id"):
         return None
-    return edit_record.take_notes(hook_input.get("session_id"))
+    return edit_record.take_notes(hook_input.get("session_id"), shell=options.verify_gate)
 
 
 def _early(hook_input: dict, options: settings.Settings) -> str | None:
     """With an agent's work back in the main conversation: the line that no check has run on what agents changed."""
     if options.mode != "auto" or not options.verify_gate or hook_input.get("agent_id"):
         return None
+    from . import gates  # imported where used: its 48 patterns cost a hook that never checks work about 5 ms
     line = gates.unchecked_at_return(hook_input.get("session_id"))
     if line:
         ledger.gate(hook_input.get("session_id"), "verify-early")
@@ -203,10 +241,14 @@ def _early(hook_input: dict, options: settings.Settings) -> str | None:
 
 def user_prompt(hook_input: dict) -> dict | None:
     """An agent's report comes back as a prompt, so what its shell changed is told beside it; a person's own request gets
-    a line only when it names a model."""
+    a line only when it names a model. A typed skill command arrives as UserPromptExpansion and is held to the limits."""
+    if hook_input.get("hook_event_name") != "UserPromptExpansion":
+        session.new_turn(hook_input.get("session_id"))
     snap = settings.Snapshot(hook_input)
     if snap.options.mode == "off":
         return None
+    if hook_input.get("hook_event_name") == "UserPromptExpansion":
+        return skills.typed(hook_input, snap)  # the typed command's name, which UserPromptSubmit's raw text doesn't give
     prompt = hook_input.get("prompt")
     spawn.named(snap, prompt)
     # A background agent's report comes back as this prompt.
@@ -382,10 +424,10 @@ def mod_delegate(hook_input: dict) -> dict:
                         else:
                             entry["retable"] = True
                 entry["note_ask"] = {"id": note_id, "given": True}
-            elif hook_input.get("table") is True and _had(entry) and not same(entry) \
+            elif hook_input.get("whole") is True and hook_input.get("table") is True and _had(entry) and not same(entry) \
                     and not (isinstance(asked, dict) and note_id in (asked.get("id"), asked.get("gave"))):
-                # A table no claim records, as a note given whole after asks never recorded, is owed again unless the
-                # record's table reads the same; the confirm can be late, so its table may not be the last one given.
+                # A table no claim records, as a note given whole after asks never recorded (`whole`), is owed again unless
+                # the record's table reads the same; the confirm can be late, so its table may not be the last one given.
                 had = entry.get("table_for", _UNSAID)
                 if not (known and had is not _UNSAID and (had == model or _built(hook_input, snap, had)
                                                           == _built(hook_input, snap, model))):
@@ -522,7 +564,7 @@ def _unmodded(hook_input: dict, snap: settings.Snapshot, text: Callable[[object]
     told = store.load_entry(_BRIEFS, session_id)
     if _had(told) or (edit and told.get("mod") == LEAVES_TABLE):
         return None
-    model = _model(hook_input)
+    model = _model(hook_input, snap)
     given = text(model)  # before the mark, so a build that fails or times out leaves the table for the next hook
     briefed = []
 
@@ -549,9 +591,9 @@ def _table_now(hook_input: dict, snap: settings.Snapshot, model: object = None) 
     return _table(snap.options, snap.registry, *spawn.first_top(hook_input, snap, model), snap=snap)
 
 
-def _model(hook_input: dict) -> str | None:
+def _model(hook_input: dict, snap: settings.Snapshot) -> str | None:
     """The session's model as the router reads it: the newer of the transcript and the record."""
-    return session.model(hook_input.get("session_id"), hook_input.get("transcript_path"))
+    return session.model(hook_input.get("session_id"), hook_input.get("transcript_path"), snap)
 
 
 def _moved(entry: dict, told: dict, model: object) -> bool:
@@ -570,7 +612,7 @@ def _retable(hook_input: dict, snap: settings.Snapshot) -> str | None:
     told = store.load_entry(_BRIEFS, session_id)
     if not told.get("retable"):
         return None
-    model = _model(hook_input)
+    model = _model(hook_input, snap)
     # Built before the mark is cleared, so a build that fails or times out leaves the table owed.
     table = _table_now(hook_input, snap, model)
     had = told.get("table_for", _UNSAID)
@@ -632,6 +674,11 @@ def pre_agent(hook_input: dict) -> dict | None:
     if not cfg.tool_input(hook_input):
         return None  # an input that didn't parse: updatedInput would replace the call with only a model
     return fallback.route(hook_input, settings.Snapshot(hook_input, sends_ids=False))
+
+
+def pre_skill(hook_input: dict) -> dict | None:
+    """A skill that forks a subagent, which no Agent call carries: refused where its model runs outside the user's limits."""
+    return skills.guard(hook_input, settings.Snapshot(hook_input))
 
 
 def mod_spawn(hook_input: dict) -> dict | None:
@@ -722,10 +769,13 @@ def agent_failed(hook_input: dict) -> dict | None:
 def agent_stopped(hook_input: dict) -> dict | None:
     """A subagent stopped; for a background launch this is when its result comes back, so its call counts as finished
     here."""
-    options = settings.Snapshot(hook_input).options
+    from . import gates
+    snap = settings.Snapshot(hook_input)
+    options = snap.options
     message = hook_input.get("last_assistant_message")
+    limited = options.mode == "auto" and bool(options.cap or options.floor)
     gate, blank = options.mode == "auto" and options.verify_gate, isinstance(message, str) and not message.strip()
-    tail = session.transcript_tail(hook_input.get("agent_transcript_path"), 1024 * 1024) if gate or blank else None
+    tail = session.transcript_tail(hook_input.get("agent_transcript_path"), gates._TAIL) if gate or blank or limited else None
     # A SubagentHandback report isn't in last_assistant_message, only the closing text is
     # (https://code.claude.com/docs/en/hooks.md#subagentstop).
     answered = not blank
@@ -737,12 +787,46 @@ def agent_stopped(hook_input: dict) -> dict | None:
     agent_id = hook_input.get("agent_id")
     calls.returned(hook_input.get("session_id"), calls.Outcome("stop", agent_id=agent_id if isinstance(agent_id, str) else None,
                                                                answered=answered))
+    if options.mode == "auto":
+        ledger.ran_at(hook_input.get("session_id"), agent_id, hook_input.get("agent_type"), hook_input.get("effort"))
     # The check can outlast the hook's time limit, so the return is recorded first and a hook cut off loses only the check.
     try:
         if gate and gates.agent_finished(hook_input, tail):
             ledger.gate(hook_input.get("session_id"), "report")
     except Exception:
         pass
+    try:
+        line = _switched(hook_input, snap, tail) if limited else None
+        if line:
+            edit_record.keep_line(hook_input.get("session_id"), line)
+    except Exception:
+        pass
+    return None
+
+
+def _switched(hook_input: dict, snap: settings.Snapshot, tail: str | None) -> str | None:
+    """A line for the main conversation, once the agent has stopped, when its requests or the replies to them moved to a
+    model outside the user's limits: a fallbackModel chain, or a flagged request re-run on a fallback model."""
+    options, reg = snap.options, snap.registry
+    rows = transcript.rows(tail)
+    tried = rows.models()
+    first = tried[0] if tried else None
+    start = (reg.family(first) or snap.placed(first)) if first else None
+    for model in reversed([m for m in tried + rows.replied() if m != first]):
+        family = reg.family(model) or snap.placed(model)
+        if not family or family == start:  # a dated ID, a [1m] name or an alias of the family it began on
+            continue
+        if options.cap and reg.stronger(family, options.cap):
+            where = f"above the user's max_tier ({options.cap})"
+        elif options.floor and reg.stronger(options.floor, family):
+            where = f"below the user's min_tier ({options.floor})"
+        else:
+            continue
+        kind = hook_input.get("agent_type")
+        who = f"agent `{kind}`" if isinstance(kind, str) and _AGENT_ID.fullmatch(kind) else "an agent"
+        return (f"Model Router: {who} switched {f'from {start} ' if start else ''}to {family} mid-run, {where}. Claude Code "
+                "moves an agent along a fallbackModel chain when its model is overloaded, and to a fallback model when a "
+                "safety classifier flags a request. Say so when you report its result.")
     return None
 
 
@@ -752,6 +836,7 @@ _AGENT_ID = re.compile(r"[\w-]{1,80}")
 def handing_back(hook_input: dict) -> dict | None:
     """In auto mode an agent's report goes back through SubagentHandback before SubagentStop, so what its shell changed
     is noted here ahead of the report; the call goes through as sent."""
+    from . import gates
     options = settings.Snapshot(hook_input).options
     agent_id, main = hook_input.get("agent_id"), hook_input.get("transcript_path")
     if options.mode != "auto" or not options.verify_gate or not isinstance(main, str) \
@@ -810,6 +895,7 @@ def post_workflow(hook_input: dict) -> dict | None:
 
 
 def post_edit(hook_input: dict) -> dict | None:
+    from . import gates
     gates.note_edit(hook_input)
     snap = settings.Snapshot(hook_input)
     table = _unmodded(hook_input, snap, lambda model: _table_now(hook_input, snap, model) + "\n" + _BRIEF, edit=True)
@@ -817,6 +903,7 @@ def post_edit(hook_input: dict) -> dict | None:
 
 
 def stop(hook_input: dict) -> dict | None:
+    from . import gates
     snap = settings.Snapshot(hook_input)
     ask = gates.before_stop(hook_input, snap.options)
     if ask:
@@ -896,7 +983,7 @@ def model_switch(hook_input: dict) -> dict | None:
 HANDLERS = {
     "mod-start": mod_start, "mod-delegate": mod_delegate, "mod-spawn": mod_spawn, "mod-usage": mod.usage,
     "mod-status": mod.status, "mod-check": mod.check, "mod-end": mod.end,
-    "session-start": session_start, "user-prompt": user_prompt, "pre-agent": pre_agent,
+    "session-start": session_start, "user-prompt": user_prompt, "pre-agent": pre_agent, "pre-skill": pre_skill,
     "post-agent": post_agent, "agent-failed": agent_failed, "agent-started": agent_started, "agent-stopped": agent_stopped,
     "post-edit": post_edit, "post-workflow": post_workflow, "stop": stop, "handing-back": handing_back,
     "model-switch": model_switch,

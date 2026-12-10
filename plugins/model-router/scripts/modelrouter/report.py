@@ -17,8 +17,9 @@ def _strongest(reg: registry.Registry, usable: list[str]) -> str | None:
 
 
 def _effort(snap: settings.Snapshot, pick: ladder.Pick) -> str | None:
-    """The pick's effort as it runs, held to any maxEffortLevel cap, and saying so."""
-    effort, held = router.capped(pick.effort, snap.allowed.effort_cap(snap.registry, pick.model, snap.runs_as(pick.model)))
+    """The pick's effort as it runs, held to any maxEffortLevel cap or set by lockedEffortLevel, and saying so."""
+    effort, held = router.capped(pick.effort, snap.allowed.effort_cap(snap.registry, pick.model, snap.runs_as(pick.model)),
+                                 snap.effort_lock)
     return f"{effort} ({held.lstrip('; ')})" if held else effort
 
 
@@ -50,7 +51,8 @@ def policy(snap: settings.Snapshot) -> str:
              "level's effort when nobody chose one. A call that names none runs on its agent's own model (the parent's, for "
              "`inherit`), else on "
              "CLAUDE_CODE_SUBAGENT_MODEL when it is set, else at the level its tools put it: lookup for an agent "
-             "that can't edit, write or run commands, standard for any other, raised to a rule's level."
+             "that can't edit, write or run commands and for the built-in Explore and Plan, standard for any other, raised to a "
+             "rule's level."
              + _unnamed(reg, usable), "",
              "| Level | Model | Effort |", "| :- | :- | :- |"]
     for level in cfg.LEVELS:
@@ -76,7 +78,7 @@ def status(snap: settings.Snapshot) -> dict:
     options, session_id = snap.options, snap.session_id
     mode = f"{options.mode}{' (this session)' if options.switched else ''}"
     rows = ledger.read(session=session_id, event="spawn") if isinstance(session_id, str) else []
-    changed, redos = sum(r.get("action") == "rewrite" for r in rows), sum(1 for r in rows if r.get("escalated_from"))
+    changed, redos = sum(map(_changed, rows)), sum(1 for r in rows if r.get("escalated_from"))
     # Every call counts, kept as named or not: a subagent that ran beside "0 routed" read as a plugin that slept.
     line = mode if options.mode == "off" else " · ".join(
         [mode, rows[-1].get("via") if rows and rows[-1].get("via") == "fallback" else "mod",
@@ -93,6 +95,34 @@ def status(snap: settings.Snapshot) -> dict:
     other = "off" if options.mode == "auto" else "on"
     how = f"Switch it {other} for this session with /model-router {other}, or for good with Routing mode in /config."
     return {"line": line, "text": "\n".join([line, *setup, how])}
+
+
+VIEW_ROUTES = 50  # the newest calls a session's drawings get
+_ROUTE_TEXT = ("model", "was", "effort", "level")
+
+
+def view(snap: settings.Snapshot) -> dict:
+    """What the mod's row and pane draw for the person: the cap, the floor, the session's model, and where each of the
+    session's newest calls went, by spawn id."""
+    options, session_id = snap.options, snap.session_id
+    known = isinstance(session_id, str)
+    found = store.load_entry("routes", session_id) if known else {}
+    newest = sorted((item for item in found.items() if isinstance(item[1], dict)),
+                    key=lambda item: store.stamp(item[1].get("at")))[-VIEW_ROUTES:]
+    routes = {key: {name: route[name] for name in _ROUTE_TEXT if isinstance(route.get(name), str) and route[name]}
+              for key, route in newest}
+    entry = store.load_entry(settings.SWITCHES, session_id) if known else {}
+    setup = entry.get("setup") or entry.get("estimate")
+    session = {name: setup[name] for name in ("model", "effort")
+               if isinstance(setup.get(name), str) and setup[name]} if isinstance(setup, dict) else {}
+    return {**({"cap": options.cap} if options.cap else {}), **({"floor": options.floor} if options.floor else {}),
+            **({"session": session} if session.get("model") else {}),
+            "routes": {key: route for key, route in routes.items() if route}}
+
+
+def _changed(row: dict) -> bool:
+    """A spawn whose model or effort the router wrote; a fork's row (`sent`, no model) ran on its conversation's model."""
+    return row.get("action") == "rewrite" and "sent" not in row
 
 
 def switched(snap: settings.Snapshot, asked: str) -> str:
@@ -160,8 +190,8 @@ def _held_back(reg: registry.Registry) -> list[dict]:
     """What a project's files asked for that was not applied: what the registry held at load, and each ask a spawn in
     the last week held, as weaker than what the call would run on without it or above the session bound."""
     found = [{"kind": h.kind, "name": h.name, "reason": h.reason} for h in reg.held]
-    seen = {(r.get("agent"), r["held"]) for r in ledger.read(7) if isinstance(r.get("held"), str)}
-    return found + [{"kind": "rule", "name": str(agent), "reason": reason} for agent, reason in sorted(seen, key=str)]
+    seen = {(str(r.get("agent")), r["held"]) for r in ledger.read(7) if isinstance(r.get("held"), str)}
+    return found + [{"kind": "rule", "name": agent, "reason": reason} for agent, reason in sorted(seen)]
 
 
 def models(snap: settings.Snapshot) -> str:
@@ -254,6 +284,23 @@ def _runs(rows: list[dict]) -> dict[str, dict]:
 _UNREPORTED = "background (not reported)"
 
 
+def _efforts(by_agent: dict[str, dict], spawned: dict[str, list], rows: list[dict]) -> None:
+    """For an agent with a stop on record, its calls by the effort they ran at: one that stopped counts once, at the
+    effort Claude Code reported then, and the calls with no stop on record are its newest spawns, at the effort the
+    router set. An agent with no stop on record gets no key."""
+    stopped: dict[object, tuple[str, str]] = {}
+    for r in rows:
+        if r.get("event") == "ran" and isinstance(r.get("agent_id"), str) and r["agent_id"] and r.get("effort") in cfg.EFFORTS \
+                and isinstance(r.get("agent"), str):
+            stopped[r["agent_id"]] = (r["agent"], r["effort"])
+    for name, a in by_agent.items():
+        ran = [effort for agent, effort in stopped.values() if agent == name]
+        if not ran:
+            continue
+        counted = [*ran, *(e if e in cfg.EFFORTS else "unset" for e in spawned.get(name, [])[len(ran):])]
+        a["efforts"] = {e: counted.count(e) for e in (*cfg.EFFORTS, "unset") if e in counted}
+
+
 def usage_data(days: int, exact: bool = False) -> dict:
     """What the ledger shows for the last `days` days in the `model-router.usage/2` shape; dollars round to six places
     unless `exact`, which the table uses."""
@@ -265,15 +312,17 @@ def usage_data(days: int, exact: bool = False) -> dict:
         return by_agent.setdefault(name, {"agent": name, "calls": 0, "routed": 0, "levels": {}, "ran_on": {}})
 
     redos: dict[str, int] = {}
+    spawned: dict[str, list] = {}
     for r in rows:
         if r.get("event") == "spawn":
             a = row(r.get("agent"))
             a["calls"] += 1
-            a["routed"] += r.get("action") == "rewrite"
-            if r.get("level"):
+            spawned.setdefault(a["agent"], []).append(r.get("effort"))
+            a["routed"] += _changed(r)
+            if r.get("level") and isinstance(r["level"], str):
                 a["levels"][r["level"]] = a["levels"].get(r["level"], 0) + 1
             # A marked redo with no run on record climbed from a level nothing shows ran.
-            if r.get("escalated_from") and r.get("on_record") is not False:
+            if isinstance(r.get("escalated_from"), str) and r["escalated_from"] and r.get("on_record") is not False:
                 redos[r["escalated_from"]] = redos.get(r["escalated_from"], 0) + 1
     redos = {level: redos[level] for level in cfg.LEVELS if level in redos}
     by_model: dict[str, dict] = {}
@@ -284,6 +333,7 @@ def usage_data(days: int, exact: bool = False) -> dict:
             a["ran_on"][model] = a["ran_on"].get(model, 0) + 1
             m = by_model.setdefault(model, {"model": model, "runs": 0, "run_tokens": None})
             m["runs"] += 1
+    _efforts(by_agent, spawned, rows)
     runs = _runs(rows)
     for run in runs.values():
         used = [m for m in run["models"] if isinstance(m, dict)]
@@ -296,12 +346,12 @@ def usage_data(days: int, exact: bool = False) -> dict:
             # A background or workflow run has no result row naming its model, so its tokens can name one alone.
             model = str(m.get("model") or _UNREPORTED)
             found = by_model.setdefault(model, {"model": model, "runs": 0, "run_tokens": None})
-            found["run_tokens"] = (found["run_tokens"] or 0) + sum(int(m.get(k) or 0) for k in ledger.TOKENS)
+            found["run_tokens"] = (found["run_tokens"] or 0) + sum(int(store.stamp(m.get(k))) for k in ledger.TOKENS)
     spend: dict[str, dict] = {}
     unknown, no_estimate, subscription = set(), set(), False
     for run in runs.values():
         agent = str(run.get("agent") or "?")
-        if not isinstance(run.get("cost_usd"), (int, float)):
+        if not store.is_number(run.get("cost_usd")):
             no_estimate.add(agent)
             continue
         s_row = spend.setdefault(agent, {"agent": agent, "runs": 0, "usd": 0.0})
@@ -336,12 +386,15 @@ def usage(days: int) -> str:
     if not data["agents"] and not spend["rows"]:
         return f"No activity recorded in the last {days} days."
     since = f" (the ledger starts {data['since'][:10]})" if data.get("since") else ""
+    shows = any("efforts" in a for a in data["agents"])  # the column is there once an agent has stopped
     lines = [f"Subagent usage, last {days} days{since}", "",
-             "| Agent | Calls | Rewritten by router | Levels | Ran on |", "| :- | -: | -: | :- | :- |"]
+             "| Agent | Calls | Rewritten by router | Levels |" + (" Effort |" if shows else "") + " Ran on |",
+             "| :- | -: | -: | :- |" + (" :- |" if shows else "") + " :- |"]
     for a in data["agents"]:
         levels = ", ".join(f"{level} x{n}" for level, n in a["levels"].items()) or "-"
+        efforts = ", ".join(f"{effort} x{n}" for effort, n in a.get("efforts", {}).items()) or "-"
         ran = ", ".join(f"{m} x{n}" for m, n in sorted(a["ran_on"].items())) or "-"
-        lines.append(f"| {a['agent']} | {a['calls']} | {a['routed']} | {levels} | {ran} |")
+        lines.append(f"| {a['agent']} | {a['calls']} | {a['routed']} | {levels} |" + (f" {efforts} |" if shows else "") + f" {ran} |")
     if data.get("redos"):
         redone = ", ".join(f"{level} x{n}" for level, n in data["redos"].items())
         lines += ["", f"Redos by the level they climbed from: {redone}. A level that keeps coming back can be raised "

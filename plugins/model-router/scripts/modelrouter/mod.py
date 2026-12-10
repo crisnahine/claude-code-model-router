@@ -80,7 +80,7 @@ def spawn(hook_input: dict) -> dict | None:
     spawned = procedure.decide({**hook_input, "agent_id": hook_input.get("parent_agent_id")}, snap)
     decision = spawned.decision
     newest = _newest(snap, decision)
-    sent = newest or procedure.exact(snap, decision)
+    sent = procedure.exact(snap, decision) or _wide(snap, decision, hook_input.get("parent_model")) or newest
     procedure.record(spawned, "mod", sent)
     if decision["action"] == "deny":
         return {**OK, "deny": decision["reason"]}
@@ -92,6 +92,16 @@ def spawn(hook_input: dict) -> dict | None:
         return {**OK, **note} if note else None
     return {"model": sent or decision["model"], "effort": decision["effort"], "reason": decision["reason"], **note,
             **drop}
+
+
+def _wide(snap: settings.Snapshot, decision: dict, parent: object) -> str | None:
+    """The parent's own [1m] model when the pick is its family and the lists permit it, so a written family alias doesn't
+    take the 1M window away (model-config.md, Model aliases)."""
+    reg, model = snap.registry, decision["model"]
+    if (decision["action"] != "rewrite" or not model or not isinstance(parent, str) or not parent.lower().endswith("[1m]")
+            or reg.family(parent) != model):
+        return None
+    return parent if snap.allowed.lists_permit(reg, model, parent) and snap.health.healthy(parent) else None
 
 
 def _newest(snap: settings.Snapshot, decision: dict) -> str | None:
@@ -112,7 +122,8 @@ def status(hook_input: dict) -> dict:
     if isinstance(setup, dict):
         session.observe(snap, setup.get("model"), setup.get("effort"))
     shown = report.status(snap)
-    return {**OK, **shown, "routing": snap.options.mode == "auto", **({"reply": report.switched(snap, asked)} if asked else {})}
+    return {**OK, **shown, "routing": snap.options.mode == "auto", "view": report.view(snap),
+            **({"reply": report.switched(snap, asked)} if asked else {})}
 
 
 def check(hook_input: dict) -> dict:

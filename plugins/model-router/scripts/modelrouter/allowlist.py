@@ -1,5 +1,5 @@
-"""Which registry models availableModels and deniedModels leave open, the effort cap maxEffortLevel sets for each, and
-the effort a settings file saves for one; without the mod's layers no list applies here."""
+"""Which registry models availableModels and deniedModels leave open, the effort cap maxEffortLevel sets for each, the
+effort a settings file saves for one, and the level managed settings lock; without the mod's layers no list applies here."""
 from __future__ import annotations
 
 import re
@@ -19,8 +19,8 @@ MODE_ALIASES = ("best", "opusplan", "default")  # aliases with no family of thei
 SUBSTITUTING = (None, "anthropic_aws")
 MAX_ENTRIES = 200
 MAX_CHARS = 200
-# effortLevel takes no "max"; maxEffortLevel takes all five (https://code.claude.com/docs/en/model-config.md).
-KEY_EFFORTS = {"maxEffortLevel": EFFORTS, "effortLevel": EFFORTS[:4]}
+# effortLevel and lockedEffortLevel take no "max"; maxEffortLevel takes all five (https://code.claude.com/docs/en/model-config.md).
+KEY_EFFORTS = {"maxEffortLevel": EFFORTS, "effortLevel": EFFORTS[:4], "lockedEffortLevel": EFFORTS[:4]}
 
 
 def _entries(raw: list) -> list[str]:
@@ -37,7 +37,7 @@ def _denied(raw: list) -> list[str] | None:
 
 def _caps(raw: object) -> dict[str, dict]:
     """modelSettings cut to each model's maxEffortLevel and effortLevel."""
-    found = ((k, {f: v[f] for f in KEY_EFFORTS if v.get(f) in KEY_EFFORTS[f]})
+    found = ((k, {f: v[f] for f in ("maxEffortLevel", "effortLevel") if v.get(f) in KEY_EFFORTS[f]})
              for k, v in raw.items() if isinstance(v, dict)) if isinstance(raw, dict) else ()
     return dict([(k, v) for k, v in found if v and 0 < len(k) <= MAX_CHARS][:MAX_ENTRIES])
 
@@ -60,12 +60,19 @@ def _layer(raw: object, policy: bool = False) -> dict:
             layer["deniedModels"] = denied
     if raw.get("unreadable") is True:
         layer["unreadable"] = True
+    if isinstance(raw.get("fallbackModel"), list):
+        layer["fallbackModel"] = _entries(raw["fallbackModel"])
     if raw.get("availableModelsMatch") == "exact":  # the one value read
         layer["availableModelsMatch"] = "exact"
     if isinstance(raw.get("modelOverrides"), (dict, bool)):
         layer["modelOverrides"] = bool(raw["modelOverrides"])
+    # The map itself, kept whole: a dropped entry could be the one that runs a stronger model.
+    ids = raw.get("modelOverrides") if isinstance(raw.get("modelOverrides"), dict) else raw.get("overrideIds")
+    if isinstance(ids, dict) and (kept := {k.strip().lower(): v.strip() for k, v in ids.items()
+                                           if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()}):
+        layer["overrideIds"] = kept
     for key in KEY_EFFORTS:
-        if raw.get(key) in KEY_EFFORTS[key]:
+        if raw.get(key) in KEY_EFFORTS[key] and (policy or key != "lockedEffortLevel"):  # only managed settings lock
             layer[key] = raw[key]
     if caps := _caps(raw.get("modelSettings")):
         layer["modelSettings"] = caps
@@ -120,6 +127,8 @@ class Allowlist:
     effort_caps: tuple[dict, ...] = ()  # each source's maxEffortLevel and modelSettings caps
     provider: str | None = None  # settings.provider: whether a blocked alias moves to a permitted version
     efforts: tuple[tuple[str, dict], ...] = ()  # each source and its layer, in PRECEDENCE order
+    ids: tuple[tuple[str, str], ...] = ()  # modelOverrides of every source, a key the higher source sets taking its value
+    sent: tuple[str, ...] = ()  # the sources the mod sent a layer for
 
     def permitted(self, reg: Registry, sendable: frozenset = frozenset()) -> set[str]:
         """Registry models the lists leave open; an allow entry matches its family (claude-opus-4-6 permits opus)."""
@@ -171,6 +180,10 @@ class Allowlist:
                 found.append(cap)
         return min(found, key=EFFORTS.index) if found else None
 
+    def locked_effort(self) -> str | None:
+        """The level managed settings lock every request to, before any maxEffortLevel cap holds it, or None."""
+        return next((layer.get("lockedEffortLevel") for source, layer in self.efforts if source == "policy"), None)
+
     def saved_effort(self, reg: Registry, name: str | None, model_id: str | None = None) -> str | None:
         """The effort the settings files set for `name`'s family running as `model_id`: the first source in precedence
         order with a level for that model, else a top-level one."""
@@ -206,7 +219,8 @@ def from_layers(layers: dict, provider: str | None = None) -> Allowlist:
                      overrides=any(layer.get("modelOverrides") for layer in layers.values()),
                      effort_caps=tuple(layer for layer in layers.values()
                                        if "maxEffortLevel" in layer or "modelSettings" in layer),
-                     provider=provider, efforts=tuple((s, layers[s]) for s in PRECEDENCE))
+                     provider=provider, efforts=tuple((s, layers[s]) for s in PRECEDENCE), sent=tuple(cleaned),
+                     ids=tuple({k: v for s in reversed(PRECEDENCE) for k, v in layers[s].get("overrideIds", {}).items()}.items()))
 
 
 def remember(session_id: str | None, sent: object) -> dict[str, dict] | None:

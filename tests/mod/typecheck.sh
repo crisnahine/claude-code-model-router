@@ -1,5 +1,5 @@
 #!/bin/sh
-# Type-checks the mod and its test against Claude Code's published mod API types.
+# Type-checks the mod and its tests against Claude Code's published mod API types.
 # Everything it downloads goes to a temporary folder, so the working tree stays clean;
 # --prefix keeps npm from installing into a parent folder that holds a package.json.
 set -eu
@@ -10,12 +10,12 @@ trap 'rm -rf "$work"' EXIT
 TYPES_COMMIT=${TYPES_COMMIT:-1006c2e4f783f016963fb290d3eb4afaa2d448b1}
 curl -fsSL -o "$work/claude-code.d.ts" \
   "https://raw.githubusercontent.com/anthropics/claude-code/$TYPES_COMMIT/mods/types/claude-code.d.ts"
-npm install --prefix "$work" --no-save --no-package-lock --no-audit --no-fund typescript@6.0.3 @types/node@22.20.5 >/dev/null
+npm install --ignore-scripts --prefix "$work" --no-save --no-package-lock --no-audit --no-fund typescript@6.0.3 @types/node@22.20.5 >/dev/null
 cat > "$work/tsconfig.json" <<EOF
 {
   "extends": "$here/tsconfig.json",
   "compilerOptions": { "typeRoots": ["$work/node_modules/@types"] },
-  "files": ["$work/claude-code.d.ts", "$here/../../plugins/model-router/hooks/router.ts", "$here/router.test.ts"]
+  "files": ["$work/claude-code.d.ts", "$here/../../plugins/model-router/types/index.d.ts", "$here/../../plugins/model-router/hooks/router.ts", "$here/router.test.ts", "$here/view.test.ts", "$here/../../plugins/model-router/hooks/view.test.ts"]
 }
 EOF
 "$work/node_modules/.bin/tsc" -p "$work/tsconfig.json"

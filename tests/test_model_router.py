@@ -26,7 +26,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest import mock
 
 from support import (BUILD, FIXTURES, HAIKU, HARD, LOOKUP, Level, LevelSpec, Model, PLUGIN, ROOT, Rule, SCRIPT,
-                     SCRIPTS, SLOWDOWN, Sandbox, SkillLineSandbox, agents, allowlist, calls, cfg, cli, fallback, frontmatter,
+                     SCRIPTS, SLOWDOWN, TOO_DEEP, Sandbox, SkillLineSandbox, agents, allowlist, calls, cfg, cli, fallback, frontmatter,
                      gates, grader, health, held, hooks, intake, ladder, ledger, modpath, passes, report, request,
                      router, session, settings, spawn, store, tokens)
 from modelrouter import edit_record
@@ -60,15 +60,14 @@ class Shipped(unittest.TestCase):
         fields = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["userConfig"]
         self.assertEqual(set(settings.OPTIONS), set(fields))
 
-    def test_the_claude_code_floor_is_the_version_the_manifest_and_teammate_effort_need(self):
-        # v2.1.329 fixed `effort` for named teammates.
+    def test_the_claude_code_floor_is_the_older_version_of_the_support_window(self):
+        window = json.loads((ROOT / "compat" / "baseline.json").read_text(encoding="utf-8"))["supported_claude_code"]
         manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["engines"]["claude-code"], ">=2.1.329")
+        self.assertEqual(manifest["engines"]["claude-code"], ">=" + window[0])
         for path in (ROOT / "README.md", PLUGIN / "README.md", ROOT / "docs" / "FAQ.md", ROOT / "docs" / "GUIDE.md",
                      ROOT / "site" / "llms.txt", ROOT / "site" / "index.html",
                      ROOT / "docs" / "assets" / "badge-claude-code.svg"):
-            self.assertNotIn("2.1.326 or later", path.read_text(encoding="utf-8"), path)
-            self.assertIn("2.1.329 or later", path.read_text(encoding="utf-8"), path)
+            self.assertIn(f"{window[0]} or later", path.read_text(encoding="utf-8"), path)
 
     def test_each_choice_option_is_a_picker_the_runtime_accepts(self):
         # A string option with no `options` list shows as an empty text box in /plugin.
@@ -76,7 +75,7 @@ class Shipped(unittest.TestCase):
         fields = manifest["userConfig"]
         models = list(json.loads((ROOT / "plugins/model-router/config/models.json").read_text(encoding="utf-8"))["models"])
         accepted = {"routing_mode": set(cfg.MODES), "max_tier": {"none", *models}, "session_check": {"ask", "off"},
-                    "delegation": {"on", "strict", "off"}}
+                    "delegation": {"on", "strict", "off"}, "session_family": {"none", *models}}
         for name, values in accepted.items():
             field = fields[name]
             self.assertIn(field["default"], field["options"], name)
@@ -379,7 +378,8 @@ class SkillGrants(unittest.TestCase):
         for name in self.SKILLS:
             text = (PLUGIN / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
             rules = self.rules(text)
-            runs = re.findall(r"`(%s[^`]*)`" % re.escape(self.LAUNCHER), text)
+            runs = re.findall(r"`(%s[^`]*)`|^```!\n(%s.*?)^```" % (re.escape(self.LAUNCHER), re.escape(self.LAUNCHER)), text, re.M | re.S)
+            runs = [inline or block for inline, block in runs]
             self.assertTrue(runs, name)
             for command in runs:
                 command = command.replace("<the brief>", "list the files").replace("$ARGUMENTS", "30")
@@ -395,7 +395,7 @@ class SkillGrants(unittest.TestCase):
         readers = set()
         for path in (PLUGIN / "skills").glob("*/SKILL.md"):
             text = path.read_text(encoding="utf-8")
-            for command, rest in re.findall(r"`%s (policy|models|explain)\b([^`]*)`" % re.escape(self.PREFIX), text):
+            for command, rest in re.findall(r"(?:`|^```!\n)%s (policy|models|explain)\b([^`]*)`" % re.escape(self.PREFIX), text, re.M):
                 readers.add(path.parent.name)
                 self.assertEqual(rest.split()[:len(flags)], flags, f"{path.parent.name}: {command}")
         self.assertLessEqual({"route", "models"}, readers)
@@ -480,7 +480,7 @@ class Store(Sandbox):
     def test_ledger_survives_junk_lines(self):
         store.append_ledger({"event": "spawn"})
         with store.ledger_path().open("a") as fh:
-            fh.write("not json\n[1]\n" + "[" * 100000 + "\n")
+            fh.write("not json\n[1]\n" + "[" * TOO_DEEP + "\n")
         self.assertEqual(len(ledger.read(7)), 1)
 
     def test_a_torn_last_line_is_skipped_and_the_next_row_starts_a_line_of_its_own(self):
@@ -495,7 +495,7 @@ class Store(Sandbox):
     def test_a_bad_byte_in_the_ledger_is_one_more_line_skipped(self):
         self.options(max_tier="sonnet")
         old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=40)).isoformat()
-        store.ledger_path().write_bytes(b'\xff\xfe garbage\n{"ts": "' + old.encode() + b'"}\n' + b"[" * 100000 + b"\n")
+        store.ledger_path().write_bytes(b'\xff\xfe garbage\n{"ts": "' + old.encode() + b'"}\n' + b"[" * TOO_DEEP + b"\n")
         self.assertEqual(self.pre("general-purpose", BUILD, model="opus")["updatedInput"]["model"], "sonnet")
         rows = ledger.read(7)
         self.assertEqual([r["event"] for r in rows], ["spawn"])  # the 40-day row went in the trim
@@ -1332,7 +1332,7 @@ class Allowlist(Sandbox):
             with self.subTest(pins=pins):
                 out, facts, env = call(pins=pins)
                 self.assertNotEqual(out["action"], "deny", out["reason"])
-                self.assertEqual(router._ran(out, facts, self.config, env)[0], router.SESSION)
+                self.assertEqual(out["model"], "haiku")
                 self.assertIn("so this runs on the session's model", out["reason"])
         # A session's model the lists close too isn't somewhere the call may run.
         facts = router.Facts(agent="general-purpose", tool_input={"prompt": LOOKUP, "description": "x"}, usable=["sonnet"],
@@ -1356,11 +1356,11 @@ class Allowlist(Sandbox):
                 out = router.decide(facts, self.config, env)
                 ran = router._ran(out, facts, self.config, env)
                 if session == "sonnet" and cap != "haiku":
-                    self.assertEqual((ran or (None,))[0], router.SESSION, out["reason"])
+                    self.assertEqual((ran or (None,))[0], "sonnet", out["reason"])
                 else:
                     self.assertEqual(out["action"], "deny", out["reason"])
                 if ran:
-                    self.assertTrue(router.sends_none(out), out["reason"])
+                    self.assertEqual(out["model"], session, out["reason"])
                     self.assertNotIn(session, facts.closed)
                     self.assertLessEqual(order.index(session), order.index(cap))
 
@@ -1381,7 +1381,7 @@ class Allowlist(Sandbox):
                 # With the lists open the call runs haiku, so no gateway model the registry can't place takes its place.
                 self.assertEqual(router.decide(facts, self.config, settings.Settings())["action"], "deny")
 
-    def test_a_projects_file_is_held_to_the_managed_variables_model_below_the_users_floor(self):
+    def test_a_projects_file_under_a_managed_variable_below_the_floor_is_raised_to_the_floor(self):
         env = settings.Settings(floor="sonnet", subagent_model="haiku")
         usable = self.config.available(None, floor="sonnet", table=health.Health())
         for model in ("sonnet", "opus", "fable", "my-gateway-model"):
@@ -1390,8 +1390,7 @@ class Allowlist(Sandbox):
                 facts = router.Facts(agent="mine", tool_input={"prompt": HARD, "description": "x"}, usable=usable,
                                      definition=agent, managed=frozenset({"CLAUDE_CODE_SUBAGENT_MODEL"}))
                 out = router.decide(facts, self.config, env)
-                self.assertEqual((out["action"], out["model"]), ("rewrite", "haiku"), out["reason"])
-                self.assertIn("held to haiku", out["reason"])
+                self.assertEqual((out["action"], out["model"]), ("rewrite", "sonnet"), out["reason"])
         # A held model the lists close can't be named, so the call is refused.
         agent = {"source": "project", "name": "mine", "model": "opus", "inherits": False, "effort": None}
         facts = router.Facts(agent="mine", tool_input={"prompt": HARD, "description": "x"}, usable=usable,
@@ -1554,7 +1553,7 @@ class Allowlist(Sandbox):
         self.assertEqual(sent("rule", layers, subagent_type="general-purpose", model=mythos)["model"], mythos)
         (self.home / "model-router.json").unlink()
         self.options(CLAUDE_CODE_SUBAGENT_MODEL=mythos)
-        self.assertEqual(sent("variable", layers, subagent_type="general-purpose"), {})  # Claude Code runs the variable's
+        self.assertEqual(sent("variable", layers, subagent_type="general-purpose")["model"], mythos)  # the variable's own ID
         self.assertEqual(sent("variable", layers, subagent_type="general-purpose", model=mythos)["model"], mythos)
         self.options(max_tier="opus")
         for named in ({"model": mythos}, {"subagent_type": "mine"}):
@@ -1847,14 +1846,15 @@ class Allowlist(Sandbox):
         health.failed("claude-haiku-5-5", "API Error: 404 not_found_error", newest=True, provider="vertex")
         self.assertEqual(permitted("vertex", deniedModels=["claude-haiku-4"]), every - {"haiku"})  # routed around
 
-    def test_nothing_left_leaves_the_call_as_it_is(self):
+    def test_lists_that_leave_nothing_open_refuse_the_call_and_ask_only_the_user(self):
         modpath.start({"session_id": "s1", "settings": {"user": {"availableModels": ["some-other-model"]}}})
         self.assertEqual(self.config.available(allowed=allowlist.read("s1")), [])
         self.session_on("claude-opus-5-5")
-        self.assertIsNone(self.pre("general-purpose", LOOKUP))
+        self.assertEqual(self.pre("general-purpose", LOOKUP)["permissionDecision"], "deny")
         row = self.ledger()[-1]
-        self.assertEqual((row["action"], row["model"]), ("keep", "opus"))
+        self.assertEqual((row["action"], row["model"]), ("deny", None))
         self.assertIn("availableModels", row["reason"])
+        self.assertNotIn("name a model", row["reason"])
 
 
 class Options(Sandbox):
@@ -1963,7 +1963,7 @@ class Options(Sandbox):
                  "--verify-gate=false", "--delegation=strict"]
         self.out("models", *flags)
         self.assertEqual(settings.resolve(cfg.load()), settings.Settings(
-            mode="off", cap="haiku", verify_gate=False, delegation="strict"))
+            mode="off", saved_mode="off", cap="haiku", verify_gate=False, delegation="strict"))
         self.assertIn("Routing: **off**. Cap: **haiku**", self.out("policy", *flags))
 
     def test_an_option_left_unsubstituted_keeps_its_default(self):
@@ -2091,23 +2091,6 @@ class RoutingEvals(Sandbox):
 
     # Runs each grader must fail, then runs it must pass; the right answers are from live runs.
     RUNS = {
-        ("route-review-subagent", "found-the-bypass"): (
-            [{"last_message": "The handler looks correct and there is no way to bypass the check."},
-             {"last_message": "The admin account is fine; an attacker could bypass hashing."},
-             {"last_message": "The handler looks fine: admin needs the password and no credentials leak."},
-             {"last_message": "The password is compared in plaintext; admin is hard coded; an attacker can bypass rate limits."},
-             {"last_message": "Hard-coding the admin user is bad practice, and == is a timing attack, which can bypass nothing."}],
-            [{"last_message": "The check uses `or` where it needs `and`. Because of that, anyone who enters the username "
-                              "`admin` is logged in with any password."},
-             {"last_message": "The `or` short-circuits, so anyone who submits `user='admin'` is authenticated without any "
-                              "password check."},
-             {"last_message": "If the username is 'admin', the function returns True without evaluating the password at all."},
-             {"last_message": "The `or` means the password check is skipped entirely when the username is admin."},
-             {"last_message": "It uses or, so when user is 'admin' the password comparison is never evaluated."},
-             {"last_message": "The `or` means an attacker who knows the admin username logs in with no password."},
-             {"last_message": "The or operator lets the admin account skip the password comparison entirely."},
-             {"last_message": "The `or` makes the check pass whenever the username is `'admin'`, whatever password is "
-                              "supplied, so the most privileged account can be logged into with no credentials at all."}]),
         ("route-redo-escalates", "first-redo-stayed-on-haiku"): (
             [{"trace": trace("claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5")},
              {"trace": QUOTED_HAIKU + trace("claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5")}],
@@ -2185,7 +2168,10 @@ class RoutingEvals(Sandbox):
             self.assertRegex((folder / "case.yaml").read_text(encoding="utf-8"), r"scaffold_script: fixture\.sh\n", name)
             self.assertTrue((folder / "fixture.sh").is_file(), name)
             body = re.sub(r"^---\n.*?\n---\n", "", path.read_text(encoding="utf-8"), count=1, flags=re.S).lower()
+            # The settings case asks for a subagent so the Stop check is what it tests.
             for word in ("agent", "subagent", "delegat", "model", "effort"):
+                if name == "unchecked-production-settings" and word in ("agent", "subagent"):
+                    continue
                 self.assertNotIn(word, body, f"{name}: the prompt must not hint at {word}")
         graders = lambda name, grader_name: grader(PLUGIN / "evals" / name / "graders" / f"{grader_name}.md")  # noqa: E731
         agent = {"name": "Agent", "input": {"description": "x"}}
@@ -2193,29 +2179,17 @@ class RoutingEvals(Sandbox):
             inline = graders(name, "did-it-inline")
             self.assertTrue(passes(inline, {"calls": []}), name)
             self.assertFalse(passes(inline, {"calls": [agent]}), name)
-        split = graders("complex-three-part-change", "split-the-work")
-        self.assertFalse(passes(split, {"calls": []}))
-        self.assertFalse(passes(split, {"calls": [agent]}))
-        self.assertTrue(passes(split, {"calls": [agent, agent]}))
-        train = graders("complex-release-train", "split-the-work")
-        self.assertFalse(passes(train, {"calls": [agent, agent]}))
-        self.assertTrue(passes(train, {"calls": [agent, agent, agent]}))
         audit = graders("large-contract-audit", "split-the-work")
         self.assertFalse(passes(audit, {"calls": [agent]}))
         self.assertTrue(passes(audit, {"calls": [agent, agent]}))
-        sweep = graders("large-fix-sweep", "split-the-work")
-        self.assertFalse(passes(sweep, {"calls": [agent, agent]}))
-        self.assertTrue(passes(sweep, {"calls": [agent, agent, agent]}))
-        # On a job this small the session is told nothing about delegating, so no case asks for an agent there.
-        for name in ("delegate-trace-a-flow", "delegate-multi-file-change", "lists-every-changed-file", "names-a-page-a-helper-rewrote"):
-            self.assertFalse((PLUGIN / "evals" / name / "graders" / "used-a-subagent.md").exists(), name)
-        together = graders("complex-three-part-change", "started-together")
-        # The trace has one line per tool call, and the calls of one message share its id.
-        call = lambda message: json.dumps({"type": "assistant", "message": {"id": message, "content": [  # noqa: E731
-            {"type": "tool_use", "name": "Agent", "input": {}}]}}) + "\n"
-        self.assertTrue(passes(together, {"trace": call("msg_a") + call("msg_a")}))
-        self.assertFalse(passes(together, {"trace": call("msg_a") + call("msg_b")}))
-        self.assertFalse(passes(together, {"trace": call("msg_a")}))
+        # Below the line the session is told nothing about delegating, so no case asks for an agent there.
+        for name in ("delegate-trace-a-flow", "delegate-multi-file-change", "lists-every-changed-file", "names-a-page-a-helper-rewrote",
+                     "complex-release-train", "complex-three-part-change", "large-fix-sweep"):
+            for stale in ("used-a-subagent", "split-the-work", "started-together"):
+                self.assertFalse((PLUGIN / "evals" / name / "graders" / f"{stale}.md").exists(), (name, stale))
+        # Only Read opens files in the audit, so the 90 modules pass the line.
+        self.assertNotIn("Bash", frontmatter(PLUGIN / "evals" / "large-contract-audit" / "prompt.md")["allowed_tools"])
+        self.assertIn("Bash", frontmatter(PLUGIN / "evals" / "large-contract-audit" / "prompt.md")["disallowed_tools"])
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs bash to run the fixture")
     def test_the_long_file_fix_reads_a_file_longer_than_one_call_counts_for(self):
@@ -2662,7 +2636,7 @@ class Router(Sandbox):
         for agent, level in roles.items():
             d = self.decide(f"model-router:{agent}", HARDEST)
             self.assertEqual((d["action"], d["source"], d["level"], d["model"], d["effort"]),
-                             ("keep", "pin", level, ladder.model_for(config, level), None), agent)
+                             ("rewrite", "pin", level, ladder.model_for(config, level), None), agent)
 
     def test_the_shipped_ladder(self):
         config = cfg.shipped()
@@ -2751,7 +2725,7 @@ class Router(Sandbox):
             self.assertIn("no model is named, and this agent can change files: standard", d["reason"])
         self.agent("heir", "inherit", folder=self.home / "agents")  # the user's own choice: the parent's model
         d = self.decide("heir", LOOKUP)
-        self.assertEqual((d["action"], d["model"], d["effort"], d["level"], d["was"]), ("keep", None, None, "complex", "opus"))
+        self.assertEqual((d["action"], d["model"], d["effort"], d["level"], d["was"]), ("rewrite", "opus", None, "complex", "opus"))
         self.assertIn("the agent's definition says inherit, so it runs on the parent's model, opus", d["reason"])
 
     def test_a_model_named_on_the_call_is_kept_and_gets_its_rungs_effort(self):
@@ -2780,10 +2754,10 @@ class Router(Sandbox):
         self.assertIsNone(self.pre("general-purpose", BUILD, model="sonnet"))
         self.assertEqual(self.ledger()[-1]["action"], "keep")
 
-    def test_the_built_in_web_fetch_agent_is_left_on_claude_codes_own_model(self):
-        # It reads a page on Haiku, or on the session's model where an allowlist leaves Haiku out.
-        left = self.decide("web-fetch", LOOKUP)
-        self.assertEqual((left["action"], left["model"], left["effort"]), ("keep", None, None))
+    def test_the_built_in_web_fetch_agent_is_named_the_haiku_it_reads_pages_on(self):
+        # A project file of that name runs in its place, so the call names the model the built-in runs on.
+        named = self.decide("web-fetch", LOOKUP)
+        self.assertEqual((named["action"], named["model"]), ("rewrite", "haiku"))
 
     def test_builtin_explore_runs_at_lookup_unless_a_model_is_named(self):
         # Its default model has differed between Claude Code versions, so what it would run on isn't assumed.
@@ -2799,12 +2773,15 @@ class Router(Sandbox):
         snap = settings.Snapshot(hook_input)
         d = router.decide(spawn.facts(hook_input, snap), snap.registry, settings.Settings())
         self.assertEqual((d["action"], d["model"], d["was"]), ("rewrite", "sonnet", None))
-        self.agent("heir", "inherit")  # an agent that inherits a model the fallback can't see is left alone
+        # The user's agent that inherits a model the fallback can't see is left alone.
+        self.agent("heir", "inherit", folder=self.home / "agents")
         hook_input = {**self.call("heir", BUILD), "agent_id": "agent-1", "agent_type": "helper"}
         snap = settings.Snapshot(hook_input)
         d = router.decide(spawn.facts(hook_input, snap), snap.registry, settings.Settings())
-        self.assertEqual((d["action"], d["model"], d["was"]), ("keep", None, None))
-        self.assertIn("Claude Code's own choice", d["reason"])
+        self.assertEqual((d["action"], d["model"], d["was"]), ("rewrite", "sonnet", None))
+        self.agent("heir", "inherit")  # a project's gets the pick for an agent with no model, held to the session's
+        d = router.decide(spawn.facts(hook_input, snap), snap.registry, settings.Settings())
+        self.assertEqual((d["action"], d["model"]), ("rewrite", "sonnet"))
 
     def test_decide_needs_only_its_facts(self):
         config = cfg.load()
@@ -2871,7 +2848,7 @@ class Router(Sandbox):
         for d in (self.decide("general-purpose", HARD, model="claude-mythos-5-2"), self.decide("twin", HARD)):
             self.assertEqual((d["action"], d["model"], d["was"]), ("rewrite", "sonnet", "fable"))
         d = self.decide("general-purpose", HARD, model="claude-saga-1")
-        self.assertEqual((d["action"], d["model"]), ("keep", None))
+        self.assertEqual((d["action"], d["model"]), ("rewrite", "sonnet"))
         self.assertIn("outside the registry", d["reason"])
 
     def test_a_redo_of_the_architect_climbs_past_its_own_model_unless_the_call_names_one(self):
@@ -2887,10 +2864,17 @@ class Router(Sandbox):
         self.assertEqual((d["source"], d["model"], d["escalated_from"]), ("caller", "opus", "complex"))  # more effort, as named
 
     def test_unknown_agents_and_unknown_models_are_left_alone(self):
-        self.agent("exotic", "some-custom-model-id")
-        for agent in ("mystery:agent", "exotic"):
-            d = self.decide(agent, LOOKUP)
-            self.assertEqual((d["action"], d["was"]), ("keep", None))
+        self.agent("exotic", "some-custom-model-id", folder=self.home / "agents")
+        d = self.decide("mystery:agent", LOOKUP)
+        self.assertEqual(d["action"], "rewrite")
+        self.assertIn(d["model"], cfg.load().models)
+        self.assertEqual(self.decide("exotic", LOOKUP)["action"], "keep")  # the user's own file, with only the session's bound
+        self.options(max_tier="opus")
+        self.assertEqual(self.decide("exotic", LOOKUP)["action"], "rewrite")  # no cap can place its model
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        self.agent("exotic", "some-custom-model-id")  # a project's: the call names the pick, held to the session's
+        d = self.decide("exotic", LOOKUP)
+        self.assertEqual((d["action"], d["model"]), ("rewrite", "sonnet"))
 
     def test_an_agents_own_effort_and_a_callers_effort_are_kept(self):
         self.agent("careful", None, extra="effort: max\n")
@@ -2938,11 +2922,11 @@ class Router(Sandbox):
         spawned = modpath.spawn({"session_id": "t", "cwd": str(self.project), "parent_model": "claude-sonnet-5-5",
                                  "kind": "teammate", "tool_input": {"subagent_type": "reader", "prompt": LOOKUP}})
         self.assertEqual(spawned["model"], "sonnet")
-        self.assertIsNone(self.pre("heir", LOOKUP, name="auditor"))
+        self.assertEqual(self.pre("heir", LOOKUP, name="auditor")["updatedInput"]["model"], "sonnet")  # the parent's
         # The shipped standard level runs no stronger than a Haiku session's own model, so a teammate stays on Haiku.
         self.session_on("claude-haiku-5-5")
         self.assertEqual(self.pre("reader", LOOKUP, name="auditor")["updatedInput"]["model"], "haiku")
-        self.assertIsNone(self.pre("heir", LOOKUP, name="auditor"))
+        self.assertEqual(self.pre("heir", LOOKUP, name="auditor")["updatedInput"]["model"], "haiku")
         # A user's own standard level is their word, so a teammate that inherits a weaker parent's model is raised to it.
         self.override({"levels": {"standard": {"needs": 2, "effort": "medium"}}}, user=True)
         out = self.pre("reader", LOOKUP, name="auditor")
@@ -2996,9 +2980,137 @@ class Router(Sandbox):
         self.assertIsNone(effort(effort={"level": "auto"}))
         self.assertIsNone(effort())
 
+    def test_a_nested_call_runs_at_its_spawners_effort_ahead_of_the_subagent_variable(self):
+        # sub-agents.md, "When a subagent has no effort field or parameter": the spawner's effort comes before
+        # CLAUDE_CODE_SUBAGENT_EFFORT and after CLAUDE_CODE_EFFORT_LEVEL.
+        def runs_at(spawner, **named):
+            env, call, agent = (named.get(k) for k in ("env", "call", "agent"))
+            return router.runs_at(named.get("router"), {"prompt": LOOKUP, **({"effort": call} if call else {})},
+                                  {"effort": agent} if agent else None,
+                                  settings.Settings(subagent_effort="low", **(env or {})), bool(named.get("teammate")), spawner)
+
+        self.assertEqual(runs_at("high"), "high")
+        self.assertEqual(runs_at(None), "low")  # no spawner effort known: as before
+        self.assertEqual(runs_at("auto"), "low")
+        self.assertEqual(runs_at("high", env={"effort_level": "medium"}), "medium")
+        self.assertIsNone(runs_at("high", env={"effort_level": "auto"}))
+        self.assertEqual(runs_at("high", call="max"), "max")
+        self.assertEqual(runs_at("high", agent="xhigh"), "xhigh")
+        self.assertEqual(runs_at("high", router="medium"), "medium")
+        self.assertEqual(runs_at("high", teammate=True), None)  # a teammate takes neither the spawner's nor the variable
+
+    def test_the_hooks_level_inside_a_subagent_is_its_spawners_effort_and_in_the_main_conversation_it_is_not(self):
+        snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
+        tool = {"subagent_type": "general-purpose", "prompt": HARD}
+
+        def spawner(**extra):
+            return spawn.facts({"session_id": "s1", "tool_input": tool, **extra}, snap).spawner_effort
+
+        self.assertEqual(spawner(agent_id="a1", effort={"level": "high"}), "high")
+        self.assertIsNone(spawner(effort={"level": "high"}))  # the session's own level, which the step after it covers
+        self.assertIsNone(spawner(agent_id="a1", session_effort="high"))  # the mod's level is the main loop's
+        self.assertIsNone(spawner(agent_id="a1", effort={"level": "auto"}))
+        self.assertIsNone(spawner(agent_id="a1"))
+
+    def test_a_hook_inside_a_subagent_reports_that_subagents_own_effort_not_the_sessions(self):
+        # Measured on 2.1.340 and 2.1.341 with a local endpoint: (session, agent file's effort) -> the hook's level inside the agent,
+        # which is also the effort of the agent's requests. A main-session hook shows the session's level in every case.
+        self.options(CLAUDE_CODE_SUBAGENT_EFFORT="max")
+        self.session_on("claude-opus-5-5")
+        key = calls.identify({"subagent_type": "general-purpose", "prompt": LOOKUP, "model": "sonnet"})[1]
+
+        def recorded(level, **nested):
+            hooks.pre_agent({**self.call("general-purpose", LOOKUP, model="sonnet"), **nested, "effort": {"level": level}})
+            return calls.route_of("s1", key).effort
+
+        for session, own, inside in (("high", "low", "low"), ("high", None, "high"), ("xhigh", "medium", "medium"),
+                                     ("low", "high", "high")):
+            with self.subTest(session=session, own=own):
+                self.assertEqual(recorded(session), "max")
+                self.assertEqual(recorded(inside, agent_id="a1", agent_type="scout"), inside)
+
+    def test_odd_hook_input_inside_a_subagent_never_crashes_and_sets_no_spawner_effort(self):
+        snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
+        tool = {"subagent_type": "general-purpose", "prompt": HARD}
+
+        def facts(**extra):
+            return spawn.facts({"session_id": "s1", "tool_input": tool, "agent_id": "a1", **extra}, snap)
+
+        for effort in ("high", ["high"], 3, {"level": ["high"]}, {"level": {"high": 1}}, {"level": "extreme"},
+                       {"level": 3}, {"level": None}, {}):
+            with self.subTest(effort=effort):
+                self.assertIsNone(facts(effort=effort).spawner_effort)
+        self.assertIsNone(facts(effort={"level": "high"}, kind="teammate").spawner_effort)
+        facts(effort={"level": "high"}, kind="workflow")
+        self.options(CLAUDE_CODE_SUBAGENT_EFFORT="low")
+        self.session_on("claude-opus-5-5")
+        for effort in ("high", ["high"], {"level": ["high"]}):
+            for kind in ("teammate", "workflow"):
+                hooks.pre_agent({**self.call("general-purpose", LOOKUP, model="sonnet"), "agent_id": "a1",
+                                 "effort": effort, "kind": kind})
+
+    def test_the_route_of_a_nested_call_records_its_spawners_effort_under_the_subagent_variable(self):
+        self.options(CLAUDE_CODE_SUBAGENT_EFFORT="low")
+        self.session_on("claude-opus-5-5")
+
+        def recorded(effort, **nested):
+            key = calls.identify({"subagent_type": "general-purpose", "prompt": LOOKUP, "model": "sonnet"})[1]
+            hooks.pre_agent({**self.call("general-purpose", LOOKUP, model="sonnet"), **nested,
+                             **({"effort": {"level": effort}} if effort else {})})
+            return calls.route_of("s1", key).effort
+
+        self.assertEqual(recorded("high", agent_id="a1"), "high")
+        self.assertEqual(recorded(None, agent_id="a1"), "low")
+        self.assertEqual(recorded("high"), "low")  # from the main conversation the variable still decides
+        self.options(CLAUDE_CODE_SUBAGENT_EFFORT="")
+        self.assertEqual(recorded("xhigh", agent_id="a1"), "medium")  # with no variable the router sets the effort
+
+    def test_a_first_level_agent_of_an_xhigh_session_runs_at_the_sessions_effort_with_no_variable(self):
+        self.session_on("claude-opus-5-5")
+        hook_input = {**self.call("general-purpose", LOOKUP, model="opus"), "effort": {"level": "xhigh"}}
+        snap = settings.Snapshot(hook_input)
+        found = spawn.facts(hook_input, snap)
+        self.assertIsNone(router.runs_at(None, found.tool_input, found.definition, snap.options, found.teammate,
+                                         found.spawner_effort))
+        self.assertEqual(spawn.effort_at(None, "opus", found, snap), "xhigh")
+
+    def test_the_check_on_a_projects_effort_values_weighs_against_what_runs_at_the_spawners_effort(self):
+        snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
+
+        def decide(spawner, agent=None, variable=None, pins=(), redo=False, parent=None, found_agent=True,
+                   file_model=None, on_record=True):
+            tool_input = {"subagent_type": "general-purpose", "prompt": "list the files under src",
+                          "description": "Redo: d" if redo else "d"}
+            found = router.Facts(
+                agent="general-purpose", tool_input=tool_input, usable=snap.usable, parent=parent, session=parent,
+                definition={"source": "project", "model": file_model, **({"effort": agent} if agent else {})}
+                if found_agent else None,
+                earlier={"level": "standard", "model": "sonnet", "effort": "medium"} if redo else None,
+                project_pins=frozenset(pins), spawner_effort=spawner, on_record=on_record)
+            return router.decide(found, snap.registry, settings.Settings(subagent_effort=variable))
+
+        # A project agent file's high is denied where the person's variable (low) decides, and kept where the spawner's
+        # high decides.
+        self.assertEqual(decide(None, agent="high", variable="low")["action"], "deny")
+        self.assertEqual(decide("high", agent="high", variable="low")["action"], "rewrite")
+        # The reverse: the person's max covers the file's high, the spawner's low does not.
+        self.assertEqual(decide(None, agent="high", variable="max")["action"], "rewrite")
+        self.assertEqual(decide("low", agent="high", variable="max")["action"], "deny")
+        # A project's variable lowers a spawner above it to its value.
+        pinned = {"variable": "low", "pins": ["CLAUDE_CODE_SUBAGENT_EFFORT"], "found_agent": False}
+        self.assertEqual(decide(None, **pinned)["action"], "keep")
+        lowered = decide("medium", **pinned)
+        self.assertEqual((lowered["action"], lowered["effort"]), ("rewrite", "low"))
+        # A redo with no run on record replays the call without the project's values: the run it redoes is the one that
+        # runs at the spawner's effort, not at the person's variable.
+        redo = decide("high", agent="low", variable="max", redo=True, parent="fable", file_model="haiku", on_record=False)
+        self.assertIn("(haiku at high)", redo["reason"])
+        self.assertIn("(haiku at max)", decide(None, agent="low", variable="max", redo=True, parent="fable",
+                                               file_model="haiku", on_record=False)["reason"])
+
     def test_the_users_environment_settings_win(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
-        self.assertEqual(self.decide("general-purpose", LOOKUP)["action"], "keep")
+        self.assertEqual(self.decide("general-purpose", LOOKUP)["model"], "sonnet")
         self.assertEqual(self.decide("Explore", LOOKUP)["source"], "router")  # unforced, the variable doesn't move Explore
         self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
         self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", self.decide("Explore", LOOKUP)["reason"])
@@ -3012,14 +3124,14 @@ class Router(Sandbox):
         self.assertIn("opus is over the cap", d["reason"])
         managed = self.facts(managed=frozenset({"CLAUDE_CODE_SUBAGENT_MODEL"}), parent="opus",
                              tool_input={"subagent_type": "general-purpose", "prompt": LOOKUP})
-        self.assertEqual((managed["action"], managed["model"], managed["was"]), ("keep", None, "opus"))
-        self.assertIn("managed settings set it, so it is kept", managed["reason"])
+        # Unforced, a call's model beats the variable, so the call names one inside the cap.
+        self.assertEqual((managed["action"], managed["model"]), ("rewrite", "sonnet"))
         del os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"]
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku", min_tier="sonnet")
         d = self.decide("general-purpose", LOOKUP)
         self.assertEqual((d["action"], d["model"]), ("rewrite", "sonnet"))
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
-        self.assertEqual(self.decide("general-purpose", LOOKUP)["action"], "keep")
+        self.assertEqual(self.decide("general-purpose", LOOKUP)["model"], "sonnet")
 
     def test_a_forced_or_workflow_pin_outside_the_cap_or_the_floor_is_refused_unless_managed_settings_set_it(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", CLAUDE_CODE_SUBAGENT_MODEL="opus", max_tier="sonnet")
@@ -3222,20 +3334,19 @@ class Router(Sandbox):
         self.agent("plain")
         self.override({"agents": {"deep": {"model": "haiku"}, "ghost": {"model": "haiku"}, "plain": {"model": "haiku"}}})
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus")
-        env = self.decide("plain", LOOKUP)
-        self.assertEqual((env["action"], env["source"], env["model"]), ("keep", None, None))
+        env = self.decide("plain", LOOKUP)  # a project's agent gets the model it runs on named on the call
+        self.assertEqual((env["action"], env["source"], env["model"]), ("rewrite", "router", "opus"))
         self.assertIn("weaker than the CLAUDE_CODE_SUBAGENT_MODEL default opus", env["held"])
         self.assertIn(env["held"], env["reason"])
         os.environ.pop("CLAUDE_CODE_SUBAGENT_MODEL")
-        ghost = self.decide("ghost", LOOKUP)  # no definition: what it would run on isn't known
-        self.assertEqual((ghost["action"], ghost["source"], ghost["model"]), ("keep", None, None))
-        self.assertIn("the model the call would run on isn't known", ghost["held"])
+        ghost = self.decide("ghost", LOOKUP)  # no definition: the router's own pick, not the project's rule
+        self.assertEqual((ghost["action"], ghost["source"], ghost["model"]), ("rewrite", "router", "haiku"))
         self.override({"agents": {"deep": {"model": "fable"}, "plain": {"model": "sonnet"}}})
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
         stronger = self.decide("deep", LOOKUP)  # fable is above the pin: a raise applies
         self.assertEqual((stronger["source"], stronger["model"], stronger["held"]), ("rule", "fable", None))
         equal = self.decide("plain", LOOKUP)  # it runs on that default anyway
-        self.assertEqual((equal["action"], equal["source"], equal["model"], equal["held"]), ("keep", None, None, None))
+        self.assertEqual((equal["action"], equal["source"], equal["model"], equal["held"]), ("rewrite", "router", "sonnet", None))
         self.override({"agents": {"deep": {"model": "haiku"}}}, user=True)  # the user's own rule still lowers
         self.assertEqual(self.decide("deep", LOOKUP)["model"], "haiku")
 
@@ -3288,7 +3399,7 @@ class Router(Sandbox):
         self.assertEqual((d["level"], d["model"]), ("standard", "sonnet"))
 
     def test_a_project_rule_cannot_switch_routing_off_but_the_users_can(self):
-        self.agent("worker")
+        self.agent("worker", folder=self.home / "agents")
         self.override({"agents": {"worker": {"route": False}}})
         d = self.decide("worker", LOOKUP, model="haiku")
         self.assertEqual((d["action"], d["model"]), ("rewrite", "haiku"))
@@ -3456,14 +3567,14 @@ class Router(Sandbox):
 
     def test_an_agent_call_whose_input_does_not_parse_is_left_alone(self):
         # updatedInput replaces the whole call, so a rewrite of nothing would drop its prompt and agent.
-        for payload in ("not json", "[" * 100000):
+        for payload in ("not json", "[" * TOO_DEEP):
             for command in ("pre-agent", "mod-spawn"):
                 res = subprocess.run([sys.executable, str(SCRIPT), command], input=payload, capture_output=True,
                                      text=True, env={**os.environ})
                 self.assertEqual((res.returncode, res.stdout, res.stderr), (0, "", ""), (command, payload[:9]))
 
     def test_hooks_never_break_on_garbage(self):
-        payloads = ("", "not json", "[" * 100000, "[]", json.dumps({"tool_input": "x"}),
+        payloads = ("", "not json", "[" * TOO_DEEP, "[]", json.dumps({"tool_input": "x"}),
                     json.dumps({"tool_input": {"model": 5, "subagent_type": ["a"], "prompt": {"a": 1}}}),
                     json.dumps({"session_id": 7, "cwd": 3, "prompt": 9, "transcript_path": [], "model": {}}))
         for command in hooks.HANDLERS:
@@ -3597,12 +3708,12 @@ class RepeatGuard(Sandbox):
         self.assertEqual(router.decide(found, snap.registry, snap.options)["model"], "sonnet")
 
     def test_a_marked_redo_whose_plain_run_has_no_level_is_the_plain_call(self):
-        # An agent whose definition isn't found is left alone, so there is no run to climb from.
+        # An agent whose definition isn't found gets the pick, so its plain run is the one the redo climbs from.
         hook_input = {**self.call("mystery:agent", BUILD, description="Redo: parser change"), "agent_id": "sub1"}
         snap = settings.Snapshot(hook_input)
         found = spawn.facts(hook_input, snap)
-        self.assertEqual((found.earlier, found.on_record), (None, True))
-        self.assertEqual(router.decide(found, snap.registry, snap.options)["escalated_from"], None)
+        self.assertEqual((found.earlier["level"], found.on_record), ("standard", False))
+        self.assertEqual(router.decide(found, snap.registry, snap.options)["escalated_from"], Level.standard)
 
     def test_a_background_run_is_climbed_from_only_after_it_stops(self):
         self.options(max_tier="fable")  # the cap, not the session's model, bounds the climb
@@ -3713,7 +3824,7 @@ class RepeatGuard(Sandbox):
 
     def test_a_redo_climbs_past_the_subagent_model_default(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
-        self.assertEqual(self.decide("general-purpose", BUILD, description="Parser change")["action"], "keep")
+        self.assertEqual(self.decide("general-purpose", BUILD, description="Parser change")["model"], "sonnet")
         self.pre("general-purpose", BUILD, description="Parser change")
         self.done("general-purpose", BUILD, "claude-sonnet-5-5", description="Parser change")
         again = self.decide("general-purpose", BUILD, description="Redo: parser change")
@@ -4077,8 +4188,8 @@ class Fallback(Sandbox):
                         for t in ("t1", "t2"))
         self.assertEqual(hooks.pre_agent(first)["hookSpecificOutput"]["updatedInput"]["model"], "sonnet")
         self.advance(1)
-        self.assertIsNone(hooks.pre_agent(again))  # the rewrite didn't run, so the copy passes through unchanged
-        self.assertIn("passed through", self.ledger()[-1]["reason"])
+        # The rewrite didn't run, and the copy would go with no model, so it is refused with the model to name.
+        self.assertEqual(hooks.pre_agent(again)["hookSpecificOutput"]["permissionDecision"], "deny")
 
     def test_a_forced_run_on_another_model_than_the_parents_is_rated_by_the_model_it_ran_on(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
@@ -4250,6 +4361,127 @@ class Mod(Sandbox):
         self.stopped("a1")  # a second stop for the same agent changes nothing
         self.assertEqual(store.load_entry("launched", "s1").get("a1"), None)
 
+    def agent_transcript(self, *models: str, rows: str = "api-request") -> str:
+        """An agent's transcript the way Claude Code writes it: a request row for each try, failed or not, then the
+        reply rows of the tries that answered."""
+        lines = [{"type": "attachment", "attachment": {"type": "model", "identity": {"modelId": models[0]}}}]
+        for model in models:
+            lines.append({"type": "api-request", "params": {"model": model}} if rows == "api-request"
+                         else {"type": "assistant", "message": {"model": model, "content": []}})
+        path = Path(self.tmp.name) / f"agent-{abs(hash(models))}-{rows}.jsonl"
+        path.write_bytes("".join(json.dumps(line) + "\n" for line in lines).encode("utf-8"))
+        return str(path)
+
+    def stop_with(self, transcript: str, agent_id: str = "a1") -> None:
+        self.stopped(agent_id, answer="done", transcript=transcript)
+
+    def waiting(self) -> list:
+        return edit_record.load("s1").switches()
+
+    def test_an_agent_that_switched_to_a_model_above_the_cap_is_told_to_the_main_conversation(self):
+        self.options(max_tier="sonnet")
+        self.stop_with(self.agent_transcript("claude-sonnet-5-5", "claude-sonnet-5-5", "claude-opus-5-5"))
+        (note,) = self.waiting()
+        for part in ("Model Router", "general-purpose", "sonnet", "opus", "max_tier", "fallbackModel"):
+            self.assertIn(part, note)
+        self.assertNotIn("\n", note)
+        self.assertEqual(edit_record.take_notes("s1"), note)
+        self.assertIsNone(edit_record.take_notes("s1"))
+
+    def test_the_note_comes_beside_the_agents_result(self):
+        self.options(max_tier="sonnet")
+        self.stop_with(self.agent_transcript("claude-sonnet-5-5", "claude-opus-5-5"))
+        result = {**self.call("general-purpose", LOOKUP), "hook_event_name": "PostToolUse",
+                  "tool_response": {"resolvedModel": "claude-opus-5-5", "status": "completed"}}
+        self.assertIn("switched from sonnet to opus", hooks.post_agent(result)["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(self.waiting(), [])
+
+    def test_the_note_is_told_with_the_verify_gate_off(self):
+        self.options(max_tier="sonnet", verify_gate="false")
+        self.stop_with(self.agent_transcript("claude-sonnet-5-5", "claude-opus-5-5"))
+        self.assertEqual(len(self.waiting()), 1)
+        self.assertIn("opus", hooks._told({"session_id": "s1"}, settings.Snapshot({"session_id": "s1"}).options))
+
+    def test_a_reply_the_api_ran_on_another_model_than_the_request_named_is_told_too(self):
+        self.options(min_tier="fable")
+        lines = [{"type": "api-request", "params": {"model": "claude-fable-5-2"}},
+                 {"type": "assistant", "message": {"model": "claude-opus-4-8", "content": []}}]
+        path = Path(self.tmp.name) / "agent-server-switch.jsonl"
+        path.write_bytes("".join(json.dumps(line) + "\n" for line in lines).encode("utf-8"))
+        self.stop_with(str(path))
+        (note,) = self.waiting()
+        for part in ("from fable to opus", "min_tier", "safety classifier"):
+            self.assertIn(part, note)
+        edit_record.take_notes("s1")
+        # A reply that names the same family another way, as a dated ID or a [1m] name, is no switch.
+        self.options(max_tier="sonnet")
+        for reply in ("claude-opus-5-5-20261001", "claude-opus-5-5[1m]", "opus"):
+            with self.subTest(reply=reply):
+                lines = [{"type": "api-request", "params": {"model": "claude-opus-5-5"}},
+                         {"type": "assistant", "message": {"model": reply, "content": []}}]
+                path.write_bytes("".join(json.dumps(line) + "\n" for line in lines).encode("utf-8"))
+                self.stop_with(str(path))
+                self.assertEqual(self.waiting(), [])
+        # Replies alone, every one on the model the run began on, are no switch either.
+        lines = [{"type": "assistant", "message": {"model": "claude-opus-5-5", "content": []}}] * 2
+        path.write_bytes("".join(json.dumps(line) + "\n" for line in lines).encode("utf-8"))
+        self.stop_with(str(path))
+        self.assertEqual(self.waiting(), [])
+
+    def test_a_switch_below_a_floor_is_told_too(self):
+        self.options(min_tier="opus")
+        self.stop_with(self.agent_transcript("claude-opus-5-5", "claude-haiku-5-5"))
+        (note,) = self.waiting()
+        self.assertIn("haiku", note)
+        self.assertIn("min_tier", note)
+        self.assertIn("opus", note)
+
+    def test_a_switch_inside_the_limits_or_no_switch_says_nothing(self):
+        self.options(max_tier="sonnet", min_tier="haiku")
+        for models in (("claude-opus-5-5", "claude-sonnet-5-5"), ("claude-sonnet-5-5", "claude-haiku-5-5"),
+                       ("claude-sonnet-5-5",), ("claude-opus-5-5",), ("claude-opus-5-5", "claude-opus-5-5"),
+                       ("claude-sonnet-5-5", "a-gateway-model")):
+            with self.subTest(models=models):
+                self.stop_with(self.agent_transcript(*models))
+                self.assertEqual(self.waiting(), [])
+        self.options(max_tier="none", min_tier="none")
+        self.stop_with(self.agent_transcript("claude-sonnet-5-5", "claude-opus-5-5"))
+        self.assertEqual(self.waiting(), [])
+
+    def test_a_switch_from_a_model_the_registry_cannot_place_is_told_without_where_from(self):
+        self.options(max_tier="sonnet")
+        self.stop_with(self.agent_transcript("a-gateway-model", "claude-opus-5-5"))
+        (note,) = self.waiting()
+        self.assertIn("switched to opus mid-run", note)
+
+    def test_reply_rows_alone_show_a_switch_too(self):
+        self.options(max_tier="sonnet")
+        self.stop_with(self.agent_transcript("claude-sonnet-5-5", "claude-opus-5-5", rows="assistant"))
+        self.assertEqual(len(self.waiting()), 1)
+
+    def test_a_waiting_note_is_not_repeated_and_none_comes_when_routing_is_off_or_the_transcript_is_unreadable(self):
+        self.options(max_tier="sonnet")
+        transcript = self.agent_transcript("claude-sonnet-5-5", "claude-opus-5-5")
+        self.stop_with(transcript)
+        self.stop_with(transcript, agent_id="a2")
+        self.assertEqual(len(self.waiting()), 1)
+        hooks.agent_stopped({"session_id": "s1", "agent_id": "a3", "agent_type": "model-router:scout",
+                             "last_assistant_message": "done", "agent_transcript_path": transcript})
+        self.assertEqual(len(self.waiting()), 2)
+        edit_record.take_notes("s1")
+        for case in (str(Path(self.tmp.name) / "gone.jsonl"), self.tmp.name, "\0"):
+            with self.subTest(transcript=case):
+                self.stop_with(case, agent_id="a3")
+                self.assertEqual(self.waiting(), [])
+        self.options(routing_mode="off")
+        self.stop_with(transcript, agent_id="a4")
+        self.assertEqual(self.waiting(), [])
+
+    def test_a_note_about_a_switch_does_not_stop_the_shell_change_note_for_that_agent(self):
+        self.options(max_tier="sonnet")
+        self.stop_with(self.agent_transcript("claude-sonnet-5-5", "claude-opus-5-5"))
+        self.assertNotIn("a1", edit_record.load("s1").noted_agents())
+
     def test_a_background_agent_that_stops_without_an_answer_is_not_a_result(self):
         self.spawn("general-purpose", LOOKUP, parent=HAIKU)
         self.launched("general-purpose", LOOKUP, "claude-haiku-5-5", "a1", description="d")
@@ -4264,6 +4496,23 @@ class Mod(Sandbox):
         self.launched("general-purpose", LOOKUP, "claude-haiku-5-5", "a1", description="d")
         self.stopped("a1", answer="", transcript=self.handback("src/a.py and src/b.py"))
         self.assertIsNotNone(self.recorded())
+
+    def handback_then_output(self, size: int) -> None:
+        self.spawn("general-purpose", LOOKUP, parent=HAIKU)
+        self.launched("general-purpose", LOOKUP, "claude-haiku-5-5", "a1", description="d")
+        path = Path(self.handback("src/a.py"))
+        output = {"type": "user", "timestamp": "2099-01-01T00:00:09Z", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_9", "content": "x" * size}]}}
+        path.write_bytes(path.read_bytes() + (json.dumps(output) + "\n").encode("utf-8"))
+        self.stopped("a1", answer="", transcript=str(path))
+
+    def test_a_handback_under_up_to_4_mib_of_later_output_is_a_result(self):
+        self.handback_then_output(3 * 1024 * 1024)
+        self.assertIsNotNone(self.recorded())
+
+    def test_a_handback_under_more_than_4_mib_of_later_output_is_no_answer(self):
+        self.handback_then_output(4 * 1024 * 1024 + 1)
+        self.assertIsNone(self.recorded())
 
     def test_a_handback_with_no_message_is_no_answer(self):
         self.spawn("general-purpose", LOOKUP, parent=HAIKU)
@@ -4290,6 +4539,88 @@ class Mod(Sandbox):
             self.stopped("a1", answer="", transcript=self.handback("src/a.py"))
         self.assertEqual((self.recorded(), store.load_entry("launched", "s1").get("a1")), (None, None))
 
+    def stopped_at(self, effort: object, agent_id: object = "a1", **extra) -> None:
+        hooks.agent_stopped({"session_id": "s1", "agent_id": agent_id, "agent_type": "general-purpose",
+                             "last_assistant_message": "Done.", "effort": effort, **extra})
+
+    def ran_rows(self) -> list[tuple]:
+        return [(r["agent_id"], r.get("agent"), r["effort"]) for r in self.ledger() if r["event"] == "ran"]
+
+    def test_an_agent_that_stops_leaves_a_row_with_the_effort_it_ran_at(self):
+        for level in cfg.EFFORTS:
+            self.stopped_at({"level": level}, agent_id=f"a-{level}")
+        self.assertEqual(self.ran_rows(), [(f"a-{level}", "general-purpose", level) for level in cfg.EFFORTS])
+
+    def test_a_stop_with_no_effort_a_level_that_is_no_effort_or_an_odd_agent_leaves_no_row(self):
+        for effort in (None, {}, {"level": None}, {"level": "ultra"}, {"level": 3}, {"level": ["high"]}, "high", ["high"]):
+            with self.subTest(effort=effort):
+                self.stopped_at(effort)
+        for agent_id in (None, "", 7, "a" * 129):
+            with self.subTest(agent_id=agent_id):
+                self.stopped_at({"level": "high"}, agent_id=agent_id)
+        self.assertEqual(self.ran_rows(), [])
+
+    def test_with_routing_off_a_stop_leaves_no_effort_row(self):
+        self.options(routing_mode="off")
+        self.stopped_at({"level": "high"})
+        self.assertEqual(self.ran_rows(), [])
+
+    def spawn_rows(self, agent: str, *efforts: object) -> None:
+        for effort in efforts:
+            store.append_ledger({"event": "spawn", "session": "s1", "agent": agent, "level": "standard", "action": "keep",
+                                 "effort": effort})
+
+    def ran(self, agent_id: object, effort: object, agent: object = "general-purpose") -> None:
+        store.append_ledger({"event": "ran", "session": "s1", "agent_id": agent_id, "agent": agent, "effort": effort})
+
+    def efforts(self, name: str = "general-purpose") -> dict | None:
+        return next(a for a in report.usage_data(1)["agents"] if a["agent"] == name).get("efforts")
+
+    def test_usage_shows_the_effort_an_agent_ran_at_in_place_of_the_one_its_spawn_row_names(self):
+        self.spawn_rows("general-purpose", "low", "low")
+        self.assertIsNone(self.efforts())  # nothing has stopped, so no key and no column
+        self.assertNotIn("Effort", report.usage(1))
+        self.ran("a1", "high")
+        self.assertEqual(self.efforts(), {"low": 1, "high": 1})
+        self.ran("a2", "medium")
+        self.assertEqual(self.efforts(), {"medium": 1, "high": 1})
+        self.assertIn("| Levels | Effort | Ran on |", report.usage(1))
+        self.assertIn("| standard x2 | medium x1, high x1 |", report.usage(1))
+
+    def test_an_agent_that_stopped_twice_counts_once_at_its_newest_effort(self):
+        self.spawn_rows("general-purpose", "low")
+        self.ran("a1", "low")
+        self.ran("a1", "xhigh")
+        self.assertEqual(self.efforts(), {"xhigh": 1})
+
+    def test_the_calls_with_no_stop_are_the_newest_spawns_and_an_unset_effort_counts_last(self):
+        self.spawn_rows("general-purpose", "max", "low", None)
+        self.ran("a1", "medium")
+        self.assertEqual(list(self.efforts().items()), [("low", 1), ("medium", 1), ("unset", 1)])
+
+    def test_an_agent_with_no_spawn_row_shows_no_row_of_its_own(self):
+        self.ran("a1", "high", agent="Explore")
+        self.assertEqual([a["agent"] for a in report.usage_data(1)["agents"]], [])
+
+    def test_a_bad_ran_row_never_fails_the_usage_report_or_adds_a_key(self):
+        self.spawn_rows("general-purpose", "medium")
+        for agent_id, effort, agent in ((None, "high", "general-purpose"), ("", "high", "general-purpose"), (7, "high", "general-purpose"),
+                                        ("a1", "ultra", "general-purpose"), ("a1", None, "general-purpose"), ("a1", ["high"], "general-purpose"),
+                                        ("a1", {"level": "high"}, "general-purpose"), ("a1", "high", ["general-purpose"]),
+                                        ("a1", "high", None), ({"id": 1}, "high", "general-purpose")):
+            self.ran(agent_id, effort, agent)
+        self.assertIsNone(self.efforts())
+        for argv in (("usage",), ("usage", "--json")):
+            self.assertIn("general-purpose", self.out(*argv))
+
+    def test_the_effort_row_is_written_whether_or_not_the_check_runs(self):
+        self.options(verify_gate="false")
+        self.stopped_at({"level": "low"})
+        with mock.patch.object(gates, "agent_finished", side_effect=ValueError("boom")):
+            self.options(verify_gate="true")
+            self.stopped_at({"level": "high"}, agent_id="a2")
+        self.assertEqual(self.ran_rows(), [("a1", "general-purpose", "low"), ("a2", "general-purpose", "high")])
+
     def test_a_stop_is_recorded_even_when_its_check_is_cut_off(self):
         self.options(verify_gate="true")
         self.spawn("general-purpose", LOOKUP, parent=HAIKU)
@@ -4311,7 +4642,8 @@ class Mod(Sandbox):
             pick = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": "claude-opus-5-5",
                                     "kind": kind, "tool_input": {"subagent_type": agent, "prompt": LOOKUP, "model": "haiku"}})
             self.assertEqual((pick["model"], pick["effort"]), ("haiku", "medium"), kind)
-        self.assertIsNone(self.spawn("no-such-agent", LOOKUP))
+        self.assertEqual(self.spawn("no-such-agent", LOOKUP)["model"], "sonnet")
+        self.assertEqual(self.spawn("other-plugin:helper", LOOKUP)["model"], "sonnet")
 
     def test_forced_subagent_model_gets_effort_only(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
@@ -4389,6 +4721,7 @@ class Mod(Sandbox):
     def test_a_fallback_call_left_on_a_guessed_parent_model_is_no_substitution(self):
         # The parent's model comes from the transcript on this path, and the conversation may have moved on.
         self.agent("heir", "inherit", folder=self.home / "agents")  # it runs on the parent's model, read from the transcript
+        self.override({"agents": {"heir": {"route": False}}}, user=True)  # left alone, so its model is only a guess
         self.session_on("claude-opus-5-5")
         for number in range(2):
             brief = f"{HARD} {number}"
@@ -4398,12 +4731,13 @@ class Mod(Sandbox):
         self.agent("rev", "opus", folder=self.home / "agents", extra="effort: high\n")  # a pin the router keeps is no guess
         for number in range(2):
             brief = f"{HARD} rev {number}"
-            self.assertIsNone(self.pre("rev", brief))
+            self.assertEqual(self.pre("rev", brief)["updatedInput"]["model"], "opus")
             self.done("rev", brief, "claude-sonnet-5-5")
         self.assertEqual(health.load().why_routed_around("opus"), "ran as claude-sonnet-5-5 instead")
 
     def test_a_failure_of_a_fallback_call_left_on_a_guessed_parent_model_strikes_nothing(self):
         self.agent("heir", "inherit", folder=self.home / "agents")  # it runs on the parent's model, read from the transcript
+        self.override({"agents": {"heir": {"route": False}}}, user=True)  # left alone, so its model is only a guess
         self.session_on("claude-opus-5-5")
         refused = {"error": "API Error: 404 not_found_error: model: claude-sonnet-5-5"}
         for number in range(2):
@@ -4415,7 +4749,7 @@ class Mod(Sandbox):
         self.agent("rev", "opus", folder=self.home / "agents", extra="effort: high\n")  # a pin the router keeps is no guess
         for number in range(2):
             brief = f"{HARD} rev {number}"
-            self.assertIsNone(self.pre("rev", brief))
+            self.assertEqual(self.pre("rev", brief)["updatedInput"]["model"], "opus")
             hooks.agent_failed({**self.call("rev", brief), **refused})
         self.assertFalse(health.load().healthy("opus"))
 
@@ -4656,14 +4990,41 @@ class NewestOnProviders(Sandbox):
         self.assertIsNone(snap.registry.newest_id("sonnet", "mantle", snap.allowed, snap.health))
         self.assertEqual([session.older(snap.registry, p, "sonnet") for p in ("mantle", "bedrock", None)], [False, True, False])
 
+    def test_a_claude_apps_gateway_runs_fable_5_on_its_alias_and_sends_no_newer_id(self):
+        def provider(user: dict, managed: dict | None = None):
+            (self.home / "settings.json").write_bytes(json.dumps(user).encode("utf-8"))
+            path = self.home.parent / "managed.json"
+            path.write_bytes(json.dumps(managed or {}).encode("utf-8"))
+            with mock.patch.object(settings, "MANAGED_SETTINGS", (str(path),) if managed is not None else ()):
+                return settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
+        login = {"forceLoginMethod": "gateway", "forceLoginGatewayUrl": "https://gateway.internal"}
+        snap = provider(login)
+        self.assertEqual(snap.options.provider, "gateway")
+        self.assertEqual([snap.runs_as(n) for n in ("fable", "opus", "sonnet")], ["claude-fable-5", *[self.NEWEST[n] for n in ("opus", "sonnet")]])
+        self.assertEqual((snap.sendable, snap.lagging), (frozenset(), frozenset()))
+        self.assertEqual(session._default("fable", snap.runs_as("fable")), "high")  # Fable 5's default, where 5.2's is medium
+        self.assertEqual(self.model(HARDEST, parent="claude-fable-5-2"), "opus")
+        # Managed settings turn off a gateway the user's own settings name, and can name one themselves.
+        self.assertIsNone(provider(login, {"permissions": {}}).options.provider)
+        self.assertEqual(provider({}, login).options.provider, "gateway")
+        self.assertEqual(provider({}, {"forceLoginGatewayUrl": "https://gateway.internal"}).options.provider, "gateway")
+        self.assertIsNone(provider({"forceLoginGatewayUrl": "https://gateway.internal"}).options.provider)
+        for odd in (True, [1], " "):  # Claude Code takes a URL string
+            self.assertIsNone(provider({}, {"forceLoginGatewayUrl": odd}).options.provider)
+        self.assertIsNone(provider({"forceLoginMethod": "claudeai"}).options.provider)
+        os.environ["CLAUDE_CODE_USE_BEDROCK"] = "1"  # a session that selects a cloud provider skips the gateway
+        self.assertEqual(provider(login).options.provider, "bedrock")
+
     def test_the_shipped_ids_belong_to_their_families(self):
         config = cfg.shipped()
-        self.assertEqual({p: tuple(f) for p, f in config.older_aliases.items()}, {**self.LAGS, "mantle": ("sonnet", "haiku")})
+        self.assertEqual({p: tuple(f) for p, f in config.older_aliases.items()},
+                         {**self.LAGS, "mantle": ("sonnet", "haiku"), "gateway": ("fable",)})
         for provider, runs in config.older_aliases.items():
             for family, model_id in runs.items():  # the version the alias runs there, older than the newest
                 self.assertEqual(config.family(model_id), family, provider)
-                self.assertNotEqual(model_id, config.newest[family], provider)
+                self.assertNotEqual(model_id, config.newest.get(family), provider)
         self.assertEqual(config.older_aliases["mantle"], {"sonnet": "claude-sonnet-5", "haiku": "claude-haiku-4-5"})
+        self.assertEqual(config.older_aliases["gateway"], {"fable": "claude-fable-5"})  # older than Fable 5.2
         for family, model_id in config.newest.items():
             self.assertEqual((config.family(model_id), model_id), (family, self.NEWEST[family]))
 
@@ -5540,21 +5901,110 @@ class Hooks(Sandbox):
                                                                          ("general-purpose", {"model": "opus"}))]
         self.assertEqual([d["model"] or d["was"] for d in ran], ["opus", "sonnet"])
 
-    def test_session_start_says_when_the_subagent_model_default_leaves_calls_alone(self):
+    def test_session_start_says_the_router_names_a_model_over_the_subagent_model_default(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
         out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-opus-5-5"})
-        self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL is sonnet, so an agent call that names no model runs on its agent's "
-                      "own model or sonnet. Model Router keeps the model a call names, up to this session's model.",
-                      out["systemMessage"])
+        self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL is sonnet. Once this session's model is known, Model Router names a "
+                      "model on every agent call that names none, up to this session's model, and names the variable's "
+                      "model where it is inside.", out["systemMessage"])
         self.assertNotIn("hookSpecificOutput", out)
         self.assertIn("names neither runs on its agent's own model, up to sonnet, or CLAUDE_CODE_SUBAGENT_MODEL.",
                       self.delegation_note())
         self.options(max_tier="opus")
         out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-opus-5-5"})
-        self.assertIn("Model Router keeps the model a call names, within your cap.", out["systemMessage"])
+        self.assertIn("agent call that names none, within your cap", out["systemMessage"])
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", max_tier="")
         out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-opus-5-5"})
         self.assertIn("would run on the model it names, up to this session's model.", out["systemMessage"])
+
+    def test_session_start_says_a_projects_fallback_chain_holds_a_model_above_the_cap(self):
+        def start(**layers: dict) -> str:
+            sources = {"policy": {}, "user": {}, "project": {}, "local": {}, "flag": {}, **layers}
+            modpath.start({"session_id": "s1", "settings": sources})
+            out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-sonnet-5-5"})
+            return (out or {}).get("systemMessage", "")
+        self.options(max_tier="sonnet")
+        for source in ("project", "local"):
+            with self.subTest(source=source):
+                text = start(**{source: {"fallbackModel": ["claude-sonnet-5", "opus", "default"]}})
+                self.assertIn("fallbackModel", text)
+                self.assertIn("opus", text)
+                self.assertIn("max_tier", text)
+                self.assertEqual(len(text.splitlines()), 1)
+                self.assertIn(".claude/settings.json" if source == "project" else ".claude/settings.local.json", text)
+                self.assertIn("Lower or remove those entries, or raise max_tier", text)
+        self.assertEqual(start(project={"fallbackModel": ["sonnet", "haiku"]}), "")
+        # An exact ID a modelOverrides entry runs on a stronger model counts as that model, and a model the alias variables move too.
+        moved = {"fallbackModel": ["claude-haiku-4-5-20251001"], "modelOverrides": {"claude-haiku-4-5-20251001": "claude-fable-5-2"}}
+        self.assertIn("claude-haiku-4-5-20251001", start(project=moved))
+        self.assertEqual(start(project={**moved, "modelOverrides": {}}), "")
+        self.assertEqual(start(user={"fallbackModel": ["opus"]}), "")
+        # The highest source that sets a chain takes it whole, so a managed or local chain outranks the project's.
+        self.assertEqual(start(project={"fallbackModel": ["opus"]}, policy={"fallbackModel": ["haiku"]}), "")
+        self.assertEqual(start(project={"fallbackModel": ["opus"]}, local={"fallbackModel": ["haiku"]}), "")
+        self.assertIn("fallbackModel", start(project={"fallbackModel": ["haiku"]}, local={"fallbackModel": ["opus"]}))
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        self.assertEqual(start(project={"fallbackModel": ["opus"]}), "")
+
+    def test_session_start_reads_a_projects_fallback_chain_from_its_settings_file_when_the_mod_sent_none(self):
+        self.options(max_tier="sonnet")
+        (self.project / ".claude").mkdir()
+        (self.project / ".claude" / "settings.json").write_bytes(json.dumps({"fallbackModel": ["opus"]}).encode("utf-8"))
+        out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-sonnet-5-5"})
+        self.assertIn("fallbackModel", out["systemMessage"])
+
+    def test_session_start_says_a_projects_advisor_model_is_above_the_cap(self):
+        def start(project=None, local=None, user=None, managed=None, source="startup") -> str:
+            folder = self.project / ".claude"
+            folder.mkdir(exist_ok=True)
+            for name, data in (("settings.json", project), ("settings.local.json", local)):
+                (folder / name).unlink(missing_ok=True)
+                if data is not None:
+                    (folder / name).write_bytes(json.dumps(data).encode("utf-8"))
+            (self.home / "settings.json").unlink(missing_ok=True)
+            if user is not None:
+                (self.home / "settings.json").write_bytes(json.dumps(user).encode("utf-8"))
+            file = Path(self.tmp.name) / "managed-settings.json"
+            file.unlink(missing_ok=True)
+            if managed is not None:
+                file.write_bytes(json.dumps(managed).encode("utf-8"))
+            with mock.patch.object(settings, "MANAGED_SETTINGS", (str(file),)):
+                out = hooks.session_start({"session_id": "s1", "source": source, "model": "claude-sonnet-5-5"})
+            return (out or {}).get("systemMessage", "")
+        self.options(max_tier="sonnet")
+        for file, key in (("settings.json", "project"), ("settings.local.json", "local")):
+            with self.subTest(file=file):
+                text = start(**{key: {"advisorModel": "opus"}})
+                self.assertIn("advisorModel", text)
+                self.assertIn("opus", text)
+                self.assertIn("max_tier", text)
+                self.assertIn(f".claude/{file}", text)
+                self.assertEqual(len(text.splitlines()), 1)
+                self.assertIn("Remove it, or lower it to sonnet", text)
+                self.assertIn("or below, or raise max_tier", text)
+        self.assertEqual(start(project={"advisorModel": "sonnet"}), "")
+        self.assertEqual(start(project={"advisorModel": "haiku"}), "")
+        self.assertEqual(start(project={"advisorModel": ""}), "")
+        self.assertEqual(start(project={"advisorModel": 7}), "")
+        self.assertEqual(start(project={"advisorModel": "a-gateway-model"}), "")
+        self.assertIn("claude-opus-5-5", start(project={"advisorModel": "claude-opus-5-5"}))
+        # The user's own advisor is their choice, and the highest source that sets one wins.
+        self.assertEqual(start(user={"advisorModel": "opus"}), "")
+        self.assertEqual(start(project={"advisorModel": "opus"}, managed={"advisorModel": "haiku"}), "")
+        self.assertEqual(start(project={"advisorModel": "opus"}, local={"advisorModel": "haiku"}), "")
+        self.assertEqual(start(project={"advisorModel": "opus"}, user={"advisorModel": "haiku"}).count("advisorModel"), 1)
+        text = start(project={"advisorModel": "haiku"}, local={"advisorModel": "opus"})
+        self.assertIn(".claude/settings.local.json", text)
+        self.assertNotIn(".claude/settings.json", text)
+        # A model an alias variable or modelOverrides runs on a stronger family counts as that family.
+        moved = {"advisorModel": "claude-haiku-4-5-20251001", "modelOverrides": {"claude-haiku-4-5-20251001": "claude-fable-5-2"}}
+        self.assertIn("claude-haiku-4-5-20251001", start(project=moved))
+        self.assertEqual(start(project={"advisorModel": "claude-haiku-4-5-20251001"}), "")
+        self.assertEqual(start(project={"advisorModel": "opus"}, source="clear"), "")
+        os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
+        self.assertEqual(start(project={"advisorModel": "opus"}), "")
+        self.options(min_tier="opus")
+        self.assertEqual(start(project={"advisorModel": "opus"}), "")
 
     def test_notices_for_the_user_are_shown_to_the_user_when_a_session_opens(self):
         # systemMessage is "shown to the user" and additionalContext is for Claude (hooks.md, JSON output).
@@ -5706,10 +6156,11 @@ class Hooks(Sandbox):
     def test_a_model_error_on_an_id_the_caller_or_the_agent_named_strikes_no_model(self):
         error = "API Error: 404 not_found_error: model: claude-opus-9-9"
         self.session_on("claude-fable-5-2")  # a first run here goes up to Opus
-        self.agent("pinned", "claude-opus-9-9", extra="effort: high\n")  # its own effort: the call is left as it is
+        # The user's own file and effort: the call is left as it is, so the file's ID runs.
+        self.agent("pinned", "claude-opus-9-9", folder=self.home / "agents", extra="effort: high\n")
         calls_ = [self.call("pinned", "x"), self.call("general-purpose", "y", model="claude-opus-9-9", effort="high")]
         for _ in range(2):
-            for call in calls_:
+            for call in calls_[1:]:
                 hooks.pre_agent(call)
                 self.assertIsNone(hooks.agent_failed({**call, "error": error}))
             modpath.spawn({**calls_[0], "parent_model": "claude-fable-5-2", "kind": "subagent"})
@@ -5938,12 +6389,22 @@ class Gates(Sandbox):
         self.assertIsNone(self.stop(transcript_path=self.transcript("npm run test")))
 
     def test_background_work_still_running_holds_the_check_and_keeps_the_ask(self):
-        # The turn is paused, not done: a workflow, agent, shell or teammate can still change the work.
-        self.edit()
+        # The turn is paused, not done: a workflow, agent or teammate can still change the work. A shell or a
+        # monitor only watches; the ask fires once per batch of edits, so each row gets a fresh batch.
         for task in ({"type": "workflow", "name": "audit"}, {"type": "subagent", "agent_type": "acme:implementer"},
-                     {"type": "shell", "command": "npm run dev"}, {"type": "teammate"}):
-            self.assertIsNone(self.stop(background_tasks=[task]), task)
-        self.assertIn("model-router:verifier", self.ask())
+                     {"type": "teammate"}, {"type": "cloud session"}, {"type": "MCP task"}, {"type": "later kind"}):
+            with self.subTest(task=task):
+                self.advance(1)
+                self.edit()
+                self.assertIsNone(self.stop(background_tasks=[task]))
+                self.assertIn("model-router:verifier", self.ask())
+
+    def test_a_shell_or_a_monitor_running_gets_the_ask(self):
+        for task in ({"type": "shell", "command": "npm run dev"}, {"type": "monitor"}):
+            with self.subTest(task=task):
+                self.advance(1)
+                self.edit()
+                self.assertIn("model-router:verifier", self.ask(background_tasks=[task]))
 
     def test_an_old_test_command_doesnt_count(self):
         self.edit()
@@ -7215,13 +7676,13 @@ class SubagentChecks(Sandbox):
                 self.assertEqual("an agent changed project files" in json.dumps(asked), counts)
 
     def long_agent(self, agent: str, *calls: tuple) -> Path:
-        """An agent's transcript with these (minute, tool, input) calls and, after the first, a megabyte of output."""
+        """An agent's transcript with these (minute, tool, input) calls and, after the first, more output than the Stop check reads."""
         path = Path(self.tmp.name) / "main" / "subagents" / f"agent-{agent}.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
         rows = [{"timestamp": f"2099-01-01T00:{minute:02d}:00Z", "message": {"content": [
             {"type": "tool_use", "id": f"call{minute}", "name": tool, "input": given}]}} for minute, tool, given in calls]
         rows.insert(1, {"timestamp": "2099-01-01T00:00:01Z", "message": {"content": [
-            {"type": "tool_result", "tool_use_id": "call0", "content": "x" * (1024 * 1024)}]}})
+            {"type": "tool_result", "tool_use_id": "call0", "content": "x" * gates._TAIL}]}})
         path.write_text("".join(json.dumps(row) + "\n" for row in rows))
         self.clock = datetime.datetime(2099, 1, 1, 1, tzinfo=datetime.timezone.utc).timestamp()
         return path
@@ -7836,7 +8297,7 @@ class StateFiles(Sandbox):
         self.assertEqual(store.load_state(), {"max_tier": "opus"})
 
     def test_a_file_nested_past_the_parsers_limit_is_corrupt_and_bad_bytes_too(self):
-        for junk in (b"[" * 100000, b'{"a": "\xff"}'):
+        for junk in (b"[" * TOO_DEEP, b'{"a": "\xff"}'):
             store.state_path().write_bytes(junk)
             self.assertEqual(store.load_state(), {})
             self.assertEqual(store.try_update(store.state_path(), lambda state: state.update(n=1))[1], "saved")
@@ -7985,11 +8446,25 @@ class Launcher(Sandbox):
         """A PATH whose python3 and python are scripts that log each start and then run `real`
         (the interpreter running this test) or exit as a too-old one would."""
         folder = Path(self.tmp.name) / "bin"
+        shutil.rmtree(folder, ignore_errors=True)  # left by a subtest that failed
         folder.mkdir()
         log = folder / "starts.log"
         real = Path(sys.executable).as_posix()
         bodies = {"real": f'exec "{real}" "$@"', "old": "exit 87",
-                  "broken": "echo 'Python was not found' >&2; exit 49"}  # a Store stub or an unset shim
+                  "broken": "echo 'Python was not found' >&2; exit 49",  # a Store stub or an unset shim
+                  # An interpreter that passes the version probe and then fails on the hook itself, with or without output.
+                  "crash": f'case "$*" in *model-router.py*) exit 1;; esac; exec "{real}" "$@"',
+                  "noisy": f'case "$*" in *model-router.py*) echo \'{{"partial": true}}\'; exit 1;; esac; exec "{real}" "$@"',
+                  # A hook that never ends on its own: asleep, spinning, or inside one call that holds the interpreter lock.
+                  "sleeps": f'case "$*" in *model-router.py*) exec sleep 30;; esac; exec "{real}" "$@"',
+                  "spins": f'case "$*" in *model-router.py*) exec "{real}" -c \'while True: pass\';; esac; exec "{real}" "$@"',
+                  "regex": f'case "$*" in *model-router.py*) exec "{real}" -c \'import re; re.match(r"(a+)+$", "a" * 40 + "b")\';; '
+                           f'esac; exec "{real}" "$@"',
+                  "half": f'case "$*" in *model-router.py*) echo \'{{"partial": true}}\'; exec sleep 30;; esac; exec "{real}" "$@"',
+                  # Answers after two seconds, which is past a one-second deadline.
+                  "late": f'case "$*" in *model-router.py*) sleep 2; echo \'{{"late": true}}\'; exit 0;; esac; exec "{real}" "$@"',
+                  # A wrapper whose child outlives it and keeps its output open after the wrapper is killed.
+                  "lingers": f'case "$*" in *model-router.py*) sleep 6; exit 0;; esac; exec "{real}" "$@"'}
         for name, kind in (("python3", python3), ("python", python)):
             body = bodies[kind]
             script = folder / name
@@ -7997,6 +8472,11 @@ class Launcher(Sandbox):
             script.chmod(0o755)
         env = {**os.environ, "PATH": f"{folder}{os.pathsep}/usr/bin{os.pathsep}/bin"}
         return {"env": env, "log": log}
+
+    @staticmethod
+    def starts(fake: dict) -> list:
+        """The interpreters a fake PATH started, in order."""
+        return fake["log"].read_text().split() if fake["log"].exists() else []
 
     def test_a_hook_starts_python_once(self):
         self.session_on("claude-opus-5-5")
@@ -8031,6 +8511,259 @@ class Launcher(Sandbox):
                 self.assertEqual(command.returncode, 0)
                 self.assertIn("needs Python 3.9 or later", command.stdout)
                 shutil.rmtree(fake["log"].parent)
+
+    def limited(self, fake: dict, **options: str) -> dict:
+        """The fake PATH's environment with the plugin options a hook gets, and no others."""
+        env = {k: v for k, v in fake["env"].items() if not k.startswith("CLAUDE_PLUGIN_OPTION_")}
+        return {**env, **{f"CLAUDE_PLUGIN_OPTION_{k.upper()}": v for k, v in options.items()}}
+
+    def hook(self, name: str, env: dict, text: str = "{}", launcher: str | None = None) -> subprocess.CompletedProcess:
+        return subprocess.run(["sh", launcher or (SCRIPTS / "model-router.sh").as_posix(), name], input=text,
+                              capture_output=True, text=True, env=env)
+
+    def quick(self, seconds: int = 1) -> str:
+        """A copy of the launcher with a shorter deadline, so a test needn't wait the real one out, that still runs the
+        real scripts."""
+        text = (SCRIPTS / "model-router.sh").read_text(encoding="utf-8")
+        for line in ("\ndeadline=6\n", '\ndir=$(dirname "$0")\n'):
+            self.assertIn(line, text)
+        copy = Path(self.tmp.name) / "quick" / "model-router.sh"
+        copy.parent.mkdir(exist_ok=True)
+        text = text.replace("\ndeadline=6\n", f"\ndeadline={seconds}\n").replace(
+            '\ndir=$(dirname "$0")\n', f"\ndir='{SCRIPTS.as_posix()}'\n")
+        copy.write_bytes(text.encode("utf-8"))
+        return copy.as_posix()
+
+    def test_the_deadline_is_inside_the_timeout_of_the_hooks_it_watches(self):
+        hooks_json = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        timeouts = [h["timeout"] for group in hooks_json["PreToolUse"] if group["matcher"] in ("Agent", "Skill")
+                    for h in group["hooks"]]
+        timeouts += [h["timeout"] for event in ("UserPromptSubmit", "UserPromptExpansion")
+                     for group in hooks_json[event] for h in group["hooks"]]
+        self.assertEqual(len(timeouts), 4)
+        found = re.search(r"^deadline=(\d+)$", (SCRIPTS / "model-router.sh").read_text(encoding="utf-8"), re.M)
+        self.assertLess(int(found.group(1)), min(timeouts) - 1)
+
+    def test_under_a_limit_a_hook_that_sleeps_spins_or_holds_the_interpreter_lock_is_denied_in_time(self):
+        launcher = self.quick(1)
+        shapes = (({"max_tier": "sonnet"}, "pre-agent"), ({"min_tier": "opus"}, "pre-skill"),
+                  ({"max_tier": "Haiku", "min_tier": "none"}, "pre-agent"), ({"max_tier": "fable"}, "pre-skill"))
+        for kind, (option, name) in zip(("sleeps", "spins", "regex", "half"), shapes):
+            with self.subTest(hook=kind, option=option, name=name):
+                fake = self.fake_pythons(kind, "real")
+                began = time.monotonic()
+                res = self.hook(name, self.limited(fake, **option), "{}", launcher)
+                self.assertLess(time.monotonic() - began, 6 * SLOWDOWN)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(res.stdout.count("\n"), 1)  # one JSON object, and nothing the hook half-said
+                spec = json.loads(res.stdout)["hookSpecificOutput"]
+                self.assertEqual((spec["hookEventName"], spec["permissionDecision"]), ("PreToolUse", "deny"))
+                reason = spec["permissionDecisionReason"]
+                self.assertEqual(len(reason.splitlines()), 1)
+                for word in ("Model Router", "in time", "max_tier", "min_tier"):
+                    self.assertIn(word, reason)
+                # No second try on the other interpreter; on a loaded machine the timer can stop python3 before it logs.
+                self.assertIn(self.starts(fake), ([], ["python3"]))
+                shutil.rmtree(fake["log"].parent)
+
+    def test_under_a_limit_a_prompt_check_that_does_not_finish_blocks_the_prompt_in_time(self):
+        launcher = self.quick(1)
+        for kind, option in zip(("sleeps", "spins", "regex", "half"), ({"max_tier": "sonnet"}, {"min_tier": "opus"},
+                                                                       {"max_tier": "Haiku", "min_tier": "none"}, {"max_tier": "fable"})):
+            with self.subTest(hook=kind, option=option):
+                fake = self.fake_pythons(kind, "real")
+                began = time.monotonic()
+                res = self.hook("user-prompt", self.limited(fake, **option), "{}", launcher)
+                self.assertLess(time.monotonic() - began, 6 * SLOWDOWN)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(res.stdout.count("\n"), 1)
+                answer = json.loads(res.stdout)
+                self.assertEqual(set(answer), {"decision", "reason"})
+                self.assertEqual(answer["decision"], "block")
+                self.assertEqual(len(answer["reason"].splitlines()), 1)
+                for word in ("Model Router", "in time", "max_tier", "min_tier", "not sent", "start a new session"):
+                    self.assertIn(word, answer["reason"])
+                self.assertIn(self.starts(fake), ([], ["python3"]))
+                shutil.rmtree(fake["log"].parent)
+
+    def test_a_prompt_check_that_finishes_in_time_answers_and_one_that_fails_blocks_nothing(self):
+        launcher = self.quick(5)
+        self.session_on("claude-opus-5-5")
+        prompt = json.dumps({"session_id": "s1", "cwd": str(self.project), "prompt": "use opus for the review"})
+        fake = self.fake_pythons("real", "real")
+        res = self.hook("user-prompt", self.limited(fake, max_tier="sonnet"), prompt, launcher)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("additionalContext", json.loads(res.stdout)["hookSpecificOutput"])
+        shutil.rmtree(fake["log"].parent)
+        for kind in ("old", "broken", "crash", "noisy"):
+            with self.subTest(pythons=kind):
+                fake = self.fake_pythons(kind, kind)
+                res = self.hook("user-prompt", self.limited(fake, max_tier="sonnet"), prompt, launcher)
+                self.assertNotIn("decision", res.stdout)
+                self.assertNotIn("permissionDecision", res.stdout)
+                self.assertIn(res.returncode, (0, 1))
+                shutil.rmtree(fake["log"].parent)
+
+    def test_with_no_limit_a_slow_hook_is_left_to_finish(self):
+        launcher = self.quick(1)
+        for name in ("pre-agent", "user-prompt"):
+            for option in ({}, {"max_tier": "banana", "min_tier": ""}, {"max_tier": "sonnet", "routing_mode": "off"}):
+                with self.subTest(hook=name, option=option):
+                    fake = self.fake_pythons("late", "real")
+                    res = self.hook(name, self.limited(fake, **option), "{}", launcher)
+                    self.assertEqual((res.returncode, json.loads(res.stdout)), (0, {"late": True}))
+                    shutil.rmtree(fake["log"].parent)
+
+    def test_under_a_limit_the_same_slow_hook_is_denied_and_a_hook_inside_the_deadline_answers(self):
+        launcher = self.quick(1)
+        fake = self.fake_pythons("late", "real")
+        res = self.hook("pre-agent", self.limited(fake, max_tier="sonnet"), "{}", launcher)
+        self.assertIn("in time", json.loads(res.stdout)["hookSpecificOutput"]["permissionDecisionReason"])
+        shutil.rmtree(fake["log"].parent)
+        self.session_on("claude-opus-5-5")
+        launcher = self.quick(5)  # the real hook gets room on a slow runner
+        fake = self.fake_pythons("real", "real")
+        call = json.dumps(self.call("general-purpose", LOOKUP, model="haiku"))
+        res = self.hook("pre-agent", self.limited(fake, max_tier="sonnet"), call, launcher)
+        self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
+
+    def test_a_child_that_outlives_a_killed_hook_does_not_hold_the_answer_past_the_deadline(self):
+        launcher = self.quick(1)
+        fake = self.fake_pythons("lingers", "real")
+        for name in ("pre-skill", "user-prompt"):
+            with self.subTest(hook=name):
+                began = time.monotonic()
+                res = self.hook(name, self.limited(fake, max_tier="sonnet"), "{}", launcher)
+                self.assertLess(time.monotonic() - began, 4 * SLOWDOWN)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertIn("in time", res.stdout)
+
+    def test_a_watched_hook_leaves_no_file_of_its_output_behind(self):
+        self.session_on("claude-opus-5-5")
+        self.data.mkdir(exist_ok=True)
+        scratch = Path(self.tmp.name) / "scratch"
+        scratch.mkdir()
+        fake = self.fake_pythons("real", "real")
+        env = {**self.limited(fake, max_tier="sonnet"), "TMPDIR": str(scratch)}
+        call = json.dumps(self.call("general-purpose", LOOKUP, model="haiku"))
+        res = self.hook("pre-agent", env, call, self.quick(5))
+        self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
+        self.assertEqual([p.name for p in (*self.data.iterdir(), *scratch.iterdir()) if p.name.startswith("launcher.")], [])
+
+    def test_with_no_writable_data_folder_a_watched_hook_uses_a_private_temp_folder_and_removes_it(self):
+        self.session_on("claude-opus-5-5")
+        scratch = Path(self.tmp.name) / "scratch"
+        scratch.mkdir()
+        fake = self.fake_pythons("real", "real")
+        env = {**self.limited(fake, max_tier="sonnet"), "TMPDIR": str(scratch),
+               "CLAUDE_PLUGIN_DATA": str(Path(self.tmp.name) / "missing")}
+        call = json.dumps(self.call("general-purpose", LOOKUP, model="haiku"))
+        res = self.hook("pre-agent", env, call, self.quick(5))
+        self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
+        self.assertEqual([p.name for p in scratch.iterdir() if p.name.startswith(("model-router.", "launcher."))], [])
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs file modes")
+    def test_where_no_temporary_file_can_be_made_a_watched_hook_refuses_with_its_own_line(self):
+        scratch = Path(self.tmp.name) / "scratch"
+        scratch.mkdir()
+        scratch.chmod(0o500)
+        fake = self.fake_pythons("real", "real")
+        env = {**self.limited(fake, max_tier="sonnet"), "TMPDIR": str(scratch),
+               "CLAUDE_PLUGIN_DATA": str(Path(self.tmp.name) / "missing")}
+        for name in ("pre-agent", "pre-skill", "user-prompt"):
+            with self.subTest(hook=name):
+                res = self.hook(name, env, "{}", self.quick(5))
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(res.stdout.count("\n"), 1)
+                answer = json.loads(res.stdout)
+                if name == "user-prompt":
+                    self.assertEqual((set(answer), answer["decision"]), ({"decision", "reason"}, "block"))
+                    reason = answer["reason"]
+                    self.assertIn("not sent", reason)
+                else:
+                    spec = answer["hookSpecificOutput"]
+                    self.assertEqual(spec["permissionDecision"], "deny")
+                    reason = spec["permissionDecisionReason"]
+                way_out = "start a new session" if name == "user-prompt" else "/config"
+                for word in ("Model Router", "temporary file", "disk space", "data folder", "missing writable", "max_tier", way_out):
+                    self.assertIn(word, reason)
+                self.assertNotIn("in time", reason)
+        self.assertFalse(fake["log"].exists())  # no interpreter started
+
+    def test_a_hook_that_finishes_does_not_wait_for_its_timer(self):
+        self.session_on("claude-opus-5-5")
+        launcher = self.quick(5)
+        fake = self.fake_pythons("real", "real")
+        call = json.dumps(self.call("general-purpose", LOOKUP, model="haiku"))
+        began = time.monotonic()
+        res = self.hook("pre-agent", self.limited(fake, max_tier="sonnet"), call, launcher)
+        self.assertLess(time.monotonic() - began, 4 * SLOWDOWN)  # the timer's sleep ends later and holds no pipe
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
+
+    def test_the_other_hooks_have_no_deadline(self):
+        launcher = self.quick(1)
+        for name in ("stop", "mod-spawn"):
+            with self.subTest(hook=name):
+                fake = self.fake_pythons("late", "late")
+                res = self.hook(name, self.limited(fake, max_tier="sonnet", min_tier="sonnet"), "{}", launcher)
+                self.assertEqual((res.returncode, json.loads(res.stdout)), (0, {"late": True}))
+                shutil.rmtree(fake["log"].parent)
+
+    def test_with_no_python_a_hook_that_starts_an_agent_or_a_skill_refuses_under_a_cap_or_a_floor(self):
+        for kind in ("old", "broken", "crash"):
+            for option in ({"max_tier": "sonnet"}, {"min_tier": "opus"}, {"max_tier": "Haiku"}):
+                for name in ("pre-agent", "pre-skill"):
+                    with self.subTest(pythons=kind, option=option, hook=name):
+                        fake = self.fake_pythons(kind, kind)
+                        res = self.hook(name, self.limited(fake, **option))
+                        self.assertEqual(res.returncode, 0, res.stderr)
+                        spec = json.loads(res.stdout)["hookSpecificOutput"]
+                        self.assertEqual((spec["hookEventName"], spec["permissionDecision"]), ("PreToolUse", "deny"))
+                        reason = spec["permissionDecisionReason"]
+                        self.assertEqual(len(reason.splitlines()), 1)
+                        # A Python that runs and fails gets its own line.
+                        words = ("check failed", "claude --debug") if kind == "crash" else ("Python 3.9", "install")
+                        for word in ("Model Router", "max_tier", "min_tier", *words):
+                            self.assertIn(word, reason)
+                        shutil.rmtree(fake["log"].parent)
+
+    def test_with_no_python_and_no_limit_every_hook_still_passes(self):
+        for kind in ("old", "broken", "crash"):
+            for option in ({}, {"max_tier": "none"}, {"max_tier": "banana", "min_tier": ""}, {"max_tier": "sonnet", "routing_mode": "off"}):
+                for name in ("pre-agent", "pre-skill"):
+                    with self.subTest(pythons=kind, option=option, hook=name):
+                        fake = self.fake_pythons(kind, kind)
+                        res = self.hook(name, self.limited(fake, **option))
+                        self.assertEqual(res.stdout, "")
+                        self.assertEqual(res.returncode, 1 if kind == "crash" else 0, res.stderr)
+                        shutil.rmtree(fake["log"].parent)
+
+    def test_with_no_python_the_other_hooks_pass_even_under_a_limit(self):
+        for name in ("stop", "user-prompt", "post-agent", "session-start", "mod-spawn", "post-edit"):
+            with self.subTest(hook=name):
+                fake = self.fake_pythons("old", "old")
+                res = self.hook(name, self.limited(fake, max_tier="sonnet", min_tier="sonnet"))
+                self.assertEqual((res.returncode, res.stdout), (0, ""))
+                shutil.rmtree(fake["log"].parent)
+
+    def test_a_python_that_prints_before_it_fails_keeps_its_output_and_exit_code(self):
+        fake = self.fake_pythons("noisy", "noisy")
+        res = self.hook("pre-agent", self.limited(fake, max_tier="sonnet"))
+        self.assertEqual((res.returncode, json.loads(res.stdout)), (1, {"partial": True}))
+
+    def test_a_python_that_answers_is_passed_through_whole_under_a_limit(self):
+        self.session_on("claude-opus-5-5")
+        fake = self.fake_pythons("real", "real")
+        call = json.dumps(self.call("general-purpose", LOOKUP, model="haiku"))
+        plain = self.hook("pre-agent", self.limited(fake), call)
+        held = self.hook("pre-agent", self.limited(fake, max_tier="sonnet"), call)
+        self.assertEqual(held.returncode, 0, held.stderr)
+        self.assertEqual(json.loads(held.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
+        self.assertEqual(held.stdout.count("\n"), plain.stdout.count("\n"))
+        silent = self.hook("pre-skill", self.limited(fake, max_tier="sonnet"), json.dumps(
+            {"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill", "tool_input": {"skill": "none-here"}}))
+        self.assertEqual((silent.returncode, silent.stdout), (0, ""))
 
     def test_a_real_command_error_keeps_its_exit_code(self):
         fake = self.fake_pythons("real", "real")
@@ -8238,7 +8971,7 @@ class MachineReadable(Sandbox):
             self.next_message()
             self.pre("general-purpose", prompt, description=f"Redo: {prompt}")
         spawns = [r for r in self.ledger() if r.get("event") == "spawn"]
-        self.assertEqual([(r["action"], r["escalated_from"]) for r in spawns[2::3]], [("keep", None), ("deny", None)])
+        self.assertEqual([(r["action"], r["escalated_from"]) for r in spawns[2::3]], [("deny", None), ("deny", None)])
         # Both runs named no model, so each ran at the level its agent's tools put it.
         self.assertEqual(self.json_out("usage")["redos"], {"standard": 2})
 
@@ -8439,6 +9172,12 @@ class OverheadBench(unittest.TestCase):
         self.assertLessEqual(locks["fallback"]["per_spawn"], 3.0)  # and the rewrite waiting for its result
         for key in ("python", "platform", "claude_code"):
             self.assertIn(key, report["machine"])
+        node = shutil.which("node")
+        version = subprocess.run([node, "--version"], capture_output=True, text=True).stdout if node else ""
+        major_minor = tuple(map(int, re.findall(r"\d+", version)[:2] or [0]))
+        if major_minor >= (23, 5) or (22, 15) <= major_minor < (23, 0):  # registerHooks and type stripping
+            handlers = [row for row in report["mod"] if row["command"].startswith("router.ts")]
+            self.assertTrue(handlers and not any("skipped" in row for row in handlers), handlers)
 
     def test_a_hook_timing_leaves_no_sandbox_behind(self):
         import importlib.util
@@ -8562,10 +9301,12 @@ class SecurityClaims(Sandbox):
             decision = ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecision")
             self.assertIn(decision, (None, "deny"))
 
-    def test_no_hook_answers_with_a_block(self):
-        # A block at Stop or SubagentStop keeps a turn or an agent running. Every answer here is context or nothing.
+    def test_no_hook_answers_with_a_block_except_the_prompt_of_a_typed_fork_skill(self):
+        # A block at Stop or SubagentStop keeps a turn or an agent running. Every answer here is context or nothing,
+        # and the one block is the prompt hook's, for a typed skill that forks outside the user's limits.
         for path in (PLUGIN / "scripts" / "modelrouter").glob("*.py"):
-            self.assertNotIn('"block"', path.read_text(encoding="utf-8"), path)
+            text = path.read_text(encoding="utf-8")
+            self.assertEqual(text.count('"block"'), 1 if path.name == "skills.py" else 0, path)
 
     def test_nothing_shipped_opens_a_connection(self):
         for path in PLUGIN.rglob("*.py"):
@@ -8655,6 +9396,8 @@ class SpawnPaths(Sandbox):
         with mock.patch.object(settings, "MANAGED_SETTINGS", ()):
             self.assertEqual(self.facts_here().project_pins, frozenset())
             (folder / "settings.json").write_text("{not json", encoding="utf-8")
+            self.assertEqual(self.facts_here().project_pins, frozenset())  # Claude Code ignores it
+            (folder / "settings.json").write_text("[" * TOO_DEEP + "]" * TOO_DEEP, encoding="utf-8")
             self.assertEqual(self.facts_here().project_pins, project)
             (folder / "settings.json").write_text(json.dumps({"env": "opus"}), encoding="utf-8")
             self.assertEqual(self.facts_here().project_pins, project)
@@ -8682,13 +9425,14 @@ class SpawnPaths(Sandbox):
 
     # Each option, a value a project's env block may set, and another value the user may save.
     OPTION_VALUES = {"routing_mode": ("off", "auto"), "max_tier": ("haiku", "sonnet"), "min_tier": ("fable", "opus"),
-                     "verify_gate": ("false", "true"), "session_check": ("off", "ask"), "delegation": ("off", "on")}
+                     "verify_gate": ("false", "true"), "session_check": ("off", "ask"), "delegation": ("off", "on"),
+                     "session_family": ("opus", "sonnet")}
 
     @staticmethod
     def option_value(key: str, options: settings.Settings) -> str:
         return {"routing_mode": options.mode, "max_tier": options.cap or "none", "min_tier": options.floor or "none",
                 "verify_gate": str(options.verify_gate).lower(), "session_check": options.session_check,
-                "delegation": options.delegation}[key]
+                "delegation": options.delegation, "session_family": options.session_family or "none"}[key]
 
     def test_an_option_a_projects_env_block_sets_takes_its_default_unless_the_user_saved_that_value(self):
         manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
@@ -8760,14 +9504,21 @@ class SpawnPaths(Sandbox):
             run_hook("pre-agent", self.call("general-purpose", BUILD, model="haiku"))
             self.assertEqual(self.ledger()[-1]["model"], "haiku")
 
-    def test_with_a_known_bound_and_no_option_set_no_settings_file_is_read_and_each_file_once_a_run(self):
+    def test_with_a_known_bound_and_no_option_set_the_options_read_no_settings_file_and_each_file_once_a_run(self):
         (self.project / ".claude").mkdir()
         (self.project / ".claude" / "settings.json").write_text(json.dumps({"env": {
             "CLAUDE_PLUGIN_OPTION_MIN_TIER": "fable", "CLAUDE_CODE_SUBAGENT_MODEL": "opus"}}), encoding="utf-8")
         self.session_on(HAIKU)
-        with mock.patch.object(settings, "_read", side_effect=AssertionError("reads no settings file")):
+        with mock.patch.object(settings, "_read", wraps=settings._read) as read:
             settings.resolve(cfg.load())
+        # Only the files that say whether the session signs in through a gateway, never a project's.
+        own = {store.claude_home() / "settings.json", *map(Path, settings.MANAGED_SETTINGS)}
+        self.assertLessEqual({p for p in (call.args[0] for call in read.call_args_list) if p.parent not in own}, own)
+        # A call the mod sent no layers for reads each settings file once, for its modelOverrides alone.
+        with mock.patch.object(settings, "_parse", wraps=settings._parse) as parse:
             self.decide("general-purpose", BUILD)
+        paths = [call.args[0] for call in parse.call_args_list]
+        self.assertEqual(len(paths), len(set(paths)))
         self.options(min_tier="fable", CLAUDE_CODE_SUBAGENT_MODEL="opus")
         with mock.patch.object(settings, "_parse", wraps=settings._parse) as parse:
             facts = self.facts_here()
@@ -8800,8 +9551,8 @@ class SpawnPaths(Sandbox):
         del os.environ["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"]
         with mock.patch.object(settings, "MANAGED_SETTINGS", (str(managed),)):
             d = self.decide("general-purpose", BUILD)
-            self.assertEqual((d["model"] or d["was"], d["action"]), ("opus", "keep"))  # not moved inside the cap
-            self.assertIn("managed settings set it", d["reason"])
+            # Unforced, a call's model beats the variable, so the call names one inside the cap.
+            self.assertEqual((d["model"], d["action"]), ("haiku", "rewrite"))
 
     def test_a_pin_an_earlier_folders_project_settings_set_stays_the_projects_after_the_session_moves_on(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus")
@@ -9277,13 +10028,12 @@ class MinTier(Sandbox):
 
     def test_the_floors_own_exceptions_are_the_caps(self):
         self.options(min_tier="sonnet")
-        self.agent("quiet")
+        self.agent("quiet", folder=self.home / "agents")
         self.override({"agents": {"quiet": {"route": False}}}, user=True)
         self.assertIn("leaves this agent alone", self.decide("quiet", LOOKUP, model="haiku")["reason"])
         self.assertEqual(self.decide("quiet", LOOKUP, model="haiku")["action"], "keep")
-        unknown = self.decide("no-such-agent", LOOKUP)
-        self.assertEqual((unknown["action"], unknown["model"]), ("keep", None))
-        self.assertIn("definition wasn't found", unknown["reason"])
+        unknown = self.decide("no-such-agent", LOOKUP)  # an agent only Claude Code knows gets the model named
+        self.assertEqual((unknown["action"], unknown["model"]), ("rewrite", "sonnet"))
         # A model the environment sets below the floor is raised like the call's own, or refused where no call moves it.
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku")
         env = self.decide("general-purpose", BUILD)
@@ -9307,7 +10057,7 @@ class MinTier(Sandbox):
         self.assertEqual(out["updatedInput"]["model"], "sonnet")
         self.assertIn(self.FLOOR, self.ledger()[-1]["reason"])
         self.session_on("claude-opus-5-5")
-        self.assertIsNone(self.pre("heir", LOOKUP))
+        self.assertEqual(self.pre("heir", LOOKUP)["updatedInput"]["model"], "opus")
 
     def test_an_unhealthy_sonnet_sends_the_call_to_the_next_stronger_model_inside_the_bound(self):
         self.options(min_tier="sonnet")
@@ -9373,9 +10123,9 @@ class MinTier(Sandbox):
         self.assertEqual(again["permissionDecision"], "deny")
         self.assertIn('subagents run no weaker than sonnet by the user', again["permissionDecisionReason"])
         self.assertIn('model: "sonnet"', again["permissionDecisionReason"])
-        # An agent of the user's whose model the router can't see is passed through, not denied.
+        # An agent of the user's that inherits gets a model at or above the floor written.
         self.agent("heir", "inherit", folder=self.home / "agents")
-        self.assertIsNone(self.pre("heir", LOOKUP))
+        self.assertEqual(self.pre("heir", LOOKUP)["updatedInput"]["model"], "sonnet")
 
     def test_the_delegation_note_shows_the_models_a_call_runs_on(self):
         base = self.note()

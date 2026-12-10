@@ -16,6 +16,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels that pull request's older run. Every other event gets its own
+# group, so a push to main, a scheduled run and a manual run are never cancelled or replaced.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   version:
     # Installs keep their cached copy until the version string changes.
@@ -45,8 +51,11 @@ jobs:
           # setup-python has no 3.9 build for the newest Ubuntu image.
           - os: ubuntu-24.04
             python: "3.9"
+          # Newer than the floor and the usual version, to catch what a later Python removes.
+          - os: ubuntu-latest
+            python: "3.15"
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,7 +94,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
-      - name: Type-check the mod and its test
+      - name: Type-check the mod and its tests
         # Node runs the tests with types stripped, so only tsc sees a type error.
         run: sh tests/mod/typecheck.sh
 
@@ -93,8 +102,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The plugin's floor, the version it was last tested on, and the newest release.
-        claude-code: ["2.1.329", "2.1.337", "latest"]
+        # The two versions the plugin supports: the one before the newest release, and the newest (compat/baseline.json).
+        claude-code: ["2.1.340", "2.1.341"]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -110,6 +119,12 @@ jobs:
         run: claude plugin validate --strict .
       - name: Validate plugin
         run: claude plugin validate --strict plugins/model-router
+      - name: Read every option this version lists as the plugin's table does
+        working-directory: tests
+        # A skip prints "OK (skipped=1)", so only a run that checked the table passes.
+        run: |
+          python3 -m unittest test_launch_environment.ArgumentsReadAsClaudeCodesParserReadsThem.test_every_option_claude_code_lists_is_in_the_table_with_what_it_takes 2>&1 | tee result.txt
+          grep -qx OK result.txt
 
   probe:
     # The launcher, the mod and the hooks on the real binary, with a local endpoint in place of the model.
@@ -117,6 +132,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        claude-code: ["2.1.340", "2.1.341"]
     runs-on: ${{ matrix.os }}
     # Five sessions at most, each held to 330 s by the tools themselves, and the setup.
     timeout-minutes: 35
@@ -130,8 +146,22 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
+      - name: Pick the Claude Code version
+        id: claude
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          PINNED: ${{ matrix.claude-code }}
+        run: |
+          # The weekly run probes the highest published version, whatever npm tags it.
+          if [ "$EVENT" = schedule ]; then
+            version=$(npm view @anthropic-ai/claude-code versions --json | node -e 'const v=[].concat(JSON.parse(require("fs").readFileSync(0,"utf8"))).filter(s=>/^\d+\.\d+\.\d+$/.test(s)).sort((a,b)=>{const x=a.split("."),y=b.split(".");for(let i=0;i<3;i++)if(x[i]-y[i])return x[i]-y[i];return 0});console.log(v[v.length-1])')
+          else
+            version="$PINNED"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code@${{ github.event_name == 'schedule' && 'latest' || '2.1.337' }}
+        run: npm install -g @anthropic-ai/claude-code@${{ steps.claude.outputs.version }}
       - name: Live probe
         run: python tools/live_probe.py
       - name: Live check, scripted
@@ -157,7 +187,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code@2.1.337
+        run: npm install -g @anthropic-ai/claude-code@2.1.341
       - name: Live check, PowerShell
         timeout-minutes: 6
         env:

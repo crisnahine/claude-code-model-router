@@ -1,4 +1,6 @@
 import type { EngineInterface, ModelEffort, PluginOptions, Register, SettingsSource } from 'claude-code'
+import { PANE, began, drawPane, drawRow, forget, noted, publish, toggle } from './view'
+import type { Desk, Gauge } from './view'
 
 // Forwards the engine's events to the Python runtime the settings hooks use, so one router decides everything.
 // The mod loader silently drops this whole module if $ is passed to a function not declared at the top level of this file or imported; pass $ only to those.
@@ -6,7 +8,7 @@ import type { EngineInterface, ModelEffort, PluginOptions, Register, SettingsSou
 const KEPT = 500
 const SETTINGS_MS = 2000
 const SOURCES: readonly SettingsSource[] = ['policy', 'user', 'project', 'local', 'flag']
-const KEYS = ['availableModels', 'deniedModels', 'availableModelsMatch', 'modelOverrides', 'maxEffortLevel', 'modelSettings', 'effortLevel']
+const KEYS = ['availableModels', 'deniedModels', 'availableModelsMatch', 'modelOverrides', 'maxEffortLevel', 'modelSettings', 'effortLevel', 'lockedEffortLevel', 'fallbackModel']
 // The variables whose source the runtime needs: it keeps a model one managed settings set even outside max_tier or min_tier,
 // and before the session's model is known a project's may only lower a call.
 const PINS = ['CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_EFFORT', 'CLAUDE_CODE_EFFORT_LEVEL']
@@ -22,13 +24,21 @@ const PLAIN_NAME = /^[A-Za-z0-9._:/@[\]-]{1,100}$/
 const COMMAND = 'model-router'
 const CHECK = 'model-router.session_check'
 const OPTIONS = /^model-router\./
-// A change to an option reloads this module, which then forgets the effort it set for each agent still running.
-const BUSY = 'Model Router is setting the effort of agents that are still running. Change this when they finish.'
+// A change to an option reloads this module, which keeps the book in $.state but starts over the delegation count and each agent's Agent call.
+const BUSY = "Changing this reloads Model Router, which would start this turn's delegation count over and lose which Agent call each running agent came from. Change it when Claude and its agents finish."
 // An agent in any other state is working. A teammate can sit idle for the life of its team, so it holds nothing.
 const ENDED: readonly string[] = ['idle', 'completed', 'failed', 'killed']
 const EFFORT_SKIPPED = "Model Router could not read this session's model, so it did not set the effort. Check /model and /effort."
 const UNCONFIRMED = "Model Router could not read this session's model, so it could not confirm the change. Check /model and /effort."
+// For the person alone: a refusal's own text is for the model.
+const OFF = 'Model Router refused a tool call: this conversation did a lot of work with no agent. To stop refusals, press Esc to end the turn, then set Delegation to on or off in /config.'
 const NO_PYTHON = 'Model Router needs Python 3.9 or later on PATH.'
+const NOWHERE = "Model Router: no model runs at or under max_tier here, since an ANTHROPIC_DEFAULT_*_MODEL variable or modelOverrides runs each tier above it, so this agent can't start. Ask the user to change that setting or max_tier in /config."
+const STEP_NOWHERE = "Model Router: no model runs at or under max_tier here, since an ANTHROPIC_DEFAULT_*_MODEL variable or modelOverrides runs each tier above it, so this agent stopped. Ask the user to change that setting or max_tier in /config."
+// Model variables managed settings can pin; a step on the model one runs stays as it is.
+const MODEL_PINS: readonly string[] = ['CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL']
+// Settings sources, the one that wins a variable first.
+const WINNING: readonly SettingsSource[] = ['policy', 'flag', 'local', 'project', 'user']
 const WORK: readonly string[] = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell', 'WebFetch', 'WebSearch']
 // A shell command that runs code or writes a file. A false match, such as `grep make src`, only gives the conversation more room.
 const RUNS = /<<|(?<![\w./-])(?:python[\d.]*|py|node|deno|bun|ruby|perl|php|java|go|cargo|make|npm|npx|pnpm|yarn|pytest|jest|vitest|rspec|tox|dotnet|tee)(?![\w./-])|\bsed\s+-i\b|\bgit\s+apply\b/
@@ -42,12 +52,15 @@ const BATCH = 8
 const ASKS = 2
 // The longest a message to the runtime waits, counting its wait for a confirm still on its way.
 const ASK_MS = 8000
+// Exits that ran no runtime: not found, a Python too old for it (model-router.py), and the Windows Store alias.
+const MOVE_ON: readonly number[] = [127, 87, 9009]
 
 // `note` is for Claude after an Agent call's result; mod-start's `delegate` holds the delegation texts.
 type Answer = {
   model?: string; effort?: ModelEffort; note?: unknown; deny?: unknown; delegate?: unknown; noted?: unknown; table?: unknown
   drop_model?: true; owed?: unknown
   line?: unknown; text?: unknown; reply?: unknown; routing?: unknown; question?: unknown; header?: unknown; options?: unknown
+  view?: unknown
 } | null
 // `acted` replaces `after` once a call has acted; one call counts for `each` at most. `alone` is the note without the table.
 type Delegate = { after: number; acted?: number; each?: number; note: string; deny?: string; fetch?: string; lifted?: string;
@@ -68,24 +81,50 @@ function optionEnv(options: PluginOptions): Record<string, string> {
   return env
 }
 
+// The programs that start the runtime, in order: sh runs the launcher, and where there is no sh (Windows without
+// Git Bash) the first Python that starts runs the runtime itself.
+function launchers(root: string, command: string): string[][] {
+  const runtime = `${root}/scripts/model-router.py`
+  return [['sh', `${root}/scripts/model-router.sh`, command], ['python3', '-I', runtime, command],
+    ['python', '-I', runtime, command], ['py', '-3', '-I', runtime, command]]
+}
+
 // The runtime's answer (every command answers at least { ok: true }), null when no Python ran, or undefined when
 // the round trip failed. Never throws, so a failed round trip leaves the rest of its hook to run. Sent only once
-// `after` settles, and unsent when it is still out at the time limit.
+// `after` settles, and unsent when it is still out at the time limit. The next program is tried only when one did not
+// start or ran nothing (MOVE_ON); a program that ran and failed ends the ask.
 async function ask($: EngineInterface, options: Record<string, string>, command: string, payload: object,
   after?: Promise<unknown>): Promise<Answer | undefined> {
   try {
     const by = Date.now() + ASK_MS
     if (after && !await within($, after, ASK_MS)) return undefined
     const env = { ...(await $.process.hookEnv()), ...options }
-    const run = await $.process.run(['sh', `${$.plugin.root}/scripts/model-router.sh`, command], {
-      stdin: JSON.stringify({ session_id: env.CLAUDE_CODE_SESSION_ID, ...payload }),
-      env,
-      timeoutMs: Math.max(1, by - Date.now()),
-    })
-    if (run.exitCode !== 0) return undefined
-    return run.stdout.trim() ? JSON.parse(run.stdout) as Answer : null
+    const stdin = JSON.stringify({ session_id: env.CLAUDE_CODE_SESSION_ID, ...payload })
+    for (const argv of launchers($.plugin.root, command)) {
+      let run
+      try {
+        run = await $.process.run(argv, { stdin, env, timeoutMs: Math.max(1, by - Date.now()) })
+      } catch (err) {
+        if (!/failed to start/.test(String((err as { message?: unknown } | null)?.message))) return undefined
+        continue
+      }
+      if (MOVE_ON.includes(run.exitCode)) continue
+      if (run.exitCode !== 0) return undefined
+      return run.stdout.trim() ? JSON.parse(run.stdout) as Answer : null
+    }
+    return null
   } catch {
     return undefined
+  }
+}
+
+// The session's working folder, which the runtime needs to find a project agent kept in a subfolder; nothing when it can't be read.
+async function sessionCwd($: EngineInterface): Promise<{ cwd?: string }> {
+  try {
+    const cwd = await $.session.cwd()
+    return typeof cwd === 'string' && cwd ? { cwd } : {}
+  } catch {
+    return {}
   }
 }
 
@@ -159,8 +198,10 @@ function shallow(value: unknown, depth = 3): unknown {
 }
 
 type Layers = Record<string, Record<string, unknown>>
-// Each source's newest answer, the reads not answered yet, the sources that once missed SETTINGS_MS, and which of PINS each source's env sets.
-type Reads = { latest: Layers; out: Set<SettingsSource>; slow: Set<SettingsSource>; pins: Partial<Record<SettingsSource, string[]>> }
+// Each source's newest answer, the reads not answered yet, the sources that once missed SETTINGS_MS, which of PINS each source's env sets,
+// and the model each source's env gives a tier's alias variable.
+type Reads = { latest: Layers; out: Set<SettingsSource>; slow: Set<SettingsSource>; pins: Partial<Record<SettingsSource, string[]>>;
+  names: Partial<Record<SettingsSource, Record<string, string>>> }
 
 // Only these keys cross to the runtime. A source whose read fails is left out, and the runtime keeps what it last sent or reads its file.
 // A source still out after two seconds is read without waiting from then on, so its answer goes with a later command. Never throws.
@@ -181,12 +222,21 @@ async function modelSettings($: EngineInterface, reads: Reads): Promise<Layers |
           const env = found.env as Record<string, unknown> | undefined
           const fold = await anyCase
           // An env that isn't an object reads as an unread source, as the settings hooks read a broken file.
-          if (env !== undefined && (env === null || typeof env !== 'object' || Array.isArray(env))) delete reads.pins[source]
-          else reads.pins[source] = PINS.filter(name => Object.entries(env ?? {}).some(([key, value]) =>
-            (fold ? key.toUpperCase() : key) === name && value !== ''))
+          if (env !== undefined && (env === null || typeof env !== 'object' || Array.isArray(env))) {
+            delete reads.pins[source]
+            delete reads.names[source]
+          } else {
+            reads.pins[source] = PINS.filter(name => Object.entries(env ?? {}).some(([key, value]) =>
+              (fold ? key.toUpperCase() : key) === name && value !== ''))
+            reads.names[source] = Object.fromEntries(TIERS.flatMap(tier => {
+              const value = Object.entries(env ?? {}).find(([key]) => (fold ? key.toUpperCase() : key) === aliasVariable(tier))?.[1]
+              return typeof value === 'string' && value ? [[tier, value]] : []
+            }))
+          }
         } catch {
           delete reads.latest[source]
           delete reads.pins[source]
+          delete reads.names[source]
         } finally {
           reads.out.delete(source)
           pending.delete(source)
@@ -218,7 +268,8 @@ function pinFacts(pins: Reads['pins']): Record<string, string[] | boolean> {
 async function sendLayers($: EngineInterface, opts: Record<string, string>, reads: Reads, model: string | undefined,
   after: Promise<unknown>): Promise<Answer | undefined> {
   const layers = await modelSettings($, reads)
-  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...(model ? { model } : {}), ...await runsAs($) }, after)
+  return await ask($, opts, 'mod-start', { ...(layers ? { settings: layers } : {}), ...(model ? { model } : {}),
+    ...await familyFacts($, opts, reads, model), ...await runsAs($) }, after)
 }
 
 // The agent the session itself runs as (--agent, or a teammate in a pane of its own): the runtime tells no such
@@ -283,15 +334,204 @@ async function agentUsage($: EngineInterface, id: string, usage?: { model?: stri
 }
 
 // The user's cap and floor on a model the call names, for a call that neither path routed. Only the family is known
-// here, so a model on no tier is left as it is. A cap weaker than the floor wins, and haiku as a floor is none.
-function heldTo(model: string | undefined, maxTier: string | undefined, minTier: string | undefined): string | undefined {
+// here, so a model on no tier is left as it is, and `default`, which is whatever the account runs, counts as the
+// strongest. A cap weaker than the floor wins, and haiku as a floor is none. `moved` is the tier each tier's alias runs
+// on where the environment or modelOverrides points it at another (`aliasMoves`). Null: under a cap, no tier fits.
+function heldTo(model: string | undefined, maxTier: string | undefined, minTier: string | undefined,
+  moved: Readonly<Record<string, string>> = {}): string | null | undefined {
   const tier = (name: string | undefined): number => TIERS.indexOf((name ?? '').trim().toLowerCase())
-  const own = TIERS.indexOf(family(model) ?? '')
+  const runs = (name: string): number => TIERS.indexOf(moved[name] ?? name)
+  const named = family(model) ?? ''
+  const own = named === 'default' ? TIERS.at(-1)! : named
   const cap = tier(maxTier)
   const floor = tier(minTier)
-  if (own < 0) return undefined
-  if (cap >= 0 && own > cap) return TIERS[cap]
-  return floor > 0 && own < floor && (cap < 0 || floor <= cap) ? TIERS[floor] : undefined
+  const fits = (at: number): boolean => (cap < 0 || at <= cap) && !(floor > 0 && at < floor && (cap < 0 || floor <= cap))
+  if (!TIERS.includes(own) || fits(runs(own))) return undefined
+  const within = TIERS.filter(name => fits(runs(name)))
+  if (!within.length) return cap >= 0 ? null : undefined
+  return runs(own) > cap && cap >= 0 ? within.at(-1) : within[0]
+}
+
+// Where ANTHROPIC_DEFAULT_<TIER>_MODEL or a modelOverrides entry runs a tier's alias on another tier's model, that tier;
+// an override counts only where it runs stronger, and a target on no tier leaves the alias its own. Never throws.
+async function aliasMoves($: EngineInterface, layers: Layers | undefined): Promise<Record<string, string>> {
+  const moved: Record<string, string> = {}
+  try {
+    const env = await $.process.hookEnv()
+    for (const name of TIERS) {
+      const to = family(env[`ANTHROPIC_DEFAULT_${name.toUpperCase()}_MODEL`])
+      if (to && to !== name && TIERS.includes(to)) moved[name] = to
+    }
+  } catch {}
+  for (const layer of Object.values(layers ?? {})) {
+    const map = layer.modelOverrides
+    if (!map || typeof map !== 'object' || Array.isArray(map)) continue
+    for (const [key, value] of Object.entries(map)) {
+      const from = family(key)
+      const to = typeof value === 'string' ? family(value) : undefined
+      if (from && to && TIERS.includes(from) && TIERS.includes(to) && TIERS.indexOf(to) > TIERS.indexOf(moved[from] ?? from)) moved[from] = to
+    }
+  }
+  return moved
+}
+
+const aliasVariable = (tier: string): string => `ANTHROPIC_DEFAULT_${tier.toUpperCase()}_MODEL`
+
+function tierOf(name: string | undefined): string | undefined {
+  const tier = family(name)
+  return tier !== undefined && TIERS.includes(tier) ? tier : undefined
+}
+
+// The user's cap and floor as options; a floor of haiku is none.
+function limitsOf(opts: Record<string, string>) {
+  const max = opts.CLAUDE_PLUGIN_OPTION_MAX_TIER
+  const min = opts.CLAUDE_PLUGIN_OPTION_MIN_TIER
+  const name = (value: string | undefined): string => (value ?? '').trim().toLowerCase()
+  return { max, min, capped: TIERS.includes(name(max)), floored: TIERS.indexOf(name(min)) > 0 }
+}
+
+// session_family: the tier the user says the session's model is, for a model name that carries none.
+function declaredFamily(opts: Record<string, string>): string | undefined {
+  const value = (opts.CLAUDE_PLUGIN_OPTION_SESSION_FAMILY ?? '').trim().toLowerCase()
+  return TIERS.includes(value) ? value : undefined
+}
+
+// The chain of the source that wins fallbackModel, and whether that source is a project's.
+function fallbackChain(layers: Layers | undefined): { models: string[]; project: boolean } {
+  for (const source of WINNING) {
+    const raw = layers?.[source]?.fallbackModel
+    const models = typeof raw === 'string' ? [raw] : Array.isArray(raw) ? raw.filter((model): model is string => typeof model === 'string') : undefined
+    if (models) return { models, project: source === 'local' || source === 'project' }
+  }
+  return { models: [], project: false }
+}
+
+// Where a model name that carries no tier sits: the tier the user's own alias variable or modelOverrides gives it, or, for the
+// session's own model, session_family. A project's settings place nothing. Never throws.
+async function placing($: EngineInterface, opts: Record<string, string>, reads: Reads, session?: string): Promise<Place> {
+  const declared = new Map<string, string>()
+  try {
+    const env = await $.process.hookEnv()
+    const read = (source: SettingsSource): boolean => reads.names[source] !== undefined
+    // A shell value, or the user's settings', stands only while no project source could have replaced it.
+    const projects = read('project') && read('local')
+    for (const tier of TIERS) {
+      const winner = WINNING.find(source => reads.names[source]?.[tier])
+      const value = winner ? reads.names[winner]![tier] : env[aliasVariable(tier)]
+      if (value && (winner === 'policy' || winner === 'flag' || (projects && (winner === 'user' || winner === undefined)))) declared.set(value.toLowerCase(), tier)
+    }
+    for (const source of ['policy', 'flag', 'user'] as const) {
+      const map = reads.latest[source]?.modelOverrides
+      if (!map || typeof map !== 'object' || Array.isArray(map)) continue
+      for (const [key, value] of Object.entries(map)) {
+        const tier = tierOf(key)
+        if (tier && typeof value === 'string') declared.set(value.toLowerCase(), tier)
+      }
+    }
+  } catch {}
+  const told = declaredFamily(opts)
+  const own = told ? session ?? await sessionModel($) : undefined
+  return name => tierOf(name) ?? (name ? declared.get(name.toLowerCase()) ?? (told && name === own ? told : undefined) : undefined)
+}
+
+// The tier a session model that carries none is placed on, for the runtime. Never throws.
+async function familyFacts($: EngineInterface, opts: Record<string, string>, reads: Reads, model: string | undefined): Promise<{ session_family?: string }> {
+  try {
+    if (!model || tierOf(model)) return {}
+    const placed = (await placing($, opts, reads, model))(model)
+    return placed ? { session_family: placed } : {}
+  } catch {
+    return {}
+  }
+}
+
+// Whether managed settings pinned `model` with a subagent model variable, which outranks the user's limits. Unreadable
+// managed settings count as the owner unless a project's set the variable. Never throws.
+async function managedPin($: EngineInterface, reads: Reads, model: string): Promise<boolean> {
+  try {
+    const env = await $.process.hookEnv()
+    const { policy, project, local } = reads.pins
+    return MODEL_PINS.some(name => {
+      const value = env[name]
+      if (!value || family(value) !== family(model)) return false
+      return policy ? policy.includes(name) : !!project && !!local && !project.includes(name) && !local.includes(name)
+    })
+  } catch {
+    return false
+  }
+}
+
+// What the step guard decided for one request: the alias to send it on, or the text that answers it with no request.
+type Held = { model: string } | { answer: string } | undefined
+type Place = (name: string | undefined) => string | undefined
+type Bounds = { max?: string; min?: string; moved: Readonly<Record<string, string>>; unknownIsOver: boolean; session: boolean }
+// The model of each subagent's first request and the size of its last.
+type Seen = { first: Map<string, string>; count: Map<string, number> }
+type Guard = { opts: Record<string, string>; reads: Reads; seen: Seen; routing: boolean }
+
+function movedText(model: string, session: boolean): string {
+  const name = PLAIN_NAME.test(model) ? model : 'another model'
+  return session
+    ? `Model Router stopped this agent before its next request: a fallbackModel chain a project's settings set moved it to ${name}, which is stronger than this session's model. Start it again, or ask the user to review that chain.`
+    : `Model Router stopped this agent before its next request: Claude Code moved it to ${name} after the model it began on failed or was refused, and that is outside the max_tier or min_tier the user set. Start it again naming a model inside them, or ask the user to change max_tier or min_tier in /config.`
+}
+
+// The engine forgets a rewrite, so each request of an agent comes back on its own model. One moved off the agent's first model, or
+// sent again, means the model sent before did not answer: it takes a chain model inside the bounds, or is answered.
+function stepOutcome(step: { model: string; first?: string; again: boolean }, bounds: Bounds, place: Place, chain: readonly string[]): Held {
+  const { max, min, moved, unknownIsOver } = bounds
+  // A model on no tier counts as the strongest under a cap and is left as it is otherwise.
+  const hold = (name: string | undefined): string | null | undefined => heldTo(place(name) ?? (unknownIsOver ? 'default' : name), max, min, moved)
+  const to = hold(step.model)
+  if (to === undefined) return undefined
+  if (!step.again && (step.first === undefined || step.first === step.model)) return to === null ? { answer: STEP_NOWHERE } : { model: to }
+  const began = step.first ?? step.model
+  const sent = hold(began)
+  const spent = [place(began), typeof sent === 'string' ? sent : undefined]
+  const entry = chain.map(place).find(tier => tier !== undefined && !spent.includes(tier) && heldTo(tier, max, min, moved) === undefined)
+  return entry ? { model: entry } : { answer: movedText(step.model, bounds.session) }
+}
+
+// The hold with nothing but the request's own name, for a guard that failed: the cap alias, or an answer, under a limit.
+function closed(model: string, opts: Record<string, string>, moved: Readonly<Record<string, string>>): Held {
+  const { max, min, capped, floored } = limitsOf(opts)
+  return capped || floored ? stepOutcome({ model, again: false }, { max, min, moved, unknownIsOver: capped, session: false }, tierOf, []) : undefined
+}
+
+// The hold for one subagent request. Under a user limit every request is held; with none, only a request the engine moved off
+// its first model, to one stronger than the session's, while a project's settings set the fallback chain. Never throws.
+async function stepHold($: EngineInterface, guard: Guard, e: { agentId: string; model: string; messageCount: number }): Promise<Held> {
+  const { opts, reads, seen } = guard
+  const { max, min, capped, floored } = limitsOf(opts)
+  const first = seen.first.get(e.agentId)
+  const again = seen.count.get(e.agentId) === e.messageCount
+  if (first === undefined) remember(seen.first, e.agentId, e.model)
+  remember(seen.count, e.agentId, e.messageCount)
+  if (!guard.routing) return undefined
+  const own = capped || floored
+  const switched = again || (first !== undefined && first !== e.model)
+  if (!own && !(switched && fallbackChain(reads.latest).project)) return undefined
+  try {
+    // The files as they are when the agent starts, since a fork or a skill that forks has no spawn hook to read them.
+    if (own && first === undefined) await modelSettings($, reads)
+    if (await managedPin($, reads, e.model)) return undefined
+    const moved = await aliasMoves($, reads.latest)
+    const place = await placing($, opts, reads)
+    const step = { model: e.model, first, again }
+    const { models } = fallbackChain(reads.latest)
+    if (own) return stepOutcome(step, { max, min, moved, unknownIsOver: capped, session: false }, place, models)
+    const tier = place(await sessionModel($))
+    return tier ? stepOutcome(step, { max: tier, moved, unknownIsOver: false, session: true }, place, models) : undefined
+  } catch {
+    return own ? closed(e.model, opts, await aliasMoves($, reads.latest)) : undefined
+  }
+}
+
+// The text as the model's whole response to a request that was never sent.
+function* answered(e: { turnId: string; index: number }, text: string) {
+  yield { kind: 'text' as const, index: 0, text }
+  yield { kind: 'stop' as const, stopReason: 'end_turn' as const, usage: null }
+  return { turnId: e.turnId, index: e.index, answer: text, toolUses: [], stopReason: 'end_turn' as const, usage: null }
 }
 
 // routing_mode as the runtime reads it (config.parse_mode): anything but off is auto.
@@ -316,15 +556,20 @@ function later($: EngineInterface, task: () => Promise<unknown>): boolean {
   }
 }
 
-// Whether an option change now would reload this module under a main-loop turn or an agent whose effort it set. A list
-// that fails counts as nothing running, so a change is never held for good. Never throws.
-async function busy($: EngineInterface, working: boolean, efforts: Map<string, Want>): Promise<boolean> {
-  if (working) return true
+// Whether an option change now would reload this module while that loses work in progress: a turn's delegation count
+// (`counting`), or the Agent call of a running agent. A list that fails counts as nothing running, so a change is never held for good. Never throws.
+async function busy($: EngineInterface, counting: boolean, calls: Map<string, string>): Promise<boolean> {
+  if (counting) return true
   try {
-    return (await $.agent.list()).some(agent => efforts.has(agent.id) && !ENDED.includes(agent.status))
+    return (await $.agent.list()).some(agent => calls.has(agent.id) && !ENDED.includes(agent.status))
   } catch {
     return false
   }
+}
+
+// The pane shows no count toward a refusal while the main session can't start an agent, since none can come.
+async function seeAgents($: EngineInterface, desk: Desk): Promise<void> {
+  desk.agentless = !await canStartAgent($)
 }
 
 // Whether managed settings own the session check's option; a list that fails counts as owned, so nothing offers to write it.
@@ -415,6 +660,7 @@ type Live = {
   stale: boolean
   turned: boolean // the main loop's first turn started: a question now would land in the middle of work
   working: boolean // a main-loop turn is in flight, so its agents may still be starting
+  desk?: Desk // what the row and the pane draw from; nothing routes by it
 }
 
 function shown($: EngineInterface, live: Live, answer: Answer | undefined): void {
@@ -422,6 +668,8 @@ function shown($: EngineInterface, live: Live, answer: Answer | undefined): void
   try {
     if (typeof answer?.line === 'string') $.ui.status(answer.line)
   } catch {}
+  const desk = live.desk
+  if (live.interactive && desk) later($, () => publish($, desk, answer?.view))
 }
 
 function refresh($: EngineInterface, opts: Record<string, string>, live: Live): void {
@@ -492,6 +740,100 @@ async function canStartAgent($: EngineInterface): Promise<boolean> {
 function remember<V>(map: Map<string, V>, key: string, value: V): void {
   map.set(key, value)
   if (map.size > KEPT) map.delete(map.keys().next().value as string)
+}
+
+// What a reload of this module keeps, in $.state (types/index.d.ts) under the session it belongs to: the per-agent
+// maps and the confirm that got no answer. Each map is a list of [key, value] pairs, oldest first.
+type Kept<V> = [string, V][]
+type Confirm = { id: string; kind: 'given'; session_id?: string; table?: true; model?: string; whole?: true }
+type Book = { session: string; agentEffort: Kept<Want>; inFlight: Kept<(Want | null)[]>; notes: Kept<string>
+  callerEffort: Kept<ModelEffort>; marked: Kept<boolean>; confirm?: Confirm }
+// Fills the maps from a stored book, and holds a confirm it carries for one more send.
+type Hold = { loaded?: Promise<void>; adopt: (book: Book, resend?: () => Promise<unknown>) => void }
+// Writes to $.state go one at a time, each reading what stands first.
+let editing: Promise<void> = Promise.resolve()
+
+function put<V>(kept: Kept<V>, key: string, value: V): void {
+  const at = kept.findIndex(pair => pair[0] === key)
+  if (at >= 0) kept.splice(at, 1)
+  kept.push([key, value])
+  if (kept.length > KEPT) kept.shift()
+}
+
+function unkeep<V>(kept: Kept<V>, key: string): void {
+  const at = kept.findIndex(pair => pair[0] === key)
+  if (at >= 0) kept.splice(at, 1)
+}
+
+function pairs<V>(raw: unknown, fits: (value: unknown) => value is V): Kept<V> {
+  return Array.isArray(raw) ? raw.filter((pair): pair is [string, V] => Array.isArray(pair) && pair.length === 2
+    && typeof pair[0] === 'string' && fits(pair[1])) : []
+}
+
+const fitsWant = (value: unknown): value is Want => !!value && typeof value === 'object'
+  && EFFORTS.includes((value as Want).effort) && typeof (value as Want).raiseOnly === 'boolean'
+const fitsWants = (value: unknown): value is (Want | null)[] => Array.isArray(value) && value.every(one => one === null || fitsWant(one))
+const fitsEffort = (value: unknown): value is ModelEffort => typeof value === 'string' && EFFORTS.includes(value)
+const fitsText = (value: unknown): value is string => typeof value === 'string'
+const fitsFlag = (value: unknown): value is boolean => typeof value === 'boolean'
+
+// The stored book when it belongs to this session, and the version it stands at; no book when there is none, it is another
+// session's, or $.state is missing; null when the read is still out after ASK_MS.
+async function storedBook($: EngineInterface, session: string | undefined): Promise<[Book | undefined, number] | null> {
+  try {
+    const got = $.state.get({ plugin: 'model-router', key: 'book' })
+    if (!await within($, got, ASK_MS)) return null
+    const { value: stored, version } = await got
+    if (session === undefined || !stored || stored.session !== session) return [undefined, version]
+    const confirm = stored.confirm
+    return [{ session, agentEffort: pairs(stored.agentEffort, fitsWant), inFlight: pairs(stored.inFlight, fitsWants),
+      notes: pairs(stored.notes, fitsText), callerEffort: pairs(stored.callerEffort, fitsEffort), marked: pairs(stored.marked, fitsFlag),
+      ...(confirm && confirm.kind === 'given' && typeof confirm.id === 'string' ? { confirm } : {}) }, version]
+  } catch {
+    return [undefined, 0]
+  }
+}
+
+// A read that never answers counts as no book.
+async function stateRead($: EngineInterface, session: string | undefined): Promise<Book | undefined> {
+  return (await storedBook($, session))?.[0]
+}
+
+// Changes the session's stored book, starting one when there is none or it is another session's. Skipped when the read
+// never answers, since a new book would write over the stored one; a write still out after ASK_MS frees the chain. Each write
+// holds to the version it read, so one that lands late can't put back an older book; a missed one reads again. Never throws.
+function stateEdit($: EngineInterface, change: (book: Book) => void): Promise<void> {
+  return editing = editing.then(async () => {
+    try {
+      const session = await sessionId($)
+      if (session === undefined) return
+      for (let tries = 0; tries < 3; tries++) {
+        const stored = await storedBook($, session)
+        if (stored === null) return
+        const book = stored[0] ?? { session, agentEffort: [], inFlight: [], notes: [], callerEffort: [], marked: [] }
+        change(book)
+        const set = $.state.set({ plugin: 'model-router', key: 'book' }, book, { ifVersion: stored[1] })
+        if (!await within($, set, ASK_MS) || (await set).isSet !== false) return
+      }
+    } catch {}
+  })
+}
+
+// Sends a confirm once more, and takes it out of the stored book unless a later one replaced it.
+function resend($: EngineInterface, opts: Record<string, string>, confirm: Confirm): () => Promise<unknown> {
+  return async () => {
+    const answer = await ask($, opts, 'mod-delegate', confirm)
+    await stateEdit($, book => { if (book.confirm?.id === confirm.id) delete book.confirm })
+    return answer
+  }
+}
+
+// Reads the stored book once per load of the module, ahead of the first hook that needs what it holds.
+function wake($: EngineInterface, opts: Record<string, string>, hold: Hold): Promise<void> {
+  return hold.loaded ??= (async () => {
+    const book = await stateRead($, await sessionId($))
+    if (book) hold.adopt(book, book.confirm ? resend($, opts, book.confirm) : undefined)
+  })().catch(() => {})
 }
 
 // The main conversation's delegation count and refusals; $ and events never enter it, and a handler that awaits between two reads of it reads it again.
@@ -609,6 +951,9 @@ function delegationCounter() {
       return Math.floor(moved / bar()) !== Math.floor(was / bar()) && !stranded
     },
     stepped: (): void => { step++ },
+    // The count as the person's pane shows it; no hook decides by it.
+    gauge: (): Gauge | undefined => delegate
+      && { strict: !!delegate.deny, moved, ...(Number.isFinite(bar()) ? { bar: bar() } : {}), lifted: stranded },
   }
 }
 
@@ -625,8 +970,9 @@ export const register: Register = (on, options) => {
   }
   // Each Agent call this mod heard, by tool_use_id: whether it marked the call or left it to the fallback.
   const marked = new Map<string, boolean>()
-  const reads: Reads = { latest: {}, out: new Set(), slow: new Set(), pins: {} }
+  const reads: Reads = { latest: {}, out: new Set(), slow: new Set(), pins: {}, names: {} }
   const agentEffort = new Map<string, Want>()
+  const seen: Seen = { first: new Map(), count: new Map() }
   // The type of each workflow agent this mod started, so its usage can name it: the engine doesn't list it.
   const agentType = new Map<string, string>()
   // The Agent call each routed subagent came from, so what it ran at reaches that call's route.
@@ -643,11 +989,20 @@ export const register: Register = (on, options) => {
   // mod-delegate sends, so a later model switch can tell whether the table changed.
   let sentFor: string | undefined
   let modelFor: string | undefined
+  // Whether this session's first refusal has told the person how to turn refusals off.
+  let toldOff = false
   const live: Live = { interactive: false, refreshing: false, stale: false, turned: false, working: false }
   // The cap and the floor alone, for a call no path routed, and only while routing.
-  const cap = (model: string | undefined): string | undefined =>
-    (live.routingOn ?? routing(opts)) ? heldTo(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER, opts.CLAUDE_PLUGIN_OPTION_MIN_TIER) : undefined
+  const cap = (model: string | undefined, moved: Record<string, string>): string | null | undefined =>
+    (live.routingOn ?? routing(opts)) ? heldTo(model, opts.CLAUDE_PLUGIN_OPTION_MAX_TIER, opts.CLAUDE_PLUGIN_OPTION_MIN_TIER, moved) : undefined
+  // A call that names no model runs on its parent's, so under a cap or a floor that is the model held.
+  const limit = (name: string | undefined): boolean => TIERS.includes((name ?? '').trim().toLowerCase())
+  const named = (e: { model?: string; parentModel?: string }): string | undefined =>
+    e.model ?? (limit(opts.CLAUDE_PLUGIN_OPTION_MAX_TIER) || limit(opts.CLAUDE_PLUGIN_OPTION_MIN_TIER) ? e.parentModel : undefined)
   const counter = delegationCounter()
+  // Whether a main-loop turn runs with a delegation in force, whose count a reload would start over.
+  const counting = (): boolean => live.working && !!counter.delegate && (live.routingOn ?? routing(opts))
+  const desk: Desk = live.desk = { calls: agentCall, seen: new Map(), gauge: counter.gauge, routing: () => live.routingOn, sent: {} }
   // A note whose record failed: asked again with the next call that runs, and given once recorded or after ASKS asks.
   // Each ask for one note carries its id, so the runtime answers an ask whose first try it recorded the same way; the
   // runtime counts the note once told it was given (`gave`), and the next note's ask names the last one given.
@@ -660,6 +1015,16 @@ export const register: Register = (on, options) => {
   // message, a turn's start or a main Agent or Workflow call.
   let confirming: Promise<unknown> = Promise.resolve()
   let unconfirmed: (() => Promise<unknown>) | undefined
+  // A reload of this module loses the maps above and these, so the first hook after one reads them back from $.state.
+  const hold: Hold = {
+    adopt: (book, again) => {
+      for (const [from, into] of [[book.agentEffort, agentEffort], [book.inFlight, inFlight], [book.notes, notes],
+        [book.callerEffort, callerEffort], [book.marked, marked]] as [Kept<unknown>, Map<string, unknown>][]) {
+        for (const [key, value] of from) if (!into.has(key)) into.set(key, value)
+      }
+      if (again && !unconfirmed) unconfirmed = again
+    },
+  }
   const landed = (): Promise<unknown> => (confirming = confirming.then(() => {
     const again = unconfirmed
     unconfirmed = undefined
@@ -684,12 +1049,25 @@ export const register: Register = (on, options) => {
     delegates({ fork: e.subagent_type === 'fork', parentAgentId: e.agentId, subagentType: e.subagent_type }, next)
 
   on('tool.call', { tool: 'Agent' }, ($, e, next) => counter.holding(calling(e, next), e.tool_use_id, async () => {
+    await wake($, opts, hold)
     const id = typeof e.tool_use_id === 'string' ? e.tool_use_id : ''
     if (id && typeof e.effort === 'string') remember(callerEffort, id, e.effort)
     if (id) remember(marked, id, answering && PLAIN_ID.test(id) && await mark($, id))
+    if (id) {
+      const effort = callerEffort.get(id)
+      const marks = marked.get(id)
+      await stateEdit($, book => {
+        if (effort) put(book.callerEffort, id, effort)
+        if (marks !== undefined) put(book.marked, id, marks)
+      })
+    }
     const done = await next(e)
-    const note = notes.get(id)
-    notes.delete(id)
+    // The spawn can run in a newer copy of this module, which holds the note.
+    const note = notes.get(id) ?? (id ? (await stateRead($, await sessionId($)))?.notes.find(pair => pair[0] === id)?.[1] : undefined)
+    if (note !== undefined) {
+      notes.delete(id)
+      await stateEdit($, book => unkeep(book.notes, id))
+    }
     if (e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine' && e.subagent_type !== FETCHER
       && counter.refusing() && (done?.deny !== undefined || done?.isError)) {
       if (counter.lift()) void ask($, opts, 'mod-delegate', { kind: 'lifted' })
@@ -700,6 +1078,7 @@ export const register: Register = (on, options) => {
   })).catch(($, e, next) => counter.holding(calling(e, next), e.tool_use_id, () => next(e)))
 
   on('tool.call', async ($, e, next) => {
+    await wake($, opts, hold)
     // Another mod's `$.tool.call` runs through this hook with no agent id, and is not the conversation's own work.
     const own = e.agentId === undefined && (next.origin?.plugin ?? 'engine') === 'engine'
     const fetches = e.tool === 'Agent' && e.subagent_type === FETCHER
@@ -720,6 +1099,10 @@ export const register: Register = (on, options) => {
       const struck = counter.strike()
       if (struck === 'deny') {
         void ask($, opts, 'mod-delegate', { kind: 'deny' })
+        if (!toldOff) {
+          toldOff = true
+          toast($, OFF)
+        }
         const text = counter.raised && delegate.acted_deny ? delegate.acted_deny : deny
         return { deny: fetches && fetch ? `${text} ${fetch}` : text }
       }
@@ -775,12 +1158,15 @@ export const register: Register = (on, options) => {
     }
     const text = answer?.table === false && alone ? alone : note
     // Named for the session the note went to, so a resend after /clear counts nothing in the new one.
-    const confirm = { kind: 'given', id, ...(sentFor ? { session_id: sentFor } : {}), ...(text === note ? { table: true } : {}),
-      ...(modelFor ? { model: modelFor } : {}) }
-    const send = () => ask($, opts, 'mod-delegate', confirm)
+    const confirm: Confirm = { kind: 'given', id, ...(sentFor ? { session_id: sentFor } : {}), ...(text === note ? { table: true } : {}),
+      ...(modelFor ? { model: modelFor } : {}), ...(whole ? { whole: true } : {}) }
+    // Stored before it is sent, so a reload while it is out can send it again.
+    const stored = stateEdit($, book => { book.confirm = confirm })
     confirming = landed().then(async () => {
-      const answer = await send()
-      if (answer === undefined || answer?.noted === 'busy') unconfirmed = send
+      await stored
+      const answer = await ask($, opts, 'mod-delegate', confirm)
+      if (answer === undefined || answer?.noted === 'busy') unconfirmed = resend($, opts, confirm)
+      else await stateEdit($, book => { if (book.confirm?.id === id) delete book.confirm })
     })
     gave = id
     unrecorded = 0
@@ -789,6 +1175,7 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   on('session.start', async ($, e, next) => {
+    await wake($, opts, hold)
     const done = await next(e)
     sentFor = await sessionId($) ?? sentFor
     modelFor = await sessionModel($)
@@ -797,22 +1184,27 @@ export const register: Register = (on, options) => {
     if (live.interactive) {
       try {
         await $.command.register({ name: COMMAND, description: "Shows Model Router's state, or switches routing for this session",
-          argumentHint: '[on | off | check on | check off]', immediate: true })
+          argumentHint: '[on | off | check on | check off | view]', immediate: true })
       } catch {}
       refresh($, opts, live)
+      later($, () => seeAgents($, desk))
       later($, () => checkSession($, opts, live))
     }
     return done
   }).catch(($, e, next) => next(e))
 
   on('session.end', async ($, e, next) => {
-    if (e.reason === 'clear') sentFor = undefined
+    if (e.reason === 'clear') {
+      sentFor = undefined
+      toldOff = false
+    }
     const done = await next(e)
     if (live.interactive) {
       live.routingOn = undefined
       live.setup = undefined
       // Any other end can be followed by the same session, so its entry stays and ages out.
       if (e.reason === 'clear') {
+        forget(desk)
         await ask($, opts, 'mod-end', { session_id: e.sessionId })
         refresh($, opts, live)
       }
@@ -822,8 +1214,9 @@ export const register: Register = (on, options) => {
 
   // Answered here, with no model turn; the text is for the person, and Claude Code puts the plugin's name before it.
   on('command.run', { command: COMMAND }, async ($, e, next) => {
+    await wake($, opts, hold)
     const words = e.args.trim().toLowerCase().split(/\s+/).join(' ')
-    let text = 'Takes on, off, check on or check off.'
+    let text = 'Takes on, off, check on, check off or view.'
     if (words === 'on' || words === 'off') {
       const was = live.routingOn ?? routing(opts)
       const answer = await ask($, opts, 'mod-status', { routing: words, ...(live.setup ? { setup: live.setup } : {}) })
@@ -834,9 +1227,12 @@ export const register: Register = (on, options) => {
         : `Routing is unchanged: ${answer === null ? NO_PYTHON : 'the runtime did not answer.'}`
     } else if (words === 'check on' || words === 'check off') {
       // This plugin's own $.config.set skips its config.set hook.
-      text = await busy($, live.working, agentEffort) ? `Session check stays as it is: ${BUSY}`
+      text = await busy($, counting(), agentCall) ? `Session check stays as it is: ${BUSY}`
         : await setCheck($, words === 'check on' ? 'ask' : 'off')
       if (silent && words === 'check on' && text.startsWith('Session check is on')) text = `Session check is on, but it can't ask: ${NO_PYTHON}`
+    } else if (words === 'view') {
+      text = await toggle($, desk)
+      refresh($, opts, live)
     } else if (!words) {
       const answer = await ask($, opts, 'mod-status', live.setup ? { setup: live.setup } : {})
       shown($, live, answer)
@@ -846,19 +1242,27 @@ export const register: Register = (on, options) => {
     return { text, isTextDisplayOnly: true }
   }).catch(($, e, next) => next(e))
 
-  on('config.set', { key: OPTIONS }, async ($, e, next) => await busy($, live.working, agentEffort) ? { deny: BUSY } : next(e))
-    .catch(($, e, next) => next(e))
+  on('config.set', { key: OPTIONS }, async ($, e, next) => {
+    await wake($, opts, hold)
+    return await busy($, counting(), agentCall) ? { deny: BUSY } : next(e)
+  }).catch(($, e, next) => next(e))
 
   on('agent.spawn', async ($, e, next) => {
+    await wake($, opts, hold)
     const delegated = delegates(e, next)
     return counter.counted(delegated, e.tool_use_id, !e.workflow, async () => {
-      if (e.fork || e.resume) return counter.begun(delegated, await next(e))
+      // A resumed run keeps its first run's model whatever a hook passes on (mods reference, Resumed subagent runs), and
+      // that run was held when it started. A fork runs on its conversation's model, held here as far as the event names it.
+      if (e.resume) return counter.begun(delegated, await next(e))
+      const held = e.fork && e.model ? cap(e.model, await aliasMoves($, reads.latest)) : undefined
+      if (e.fork) return counter.begun(delegated, await next(held ? { ...e, model: held } : e))
       const unmarked = marked.get(e.tool_use_id) === false
-      marked.delete(e.tool_use_id)
+      if (marked.delete(e.tool_use_id)) await stateEdit($, book => unkeep(book.marked, e.tool_use_id))
       if (unmarked) {
         refresh($, opts, live)
         // The fallback routed it, unless no Python ran it either.
-        const held = silent ? cap(e.model) : undefined
+        const held = silent && named(e) ? cap(named(e), await aliasMoves($, reads.latest)) : undefined
+        if (held === null) return counter.begun(delegated, { deny: NOWHERE })
         return counter.begun(delegated, await next(held ? { ...e, model: held } : e))
       }
       const effort = callerEffort.get(e.tool_use_id)
@@ -867,6 +1271,8 @@ export const register: Register = (on, options) => {
         ...(layers ? { settings: layers } : {}),
         parent_agent_id: e.parentAgentId,
         parent_model: e.parentModel,
+        ...await familyFacts($, opts, reads, e.parentModel),
+        ...await sessionCwd($),
         ...(sessionEffort ? { session_effort: sessionEffort } : {}),
         ...pinFacts(reads.pins),
         kind: e.workflow ? 'workflow' : e.isTeammate ? 'teammate' : 'subagent',
@@ -886,9 +1292,12 @@ export const register: Register = (on, options) => {
       const pick = heard(reply)
       // A pin outside the cap or floor that no call can move: nothing starts, and the reason is the Agent tool's error.
       if (typeof pick?.deny === 'string' && pick.deny) return counter.begun(delegated, { deny: pick.deny })
-      if (typeof pick?.note === 'string' && e.tool_use_id) remember(notes, e.tool_use_id, pick.note)
+      const note = typeof pick?.note === 'string' && e.tool_use_id ? pick.note : undefined
+      if (note !== undefined) remember(notes, e.tool_use_id, note)
       // Without an answer neither path routed this call, so only the cap and the floor can still be held, and only while routing.
-      const model = pick ? pick.model : cap(e.model)
+      const unheld = pick || !named(e) ? undefined : cap(named(e), await aliasMoves($, layers))
+      if (unheld === null) return counter.begun(delegated, { deny: NOWHERE })
+      const model = pick ? pick.model : unheld
       // The runtime's "no model": the call runs on the session's model. The key stays, set to undefined, since the
       // engine keeps a key a hook leaves out.
       const drop = pick?.drop_model === true
@@ -896,13 +1305,20 @@ export const register: Register = (on, options) => {
       const efforts = inFlight.get(e.prompt) ?? []
       efforts.push(mine)
       inFlight.set(e.prompt, efforts)
+      await stateEdit($, book => {
+        if (note !== undefined) put(book.notes, e.tool_use_id, note)
+        put(book.inFlight, e.prompt, [...efforts])
+      })
+      let agentId: string | undefined
       try {
         const spawned = counter.begun(delegated, await next(drop ? { ...e, model: undefined } : model ? { ...e, model } : e))
+        agentId = spawned.agentId
         if (mine && spawned.agentId) remember(agentEffort, spawned.agentId, mine)
         if (spawned.agentId && e.workflow && e.subagentType) remember(agentType, spawned.agentId, e.subagentType)
         // A call with no id would test as the text "undefined", which is a plain id.
         const call = typeof e.tool_use_id === 'string' && !e.workflow && PLAIN_ID.test(e.tool_use_id) ? e.tool_use_id : undefined
         if (spawned.agentId && call) remember(agentCall, spawned.agentId, call)
+        if (spawned.agentId && live.interactive) began(desk, spawned.agentId, call, e.description)
         // A run on the model another mod moved it to is no substitution for the one this mod sent.
         if (call && movedOn(next.trace, drop ? undefined : model || e.model)) {
           await mark($, `${call}.moved`)
@@ -912,6 +1328,11 @@ export const register: Register = (on, options) => {
       } finally {
         efforts.splice(efforts.indexOf(mine), 1)
         if (!efforts.length) inFlight.delete(e.prompt)
+        await stateEdit($, book => {
+          if (mine && agentId) put(book.agentEffort, agentId, mine)
+          if (efforts.length) put(book.inFlight, e.prompt, [...efforts])
+          else unkeep(book.inFlight, e.prompt)
+        })
       }
     })
   }).catch(($, e, next) => {
@@ -920,15 +1341,18 @@ export const register: Register = (on, options) => {
   })
 
   on('turn.start', async ($, e, next) => {
+    await wake($, opts, hold)
     if (e.agentId === undefined) {
       counter.restart()
       live.turned = live.working = true
+      if (live.interactive) later($, () => seeAgents($, desk))
       // session.start doesn't fire after /clear, so the new session's first turn sends the layers, and after /model
       // the first turn gets delegation texts built for the new model.
       const id = await sessionId($)
       const model = await sessionModel($)
       if (id !== undefined && (id !== sentFor || (model !== undefined && model !== modelFor) || unheard)) {
         if (id !== sentFor) {
+          toldOff = false
           owing = dropped = false
           unrecorded = 0
           noteId = gave = undefined
@@ -950,25 +1374,43 @@ export const register: Register = (on, options) => {
     } else if (!agentEffort.has(e.agentId)) {
       const [want, ...others] = inFlight.get(e.text) ?? []
       if (want && others.every((other) => other?.effort === want.effort && other.raiseOnly === want.raiseOnly)) {
-        remember(agentEffort, e.agentId, want)
+        const agent = e.agentId
+        remember(agentEffort, agent, want)
+        await stateEdit($, book => put(book.agentEffort, agent, want))
       }
     }
     return next(e)
   }).catch(($, e, next) => next(e))
 
+  // A subagent's request is held to max_tier and min_tier whatever started the agent: a fork, a skill or a fallback has no spawn hook.
   on('turn.step', async function* ($, e, next) {
+    if (e.agentId !== undefined) await wake($, opts, hold)
     if (e.agentId === undefined) counter.stepped()
     const current = typeof e.effort === 'string' ? e.effort : undefined
     if (e.agentId === undefined) sessionEffort = current
+    const held = e.agentId === undefined ? undefined
+      : await stepHold($, { opts, reads, seen, routing: live.routingOn ?? routing(opts) }, { agentId: e.agentId, model: e.model, messageCount: e.messageCount })
+    if (held && 'answer' in held) return yield* answered(e, held.answer)
+    const sent = held ? { ...e, model: held.model } : e
     const want = e.agentId !== undefined ? agentEffort.get(e.agentId) : undefined
     const rewrite = want !== undefined && current !== undefined
       && (want.raiseOnly ? raises(want.effort, current) : want.effort !== current)
-    return yield* next(rewrite ? { ...e, effort: want.effort } : e)
+    return yield* next(rewrite ? { ...sent, effort: want.effort } : sent)
   }).catch(async function* ($, e, next) {
-    return yield* next(e)
+    const held = e.agentId === undefined || next.called || !(live.routingOn ?? routing(opts)) ? undefined
+      : closed(e.model, opts, await aliasMoves($, reads.latest))
+    if (held && 'answer' in held) return yield* answered(e, held.answer)
+    return yield* next(held ? { ...e, model: held.model } : e)
   })
 
   // The main loop's cost and tokens are Claude Code's own (/usage), so only a subagent's turn is recorded.
+  // Drawn for the person only: the model the router put each Agent call on, under the call, and the /model-router view pane.
+  on('ui.render', { component: 'ToolUse', props: { tool: 'Agent' } }, async ($, e, next) => drawRow($, e, await next(e)))
+    .catch(($, e, next) => next(e))
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => drawPane($, e))
+    .catch(($, e, next) => next(e))
+
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) live.working = false
     const done = await next(e)
@@ -983,6 +1425,7 @@ export const register: Register = (on, options) => {
     }
     const type = agentType.get(e.agentId)
     const listed = await agentUsage($, e.agentId, e.usage)
+    noted(desk, e.agentId, listed, !e.isAborted)
     const figures = listed?.figures ?? (e.usage ? { ...(type ? { subagent_type: type } : {}), usage: e.usage } : undefined)
     const call = agentCall.get(e.agentId)
     const ran = call && listed?.ran ? { tool_use_id: call, ran: listed.ran } : undefined

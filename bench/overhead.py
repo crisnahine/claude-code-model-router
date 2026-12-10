@@ -44,6 +44,7 @@ HOOK_INPUTS = {
     "user-prompt": {"hook_event_name": "UserPromptSubmit", "prompt": BRIEFS[2]},
     "pre-agent": {"hook_event_name": "PreToolUse", "tool_name": "Agent",
                   "tool_input": {"subagent_type": "general-purpose", "description": "fix", "prompt": BRIEFS[1]}},
+    "pre-skill": {"hook_event_name": "PreToolUse", "tool_name": "Skill", "tool_input": {"skill": "simplify"}},
     "post-agent": {"hook_event_name": "PostToolUse", "tool_name": "Agent",
                    "tool_input": {"subagent_type": "general-purpose", "description": "fix", "prompt": BRIEFS[1]},
                    "tool_response": {"resolvedModel": "claude-sonnet-5-5", "status": "completed"}},
@@ -93,6 +94,32 @@ def vary(payload: dict, run: int) -> dict:
     return payload
 
 
+CLAUDE_PID: str | None = None  # set by claude_stand_in
+
+
+@contextlib.contextmanager
+def claude_stand_in(base: Path):
+    """A process for CLAUDE_PID, as a session has, so each hook reads a start time, arguments and environment as it does in
+    one. None on Windows, where the plugin reads none of them."""
+    global CLAUDE_PID
+    if os.name == "nt":
+        yield
+        return
+    link = base / "bin" / "claude"
+    link.parent.mkdir()
+    link.symlink_to(sys.executable)
+    # It reads stdin until the bench closes it, so it ends with the bench, a killed one included.
+    stand_in = subprocess.Popen([str(link), "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
+    CLAUDE_PID = str(stand_in.pid)
+    try:
+        yield
+    finally:
+        CLAUDE_PID = None
+        stand_in.kill()
+        stand_in.wait()
+        stand_in.stdin.close()
+
+
 class Sandbox:
     """Throwaway data, home, project and bytecode folders plus a 1 MB transcript; each Sandbox gets new folders, so a
         file a scanner holds open can't break the next run."""
@@ -114,6 +141,8 @@ class Sandbox:
         env.update({"CLAUDE_PLUGIN_DATA": str(self.root / "data"), "CLAUDE_CONFIG_DIR": str(self.root / "home"),
                     "CLAUDE_PROJECT_DIR": str(self.root / "project"), "CLAUDE_PLUGIN_ROOT": str(PLUGIN),
                     "PYTHONPYCACHEPREFIX": str(self.root / "pycache")})
+        if CLAUDE_PID:
+            env["CLAUDE_PID"] = CLAUDE_PID
         return env
 
     def hook_input(self, payload: dict) -> str:
@@ -193,7 +222,7 @@ def in_process(base: Path, calls: int, runs: int):
     os.environ.update(box.env())
     sys.pycache_prefix = str(box.root / "pycache")
     sys.path.insert(0, str(PLUGIN / "scripts"))
-    from modelrouter import hooks, router, settings, spawn, store
+    from modelrouter import agents, hooks, router, settings, spawn, store
     from modelrouter import mod as modpath
 
     project = str(box.root / "project")
@@ -211,10 +240,14 @@ def in_process(base: Path, calls: int, runs: int):
     for i in range(max(runs, 100)):
         hook_input = {"session_id": "bench", "cwd": project,
                       "tool_input": {"subagent_type": "general-purpose", "prompt": f"{BRIEFS[i % 3]} ({i})"}}
+        agents.begin_run()  # as each hook runs, so a run's folder walks are shared
         started = time.perf_counter()
-        snap = settings.Snapshot(hook_input)
-        router.decide(spawn.facts(hook_input, snap), snap.registry, snap.options)
-        decide.append((time.perf_counter() - started) * 1000)
+        try:
+            snap = settings.Snapshot(hook_input)
+            router.decide(spawn.facts(hook_input, snap), snap.registry, snap.options)
+            decide.append((time.perf_counter() - started) * 1000)
+        finally:
+            agents.end_run()
 
     def layers(session: str) -> dict:
         """The settings layers the mod sends, varied per session so each stores its own."""
@@ -310,7 +343,19 @@ def in_process(base: Path, calls: int, runs: int):
 
 
 NODE_BENCH = r"""
-import { register } from %(router)s
+import { registerHooks } from 'node:module'
+// router.ts imports its siblings with no extension, as Claude Code's mod loader wants, and Node resolves none that way.
+registerHooks({
+  resolve(specifier, context, next) {
+    try {
+      return next(specifier, context)
+    } catch (error) {
+      if (!/^\.{1,2}\/.*\/?[^./]+$/.test(specifier)) throw error
+      return next(`${specifier}.ts`, context)
+    }
+  },
+})
+const { register } = await import(%(router)s)
 const runs = %(runs)d
 const pick = JSON.stringify({ model: 'haiku', effort: 'low', reason: 'lookup subtask', level: 'complex' })
 const hooks = {}
@@ -386,7 +431,7 @@ def main() -> int:
     if args.runs < 1 or args.calls < 1:
         parser.error("--runs and --calls must be at least 1")
     host = machine()  # before the environment is pointed at throwaway folders
-    with tempfile.TemporaryDirectory(prefix="model-router-bench-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="model-router-bench-") as tmp, claude_stand_in(Path(tmp)):
         base = Path(tmp)
         floor = python_floor(args.runs)
         hook_rows = hook_latency(base, HOOK_INPUTS, args.runs)

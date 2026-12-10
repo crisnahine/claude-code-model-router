@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
+import shlex
 import sys
 import unicodedata
 
-from . import health, hooks, report, settings, store
+from . import agents, health, hooks, report, settings, skills, store
 
 
 # Hook fields the handlers use as text: as file keys, paths, or things to match against.
@@ -48,6 +50,24 @@ def _reset_health() -> str:
 _TAKES = {"models": "reset, --json and the option flags", "usage": "a number of days and --json"}
 
 
+hook_bytes = b""  # a hook's raw input, which the entry point rereads if the runtime fails past its own guard
+_WORDS = "--words-from-stdin"
+_WORDS_MAX = 64 * 1024
+
+
+def _typed_words() -> list[str]:
+    """What the person typed after a skill command, which the skill line sends on stdin so that no quote, `$(` or `;` in
+    it reaches a shell. Split as a shell would, else on blanks where a quote never closes."""
+    try:
+        text = "" if sys.stdin.isatty() else sys.stdin.buffer.read(_WORDS_MAX).decode("utf-8", "replace")
+    except (AttributeError, OSError, ValueError):
+        return []
+    try:
+        return shlex.split(text)
+    except ValueError:
+        return text.split()
+
+
 class _Typed(Exception):
     """A malformed word the user typed after a skill command."""
 
@@ -67,6 +87,7 @@ def _days(typed: str) -> int | None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    global hook_bytes
     parser = argparse.ArgumentParser(prog="model-router")
     parser.add_argument("--data-dir", help="plugin data directory; skills pass ${CLAUDE_PLUGIN_DATA}")
     options = argparse.ArgumentParser(add_help=False)
@@ -91,11 +112,20 @@ def main(argv: list[str] | None = None) -> int:
     usage.add_argument("--json", action="store_true")
     # Their skill lines end in whatever the user typed, and a non-zero exit aborts the skill.
     for name, p in (("models", models), ("usage", usage)):
+        p.add_argument(_WORDS, action="store_true", dest="words_from_stdin")
         p.error = lambda message, cmd=name: _reject(cmd, message)  # type: ignore[method-assign]
+    for stream in (sys.stdout, sys.stderr):
+        # A pipe on Windows takes the locale's code page, which can't hold every word a user types.
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    typed = sys.argv[1:] if argv is None else list(argv)
     try:
-        args, extra = parser.parse_known_args(argv)
+        args, extra = parser.parse_known_args(typed)
+        if getattr(args, "words_from_stdin", False):
+            typed = [word for word in typed if word != _WORDS] + _typed_words()
+            args, extra = parser.parse_known_args(typed)
     except _Typed as exc:
-        print(exc, file=sys.stderr if "--json" in (sys.argv if argv is None else argv) else sys.stdout)
+        print(exc, file=sys.stderr if "--json" in typed else sys.stdout)
         return 0
     if extra and args.cmd not in _TAKES:
         parser.error("unrecognized arguments: " + " ".join(extra))
@@ -109,27 +139,44 @@ def main(argv: list[str] | None = None) -> int:
             os.environ[f"CLAUDE_PLUGIN_OPTION_{key.upper()}"] = value
             given.add(key)
     settings.given = frozenset(given)
+    settings.hook_run = args.cmd in hooks.HANDLERS
 
     if args.cmd in hooks.HANDLERS:
+        hook_input: dict = {}
         try:
+            hook_bytes = sys.stdin.buffer.read()
             try:
                 # Bytes: json detects UTF-8 itself, where the text stream would decode in the locale's code page.
-                hook_input = store.loads(sys.stdin.buffer.read())
+                hook_input = store.loads(hook_bytes)
             except ValueError:
                 hook_input = {}
             hook_input = _well_formed(hook_input)
             if isinstance(hook_input.get("session_id"), str):
                 store.owner = hook_input["session_id"]
-            output = hooks.HANDLERS[args.cmd](hook_input)
+            agents.begin_run()
+            try:
+                output = hooks.HANDLERS[args.cmd](hook_input)
+            finally:
+                agents.end_run()
             if output:
-                print(json.dumps(output))
-        except Exception as exc:  # noqa: BLE001 - a hook must never break the session
+                print(json.dumps(output), flush=True)  # a failed write lands in the guard, not at Python's exit
+        except BaseException as exc:  # noqa: BLE001 - a hook must never break the session, nor end on an interrupt
             # Exit 1 is Claude Code's non-blocking error, shown as a hook error notice, and the mod's failed round trip.
             # Only the type and place are named: an exception's text can carry a repository's.
             import traceback
             where = traceback.extract_tb(exc.__traceback__)[-1]
-            print(f"model-router {args.cmd}: {type(exc).__name__} at {os.path.basename(where.filename)}:{where.lineno}; "
-                  "this hook gave no answer", file=sys.stderr)
+            try:
+                print(f"model-router {args.cmd}: {type(exc).__name__} at {os.path.basename(where.filename)}:{where.lineno}; "
+                      "this hook gave no answer", file=sys.stderr, flush=True)
+            except Exception:  # a full disk or a closed stderr: else Python's exit flushes it again and exits 120
+                sys.stderr = io.StringIO()
+            try:
+                sys.stdout.flush()
+            except Exception:  # the same for an answer whose write failed, which the launcher discards
+                sys.stdout = io.StringIO()
+            # 86: the launcher blocks a typed skill under a limit; 1 would let it run unchecked.
+            if args.cmd == "user-prompt" and isinstance(hook_input, dict) and skills.typed_command(hook_input):
+                return 86
             return 1
         return 0
 

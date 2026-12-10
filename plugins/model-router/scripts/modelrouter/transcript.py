@@ -47,7 +47,7 @@ class Rows:
 
     def _rows_holding(self, *markers: str, without: tuple = ()) -> Iterator[tuple[str, object]]:
         """Each readable row whose line holds every marker and none of `without`; the substring test runs first, since
-        parsing every row of a 1 MiB tail costs milliseconds."""
+        parsing every row of a 4 MiB tail costs milliseconds."""
         for n, line in enumerate(self._lines):
             if any(marker not in line for marker in markers) or any(marker in line for marker in without):
                 continue
@@ -126,6 +126,26 @@ class Rows:
                 if f"<tool-use-id>{call}</tool-use-id>" in line:
                     ended.setdefault(call, at)
         return ended
+
+    def models(self) -> list[str]:
+        """The model each try of the agent asked for, in order: its API request rows, or its reply rows where it has no
+        request rows."""
+        asked, answered = self._named()
+        return asked or answered
+
+    def replied(self) -> list[str]:
+        """The model each reply row names, which can be another than the one its request named."""
+        return self._named()[1]
+
+    def _named(self) -> tuple[list[str], list[str]]:
+        asked, answered = [], []
+        for _, row in self._rows_holding('"model"'):
+            kind = row.get("type") if isinstance(row, dict) else None
+            body = row.get("params" if kind == "api-request" else "message") if kind in ("api-request", "assistant") else None
+            model = body.get("model") if isinstance(body, dict) else None
+            if isinstance(model, str) and model:
+                (asked if kind == "api-request" else answered).append(model)
+        return asked, answered
 
     def briefed(self) -> list[float]:
         """When the main conversation sent the agent a message after its brief: a resume, or one while it runs."""

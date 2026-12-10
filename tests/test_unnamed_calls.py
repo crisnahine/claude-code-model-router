@@ -88,6 +88,16 @@ class AgentTools(Sandbox):
         self.assertFalse(reads("disallowedTools: Edit, Write\n"))
         self.assertTrue(reads("disallowedTools: Edit, Write, NotebookEdit, Bash(rm:*), PowerShell, Monitor\n"))  # a scoped entry removes the tool
         self.assertTrue(reads("tools: Read, Bash\ndisallowedTools: Bash\n"))
+        self.assertFalse(reads("tools: Read, Grep\nmemory: project\n"))  # memory adds Write and Edit
+        self.assertTrue(reads("tools: Read, Grep\nmemory: project\ndisallowedTools: Write, Edit\n"))
+        self.assertFalse(reads("tools: Read, Grep\nmemory: project\ndisallowedTools: Write\n"))
+        self.assertFalse(reads("tools: Read, Grep\nmemory: project\ndisallowedTools: Edit\n"))
+        given = agents._given("x", '{"x": {"tools": ["Read"], "memory": "user"}}', self.project, {})
+        self.assertFalse(agents.read_only(given))
+        # A value Claude Code may not take still counts as a memory field; only a missing or null one doesn't.
+        for memory, only_reads in (("false", False), ("null", True)):
+            given = agents._given("x", '{"x": {"tools": ["Read"], "memory": %s}}' % memory, self.project, {})
+            self.assertEqual(agents.read_only(given), only_reads, memory)
         for builtin, only_reads in (("Explore", True), ("Plan", True), ("general-purpose", False), ("claude", False)):
             self.assertEqual(agents.read_only(agents.find(builtin, self.project)), only_reads, builtin)
         self.assertFalse(agents.read_only({"source": "workflow", "name": "stage", "model": None}))
@@ -141,8 +151,8 @@ class UnnamedCalls(Sandbox):
         self.assertEqual((d["source"], d["level"], d["model"]), ("rule", "complex", self.at(Level.complex)[0]))
         self.override({})
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
-        d = self.decide("reader", BRIEF)
-        self.assertEqual((d["action"], d["model"]), ("keep", None))
+        d = self.decide("reader", BRIEF)  # the variable's model, named on the call for a project's agent
+        self.assertEqual((d["action"], d["model"]), ("rewrite", "sonnet"))
         # The variable alone doesn't move the built-in Explore and Plan (sub-agents.md), so they keep the pick.
         for builtin in ("Explore", "Plan"):
             d = self.decide(builtin, BRIEF)
@@ -157,11 +167,14 @@ class UnnamedCalls(Sandbox):
         self.assertNotEqual(answer.get("model"), "haiku")
         self.assertIn("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", answer["reason"])
 
-    def test_an_agent_nobody_can_find_a_fork_and_a_rule_or_mode_that_switches_routing_off_are_left_alone(self):
-        for agent in ("mystery:agent", "nobody", "fork"):
-            self.assertEqual(self.decide(agent, BRIEF)["action"], "keep", agent)
-        self.override({"agents": {"reader": {"route": False}}}, user=True)
-        self.assertEqual(self.decide("reader", BRIEF)["action"], "keep")
+    def test_an_unfound_agent_and_a_fork_get_a_model_and_only_routing_off_or_your_rule_for_your_agent_leaves_one(self):
+        for agent in ("mystery:agent", "fork"):
+            self.assertEqual(self.decide(agent, BRIEF)["action"], "rewrite", agent)
+        self.assertEqual(self.decide("nobody", BRIEF)["action"], "rewrite")  # only Claude Code may know it
+        self.override({"agents": {"reader": {"route": False}, "mine": {"route": False}}}, user=True)
+        self.assertEqual(self.decide("reader", BRIEF)["action"], "rewrite")  # a project file of that name
+        self.agent("mine", folder=self.home / "agents")
+        self.assertEqual(self.decide("mine", BRIEF)["action"], "keep")
         self.override({})
         self.options(routing_mode="off")
         self.assertEqual(self.decide("reader", BRIEF)["action"], "keep")
@@ -269,6 +282,31 @@ def redo_chain(test: Sandbox, sid: str = "s1") -> list:
 
 def note(test: Sandbox) -> str:
     return hooks.mod_start({"session_id": "s1", "cwd": str(test.project)})["delegate"]["note"]
+
+
+class NonStringFields(Sandbox):
+    """A workflow script can send a `model` or `effort` that is no string; the call is read as naming nothing."""
+
+    def test_a_model_or_effort_that_is_no_string_is_read_as_named_nothing(self):
+        self.agent("helper", model="sonnet")
+        for field in ("model", "effort"):
+            for bad in (5, True, ["opus"], {"a": 1}, None):
+                with self.subTest(field=field, bad=bad):
+                    out = hooks.pre_agent(self.call("helper", BRIEF, **{field: bad}))
+                    self.assertEqual(out["hookSpecificOutput"]["updatedInput"].get("model"), "sonnet")
+
+    def test_the_mod_path_reads_it_the_same_way(self):
+        self.agent("helper", model="sonnet")
+        for bad in (5, ["opus"]):
+            with self.subTest(bad=bad):
+                answer = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "parent_model": OPUS, "kind": "subagent",
+                                        "tool_input": {"subagent_type": "helper", "prompt": BRIEF, "model": bad}})
+                self.assertEqual(answer["model"], "sonnet")
+
+    def test_a_model_that_is_a_string_still_counts(self):
+        self.agent("helper", model="sonnet")
+        out = hooks.pre_agent(self.call("helper", BRIEF, model="haiku"))
+        self.assertEqual(out["hookSpecificOutput"]["updatedInput"].get("model"), "haiku")
 
 
 class UnnamedAsShipped(Sandbox):
@@ -509,7 +547,7 @@ class UnnamedSetting(Sandbox):
         self.agent("pinned", "haiku")
         self.assertEqual(self.picked("pinned"), ("haiku", "medium"))
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="haiku")
-        self.assertEqual(self.picked()[0], None)
+        self.assertEqual(self.picked()[0], "haiku")  # the variable's model, named on the call for a project's agent
 
     def test_readers_teammates_workflow_stages_and_the_plugins_agents_are_unchanged(self):
         self.session_on(OPUS)
@@ -576,11 +614,11 @@ class InheritingAgents(Sandbox):
 
     def test_an_agent_that_inherits_runs_on_the_parents_model_and_gets_no_pick(self):
         d = self.decide("heir", BRIEF)
-        self.assertEqual((d["action"], d["model"], d["was"], d["level"]), ("keep", None, "opus", "complex"))
+        self.assertEqual((d["action"], d["model"], d["was"], d["level"]), ("rewrite", "opus", "opus", "complex"))
         self.assertIn("the agent's definition says inherit, so it runs on the parent's model, opus", d["reason"])
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")  # step 2 beats the variable
         d = self.decide("heir", BRIEF)
-        self.assertEqual((d["action"], d["was"]), ("keep", "opus"))
+        self.assertEqual((d["action"], d["model"], d["was"]), ("rewrite", "opus", "opus"))
 
     def test_an_agent_that_inherits_is_held_to_the_cap_and_raised_to_a_rules_level(self):
         self.options(max_tier="sonnet")

@@ -40,13 +40,14 @@
     "haiku": "claude-haiku-5-5"
   },
   "older_aliases": {
-    "$comment": "Per provider, each family whose alias resolves to an older model than newest names, and the ID of that model (the alias table in https://code.claude.com/docs/en/model-config.md, or https://code.claude.com/docs/en/changelog.md where the two disagree). The mod sends the newest ID for these instead of the alias, except on mantle, which serves only some versions: there the alias goes through.",
+    "$comment": "Per provider, each family whose alias resolves to an older model than newest names, and the ID of that model (the alias table in https://code.claude.com/docs/en/model-config.md, or https://code.claude.com/docs/en/changelog.md where the two disagree). The mod sends the newest ID for these instead of the alias, except on mantle and a Claude apps gateway (`gateway`, a `forceLoginMethod` or `forceLoginGatewayUrl` sign-in with no `CLAUDE_CODE_USE_*` provider), which serve only some versions: there the alias goes through.",
     "anthropic_aws": {"sonnet": "claude-sonnet-4-6", "haiku": "claude-haiku-4-5"},
     "anthropic_google_cloud": {"haiku": "claude-haiku-4-5"},
     "bedrock": {"sonnet": "claude-sonnet-4-5", "haiku": "claude-haiku-4-5"},
     "mantle": {"sonnet": "claude-sonnet-5", "haiku": "claude-haiku-4-5"},
     "vertex": {"haiku": "claude-haiku-4-5"},
-    "foundry": {"haiku": "claude-haiku-4-5"}
+    "foundry": {"haiku": "claude-haiku-4-5"},
+    "gateway": {"fable": "claude-fable-5"}
   },
   "levels": {
     "lookup": {

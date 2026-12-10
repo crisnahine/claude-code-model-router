@@ -1,0 +1,766 @@
+"""A skill with `context: fork` starts a subagent on its own `model`, or its agent's, and no Agent call carries either
+(skills.md, Run skills in a subagent), so the hook on the Skill tool holds that model to the user's limits. It can only
+refuse the call: a Skill call has no model to rewrite."""
+from __future__ import annotations
+
+import itertools
+import os
+import re
+import sys
+import time
+from collections import deque
+from pathlib import Path
+
+from . import agents, launch, router, session, settings, spawn, store
+from . import config as cfg
+
+SCAN_DIRS = 20000  # folders walked below the repository for nested .claude/skills folders
+SCAN_FILES = 1000  # skill files read to match a name
+SCAN_ENTRIES = 5000  # folders listed in one folder; files are not counted
+SCAN_WORK = 300_000_000  # work one search may do listing folders and reading files and rules, about a second
+OPEN_SECONDS = 4.0  # with no limit set, where a cut refuses nothing, well inside the hooks' 8 and 10 s timeouts
+LINK_WORK = 100_000  # telling where a link leads, which may run a chain of links
+# Before 3.12 Windows gives a 64-bit file number, which ReFS may give two folders; a final path doesn't repeat.
+NUMBERS_REPEAT = os.name == "nt" and sys.version_info < (3, 12)
+ADD_DIRS = 20  # folders named by --add-dir that are searched
+Found = tuple[Path, str]  # a skill file and where it comes from: "project", "user" or "plugin"
+
+
+class _Search:
+    """What one lookup may spend on folders, files and work; `cut` says it ran out, or left folders unlisted. Under a limit
+    the counts are the whole limit, so a slow disk or a busy machine doesn't change what is found. `until`, a clock time
+    given only where no limit is set, also stops it. With `unsure`, a skill file whose `name` this reader can't tell may
+    be the one asked for, and `guessed` holds each such file found."""
+
+    def __init__(self, unsure: bool = False, until: float | None = None) -> None:
+        self.dirs, self.files, self.work, self.cut, self.unsure = SCAN_DIRS, SCAN_FILES, SCAN_WORK, False, unsure
+        self.until = until
+        self.guessed: set[Path] = set()
+
+    def _out(self) -> bool:
+        out = self.work < 0 or (self.until is not None and time.monotonic() > self.until)
+        self.cut = self.cut or out
+        return out
+
+    def charge(self, ignore: _Ignore) -> bool:
+        """Takes the work `ignore` did; False once the search has done all it may."""
+        self.work, ignore.spent = self.work - ignore.spent, 0
+        return not self._out()
+
+    def pay(self, units: int) -> bool:
+        """Takes `units` of work; False once the search has done all it may."""
+        self.work -= units
+        return not self._out()
+
+    def spend(self, what: str) -> bool:
+        left = getattr(self, what)
+        if left <= 0 or self._out():
+            self.cut = True
+            return False
+        setattr(self, what, left - 1)
+        return True
+
+
+class _Ignore:
+    """The folders git ignores below a repository root, as far as its .git/info/exclude and root .gitignore say so in a name
+    or path pattern of printable ASCII with `*`, `?`, a leading `**/` or trailing `/**`, or a `!` that takes one back. Claude
+    Code loads no nested skills folder from a folder git ignores, and none anywhere when there is no repository. A folder
+    stays searched where a `.gitignore` between the root and it holds a `!` line or is read short, where a `!` line has a
+    shape this reader doesn't follow, or where its path isn't ASCII, since git matches the bytes of the composed name. A `!`
+    line matches without case, so it takes back more."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.count = 0  # rules kept, so the last one that matches wins
+        self.loose = False
+        self.spent = 0  # work done since the search last took it, in units of about one character compared
+        self.backs: dict[Path, bool] = {}  # whether a folder's own .gitignore holds a `!` line
+        # A rule without `*` or `?`, or a name rule with one `*` at an end, by what it matches: (kind, taken back, text),
+        # to the place of the last such rule and whether it takes back. `files` leaves out rules that name folders only.
+        self.any: dict[tuple[str, bool, str], tuple[int, bool]] = {}
+        self.files: dict[tuple[str, bool, str], tuple[int, bool]] = {}
+        self.sizes: dict[tuple[str, bool], set[int]] = {}
+        # Any other rule: (place, taken back, regular expression, names folders only, what it tests, its segments), where
+        # it tests the folder's name ("name"), the whole path ("path"), the path's last segments ("tail") or segments above
+        # the folder ("within").
+        self.wild: list[tuple[int, bool, str, bool, str, int]] = []
+        self.tests: dict[tuple[str, int, bool], tuple[re.Pattern, int]] = {}
+        self.above: dict[tuple[tuple[str, ...], bool], tuple[int, bool]] = {}
+        if cfg.has_git(root):
+            for path, in_tree in ((root / ".git" / "info" / "exclude", False), (root / ".gitignore", True)):
+                lines, short = _lines(path, in_tree)
+                self.loose = self.loose or short
+                self.spent += sum(len(line) + 512 for line in lines)
+                for line in lines:
+                    self._add(line)
+
+    def _add(self, line: str) -> None:
+        back = line.startswith("!")
+        line = line[1:] if back else line
+        if not line or (line.startswith("#") and not back):
+            return
+        folders = line.endswith("/")  # git drops one slash; one more left makes a rule that matches nothing
+        line = line[:-1] if folders else line
+        anywhere = line.startswith("**/")
+        line = line[3:] if anywhere else line
+        anchored = not anywhere and "/" in line  # before `/**` goes: git anchors `docs/**` to the root
+        deep = line.endswith("/**")  # what is in the folder at any depth, not the folder itself
+        line = line[:-3] if deep else line
+        segments = (line[1:] if line.startswith("/") and not anywhere else line).split("/")
+        text = "/".join(segments).lower() if back else "/".join(segments)
+        alone = not anchored and not deep and len(segments) == 1
+        kind = "name" if alone else ("path" if not deep else "under") if anchored else "within" if deep else "tail"
+
+        def plain(part: str) -> bool:
+            return "*" not in part and "?" not in part and len(part) <= LITERAL
+
+        key = (("name", text) if alone and plain(text) else
+               ("end", text[1:]) if alone and text.startswith("*") and plain(text[1:]) else
+               ("start", text[:-1]) if alone and text.endswith("*") and plain(text[:-1]) else
+               (kind, text) if plain(text.replace("/", "")) and len(segments) <= SEGMENTS else None)
+        if (not _PLAIN_RULE.fullmatch(line) or "" in segments or any("**" in seg for seg in segments)
+                or (key is None and (len(self.wild) >= WILD_RULES or len(text) > LITERAL))):
+            # A rule this reader can't match as git does, or one past what it tests: a plain one is dropped and a `!`
+            # one may take back anything, so either way the folder stays searched.
+            self.loose = self.loose or back
+            return
+        self.count += 1
+        if key is None:
+            body = "/".join(map(_glob, segments)) + ("/.+" if anchored and deep else "")
+            self.wild.append((self.count, back, body, folders, "path" if anchored else kind, len(segments)))
+            return
+        kind, text = key
+        self.any[(kind, back, text)] = (self.count, back)
+        if not folders:
+            self.files[(kind, back, text)] = (self.count, back)
+        self.sizes.setdefault((kind, back), set()).add(len(text) if kind in ("end", "start") else len(segments))
+
+    def _filed(self, parts: tuple[str, ...], link: bool):
+        """The place of each kept literal rule that matches the folder itself, and whether it takes back."""
+        table = self.files if link else self.any
+        for back in (False, True):
+            names = tuple(part.lower() for part in parts) if back else parts
+            name, depth = names[-1], len(names)
+            keys = [("name", back, name), ("path", back, "/".join(names))]
+            keys += [("end", back, name[len(name) - size:]) for size in self.sizes.get(("end", back), ()) if size <= len(name)]
+            keys += [("start", back, name[:size]) for size in self.sizes.get(("start", back), ()) if size <= len(name)]
+            keys += [("under", back, "/".join(names[:size])) for size in self.sizes.get(("under", back), ()) if size < depth]
+            keys += [("tail", back, "/".join(names[depth - size:])) for size in self.sizes.get(("tail", back), ())
+                     if size <= depth]
+            self.spent += sum(len(key[2]) + 128 for key in keys)
+            yield from (table[key] for key in keys if key in table)
+
+    def _match(self, kind: str, size: int, link: bool, text: str) -> tuple[int, bool]:
+        """The last other rule of this kind and size that matches the text."""
+        if (kind, size, link) not in self.tests:
+            # Last rule first, so the first alternative that matches is the one git applies.
+            rules = [(place, back, body) for place, back, body, folders, tests, segments in reversed(self.wild)
+                     if tests == kind and (size == segments or kind in ("name", "path")) and not (folders and link)]
+            # Each `*` in a rule may scan the text once more.
+            self.tests[(kind, size, link)] = (re.compile("|".join(
+                f"(?P<r{place}>{'(?i:' + body + ')' if back else body})" for place, back, body in rules) or "(?!)"),
+                sum(1 + body.count("*") for *_, body in rules))
+        test, weight = self.tests[(kind, size, link)]
+        self.spent += (len(text) + 16) * weight
+        found = test.fullmatch(text) if weight else None
+        place = int(found.lastgroup[1:]) if found else -1
+        return (place, next(back for at, back, *_ in self.wild if at == place)) if found else (-1, False)
+
+    def _within(self, names: tuple[str, ...], link: bool) -> tuple[int, bool]:
+        """The last rule that ends in `/**` with no anchor and matches segments of `names`, which are above the folder."""
+        if not names:
+            return (-1, False)
+        if (names, link) not in self.above:
+            table, best = self.files if link else self.any, self._within(names[:-1], link)
+            for back in (False, True):
+                folded = tuple(name.lower() for name in names) if back else names
+                for size in self.sizes.get(("within", back), ()):
+                    if size <= len(names):
+                        key = ("within", back, "/".join(folded[len(names) - size:]))
+                        self.spent += len(key[2]) + 128
+                        best = max(best, table.get(key, (-1, False)))
+            for size in {segments for *_, tests, segments in self.wild if tests == "within"}:
+                if size <= len(names):
+                    best = max(best, self._match("within", size, link, "/".join(names[len(names) - size:])))
+            self.above[(names, link)] = best
+        return self.above[(names, link)]
+
+    def skips(self, folder: Path, link: bool = False) -> bool:
+        """Whether git ignores the folder, its parent searched; `link` says it is a symlink, which git reads as a file."""
+        if self.loose or not self.count:
+            return False
+        try:
+            parts = folder.relative_to(self.root).parts
+        except ValueError:
+            return False
+        if not parts or len(parts) > DEPTH or not all(map(str.isascii, parts)):
+            return False  # git matches the bytes of the composed name, which this reader can't always tell
+        best = max([(-1, False), *self._filed(parts, link), self._within(parts[:-1], link),
+                    self._match("name", 0, link, parts[-1]), self._match("path", 0, link, "/".join(parts))]
+                   + [self._match("tail", size, link, "/".join(parts[len(parts) - size:]))
+                      for size in {segments for *_, tests, segments in self.wild if tests == "tail"} if size <= len(parts)])
+        if best[0] < 0 or best[1]:
+            return False
+        return not any(map(self._takes_back, (self.root.joinpath(*parts[:i]) for i in range(1, len(parts)))))
+
+    def _takes_back(self, folder: Path) -> bool:
+        if folder not in self.backs:
+            # Any `!` may start a line that takes a folder back, so it keeps the folder searched.
+            path = folder / ".gitignore"
+            raw = b"" if path.is_symlink() else store.read_head(path, IGNORE_BYTES + 1, follow=False) or b""
+            self.spent += 1000 + len(raw) // 2
+            self.backs[folder] = len(raw) > IGNORE_BYTES or b"!" in raw
+        return self.backs[folder]
+
+
+def _glob(segment: str) -> str:
+    """One path segment's pattern as a regular expression that can't backtrack without end: each run between two `*`
+    takes its first place, as fnmatch does."""
+    def plain(text: str) -> str:
+        return "".join("[^/]" if c == "?" else re.escape(c) for c in text)
+    pieces = segment.split("*")
+    if len(pieces) == 1:
+        return plain(segment)
+    middle = "".join(f"(?=(?P<g{n}>[^/]*?{plain(piece)}))(?P=g{n})" for n, piece in zip(_GROUPS, pieces[1:-1]))
+    return plain(pieces[0]) + middle + "[^/]*" + plain(pieces[-1])
+
+
+_GROUPS = itertools.count()
+
+
+IGNORE_BYTES, IGNORE_LINES = 1 << 20, 100_000
+# Past these a plain rule hides nothing and a `!` one keeps every folder searched, so a large ignore file can't slow the
+# search: rules other than plain names and paths, characters in a rule or plain piece, segments in a plain path, and depth.
+WILD_RULES, LITERAL, SEGMENTS, DEPTH = 32, 64, 8, 32
+# Printable ASCII with no bracket or backslash: `*`, `?` and plain characters read here as git's wildmatch reads them, and
+# brackets, escapes, control characters and Unicode forms may not.
+_PLAIN_RULE = re.compile(r"[ -Z^-~]+")
+
+
+def _lines(path: Path, in_tree: bool = False) -> tuple[list[str], bool]:
+    """A .gitignore's lines as git splits them, and whether it holds more than this reader reads. Git reads no .gitignore
+    in the work tree that is a symlink."""
+    if in_tree and path.is_symlink():
+        return [], False
+    raw = store.read_head(path, IGNORE_BYTES + 1, follow=not in_tree) or b""
+    text = raw[:IGNORE_BYTES].decode("utf-8-sig", "replace")
+    lines = [line[:-1] if line.endswith("\r") else line for line in text.split("\n", IGNORE_LINES)]
+    more = len(lines) > IGNORE_LINES and lines[IGNORE_LINES] != ""  # what is left past the last line read
+    return [line.split("\0", 1)[0].rstrip(" ") for line in lines[:IGNORE_LINES]], len(raw) > IGNORE_BYTES or more
+
+
+def guard(hook_input: dict, snap: settings.Snapshot) -> dict | None:
+    """The PreToolUse answer for a Skill call: a refusal naming the skill's file where it forks a subagent onto a model
+    outside the user's limits (or, with none set, a project's skill above the session's model), else nothing."""
+    name = cfg.tool_input(hook_input).get("skill")
+    return _check(name.strip().lstrip("/") if isinstance(name, str) else "", hook_input, snap)
+
+
+def typed_command(hook_input: dict) -> bool:
+    """Whether the prompt is a command the user typed that may be a skill: Claude Code's own commands are never held."""
+    return hook_input.get("hook_event_name") == "UserPromptExpansion" and hook_input.get("expansion_type") == "slash_command" \
+        and isinstance(hook_input.get("command_name"), str) and hook_input.get("command_source") not in ("builtin", "bundled")
+
+
+def typed(hook_input: dict, snap: settings.Snapshot) -> dict | None:
+    """The UserPromptExpansion answer for a command the user typed: a skill typed that way runs with no tool call, so no
+    Skill hook sees it. It is blocked only where its fork runs outside the limits the user set; typing it is a choice the
+    session's own model doesn't limit. The reason is shown to the user, so it speaks to them."""
+    name = hook_input.get("command_name")
+    if not typed_command(hook_input):
+        return None
+    limited = bool(snap.options.cap or snap.options.floor)
+    # Also notes an `effort` the skill sets for the turn; with no limit that is all it does, so a colon name for its
+    # plugin's skill or command, or for a skill in the folder its prefix names, walks no nested folder.
+    out = _check(name.strip(), hook_input, snap, nested=limited)
+    if not limited:
+        return None
+    reason = ((out or {}).get("hookSpecificOutput") or {}).get("permissionDecisionReason")
+    return {"decision": "block", "reason": _you(reason)} if reason else None
+
+
+def _you(text: str) -> str:
+    """A refusal written for the model, as the user reads it: "Ask the user to change X, or to change Y" becomes "Change X,
+    or change Y", and what "the user set" is what you set."""
+    text = re.sub(r"Ask the user to (\w)", lambda m: m.group(1).upper(), text)
+    return text.replace(", or to ", ", or ").replace("the user set", "you set")
+
+
+def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = True) -> dict | None:
+    options = snap.options
+    if options.mode != "auto" or not name:
+        return None
+    limited = bool(options.cap or options.floor)
+    if len(name) > 400:
+        return _deny("the skill's name is over 400 characters, too long for the router to look up which model its "
+                     "subagent runs on, so it can't run. Ask the user to change max_tier or min_tier in /config to run "
+                     "it.") if limited else None
+    label = cfg.plain(name, None)  # the name as the refusal shows it: never a control character
+    skill, it = (f"the skill {label}", label) if label else ("the skill", "it")
+    reg, bound = snap.registry, None
+    facts = router.Facts(agent=name, tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
+    try:
+        files, cut, guessed = _files(name, snap.project, limited, None if limited else time.monotonic() + OPEN_SECONDS, nested,
+                                     limited)
+    except UnicodeError:
+        files, cut, guessed = [], False, set()  # a name that no folder can hold
+    read = []
+    for path, source in files:
+        info = _read(path)
+        read.append(info)
+        shown = settings.shown(path, snap.project) if source == "project" else \
+            cfg.plain(f"{path.parent.name}/{path.name}", None) or "a skill file"
+        if not info["sure"]:
+            if limited:
+                full = (source != "project" and cfg.plain(path.as_posix(), None)) or shown
+                why = (f"the skill file {full}, whose name the router can't read, may be {skill}, and the router can't "
+                       f"tell which model its subagent runs on, so {it} can't run" if path in guessed else
+                       f"the skill file {full} can't be read here, so the router can't tell which model its subagent "
+                       f"runs on, and {it} can't run")
+                return _deny(f"{why}. Ask the user to fix the frontmatter of {full}, or to change max_tier or min_tier in "
+                             "/config.")
+            continue
+        if not info["fork"]:
+            continue
+        if snap.unread and (limited or source == "project"):
+            return _deny(router.unread_line(snap.unread, f"{skill} can't run", limited))
+        agent = info["agent"] or "general-purpose"
+        managed = Path(settings.MANAGED_SETTINGS[0]).parent if settings.MANAGED_SETTINGS else None
+        added, sure = _added(snap.project)
+        # An agent file changed since the session started may not be what Claude Code runs; that matters under a limit.
+        definition = agents.above_project(agent, managed, launch.argv(os.environ.get("CLAUDE_PID")), snap.project, limited) \
+            or (sure or not limited) and agents.find(agent, snap.project, every=True, added=added,
+                                    after=launch.started(os.environ.get("CLAUDE_PID")) if limited else None) \
+            or agents.unseen(agent)
+        if agents.blind(definition):
+            if limited and definition.get("unsure_arguments"):
+                return _deny(f"{skill} forks to an agent, and this session's launch arguments can't be read for sure, as "
+                             f"in a `--bg` session, so the router can't tell which agents they give it, and {it} can't run. "
+                             "Ask the user to run it with no max_tier or min_tier set in /config, or in a session started "
+                             "without --bg.")
+            if limited:
+                who = f"the agent {cfg.plain(agent, None)}" if cfg.plain(agent, None) else "its agent"
+                return _deny(f"{skill} forks to {who}, which can't be found or read here, so the router can't tell "
+                             f"which model it runs on, and {it} can't run. Ask the user to add {who} or fix its file (and start a new "
+                             f"session if the file changed after this one started), or to change max_tier or min_tier in /config.")
+            continue
+        # `model: inherit` on the skill is the session's model, ahead of the agent's own and the force variable.
+        base = router.SESSION if info["inherits"] else router.claude_code_runs(
+            reg, info["model"], {"name": agent, **definition}, options.subagent_model, options.force, frozenset(), None,
+            frozenset(), facts)
+        if base == router.SESSION:
+            parent = spawn.shared(hook_input, snap)[0]
+            why = router.session_line(reg, facts, options, parent) if limited else ""
+            if why:
+                return _deny(f"{skill} forks a subagent that runs on the session's model, {why}, so it can't run. Ask "
+                             f"the user to name a model or an agent in the skill ({shown}), or to change the session's model, "
+                             "or max_tier or min_tier in /config.")
+            continue
+        if base not in reg.models:
+            if limited:
+                return _deny(f"{skill} forks a subagent on {cfg.plain(base, 'a model')}, which the registry can't "
+                             f"place, so it can't be held to the max_tier or min_tier the user set and {it} can't run. "
+                             f"Ask the user to change the model the skill or its agent names ({shown}), or max_tier or min_tier in /config.")
+            continue
+        where = router._bounds(reg, options, base)
+        if not where and not limited and source == "project":
+            bound = spawn.shared(hook_input, snap)[2] if bound is None else bound
+            where = f"above the session's model ({bound}), the most a project's skill runs on with no max_tier set" \
+                if bound and reg.stronger(base, bound) else ""
+        if where:
+            named = _named(info, definition, options)
+            moved = router._moved_text(reg, facts, named)
+            then = (f", or to type {'/' + label if label else 'its command'} to run it as written, which skips this check"
+                    if not limited else
+                    " (a skill call has no model to raise)" if where.startswith("below") else "")
+            return _deny(f"{skill} forks a subagent on {cfg.plain(named, None) or base if moved else base}{moved}, "
+                         f"{where}, so it can't run. Ask the user to change the model the skill or its agent names "
+                         f"({shown}), or max_tier or min_tier in /config{then}.")
+    if cut and limited:
+        return _deny(f"the search for {skill} stopped before it had looked in every folder, so the router can't tell "
+                     f"whether a skill of that name in a folder it didn't reach forks a subagent onto a model outside the "
+                     f"max_tier or min_tier the user set, and {it} can't run. Ask the user to have git ignore the "
+                     "repository's large folders, or to change max_tier or min_tier in /config.")
+    levels = {info["effort"] for info in read}
+    if (read and not cut and len(levels) == 1 and None not in levels and all(i["sure"] and not i["fork"] for i in read)
+            and not hook_input.get("agent_id")):
+        session.note_turn(hook_input, levels.pop())
+    return None
+
+
+def _named(info: dict, definition: dict, options: settings.Settings) -> str | None:
+    """The model name Claude Code takes for the fork before any setting moves it, for the refusal's text."""
+    variable = options.subagent_model
+    return variable if options.force else info["model"] or definition.get("model") or variable
+
+
+def _deny(text: str) -> dict:
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": f"Model Router: {text}"}}
+
+
+def _safe(segment: str) -> bool:
+    return segment not in ("", ".", "..") and not any(c in segment for c in "/\\\0")
+
+
+def _subdirs(folder: Path, search: _Search) -> list[os.DirEntry]:
+    """The folders in a folder, by name, at most SCAN_ENTRIES of them (files aren't counted); none where it can't be
+    listed."""
+    found: list[os.DirEntry] = []
+    try:
+        with os.scandir(folder) as listing:
+            for entry in listing:
+                # Telling where a link leads, to a folder or a file, may follow a long chain of links.
+                if _linked(entry) and not search.pay(LINK_WORK):
+                    break
+                if not _isdir(entry):
+                    continue
+                if len(found) >= SCAN_ENTRIES:
+                    search.cut = True
+                    break
+                found.append(entry)
+    except (OSError, UnicodeError):
+        return []
+    return sorted(found, key=lambda e: e.name)
+
+
+def _isdir(entry: os.DirEntry) -> bool:
+    try:
+        return entry.is_dir()
+    except OSError:
+        return False
+
+
+def _same(a: str | None, b: str) -> bool:
+    return (a or "").casefold() == b.casefold()
+
+
+def _tail(name: str | None) -> str:
+    """A skill's name without the plugin that Claude Code puts before it: what follows the last colon."""
+    return (name or "").rsplit(":", 1)[-1]
+
+
+def _in_skills(root: Path, leaf: str, source: str, search: _Search, whole: str | None = None) -> list[Found]:
+    """The skill files in the folders of a skills folder whose folder name or `name` (or its part after a colon) is `leaf`;
+    with `whole`, only those whose `name` is that, with its colon. A `name` this reader can't tell matches only where the
+    search is `unsure`."""
+    found: list[Found] = []
+    seen: set[Path] = set()
+    if whole is None and _safe(leaf) and os.path.lexists(root / leaf / "SKILL.md"):
+        seen.add(root / leaf / "SKILL.md")  # by name, so a folder listing cut short can't hide it
+        found.append((root / leaf / "SKILL.md", source))
+    for entry in _subdirs(root, search):
+        if not search.pay(1000):
+            break
+        path = Path(entry.path) / "SKILL.md"
+        if path in seen or not os.path.lexists(path):
+            continue
+        if whole is None and _same(entry.name, leaf):
+            found.append((path, source))
+        elif search.spend("files"):
+            info = _read(path, search)
+            if _named_as(path, info, leaf, whole, search):
+                found.append((path, source))
+        else:
+            break
+    return found
+
+
+def _in_folder(folder: Path, leaf: str, source: str, search: _Search, whole: str | None = None) -> list[Found]:
+    """The skill file that sits in `folder` itself, a skill folder a plugin's manifest names, when `leaf` is its folder
+    name or its `name`."""
+    path = folder / "SKILL.md"
+    if not os.path.lexists(path):
+        return []
+    if whole is None and _same(folder.name, leaf):
+        return [(path, source)]
+    if not search.spend("files"):
+        return []
+    return [(path, source)] if _named_as(path, _read(path, search), leaf, whole, search) else []
+
+
+def _named_as(path: Path, info: dict, leaf: str, whole: str | None, search: _Search) -> bool:
+    if not info["name_sure"]:
+        if search.unsure:
+            search.guessed.add(path)
+        return search.unsure
+    return _same(info["name"], whole) if whole is not None else _same(_tail(info["name"]), leaf)
+
+
+def _in_commands(root: Path, below: list[str], leaf: str, source: str, search: _Search) -> list[Found]:
+    """The command file `leaf`.md in a commands folder, or in the folder below it that `below` names."""
+    if not all(map(_safe, below)):
+        return []
+    folder, want = root.joinpath(*below), f"{leaf}.md"
+    try:
+        if _safe(leaf) and os.path.isfile(folder / want):
+            return [(folder / want, source)]
+        with os.scandir(folder) as listing:
+            for count, entry in enumerate(listing):
+                if count >= SCAN_ENTRIES:
+                    search.cut = True
+                    break
+                if _same(entry.name, want) and not _isdir(entry):
+                    return [(Path(entry.path), source)]
+    except (OSError, UnicodeError):
+        pass
+    return []
+
+
+def _nested(folders: list[Path], search: _Search, added: list[Path]) -> list[Path]:
+    """The .claude/skills folders below the project's repository, which Claude Code loads once it works on a file there,
+    in the folders git doesn't ignore; none below a folder that is the user's home or a filesystem root. A `.claude` of
+    any case, and a folder or `.claude` that is a link, count, as they do for Claude Code; each linked folder is walked
+    once."""
+    top = [f for f in [*folders, *added] if not any(other in f.parents for other in [*folders, *added])]
+    home = cfg._home()
+    roots = [f for f in top if f != f.parent and f.resolve() != home]
+    found, queue, seen = [], deque((f, _Ignore(f), False) for f in roots), {_identity(f) for f in roots}
+    while queue and search.spend("dirs"):
+        folder, ignore, beyond = queue.popleft()
+        for entry in _subdirs(folder, search):
+            path, link, name = Path(entry.path), _linked(entry), entry.name.lower()
+            ignore.spent += 1000  # each folder listed, whatever the rules
+            # Below a link git sees nothing, so nothing there is skipped.
+            kept = name != ".git" and (beyond or not ignore.skips(path, link))
+            if not search.charge(ignore):
+                return _distinct([p for p in found if p.parent.parent not in folders and p.parent.parent not in added], search)
+            if kept and name == ".claude":
+                found.append(path / "skills")
+            if kept and link:
+                real = _identity(path)
+                if real is None:
+                    continue
+                if real not in seen:
+                    seen.add(real)
+                    queue.append((path, ignore, True))
+            elif kept:
+                queue.append((path, ignore, beyond))
+    return _distinct([p for p in found if p.parent.parent not in folders and p.parent.parent not in added], search)
+
+
+def _identity(path: Path) -> tuple[int, int] | str | None:
+    """The folder a path leads to, found in one system call however many links lead there: by device and file number,
+    else by path where the file system gives no number."""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    if NUMBERS_REPEAT:
+        try:
+            return os.path.realpath(path)
+        except (OSError, ValueError):
+            return str(path)
+    return (info.st_dev, info.st_ino) if info.st_ino else str(path)
+
+
+def _distinct(paths: list[Path], search: _Search) -> list[Path]:
+    """The skills folders that exist, each once however many links lead to it."""
+    kept, ids = [], set()
+    for path in paths:
+        if not search.pay(1000):
+            break
+        real = _identity(path)
+        if real is not None and real not in ids:
+            ids.add(real)
+            kept.append(path)
+    return kept
+
+
+def _linked(entry: os.DirEntry) -> bool:
+    """A symlink, or on Windows a junction, which `is_symlink` reads as a plain folder."""
+    return entry.is_symlink() or (os.name == "nt" and store.junction(entry))
+
+
+def _added(project: Path) -> tuple[list[Path], bool]:
+    """The folders the session was started with `--add-dir` for, which Claude Code loads skills from, and whether they
+    are known for sure. Where the arguments weren't read for sure, every argument that may be such a folder; a relative
+    one in a session `--worktree` moved is placed in the worktree, which may not be where Claude Code found it. Empty
+    where the arguments can't be read, and a folder added later with /add-dir isn't seen."""
+    argv = launch.argv(os.environ.get("CLAUDE_PID"))
+    parsed, sure = launch.options(argv)
+    values = [value for option, value in parsed if option == "--add-dir"] if sure else launch.mentions(argv, "--add-dir")
+    sure = sure or not argv
+    found: list[Path] = []
+    for value in values:
+        if value:
+            path = Path(os.path.expanduser(value))
+            sure = sure and (path.is_absolute() or not launch.moved(parsed))
+            found.append(path if path.is_absolute() else Path(os.environ.get("CLAUDE_PROJECT_DIR") or project) / path)
+    return list(dict.fromkeys(found))[:ADD_DIRS], sure
+
+
+def added_folders(project: Path) -> list[Path]:
+    """Every folder that may be an `--add-dir` one."""
+    return _added(project)[0]
+
+
+def _plugin_roots(only: str | None = None) -> list[Path]:
+    """This plugin's folder and each installed plugin's from Claude Code's install record, or the one plugin `only` names."""
+    roots = [cfg.PLUGIN_ROOT] if only in (None, cfg.PLUGIN_NAME) else []
+    if only == cfg.PLUGIN_NAME:
+        return roots
+    record = store.load_dict(store.claude_home() / "plugins" / "installed_plugins.json").get("plugins")
+    for key, installs in record.items() if isinstance(record, dict) else []:
+        if only is not None and str(key).split("@")[0] != only:
+            continue
+        for install in installs if isinstance(installs, list) else [installs]:
+            if isinstance(install, dict) and isinstance(install.get("installPath"), str):
+                roots.append(Path(install["installPath"]))
+    return list(dict.fromkeys(roots))
+
+
+def _in_plugin(root: Path, leaf: str, search: _Search, whole: str | None = None) -> list[Found]:
+    """The skills of a plugin: its skills/ folder, the folders its manifest's `skills` names, and a SKILL.md at its root
+    when it has neither."""
+    listed = store.load_dict(root / ".claude-plugin" / "plugin.json").get("skills")
+    named = [item for item in ([listed] if isinstance(listed, str) else listed if isinstance(listed, list) else [])
+             if isinstance(item, str) and item]
+    found = _in_skills(root / "skills", leaf, "plugin", search, whole)
+    for item in named:
+        if agents._inside(root / item, root):  # Claude Code loads no listed path that leaves the plugin
+            found += _in_folder(root / item, leaf, "plugin", search, whole) + _in_skills(root / item, leaf, "plugin", search, whole)
+    if not named and not (root / "skills").is_dir():
+        found += _in_folder(root, leaf, "plugin", search, whole)
+    return found
+
+
+def _files(name: str, project: Path, unsure: bool = False, until: float | None = None, nested: bool = True,
+           limited: bool = False) -> tuple[list[Found], bool, set[Path]]:
+    """Every file a skill or command called `name` may be, wherever Claude Code loads one from, by folder name or the name
+    its frontmatter gives (or, with `unsure`, a `name` this reader can't tell); whether the search stopped short of
+    looking everywhere; and the files found only for a `name` it can't tell. A bare name walks the nested skills folders,
+    the slow part in a large repository, unless a project, added, managed or personal folder Claude Code loaded at start
+    has a skill folder or a command file of exactly that name, which Claude Code runs over a nested one; a nested twin
+    can take the name from a skill that only its `name` gives. Without `nested` a colon name skips the walk when its
+    plugin's skill or command, or a skill in the folder its prefix names, has it. `limited` adds the folders the
+    session's first start looked in."""
+    search, found = _Search(unsure, until), []
+    *prefix, leaf = name.split(":")
+    folders = cfg.project_folders(project)
+    roots = list(dict.fromkeys([*cfg.skill_folders(project), *(agents.recorded(project, roots=True) if limited else ())]))
+    added, sure = _added(project)
+    managed = [Path(settings.MANAGED_SETTINGS[0]).parent] if settings.MANAGED_SETTINGS else []
+    bases = [(f / ".claude", "project") for f in roots] + [(f / ".claude", "user") for f in (*added, *managed)] \
+        + [(store.claude_home(), "user")]
+    # A linked worktree with no skills or commands folder of its own loads its main checkout's. Under a limit, so does
+    # one the session started in with none, whatever its .git file or folders are now.
+    through = [(main / ".claude", os.path.isdir(f / ".claude" / "skills"), os.path.isdir(f / ".claude" / "commands"))
+               for f in roots if (main := cfg.main_checkout(f))]
+    if limited:
+        through += [(main / ".claude", had_skills, had_commands) for main, _, had_skills, had_commands in agents.recorded_through()]
+    skill_bases = bases + list(dict.fromkeys((main, "project") for main, own_skills, _ in through if not own_skills))
+    command_bases = bases + list(dict.fromkeys((main, "project") for main, _, own_commands in through if not own_commands))
+    below = [segment for part in prefix for segment in part.split("/")]
+
+    # A folder only maybe added is searched, but can't outrank a nested skill.
+    loaded = {f / ".claude" for f in cfg.launch_folders()} \
+        | {base for base, source in bases if source == "user" and (sure or base.parent not in added)}
+
+    def outranks(folder: Path, entry: str, path: Path, hits: list[Found]) -> bool:
+        # Measured on 2.1.340 and 2.1.341: a skill folder or a command file of exactly the name, in a folder Claude Code
+        # loaded at start, wins over a nested skill, and a skill that only gives the name in its `name` doesn't. Any other
+        # folder, one a `/cd` moved to included, and another case are left to the walk.
+        if folder.parent not in loaded or not any(found == path for found, _ in hits):
+            return False
+        try:
+            return entry in os.listdir(folder)
+        except OSError:
+            return False
+
+    # Every folder but the nested ones is read first, so only nested ones can be left unread when the search stops.
+    shadowed, settles = False, []
+    if not prefix:
+        for base, source in skill_bases:
+            hits = _in_skills(base / "skills", leaf, source, search)
+            shadowed = shadowed or outranks(base / "skills", leaf, base / "skills" / leaf / "SKILL.md", hits)
+            found += hits
+        for base, source in command_bases:
+            hits = _in_commands(base / "commands", [], leaf, source, search)
+            shadowed = shadowed or outranks(base / "commands", f"{leaf}.md", base / "commands" / f"{leaf}.md", hits)
+            found += hits
+        for root in _plugin_roots():
+            found += _in_plugin(root, leaf, search) + _in_commands(root / "commands", [], leaf, "plugin", search)
+        if shadowed:  # no nested skill runs over it, so the walk can't change what runs
+            return found, search.cut, search.guessed
+        for skills in _nested(folders, search, added):
+            found += _in_skills(skills, leaf, "project", search)
+        return found, search.cut, search.guessed
+    if "/" not in prefix[0]:  # a plugin's own skill or command
+        for root in _plugin_roots(prefix[0]):
+            hits = (_in_plugin(root, leaf, search) if len(prefix) == 1 else []) \
+                + _in_commands(root / "commands", below[1:], leaf, "plugin", search)
+            shadowed = shadowed or any(path not in search.guessed for path, _ in hits)
+            found, settles = found + hits, settles + hits
+    if all(map(_safe, below)):
+        for base, source in command_bases:
+            found += _in_commands(base / "commands", below, leaf, source, search)
+        for folder in folders:  # a skills folder below the folder, as `apps/web:deploy` names one
+            hits = _in_skills(folder.joinpath(*below) / ".claude" / "skills", leaf, "project", search)
+            found, settles = found + hits, settles + hits
+    for base, source in skill_bases:  # a skill whose `name` has the colon in it
+        found += _in_skills(base / "skills", leaf, source, search, whole=name)
+    # No nested skill can take a colon name over a plugin's own, so with every other folder read the plugin's settles it.
+    shadowed = shadowed and not search.cut
+    if not nested and any(path not in search.guessed for path, _ in settles):
+        return found, search.cut and not shadowed, search.guessed
+    for skills in _nested(folders, search, added):
+        found += _in_skills(skills, leaf, "project", search, whole=name)
+    return found, search.cut and not shadowed, search.guessed
+
+
+def _read(path: Path, search: _Search | None = None) -> dict:
+    """What a skill file says about a fork, and whether this reader is sure of it (`sure`): not when the frontmatter has a
+    shape this reader can't follow, or a `context`, `model` or `agent` it can't tell the value of. `search` pays for
+    reading it."""
+    raw = store.read_head(path, agents.HEAD_BYTES)
+    if search is not None and raw is not None:
+        front = raw.find(b"\n---", 3) % (len(raw) + 1)  # the frontmatter, or the whole head when it doesn't close
+        search.work -= 1000 + 64 * front + 512 * raw.count(b"\n", 0, front)
+    unsure = {"fork": False, "model": None, "inherits": False, "agent": None, "name": None, "effort": None, "sure": False,
+              "name_sure": False}
+    if raw is None:
+        return unsure
+    head = raw.decode("utf-8-sig", "replace")
+    opener = agents._OPEN.match(head)
+    if not opener:
+        return {**unsure, "sure": True, "name_sure": True}
+    # Claude Code closes the frontmatter at the first `---` after the opener, mid-line too, and reads a short file with
+    # none as plain text.
+    close = head.find("---", opener.end())
+    if close < 0:
+        sure = len(raw) < agents.HEAD_BYTES
+        return {**unsure, "sure": sure, "name_sure": sure}
+    text = head[opener.end():close]
+    (context, c), (model, m), (agent, a), (name, n), (effort, e) = (
+        _scalar(text, key) for key in ("context", "model", "agent", "name", "effort"))
+    plain = not agents._odd_shape(text)
+    inherits = (model or "").lower() == "inherit"
+    level = (effort or "").lower() if e and plain else None
+    return {"fork": context == "fork", "model": None if inherits else model, "inherits": inherits, "agent": agent,
+            "name": name, "effort": level if level in cfg.EFFORTS else None, "sure": c and m and a and plain,
+            "name_sure": n and plain}
+
+
+def _scalar(text: str, key: str) -> tuple[str | None, bool]:
+    """The frontmatter's `key` as a plain or quoted word on its own line, and whether this reader is sure of it: sure of
+    no line whose key could be `key` (None), or of one `key:` line at the top level whose value is one word on that line."""
+    lines = [line.rstrip("\r") for line in text.split("\n")]
+    maybe = re.compile(r"""(?:[?{\[,-][ \t]*|[&!]\S*[ \t]+)*["']?%s["']?[ \t]*(?::|$)""" % re.escape(key))
+    hits = [i for i, line in enumerate(lines) if maybe.match(line)]
+    if not hits:
+        return None, True
+    first = next((line for line in lines if line.strip() and not line.lstrip().startswith("#")), "")
+    if len(hits) > 1 or not lines[hits[0]].startswith(f"{key}:") or first[:1] in (" ", "\t"):
+        return None, False
+    below = next((line for line in lines[hits[0] + 1:] if line.strip() and not line.lstrip().startswith("#")), "")
+    if below[:1] in (" ", "\t", "-"):  # the value goes on under the key
+        return None, False
+    value = agents._uncomment(lines[hits[0]][len(key) + 1:])
+    if agents._NO_MODEL.fullmatch(value):
+        return None, True
+    if value[:1] in ("'", '"'):
+        inner = value[1:-1]
+        quoted = len(value) > 1 and value[-1] == value[0] and value[0] not in inner and "\\" not in inner
+        return (inner, True) if quoted and inner and inner == inner.strip() else (None, False)
+    return (value, True) if agents._PLAIN.fullmatch(value) and not agents._NOT_TEXT.fullmatch(value) else (None, False)

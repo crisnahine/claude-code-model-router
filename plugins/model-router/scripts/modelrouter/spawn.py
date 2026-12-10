@@ -29,7 +29,8 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     definition = agents.find(agent, snap.project)
     if definition is None and hook_input.get("kind") in ("workflow", "teammate"):
         # The engine makes these agents: a workflow stage, or a teammate role with no file
-        # of its own. Neither names a model unless the script or the call does.
+        # of its own. Neither names a model unless the script or the call does. A stand-in stays, as a
+        # file the router can't read may still give the stage or teammate its model.
         definition = {"name": agent, "source": hook_input["kind"], "model": None}
     parent, (managed, project, unread), bound, main, asked = common or shared(hook_input, snap)
     # The mod says so. On the fallback, a named call from the main conversation without `isolation` launches
@@ -43,8 +44,17 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     effort = hook_input.get("effort")
     level = hook_input.get("session_effort") or (effort.get("level") if isinstance(effort, dict) else None)
     session_effort = level if not hook_input.get("agent_id") and level in EFFORTS else None
+    # Inside a subagent the hook's level is that subagent's, which a call it spawns runs at (the mod's is the main loop's).
+    inside = effort.get("level") if hook_input.get("agent_id") and isinstance(effort, dict) else None
+    spawner_effort = inside if inside in EFFORTS and not teammate else None
+    turn = session.turn_effort(hook_input)
+    turn_effort = (session_effort or turn) if turn else None  # the hook's level is the turn's, held to any cap
     workflow = hook_input.get("kind") == "workflow"
     usable, closed = _usable(tool_input, definition, snap, agent)
+    if bound and not snap.options.cap:
+        # With no cap the session bound holds a pick by name, so a family an alias variable or modelOverrides runs
+        # above it isn't one.
+        usable = [n for n in usable if not reg.stronger(snap.runs.get(n, n), max(n, bound, key=reg.strength))]
     suggested = (reg.rules.get(agent) or Rule()).suggested
     family = reg.family(suggested)
     listed = frozenset({family} if family in closed and suggested.lower() != family
@@ -54,9 +64,13 @@ def facts(hook_input: dict, snap: settings.Snapshot, call: tuple[str, str] | Non
     found = router.Facts(agent=agent, tool_input=tool_input, usable=usable, closed=closed, blocked=blocked,
                          doubtful=doubtful, listed=listed,
                          definition=definition, parent=parent, teammate=teammate, workflow=workflow,
-                         session_effort=session_effort, effort_caps=caps, lagging=snap.lagging, managed=managed,
-                         policy_unread=unread, project_pins=project, bound=bound, session=main,
-                         asked=asked, project_levels={} if bound or snap.options.cap else project_levels(snap))
+                         session_effort=session_effort, spawner_effort=spawner_effort, turn_effort=turn_effort, effort_caps=caps,
+                         effort_lock=snap.effort_lock,
+                         lagging=snap.lagging, managed=managed, policy_unread=unread, project_pins=project,
+                         bound=bound, session=main, asked=asked,
+                         project_levels={} if bound or snap.options.cap else project_levels(snap),
+                         runs=snap.runs, moved_by=snap.moved_by,
+                         project_moves=snap.project_moves, unread=snap.unread)
     # A workflow stage is never redone: its script decides what runs again, and a fan-out needs one model and effort.
     if workflow or not calls.marked_redo(tool_input):
         return found
@@ -92,14 +106,14 @@ def shared(hook_input: dict, snap: settings.Snapshot) -> tuple:
     reg, session_id = snap.registry, hook_input.get("session_id")
     if hook_input.get("parent_model"):
         # A mod's spawn event names the parent's effective model exactly, nested or not.
-        parent = reg.family(hook_input["parent_model"])
+        parent = reg.family(hook_input["parent_model"]) or snap.placed(hook_input["parent_model"], not hook_input.get("agent_id"))
     elif hook_input.get("agent_id"):
         # Inside a subagent, an agent without a model runs on that subagent's model, which
         # we can't see. Unknown means the pick is always written onto the call.
         parent = None
     else:
-        parent = _main(snap, session.model(session_id, hook_input.get("transcript_path")))
-    main = _main(snap, session.model(session_id, hook_input.get("transcript_path"))) if hook_input.get("agent_id") else parent
+        parent = _main(snap, session.model(session_id, hook_input.get("transcript_path"), snap))
+    main = _main(snap, session.model(session_id, hook_input.get("transcript_path"), snap)) if hook_input.get("agent_id") else parent
     asked = reg.family(store.load_entry(settings.SWITCHES, session_id).get("named")) if isinstance(session_id, str) else None
     return (parent, _pin_sources(hook_input, snap), None if snap.options.cap else session_bound(snap, main, asked), main,
             asked)
@@ -107,8 +121,9 @@ def shared(hook_input: dict, snap: settings.Snapshot) -> tuple:
 
 def _main(snap: settings.Snapshot, model: str | None) -> str | None:
     """The main session's family: the model on record, else the one family availableModels leaves it; a model on record
-    the registry can't place stays unknown."""
-    return snap.registry.family(model) if model else _one_family(snap)
+    the registry can't place is the family the user's settings declare for it, else the session_family option's, else
+    unknown."""
+    return (snap.registry.family(model) if model else _one_family(snap)) or snap.placed(model, True)
 
 
 def _one_family(snap: settings.Snapshot) -> str | None:
@@ -143,8 +158,11 @@ def _pin_sources(hook_input: dict, snap: settings.Snapshot) -> tuple[frozenset, 
 def session_bound(snap: settings.Snapshot, top: str | None, asked: str | None) -> str | None:
     """The main session's model `top`, or a stronger one the person's prompt named (`named`) or `min_tier` sets; None when
     the session's model isn't known."""
-    reg = snap.registry
-    for other in (asked, snap.options.floor):
+    reg, floor = snap.registry, snap.options.floor
+    if floor and reg.stronger(floor, snap.runs.get(floor, floor)):
+        # The floor's alias runs below it here, so the weakest model that runs at or above it stands in.
+        floor = next((n for n in snap.usable if reg.models[n].trusted), floor)
+    for other in (asked, floor):
         if top and other and reg.stronger(other, top):
             top = other
     return top
@@ -207,7 +225,8 @@ def _usable(tool_input: dict, definition: dict | None, snap: settings.Snapshot, 
     if family in closed and named.lower() != family and snap.allowed.lists_permit(reg, family, named):
         closed -= {family}
         # A family that health, the cap or the floor closed stays closed: only the lists' own verdict on the ID can reopen it.
-        if (not (cap and reg.stronger(family, cap)) and not (floor and reg.stronger(floor, family))
+        ran = snap.runs.get(named.strip().lower(), snap.runs.get(family, family))
+        if (not (cap and reg.stronger(ran, cap)) and not (floor and reg.stronger(floor, ran))
                 and snap.health.healthy(named)):
             return reg.by_strength([*usable, family]), closed
     return usable, closed
@@ -234,7 +253,8 @@ def _asks_more(reg: Registry, named: dict, earlier: dict) -> bool:
 def effort_at(effort: str | None, model: str | None, found: router.Facts, snap: settings.Snapshot) -> str | None:
     """The effort a call runs at as far as the router can tell: `router.runs_at`, else the session's level on
     the session's own model (https://code.claude.com/docs/en/model-config.md#effort-level-of-subagents-and-teammates)."""
-    chosen = router.runs_at(effort, found.tool_input, found.definition, snap.options, found.teammate)
+    chosen = router.runs_at(effort, found.tool_input, found.definition, snap.options, found.teammate, found.spawner_effort,
+                            found.turn_effort)
     return chosen or (found.session_effort if model and model == found.parent else None)
 
 
@@ -255,6 +275,18 @@ def exact(snap: settings.Snapshot, decision: dict) -> str | None:
     # Only the lists count: Claude Code maps a named ID through modelOverrides whether it is sent or left alone.
     permitted = snap.allowed.lists_permit(snap.registry, decision["model"], version) and snap.health.healthy(version)
     return version if permitted else None
+
+
+def kept(snap: settings.Snapshot, decision: dict, facts: router.Facts) -> str | None:
+    """The exact ID the hook leaves unwritten, which is only one that runs without being written: the call's own, or the
+    model of an agent file the plugin trusts. Any other, a rule's or a project's, is written as the alias."""
+    version = exact(snap, decision)
+    if not version:
+        return None
+    named, definition = facts.tool_input.get("model"), facts.definition or {}
+    own = (not named and definition.get("model") == version and definition.get("source") != "project"
+           and not agents.blind(definition))
+    return version if named == version or own else None
 
 
 def redo_note(decision: router.Decision) -> str | None:
@@ -311,7 +343,7 @@ def record(spawned: Spawn, via: str, newest: str | None = None) -> None:
     session_id = hook_input.get("session_id")
     spawned.snap.settle()
     ledger.spawn(session_id, via, decision, kind=(hook_input.get("kind") or "subagent") if via == "mod" else None,
-                 on_record=spawned.facts.on_record)
+                 on_record=spawned.facts.on_record, fork=router.is_fork(spawned.facts.agent, spawned.facts.definition))
     # A stage has no Agent result to read its route, and a fan-out of them would push running calls' routes out.
     if decision["action"] != "deny" and not spawned.facts.workflow:
         try:
@@ -323,7 +355,8 @@ def record(spawned: Spawn, via: str, newest: str | None = None) -> None:
 def _record(spawned: Spawn, via: str, newest: str | None) -> None:
     hook_input, decision = spawned.hook_input, spawned.decision
     session_id = hook_input.get("session_id")
-    runs_on = decision["model"] or decision["was"]
+    # A fork runs on its conversation's model unless a file named fork takes its place, which this path can't tell.
+    runs_on = None if router.is_fork(spawned.facts.agent, spawned.facts.definition) else decision["model"] or decision["was"]
     # A call the repeat guard passed through untouched: neither the pick nor the level applied.
     source = None if decision["repeat_of"] else decision["source"]
     rewrote = decision["action"] == "rewrite"
@@ -333,7 +366,8 @@ def _record(spawned: Spawn, via: str, newest: str | None) -> None:
     named = facts.tool_input.get("model") or (facts.definition or {}).get("model")
     reg = spawned.snap.registry
     # A full ID or a [1m] variant the call keeps is the caller's or the agent's own pick, not its family's.
-    version = (named if not rewrote and runs_on and isinstance(named, str) and reg.family(named) == runs_on
+    version = (named if (not rewrote or newest == named) and runs_on and isinstance(named, str)
+               and reg.family(named) == runs_on
                and named.lower() not in (runs_on, *[a for a, t in reg.aliases.items() if t == runs_on]) else None)
     route = calls.Route(model=runs_on, sent=newest or (decision["model"] if rewrote else None),
                         level=Level.parse(decision["level"]), effort=effort, source=source, path=via,

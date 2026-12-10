@@ -96,16 +96,55 @@ class ExactModelKept(Sandbox):
 
     def test_setting_effort_keeps_an_exact_id_where_the_alias_runs_an_older_model(self):
         self.options(CLAUDE_CODE_USE_BEDROCK="1")
-        self.agent("designer", "claude-sonnet-5-5")
+        self.agent("designer", "claude-sonnet-5-5", folder=self.home / "agents")
         self.assertEqual(self.spawn("designer")["model"], "claude-sonnet-5-5")
         updated = self.pre("designer", "design the store")["updatedInput"]
-        self.assertNotIn("model", updated)  # the agent's own model applies
+        self.assertEqual(updated["model"], "sonnet")  # the hook takes only an alias, and a call names its model
         self.assertTrue(updated["effort"])
 
     def test_setting_effort_keeps_a_1m_variant(self):
+        self.agent("reader", "sonnet[1m]", folder=self.home / "agents")
+        self.assertEqual(self.spawn("reader")["model"], "sonnet[1m]")
+        self.assertEqual(self.pre("reader", "design the store")["updatedInput"]["model"], "sonnet")
+
+    def test_a_project_agents_exact_id_runs_as_named_on_the_mod_and_as_its_alias_on_the_hook(self):
+        # A call with no model runs the project file's own, which may not be the one the reader saw.
         self.agent("reader", "sonnet[1m]")
         self.assertEqual(self.spawn("reader")["model"], "sonnet[1m]")
-        self.assertNotIn("model", self.pre("reader", "design the store")["updatedInput"])
+        self.assertEqual(self.pre("reader", "design the store")["updatedInput"]["model"], "sonnet")
+
+    def test_a_users_rule_naming_an_exact_id_is_written_on_the_call_since_the_session_is_stronger(self):
+        self.options(MAX_TIER="sonnet")
+        self.override({"agents": {"general-purpose": {"model": "claude-sonnet-5-5"}}}, user=True)
+        updated = self.pre("general-purpose", "design the store")["updatedInput"]
+        self.assertEqual(updated["model"], "sonnet")
+
+    def test_a_users_rule_naming_the_alias_is_written_on_the_call(self):
+        self.options(MAX_TIER="sonnet")
+        self.override({"agents": {"general-purpose": {"model": "sonnet"}}}, user=True)
+        self.assertEqual(self.pre("general-purpose", "design the store")["updatedInput"]["model"], "sonnet")
+
+    def test_a_users_rule_naming_an_exact_id_is_sent_whole_by_the_mod(self):
+        self.options(MAX_TIER="sonnet")
+        self.override({"agents": {"general-purpose": {"model": "claude-sonnet-5-5"}}}, user=True)
+        self.assertEqual(self.spawn("general-purpose")["model"], "claude-sonnet-5-5")
+
+    def test_a_rule_naming_an_exact_id_over_an_agent_with_another_model_is_written_on_the_call(self):
+        self.options(MAX_TIER="sonnet")
+        self.agent("designer", "haiku", folder=self.home / "agents")
+        self.override({"agents": {"designer": {"model": "claude-sonnet-5-5"}}}, user=True)
+        self.assertEqual(self.pre("designer", "design the store")["updatedInput"]["model"], "sonnet")
+
+    def test_a_call_naming_the_exact_id_keeps_it(self):
+        self.options(MAX_TIER="sonnet")
+        updated = self.pre("general-purpose", "design the store", model="claude-sonnet-5-5")["updatedInput"]
+        self.assertEqual(updated["model"], "claude-sonnet-5-5")
+
+    def test_a_users_agent_whose_own_model_is_the_exact_id_keeps_it(self):
+        self.options(MAX_TIER="sonnet")
+        self.agent("designer", "claude-sonnet-5-5", folder=self.home / "agents")
+        self.assertEqual(self.spawn("designer")["model"], "claude-sonnet-5-5")
+        self.assertEqual(self.pre("designer", "design the store")["updatedInput"]["model"], "sonnet")
 
     def test_an_exact_id_the_lists_deny_or_that_failed_here_runs_on_the_alias(self):
         self.options(CLAUDE_CODE_USE_BEDROCK="1")
@@ -1218,8 +1257,8 @@ class HooksOnlyTable(Sandbox):
                 if confirm["id"] == "n1":
                     self.note(session_id, id="n1", model=S)
                 # A note given whole after asks the plugin never saw carries the new model's table.
-                self.given(session_id, **confirm)
-                self.given(session_id, **confirm)
+                self.given(session_id, whole=True, **confirm)
+                self.given(session_id, whole=True, **confirm)
                 self.switch(S, O, session_id)
                 self.assertEqual(self.note(session_id, id="n2", gave=confirm["id"])["table"], confirm.get("model") == S)
                 self.assertIsNone(self.workflow(session_id))
@@ -1372,6 +1411,18 @@ class HooksOnlyTable(Sandbox):
             self.given("whole-restart", id="n1", table=True, model=O)
             self.assertIsNone(self.workflow("whole-restart"))
 
+    def test_a_confirm_with_no_claim_owes_the_table_again_only_when_it_says_the_note_was_given_whole(self):
+        self.options(delegation="strict")
+        for whole, owed in ((None, False), (False, False), (True, True)):
+            with self.subTest(whole=whole):
+                session_id = f"stray-{whole}"
+                self.modded(session_id)
+                self.note(session_id, id="n1")
+                self.given(session_id, id="n1", table=True)
+                self.assertEqual(self.note(session_id, id="n2", gave="n1")["table"], False)
+                self.given(session_id, id="stray", table=True, model=None, **({} if whole is None else {"whole": whole}))
+                self.assertEqual(self.note(session_id, id="n3", gave="n2")["table"], owed)
+
     def test_a_late_confirm_counts_the_table_the_note_carried_when_it_names_another_model_than_the_claim(self):
         O, S = "claude-opus-5-5", "claude-sonnet-5-5"
         self.options(delegation="strict")
@@ -1441,7 +1492,7 @@ class HooksOnlyTable(Sandbox):
                 self.given(session_id, id="n1", table=True)
                 self.switch(O, S, session_id)
                 self.assertIn(self.table_on(S), self.context(self.workflow(session_id)))
-                self.given(session_id, id="n9", table=True, model=S)
+                self.given(session_id, id="n9", table=True, model=S, whole=True)
                 self.assertIsNone(self.workflow(session_id))
                 if delegation == "strict":
                     self.assertEqual(self.note(session_id, id="n10", gave="n9", model=S)["table"], False)
@@ -1567,6 +1618,22 @@ class ModLoaderRules(Sandbox):
         self.assertEqual(handed_the_engine_to_a_nested_function(text), [])
         self.assertEqual(handed_the_engine_to_a_nested_function(text + "\nfunction a(){ lift($) }\nconst b = () => inner(1, $)\n"),
                          ["inner", "lift"])
+
+    def test_the_file_that_draws_follows_the_same_rule_and_reaches_nothing_outside_the_session(self):
+        view = (PLUGIN / "hooks" / "view.ts").read_text(encoding="utf-8")
+        self.assertEqual(handed_the_engine_to_a_nested_function(view), [])
+        # It draws and reads what Claude Code keeps: no process, file, network, setting, or word to the model.
+        used = set(re.findall(r"\$\.(\w+)\.\w+", view))
+        self.assertEqual(used, {"agent", "clock", "env", "session", "state", "ui"})
+        self.assertEqual(set(re.findall(r"\$\.env\.get\('(\w+)'\)", view)), {"TERM", "WT_SESSION", "TERM_PROGRAM", "LC_ALL", "LC_CTYPE", "LANG"})
+        self.assertEqual(set(re.findall(r"\$\.session\.(\w+)", view)), {"info", "model"})
+        self.assertNotIn("fetch(", view)
+
+    def test_the_drawing_hooks_are_registered_in_the_module_claude_code_loads(self):
+        router = (PLUGIN / "hooks" / "router.ts").read_text(encoding="utf-8")
+        self.assertIn("from './view'\n", router)  # no extension: the plugin check refuses a .ts import path
+        self.assertEqual(re.findall(r"\n  on\('ui\.render', \{ component: '(\w+)'", router), ["ToolUse", "Pane"])
+        self.assertEqual(json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["modules"], ["./router.ts"])
 
     def test_the_check_reads_more_shapes_than_a_plain_call(self):
         text = (PLUGIN / "hooks" / "router.ts").read_text(encoding="utf-8")

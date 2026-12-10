@@ -31,7 +31,7 @@ import overhead  # noqa: E402
 import passcheck  # noqa: E402
 import rowfile  # noqa: E402
 import run  # noqa: E402
-from support import SLOWDOWN  # noqa: E402
+from support import SLOWDOWN, TOO_DEEP  # noqa: E402
 
 
 def gradable_tasks():
@@ -197,6 +197,27 @@ class Analysis(unittest.TestCase):
         self.assertEqual(analyze._judge((-0.05, 0.05), (-math.inf, -0.1), False, (9, 10, 9, 10))[0], "WIN")
         self.assertEqual(analyze._judge((-0.05, 0.05), (0.1, math.inf), False, (9, 10, 9, 10))[0], "LOSE")
         self.assertIn("A cost bound that is n/a decides nothing", analyze.build_page(analyze.load([])))
+
+    def test_a_cost_gap_beyond_noise_that_misses_the_margin_says_so_in_the_reason(self):
+        # Cheaper beyond noise, but the pass rate may be 12 points behind: no WIN, and the line must still show the saving.
+        code, reason = analyze._judge((-0.12, 0.12), (-0.5, -0.07), False, (30, 36, 30, 36))
+        self.assertEqual(code, "NONE")
+        self.assertTrue(reason.startswith("cheaper per solved task beyond noise, but the pass rate may be 12 points behind"))
+        self.assertIn("a WIN needs it within 10 points", reason)
+        self.assertIn("cost per solved task -$0.5000 to -$0.0700", reason)
+        code, reason = analyze._judge((-0.12, 0.12), (0.07, 0.5), False, (30, 36, 30, 36))
+        self.assertEqual(code, "NONE")
+        self.assertTrue(reason.startswith("dearer per solved task beyond noise, but the pass rate may be 12 points ahead"))
+        self.assertIn("a LOSE needs it under 10 points", reason)
+        self.assertIn("a cost gap beyond noise that misses the pass-rate margin is in this group",
+                      analyze.build_page(analyze.load([])))
+        # A gap just past the margin shows a decimal, so the line never reads "10 points behind" against "within 10 points".
+        reason = analyze._judge((-0.1004, 0.12), (-0.5, -0.07), False, (30, 36, 30, 36))[1]
+        self.assertIn("may be 10.1 points behind, and a WIN needs it within 10 points", reason)
+        reason = analyze._judge((-0.12, 0.1004), (0.07, 0.5), False, (30, 36, 30, 36))[1]
+        self.assertIn("may be 10.1 points ahead, and a LOSE needs it under 10 points", reason)
+        # Cost inside noise keeps the plain reason.
+        self.assertTrue(analyze._judge((-0.12, 0.12), (-0.5, 0.1), False, (30, 36, 30, 36))[1].startswith("cost per solved"))
 
     def test_behind_beyond_noise_loses_even_inside_the_margin(self):
         self.assertEqual(analyze._judge((-0.08, -0.01), (-0.05, -0.01), False, (9, 10, 9, 10))[0], "LOSE")
@@ -409,6 +430,17 @@ class Analysis(unittest.TestCase):
         self.assertIn("- Budget cap of a run (`--budget`, recorded as `budget_usd`): $0.50 in 1 run; $2.00 in 2 runs.", page)
         self.assertIn("--budget <usd> --max-total <usd>", page)
         self.assertNotIn("--budget 0.5", page)
+
+    def test_the_page_says_none_for_a_configuration_that_started_no_agent(self):
+        base = full_row(task="bugfix-median", main_model="sonnet", passed=True, **{"class": "bugfix"})
+        data = [dict(base, config="defaults", agents_started={"general-purpose": 2}),
+                dict(base, config="plugin", agents_started={})]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a.jsonl"
+            path.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)), encoding="utf-8")
+            page = analyze.build_page(analyze.load([path]))
+        line = next(line for line in page.splitlines() if line.startswith("- Agents started, by configuration"))
+        self.assertTrue(line.endswith("`defaults` general-purpose x2; `plugin` none."), line)
 
     def test_the_page_counts_runs_on_a_machine_with_managed_settings(self):
         base = full_row(task="bugfix-median", main_model="sonnet", passed=True, **{"class": "bugfix"})
@@ -1177,6 +1209,52 @@ class Runner(unittest.TestCase):
             self.assertIn("--max-total 3.5 is below twice --budget 2, so no run can start; use --max-total 4 or more",
                           err.getvalue())
             self.assertFalse(out.exists())
+
+    def start(self, tmp: str, *extra: str) -> tuple[int, str, Path, Path]:
+        """`run.main` for lookup-retry-limit under `defaults` with a stub that answers; the stub's call count is a file."""
+        out, calls = Path(tmp) / "out.jsonl", Path(tmp) / "calls"
+        with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()), \
+                unittest.mock.patch.dict("os.environ", {**AUTH, "STUB_CALLS": str(calls), "STUB_LIMITED": "0"}):
+            try:
+                code = run.main(["--tasks", "lookup-retry-limit", "--configs", "defaults", "--max-total", "3", "--no-warm",
+                                 "--claude", *stub(tmp, LIMIT_STUB), "--out", str(out), *extra])
+            except SystemExit as stopped:
+                code = stopped.code
+        return code, err.getvalue(), out, calls
+
+    def test_a_command_that_would_start_more_runs_than_max_runs_is_refused_before_any_run(self):
+        # 2 tasks x 2 configurations x 13 runs is 52, over the default of 49.
+        with tempfile.TemporaryDirectory() as tmp:
+            code, err, out, calls = self.start(tmp, "--tasks", "lookup-retry-limit", "bugfix-pagination", "--configs",
+                                               "defaults", "plugin", "--runs", "13")
+            self.assertEqual(code, 2)
+            self.assertIn("52 runs and --max-runs is 49", err)
+            self.assertFalse(out.exists())
+            self.assertFalse(calls.exists())
+
+    def test_max_runs_counts_the_runs_left_so_a_stopped_round_can_go_on(self):
+        defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
+        revision = next(t["revision"] for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
+        done = {"schema": run.ROW_SCHEMA, "task": "lookup-retry-limit", "task_revision": revision, "config": "defaults",
+                "run": 0, "claude_version": "9.9.9 (stub)", "grade": {"verdict": "pass"}, "total_cost_usd": 0.01,
+                "auth": "ANTHROPIC_API_KEY", **run.arm_settings(defaults, "sonnet", 900, 0.5)}
+        with tempfile.TemporaryDirectory() as tmp:
+            code, err, out, calls = self.start(tmp, "--runs", "3", "--max-runs", "2")
+            self.assertEqual((code, calls.exists()), (2, False))
+            self.assertIn("3 runs and --max-runs is 2", err)
+            out.write_text(json.dumps(done) + "\n", encoding="utf-8")
+            code, err, out, calls = self.start(tmp, "--runs", "3", "--max-runs", "2")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(len(out.read_text(encoding="utf-8").splitlines()), 3)
+            self.assertEqual(calls.read_text(encoding="utf-8"), "2")
+
+    def test_a_max_runs_below_one_is_refused(self):
+        for value in ("0", "-1", "word"):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as tmp:
+                code, err, out, calls = self.start(tmp, "--max-runs", value)
+                self.assertEqual(code, 2)
+                self.assertIn(f"must be a whole number above zero, not {value!r}", err)
+                self.assertFalse(out.exists())
 
     def test_a_budget_or_total_cap_that_is_not_a_finite_number_above_zero_is_refused_before_any_run(self):
         for flag, value in (("--budget", "nan"), ("--budget", "inf"), ("--budget", "0"), ("--budget", "-1"),
@@ -2089,6 +2167,18 @@ class Prices(unittest.TestCase):
             self.assertEqual(tuple(price[k] for k in ("input", "output", "cache_read", "cache_write",
                                                       "cache_write_1h")), rates, version)
 
+    def test_the_panes_list_prices_are_this_tables(self):
+        # The /model-router view pane prices an agent's tokens at the session model's list price, for the person only.
+        view = (run.PLUGIN / "hooks" / "view.ts").read_text(encoding="utf-8")
+        table = view.split("export const PRICES", 1)[1].split("\n}\n", 1)[0]
+        listed = {key: [float(n) for n in rates.split(",")] for key, rates in re.findall(r"'([\w*-]+)': \[([\d., ]+)\]", table)}
+        tiered = set(re.findall(r"'([\w-]+)'", view.split("export const TIERED", 1)[1].split("\n", 1)[0]))
+        names = ("input", "output", "cache_read", "cache_write", "cache_write_1h")
+        prices = {key: price for key, price in run.PRICES.items() if isinstance(price, dict)}
+        flat = {key: [float(price[name]) for name in names] for key, price in prices.items() if "over_100k" not in price}
+        self.assertEqual(listed, flat)
+        self.assertEqual(tiered, {key for key, price in prices.items() if "over_100k" in price})
+
     def test_the_plugin_carries_no_price(self):
         sys.path.insert(0, str(run.PLUGIN / "scripts"))
         from modelrouter import config as cfg
@@ -2328,7 +2418,7 @@ class KnownAnswers(unittest.TestCase):
                             self.assertEqual(graded.reason, "the check exited 1", "add an expect.txt")
 
     def test_a_json_answer_nested_too_deep_to_parse_fails_and_never_breaks_the_check(self):
-        nested = "[" * 100_000 + "]" * 100_000
+        nested = "[" * TOO_DEEP + "]" * TOO_DEEP
         for task in gradable_tasks():
             answers = sorted((task["dir"] / "solution").glob("*.json")) if (task["dir"] / "solution").is_dir() else []
             for name in [a.name for a in answers]:
@@ -3756,7 +3846,7 @@ class ProbeHelper(unittest.TestCase):
         ('import os\nos._exit(0)', None),
         ('import time\ntime.sleep(30)', None),
         ('import sys, json\nprint(json.dumps(sys.flags.isolated))', 1),
-        ('print("[" * 100000 + "]" * 100000)', None),  # too deep for json.loads
+        ('print("[" * %d + "]" * %d)' % (TOO_DEEP, TOO_DEEP), None),  # too deep for json.loads
     )
 
     def test_probe_returns_the_last_json_line_and_none_on_anything_else(self):

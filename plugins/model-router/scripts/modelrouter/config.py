@@ -189,13 +189,25 @@ def _mine(path: Path) -> bool:
         return False
 
 
+# Walks kept for one hook's run, whose folders don't change under it; None outside a run.
+walks: dict[Path, list[Path]] | None = None
+
+
 def _up_to_root(start: Path) -> list[Path]:
     """`start` and each folder above it up to the repository root (the first holding .git), nearest first; only `start`
     outside a repository, when the root is the home folder, or when the root, its .git or its .claude is another
     user's, which a planted repository could point at."""
+    if walks is None:
+        return _walk_up(start)
+    if start not in walks:
+        walks[start] = _walk_up(start)
+    return list(walks[start])
+
+
+def _walk_up(start: Path) -> list[Path]:
     chain: list[Path] = []
+    home = _home()
     try:
-        home = Path.home().resolve()
         for folder in (start, *start.parents):
             if folder.resolve() == home:
                 break
@@ -207,6 +219,101 @@ def _up_to_root(start: Path) -> list[Path]:
     except (OSError, RuntimeError):
         pass
     return [start]
+
+
+def _skill_walk(start: Path, keep: bool = True) -> list[Path]:
+    """`start` and each folder above it up to the first holding .git, or without one up to the home folder (left out) or
+    the filesystem root, whoever owns them: where Claude Code loads project skills and commands from. With `keep`, a
+    start that is the home folder stays."""
+    chain: list[Path] = []
+    home = _home()
+    try:
+        for folder in (start, *start.parents):
+            if folder.resolve() == home:
+                break
+            chain.append(folder)
+            if has_git(folder):
+                break
+    except (OSError, RuntimeError):
+        pass
+    return chain or ([start] if keep else [])
+
+
+def _home() -> Path | None:
+    """The home folder, resolved, or None when it can't be found, which leaves a walk to stop at .git or the root."""
+    try:
+        return Path.home().resolve()
+    except (OSError, RuntimeError, KeyError):
+        return None
+
+
+def has_git(folder: Path) -> bool:
+    """Whether `folder` holds a .git folder or file, where Claude Code ends its walk up; a FIFO, a broken link or a .git
+    that can't be looked at doesn't."""
+    try:
+        git = folder / ".git"
+        return git.is_dir() or git.is_file()
+    except OSError:
+        return False
+
+
+def launch_folders() -> list[Path]:
+    """The folders whose .claude Claude Code loads skills and commands from at start: CLAUDE_PROJECT_DIR's chain, or none
+    without it."""
+    session = os.environ.get("CLAUDE_PROJECT_DIR")
+    return _skill_walk(Path(session), keep=False) if session else []
+
+
+def skill_folders(project: Path) -> list[Path]:
+    """Where project skills and commands are looked for, nearest first: the hook's cwd chain and CLAUDE_PROJECT_DIR's,
+    as `project_folders` orders them, each walked as Claude Code walks for skills. Reading more folders than it loads
+    only checks more skills, so no owner is asked."""
+    near = _skill_walk(project)
+    session = os.environ.get("CLAUDE_PROJECT_DIR")
+    if not session:
+        return near
+    start = _skill_walk(Path(session))
+    inside = [f for f in near if f == start[-1] or start[-1] in f.parents]
+    return list(dict.fromkeys([*inside, *start, *near]))
+
+
+_LINK_MAX = 1 << 20  # what Claude Code reads of a .git or commondir file
+_JS_SPACE = " \t\n\r\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f" \
+    "\u205f\u3000\ufeff"
+
+
+def _link_text(path: Path) -> str:
+    """A .git or commondir file's text trimmed as JavaScript trims it, a byte order mark included; '' when it can't be
+    read or is over what Claude Code reads."""
+    raw = store.read_head(path, _LINK_MAX + 1)
+    if raw is None or len(raw) > _LINK_MAX:
+        return ""
+    return raw.decode("utf-8", "replace").strip(_JS_SPACE)
+
+
+def agent_folders(project: Path) -> list[Path]:
+    """Where project agents are looked for, nearest first: `project_folders`, then the other folders Claude Code loads them
+    from, as it loads skills, and a linked worktree's main checkout when the worktree has no agents folder."""
+    near = skill_folders(project)
+    through = [main for f in near if not os.path.isdir(f / ".claude" / "agents") and (main := main_checkout(f))]
+    return list(dict.fromkeys([*project_folders(project), *near, *through]))
+
+
+def main_checkout(folder: Path) -> Path | None:
+    """Where the linked git worktree whose root is `folder` reads skills and commands through to, as Claude Code does:
+    its common git directory's parent, or that directory when it isn't named .git. None for no linked worktree."""
+    try:
+        text = _link_text(folder / ".git")
+        if not text.startswith("gitdir:"):
+            return None
+        gitdir = folder / text[len("gitdir:"):].strip(_JS_SPACE)
+        line = _link_text(gitdir / "commondir")
+        if not line or "\0" in line:
+            return None
+        found = Path(os.path.normpath(gitdir / line))
+    except (OSError, ValueError):
+        return None
+    return found.parent if found.name == ".git" else found
 
 
 def project_folders(project: Path) -> list[Path]:
@@ -324,7 +431,10 @@ def _clean(override: Any, source: str, problems: list[str], plain_keys: bool = F
 
 def tool_input(hook_input: dict) -> dict:
     value = hook_input.get("tool_input")
-    return value if isinstance(value, dict) else {}
+    if not isinstance(value, dict):
+        return {}
+    # A workflow script can send a model or effort that is no string; dropped, the call reads as naming nothing.
+    return {k: v for k, v in value.items() if k not in ("model", "effort") or isinstance(v, str)}
 
 
 def _effort_rank(effort: Any) -> int:
@@ -443,7 +553,7 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
     levels, trusted = _levels(_merge(shipped_levels, project_levels), problems), _levels(shipped_levels, [])
     unnamed = _unnamed(user_file.get("unnamed") if isinstance(user_file, dict) else None, base, mine, models,
                        trusted[Level.standard], levels[Level.standard], project_levels, problems)
-    return Registry(
+    built = Registry(
         models=models,
         levels=levels,
         trusted_levels=trusted,
@@ -459,6 +569,11 @@ def build(base: dict, user: dict | None = None, project: dict | None = None) -> 
         own_standard=isinstance(mine_standard := (mine.get("levels") or {}).get(Level.standard.value), dict)
         and store.is_number(mine_standard.get("needs")),
     )
+    # Only the finished registry can place a name, and it is frozen, so the lines are added with replace().
+    unknown = [f"{USER_FILE}: agents.{name}.model {plain(spec['model'], 'a value')} names no model, ignored"
+               for name, spec in (mine.get("agents") or {}).items()
+               if isinstance(spec.get("model"), str) and not built.family(spec["model"])]
+    return replace(built, problems=(*built.problems, *unknown)) if unknown else built
 
 
 def _unnamed(raw: Any, base: dict, mine: dict, models: dict[str, Model], own: LevelSpec, project: LevelSpec,

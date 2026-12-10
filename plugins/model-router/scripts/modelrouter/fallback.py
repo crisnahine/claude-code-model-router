@@ -2,7 +2,9 @@
 guard and the one deny."""
 from __future__ import annotations
 
-from . import ladder, session, settings, spawn, store, transcript
+from dataclasses import replace
+
+from . import agents, ladder, session, settings, spawn, store, transcript
 from . import config as cfg
 from . import router
 
@@ -16,11 +18,15 @@ _TAIL = 256 * 1024
 def route(hook_input: dict, snap: settings.Snapshot) -> dict | None:
     """The PreToolUse answer: the decision as the rewritten input and a note, or the one deny that holds the user's cap."""
     spawned = spawn.decide(hook_input, snap)
+    held = router.fork_held(spawned.facts, snap.registry, snap.options) if spawned.decision["action"] != "deny" else None
+    if held:
+        spawned = replace(spawned, decision=held)
     session_id, decision = hook_input.get("session_id"), spawned.decision
     call = hook_input.get("tool_use_id")
     _guard(session_id, spawned, call, hook_input.get("transcript_path"))
-    # The Agent tool's model takes only an alias, so an exact model is kept by leaving the call's own.
-    kept = spawn.exact(snap, decision)
+    # The Agent tool's model takes only an alias, so an exact model is kept by leaving the call's own, and only where that
+    # runs it: a rule's ID or a project's agent would run on another model, so they get the alias.
+    kept = None if router.needs_model(spawned.facts, snap.options, snap.registry) else spawn.kept(snap, decision, spawned.facts)
     spawn.record(spawned, "fallback", kept)
     same = spawn.redo_note(decision)
     if decision["action"] == "rewrite" or router.drops_model(decision, cfg.tool_input(hook_input)):
@@ -85,6 +91,14 @@ def _guard(session_id: str | None, spawned: spawn.Spawn, call: object = None, tr
         decision.update(action="deny", reason=(
             f"Model Router: subagents are capped at {cap} by the user, and this call would run on "
             f"{untouched}. Re-issue it with model: \"{decision['model']}\"."))
+        return
+    if changed and (router.needs_model(spawned.facts, options, reg)
+                    or agents.blind(spawned.facts.definition) and not spawned.facts.tool_input.get("model")):
+        # Left as it is, the call runs on whatever model an agent file, the session or Claude Code picks.
+        decision.update(action="deny", reason=(
+            "Model Router: a call that names no model runs on whatever model its agent file or the session sets, which "
+            "can be above what the user allows, so an unchanged call can't run. Re-issue it with model: "
+            f"\"{decision['model']}\"."))
         return
     bound = decision["bound"]
     if changed and bound and untouched in reg.models and reg.models[untouched].trusted and reg.stronger(untouched, bound):
