@@ -35,7 +35,7 @@ What a person sees of the routing is drawn by `hooks/view.ts`, which `router.ts`
 - each agent's id, call and task as its spawn returns, and its figures as one of its turns ends, from the list read that feeds `mod-usage`;
 - the delegation count, read from the counter when the pane draws.
 
-`publish` writes the first to the `routes` value of `$.state`, once per change, after the hook that asked has returned. `snapshot` writes the agents and the count to `board` while the pane is drawn: when it opens or is drawn, after each status answer, and every 2 seconds. A pane that waits for room gets none of these. Both values are declared in `types/index.d.ts`. With no person at the prompt, neither is written. A model's name is drawn only when it is a short plain name, as the status text shows one, and a task's name on one line with no control character.
+`publish` writes the first to the `routes` value of `$.state`, once per change, after the hook that asked has returned. `snapshot` writes the agents and the count to `board` while the pane is drawn: when it opens or is drawn, after each status answer, and every 2 seconds. A pane that waits for room gets no `board` write. Both values are declared in `types/index.d.ts`. With no person at the prompt, neither is written. A model's name is drawn only when it is a short plain name, as the status text shows one, and a task's name on one line with no control character.
 
 The saving in the pane uses `PRICES` in `view.ts`, a copy of the list prices in `bench/prices.json` that `Prices.test_the_panes_list_prices_are_this_tables` holds equal to it. A model the table prices by request size, and one it doesn't list, gets no saving.
 

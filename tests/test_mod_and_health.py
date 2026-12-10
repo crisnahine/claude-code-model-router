@@ -1619,7 +1619,7 @@ class ModLoaderRules(Sandbox):
         self.assertEqual(handed_the_engine_to_a_nested_function(text + "\nfunction a(){ lift($) }\nconst b = () => inner(1, $)\n"),
                          ["inner", "lift"])
 
-    def test_the_file_that_draws_follows_the_same_rule_and_reaches_nothing_outside_the_session(self):
+    def test_the_file_that_draws_follows_the_same_rule_and_keeps_only_whether_the_pane_was_closed(self):
         view = (PLUGIN / "hooks" / "view.ts").read_text(encoding="utf-8")
         self.assertEqual(handed_the_engine_to_a_nested_function(view), [])
         # It draws and reads what Claude Code keeps: no process, file, network, setting, or word to the model. Its one
