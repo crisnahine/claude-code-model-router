@@ -4,7 +4,7 @@
 
 # Guide
 
-How to install, use and configure Model Router 0.2.8.1.
+How to install, use and configure Model Router 0.2.8.2.
 
 ## Install, update and uninstall
 
@@ -92,7 +92,7 @@ The line shows once the runtime has recorded the call, a moment after it starts.
 
 ### The routing pane
 
-The pane opens when a session with a person at the prompt starts, a resumed one too. Claude Code shows a pane a plugin opens on its own only in a terminal of 144 columns or more, or 110 once you have opened that pane yourself. Below that the pane waits until you widen the terminal or run `/model-router view`. A pane you open shows at any width: beside the conversation in a fullscreen terminal of 110 columns or more, else above the prompt, with the count and the saving on one line each and the newest agents under them. `/model-router view` closes the pane when it shows and opens it when it doesn't. Once you close it, by the command or by hand, new sessions in every project start without it until you open it again with `/model-router view`. A `/clear` leaves the pane as it is.
+The pane opens when Claude Code starts a session with a person at the prompt, with `claude --resume` too. Claude Code shows a pane a plugin opens on its own only in a terminal of 144 columns or more, or 110 once you have opened that pane yourself. Below that the pane waits until you widen the terminal or run `/model-router view`. A pane you open shows at any width: beside the conversation in a fullscreen terminal of 110 columns or more, else above the prompt, with the count and the saving on one line each and the newest agents under them. `/model-router view` closes the pane when it shows and opens it when it doesn't. Once you close it, by the command or by hand, new sessions in every project start without it until you open it again with `/model-router view`. A `/clear`, `/resume` or `/branch` leaves the pane as it is.
 
 | Part | Shows |
 | :- | :- |

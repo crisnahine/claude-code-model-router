@@ -4,7 +4,9 @@
 
 # Changelog
 
-## Unreleased
+## 0.2.8.2 - 2026-12-10
+
+This release needs Claude Code 2.1.340 or later. It opens the routing pane when a session starts.
 
 - The routing pane opens when a session with a person at the prompt starts. Claude Code draws a pane a plugin opens on its own only in a terminal of 144 columns or more, or 110 once the person has opened that pane. In a narrower one it waits until the terminal is widened or `/model-router view` is run. `/model-router view` closes the pane when it shows and opens it when it doesn't. Once the person closes it, by the command or by hand, new sessions in every project start without it until `/model-router view` opens it again. A pane that waits for room reads no agent list.
 
