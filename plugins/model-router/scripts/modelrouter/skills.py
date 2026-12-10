@@ -333,6 +333,11 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
                                     after=launch.started(os.environ.get("CLAUDE_PID")) if limited else None) \
             or agents.unseen(agent)
         if agents.blind(definition):
+            if limited and definition.get("unsure_arguments"):
+                return _deny(f"{skill} forks to an agent, and this session's launch arguments can't be read for sure, as "
+                             f"in a `--bg` session, so the router can't tell which agents they give it, and {it} can't run. "
+                             "Ask the user to run it with no max_tier or min_tier set in /config, or in a session started "
+                             "without --bg.")
             if limited:
                 who = f"the agent {cfg.plain(agent, None)}" if cfg.plain(agent, None) else "its agent"
                 return _deny(f"{skill} forks to {who}, which can't be found or read here, so the router can't tell "

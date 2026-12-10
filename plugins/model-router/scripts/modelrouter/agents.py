@@ -503,10 +503,10 @@ def _identity(folder: Path) -> list | None:
     return [info.st_dev, info.st_ino]
 
 
-def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = ()) -> None:
+def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), starting: bool = True) -> None:
     """Keeps what each project's agents folder is, and the folders skills were looked for in (`roots`), once per Claude
     Code process, which reads its agents and skills when it starts: a later session start in it, after a clear or a
-    compaction, keeps the first."""
+    compaction, keeps the first. Only a session start as the process starts (`starting`) names worktrees it made."""
     pid = os.environ.get("CLAUDE_PID")
     began = launch.started(pid)
     if began is None:
@@ -521,7 +521,7 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = ()) -> No
         if not main:
             continue
         # A worktree this process made, as --worktree does, was read after it was made, not at the start.
-        here = asked and _since(root / ".git", began)
+        here = starting and asked and _since(root / ".git", began)
         made += [str(root)] if here else []
         linked.append([str(main), str(root), *(_there_at(root, kind, began, here) for kind in ("skills", "commands"))])
 
@@ -681,7 +681,8 @@ def above_project(name: str, managed: Path | None, argv: list[str] | None, cwd: 
     given = launch.last(parsed, "--agents")
     blind = {**_stand_in(name), "source": "user"}
     if not sure:
-        return blind if argv and limited else None  # where no argument can be read at all, as on Windows, nothing is known
+        # Where no argument can be read at all, as on Windows, nothing is known.
+        return {**blind, "unsure_arguments": True} if argv and limited else None
     found = None if given is None else _given(name, given, None if launch.moved(parsed) else cwd, blind)
     return found if limited or found is not blind else None
 

@@ -804,6 +804,11 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         for argv in (["--not-an-option", "--agents", other], ["--bg-spare", "/tmp/claim.sock"], ["--not-an-option"]):
             with self.subTest(argv=argv):
                 self.assertTrue(self.denied(*argv))
+        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--bg-spare", "/tmp/claim.sock"]):
+            out = hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill",
+                                   "tool_input": {"skill": "deploy"}})
+        for words in ("launch arguments can't be read", "without --bg", "/config"):  # the cause, not a missing agent
+            self.assertIn(words, out["hookSpecificOutput"]["permissionDecisionReason"])
         with mock.patch.object(skills.launch, "argv", lambda pid: None):  # nothing read at all, as on Windows
             out = hooks.pre_skill({"session_id": "s1", "cwd": str(self.project), "tool_name": "Skill",
                                    "tool_input": {"skill": "deploy"}})
@@ -1048,12 +1053,14 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         (tree / ".git").write_bytes(f"gitdir: {(main / '.git' / 'worktrees' / 'w1').as_posix()}\n".encode("utf-8"))
         self.agent(tree, "sonnet")
         self.put("context: fork\nagent: reviewer\n", tree / ".claude" / "skills", name="deploy")
-        for pid, flags, refused in (("4242", ["--worktree"], False), ("4343", [], True)):
+        # A record a clear or a compaction kept first came after the session's start, so it names no worktree as made.
+        for pid, flags, source, refused in (("4242", ["--worktree"], "startup", False), ("4343", [], "startup", True),
+                                            ("4444", ["--worktree"], "compact", True), ("4545", ["--worktree"], "clear", True)):
             os.environ.update(CLAUDE_PID=pid, CLAUDE_PROJECT_DIR=str(tree))
-            with self.subTest(flags=flags), mock.patch.object(agents.launch, "started", return_value=began), \
+            with self.subTest(flags=flags, source=source), mock.patch.object(agents.launch, "started", return_value=began), \
                     mock.patch.object(agents.launch, "argv", lambda pid: ["claude", *flags]):
                 with mock.patch.object(agents.store, "now", time.time):  # the record keeps the real time it was made
-                    hooks.session_start({"session_id": "s1", "source": "startup", "cwd": str(tree)})
+                    hooks.session_start({"session_id": "s1", "source": source, "cwd": str(tree)})
                 self.assertEqual(self.denied(*flags, cwd=tree), refused)
                 if not refused:  # an edit after the first session start still counts
                     time.sleep(0.1)
