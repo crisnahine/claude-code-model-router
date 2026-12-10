@@ -4,7 +4,7 @@
 
 # Changelog
 
-## Unreleased
+## 0.2.8.1 - 2026-12-10
 
 This release needs Claude Code 2.1.340 or later. It closes more ways a subagent could run outside `max_tier` and `min_tier`, and writes a model on every Agent call except a few named below. Security fixes come first, then behavior, then docs and tests.
 
