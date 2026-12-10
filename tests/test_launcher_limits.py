@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -14,7 +15,7 @@ from unittest import mock
 
 from support import BUILD, PLUGIN, SCRIPTS, SLOWDOWN, Sandbox, run_hook
 from modelrouter import config as cfg
-from modelrouter import launch, router, settings, spawn
+from modelrouter import launch, router, settings, skills, spawn
 
 LAUNCHER = (SCRIPTS / "model-router.sh").as_posix()
 FILE = "launcher-limits"
@@ -619,23 +620,41 @@ class ATypedSkillWhoseCheckRaises(Sandbox):
         broken = "sys.modules['modelrouter.cli'] = None"
         stopped = ("class Stop:\n    def find_spec(self, name, *rest):\n        if name == 'modelrouter.cli':\n"
                    "            raise KeyboardInterrupt\nsys.meta_path.insert(0, Stop())")
-        for env in (self.raising("raise KeyboardInterrupt"), self.raising(before=broken), self.raising(before=stopped)):
-            res = self.hook("user-prompt", env, self.EXPANSION, max_tier="sonnet")
+        # Each environment shares one patch file, so each is made just before its run.
+        early = "import modelrouter.cli as cli\ncli.hooks = None"  # fails before the handler's own guard
+        for make in (lambda: self.raising("raise KeyboardInterrupt"), lambda: self.raising(before=broken),
+                     lambda: self.raising(before=stopped), lambda: self.raising(before=early)):
+            res = self.hook("user-prompt", make(), self.EXPANSION, max_tier="sonnet")
             self.assertEqual(json.loads(res.stdout)["decision"], "block", res.stderr)
             self.assertIn("exit 86", json.loads(res.stdout)["reason"])
-        for event in (self.PROMPT, self.BUILTIN):
+        forged = json.dumps(dict(json.loads(self.EXPANSION), hook_event_name="UserPromptSubmit"))
+        for event in (self.PROMPT, self.BUILTIN, forged):
             res = self.hook("user-prompt", self.raising(before=broken), event, max_tier="sonnet")
             self.assertEqual((res.returncode, res.stdout.strip()), (1, ""))
 
+    @unittest.skipIf(os.name == "nt", "Windows has no SIGKILL")
     def test_a_prompt_whose_check_is_killed_waits_like_one_past_the_deadline(self):
         killed = self.raising("os.kill(os.getpid(), signal.SIGKILL)")
-        for event in (self.EXPANSION, self.PROMPT):
+        for event in (self.EXPANSION, self.PROMPT, self.BUILTIN):
             res = self.hook("user-prompt", killed, event, max_tier="sonnet")
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertEqual(json.loads(res.stdout)["decision"], "block")
             self.assertIn("exit 137", json.loads(res.stdout)["reason"])
         res = self.hook("user-prompt", killed, self.PROMPT, max_tier="none")
         self.assertEqual(res.stdout.strip(), "")
+
+    def test_the_entry_point_reads_a_typed_command_as_the_skill_check_does(self):
+        # It reads the input itself only where the runtime can't run.
+        entry = runpy.run_path(str(SCRIPTS / "model-router.py"))
+        given = [json.loads(self.EXPANSION), json.loads(self.BUILTIN), json.loads(self.PROMPT), None, [],
+                 dict(json.loads(self.EXPANSION), command_source="bundled"), dict(json.loads(self.EXPANSION), command_name=7),
+                 dict(json.loads(self.EXPANSION), expansion_type="mcp_prompt"),
+                 dict(json.loads(self.EXPANSION), hook_event_name="UserPromptSubmit")]
+        for hook_input in given:
+            with self.subTest(hook_input=hook_input):
+                self.assertEqual(entry["typed_command"](hook_input), skills.typed_command(hook_input) if isinstance(hook_input, dict) else False)
+        self.assertFalse(entry["typed_skill"](b"{not json"))
+        self.assertTrue(entry["typed_skill"](self.EXPANSION.encode("utf-8")))
 
     def test_a_typed_claude_code_command_whose_hook_raises_is_not_blocked_under_a_cap(self):
         # /config is the way out the block names.

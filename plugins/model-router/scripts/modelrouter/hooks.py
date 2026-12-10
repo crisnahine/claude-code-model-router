@@ -155,7 +155,7 @@ def session_start(hook_input: dict) -> dict | None:
     options = snap.options
     session.record(hook_input.get("session_id"), hook_input.get("model"))
     store.sweep()
-    agents.remember_folders([*cfg.agent_folders(snap.project), *skills.added_folders(snap.project)])
+    agents.remember_folders([*cfg.agent_folders(snap.project), *skills.added_folders(snap.project)], cfg.skill_folders(snap.project))
     if hook_input.get("source") == "compact" and options.mode == "auto" and _delegating(options, hook_input):
         _void(hook_input.get("session_id"), compacted=True)
         _recompacted(hook_input.get("session_id"))

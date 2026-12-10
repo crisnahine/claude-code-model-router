@@ -502,30 +502,48 @@ def _identity(folder: Path) -> list | None:
     return [info.st_dev, info.st_ino]
 
 
-def remember_folders(projects: Iterable[Path]) -> None:
-    """Keeps what each project's agents folder is, once per Claude Code process, which reads its agents when it starts:
-    a later session start in it, after a clear or a compaction, keeps the first."""
+def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = ()) -> None:
+    """Keeps what each project's agents folder is, and the folders skills were looked for in (`roots`), once per Claude
+    Code process, which reads its agents and skills when it starts: a later session start in it, after a clear or a
+    compaction, keeps the first."""
     pid = os.environ.get("CLAUDE_PID")
     began = launch.started(pid)
     if began is None:
         return
     seen = {str(path): _identity(path) for path in dict.fromkeys(p / ".claude" / "agents" for p in projects)}
+    kept = [str(root) for root in dict.fromkeys(roots)]
 
     def keep(entry: dict) -> None:
         if not _same_start(entry, began):
             entry.clear()
-            entry.update(started=began, folders=seen)
+            entry.update(started=began, folders=seen, roots=kept)
     try:
-        store.mutate_entry(FOLDERS, str(pid), keep, max_age=30 * 86400)
+        store.mutate_entry(FOLDERS, str(pid), keep, max_age=30 * 86400, patient=True)
     except OSError:
         pass
 
 
+def _record(began: float | None) -> dict:
+    """What the Claude Code process started at `began` kept when its first session started, or {}."""
+    entry = store.load_entry(FOLDERS, os.environ.get("CLAUDE_PID")) if began is not None else {}
+    return entry if began is not None and _same_start(entry, began) else {}
+
+
 def _remembered(began: float) -> dict | None:
     """The agents folders the Claude Code process started at `began` had when its first session started, or None."""
-    entry = store.load_entry(FOLDERS, os.environ.get("CLAUDE_PID"))
+    folders = _record(began).get("folders")
+    return folders if isinstance(folders, dict) else None
+
+
+def recorded(roots: bool = False) -> list[Path]:
+    """The project folders this session's first start looked at, for agents or with `roots` for skills: Claude Code
+    loaded from them even where a walk now stops sooner, as after a `git init` below them."""
+    entry = _record(launch.started(os.environ.get("CLAUDE_PID")))
+    if roots:
+        kept = entry.get("roots")
+        return [Path(r) for r in kept if isinstance(r, str)] if isinstance(kept, list) else []
     folders = entry.get("folders")
-    return folders if _same_start(entry, began) and isinstance(folders, dict) else None
+    return [Path(key).parent.parent for key in folders] if isinstance(folders, dict) else []
 
 
 def _same_start(entry: dict, began: float) -> bool:
@@ -658,7 +676,10 @@ def find(agent_type: str, project: Path, every: bool = False, added: Iterable[Pa
             if found:
                 return found
         return None
-    folders = [*cfg.agent_folders(project), *added] if every else cfg.project_folders(project)
+    if every:
+        folders = list(dict.fromkeys([*cfg.agent_folders(project), *added, *(recorded() if after is not None else ())]))
+    else:
+        folders = cfg.project_folders(project)
     found = _project(agent_type, folders, _run or _Budget(), after) or _search([("user", store.claude_home() / "agents")],
                                                                           agent_type)
     if found:

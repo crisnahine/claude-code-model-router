@@ -27,6 +27,12 @@ def private_cache(home, uid):
     return cache
 
 
+def failed():
+    """Exits 86 for a typed skill, which the launcher blocks under a limit, where the runtime failed before its own
+    check could answer; 1 for anything else."""
+    sys.exit(86 if sys.argv[1:2] == ["user-prompt"] and typed_skill(sys.stdin.buffer.read()) else 1)
+
+
 def typed_skill(raw):
     """Whether raw hook input is a command the user typed that may be a skill."""
     import json
@@ -65,7 +71,9 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         from modelrouter.cli import main
+        code = main()
+    except SystemExit:
+        raise
     except BaseException:
-        # 86: the launcher blocks a typed skill under a limit, which a runtime that can't load can't check.
-        sys.exit(86 if sys.argv[1:2] == ["user-prompt"] and typed_skill(sys.stdin.buffer.read()) else 1)
-    sys.exit(main())
+        failed()
+    sys.exit(code)

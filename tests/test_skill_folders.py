@@ -897,10 +897,11 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         with mock.patch.object(agents.launch, "started", return_value=began):
             agents.remember_folders([self.project])
 
-    def checked(self, began: float) -> bool:
+    def checked(self, began: float, cwd: Path | None = None) -> bool:
         with mock.patch.object(agents.launch, "started", return_value=began):
-            return self.denied()
+            return self.denied(cwd=cwd)
 
+    @unittest.skipIf(os.name == "nt", "Windows gives no start time, so nothing is recorded, and links need a privilege")
     def test_a_project_agents_folder_swapped_removed_or_linked_elsewhere_after_the_start_refuses(self):
         # Every time here is before the start, so only what the folder is, not when it changed, can tell.
         claude, spare, other = self.project / ".claude", Path(self.tmp.name) / "spare", Path(self.tmp.name) / "other"
@@ -939,6 +940,32 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         (claude / "agents").symlink_to(other / ".claude" / "agents", target_is_directory=True)
         os.environ["CLAUDE_PID"] = "4343"  # no record: as before, only times count
         self.assertFalse(self.checked(began + 10))
+
+    def test_a_folder_the_start_loaded_from_still_counts_after_a_git_init_below_it(self):
+        # The walk up stops at the first .git, so one made later in the launch folder would hide the root's skill and agent.
+        sub = self.project / "sub"
+        sub.mkdir()
+        (self.project / ".git").mkdir()
+        self.agent(self.project, "opus")
+        os.environ.update(CLAUDE_PID="4242", CLAUDE_PROJECT_DIR=str(sub))
+        began = time.time() + 60
+        with mock.patch.object(agents.launch, "started", return_value=began), \
+                mock.patch.object(skills.launch, "argv", lambda pid: ["claude"]):
+            hooks.session_start({"session_id": "s1", "source": "startup", "cwd": str(sub)})
+        self.assertTrue(self.checked(began, sub))
+        (sub / ".git").mkdir()
+        self.assertTrue(self.checked(began, sub))
+        os.environ["CLAUDE_PID"] = "4343"
+        self.assertFalse(self.checked(began, sub))
+        # The agent lookup too: the root's opus agent, not the user's sonnet one of that name, is what Claude Code runs.
+        os.environ["CLAUDE_PID"] = "4242"
+        (sub / ".claude").mkdir()
+        shutil.move(str(self.project / ".claude" / "skills"), str(sub / ".claude" / "skills"))
+        (self.home / "agents").mkdir()
+        (self.home / "agents" / "reviewer.md").write_bytes(b"---\nname: reviewer\ndescription: d\nmodel: sonnet\n---\nx\n")
+        self.assertTrue(self.checked(began, sub))
+        os.environ["CLAUDE_PID"] = "4343"
+        self.assertFalse(self.checked(began, sub))
 
     def test_a_session_start_records_each_project_agents_folder_once_per_process(self):
         self.agent(self.project, "sonnet")

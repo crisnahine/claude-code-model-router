@@ -300,7 +300,8 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
     reg, bound = snap.registry, None
     facts = router.Facts(agent=name, tool_input={}, usable=[], runs=snap.runs, moved_by=snap.moved_by)
     try:
-        files, cut, guessed = _files(name, snap.project, limited, None if limited else time.monotonic() + OPEN_SECONDS, nested)
+        files, cut, guessed = _files(name, snap.project, limited, None if limited else time.monotonic() + OPEN_SECONDS, nested,
+                                     limited)
     except UnicodeError:
         files, cut, guessed = [], False, set()  # a name that no folder can hold
     read = []
@@ -619,19 +620,20 @@ def _in_plugin(root: Path, leaf: str, search: _Search, whole: str | None = None)
     return found
 
 
-def _files(name: str, project: Path, unsure: bool = False, until: float | None = None, nested: bool = True) \
-        -> tuple[list[Found], bool, set[Path]]:
+def _files(name: str, project: Path, unsure: bool = False, until: float | None = None, nested: bool = True,
+           limited: bool = False) -> tuple[list[Found], bool, set[Path]]:
     """Every file a skill or command called `name` may be, wherever Claude Code loads one from, by folder name or the name
     its frontmatter gives (or, with `unsure`, a `name` this reader can't tell); whether the search stopped short of
     looking everywhere; and the files found only for a `name` it can't tell. A bare name walks the nested skills folders,
     the slow part in a large repository, unless a project, added, managed or personal folder Claude Code loaded at start
     has a skill folder or a command file of exactly that name, which Claude Code runs over a nested one; a nested twin
     can take the name from a skill that only its `name` gives. Without `nested` a colon name skips the walk when its
-    plugin's skill or command, or a skill in the folder its prefix names, has it."""
+    plugin's skill or command, or a skill in the folder its prefix names, has it. `limited` adds the folders the
+    session's first start looked in."""
     search, found = _Search(unsure, until), []
     *prefix, leaf = name.split(":")
     folders = cfg.project_folders(project)
-    roots = cfg.skill_folders(project)
+    roots = list(dict.fromkeys([*cfg.skill_folders(project), *(agents.recorded(roots=True) if limited else ())]))
     added, sure = _added(project)
     managed = [Path(settings.MANAGED_SETTINGS[0]).parent] if settings.MANAGED_SETTINGS else []
     bases = [(f / ".claude", "project") for f in roots] + [(f / ".claude", "user") for f in (*added, *managed)] \

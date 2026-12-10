@@ -171,7 +171,7 @@ class ArgumentsReadAsClaudeCodesParserReadsThem(unittest.TestCase):
         stat = b"42 (a) b) S " + b" ".join(str(field * 100).encode() for field in range(4, 53))
         files = {f"/proc/{PID}/stat": stat, "/proc/uptime": b"5000.00 1.00\n"}
         with mock.patch.object(launch.sys, "platform", "linux"), mock.patch("time.time", return_value=10_000.0), \
-                mock.patch("os.sysconf", return_value=100), \
+                mock.patch("os.sysconf", return_value=100, create=True), \
                 mock.patch("builtins.open", lambda path, mode="r": io.BytesIO(files[path])):
             self.assertAlmostEqual(launch.started(PID), 10_000.0 - 5000 + 2201 / 100)
 
