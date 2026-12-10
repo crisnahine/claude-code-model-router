@@ -484,8 +484,9 @@ def _scan(folder: Path, name: str, budget: _Budget, after: float | None = None) 
     if after is not None and not unread:
         seen = _remembered(after)
         now = _identity(folder)
+        since = read_at(folder, after)
         unread = (seen is not None and seen.get(str(folder), now) != now) \
-            or (folder.is_dir() and any(_changed(path, after) for path in budget.folders[str(folder)][2]))
+            or (folder.is_dir() and any(_changed(path, since) for path in budget.folders[str(folder)][2]))
     return [dict(d) for path, d in found if d["name"] == name], unread
 
 
@@ -512,15 +513,25 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = ()) -> No
         return
     seen = {str(path): _identity(path) for path in dict.fromkeys(p / ".claude" / "agents" for p in projects)}
     kept = [str(root) for root in dict.fromkeys(roots)]
-    linked = [[str(main), str(root), *(_there_at(root, root / ".claude" / kind, began) for kind in ("skills", "commands"))]
-              for root in dict.fromkeys(roots) if (main := cfg.main_checkout(root))]
+    found, _ = launch.options(launch.argv(pid))
+    asked = any(option == "--worktree" for option, _ in found)
+    linked, made = [], []
+    for root in dict.fromkeys(roots):
+        main = cfg.main_checkout(root)
+        if not main:
+            continue
+        # A worktree this process made, as --worktree does, was read after it was made, not at the start.
+        here = asked and _since(root / ".git", began)
+        made += [str(root)] if here else []
+        linked.append([str(main), str(root), *(_there_at(root, kind, began, here) for kind in ("skills", "commands"))])
 
     def keep(data: dict) -> None:
         # A record lasts while its process runs, so no number of later sessions pushes it out.
         for key in [k for k, v in data.items() if k != str(pid) and not (isinstance(v, dict) and _same_start(v, launch.started(k)))]:
             del data[key]
         if not (isinstance(data.get(str(pid)), dict) and _same_start(data[str(pid)], began)):
-            data[str(pid)] = {"started": began, "folders": seen, "roots": kept, "through": linked, "_at": store.now()}
+            data[str(pid)] = {"started": began, "folders": seen, "roots": kept, "through": linked, "made": made,
+                              "_at": store.now()}
     try:
         store.try_update(store.data_dir() / f"{FOLDERS}.json", keep, durable=False, patient=True)
     except OSError:
@@ -554,30 +565,33 @@ def recorded(project: Path, roots: bool = False) -> list[Path]:
     return [Path(key).parent.parent for key in folders] if isinstance(folders, dict) else []
 
 
-def _there_at(tree: Path, folder: Path, began: float) -> bool:
-    """Whether the worktree `tree` had `folder` when the process that started at `began` read it: at that start, or now
-    where the process made the worktree itself, as `--worktree` does, which only a birth time can show."""
-    return os.path.isdir(folder) and (_born(tree / ".git", began) is False or _made_before(folder, began))
+def _there_at(tree: Path, kind: str, began: float, made: bool) -> bool:
+    """Whether the worktree `tree` had a `.claude/<kind>` folder when the process that started at `began` read it: at
+    that start, or as it is now where the process made the worktree itself."""
+    folder = tree / ".claude" / kind
+    return os.path.isdir(folder) and (made or not any(_since(path, began) for path in (tree / ".claude", folder)))
 
 
-def _born(path: Path, began: float) -> bool | None:
-    """Whether `path` was made before `began` by its birth time, or None where there is none to read."""
+def _since(path: Path, began: float) -> bool:
+    """Whether `path` itself, not what a link leads to, was made, moved or changed at or after `began`, or can't be read.
+    Nothing sets the status change time back, so a link, a move or a reset time can't hide a change."""
     try:
-        made = getattr(os.stat(path), "st_birthtime", None)
+        info = os.lstat(path)
     except (OSError, ValueError):
-        return None
-    return made < began if isinstance(made, (int, float)) else None
+        return True
+    return max(info.st_mtime, info.st_ctime) >= began
 
 
-def _made_before(path: Path, began: float) -> bool:
-    """Whether `path` was made before `began`. Where the system keeps no birth time, its last change stands in, which can
-    only add a main checkout to a search."""
-    try:
-        info = os.stat(path)
-    except (OSError, ValueError):
-        return False
-    made = getattr(info, "st_birthtime", None)
-    return (made if isinstance(made, (int, float)) else info.st_mtime) < began
+def read_at(folder: Path, began: float) -> float:
+    """When the Claude Code process that started at `began` read `folder`: at that start, or for a folder in a worktree
+    the process made itself, by its first session start, when the record was kept."""
+    entry = _record(began)
+    at, made = entry.get("_at"), entry.get("made")
+    if not isinstance(at, (int, float)) or not isinstance(made, list):
+        return began
+    where = Path(os.path.realpath(folder))
+    trees = [Path(os.path.realpath(tree)) for tree in made if isinstance(tree, str)]
+    return max(at, began) if any(where == tree or tree in where.parents for tree in trees) else began
 
 
 def recorded_through() -> list[tuple[Path, Path, bool, bool]]:

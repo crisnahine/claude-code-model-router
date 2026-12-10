@@ -2,7 +2,6 @@
 linked worktrees and a hook cwd outside the launch folder."""
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import shutil
@@ -1002,55 +1001,60 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         (tree / ".claude" / "skills").mkdir(parents=True)  # a folder made after the start loads nothing in its place
         self.assertTrue(self.checked(began, tree))
 
-    @staticmethod
-    @contextlib.contextmanager
-    def no_birth(hide: bool = True):
-        """`os.stat` as on a system that keeps no birth time, such as Linux."""
-        real = os.stat
-
-        class Info:
-            def __init__(self, info: os.stat_result) -> None:
-                self.info = info
-
-            def __getattr__(self, name: str) -> object:
-                if name == "st_birthtime":
-                    raise AttributeError(name)
-                return getattr(self.info, name)
-
-        with mock.patch.object(agents.os, "stat", lambda *a, **k: Info(real(*a, **k))) if hide else contextlib.nullcontext():
-            yield
-
     def test_a_worktree_folder_made_after_claude_code_started_counts_as_none_unless_it_made_the_worktree(self):
-        # Claude Code reads the folders as it starts, before the session start hook runs, or after making a --worktree,
-        # which only a birth time can show.
+        # Claude Code reads the folders as it starts, before the session start hook runs, or after making a --worktree.
         tree, _ = self.linked()
         time.sleep(0.1)
         (tree / ".claude" / "skills").mkdir(parents=True)
-        born = hasattr(os.stat(tree / ".git"), "st_birthtime")
-        made = [getattr(info, "st_birthtime", info.st_mtime) for info in map(os.stat, (tree / ".git", tree / ".claude" / "skills"))]
-        for pid, (hide, began, had) in enumerate(((False, made[1] + 5, True), (False, sum(made) / 2, False),
-                                                  (False, made[0] - 5, born), (True, made[1] + 5, True),
-                                                  (True, sum(made) / 2, False), (True, made[0] - 5, False)), 5000):
+        made = [max(info.st_mtime, info.st_ctime) for info in map(os.lstat, (tree / ".git", tree / ".claude" / "skills"))]
+        cases = (([], made[1] + 5, True), ([], sum(made) / 2, False), ([], made[0] - 5, False),
+                 (["--worktree"], made[0] - 5, True), (["-w"], sum(made) / 2, False))
+        for pid, (flags, began, had) in enumerate(cases, 5000):
             os.environ["CLAUDE_PID"] = str(pid)  # a process's first record stands, so each case is its own process
-            with self.subTest(hide=hide, began=began), mock.patch.object(agents.launch, "started", return_value=began), \
-                    self.no_birth(hide):
+            with self.subTest(flags=flags, began=began), mock.patch.object(agents.launch, "started", return_value=began), \
+                    mock.patch.object(agents.launch, "argv", lambda pid: ["claude", *flags]):
                 agents.remember_folders([], [tree])
                 self.assertEqual([entry[2] for entry in agents.recorded_through()], [had])
 
-    def test_a_worktree_folder_counts_by_its_birth_time_and_a_later_change_can_only_add_the_main_checkout(self):
+    @unittest.skipIf(os.name == "nt", "Windows gives no start time, so nothing is recorded, and links need a privilege")
+    def test_a_link_or_a_time_set_back_after_the_start_cant_make_a_worktree_folder_count_as_there(self):
         tree, _ = self.linked()
-        skills = tree / ".claude" / "skills"
-        skills.mkdir(parents=True)
-        made = getattr(os.stat(skills), "st_birthtime", os.stat(skills).st_mtime)
-        for path in (skills, tree / ".git"):  # a skill added, or git rewriting the .git file, after Claude Code started
-            os.utime(path, (made + 3, made + 3))
-        cases = ((True, False), (False, True)) if hasattr(os.stat(skills), "st_birthtime") else ((True, False),)
-        for pid, (hide, had) in enumerate(cases, 5000):
+        old = Path(self.tmp.name) / "old" / ".claude"
+        (old / "skills").mkdir(parents=True)
+        before = max(max(info.st_mtime, info.st_ctime) for info in map(os.lstat, (old, old / "skills")))
+        time.sleep(0.1)
+        (tree / ".claude").symlink_to(old, target_is_directory=True)
+        began = (before + os.lstat(tree / ".claude").st_ctime) / 2
+        for pid, shape in enumerate(("linked", "reset"), 5000):
+            if shape == "reset":
+                (tree / ".claude").unlink()
+                (tree / ".claude" / "skills").mkdir(parents=True)
+                for path in (tree / ".claude" / "skills", tree / ".claude"):
+                    os.utime(path, (before - 10, before - 10))
             os.environ["CLAUDE_PID"] = str(pid)
-            with self.subTest(hide=hide), mock.patch.object(agents.launch, "started", return_value=made + 1), \
-                    self.no_birth(hide):
+            with self.subTest(shape=shape), mock.patch.object(agents.launch, "started", return_value=began):
                 agents.remember_folders([], [tree])
-                self.assertEqual([entry[2] for entry in agents.recorded_through()], [had])
+                self.assertEqual([entry[2] for entry in agents.recorded_through()], [False])
+
+    def test_a_worktree_claude_code_made_counts_its_agent_files_as_its_first_session_start_found_them(self):
+        # --worktree checks the worktree out after the process starts, so all its files are newer than that start.
+        main, tree = self.project, Path(self.tmp.name) / "w1"
+        (main / ".git" / "worktrees" / "w1").mkdir(parents=True)
+        (main / ".git" / "worktrees" / "w1" / "commondir").write_bytes(b"../..\n")
+        self.agent(main, "opus")
+        began = time.time()
+        time.sleep(0.1)
+        tree.mkdir()
+        (tree / ".git").write_bytes(f"gitdir: {(main / '.git' / 'worktrees' / 'w1').as_posix()}\n".encode("utf-8"))
+        self.agent(tree, "sonnet")
+        self.put("context: fork\nagent: reviewer\n", tree / ".claude" / "skills", name="deploy")
+        for pid, flags, refused in (("4242", ["--worktree"], False), ("4343", [], True)):
+            os.environ.update(CLAUDE_PID=pid, CLAUDE_PROJECT_DIR=str(tree))
+            with self.subTest(flags=flags), mock.patch.object(agents.launch, "started", return_value=began), \
+                    mock.patch.object(agents.launch, "argv", lambda pid: ["claude", *flags]):
+                with mock.patch.object(agents.store, "now", time.time):  # the record keeps the real time it was made
+                    hooks.session_start({"session_id": "s1", "source": "startup", "cwd": str(tree)})
+                self.assertEqual(self.denied(*flags, cwd=tree), refused)
 
     def test_a_main_checkouts_command_counts_by_the_worktrees_commands_folder_at_start(self):
         shutil.rmtree(self.project / ".claude" / "skills" / "deploy")
