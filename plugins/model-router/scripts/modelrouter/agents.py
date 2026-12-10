@@ -556,17 +556,26 @@ def recorded(project: Path, roots: bool = False) -> list[Path]:
 
 def _there_at(tree: Path, folder: Path, began: float) -> bool:
     """Whether the worktree `tree` had `folder` when the process that started at `began` read it: at that start, or now
-    where the process made the worktree itself, as `--worktree` does."""
-    return os.path.isdir(folder) and (not _made_before(tree / ".git", began) or bool(_made_before(folder, began)))
+    where the process made the worktree itself, as `--worktree` does, which only a birth time can show."""
+    return os.path.isdir(folder) and (_born(tree / ".git", began) is False or _made_before(folder, began))
 
 
-def _made_before(path: Path, began: float) -> bool | None:
-    """Whether `path` was made before `began`, or None if it isn't there. Where the system keeps no birth time, its last
-    change stands in, which can only add a main checkout to a search."""
+def _born(path: Path, began: float) -> bool | None:
+    """Whether `path` was made before `began` by its birth time, or None where there is none to read."""
+    try:
+        made = getattr(os.stat(path), "st_birthtime", None)
+    except (OSError, ValueError):
+        return None
+    return made < began if isinstance(made, (int, float)) else None
+
+
+def _made_before(path: Path, began: float) -> bool:
+    """Whether `path` was made before `began`. Where the system keeps no birth time, its last change stands in, which can
+    only add a main checkout to a search."""
     try:
         info = os.stat(path)
     except (OSError, ValueError):
-        return None
+        return False
     made = getattr(info, "st_birthtime", None)
     return (made if isinstance(made, (int, float)) else info.st_mtime) < began
 

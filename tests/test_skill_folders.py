@@ -2,6 +2,7 @@
 linked worktrees and a hook cwd outside the launch folder."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -1001,14 +1002,53 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         (tree / ".claude" / "skills").mkdir(parents=True)  # a folder made after the start loads nothing in its place
         self.assertTrue(self.checked(began, tree))
 
+    @staticmethod
+    @contextlib.contextmanager
+    def no_birth(hide: bool = True):
+        """`os.stat` as on a system that keeps no birth time, such as Linux."""
+        real = os.stat
+
+        class Info:
+            def __init__(self, info: os.stat_result) -> None:
+                self.info = info
+
+            def __getattr__(self, name: str) -> object:
+                if name == "st_birthtime":
+                    raise AttributeError(name)
+                return getattr(self.info, name)
+
+        with mock.patch.object(agents.os, "stat", lambda *a, **k: Info(real(*a, **k))) if hide else contextlib.nullcontext():
+            yield
+
     def test_a_worktree_folder_made_after_claude_code_started_counts_as_none_unless_it_made_the_worktree(self):
-        # Claude Code reads the folders as it starts, before the session start hook runs, or after making a --worktree.
+        # Claude Code reads the folders as it starts, before the session start hook runs, or after making a --worktree,
+        # which only a birth time can show.
         tree, _ = self.linked()
         time.sleep(0.1)
         (tree / ".claude" / "skills").mkdir(parents=True)
+        born = hasattr(os.stat(tree / ".git"), "st_birthtime")
         made = [getattr(info, "st_birthtime", info.st_mtime) for info in map(os.stat, (tree / ".git", tree / ".claude" / "skills"))]
-        for began, had in ((made[1] + 5, True), (sum(made) / 2, False), (made[0] - 5, True)):
-            with self.subTest(began=began), mock.patch.object(agents.launch, "started", return_value=began):
+        for pid, (hide, began, had) in enumerate(((False, made[1] + 5, True), (False, sum(made) / 2, False),
+                                                  (False, made[0] - 5, born), (True, made[1] + 5, True),
+                                                  (True, sum(made) / 2, False), (True, made[0] - 5, False)), 5000):
+            os.environ["CLAUDE_PID"] = str(pid)  # a process's first record stands, so each case is its own process
+            with self.subTest(hide=hide, began=began), mock.patch.object(agents.launch, "started", return_value=began), \
+                    self.no_birth(hide):
+                agents.remember_folders([], [tree])
+                self.assertEqual([entry[2] for entry in agents.recorded_through()], [had])
+
+    def test_a_worktree_folder_counts_by_its_birth_time_and_a_later_change_can_only_add_the_main_checkout(self):
+        tree, _ = self.linked()
+        skills = tree / ".claude" / "skills"
+        skills.mkdir(parents=True)
+        made = getattr(os.stat(skills), "st_birthtime", os.stat(skills).st_mtime)
+        for path in (skills, tree / ".git"):  # a skill added, or git rewriting the .git file, after Claude Code started
+            os.utime(path, (made + 3, made + 3))
+        cases = ((True, False), (False, True)) if hasattr(os.stat(skills), "st_birthtime") else ((True, False),)
+        for pid, (hide, had) in enumerate(cases, 5000):
+            os.environ["CLAUDE_PID"] = str(pid)
+            with self.subTest(hide=hide), mock.patch.object(agents.launch, "started", return_value=made + 1), \
+                    self.no_birth(hide):
                 agents.remember_folders([], [tree])
                 self.assertEqual([entry[2] for entry in agents.recorded_through()], [had])
 
