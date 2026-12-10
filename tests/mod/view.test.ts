@@ -327,6 +327,36 @@ test('a new session opens the pane unless the person closed it, and a pane close
   assert.deepEqual([done.opened, done.ticks.length, done.lists, mine.open], [[{ id: PANE, title: 'Model Router' }], 1, 1, true])
   await closedByHand($, mine)
   assert.deepEqual([done.cancelled, mine.open, store], [1, false, { 'view-closed': true }])
+  await openAtStart($, desk())
+  assert.deepEqual([done.opened.length, done.ticks.length], [1, 1])
+})
+
+test('a pane a new session opens on a narrow terminal reads no agent list until it is drawn', async () => {
+  const { $, done } = engine({}, { agents: [LISTED('a')] })
+  const panes: any[] = await $.ui.panes()
+  $.ui.open = async (args: { id: string }) => {
+    done.opened.push(args)
+    panes.splice(0, panes.length, { id: args.id, isPlaced: false })
+    return { isPlaced: false, reason: 'the terminal is under 144 columns' }
+  }
+  const mine = desk()
+  await openAtStart($, mine)
+  done.ticks[0]()
+  await new Promise(resolve => setTimeout(resolve, 5))
+  assert.deepEqual([done.opened.length, mine.open, done.lists], [1, true, 0])
+  panes[0].isPlaced = true
+  done.ticks[0]()
+  await new Promise(resolve => setTimeout(resolve, 5))
+  assert.equal(done.lists, 1)
+})
+
+test("the view command says when Claude Code couldn't save the person's choice", async () => {
+  const { $ } = engine({}, { panes: [{ id: PANE, isPlaced: true }] })
+  $.store.set = async () => { throw new Error('store busy') }
+  $.store.delete = async () => { throw new Error('store busy') }
+  assert.equal(await toggle($, desk()), "Model Router view closed. New sessions still open it, since Claude Code couldn't save that.")
+  assert.equal(await toggle($, desk()),
+    "Model Router view opened. Run /model-router view again to close it. New sessions still start without it, since Claude Code couldn't save that.")
 })
 
 test('a pane that waits undrawn lists no agents, and the view command draws it in place of closing it', async () => {

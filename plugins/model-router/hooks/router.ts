@@ -1414,7 +1414,7 @@ export const register: Register = (on, options) => {
   // A pane the person closes by hand stays closed in new sessions, as one closed by /model-router view does.
   on('ui.close', async ($, e, next) => {
     const done = await next(e)
-    if (e.id === PANE && e.origin.kind === 'person') await closedByHand($, desk)
+    if (e.id === PANE && e.origin.kind === 'person') later($, () => closedByHand($, desk))
     return done
   }).catch(($, e, next) => next(e))
 

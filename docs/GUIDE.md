@@ -92,7 +92,7 @@ The line shows once the runtime has recorded the call, a moment after it starts.
 
 ### The routing pane
 
-The pane opens when a session with a person at the prompt starts. In a fullscreen terminal of 110 columns or more it sits beside the conversation. In a narrower one it sits above the prompt, with the count and the saving on one line each and the newest agents under them. Claude Code draws a pane a plugin opens on its own only in a terminal of 144 columns or more, or 110 once you have opened that pane yourself. In a narrower terminal the pane waits until you widen it or run `/model-router view`. `/model-router view` closes the pane when it shows and opens it when it doesn't. Once you close it, by the command or by hand, new sessions start without it until you open it again with `/model-router view`.
+The pane opens when a session with a person at the prompt starts, a resumed one too. Claude Code shows a pane a plugin opens on its own only in a terminal of 144 columns or more, or 110 once you have opened that pane yourself. Below that the pane waits until you widen the terminal or run `/model-router view`. A pane you open shows at any width: beside the conversation in a fullscreen terminal of 110 columns or more, else above the prompt, with the count and the saving on one line each and the newest agents under them. `/model-router view` closes the pane when it shows and opens it when it doesn't. Once you close it, by the command or by hand, new sessions in every project start without it until you open it again with `/model-router view`. A `/clear` leaves the pane as it is.
 
 | Part | Shows |
 | :- | :- |
@@ -105,7 +105,7 @@ The cost of an agent is Claude Code's own estimate at list price, the figure `/m
 
 The saving prices each agent's tokens at the session model's list price, from a table of list prices in the plugin, and takes the agents' cost from that. An agent on the session's own model saves nothing, and every agent on a cheaper model counts, also one that would run there without the router, such as one whose agent file names `haiku`. An agent still running with no cost yet, one Claude Code has no price for, and one with no cost or no tokens are left out, and the pane counts each kind. The pane gives no saving when the session's model has no list price in the table, such as a new version, a gateway's model or Haiku 5.5, which is priced by request size, and says so. It is an estimate: a subscription is not billed per token.
 
-Claude Code stops listing an agent soon after it ends, so the pane keeps its own list of up to 30 agents. An agent that ended while the pane was closed, with no finished turn, reads `ended`. The pane refreshes after each spawn and each main-loop turn, and every 2 seconds while it shows. A pane that is closed or waits for room reads nothing.
+Claude Code stops listing an agent soon after it ends, so the pane keeps its own list of up to 30 agents. An agent that ended while the pane was closed, with no finished turn, reads `ended`. The pane refreshes after each spawn and each main-loop turn, and every 2 seconds while it shows. A pane that is closed or waits for room reads no agent list.
 
 ### Switch routing for this session
 

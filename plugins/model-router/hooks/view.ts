@@ -601,9 +601,9 @@ export async function publish($: EngineInterface, desk: Desk, raw: unknown): Pro
 export async function openAtStart($: EngineInterface, desk: Desk): Promise<void> {
   try {
     if (await $.store.get(CLOSED)) return
-    await snapshot($, desk)
-    await $.ui.open({ id: PANE, title: 'Model Router' })
+    const opened = await $.ui.open({ id: PANE, title: 'Model Router' })
     watch($, desk)
+    if (opened.isPlaced) await snapshot($, desk)
   } catch {}
 }
 
@@ -613,11 +613,15 @@ export async function closedByHand($: EngineInterface, desk: Desk): Promise<void
   await keepClosed($, true)
 }
 
-async function keepClosed($: EngineInterface, closed: boolean): Promise<void> {
+// Whether the store holds the person's choice now: a write that can't take the store's lock in time saves nothing.
+async function keepClosed($: EngineInterface, closed: boolean): Promise<boolean> {
   try {
     if (closed) await $.store.set(CLOSED, true)
     else await $.store.delete(CLOSED)
-  } catch {}
+    return true
+  } catch {
+    return false
+  }
 }
 
 // /model-router view: closes the pane when it is drawn, else opens it, which draws one that waits. Answers the line the person reads.
@@ -626,15 +630,15 @@ export async function toggle($: EngineInterface, desk: Desk): Promise<string> {
     if ((await paneOf($))?.isPlaced) {
       await $.ui.close({ id: PANE })
       stop(desk)
-      await keepClosed($, true)
-      return 'Model Router view closed. New sessions start without it until you run /model-router view again.'
+      return await keepClosed($, true) ? 'Model Router view closed. New sessions start without it until you run /model-router view again.'
+        : "Model Router view closed. New sessions still open it, since Claude Code couldn't save that."
     }
     await snapshot($, desk)
     const opened = await $.ui.open({ id: PANE, title: 'Model Router' })
     watch($, desk)
-    await keepClosed($, false)
-    return opened.isPlaced ? 'Model Router view opened. Run /model-router view again to close it.'
-      : `Model Router view is open and waits for room to draw: ${opened.reason}`
+    const kept = await keepClosed($, false) ? '' : " New sessions still start without it, since Claude Code couldn't save that."
+    return (opened.isPlaced ? 'Model Router view opened. Run /model-router view again to close it.'
+      : `Model Router view is open and waits for room to draw: ${opened.reason}`) + kept
   } catch {
     return 'Model Router view cannot open here.'
   }

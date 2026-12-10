@@ -4283,17 +4283,21 @@ test('a new session opens the pane with its agents and their calls, and /model-r
   assert.deepEqual([mod.ui.panes.length, mod.ui.timers.length, mod.ui.store], [1, 1, {}])
 })
 
-test('a session starts without the pane once the person closed it, by the command or by hand', async () => {
+test('a session starts without the pane once the person closed it by hand', async () => {
   const replies = { 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } }
   const mod = load(replies)
   await mod.sessionStart(START)
   await settled()
-  const close = (id: string, origin: string) => mod.hooks['ui.close']!(mod.$, { id, origin: { kind: origin } }, async () => { mod.ui.panes = mod.ui.panes.filter(pane => pane.id !== id) })
+  const close = async (id: string, origin: string) => {
+    await mod.hooks['ui.close']!(mod.$, { id, origin: { kind: origin } }, async () => { mod.ui.panes = mod.ui.panes.filter(pane => pane.id !== id) })
+    await settled()
+  }
   await close('another', 'person')
-  await close('model-router', 'unload')
+  await close('model-router', 'plugin')
   assert.deepEqual([mod.ui.store, mod.ui.timers.length], [{}, 1])
   await mod.sessionStart(START)
   await settled()
+  assert.deepEqual([mod.ui.panes.length, mod.ui.timers.length], [1, 1])
   await close('model-router', 'person')
   assert.deepEqual([mod.ui.panes, mod.ui.timers, mod.ui.store], [[], [], { 'view-closed': true }])
   const next = load(replies)

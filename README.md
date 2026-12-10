@@ -71,7 +71,7 @@ Per-agent rules go in `~/.claude/model-router.json`, or in a project's `.claude/
 
 ## Commands
 
-- `/model-router [on | off | check on | check off | view]`: the status line, the session's model and effort, and how to switch. `on` and `off` switch routing for this session only; `check on` and `check off` set `session_check`; `view` opens or closes the [routing pane](docs/GUIDE.md#the-routing-pane). It answers with no model turn.
+- `/model-router [on | off | check on | check off | view]`: the status line, the session's model and effort, and how to switch. `on` and `off` switch routing for this session only; `check on` and `check off` set `session_check`; `view` closes or opens the [routing pane](docs/GUIDE.md#the-routing-pane). It answers with no model turn.
 - `/model-router:route [task]`: which model and effort fit a task, and what a call would run on.
 - `/model-router:models [reset]`: which models are in use, capped, below your floor, blocked or routed around. `reset` clears what it learned about them.
 - `/model-router:usage [days]`: calls per agent with levels and models, redos, tokens per model and Claude Code's cost estimate per subagent (default 7 days).
@@ -85,7 +85,7 @@ Where the mod runs, a line under each Agent call names the model the call runs o
   ▅ Opus → ▃ Sonnet · medium · standard
 ```
 
-A pane opens beside the conversation when a session starts, or above the prompt in a narrow terminal, and `/model-router view` closes it or opens it again. It lists the session's agents, how far the main session is from a `strict` refusal, and what the agents cost against the same tokens on the session's model, as an estimate at list price:
+A pane opens beside the conversation when a session with a person at the prompt starts. In a terminal under 144 columns it waits until you widen it or run `/model-router view`, which closes the pane or opens it again. It lists the session's agents, how far the main session is from a `strict` refusal, and what the agents cost against the same tokens on the session's model, as an estimate at list price:
 
 ```text
 Routing auto · session ▅ Opus 5.5 at medium
