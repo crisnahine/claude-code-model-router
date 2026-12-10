@@ -512,7 +512,7 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = ()) -> No
         return
     seen = {str(path): _identity(path) for path in dict.fromkeys(p / ".claude" / "agents" for p in projects)}
     kept = [str(root) for root in dict.fromkeys(roots)]
-    linked = [[str(main), str(root), os.path.isdir(root / ".claude" / "skills"), os.path.isdir(root / ".claude" / "commands")]
+    linked = [[str(main), str(root), *(_there_at(root, root / ".claude" / kind, began) for kind in ("skills", "commands"))]
               for root in dict.fromkeys(roots) if (main := cfg.main_checkout(root))]
 
     def keep(data: dict) -> None:
@@ -552,6 +552,23 @@ def recorded(project: Path, roots: bool = False) -> list[Path]:
         return [Path(r) for r in kept if isinstance(r, str)] if isinstance(kept, list) else []
     folders = entry.get("folders")
     return [Path(key).parent.parent for key in folders] if isinstance(folders, dict) else []
+
+
+def _there_at(tree: Path, folder: Path, began: float) -> bool:
+    """Whether the worktree `tree` had `folder` when the process that started at `began` read it: at that start, or now
+    where the process made the worktree itself, as `--worktree` does."""
+    return os.path.isdir(folder) and (not _made_before(tree / ".git", began) or bool(_made_before(folder, began)))
+
+
+def _made_before(path: Path, began: float) -> bool | None:
+    """Whether `path` was made before `began`, or None if it isn't there. Where the system keeps no birth time, its last
+    change stands in, which can only add a main checkout to a search."""
+    try:
+        info = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    made = getattr(info, "st_birthtime", None)
+    return (made if isinstance(made, (int, float)) else info.st_mtime) < began
 
 
 def recorded_through() -> list[tuple[Path, Path, bool, bool]]:

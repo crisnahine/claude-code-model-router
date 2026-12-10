@@ -974,15 +974,15 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(elsewhere)}):  # the hook's own folder counts too
             self.assertTrue(self.checked(began, sub))
 
-    def linked(self) -> tuple[Path, float]:
+    def linked(self, pid: str = "4242") -> tuple[Path, float]:
         """A linked worktree of the project, outside it, whose session started with the opus agent in the project."""
         main, tree = self.project, Path(self.tmp.name) / "w1"
-        (main / ".git" / "worktrees" / "w1").mkdir(parents=True)
+        (main / ".git" / "worktrees" / "w1").mkdir(parents=True, exist_ok=True)
         (main / ".git" / "worktrees" / "w1" / "commondir").write_bytes(b"../..\n")
         tree.mkdir(exist_ok=True)
         (tree / ".git").write_bytes(f"gitdir: {(main / '.git' / 'worktrees' / 'w1').as_posix()}\n".encode("utf-8"))
         self.agent(main, "opus")
-        os.environ.update(CLAUDE_PID="4242", CLAUDE_PROJECT_DIR=str(tree))
+        os.environ.update(CLAUDE_PID=pid, CLAUDE_PROJECT_DIR=str(tree))
         began = time.time() + 60
         with mock.patch.object(agents.launch, "started", return_value=began), \
                 mock.patch.object(skills.launch, "argv", lambda pid: ["claude"]):
@@ -995,9 +995,35 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         self.assertTrue(self.checked(began, tree))
         (tree / ".git").unlink()
         self.assertTrue(self.checked(began, tree))
+        os.environ["CLAUDE_PID"] = "4343"  # with no record the main checkout can't be found
+        self.assertFalse(self.checked(began, tree))
+        os.environ["CLAUDE_PID"] = "4242"
         (tree / ".claude" / "skills").mkdir(parents=True)  # a folder made after the start loads nothing in its place
         self.assertTrue(self.checked(began, tree))
-        os.environ["CLAUDE_PID"] = "4343"  # with no record the main checkout can't be found
+
+    def test_a_worktree_folder_made_after_claude_code_started_counts_as_none_unless_it_made_the_worktree(self):
+        # Claude Code reads the folders as it starts, before the session start hook runs, or after making a --worktree.
+        tree, _ = self.linked()
+        time.sleep(0.1)
+        (tree / ".claude" / "skills").mkdir(parents=True)
+        made = [getattr(info, "st_birthtime", info.st_mtime) for info in map(os.stat, (tree / ".git", tree / ".claude" / "skills"))]
+        for began, had in ((made[1] + 5, True), (sum(made) / 2, False), (made[0] - 5, True)):
+            with self.subTest(began=began), mock.patch.object(agents.launch, "started", return_value=began):
+                agents.remember_folders([], [tree])
+                self.assertEqual([entry[2] for entry in agents.recorded_through()], [had])
+
+    def test_a_main_checkouts_command_counts_by_the_worktrees_commands_folder_at_start(self):
+        shutil.rmtree(self.project / ".claude" / "skills" / "deploy")
+        (self.project / ".claude" / "commands").mkdir(parents=True)
+        (self.project / ".claude" / "commands" / "deploy.md").write_bytes(b"---\ncontext: fork\nagent: reviewer\n---\nShip it.\n")
+        tree, began = self.linked()
+        (tree / ".git").unlink()
+        (tree / ".claude" / "commands").mkdir(parents=True)
+        self.assertTrue(self.checked(began, tree))
+        # A worktree that started with a commands folder of its own runs its own command.
+        (tree / ".claude" / "commands" / "deploy.md").write_bytes(b"---\ndescription: d\n---\nShip it.\n")
+        tree, began = self.linked(pid="4343")
+        (tree / ".git").unlink()
         self.assertFalse(self.checked(began, tree))
 
     def test_a_worktree_that_started_with_its_own_skills_folder_never_loads_its_main_checkouts(self):

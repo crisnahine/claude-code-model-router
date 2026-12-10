@@ -159,9 +159,9 @@ way_out() {
 # A prompt blocked here blocks a typed /config too, so the way out for it is a terminal's.
 prompt_way_out() {
   case $state in
-    project|stale) way_out ;;
-    *) printf %s 'run claude plugin disable model-router@claude-code-model-router in a terminal and start a new session' ;;
+    project|stale) printf %s "$(way_out), or " ;;
   esac
+  printf %s 'run claude plugin disable model-router@claude-code-model-router in a terminal and start a new session'
 }
 deny() {
   printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$1"'"}}'

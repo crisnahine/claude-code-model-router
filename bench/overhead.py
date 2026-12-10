@@ -99,8 +99,8 @@ CLAUDE_PID: str | None = None  # set by claude_stand_in
 
 @contextlib.contextmanager
 def claude_stand_in(base: Path):
-    """A process with a Claude Code command line for CLAUDE_PID, as a session has, so each hook reads its start time,
-    arguments and environment as it does in one. None on Windows, where the plugin reads none of them."""
+    """A process for CLAUDE_PID, as a session has, so each hook reads a start time, arguments and environment as it does in
+    one. None on Windows, where the plugin reads none of them."""
     global CLAUDE_PID
     if os.name == "nt":
         yield
@@ -108,7 +108,8 @@ def claude_stand_in(base: Path):
     link = base / "bin" / "claude"
     link.parent.mkdir()
     link.symlink_to(sys.executable)
-    stand_in = subprocess.Popen([str(link), "-c", "import time; time.sleep(86400)"], stdin=subprocess.DEVNULL)
+    # It reads stdin until the bench closes it, so it ends with the bench, a killed one included.
+    stand_in = subprocess.Popen([str(link), "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
     CLAUDE_PID = str(stand_in.pid)
     try:
         yield
@@ -116,6 +117,7 @@ def claude_stand_in(base: Path):
         CLAUDE_PID = None
         stand_in.kill()
         stand_in.wait()
+        stand_in.stdin.close()
 
 
 class Sandbox:

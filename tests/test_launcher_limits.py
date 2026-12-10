@@ -297,9 +297,11 @@ class LauncherLimits(Sandbox):
                     if timed:
                         answer = json.loads(res.stdout)
                         text = answer.get("reason") or answer["hookSpecificOutput"]["permissionDecisionReason"]
-                        # A blocked prompt blocks a typed /config too.
-                        prompt = name == "user-prompt" and way in ("to none in /config", "then delete")
-                        self.assertIn("in a terminal and start a new session" if prompt else way, text)
+                        # A blocked prompt blocks a typed /config too, so a terminal's way out is named in every state.
+                        if name == "user-prompt":
+                            self.assertIn("in a terminal and start a new session", text)
+                        if name != "user-prompt" or way not in ("to none in /config", "then delete"):
+                            self.assertIn(way, text)
 
     def test_a_repo_that_sets_routing_mode_off_cannot_disarm_the_deny_once_the_file_says_limited(self):
         env = self.python()
