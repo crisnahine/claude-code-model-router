@@ -642,6 +642,9 @@ class ATypedSkillWhoseCheckRaises(Sandbox):
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertEqual(json.loads(res.stdout)["decision"], "block")
             self.assertIn("exit 137", json.loads(res.stdout)["reason"])
+            # A typed /config is blocked too, so the way out is a terminal's.
+            for way_out in ("run claude --debug to see why", "Model Router off from a terminal", "disable model-router@"):
+                self.assertIn(way_out, json.loads(res.stdout)["reason"])
         res = self.hook("user-prompt", killed, self.PROMPT, max_tier="none")
         self.assertEqual(res.stdout.strip(), "")
 
@@ -669,7 +672,6 @@ class TheEntryPointsOwnReader(unittest.TestCase):
         self.assertTrue(entry["typed_skill"](case.EXPANSION.encode("utf-8")))
 
 
-
 class AFailureThatCantBeWrittenDown(Sandbox):
     def test_a_typed_skill_still_exits_86_when_its_error_cant_be_written(self):
         # Under a limit the launcher sends stderr to a file, which a full disk refuses.
@@ -683,6 +685,33 @@ class AFailureThatCantBeWrittenDown(Sandbox):
         with mock.patch.dict(cli.hooks.HANDLERS, {"user-prompt": boom}), mock.patch.object(sys, "stdin", stdin), \
                 mock.patch.object(sys, "stderr", Full()):
             self.assertEqual(cli.main(["user-prompt"]), 86)
+
+    def entry(self, before: str, text: str, stderr: int) -> int:
+        """The entry point's exit code for `text`, its runtime changed by `before`."""
+        patch = Path(self.tmp.name) / "entry.py"
+        patch.write_text(f"import runpy, sys\nsys.path.insert(0, {SCRIPTS.as_posix()!r})\n{before}\n"
+                         "sys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')\n", encoding="utf-8")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_PLUGIN_OPTION_")}
+        return subprocess.run([sys.executable, "-I", str(patch), str(SCRIPTS / "model-router.py"), "user-prompt"],
+                              input=text.encode("utf-8"), stdout=subprocess.DEVNULL, stderr=stderr, env=env).returncode
+
+    def test_the_entry_point_exits_86_for_a_typed_skill_whose_error_cant_be_written(self):
+        early = "import modelrouter.cli as cli\ncli.hooks = None"  # fails before the handler's own guard
+        inside = "from modelrouter import hooks\ndef boom(hook_input):\n    raise RuntimeError('boom')\nhooks.HANDLERS['user-prompt'] = boom"
+        case = ATypedSkillWhoseCheckRaises
+        for before, text, code in ((early, case.EXPANSION, 86), (inside, case.EXPANSION, 86), (early, case.PROMPT, 1)):
+            with self.subTest(before=before, text=text):
+                read, write = os.pipe()
+                os.close(read)  # a write to stderr now fails, as one to a full disk does
+                try:
+                    self.assertEqual(self.entry(before, text, write), code)
+                finally:
+                    os.close(write)
+
+    def test_a_failure_past_the_handlers_guard_still_reads_the_input_the_runtime_took(self):
+        past = ("from modelrouter import hooks, skills\ndef boom(*args):\n    raise RuntimeError('boom')\n"
+                "hooks.HANDLERS['user-prompt'] = boom\nskills.typed_command = boom")
+        self.assertEqual(self.entry(past, ATypedSkillWhoseCheckRaises.EXPANSION, subprocess.DEVNULL), 86)
 
 
 if __name__ == "__main__":

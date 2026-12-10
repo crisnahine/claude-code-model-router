@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
@@ -49,6 +50,7 @@ def _reset_health() -> str:
 _TAKES = {"models": "reset, --json and the option flags", "usage": "a number of days and --json"}
 
 
+hook_bytes = b""  # a hook's raw input, which the entry point rereads if the runtime fails past its own guard
 _WORDS = "--words-from-stdin"
 _WORDS_MAX = 64 * 1024
 
@@ -85,6 +87,7 @@ def _days(typed: str) -> int | None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    global hook_bytes
     parser = argparse.ArgumentParser(prog="model-router")
     parser.add_argument("--data-dir", help="plugin data directory; skills pass ${CLAUDE_PLUGIN_DATA}")
     options = argparse.ArgumentParser(add_help=False)
@@ -141,9 +144,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd in hooks.HANDLERS:
         hook_input: dict = {}
         try:
+            hook_bytes = sys.stdin.buffer.read()
             try:
                 # Bytes: json detects UTF-8 itself, where the text stream would decode in the locale's code page.
-                hook_input = store.loads(sys.stdin.buffer.read())
+                hook_input = store.loads(hook_bytes)
             except ValueError:
                 hook_input = {}
             hook_input = _well_formed(hook_input)
@@ -163,9 +167,9 @@ def main(argv: list[str] | None = None) -> int:
             where = traceback.extract_tb(exc.__traceback__)[-1]
             try:
                 print(f"model-router {args.cmd}: {type(exc).__name__} at {os.path.basename(where.filename)}:{where.lineno}; "
-                      "this hook gave no answer", file=sys.stderr)
-            except OSError:  # a full disk under the launcher's error file must not skip the answer below
-                pass
+                      "this hook gave no answer", file=sys.stderr, flush=True)
+            except Exception:  # a full disk or a closed stderr: else Python's exit flushes it again and exits 120
+                sys.stderr = io.StringIO()
             # 86: the launcher blocks a typed skill under a limit; 1 would let it run unchecked.
             if args.cmd == "user-prompt" and isinstance(hook_input, dict) and skills.typed_command(hook_input):
                 return 86

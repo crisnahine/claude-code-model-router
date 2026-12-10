@@ -971,6 +971,8 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         elsewhere = Path(self.tmp.name) / "elsewhere"  # a hook run outside the folder the session started in
         elsewhere.mkdir()
         self.assertTrue(self.checked(began, elsewhere))
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(elsewhere)}):  # the hook's own folder counts too
+            self.assertTrue(self.checked(began, sub))
 
     def test_a_record_lasts_while_its_process_runs_and_a_dead_ones_goes(self):
         path = store.data_dir() / f"{agents.FOLDERS}.json"
