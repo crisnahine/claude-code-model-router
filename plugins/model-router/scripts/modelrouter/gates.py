@@ -1068,8 +1068,9 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
     for n, words in enumerate(rewrite(parts) if rewrite else parts):
         if n % 1024 == 1023 and not _charge(0):  # a long command read past the hook run's budget: the rest is no check
             return False
-        if words[0] == "set" and _noexec(words, 0) or _zsh_noexec(words):  # the shell reads what follows and runs none of it
-            return False
+        lead = next((j for j, word in enumerate(words) if word not in _LEADS), len(words))
+        if lead < len(words) and (words[lead] == "set" and _noexec(words, lead) or _zsh_noexec(words[lead:])):
+            return False  # the shell reads what follows and runs none of it
         if _runs_check(words, _find(words, 0, 0, _known), rewrite, depth):
             return True
     return False
@@ -1598,15 +1599,20 @@ def _unsure_options(words: list[str], i: int) -> bool:
 
 
 def _zsh_noexec(words: list[str]) -> bool:
-    """Does zsh's `setopt`, `unsetopt` or `set -o` here turn off running commands? zsh reads an option name without
-    case or underscores, and `no` before it turns it off."""
-    names = [word.lower().replace("_", "") for word in words[1:]]
-    if words[0] == "setopt":
-        return "noexec" in names
-    if words[0] == "unsetopt":
-        return "exec" in names
-    return words[0] == "set" and any(flag == "-o" and name == "noexec" or flag == "+o" and name == "exec"
-                                     for flag, name in zip(words[1:], names[1:]))
+    """May zsh's `setopt`, `unsetopt`, `set -o` or `options[...]` here turn off running commands? zsh reads an option
+    name without case or underscores, `no` before it turns it off, and a flag word may name it by its letter."""
+    names = [word.lower().replace("_", "") for word in words]
+    if any(name.startswith("options[") and "exec" in name for name in names):
+        return True
+    if words[0] in ("setopt", "unsetopt"):
+        return any(word[:1] in ("-", "+") for word in words[1:]) or ("noexec" if words[0] == "setopt" else "exec") in names[1:]
+    return words[0] == "set" and any(re.fullmatch(r"-\w*o", flag) and name == "noexec" or re.fullmatch(r"\+\w*o", flag)
+                                     and name == "exec" for flag, name in zip(words[1:], names[2:]))
+
+
+# Words before a command that leave it the shell's own: `builtin set -n` and `{ set -n; }` still stop the shell.
+_LEADS = frozenset({"builtin", "command", "noglob", "nocorrect", "{", "(", "!", "if", "then", "else", "elif", "do",
+                    "while", "until", "time"})
 
 
 _NESTING = 3  # shells inside shells, as `bash -c "cmd /c ..."`, that are read
