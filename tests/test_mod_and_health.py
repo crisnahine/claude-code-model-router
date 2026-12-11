@@ -16,7 +16,7 @@ from support import LOOKUP, PLUGIN, Sandbox, cfg, cli, health, hooks, ledger, mo
 BRIEF = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
          "their potential.")
 STAGES = "In a Workflow script, each `agent()` stage names `model` and `effort` by the same table."
-BEDROCK_403 = ("Agent terminated early due to an API error: AWS authentication failed · enable the model for your "
+BEDROCK_403 = ("Agent terminated early due to an API error: AWS authentication failed · enable this model for your "
                "account and region in the Amazon Bedrock console · API Error: 403 You don't have access to the "
                "model with the specified model ID.")
 

@@ -377,10 +377,14 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
                          f"{where}, so it can't run. Ask the user to change the model the skill or its agent names "
                          f"({shown}), or max_tier or min_tier in /config{then}.")
     if cut and limited:
-        return _deny(f"the search for {skill} stopped before it had looked in every folder, so the router can't tell "
-                     f"whether a skill of that name in a folder it didn't reach forks a subagent onto a model outside the "
-                     f"max_tier or min_tier the user set, and {it} can't run. Ask the user to have git ignore the "
-                     "repository's large folders, or to change max_tier or min_tier in /config.")
+        many = len(_added(snap.project)[0]) > ADD_DIRS
+        why = f" (the session names more than {ADD_DIRS} --add-dir folders, and the router searches {ADD_DIRS})" if many else ""
+        fix = f"start Claude Code with {ADD_DIRS} --add-dir folders or fewer" if many else \
+            "have git ignore the repository's large folders"
+        return _deny(f"the search for {skill} stopped before it had looked in every folder{why}, so the router can't "
+                     f"tell whether a skill of that name in a folder it didn't reach forks a subagent onto a model "
+                     f"outside the max_tier or min_tier the user set, and {it} can't run. Ask the user to {fix}, or to "
+                     "change max_tier or min_tier in /config.")
     levels = {info["effort"] for info in read}
     if (read and not cut and len(levels) == 1 and None not in levels and all(i["sure"] and not i["fork"] for i in read)
             and not hook_input.get("agent_id")):

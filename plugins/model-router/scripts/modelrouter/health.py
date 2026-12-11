@@ -15,7 +15,7 @@ MODEL_ERROR = re.compile(r"\b(?:not_found_error|model_not_found|claude_code_vers
 # the same "authentication failed", so AWS counts only with Bedrock's model access answer and Foundry not at all
 # (https://code.claude.com/docs/en/errors.md). It strikes only a full ID the router chose, never an alias.
 REFUSED = re.compile(r"\b(?:Google Cloud authentication failed\b"
-                     r"|AWS authentication failed\b(?=.*?(?:enable the model|specified model ID)))", re.S)
+                     r"|AWS authentication failed\b(?=.*?(?:enable th(?:is|e) model|specified model ID)))", re.S)
 # Claude Code's unknown-agent-type error echoes the type and every agent's name, and comes before any model request.
 UNKNOWN_AGENT = "not found. Available agents:"
 
