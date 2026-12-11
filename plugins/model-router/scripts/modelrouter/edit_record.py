@@ -147,11 +147,12 @@ def _beside(entry: dict, key: str, lines: list, kept: list) -> None:
 
 
 def keep_note(session_id: str | None, agent: str, note: str) -> bool:
-    """Keeps a note for the main conversation and the agent as noted; False when it could not be saved."""
+    """Keeps a note for the main conversation and the agent as noted, in the room the lines about a switch leave, since
+    only they say an agent ran outside the limits while the Stop check still asks about the edit; False when it could
+    not be saved."""
     def change(entry: dict, record: EditRecord) -> None:
-        tell = newest_that_fit(record.waiting() + [note])
-        entry.update(asked=(record.noted_agents() + [agent])[-_ASKED_KEPT:], tell=tell)
-        _beside(entry, "switched", record.switches(), tell)
+        entry["asked"] = (record.noted_agents() + [agent])[-_ASKED_KEPT:]
+        _beside(entry, "tell", record.waiting() + [note], record.switches())
 
     return _mutate(session_id, change)
 

@@ -1068,7 +1068,7 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
     for n, words in enumerate(rewrite(parts) if rewrite else parts):
         if n % 1024 == 1023 and not _charge(0):  # a long command read past the hook run's budget: the rest is no check
             return False
-        if words[0] == "set" and _noexec(words, 0):  # the shell reads what follows and runs none of it
+        if words[0] == "set" and _noexec(words, 0) or _zsh_noexec(words):  # the shell reads what follows and runs none of it
             return False
         if _runs_check(words, _find(words, 0, 0, _known), rewrite, depth):
             return True
@@ -1297,14 +1297,16 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
         if name in _SHELLS:
             if _noexec(words, i) or _unsure_options(words, i):
                 return False
+            stdin = False  # with `-s` the shell reads its commands from stdin and a script word is only an argument
             for k in range(i + 1, len(words)):
                 flag = words[k]
                 if flag == "--":  # the word after it is the script, even one that starts with `-`
-                    return k + 1 < len(words) and _script_runs_check(words, k + 1)
+                    return k + 1 < len(words) and not stdin and _script_runs_check(words, k + 1)
                 if flag.startswith("-") and not flag.startswith("--") and "c" in flag:
                     return k + 1 < len(words) and is_check(words[k + 1], rewrite, depth + 1)
+                stdin = stdin or flag.startswith("-") and not flag.startswith("--") and "s" in flag
                 if not flag.startswith(("-", "+")) and not re.fullmatch(r"[-+]\w*o", words[k - 1]):
-                    return _script_runs_check(words, k)
+                    return not stdin and _script_runs_check(words, k)
             return False
         if python or name in _INLINE:
             k = i + (2 if pair == "coverage run" else 1)
@@ -1571,17 +1573,18 @@ _SHELL_SET = frozenset({
 def _unsure_options(words: list[str], i: int) -> bool:
     """Does the shell at `words[i]` get an option before what it runs that may stop it running anything: an `-O` or
     `+O`, which dash refuses, zsh reads as an option of its own and bash refuses for a name it lacks, an `-o` or `+o`
-    with a name some shell or version lacks, a `-t`, which runs only the first command read, or a `--rcfile`?"""
+    with a name some shell or version lacks, a `-t`, which runs only the first command read, a `-D`, which only lists
+    strings, or a `--rcfile`, `--help` or `--version`?"""
     known = _BASH_SET if _base(words[i]) == "bash" else _SHELL_SET
     k = i + 1
     while k < len(words) and words[k] != "--" and words[k][:1] in ("-", "+"):
         flag = words[k]
-        if flag in ("--rcfile", "--init-file"):
+        if flag in ("--rcfile", "--init-file", "--dump-strings", "--dump-po-strings", "--help", "--version"):
             return True
         if flag.startswith("--"):
             k += 1
             continue
-        if "O" in flag or flag.startswith("-") and "t" in flag:
+        if "O" in flag or flag.startswith("-") and ("t" in flag or "D" in flag):
             return True
         if flag.startswith("-") and "c" in flag:
             return False
@@ -1592,6 +1595,18 @@ def _unsure_options(words: list[str], i: int) -> bool:
         else:
             k += 1
     return False
+
+
+def _zsh_noexec(words: list[str]) -> bool:
+    """Does zsh's `setopt`, `unsetopt` or `set -o` here turn off running commands? zsh reads an option name without
+    case or underscores, and `no` before it turns it off."""
+    names = [word.lower().replace("_", "") for word in words[1:]]
+    if words[0] == "setopt":
+        return "noexec" in names
+    if words[0] == "unsetopt":
+        return "exec" in names
+    return words[0] == "set" and any(flag == "-o" and name == "noexec" or flag == "+o" and name == "exec"
+                                     for flag, name in zip(words[1:], names[1:]))
 
 
 _NESTING = 3  # shells inside shells, as `bash -c "cmd /c ..."`, that are read

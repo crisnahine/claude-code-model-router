@@ -35,7 +35,10 @@ NO_CHECK = [
     "bash +o globstar -c pytest", "zsh -o extglob -c pytest", "dash -o pipefail -c pytest", "bash -- -c pytest",
     "bash -o globstar <<EOF\npytest\nEOF", "bash -eo -c pytest", "bash -o onecmd <<EOF\ncd tests\npytest\nEOF",
     "bash -t <<EOF\ncd tests\npytest\nEOF", "bash -o onecmd scripts/test.sh", "bash --rcfile -o pipefail -c pytest",
-    "bash --rcfile -c pytest", "python3 -c 'import unittest.util as u; u.safe_repr(1)'",
+    "bash --rcfile -c pytest", "bash -D -c pytest", "bash --dump-strings -c pytest", "bash --help -c pytest",
+    "bash --version scripts/test.sh", "echo ls | bash -s run_tests.sh", "bash -s -- scripts/test.sh",
+    "setopt noexec; pytest", "set -o NO_EXEC; pytest", "set +o exec; pytest", "unsetopt exec; pytest",
+    "setopt no_exec; pytest", "python3 -c 'import unittest.util as u; u.safe_repr(1)'",
     "python3 -c 'from unittest import util; util.safe_repr(1)'",
 ]
 STILL_CHECKS = [
@@ -47,7 +50,8 @@ STILL_CHECKS = [
     "npm run check-format:ci", "tox -e c", "tox -e list", "tox -e py -- --notest", "tox -e notest", "tox -c tox.ini -e py", "cargo -Z unstable-options test",
     "cargo --color never test", "cargo --manifest-path Cargo.toml test", "make -I inc test", "make -o old.mk test",
     "make -W src.c test", "bash -o pipefail -c pytest", "bash -eo pipefail -c 'pytest -q'", "sh -e -o nounset -c pytest",
-    "zsh -o errexit -c pytest", "bash -- scripts/test.sh", "bash -o pipefail <<EOF\npytest\nEOF",
+    "zsh -o errexit -c pytest", "bash -- scripts/test.sh", "bash -s -c pytest", "bash -sc pytest",
+    "bash -s <<EOF\npytest\nEOF", "setopt extendedglob; pytest", "bash -o pipefail <<EOF\npytest\nEOF",
 ]
 # Task names that hold a check word and check nothing.
 NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",
