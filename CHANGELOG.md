@@ -4,6 +4,21 @@
 
 # Changelog
 
+## 0.2.8.3 - 2026-12-11
+
+This release needs Claude Code 2.1.341 or later. It fixes what a whole-repository audit proved, with a proof and a check for each fix, and moves the support window to Claude Code 2.1.341 and 2.1.345.
+
+- Security fix: with `max_tier` or `min_tier` set, a skill with `context: fork` in the 21st or a later `--add-dir` folder ran without the cap or floor check, since the plugin read only the first 20. With more than 20 such folders the plugin now refuses the call, as it does when a search stops early.
+- With a cap or a floor set, a settings path Claude Code can't open, such as a folder named `settings.local.json`, refused every agent; it now counts as no settings, as Claude Code reads it. A `.claude/commands` folder with more than 5,000 files refused every skill; only its folders count toward the limit now.
+- An expired AWS credential took the newest Sonnet or Haiku out of routing for a day. On Bedrock only a refusal that names model access counts now, and an expired Microsoft Foundry or Google Cloud credential counts as none.
+- The Stop check reads a shell given an option that can stop it running anything as no check, so it asks for one: `-O` or `+O`, `-o` or `+o` with a name some supported shell or version lacks, `-t`, `--rcfile`, and a script named after `--`, such as `bash -- -c pytest`. A command such as `bash -O extglob -c pytest` now gets the ask too. Python code that imports `unittest.mock`, `unittest.util` or `unittest.signals` under another name no longer counts as running tests.
+- Messages say what happened: `/model-router:models reset --json` reports a reset that did not happen, `explain` no longer says a refused call runs unchanged, a refusal names `.claude/settings.local.json` when the variable is set there, the line under an Agent call shows the model the run moved to, the session start notice says the mod's step guard holds a `fallbackModel` entry outside the limits, and under a locked effort the session check offers only efforts that take effect.
+- Agent files and skill files close their frontmatter at the same place, the first `---` after the opener, through one reader.
+- The routing pane says routing is off when `routing_mode` is off and the runtime has not answered, a short pane fits its rows on a narrow terminal, and after a mod reload the newest agent stays last.
+- The docs: the models skill, the guide, the site and the precedence and ladder diagrams say a routed-around model's calls go to the strongest usable model under it, which is what the router does. The precedence diagram gives a named Sonnet medium effort and names `CLAUDE_CODE_SUBAGENT_MODEL` under the cap and floor. The FAQ, the architecture, security, testing and performance pages, and the plugin README correct hook times and timeouts, the 4 MiB transcript read, the view-closed key the mod keeps in Claude Code's store, and the way back on for a plugin that `enabledPlugins` turned off.
+- The benchmark: graders that passed a wrong answer now fail it, `bench/analyze.py` ranks the router only on tasks it shares with each baseline, prints no cost bound where neither side solved a run, and says what the router does with an unnamed call. Tests that passed with the code broken now fail.
+- The plugin's `engines` floor moves from Claude Code 2.1.340 to 2.1.341, so Claude Code 2.1.323 to 2.1.340 refuse to load it, and older ones don't check the version. The `stable` update channel and npm's `latest` tag can sit below the floor while the default update channel serves the newest release. Model Router supports the newest Claude Code release and the one before it, today 2.1.345 and 2.1.341. Checked against Claude Code 2.1.345: nothing the plugin uses was removed or deprecated.
+
 ## 0.2.8.2 - 2026-12-10
 
 This release needs Claude Code 2.1.340 or later. It opens the routing pane when a session starts.
