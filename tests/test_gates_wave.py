@@ -31,7 +31,11 @@ NO_CHECK = [
     "bash -Oc pytest", "bash -Oe extglob -c pytest", "bash -O scripts/test.sh", "zsh -O extglob <<EOF\npytest\nEOF",
     "dash -O extglob <<EOF\npytest\nEOF", "bash -O extglob <<EOF\npytest\nEOF", "bash -O extglob -c pytest",
     "bash +O extglob -c pytest", "bash -O extglob scripts/test.sh", "bash -O extglob -- -c pytest",
-    "bash -O extglob -o globstar -c pytest", "env bash -eO extglob -c pytest", "python3 -c 'import unittest.util as u; u.safe_repr(1)'",
+    "bash -O extglob -o globstar -c pytest", "env bash -eO extglob -c pytest", "bash -o globstar -c pytest",
+    "bash +o globstar -c pytest", "zsh -o extglob -c pytest", "dash -o pipefail -c pytest", "bash -- -c pytest",
+    "bash -o globstar <<EOF\npytest\nEOF", "bash -eo -c pytest", "bash -o onecmd <<EOF\ncd tests\npytest\nEOF",
+    "bash -t <<EOF\ncd tests\npytest\nEOF", "bash -o onecmd scripts/test.sh", "bash --rcfile -o pipefail -c pytest",
+    "bash --rcfile -c pytest", "python3 -c 'import unittest.util as u; u.safe_repr(1)'",
     "python3 -c 'from unittest import util; util.safe_repr(1)'",
 ]
 STILL_CHECKS = [
@@ -42,7 +46,8 @@ STILL_CHECKS = [
     "npm run check-format", "yarn check:format", "pnpm check_format", "make check-format", "npm run check:format:ci",
     "npm run check-format:ci", "tox -e c", "tox -e list", "tox -e py -- --notest", "tox -e notest", "tox -c tox.ini -e py", "cargo -Z unstable-options test",
     "cargo --color never test", "cargo --manifest-path Cargo.toml test", "make -I inc test", "make -o old.mk test",
-    "make -W src.c test",
+    "make -W src.c test", "bash -o pipefail -c pytest", "bash -eo pipefail -c 'pytest -q'", "sh -e -o nounset -c pytest",
+    "zsh -o errexit -c pytest", "bash -- scripts/test.sh", "bash -o pipefail <<EOF\npytest\nEOF",
 ]
 # Task names that hold a check word and check nothing.
 NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",

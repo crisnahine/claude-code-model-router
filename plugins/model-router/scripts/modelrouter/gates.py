@@ -1299,6 +1299,8 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
                 return False
             for k in range(i + 1, len(words)):
                 flag = words[k]
+                if flag == "--":  # the word after it is the script, even one that starts with `-`
+                    return k + 1 < len(words) and _script_runs_check(words, k + 1)
                 if flag.startswith("-") and not flag.startswith("--") and "c" in flag:
                     return k + 1 < len(words) and is_check(words[k + 1], rewrite, depth + 1)
                 if not flag.startswith(("-", "+")) and not re.fullmatch(r"[-+]\w*o", words[k - 1]):
@@ -1555,20 +1557,40 @@ def _noexec(words: list[str], i: int) -> bool:
     return False
 
 
+# The `set -o` names both bash 3.2 (macOS's /bin/bash) and bash 5.3 take, and the ones dash, zsh and ksh take as well;
+# a shell given a name it lacks runs nothing.
+_BASH_SET = frozenset({
+    "allexport", "braceexpand", "emacs", "errexit", "errtrace", "functrace", "hashall", "histexpand", "history",
+    "ignoreeof", "interactive-comments", "keyword", "monitor", "noclobber", "noglob", "nolog", "notify", "nounset",
+    "physical", "pipefail", "posix", "privileged", "verbose", "vi", "xtrace"})
+_SHELL_SET = frozenset({
+    "allexport", "emacs", "errexit", "ignoreeof", "monitor", "noclobber", "noglob", "nolog", "notify", "nounset",
+    "verbose", "vi", "xtrace"})
+
+
 def _unsure_options(words: list[str], i: int) -> bool:
-    """Does the shell at `words[i]` get an `-O` or `+O` before what it runs? Whether it then runs anything depends on the
-    shell and its version: dash refuses the flag, zsh reads it as an option of its own, and bash refuses a name it lacks."""
+    """Does the shell at `words[i]` get an option before what it runs that may stop it running anything: an `-O` or
+    `+O`, which dash refuses, zsh reads as an option of its own and bash refuses for a name it lacks, an `-o` or `+o`
+    with a name some shell or version lacks, a `-t`, which runs only the first command read, or a `--rcfile`?"""
+    known = _BASH_SET if _base(words[i]) == "bash" else _SHELL_SET
     k = i + 1
     while k < len(words) and words[k] != "--" and words[k][:1] in ("-", "+"):
         flag = words[k]
+        if flag in ("--rcfile", "--init-file"):
+            return True
         if flag.startswith("--"):
-            k += 2 if flag in ("--rcfile", "--init-file") else 1
+            k += 1
             continue
-        if "O" in flag:
+        if "O" in flag or flag.startswith("-") and "t" in flag:
             return True
         if flag.startswith("-") and "c" in flag:
             return False
-        k += 2 if re.fullmatch(r"[-+]\w*o", flag) else 1
+        if re.fullmatch(r"[-+]\w*o", flag):
+            if k + 1 >= len(words) or words[k + 1] not in known:
+                return True
+            k += 2
+        else:
+            k += 1
     return False
 
 
