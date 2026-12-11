@@ -9870,10 +9870,10 @@ class NoPython(Sandbox):
         for command in sorted(hooks.HANDLERS):
             with self.subTest(hook=command):
                 res = subprocess.run([str(sh), launcher, command], input='{"session_id": "s1"}', capture_output=True,
-                                     text=True, env=env)
+                                     text=True, env=env, cwd=folder)
                 self.assertEqual((res.returncode, res.stdout), (0, ""), res.stderr)
         for command in ("policy", "models", "usage"):
-            res = subprocess.run([str(sh), launcher, command], capture_output=True, text=True, env=env)
+            res = subprocess.run([str(sh), launcher, command], capture_output=True, text=True, env=env, cwd=folder)
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("needs Python 3.9 or later", res.stdout)
 
