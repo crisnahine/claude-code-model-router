@@ -43,7 +43,7 @@ class Period:
     month: str = ""
     closed_by: str = ""
     entries: int = 0
-    status: str = "archived"
+    status: str = "held"
     updated_at: str = ""
 
     @classmethod

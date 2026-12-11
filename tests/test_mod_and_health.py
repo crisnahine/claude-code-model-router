@@ -11,8 +11,11 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from support import LOOKUP, PLUGIN, Sandbox, cfg, cli, health, hooks, ledger, modpath, run_hook, session, settings, spawn, store
+from support import LOOKUP, PLUGIN, Sandbox, cfg, cli, health, hooks, ledger, modpath, run_cli, run_hook, session, settings, spawn, store
 
+BRIEF = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
+         "their potential.")
+STAGES = "In a Workflow script, each `agent()` stage names `model` and `effort` by the same table."
 BEDROCK_403 = ("Agent terminated early due to an API error: AWS authentication failed · enable the model for your "
                "account and region in the Amazon Bedrock console · API Error: 403 You don't have access to the "
                "model with the specified model ID.")
@@ -34,6 +37,20 @@ class RefusedNewestId(Sandbox):
         self.assertFalse(health.load("bedrock").healthy("claude-sonnet-5-5"))
         self.assertIsNone(self.spawn_and_fail("toolu_2", BEDROCK_403))  # the alias, as the call named it
         self.assertTrue(health.load("bedrock").healthy("sonnet"))  # a 403 never strikes the alias
+
+    def test_an_expired_aws_token_or_a_rejected_foundry_credential_strikes_no_newest_id(self):
+        expired = ("Agent terminated early due to an API error: AWS authentication failed · run /login and select "
+                   "\"Claude Platform on AWS · refresh credentials\" · if credentials are current, check AWS permissions and "
+                   "model access · API Error: 403 The security token included in the request is expired")
+        self.options(CLAUDE_CODE_USE_BEDROCK="1")
+        self.assertEqual(self.spawn_and_fail("toolu_1", expired)["model"], "claude-sonnet-5-5")
+        self.assertTrue(health.load("bedrock").healthy("claude-sonnet-5-5"))
+        del os.environ["CLAUDE_CODE_USE_BEDROCK"]
+        rejected = ("Agent terminated early due to an API error: Microsoft Foundry authentication failed · refresh your "
+                    "Foundry credential and retry · API Error: 401 Unauthorized")
+        self.options(CLAUDE_CODE_USE_FOUNDRY="1")
+        self.assertEqual(self.spawn_and_fail("toolu_2", rejected, model="haiku")["model"], "claude-haiku-5-5")
+        self.assertTrue(health.load("foundry").healthy("claude-haiku-5-5"))
 
     def test_a_403_on_an_alias_strikes_nothing(self):
         self.spawn_and_fail("toolu_1", BEDROCK_403)
@@ -231,8 +248,12 @@ class MovedByAnotherMod(Sandbox):
         self.assertEqual(health.load().why_routed_around("haiku"), "ran as claude-opus-5-5 instead")
 
     def test_only_a_plain_tool_use_id_is_looked_up(self):
-        for bad in ("../x", "a/b", "", None, 5, "x" * 300):
+        (self.data / modpath.MARKS).mkdir(parents=True, exist_ok=True)  # so "../x" resolves to the file below
+        outside = self.data / "x.moved"
+        outside.write_text("")
+        for bad in ("../x", "a/b", "..", "", None, 5, "x" * 300):
             self.assertFalse(modpath.moved(bad), bad)
+        self.assertTrue(outside.exists())
 
 
 class RedoWithNothingHigher(Sandbox):
@@ -306,26 +327,26 @@ class ModStartRules(Sandbox):
     """The runtime's answer to the mod's session start: the delegation the mod gives, and no text for a tool's description."""
 
     def test_mod_start_answers_no_text_for_a_tool_description_and_the_table_rides_the_delegation_note(self):
-        for env in ({}, {"max_tier": "sonnet"}, {"CLAUDE_CODE_EFFORT_LEVEL": "high"}, {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "haiku"}):
+        for env in ({}, {"max_tier": "sonnet"}, {"CLAUDE_CODE_EFFORT_LEVEL": "high"}, {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "haiku"},
+                    {"CLAUDE_CODE_SUBAGENT_MODEL": "haiku"}):
             with self.subTest(env=env):
                 self.options(**env)
                 answer = hooks.HANDLERS["mod-start"]({"session_id": "s1"})
                 self.assertEqual(set(answer), {"ok", "delegate"})
                 self.assertIn("\n" + hooks._table(settings.resolve(cfg.load()), cfg.load()) + "\n", answer["delegate"]["note"])
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
+        self.assertEqual(hooks.HANDLERS["mod-start"]({"session_id": "s1"}), {"ok": True})
         self.options(routing_mode="off")
         self.assertEqual(hooks.HANDLERS["mod-start"]({"session_id": "s1"}), {"ok": True})
 
     def test_mod_start_answers_the_delegation_the_mod_enforces(self):
         table = hooks._table(settings.resolve(cfg.load()), cfg.load())
-        brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
-                 "their potential.")
         moved = "Model Router: this session's own tool calls have moved 100,000 characters or more with no agent started. "
         acted_moved = "Model Router: this session's own tool calls have moved 200,000 characters or more with no agent started. "
         refuses = " From here, reads, searches, edits and commands are refused until an agent starts."
-        stages = "In a Workflow script, each `agent()` stage names `model` and `effort` by the same table."
-        note = moved + hooks._DELEGATE + refuses + "\n" + table + "\n" + stages + "\n" + brief
-        acted_note = acted_moved + hooks._DELEGATE + refuses + "\n" + table + "\n" + stages + "\n" + brief
-        alone, acted_alone = moved + hooks._DELEGATE + refuses + "\n" + brief, acted_moved + hooks._DELEGATE + refuses + "\n" + brief
+        note = moved + hooks._DELEGATE + refuses + "\n" + table + "\n" + STAGES + "\n" + BRIEF
+        acted_note = acted_moved + hooks._DELEGATE + refuses + "\n" + table + "\n" + STAGES + "\n" + BRIEF
+        alone, acted_alone = moved + hooks._DELEGATE + refuses + "\n" + BRIEF, acted_moved + hooks._DELEGATE + refuses + "\n" + BRIEF
         deny = ("Model Router (delegation: strict): this session's own tool calls have moved 100,000 characters or more "
                 "with no agent started (a fork or the web-fetch agent does not count as one), so this one is refused. Hand this "
                 "work to an agent now: once one starts, tool calls run here again.")
@@ -339,10 +360,10 @@ class ModStartRules(Sandbox):
                                              "acted_alone": acted_alone})
         self.options(delegation="on")
         self.assertEqual(ask()["delegate"], {"after": 100000, "acted": 200000, "each": 4000,
-                                             "note": moved + hooks._DELEGATE + "\n" + table + "\n" + stages + "\n" + brief,
-                                             "acted_note": acted_moved + hooks._DELEGATE + "\n" + table + "\n" + stages + "\n" + brief,
-                                             "alone": moved + hooks._DELEGATE + "\n" + brief,
-                                             "acted_alone": acted_moved + hooks._DELEGATE + "\n" + brief})
+                                             "note": moved + hooks._DELEGATE + "\n" + table + "\n" + STAGES + "\n" + BRIEF,
+                                             "acted_note": acted_moved + hooks._DELEGATE + "\n" + table + "\n" + STAGES + "\n" + BRIEF,
+                                             "alone": moved + hooks._DELEGATE + "\n" + BRIEF,
+                                             "acted_alone": acted_moved + hooks._DELEGATE + "\n" + BRIEF})
         self.options(delegation="nonsense")
         self.assertEqual(ask()["delegate"], {"after": 100000, "acted": 200000, "each": 4000, "note": note, "deny": deny, "lifted": lifted, "fetch": fetch,
                                              "acted_note": acted_note, "acted_deny": acted_deny, "alone": alone,
@@ -430,18 +451,9 @@ class ModStartRules(Sandbox):
         self.assertIn("- opus at high: a judgment call", table)
         self.assertIn("\n" + table + "\n", answer["delegate"]["note"])
 
-    def test_mod_start_answers_no_table_for_a_workflow_scripts_stages(self):
-        # A stage that names no model runs on its agent's own model or at the level its tools put it.
-        for env in ({}, {"CLAUDE_CODE_SUBAGENT_MODEL": "haiku"}, {"CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL": "haiku"},
-                    {"CLAUDE_CODE_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}):
-            with self.subTest(env=env):
-                self.options(**env)
-                self.assertNotIn("workflow_rules", hooks.HANDLERS["mod-start"]({"session_id": "s1"}))
-
 
 class HooksOnlyTable(Sandbox):
     """Without the mod a delegating session gets no delegation note, so the settings hooks give it the table once."""
-    STAGES = "In a Workflow script, each `agent()` stage names `model` and `effort` by the same table."
     TOLD = ("Model Router: an agent starts from its brief alone. For AI models, clear instructions are the exact key to "
             "unlocking their potential. ")
 
@@ -464,11 +476,11 @@ class HooksOnlyTable(Sandbox):
             with self.subTest(delegation=delegation):
                 self.options(delegation=delegation)
                 first = self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5", session_id="a-" + delegation))
-                self.assertEqual(first, self.TOLD + self.table() + "\n" + self.STAGES)
+                self.assertEqual(first, self.TOLD + self.table() + "\n" + STAGES)
                 self.assertNotIn(self.table(), self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5",
                                                                       session_id="a-" + delegation)))
                 self.assertIsNone(self.workflow("a-" + delegation))
-                self.assertEqual(self.context(self.workflow("w-" + delegation)), self.table() + "\n" + self.STAGES)
+                self.assertEqual(self.context(self.workflow("w-" + delegation)), self.table() + "\n" + STAGES)
                 self.assertIsNone(self.workflow("w-" + delegation))
         self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 4)
 
@@ -480,7 +492,7 @@ class HooksOnlyTable(Sandbox):
                 if with_mod:
                     self.mod_start(session_id)
                 seen = [self.agent_result(session_id) for _ in range(3)]
-                self.assertEqual(seen, [self.TOLD + self.table_on("claude-opus-5-5") + "\n" + self.STAGES, "", ""])
+                self.assertEqual(seen, [self.TOLD + self.table_on("claude-opus-5-5") + "\n" + STAGES, "", ""])
         self.assertIn(self.table(), self.context(self.workflow("w")))
         self.assertEqual(self.agent_result("w"), self.TOLD.strip())  # a Workflow result carries no sentence, so the first Agent one does
 
@@ -488,12 +500,10 @@ class HooksOnlyTable(Sandbox):
         groups = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["PostToolUse"]
         self.assertEqual([g["matcher"] for g in groups if any(h["args"][1] == "post-workflow" for h in g["hooks"])], ["Workflow"])
         self.assertEqual(json.loads(run_hook("post-workflow", {"session_id": "s1", "tool_name": "Workflow"}))
-                         ["hookSpecificOutput"]["additionalContext"], self.table() + "\n" + self.STAGES)
+                         ["hookSpecificOutput"]["additionalContext"], self.table() + "\n" + STAGES)
 
     def test_a_first_edit_gets_the_table_and_the_brief_sentence_and_nothing_after(self):
-        brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
-                 "their potential.")
-        self.assertEqual(self.context(self.edit()), self.table() + "\n" + brief)
+        self.assertEqual(self.context(self.edit()), self.table() + "\n" + BRIEF)
         self.assertIsNone(self.edit())
         self.assertNotIn(self.table(), self.context(self.done("general-purpose", LOOKUP, "claude-haiku-5-5")))
 
@@ -502,13 +512,11 @@ class HooksOnlyTable(Sandbox):
             with self.assertRaises(RuntimeError):
                 self.workflow()
         self.assertNotIn("table", store.load_entry("briefs", "s1"))
-        self.assertEqual(self.context(self.workflow()), self.table() + "\n" + self.STAGES)
+        self.assertEqual(self.context(self.workflow()), self.table() + "\n" + STAGES)
         self.assertIsNone(self.workflow())
         self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"])
 
     def test_a_session_with_no_recorded_model_gets_the_table_of_the_model_its_transcript_names(self):
-        brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
-                 "their potential.")
         path = Path(self.tmp.name) / "main.jsonl"
         path.write_text(json.dumps({"type": "user", "message": {"role": "user", "content": "go"}}) + "\n" + json.dumps(
             {"type": "attachment", "isSidechain": False, "timestamp": "2099-01-01T00:00:00Z",
@@ -520,7 +528,7 @@ class HooksOnlyTable(Sandbox):
                             ("agent", lambda s, **t: hooks.post_agent({**self.call("general-purpose", LOOKUP, s), **t,
                                                                       "tool_response": result}))):
             with self.subTest(name):
-                after = brief if name == "edit" else self.STAGES
+                after = BRIEF if name == "edit" else STAGES
                 told = self.TOLD if name == "agent" else ""
                 self.assertEqual(self.context(given("t-" + name, transcript_path=str(path))), told + haiku + "\n" + after)
                 # A transcript that names no model yet gives the table for an unknown model.
@@ -531,10 +539,8 @@ class HooksOnlyTable(Sandbox):
         return hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": "claude-opus-5-5", **extra})
 
     def test_with_the_mod_the_first_agent_or_workflow_result_gets_the_table_however_long_after_the_mods_start(self):
-        result = {"resolvedModel": "claude-haiku-5-5", "status": "completed", "totalTokens": 1}
-        for name, give in (("workflow", self.workflow),
-                           ("agent", lambda s: hooks.post_agent({**self.call("general-purpose", LOOKUP, s),
-                                                                 "tool_response": result}))):
+        for name in ("workflow", "agent"):
+            give = self.gives(name)
             for later in (0, 600):  # a live mod, and one that stopped right after its start
                 with self.subTest(name, later=later):
                     session_id = f"{name}-{later}"
@@ -543,7 +549,7 @@ class HooksOnlyTable(Sandbox):
                     self.advance(later)
                     self.assertIsNone(self.edit(session_id))  # with the mod, the note carries it
                     told = self.TOLD if name == "agent" else ""
-                    self.assertEqual(self.context(give(session_id)), told + self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
+                    self.assertEqual(self.context(give(session_id)), told + self.table_on("claude-opus-5-5") + "\n" + STAGES)
                     self.assertNotIn(self.table_on("claude-opus-5-5"), self.context(give(session_id)))
                     self.assertIsNone(self.workflow(session_id))
         self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 4)
@@ -567,7 +573,7 @@ class HooksOnlyTable(Sandbox):
                 self.mod_start(session_id)
                 hooks.session_start({"session_id": session_id, "source": source, "cwd": str(self.project)})
                 self.assertIsNone(self.edit(session_id))
-                self.assertEqual(self.context(self.workflow(session_id)), self.table() + "\n" + self.STAGES)
+                self.assertEqual(self.context(self.workflow(session_id)), self.table() + "\n" + STAGES)
                 self.assertIsNone(self.workflow(session_id))
 
     def test_a_corrupt_record_value_gives_the_table_once_and_breaks_nothing(self):
@@ -601,12 +607,12 @@ class HooksOnlyTable(Sandbox):
                     self.assertEqual(answers["session-start"], "")
                     self.assertEqual(self.compact(session_id), "")  # the mod sends no mod-start here
                     self.assertIsNone(self.edit(session_id))
-                    self.assertEqual(self.context(self.workflow(session_id)), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
+                    self.assertEqual(self.context(self.workflow(session_id)), self.table_on("claude-opus-5-5") + "\n" + STAGES)
                     self.assertNotIn(self.table_on("claude-opus-5-5"), self.agent_result(session_id))
         self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 4)
 
     def test_a_compaction_gives_the_table_once_more_with_the_next_agent_or_workflow_result_on_both_paths(self):
-        table = self.table_on("claude-opus-5-5") + "\n" + self.STAGES
+        table = self.table_on("claude-opus-5-5") + "\n" + STAGES
         for delegation in ("strict", "on"):
             for given in ("hooks", "mod", "mod-note"):
                 with self.subTest(delegation=delegation, given=given):
@@ -654,7 +660,7 @@ class HooksOnlyTable(Sandbox):
         run_hook("mod-start", start)
         self.assertIn(self.table_on("claude-opus-5-5"), self.context(self.workflow()))
         self.compact("s1")
-        self.assertEqual(self.agent_result("s1"), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
+        self.assertEqual(self.agent_result("s1"), self.table_on("claude-opus-5-5") + "\n" + STAGES)
         answer = json.loads(run_hook("mod-delegate", {"session_id": "s1", "kind": "reminder", "model": "claude-opus-5-5"}))
         self.assertEqual(answer, {"ok": True, "noted": "saved", "table": False})
         self.assertNotIn(self.table_on("claude-opus-5-5"), self.agent_result("s1"))
@@ -662,7 +668,7 @@ class HooksOnlyTable(Sandbox):
 
     def test_a_compaction_before_any_table_gives_only_the_first_one(self):
         self.compact("s1")
-        self.assertEqual(self.context(self.workflow()), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
+        self.assertEqual(self.context(self.workflow()), self.table_on("claude-opus-5-5") + "\n" + STAGES)
         self.assertIsNone(self.workflow())
         self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"])
 
@@ -678,12 +684,10 @@ class HooksOnlyTable(Sandbox):
                                                            "from_model": "claude-opus-5-5",
                                                            "to_model": "claude-fable-5-2", "source": "command"}), "")
                 self.assertEqual(self.compact(session_id, "claude-fable-5-2"), "")
-                self.assertEqual(self.agent_result(session_id), self.table_on("claude-fable-5-2") + "\n" + self.STAGES)
+                self.assertEqual(self.agent_result(session_id), self.table_on("claude-fable-5-2") + "\n" + STAGES)
                 self.assertIsNone(self.workflow(session_id))
 
     def test_a_session_that_had_the_table_at_its_start_gets_it_once_per_compaction_from_the_start_hook(self):
-        brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
-                 "their potential.")
         for options, extra in (({"delegation": "off"}, {}),
                                ({"CLAUDE_CODE_SUBAGENT_MODEL": "haiku", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}, {}),
                                ({"delegation": "strict"}, {"agent_type": "researcher"})):
@@ -692,10 +696,10 @@ class HooksOnlyTable(Sandbox):
                 session_id = "start-" + "-".join(options)
                 for _ in range(2):
                     out = json.loads(self.compact(session_id, **extra))
-                    self.assertEqual(out["hookSpecificOutput"]["additionalContext"].count(brief), 1)
+                    self.assertEqual(out["hookSpecificOutput"]["additionalContext"].count(BRIEF), 1)
                     self.assertIsNone(self.workflow(session_id, **extra))
                     self.assertIsNone(self.edit(session_id, **extra))
-                    self.assertNotIn(brief, self.agent_result(session_id))
+                    self.assertNotIn(BRIEF, self.agent_result(session_id))
 
     def switch(self, was: str, now: str, session_id: str = "s1", **extra) -> dict | None:
         self.session_on(was, session_id)
@@ -721,7 +725,7 @@ class HooksOnlyTable(Sandbox):
                 self.assertIn(self.table_on(was), self.context(give()))
                 self.assertIsNone(self.switch(was, now, session_id))
                 self.assertIsNone(self.edit(session_id))
-                self.assertEqual(self.context(give()), self.table_on(now) + "\n" + self.STAGES)
+                self.assertEqual(self.context(give()), self.table_on(now) + "\n" + STAGES)
                 self.assertNotIn("names neither", self.context(give()))
 
     def test_a_table_given_while_no_model_is_known_comes_again_once_for_the_model_a_switch_names(self):
@@ -735,23 +739,21 @@ class HooksOnlyTable(Sandbox):
                     hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "reminder"})
                     self.assertFalse("table_for" in store.load_entry("briefs", session_id))
                 else:
-                    self.assertEqual(self.context(self.workflow(session_id)), self.table() + "\n" + self.STAGES)
+                    self.assertEqual(self.context(self.workflow(session_id)), self.table() + "\n" + STAGES)
                     self.assertIsNone(store.load_entry("briefs", session_id)["table_for"])
                 given = []
                 for to in ("gpt-9", "claude-opus-5-5", "claude-opus-5-5", "gpt-9"):
                     self.assertIsNone(switch(to))
                     given += [self.context(self.workflow(session_id)), self.context(self.workflow(session_id))]
-                self.assertEqual(given, ["", "", self.table_on("claude-opus-5-5") + "\n" + self.STAGES, "", "", "",
-                                         self.table() + "\n" + self.STAGES, ""])
+                self.assertEqual(given, ["", "", self.table_on("claude-opus-5-5") + "\n" + STAGES, "", "", "",
+                                         self.table() + "\n" + STAGES, ""])
 
     @unittest.skipIf(sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0, "needs POSIX modes that bind the reader")
     def test_a_state_or_marks_folder_that_cannot_be_written_or_listed_breaks_no_hook_and_gives_the_table_once_at_most(self):
         def hook(name: str, hook_input: dict) -> str:
-            stdin = io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode()), encoding="utf-8")
-            with mock.patch.object(sys, "stdin", stdin), redirect_stdout(io.StringIO()) as out, \
-                    redirect_stderr(io.StringIO()):
-                self.assertEqual(cli.main([name]), 0, name)
-            return json.dumps(json.loads(out.getvalue() or "{}").get("hookSpecificOutput", {}).get("additionalContext"))
+            code, out = run_cli(name, hook_input)
+            self.assertEqual(code, 0, name)
+            return json.dumps(json.loads(out or "{}").get("hookSpecificOutput", {}).get("additionalContext"))
 
         marks = self.data / "mod-calls"
         for locked, mode in ((marks, 0), (marks, 0o500), (self.data, 0o500)):
@@ -779,12 +781,10 @@ class HooksOnlyTable(Sandbox):
     @unittest.skipIf(sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0, "needs POSIX modes that bind the writer")
     def test_state_that_cannot_be_locked_breaks_no_entry_point_still_routes_and_gives_no_table(self):
         def hook(name: str, hook_input: dict) -> str:
-            stdin = io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode()), encoding="utf-8")
-            with mock.patch.object(sys, "stdin", stdin), redirect_stdout(io.StringIO()) as out, \
-                    redirect_stderr(io.StringIO()):
-                self.assertEqual(cli.main([name]), 0, name)
-            json.loads(out.getvalue() or "{}")
-            return out.getvalue()
+            code, out = run_cli(name, hook_input)
+            self.assertEqual(code, 0, name)
+            json.loads(out or "{}")
+            return out
 
         def every(session_id: str) -> list[str]:
             call = {**self.call("general-purpose", LOOKUP, session_id), "tool_use_id": "tu1", "kind": "reminder"}
@@ -827,7 +827,7 @@ class HooksOnlyTable(Sandbox):
             with self.assertRaises(RuntimeError):
                 self.workflow()
         self.assertTrue(store.load_entry("briefs", "s1").get("retable"))
-        self.assertEqual(self.context(self.workflow()), self.table_on("claude-fable-5-2") + "\n" + self.STAGES)
+        self.assertEqual(self.context(self.workflow()), self.table_on("claude-fable-5-2") + "\n" + STAGES)
         self.assertIsNone(self.workflow())
         self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 2)
 
@@ -835,19 +835,19 @@ class HooksOnlyTable(Sandbox):
         hooks.HANDLERS["mod-start"]({"session_id": "s1"})
         hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "reminder"})
         self.switch("claude-opus-5-5", "claude-fable-5-2")
-        self.assertEqual(self.context(self.workflow()), self.table_on("claude-fable-5-2") + "\n" + self.STAGES)
+        self.assertEqual(self.context(self.workflow()), self.table_on("claude-fable-5-2") + "\n" + STAGES)
         self.switch("claude-opus-5-5", "claude-fable-5-2", "s2")  # no table yet, and the first one is built on Fable
-        self.assertEqual(self.context(self.workflow("s2")), self.table_on("claude-fable-5-2") + "\n" + self.STAGES)
+        self.assertEqual(self.context(self.workflow("s2")), self.table_on("claude-fable-5-2") + "\n" + STAGES)
         self.assertIsNone(self.workflow("s2"))
 
     def test_a_note_built_before_a_switch_it_had_not_seen_leaves_the_new_models_table_owed(self):
         self.session_on("claude-haiku-5-5")
         self.assertIn(self.table_on("claude-haiku-5-5"), self.context(self.workflow()))
         self.switch("claude-haiku-5-5", "claude-opus-5-5")
-        hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "reminder", "model": "claude-haiku-5-5"})
-        self.assertEqual(self.context(self.workflow()), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
+        self.note(model="claude-haiku-5-5")
+        self.assertEqual(self.context(self.workflow()), self.table_on("claude-opus-5-5") + "\n" + STAGES)
         self.assertIsNone(self.workflow())
-        hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "reminder", "model": "claude-opus-5-5"})
+        self.note()
         self.assertIsNone(self.workflow())
 
     def test_a_switch_that_leaves_the_table_as_it_was_gives_nothing(self):
@@ -873,18 +873,14 @@ class HooksOnlyTable(Sandbox):
         return mock.patch.object(hooks, "_table_now", build)
 
     def test_a_switch_that_lands_while_the_first_table_is_built_gives_the_new_models_table_on_every_path(self):
-        brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
-                 "their potential.")
-        result = {"resolvedModel": "claude-haiku-5-5", "status": "completed", "totalTokens": 1}
-        for name, give in (("edit", self.edit), ("workflow", self.workflow),
-                           ("agent", lambda s: hooks.post_agent({**self.call("general-purpose", LOOKUP, s),
-                                                                 "tool_response": result}))):
+        for name in ("edit", "workflow", "agent"):
+            give = self.gives(name)
             with self.subTest(name):
                 session_id, opus = "w-" + name, self.table_on("claude-opus-5-5")
                 self.session_on("claude-opus-5-5", session_id)
                 with self.landing(session_id, "claude-opus-5-5", "claude-fable-5-2"):
                     self.assertNotIn(opus, self.context(give(session_id)))
-                self.assertIn(self.table_on("claude-fable-5-2") + "\n" + (brief if name == "edit" else self.STAGES),
+                self.assertIn(self.table_on("claude-fable-5-2") + "\n" + (BRIEF if name == "edit" else STAGES),
                               self.context(give(session_id)))
                 self.assertNotIn(self.table_on("claude-fable-5-2"), self.context(give(session_id)))
         self.assertEqual([row["kind"] for row in self.ledger() if row.get("event") == "gate"], ["table"] * 3)
@@ -895,12 +891,12 @@ class HooksOnlyTable(Sandbox):
         self.switch("claude-opus-5-5", "claude-fable-5-2")
         with self.landing("s1", "claude-fable-5-2", "claude-sonnet-5-5"):
             self.assertIsNone(self.workflow())
-        self.assertEqual(self.context(self.workflow()), self.table_on("claude-sonnet-5-5") + "\n" + self.STAGES)
+        self.assertEqual(self.context(self.workflow()), self.table_on("claude-sonnet-5-5") + "\n" + STAGES)
         self.assertIsNone(self.workflow())
 
     def test_a_switch_that_leaves_the_table_as_it_was_while_it_is_built_gives_it_once(self):
         self.session_on("claude-opus-5-5")
-        table = self.table_on("claude-opus-5-5") + "\n" + self.STAGES
+        table = self.table_on("claude-opus-5-5") + "\n" + STAGES
         with self.landing("s1", "claude-opus-5-5", "claude-opus-5-5[1m]"):
             self.assertEqual(self.context(self.workflow()), table)
         self.assertIsNone(self.workflow())
@@ -940,8 +936,7 @@ class HooksOnlyTable(Sandbox):
         with self.subTest(first="note"):
             self.session_on("claude-haiku-5-5", "first-note")
             self.mod_start("first-note")
-            self.between("first-note", "claude-haiku-5-5", "claude-opus-5-5", lambda: hooks.HANDLERS["mod-delegate"](
-                {"session_id": "first-note", "kind": "reminder", "model": "claude-opus-5-5"}))
+            self.between("first-note", "claude-haiku-5-5", "claude-opus-5-5", lambda: self.note("first-note"))
             self.assertNotIn("retable", store.load_entry("briefs", "first-note"))
             self.assertIsNone(self.workflow("first-note"))
         for name in ("workflow", "agent"):
@@ -986,15 +981,14 @@ class HooksOnlyTable(Sandbox):
                 store.mutate_entry("briefs", session_id, lambda entry: entry.update(table_for=value, retable=True))
                 self.assertIn(self.table_on("claude-fable-5-2"), self.context(self.workflow(session_id)))
                 self.assertIsNone(self.workflow(session_id))
-                hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "reminder", "model": value})
+                self.note(session_id, model=value)
                 self.assertIsNone(self.workflow(session_id))
 
     def test_a_long_string_the_mod_sends_is_stored_nowhere(self):
         long = "opus" * 1_000_000
-        send = lambda model: hooks.HANDLERS["mod-delegate"]({"session_id": "s1", "kind": "reminder", "model": model})  # noqa: E731
-        send("opus" * 32)
+        self.note(model="opus" * 32)
         self.assertEqual(store.load_entry("briefs", "s1")["table_for"], "opus" * 32)
-        send(long)
+        self.note(model=long)
         self.assertFalse("table_for" in store.load_entry("briefs", "s1"))
         hooks.HANDLERS["mod-start"]({"session_id": "s1", "settings": {"policy": {"availableModelsMatch": long}}})
         hooks.HANDLERS["mod-usage"]({"session_id": "s1", "agent_id": long, "usage": {"model": "claude-haiku-5-5"}})
@@ -1034,8 +1028,6 @@ class HooksOnlyTable(Sandbox):
         return started, run_hook("model-switch", restore)
 
     def test_a_resume_leaves_a_session_that_gets_the_table_at_its_start_with_the_table_of_the_model_it_runs_on(self):
-        brief = ("An agent knows only what its brief says. For AI models, clear instructions are the exact key to unlocking "
-                 "their potential.")
         for name, options, extra in (("off", {"delegation": "off"}, {}),
                                      ("teammate", {"delegation": "strict"}, {"agent_type": "researcher"}),
                                      ("forced", {"CLAUDE_CODE_SUBAGENT_MODEL": "haiku",
@@ -1050,7 +1042,7 @@ class HooksOnlyTable(Sandbox):
                         start = {"session_id": session_id, "cwd": str(self.project), **extra}
                         self.assertEqual(self.context(json.loads(run_hook("session-start", {
                             **start, "source": "startup", "model": "claude-opus-5-5"}))),
-                            self.table_on("claude-opus-5-5") + "\n" + brief)
+                            self.table_on("claude-opus-5-5") + "\n" + BRIEF)
                         switched = run_hook("model-switch", {**start, "from_model": "claude-opus-5-5", "to_model": restored,
                                                              "source": "command"})
                         self.assertEqual(self.context(json.loads(switched)) if switched else None,
@@ -1058,11 +1050,11 @@ class HooksOnlyTable(Sandbox):
                         started, restore = self.resume(session_id, "claude-opus-5-5", restored, restore_first, **extra)
                         given = [self.context(json.loads(out)) for out in (started, restore) if out]
                         if restore_first:
-                            self.assertEqual((restore, given), ("", [self.table_on(restored) + "\n" + brief]))
+                            self.assertEqual((restore, given), ("", [self.table_on(restored) + "\n" + BRIEF]))
                         elif differs:
-                            self.assertEqual(given, [self.table_on("claude-opus-5-5") + "\n" + brief, self.table_on(restored)])
+                            self.assertEqual(given, [self.table_on("claude-opus-5-5") + "\n" + BRIEF, self.table_on(restored)])
                         else:
-                            self.assertEqual((restore, given), ("", [self.table_on(restored) + "\n" + brief]))
+                            self.assertEqual((restore, given), ("", [self.table_on(restored) + "\n" + BRIEF]))
                         self.assertEqual(self.resume(session_id, "claude-opus-5-5", restored, False, **extra)[1] == "",
                                          not differs)  # each resume's start gives the startup model's table again
                         self.assertEqual(run_hook("model-switch", {**start, "from_model": restored, "to_model": restored,
@@ -1080,7 +1072,7 @@ class HooksOnlyTable(Sandbox):
                     self.assertIn(self.table_on("claude-opus-5-5"), self.context(self.workflow(session_id)))
                     run_hook("model-switch", {**start, "from_model": "claude-opus-5-5", "to_model": "claude-sonnet-5-5",
                                               "source": "command"})
-                    self.assertEqual(self.context(self.workflow(session_id)), self.table_on("claude-sonnet-5-5") + "\n" + self.STAGES)
+                    self.assertEqual(self.context(self.workflow(session_id)), self.table_on("claude-sonnet-5-5") + "\n" + STAGES)
                     self.assertEqual(self.resume(session_id, "claude-opus-5-5", "claude-sonnet-5-5", restore_first), ("", ""))
                     self.assertNotIn("retable", store.load_entry("briefs", session_id))
                     self.assertIsNone(self.workflow(session_id))
@@ -1096,7 +1088,7 @@ class HooksOnlyTable(Sandbox):
                 session_id = f"strict-{source}"
                 self.assertIn(self.table(), self.context(self.workflow(session_id)))
                 self.assertIsNone(self.switch("claude-opus-5-5", "claude-fable-5-2", session_id, **extra))
-                self.assertEqual(self.context(self.workflow(session_id)), self.table_on("claude-fable-5-2") + "\n" + self.STAGES)
+                self.assertEqual(self.context(self.workflow(session_id)), self.table_on("claude-fable-5-2") + "\n" + STAGES)
 
     def test_no_table_for_a_session_that_had_it_at_its_start_a_subagent_a_fork_or_routing_off(self):
         self.options(delegation="off")
@@ -1170,33 +1162,31 @@ class HooksOnlyTable(Sandbox):
                     if between == "result":
                         self.assertIn(self.table_on(to), self.context(self.workflow(session_id)))
                     rows = self.gates()
-                    answer = hooks.HANDLERS["mod-delegate"]({"session_id": session_id, "kind": "reminder", "model": to, "id": "n1"})
+                    answer = self.note(session_id, model=to, id="n1")
                     self.assertEqual(answer, {"ok": True, "noted": "saved", "table": between != "result"})
                     self.assertEqual(self.gates(), rows)
                     self.assertIsNone(self.workflow(session_id))
 
     def test_a_note_asked_for_a_model_the_session_left_gives_the_new_table_after_it(self):
         H, O = "claude-haiku-5-5", "claude-opus-5-5"
-        send = lambda session_id, model: hooks.HANDLERS["mod-delegate"](  # noqa: E731
-            {"session_id": session_id, "kind": "reminder", "model": model, "id": "n1"})
         for stale in ("first", "retry"):
             with self.subTest(stale=stale):
                 session_id = f"stale-{stale}"
                 self.session_on(H, session_id)
                 hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": H})
                 if stale == "retry":
-                    self.assertEqual(send(session_id, H)["table"], True)
+                    self.assertEqual(self.note(session_id, model=H, id="n1")["table"], True)
                 self.switch(H, O, session_id)
                 self.assertIn(self.table_on(O), self.context(self.workflow(session_id)))
                 if stale == "first":
                     # The first ask, read before the switch, lands after the table the switch brought, and its answer is
                     # lost; its table may have reached Claude, so the next ask carries the new one again.
-                    self.assertEqual(send(session_id, H)["table"], True)
-                    self.assertEqual(send(session_id, O), {"ok": True, "noted": "saved", "table": True})
+                    self.assertEqual(self.note(session_id, model=H, id="n1")["table"], True)
+                    self.assertEqual(self.note(session_id, model=O, id="n1"), {"ok": True, "noted": "saved", "table": True})
                     self.assertIsNone(self.workflow(session_id))
                 else:
                     # A retry read before the switch carries the old table, so the new one is owed again.
-                    self.assertEqual(send(session_id, H)["table"], True)
+                    self.assertEqual(self.note(session_id, model=H, id="n1")["table"], True)
                     self.assertIn(self.table_on(O), self.context(self.workflow(session_id)))
                     self.assertIsNone(self.workflow(session_id))
 
@@ -1222,7 +1212,7 @@ class HooksOnlyTable(Sandbox):
                     else:
                         self.compact(session_id)
                     self.assertIn("delegate", hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": now}))
-                    self.assertEqual(self.context(self.workflow(session_id)), self.table_on(now) + "\n" + self.STAGES)
+                    self.assertEqual(self.context(self.workflow(session_id)), self.table_on(now) + "\n" + STAGES)
                     self.assertEqual(self.note(session_id, id="n1", model=now), {"ok": True, "noted": "saved", "table": False})
                     self.assertEqual(self.gates().count("delegate"), rows + 1)
 
@@ -1240,7 +1230,7 @@ class HooksOnlyTable(Sandbox):
                                  not counts)
                 self.assertEqual(self.given(session_id, id="n1"), {"ok": True})  # late: the claim is final or void already
                 self.compact(session_id)
-                self.assertEqual(self.context(self.workflow(session_id)), self.table_on("claude-opus-5-5") + "\n" + self.STAGES)
+                self.assertEqual(self.context(self.workflow(session_id)), self.table_on("claude-opus-5-5") + "\n" + STAGES)
                 self.assertIsNone(self.workflow(session_id))
                 self.assertEqual(self.note(session_id, id="n1"), {"ok": True, "noted": "saved", "table": False})
                 self.assertEqual(self.gates().count("delegate"), rows + 1)
@@ -1311,7 +1301,7 @@ class HooksOnlyTable(Sandbox):
                 else:
                     self.compact(session_id)
                 self.given(session_id, id="n1", table=True)
-                self.assertEqual(self.context(self.workflow(session_id)), self.table_on(now) + "\n" + self.STAGES)
+                self.assertEqual(self.context(self.workflow(session_id)), self.table_on(now) + "\n" + STAGES)
                 self.assertNotIn("delegate", hooks.HANDLERS["mod-start"]({"session_id": session_id, "model": now}))
 
     def test_a_confirm_that_meets_a_busy_lock_says_so_and_records_nothing(self):
@@ -1353,9 +1343,9 @@ class HooksOnlyTable(Sandbox):
                         elif step == "given":
                             self.given(session_id, id="n1", table=True, model=O)
                         else:
-                            self.assertEqual(self.context(self.workflow(session_id)), self.table_on(S) + "\n" + self.STAGES)
+                            self.assertEqual(self.context(self.workflow(session_id)), self.table_on(S) + "\n" + STAGES)
                     if "result" in order:
-                        self.assertEqual(self.context(self.workflow(session_id)), self.table_on(O) + "\n" + self.STAGES)
+                        self.assertEqual(self.context(self.workflow(session_id)), self.table_on(O) + "\n" + STAGES)
                     self.assertIsNone(self.workflow(session_id))
 
     def test_a_late_confirm_after_two_switches_owes_the_table_only_when_the_session_lacks_the_last_one_given(self):
@@ -1381,7 +1371,7 @@ class HooksOnlyTable(Sandbox):
                             self.given(session_id, id="n1", table=True, model=S)
                             owed = compacted or not back
                             self.assertEqual(self.context(self.workflow(session_id)),
-                                             self.table_on(now) + "\n" + self.STAGES if owed else "")
+                                             self.table_on(now) + "\n" + STAGES if owed else "")
                             self.assertIsNone(self.workflow(session_id))
 
     def test_a_note_given_whole_after_a_void_and_a_switch_is_the_table_the_session_has_last(self):
@@ -1400,7 +1390,7 @@ class HooksOnlyTable(Sandbox):
                     if back:
                         self.switch(S, O, session_id)
                     self.assertEqual(self.context(self.workflow(session_id)),
-                                     "" if whole == now else self.table_on(now) + "\n" + self.STAGES)
+                                     "" if whole == now else self.table_on(now) + "\n" + STAGES)
                     self.assertIsNone(self.workflow(session_id))
         with self.subTest(between="a mod-start and the hooks' table"):
             self.options(delegation="strict")
@@ -1431,7 +1421,7 @@ class HooksOnlyTable(Sandbox):
         self.switch(O, S)
         self.given(id="n1", table=True, model=S)
         self.switch(S, O)
-        self.assertEqual(self.context(self.workflow()), self.table_on(O) + "\n" + self.STAGES)
+        self.assertEqual(self.context(self.workflow()), self.table_on(O) + "\n" + STAGES)
         self.assertIsNone(self.workflow())
 
     def test_a_compaction_between_a_switch_back_and_a_late_confirm_leaves_the_table_owed(self):
@@ -1443,7 +1433,7 @@ class HooksOnlyTable(Sandbox):
         self.switch(S, O)
         self.compact("s1")
         self.given(id="n1", table=True, model=O)
-        self.assertEqual(self.context(self.workflow()), self.table_on(O) + "\n" + self.STAGES)
+        self.assertEqual(self.context(self.workflow()), self.table_on(O) + "\n" + STAGES)
         self.assertIsNone(self.workflow())
 
     def test_a_confirm_that_lands_after_the_table_a_compaction_owed_came_gives_it_no_third_time(self):
@@ -1466,7 +1456,7 @@ class HooksOnlyTable(Sandbox):
         self.assertEqual(self.note(id="n2", gave="n1", model=S)["table"], True)
         self.compact("s1", model=S)
         self.given(id="n2", table=True, model=S)
-        self.assertEqual(self.context(self.workflow()), self.table_on(S) + "\n" + self.STAGES)
+        self.assertEqual(self.context(self.workflow()), self.table_on(S) + "\n" + STAGES)
 
     def test_a_mod_start_says_a_note_is_owed_while_the_last_claim_it_voided_has_no_confirm(self):
         O = "claude-opus-5-5"
@@ -1566,7 +1556,7 @@ class HooksOnlyTable(Sandbox):
                 self.assertEqual(self.note(session_id), {"ok": True, "noted": "saved", "table": False})
                 self.assertIsNone(self.workflow(session_id))
                 self.switch("claude-opus-5-5", "claude-fable-5-2", session_id)
-                self.assertEqual(self.context(self.workflow(session_id)), self.table_on("claude-fable-5-2") + "\n" + self.STAGES)
+                self.assertEqual(self.context(self.workflow(session_id)), self.table_on("claude-fable-5-2") + "\n" + STAGES)
                 self.assertIsNone(self.workflow(session_id))
 
 
@@ -1578,6 +1568,10 @@ class StatusRouting(Sandbox):
                 self.assertEqual((answer["ok"], answer["routing"], "reply" in answer), (True, True, False))
 
 
+LITERAL = re.compile(r"/\*.*?\*/|//[^\n]*|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\""
+                     r"|`(?:\\.|\$\{[^{}`]*\}|\$(?!\{)|[^`\\$])*`", re.S)
+
+
 def handed_the_engine_to_a_nested_function(text: str) -> list[str]:
     """Names called with `$` as an argument that the file does not declare at its top level or import, and the
     shapes that carry `$` as a value (an object, an array, a ternary, an alias)."""
@@ -1585,9 +1579,16 @@ def handed_the_engine_to_a_nested_function(text: str) -> list[str]:
            for name in pair if name}
     for line in re.findall(r"^import .*? from ", text, re.M):
         top.update(re.findall(r"\w+", line.replace("import type", "import")))
-    # Strings, then comments, so a paren or a quote inside one can't end an argument list early.
-    text = re.sub(r"'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"|`[^`$\n]*`", "''", text)
-    text = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
+    # Strings and comments in one pass, whichever opens first, so a paren, a quote or a `//` inside one can't end an
+    # argument list early; a template keeps the code of each `${}` in it.
+    def blank(found: re.Match) -> str:
+        part = found[0]
+        if part[0] == "/":
+            return ""
+        if part[0] != "`":
+            return "''"
+        return "''" + "".join(f" + ({re.sub(LITERAL, blank, code)})" for code in re.findall(r"\$\{([^{}`]*)\}", part))
+    text = re.sub(LITERAL, blank, text)
     named = set()
     for call in re.finditer(r"(?<![\w$.])(?<!function )(\w+(?:\??\.\w+)*)(?:<[^<>()]*>)?(?:\?\.)?\(", text):
         depth, start, args = 1, call.end(), []
@@ -1641,7 +1642,8 @@ class ModLoaderRules(Sandbox):
     def test_the_check_reads_more_shapes_than_a_plain_call(self):
         text = (PLUGIN / "hooks" / "router.ts").read_text(encoding="utf-8")
         for shape in ("x.fn($)", "fn?.($)", "go({ $ })", "go({ engine: $ })", "go([$])", "go(ok ? $ : null)", "go(ok ? null : $)",
-                      "const e = $", "go('a)', $)", 'go("a)", $)', "go(`a)`, $)", "go(a /* ) */, $)", "go(a, // )\n $)"):
+                      "const e = $", "go('a)', $)", 'go("a)", $)', "go(`a)`, $)", "go(a /* ) */, $)", "go(a, // )\n $)",
+                      "go(`a ${x} )`, $)", "go(`http://h/${x}`, $)", "go(`a\n)`, $)", "go(`${f('a)')}`, $)"):
             with self.subTest(shape=shape):
                 self.assertNotEqual(handed_the_engine_to_a_nested_function(f"{text}\n{shape}\n"), [])
         for shape in ("refresh($, opts, live)", "later($, () => ok('a)'))", "$.ui.toast('a)')", "const a = '$'", "const t = `${$.x}`",

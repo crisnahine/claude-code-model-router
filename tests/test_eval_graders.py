@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -79,6 +80,23 @@ class PlantedFunctions(unittest.TestCase):
                   for module, function in re.findall(r"\\b(\w+)\\\.(\w+)\\b", grader(path)["pattern"])]
         self.assertEqual(len(wanted), 12)
         self.assertEqual(sorted(planted), sorted(wanted))
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "needs a POSIX sh to run the fixture")
+    def test_every_function_that_drops_repeats_skips_a_record_whose_value_is_none(self):
+        # An unplanted function that breaks its docstring scores a correct audit as a false alarm.
+        script = ("import glob, importlib, re, sys\nsys.path.insert(0, '.')\n"
+                  "for path in sorted(glob.glob('services/*.py')):\n"
+                  "    for name, f in vars(importlib.import_module('services.' + path[9:-3])).items():\n"
+                  "        if callable(f) and 'without repeats' in (f.__doc__ or ''):\n"
+                  "            key = re.search(r'Returns the (\\w+) values', f.__doc__).group(1)\n"
+                  "            print(name, f([{key: None}, {key: 'a'}]))\n")
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(["sh", str(self.CASE / "fixture.sh")], cwd=folder, check=True, capture_output=True)
+            out = subprocess.run([sys.executable, "-c", script], cwd=folder, check=True, capture_output=True,
+                                 text=True, encoding="utf-8").stdout
+        rows = out.splitlines()
+        self.assertGreater(len(rows), 1)
+        self.assertEqual([row for row in rows if not row.endswith(" ['a']")], [])
 
 
 if __name__ == "__main__":

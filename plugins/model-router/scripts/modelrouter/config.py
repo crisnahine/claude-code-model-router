@@ -212,7 +212,7 @@ def _walk_up(start: Path) -> list[Path]:
             if folder.resolve() == home:
                 break
             chain.append(folder)
-            if (folder / ".git").exists():
+            if has_git(folder):
                 owned = all(_mine(p) for p in (folder, folder / ".git", folder / ".claude")
                             if p == folder or p.exists())
                 return chain if owned else [start]

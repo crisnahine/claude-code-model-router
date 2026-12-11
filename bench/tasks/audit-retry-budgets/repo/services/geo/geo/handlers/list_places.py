@@ -33,5 +33,5 @@ class ListPlacesHandler(GeoHandler):
     def _refresh_place(self, place, body):
         if place.status == "closed":
             raise Conflict("place %s is closed" % place.place_id)
-        publish(self.ctx, "place.list", place.to_dict())
+        self.log.info("list %s", place.label())
         normalize_reply = self.addresses.normalize({"place_id": place.place_id, "name": place.name})

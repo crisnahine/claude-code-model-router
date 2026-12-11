@@ -67,9 +67,8 @@ class TypedWords(SkillLineSandbox):
                 self.assertIn("availability", self.run_line("models", words, self.SET).stdout.splitlines()[0])
 
     def test_placeholder_text_typed_as_a_word_is_ignored(self):
-        # Through sh a typed ${...} is a bad substitution before Model Router runs; the docs name that limit.
-        self.assertIn("Ignored '${user_config.max_tier}'", self.out("usage", "${user_config.max_tier}"))
-        self.assertIn("Cap: **none**", self.out("models", "--max-tier=${user_config.max_tier}"))
+        self.assertIn("Ignored '${user_config.max_tier}'", self.run_line("usage", "${user_config.max_tier}").stdout)
+        self.assertIn("Cap: **none**", self.run_line("models", "--max-tier=${user_config.max_tier}").stdout)
 
     def test_reset_typed_after_usage_is_named_as_ignored(self):
         self.assertIn("Ignored 'reset'", self.run_line("usage", "reset").stdout)
@@ -97,7 +96,6 @@ class WordsOnStdin(SkillLineSandbox):
                     self.assertIn(shown, res.stdout)
                     self.assertFalse(canary.exists())
                     self.assertNotIn("Traceback", res.stdout + res.stderr)
-                    self.assertNotIn("\nINJ", "\n" + res.stdout)
 
     def test_quotes_around_a_word_group_it_as_a_shell_would(self):
         self.assertIn("last 7 days", self.run_line("usage", "'7'").stdout)

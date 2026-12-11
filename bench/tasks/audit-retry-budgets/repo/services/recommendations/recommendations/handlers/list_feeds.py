@@ -48,6 +48,6 @@ class ListFeedsHandler(Handler):
         for item in body.get("items", []):
             self.products.list_variants({"feed_id": feed.feed_id, "item": item})
         self.store.save(feed)
-        publish(self.ctx, "feed.list", feed.to_dict())
+        self.log.info("list %s", feed.label())
         feed.slot = max(0, feed.slot)
         return feed

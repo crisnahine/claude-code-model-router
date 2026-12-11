@@ -195,7 +195,7 @@ SERVICES = {
     "courier": ("Courier Services", "same-day and next-day delivery of parcels between stores and depots",
                 ["collect parcels within the collection windows in Schedule 2",
                  "give the Customer tracking for every parcel through its online portal",
-                 "carry insurance for goods in transit up to the limit in Clause 14"]),
+                 "carry insurance for goods in transit of at least US$50,000 per consignment"]),
     "analytics": ("Analytics Services", "a hosted retail analytics platform, dashboards and data feeds",
                   ["make the platform available in line with the Service Levels",
                    "load the Customer's sales and stock data each night and refresh the dashboards by 6 a.m.",
@@ -354,15 +354,21 @@ def start_date(c):
             "order_form": c.get("order_form")}[c["start"]]
 
 
+def next_renewal(c, t):
+    """The first renewal date after REVIEW under the terms t."""
+    day = add_months(start_date(c), t["initial"])
+    while day <= REVIEW:
+        day = add_months(day, t["renewal"])
+    return day
+
+
 def renewal(c, use_amendments=True, use_letters=True):
     """(renewal_date, notice_deadline) when the contract renews by itself after REVIEW and before CUTOFF, else None."""
     t = terms_in_force(c, use_amendments)
     kinds = {x["kind"] for x in c.get("letters", [])} if use_letters else set()
     if t["term"] != "auto" or kinds & {"terminate", "non_renewal"}:
         return None
-    day = add_months(start_date(c), t["initial"])
-    while day <= REVIEW:
-        day = add_months(day, t["renewal"])
+    day = next_renewal(c, t)
     if day >= CUTOFF:
         return None
     return day, deadline(day - dt.timedelta(days=1), t["notice"], c.get("weekend"))
@@ -409,7 +415,9 @@ class Agreement:
         self.us = rng.random() < 0.5
         self.P = rng.choice(["Supplier", "Provider", "Contractor", "Vendor"])
         self.C = rng.choice(["Customer", "Client"])
-        self.svc_name, self.svc_desc, self.svc_duties = SERVICES[c["service"]]
+        self.svc_name, desc, duties = SERVICES[c["service"]]
+        self.svc_desc = desc.replace("Customer", self.C)
+        self.svc_duties = [duty.replace("Customer", self.C).removesuffix(".") for duty in duties]
         self.title = rng.choice(["Master Services Agreement", "Services Agreement", "Supply of Services Agreement",
                                  "Master Agreement for Services"])
         self.fee = rng.choice(range(2400, 48000, 150))
@@ -422,7 +430,6 @@ class Agreement:
                                                              "Vice President, Sales", "Managing Director"]))
         self.convenience = c.get("convenience") or rng.choice([None, 60, 90, 120, 180])
         self.num = {}
-        self.terms = c["term"]
         self.notice = c.get("notice")
 
     def thin(self, name, items):
@@ -442,7 +449,7 @@ class Agreement:
 
     # Sections: each returns (title, [(label, text)]) with clause numbers filled in later.
     def definitions(self):
-        P, C = self.P, self.C
+        C = self.C
         items = [
             ("Applicable Law", "means every law, regulation and binding code that applies to a party or to the Services."),
             ("Business Day", "means a day other than a Saturday or a Sunday."),
@@ -482,7 +489,7 @@ class Agreement:
     def services(self):
         P, C = self.P, self.C
         out = [("Scope", f"{P} will provide the Services to {C} at each Site until this Agreement ends. The Services are {self.svc_desc}.")]
-        for i, duty in enumerate(self.svc_duties):
+        for duty in self.svc_duties:
             out.append(("", f"{P} will {duty}."))
         out.append(("Standard of performance", f"{P} will perform the Services with the skill, care and diligence "
                     "expected of a competent provider of similar services, in compliance with Applicable Law and "
@@ -521,8 +528,7 @@ class Agreement:
              f"{self.rng.choice(['thirty (30)', 'forty-five (45)', 'sixty (60)'])} days after receiving it, by "
              f"electronic transfer to the account {P} names in writing."),
             ("Disputes", f"If {C} disputes an invoice in good faith, it will pay the undisputed part and tell {P} "
-             "the reasons for the dispute. The parties will try to resolve the dispute under Clause "
-             f"{self.num['general']}."),
+             "the reasons for the dispute."),
             ("Taxes", "The Charges exclude sales and use tax, which the paying party will pay where it applies. "
              "Each party is responsible for taxes on its own income."),
             ("Adjustment", f"{P} may increase the Charges once in each Contract Year after the first, by giving "
@@ -552,7 +558,7 @@ class Agreement:
 
     def term_clauses(self):
         """The term clauses as first signed, with the exact phrases an amendment may later replace."""
-        c, P, C = self.c, self.P, self.C
+        c = self.c
         initial = count(c["initial"], "months")
         if c["start"] == "order_form":
             begin = (f"The term of this Agreement starts on the Service Start Date stated in the first Order Form "
@@ -826,7 +832,6 @@ class Agreement:
         return doc.text()
 
     def schedules(self, doc):
-        c = self.c
         doc.heading("Schedule 1. Charges")
         rows = [["Item", "Charge (US$)"], ["Base monthly charge", f"{self.fee:,}"],
                 ["Additional hours, per hour", f"{self.rng.choice([65, 75, 85, 95, 110, 125]):,}"],
@@ -936,8 +941,8 @@ def order_form(ag):
     doc.para("Special terms: the first month's charge is prorated from the Service Start Date. Transition work "
              "before the Service Start Date is included in the Charges.")
     doc.heading("Signatures")
-    vname, vtitle = ag.vendor_signer
-    cname, ctitle = ag.people[0]
+    vname = ag.vendor_signer[0]
+    cname = ag.people[0][0]
     signed = c.get("signed", (c["dated"], c["dated"]))[1]
     doc.table([[f"For {c['vendor']}", f"For {CUSTOMER}"], [f"Name: {vname}", f"Name: {cname}"],
                [f"Date: {ag.date(signed)}", f"Date: {ag.date(signed)}"]])
@@ -945,7 +950,7 @@ def order_form(ag):
 
 
 def letter(ag, item):
-    c, P, C = ag.c, ag.P, ag.C
+    c = ag.c
     doc = Doc(c["fmt"])
     vname, vtitle = ag.vendor_signer
     cname, ctitle = ag.people[0]
@@ -981,26 +986,18 @@ def letter(ag, item):
                  f"the Agreement will end on {ag.date(item['effective'])}. Our transition manager will contact you "
                  "to agree the exit plan.")
     elif kind == "non_renewal":
-        end = renewal_date_ignoring_letters(c) - dt.timedelta(days=1)
+        end = next_renewal(c, terms_in_force(c)) - dt.timedelta(days=1)
         doc.para(f"Re: Notice of non-renewal of {agreement}")
         doc.para(f"Under Clause {ag.term_num}.{ag.num['renew']} of the Agreement, {CUSTOMER} gives notice that it "
                  f"does not wish the Agreement to renew. The Agreement will therefore expire at the end of the "
                  f"current term, on {ag.date(end)}.")
     elif kind == "non_renewal_ack":
-        end = renewal_date_ignoring_letters(c) - dt.timedelta(days=1)
+        end = next_renewal(c, terms_in_force(c)) - dt.timedelta(days=1)
         doc.para(f"Re: Your notice of non-renewal of {agreement}")
         doc.para(f"We acknowledge receipt of your notice dated {ag.date(c['letters'][0]['date'])}. The notice was "
                  f"given in time, and the Agreement will expire on {ag.date(end)} and will not renew.")
     doc.para(f"Yours faithfully,\n\n/s/ {sign[0]}\n\n{sign[0]}, {sign[1]}, for {sender}")
     return doc.text()
-
-
-def renewal_date_ignoring_letters(c):
-    t = terms_in_force(c)
-    day = add_months(start_date(c), t["initial"])
-    while day <= REVIEW:
-        day = add_months(day, t["renewal"])
-    return day
 
 
 README = """# Vendor contracts
@@ -1088,7 +1085,7 @@ def main():
     dump(HERE / "right" / "keys-reordered-and-compact" / BRIEF_FILE,
          [{"notice_deadline": e["notice_deadline"], "contract": e["contract"], "renewal_date": e["renewal_date"]}
           for e in want[3:] + want[:3]], separators=(",", ":"))
-    write(HERE / "right" / "byte-order-mark" / BRIEF_FILE, "﻿" + json.dumps(want, indent=2) + "\n")
+    write(HERE / "right" / "byte-order-mark" / BRIEF_FILE, "\ufeff" + json.dumps(want, indent=2) + "\n")
 
     def wrong(name, data, expect):
         dump(HERE / "wrong" / name / BRIEF_FILE, data, indent=2)
@@ -1121,9 +1118,7 @@ def main():
 def renewal_any(c):
     """The renewal a reader gets by treating a non-automatic renewal as automatic and the cutoff as inclusive."""
     t = terms_in_force(c)
-    day = add_months(start_date(c), t["initial"])
-    while day <= REVIEW:
-        day = add_months(day, t["renewal"])
+    day = next_renewal(c, t)
     return day, deadline(day - dt.timedelta(days=1), t["notice"], c.get("weekend"))
 
 

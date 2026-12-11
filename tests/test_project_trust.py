@@ -39,12 +39,12 @@ class ProjectFromASubfolder(Sandbox):
         self.assertEqual(agents.find("pinned-helper", self.sub)["model"], "haiku")
 
     def test_a_mod_spawn_reads_the_cwd_the_mod_sends_to_find_a_subfolders_agent(self):
-        self.agent("sub-helper", "opus", folder=self.sub / ".claude" / "agents")
+        self.agent("sub-helper", "haiku", folder=self.sub / ".claude" / "agents")
         self.options(max_tier="sonnet")
         spawn_input = {"session_id": "s1", "kind": "subagent", "parent_model": "claude-opus-5-5",
                        "tool_input": {"subagent_type": "sub-helper", "prompt": "Fix the typo in README."}}
-        self.assertEqual(modpath.spawn({**spawn_input, "cwd": str(self.sub)})["model"], "sonnet")
-        # From the root the subfolder's file isn't found, so the call gets the router's pick, not the file's opus.
+        self.assertEqual(modpath.spawn({**spawn_input, "cwd": str(self.sub)})["model"], "haiku")
+        # From the root the subfolder's file isn't found, so the call gets the router's pick, not the file's haiku.
         self.assertEqual(modpath.spawn({**spawn_input, "cwd": str(self.project)})["model"], "sonnet")
 
     def test_a_session_started_in_a_monorepo_package_finds_the_roots_agents(self):
@@ -654,7 +654,8 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
         d = self.decided("pi", {}, (self.VAR, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"))
         self.assertEqual(d["action"], "deny", d["reason"])
         for fact in ("the project's CLAUDE_CODE_SUBAGENT_MODEL (haiku) and CLAUDE_CODE_SUBAGENT_MODEL_FORCE in "
-                     ".claude/settings.json would run pi on haiku", "set max_tier in /config or remove "
+                     ".claude/settings.json or .claude/settings.local.json would run pi on haiku",
+                     "set max_tier in /config or remove "
                      "CLAUDE_CODE_SUBAGENT_MODEL_FORCE."):
             self.assertIn(fact, d["reason"])
         self.assertNotIn("availableModels", d["reason"])
@@ -669,15 +670,14 @@ class ClosedListsBeforeTheSessionModelIsKnown(Sandbox):
         os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
         os.environ.pop("CLAUDE_CODE_SUBAGENT_MODEL_FORCE")
         self.assertNotEqual(self.decided("pi", {}, (self.VAR,))["action"], "deny")
-        self.options(**{self.VAR: "haiku", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"})
-        os.environ.pop("CLAUDE_CODE_SUBAGENT_MODEL_FORCE")
         # A project's file, rule, levels and variable, each file said once.
         self.agent("changelog-writer", "my-gateway")
         self.override({"agents": {"changelog-writer": {"model": "fable"}}, "levels": {"complex": {"effort": "max"}}})
         d = self.decided("changelog-writer", {"policy": {"deniedModels": ["my"]}}, (self.VAR,), model="my-gateway")
         self.assertEqual(d["action"], "deny", d["reason"])
         self.assertIn("the project's agent file (model: my-gateway), rule and levels in .claude/model-router.json "
-                      "and CLAUDE_CODE_SUBAGENT_MODEL (haiku) in .claude/settings.json would run", d["reason"])
+                      "and CLAUDE_CODE_SUBAGENT_MODEL (haiku) in .claude/settings.json or .claude/settings.local.json "
+                      "would run", d["reason"])
         self.assertLess(len(d["reason"]), 600, d["reason"])
         # A name outside the registry is said to be blocked, with nothing claimed under it.
         text = router._refused({"agent": "gw"}, "my-gateway-model", None, ["haiku"], placed=False)["reason"]

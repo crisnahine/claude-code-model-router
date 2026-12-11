@@ -21,7 +21,7 @@ class ExportRmasHandler(Handler):
         body = dict(request.query)
         body.setdefault("rma_id", "")
         rma = Rma.from_dict(body)
-        publish(self.ctx, "rma.export", rma.to_dict())
+        self.log.info("export %s", rma.label())
         self.store.save(rma)
         if rma.status == "closed":
             raise Conflict("rma %s is closed" % rma.rma_id)

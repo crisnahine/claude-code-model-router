@@ -68,12 +68,16 @@ def tokens(model: str, output: int = 0, **counts: int) -> dict:
             "cache_read_input_tokens": counts.get("cache_read", 0), "cache_creation_input_tokens": counts.get("cache_write", 0)}
 
 
-def run_hook(name: str, hook_input: dict) -> str:
-    """A hook as the launcher runs it: JSON on stdin, and cli.main catching what a handler raises."""
+def run_cli(name: str, hook_input: dict) -> tuple[int, str]:
+    """A hook as the launcher runs it: JSON on stdin, and cli.main's exit code and what it printed."""
     stdin = io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode()), encoding="utf-8")
     with mock.patch.object(sys, "stdin", stdin), redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
-        cli.main([name])
-    return out.getvalue()
+        return cli.main([name]), out.getvalue()
+
+
+def run_hook(name: str, hook_input: dict) -> str:
+    """What a hook printed, with cli.main catching what a handler raises."""
+    return run_cli(name, hook_input)[1]
 
 
 class Sandbox(unittest.TestCase):
@@ -129,6 +133,12 @@ class Sandbox(unittest.TestCase):
         """Set plugin options, or any CLAUDE_ variable, for the rest of the test."""
         for key, value in values.items():
             os.environ[key if key.startswith("CLAUDE_") else f"CLAUDE_PLUGIN_OPTION_{key.upper()}"] = value
+
+    def save_options(self, **options: str) -> None:
+        """Options the user saved in /config, which a project's unreadable settings file can't replace."""
+        configs = {"model-router@market": {"options": options}}
+        (self.home / "settings.json").write_bytes(json.dumps({"pluginConfigs": configs}).encode("utf-8"))
+        self.options(**options)
 
     def agent(self, name: str, model: str | None = None, folder: Path | None = None, extra: str = "",
               description: str = "does a job") -> None:
@@ -201,6 +211,29 @@ class Sandbox(unittest.TestCase):
         return buf.getvalue()
 
 
+class StopTranscripts(Sandbox):
+    """A sandbox that writes main-session transcripts for the Stop check to read."""
+
+    def setUp(self):
+        super().setUp()
+        self.n = 0
+
+    def transcript(self, *rows: dict) -> str:
+        self.n += 1
+        path = Path(self.tmp.name) / f"main-{self.n}.jsonl"
+        # Claude Code leaves U+2028 and U+0085 raw inside a string.
+        path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+        return str(path)
+
+    def bash(self, command: str, tool_id: str = "toolu_1") -> dict:
+        return {"type": "assistant", "timestamp": "2099-01-01T00:00:00Z", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": tool_id, "name": "Bash", "input": {"command": command}}]}}
+
+    def result(self, text: object, tool_id: str = "toolu_1", error: bool = True) -> dict:
+        return {"type": "user", "timestamp": "2099-01-01T00:00:01Z", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": tool_id, "is_error": error, "content": text}]}}
+
+
 class SkillLineSandbox(Sandbox):
     """A sandbox that runs a skill's `!` line filled in the way Claude Code fills it."""
 
@@ -240,3 +273,25 @@ def passes(found: dict, run: dict) -> bool:
         return len(list(re.finditer(found["pattern"], text, flags))) == int(found["match"][6:])
     hit = re.search(found["pattern"], text, flags)
     return bool(hit) != (found.get("match") == "not_contains")
+
+
+class FakeProc:
+    """A Popen that hangs where `hangs` says: a hung call raises TimeoutExpired until it is killed (or forever)."""
+    calls: list = []
+    hangs: set = set()
+    stubborn = False
+
+    def __init__(self, argv, **kwargs):
+        self.argv, self.kwargs, self.pid, self.returncode, self.killed = argv, kwargs, 4242, 0, False
+        self.kind = "version" if "--version" in argv else "session"
+        self.timeouts = []
+        self.calls.append(self)
+
+    def communicate(self, input=None, timeout=None):
+        self.timeouts.append(timeout)
+        if self.kind in self.hangs and (self.stubborn or not self.killed):
+            raise subprocess.TimeoutExpired(self.argv, timeout, output=b"partial", stderr=None)
+        return ("2.1.332 (Claude Code)" if self.kind == "version" and not self.killed else ""), ""
+
+    def kill(self):
+        self.killed = True

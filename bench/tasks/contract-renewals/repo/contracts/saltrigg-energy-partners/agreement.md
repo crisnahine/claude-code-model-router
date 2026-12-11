@@ -4,7 +4,7 @@ This Master Services Agreement (this "Agreement") is made on January 15, 2024 (t
 
 ## Background
 
-A. Contractor provides procurement and management of electricity supply for the Customer's sites.
+A. Contractor provides procurement and management of electricity supply for the Client's sites.
 
 B. Client operates outdoor clothing and equipment stores, an online store and a distribution center, and wishes to buy the Services from Contractor on the terms of this Agreement.
 
@@ -36,13 +36,13 @@ B. Client operates outdoor clothing and equipment stores, an online store and a 
 
 ## 2. Energy Services
 
-2.1 **Scope.** Contractor will provide the Services to Client at each Site until this Agreement ends. The Services are procurement and management of electricity supply for the Customer's sites.
+2.1 **Scope.** Contractor will provide the Services to Client at each Site until this Agreement ends. The Services are procurement and management of electricity supply for the Client's sites.
 
 2.2 Contractor will obtain at least three supplier quotations for each supply contract.
 
-2.3 Contractor will check every supplier invoice and recover any overcharge for the Customer.
+2.3 Contractor will check every supplier invoice and recover any overcharge for the Client.
 
-2.4 Contractor will report the Customer's usage and spend each month.
+2.4 Contractor will report the Client's usage and spend each month.
 
 2.5 **Standard of performance.** Contractor will perform the Services with the skill, care and diligence expected of a competent provider of similar services, in compliance with Applicable Law and with Client's site rules notified to Contractor in advance.
 

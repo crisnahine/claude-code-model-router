@@ -36,5 +36,5 @@ class ListRewardsHandler(Handler):
             raise NotFound("no push for %s" % reward.reward_id)
         if reward.status == "closed":
             raise Conflict("reward %s is closed" % reward.reward_id)
-        publish(self.ctx, "reward.list", reward.to_dict())
+        self.log.info("list %s", reward.label())
         return reward

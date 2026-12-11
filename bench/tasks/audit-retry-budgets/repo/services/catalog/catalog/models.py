@@ -38,7 +38,7 @@ class Variant:
     product_id: str = ""
     sku: str = ""
     color: str = ""
-    status: str = "closed"
+    status: str = "open"
     updated_at: str = ""
 
     @classmethod

@@ -1,0 +1,1 @@
+the 2.4.0 heading isn't dated 2026-11-20, the release date

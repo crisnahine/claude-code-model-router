@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 _spec = importlib.util.spec_from_file_location("passcheck", Path(__file__).resolve().parent.parent / "passcheck.py")
@@ -11,7 +12,6 @@ sys.modules["passcheck"] = passcheck
 _spec.loader.exec_module(passcheck)
 
 WORK = Path(sys.argv[1])
-import tempfile
 
 
 def attempts(fn):

@@ -13,7 +13,7 @@ import warnings
 from pathlib import Path
 from unittest import mock
 
-from support import BUILD, SLOWDOWN, TOO_DEEP, Sandbox, calls, cfg, gates, health, hooks, session, settings, spawn, store
+from support import BUILD, ROOT, SLOWDOWN, TOO_DEEP, Sandbox, StopTranscripts, calls, cfg, gates, health, hooks, session, settings, spawn, store
 from modelrouter import mod as modpath
 from modelrouter import transcript
 
@@ -214,6 +214,13 @@ class CheckCommands(Sandbox):
                         "python3 script.py <<EOF\nassert 1\nEOF", "python3 -m json.tool <<EOF\nassert 1\nEOF"):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
+
+    def test_a_mock_call_is_no_check_however_mock_is_imported(self):
+        for command in ("python3 -c 'from unittest import mock; mock.patch(\"os.getcwd\")'",
+                        "python3 -c 'import unittest.mock as m; m.patch(\"os.getcwd\")'"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
+        self.assertTrue(gates.is_check("python3 -c 'import unittest as u; u.main()'"))
 
     def test_a_heredoc_counts_only_when_the_command_that_takes_it_is_a_python_reading_code(self):
         for command in ("cat <<EOF | python3 -\nassert 1\nEOF", "cat <<'EOF' | python3\nassert 1\nEOF",
@@ -421,7 +428,7 @@ class CheckCommands(Sandbox):
             with self.subTest(head=head[:12]):
                 start = time.process_time()
                 self.assertEqual(gates.is_check(head + "x\nassert 1\nEOF"), fed)
-                self.assertLess(time.process_time() - start, 5)
+                self.assertLess(time.process_time() - start, 5 * SLOWDOWN)
 
     def test_cat_piped_with_its_errors_reads_as_any_pipe(self):
         for command in ("cat <<'EOF' |& python3", "cat <<'EOF' |& tee x |& python3", "cat <<'EOF' | tee x |& python3",
@@ -634,26 +641,7 @@ class RefusedCommands(Sandbox):
                 self.assertLess(time.process_time() - start, 5 * SLOWDOWN)
 
 
-class StopCheck(Sandbox):
-    def setUp(self):
-        super().setUp()
-        self.n = 0
-
-    def transcript(self, *rows: dict) -> str:
-        self.n += 1
-        path = Path(self.tmp.name) / f"main-{self.n}.jsonl"
-        # Claude Code leaves U+2028 and U+0085 raw inside a string.
-        path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-        return str(path)
-
-    def bash(self, command: str, tool_id: str = "toolu_1") -> dict:
-        return {"type": "assistant", "timestamp": "2099-01-01T00:00:00Z", "message": {"role": "assistant", "content": [
-            {"type": "tool_use", "id": tool_id, "name": "Bash", "input": {"command": command}}]}}
-
-    def result(self, text: object, tool_id: str = "toolu_1", error: bool = True) -> dict:
-        return {"type": "user", "timestamp": "2099-01-01T00:00:01Z", "message": {"role": "user", "content": [
-            {"type": "tool_result", "tool_use_id": tool_id, "is_error": error, "content": text}]}}
-
+class StopCheck(StopTranscripts):
     def edit_then_stop(self, *rows: dict, **extra):
         self.advance(10)
         hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "agent_id": "a1",
@@ -701,7 +689,7 @@ class StopCheck(Sandbox):
         rows = [self.bash(slow, f"toolu_{n}") for n in range(40)] + [self.bash("pytest -q", "toolu_40")]
         start = time.process_time()
         self.assertIsNone(self.edit_then_stop(*rows))
-        self.assertLess(time.process_time() - start, 3)
+        self.assertLess(time.process_time() - start, 3 * SLOWDOWN)
 
     def test_a_check_nested_past_the_stack_is_no_check_and_the_stop_still_asks(self):
         for shell in ("cmd /c ", "pwsh -c ", "bash -c "):
@@ -723,6 +711,15 @@ class StopCheck(Sandbox):
         self.assertIsNone(self.edit_then_stop(self.bash("pytest -q"), self.padding(3 * self.MIB)))
         store.drop_entry("edits", "s1")
         self.assertIsNotNone(self.edit_then_stop(self.bash("pytest -q"), self.padding(4 * self.MIB + 1)))
+
+    def test_the_docs_give_the_size_of_the_transcript_read_as_the_stop_check_reads_it(self):
+        root = Path(__file__).resolve().parents[1]
+        for page in ("docs/ARCHITECTURE.md", "docs/GUIDE.md"):
+            text = (root / page).read_text(encoding="utf-8")
+            for sentence in re.split(r"(?<=[.:])\s+", text):
+                if "transcript" in sentence and re.search(r"megabyte|\d+ [KM]iB", sentence):
+                    with self.subTest(page=page, sentence=sentence[:80]):
+                        self.assertEqual(re.findall(r"megabyte|\d+ [KM]iB", sentence), [f"{gates._TAIL // self.MIB} MiB"])
 
     def test_a_full_tail_of_shell_calls_with_no_check_asks_within_the_time_budget(self):
         rows = [self.bash(f"cd src && ls docs/a{n}.md docs/b{n}.md src/c{n}.py", f"toolu_{n}") for n in range(18_000)]
@@ -1020,6 +1017,17 @@ class Notes(Sandbox):
         alone = lambda delegation: (self.options(delegation=delegation),  # noqa: E731
                                     hooks.mod_start({"session_id": "s1"})["delegate"]["alone"])[1]
         self.assertEqual([len(alone("strict")), len(alone("on"))], [1143, 1061])
+
+    def test_the_faq_and_the_performance_page_give_the_notes_lengths(self):
+        lengths = {"strict": len(note(delegation="strict")), "on": len(note(delegation="on")),
+                   "first_call": len(table_only() + "\n" + STAGES), "off": len(table_only(delegation="off") + "\n" + BRIEF)}
+        for page, says in (("docs/FAQ.md", ("delegation note of {strict:,} characters", "({on:,} with `on`",
+                                            "once, {first_call:,} characters,", "{off:,} characters with `delegation` off")),
+                           ("docs/PERFORMANCE.md", ("| {strict:,} with no option set", "{on:,} with `on`",
+                                                    "| {first_call:,} with no option set;", "| {off:,} with `delegation` off"))):
+            text = (ROOT / page).read_text(encoding="utf-8")
+            for said in says:
+                self.assertIn(said.format_map(lengths), text, page)
 
     def test_with_on_a_session_given_the_note_gets_no_count_again_and_with_strict_it_keeps_its_count(self):
         for delegation, again in (("on", False), ("strict", True)):

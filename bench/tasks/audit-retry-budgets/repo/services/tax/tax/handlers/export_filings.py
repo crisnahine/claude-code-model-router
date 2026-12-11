@@ -36,7 +36,7 @@ class ExportFilingsHandler(Handler):
         return self.respond(202, filing.to_dict())
 
     def _notify(self, filing, body):
-        publish(self.ctx, "filing.export", filing.to_dict())
+        self.log.info("export %s", filing.label())
         self.log.debug("export filing %s, country=%s", filing.filing_id, filing.country)
         if filing.status == "closed":
             raise Conflict("filing %s is closed" % filing.filing_id)

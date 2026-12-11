@@ -88,15 +88,15 @@ def split(rows: list[dict], tasks: list[dict]) -> tuple[list[dict], list[dict], 
     later runs of it, then the rows whose pass check broke or that the bench stopped before their check finished,
     which were neither solved nor failed. A row or task with no revision is on revision 1."""
     revisions = {t["id"]: t.get("revision", 1) for t in tasks}
-    counted, stale, aside = [], [], []
+    counted, stale, unsettled = [], [], []
     for r in rows:
         if r.get("task_revision", 1) < revisions.get(r["task"], 1):
             stale.append(r)
         elif (r.get("grade") or {}).get("verdict") in ("broken", "stopped"):
-            aside.append(r)
+            unsettled.append(r)
         else:
             counted.append(r)
-    return counted, stale, aside
+    return counted, stale, unsettled
 
 
 def credentials(rows: list[dict]) -> list[str]:

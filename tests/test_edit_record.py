@@ -143,6 +143,18 @@ class Writes(Sandbox):
         long = "x" * (edit_record.TELL_CHARS - 10)
         self.assertEqual(edit_record.newest_that_fit(["a" * 20, long, "b" * 5]), [long, "b" * 5])
 
+    def test_the_shell_notes_and_the_switch_lines_fit_in_one_budget_together(self):
+        half = "x" * (edit_record.TELL_CHARS // 2 + 100)
+        edit_record.keep_note("s1", "a1", half)
+        edit_record.keep_line("s1", "y" * len(half))
+        self.assertEqual(edit_record.take_notes("s1"), "y" * len(half))
+        edit_record.keep_line("s1", "y" * len(half))
+        edit_record.keep_note("s1", "a2", half)
+        self.assertEqual(edit_record.take_notes("s1"), half)
+        edit_record.keep_note("s1", "a3", "shell")
+        edit_record.keep_line("s1", "switch")
+        self.assertEqual(edit_record.take_notes("s1"), "shell switch")
+
     def test_the_early_line_is_marked_no_earlier_than_now(self):
         self.assertTrue(edit_record.note_early_line("s1", self.clock + 5))
         self.assertEqual(self.stored()["early_at"], self.clock + 5)
@@ -158,7 +170,8 @@ class Writes(Sandbox):
         writes = (lambda: edit_record.note_tool_edit("s1", False, []), lambda: edit_record.note_shell_edit("s1", 1.0),
                   lambda: edit_record.note_checked_up_to("s1", 1.0), lambda: edit_record.note_checked_or_asked("s1"),
                   lambda: edit_record.keep_scan("s1", "a1", 1.0, 0.0), lambda: edit_record.keep_note("s1", "a1", "n"),
-                  lambda: edit_record.take_notes("s1"), lambda: edit_record.note_early_line("s1", 1.0))
+                  lambda: edit_record.keep_line("s1", "switch"), lambda: edit_record.take_notes("s1"),
+                  lambda: edit_record.note_early_line("s1", 1.0))
         for n, write in enumerate(writes):
             with self.subTest(n=n):
                 with self.clock_at(self.clock - 31 * DAY):

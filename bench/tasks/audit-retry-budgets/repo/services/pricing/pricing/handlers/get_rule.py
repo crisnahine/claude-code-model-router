@@ -22,7 +22,7 @@ class GetRuleHandler(Handler):
     def handle(self, request):
         body = dict(request.json or {}, rule_id=request.params["rule_id"])
         rule = Rule.from_dict(body)
-        publish(self.ctx, "rule.get", rule.to_dict())
+        self.log.info("get %s", rule.label())
         self.log.debug("get rule %s, name=%s", rule.rule_id, rule.name)
         code = self.promos.validate_code({"rule_id": rule.rule_id, "priority": rule.priority})
         if rule.is_final():

@@ -1002,7 +1002,7 @@ export const register: Register = (on, options) => {
   const counter = delegationCounter()
   // Whether a main-loop turn runs with a delegation in force, whose count a reload would start over.
   const counting = (): boolean => live.working && !!counter.delegate && (live.routingOn ?? routing(opts))
-  const desk: Desk = live.desk = { calls: agentCall, seen: new Map(), gauge: counter.gauge, routing: () => live.routingOn, sent: {} }
+  const desk: Desk = live.desk = { calls: agentCall, seen: new Map(), gauge: counter.gauge, routing: () => live.routingOn ?? routing(opts), sent: {} }
   // A note whose record failed: asked again with the next call that runs, and given once recorded or after ASKS asks.
   // Each ask for one note carries its id, so the runtime answers an ask whose first try it recorded the same way; the
   // runtime counts the note once told it was given (`gave`), and the next note's ask names the last one given.
@@ -1404,7 +1404,6 @@ export const register: Register = (on, options) => {
     return yield* next(held ? { ...e, model: held.model } : e)
   })
 
-  // The main loop's cost and tokens are Claude Code's own (/usage), so only a subagent's turn is recorded.
   // Drawn for the person only: the model the router put each Agent call on, under the call, and the /model-router view pane.
   on('ui.render', { component: 'ToolUse', props: { tool: 'Agent' } }, async ($, e, next) => drawRow($, e, await next(e)))
     .catch(($, e, next) => next(e))
@@ -1418,6 +1417,7 @@ export const register: Register = (on, options) => {
     return done
   }).catch(($, e, next) => next(e))
 
+  // The main loop's cost and tokens are Claude Code's own (/usage), so only a subagent's turn is recorded.
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) live.working = false
     const done = await next(e)

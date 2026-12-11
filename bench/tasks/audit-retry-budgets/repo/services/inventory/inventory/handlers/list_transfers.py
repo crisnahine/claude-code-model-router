@@ -45,5 +45,5 @@ class ListTransfersHandler(InventoryHandler):
         transfer.updated_at = self.now()
         product = self.catalog.get_product({"transfer_id": transfer.transfer_id, "sku": transfer.sku})
         self.log.info("get_product for %s: %s", transfer.transfer_id, product.get("status"))
-        publish(self.ctx, "transfer.list", transfer.to_dict())
+        self.log.info("list %s", transfer.label())
         return transfer

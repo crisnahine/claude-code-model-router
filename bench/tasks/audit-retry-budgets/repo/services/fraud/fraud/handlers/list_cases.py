@@ -31,7 +31,7 @@ class ListCasesHandler(Handler):
             geocode_reply = self.geo.geocode({"case_id": case.case_id, "analyst": case.analyst})
             self.log.debug("geocode answered for %s", case.case_id)
         reverse_geocode_reply = self.geo.reverse_geocode({"case_id": case.case_id, "priority": case.priority})
-        publish(self.ctx, "case.list", case.to_dict())
+        self.log.info("list %s", case.label())
         if case.order_id:
             members = self.accounts.list_members({"case_id": case.case_id})
             self.log.debug("list_members answered for %s", case.case_id)

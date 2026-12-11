@@ -37,7 +37,7 @@ class ExportRoutesHandler(Handler):
         return self.respond(202, route.to_dict())
 
     def _check_limits(self, route, body):
-        publish(self.ctx, "route.export", route.to_dict())
+        self.log.info("export %s", route.label())
         self.log.debug("export route %s, stops=%s", route.route_id, route.stops)
         orders = retry_call(self.order_service.list_orders, {"route_id": route.route_id, "driver_id": route.driver_id}, attempts=3)
         if orders.get("error"):

@@ -9,6 +9,7 @@ python3 tools/plugin_version.py <base ref>
 """
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import subprocess
@@ -48,6 +49,12 @@ def check(base: str) -> tuple[bool, str]:
 
 
 if __name__ == "__main__":
-    ok, message = check(sys.argv[1])
+    parser = argparse.ArgumentParser(prog="plugin_version", description=__doc__.split("\n\n")[0])
+    parser.add_argument("base", help="the branch the change merges into, such as origin/main")
+    base = parser.parse_args().base
+    if subprocess.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options", f"{base}^{{commit}}"],
+                      capture_output=True).returncode:
+        parser.error(f"{base} is not a commit in this repository")
+    ok, message = check(base)
     print(message)
     sys.exit(0 if ok else 1)

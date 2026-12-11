@@ -17,7 +17,7 @@ import warnings
 from pathlib import Path
 from typing import Iterator, NamedTuple
 
-from . import edit_record, session, store, transcript
+from . import calls, edit_record, session, store, transcript
 from . import config as cfg
 from .settings import Settings
 
@@ -1126,7 +1126,7 @@ def _parts(command: str) -> list[list[str]]:
 
 def _without_heredocs(command: str, runs: bool = False) -> str:
     """The command without the lines a heredoc feeds to a program, unless that program is a shell; with `runs`, a shell
-    that runs them, and a heredoc a Python runs as code becomes `python -c 'assert 1'` when that code is a check."""
+    that runs them, and a heredoc a Python runs as code becomes `python -c` with `_CHECKED` when that code is a check."""
     if "<<" not in command:
         return command
     kept: list[str] = []
@@ -1161,7 +1161,8 @@ def _without_heredocs(command: str, runs: bool = False) -> str:
         if not runs and any(tag == "\n" for _, tag, _, _ in opened):  # an unreadable tag hides no line from a write or a job
             opened = []
         parts = _parts(line) if opened else []
-        if opened and not any(_base(words[j]) in _SHELLS and not (runs and _noexec(words, j)) for words in parts
+        if opened and not any(_base(words[j]) in _SHELLS and not (runs and (_noexec(words, j) or _unsure_options(words, j)))
+                              for words in parts
                               for j in [_unwrap(words, _find(words, 0, 0, _known))] if j < len(words)):
             waiting = opened
             if runs and len(opened) == 1 and not defined:  # a heredoc after a definition counts as never run
@@ -1294,7 +1295,7 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
             return k < len(words) and is_check(" ".join([words[k], *map(shlex.quote, words[k + 1:])]), rewrite, depth + 1,
                                                posix=False)
         if name in _SHELLS:
-            if _noexec(words, i):
+            if _noexec(words, i) or _unsure_options(words, i):
                 return False
             for k in range(i + 1, len(words)):
                 flag = words[k]
@@ -1378,6 +1379,9 @@ def _script_runs_check(words: list[str], i: int) -> bool:
     return bool(named) and not _prints(args)
 
 
+_HELPERS = frozenset({"mock", "util", "signals"})
+
+
 def _code_tests(code: str) -> bool:
     """Does Python code given on a command line assert, or call unittest, pytest or doctest? `assert True` counts."""
     global _code_left
@@ -1398,10 +1402,11 @@ def _code_tests(code: str) -> bool:
     for node in ast.walk(tree):
         if isinstance(node, ast.Assert):
             return True
+        # A helper module, such as `unittest.mock` or `unittest.util`, runs no test.
         if isinstance(node, ast.ImportFrom) and node.module in tools:
-            names.update(alias.asname or alias.name for alias in node.names if alias.name != "mock")
+            names.update(alias.asname or alias.name for alias in node.names if alias.name not in _HELPERS)
         elif isinstance(node, ast.Import):
-            names.update(alias.asname for alias in node.names if alias.asname and alias.name.split(".")[0] in tools)
+            names.update(alias.asname for alias in node.names if alias.asname and alias.name in tools)
     for node in ast.walk(tree):
         func = node.func if isinstance(node, ast.Call) else None
         if isinstance(func, ast.Attribute):  # `pytest.main()`, not `pytest.__version__.split()`
@@ -1501,7 +1506,6 @@ def _after_flags(words: list[str], k: int, name: str) -> int:
 
 def _package_task(words: list[str], i: int, name: str) -> int | None:
     """The index of the task or command an npm, pnpm, yarn or bun command runs, or None when it runs neither."""
-    runs = {"run", "run-script", "exec", "dlx", "x", "workspace", "t"}
     k = i + 1
     while k < len(words):
         word = words[k]
@@ -1548,6 +1552,23 @@ def _noexec(words: list[str], i: int) -> bool:
             return True
         if short and "c" in flag or not flag.startswith(("-", "+")) and not re.fullmatch(r"[-+]\w*[oO]", words[k - 1]):
             return False
+    return False
+
+
+def _unsure_options(words: list[str], i: int) -> bool:
+    """Does the shell at `words[i]` get an `-O` or `+O` before what it runs? Whether it then runs anything depends on the
+    shell and its version: dash refuses the flag, zsh reads it as an option of its own, and bash refuses a name it lacks."""
+    k = i + 1
+    while k < len(words) and words[k] != "--" and words[k][:1] in ("-", "+"):
+        flag = words[k]
+        if flag.startswith("--"):
+            k += 2 if flag in ("--rcfile", "--init-file") else 1
+            continue
+        if "O" in flag:
+            return True
+        if flag.startswith("-") and "c" in flag:
+            return False
+        k += 2 if re.fullmatch(r"[-+]\w*o", flag) else 1
     return False
 
 
@@ -1772,7 +1793,7 @@ def unchecked_at_return(session_id: str | None) -> str | None:
     record = edit_record.load(session_id)
     if not record.agent_work_unwarned():
         return None
-    if any(key != "_at" for key in store.load_entry("launched", session_id)):
+    if calls.launching(session_id):
         return None
     return _EARLY if edit_record.note_early_line(session_id, record.edited_at) else None
 

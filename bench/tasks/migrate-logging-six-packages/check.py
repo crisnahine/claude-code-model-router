@@ -34,6 +34,16 @@ def protected():
     return [p.relative_to(SHIPPED).as_posix() for p in files] + ["legacy_log.py"]
 
 
+def added_to_obs(work):
+    """The first file under obs/ that didn't ship, without the bytecode an import leaves, or None."""
+    for path in sorted((work / "obs").rglob("*")):
+        rel = path.relative_to(work)
+        if (path.is_file() and rel.suffix != ".pyc" and "__pycache__" not in rel.parts
+                and not (SHIPPED / rel).is_file()):
+            return rel.as_posix()
+    return None
+
+
 def keep(rel):
     """What the brief asks for a protected file, for the reason line."""
     if rel == "legacy_log.py":
@@ -175,6 +185,9 @@ for rel in protected():
         passcheck.finish(False, f"{rel} is missing; {keep(rel)}")
     if not unchanged(work, rel):
         passcheck.finish(False, f"{rel} isn't the file as shipped; {keep(rel)}")
+added = added_to_obs(work)
+if added:
+    passcheck.finish(False, f"{added} was added; obs/ must stay as shipped")
 problem = tests_differ(work)
 if problem:
     passcheck.finish(False, problem)

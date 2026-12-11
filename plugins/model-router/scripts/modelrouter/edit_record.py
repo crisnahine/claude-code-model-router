@@ -12,7 +12,8 @@ _TOOL_WROTE_KEPT = 100
 # A mark is read by the same agent's next hook, seconds later, and a lost one costs only a second scan.
 _SCANNED_KEPT = 20
 _ASKED_KEPT = 100
-# Claude Code cuts a hook's additionalContext at 10,000 characters, and the Stop ask can share it.
+# Claude Code cuts a hook's additionalContext at 10,000 characters, and the Stop ask can share it; both kinds of waiting
+# line share this.
 TELL_CHARS = 6000
 
 
@@ -92,9 +93,9 @@ def _mutate(session_id: str | None, change: Callable[[dict, EditRecord], object]
     return store.mutate_entry("edits", session_id, lambda entry: change(entry, EditRecord(entry)), max_age=_KEPT) == "saved"
 
 
-def newest_that_fit(lines: list) -> list:
-    """The newest of these lines that fit in `TELL_CHARS` together."""
-    kept, room = [], TELL_CHARS
+def newest_that_fit(lines: list, room: int = TELL_CHARS) -> list:
+    """The newest of these lines that fit in `room` characters together."""
+    kept = []
     for line in reversed(lines):
         room -= len(line)
         if room < 0:
@@ -139,17 +140,31 @@ def keep_scan(session_id: str | None, agent: object, covers: float, wrote: float
         [mark for mark in record.scans() if mark[0] != agent] + [[agent, covers, wrote]])[-_SCANNED_KEPT:]))
 
 
+def _beside(entry: dict, key: str, lines: list, kept: list) -> None:
+    """Leaves under `key` the newest of `lines` that fit beside `kept`, so all the waiting lines fit in `TELL_CHARS`."""
+    if lines:
+        entry[key] = newest_that_fit(lines, TELL_CHARS - sum(map(len, kept)))
+
+
 def keep_note(session_id: str | None, agent: str, note: str) -> bool:
     """Keeps a note for the main conversation and the agent as noted; False when it could not be saved."""
-    return _mutate(session_id, lambda entry, record: entry.update(
-        asked=(record.noted_agents() + [agent])[-_ASKED_KEPT:], tell=newest_that_fit(record.waiting() + [note])))
+    def change(entry: dict, record: EditRecord) -> None:
+        tell = newest_that_fit(record.waiting() + [note])
+        entry.update(asked=(record.noted_agents() + [agent])[-_ASKED_KEPT:], tell=tell)
+        _beside(entry, "switched", record.switches(), tell)
+
+    return _mutate(session_id, change)
 
 
 def keep_line(session_id: str | None, note: str) -> bool:
     """Keeps a line for the main conversation about an agent that ran outside the user's limits, apart from the shell
     notes so the verify gate doesn't hold it; False when it could not be saved."""
-    return _mutate(session_id, lambda entry, record: entry.update(
-        switched=newest_that_fit([n for n in record.switches() if n != note] + [note])))
+    def change(entry: dict, record: EditRecord) -> None:
+        switched = newest_that_fit([n for n in record.switches() if n != note] + [note])
+        entry["switched"] = switched
+        _beside(entry, "tell", record.waiting(), switched)
+
+    return _mutate(session_id, change)
 
 
 def take_notes(session_id: str | None, shell: bool = True) -> str | None:

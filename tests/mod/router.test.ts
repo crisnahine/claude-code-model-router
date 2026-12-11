@@ -533,7 +533,7 @@ test('only a spawn sends the cwd', async () => {
   await mod.spawn(spawnEvent())
   const others = mod.calls.filter(c => c.command !== 'mod-spawn')
   assert.ok(others.length > 0)
-  assert.deepEqual(others.filter(c => 'cwd' in c.stdin && c.stdin.cwd === '/work/pkg'), [])
+  assert.deepEqual(others.filter(c => 'cwd' in c.stdin), [])
 })
 
 test('a spawn sends its Agent call id, and a workflow agent sends none', async () => {
@@ -2071,7 +2071,7 @@ test('a note given or never asked for adds nothing to an Agent or Workflow resul
   assert.equal(hints(mod).length, 1)
 })
 
-test('a confirm that fails, throws or meets a busy lock leaves the note given, goes once more before the next call, and never again', async () => {
+test('a confirm that fails, throws or meets a busy lock leaves the note given, goes once more at the next turn, and never again', async () => {
   for (const fails of ['exit', 'throw', 'busy']) {
     const mod = load(asDelegate({ after: UNIT, note: NOTE }))
     await mod.sessionStart({ source: 'startup' })
@@ -2089,6 +2089,10 @@ test('a confirm that fails, throws or meets a busy lock leaves the note given, g
     await idle()
     assert.equal(tried, 1, fails)
     await mod.start(mainTurn)
+    assert.equal(tried, 2, fails)
+    await mod.start(mainTurn)
+    await mod.work(AGENT)
+    await idle()
     assert.equal(tried, 2, fails)
   }
 })
@@ -3031,13 +3035,14 @@ function slowAgentCall(mod: ReturnType<typeof load>, result: () => object | neve
 }
 
 test('strict: a work call checked after the Agent call began and before its spawn did runs, and the count follows how the Agent call ends', async () => {
-  const outcomes: [string, () => object][] = [
-    ['it runs', () => PLAIN],
-    ['it is refused', () => ({ deny: 'no more agents' })],
-    ['it errors', () => ({ isError: true, result: {}, text: 'blocked' })],
-    ['it throws', () => { throw new Error('the engine failed') }],
+  // A refused or errored result ends the refusal for the turn; a call that ran and started nothing, or threw, leaves it standing.
+  const outcomes: [string, () => object, object][] = [
+    ['it runs', () => PLAIN, { deny: DENY }],
+    ['it is refused', () => ({ deny: 'no more agents' }), PLAIN],
+    ['it errors', () => ({ isError: true, result: {}, text: 'blocked' }), PLAIN],
+    ['it throws', () => { throw new Error('the engine failed') }, { deny: DENY }],
   ]
-  for (const [name, result] of outcomes) {
+  for (const [name, result, after] of outcomes) {
     const mod = await delegating({ after: 2 * UNIT, note: NOTE, deny: DENY })
     await runWork(mod, 2)
     assert.deepEqual(await mod.work(CALL), { deny: DENY }, name)
@@ -3046,8 +3051,7 @@ test('strict: a work call checked after the Agent call began and before its spaw
     assert.deepEqual(await mod.work(CALL), PLAIN, name)
     finish()
     await done
-    // A refused or failed call ends the refusal for the turn; one that ran and started nothing leaves it standing.
-    assert.deepEqual(await mod.work(CALL), name === 'it runs' || name === 'it throws' ? { deny: DENY } : PLAIN, name)
+    assert.deepEqual(await mod.work(CALL), after, name)
   }
 })
 
@@ -3434,7 +3438,7 @@ test("a subagent's request leaves the main loop's effort as the session effort a
 })
 
 test('a spawn that ends leaves the efforts of the others of its brief that are still starting', async () => {
-  const LEFT = { stdout: JSON.stringify({ model: 'sonnet', reason: 'the call named its own effort' }) }
+  const LEFT = { stdout: JSON.stringify({ model: 'sonnet', effort: 'medium', reason: 'standard subtask' }) }
   const mod = load({ 'mod-spawn': [PICK, LEFT] })
   let releaseA!: () => void
   let releaseB!: () => void
@@ -3447,7 +3451,7 @@ test('a spawn that ends leaves the efforts of the others of its brief that are s
   releaseA()
   await a
   await mod.start({ turnId: 'ta3', agentId: 'a3', text: spawnEvent().prompt })
-  assert.equal((await mod.step(stepEvent({ turnId: 'ta3', agentId: 'a3', effort: 'max' }))).effort, 'max')
+  assert.equal((await mod.step(stepEvent({ turnId: 'ta3', agentId: 'a3', effort: 'max' }))).effort, 'medium')
   releaseB()
   await b
 })
@@ -4332,6 +4336,14 @@ test('the pane shows no count toward a refusal while the main session cannot sta
   await mod.command('view')
   await mod.command('view')
   assert.equal(JSON.parse(mod.state.get('model-router.board')!).delegation.strict, true)
+})
+
+test('with routing_mode off and no answer from the runtime, the pane says routing is off', async () => {
+  const mod = load({ 'mod-status': { stdout: '' }, 'mod-check': { stdout: '' }, 'mod-start': { stdout: '' } }, { routing_mode: 'off' })
+  await mod.sessionStart(START)
+  await idle()
+  await mod.command('view')
+  assert.equal(JSON.parse(mod.state.get('model-router.board')!).routing, false)
 })
 
 test('a session nobody watches gets no routes written and no agent listed for a drawing', async () => {

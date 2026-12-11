@@ -43,7 +43,7 @@ class Experiment:
     name: str = ""
     variant: str = ""
     traffic: int = 0
-    status: str = "closed"
+    status: str = "open"
     updated_at: str = ""
 
     @classmethod

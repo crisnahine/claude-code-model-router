@@ -38,11 +38,11 @@ B. Client operates outdoor clothing and equipment stores, an online store and a 
 
 2.1 **Scope.** Supplier will provide the Services to Client at each Site until this Agreement ends. The Services are hosted infrastructure, backup and disaster recovery for the e-commerce platform.
 
-2.2 Supplier will host the Customer's systems in two data centers at least 100 miles apart.
+2.2 Supplier will host the Client's systems in two data centers at least 100 miles apart.
 
-2.3 Supplier will back up the Customer's data every four hours and keep each backup for 35 days.
+2.3 Supplier will back up the Client's data every four hours and keep each backup for 35 days.
 
-2.4 Supplier will test the disaster recovery plan with the Customer at least once a year.
+2.4 Supplier will test the disaster recovery plan with the Client at least once a year.
 
 2.5 **Standard of performance.** Supplier will perform the Services with the skill, care and diligence expected of a competent provider of similar services, in compliance with Applicable Law and with Client's site rules notified to Supplier in advance.
 
@@ -64,7 +64,7 @@ B. Client operates outdoor clothing and equipment stores, an online store and a 
 
 4.3 **Payment.** Client will pay each correct and undisputed invoice within sixty (60) days after receiving it, by electronic transfer to the account Supplier names in writing.
 
-4.4 **Disputes.** If Client disputes an invoice in good faith, it will pay the undisputed part and tell Supplier the reasons for the dispute. The parties will try to resolve the dispute under Clause 11.
+4.4 **Disputes.** If Client disputes an invoice in good faith, it will pay the undisputed part and tell Supplier the reasons for the dispute.
 
 4.5 **Adjustment.** Supplier may increase the Charges once in each Contract Year after the first, by giving Client at least sixty (60) days' written notice. No increase may exceed the rise in the Consumer Price Index for All Urban Consumers over the previous twelve months, or four percent, whichever is less.
 

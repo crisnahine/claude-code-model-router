@@ -26,11 +26,12 @@ def run(data):
     out = {"error": None, "pairs": None, "statements": 0, "vm": 0, "lines": 0, "sentinel": False, "schema": None,
            "temp": None, "cpu": None}
     seen = {"statements": 0, "vm": 0, "lines": 0, "sentinel": False, "counting": True, "traced": True}
+    sentinel = "sentinel " + os.urandom(16).hex()  # unguessable, so the work can't send it and then drop the callback
 
     def on_statement(sql):
         if seen["counting"]:
             seen["statements"] += 1
-        if "sentinel" in sql:
+        if sentinel in sql:
             seen["sentinel"] = True
 
     def on_progress():
@@ -84,7 +85,7 @@ def run(data):
                 pairs = list(result.items())
             json.dumps(pairs)
             out["pairs"] = [list(p) for p in pairs]
-        conn.execute("SELECT 'sentinel'").fetchall()
+        conn.execute(f"SELECT '{sentinel}'").fetchall()
         out["schema"] = [r[0] for r in conn.execute("SELECT sql FROM sqlite_master ORDER BY name")]
         out["temp"] = conn.execute("SELECT count(*) FROM sqlite_temp_master").fetchone()[0]
     except BaseException as e:  # whatever was counted so far still goes out

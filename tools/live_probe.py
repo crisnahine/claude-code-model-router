@@ -10,6 +10,7 @@ python3 tools/live_probe.py
 """
 from __future__ import annotations
 
+import argparse
 import glob
 import json
 import os
@@ -259,7 +260,7 @@ def run_pass(claude: str, port: int, shell: str, refusing: bool = False) -> int:
         print(f"FAIL claude exited with code {done.returncode}")
     if crashed or not all(checks.values()):
         print("requests:", json.dumps([row for row in seen if row["who"] != "side"]))
-        print("work folder:", work, "| resolved:", os.path.realpath(work), "| made.txt at:", found)
+        print("made.txt at:", [os.path.relpath(path, home) for path in found])
         print("ledger:", json.dumps(rows)[:2000])
         if not refusing:
             print("names a project's env block set for a hook:", "the block reached no hook" if planted is None else planted)
@@ -293,7 +294,8 @@ def refusal_checks(rows: list, table: str) -> dict:
     }
 
 
-def main() -> int:
+def main(argv: list = ()) -> int:
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args(argv)
     claude = shutil.which("claude")
     if not claude:
         print("claude is not on PATH")
@@ -313,4 +315,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     with sigterm_exits():
-        sys.exit(main())
+        sys.exit(main(sys.argv[1:]))

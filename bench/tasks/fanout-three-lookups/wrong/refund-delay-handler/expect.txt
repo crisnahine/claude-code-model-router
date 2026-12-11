@@ -1,0 +1,1 @@
+refund_email is 'shop/notify/emails.py:send_refund_delay'

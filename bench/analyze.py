@@ -30,12 +30,12 @@ from docs_pages import HEAD_END, HEAD_START  # noqa: E402
 from modelrouter import config as mrconfig  # noqa: E402
 from overhead import percentile  # noqa: E402
 
-RESULTS = BENCH / "results"
 MIN_RUNS = 10  # fewer runs of either of the split pair than this and a class isn't read as saturated
 ALPHA = 0.05  # the 95% intervals, and the one-sided level of the exact comparisons
 MARGIN = 0.10  # the non-inferiority margin on pass rate, fixed before any judged run
 MARGIN_TEXT = f"{MARGIN * 100:.0f} points"  # a difference of pass rates, never a share of one
 DENIAL_SHARE = 0.25  # a cell with more of its runs denied a Bash call than this gets no verdict
+DRAWS = 2000  # bootstrap resamples for every interval the page prints
 LABELS = {"WIN": "WIN", "LOSE": "LOSE", "NONE": "no difference shown", "REFUSED": "no verdict"}
 SPLIT_STRONG, SPLIT_WEAK = "defaults", "haiku-high"  # the pair a task must split to count as telling models apart
 # Names for builds whose rows predate `plugin_version`: the `plugin_hash` of `plugins/model-router` at a release tag.
@@ -95,8 +95,9 @@ def _cell(runs: list[dict], rng: random.Random, draws: int) -> dict:
             "pass_ci": exact_interval(solved, n), "cps_ci": tuple(_finite(v) for v in _interval(cps))}
 
 
-def _key(cell: dict) -> float:
-    return math.inf if cell["cost_per_solved"] is None else cell["cost_per_solved"]
+def _cost_per_solved(runs: list[dict]) -> float:
+    solved = sum(bool(r["passed"]) for r in runs)
+    return sum(float(r["total_cost_usd"]) for r in runs) / solved if solved else math.inf
 
 
 STOPS = {"budget": "by the budget cap", "timeout": "by the timeout"}
@@ -159,8 +160,16 @@ def _paired(ours: list[dict], theirs: list[dict], rng: random.Random, draws: int
         rates.append(round(gap / k, 12))  # so a bound on the margin itself can't land either side of it by float error
         a = sums[0] / sums[1] if sums[1] else math.inf
         b = sums[2] / sums[3] if sums[3] else math.inf
-        costs.append(0.0 if math.isinf(a) and math.isinf(b) else a - b)
-    return _interval(rates), _interval(costs), fewer
+        costs.append(math.nan if math.isinf(a) and math.isinf(b) else a - b)
+    return _interval(rates), _cost_interval(costs), fewer
+
+
+def _cost_interval(draws: list[float]) -> tuple[float, float]:
+    """The interval of cost differences; a draw where neither side solved a run has no difference, so it counts as
+    unbounded on both sides and can only make a bound n/a."""
+    known = [d for d in draws if not math.isnan(d)]
+    unknown = len(draws) - len(known)
+    return _interval(known + [-math.inf] * unknown)[0], _interval(known + [math.inf] * unknown)[1]
 
 
 def _refusal(name: str, ours: list[dict], base: str, theirs: list[dict]) -> str | None:
@@ -292,7 +301,8 @@ def _wall(router: str, by: dict[str, list[dict]], verdicts: dict) -> str:
     if mine is None:
         return "wall time not recorded, and the verdict does not weigh it"
     told = [f"`{b}` {s:.0f} s" for b, s in theirs.items() if s is not None]
-    slower = [f"`{b}`" for b, s in theirs.items() if s is not None and mine > s]
+    # Compared as printed, so two medians that read the same are never called slower.
+    slower = [f"`{b}`" for b, s in theirs.items() if s is not None and round(mine) > round(s)]
     return (f"median wall time a run `{router}` {mine:.0f} s, " + ", ".join(told) + f"; `{router}` is "
             + (f"slower than {' and '.join(slower)}" if slower else "not slower than any of them")
             + ", and the verdict does not weigh wall time")
@@ -308,7 +318,7 @@ def _summary(cls: str, runs: list[dict], *, routers: frozenset[str], router: str
     cells = {c: _cell(by[c], random.Random(f"{seed}/{session}/{cls}/{c}"), draws) for c in configs}
     # A router variant (any configuration that loads the plugin) is a rival build, never a baseline.
     base = [c for c in configs if c != router and c not in routers and c not in exclude]
-    verdicts = {}
+    verdicts, judged_on = {}, {}
 
     def judge(b: str, ours: list[dict], theirs: list[dict]) -> tuple:
         pass_ci, cost_ci, fewer = _paired(ours, theirs, random.Random(f"{seed}/{session}/{cls}/{router}/{b}"), draws)
@@ -323,6 +333,7 @@ def _summary(cls: str, runs: list[dict], *, routers: frozenset[str], router: str
                 continue
             ours, theirs = [r for r in ours if r["task"] in both], [r for r in theirs if r["task"] in both]
             over = f"over the {len(both)} task{'s' * (len(both) != 1)} both ran: "
+        judged_on[b] = ours, theirs
         why = _refusal(router, ours, b, theirs)
         if why:
             verdicts[b] = {"verdict": "REFUSED", "reason": over + why}
@@ -340,16 +351,16 @@ def _summary(cls: str, runs: list[dict], *, routers: frozenset[str], router: str
         verdicts[b] = {"verdict": code, "reason": over + reason, "pass_ci": pass_ci,
                        "cost_ci": tuple(map(_finite, cost_ci))}
     status = _status(verdicts)
-    # A rank is a cost claim, which a row with no verdict can't support.
-    rank = 1 + sum(_key(cells[b]) < _key(cells[router]) for b in base) \
-        if router in cells and base and status != "REFUSED" else None
+    # A rank is a cost claim, which a row with no verdict can't support; each baseline counts on its judged runs.
+    rank = 1 + sum(_cost_per_solved(theirs) < _cost_per_solved(ours) for ours, theirs in judged_on.values()) \
+        if judged_on and status != "REFUSED" else None
     return {"class": cls, "configs": cells, "verdicts": verdicts, "status": status, "rank": rank,
             "reason": "no router or baseline runs" if not verdicts else
             f"{_verdict_text(verdicts)}; {_wall(router, by, verdicts)}",
             "quality": _quality(cells, runs)}
 
 
-def summarize(rows: list[dict], *, routers: frozenset[str], router: str = "plugin", draws: int = 2000,
+def summarize(rows: list[dict], *, routers: frozenset[str], router: str = "plugin", draws: int = DRAWS,
               seed: int = 0, session: str = "", exclude: frozenset[str] = frozenset()) -> list[dict]:
     """One row per task class."""
     order = {name: i for i, name in enumerate(run.CLASSES)}
@@ -358,7 +369,7 @@ def summarize(rows: list[dict], *, routers: frozenset[str], router: str = "plugi
             for cls in sorted({r["class"] for r in rows}, key=lambda c: (order.get(c, len(order)), c))]
 
 
-def overall(rows: list[dict], *, routers: frozenset[str], router: str = "plugin", draws: int = 2000,
+def overall(rows: list[dict], *, routers: frozenset[str], router: str = "plugin", draws: int = DRAWS,
             seed: int = 0, session: str = "", exclude: frozenset[str] = frozenset()) -> dict | None:
     """One row over every task in a table, the tasks of all its classes resampled together, so a plan with one task
     per class can still show the margin."""
@@ -439,23 +450,28 @@ def _quality_lines(summary: list[dict]) -> list[str]:
     return lines
 
 
+CACHE_FIELDS = ("cache_read_tokens", "cache_write_tokens", "fresh_input_tokens")
+
+
+def _cache_told(rows: list[dict]) -> list[dict]:
+    """The rows that record all three cache counts; a row without them (an older harness's) is never read as zero."""
+    return [r for r in rows if all(isinstance(r.get(k), (int, float)) for k in CACHE_FIELDS)]
+
+
 def _cache_share(rows: list[dict]) -> float | None:
-    """Cache reads over all input tokens, which are input plus cache reads plus cache writes."""
-    read = total = 0
-    for r in rows:
-        for u in (r.get("models") or {}).values():
-            read += u.get("cacheReadInputTokens") or 0
-            total += ((u.get("inputTokens") or 0) + (u.get("cacheReadInputTokens") or 0)
-                      + (u.get("cacheCreationInputTokens") or 0))
-    return read / total if total else None
+    """Cache reads over all input tokens, which are input plus cache reads plus cache writes, over the rows that record them."""
+    told = _cache_told(rows)
+    total = sum(r[k] for r in told for k in CACHE_FIELDS)
+    return sum(r["cache_read_tokens"] for r in told) / total if total else None
 
 
 def _metric_text(cell: list[dict], routed: bool) -> str:
     secs = [r["wall_ms"] / 1000 for r in cell if isinstance(r.get("wall_ms"), (int, float))]
     parts = [f"p50 {percentile(secs, 0.5):.0f} s, p90 {percentile(secs, 0.9):.0f} s"
              + (f" ({len(secs)} of {len(cell)} runs)" if len(secs) < len(cell) else "") if secs else "latency n/a"]
-    share = _cache_share(cell)
-    parts.append("cache n/a" if share is None else f"cache {share:.0%}")
+    share, told = _cache_share(cell), len(_cache_told(cell))
+    parts.append("cache n/a" if share is None else f"cache {share:.0%}"
+                 + (f" ({told} of {len(cell)} runs)" if told < len(cell) else ""))
     parts.append("Bash denied in {} of {}".format(*bash_denials(cell)))
     told = [r for r in cell if isinstance(r.get("agent_calls"), list)]
     calls = [c for r in told for c in r["agent_calls"] if isinstance(c, dict)]
@@ -562,7 +578,7 @@ class Results:
     files: list[Path]
     rows: list[dict]
     stale: list[dict]
-    broken: list[dict]
+    unsettled: list[dict]
     aside: list[dict]
     configs: list[dict]
     tasks: list[dict]
@@ -577,8 +593,8 @@ def _split(every: list[dict], tasks: list[dict]) -> tuple[list[dict], list[dict]
     """The rows that count, each settled, then the rows on an earlier revision of their task, which aren't comparable
     with later runs of it, then the rows whose pass check broke or that the bench stopped before their check finished,
     which were neither solved nor failed."""
-    counted, stale, aside = rowfile.split(every, tasks)
-    return [_settle(r) for r in counted], stale, aside
+    counted, stale, unsettled = rowfile.split(every, tasks)
+    return [_settle(r) for r in counted], stale, unsettled
 
 
 def load(paths: list[Path]) -> Results:
@@ -590,18 +606,17 @@ def load(paths: list[Path]) -> Results:
     configs = run.load_configs()
     every = _jsonl(files)
     aside = [row for row in every if row.get("limited_reason") is not None]
-    rows, stale, broken = _split([row for row in every if row.get("limited_reason") is None], tasks)
+    rows, stale, unsettled = _split([row for row in every if row.get("limited_reason") is None], tasks)
     today = {t["id"]: run.check_hash(t["dir"] / "check.py") for t in tasks}
-    moved = sorted({(r["task"], str((r.get("grade") or {}).get("check_hash"))) for r in rows + broken
+    moved = sorted({(r["task"], str((r.get("grade") or {}).get("check_hash"))) for r in rows + unsettled
                     if r["task"] in today and (r.get("grade") or {}).get("check_hash") != today[r["task"]]})
     if moved:
         raise SystemExit("rows on a task's current revision were graded by another check; raise its revision in "
                          "task.json if the change can change a run's outcome: " + "; ".join(
                              f"`{task}`: a row graded by check {got}, today's is {today[task]}" for task, got in moved))
-    return Results(files, rows, stale, broken, aside, configs, tasks, router_ids(configs))
+    return Results(files, rows, stale, unsettled, aside, configs, tasks, router_ids(configs))
 
 
-CACHE_FIELDS = ("cache_read_tokens", "cache_write_tokens", "fresh_input_tokens")
 # The apiKeySource values a run can report (https://code.claude.com/docs/en/agent-sdk/typescript#apikeysource).
 PAID = {"ANTHROPIC_API_KEY": "an API key (`ANTHROPIC_API_KEY`)",
         "none": "no API key, so a login token, a bearer token or a cloud provider (`none`)"}
@@ -610,16 +625,15 @@ PROMPTS = {"delegate": "told to delegate", "plain": "the brief alone"}  # a row'
 
 def _cache_line(by_config: dict[str, list[dict]]) -> str:
     """Each configuration's share of input tokens read from the prompt cache, over the runs whose row records the
-    three counts; a row without them (an older harness's) is left out, never read as zero."""
+    three counts."""
     parts = []
     for config, group in sorted(by_config.items()):
-        told = [r for r in group if all(isinstance(r.get(k), (int, float)) for k in CACHE_FIELDS)]
-        total = sum(r[k] for r in told for k in CACHE_FIELDS)
-        if not total:
+        told, share = _cache_told(group), _cache_share(group)
+        if share is None:
             parts.append(f"`{config}` " + ("no input tokens" if told else "not recorded"))
             continue
         runs = f"{len(told)} of {len(group)} runs" if len(told) < len(group) else f"{len(group)} run{'s' * (len(group) != 1)}"
-        parts.append(f"`{config}` {sum(r['cache_read_tokens'] for r in told) / total:.0%} ({runs})")
+        parts.append(f"`{config}` {share:.0%} ({runs})")
     return ("- Input tokens read from the prompt cache, by configuration (`cache_read_tokens` over it plus "
             "`cache_write_tokens` and `fresh_input_tokens`, the whole run's, subagents and workflow agents included): "
             + "; ".join(parts) + ". It counts what a run reads back, its own reuse and any prefix an earlier run left in the cache: "
@@ -634,7 +648,7 @@ def _per_config(rows: list[dict]) -> str:
 
 
 def _notes(results: Results) -> list[str]:
-    """Page lines on runs set aside, router spend by agent type, and the batches each configuration's rows pool."""
+    """Page lines on runs set aside or on an earlier revision, and what the counted runs had and hit, by batch too."""
     rows, found = results.rows, results.aside
     own = {"plugin_not_loaded": "router run(s) are set aside, outside the results, because the plugin did not load: "
                                 "the run's `system/init` event didn't list it or reported a plugin error "
@@ -643,17 +657,17 @@ def _notes(results: Results) -> list[str]:
                        "(no `system/init` event and no result), as when the sandbox can't start",
            "router_silent": "router run(s) are set aside, outside the results, because a subagent ran but the "
                             "router's ledger holds no spawn row, so its hooks never acted"}
-    aside = [row for row in found if row.get("limited_reason") not in own]
+    unserved = [row for row in found if row.get("limited_reason") not in own]
     lines = []
     for reason, text in own.items():
         mine = [row for row in found if row.get("limited_reason") == reason]
         if mine:
             lines.append(f"- {len(mine)} {text}. By configuration: {_per_config(mine)}. Their raw lines are under "
                          "`bench/results/limited/`.")
-    if aside:
-        reasons = [r.get("limited_reason") for r in aside]
+    if unserved:
+        reasons = [r.get("limited_reason") for r in unserved]
         again = sum(any(o["task"] == r["task"] and o["config"] == r["config"] and o["started_at"] > r["started_at"]
-                        for o in rows) for r in aside)
+                        for o in rows) for r in unserved)
         parts = [f"{reasons.count('network')} lost the network"] * ("network" in reasons) + \
                 [f"{reasons.count('limit')} hit a rate, session or weekly limit or a 5xx server error"] * ("limit" in reasons) + \
                 [f"{reasons.count('api_error')} got an account error (a bad or revoked key, no credit, a spend limit "
@@ -662,13 +676,13 @@ def _notes(results: Results) -> list[str]:
                 * ("api_rejected" in reasons)
         other = sum(r not in ("network", "limit", "api_error", "api_rejected") for r in reasons)
         parts += [f"{other} for a reason this page has no wording for (`limited_reason` on the row)"] * bool(other)
-        lines.append(f"- {len(aside)} run(s) are set aside, outside the results, because the API stopped serving "
-                     f"them, before or during the task: {', '.join(parts)}. By configuration: {_per_config(aside)}. "
+        lines.append(f"- {len(unserved)} run(s) are set aside, outside the results, because the API stopped serving "
+                     f"them, before or during the task: {', '.join(parts)}. By configuration: {_per_config(unserved)}. "
                      f"{again} of them were run again later on the same task and "
                      "configuration, and none counts for or against a configuration. Their raw lines, with the reason, "
                      "are under `bench/results/limited/`.")
-    broke = [r for r in results.broken if r["grade"]["verdict"] == "broken"]
-    halted = [r for r in results.broken if r["grade"]["verdict"] == "stopped"]
+    broke = [r for r in results.unsettled if r["grade"]["verdict"] == "broken"]
+    halted = [r for r in results.unsettled if r["grade"]["verdict"] == "stopped"]
     if broke:
         names = sorted({r["task"] for r in broke})
         lines.append(f"- {len(broke)} run(s) (${sum(r['total_cost_usd'] for r in broke):.2f}) are "
@@ -768,10 +782,10 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "- Cost per solved task is a configuration's total spend on a task class divided by the runs it solved, "
         "so failed runs count against it.",
         "- The cells show each configuration's own figures: exact 95% binomial (Clopper-Pearson) pass-rate "
-        "intervals, and 95% percentile bootstrap intervals of cost per solved task over runs (2,000 resamples, each "
+        f"intervals, and 95% percentile bootstrap intervals of cost per solved task over runs ({DRAWS:,} resamples, each "
         "cell from a generator seeded by its session model, class and configuration). No verdict rests on them.",
         f"- Verdicts, one per baseline, by a rule fixed before any judged run. The router's runs and the baseline's are "
-        "paired by task. Each of 2,000 resamples draws the row's tasks with replacement, then each drawn task's "
+        f"paired by task. Each of {DRAWS:,} resamples draws the row's tasks with replacement, then each drawn task's "
         "runs with replacement, so the interval reflects how few tasks there are as well as how few runs. For the "
         "pass rate, each task's runs get one solved and one failed run added, so a cell where every run passed "
         f"still has spread. The non-inferiority margin is {MARGIN_TEXT} of pass rate. WIN: the 95% interval of the "
@@ -783,7 +797,7 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "pooled, puts it behind, which catches a gap the added runs shrink), "
         "or its cost per solved task is above beyond noise while the upper bound of its pass rate minus the "
         f"baseline's is below plus {MARGIN_TEXT}, the mirror of the WIN rule. A cost bound that is n/a decides "
-        "nothing: it comes from resamples in which one side solved none of the runs drawn, so it has no cost per "
+        "nothing: it comes from resamples in which one side, or both, solved none of the runs drawn, so it has no cost per "
         "solved task, and a row where a side solved nothing, or nearly nothing, gets its verdict from the pass rate "
         "alone, which can show a LOSE and never a WIN. Anything else is \"no difference shown\", which is not parity: a cost gap beyond noise that misses the pass-rate margin is in this group, and its line says the cost is cheaper or dearer beyond noise and which pass-rate bound missed. There is no verdict when the two "
         "didn't run each task the same number of times in each batch, since each side's cost is pooled over its runs and pass "
@@ -805,15 +819,17 @@ def _page(results: Results, summary: list[dict]) -> dict:
         "task's current revision that a check other than today's graded stops the page from being built, since the "
         "check changed without a raise of the revision.",
         "- Rank is the router's place among the baselines by cost per solved task, 1 being cheapest, and n/a on a "
-        "row with no verdict; a configuration that solved none of the row's runs counts as the dearest. A router "
+        f"row with no verdict. On the `{ALL}` row each baseline counts over the tasks it shared with the router. A "
+        "configuration that solved none of the row's runs counts as the dearest. A router "
         "variant (another configuration that loads the plugin) has its own column but is never a baseline.",
         "- Run metrics, per class and configuration: p50 and p90 are nearest-rank percentiles of each run's wall "
         "time (`wall_ms`, the runner's clock around the `claude` process). Cache is cache-read tokens over all input tokens, which are input plus cache reads "
         "plus cache writes (https://platform.claude.com/docs/en/build-with-claude/prompt-caching.md), summed over "
         "every model that ran. Bash denied counts the runs whose result lists a denied Bash call. Model named counts "
         "the Agent calls in the runs' streams that set their own `model`, and effort the ones that set `effort` "
-        "(`agent_calls`, which also holds the model each call's first message ran on): Model Router keeps what a "
-        "call names, and a call that names no model stays on its parent's. Redo, for a task with the redo shape, "
+        "(`agent_calls`, which also holds the model each call's first message ran on). Under Model Router the two can "
+        "differ: it names a model for a call that names none, and holds a named one inside your limits and, on a first "
+        "run, under the session's model. Redo, for a task with the redo shape, "
         "counts the runs that started one agent type twice or more (`agents_started`). It is an estimate: a second "
         "agent of that type that only ran the check counts too, and work sent back as a message to the same "
         "subagent doesn't. For a router "

@@ -1,0 +1,1 @@
+with other tables in pricing/symbols.py the output is ['Fr1234', 'F1234', 'kr12.34', 'Total: kr12.34', 'Q: F1234', '$12.34', 'KD1234']

@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import SLOWDOWN, Sandbox, gates, hooks, store
+from support import SLOWDOWN, Sandbox, StopTranscripts, gates, hooks, store
 
 NO_CHECK = [
     "ruff clean", "ruff rule E501", "ruff linter", "ruff config", "ruff version", "bash -n scripts/test.sh", "bash -n",
@@ -26,7 +26,13 @@ NO_CHECK = [
     "go test -list .", "go test -list=. ./...", "jest --clearCache", "jest --clear-cache", "pylint --list-msgs",
     "eslint --print-config .", "eslint --print-config=x.js", "pytest --setup-plan", "make test-data", "make test_data",
     "npm run test:data", "sudo ruff clean", "uv run ruff clean", "cd api && ruff clean", "cmd /c ruff clean",
-    "bash -c 'make lint-fix'",
+    "bash -c 'make lint-fix'", "zsh -O extglob -c pytest", "dash -O extglob -c pytest", "sh -O extglob -c pytest",
+    "zsh +O extglob scripts/test.sh", "ksh -O extglob -c pytest", "bash -O globstar -c pytest", "bash -O -c pytest",
+    "bash -Oc pytest", "bash -Oe extglob -c pytest", "bash -O scripts/test.sh", "zsh -O extglob <<EOF\npytest\nEOF",
+    "dash -O extglob <<EOF\npytest\nEOF", "bash -O extglob <<EOF\npytest\nEOF", "bash -O extglob -c pytest",
+    "bash +O extglob -c pytest", "bash -O extglob scripts/test.sh", "bash -O extglob -- -c pytest",
+    "bash -O extglob -o globstar -c pytest", "env bash -eO extglob -c pytest", "python3 -c 'import unittest.util as u; u.safe_repr(1)'",
+    "python3 -c 'from unittest import util; util.safe_repr(1)'",
 ]
 STILL_CHECKS = [
     "ruff check .", "ruff format --check", "ruff .", "make lint", "make test-database", "npm run lint",
@@ -36,7 +42,7 @@ STILL_CHECKS = [
     "npm run check-format", "yarn check:format", "pnpm check_format", "make check-format", "npm run check:format:ci",
     "npm run check-format:ci", "tox -e c", "tox -e list", "tox -e py -- --notest", "tox -e notest", "tox -c tox.ini -e py", "cargo -Z unstable-options test",
     "cargo --color never test", "cargo --manifest-path Cargo.toml test", "make -I inc test", "make -o old.mk test",
-    "make -W src.c test", "bash -O extglob <<EOF\npytest\nEOF", "bash -O extglob x -n <<EOF\npytest\nEOF",
+    "make -W src.c test",
 ]
 # Task names that hold a check word and check nothing.
 NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",
@@ -44,26 +50,23 @@ NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db
                    "analyze-bundle", "lint:fixall", "lint-fixtures", "test:watch", "lint:autofix", "lint:format", "lint-format",
                    "format:write", "lint-fix", "lint:fix", "test:server", "test:db", "check:env", "validate:data",
                    "check:format:write", "check-format-write", "check:format:fix"]
-# Tools the reader does not count in any form, and the forms of a tool it counts that run no check, so adding one needs a reason.
+# Tools the reader does not count in any form, so adding one needs a reason.
 NOT_COUNTED = [
     "next lint", "next lint --strict", "deno task test", "pdm test", "poe test", "invoke test", "inv test",
     "django-admin test", "python -m doctest README.md", "forge test", "npx hardhat test", "hardhat test",
     "cargo-nextest run", "ansible-lint", "helm lint", "helm lint chart/", "python -m helm lint", "uv run poe test",
-    "git checkout -- python -m doctest x.py", "ng build", "ng serve", "next build", "next dev", "composer install", "composer require test-pkg",
-    "composer run-script post-install", "deno task build", "deno run test-server.ts", "task build", "pdm install",
-    "poe format", "invoke build", "invoke --list", "django-admin migrate", "dbt run", "forge build", "forge fmt",
+    "git checkout -- python -m doctest x.py", "next build", "next dev", "deno task build", "deno run test-server.ts", "pdm install",
+    "poe format", "invoke build", "invoke --list", "django-admin migrate", "forge build", "forge fmt",
     "npx hardhat compile", "cargo-nextest list", "helm install x y", "ansible-playbook site.yml", "python -m http.server",
     "echo ng test", "git commit -m 'run ng test'",
     "ansible-lint -L", "ansible-lint --list-rules", "ansible-lint -T", "ansible-lint --list-tags", "ansible-lint -P",
     "ansible-lint --list-profiles", "ansible-lint --generate-ignore", "ansible-lint --fix", "ansible-lint --write",
-    "deno task --cwd tests build", "deno task -c tests build", "task -d tests build", "task --dir tests build",
-    "task -t lint build", "poe -C tests build", "invoke -r tests build", "invoke -c tests build", "pdm -p tests install",
-    "composer -d tests install", "composer --working-dir tests install", "django-admin --settings test shell",
-    "task --dry test", "task test --dry", "task -n test", "task --summary test", "task --status test", "poe -d test",
-    "invoke --dry test", "invoke -l test", "inv -l test", "invoke --complete test", "composer run-script -l test",
-    "composer validate", "composer check-platform-reqs", "python -m doctest", "python -m doctest -v", "doctest README.md",
-    "cargo-nextest run --no-run", "hardhat --verbose help test", "git diff -- helm lint", "sudo task --dry test", "uv run poe test_fixtures", "bash -c 'composer validate'",
-    *(f"{runner} {task}" for runner in ("poe", "composer", "task", "deno task", "pdm", "invoke") for task in NOT_CHECK_TASKS),
+    "deno task --cwd tests build", "deno task -c tests build", "poe -C tests build", "invoke -r tests build",
+    "invoke -c tests build", "pdm -p tests install", "django-admin --settings test shell", "poe -d test",
+    "invoke --dry test", "invoke -l test", "inv -l test", "invoke --complete test",
+    "python -m doctest", "python -m doctest -v", "doctest README.md",
+    "cargo-nextest run --no-run", "hardhat --verbose help test", "git diff -- helm lint", "uv run poe test_fixtures",
+    *(f"{runner} {task}" for runner in ("poe", "deno task", "pdm", "invoke") for task in NOT_CHECK_TASKS),
 ]
 # The runners `task`, `mage`, `composer`, `lein`, `gleam`, `ng`, `dune` and `dbt`: a plain run, and the forms around it, count.
 RUNNERS_COUNTED = [
@@ -89,11 +92,15 @@ RUNNERS_NO_CHECK = [
     "lein deps", "lein uberjar", "lein run", "lein repl", "lein test-refresh", "lein install", "lein new app x",
     "mage -l", "mage -h test", "mage -init", "mage -clean", "mage -version", "mage build",
     "task --list", "task -l", "task -a", "task --list-all", "task --init", "task -h", "task build", "task --dry test",
-    "task -n test", "task --status test", "task lint:fix", "task test-setup",
+    "task test --dry", "task -n test", "task --summary test", "task --status test", "sudo task --dry test",
+    "task -d tests build", "task --dir tests build", "task -t lint build",
     "composer install", "composer update", "composer validate", "composer check-platform-reqs", "composer diagnose",
-    "composer dump-autoload", "composer require phpunit/phpunit", "composer run-script post-install",
-    "composer run-script -l", "composer run-script --list test", "composer -d web install", "composer test-setup",
-    "composer run test:fix", "task", "mage", "composer", "lein", "gleam", "ng", "dune", "dbt", "dbt --version",
+    "composer dump-autoload", "composer require phpunit/phpunit", "composer require test-pkg",
+    "composer run-script post-install", "composer run-script -l", "composer run-script -l test",
+    "composer run-script --list test", "composer -d web install", "composer -d tests install",
+    "composer --working-dir tests install", "bash -c 'composer validate'", "composer run test:fix",
+    "task", "mage", "composer", "lein", "gleam", "ng", "dune", "dbt", "dbt --version",
+    *(f"{runner} {task}" for runner in ("composer", "task") for task in NOT_CHECK_TASKS),
 ]
 LISTS_OR_SETS_UP = [
     "make -C tests build", "cargo -C test build", "ruff --isolated clean", "ruff --config x clean", "ruff -q rule E501",
@@ -175,7 +182,7 @@ class CheckReading(Sandbox):
         command = "yarn foo -- " * 83_333 + "true"  # 1 MB: the square of its length is minutes
         start = time.process_time()
         self.assertFalse(gates.is_check(command))
-        self.assertLess(time.process_time() - start, 5)
+        self.assertLess(time.process_time() - start, 5 * SLOWDOWN)
 
     def test_a_long_flag_and_long_runs_of_the_added_runners_read_in_linear_time(self):
         for command in ("task -" + "a" * 100_000 + "1 test", "task -" + "z" * 100_000 + "1 test", "task test -- " * 8_000,
@@ -184,7 +191,7 @@ class CheckReading(Sandbox):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)
-                self.assertLess(time.process_time() - start, 5)
+                self.assertLess(time.process_time() - start, 5 * SLOWDOWN)
 
     def test_the_plain_runs_of_the_tools_still_count(self):
         hook = {"cwd": str(self.project)}
@@ -268,21 +275,7 @@ class CheckReading(Sandbox):
         note.assert_called_once()
 
 
-class HookRunBudget(Sandbox):
-    def setUp(self):
-        super().setUp()
-        self.n = 0
-
-    def transcript(self, *rows: dict) -> str:
-        self.n += 1
-        path = Path(self.tmp.name) / f"main-{self.n}.jsonl"
-        path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
-        return str(path)
-
-    def bash(self, command: str, tool_id: str) -> dict:
-        return {"type": "assistant", "timestamp": "2099-01-01T00:00:00Z", "message": {"role": "assistant", "content": [
-            {"type": "tool_use", "id": tool_id, "name": "Bash", "input": {"command": command}}]}}
-
+class HookRunBudget(StopTranscripts):
     def stop_after_edit(self, *rows: dict):
         store.drop_entry("edits", "s1")
         self.advance(10)

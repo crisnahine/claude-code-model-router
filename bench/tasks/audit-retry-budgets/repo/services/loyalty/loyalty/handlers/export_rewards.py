@@ -23,7 +23,7 @@ class ExportRewardsHandler(Handler):
         body = dict(request.query)
         body.setdefault("reward_id", "")
         reward = Reward.from_dict(body)
-        publish(self.ctx, "reward.export", reward.to_dict())
+        self.log.info("export %s", reward.label())
         if reward.is_final():
             self.log.info("%s is final, leaving it as it is", reward.label())
         reward.points = max(0, reward.points)

@@ -70,3 +70,13 @@ class LockedEffort(Sandbox):
         self.lock({"policy": {}})
         snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
         self.assertEqual(session.effort_on(snap, "opus", launched="low"), "low")
+
+    def test_the_session_check_offers_only_the_locked_level(self):
+        self.lock({"policy": {"lockedEffortLevel": "medium"}})
+        snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
+        options = session.check(snap, "claude-sonnet-5-5").get("options", [])
+        self.assertNotIn("sonnet", [o.get("family") for o in options])
+        for option in options:
+            for pick in [option, *option.get("then", {}).get("options", [])]:
+                self.assertEqual(pick.get("effort", "medium"), "medium")
+                self.assertNotIn(" at high", pick.get("done", ""))

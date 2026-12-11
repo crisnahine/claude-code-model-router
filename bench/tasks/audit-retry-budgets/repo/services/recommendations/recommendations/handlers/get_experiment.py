@@ -37,5 +37,5 @@ class GetExperimentHandler(RecommendationsHandler):
         previous = self.store.get(experiment.experiment_id)
         if previous is not None and previous.status != experiment.status:
             self.log.info("%s moves from %s to %s", experiment.label(), previous.status, experiment.status)
-        publish(self.ctx, "experiment.get", experiment.to_dict())
+        self.log.info("get %s", experiment.label())
         return experiment

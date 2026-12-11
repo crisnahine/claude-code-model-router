@@ -15,10 +15,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import headless  # noqa: E402
-from support import SLOWDOWN  # noqa: E402
+from support import SLOWDOWN, FakeProc  # noqa: E402
 
 SLEEP = [sys.executable, "-c", "import time; time.sleep(30)"]
 _REAL_POPEN = subprocess.Popen
+
+
+def _alive(pid: int) -> bool:
+    """Whether `pid` still runs; a zombie waiting for init to reap it has ended."""
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return bool(state) and not state.startswith("Z")
+
+
+def _kill_quietly(pid: int) -> None:
+    with contextlib.suppress(OSError):
+        os.kill(pid, signal.SIGKILL)
 
 
 class SessionEnv(unittest.TestCase):
@@ -52,6 +63,16 @@ class RunLimited(unittest.TestCase):
     def test_a_quick_command_returns_its_output(self):
         done, timed_out = headless.run_limited([sys.executable, "-c", "print('ok')"], 30)
         self.assertEqual((timed_out, done.returncode, done.stdout.strip()), (False, 0, "ok"))
+
+    @unittest.skipIf(os.name == "nt", "taskkill finds no tree once the child has exited")
+    def test_a_background_job_left_by_a_command_that_exits_is_ended(self):
+        done, _ = headless.run_limited(["sh", "-c", "sleep 30 >/dev/null 2>&1 & echo $!"], 30)
+        job = int(done.stdout.strip())
+        self.addCleanup(_kill_quietly, job)
+        deadline = time.monotonic() + 10 * SLOWDOWN
+        while time.monotonic() < deadline and _alive(job):
+            time.sleep(0.05)
+        self.assertFalse(_alive(job))
 
     def test_a_slow_command_is_ended_at_the_limit_with_one_tree_kill(self):
         killed = []
@@ -133,12 +154,36 @@ class RunLimited(unittest.TestCase):
                 headless.run_limited(SLEEP, 30)
         kill.assert_not_called()
 
+    def test_the_child_starts_its_own_session_except_on_windows(self):
+        for windows in (True, False):
+            proc = type("Proc", (FakeProc,), {"calls": [], "hangs": set(), "stubborn": False})
+            with unittest.mock.patch.object(headless.subprocess, "Popen", proc), \
+                    unittest.mock.patch.object(headless, "end_group"):
+                headless.run_limited(["claude"], 5, windows=windows)
+            self.assertEqual(proc.calls[0].kwargs["start_new_session"], not windows)
+
+    def test_a_tree_that_keeps_the_pipes_after_the_kill_gives_up_with_what_was_read(self):
+        proc = type("Proc", (FakeProc,), {"calls": [], "hangs": {"session"}, "stubborn": True})
+        with unittest.mock.patch.object(headless.subprocess, "Popen", proc), \
+                unittest.mock.patch.object(headless, "kill_tree"):
+            done, timed_out = headless.run_limited(["claude"], 5)
+        self.assertEqual((timed_out, done.returncode, done.stdout), (True, -1, "partial"))
+
+    def test_a_real_tree_with_a_grandchild_holding_the_pipe_is_ended_at_the_limit(self):
+        # The child starts a grandchild that inherits the pipes, as cmd.exe's child does under a .cmd shim.
+        code = "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); time.sleep(30)"
+        start = time.monotonic()
+        done, timed_out = headless.run_limited([sys.executable, "-c", code], 1)
+        self.assertTrue(timed_out)
+        self.assertLess(time.monotonic() - start, 20 * SLOWDOWN)
+
 
 class SigtermExits(unittest.TestCase):
     def earlier_handlers(self):
         """The handler before, as Python set it and as None, which getsignal reports for one set outside Python."""
         self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM) or signal.SIG_DFL)
         real, calls = signal.signal, []
+        real(signal.SIGTERM, lambda signum, frame: None)  # a handler of Python's own, which restoring SIG_DFL would lose
 
         def install(signum, handler):
             calls.append(handler)
@@ -204,6 +249,31 @@ class SigtermExits(unittest.TestCase):
 
 
 class KillTree(unittest.TestCase):
+    def proc(self):
+        return unittest.mock.Mock(pid=4242)
+
+    def test_on_windows_taskkill_ends_the_tree(self):
+        proc = self.proc()
+        with unittest.mock.patch.object(headless.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            headless.kill_tree(proc, windows=True)
+        self.assertEqual(run.call_args[0][0], ["taskkill", "/T", "/F", "/PID", "4242"])
+        proc.kill.assert_not_called()
+
+    def test_elsewhere_the_process_group_is_killed(self):
+        proc = self.proc()
+        with unittest.mock.patch.object(headless.os, "killpg", create=True) as killpg:
+            headless.kill_tree(proc, windows=False)
+        self.assertEqual(killpg.call_args[0][0], 4242)
+        proc.kill.assert_not_called()
+
+    def test_a_failed_tree_kill_falls_back_to_killing_the_child(self):
+        for windows, target in ((True, "run"), (False, "killpg")):
+            proc = self.proc()
+            owner = headless.subprocess if windows else headless.os
+            with unittest.mock.patch.object(owner, target, side_effect=OSError, create=True):
+                headless.kill_tree(proc, windows=windows)
+            proc.kill.assert_called_once_with()
+
     def test_a_failing_taskkill_falls_back_to_killing_the_child(self):
         proc = unittest.mock.Mock(pid=4242)
         failed = subprocess.CompletedProcess(["taskkill"], 128, b"", b"")

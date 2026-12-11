@@ -43,7 +43,7 @@ class Synonym:
     term: str = ""
     locale: str = ""
     weight: int = 0
-    status: str = "archived"
+    status: str = "held"
     updated_at: str = ""
 
     @classmethod

@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import runpy
 import shutil
 import subprocess
@@ -14,7 +15,7 @@ from pathlib import Path
 
 from unittest import mock
 
-from support import BUILD, PLUGIN, SCRIPTS, SLOWDOWN, Sandbox, run_hook
+from support import BUILD, SCRIPTS, SLOWDOWN, Sandbox, run_hook
 from modelrouter import config as cfg
 from modelrouter import cli, launch, router, settings, skills, spawn
 
@@ -88,11 +89,6 @@ class LauncherLimits(Sandbox):
         path = self.data / FILE
         return path.read_text(encoding="utf-8").strip() if path.exists() else None
 
-    def save(self, **options: str) -> None:
-        configs = {"model-router@market": {"options": options}}
-        (self.home / "settings.json").write_bytes(json.dumps({"pluginConfigs": configs}).encode("utf-8"))
-        self.options(**options)
-
     def test_a_hook_run_writes_whether_the_users_own_options_set_a_limit(self):
         for options, want in (({"max_tier": "sonnet"}, "limited"), ({"min_tier": "opus"}, "limited"),
                               ({"max_tier": "sonnet", "routing_mode": "off"}, "open"), ({"max_tier": "none"}, "open"),
@@ -121,7 +117,7 @@ class LauncherLimits(Sandbox):
         self.options(max_tier="haiku")
         run_hook("session-start", {"session_id": "s1", "cwd": str(self.project)})
         self.assertEqual(self.written(), "open")
-        self.save(max_tier="sonnet")
+        self.save_options(max_tier="sonnet")
         run_hook("pre-agent", {**AGENT_CALL, "cwd": str(self.project)})
         self.assertEqual(self.written(), "limited")
 
@@ -468,9 +464,72 @@ class LauncherLimits(Sandbox):
         self.assertIn("hookSpecificOutput", json.loads(res.stdout))
 
     def test_the_launcher_calls_only_tools_the_git_for_windows_shell_has(self):
-        code = "\n".join(line.split("#")[0] for line in (SCRIPTS / "model-router.sh").read_text(encoding="utf-8").splitlines())
-        for tool in ("awk", "jq", "perl", "readlink", "realpath", "stat", "find", "head", "tail", "xargs", "timeout"):
-            self.assertNotRegex(code, rf"(^|[ ;|(`$]){tool}( |$)", tool)
+        self.assertEqual(sorted(programs(LAUNCHER_TEXT)), sorted(LAUNCHER_TOOLS))
+
+    def test_the_tool_list_reads_commands_after_a_pipe_a_substitution_an_assignment_and_a_keyword(self):
+        lines = ['x=$(basename "$0")', 'echo "$(od -c x)"', '[ -n "$a" ] && head -1 f', 'LC_ALL=C awk 1', "if ! stat x; then :; fi",
+                 '(n=$((n + 1)); tail -1 f)', "printf '%s' 'find; jq' | xargs echo", 'case $1 in perl|jq) wait ;; esac  # timeout']
+        self.assertEqual(sorted(programs(LAUNCHER_TEXT + "\n".join(lines))),
+                         sorted(LAUNCHER_TOOLS + ("basename", "od", "head", "awk", "stat", "tail", "xargs")))
+
+
+LAUNCHER_TEXT = (SCRIPTS / "model-router.sh").read_text(encoding="utf-8")
+# docs/SECURITY.md names these as all the launcher needs besides sh.
+LAUNCHER_TOOLS = ("tr", "sed", "grep", "dirname", "cat", "wc", "rm", "rmdir", "mktemp", "sleep", "kill")
+SHELL_WORDS = {"if", "then", "else", "elif", "fi", "case", "esac", "for", "while", "until", "do", "done", "in", "return", "exit",
+               "printf", "echo", "read", "cd", "pwd", "command", "exec", "wait", "set", "umask", "break", "continue", "test"}
+
+
+def programs(script: str) -> set:
+    """The names a shell script runs as commands, less its own functions and the shell's keywords and builtins."""
+    out, stack, i = [], ["code"], 0
+    while i < len(script):
+        c = script[i]
+        if c == "\\":
+            out.append("_")
+            i += 2
+        elif stack[-1] == "dq":
+            if script.startswith("$(", i):
+                out.append(" $(")
+                stack.append("sub")
+                i += 1
+            elif c == '"':
+                stack.pop()
+                out.append("_")
+            i += 1
+        elif c == "#" and (i == 0 or script[i - 1] in " \t\n;"):
+            i = script.find("\n", i) if "\n" in script[i:] else len(script)
+        elif c == "'":
+            out.append("_")
+            i = script.index("'", i + 1) + 1
+        elif c == '"':
+            stack.append("dq")
+            i += 1
+        elif script.startswith(("$((", "${"), i):
+            end = "))" if script[i + 1] == "(" else "}"
+            out.append("_")
+            i = script.index(end, i) + len(end)
+        elif script.startswith("$(", i):
+            out.append("$(")
+            stack.append("sub")
+            i += 2
+        elif c == "$":
+            out.append("_")
+            i += 1
+            while i < len(script) and (script[i].isalnum() or script[i] in "_?!$#@*-"):
+                i += 1
+        else:
+            if c == "(":
+                stack.append("paren")
+            elif c == ")" and len(stack) > 1:
+                stack.pop()
+            out.append(c)
+            i += 1
+    code = re.sub(r"(^[ \t]*|\bin[ \t]+|;;[ \t]*)[^\s();]+\)", r"\1", "".join(out), flags=re.M)  # case patterns
+    names = {name for name, assigned in re.findall(
+        r"(?:^|[;|&({`])[ \t]*(?:(?:then|do|else|elif|if|while|until|!)[ \t]+|[A-Za-z_]\w*=[^\s(]*[ \t]+)*"
+        r"([A-Za-z][\w.-]*)(=?)", code, flags=re.M) if not assigned}
+    return names - SHELL_WORDS - set(re.findall(r"^[ \t]*([A-Za-z_]\w*)\(\)", code, flags=re.M))
 
 
 ARN = "arn:aws:bedrock:us-east-1:111111111111:application-inference-profile/abc"
@@ -686,6 +745,15 @@ class TheEntryPointsOwnReader(unittest.TestCase):
                 self.assertEqual(entry["typed_command"](hook_input), want)
         self.assertFalse(entry["typed_skill"](b"{not json"))
         self.assertTrue(entry["typed_skill"](case.EXPANSION.encode("utf-8")))
+
+
+
+class TheLaunchersOptionNames(unittest.TestCase):
+    def test_the_launcher_looks_for_every_option_the_runtime_reads(self):
+        # With no Python, this list is all that tells whether a project's settings may set an option.
+        found = re.findall(r"claude_plugin_option_\(([\w|]+)\)", (SCRIPTS / "model-router.sh").read_text(encoding="utf-8"))
+        self.assertEqual(len(found), 1)
+        self.assertEqual(set(found[0].split("|")), set(settings.OPTIONS))
 
 
 class AFailureThatCantBeWrittenDown(Sandbox):

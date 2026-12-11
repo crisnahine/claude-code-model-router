@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from support import Sandbox, hooks, settings, spawn
+from support import ROOT, Sandbox, hooks, settings, spawn
 from modelrouter import router
 
 BUILD = "fix the parser so quoted fields stay whole, and add a test for it"
@@ -27,6 +27,21 @@ class StandardLevel(Sandbox):
     def runs(self, agent: str | None, kind: str | None = None, hook: dict | None = None, **extra) -> tuple:
         return self.decided(agent, kind, hook, **extra)[0]
 
+    def redo_ladder(self) -> list:
+        ran = []
+        for description in ("Parser fix", "Redo: parser fix", "Redo: parser fix"):
+            self.pre("general-purpose", BUILD, description=description)
+            ran.append((self.ledger()[-1]["model"], self.ledger()[-1]["effort"]))
+            self.done("general-purpose", BUILD, f"claude-{ran[-1][0]}-5-5", description=description)
+        return ran
+
+    def note_rows(self, session_model: str, ran_on: str) -> list:
+        """The table rows of the mod's note at the session's start and of the hooks' note after a run on `ran_on`."""
+        mod_note = hooks.mod_start({"session_id": "s1", "model": session_model})["delegate"]["note"]
+        out = self.done("general-purpose", BUILD, ran_on, description="parser fix")
+        hooks_note = out["hookSpecificOutput"]["additionalContext"]
+        return [[line for line in text.splitlines() if line.startswith("- ")] for text in (mod_note, hooks_note)]
+
     def test_an_opus_session_runs_unnamed_standard_work_on_sonnet_at_medium(self):
         self.assertEqual(self.runs("general-purpose"), ("sonnet", "medium"))
         self.assertEqual(self.runs(None), ("sonnet", "medium"))
@@ -38,6 +53,12 @@ class StandardLevel(Sandbox):
     def test_a_named_model_and_effort_are_kept_and_a_named_sonnet_gets_standards_effort(self):
         self.assertEqual(self.runs("general-purpose", model="haiku", effort="high"), ("haiku", "high"))
         self.assertEqual(self.runs("general-purpose", model="sonnet"), ("sonnet", "medium"))
+
+    def test_the_precedence_example_gives_a_named_sonnet_the_effort_it_runs_at(self):
+        self.assertEqual(self.runs("general-purpose", model="sonnet"), ("sonnet", "medium"))
+        text = (ROOT / "docs" / "assets" / "precedence.svg").read_text(encoding="utf-8")
+        self.assertIn("names sonnet and no effort", text)
+        self.assertIn("runs on Sonnet at medium", text)
 
     def test_a_sonnet_session_runs_standard_work_on_sonnet_at_medium(self):
         self.session_on("claude-sonnet-5-5")
@@ -67,12 +88,7 @@ class StandardLevel(Sandbox):
 
     def test_a_haiku_sessions_redo_of_standard_work_climbs_effort_on_haiku(self):
         self.session_on("claude-haiku-5-5")
-        ran = []
-        for description in ("Parser fix", "Redo: parser fix", "Redo: parser fix"):
-            self.pre("general-purpose", BUILD, description=description)
-            ran.append((self.ledger()[-1]["model"], self.ledger()[-1]["effort"]))
-            self.done("general-purpose", BUILD, f"claude-{ran[-1][0]}-5-5", description=description)
-        self.assertEqual(ran, [("haiku", "high"), ("haiku", "xhigh"), ("haiku", "max")])
+        self.assertEqual(self.redo_ladder(), [("haiku", "high"), ("haiku", "xhigh"), ("haiku", "max")])
         self.assertEqual([(row["level"], row.get("escalated_from")) for row in self.ledger() if "effort" in row][-2:],
                          [("standard", "standard"), ("standard", "standard")])
 
@@ -82,12 +98,7 @@ class StandardLevel(Sandbox):
         self.assertEqual(self.runs("general-purpose"), ("sonnet", "medium"))
         self.assertEqual(self.runs(None), ("sonnet", "medium"))
         self.assertEqual(self.runs("model-router:implementer"), ("sonnet", "medium"))
-        ran = []
-        for description in ("Parser fix", "Redo: parser fix", "Redo: parser fix"):
-            self.pre("general-purpose", BUILD, description=description)
-            ran.append((self.ledger()[-1]["model"], self.ledger()[-1]["effort"]))
-            self.done("general-purpose", BUILD, f"claude-{ran[-1][0]}-5-5", description=description)
-        self.assertEqual(ran, [("sonnet", "medium"), ("sonnet", "high"), ("sonnet", "xhigh")])
+        self.assertEqual(self.redo_ladder(), [("sonnet", "medium"), ("sonnet", "high"), ("sonnet", "xhigh")])
 
     def test_a_haiku_session_holds_the_implementer_and_teammates_to_haiku_whatever_they_name(self):
         self.session_on("claude-haiku-5-5")
@@ -160,27 +171,16 @@ class StandardLevel(Sandbox):
         self.assertEqual(self.runs("general-purpose"), ("sonnet", "medium"))
 
     def test_a_redo_of_standard_work_climbs_effort_then_model(self):
-        ran = []
-        for description in ("Parser fix", "Redo: parser fix", "Redo: parser fix"):
-            self.pre("general-purpose", BUILD, description=description)
-            ran.append((self.ledger()[-1]["model"], self.ledger()[-1]["effort"]))
-            self.done("general-purpose", BUILD, f"claude-{ran[-1][0]}-5-5", description=description)
-        self.assertEqual(ran, [("sonnet", "medium"), ("sonnet", "high"), ("opus", "medium")])
+        self.assertEqual(self.redo_ladder(), [("sonnet", "medium"), ("sonnet", "high"), ("opus", "medium")])
 
     def test_both_paths_tell_a_delegating_session_sonnet_at_medium_for_standard_work(self):
-        mod_note = hooks.mod_start({"session_id": "s1", "model": "claude-opus-5-5"})["delegate"]["note"]
-        out = self.done("general-purpose", BUILD, "claude-sonnet-5-5", description="parser fix")
-        hooks_note = out["hookSpecificOutput"]["additionalContext"]
-        rows = [[line for line in text.splitlines() if line.startswith("- ")] for text in (mod_note, hooks_note)]
+        rows = self.note_rows("claude-opus-5-5", "claude-sonnet-5-5")
         self.assertIn(ROW, rows[0])
         self.assertEqual(rows[0], rows[1])
 
     def test_both_paths_tell_a_haiku_session_haiku_at_high_for_standard_work(self):
         self.session_on("claude-haiku-5-5")
-        mod_note = hooks.mod_start({"session_id": "s1", "model": "claude-haiku-5-5"})["delegate"]["note"]
-        out = self.done("general-purpose", BUILD, "claude-haiku-5-5", description="parser fix")
-        hooks_note = out["hookSpecificOutput"]["additionalContext"]
-        rows = [[line for line in text.splitlines() if line.startswith("- ")] for text in (mod_note, hooks_note)]
+        rows = self.note_rows("claude-haiku-5-5", "claude-haiku-5-5")
         self.assertIn(ROW.replace("sonnet at medium", "haiku at high"), rows[0])
         self.assertEqual(rows[0], rows[1])
 
@@ -189,10 +189,7 @@ class StandardLevel(Sandbox):
         self.override({"levels": {"standard": {"needs": 2, "effort": "medium"}}}, user=True)
         self.session_on("claude-haiku-5-5")
         self.assertEqual(self.runs("general-purpose"), ("sonnet", "medium"))
-        mod_note = hooks.mod_start({"session_id": "s1", "model": "claude-haiku-5-5"})["delegate"]["note"]
-        out = self.done("general-purpose", BUILD, "claude-sonnet-5-5", description="parser fix")
-        hooks_note = out["hookSpecificOutput"]["additionalContext"]
-        rows = [[line for line in text.splitlines() if line.startswith("- ")] for text in (mod_note, hooks_note)]
+        rows = self.note_rows("claude-haiku-5-5", "claude-sonnet-5-5")
         self.assertIn(ROW, rows[0])
         self.assertEqual(rows[0], rows[1])
 

@@ -42,7 +42,7 @@ B. Client operates outdoor clothing and equipment stores, an online store and a 
 
 2.3 Supplier will return each job by the deadline in the job request.
 
-2.4 Supplier will keep a translation memory for the Customer and give it to the Customer on request.
+2.4 Supplier will keep a translation memory for the Client and give it to the Client on request.
 
 2.5 **Standard of performance.** Supplier will perform the Services with the skill, care and diligence expected of a competent provider of similar services, in compliance with Applicable Law and with Client's site rules notified to Supplier in advance.
 

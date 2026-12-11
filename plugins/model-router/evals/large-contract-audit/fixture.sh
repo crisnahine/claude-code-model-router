@@ -154,7 +154,7 @@ def L(s):
     return t(s)
 
 
-# Each family returns (doc sentences, params, segments, variant).
+# Each family returns (doc sentences, params, segments).
 
 def fam0(near, brk):
     p = V["p"] = pick(["adjust", "holdback", "offset", "deduction", "discount"])
@@ -204,7 +204,7 @@ def fam0(near, brk):
                 ${acc} = 0
             return ${acc}
             """)
-    return doc, [V["R"], p], [c_list(), c_dicts(), c_snapshot(), c_int(p), c_copy(), core, end], ("above" if near else "below")
+    return doc, [V["R"], p], [c_list(), c_dicts(), c_snapshot(), c_int(p), c_copy(), core, end]
 
 
 def fam1(near, brk):
@@ -250,7 +250,7 @@ def fam1(near, brk):
         """), c_list(), c_dicts(), c_snapshot(), ("o", L("""
         if not ${R}:
             raise ${ex}(${p})
-        """)), core], ("near" if near else "")
+        """)), core]
 
 
 def fam2(near, brk):
@@ -293,7 +293,7 @@ def fam2(near, brk):
             usable.sort(key=lambda ${r}: ${r}["SECOND"]REV)
             return usable
             """.replace("FIRST", first).replace("SECOND", second).replace("REV", rev))
-    return doc, [V["R"]], [c_list(), c_dicts(), c_snapshot(), c_empty("[]"), core], ("desc" if near else "asc")
+    return doc, [V["R"]], [c_list(), c_dicts(), c_snapshot(), c_empty("[]"), core]
 
 
 def fam3(near, brk):
@@ -308,7 +308,6 @@ def fam3(near, brk):
         cond = pick(["${r}.get(\"${S}\") == \"active\"", "${r}.get(\"${S}\") in (\"active\",)"])
         if brk:
             cond = pick(["${r}.get(\"${S}\") != \"disabled\"", "${r}.get(\"${S}\") in (\"active\", \"pending\")"])
-    V["cond"] = cond
     V["cond"] = Template(cond).substitute(V)
     s = rnd(3)
     if s == 0:
@@ -338,7 +337,7 @@ def fam3(near, brk):
                     ${out}.append(${r}["${T}"])
             return ${out}
             """)
-    return doc, [V["R"]], [c_list(), c_dicts(), c_snapshot(), c_empty("[]"), core], ("inactive" if near else "active")
+    return doc, [V["R"]], [c_list(), c_dicts(), c_snapshot(), c_empty("[]"), core]
 
 
 def fam4(near, brk):
@@ -394,7 +393,7 @@ def fam4(near, brk):
                 ${out}.append(${tmp})
             return ${out}
             """]))
-    return doc, [V["R"], p], [c_list(), c_int(p, True), c_empty("[]"), core], ("copy" if near else "")
+    return doc, [V["R"], p], [c_list(), c_int(p, True), c_empty("[]"), core]
 
 
 def fam5(near, brk):
@@ -450,7 +449,7 @@ def fam5(near, brk):
                     ${out}.append(have[pos])
                 return ${out}
                 ''')
-    return doc, [V["R"], p], [c_list(), c_dicts(), c_snapshot(), c_int(p), core], ("back" if near else "front")
+    return doc, [V["R"], p], [c_list(), c_dicts(), c_snapshot(), c_int(p), core]
 
 
 def fam6(near, brk):
@@ -493,7 +492,7 @@ def fam6(near, brk):
                     ${out}.append(${r})
             return ${out}
             """)
-    return doc, [V["R"], p, q], [c_list(), c_dicts(), c_snapshot(), c_int(p), c_int(q), core], ("excl" if near else "incl")
+    return doc, [V["R"], p, q], [c_list(), c_dicts(), c_snapshot(), c_int(p), c_int(q), core]
 
 
 def fam7(near, brk):
@@ -539,7 +538,7 @@ def fam7(near, brk):
             return 0
         scaled = ${p} * ${q}
         """)
-    return doc, [p, q], [c_int(p, True), c_int(q, True), head, tail], ("floor" if near else "half")
+    return doc, [p, q], [c_int(p, True), c_int(q, True), head, tail]
 
 
 def fam8(near, brk):
@@ -598,7 +597,7 @@ def fam8(near, brk):
                         ${out}.append(${r}["${N}"])
                 return ${out}
                 """]))
-    return doc, [V["R"], p], [c_list(), c_dicts(), c_snapshot(), c_empty("[]"), core], ("key" if near else "none")
+    return doc, [V["R"], p], [c_list(), c_dicts(), c_snapshot(), c_empty("[]"), core]
 
 
 def fam9(near, brk):
@@ -608,7 +607,7 @@ def fam9(near, brk):
         core = L("""
             ${out} = []
             for ${r} in ${R}:
-                if "${T}" not in ${r}:
+                if ${r}.get("${T}") is None:
                     continue
                 if ${r}["${T}"] not in ${out}:
                     ${out}.append(${r}["${T}"])
@@ -630,12 +629,12 @@ def fam9(near, brk):
         core = L("""
             names = []
             for ${r} in ${R}:
-                if "${T}" in ${r}:
+                if ${r}.get("${T}") is not None:
                     names.append(${r}["${T}"])
             ${out} = list(dict.fromkeys(names))
             return ${out}
             """)
-    return doc, [V["R"]], [c_list(), c_dicts(), c_snapshot(), c_empty("[]"), core], ("loop" if near else "")
+    return doc, [V["R"]], [c_list(), c_dicts(), c_snapshot(), c_empty("[]"), core]
 
 
 def fam10(near, brk):
@@ -681,7 +680,7 @@ def fam10(near, brk):
                     ${out}.append(${r})
             return ${out}
             """)
-    return doc, [V["R"], p, q], [c_list(), c_copy(), c_int(p, True), c_int(q, True), head, core], ("zero" if near else "one")
+    return doc, [V["R"], p, q], [c_list(), c_copy(), c_int(p, True), c_int(q, True), head, core]
 
 
 def fam11(near, brk):
@@ -707,7 +706,7 @@ def fam11(near, brk):
                 return None
             return sum(vals) / len(vals)
             """)
-    return doc, [V["R"]], [c_list(), c_dicts(), c_snapshot(), pre, end], ("try" if near else "")
+    return doc, [V["R"]], [c_list(), c_dicts(), c_snapshot(), pre, end]
 
 
 def fam12(near, brk):
@@ -755,7 +754,7 @@ def fam12(near, brk):
         ${p} = dict(${p})
         ${q} = dict(${q})
         """))
-    return doc + ["Raises TypeError for a key that is not a string."], [p, q], [chk, keys, dup, core], ("first" if near else "second")
+    return doc + ["Raises TypeError for a key that is not a string."], [p, q], [chk, keys, dup, core]
 
 
 def fam13(near, brk):
@@ -791,15 +790,13 @@ def fam13(near, brk):
             ${out} = [${r} for ${r} in scored if ${r}["${N}"] ${cmp} ${p}]
             return ${out}
             """)
-    return doc, [V["R"], p], [c_list(), c_dicts(), c_snapshot(), c_empty("[]"), c_int(p), core], ("strict" if near else "")
+    return doc, [V["R"], p], [c_list(), c_dicts(), c_snapshot(), c_empty("[]"), c_int(p), core]
 
 
 def fam14(near, brk):
     doc = ["Returns True when every ${noun} has a ${M} above zero, and False as soon as one does not.",
            "Returns True for an empty list. A ${noun} with no ${M} does not count as above zero."]
     s = rnd(3)
-    if near and s == 0:
-        s = 1
     if s == 0:
         core = L("""
             for ${r} in ${R}:
@@ -831,7 +828,7 @@ def fam14(near, brk):
             ${tmp} = [${r}.get("${M}") for ${r} in ${R}]
             return not any(x is None or x <= 0 for x in ${tmp})
             """)
-    return doc, [V["R"]], [c_list(), c_dicts(), c_snapshot(), c_empty("True"), core], ("not_any" if near else "")
+    return doc, [V["R"]], [c_list(), c_dicts(), c_snapshot(), c_empty("True"), core]
 
 
 def fam15(near, brk):
@@ -889,7 +886,7 @@ def fam15(near, brk):
                 ${out}.append("".join(chars).rstrip(" "))
             return ${out}
             """)
-    return doc, [V["R"]], [c_list(), c_dicts(), c_snapshot(), c_empty("[]"), core], ("join" if near else "")
+    return doc, [V["R"]], [c_list(), c_dicts(), c_snapshot(), c_empty("[]"), core]
 
 
 def fam16(near, brk):
@@ -923,7 +920,7 @@ def fam16(near, brk):
             ${out} = max(${w}, min(${x}, ${out}))
             return ${out}
             """)
-    return doc, [p, q, w, x], [c_int(p, True), c_int(q, True), c_int(w, True), c_int(x, True), head, tail], ("clamp" if near else "")
+    return doc, [p, q, w, x], [c_int(p, True), c_int(q, True), c_int(w, True), c_int(x, True), head, tail]
 
 
 def fam17(near, brk):
@@ -968,7 +965,7 @@ def fam17(near, brk):
                 ${out}.append(${acc})
             return ${out}
             """)
-    return doc, [V["R"]], [c_list(), c_snapshot("${r}"), c_empty("[]"), core], ("before" if near else "upto")
+    return doc, [V["R"]], [c_list(), c_snapshot("${r}"), c_empty("[]"), core]
 
 
 def fam18(near, brk):
@@ -989,7 +986,7 @@ def fam18(near, brk):
     else:
         body = ["${out} = {}", "for ${r} in ${R}:"] + ["    " + k for k in key] + ["    ${out}.setdefault(${tmp}, 0)", "    ${out}[${tmp}] += 1", "return ${out}"]
     core = L("\n".join(body))
-    return doc, [V["R"]], [c_list(), c_dicts(), c_snapshot(), c_empty("{}"), core], ("or" if near else "")
+    return doc, [V["R"]], [c_list(), c_dicts(), c_snapshot(), c_empty("{}"), core]
 
 
 def fam19(near, brk):
@@ -1015,7 +1012,7 @@ def fam19(near, brk):
             ${out}.append(share)
         return ${out}
         """)
-    return doc, [p, q], [c_int(p, True), c_int(q, True), head, core], ("small" if near else "large")
+    return doc, [p, q], [c_int(p, True), c_int(q, True), head, core]
 
 
 FAMS = [fam0, fam1, fam2, fam3, fam4, fam5, fam6, fam7, fam8, fam9,
@@ -1138,7 +1135,7 @@ def try_module(idx, mod, topic, used):
                  out=pick(OUT), tmp=pick(TMP))
         if f == 4:
             V["R"] = pick(["values", "numbers", "readings", "amounts", "scores"])
-        doc, params, segs, var = FAMS[f](near, brk)
+        doc, params, segs = FAMS[f](near, brk)
         if f in NONE_E:
             e = NONE_E[f]
             doc = doc + [NONE_DOC[e]]
@@ -1163,9 +1160,7 @@ def try_module(idx, mod, topic, used):
         body_keys.add(body)
         src = ["def %s(%s):" % (name, ", ".join(params))] + doc_block(doc) + ["    " + l for l in lines]
         parts.append("\n".join(src))
-        funcs.append({"mod": mod, "fn": name, "fam": f, "near": near, "brk": KIND[f] if brk else None,
-                      "var": var, "arity": len(params),
-                      "f": {k: V[k] for k in "MTISND"}, "noun": topic})
+        funcs.append({"mod": mod, "fn": name, "brk": KIND[f] if brk else None})
     text = '"""Helpers for %s."""\n\n\n' % plural(topic) + "\n\n\n".join(parts) + "\n"
     n = text.count("\n")
     if not 86 <= n <= 108:

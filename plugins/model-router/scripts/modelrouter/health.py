@@ -11,9 +11,11 @@ from . import store
 OUTAGE = 86400
 # The hooks page calls the error text display text, so only the API's error type identifiers count, never its wording.
 MODEL_ERROR = re.compile(r"\b(?:not_found_error|model_not_found|claude_code_version_too_old)\b")
-# How Claude Code shows a provider's 403 or 401, which is also how it refuses a model ID the account hasn't enabled
+# A provider refusing a model ID the account hasn't enabled. An expired AWS token or a rejected Foundry credential shows
+# the same "authentication failed", so AWS counts only with Bedrock's model access answer and Foundry not at all
 # (https://code.claude.com/docs/en/errors.md). It strikes only a full ID the router chose, never an alias.
-REFUSED = re.compile(r"\b(?:AWS|Google Cloud|Microsoft Foundry) authentication failed\b")
+REFUSED = re.compile(r"\b(?:Google Cloud authentication failed\b"
+                     r"|AWS authentication failed\b(?=.*?(?:enable the model|specified model ID)))", re.S)
 # Claude Code's unknown-agent-type error echoes the type and every agent's name, and comes before any model request.
 UNKNOWN_AGENT = "not found. Available agents:"
 
@@ -63,9 +65,9 @@ def load(provider: str | None = None) -> Health:
     return Health(store.load_state().get(_key(provider)), provider)
 
 
-def is_model_error(error: object, interrupted: object = False) -> bool:
+def is_model_error(error: object) -> bool:
     text = str(error or "")
-    return not interrupted and UNKNOWN_AGENT not in text and bool(MODEL_ERROR.search(text))
+    return UNKNOWN_AGENT not in text and bool(MODEL_ERROR.search(text))
 
 
 def is_refusal(error: object) -> bool:

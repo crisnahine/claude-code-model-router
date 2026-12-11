@@ -1,7 +1,7 @@
 """The tables the skill commands print."""
 from __future__ import annotations
 
-from . import agents, ladder, ledger, router, settings, spawn, store
+from . import agents, calls, ladder, ledger, router, settings, spawn, store
 from . import config as cfg
 from . import registry
 
@@ -106,11 +106,9 @@ def view(snap: settings.Snapshot) -> dict:
     session's newest calls went, by spawn id."""
     options, session_id = snap.options, snap.session_id
     known = isinstance(session_id, str)
-    found = store.load_entry("routes", session_id) if known else {}
-    newest = sorted((item for item in found.items() if isinstance(item[1], dict)),
-                    key=lambda item: store.stamp(item[1].get("at")))[-VIEW_ROUTES:]
+    newest = calls.newest(session_id, VIEW_ROUTES) if known else {}
     routes = {key: {name: route[name] for name in _ROUTE_TEXT if isinstance(route.get(name), str) and route[name]}
-              for key, route in newest}
+              for key, route in newest.items()}
     entry = store.load_entry(settings.SWITCHES, session_id) if known else {}
     setup = entry.get("setup") or entry.get("estimate")
     session = {name: setup[name] for name in ("model", "effort")
@@ -247,7 +245,8 @@ def lock_table(rows: list[dict]) -> list[str]:
             *(f"| {r['file']} | {r['waits']} | {r['other_session']} | {r['skipped']} |" for r in rows),
             "", "A skipped write lost one update to that file, since the lock stayed held through its whole wait "
             f"({store.LOCK_WAIT_SECONDS:g} s, or {store.LOCK_WAIT_SECONDS + store.LOCK_RETRY_SECONDS:g} s for a write "
-            "that clears a waiting rewrite or a background agent's launch, or sets a routing switch)."]
+            "that clears a waiting rewrite or a background agent's launch, sets a routing switch or the model a person's "
+            "prompt asks for, or records the agent folders a Claude Code process started with)."]
 
 
 def explain(snap: settings.Snapshot, text: str, agent: str | None = None, model: str | None = None,
@@ -259,9 +258,10 @@ def explain(snap: settings.Snapshot, text: str, agent: str | None = None, model:
     decision = spawn.decide({"session_id": snap.session_id, "tool_input": tool_input}, snap).decision
     runs_on = decision["model"] or decision["was"]
     out = [f"Level: **{decision['level']}**." if decision["level"] else "Level: none, the model it runs on isn't known.",
+           "Model: none, the router refuses the call, so it doesn't start." if decision["action"] == "deny" else
            f"Model: **{runs_on or 'left as it is'}**, effort: {decision['effort'] or 'unchanged'}"
            + (" (the call is changed)." if decision["action"] == "rewrite" else " (the call is left as it is)."),
-           f"Why: {decision['reason']}.",
+           f"Why: {decision['reason'].rstrip('.')}.",
            f"Models in use: {', '.join(snap.usable) or 'none: availableModels and deniedModels leave no registry model open'}."]
     return "\n".join(out)
 

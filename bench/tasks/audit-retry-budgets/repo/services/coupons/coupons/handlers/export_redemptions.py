@@ -34,7 +34,7 @@ class ExportRedemptionsHandler(CouponsHandler):
         return self.respond(202, redemption.to_dict())
 
     def _enrich(self, redemption, body):
-        publish(self.ctx, "redemption.export", redemption.to_dict())
+        self.log.info("export %s", redemption.label())
         if redemption.is_final():
             self.log.info("%s is final, leaving it as it is", redemption.label())
         account = self.accounts.close_account({"redemption_id": redemption.redemption_id})

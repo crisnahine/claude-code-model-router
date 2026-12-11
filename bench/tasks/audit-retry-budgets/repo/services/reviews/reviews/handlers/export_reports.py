@@ -48,6 +48,6 @@ class ExportReportsHandler(Handler):
         previous = self.store.get(report.report_id)
         if previous is not None and previous.status != report.status:
             self.log.info("%s moves from %s to %s", report.label(), previous.status, report.status)
-        publish(self.ctx, "report.export", report.to_dict())
+        self.log.info("export %s", report.label())
         if report.status == "closed":
             raise Conflict("report %s is closed" % report.report_id)

@@ -40,11 +40,11 @@ B. Client operates outdoor clothing and equipment stores, an online store and a 
 
 2.1 **Scope.** Supplier will provide the Services to Client at each Site until this Agreement ends. The Services are full truckload and less-than-truckload transport between suppliers and distribution centers.
 
-2.2 Supplier will provide trucks and drivers for each load the Customer tenders.
+2.2 Supplier will provide trucks and drivers for each load the Client tenders.
 
 2.3 Supplier will deliver each load within the transit time in Schedule 2.
 
-2.4 Supplier will report every delay to the Customer as soon as it becomes aware of it.
+2.4 Supplier will report every delay to the Client as soon as it becomes aware of it.
 
 2.5 **Standard of performance.** Supplier will perform the Services with the skill, care and diligence expected of a competent provider of similar services, in compliance with Applicable Law and with Client's site rules notified to Supplier in advance.
 

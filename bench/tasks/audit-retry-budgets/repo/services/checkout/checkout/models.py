@@ -11,7 +11,7 @@ class Cart:
     customer_id: str = ""
     currency: str = ""
     total_cents: int = 0
-    status: str = "archived"
+    status: str = "pending"
     updated_at: str = ""
 
     @classmethod
@@ -43,7 +43,7 @@ class Session:
     cart_id: str = ""
     customer_id: str = ""
     step: int = 0
-    status: str = "closed"
+    status: str = "pending"
     updated_at: str = ""
 
     @classmethod

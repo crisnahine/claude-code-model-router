@@ -192,6 +192,36 @@ class DocsAssets(unittest.TestCase):
         levels = ", ".join(f"{lv} on {m} at {e}" for lv, m, e, *_ in docs_assets.LADDER)
         self.assertIn(f"\n- Levels: {levels}. ", self.build(texts=texts)["site/llms.txt"])
 
+    def test_the_faq_gives_the_hook_times_the_performance_page_measured(self):
+        rows = re.findall(r"(?m)^\| `[a-z-]+`, [^|]+\| (\d+) \| (\d+) \|$", (ROOT / "docs/PERFORMANCE.md").read_text(encoding="utf-8"))
+        old, new = ([int(row[i]) for row in rows] for i in (0, 1))
+        self.assertEqual(len(rows), 16)
+        faq = (ROOT / "docs/FAQ.md").read_text(encoding="utf-8")
+        self.assertIn(f"{min(new)} to {max(new)} ms on Python 3.13", faq)
+        self.assertIn(f"{min(old)} to {max(old)} ms on Apple's Python 3.9.6", faq)
+
+    def test_the_readme_site_and_llms_index_give_the_results_totals(self):
+        # These summaries are written by hand, so nothing but this holds them to bench/results.
+        totals: dict = {}
+        for row in analyze.load(sorted((ROOT / "bench" / "results").glob("*.jsonl"))).rows:
+            runs, solved, cost, wall = totals.get(row["config"], (0, 0, 0.0, 0.0))
+            totals[row["config"]] = (runs + 1, solved + bool(row["passed"]), cost + row["total_cost_usd"],
+                                     wall + row["wall_ms"] / 1000)
+        texts = {name: (ROOT / name).read_text(encoding="utf-8") for name in ("README.md", "site/index.html", "site/llms.txt")}
+        for router, baseline in (("plugin-plain", "defaults-plain"), ("plugin", "defaults")):
+            (_, _, cost, wall), (_, _, base_cost, base_wall) = totals[router], totals[baseline]
+            for config in (router, baseline):
+                runs, solved, spent, secs = totals[config]
+                wanted = {"README.md": [f"| {solved} of {runs} | ${spent / solved:.4f} | ${spent:.2f} | {secs:,.0f} s |"],
+                          "site/index.html": [f"${spent:.2f}", f"{secs:,.0f} s", f"{solved} of {runs}"],
+                          "site/llms.txt": [f"${spent:.2f}", f"{solved} of {runs}"]}
+                for name, figures in wanted.items():
+                    for figure in figures:
+                        self.assertTrue(figure in texts[name], f"{name} lacks {figure} ({config})")
+            for name in ("README.md", "site/index.html"):
+                for ratio in (cost / base_cost, wall / base_wall):
+                    self.assertTrue(f"{ratio:.2f} times" in texts[name], f"{name} lacks {ratio:.2f} times ({router} against {baseline})")
+
     def test_every_structured_data_reference_names_a_node(self):
         graph = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>',
                                      self.build()["site/index.html"], re.S).group(1))["@graph"]
@@ -232,12 +262,31 @@ class DocsAssets(unittest.TestCase):
         self.assertNotIn(old, moved_tail)
         self.assertIn(f"<loc>{url}</loc>", files["site/sitemap.xml"])
 
+    def test_a_site_url_move_rewrites_the_llms_index(self):
+        page = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+        llms = (ROOT / "site" / "llms.txt").read_text(encoding="utf-8")
+        url = docs_assets.SITE_URL.search(page).group(1)
+        old = "https://old.example.com/"
+        head, sep, tail = page.partition("-->")
+        texts = {"site/index.html": head + sep + tail.replace(url, old),
+                 "site/sitemap.xml": f"<urlset><url><loc>{old}</loc></url></urlset>",
+                 "site/llms.txt": llms.replace(url, old)}
+        moved = docs_assets.site_files(self.snap.texts["docs/FAQ.md"], texts, "2.0.0", "2030-01-01", "2.1.0")["site/llms.txt"]
+        self.assertIn(f"Site: {url}", moved)
+        self.assertNotIn(old, moved)
+
     def test_a_link_url_with_an_ampersand_is_escaped_once(self):
         self.assertIn('<a href="https://example.com/?a=1&amp;b=2">x</a>', docs_assets.md_html("[x](https://example.com/?a=1&b=2)"))
 
     def test_a_heading_inside_a_code_fence_stays_in_its_answer(self):
         faq = "# FAQ\n\n## First?\nSee below.\n\n```md\n## Not a question\n```\n\n## Second?\nYes.\n"
         self.assertEqual(docs_assets.faq_entries(faq), [("First?", "See below. ```md ## Not a question ```"), ("Second?", "Yes.")])
+
+    def test_the_site_hero_warns_of_the_strict_refusal_before_the_install_command(self):
+        page = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+        hero = page[page.index('<div class="hero"'):page.index('id="cmd"')]
+        self.assertIn("refused after about 100,000 characters", hero)
+        self.assertIn("until it starts an agent", hero)
 
     def test_a_low_contrast_ink_is_reported_and_the_palette_is_restored(self):
         self.assertEqual(docs_assets.palette_problems(), [])
@@ -246,12 +295,31 @@ class DocsAssets(unittest.TestCase):
         self.assertIn("light: ink on card is 1.00:1, under 7", problems)
         self.assertEqual(docs_assets.palette_problems(), [])
 
+    def test_pill_text_under_normal_text_contrast_is_reported(self):
+        self.assertEqual(docs_assets.pill_problems(docs_assets.pill(0, 0, "redo", cls="rt", tcls="tag")), [])
+        self.assertEqual(docs_assets.pill_problems(docs_assets.pill(0, 0, "on", cls="r1", tcls="tag")),
+                         ["light: on pill text on r1 is 4.20:1, under 4.5"])
+        for name in ("ladder.svg", "redo-escalation.svg", "stop-checks.svg", "precedence.svg", "two-paths.svg"):
+            source = (ROOT / "docs" / "assets" / name).read_text(encoding="utf-8")
+            self.assertEqual(docs_assets.pill_problems(source), [], name)
+
+    def test_the_site_says_a_delegating_session_starts_with_no_note(self):
+        page = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+        card = re.search(r"<h3>Guides the pick</h3><p>(.*?)</p>", page).group(1)
+        self.assertIn("the session starts with no note", card)
+        self.assertNotIn("session note", page)
+
     def test_a_label_past_its_limit_is_reported_on_the_layout(self):
         docs_assets.LAYOUT.clear()
         self.addCleanup(docs_assets.LAYOUT.clear)
         docs_assets.room("ladder.svg: test", 80, 90)
         docs_assets.room("ladder.svg: test", 100, 90)
         self.assertEqual(docs_assets.LAYOUT, ["ladder.svg: test: text ends at 100, past 90"])
+
+    def test_each_glossary_section_lists_its_terms_in_alphabetical_order(self):
+        for section in (ROOT / "docs/GLOSSARY.md").read_text(encoding="utf-8").split("\n## ")[1:]:
+            terms = [t.lower() for t in re.findall(r"(?m)^\*\*(.+?)\*\*:", section)]
+            self.assertEqual(terms, sorted(terms), section.split("\n")[0])
 
 
 class BrokenInputs(unittest.TestCase):
@@ -287,13 +355,30 @@ class BrokenInputs(unittest.TestCase):
             self.stops(lambda: analyze.load([torn]), f"{torn.resolve()}:2")
 
 
+def cited_tests(page: str) -> set:
+    return {t.rsplit(".", 1)[-1] for t in re.findall(r"`([\w.]+)`", page) if t.rsplit(".", 1)[-1].startswith("test_")}
+
+
+def defined_tests() -> set:
+    python = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "tests").glob("*.py")))
+    return set(re.findall(r"^\s*def (test\w*)\(", python, re.M))
+
+
 class CitedTests(unittest.TestCase):
+    def test_every_test_a_page_cites_exists(self):
+        defined = defined_tests()
+        for path in sorted([*(ROOT / "docs").glob("*.md"), ROOT / "README.md", ROOT / "CONTRIBUTING.md"]):
+            with self.subTest(path.name):
+                cited = cited_tests(path.read_text(encoding="utf-8"))
+                if path.name == "SECURITY.md":
+                    self.assertGreater(len(cited), 100)
+                self.assertEqual(sorted(cited - defined), [])
+
     def test_every_test_the_claude_code_docs_page_cites_exists(self):
         page = (ROOT / "docs" / "CLAUDE_CODE_DOCS.md").read_text(encoding="utf-8")
-        python = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "tests").glob("*.py")))
         node = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "tests" / "mod").glob("*.test.ts")))
-        defined = set(re.findall(r"^\s*def (test\w*)\(", python, re.M))
-        cited = {t.rsplit(".", 1)[-1] for t in re.findall(r"`([\w.]+)`", page) if t.rsplit(".", 1)[-1].startswith("test_")}
+        defined = defined_tests()
+        cited = cited_tests(page)
         self.assertGreater(len(cited), 100)
         self.assertEqual(sorted(cited - defined), [])
         titles = {a or b or c for a, b, c in re.findall(

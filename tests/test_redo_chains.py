@@ -208,9 +208,8 @@ class Walk:
                 if key in seen:
                     continue
                 seen.add(key)
-                if not check(len(chain) <= 2 * len(ORDER) * len(EFFORTS),
-                             f"[reaches the top] {self.setup} | never settles: {' ; '.join(chain)}"):
-                    continue
+                check(len(chain) <= 2 * len(ORDER) * len(EFFORTS),
+                      f"[reaches the top] {self.setup} | never settles: {' ; '.join(chain)}")
                 for policy in POLICIES:
                     outs = {}
                     for p in self.paths:
@@ -228,22 +227,22 @@ class Walk:
         runs = {p: str(o[0]) for p, o in outs.items()}
         return next(iter(runs.values())) if len(set(runs.values())) == 1 else str(runs)
 
-    def held(self, check, where: str, run: Run) -> bool:
+    def held(self, check, where: str, run: Run) -> None:
         cap = self.opts.cap or self.top()
-        return check(not cap or not self.reg.stronger(run.model, cap), f"[max_tier] {where}, over {cap}")
+        check(not cap or not self.reg.stronger(run.model, cap), f"[max_tier] {where}, over {cap}")
 
-    def under(self, check, where: str, run: Run) -> bool:
+    def under(self, check, where: str, run: Run) -> None:
         """A first run goes under the session's model wherever a usable model above the registry's weakest is, unless a
         pin fixes the model."""
         lower = [n for n in self.usable if self.reg.models[n].trusted and self.reg.stronger(self.setup.session, n)]
         weakest = min((n for n in self.reg.models if self.reg.models[n].trusted), key=self.reg.strength)
         held = lower and self.reg.stronger(max(lower, key=self.reg.strength), weakest)
-        return check(self.forced or not held or self.reg.stronger(self.setup.session, run.model),
-                     f"[first run under the session] {where}")
+        check(self.forced or not held or self.reg.stronger(self.setup.session, run.model),
+              f"[first run under the session] {where}")
 
-    def recorded(self, check, where: str, run: Run, record: dict) -> bool:
+    def recorded(self, check, where: str, run: Run, record: dict) -> None:
         climbs_from = (record.get("model"), router.ran_at(record) if cfg.Level.parse(record.get("level")) else None)
-        return check(climbs_from == (run.model, run.effort), f"[climbs from what ran] {where}: recorded {record}")
+        check(climbs_from == (run.model, run.effort), f"[climbs from what ran] {where}: recorded {record}")
 
     def invariants(self, check, path, chain, prev: Run, named: tuple, run: Run, decision: dict, note, record) -> None:
         where = f"{self.setup} | {path} | {' ; '.join(chain)} {named} -> ran {run}, no_step {decision['no_step']}"
@@ -293,9 +292,8 @@ def walk(case: Sandbox, setups: list, check, paths=PATHS) -> None:
 
 
 class RedoChains(Sandbox):
-    def check(self, ok, message) -> bool:
+    def check(self, ok, message) -> None:
         self.assertTrue(ok, message)
-        return True
 
     def test_every_redo_chain_on_every_path(self):
         walk(self, MAIN, self.check)

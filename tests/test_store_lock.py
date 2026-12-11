@@ -4,7 +4,6 @@ from __future__ import annotations
 import contextlib
 import errno
 import importlib
-import io
 import json
 import os
 import subprocess
@@ -13,11 +12,10 @@ import threading
 import time
 import types
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from support import SCRIPTS, SLOWDOWN, Sandbox, calls, cli, fallback, gates, held, hooks, report, settings, spawn, store
+from support import SCRIPTS, SLOWDOWN, Sandbox, calls, fallback, gates, held, hooks, report, run_cli, settings, spawn, store
 from modelrouter import edit_record
 
 _HOLD = ("import sys; sys.path.insert(0, sys.argv[1])\n"
@@ -70,23 +68,16 @@ def past_the_short_wait(action, after=None):
         raise AssertionError("the write never waited past the short wait")
 
 
-def run_cli(hook_input: dict, name: str) -> tuple[int, str]:
-    """A hook as the launcher runs it: its exit code and what it printed."""
-    stdin = io.TextIOWrapper(io.BytesIO(json.dumps(hook_input).encode()), encoding="utf-8")
-    with mock.patch.object(sys, "stdin", stdin), redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
-        return cli.main([name]), out.getvalue()
-
-
 class DataFolderThatCannotBeMade(Sandbox):
     def test_a_data_path_under_a_file_still_routes_and_no_hook_fails(self):
         blocker = Path(self.tmp.name) / "a-file"
         blocker.write_text("")
         os.environ["CLAUDE_PLUGIN_DATA"] = str(blocker / "sub")
         hook_input = self.call("general-purpose", "Find where X is defined")
-        code, out = run_cli(hook_input, "pre-agent")
+        code, out = run_cli("pre-agent", hook_input)
         self.assertEqual((code, json.loads(out)["hookSpecificOutput"]["updatedInput"]["model"]), (0, "sonnet"))
         for name in ("session-start", "mod-end", "post-agent", "stop"):
-            self.assertEqual(run_cli(hook_input, name)[0], 0, name)
+            self.assertEqual(run_cli(name, hook_input)[0], 0, name)
 
     def test_a_lock_that_cannot_be_opened_lets_a_change_go_unsaved_and_an_error_under_the_lock_still_raises(self):
         blocker = Path(self.tmp.name) / "a-file"
@@ -119,7 +110,7 @@ class WhenTheDiskIsFull(Sandbox):
                 ("mod-status", {"session_id": "s1", "setup": {"model": "claude-sonnet-5-5", "effort": "low"}}, "line"),
                 ("mod-end", {"session_id": "s1"}, "ok")):
             with self.subTest(hook=name), self.full():
-                code, out = run_cli(hook_input, name)
+                code, out = run_cli(name, hook_input)
                 self.assertEqual(code, 0)
                 self.assertTrue(answer is None and not out or answer in json.loads(out))
 
@@ -142,7 +133,7 @@ class WhenTheDiskIsFull(Sandbox):
                  ("agent-stopped", {**agent, **shell, "last_assistant_message": "Fixed."}),
                  ("stop", {"session_id": session + "a", **main}), ("stop", {"session_id": session + "b", **main}))
         with self.full() if disk_full else contextlib.nullcontext():
-            return [(name, *run_cli(hook_input, name)) for name, hook_input in calls]
+            return [(name, *run_cli(name, hook_input)) for name, hook_input in calls]
 
     def test_the_edit_note_the_hand_back_the_agents_stop_and_the_stop_check_still_answer(self):
         normal = self.edit_checks("n", disk_full=False)
@@ -153,7 +144,7 @@ class WhenTheDiskIsFull(Sandbox):
 
     def test_a_routing_switch_that_cannot_be_saved_says_so(self):
         with self.full():
-            code, out = run_cli({"session_id": "s1", "routing": "off"}, "mod-status")
+            code, out = run_cli("mod-status", {"session_id": "s1", "routing": "off"})
         answer = json.loads(out)
         self.assertEqual((code, answer["routing"], answer["reply"]), (0, True, "Routing stays on: the switch could not be saved."))
 
@@ -165,7 +156,7 @@ class WhenTheDiskIsFull(Sandbox):
 
 class WhoHoldsTheLock(Sandbox):
     def test_a_hook_names_its_session_as_the_owner_of_the_locks_it_takes(self):
-        run_cli({"session_id": "s1", "cwd": str(self.project)}, "stop")
+        run_cli("stop", {"session_id": "s1", "cwd": str(self.project)})
         self.assertEqual(store.owner, "s1")
 
     def test_waiting_on_the_sessions_own_lock_is_not_another_sessions(self):
@@ -191,6 +182,13 @@ class StoreLock(Sandbox):
         (self.data / "locks.json").write_text("{half a file")
         store._count(self.data / "state.json", "waits")
         self.assertEqual(store.lock_counts()["state.json"]["waits"], 1)
+
+    def test_a_lock_count_that_is_infinite_or_junk_starts_over(self):
+        self.data.mkdir(exist_ok=True)
+        (self.data / "locks.json").write_text('{"state.json":{"waits":1e400,"skipped":"x"},"schema":1}')
+        store._count(self.data / "state.json", "waits", "skipped")
+        counts = store.lock_counts()["state.json"]
+        self.assertEqual((counts["waits"], counts["skipped"]), (1, 1))
 
     def test_a_write_that_fails_leaves_no_temp_file_behind(self):
         self.data.mkdir(exist_ok=True)
@@ -221,17 +219,7 @@ class StoreLock(Sandbox):
         lock = self.data / "sample.json.flock"
         lock.write_text("dead")
         os.utime(lock, (time.time() - 60, time.time() - 60))
-        real_unlink = Path.unlink
-        a_inside = threading.Event()
-        parked = [False]
-
-        def unlink(self_path, *args, **kwargs):
-            # B is descheduled after it decides the lock is dead and before it removes it.
-            if self_path == lock and threading.current_thread().name == "B" and not parked[0]:
-                parked[0] = True
-                a_inside.wait(5 * SLOWDOWN)
-            return real_unlink(self_path, *args, **kwargs)
-
+        b_inside = threading.Event()
         guard = threading.Lock()
         inside = [0]
         most = [0]
@@ -242,24 +230,20 @@ class StoreLock(Sandbox):
                     inside[0] += 1
                     most[0] = max(most[0], inside[0])
                 n = store.load_state_file(path).get("n", 0)
-                if name == "A":
-                    a_inside.set()
-                    time.sleep(0.3)
+                if name == "B":
+                    b_inside.set()
+                    time.sleep(0.3)  # A arrives while B holds the lock and has not written yet
                 store.write_atomic(path, json.dumps({"n": n + 1}))
                 with guard:
                     inside[0] -= 1
 
-        Path.unlink = unlink
-        try:
-            b = threading.Thread(target=add, args=("B",), name="B")
-            b.start()
-            time.sleep(0.05)
-            a = threading.Thread(target=add, args=("A",), name="A")
-            a.start()
-            a.join()
-            b.join()
-        finally:
-            Path.unlink = real_unlink
+        b = threading.Thread(target=add, args=("B",), name="B")
+        b.start()
+        self.assertTrue(b_inside.wait(5 * SLOWDOWN))
+        a = threading.Thread(target=add, args=("A",), name="A")
+        a.start()
+        a.join()
+        b.join()
         self.assertEqual(most[0], 1)
         self.assertEqual(store.load_state_file(path).get("n"), 2)
 
@@ -377,6 +361,12 @@ class PatientWrites(Sandbox):
         with mock.patch.object(store, "LOCK_WAIT_SECONDS", 1.0), mock.patch.object(store, "LOCK_RETRY_SECONDS", 1.0):
             self.assertIn("(1 s, or 2 s for a write that clears", "\n".join(report.lock_table(report.lock_rows())))
 
+    def test_the_lock_note_names_every_kind_of_patient_write(self):
+        note = report.lock_table([{"file": "switches.json", "waits": 1, "other_session": 0, "skipped": 1}])[-1]
+        for kind in ("waiting rewrite", "background agent's launch", "routing switch", "model a person's prompt asks for",
+                     "agent folders"):
+            self.assertIn(kind, note)
+
     def test_the_longest_wait_is_the_short_wait_plus_the_retry(self):
         clock = [0.0]
 
@@ -418,7 +408,7 @@ class PatientWrites(Sandbox):
 
     def test_a_routing_switch_set_while_the_lock_is_held_sticks(self):
         with held_elsewhere(settings.SWITCHES + ".json") as holder, past_the_short_wait(lambda: let_go(holder)):
-            code, out = run_cli({"session_id": "s1", "routing": "off"}, "mod-status")
+            code, out = run_cli("mod-status", {"session_id": "s1", "routing": "off"})
         self.assertEqual((code, json.loads(out)["routing"]), (0, False))
         self.assertEqual(settings.resolve(session_id="s1").mode, "off")
 
@@ -433,6 +423,16 @@ class HookBudgets(unittest.TestCase):
     START = 0.5  # Python start, imports and reading the transcript tail
     MARGIN = 2.0
 
+    def test_the_architecture_page_names_each_hook_timeout_that_is_not_ten_seconds(self):
+        groups = json.loads((SCRIPTS.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        page = (SCRIPTS.parents[2] / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
+        sentence = next(line for line in page.splitlines() if line.startswith("A mod round trip times out")).split(". ")[0]
+        self.assertIn("a settings hook after 10", sentence)
+        for event, group in groups.items():
+            for timeout in {h["timeout"] for g in group for h in g["hooks"]} - {10}:
+                with self.subTest(event=event, timeout=timeout):
+                    self.assertRegex(sentence, rf"`{event}`[^()]*?after {timeout}\b")
+
     def test_each_hook_with_a_patient_write_has_room_for_its_worst_case(self):
         groups = json.loads((SCRIPTS.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
         declared = {h["args"][-1]: h["timeout"] for event in groups.values() for group in event for h in group["hooks"]}
@@ -441,6 +441,14 @@ class HookBudgets(unittest.TestCase):
                      + plain * store.LOCK_WAIT_SECONDS + scans * gates._SCAN_SECONDS)
             with self.subTest(hook=hook, worst=worst):
                 self.assertGreaterEqual(declared[hook], worst + self.MARGIN)
+
+    def test_the_architecture_page_gives_each_hook_its_counted_worst_case(self):
+        page = (SCRIPTS.parents[2] / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
+        for hook, (patient, plain, scans) in self.COUNTED.items():
+            worst = (self.START + patient * (store.LOCK_WAIT_SECONDS + store.LOCK_RETRY_SECONDS)
+                     + plain * store.LOCK_WAIT_SECONDS + scans * gates._SCAN_SECONDS)
+            with self.subTest(hook=hook, worst=worst):
+                self.assertRegex(page, rf"`{hook}`(?: takes)? about {worst:g} ")
 
 
 class ClaudeHomeWhenHooksLoseTheConfigFolder(Sandbox):

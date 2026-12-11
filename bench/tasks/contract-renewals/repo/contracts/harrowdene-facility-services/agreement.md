@@ -54,7 +54,7 @@ B. Customer operates outdoor clothing and equipment stores, an online store and 
 
 3.3 **Payment.** Customer will pay each correct and undisputed invoice within thirty (30) days after receiving it, by electronic transfer to the account Provider names in writing.
 
-3.4 **Disputes.** If Customer disputes an invoice in good faith, it will pay the undisputed part and tell Provider the reasons for the dispute. The parties will try to resolve the dispute under Clause 12.
+3.4 **Disputes.** If Customer disputes an invoice in good faith, it will pay the undisputed part and tell Provider the reasons for the dispute.
 
 3.5 **Adjustment.** Provider may increase the Charges once in each Contract Year after the first, by giving Customer at least sixty (60) days' written notice. No increase may exceed the rise in the Consumer Price Index for All Urban Consumers over the previous twelve months, or four percent, whichever is less.
 

@@ -33,7 +33,7 @@ class ExportMembersHandler(Handler):
         return self.respond(202, member.to_dict())
 
     def _notify(self, member, body):
-        publish(self.ctx, "member.export", member.to_dict())
+        self.log.info("export %s", member.label())
         previous = self.store.get(member.member_id)
         if previous is not None and previous.status != member.status:
             self.log.info("%s moves from %s to %s", member.label(), previous.status, member.status)

@@ -37,7 +37,7 @@ class GetOrderHandler(Handler):
         if order.is_final():
             self.log.info("%s is final, leaving it as it is", order.label())
         self.store.save(order)
-        publish(self.ctx, "order.get", order.to_dict())
+        self.log.info("get %s", order.label())
         if not order.total_cents:
             raise BadRequest("total_cents is required")
 

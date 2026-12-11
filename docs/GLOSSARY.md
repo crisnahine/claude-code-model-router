@@ -24,8 +24,6 @@ The project's own words, and the code behind each.
 
 **Delegation**: the `delegation` option, `strict` (the default), `on` or `off`: whether the mod gives Claude the delegation note and, under strict, then refuses its work calls, once the main conversation has moved a lot of text since an agent last started or the turn began (`settings.Settings.delegation`, `hooks._DELEGATE`). Only while routing is `auto`, and not in a session that runs as an agent (`--agent`, or a teammate in a pane of its own).
 
-**First-call table**: the table of models and efforts and the Workflow sentence, which the settings hooks add to the result of the main conversation's first Agent or Workflow call when the session has had neither it nor the delegation note (`hooks._unmodded`), claimed once under the `briefs.json` lock. It comes once per session, and once more after a model switch that changes it or a compaction (`hooks._retable`), and each time writes a `gate` ledger row of kind `table`. Without the mod the first edit call can bring it too.
-
 **Delegation note**: the text the mod adds to a work call's result when the main conversation's own calls have moved 100,000 characters since an agent last started or the turn began. One call counts for 4,000 at most, and under `strict` the note comes again at each further 100,000. Once one of those calls has edited a file or run code, it comes at 200,000 and, under `strict`, each further 200,000 instead. It comes once `briefs.json` records it (`hooks.mod_delegate`), or whole once two asks found no answer or a busy lock. A held note can also come with an Agent or Workflow result. It leaves out the table once the session has had the table for its model. Below that line the session gets no push to hand work off. Under `on` it comes once per session (`hooks.DELEGATE_AFTER`, `hooks.DELEGATE_AFTER_ACTED`, `hooks/router.ts`). It says this session coordinates and agents do the work, gives the table of which model and effort fit which work, and ends with two sentences on briefs (`hooks._delegate`). A delegating session gets no note at its start. One that never gets the delegation note (`delegation` off, the force pin, or a session that runs as an agent) starts with the table and the brief sentence instead. Each one writes a `gate` ledger row of kind `delegate`. A background agent's report that arrives between turns starts a turn.
 
 **Done record**: a task's latest finished run, in `done.json`, which a redo climbs from (`calls.last_run`).
@@ -35,6 +33,8 @@ The project's own words, and the code behind each.
 **Exact ID**: a full model ID or `[1m]` variant the call or agent names, kept while its family is (`spawn.exact`). The hook leaves it unwritten only where the call names it, or an agent file in the user's own folders sets it while no cap, floor or session's model is known (`spawn.kept`); otherwise it writes the alias, and the mod sends the exact ID.
 
 **Fallback path**: `PreToolUse` on `Agent`, which rewrites `model` and `effort` through `updatedInput` for a call the mod didn't mark (`fallback.route`).
+
+**First-call table**: the table of models and efforts and the Workflow sentence, which the settings hooks add to the result of the main conversation's first Agent or Workflow call when the session has had neither it nor the delegation note (`hooks._unmodded`), claimed once under the `briefs.json` lock. It comes once per session, and once more after a model switch that changes it or a compaction (`hooks._retable`), and each time writes a `gate` ledger row of kind `table`. Without the mod the first edit call can bring it too.
 
 **First-run line**: the strongest model a call that is no redo runs on: the strongest trusted usable model under the session's model, raised by the user's own choices (a model the prompt asked for, the user's rule, an agent file from the user's folder, `CLAUDE_CODE_SUBAGENT_MODEL` from outside the project) and held under `max_tier`; none when the session's model is unknown or the model under it is the registry's weakest, so a Sonnet or Haiku session has none (`router._first`, `Facts.session`, `Facts.asked`). The table names no model above it (`spawn.first_top`).
 
@@ -46,9 +46,9 @@ The project's own words, and the code behind each.
 
 **Intake**: telling the person's own prompt from a delivered message or a Claude Code framing (`intake.is_user_prompt`).
 
-**Lagging alias**: a family whose alias runs an older model on this provider (`older_aliases`). The mod sends its newest ID instead (`Registry.newest_id`); where none goes out, the router's own pick moves one family up (`Registry.past_lag`).
-
 **Ladder**: the five levels, each a `needs` strength and an effort (`ladder.py`, `config/models.json`).
+
+**Lagging alias**: a family whose alias runs an older model on this provider (`older_aliases`). The mod sends its newest ID instead (`Registry.newest_id`); where none goes out, the router's own pick moves one family up (`Registry.past_lag`).
 
 **Launch environment**: the environment the Claude Code process `CLAUDE_PID` names started with, read by variable name on macOS and Linux, which a settings file's `env` block doesn't change (`launch.environ`).
 

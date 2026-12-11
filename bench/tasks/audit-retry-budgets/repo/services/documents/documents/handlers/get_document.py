@@ -49,4 +49,4 @@ class GetDocumentHandler(Handler):
         self.store.save(document)
         if document.is_final():
             self.log.info("%s is final, leaving it as it is", document.label())
-        publish(self.ctx, "document.get", document.to_dict())
+        self.log.info("get %s", document.label())

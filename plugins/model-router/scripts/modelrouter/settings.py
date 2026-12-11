@@ -282,7 +282,7 @@ def fallback_layers(project: Path, sources: list, read: dict | None = None) -> d
     return found
 
 
-def locked_layer(project: Path, read: dict | None = None) -> dict:
+def locked_layer(read: dict | None = None) -> dict:
     """The `lockedEffortLevel` the managed settings files set, for a hook the mod sent no policy layer for."""
     levels = [d["lockedEffortLevel"] for d in _managed(read) if "lockedEffortLevel" in d]
     return {"policy": {"lockedEffortLevel": levels[0]}} if levels else {}
@@ -345,7 +345,7 @@ def _managed_overrides(read: dict | None) -> list[dict]:
     return []
 
 
-def default_model_ignored(project: Path, read: dict | None = None) -> bool:
+def default_model_ignored(read: dict | None = None) -> bool:
     """Whether managed settings' `enforceAvailableModels` makes Claude Code ignore ANTHROPIC_DEFAULT_MODEL: under a
     `merge` a lock any source sets, else the winning value."""
     sources = _managed_sources(read)
@@ -645,12 +645,11 @@ class Snapshot:
     @cached_property
     def unread(self) -> tuple[str, ...]:
         """Each project or local settings file the mod sent no layer for that can't be read, as `<file> (<why>)`: it could
-        hold a modelOverrides entry that moves a model outside a cap or a floor, or above the session's model. With neither
-        set, only a file nested too deeply counts: Claude Code applies it, and no other file is a cause."""
+        hold a modelOverrides entry that moves a model outside a cap or a floor, or above the session's model. Only a file
+        nested too deeply counts: Claude Code applies it, and can't apply a dangling link, a folder or an unreadable file."""
         missing = [s for s in ("project", "local") if s not in self.allowed.sent]
-        limited = bool(self.options.cap or self.options.floor)
         return tuple(f"{shown(path, self.project)} ({why})" for path, why in unread_files(self.project, missing, self.read)
-                     if limited or why == DEEP)
+                     if why == DEEP)
 
     @cached_property
     def fallback(self) -> tuple[str, tuple[str, ...]] | None:
@@ -667,7 +666,7 @@ class Snapshot:
         the managed settings files hold it."""
         if "policy" in self.allowed.sent:
             return self.allowed.locked_effort()
-        return allowlist.from_layers(locked_layer(self.project, self.read)).locked_effort()
+        return allowlist.from_layers(locked_layer(self.read)).locked_effort()
 
     @cached_property
     def advisor(self) -> tuple[str, Path, str] | None:

@@ -43,7 +43,7 @@ class Case:
     order_id: str = ""
     analyst: str = ""
     priority: int = 0
-    status: str = "closed"
+    status: str = "held"
     updated_at: str = ""
 
     @classmethod

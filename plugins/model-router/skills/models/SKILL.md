@@ -17,4 +17,4 @@ MODEL_ROUTER_WORDS_END_5f1d2c9e
 
 Show the output above. "Last ran as" is the model Claude Code reported for the most recent agent on that model. With `reset` as the argument, the first line says what was cleared, or what was left and why. `reset` is for a model marked "routed around" that should be tried again now.
 
-If a model is routed around, explain in one line what that means: calls that would have used it go to the next stronger usable model, or the strongest usable one if nothing stronger is left, until it is tried again a day later.
+If a model is routed around, explain in one line what that means: calls that would have used it go to the strongest usable model under it, or to the next one up when nothing under it is usable, until it is tried again a day later.

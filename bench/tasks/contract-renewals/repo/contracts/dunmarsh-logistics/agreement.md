@@ -42,7 +42,7 @@ B. Client operates outdoor clothing and equipment stores, an online store and a 
 
 2.3 Contractor will keep stock records that are at least 99.5% accurate at each count.
 
-2.4 Contractor will carry out a full stock count at least once a year with the Customer present.
+2.4 Contractor will carry out a full stock count at least once a year with the Client present.
 
 2.5 **Standard of performance.** Contractor will perform the Services with the skill, care and diligence expected of a competent provider of similar services, in compliance with Applicable Law and with Client's site rules notified to Contractor in advance.
 
@@ -64,7 +64,7 @@ B. Client operates outdoor clothing and equipment stores, an online store and a 
 
 4.3 **Payment.** Client will pay each correct and undisputed invoice within sixty (60) days after receiving it, by electronic transfer to the account Contractor names in writing.
 
-4.4 **Disputes.** If Client disputes an invoice in good faith, it will pay the undisputed part and tell Contractor the reasons for the dispute. The parties will try to resolve the dispute under Clause 10.
+4.4 **Disputes.** If Client disputes an invoice in good faith, it will pay the undisputed part and tell Contractor the reasons for the dispute.
 
 4.5 **Taxes.** The Charges exclude sales and use tax, which the paying party will pay where it applies. Each party is responsible for taxes on its own income.
 

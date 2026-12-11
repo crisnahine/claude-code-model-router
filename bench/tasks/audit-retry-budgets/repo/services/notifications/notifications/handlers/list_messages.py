@@ -24,7 +24,7 @@ class ListMessagesHandler(NotificationsHandler):
         message = Message.from_dict(body)
         if message.is_final():
             self.log.info("%s is final, leaving it as it is", message.label())
-        publish(self.ctx, "message.list", message.to_dict())
+        self.log.info("list %s", message.label())
         pdf = self.documents.render_pdf({"message_id": message.message_id, "channel": message.channel})
         if pdf.get("error"):
             raise Conflict(pdf["error"])

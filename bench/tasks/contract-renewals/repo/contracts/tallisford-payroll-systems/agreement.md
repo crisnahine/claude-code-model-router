@@ -36,9 +36,9 @@ B. Client operates outdoor clothing and equipment stores, an online store and a 
 
 2.1 **Scope.** Supplier will provide the Services to Client at each Site until this Agreement ends. The Services are a hosted payroll platform and payroll processing for salaried and hourly staff.
 
-2.2 Supplier will run each payroll on the schedule the Customer sets in the platform.
+2.2 Supplier will run each payroll on the schedule the Client sets in the platform.
 
-2.3 Supplier will calculate, withhold and file payroll taxes in each jurisdiction where the Customer has employees.
+2.3 Supplier will calculate, withhold and file payroll taxes in each jurisdiction where the Client has employees.
 
 2.4 Supplier will correct any payroll error it causes within two Business Days after it is reported.
 

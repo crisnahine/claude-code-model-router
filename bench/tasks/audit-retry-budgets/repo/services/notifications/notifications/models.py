@@ -38,7 +38,7 @@ class Preference:
     customer_id: str = ""
     channel: str = ""
     opted_in: bool = False
-    status: str = "archived"
+    status: str = "open"
     updated_at: str = ""
 
     @classmethod

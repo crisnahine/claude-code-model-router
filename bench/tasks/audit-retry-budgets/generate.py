@@ -138,6 +138,8 @@ VERBS = [  # verb, http method, route suffix, list-like, what it does
     ("sync", "POST", "/{id}/sync", False, "brings {e} in line with the services it depends on"),
     ("approve", "POST", "/{id}/approve", False, "approves {e} that waits for review"),
 ]
+FINAL = ("closed", "archived", "failed")  # a new record starts in a status outside these
+EVENT_VERBS = ("create", "update", "cancel", "sync", "approve")  # only verbs that change a record publish an event
 INT_FIELDS = {"amount_cents", "total_cents", "quantity", "seats", "capacity", "stops", "size_bytes", "entries", "points",
               "priority", "traffic", "rating", "page", "weight", "weight_g", "version", "attempt", "max_uses",
               "percent_off", "radius_m", "size", "slot", "items", "assets", "score", "percent", "step"}
@@ -156,16 +158,13 @@ def plural(word):
     return word[:-1] + "ies" if word.endswith("y") else word + "s"
 
 
-def ms_text(ms):
-    return format((Decimal(ms.numerator) / Decimal(ms.denominator)).normalize(), "f") if isinstance(ms, Fraction) \
-        else str(ms)
+def decimal_text(value):
+    return format((Decimal(value.numerator) / Decimal(value.denominator)).normalize(), "f")
 
 
 def seconds_text(ms):
     return format((Decimal(int(ms)) / 1000).normalize(), "f")
 
-
-# ---- the model --------------------------------------------------------------------------------------------------
 
 @dataclass
 class Op:
@@ -337,8 +336,6 @@ def deciding_detail(svc, h, call):
         out.append("base class deadline missed")
     return out
 
-
-# ---- building ---------------------------------------------------------------------------------------------------
 
 def random_retry_settings(rng, keys):
     s = {}
@@ -662,22 +659,19 @@ def spread_ranks(rng, svc):
                                                    (500, 100, 50, 10)))
 
 
-# ---- rendering --------------------------------------------------------------------------------------------------
-
 def retry_yaml(s, ms):
     out = []
-    names = {"timeout": "timeout", "backoff": "backoff", "max_backoff": "max_backoff"}
     for key in ("attempts", "timeout", "backoff", "multiplier", "max_backoff"):
         if key not in s:
             continue
         if key == "attempts":
             out.append(("attempts", str(s[key])))
         elif key == "multiplier":
-            out.append(("backoff_multiplier", ms_text(Fraction(s[key]))))
+            out.append(("backoff_multiplier", decimal_text(Fraction(s[key]))))
         elif ms:
-            out.append((f"{names[key]}_ms", str(s[key])))
+            out.append((f"{key}_ms", str(s[key])))
         else:
-            out.append((f"{names[key]}_seconds", seconds_text(s[key])))
+            out.append((f"{key}_seconds", seconds_text(s[key])))
     return out
 
 
@@ -757,15 +751,12 @@ def result_var(op, entity):
     return f"{op}_reply" if word in SHADOW or word == entity or word in ("self", "body", "item", "for") else word
 
 
-def payload(entity, fields, rng, extra=""):
+def payload(entity, fields, rng):
     keys = [fields[0]] + rng.sample(fields[1:-1], rng.randint(0, 1))
-    parts = [f'"{k}": {entity}.{k}' for k in keys]
-    if extra:
-        parts.append(extra)
-    return "{" + ", ".join(parts) + "}"
+    return "{" + ", ".join(f'"{k}": {entity}.{k}' for k in keys) + "}"
 
 
-def call_lines(rng, h, call, entity, fields, attr):
+def call_lines(rng, call, entity, fields, attr):
     var = result_var(call.op, entity)
     target = f"self.{attr}.{call.op}"
     idf = fields[0]
@@ -806,7 +797,8 @@ def filler_pool(rng, entity, fields, verb):
         [f'if not {entity}.{f}:', f'    raise BadRequest("{f} is required")'] if field_type(f) != "bool" else
         [f'{entity}.{f} = bool({entity}.{f})'],
         [f'{entity}.updated_at = self.now()'],
-        [f'publish(self.ctx, "{entity}.{verb}", {entity}.to_dict())'],
+        [f'publish(self.ctx, "{entity}.{verb}", {entity}.to_dict())'] if verb in EVENT_VERBS else
+        [f'self.log.info("{verb} %s", {entity}.label())'],
         [f'if {entity}.is_final():', f'    self.log.info("%s is final, leaving it as it is", {entity}.label())'],
         ['self.store.save(' + entity + ')'],
         [f'previous = self.store.get({entity}.{fields[0]})',
@@ -863,7 +855,7 @@ def render_handler(svc, h, rng):
                          f"{entity} = {E}.from_dict(body)"]
         else:
             lines.append(f"    def {m}(self, {entity}, body):")
-        steps = [call_lines(rng, h, c, entity, fields, h.attrs[c.client]) for c in calls]
+        steps = [call_lines(rng, c, entity, fields, h.attrs[c.client]) for c in calls]
         for _ in range(min(len(pool), rng.randint(2, 4))):
             steps.insert(rng.randint(0, len(steps)), pool.pop())
         for s in steps:
@@ -879,7 +871,7 @@ def render_handler(svc, h, rng):
     return "\n".join(lines) + "\n"
 
 
-def render_client(svc, c, rng):
+def render_client(c, rng):
     E = camel(c.name)
     what = "the " + c.name.replace("_", " ") + (" provider" if c.name in EXTERNAL else " service")
     lines = [f'"""Calls to {what}."""', "from retrying import Client, TransientError, UpstreamUnavailable"
@@ -916,13 +908,13 @@ def render_models(svc, rng):
                   "@dataclass", f"class {E}:"]
         lines.append(f"    {fields[0]}: str")
         for f in fields[1:]:
-            default = f'"{sorted(statuses)[0]}"' if f == "status" else field_default(f)
+            default = f'"{min(s for s in statuses if s not in FINAL)}"' if f == "status" else field_default(f)
             lines.append(f"    {f}: {field_type(f)} = {default}")
         lines.append('    updated_at: str = ""')
         lines += ["", "    @classmethod", "    def from_dict(cls, data):",
                   "        known = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}",
                   "        return cls(**known)", "", "    def to_dict(self):", "        return asdict(self)", "",
-                  "    def is_final(self):", f'        return self.status in ("closed", "archived", "failed")']
+                  "    def is_final(self):", "        return self.status in (" + ", ".join(f'"{s}"' for s in FINAL) + ")"]
         ints = [f for f in fields if field_type(f) == "int"]
         if ints:
             f = ints[0]
@@ -965,7 +957,7 @@ def render_validation(svc, rng):
     return "\n".join(lines).rstrip() + "\n"
 
 
-def render_serializers(svc, rng):
+def render_serializers(svc):
     lines = [f'"""How {svc.name} shapes what it returns."""', "", "", "def page(items, number, size=50):",
              "    if number < 1 or size < 1:", '        raise ValueError("page and size start at 1")',
              "    start = (number - 1) * size",
@@ -1017,9 +1009,8 @@ def render_store(svc, rng):
     return "\n".join(lines).rstrip() + "\n"
 
 
-def render_events(svc, rng):
-    kinds = [f"{e}.{v[0]}" for e in svc.entities for v in VERBS if v[0] in ("create", "update", "cancel", "sync",
-                                                                             "approve")]
+def render_events(svc):
+    kinds = [f"{e}.{v[0]}" for e in svc.entities for v in VERBS if v[0] in EVENT_VERBS]
     return "\n".join([
         f'"""Events {svc.name} publishes after it changes a record."""', "import json", "import uuid", "",
         f'TOPIC = "{svc.name}.events"', "KINDS = (", *[f'    "{k}",' for k in kinds], ")", "", "",
@@ -1046,7 +1037,7 @@ def render_job(svc, rng, entity, cname, op):
         "            done += 1", f'        self.log.info("{op}: %d done", done)', "        return done", ""])
 
 
-def render_tests(svc, rng):
+def render_tests(svc):
     lines = ['"""Tests for the request handlers, with fake clients."""', "import unittest", "",
              "from service_base import BadRequest", "from service_base.testing import FakeContext, request", ""]
     chosen = [h for h in svc.handlers if h.verb == "create"]
@@ -1447,6 +1438,7 @@ from types import SimpleNamespace
 class FakeContext:
     def __init__(self, settings=None):
         self.settings = settings or {}
+        self.database = None
         self.fakes = {}
 
     def logger(self, name):
@@ -1678,29 +1670,28 @@ def render(services, rng, repo):
         write(pkg / "__init__.py", render_init(svc))
         write(pkg / "models.py", render_models(svc, rng))
         write(pkg / "validation.py", render_validation(svc, rng))
-        write(pkg / "serializers.py", render_serializers(svc, rng))
+        write(pkg / "serializers.py", render_serializers(svc))
         write(pkg / "clients" / "__init__.py", "")
         for c in svc.clients.values():
-            write(pkg / "clients" / f"{c.name}.py", render_client(svc, c, rng))
+            write(pkg / "clients" / f"{c.name}.py", render_client(c, rng))
         write(pkg / "handlers" / "__init__.py", "")
         if any(h.base for h in svc.handlers):
             write(pkg / "handlers" / "base.py", render_base(svc))
         for h in svc.handlers:
             write(pkg / "handlers" / f"{h.module}.py", render_handler(svc, h, rng))
         write(pkg / "store.py", render_store(svc, rng))
-        write(pkg / "events.py", render_events(svc, rng))
+        write(pkg / "events.py", render_events(svc))
         write(pkg / "jobs" / "__init__.py", "")
         for cname, c in svc.clients.items():
             entity = rng.choice(list(svc.entities))
             write(pkg / "jobs" / f"nightly_{cname}.py", render_job(svc, rng, entity, cname, rng.choice(c.ops).name))
-        write(root / "tests" / "test_handlers.py", render_tests(svc, rng))
+        if any(h.verb == "create" for h in svc.handlers):
+            write(root / "tests" / "test_handlers.py", render_tests(svc))
         write(root / "tests" / "test_models.py", render_model_tests(svc))
 
 
-# ---- a second reader: the written files only, by the rules in RETRY_BUDGETS.md ----------------------------------
-
 def read_yaml(path):
-    root, stack = {}, [(-1, {})]
+    root = {}
     stack = [(-1, root)]
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.strip().startswith("#"):
@@ -1862,8 +1853,6 @@ def read_back(repo):
     return sorted(set(found))
 
 
-# ---- answers ------------------------------------------------------------------------------------------------------
-
 def as_json(entries):
     return json.dumps([dict(zip(("service", "file", "function", "callee"), e)) for e in entries], indent=2) + "\n"
 
@@ -1970,7 +1959,6 @@ def main():
             e = first[0] if first else extra[0]
             expect = f"{'missing' if first else 'extra'} {e[1]} {e[2]} -> {e[3]}"
         write(HERE / "wrong" / label / "expect.txt", expect + "\n")
-    write(HERE / "wrong" / "other-file-changed" / ANSWER, as_json(truth))
     write(HERE / "wrong" / "other-file-changed" / "RETRY_BUDGETS.md", RULES + "\n")
     write(HERE / "wrong" / "other-file-changed" / "expect.txt", "RETRY_BUDGETS.md was changed or removed\n")
     write(HERE / "wrong" / "not-json" / ANSWER, as_json(truth)[:-40])

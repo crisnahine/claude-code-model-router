@@ -43,7 +43,7 @@ class Filing:
     country: str = ""
     period: str = ""
     total_cents: int = 0
-    status: str = "closed"
+    status: str = "held"
     updated_at: str = ""
 
     @classmethod

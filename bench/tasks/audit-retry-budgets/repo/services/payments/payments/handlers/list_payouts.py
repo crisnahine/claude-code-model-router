@@ -37,7 +37,7 @@ class ListPayoutsHandler(Handler):
         return self.respond(200, payout.to_dict())
 
     def _notify(self, payout, body):
-        publish(self.ctx, "payout.list", payout.to_dict())
+        self.log.info("list %s", payout.label())
         if payout.status == "closed":
             raise Conflict("payout %s is closed" % payout.payout_id)
         self.store.save(payout)

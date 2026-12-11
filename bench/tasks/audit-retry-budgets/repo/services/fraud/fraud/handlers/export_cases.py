@@ -48,6 +48,6 @@ class ExportCasesHandler(Handler):
         self.store.save(case)
         for item in body.get("items", []):
             self.psp.void({"case_id": case.case_id, "item": item})
-        publish(self.ctx, "case.export", case.to_dict())
+        self.log.info("export %s", case.label())
         orders = self.order_service.list_orders({"case_id": case.case_id, "order_id": case.order_id})
         return case

@@ -27,7 +27,7 @@ class GetProductHandler(Handler):
         document = self.search.index_document({"product_id": product.product_id})
         if document.get("error"):
             raise Conflict(document["error"])
-        publish(self.ctx, "product.get", product.to_dict())
+        self.log.info("get %s", product.label())
         self.store.save(product)
         product.updated_at = self.now()
         if product.is_final():

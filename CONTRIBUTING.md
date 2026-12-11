@@ -27,7 +27,7 @@ python3 tools/live_probe.py
 python3 tools/live_check.py --scripted
 ```
 
-CI runs all of them, the version check on pull requests only. The unit tests include the docs and benchmarks-page checks. The last two each run one session against a local endpoint that plays the model, so they need `claude` on `PATH` and spend nothing. [docs/TESTING.md](docs/TESTING.md) says what each checks.
+CI runs all of them, the version check on pull requests only. The unit tests include the docs and benchmarks-page checks. The last two run sessions against a local endpoint that plays the model, so they need `claude` on `PATH` and spend nothing. The live probe runs two sessions, three on Windows or where `pwsh` is installed, and the scripted live check runs one. [docs/TESTING.md](docs/TESTING.md) says what each checks.
 
 - A change to routing also runs the paid live evals: `claude plugin eval plugins/model-router --trust-plugin --scaffold --allow-tools Write Edit Bash --no-publish --ablation none --runs 1`. Run them by hand before a release. CI has no job for them. Granting `Bash` runs every command in Claude Code's sandbox, which native Windows lacks, so run them on macOS, or on Linux or WSL2 with `bubblewrap` and `socat` installed.
 - The unit tests check each eval case offline (`RoutingEvals`): the delegation note pairs the model and effort its `expected_outcome` names, a call naming them runs on them, a grader checks each, and each grader that reads an answer or the order of runs fails a known wrong one. A change to the note's table updates the cases and their graders in the same commit.

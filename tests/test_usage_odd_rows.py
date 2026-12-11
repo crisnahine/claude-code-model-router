@@ -52,9 +52,9 @@ class OddRows(Sandbox):
 
     def check(self, line: str) -> None:
         store.ledger_path().unlink(missing_ok=True)
-        self.write(*(json.dumps({"ts": now(), **row}) if isinstance(row, dict) else row for row in GOOD), line)
+        self.write(*(json.dumps({"ts": now(), **row}) for row in GOOD), line)
         for argv in (("usage",), ("usage", "--json"), ("models",), ("models", "--json")):
-            code, text = self.run_cli(*argv)
+            code, _ = self.run_cli(*argv)
             self.assertIn(code, (0, None), argv)
         data = report.usage_data(7)
         good = {a["agent"]: a for a in data["agents"]}["good"]
