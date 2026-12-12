@@ -174,7 +174,8 @@ class Workflows(unittest.TestCase):
     def test_validate_runs_the_render_tests_and_the_testing_page_names_the_window(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         job = ci[ci.index("\n  validate:"):ci.index("\n  probe:")]
-        self.assertIn("run: claude plugin test plugins/model-router\n", job)
+        self.assertIn("\n      - name: Render tests\n        run: claude plugin test plugins/model-router\n      - name:", job)
+        self.assertNotRegex(job, r"\bif:|continue-on-error")  # a step or job that may skip or fail quietly
         testing = (ROOT / "docs/TESTING.md").read_text(encoding="utf-8")
         row = next(line for line in testing.splitlines() if line.startswith("| Render tests |"))
         self.assertIn(f"on Claude Code {window()[0]} and {window()[1]} in CI's `validate` job", row)

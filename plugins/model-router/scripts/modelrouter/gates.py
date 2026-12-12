@@ -956,15 +956,13 @@ def _told_at(tail: str | None, since: float, started: float) -> float:
 _JUDGE_LIMIT = 100_000  # a command longer than this is read as it is, with no look at whether the shell refuses it
 _NO_TARGET = re.compile(r"(?:(?<![\w<>&|])\d+|(?<![<>&|]))(?:<<<|<<|<>|>>|>&|<&|>\||>|<)(?![<>&|])[ \t]*(?=$|[;&|)])"
                         r"|(?<![<>&|])&>>?(?![<>&|])[ \t]*(?=$|[;&|)])")
-_LIST_OPERATORS = re.compile(r"(?:&&|\|\|)[ \t]*(?:&&|\|\||\|)|^[ \t]*(?:&&|\|\||\|(?!&))")
+_LIST_OPERATORS = re.compile(r"(?:&&|\|\|)[ \t]*(?:&&|\|\||\|)|^[ \t]*(?:&&|\|\||\|(?!&)|;(?!;))")
 _SEPARATOR = r"(?<![<>&|])(?:&&|\|\||[;&|(])[ \t]*"  # not the `|` of `>|` or the `&` of `>&`
 # A keyword stands after a separator, or after `then`, `time`, `!` or `{`; `fi` and `done` also after a group's close.
 _KEYWORD_LEAD = r"(?:(?:then|do|else|time|!|\{)[ \t]+)*"
 _KEYWORD_END = r"(?=$|[ \t;&|()<>])"  # so `if-ok` and `select-editor` are commands
 _CLOSERS = re.compile(rf"(?:^|{_SEPARATOR}|\)[ \t]*|(?:^|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(fi|done|esac){_KEYWORD_END}")
 _OPENERS = re.compile(rf"(?:^|{_SEPARATOR}){_KEYWORD_LEAD}(if|for|while|until|select|case){_KEYWORD_END}")
-_BRACE_OPENS = re.compile(rf"(?:^|{_SEPARATOR}|(?:then|do|else)[ \t]+|\{{[ \t]+)\{{(?=[ \t])")
-_BRACE_CLOSES = re.compile(r"(?<![<>&|])(?:^|[;&\n])[ \t]*\}(?=$|[ \t;&|)<>])")
 _FD_REDIRECTS = re.compile(r"(?<![\w&<>])\d*[<>]&[\d-]+|&>>?|>\|")  # redirects whose `&` or `|` is no separator
 _FD_DUP_TO = re.compile(r"(?<![\w&<>])(\d*)[<>]&(\d+)(?![^\s;&|()<>])")  # `>&3x` and `>&3-` name a file or move a descriptor
 _FD_OPENED = re.compile(r"(?<![\w&<>])(\d+)(?:<>|>>|>|<)(?!&-)")
@@ -1020,6 +1018,31 @@ def _skeleton(text: str) -> str | None | bool:
     return "".join(out)
 
 
+def _unclosed_braces(skeleton: str) -> bool:
+    """Do the `{` that open a group and the `}` that close one fail to pair up, as bash or zsh reads them? A `{` counts as
+    a word in command position, after a separator, a keyword, a function's `()` or another `{`. A `}` counts in bash
+    after `;`, `&`, a newline or another `}`, and in zsh as a word anywhere."""
+    opens = closes = anywhere = 0
+    for found in re.finditer(r"[{}]", skeleton):
+        at, brace = found.start(), found[0]
+        if skeleton[at + 1:at + 2] not in (("", " ", "\t", ";", "&", "|", ")", "<", ">") if brace == "}" else (" ", "\t")):
+            continue
+        end = at - 1
+        while end >= 0 and skeleton[end] in " \t":
+            end -= 1
+        start = end
+        while start >= 0 and skeleton[start] not in " \t;&|()\n":
+            start -= 1
+        # A word right before the brace, with no blank between, is one word with it: `}}` and `then{` close nothing.
+        word, before = skeleton[start + 1:end + 1] if end < at - 1 else "", skeleton[end] if end >= 0 else ""
+        if brace == "{" and (not before or before in ";&|()\n" or word in ("then", "do", "else", "time", "!", "{")):
+            opens += 1
+        elif brace == "}" and (at == 0 or skeleton[at - 1] in " \t;&|()\n"):
+            anywhere += 1
+            closes += before in ";&\n" or word == "}"
+    return not opens == closes == anywhere
+
+
 def _refused(skeleton: str, command: str) -> bool:
     """Is this one-line command refused whole by the shell, by a syntax error that no earlier line leaves behind?"""
     opened = [found[1] for found in _OPENERS.finditer(skeleton)]
@@ -1027,7 +1050,7 @@ def _refused(skeleton: str, command: str) -> bool:
     loops = sum(word in ("for", "while", "until", "select") for word in opened)
     if (opened.count("if") > closed.count("fi") or opened.count("case") > closed.count("esac")
             or loops > closed.count("done") or re.search(r"(?:&&|\|\|)[ \t]*$", skeleton)
-            or len(_BRACE_OPENS.findall(skeleton)) > len(_BRACE_CLOSES.findall(skeleton))):
+            or _unclosed_braces(skeleton)):
         return True  # an opener that never closes, or a list that ends in `&&`
     if re.search(r"\bcase\b", command):  # its patterns end in `)` and its branches in `;;`
         return False
@@ -1083,7 +1106,8 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
     # The pipe that ends a heredoc's line takes the command after the heredoc, not the code the heredoc stands for.
     if "|" in kept and _EMPTY_PIPE.search(_bare(kept.replace(f"python -c '{_CHECKED}'", ""))):
         return False
-    if any(_options_stop(found[1]) for found in _OPTIONS_ARRAY.finditer(kept)):  # zsh's options array
+    # zsh's options array: pairs that turn running off, or a plain value, which zsh fails on
+    if any(found[1] is None or _options_stop(found[1]) for found in _OPTIONS_ARRAY.finditer(kept)):
         return False
     parts = _parts(kept)
     for n, words in enumerate(rewrite(parts) if rewrite else parts):
@@ -1723,7 +1747,7 @@ def _takes_c(words: list[str], i: int) -> bool:
     return False
 
 
-_OPTIONS_ARRAY = re.compile(r"(?:^|[;&|(\s])options\+?=\(([^)]*)")
+_OPTIONS_ARRAY = re.compile(r"(?:^|[;&|(\s])options\+?=(?:\(([^)]*))?")
 
 
 def _options_stop(pairs: str) -> bool:
@@ -1752,7 +1776,7 @@ def _stops(words: list[str], depth: int = 0) -> bool:
     k = 0
     while k < len(words):
         word = words[k]
-        if word.startswith(("options=", "options+=", "options[")) and _zsh_noexec(words[k:]):
+        if word.startswith("options[") and _zsh_noexec(words[k:]):
             return True
         if word in _LEADS or re.fullmatch(r"[A-Za-z_]\w*=.*", word):
             k += 1
@@ -1774,10 +1798,9 @@ def _zsh_noexec(words: list[str]) -> bool:
     `-t` and `onecmd`, which end the shell after one command? zsh reads an option name without case or underscores,
     `no` before it turns it off, and a flag word may name it by its letter."""
     names = [word.lower().replace("_", "") for word in words]
-    if names[0].startswith(("options=", "options+=")):  # `=(` pairs are read before; a plain value makes zsh fail
-        return not names[0].startswith(("options=(", "options+=("))
     if names[0].startswith("options["):
-        return "exec" in " ".join(names)
+        key, _, value = names[0][len("options["):].partition("]=")
+        return _options_stop(f"{key} {value}")
     stops = {"noexec", "singlecommand", "onecmd"}
     if words[0] == "emulate":
         return any(re.fullmatch(r"-[a-zA-Z]*[nt][a-zA-Z]*", flag) or flag == "-o" and name in stops

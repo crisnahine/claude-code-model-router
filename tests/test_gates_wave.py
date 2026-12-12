@@ -73,6 +73,9 @@ NO_CHECK = [
     "emulate zsh -n; pytest", "time -p set -n; pytest", "(options=(exec off); pytest)", "options=(EXEC off); pytest",
     "options+=(no_exec on); pytest", "options=('exec' off); pytest", "eval 'echo; set -n'; pytest", "make -nj4 test",
     "make -kqj8 test", "make --question test", "set +oexec; pytest", "set -oonecmd; pytest",
+    "select x in a; do pytest", "cargo nextest archive", "cargo nextest show-config", "bash +t -c pytest", "sh -B -c pytest",
+    "sh -k -c pytest", "if true; then { pytest; fi", "{ { pytest; }", "{ pytest; }}", "{{ pytest; }", "echo { x }; pytest",
+    ";{ pytest; }", "; pytest", "{ pytest; } }", "then{ pytest; }", "options=(noexec on); pytest", "options=; pytest", "options[no_exec]=on; pytest", "eval \"true; set -n\"; pytest",
 ]
 STILL_CHECKS = [
     "ruff check .", "ruff format --check", "ruff .", "make lint", "make test-database", "npm run lint",
@@ -104,7 +107,9 @@ STILL_CHECKS = [
     "zsh -d <<EOF\npytest\nEOF",
     "for f in a; do (pytest) done", "if true; then (pytest) fi", "if true; then { pytest; } fi", "time for f in a; do pytest; done",
     "{ if true; then pytest; fi; }", "! if false; then :; fi; pytest", "pytest; if-ok", "pytest; select-editor",
-    "echo $(date) done; pytest", "make -j4 test", "set -- -t; pytest", "emulate -L zsh; pytest", "set -x; pytest", "set -oerrexit; pytest",
+    "echo $(date) done; pytest", "make -j4 test", "set -- -t; pytest", "emulate -L zsh; pytest", "set -x; pytest", "set -oerrexit; pytest", "{ { pytest; } }", "x() { pytest; }; x", "echo {a,b}; pytest",
+    "find . -name x -exec rm {} +; pytest", "pytest; echo }x",
+    "options[exec]=on; pytest", "options=(extendedglob on); pytest", "options+=(exec on); pytest",
 ]
 # Task names that hold a check word and check nothing.
 NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",
