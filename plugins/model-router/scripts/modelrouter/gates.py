@@ -52,8 +52,12 @@ _ONLY_LISTS = {"tox": r"-[vqr]*[la]\w*|--notest", "nox": r"-[vrR]*l\w*", "ctest"
                "jest": "-v", "eslint": "-v", "pytest": "-V", "py.test": "-V", "composer": r"-l|--list",
                "task": r"-(?=[a-zA-Z]*[nlaih])[a-zA-Z]+|--(?:dry|summary|status|list|list-all|json|init|help|version)",
                "mage": r"-(?:l|h|init|clean|version)",
-               "mvn": r"-D(?:skipTests|maven\.test\.skip)(?:=true)?", "mvnw": r"-D(?:skipTests|maven\.test\.skip)(?:=true)?",
-               "cargo": r"nextest (?:list|archive|show-config)\b.*", "vitest": r"list"}
+               "cargo": r"nextest (?:list|archive|show-config)\b.*", "vitest": r"list",
+               "rake": r"-[nPTWD]|--dry-run|--prereqs|--tasks|--where|--describe",
+               "just": r"-[nls]|--dry-run|--list|--summary|--show|--evaluate|--dump|--variables",
+               "ninja": r"-n|-t", "mvn": r"-D(?:skipTests|maven\.test\.skip)(?:=true)?|test-compile",
+               "mvnw": r"-D(?:skipTests|maven\.test\.skip)(?:=true)?|test-compile",
+               **dict.fromkeys(("gradle", "gradlew"), r"(?:-x|--exclude-task) test|--exclude-task=test|-m|--dry-run")}
 _FORMATTERS = {"black", "prettier", "isort", "rustfmt", "cargo fmt", "ruff format", "terraform fmt", "dotnet format",
                "mix format", "deno fmt", "gleam format"}
 _FORMAT_CHECKS = {"--check", "-check", "--check-only", "--check-formatted", "--verify-no-changes"}
@@ -1367,8 +1371,8 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
             k = _find(words, i + 1, 0, _TASK.fullmatch, _VALUE_FLAGS.get(name))
             return k < len(words) and bool(_TASK.fullmatch(words[k]))
         if name in _TASK_ANY:
-            # make's dry run and question mode, alone or in a cluster before a flag that takes a value: `-nk`, `-q`
-            if name.endswith("make") and any(re.fullmatch(r"-[^-CfIoWjl]*[nq][a-zA-Z]*|--question", w) for w in rest):
+            # make's dry run, question and touch modes, alone or in a cluster before a flag that takes a value: `-nk`, `-q`
+            if name.endswith("make") and any(re.fullmatch(r"-[^-CfIoOEWjl]*[nqt][a-zA-Z]*|--question|--touch", w) for w in rest):
                 return False
             values = _VALUE_FLAGS.get(name, ())
             # A task may carry its project, as in `gradle :app:test` or `nx run web:lint`. Gradle's build task runs
@@ -1405,7 +1409,8 @@ _HELPERS = frozenset({"mock", "util", "signals"})
 
 
 def _code_tests(code: str) -> bool:
-    """Does Python code given on a command line assert, or call unittest, pytest or doctest? `assert True` counts."""
+    """Does Python code given on a command line call unittest, pytest or doctest, or assert without writing a file?
+    `assert True` counts; an edit script that asserts the text it is about to replace does not."""
     global _code_left
     tools = {"unittest", "pytest", "doctest"}
     if code == _CHECKED:
@@ -1420,10 +1425,9 @@ def _code_tests(code: str) -> bool:
             compile(tree, "<check>", "exec", dont_inherit=True)  # a top-level `return` parses, but never runs
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return False
-    names = set(tools)
+    names, asserts = set(tools), False
     for node in ast.walk(tree):
-        if isinstance(node, ast.Assert):
-            return True
+        asserts = asserts or isinstance(node, ast.Assert)
         # A helper module, such as `unittest.mock` or `unittest.util`, runs no test.
         if isinstance(node, ast.ImportFrom) and node.module in tools:
             names.update(alias.asname or alias.name for alias in node.names if alias.name not in _HELPERS)
@@ -1435,6 +1439,31 @@ def _code_tests(code: str) -> bool:
             func = func.value if isinstance(func.value, ast.Name) else None
         if isinstance(func, ast.Name) and func.id in names:
             return True
+    return asserts and not _writes_files(tree)
+
+
+# Calls that write, move or delete a file, by their own name, and the ones that do only as `os.` or `shutil.`.
+_WRITE_CALLS = frozenset({"write_text", "write_bytes", "unlink", "rmtree", "copyfile", "copy2", "copytree", "touch",
+                          "truncate", "rename", "symlink_to", "hardlink_to"})
+_MODULE_WRITES = frozenset({"replace", "remove", "move", "copy"})
+
+
+def _writes_files(tree: ast.AST) -> bool:
+    """Does this code write, move or delete a file: `open` in a mode that writes, or a mode it can't read,
+    `Path.write_text`, `os.replace`, `shutil.move`?"""
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+        if name in _WRITE_CALLS or name in _MODULE_WRITES and isinstance(func, ast.Attribute) and \
+                isinstance(func.value, ast.Name) and func.value.id in ("os", "shutil"):
+            return True
+        if name == "open":
+            modes = [*node.args[1 if isinstance(func, ast.Name) else 0:][:1], *(k.value for k in node.keywords if k.arg in ("mode", "flags"))]
+            if any(not isinstance(mode, ast.Constant) or isinstance(mode.value, str) and set(mode.value) & set("wax+")
+                   for mode in modes):
+                return True
     return False
 
 
@@ -1592,7 +1621,7 @@ def _unsure_options(words: list[str], i: int) -> bool:
     """Does the shell at `words[i]` get an option before what it runs that may stop it running anything: one this shell
     doesn't take, as each of bash 3.2 and 5, zsh, dash and ksh was found to run a `-c` string after (`sh` may be bash or
     dash, so it gets the options both take), an `-o` or `+o` with a name some shell or version lacks, a `-t` before a
-    script or a heredoc, which runs only the first command read, or anywhere in `sh`, which may be dash and refuse it, a
+    script or a heredoc, which runs only the first command read, or anywhere in `sh`, which may be dash and refuse it, and in ksh, which runs one line of a `-c` string, a
     `-r`, which refuses a command with a slash, or a `--rcfile`?"""
     shell = _base(words[i])
     known = _BASH_SET if shell == "bash" else _SHELL_SET
@@ -1611,7 +1640,7 @@ def _unsure_options(words: list[str], i: int) -> bool:
         if len(flag) < 2 or any(letter not in allowed for letter in flag[1:]) or "o" in flag[1:-1]:
             return True
         if minus and "t" in flag:
-            if shell in ("sh", "dash"):
+            if shell in ("sh", "dash", "ksh"):  # dash refuses it, and ksh runs only the first line of a `-c` string
                 return True
             first_only = True
         if minus and "c" in flag:

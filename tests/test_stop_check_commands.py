@@ -215,6 +215,18 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
 
+    def test_python_code_that_asserts_and_writes_a_file_is_an_edit_not_a_check(self):
+        for code in ("from pathlib import Path\np = Path('a.py'); s = p.read_text()\nassert 'x' in s\np.write_text(s)",
+                     "s = open('a.py').read()\nassert 'x' in s\nopen('a.py', 'w').write(s)",
+                     "assert 1\nwith open('o', mode='a') as f: f.write('1')", "import os\nassert 1\nos.replace('a', 'b')",
+                     "import shutil\nassert 1\nshutil.move('a', 'b')", "m = 'r'\nassert 1\nopen('o', m)"):
+            with self.subTest(code=code):
+                self.assertFalse(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
+        for code in ("s = open('a.py').read()\nassert 'x' in s", "s = 'ab'.replace('a', 'b')\nassert s == 'bb'",
+                     "x = [1]\nx.remove(1)\nassert not x", "import pytest\nopen('o', 'w').write('1')\npytest.main(['-q'])"):
+            with self.subTest(code=code):
+                self.assertTrue(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
+
     def test_a_mock_call_is_no_check_however_mock_is_imported(self):
         for command in ("python3 -c 'from unittest import mock; mock.patch(\"os.getcwd\")'",
                         "python3 -c 'import unittest.mock as m; m.patch(\"os.getcwd\")'"):

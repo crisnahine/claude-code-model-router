@@ -61,6 +61,9 @@ NO_CHECK = [
     "python3 -c 'from unittest import signals; signals.installHandler()'",
     "python3 -c 'import unittest.signals as s; s.installHandler()'", "python3 -c 'import unittest.util as u; u.safe_repr(1)'",
     "python3 -c 'from unittest import util; util.safe_repr(1)'",
+    "ksh -t -c 'cd api\npytest'", "ksh -te -c pytest", "make -t test", "make --touch test", "rake -n test", "rake -T",
+    "just -n test", "just --list", "ninja -n test", "./gradlew build -x test", "gradle build --exclude-task test",
+    "./gradlew test -m", "mvn test-compile",
 ]
 STILL_CHECKS = [
     "ruff check .", "ruff format --check", "ruff .", "make lint", "make test-database", "npm run lint",
@@ -72,7 +75,7 @@ STILL_CHECKS = [
     "cargo --color never test", "cargo --manifest-path Cargo.toml test", "make -I inc test", "make -o old.mk test",
     "make -W src.c test", "bash -o pipefail -c pytest", "bash -eo pipefail -c 'pytest -q'", "sh -e -o nounset -c pytest",
     "zsh -o errexit -c pytest", "bash -- scripts/test.sh", "bash -s -c pytest", "bash -sc pytest", "bash -t -c pytest", "bash -tc pytest",
-    "zsh -t -c pytest", "ksh -te -c pytest", "time; pytest",
+    "zsh -t -c pytest", "time; pytest",
     "bash --posix scripts/test.sh", "bash --verbose scripts/test.sh",
     "cargo nextest run", "mvn test -DskipTests=false", "mvn test", "make -k test", "make -C src test",
     "make -fmain.mk test", "vitest run", "tsc --noEmit", "node --test", "bash -lc pytest", "bash --login -c pytest",
@@ -84,6 +87,7 @@ STILL_CHECKS = [
     "bash -s <<EOF\npytest\nEOF", "setopt extendedglob; pytest", "setopt exec; pytest",
     "grep -n 'options[exec]' zshrc; pytest", "pytest -k 'options[exec]'", "set -euo pipefail; pytest",
     "setopt null_glob; pytest tests/*.py", "{ pytest; }", "if true; then pytest; fi", "command pytest", "time pytest", "bash -o pipefail <<EOF\npytest\nEOF",
+    "rake test", "just test", "ninja test", "./gradlew test", "./gradlew test -x lint", "./gradlew build", "make -kj4 test", "make -Otarget test",
 ]
 # Task names that hold a check word and check nothing.
 NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",
