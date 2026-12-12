@@ -6,7 +6,7 @@
 
 ## 0.2.8.3 - 2026-12-11
 
-This release needs Claude Code 2.1.341 or later. It fixes what a whole-repository audit proved, with a proof and a check for each fix, and moves the support window to Claude Code 2.1.341 and 2.1.345.
+This release needs Claude Code 2.1.345 or later. It fixes what a whole-repository audit proved, with a proof and a check for each fix, and moves the support window to Claude Code 2.1.345 and 2.1.346.
 
 - Security fix: with `max_tier` or `min_tier` set, a skill with `context: fork` in the 21st or a later `--add-dir` folder ran without the cap or floor check, since the plugin read only the first 20. With a cap or a floor set and more than 20 `--add-dir` folders, every skill call is now refused and a typed skill blocked, as when a search stops early, and the refusal says to start Claude Code with 20 `--add-dir` folders or fewer.
 - With a cap or a floor set, a settings path Claude Code can't open, such as a folder named `settings.local.json`, refused every agent; it now counts as no settings, as Claude Code reads it. A `.claude/commands` folder with more than 5,000 files refused every skill; only its folders count toward the limit now.
@@ -18,7 +18,7 @@ This release needs Claude Code 2.1.341 or later. It fixes what a whole-repositor
 - The routing pane says routing is off when `routing_mode` is off and the runtime has not answered, a short pane fits its rows on a narrow terminal, and after a mod reload the newest agent stays last.
 - The docs: the models skill, the guide, the site and the precedence and ladder diagrams say a routed-around model's calls go to the strongest usable model under it, which is what the router does. The precedence diagram gives a named Sonnet medium effort and names `CLAUDE_CODE_SUBAGENT_MODEL` under the cap and floor. The FAQ, the architecture, security, testing and performance pages, and the plugin README correct hook times and timeouts, the 4 MiB transcript read, the view-closed key the mod keeps in Claude Code's store, and the way back on for a plugin that `enabledPlugins` turned off.
 - The benchmark: graders that passed a wrong answer now fail it, `bench/analyze.py` ranks the router only on tasks it shares with each baseline, prints no cost bound where neither side solved a run, and says what the router does with an unnamed call. Tests that passed with the code broken now fail.
-- The plugin's `engines` floor moves from Claude Code 2.1.340 to 2.1.341, so Claude Code 2.1.323 to 2.1.340 refuse to load it, and older ones don't check the version. The `stable` update channel and npm's `latest` tag can sit below the floor while the default update channel serves the newest release. Model Router supports the newest Claude Code release and the one before it, today 2.1.345 and 2.1.341. Checked against Claude Code 2.1.345: nothing the plugin uses was removed or deprecated.
+- The plugin's `engines` floor moves from Claude Code 2.1.340 to 2.1.345, so Claude Code 2.1.323 to 2.1.344 refuse to load it, and older ones don't check the version. The `stable` update channel can sit below the floor, as npm's `stable` tag does at 2.1.332, while the default update channel and npm's `latest` tag serve the newest release. Model Router supports the newest Claude Code release and the one before it, today 2.1.346 and 2.1.345. Checked against Claude Code 2.1.346: nothing the plugin uses was removed or deprecated, and each behavior the docs give as measured on the supported versions holds on it, probed again with a local endpoint.
 
 ## 0.2.8.2 - 2026-12-10
 

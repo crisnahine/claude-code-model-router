@@ -1496,7 +1496,7 @@ class ATypedSkillIsHeldToTheUsersLimits(SkillCase):
 
 class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
     """A skill with its own `effort` runs the main conversation's turn at it, and a subagent started then runs at it on
-    any model, ahead of CLAUDE_CODE_SUBAGENT_EFFORT (measured on 2.1.341 and 2.1.345 against a local endpoint)."""
+    any model, ahead of CLAUDE_CODE_SUBAGENT_EFFORT (measured on 2.1.345 and 2.1.346 against a local endpoint)."""
 
     def prompt(self, prompt_id: str, typed: str | None = None) -> None:
         base = {"session_id": "s1", "cwd": str(self.project), "prompt_id": prompt_id, "prompt": f"/{typed}" if typed else "go"}
@@ -1573,7 +1573,7 @@ class ASkillsEffortRunsTheRestOfItsTurn(SkillCase):
         self.assertIsNone(self.runs_at(None))
 
     def test_a_typed_lookup_walks_the_nested_folders_unless_an_exact_folder_or_the_named_folder_settles_it(self):
-        # Measured on 2.1.341 and 2.1.345: a root skill in a folder of its own name or a command file of that name runs
+        # Measured on 2.1.345 and 2.1.346: a root skill in a folder of its own name or a command file of that name runs
         # over a nested twin, but a nested twin takes the name from a root skill that only its `name` gives once the
         # session works in the nested folder.
         (self.project / ".git").mkdir()
