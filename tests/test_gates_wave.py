@@ -76,6 +76,8 @@ NO_CHECK = [
     "select x in a; do pytest", "cargo nextest archive", "cargo nextest show-config", "bash +t -c pytest", "sh -B -c pytest",
     "sh -k -c pytest", "if true; then { pytest; fi", "{ { pytest; }", "{ pytest; }}", "{{ pytest; }", "echo { x }; pytest",
     ";{ pytest; }", "; pytest", "{ pytest; } }", "then{ pytest; }", "options=(noexec on); pytest", "options=; pytest", "options[no_exec]=on; pytest", "eval \"true; set -n\"; pytest",
+    "options=(exec); pytest", "options+=(a b c); pytest", "./gradlew build -x check", "gradle build --exclude-task=check",
+    "mvn verify -Dmaven.test.skip.exec=true", "make -v test", "make -kv test",
 ]
 STILL_CHECKS = [
     "ruff check .", "ruff format --check", "ruff .", "make lint", "make test-database", "npm run lint",
@@ -110,6 +112,7 @@ STILL_CHECKS = [
     "echo $(date) done; pytest", "make -j4 test", "set -- -t; pytest", "emulate -L zsh; pytest", "set -x; pytest", "set -oerrexit; pytest", "{ { pytest; } }", "x() { pytest; }; x", "echo {a,b}; pytest",
     "find . -name x -exec rm {} +; pytest", "pytest; echo }x",
     "options[exec]=on; pytest", "options=(extendedglob on); pytest", "options+=(exec on); pytest",
+    "options=(); pytest", "bash /dev/stdin <<EOF\npytest\nEOF", "zsh /dev/fd/0 <<EOF\npytest\nEOF", "make -C v test",
 ]
 # Task names that hold a check word and check nothing.
 NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",
@@ -255,7 +258,8 @@ class CheckReading(Sandbox):
         for command in ("task -" + "a" * 100_000 + "1 test", "task -" + "z" * 100_000 + "1 test", "task test -- " * 8_000,
                         "composer " + "-d x " * 20_000 + "test", "mage " + "-v " * 30_000 + "test",
                         "dbt " + "--profiles-dir x " * 6_000 + "test", "make -" + "n" * 100_000 + "! test",
-                        " options=(" * 20_000 + " pytest", "pytest; " + "if-ok; " * 20_000, "(x) " * 30_000 + "done"):
+                        " options=(" * 20_000 + " pytest", "pytest; " + "if-ok; " * 20_000, "(x) " * 30_000 + "done",
+                        "}>" * 49_000, "echo " + "a}>b" * 20_000):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)

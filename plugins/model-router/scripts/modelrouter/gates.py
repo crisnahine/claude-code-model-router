@@ -55,9 +55,9 @@ _ONLY_LISTS = {"tox": r"-[vqr]*[la]\w*|--notest", "nox": r"-[vrR]*l\w*", "ctest"
                "cargo": r"nextest (?:list|archive|show-config)\b.*", "vitest": r"list",
                "rake": r"-[nPTWD]|--dry-run|--prereqs|--tasks|--where|--describe",
                "just": r"-[nls]|--dry-run|--list|--summary|--show|--evaluate|--dump|--variables",
-               "ninja": r"-n|-t", "mvn": r"-D(?:skipTests|maven\.test\.skip)(?:=true)?|test-compile",
-               "mvnw": r"-D(?:skipTests|maven\.test\.skip)(?:=true)?|test-compile",
-               **dict.fromkeys(("gradle", "gradlew"), r"(?:-x|--exclude-task) test|--exclude-task=test|-m|--dry-run")}
+               "ninja": r"-n|-t", "mvn": r"-D(?:skipTests|maven\.test\.skip(?:\.exec)?)(?:=true)?|test-compile",
+               "mvnw": r"-D(?:skipTests|maven\.test\.skip(?:\.exec)?)(?:=true)?|test-compile",
+               **dict.fromkeys(("gradle", "gradlew"), r"(?:-x|--exclude-task) (?:test|check)|--exclude-task=(?:test|check)|-m|--dry-run")}
 _FORMATTERS = {"black", "prettier", "isort", "rustfmt", "cargo fmt", "ruff format", "terraform fmt", "dotnet format",
                "mix format", "deno fmt", "gleam format"}
 _FORMAT_CHECKS = {"--check", "-check", "--check-only", "--check-formatted", "--verify-no-changes"}
@@ -1031,9 +1031,10 @@ def _unclosed_braces(skeleton: str) -> bool:
         while end >= 0 and skeleton[end] in " \t":
             end -= 1
         start = end
-        while start >= 0 and skeleton[start] not in " \t;&|()\n":
+        while start >= 0 and end - start < 6 and skeleton[start] not in " \t;&|()\n":  # the longest word read is 4
             start -= 1
-        word, before = skeleton[start + 1:end + 1], skeleton[end] if end >= 0 else ""
+        word = skeleton[start + 1:end + 1] if start < 0 or skeleton[start] in " \t;&|()\n" else ""
+        before = skeleton[end] if end >= 0 else ""
         if brace == "{" and (not before or before in ";&|()\n" or word in ("then", "do", "else", "time", "!", "{")):
             opens += 1
         elif brace == "}" and (at == 0 or skeleton[at - 1] in " \t;&|()\n"):
@@ -1398,8 +1399,8 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
             k = _find(words, i + 1, 0, _TASK.fullmatch, _VALUE_FLAGS.get(name))
             return k < len(words) and bool(_TASK.fullmatch(words[k]))
         if name in _TASK_ANY:
-            # make's dry run, question and touch modes, alone or in a cluster before a flag that takes a value: `-nk`, `-q`
-            if name.endswith("make") and any(re.match(r"-[^-CfIoOEWjlnqt]*[nqt]", w) or w in ("--question", "--touch")
+            # make's dry run, question, touch and version modes, alone or in a cluster before a flag that takes a value
+            if name.endswith("make") and any(re.match(r"-[^-CfIoOEWjlnqt]*[nqtv]", w) or w in ("--question", "--touch")
                                              for w in rest):
                 return False
             values = _VALUE_FLAGS.get(name, ())
@@ -1750,10 +1751,11 @@ _OPTIONS_ARRAY = re.compile(r"(?:^|[;&|(\s])options\+?=(?:\(([^)]*))?")
 
 
 def _options_stop(pairs: str) -> bool:
-    """Do these `options=(...)` pairs turn zsh's running off: `exec off` or `noexec on`, in any case or spelling?"""
+    """Do these `options=(...)` pairs turn zsh's running off: `exec off` or `noexec on`, in any case or spelling, or
+    leave a name with no value, which zsh fails on?"""
     words = re.sub(r"[_'\"]", "", pairs).lower().split()
     found = dict(zip(words[::2], words[1::2]))
-    return found.get("exec", "on") != "on" or found.get("noexec", "off") != "off"
+    return len(words) % 2 == 1 or found.get("exec", "on") != "on" or found.get("noexec", "off") != "off"
 
 
 def _given_script(words: list[str], i: int) -> bool:
@@ -1766,7 +1768,8 @@ def _given_script(words: list[str], i: int) -> bool:
             return False
         k += 2 if flag[1:] and flag[-1] in value and not flag.startswith("--") or flag in ("--rcfile", "--init-file") else 1
     k += k < len(words) and words[k] == "--"
-    return k < len(words) and words[k] != "-" and not words[k].isdigit()  # `2` is what a `2>err` leaves
+    # `2` is what a `2>err` leaves; `/dev/stdin` is the heredoc itself
+    return k < len(words) and words[k] not in ("-", "/dev/stdin", "/dev/fd/0") and not words[k].isdigit()
 
 
 def _stops(words: list[str], depth: int = 0) -> bool:
