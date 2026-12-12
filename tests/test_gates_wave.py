@@ -78,6 +78,12 @@ NO_CHECK = [
     ";{ pytest; }", "; pytest", "{ pytest; } }", "then{ pytest; }", "options=(noexec on); pytest", "options=; pytest", "options[no_exec]=on; pytest", "eval \"true; set -n\"; pytest",
     "options=(exec); pytest", "options+=(a b c); pytest", "./gradlew build -x check", "gradle build --exclude-task=check",
     "mvn verify -Dmaven.test.skip.exec=true", "make -v test", "make -kv test",
+    "rake -P test", "rake -W test", "rake -D test", "rake --prereqs test", "rake --where test", "rake --describe test",
+    "just -s test", "just --show test", "mvnw test-compile", "gradle build --exclude-task=test", "emulate zsh -n; pytest",
+    "emulate zsh -o noexec; pytest", "emulate zsh +o exec; pytest", "set -o onecmd; pytest", "set +o exec; pytest",
+    "export options=1; pytest", "typeset options=1; pytest", "x=1 options=1 pytest", "export options=(exec 0); pytest",
+    "builtin options=(exec on); pytest", "echo options=(exec on); pytest", "then pytest", "do pytest", "else pytest",
+    "x; then pytest", "elif true; then pytest", "true; else pytest; fi", "while false; do :; done; do pytest",
 ]
 STILL_CHECKS = [
     "ruff check .", "ruff format --check", "ruff .", "make lint", "make test-database", "npm run lint",
@@ -113,6 +119,13 @@ STILL_CHECKS = [
     "find . -name x -exec rm {} +; pytest", "pytest; echo }x",
     "options[exec]=on; pytest", "options=(extendedglob on); pytest", "options+=(exec on); pytest",
     "options=(); pytest", "bash /dev/stdin <<EOF\npytest\nEOF", "zsh /dev/fd/0 <<EOF\npytest\nEOF", "make -C v test",
+    "emulate zsh -t; pytest", "emulate -t zsh; pytest", "emulate zsh -o onecmd; pytest", "options[exec]=1; pytest",
+    "options=(exec 0); pytest", "options=(exec OFF); pytest", "env options=1 pytest", "make test options=-v",
+    "git commit -m 'options=x' && pytest", "cmd /c \"set -t & pytest\"", "pwsh -c \"set -t; pytest\"",
+    "time { pytest; }", "{ pytest & }", "{\tpytest; }", "bash +n -c pytest", "bash - <<EOF\npytest\nEOF",
+    "x=1 options=(exec on) pytest", "if true; then pytest; elif false; then x; else y; fi", "if (true) then pytest; fi",
+    "for x in a; do pytest; done", "while false; do :; done; pytest", "if true; then if true; then pytest; fi; fi",
+    "for ((i=0; i<1; i++)) do pytest; done", "select x in a; do pytest; break; done",
 ]
 # Task names that hold a check word and check nothing.
 NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",

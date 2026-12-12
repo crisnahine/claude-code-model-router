@@ -963,6 +963,7 @@ _KEYWORD_LEAD = r"(?:(?:then|do|else|time|!|\{)[ \t]+)*"
 _KEYWORD_END = r"(?=$|[ \t;&|()<>])"  # so `if-ok` and `select-editor` are commands
 _CLOSERS = re.compile(rf"(?:^|{_SEPARATOR}|\)[ \t]*|(?:^|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(fi|done|esac){_KEYWORD_END}")
 _OPENERS = re.compile(rf"(?:^|{_SEPARATOR}){_KEYWORD_LEAD}(if|for|while|until|select|case){_KEYWORD_END}")
+_MIDDLES = re.compile(rf"(?:^|{_SEPARATOR}|\)[ \t]*|(?:^|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(then|do|else|elif){_KEYWORD_END}")
 _FD_REDIRECTS = re.compile(r"(?<![\w&<>])\d*[<>]&[\d-]+|&>>?|>\|")  # redirects whose `&` or `|` is no separator
 _FD_DUP_TO = re.compile(r"(?<![\w&<>])(\d*)[<>]&(\d+)(?![^\s;&|()<>])")  # `>&3x` and `>&3-` name a file or move a descriptor
 _FD_OPENED = re.compile(r"(?<![\w&<>])(\d+)(?:<>|>>|>|<)(?!&-)")
@@ -1048,6 +1049,10 @@ def _refused(skeleton: str, command: str) -> bool:
     opened = [found[1] for found in _OPENERS.finditer(skeleton)]
     closed = [found[1] for found in _CLOSERS.finditer(skeleton)]
     loops = sum(word in ("for", "while", "until", "select") for word in opened)
+    middles = [found[1] for found in _MIDDLES.finditer(skeleton)]
+    if (middles.count("then") > opened.count("if") + middles.count("elif") or middles.count("do") > loops
+            or ("else" in middles or "elif" in middles) and "if" not in opened):
+        return True  # a `then`, `do`, `else` or `elif` with nothing to open it
     if (opened.count("if") > closed.count("fi") or opened.count("case") > closed.count("esac")
             or loops > closed.count("done") or re.search(r"(?:&&|\|\|)[ \t]*$", skeleton)
             or _unclosed_braces(skeleton)):
@@ -1106,14 +1111,14 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
     # The pipe that ends a heredoc's line takes the command after the heredoc, not the code the heredoc stands for.
     if "|" in kept and _EMPTY_PIPE.search(_bare(kept.replace(f"python -c '{_CHECKED}'", ""))):
         return False
-    # zsh's options array: pairs that turn running off, or a plain value, which zsh fails on
-    if any(found[1] is None or _options_stop(found[1]) for found in _OPTIONS_ARRAY.finditer(kept)):
+    # zsh's options array: pairs that turn running off, or an assigned plain value, which zsh fails on
+    if posix and (any(map(_options_array_stops, _OPTIONS_ARRAY.finditer(kept))) or _OPTIONS_SCALAR.search(kept)):
         return False
     parts = _parts(kept)
     for n, words in enumerate(rewrite(parts) if rewrite else parts):
         if n % 1024 == 1023 and not _charge(0):  # a long command read past the hook run's budget: the rest is no check
             return False
-        if _stops(words, depth):
+        if posix and _stops(words, depth):
             return False  # the shell reads what follows and runs none of it
         if _runs_check(words, _find(words, 0, 0, _known), rewrite, depth):
             return True
@@ -1477,6 +1482,9 @@ _WRITE_CALLS = frozenset({"write_text", "write_bytes", "unlink", "rmtree", "copy
 _MODULE_WRITES = frozenset({"replace", "remove", "move", "copy"})
 
 
+_PATH_FIRST = frozenset({"io", "codecs", "os", "gzip", "bz2", "lzma", "tarfile", "zipfile", "builtins"})
+
+
 def _writes_files(tree: ast.AST) -> bool:
     """Does this code write, move or delete a file: `open` in a mode that writes, or a mode it can't read,
     `Path.write_text`, `os.replace`, `shutil.move`?"""
@@ -1488,8 +1496,9 @@ def _writes_files(tree: ast.AST) -> bool:
         if name in _WRITE_CALLS or name in _MODULE_WRITES and isinstance(func, ast.Attribute) and \
                 isinstance(func.value, ast.Name) and func.value.id in ("os", "shutil"):
             return True
-        if name == "open":
-            modes = [*node.args[1 if isinstance(func, ast.Name) else 0:][:1], *(k.value for k in node.keywords if k.arg in ("mode", "flags"))]
+        if name == "open":  # `Path.open(mode)` takes no path; `open`, `io.open`, `os.open` and the like take it first
+            first = isinstance(func, ast.Name) or isinstance(func.value, ast.Name) and func.value.id in _PATH_FIRST
+            modes = [*node.args[1 if first else 0:][:1], *(k.value for k in node.keywords if k.arg in ("mode", "flags"))]
             if any(not isinstance(mode, ast.Constant) or isinstance(mode.value, str) and set(mode.value) & set("wax+")
                    for mode in modes):
                 return True
@@ -1747,15 +1756,25 @@ def _takes_c(words: list[str], i: int) -> bool:
     return False
 
 
-_OPTIONS_ARRAY = re.compile(r"(?:^|[;&|(\s])options\+?=(?:\(([^)]*))?")
+_OPTIONS_ARRAY = re.compile(r"(?:(?:^|[;&|(\n])[ \t]*|(?<![^\s;&|()])(?P<word>[^\s;&|()]+)[ \t]+)options\+?=\((?P<pairs>[^)]*)")
+_OPTIONS_SCALAR = re.compile(r"(?:^|[;&|(\n])[ \t]*(?:(?:export|typeset|local|declare|readonly|builtin|command|time|then|do"
+                             r"|else|!|\{|\w+=\S*)[ \t]+)?options\+?=(?!\()")
 
 
 def _options_stop(pairs: str) -> bool:
-    """Do these `options=(...)` pairs turn zsh's running off: `exec off` or `noexec on`, in any case or spelling, or
-    leave a name with no value, which zsh fails on?"""
-    words = re.sub(r"[_'\"]", "", pairs).lower().split()
-    found = dict(zip(words[::2], words[1::2]))
-    return len(words) % 2 == 1 or found.get("exec", "on") != "on" or found.get("noexec", "off") != "off"
+    """Do these `options=(...)` pairs turn zsh's running off: `exec off` or `noexec on`, the name in any case or
+    spelling, or leave a name with no value, which zsh fails on? zsh takes no value but `on` and `off`."""
+    words = re.sub(r"['\"]", "", pairs).split()
+    found = dict(zip((word.lower().replace("_", "") for word in words[::2]), words[1::2]))
+    return len(words) % 2 == 1 or found.get("exec") == "off" or found.get("noexec") == "on"
+
+
+def _options_array_stops(found: re.Match) -> bool:
+    """Does this `options=(...)` stop zsh, or the whole line? Its pairs may turn running off, and after a command word
+    it is a syntax error in bash, or a declaration (`export`, `typeset`) of the array zsh fails on."""
+    word = found["word"]
+    plain = word is None or word in ("then", "do", "else", "!", "{", "time") or re.fullmatch(r"\w+=[^(]*", word)
+    return not plain or _options_stop(found["pairs"])
 
 
 def _given_script(words: list[str], i: int) -> bool:
@@ -1778,8 +1797,6 @@ def _stops(words: list[str], depth: int = 0) -> bool:
     k = 0
     while k < len(words):
         word = words[k]
-        if word.startswith("options[") and _zsh_noexec(words[k:]):
-            return True
         if word in _LEADS or re.fullmatch(r"[A-Za-z_]\w*=.*", word):
             k += 1
         elif word in ("-p", "--") and k and words[k - 1] in ("command", "builtin", "time"):
@@ -1797,15 +1814,15 @@ def _stops(words: list[str], depth: int = 0) -> bool:
 
 def _zsh_noexec(words: list[str]) -> bool:
     """May zsh's `setopt`, `unsetopt`, `set`, `emulate` or `options` here stop it running what follows: noexec, or
-    `-t` and `onecmd`, which end the shell after one command? zsh reads an option name without case or underscores,
-    `no` before it turns it off, and a flag word may name it by its letter."""
+    `-t` and `onecmd`, which end the shell after one command (`emulate` takes only noexec)? zsh reads an option name
+    without case or underscores, `no` before it turns it off, and a flag word may name it by its letter."""
     names = [word.lower().replace("_", "") for word in words]
     if names[0].startswith("options["):
-        key, _, value = names[0][len("options["):].partition("]=")
-        return _options_stop(f"{key} {value}")
+        key, _, value = words[0][len("options["):].partition("]=")  # before a command, it is that command's alone
+        return len(words) == 1 and _options_stop(f"{key} {value or '_'}")
     stops = {"noexec", "singlecommand", "onecmd"}
     if words[0] == "emulate":
-        return any(re.fullmatch(r"-[a-zA-Z]*[nt][a-zA-Z]*", flag) or flag == "-o" and name in stops
+        return any(re.fullmatch(r"-[a-zA-Z]*n[a-zA-Z]*", flag) or flag == "-o" and name == "noexec"
                    or flag == "+o" and name == "exec" for flag, name in zip(words[1:], names[2:] + [""]))
     if words[0] in ("setopt", "unsetopt"):
         return (any(word[:1] in ("-", "+") for word in words[1:])

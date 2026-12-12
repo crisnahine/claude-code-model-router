@@ -219,11 +219,18 @@ class CheckCommands(Sandbox):
         for code in ("from pathlib import Path\np = Path('a.py'); s = p.read_text()\nassert 'x' in s\np.write_text(s)",
                      "s = open('a.py').read()\nassert 'x' in s\nopen('a.py', 'w').write(s)",
                      "assert 1\nwith open('o', mode='a') as f: f.write('1')", "import os\nassert 1\nos.replace('a', 'b')",
-                     "import shutil\nassert 1\nshutil.move('a', 'b')", "m = 'r'\nassert 1\nopen('o', m)"):
+                     "import shutil\nassert 1\nshutil.move('a', 'b')", "m = 'r'\nassert 1\nopen('o', m)",
+                     *(f"from pathlib import Path\nimport os, shutil\nassert 1\n{call}" for call in (
+                         "Path('a').write_bytes(b'')", "Path('a').unlink()", "shutil.rmtree('d')", "shutil.copyfile('a', 'b')",
+                         "shutil.copy2('a', 'b')", "shutil.copytree('a', 'b')", "Path('a').touch()", "os.truncate('a', 0)",
+                         "Path('a').rename('b')", "Path('a').symlink_to('b')", "Path('a').hardlink_to('b')", "os.remove('a')",
+                         "shutil.copy('a', 'b')", "open('a', 'x')", "open('a', 'r+')", "os.open('a', flags=os.O_RDWR)",
+                         "Path('a').open('w')", "import codecs\ncodecs.open('a.py', 'w')", "os.open('a', os.O_WRONLY)"))):
             with self.subTest(code=code):
                 self.assertFalse(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
         for code in ("s = open('a.py').read()\nassert 'x' in s", "s = 'ab'.replace('a', 'b')\nassert s == 'bb'",
-                     "x = [1]\nx.remove(1)\nassert not x", "import pytest\nopen('o', 'w').write('1')\npytest.main(['-q'])"):
+                     "x = [1]\nx.remove(1)\nassert not x", "import pytest\nopen('o', 'w').write('1')\npytest.main(['-q'])",
+                     "import io\nassert io.open('a.py').read()", "from pathlib import Path\nassert Path('a.py').open().read()"):
             with self.subTest(code=code):
                 self.assertTrue(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
 
