@@ -51,7 +51,9 @@ _NOT_CHECKS = {"ruff": ({"clean", "rule", "linter", "config", "version", "server
 _ONLY_LISTS = {"tox": r"-[vqr]*[la]\w*|--notest", "nox": r"-[vrR]*l\w*", "ctest": r"-V*N\w*", "go": r"--?(?:n|c|run[= ]\^\$)",
                "jest": "-v", "eslint": "-v", "pytest": "-V", "py.test": "-V", "composer": r"-l|--list",
                "task": r"-(?=[a-zA-Z]*[nlaih])[a-zA-Z]+|--(?:dry|summary|status|list|list-all|json|init|help|version)",
-               "mage": r"-(?:l|h|init|clean|version)"}
+               "mage": r"-(?:l|h|init|clean|version)",
+               "mvn": r"-D(?:skipTests|maven\.test\.skip)(?:=true)?", "mvnw": r"-D(?:skipTests|maven\.test\.skip)(?:=true)?",
+               "cargo": r"nextest (?:list|archive|show-config)\b.*", "vitest": r"list"}
 _FORMATTERS = {"black", "prettier", "isort", "rustfmt", "cargo fmt", "ruff format", "terraform fmt", "dotnet format",
                "mix format", "deno fmt", "gleam format"}
 _FORMAT_CHECKS = {"--check", "-check", "--check-only", "--check-formatted", "--verify-no-changes"}
@@ -93,6 +95,7 @@ _POWERSHELL_STOPS = {"ec", "cwa", "commandwithargs", "ea", "encodedarguments", "
 # The short flag that takes inline code, last in a cluster as in `ruby -pe`, and its long forms.
 _INLINE = {"python": ("c", ()), "node": ("ep", ("--eval", "--print")), "ruby": ("e", ()), "php": ("r", ())}
 _ONLY_PRINTS = {"--version", "--help", "-h", "--collect-only", "--co", "--list", "--listTests", "--list-tests",
+                "--no-run", "--setup-only", "--listFilesOnly", "--list-suites", "--list-test-files",
                 "--fixtures", "--markers", "--showConfig", "--init", "--install-types", "--auto-gen-config",
                 "--dry-run", "--just-print", "--recon", "-list", "--clearCache", "--clear-cache", "--list-msgs",
                 "--list-msgs-enabled", "--print-config", "--setup-plan", "--show-only", "--listenvs", "--listenvs-all",
@@ -953,6 +956,8 @@ _LIST_OPERATORS = re.compile(r"(?:&&|\|\|)[ \t]*(?:&&|\|\||\|)|^[ \t]*(?:&&|\|\|
 _SEPARATOR = r"(?<![<>&|])(?:&&|\|\||[;&|(])[ \t]*"  # not the `|` of `>|` or the `&` of `>&`
 _CLOSERS = re.compile(rf"(?:^|{_SEPARATOR})(?:(?:then|do|else)[ \t]+)?(fi|done|esac)\b")
 _OPENERS = re.compile(rf"(?:^|{_SEPARATOR})(?:(?:then|do|else)[ \t]+)?(if|for|while|until|select|case)\b")
+_BRACE_OPENS = re.compile(rf"(?:^|{_SEPARATOR}|(?:then|do|else)[ \t]+|\{{[ \t]+)\{{(?=[ \t])")
+_BRACE_CLOSES = re.compile(r"(?<![<>&|])(?:^|[;&\n])[ \t]*\}(?=$|[ \t;&|)])")
 _FD_REDIRECTS = re.compile(r"(?<![\w&<>])\d*[<>]&[\d-]+|&>>?|>\|")  # redirects whose `&` or `|` is no separator
 _FD_DUP_TO = re.compile(r"(?<![\w&<>])(\d*)[<>]&(\d+)(?![^\s;&|()<>])")  # `>&3x` and `>&3-` name a file or move a descriptor
 _FD_OPENED = re.compile(r"(?<![\w&<>])(\d+)(?:<>|>>|>|<)(?!&-)")
@@ -1010,6 +1015,13 @@ def _skeleton(text: str) -> str | None | bool:
 
 def _refused(skeleton: str, command: str) -> bool:
     """Is this one-line command refused whole by the shell, by a syntax error that no earlier line leaves behind?"""
+    opened = [found[1] for found in _OPENERS.finditer(skeleton)]
+    closed = [found[1] for found in _CLOSERS.finditer(skeleton)]
+    loops = sum(word in ("for", "while", "until", "select") for word in opened)
+    if (opened.count("if") > closed.count("fi") or opened.count("case") > closed.count("esac")
+            or loops > closed.count("done") or re.search(r"(?:&&|\|\|)[ \t]*$", skeleton)
+            or len(_BRACE_OPENS.findall(skeleton)) > len(_BRACE_CLOSES.findall(skeleton))):
+        return True  # an opener that never closes, or a list that ends in `&&`
     if re.search(r"\bcase\b", command):  # its patterns end in `)` and its branches in `;;`
         return False
     return bool(_NO_TARGET.search(skeleton) or _LIST_OPERATORS.search(skeleton) or ";;" in skeleton
@@ -1064,12 +1076,13 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
     # The pipe that ends a heredoc's line takes the command after the heredoc, not the code the heredoc stands for.
     if "|" in kept and _EMPTY_PIPE.search(_bare(kept.replace(f"python -c '{_CHECKED}'", ""))):
         return False
+    if re.search(r"(?:^|[;&|\s])options\+?=\([^)]*\bexec\b", kept):  # zsh's options array, which may turn running off
+        return False
     parts = _parts(kept)
     for n, words in enumerate(rewrite(parts) if rewrite else parts):
         if n % 1024 == 1023 and not _charge(0):  # a long command read past the hook run's budget: the rest is no check
             return False
-        lead = next((j for j, word in enumerate(words) if word not in _LEADS), len(words))
-        if lead < len(words) and (words[lead] == "set" and _noexec(words, lead) or _zsh_noexec(words[lead:])):
+        if _stops(words, depth):
             return False  # the shell reads what follows and runs none of it
         if _runs_check(words, _find(words, 0, 0, _known), rewrite, depth):
             return True
@@ -1321,6 +1334,8 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
                     return python and flag[-1] == "c" and k < len(words) and _code_tests(words[k])
                 if name == "node" and flag == "--test":
                     return not _prints(words[k:])
+                if name == "node" and flag in ("-c", "--check") or name == "ruby" and re.fullmatch(r"-[wvdlpa]*c[wvdlpa]*", flag):
+                    return False  # a syntax check, which runs none of the file
                 if python and flag == "-m":
                     break
                 if k < len(words) and not words[k].startswith("-") and not _known(words[k]):
@@ -1352,7 +1367,8 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
             k = _find(words, i + 1, 0, _TASK.fullmatch, _VALUE_FLAGS.get(name))
             return k < len(words) and bool(_TASK.fullmatch(words[k]))
         if name in _TASK_ANY:
-            if name.endswith("make") and "-n" in rest:  # make's dry run
+            # make's dry run and question mode, alone or in a cluster before a flag that takes a value: `-nk`, `-q`
+            if name.endswith("make") and any(re.fullmatch(r"-[^-CfIoWjl]*[nq][a-zA-Z]*|--question", w) for w in rest):
                 return False
             values = _VALUE_FLAGS.get(name, ())
             # A task may carry its project, as in `gradle :app:test` or `nx run web:lint`. Gradle's build task runs
@@ -1573,30 +1589,34 @@ _SHELL_SET = frozenset({
 
 
 def _unsure_options(words: list[str], i: int) -> bool:
-    """Does the shell at `words[i]` get an option before what it runs that may stop it running anything: an `-O` or
-    `+O`, which dash refuses, zsh reads as an option of its own and bash refuses for a name it lacks, an `-o` or `+o`
-    with a name some shell or version lacks, a `-t` before a script or a heredoc, which runs only the first command
-    read, or anywhere in `sh`, which may be dash and refuse it, a `-D`, which only lists strings, or a `--rcfile`,
-    `--help` or `--version`?"""
-    known = _BASH_SET if _base(words[i]) == "bash" else _SHELL_SET
+    """Does the shell at `words[i]` get an option before what it runs that may stop it running anything: one this shell
+    doesn't take, as each of bash 3.2 and 5, zsh, dash and ksh was found to run a `-c` string after (`sh` may be bash or
+    dash, so it gets the options both take), an `-o` or `+o` with a name some shell or version lacks, a `-t` before a
+    script or a heredoc, which runs only the first command read, or anywhere in `sh`, which may be dash and refuse it, a
+    `-r`, which refuses a command with a slash, or a `--rcfile`?"""
+    shell = _base(words[i])
+    known = _BASH_SET if shell == "bash" else _SHELL_SET
+    letters = _SHELL_LETTERS.get(shell, _SHELL_LETTERS["sh"])
     first_only = False
     k = i + 1
-    while k < len(words) and words[k] != "--" and words[k][:1] in ("-", "+"):
+    while k < len(words) and words[k] not in ("--", "-") and words[k][:1] in ("-", "+"):
         flag = words[k]
-        if flag in ("--rcfile", "--init-file", "--dump-strings", "--dump-po-strings", "--help", "--version"):
-            return True
         if flag.startswith("--"):
+            if flag not in _SHELL_LONGS.get(shell, ()):
+                return True
             k += 1
             continue
-        if "O" in flag or flag.startswith("-") and "D" in flag:
+        minus = flag[0] == "-"
+        allowed = letters + "cnost" if minus else letters.replace("V", "").replace("X", "") + "o"
+        if len(flag) < 2 or any(letter not in allowed for letter in flag[1:]) or "o" in flag[1:-1]:
             return True
-        if flag.startswith("-") and "t" in flag:
-            if _base(words[i]) in ("sh", "dash"):
+        if minus and "t" in flag:
+            if shell in ("sh", "dash"):
                 return True
             first_only = True
-        if flag.startswith("-") and "c" in flag:
+        if minus and "c" in flag:
             return False
-        if re.fullmatch(r"[-+]\w*o", flag):
+        if flag.endswith("o"):
             if k + 1 >= len(words) or words[k + 1] not in known:
                 return True
             k += 2
@@ -1604,6 +1624,14 @@ def _unsure_options(words: list[str], i: int) -> bool:
             k += 1
     return first_only
 
+
+# The short options each shell takes and still runs a `-c` string after (`-n`, `-o`, `-s`, `-t` and `-c` are read apart),
+# and the long ones; `sh` gets what both bash and dash take.
+_SHELL_LETTERS = {"bash": "abefhiklmpuvxBCEHPT", "zsh": "aefhiklmpuvxBCEHPTVX", "dash": "abefilmuvxCEV",
+                  "ksh": "abefhiklmpuvxBCEH", "sh": "abefilmuvxCE"}
+_SHELL_LONGS = {"bash": {"--login", "--noprofile", "--norc", "--posix", "--verbose", "--noediting", "--debugger"},
+                "zsh": {"--login", "--verbose", "--nologin", "--interactive", "--emacs", "--vi"},
+                "ksh": {"--login", "--norc", "--verbose", "--nologin", "--interactive", "--emacs", "--vi"}}
 
 def _takes_c(words: list[str], i: int) -> bool:
     """Does the shell at `words[i]` take `-c`, so it runs that string and never what a heredoc feeds it?"""
@@ -1616,12 +1644,35 @@ def _takes_c(words: list[str], i: int) -> bool:
     return False
 
 
+def _stops(words: list[str], depth: int = 0) -> bool:
+    """Does this simple command stop the shell running what follows: `set -n` or zsh's noexec, past the words that
+    leave it the shell's own (`builtin`, `command -p`, `x=1`, `{`, `then`, zsh's `repeat 2`), and inside `eval`?"""
+    k = 0
+    while k < len(words):
+        word = words[k]
+        if word in _LEADS or re.fullmatch(r"[A-Za-z_]\w*=.*", word) and not word.startswith("options"):
+            k += 1
+        elif word in ("-p", "--") and k and words[k - 1] in ("command", "builtin"):
+            k += 1
+        elif word == "repeat":
+            k += 2
+        else:
+            break
+    if k >= len(words):
+        return False
+    if words[k] == "eval":
+        return depth < _NESTING and any(_stops(part, depth + 1) for part in _parts(" ".join(words[k + 1:]))[:1])
+    return words[k] == "set" and _noexec(words, k) or _zsh_noexec(words[k:])
+
+
 def _zsh_noexec(words: list[str]) -> bool:
     """May zsh's `setopt`, `unsetopt`, `set -o` or `options[...]` here turn off running commands? zsh reads an option
     name without case or underscores, `no` before it turns it off, and a flag word may name it by its letter."""
     names = [word.lower().replace("_", "") for word in words]
-    if names[0].startswith("options[") and "exec" in names[0]:
+    if names[0].startswith(("options[", "options=", "options+=")) and "exec" in " ".join(names):
         return True
+    if words[0] == "emulate":
+        return any(flag == "-o" and name == "noexec" or flag == "+o" and name == "exec" for flag, name in zip(words, names[1:]))
     if words[0] in ("setopt", "unsetopt"):
         return any(word[:1] in ("-", "+") for word in words[1:]) or ("noexec" if words[0] == "setopt" else "exec") in names[1:]
     return words[0] == "set" and any(re.fullmatch(r"-\w*o", flag) and name == "noexec" or re.fullmatch(r"\+\w*o", flag)
