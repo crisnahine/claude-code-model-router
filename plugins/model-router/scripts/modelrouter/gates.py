@@ -57,7 +57,7 @@ _ONLY_LISTS = {"tox": r"-[vqr]*[la]\w*|--notest", "nox": r"-[vrR]*l\w*", "ctest"
                "just": r"-[nls]|--dry-run|--list|--summary|--show|--evaluate|--dump|--variables",
                "ninja": r"-n|-t", "mvn": r"-D(?:skipTests|maven\.test\.skip(?:\.exec)?)(?:=true)?|test-compile",
                "mvnw": r"-D(?:skipTests|maven\.test\.skip(?:\.exec)?)(?:=true)?|test-compile",
-               **dict.fromkeys(("gradle", "gradlew"), r"(?:-x|--exclude-task) (?:test|check)|--exclude-task=(?:test|check)|-m|--dry-run")}
+               **dict.fromkeys(("gradle", "gradlew"), r"-m|--dry-run")}
 _FORMATTERS = {"black", "prettier", "isort", "rustfmt", "cargo fmt", "ruff format", "terraform fmt", "dotnet format",
                "mix format", "deno fmt", "gleam format"}
 _FORMAT_CHECKS = {"--check", "-check", "--check-only", "--check-formatted", "--verify-no-changes"}
@@ -120,6 +120,9 @@ _WRAPPERS = {**dict.fromkeys(("sudo", "env", "time", "nice", "nohup", "stdbuf", 
                               "podman exec", "podman run", "kubectl exec", "direnv exec", "nix develop", "nix shell",
                               "flock", "script"), 1),
              **dict.fromkeys(("command -v", "command -V"), None)}  # these only say where a command is
+# Wrappers that read `x=1` before the command as an assignment; the others run a command named `x=1`, which fails.
+_TAKE_ASSIGNS = frozenset({"sudo", "env", "time", "eval", "if", "then", "else", "elif", "do", "while", "until", "!", "{",
+                           "cross-env", "watch"})
 # The flag whose value is a whole command line, read as `sh -c` reads one.
 _LINE_FLAGS = {"nix-shell": ("--run", "--command"), "env": ("-S", "--split-string")}
 _COMMANDS = (_RUNNERS | set(_SUBCOMMAND) | _TASK_FIRST | _TASK_ANY | _PACKAGE_MANAGERS | _SHELLS | set(_INLINE)
@@ -127,16 +130,20 @@ _COMMANDS = (_RUNNERS | set(_SUBCOMMAND) | _TASK_FIRST | _TASK_ANY | _PACKAGE_MA
              | set(_LINE_FLAGS) | {key.split()[0] for key in (*_WRAPPERS, *_FORMATTERS)} | {"coverage", "composer"})
 _PYTHON = re.compile(r"py(?:thon[\d.]*)?")  # `py` is the Windows launcher
 _VARIABLE = re.compile(r"\$\{?\w+\}?")  # "$PY -m pytest": a variable that holds the interpreter
-_ASSIGN = re.compile(r"[A-Za-z_]\w*\+?=")
+_ASSIGN = re.compile(r"[A-Za-z_]\w*(?:\[[1-9]\d*\])?\+?=")  # zsh fails on `a[0]=1 cmd` and `a[x]=1 cmd`
+_ARRAY_NAME = re.compile(r"[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=")
 _HEREDOC = re.compile(r"""(?<!<)<<(?!<)(-?)[ \t]*((?:[^\s'"\\<>|&;()]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+)""")
 _TAG_QUOTE = re.compile(r"""'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)""")  # a heredoc tag's quotes and backslashes, which bash drops
 # A pipe with no command after it, or a `<` with a pipe for its file, is a syntax error, so nothing in the command runs.
-_EMPTY_PIPE = re.compile(r"(?<![\\|])\|(?:&|(?![&|]))\s*(?:[|&;)]|!(?!\S)|$)|(?<![<\\])<\s*\|")
+# The look back comes after the `|` or `<`, so a search skips straight to one.
+_EMPTY_PIPE = re.compile(r"\|(?<![\\|]\|)(?:&|(?![&|]))\s*(?:[|&;)]|!(?!\S)|$)|<(?<![<\\]<)\s*\|")
 _BASH_ESCAPE = re.compile(r"\\([\\$`\n])|\$[({]|`")  # what bash rewrites in an unquoted heredoc's body
 _SEPARATORS = frozenset(";&|()`\n")
 _FD_DUP = re.compile(r"(?<![^\s;&|()])(\d*)([<>])&(?:\d+|-)(?![^\s;&|()<>])")  # `2>&1`, `>&2`, `<&3`, `3>&-`
 _FD_FILE = re.compile(r"""(?<![^\s;&|()])(?:&(?=>)|(?:[02-9]|\d\d+)>>?[ \t]*(?:"[^"\n]*"|'[^'\n]*'|[^\s'"<>|&;()]+))""")
 _PLAIN = re.compile(r"(?:[^\\'\"`$(#]|\$(?!\()|(?<=[^ \t\n;&|()])#)+")
+_PLAIN_GROUPED = re.compile(r"(?:[^\\'\"`$()#]|\$(?!\()|(?<=[^ \t\n;&|()])#)+")  # inside `(` or `$(`, where `)` closes
+_PLAIN_QUOTED = re.compile(r"[^\\\"$`]+")  # inside double quotes
 # An input redirect, with the descriptor it names when a number or a `{name}` stands alone before it; `{fd}<&-` fails
 # with no `$fd`, so it reads as one of 0. `<<<`, `<<` and `<>` go with their descriptor.
 _INPUT_REDIRECT = re.compile(r"(?:(?<!\S)(\d+|\{[A-Za-z_]\w*\}(?!<&-)))?<(?:<<?|>)?(?!\()")
@@ -379,12 +386,21 @@ def _bare(command: str, powershell: bool = False, nested: bool = True) -> str:
     # A `#` inside `${...}` is no comment: the nearest of `${` and `}` before it tells whether one is open.
     braces = [(m.start(), m.group() == "${") for m in re.finditer(r"\$\{|\}", command)] if "#" in command else []
     while i < len(command):
-        if not nested and not inside and (plain := _PLAIN.match(command, i)):  # a run of text no branch below reads
-            out.append(plain.group())
+        top = inside[-1] if inside else ""
+        if top in ("'", "`"):  # quoted text goes whole, up to its closing quote
+            end = command.find(top, i)
+            if end < 0:
+                break
+            inside.pop()
+            i = end + 1
+            continue
+        keep = nested or not inside
+        if plain := (_PLAIN_QUOTED if top == '"' else _PLAIN_GROUPED if top else _PLAIN).match(command, i):
+            if keep and top != '"':  # a run of text no branch below reads
+                out.append(plain.group())
             i = plain.end()
             continue
-        char, top = command[i], inside[-1] if inside else ""
-        keep = nested or not inside
+        char = command[i]
         if top in ("'", "`"):
             if char == top:
                 inside.pop()
@@ -954,8 +970,10 @@ def _told_at(tail: str | None, since: float, started: float) -> float:
 
 
 _JUDGE_LIMIT = 100_000  # a command longer than this is read as it is, with no look at whether the shell refuses it
-_NO_TARGET = re.compile(r"(?:(?<![\w<>&|])\d+|(?<![<>&|]))(?:<<<|<<|<>|>>|>&|<&|>\||>|<)(?![<>&|])[ \t]*(?=$|[;&|)])"
-                        r"|(?<![<>&|])&>>?(?![<>&|])[ \t]*(?=$|[;&|)])")
+# A redirect with no target. Each operator comes before the look back at what stands before it, so a search skips
+# straight to a `<`, `>` or `&`.
+_NO_TARGET = re.compile("(?:" + "|".join(rf"{re.escape(op)}(?<![<>&|]{re.escape(op)})" for op in (
+    "<<<", "<<", "<>", ">>", ">&", "<&", ">|", ">", "<", "&>>", "&>")) + r")(?![<>&|])[ \t]*(?=$|[;&|)])")
 _LIST_OPERATORS = re.compile(r"(?:&&|\|\|)[ \t]*(?:&&|\|\||\|)|^[ \t]*(?:&&|\|\||\|(?!&)|;(?!;))")
 _SEPARATOR = r"(?<![<>&|])(?:&&|\|\||[;&|(])[ \t]*"  # not the `|` of `>|` or the `&` of `>&`
 # A keyword stands after a separator, or after `then`, `time`, `!` or `{`; `fi` and `done` also after a group's close.
@@ -968,6 +986,12 @@ _MIDDLES = re.compile(rf"(?:^|{_SEPARATOR}|\)[ \t]*|(?:^|{_SEPARATOR})\}}[ \t]+)
 _FD_REDIRECTS = re.compile(r"(?<![\w&<>])\d*[<>]&[\d-]+|&>>?|>\|")  # redirects whose `&` or `|` is no separator
 _FD_DUP_TO = re.compile(r"(?<![\w&<>])(\d*)[<>]&(\d+)(?![^\s;&|()<>])")  # `>&3x` and `>&3-` name a file or move a descriptor
 _FD_OPENED = re.compile(r"(?<![\w&<>])(\d+)(?:<>|>>|>|<)(?!&-)")
+_DUP_ABOVE_2 = re.compile(r"[<>]&0*(?:[3-9]|[1-9]\d)")
+
+
+_SKELETON_PLAIN = re.compile(r"(?:[^\\'\"$`(<>#]|[<>](?!\()|\$(?![('{])|(?<=[^ \t;&|(])#)+")
+_SKELETON_GROUPED = re.compile(r"(?:[^\\'\"$`()}<>#]|[<>](?!\()|\$(?![('{])|(?<=[^ \t;&|(])#)+")
+_SKELETON_QUOTED = {"'": re.compile(r"[^']+"), '"': re.compile(r"[^\\\"$`]+"), "$'": re.compile(r"[^\\']+")}
 
 
 def _skeleton(text: str) -> str | None | bool:
@@ -975,7 +999,14 @@ def _skeleton(text: str) -> str | None | bool:
     own. None when a quote never closes, so the shell refuses it; False when the quoting is too odd to judge."""
     out, stack, i, groups = ["x"] * len(text), [], 0, 0
     while i < len(text):
-        c, top = text[i], stack[-1] if stack else ""
+        top = stack[-1] if stack else ""
+        if plain := (_SKELETON_QUOTED[top] if top in _SKELETON_QUOTED else _SKELETON_GROUPED if top
+                     else _SKELETON_PLAIN).match(text, i):  # a run of text no branch below reads
+            if not top:
+                out[i:plain.end()] = plain.group()
+            i = plain.end()
+            continue
+        c = text[i]
         if top == "'":
             if c == "'":
                 stack.pop()
@@ -1034,11 +1065,11 @@ def _unclosed_braces(skeleton: str) -> bool:
         while end >= 0 and skeleton[end] in " \t":
             end -= 1
         start = end
-        while start >= 0 and end - start < 6 and skeleton[start] not in " \t;&|()\n":  # the longest word read is 4
+        while start >= 0 and end - start < 6 and skeleton[start] not in " \t;&|()\n":  # the longest word read is 5
             start -= 1
         word = skeleton[start + 1:end + 1] if start < 0 or skeleton[start] in " \t;&|()\n" else ""
         before = skeleton[end] if end >= 0 else ""
-        if brace == "{" and (not before or before in ";&|()\n" or word in ("then", "do", "else", "time", "!", "{")):
+        if brace == "{" and (not before or before in ";&|()\n" or word in ("then", "do", "else", "time", "!", "{", "if", "elif", "while", "until")):
             opens += 1
         elif brace == "}" and (at == 0 or skeleton[at - 1] in " \t;&|()\n"):
             anywhere += 1
@@ -1048,12 +1079,16 @@ def _unclosed_braces(skeleton: str) -> bool:
 
 def _refused(skeleton: str, command: str) -> bool:
     """Is this one-line command refused whole by the shell, by a syntax error that no earlier line leaves behind?"""
-    opened = closed = middles = []
+    words = []
     if _KEYWORD.search(skeleton):  # most commands hold none, and the three scans below cost a pass each
-        opened = [found[1] for found in _OPENERS.finditer(skeleton)]
-        closed = [found[1] for found in _CLOSERS.finditer(skeleton)]
-        middles = [found[1] for found in _MIDDLES.finditer(skeleton)]
+        words = [word for _, word in sorted((found.start(1), found[1]) for scan in (_OPENERS, _CLOSERS, _MIDDLES)
+                                            for found in scan.finditer(skeleton))]
+    opened = [word for word in words if word in ("if", "for", "while", "until", "select", "case")]
+    closed = [word for word in words if word in ("fi", "done", "esac")]
+    middles = [word for word in words if word in ("then", "do", "else", "elif")]
     loops = sum(word in ("for", "while", "until", "select") for word in opened)
+    if "case" not in opened and _out_of_order(words):
+        return True  # a `fi`, `done`, `then`, `do`, `else` or `elif` before what opens it
     if (middles.count("then") > opened.count("if") + middles.count("elif") or middles.count("do") > loops
             or ("else" in middles or "elif" in middles) and "if" not in opened):
         return True  # a `then`, `do`, `else` or `elif` with nothing to open it
@@ -1061,11 +1096,102 @@ def _refused(skeleton: str, command: str) -> bool:
             or loops > closed.count("done") or re.search(r"(?:&&|\|\|)[ \t]*$", skeleton)
             or _unclosed_braces(skeleton)):
         return True  # an opener that never closes, or a list that ends in `&&`
-    if re.search(r"\bcase\b", command):  # its patterns end in `)` and its branches in `;;`
+    if "=(" in skeleton and _array_after_command(skeleton):
+        return True  # `echo x=(a b)`: an array only follows an assignment, a keyword or a declaration
+    if "case" in command and re.search(r"\bcase\b", command):  # its patterns end in `)` and its branches in `;;`
         return False
     return bool(_NO_TARGET.search(skeleton) or _LIST_OPERATORS.search(skeleton) or ";;" in skeleton
                 or skeleton.count(")") > skeleton.count("(")
                 or bool(closed) and not opened)
+
+
+_ARRAY = re.compile(r"(?<![^\s;&|()])[A-Za-z_]\w*\+?=\(")
+_DECLARES = frozenset({"export", "typeset", "readonly", "declare", "local"})
+_KEYWORD_WORDS = frozenset({"then", "do", "else", "!", "{", "time", "if", "elif", "while", "until"})
+
+
+def _array_after_command(skeleton: str) -> bool:
+    """Does an array assignment such as `x=(a b)` follow a command word, which bash and zsh refuse as a syntax error?
+    Past flags and other assignments, it may follow only a keyword or a declaration. It looks back 256 characters."""
+    for found in _ARRAY.finditer(skeleton):
+        before = skeleton[max(0, found.start() - 256):found.start()]
+        if found.start() > 256 and not re.search(r"[;&|()\n]", before):
+            return True
+        words = re.split(r"[;&|()\n]", before)[-1].split()
+        while words and (words[-1][:1] in ("-", "+") or _ARRAY_NAME.match(words[-1])):
+            words.pop()
+        if words and words[-1] not in _KEYWORD_WORDS and words[-1] not in _DECLARES:
+            return True
+    return False
+
+
+_CONSTANT = re.compile(r"(?<![^\s;&|(!])(?:true|false|:)(?![^\s;&|)])")
+_LIST_TOKEN = re.compile(r"\|&|&&|\|\||[;&|]|[^\s;&|]+")
+_OPENS = frozenset({"{", "if", "for", "while", "until", "select", "case"})
+_CLOSES = frozenset({"}", "fi", "done", "esac"})
+_BEFORE_COMMAND = frozenset({";", "&", "&&", "||", "|", "|&", "then", "do", "else", "elif", "!", "time", "{", "if",
+                             "while", "until"})
+
+
+def _skipped(masked: str) -> list[tuple[int, int]]:
+    """The spans of the pipelines that never run because a `true`, `:` or `false` before them settles an `&&` or `||`,
+    as in `false && pytest` or `! true && pytest`. Anything it can't follow leaves nothing skipped."""
+    tokens = list(_LIST_TOKEN.finditer(masked))
+    spans: list[tuple[int, int]] = []
+    status = op = None  # what the list so far exits with, when it is known, and the operator before this pipeline
+    k = 0
+    while k < len(tokens):
+        depth, j, words, simple, before = 0, k, [], True, ";"
+        while j < len(tokens) and not (depth == 0 and tokens[j][0] in (";", "&", "&&", "||")):
+            word = tokens[j][0]
+            if before in _BEFORE_COMMAND and word in _OPENS:
+                depth += 1
+            elif before in _BEFORE_COMMAND and word in _CLOSES:
+                depth -= 1
+            if depth < 0:
+                return []
+            simple = simple and depth == 0 and word not in ("|", "|&", "}") and word not in _CLOSES
+            words.append(word)
+            before, j = word, j + 1
+        if depth or not words:
+            return []
+        negated = 0
+        while negated < len(words) and words[negated] == "!":
+            negated += 1
+        first = next((word for word in words[negated:] if not _ASSIGN.match(word)), "")
+        value = {"true": True, ":": True, "false": False}.get(first) if simple else None
+        if value is not None and negated % 2:
+            value = not value
+        if op == "&&" and status is False or op == "||" and status is True:
+            spans.append((tokens[k].start(), tokens[j - 1].end()))
+        elif op is None or op == "&&" and status is True or op == "||" and status is False:
+            status = value
+        else:  # the pipeline runs only when the list so far exits as `op` needs
+            status = (value if value is (op == "||") else None)
+        op = tokens[j][0] if j < len(tokens) else None
+        if op in (";", "&"):
+            status = op = None
+        k = j + 1
+    return spans
+
+
+def _out_of_order(words: list[str]) -> bool:
+    """Read in order, is an `if` or a loop's part out of place: a `then`, `elif`, `else`, `fi`, `do` or `done` where no
+    `if` or loop open before it takes one, as in `if a; else b; fi`?"""
+    stack: list[str] = []  # each `if` or loop still open, by the part it takes next
+    takes = {"then": ("if",), "elif": ("then",), "else": ("then",), "fi": ("then", "else"), "do": ("loop",), "done": ("do",)}
+    for word in words:
+        if word == "if":
+            stack.append("if")
+        elif word in ("for", "while", "until", "select"):
+            stack.append("loop")
+        elif word in takes:
+            if not stack or stack[-1] not in takes[word]:
+                return True
+            stack.pop()
+            if word in ("then", "elif", "else", "do"):
+                stack.append({"elif": "if"}.get(word, word))
+    return False
 
 
 def _unrefused(command: str) -> str | None:
@@ -1083,13 +1209,18 @@ def _unrefused(command: str) -> str | None:
         return command
     if _refused(skeleton, line):
         return None
-    opened = {int(found[1]) for found in _FD_OPENED.finditer(skeleton)}
-    bad = [found.start() for found in _FD_DUP_TO.finditer(skeleton)
-           if int(found[2]) > 2 and int(found[2]) not in opened and found[1] != found[2]]
-    if not bad:
+    bad = []
+    if _DUP_ABOVE_2.search(skeleton):
+        opened = {int(found[1]) for found in _FD_OPENED.finditer(skeleton)}
+        bad = [found.start() for found in _FD_DUP_TO.finditer(skeleton)
+               if int(found[2]) > 2 and int(found[2]) not in opened and found[1] != found[2]]
+    constant = ("&&" in skeleton or "||" in skeleton) and _CONSTANT.search(skeleton)
+    if not bad and not constant:
         return command
     masked = _FD_REDIRECTS.sub(lambda found: "\x01" * len(found[0]), skeleton)
     out, n = list(command), 0
+    for start, end in _skipped(masked) if constant else []:
+        out[start:end] = ":" + " " * (end - start - 1)
     for segment in re.finditer(r"[^;&|]+", masked):
         while n < len(bad) and bad[n] < segment.start():
             n += 1
@@ -1127,7 +1258,22 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
             return False  # the shell reads what follows and runs none of it
         if _runs_check(words, _find(words, 0, 0, _known), rewrite, depth):
             return True
+        if posix and _replaces_shell(words):
+            return False  # `exec` with a command ends this shell, whether that command runs or not
     return False
+
+
+def _replaces_shell(words: list[str]) -> bool:
+    """Is this `exec` with a command, past assignments and `{`, which replaces the shell or ends it when the command
+    can't run? An `exec` with only redirects, as in `exec 3>f`, keeps the shell."""
+    k = 0
+    while k < len(words) and (words[k] in ("{", "then", "do", "else") or re.fullmatch(r"[A-Za-z_]\w*=.*", words[k])):
+        k += 1
+    return k < len(words) and words[k] == "exec" and any(not re.fullmatch(r"\d+|\{\w+\}", word) for word in words[k + 1:])
+
+
+_WORD_RUN = re.compile(r"[^\\'\" \t\r<>;&|()`\n]+")
+_QUOTED_RUN = re.compile(r'[^"\\]*')
 
 
 def _parts(command: str) -> list[list[str]]:
@@ -1139,6 +1285,12 @@ def _parts(command: str) -> list[list[str]]:
     quote, i, target = None, 0, False
     while i < len(command):
         c = command[i]
+        if quote and c != quote and c != "\\":
+            end = command.find(quote, i) if quote == "'" else _QUOTED_RUN.match(command, i).end()
+            end = len(command) if end < 0 else end
+            word += command[i:end]
+            i = end
+            continue
         if quote:
             if c == quote:
                 quote = None
@@ -1157,6 +1309,11 @@ def _parts(command: str) -> list[list[str]]:
             end = command.find("\n", i)
             i = len(command) if end < 0 else end
             continue
+        elif c == "(" and word and _ARRAY_NAME.fullmatch(word):  # `x=(a b)` is one word, and nothing in it runs
+            end = _array_end(command, i)
+            word += command[i:end]
+            i = end
+            continue
         elif c in " \t\r<>" or c in _SEPARATORS:
             if word is not None:
                 if not target:
@@ -1170,13 +1327,47 @@ def _parts(command: str) -> list[list[str]]:
                     parts.append(words)
                     words = []
         else:
-            word = (word or "") + c
+            end = _WORD_RUN.match(command, i).end()
+            word = (word or "") + command[i:end]
+            i = end
+            continue
         i += 1
     if word is not None and not target:
         words.append(word)
     if words:
         parts.append(words)
     return parts
+
+
+def _heredoc_fd(line: str, at: int) -> int:
+    """The descriptor the heredoc whose `<<` starts at `at` feeds: 0 unless a number stands alone right before it."""
+    digits = re.search(r"\d{1,9}$", line[max(0, at - 9):at])
+    start = at - len(digits[0]) if digits else at
+    return int(digits[0]) if digits and (start == 0 or line[start - 1] in " \t;&|(") else 0
+
+
+def _array_end(command: str, i: int) -> int:
+    """Where the array that opens with the `(` at `i` ends, past its quotes and any parentheses inside it."""
+    depth, quote = 0, None
+    while i < len(command):
+        c = command[i]
+        if quote:
+            if c == quote:
+                quote = None
+            elif c == "\\" and quote == '"':
+                i += 1
+        elif c == "\\":
+            i += 1
+        elif c in "'\"":
+            quote = c
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if not depth:
+                return i + 1
+        i += 1
+    return len(command)
 
 
 def _without_heredocs(command: str, runs: bool = False) -> str:
@@ -1216,7 +1407,8 @@ def _without_heredocs(command: str, runs: bool = False) -> str:
         if not runs and any(tag == "\n" for _, tag, _, _ in opened):  # an unreadable tag hides no line from a write or a job
             opened = []
         parts = _parts(line) if opened else []
-        if opened and not any(_base(words[j]) in _SHELLS
+        stdin = any(_heredoc_fd(line, span[0]) == 0 for _, _, _, span in opened)
+        if opened and not stdin or opened and not any(_base(words[j]) in _SHELLS
                               and not (runs and (_noexec(words, j) or _unsure_options(words, j) or _takes_c(words, j)
                                                   or _given_script(words, j)))
                               for words in parts
@@ -1292,9 +1484,9 @@ def _known(word: str) -> bool:
     return _named(word) or bool(_VARIABLE.fullmatch(word) or _SCRIPT.fullmatch(word))
 
 
-def _find(words: list[str], i: int, positionals: int, wanted, values: set | None = None) -> int:
-    """The index of the next command word from `i`, past assignments, `positionals` other words and flags with the value
-    each takes: the next word unless it is `wanted`, or, when `values` is given, only for a flag in it."""
+def _find(words: list[str], i: int, positionals: int, wanted, values: set | None = None, assigns: bool = True) -> int:
+    """The index of the next command word from `i`, past assignments when `assigns`, `positionals` other words and flags
+    with the value each takes: the next word unless it is `wanted`, or, when `values` is given, only for a flag in it."""
     while i < len(words):
         word = words[i]
         if word.startswith(("-", "+")) and len(word) > 1:
@@ -1302,7 +1494,7 @@ def _find(words: list[str], i: int, positionals: int, wanted, values: set | None
             if "=" not in word and i < len(words) and (word in values if values is not None else (
                     not words[i].startswith(("-", "+")) and not wanted(words[i]))):
                 i += 1
-        elif _ASSIGN.match(word):
+        elif assigns and _ASSIGN.match(word):
             i += 1
         elif positionals and not wanted(word):
             positionals, i = positionals - 1, i + 1
@@ -1328,7 +1520,7 @@ def _unwrap(words: list[str], i: int) -> int:
             return i
         if _WRAPPERS[key] is None:
             return len(words)
-        command = _find(words, i + key.count(" ") + 1, _WRAPPERS[key], _known, _VALUE_FLAGS.get(key))
+        command = _find(words, i + key.count(" ") + 1, _WRAPPERS[key], _known, _VALUE_FLAGS.get(key), key in _TAKE_ASSIGNS)
         if any(w in _LINE_FLAGS.get(key, ()) for w in words[i + 1:command]):
             return i
         i = command
@@ -1488,6 +1680,54 @@ _MODULE_WRITES = frozenset({"replace", "remove", "move", "copy"})
 
 
 _PATH_FIRST = frozenset({"io", "codecs", "os", "gzip", "bz2", "lzma", "tarfile", "zipfile", "builtins"})
+_SUBPROCESS_RUNS = frozenset({"run", "call", "check_call", "check_output", "Popen", "getoutput", "getstatusoutput"})
+_OS_RUNS = frozenset({"system", "popen", "execv", "execve", "execvp", "execvpe", "execl", "execle", "execlp", "execlpe",
+                      "spawnv", "spawnve", "spawnvp", "spawnvpe", "spawnl", "spawnle", "spawnlp", "spawnlpe",
+                      "posix_spawn", "posix_spawnp"})
+# Commands that write, move or delete files, as a Python script runs them; `sed` and `perl` only with `-i`.
+_WRITERS = frozenset({"rm", "mv", "cp", "touch", "tee", "mkdir", "rmdir", "ln", "truncate", "dd", "install", "rsync",
+                      "patch", "chmod", "chown", "unzip", "tar"})
+_GIT_READS = frozenset({"status", "diff", "log", "show", "grep", "ls-files", "rev-parse", "blame", "branch", "describe",
+                        "config", "remote", "cat-file", "merge-base", "shortlog", "--version", "version"})
+
+
+def _runs_writer(call: ast.Call) -> bool:
+    """Does this call to `subprocess` or `os` run a command that may write: one named in `_WRITERS`, `sed -i`, a `>`,
+    or a command it can't read, such as one held in a variable?"""
+    attr = call.func.attr if isinstance(call.func, ast.Attribute) else ""
+    args = call.args[1:] if attr.startswith("spawn") else call.args  # `os.spawnv(mode, path, args)`
+    first = args[0] if args else next((k.value for k in call.keywords if k.arg in ("args", "cmd", "command")), None)
+    line = _literal(first, 0)
+    if isinstance(first, (ast.List, ast.Tuple)):
+        words = [_literal(element, n) for n, element in enumerate(first.elts)]
+        line = None if None in words else " ".join(shlex.quote(word) for word in words)
+    if line is None:
+        return True
+    if ">" in _bare(line):
+        return True
+    for words in _parts(line):
+        k = _unwrap(words, 0)
+        name, rest = (_base(words[k]), words[k + 1:]) if k < len(words) else ("", [])
+        if name == "git":
+            while rest[:1] and rest[0] in ("-C", "-c"):
+                rest = rest[2:]
+            if not (rest[:1] and rest[0] in _GIT_READS):
+                return True
+        elif name in _WRITERS or name in ("sed", "gsed", "perl") and any(re.match(r"-[^-\s]*i|--in-place", w) for w in rest):
+            return True
+    return False
+
+
+def _literal(node: ast.AST | None, n: int) -> str | None:
+    """The text of a string node, with `x` for each value an f-string fills in, `python` for `sys.executable`, and any
+    other value as `x` past the first word; None when it can't be read."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        return "".join(part.value if isinstance(part, ast.Constant) else "x" for part in node.values)
+    if isinstance(node, ast.Attribute) and node.attr == "executable" and isinstance(node.value, ast.Name) and node.value.id == "sys":
+        return "python"
+    return "x" if n and node is not None else None
 
 
 def _writes_files(tree: ast.AST) -> bool:
@@ -1500,6 +1740,10 @@ def _writes_files(tree: ast.AST) -> bool:
         name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
         if name in _WRITE_CALLS or name in _MODULE_WRITES and isinstance(func, ast.Attribute) and \
                 isinstance(func.value, ast.Name) and func.value.id in ("os", "shutil"):
+            return True
+        owner = func.value.id if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) else ""
+        if (owner == "subprocess" and name in _SUBPROCESS_RUNS or owner == "os" and name in _OS_RUNS
+                or isinstance(func, ast.Name) and name in _SUBPROCESS_RUNS - {"run", "call"}) and _runs_writer(node):
             return True
         if name == "open":  # `Path.open(mode)` takes no path; `open`, `io.open`, `os.open` and the like take it first
             first = isinstance(func, ast.Name) or isinstance(func.value, ast.Name) and func.value.id in _PATH_FIRST
@@ -1633,7 +1877,24 @@ def _lists(words: list[str], i: int, name: str) -> bool:
         args = args[:args.index("--")]
     flags = _ONLY_LISTS.get(name)
     return bool(flags) and any(re.fullmatch(flags, w) or re.fullmatch(flags, f"{w} {after}")
-                               for w, after in zip(args, [*args[1:], ""]))
+                               for w, after in zip(args, [*args[1:], ""])) or name in ("gradle", "gradlew") and _skips_tests(args)
+
+
+def _skips_tests(args: list[str]) -> bool:
+    """Does this Gradle run exclude `test` or `check` with no other test task named, as `build -x test` does? A task
+    named beside it, as in `test -x check`, still runs."""
+    excluded, named, k = set(), [], 0
+    while k < len(args):
+        if args[k] in ("-x", "--exclude-task") and k + 1 < len(args):
+            excluded.add(args[k + 1])
+            k += 1
+        elif args[k].startswith("--exclude-task="):
+            excluded.add(args[k].partition("=")[2])
+        elif not args[k].startswith("-"):
+            named.append(args[k])
+        k += 1
+    return bool(excluded & {"test", "check"}) and not any(
+        re.fullmatch(r"(?:\S*:)?(?:test|\w*Test)\w*", task) and task not in excluded for task in named)
 
 
 def _noexec(words: list[str], i: int) -> bool:
@@ -1763,9 +2024,11 @@ def _takes_c(words: list[str], i: int) -> bool:
 
 _OPTIONS_ARRAY = re.compile(r"(?:(?:^|[;&|()\n])[ \t]*|(?<![^\s;&|()])(?P<word>[^\s;&|()]+)[ \t]+)options\+?=\((?P<pairs>[^)]*)")
 _OPTIONS_SCALAR = re.compile(r"(?<![^\s;&|()])options\+?=(?!\()")
+_MORE = re.compile(r"[^\s;&|()]*[ \t]+[^\s;&|()]")  # another word after this one, in the same simple command
+_MORE_OR_AND = re.compile(r"[^\s;&|()]*(?:[ \t]+[^\s;&|()]|[ \t]*&&)")
 # Words after which `options=1` is still an assignment, or a declaration of it, which zsh fails on as one.
-_ASSIGNING = frozenset({"export", "typeset", "local", "declare", "readonly", "integer", "float", "builtin", "command",
-                        "time", "then", "do", "else", "if", "elif", "while", "until", "!", "{", "eval"})
+_ASSIGNING = frozenset({"export", "typeset", "local", "declare", "readonly", "integer", "float", "nocorrect", "then",
+                        "do", "else", "if", "elif", "while", "until", "!", "{"})
 
 
 def _options_stop(pairs: str) -> bool:
@@ -1780,7 +2043,7 @@ def _options_array_stops(found: re.Match) -> bool:
     """Does this `options=(...)` stop zsh, or the whole line? Its pairs may turn running off, and after a command word
     it is a syntax error in bash, or a declaration (`export`, `typeset`) of the array zsh fails on."""
     word = found["word"]
-    plain = (word is None or word in ("then", "do", "else", "!", "{", "time", "if", "elif", "while", "until")
+    plain = (word is None or word in ("then", "do", "else", "!", "{", "time", "if", "elif", "while", "until", "nocorrect")
              or re.fullmatch(r"\w+=[^(]*", word))
     return not plain or _options_stop(found["pairs"])
 
@@ -1793,8 +2056,11 @@ def _assigns_options(command: str) -> bool:
         words = re.split(r"[;&|()\n]", before)[-1].split()
         while words and (words[-1].startswith("-") or re.fullmatch(r"\w+=.*", words[-1])):
             words.pop()
-        if not words or words[-1] in _ASSIGNING:
+        if not words or words[-1] in _ASSIGNING or words[-2:-1] == ["repeat"] and words[-3:-2] in ([], ["{"]):
             return True
+        if words[-1] == "time" and _MORE.match(command, found.end()) or words[-1] in ("eval", "builtin", "command") \
+                and _MORE_OR_AND.match(command, found.end()):
+            return True  # `eval options=1 pytest` and `eval options=1 && pytest` fail before pytest; `; pytest` runs it
     return False
 
 

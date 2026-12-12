@@ -86,6 +86,23 @@ NO_CHECK = [
     "x; then pytest", "elif true; then pytest", "true; else pytest; fi", "while false; do :; done; do pytest",
     "typeset -g options=1; pytest", "integer options=1; pytest", "a=1 b=2 options=1; pytest", "eval options=1 pytest",
     "if options=1; then :; fi; pytest", "a=$(x) options=1; pytest", "a=$(x) options=(exec off); pytest",
+    "false && pytest", "! true && pytest", "! : && pytest", "true || pytest", ": || pytest", "! false || pytest",
+    "false && pytest || echo", "x=1 false && pytest", "false 2>&1 && pytest", "false && (pytest)", "a && false && pytest",
+    "false && { pytest; }; echo", "true || if a; then pytest; fi", "false&&pytest", "false && pytest | cat",
+    "exec true; pytest", "exec -a x true; pytest", "{ exec true; }; pytest", "if true; then exec true; fi; pytest",
+    "exec FOO=1 pytest", "command foo=1 pytest", "nohup FOO=1 pytest", "nice FOO=1 pytest", "timeout 5 FOO=1 pytest",
+    "uv run FOO=1 pytest", "xargs FOO=1 pytest", "a[0]=2 pytest", "a[x]=2 pytest",
+    "echo x=(a b); pytest", "echo x=(a); pytest", "x=(pytest); echo", "options=(pytest on); echo", "integer x=(1); pytest",
+    "echo $(true) x=(a); pytest", "noglob x=(a b); pytest", "echo a=1 options=(exec on); pytest",
+    "if a; then b; fi; else pytest", "if a; else b; fi; pytest", "if a; then b; else c; elif d; then e; fi; pytest",
+    "fi; if a; then pytest; fi", "done; for i in a; do pytest; done", "if { true; } elif true; then pytest; fi",
+    "(true) then pytest", "(true) do pytest", "(true) else pytest", "! then pytest", "time do pytest", "{ true; } elif pytest",
+    "bash 3<<EOF\npytest\nEOF", "bash /dev/stdin 3<<EOF\npytest\nEOF", "sh -s 4<<EOF\npytest\nEOF", "gradle test -x test",
+    "./mvnw verify -Dmaven.test.skip.exec=true", "nocorrect options=1; pytest", "nocorrect x=1 options=1; pytest",
+    "repeat 2 options=1; pytest", "repeat 2 x=1 options=1; pytest", "eval options=1 && pytest", "command options=1 && pytest",
+    "builtin options=1 && pytest", "time options=1 pytest", "command options=1 pytest", "local options=1; pytest",
+    "declare options=1; pytest", "readonly options=1; pytest", "if true; then options=1; fi; pytest",
+    "if false; then :; else options=1; fi; pytest", "! options=1; pytest", "{ options=1; }; pytest", "options+=1; pytest",
 ]
 STILL_CHECKS = [
     "ruff check .", "ruff format --check", "ruff .", "make lint", "make test-database", "npm run lint",
@@ -131,6 +148,18 @@ STILL_CHECKS = [
     "case a in a) if true; then pytest; fi;; esac", "if (true) then for t in a; do pytest; done; fi",
     "f() { for t in a b; do pytest; done; }; f", "make -k options=1 test", "echo a=1 options=1; pytest",
     "if options=(a b); then :; fi; pytest",
+    "false || pytest", "! false && pytest", "true && pytest", ": && pytest", "a && false || pytest", "false && x || pytest",
+    "a || true && pytest", "! true || pytest", "a && true || pytest", "true && false || pytest",
+    "exec pytest", "exec 3>&1; pytest", "exec >log 2>&1; pytest", "pytest; exec true", "env FOO=1 pytest", "sudo FOO=1 pytest",
+    "time FOO=1 pytest", "cross-env FOO=1 jest", "npx cross-env FOO=1 jest", "a[1]=2 pytest", "x=1 a[1]=2 pytest",
+    "x=(a b); pytest", "local -a x=(a b); pytest", "declare -A m=([a]=1); pytest", "x=(a b) y=(c d); pytest",
+    "f() { local x=(a); }; pytest", "export x=(a b); pytest", "x=(a b) pytest",
+    "if { true; }; then pytest; fi", "while { false; }; do :; done; pytest", "until { true; }; do :; done; pytest",
+    "if true; then :; elif { false; }; then :; fi; pytest", "if a; then b; elif c; then d; else e; fi; pytest",
+    "for i in a; do if b; then c; else d; fi; done; pytest", "if a; then while b; do c; done; fi; pytest",
+    "bash 0<<EOF\npytest\nEOF", "gradle test -x check", "./gradlew test --exclude-task check",
+    "gradle integrationTest -x test", "gradle :app:test -x check", "builtin options=1; pytest", "command options=1; pytest",
+    "time options=1; pytest", "eval options=1; pytest", "time options=1 && pytest", "builtin options=1 || pytest",
 ]
 # Task names that hold a check word and check nothing.
 NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",
@@ -169,7 +198,7 @@ RUNNERS_COUNTED = [
     "dune test", "dune runtest", "dune runtest --auto-promote", "dune test --watch",
     "dbt test", "dbt test --select my_model", "dbt test -s tag:nightly --threads 4", "dbt test -- --fix",
     "sudo task test", "cd web && ng test", "rm -- sudo task test", "git checkout -- task test", "ls -- ng test",
-    "git checkout -- composer test", "false && task test", "bash -c 'composer test'", "npx ng test", "pnpm exec ng lint", "uv run dbt test",
+    "git checkout -- composer test", "true && task test", "bash -c 'composer test'", "npx ng test", "pnpm exec ng lint", "uv run dbt test",
 ]
 # What those runners do besides check: build, run, install, generate, list, or run a command of their own.
 RUNNERS_NO_CHECK = [
@@ -278,7 +307,11 @@ class CheckReading(Sandbox):
                         "dbt " + "--profiles-dir x " * 6_000 + "test", "make -" + "n" * 100_000 + "! test",
                         " options=(" * 20_000 + " pytest", "pytest; " + "if-ok; " * 20_000, "(x) " * 30_000 + "done",
                         "}>" * 49_000, "echo " + "a}>b" * 20_000, "a=1;" * 50_000 + "pytest", "options=1 " * 100_000,
-                        "(a" * 49_000, "echo hi; " + "(x" * 45_000):
+                        "(a" * 49_000, "echo hi; " + "(x" * 45_000, "echo " + ";a=" * 33_000, "false && " * 30_000 + "pytest",
+                        "! true && { " * 20_000 + "pytest", "echo x=(a) " * 20_000, "x=(" * 50_000 + "pytest",
+                        "if a; then b; else c; fi; " * 10_000 + "pytest", "exec 3>f; " * 25_000 + "pytest",
+                        "command " + "a=1 " * 50_000 + "pytest", "bash " + "3<<EOF " * 30_000 + "\npytest\nEOF",
+                        "gradle " + "-x test " * 25_000, "echo " + ">&03 " * 40_000 + "; pytest"):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)

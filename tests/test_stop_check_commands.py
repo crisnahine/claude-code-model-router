@@ -225,14 +225,36 @@ class CheckCommands(Sandbox):
                          "shutil.copy2('a', 'b')", "shutil.copytree('a', 'b')", "Path('a').touch()", "os.truncate('a', 0)",
                          "Path('a').rename('b')", "Path('a').symlink_to('b')", "Path('a').hardlink_to('b')", "os.remove('a')",
                          "shutil.copy('a', 'b')", "open('a', 'x')", "open('a', 'r+')", "os.open('a', flags=os.O_RDWR)",
-                         "Path('a').open('w')", "import codecs\ncodecs.open('a.py', 'w')", "os.open('a', os.O_WRONLY)"))):
+                         "Path('a').open('w')", "import codecs\ncodecs.open('a.py', 'w')", "os.open('a', os.O_WRONLY)",
+                         *(f"import {module}\n{module}.open('f.py', 'w')" for module in (
+                             "io", "codecs", "gzip", "bz2", "lzma", "tarfile", "builtins")),
+                         "os.open('f.py', os.O_WRONLY)"))):
             with self.subTest(code=code):
                 self.assertFalse(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
         for code in ("s = open('a.py').read()\nassert 'x' in s", "s = 'ab'.replace('a', 'b')\nassert s == 'bb'",
                      "x = [1]\nx.remove(1)\nassert not x", "import pytest\nopen('o', 'w').write('1')\npytest.main(['-q'])",
-                     "import io\nassert io.open('a.py').read()", "from pathlib import Path\nassert Path('a.py').open().read()"):
+                     "import io\nassert io.open('a.py').read()", "from pathlib import Path\nassert Path('a.py').open().read()",
+                     "import subprocess\nsubprocess.run(['pytest'])\nassert True", "import os\nos.system('pytest -q')\nassert True",
+                     "import subprocess\nassert subprocess.check_output(['git', 'status'])",
+                     "import subprocess\nassert subprocess.check_output(['git', '-C', 'a', 'diff'])",
+                     "import subprocess, sys\nassert subprocess.run([sys.executable, '-m', 'pytest']).returncode == 0",
+                     "import subprocess\nf = 'a.py'\nsubprocess.run(['cat', f])\nassert True",
+                     "import subprocess\nsubprocess.run(f'echo {1}', shell=True)\nassert True"):
             with self.subTest(code=code):
                 self.assertTrue(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
+
+    def test_python_code_that_asserts_and_runs_a_command_that_may_write_is_an_edit_not_a_check(self):
+        for code in ("import subprocess\nsubprocess.run(['sed', '-i', 's/a/b/', 'f'])\nassert True",
+                     "import os\nos.system('rm -f x')\nassert True", "import subprocess\nsubprocess.call('echo hi > f', shell=True)\nassert 1",
+                     "import subprocess\nsubprocess.run(['git', 'commit', '-m', 'x'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'update-index', '--cacheinfo', 'x'])\nassert True",
+                     "import subprocess\ncmd = ['pytest']\nsubprocess.run(cmd)\nassert True",
+                     "import subprocess\nsubprocess.run(args=['mv', 'a', 'b'])\nassert True",
+                     "from subprocess import check_call\ncheck_call(['rm', 'x'])\nassert True",
+                     "import os\nos.spawnvp(os.P_WAIT, 'rm', ['rm', 'x'])\nassert True",
+                     "import os\nos.execvp('tee', ['tee', 'f'])\nassert True", "import subprocess\nsubprocess.Popen('perl -pi -e s/a/b/ f', shell=True)\nassert 1"):
+            with self.subTest(code=code):
+                self.assertFalse(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
 
     def test_a_mock_call_is_no_check_however_mock_is_imported(self):
         for command in ("python3 -c 'from unittest import mock; mock.patch(\"os.getcwd\")'",
