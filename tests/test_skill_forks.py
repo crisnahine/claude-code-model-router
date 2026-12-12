@@ -611,6 +611,17 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 (commands / f"d{i:03d}").mkdir()
             self.assertEqual(self.verdict("simplify"), "deny")
 
+    def test_a_commands_folder_is_cut_only_past_the_folder_limit(self):
+        commands = self.project / ".claude" / "commands"
+        with mock.patch.object(skills, "SCAN_ENTRIES", 20):
+            for count in (20, 21):
+                with self.subTest(folders=count):
+                    for i in range(count):
+                        (commands / f"d{i:03d}").mkdir(parents=True, exist_ok=True)
+                    search = skills._Search()
+                    self.assertEqual(skills._in_commands(commands, [], "absent", "project", search), [])
+                    self.assertEqual(search.cut, count > 20)
+
     def test_more_folders_than_the_limit_in_one_folder_stop_the_search_for_a_name_no_project_skill_folder_holds(self):
         with mock.patch.object(skills, "SCAN_ENTRIES", 20):
             for i in range(40):

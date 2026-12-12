@@ -238,12 +238,13 @@ class StoreLock(Sandbox):
                     inside[0] -= 1
 
         b = threading.Thread(target=add, args=("B",), name="B")
-        b.start()
-        self.assertTrue(b_inside.wait(5 * SLOWDOWN))
-        a = threading.Thread(target=add, args=("A",), name="A")
-        a.start()
-        a.join()
-        b.join()
+        with mock.patch.object(store, "LOCK_WAIT_SECONDS", 5 * SLOWDOWN):  # a stalled runner mustn't time A out
+            b.start()
+            self.assertTrue(b_inside.wait(5 * SLOWDOWN))
+            a = threading.Thread(target=add, args=("A",), name="A")
+            a.start()
+            a.join()
+            b.join()
         self.assertEqual(most[0], 1)
         self.assertEqual(store.load_state_file(path).get("n"), 2)
 

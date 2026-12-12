@@ -38,6 +38,17 @@ class RefusedNewestId(Sandbox):
         self.assertIsNone(self.spawn_and_fail("toolu_2", BEDROCK_403))  # the alias, as the call named it
         self.assertTrue(health.load("bedrock").healthy("sonnet"))  # a 403 never strikes the alias
 
+    def test_either_half_of_bedrocks_model_access_answer_strikes_the_newest_id(self):
+        self.options(CLAUDE_CODE_USE_BEDROCK="1")
+        hint = ("Agent terminated early due to an API error: AWS authentication failed · enable this model for your "
+                "account and region in the Amazon Bedrock console")
+        denied = ("Agent terminated early due to an API error: AWS authentication failed · API Error: 403 You don't "
+                  "have access to the model with the specified model ID.")
+        self.assertEqual(self.spawn_and_fail("toolu_1", hint)["model"], "claude-sonnet-5-5")
+        self.assertFalse(health.load("bedrock").healthy("claude-sonnet-5-5"))
+        self.assertEqual(self.spawn_and_fail("toolu_2", denied, model="haiku")["model"], "claude-haiku-5-5")
+        self.assertFalse(health.load("bedrock").healthy("claude-haiku-5-5"))
+
     def test_an_expired_aws_token_or_a_rejected_foundry_credential_strikes_no_newest_id(self):
         expired = ("Agent terminated early due to an API error: AWS authentication failed · run /login and select "
                    "\"Claude Platform on AWS · refresh credentials\" · if credentials are current, check AWS permissions and "

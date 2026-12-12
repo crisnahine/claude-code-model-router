@@ -119,6 +119,8 @@ jobs:
         run: claude plugin validate --strict .
       - name: Validate plugin
         run: claude plugin validate --strict plugins/model-router
+      - name: Render tests
+        run: claude plugin test plugins/model-router
       - name: Read every option this version lists as the plugin's table does
         working-directory: tests
         # A skip prints "OK (skipped=1)", so only a run that checked the table passes.

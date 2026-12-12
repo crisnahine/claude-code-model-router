@@ -8576,7 +8576,7 @@ class Launcher(Sandbox):
 
     def hook(self, name: str, env: dict, text: str = "{}", launcher: str | None = None) -> subprocess.CompletedProcess:
         return subprocess.run(["sh", launcher or (SCRIPTS / "model-router.sh").as_posix(), name], input=text,
-                              capture_output=True, text=True, env=env)
+                              capture_output=True, text=True, env=env, cwd=self.project)
 
     def keeps_haiku(self, env: dict) -> None:
         """A lookup that asks for haiku goes through the launcher's pre-agent hook with haiku kept."""
@@ -8839,7 +8839,7 @@ class Launcher(Sandbox):
         for hook in ("pre-agent", "user-prompt", "stop", "mod-spawn"):
             with self.subTest(hook=hook):
                 res = subprocess.run(["sh", (SCRIPTS / "model-router.sh").as_posix(), hook, "--no-such-flag"],
-                                     input="{}", capture_output=True, text=True, env=fake["env"])
+                                     input="{}", capture_output=True, text=True, env=fake["env"], cwd=self.project)
                 self.assertEqual(res.returncode, 1, res.stderr)
 
     def test_a_command_whose_text_names_a_hook_keeps_its_exit_code(self):

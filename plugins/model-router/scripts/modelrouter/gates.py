@@ -1602,7 +1602,7 @@ def _zsh_noexec(words: list[str]) -> bool:
     """May zsh's `setopt`, `unsetopt`, `set -o` or `options[...]` here turn off running commands? zsh reads an option
     name without case or underscores, `no` before it turns it off, and a flag word may name it by its letter."""
     names = [word.lower().replace("_", "") for word in words]
-    if any(name.startswith("options[") and "exec" in name for name in names):
+    if names[0].startswith("options[") and "exec" in names[0]:
         return True
     if words[0] in ("setopt", "unsetopt"):
         return any(word[:1] in ("-", "+") for word in words[1:]) or ("noexec" if words[0] == "setopt" else "exec") in names[1:]
