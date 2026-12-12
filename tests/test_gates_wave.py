@@ -87,7 +87,7 @@ STILL_CHECKS = [
     "bash -s <<EOF\npytest\nEOF", "setopt extendedglob; pytest", "setopt exec; pytest",
     "grep -n 'options[exec]' zshrc; pytest", "pytest -k 'options[exec]'", "set -euo pipefail; pytest",
     "setopt null_glob; pytest tests/*.py", "{ pytest; }", "if true; then pytest; fi", "command pytest", "time pytest", "bash -o pipefail <<EOF\npytest\nEOF",
-    "rake test", "just test", "ninja test", "./gradlew test", "./gradlew test -x lint", "./gradlew build", "make -kj4 test", "make -Otarget test",
+    "rake test", "just test", "ninja test", "./gradlew test", "./gradlew test -x lint", "./gradlew build", "make -kj4 test", "make -Otarget test", "{ pytest; }>out.log", "{ pytest;}>>out.log", "{ pytest; }<in.txt",
 ]
 # Task names that hold a check word and check nothing.
 NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",

@@ -961,7 +961,7 @@ _SEPARATOR = r"(?<![<>&|])(?:&&|\|\||[;&|(])[ \t]*"  # not the `|` of `>|` or th
 _CLOSERS = re.compile(rf"(?:^|{_SEPARATOR})(?:(?:then|do|else)[ \t]+)?(fi|done|esac)\b")
 _OPENERS = re.compile(rf"(?:^|{_SEPARATOR})(?:(?:then|do|else)[ \t]+)?(if|for|while|until|select|case)\b")
 _BRACE_OPENS = re.compile(rf"(?:^|{_SEPARATOR}|(?:then|do|else)[ \t]+|\{{[ \t]+)\{{(?=[ \t])")
-_BRACE_CLOSES = re.compile(r"(?<![<>&|])(?:^|[;&\n])[ \t]*\}(?=$|[ \t;&|)])")
+_BRACE_CLOSES = re.compile(r"(?<![<>&|])(?:^|[;&\n])[ \t]*\}(?=$|[ \t;&|)<>])")
 _FD_REDIRECTS = re.compile(r"(?<![\w&<>])\d*[<>]&[\d-]+|&>>?|>\|")  # redirects whose `&` or `|` is no separator
 _FD_DUP_TO = re.compile(r"(?<![\w&<>])(\d*)[<>]&(\d+)(?![^\s;&|()<>])")  # `>&3x` and `>&3-` name a file or move a descriptor
 _FD_OPENED = re.compile(r"(?<![\w&<>])(\d+)(?:<>|>>|>|<)(?!&-)")
