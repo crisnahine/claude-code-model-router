@@ -171,6 +171,14 @@ class Workflows(unittest.TestCase):
         matrix = re.findall(r'"([^"]+)"', re.search(r"claude-code: \[([^\]]*)\]", ci[:ci.index("\n  probe:")]).group(1))
         self.assertEqual(matrix, window())
 
+    def test_validate_runs_the_render_tests_and_the_testing_page_names_the_window(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = ci[ci.index("\n  validate:"):ci.index("\n  probe:")]
+        self.assertIn("run: claude plugin test plugins/model-router\n", job)
+        testing = (ROOT / "docs/TESTING.md").read_text(encoding="utf-8")
+        row = next(line for line in testing.splitlines() if line.startswith("| Render tests |"))
+        self.assertIn(f"on Claude Code {window()[0]} and {window()[1]} in CI's `validate` job", row)
+
     def test_the_probe_runs_on_both_versions_of_the_window(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         job = ci[ci.index("\n  probe:"):ci.index("\n  live:")]
