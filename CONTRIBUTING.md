@@ -20,6 +20,7 @@ node --experimental-strip-types --test "tests/mod/*.test.ts"
 sh tests/mod/typecheck.sh
 claude plugin validate --strict .
 claude plugin validate --strict plugins/model-router
+claude plugin test plugins/model-router
 python3 tools/plugin_version.py origin/main
 python3 tools/docs_assets.py --check
 python3 bench/analyze.py "bench/results/*.jsonl" --out docs/BENCHMARKS.md --check

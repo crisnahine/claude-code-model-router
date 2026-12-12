@@ -1162,7 +1162,8 @@ def _without_heredocs(command: str, runs: bool = False) -> str:
         if not runs and any(tag == "\n" for _, tag, _, _ in opened):  # an unreadable tag hides no line from a write or a job
             opened = []
         parts = _parts(line) if opened else []
-        if opened and not any(_base(words[j]) in _SHELLS and not (runs and (_noexec(words, j) or _unsure_options(words, j)))
+        if opened and not any(_base(words[j]) in _SHELLS
+                              and not (runs and (_noexec(words, j) or _unsure_options(words, j) or _takes_c(words, j)))
                               for words in parts
                               for j in [_unwrap(words, _find(words, 0, 0, _known))] if j < len(words)):
             waiting = opened
@@ -1574,9 +1575,11 @@ _SHELL_SET = frozenset({
 def _unsure_options(words: list[str], i: int) -> bool:
     """Does the shell at `words[i]` get an option before what it runs that may stop it running anything: an `-O` or
     `+O`, which dash refuses, zsh reads as an option of its own and bash refuses for a name it lacks, an `-o` or `+o`
-    with a name some shell or version lacks, a `-t`, which runs only the first command read, a `-D`, which only lists
-    strings, or a `--rcfile`, `--help` or `--version`?"""
+    with a name some shell or version lacks, a `-t` before a script or a heredoc, which runs only the first command
+    read, or anywhere in `sh`, which may be dash and refuse it, a `-D`, which only lists strings, or a `--rcfile`,
+    `--help` or `--version`?"""
     known = _BASH_SET if _base(words[i]) == "bash" else _SHELL_SET
+    first_only = False
     k = i + 1
     while k < len(words) and words[k] != "--" and words[k][:1] in ("-", "+"):
         flag = words[k]
@@ -1585,8 +1588,12 @@ def _unsure_options(words: list[str], i: int) -> bool:
         if flag.startswith("--"):
             k += 1
             continue
-        if "O" in flag or flag.startswith("-") and ("t" in flag or "D" in flag):
+        if "O" in flag or flag.startswith("-") and "D" in flag:
             return True
+        if flag.startswith("-") and "t" in flag:
+            if _base(words[i]) in ("sh", "dash"):
+                return True
+            first_only = True
         if flag.startswith("-") and "c" in flag:
             return False
         if re.fullmatch(r"[-+]\w*o", flag):
@@ -1595,6 +1602,17 @@ def _unsure_options(words: list[str], i: int) -> bool:
             k += 2
         else:
             k += 1
+    return first_only
+
+
+def _takes_c(words: list[str], i: int) -> bool:
+    """Does the shell at `words[i]` take `-c`, so it runs that string and never what a heredoc feeds it?"""
+    k = i + 1
+    while k < len(words) and words[k] != "--" and words[k][:1] in ("-", "+"):
+        flag = words[k]
+        if flag.startswith("-") and not flag.startswith("--") and "c" in flag:
+            return True
+        k += 2 if re.fullmatch(r"[-+]\w*[oO]", flag) else 1
     return False
 
 
