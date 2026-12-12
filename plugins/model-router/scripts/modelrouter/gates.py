@@ -6,6 +6,8 @@ import bisect
 import errno
 import fnmatch
 import functools
+import heapq
+import itertools
 import os
 import posixpath
 import re
@@ -115,14 +117,16 @@ _WRAPPERS = {**dict.fromkeys(("sudo", "env", "time", "nice", "nohup", "stdbuf", 
                               "uv run", "uv tool run", "pipx run", "poetry run", "pipenv run", "pdm run", "hatch run",
                               "rye run", "conda run", "mamba run", "pixi run", "bundle exec", "rbenv exec",
                               "asdf exec"), 0),
+             "function": 1,
              **dict.fromkeys(("timeout", "rvm", "nvm exec", "mise exec", "mise x", "docker exec", "docker run",
                               "docker compose run", "docker compose exec", "docker-compose run", "docker-compose exec",
                               "podman exec", "podman run", "kubectl exec", "direnv exec", "nix develop", "nix shell",
                               "flock", "script"), 1),
              **dict.fromkeys(("command -v", "command -V"), None)}  # these only say where a command is
 # Wrappers that read `x=1` before the command as an assignment; the others run a command named `x=1`, which fails.
-_TAKE_ASSIGNS = frozenset({"sudo", "env", "time", "eval", "if", "then", "else", "elif", "do", "while", "until", "!", "{",
-                           "cross-env", "watch"})
+# The shell's own words take `a[1]=1` too, where zsh reads it after `env` as a pattern that matches no file.
+_TAKE_ASSIGNS = frozenset({"sudo", "env", "cross-env", "watch"})
+_SHELL_ASSIGNS = frozenset({"time", "eval", "if", "then", "else", "elif", "do", "while", "until", "!", "{", "function"})
 # The flag whose value is a whole command line, read as `sh -c` reads one.
 _LINE_FLAGS = {"nix-shell": ("--run", "--command"), "env": ("-S", "--split-string")}
 _COMMANDS = (_RUNNERS | set(_SUBCOMMAND) | _TASK_FIRST | _TASK_ANY | _PACKAGE_MANAGERS | _SHELLS | set(_INLINE)
@@ -131,6 +135,7 @@ _COMMANDS = (_RUNNERS | set(_SUBCOMMAND) | _TASK_FIRST | _TASK_ANY | _PACKAGE_MA
 _PYTHON = re.compile(r"py(?:thon[\d.]*)?")  # `py` is the Windows launcher
 _VARIABLE = re.compile(r"\$\{?\w+\}?")  # "$PY -m pytest": a variable that holds the interpreter
 _ASSIGN = re.compile(r"[A-Za-z_]\w*(?:\[[1-9]\d*\])?\+?=")  # zsh fails on `a[0]=1 cmd` and `a[x]=1 cmd`
+_PLAIN_ASSIGN = re.compile(r"[^\s=\[\]*?]+=")  # `env` sets any `name=value`; zsh fails on a pattern that matches no file
 _ARRAY_NAME = re.compile(r"[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=")
 _HEREDOC = re.compile(r"""(?<!<)<<(?!<)(-?)[ \t]*((?:[^\s'"\\<>|&;()]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+)""")
 _TAG_QUOTE = re.compile(r"""'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)""")  # a heredoc tag's quotes and backslashes, which bash drops
@@ -1052,6 +1057,9 @@ def _skeleton(text: str) -> str | None | bool:
     return "".join(out)
 
 
+_FUNCTION_KEYWORD = re.compile(r"(?:^|[\s;&|(){}])function[ \t]+[^\s;&|()<>{}]+[ \t]+$")
+
+
 def _unclosed_braces(skeleton: str) -> bool:
     """Do the `{` that open a group and the `}` that close one fail to pair up, as bash or zsh reads them? A `{` counts as
     a word in command position, after a separator, a keyword, a function's `()` or another `{`. A `}` counts in bash
@@ -1069,7 +1077,8 @@ def _unclosed_braces(skeleton: str) -> bool:
             start -= 1
         word = skeleton[start + 1:end + 1] if start < 0 or skeleton[start] in " \t;&|()\n" else ""
         before = skeleton[end] if end >= 0 else ""
-        if brace == "{" and (not before or before in ";&|()\n" or word in ("then", "do", "else", "time", "!", "{", "if", "elif", "while", "until")):
+        if brace == "{" and (not before or before in ";&|()\n" or word in ("then", "do", "else", "time", "!", "{", "if", "elif", "while", "until")
+                             or _FUNCTION_KEYWORD.search(skeleton, max(0, at - 256), at)):
             opens += 1
         elif brace == "}" and (at == 0 or skeleton[at - 1] in " \t;&|()\n"):
             anywhere += 1
@@ -1087,7 +1096,8 @@ def _refused(skeleton: str, command: str) -> bool:
     closed = [word for word in words if word in ("fi", "done", "esac")]
     middles = [word for word in words if word in ("then", "do", "else", "elif")]
     loops = sum(word in ("for", "while", "until", "select") for word in opened)
-    if "case" not in opened and _out_of_order(words):
+    case = "case" in command and re.search(r"\bcase\b", command)
+    if not case and _out_of_order(words):
         return True  # a `fi`, `done`, `then`, `do`, `else` or `elif` before what opens it
     if (middles.count("then") > opened.count("if") + middles.count("elif") or middles.count("do") > loops
             or ("else" in middles or "elif" in middles) and "if" not in opened):
@@ -1098,7 +1108,9 @@ def _refused(skeleton: str, command: str) -> bool:
         return True  # an opener that never closes, or a list that ends in `&&`
     if "=(" in skeleton and _array_after_command(skeleton):
         return True  # `echo x=(a b)`: an array only follows an assignment, a keyword or a declaration
-    if "case" in command and re.search(r"\bcase\b", command):  # its patterns end in `)` and its branches in `;;`
+    if "!" in skeleton and re.search(r"(?<![^\s;&|(])![ \t]+!(?![^\s;&|)])", skeleton):
+        return True  # `! ! true`, which zsh and bash 3.2 refuse
+    if case:  # its patterns end in `)` and its branches in `;;`
         return False
     return bool(_NO_TARGET.search(skeleton) or _LIST_OPERATORS.search(skeleton) or ";;" in skeleton
                 or skeleton.count(")") > skeleton.count("(")
@@ -1194,11 +1206,66 @@ def _out_of_order(words: list[str]) -> bool:
     return False
 
 
+_FUNCTION_NAME = re.compile(r"[^\s;&|()<>]+\(\)")
+_NAME_WORD = re.compile(r"[^\s;&|()<>`$\"'{}=]+")
+
+
+def _subshells(masked: str, line: str) -> tuple[list[tuple[int, int]], list[tuple[int, int]]] | None:
+    """The spans of the commands that run in a subshell of their own though no parentheses say so, a command or group
+    before `|`, `|&` or `&`; then the spans of the bodies of the functions whose name never follows them in `line`,
+    which run nothing. A called function's body runs in the shell itself. None for a shape this doesn't follow, such as
+    a `case`."""
+    tokens = list(_LIST_TOKEN.finditer(masked))
+    spans: list[tuple[int, int]] = []
+    stack: list[list] = [[None, None, 0, None]]  # each open group: the word that closes it, the function it is the body of, where it opens, where its command now being read starts
+    bodies = []  # each function's name, body span
+    before, name, end, named = ";", None, 0, False
+    for token in tokens:
+        word, frame = token[0], stack[-1]
+        if word in ("case", "esac", "coproc", "select", "always", "()") or \
+                word.endswith("()") and not _FUNCTION_NAME.fullmatch(word):
+            return None
+        at_command = before in _BEFORE_COMMAND or name is not None
+        if named:  # the name after `function`
+            name, named = word.removesuffix("()"), False
+        elif word in (";", "&", "&&", "||", "|", "|&"):
+            if word in ("&", "|", "|&") and frame[3] is not None:
+                spans.append((frame[3], end))
+            frame[3] = None
+        elif at_command and word in ("}", "fi", "done") and name is None:
+            closes, body_of, opens, _ = stack.pop() if len(stack) > 1 else (None, None, 0, None)
+            if closes != word:
+                return None
+            if body_of is not None:
+                bodies.append((body_of, opens, token.end()))
+        elif at_command and word in ("then", "do", "else", "elif"):
+            frame[3] = None
+        else:
+            if frame[3] is None:
+                frame[3] = token.start()
+            if word == "{" and at_command or at_command and word in ("if", "for", "while", "until"):
+                stack.append([{"{": "}", "if": "fi"}.get(word, "done"), name, token.start(), None])
+                name = None
+            elif name is not None:
+                return None  # a function's body that is no group, such as `f() if ...`
+            elif at_command and _FUNCTION_NAME.fullmatch(word):
+                name = word[:-2]
+            elif at_command and word == "function":
+                named = True
+        before, end = word, token.end()
+    if len(stack) > 1 or name is not None or named:
+        return None
+    last = {found[0]: found.start() for found in _NAME_WORD.finditer(line)} if bodies else {}  # a call may hide in quotes
+    return spans, [(opens, close) for body_of, opens, close in bodies if last.get(body_of, -1) < close]
+
+
 def _unrefused(command: str) -> str | None:
     """None when the shell refuses the whole one-line command, else the command with each simple command blanked whose
     own redirect dups a descriptor above 2 that nothing on the line opens: Claude Code's shell starts with 0, 1 and 2
     open, so that one command fails and the rest still run. Where bash and zsh part ways, such as `3>&3` or a `3>f` that
-    follows the dup or ends a group, the command is read as it was. Anything it can't judge comes back as it was."""
+    follows the dup or ends a group, the command is read as it was. A pipeline a `true`, `:` or `false` before it
+    skips is blanked too, and where a `set -n` or an `exec` may end a command that runs in a subshell of its own, such
+    as one before `|` or `&`, that command is put in parentheses. Anything it can't judge comes back as it was."""
     line = command.rstrip("\n\r")
     if len(line) > _JUDGE_LIMIT or "\n" in line or "\r" in line or "[[" in line:
         return command
@@ -1215,17 +1282,26 @@ def _unrefused(command: str) -> str | None:
         bad = [found.start() for found in _FD_DUP_TO.finditer(skeleton)
                if int(found[2]) > 2 and int(found[2]) not in opened and found[1] != found[2]]
     constant = ("&&" in skeleton or "||" in skeleton) and _CONSTANT.search(skeleton)
-    if not bad and not constant:
+    ends = (any(word in skeleton for word in ("exec", "set", "options", "emulate"))  # what may end a shell
+            and any(mark in skeleton for mark in ("|", "&", "()"))  # where a subshell may hold it
+            or "()" in skeleton or "function" in skeleton)  # or a function's body
+    if not bad and not constant and not ends:
         return command
     masked = _FD_REDIRECTS.sub(lambda found: "\x01" * len(found[0]), skeleton)
     out, n = list(command), 0
     for start, end in _skipped(masked) if constant else []:
         out[start:end] = ":" + " " * (end - start - 1)
+        masked = masked[:start] + ":" + " " * (end - start - 1) + masked[end:]
     for segment in re.finditer(r"[^;&|]+", masked):
         while n < len(bad) and bad[n] < segment.start():
             n += 1
         if n < len(bad) and bad[n] < segment.end():
             out[segment.start():segment.end()] = ":" + " " * (segment.end() - segment.start() - 1)
+    wrap, idle = (_subshells(masked, line) or ([], [])) if ends else ([], [])
+    for start, end in idle:
+        out[start:end] = ":" + " " * (end - start - 1)
+    for start, end in wrap:
+        out[start], out[end - 1] = "(" + out[start], out[end - 1] + ")"
     return "".join(out)
 
 
@@ -1250,25 +1326,42 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
     if posix and "options" in kept and (any(map(_options_array_stops, _OPTIONS_ARRAY.finditer(kept)))
                                         or _assigns_options(kept)):
         return False
-    parts = _parts(kept)
+    tags, closes = ([], {}) if posix and not rewrite else (None, None)
+    parts = _parts(kept, True, tags=tags, closes=closes)
+    skip_to, later = 0, []  # read nothing before `skip_to`, and from each `later` start on, nothing before its end
     for n, words in enumerate(rewrite(parts) if rewrite else parts):
         if n % 1024 == 1023 and not _charge(0):  # a long command read past the hook run's budget: the rest is no check
             return False
+        while later and later[0][0] <= n:
+            skip_to = max(skip_to, heapq.heappop(later)[1])
+        if n < skip_to:
+            continue  # a `set -n` or an `exec` before it ended the subshell it is in
+        shell, opened = tags[n] if tags else (0, 0)
         if posix and _stops(words, depth):
-            return False  # the shell reads what follows and runs none of it
-        if _runs_check(words, _find(words, 0, 0, _known), rewrite, depth):
+            if not shell:
+                return False  # the shell reads what follows and runs none of it
+            skip_to = closes.get(shell, len(parts))
+            continue
+        start = words[0] == "}" and words[1:2] in _AFTER_GROUP
+        if _runs_check(words, _find(words, start, 0, _known), rewrite, depth):
             return True
-        if posix and _replaces_shell(words):
-            return False  # `exec` with a command ends this shell, whether that command runs or not
+        if posix and _replaces_shell(words):  # `exec` with a command ends its shell, whether that command runs or not
+            if not shell and not opened:
+                return False
+            end = closes.get(shell, len(parts)) if shell else len(parts)
+            if opened:  # `exec true $(pytest)` runs pytest first
+                heapq.heappush(later, (closes.get(opened, len(parts)), end))
+            else:
+                skip_to = end
     return False
 
 
 def _replaces_shell(words: list[str]) -> bool:
-    """Is this `exec` with a command, past assignments and `{`, which replaces the shell or ends it when the command
-    can't run? An `exec` with only redirects, as in `exec 3>f`, keeps the shell."""
-    k = 0
-    while k < len(words) and (words[k] in ("{", "then", "do", "else") or re.fullmatch(r"[A-Za-z_]\w*=.*", words[k])):
-        k += 1
+    """Is this `exec` with a command, past the words that leave it the shell's own, which replaces the shell or ends it
+    when the command can't run? An `exec` with only redirects, as in `exec 3>f`, keeps the shell."""
+    k = _command_at(words)
+    while k < len(words) and words[k] == "eval":
+        k = _command_at(words, k + 1)
     return k < len(words) and words[k] == "exec" and any(not re.fullmatch(r"\d+|\{\w+\}", word) for word in words[k + 1:])
 
 
@@ -1276,10 +1369,22 @@ _WORD_RUN = re.compile(r"[^\\'\" \t\r<>;&|()`\n]+")
 _QUOTED_RUN = re.compile(r'[^"\\]*')
 
 
-def _parts(command: str) -> list[list[str]]:
+_QUOTED_SUBSTITUTION = re.compile(r"\$\((?!\()|`")
+_BACKTICK_END = re.compile(r"(?:[^\\`]|\\.)*`?", re.S)
+
+
+_SHELL_IDS = itertools.count(1)
+
+
+def _parts(command: str, subs: bool = False, nest: int = 0, tags: list | None = None, closes: dict | None = None,
+           shell: int = 0) -> list[list[str]]:
     """The command's simple commands as words, split at separators outside quotes, with quotes, comments and
-    redirection targets removed."""
+    redirection targets removed. With `subs`, a `$(...)` or backticks in double quotes or in an array adds the simple
+    commands inside it, ahead of the one it is in, down to 4 deep. `tags` gets, for each simple command, the subshell
+    it is in (0 for none, else `shell` or one opened here) and the one a substitution right after it opens, as in
+    `exec true $(pytest)`; `closes` gets, for each subshell, how many simple commands came before it closed."""
     parts: list[list[str]] = []
+    inside: list[int] = []  # the subshells open here: an id each, negative for backticks
     words: list[str] = []
     word: str | None = None
     quote, i, target = None, 0, False
@@ -1288,6 +1393,11 @@ def _parts(command: str) -> list[list[str]]:
         if quote and c != quote and c != "\\":
             end = command.find(quote, i) if quote == "'" else _QUOTED_RUN.match(command, i).end()
             end = len(command) if end < 0 else end
+            found = subs and quote == '"' and _QUOTED_SUBSTITUTION.search(command, i, end)
+            if found:  # the substitution may hold quotes of its own, so it is read whole
+                end = _substitution_end(command, found.start())
+                if nest < 4:
+                    parts += _substitution_parts(command, found.start(), end, nest, tags, closes)
             word += command[i:end]
             i = end
             continue
@@ -1309,8 +1419,14 @@ def _parts(command: str) -> list[list[str]]:
             end = command.find("\n", i)
             i = len(command) if end < 0 else end
             continue
-        elif c == "(" and word and _ARRAY_NAME.fullmatch(word):  # `x=(a b)` is one word, and nothing in it runs
+        elif c == "(" and word and _ARRAY_NAME.fullmatch(word):  # `x=(a b)` is one word, and only a substitution in it runs
             end = _array_end(command, i)
+            if subs and nest < 4 and ("$(" in command[i:end] or "`" in command[i:end]):
+                n = i + 1
+                while found := _ARRAY_SUBSTITUTION.search(command, n, end):
+                    n = _substitution_end(command, found.start("at")) if found["at"] else found.end()
+                    if found["at"]:
+                        parts += _substitution_parts(command, found.start("at"), n, nest, tags, closes)
             word += command[i:end]
             i = end
             continue
@@ -1323,9 +1439,19 @@ def _parts(command: str) -> list[list[str]]:
                 target = True
             elif c in _SEPARATORS:
                 target = False
+                opened = 0
+                if tags is not None and (c == "(" or c == "`" and not (inside and inside[-1] < 0)):
+                    opened = next(_SHELL_IDS) * (-1 if c == "`" else 1)
                 if words:
                     parts.append(words)
                     words = []
+                    if tags is not None:
+                        tags.append((abs(inside[-1]) if inside else shell,
+                                     abs(opened) if c == "`" or i and command[i - 1] in "$<>" else 0))
+                if opened:
+                    inside.append(opened)
+                elif tags is not None and c in ")`" and inside:
+                    closes[abs(inside.pop())] = len(tags)
         else:
             end = _WORD_RUN.match(command, i).end()
             word = (word or "") + command[i:end]
@@ -1336,6 +1462,8 @@ def _parts(command: str) -> list[list[str]]:
         words.append(word)
     if words:
         parts.append(words)
+        if tags is not None:
+            tags.append((abs(inside[-1]) if inside else shell, 0))
     return parts
 
 
@@ -1346,8 +1474,28 @@ def _heredoc_fd(line: str, at: int) -> int:
     return int(digits[0]) if digits and (start == 0 or line[start - 1] in " \t;&|(") else 0
 
 
+# In an array: single-quoted text, which nothing runs in, or a substitution, unquoted or in double quotes.
+_ARRAY_SUBSTITUTION = re.compile(r"'[^']*'?|\\.|(?<![^\s(])#[^\n]*|(?P<at>\$\((?!\()|`)", re.S)
+
+
+def _substitution_end(command: str, at: int) -> int:
+    """Where the `$(...)` or backtick substitution that starts at `at` ends."""
+    return _array_end(command, at + 1) if command[at] == "$" else _BACKTICK_END.match(command, at + 1).end()
+
+
+def _substitution_parts(command: str, at: int, end: int, nest: int, tags: list | None, closes: dict | None) -> list[list[str]]:
+    """The simple commands inside the substitution at `command[at:end]`, tagged in `tags` as in a subshell of its own."""
+    inner = command[at + 2 if command[at] == "$" else at + 1:end]
+    inner = inner[:-1] if inner.endswith(")" if command[at] == "$" else "`") else inner
+    shell = next(_SHELL_IDS)
+    parts = _parts(inner, True, nest + 1, tags, closes, shell)
+    if closes is not None:
+        closes[shell] = len(tags)
+    return parts
+
+
 def _array_end(command: str, i: int) -> int:
-    """Where the array that opens with the `(` at `i` ends, past its quotes and any parentheses inside it."""
+    """Where the array that opens with the `(` at `i` ends, past its quotes, comments and any parentheses inside it."""
     depth, quote = 0, None
     while i < len(command):
         c = command[i]
@@ -1358,6 +1506,10 @@ def _array_end(command: str, i: int) -> int:
                 i += 1
         elif c == "\\":
             i += 1
+        elif c == "#" and command[i - 1] in " \t\n(":
+            i = command.find("\n", i)
+            if i < 0:
+                return len(command)
         elif c in "'\"":
             quote = c
         elif c == "(":
@@ -1484,9 +1636,10 @@ def _known(word: str) -> bool:
     return _named(word) or bool(_VARIABLE.fullmatch(word) or _SCRIPT.fullmatch(word))
 
 
-def _find(words: list[str], i: int, positionals: int, wanted, values: set | None = None, assigns: bool = True) -> int:
-    """The index of the next command word from `i`, past assignments when `assigns`, `positionals` other words and flags
-    with the value each takes: the next word unless it is `wanted`, or, when `values` is given, only for a flag in it."""
+def _find(words: list[str], i: int, positionals: int, wanted, values: set | None = None, assigns=_ASSIGN) -> int:
+    """The index of the next command word from `i`, past assignments that match `assigns` when given, `positionals`
+    other words and flags with the value each takes: the next word unless it is `wanted`, or, when `values` is given,
+    only for a flag in it."""
     while i < len(words):
         word = words[i]
         if word.startswith(("-", "+")) and len(word) > 1:
@@ -1494,7 +1647,7 @@ def _find(words: list[str], i: int, positionals: int, wanted, values: set | None
             if "=" not in word and i < len(words) and (word in values if values is not None else (
                     not words[i].startswith(("-", "+")) and not wanted(words[i]))):
                 i += 1
-        elif assigns and _ASSIGN.match(word):
+        elif assigns and assigns.match(word):
             i += 1
         elif positionals and not wanted(word):
             positionals, i = positionals - 1, i + 1
@@ -1520,7 +1673,9 @@ def _unwrap(words: list[str], i: int) -> int:
             return i
         if _WRAPPERS[key] is None:
             return len(words)
-        command = _find(words, i + key.count(" ") + 1, _WRAPPERS[key], _known, _VALUE_FLAGS.get(key), key in _TAKE_ASSIGNS)
+        assigns = (_ASSIGN if key in _SHELL_ASSIGNS and "/" not in words[i] else
+                   _PLAIN_ASSIGN if key in _TAKE_ASSIGNS else None)  # `/usr/bin/time` runs `FOO=1` as its command
+        command = _find(words, i + key.count(" ") + 1, _WRAPPERS[key], _known, _VALUE_FLAGS.get(key), assigns)
         if any(w in _LINE_FLAGS.get(key, ()) for w in words[i + 1:command]):
             return i
         i = command
@@ -1691,17 +1846,21 @@ _GIT_READS = frozenset({"status", "diff", "log", "show", "grep", "ls-files", "re
                         "config", "remote", "cat-file", "merge-base", "shortlog", "--version", "version"})
 
 
-def _runs_writer(call: ast.Call) -> bool:
-    """Does this call to `subprocess` or `os` run a command that may write: one named in `_WRITERS`, `sed -i`, a `>`,
-    or a command it can't read, such as one held in a variable?"""
-    attr = call.func.attr if isinstance(call.func, ast.Attribute) else ""
-    args = call.args[1:] if attr.startswith("spawn") else call.args  # `os.spawnv(mode, path, args)`
+def _runs_writer(call: ast.Call, name: str) -> bool:
+    """Does this call to `subprocess` or `os` function `name` run a command that may write: one named in `_WRITERS`,
+    `sed -i`, a `>`, or a command it can't read, such as one held in a variable?"""
+    args = call.args[1:] if name.startswith("spawn") else call.args  # `os.spawnv(mode, path, args)`
     first = args[0] if args else next((k.value for k in call.keywords if k.arg in ("args", "cmd", "command")), None)
     line = _literal(first, 0)
     if isinstance(first, (ast.List, ast.Tuple)):
         words = [_literal(element, n) for n, element in enumerate(first.elts)]
         line = None if None in words else " ".join(shlex.quote(word) for word in words)
-    if line is None:
+    return _line_writes(line, 0)
+
+
+def _line_writes(line: str | None, depth: int) -> bool:
+    """May this command line write, down to `_NESTING` shells given `-c`?"""
+    if line is None or depth > _NESTING:
         return True
     if ">" in _bare(line):
         return True
@@ -1715,6 +1874,8 @@ def _runs_writer(call: ast.Call) -> bool:
                 return True
         elif name in _WRITERS or name in ("sed", "gsed", "perl") and any(re.match(r"-[^-\s]*i|--in-place", w) for w in rest):
             return True
+        elif name in _SHELLS and "-c" in rest[:-1] and _line_writes(rest[rest.index("-c") + 1], depth + 1):
+            return True
     return False
 
 
@@ -1723,8 +1884,9 @@ def _literal(node: ast.AST | None, n: int) -> str | None:
     other value as `x` past the first word; None when it can't be read."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
-    if isinstance(node, ast.JoinedStr):
-        return "".join(part.value if isinstance(part, ast.Constant) else "x" for part in node.values)
+    if isinstance(node, ast.JoinedStr):  # a command whose name it fills in can't be read
+        text = "".join(part.value if isinstance(part, ast.Constant) else "\0" for part in node.values)
+        return None if "\0" in (text.split() or [""])[0] else text.replace("\0", "x")
     if isinstance(node, ast.Attribute) and node.attr == "executable" and isinstance(node.value, ast.Name) and node.value.id == "sys":
         return "python"
     return "x" if n and node is not None else None
@@ -1732,21 +1894,34 @@ def _literal(node: ast.AST | None, n: int) -> str | None:
 
 def _writes_files(tree: ast.AST) -> bool:
     """Does this code write, move or delete a file: `open` in a mode that writes, or a mode it can't read,
-    `Path.write_text`, `os.replace`, `shutil.move`?"""
+    `Path.write_text`, `os.replace`, `shutil.move`, also under another name (`import subprocess as sp`,
+    `from os import remove`)?"""
+    modules = {name: name for name in ("shutil", "subprocess", *_PATH_FIRST)}  # each name the code calls a module by
+    names: dict[str, tuple[str, str]] = {}  # each name it calls a module's function by
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update((alias.asname or alias.name, alias.name) for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module in modules.values():
+            names.update((alias.asname or alias.name, (node.module, alias.name)) for alias in node.names)
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
-        name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
-        if name in _WRITE_CALLS or name in _MODULE_WRITES and isinstance(func, ast.Attribute) and \
-                isinstance(func.value, ast.Name) and func.value.id in ("os", "shutil"):
+        if isinstance(func, ast.Name):
+            module, name = names.get(func.id, ("", func.id))
+            if not module and func.id in _SUBPROCESS_RUNS | _OS_RUNS | _MODULE_WRITES:  # after `from os import *`
+                module = next((m for m, real in names.values() if real == "*" and (m == "subprocess") == (func.id in _SUBPROCESS_RUNS)), "")
+        else:
+            name = func.attr if isinstance(func, ast.Attribute) else ""
+            module = modules.get(func.value.id, "") if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) else ""
+        if name in _WRITE_CALLS or name in _MODULE_WRITES and module in ("os", "shutil"):
             return True
-        owner = func.value.id if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) else ""
-        if (owner == "subprocess" and name in _SUBPROCESS_RUNS or owner == "os" and name in _OS_RUNS
-                or isinstance(func, ast.Name) and name in _SUBPROCESS_RUNS - {"run", "call"}) and _runs_writer(node):
+        if (module == "subprocess" and name in _SUBPROCESS_RUNS or module == "os" and name in _OS_RUNS
+                or not module and isinstance(func, ast.Name) and name in _SUBPROCESS_RUNS - {"run", "call"}) \
+                and _runs_writer(node, name):
             return True
         if name == "open":  # `Path.open(mode)` takes no path; `open`, `io.open`, `os.open` and the like take it first
-            first = isinstance(func, ast.Name) or isinstance(func.value, ast.Name) and func.value.id in _PATH_FIRST
+            first = isinstance(func, ast.Name) or module in _PATH_FIRST
             modes = [*node.args[1 if first else 0:][:1], *(k.value for k in node.keywords if k.arg in ("mode", "flags"))]
             if any(not isinstance(mode, ast.Constant) or isinstance(mode.value, str) and set(mode.value) & set("wax+")
                    for mode in modes):
@@ -2081,10 +2256,23 @@ def _given_script(words: list[str], i: int) -> bool:
 def _stops(words: list[str], depth: int = 0) -> bool:
     """Does this simple command stop the shell running what follows: `set -n` or zsh's noexec, past the words that
     leave it the shell's own (`builtin`, `command -p`, `x=1`, `{`, `then`, zsh's `repeat 2`), and inside `eval`?"""
-    k = 0
+    k = _command_at(words)
+    if k >= len(words):
+        return False
+    if words[k] == "eval":
+        return depth < _NESTING and any(_stops(part, depth + 1) for part in _parts(" ".join(words[k + 1:])))
+    return words[k] == "set" and _noexec(words, k) or _zsh_noexec(words[k:])
+
+
+_AFTER_GROUP = (["then"], ["do"], ["else"], ["elif"])  # keywords that may follow a group's `}` with no `;`
+
+
+def _command_at(words: list[str], k: int = 0) -> int:
+    """Where the command word is, from `k` on, past the words that leave the command the shell's own: `builtin`,
+    `command -p`, `x=1`, `{`, `then`, zsh's `repeat 2`."""
     while k < len(words):
         word = words[k]
-        if word in _LEADS or re.fullmatch(r"[A-Za-z_]\w*=.*", word):
+        if word in _LEADS or re.fullmatch(r"[A-Za-z_]\w*=.*", word) or word == "}" and words[k + 1:k + 2] in _AFTER_GROUP:
             k += 1
         elif word in ("-p", "--") and k and words[k - 1] in ("command", "builtin", "time"):
             k += 1
@@ -2092,11 +2280,7 @@ def _stops(words: list[str], depth: int = 0) -> bool:
             k += 2
         else:
             break
-    if k >= len(words):
-        return False
-    if words[k] == "eval":
-        return depth < _NESTING and any(_stops(part, depth + 1) for part in _parts(" ".join(words[k + 1:])))
-    return words[k] == "set" and _noexec(words, k) or _zsh_noexec(words[k:])
+    return k
 
 
 def _zsh_noexec(words: list[str]) -> bool:
@@ -2229,14 +2413,20 @@ def _powershell_env(match: re.Match) -> str:
 
 
 @_or_else(False)
+@functools.lru_cache(maxsize=8)
+def _project_roots(project: str, env_project: str) -> tuple[str, tuple[str, ...]]:
+    """The project folder resolved, and the folders a check script inside the project starts with. A hook run reads
+    every call in the transcript against the same folder, so it resolves it once."""
+    cwd = str(Path(project).resolve())
+    return cwd, tuple(root.rstrip(os.sep) + os.sep for root in (cwd, str(Path(env_project or cwd).resolve())))
+
+
 def _project_check(hook_input: dict, command: str, powershell: bool = False) -> bool:
     """Whether this command is a check once a check script outside the project is set aside, since an agent that writes a
     script beside the project and runs it has graded its own work; one inside counts as the work's own test."""
     command = _without_here_strings(command) if powershell else command
     try:
-        cwd = str(cfg.project_dir(hook_input).resolve())
-        roots = [root.rstrip(os.sep) + os.sep for root in
-                 (cwd, str(Path(os.environ.get("CLAUDE_PROJECT_DIR") or cwd).resolve()))]
+        cwd, roots = _project_roots(str(cfg.project_dir(hook_input)), os.environ.get("CLAUDE_PROJECT_DIR") or "")
     except (OSError, RuntimeError, ValueError):
         return is_check(command, posix=not powershell)
     if re.search(r"[)`]/", command):  # a path that starts with a command's output can't be read here

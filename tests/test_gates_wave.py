@@ -103,6 +103,15 @@ NO_CHECK = [
     "builtin options=1 && pytest", "time options=1 pytest", "command options=1 pytest", "local options=1; pytest",
     "declare options=1; pytest", "readonly options=1; pytest", "if true; then options=1; fi; pytest",
     "if false; then :; else options=1; fi; pytest", "! options=1; pytest", "{ options=1; }; pytest", "options+=1; pytest",
+    "exec true && pytest", "builtin exec true; pytest", "eval exec true; pytest", "FOO=1 exec true; pytest", "! exec true; pytest",
+    "repeat 2 exec true; pytest", "exec > log true; pytest", "{ exec true; pytest; } | cat", "{ exec true; pytest; } & wait",
+    "f() { exec true; pytest; }; f", "(exec true; pytest)", "exec true $(a) x; pytest", "exec true; (pytest)",
+    "exec true; echo $(pytest)", "exec true $(set -n); pytest", "x=$(exec true $(a); pytest)", "exec true `echo` ; pytest",
+    "x=\"$(set -n; pytest)\"", "(set -n; pytest)", "x=$(exec true; pytest)", "echo `set -n; pytest`", "( (set -n; pytest) )",
+    "{ set -n; pytest; } | cat", "f() { set -n; }; f; pytest", "f() { exec true; }; f; pytest", "f() { pytest; }",
+    "function f { pytest; }", "f() { pytest; }; g", "echo f; f() { pytest; }", "f() { pytest; } | cat", "! ! true && pytest",
+    "env a[1]=1 pytest", "/usr/bin/time FOO=1 pytest", "{ true; } pytest", "if { true; } then set -n; fi; pytest",
+    "arr=(a # )\npytest\n)", "arr=(a # $(pytest)\n)", "echo '$(pytest)'", "echo \"\\$(pytest)\"", "echo \"$((1+2))\" pytest",
 ]
 STILL_CHECKS = [
     "ruff check .", "ruff format --check", "ruff .", "make lint", "make test-database", "npm run lint",
@@ -160,6 +169,16 @@ STILL_CHECKS = [
     "bash 0<<EOF\npytest\nEOF", "gradle test -x check", "./gradlew test --exclude-task check",
     "gradle integrationTest -x test", "gradle :app:test -x check", "builtin options=1; pytest", "command options=1; pytest",
     "time options=1; pytest", "eval options=1; pytest", "time options=1 && pytest", "builtin options=1 || pytest",
+    "exec true | pytest", "exec true & pytest", "exec true $(pytest)", "exec true `pytest`", "exec true \"$(pytest)\"",
+    "(exec true); pytest", "x=\"$(exec true)\"; pytest", "{ exec true; } & pytest", "{ exec true; } | cat; pytest",
+    "f() { exec true; }; pytest", "exec true $(true; pytest)", "x=$(exec true $(pytest)); echo", "(exec true $(pytest))",
+    "out=($(pytest -q)); echo", "x=(`pytest`)", "r=( $(pytest -q | tail -1) )", "x=('it''s' \"$(pytest)\")",
+    "echo \"$(pytest -q)\"", "r=\"$(pytest -q 2>&1)\"", "for f in a b; do echo \"$f: $(pytest -q 2>&1 | tail -1)\"; done",
+    "echo \"a $(echo \"b $(pytest)\")\"", "(set -n); pytest", "x=$(set -n); pytest", "(set -o noexec); pytest",
+    "echo $(setopt noexec); pytest", "(setopt noexec); pytest", "f() { set -n; }; pytest", "set -n & pytest", "set -n | cat; pytest",
+    "( (set -n); pytest )", "(set -n) ; (pytest)", "f() { pytest; }; f", "function f { pytest; }; f", "function f() { pytest; }; f",
+    "r() { pytest; }; echo \"m1: $(r)\"", "g() { pytest; }; f() { g; }; f", "if { true; } then pytest; fi",
+    "env options+=1 pytest", "env FOO=1 pytest", "time a[1]=1 pytest", "(for i in 1; do case a in a) pytest;; esac; done)",
 ]
 # Task names that hold a check word and check nothing.
 NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",
@@ -311,7 +330,12 @@ class CheckReading(Sandbox):
                         "! true && { " * 20_000 + "pytest", "echo x=(a) " * 20_000, "x=(" * 50_000 + "pytest",
                         "if a; then b; else c; fi; " * 10_000 + "pytest", "exec 3>f; " * 25_000 + "pytest",
                         "command " + "a=1 " * 50_000 + "pytest", "bash " + "3<<EOF " * 30_000 + "\npytest\nEOF",
-                        "gradle " + "-x test " * 25_000, "echo " + ">&03 " * 40_000 + "; pytest"):
+                        "gradle " + "-x test " * 25_000, "echo " + ">&03 " * 40_000 + "; pytest",
+                        "f() { pytest; }; " * 25_000, "f() { :; }; " + "f; " * 100_000, "exec true | " * 30_000 + "pytest",
+                        "set -n & " * 40_000 + "pytest", "x=$(" * 50_000 + "pytest", 'echo "$(' * 40_000 + "pytest",
+                        "x=($(" * 40_000 + "pytest", "(set -n); " * 30_000 + "pytest", "exec true $(" * 25_000 + "pytest",
+                        "{ set -n; } | " * 25_000 + "pytest", "echo `a` " * 40_000 + "; pytest", "a=(x # )\n" * 30_000 + "pytest",
+                        "if { true; } then " * 20_000 + "pytest", "env " + "a=1 " * 50_000 + "pytest"):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)

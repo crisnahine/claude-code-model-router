@@ -239,7 +239,10 @@ class CheckCommands(Sandbox):
                      "import subprocess\nassert subprocess.check_output(['git', '-C', 'a', 'diff'])",
                      "import subprocess, sys\nassert subprocess.run([sys.executable, '-m', 'pytest']).returncode == 0",
                      "import subprocess\nf = 'a.py'\nsubprocess.run(['cat', f])\nassert True",
-                     "import subprocess\nsubprocess.run(f'echo {1}', shell=True)\nassert True"):
+                     "import subprocess\nsubprocess.run(f'echo {1}', shell=True)\nassert True",
+                     "import subprocess as sp\nassert sp.check_output(['git', 'status'])", "from subprocess import run\nrun(['pytest'])\nassert True",
+                     "import subprocess\nsubprocess.run(['bash', '-c', 'pytest -q'])\nassert True",
+                     "import subprocess\nsubprocess.run(f'git -C {1} status', shell=True)\nassert True"):
             with self.subTest(code=code):
                 self.assertTrue(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
 
@@ -252,7 +255,13 @@ class CheckCommands(Sandbox):
                      "import subprocess\nsubprocess.run(args=['mv', 'a', 'b'])\nassert True",
                      "from subprocess import check_call\ncheck_call(['rm', 'x'])\nassert True",
                      "import os\nos.spawnvp(os.P_WAIT, 'rm', ['rm', 'x'])\nassert True",
-                     "import os\nos.execvp('tee', ['tee', 'f'])\nassert True", "import subprocess\nsubprocess.Popen('perl -pi -e s/a/b/ f', shell=True)\nassert 1"):
+                     "import os\nos.execvp('tee', ['tee', 'f'])\nassert True", "import subprocess\nsubprocess.Popen('perl -pi -e s/a/b/ f', shell=True)\nassert 1",
+                     "import subprocess as sp\nsp.run(['rm', 'x'])\nassert True", "from subprocess import run\nrun(['rm', 'x'])\nassert True",
+                     "from subprocess import run as r\nr('rm x', shell=True)\nassert True", "from os import system\nsystem('rm x')\nassert True",
+                     "from os import remove\nremove('x')\nassert True", "import shutil as sh\nsh.move('a', 'b')\nassert True",
+                     "from subprocess import *\ncall(['rm', 'x'])\nassert True", "from os import spawnv\nspawnv(0, '/bin/rm', ['rm', 'x'])\nassert True",
+                     "import io as i\ni.open('f', 'w')\nassert True", "import subprocess\nsubprocess.run(['bash', '-c', 'echo hi > f'])\nassert True",
+                     "import subprocess\nsubprocess.run(f'{cmd}', shell=True)\nassert True"):
             with self.subTest(code=code):
                 self.assertFalse(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
 
