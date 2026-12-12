@@ -1033,8 +1033,7 @@ def _unclosed_braces(skeleton: str) -> bool:
         start = end
         while start >= 0 and skeleton[start] not in " \t;&|()\n":
             start -= 1
-        # A word right before the brace, with no blank between, is one word with it: `}}` and `then{` close nothing.
-        word, before = skeleton[start + 1:end + 1] if end < at - 1 else "", skeleton[end] if end >= 0 else ""
+        word, before = skeleton[start + 1:end + 1], skeleton[end] if end >= 0 else ""
         if brace == "{" and (not before or before in ";&|()\n" or word in ("then", "do", "else", "time", "!", "{")):
             opens += 1
         elif brace == "}" and (at == 0 or skeleton[at - 1] in " \t;&|()\n"):
