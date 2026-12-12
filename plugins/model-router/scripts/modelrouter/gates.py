@@ -963,6 +963,7 @@ _KEYWORD_LEAD = r"(?:(?:then|do|else|time|!|\{)[ \t]+)*"
 _KEYWORD_END = r"(?=$|[ \t;&|()<>])"  # so `if-ok` and `select-editor` are commands
 _CLOSERS = re.compile(rf"(?:^|{_SEPARATOR}|\)[ \t]*|(?:^|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(fi|done|esac){_KEYWORD_END}")
 _OPENERS = re.compile(rf"(?:^|{_SEPARATOR}|\)[ \t]*|(?:^|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(if|for|while|until|select|case){_KEYWORD_END}")
+_KEYWORD = re.compile(r"\b(?:if|for|while|until|select|case|then|do|else|elif|fi|done|esac)\b")
 _MIDDLES = re.compile(rf"(?:^|{_SEPARATOR}|\)[ \t]*|(?:^|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(then|do|else|elif){_KEYWORD_END}")
 _FD_REDIRECTS = re.compile(r"(?<![\w&<>])\d*[<>]&[\d-]+|&>>?|>\|")  # redirects whose `&` or `|` is no separator
 _FD_DUP_TO = re.compile(r"(?<![\w&<>])(\d*)[<>]&(\d+)(?![^\s;&|()<>])")  # `>&3x` and `>&3-` name a file or move a descriptor
@@ -1047,10 +1048,12 @@ def _unclosed_braces(skeleton: str) -> bool:
 
 def _refused(skeleton: str, command: str) -> bool:
     """Is this one-line command refused whole by the shell, by a syntax error that no earlier line leaves behind?"""
-    opened = [found[1] for found in _OPENERS.finditer(skeleton)]
-    closed = [found[1] for found in _CLOSERS.finditer(skeleton)]
+    opened = closed = middles = []
+    if _KEYWORD.search(skeleton):  # most commands hold none, and the three scans below cost a pass each
+        opened = [found[1] for found in _OPENERS.finditer(skeleton)]
+        closed = [found[1] for found in _CLOSERS.finditer(skeleton)]
+        middles = [found[1] for found in _MIDDLES.finditer(skeleton)]
     loops = sum(word in ("for", "while", "until", "select") for word in opened)
-    middles = [found[1] for found in _MIDDLES.finditer(skeleton)]
     if (middles.count("then") > opened.count("if") + middles.count("elif") or middles.count("do") > loops
             or ("else" in middles or "elif" in middles) and "if" not in opened):
         return True  # a `then`, `do`, `else` or `elif` with nothing to open it
@@ -1062,7 +1065,7 @@ def _refused(skeleton: str, command: str) -> bool:
         return False
     return bool(_NO_TARGET.search(skeleton) or _LIST_OPERATORS.search(skeleton) or ";;" in skeleton
                 or skeleton.count(")") > skeleton.count("(")
-                or _CLOSERS.search(skeleton) and not _OPENERS.search(skeleton))
+                or bool(closed) and not opened)
 
 
 def _unrefused(command: str) -> str | None:
@@ -1113,7 +1116,8 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
     if "|" in kept and _EMPTY_PIPE.search(_bare(kept.replace(f"python -c '{_CHECKED}'", ""))):
         return False
     # zsh's options array: pairs that turn running off, or an assigned plain value, which zsh fails on
-    if posix and (any(map(_options_array_stops, _OPTIONS_ARRAY.finditer(kept))) or _assigns_options(kept)):
+    if posix and "options" in kept and (any(map(_options_array_stops, _OPTIONS_ARRAY.finditer(kept)))
+                                        or _assigns_options(kept)):
         return False
     parts = _parts(kept)
     for n, words in enumerate(rewrite(parts) if rewrite else parts):
