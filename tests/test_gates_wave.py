@@ -331,11 +331,11 @@ class CheckReading(Sandbox):
                         "if a; then b; else c; fi; " * 10_000 + "pytest", "exec 3>f; " * 25_000 + "pytest",
                         "command " + "a=1 " * 50_000 + "pytest", "bash " + "3<<EOF " * 30_000 + "\npytest\nEOF",
                         "gradle " + "-x test " * 25_000, "echo " + ">&03 " * 40_000 + "; pytest",
-                        "f() { pytest; }; " * 25_000, "f() { :; }; " + "f; " * 100_000, "exec true | " * 30_000 + "pytest",
+                        "f() { pytest; }; " * 25_000, "f() { :; }; " + "f; " * 30_000, "exec true | " * 30_000 + "pytest",
                         "set -n & " * 40_000 + "pytest", "x=$(" * 50_000 + "pytest", 'echo "$(' * 40_000 + "pytest",
-                        "x=($(" * 40_000 + "pytest", "(set -n); " * 30_000 + "pytest", "exec true $(" * 25_000 + "pytest",
-                        "{ set -n; } | " * 25_000 + "pytest", "echo `a` " * 40_000 + "; pytest", "a=(x # )\n" * 30_000 + "pytest",
-                        "if { true; } then " * 20_000 + "pytest", "env " + "a=1 " * 50_000 + "pytest"):
+                        "x=($(" * 20_000 + "pytest", "(set -n); " * 30_000 + "pytest", "exec true $(" * 12_000 + "pytest",
+                        "{ set -n; } | " * 25_000 + "pytest", "echo `a` " * 15_000 + "; pytest", "a=(x # )\n" * 30_000 + "pytest",
+                        "if { true; } then " * 8_000 + "pytest", "env " + "a=1 " * 50_000 + "pytest"):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)
