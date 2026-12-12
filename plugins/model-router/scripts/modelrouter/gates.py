@@ -1180,7 +1180,8 @@ def _without_heredocs(command: str, runs: bool = False) -> str:
             opened = []
         parts = _parts(line) if opened else []
         if opened and not any(_base(words[j]) in _SHELLS
-                              and not (runs and (_noexec(words, j) or _unsure_options(words, j) or _takes_c(words, j)))
+                              and not (runs and (_noexec(words, j) or _unsure_options(words, j) or _takes_c(words, j)
+                                                  or _given_script(words, j)))
                               for words in parts
                               for j in [_unwrap(words, _find(words, 0, 0, _known))] if j < len(words)):
             waiting = opened
@@ -1616,27 +1617,72 @@ _SHELL_SET = frozenset({
     "allexport", "emacs", "errexit", "ignoreeof", "monitor", "noclobber", "noglob", "nolog", "notify", "nounset",
     "verbose", "vi", "xtrace"})
 
+# Every option zsh 5.9 and ksh93u+ list (`${(k)options}`, `set -o`). Each shell takes any of them as `-o name` or
+# `--name`, or with `no` before it, and runs a `-c` string after, except with `exec` off or `restricted` on.
+_ZSH_NAMES = frozenset("""
+    aliases aliasfuncdef allexport alwayslastprompt alwaystoend appendcreate appendhistory autocd autocontinue
+    autolist automenu autonamedirs autoparamkeys autoparamslash autopushd autoremoveslash autoresume badpattern
+    banghist bareglobqual bashautolist bashrematch beep bgnice braceccl braceexpand bsdecho caseglob casematch
+    casepaths cbases cdablevars cdsilent chasedots chaselinks checkjobs checkrunningjobs clobber clobberempty
+    combiningchars completealiases completeinword continueonerror correct correctall cprecedences cshjunkiehistory
+    cshjunkieloops cshjunkiequotes cshnullcmd cshnullglob debugbeforecmd dotglob dvorak emacs equals errexit
+    errreturn evallineno exec extendedglob extendedhistory flowcontrol forcefloat functionargzero glob globalexport
+    globalrcs globassign globcomplete globdots globstarshort globsubst hashall hashcmds hashdirs hashexecutablesonly
+    hashlistall histallowclobber histappend histbeep histexpand histexpiredupsfirst histfcntllock histfindnodups
+    histignorealldups histignoredups histignorespace histlexwords histnofunctions histnostore histreduceblanks
+    histsavebycopy histsavenodups histsubstpattern histverify hup ignorebraces ignoreclosebraces ignoreeof
+    incappendhistory incappendhistorytime interactive interactivecomments ksharrays kshautoload kshglob
+    kshoptionprint kshtypeset kshzerosubscript listambiguous listbeep listpacked listrowsfirst listtypes localloops
+    localoptions localpatterns localtraps log login longlistjobs magicequalsubst mailwarn mailwarning markdirs
+    menucomplete monitor multibyte multifuncdef multios nomatch notify nullglob numericglobsort octalzeroes onecmd
+    overstrike pathdirs pathscript physical pipefail posixaliases posixargzero posixbuiltins posixcd
+    posixidentifiers posixjobs posixstrings posixtraps printeightbit printexitvalue privileged promptbang promptcr
+    promptpercent promptsp promptsubst promptvars pushdignoredups pushdminus pushdsilent pushdtohome rcexpandparam
+    rcquotes rcs recexact rematchpcre restricted rmstarsilent rmstarwait sharehistory shfileexpansion shglob
+    shinstdin shnullcmd shoptionletters shortloops shortrepeat shwordsplit singlecommand singlelinezle sourcetrace
+    stdin sunkeyboardhack trackall transientrprompt trapsasync typesetsilent typesettounset unset verbose vi
+    warncreateglobal warnnestedvar xtrace zle
+""".split())
+_KSH_NAMES = frozenset("""
+    allexport bgnice braceexpand clobber emacs errexit exec glob globstar gmacs histexpand ignoreeof interactive
+    keyword letoctal log login_shell markdirs monitor multiline notify pipefail privileged rc restricted showme
+    trackall unset verbose vi viraw xtrace
+""".split())
+
+
+def _option_runs(shell: str, name: str, setting: bool = True, long: bool = False) -> bool:
+    """Does `shell` know option `name`, set by `-o name` or `--name` or unset by `+o name`, and still run a `-c` string?"""
+    if shell == "zsh":
+        name, names = name.lower().replace("_", ""), _ZSH_NAMES  # zsh ignores case and underscores, and in `--name` dashes
+        name = name.replace("-", "") if long else name
+    elif shell == "ksh":
+        names = _KSH_NAMES
+    else:
+        return name in (_BASH_SET if shell == "bash" else _SHELL_SET)
+    base = name if name in names else name[2:] if name.startswith("no") and name[2:] in names else ""
+    on = setting == (base == name)
+    return bool(base) and not (base == "exec" and not on) and not (base == "restricted" and on)
+
 
 def _unsure_options(words: list[str], i: int) -> bool:
-    """Does the shell at `words[i]` get an option before what it runs that may stop it running anything: one this shell
-    doesn't take, as each of bash 3.2 and 5, zsh, dash and ksh was found to run a `-c` string after (`sh` may be bash or
-    dash, so it gets the options both take), an `-o` or `+o` with a name some shell or version lacks, a `-t` before a
-    script or a heredoc, which runs only the first command read, or anywhere in `sh`, which may be dash and refuse it, and in ksh, which runs one line of a `-c` string, a
-    `-r`, which refuses a command with a slash, or a `--rcfile`?"""
+    """Does the shell at `words[i]` get an option before what it runs that may stop it running anything? That is an option
+    outside those bash 3.2 and 5, zsh, dash and ksh were each found to run a `-c` string after (`sh` may be bash or dash,
+    so it gets what both take), an option name some shell or version lacks, `-r`, which refuses a command with a slash,
+    and `-t` before a script or a heredoc, where it runs only the first command, or in `sh`, which may be dash and refuse
+    it, or ksh, which runs one line of a `-c` string."""
     shell = _base(words[i])
-    known = _BASH_SET if shell == "bash" else _SHELL_SET
     letters = _SHELL_LETTERS.get(shell, _SHELL_LETTERS["sh"])
     first_only = False
     k = i + 1
     while k < len(words) and words[k] not in ("--", "-") and words[k][:1] in ("-", "+"):
         flag = words[k]
         if flag.startswith("--"):
-            if flag not in _SHELL_LONGS.get(shell, ()):
+            if flag not in _SHELL_LONGS.get(shell, ()) and not (shell in ("zsh", "ksh") and _option_runs(shell, flag[2:], long=True)):
                 return True
             k += 1
             continue
         minus = flag[0] == "-"
-        allowed = letters + "cnost" if minus else letters.replace("V", "").replace("X", "") + "o"
+        allowed = letters + ("cnost" if minus else "no")
         if len(flag) < 2 or any(letter not in allowed for letter in flag[1:]) or "o" in flag[1:-1]:
             return True
         if minus and "t" in flag:
@@ -1646,7 +1692,7 @@ def _unsure_options(words: list[str], i: int) -> bool:
         if minus and "c" in flag:
             return False
         if flag.endswith("o"):
-            if k + 1 >= len(words) or words[k + 1] not in known:
+            if k + 1 >= len(words) or not _option_runs(shell, words[k + 1], minus):
                 return True
             k += 2
         else:
@@ -1654,11 +1700,11 @@ def _unsure_options(words: list[str], i: int) -> bool:
     return first_only
 
 
-# The short options each shell takes and still runs a `-c` string after (`-n`, `-o`, `-s`, `-t` and `-c` are read apart),
-# and the long ones; `sh` gets what both bash and dash take.
-_SHELL_LETTERS = {"bash": "abefhiklmpuvxBCEHPT", "zsh": "aefhiklmpuvxBCEHPTVX", "dash": "abefilmuvxCEV",
-                  "ksh": "abefhiklmpuvxBCEH", "sh": "abefilmuvxCE"}
-_SHELL_LONGS = {"bash": {"--login", "--noprofile", "--norc", "--posix", "--verbose", "--noediting", "--debugger"},
+# The short options each shell takes and still runs a `-c` string after (`-n`, `-o`, `-s`, `-t` and `-c` are read apart,
+# and `-r` is left out), and the long ones; `sh` gets what bash 3.2, bash 5 and dash all take.
+_SHELL_LETTERS = {"bash": "abefhiklmpuvxBCEHPT", "zsh": "adefghiklmpuvwxyBCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+                  "dash": "abefilmuvxCEIV", "ksh": "abefhiklmpuvxBCEGH", "sh": "abefilmuvxCE"}
+_SHELL_LONGS = {"bash": {"--login", "--noprofile", "--norc", "--posix", "--verbose", "--noediting", "--debugger", "--debug"},
                 "zsh": {"--login", "--verbose", "--nologin", "--interactive", "--emacs", "--vi"},
                 "ksh": {"--login", "--norc", "--verbose", "--nologin", "--interactive", "--emacs", "--vi"}}
 
@@ -1671,6 +1717,19 @@ def _takes_c(words: list[str], i: int) -> bool:
             return True
         k += 2 if re.fullmatch(r"[-+]\w*[oO]", flag) else 1
     return False
+
+
+def _given_script(words: list[str], i: int) -> bool:
+    """Is the shell at `words[i]` given a script, so a heredoc it is fed is that script's input and never runs?"""
+    value = "o" if _base(words[i]) == "zsh" else "oO"  # zsh's `-O` is an option of its own, not bash's shopt
+    k = i + 1
+    while k < len(words) and words[k] not in ("-", "--") and words[k][:1] in ("-", "+"):
+        flag = words[k]
+        if not flag.startswith("--") and "s" in flag:  # `-s` reads the commands from stdin
+            return False
+        k += 2 if flag[1:] and flag[-1] in value and not flag.startswith("--") or flag in ("--rcfile", "--init-file") else 1
+    k += k < len(words) and words[k] == "--"
+    return k < len(words) and words[k] != "-" and not words[k].isdigit()  # `2` is what a `2>err` leaves
 
 
 def _stops(words: list[str], depth: int = 0) -> bool:

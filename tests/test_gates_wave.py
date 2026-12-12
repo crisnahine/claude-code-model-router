@@ -64,6 +64,11 @@ NO_CHECK = [
     "ksh -t -c 'cd api\npytest'", "ksh -te -c pytest", "make -t test", "make --touch test", "rake -n test", "rake -T",
     "just -n test", "just --list", "ninja -n test", "./gradlew build -x test", "gradle build --exclude-task test",
     "./gradlew test -m", "mvn test-compile",
+    "zsh +o exec -c pytest", "ksh +o exec -c pytest", "zsh -o no-exec -c pytest", "zsh --no-exec -c pytest",
+    "zsh --NO_EXEC -c pytest", "zsh -o no-rcs -c pytest", "zsh --restricted -c pytest", "ksh --noexec -c pytest",
+    "zsh --foo -c pytest", "bash +s scripts/test.sh", "dash +t -c pytest", "sh -I -c pytest", "bash -I -c pytest",
+    "bash deploy.sh <<EOF\npytest\nEOF", "zsh -e deploy.sh <<EOF\npytest\nEOF", "sh -- deploy.sh <<EOF\npytest\nEOF",
+    "zsh -O extglob <<EOF\npytest\nEOF",
 ]
 STILL_CHECKS = [
     "ruff check .", "ruff format --check", "ruff .", "make lint", "make test-database", "npm run lint",
@@ -88,6 +93,11 @@ STILL_CHECKS = [
     "grep -n 'options[exec]' zshrc; pytest", "pytest -k 'options[exec]'", "set -euo pipefail; pytest",
     "setopt null_glob; pytest tests/*.py", "{ pytest; }", "if true; then pytest; fi", "command pytest", "time pytest", "bash -o pipefail <<EOF\npytest\nEOF",
     "rake test", "just test", "ninja test", "./gradlew test", "./gradlew test -x lint", "./gradlew build", "make -kj4 test", "make -Otarget test", "{ pytest; }>out.log", "{ pytest;}>>out.log", "{ pytest; }<in.txt",
+    "zsh -dgwy0 -c pytest", "zsh -FNZ -c pytest", "zsh --no-rcs -c pytest", "zsh --Extended_Glob -c pytest",
+    "zsh -o extended_glob -c pytest", "zsh +o noexec -c pytest", "zsh +V -c pytest", "dash -I -c pytest", "dash +V -c pytest",
+    "ksh -G -c pytest", "ksh --globstar -c pytest", "ksh -o globstar -c pytest", "ksh --norestricted -c pytest",
+    "bash --debug -c pytest", "bash -s foo <<EOF\npytest\nEOF", "bash -- <<EOF\npytest\nEOF", "bash 2>err <<EOF\npytest\nEOF",
+    "zsh -d <<EOF\npytest\nEOF",
 ]
 # Task names that hold a check word and check nothing.
 NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",
