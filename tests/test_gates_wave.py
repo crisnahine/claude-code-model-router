@@ -69,6 +69,10 @@ NO_CHECK = [
     "zsh --foo -c pytest", "bash +s scripts/test.sh", "dash +t -c pytest", "sh -I -c pytest", "bash -I -c pytest",
     "bash deploy.sh <<EOF\npytest\nEOF", "zsh -e deploy.sh <<EOF\npytest\nEOF", "sh -- deploy.sh <<EOF\npytest\nEOF",
     "zsh -O extglob <<EOF\npytest\nEOF",
+    "set -t; pytest", "set -o onecmd; pytest", "setopt singlecommand; pytest", "options=-q; pytest", "options=1 set -n; pytest",
+    "emulate zsh -n; pytest", "time -p set -n; pytest", "(options=(exec off); pytest)", "options=(EXEC off); pytest",
+    "options+=(no_exec on); pytest", "options=('exec' off); pytest", "eval 'echo; set -n'; pytest", "make -nj4 test",
+    "make -kqj8 test", "make --question test", "set +oexec; pytest", "set -oonecmd; pytest",
 ]
 STILL_CHECKS = [
     "ruff check .", "ruff format --check", "ruff .", "make lint", "make test-database", "npm run lint",
@@ -98,6 +102,9 @@ STILL_CHECKS = [
     "ksh -G -c pytest", "ksh --globstar -c pytest", "ksh -o globstar -c pytest", "ksh --norestricted -c pytest",
     "bash --debug -c pytest", "bash -s foo <<EOF\npytest\nEOF", "bash -- <<EOF\npytest\nEOF", "bash 2>err <<EOF\npytest\nEOF",
     "zsh -d <<EOF\npytest\nEOF",
+    "for f in a; do (pytest) done", "if true; then (pytest) fi", "if true; then { pytest; } fi", "time for f in a; do pytest; done",
+    "{ if true; then pytest; fi; }", "! if false; then :; fi; pytest", "pytest; if-ok", "pytest; select-editor",
+    "echo $(date) done; pytest", "make -j4 test", "set -- -t; pytest", "emulate -L zsh; pytest", "set -x; pytest", "set -oerrexit; pytest",
 ]
 # Task names that hold a check word and check nothing.
 NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",
@@ -242,7 +249,8 @@ class CheckReading(Sandbox):
     def test_a_long_flag_and_long_runs_of_the_added_runners_read_in_linear_time(self):
         for command in ("task -" + "a" * 100_000 + "1 test", "task -" + "z" * 100_000 + "1 test", "task test -- " * 8_000,
                         "composer " + "-d x " * 20_000 + "test", "mage " + "-v " * 30_000 + "test",
-                        "dbt " + "--profiles-dir x " * 6_000 + "test"):
+                        "dbt " + "--profiles-dir x " * 6_000 + "test", "make -" + "n" * 100_000 + "! test",
+                        " options=(" * 20_000 + " pytest", "pytest; " + "if-ok; " * 20_000, "(x) " * 30_000 + "done"):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)

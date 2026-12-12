@@ -958,8 +958,11 @@ _NO_TARGET = re.compile(r"(?:(?<![\w<>&|])\d+|(?<![<>&|]))(?:<<<|<<|<>|>>|>&|<&|
                         r"|(?<![<>&|])&>>?(?![<>&|])[ \t]*(?=$|[;&|)])")
 _LIST_OPERATORS = re.compile(r"(?:&&|\|\|)[ \t]*(?:&&|\|\||\|)|^[ \t]*(?:&&|\|\||\|(?!&))")
 _SEPARATOR = r"(?<![<>&|])(?:&&|\|\||[;&|(])[ \t]*"  # not the `|` of `>|` or the `&` of `>&`
-_CLOSERS = re.compile(rf"(?:^|{_SEPARATOR})(?:(?:then|do|else)[ \t]+)?(fi|done|esac)\b")
-_OPENERS = re.compile(rf"(?:^|{_SEPARATOR})(?:(?:then|do|else)[ \t]+)?(if|for|while|until|select|case)\b")
+# A keyword stands after a separator, or after `then`, `time`, `!` or `{`; `fi` and `done` also after a group's close.
+_KEYWORD_LEAD = r"(?:(?:then|do|else|time|!|\{)[ \t]+)*"
+_KEYWORD_END = r"(?=$|[ \t;&|()<>])"  # so `if-ok` and `select-editor` are commands
+_CLOSERS = re.compile(rf"(?:^|{_SEPARATOR}|\)[ \t]*|(?:^|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(fi|done|esac){_KEYWORD_END}")
+_OPENERS = re.compile(rf"(?:^|{_SEPARATOR}){_KEYWORD_LEAD}(if|for|while|until|select|case){_KEYWORD_END}")
 _BRACE_OPENS = re.compile(rf"(?:^|{_SEPARATOR}|(?:then|do|else)[ \t]+|\{{[ \t]+)\{{(?=[ \t])")
 _BRACE_CLOSES = re.compile(r"(?<![<>&|])(?:^|[;&\n])[ \t]*\}(?=$|[ \t;&|)<>])")
 _FD_REDIRECTS = re.compile(r"(?<![\w&<>])\d*[<>]&[\d-]+|&>>?|>\|")  # redirects whose `&` or `|` is no separator
@@ -1080,7 +1083,7 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
     # The pipe that ends a heredoc's line takes the command after the heredoc, not the code the heredoc stands for.
     if "|" in kept and _EMPTY_PIPE.search(_bare(kept.replace(f"python -c '{_CHECKED}'", ""))):
         return False
-    if re.search(r"(?:^|[;&|\s])options\+?=\([^)]*\bexec\b", kept):  # zsh's options array, which may turn running off
+    if any(_options_stop(found[1]) for found in _OPTIONS_ARRAY.finditer(kept)):  # zsh's options array
         return False
     parts = _parts(kept)
     for n, words in enumerate(rewrite(parts) if rewrite else parts):
@@ -1373,7 +1376,8 @@ def _runs_check(words: list[str], i: int, rewrite=None, depth: int = 0) -> bool:
             return k < len(words) and bool(_TASK.fullmatch(words[k]))
         if name in _TASK_ANY:
             # make's dry run, question and touch modes, alone or in a cluster before a flag that takes a value: `-nk`, `-q`
-            if name.endswith("make") and any(re.fullmatch(r"-[^-CfIoOEWjl]*[nqt][a-zA-Z]*|--question|--touch", w) for w in rest):
+            if name.endswith("make") and any(re.match(r"-[^-CfIoOEWjlnqt]*[nqt]", w) or w in ("--question", "--touch")
+                                             for w in rest):
                 return False
             values = _VALUE_FLAGS.get(name, ())
             # A task may carry its project, as in `gradle :app:test` or `nx run web:lint`. Gradle's build task runs
@@ -1719,6 +1723,16 @@ def _takes_c(words: list[str], i: int) -> bool:
     return False
 
 
+_OPTIONS_ARRAY = re.compile(r"(?:^|[;&|(\s])options\+?=\(([^)]*)")
+
+
+def _options_stop(pairs: str) -> bool:
+    """Do these `options=(...)` pairs turn zsh's running off: `exec off` or `noexec on`, in any case or spelling?"""
+    words = re.sub(r"[_'\"]", "", pairs).lower().split()
+    found = dict(zip(words[::2], words[1::2]))
+    return found.get("exec", "on") != "on" or found.get("noexec", "off") != "off"
+
+
 def _given_script(words: list[str], i: int) -> bool:
     """Is the shell at `words[i]` given a script, so a heredoc it is fed is that script's input and never runs?"""
     value = "o" if _base(words[i]) == "zsh" else "oO"  # zsh's `-O` is an option of its own, not bash's shopt
@@ -1738,9 +1752,11 @@ def _stops(words: list[str], depth: int = 0) -> bool:
     k = 0
     while k < len(words):
         word = words[k]
-        if word in _LEADS or re.fullmatch(r"[A-Za-z_]\w*=.*", word) and not word.startswith("options"):
+        if word.startswith(("options=", "options+=", "options[")) and _zsh_noexec(words[k:]):
+            return True
+        if word in _LEADS or re.fullmatch(r"[A-Za-z_]\w*=.*", word):
             k += 1
-        elif word in ("-p", "--") and k and words[k - 1] in ("command", "builtin"):
+        elif word in ("-p", "--") and k and words[k - 1] in ("command", "builtin", "time"):
             k += 1
         elif word == "repeat":
             k += 2
@@ -1749,22 +1765,36 @@ def _stops(words: list[str], depth: int = 0) -> bool:
     if k >= len(words):
         return False
     if words[k] == "eval":
-        return depth < _NESTING and any(_stops(part, depth + 1) for part in _parts(" ".join(words[k + 1:]))[:1])
+        return depth < _NESTING and any(_stops(part, depth + 1) for part in _parts(" ".join(words[k + 1:])))
     return words[k] == "set" and _noexec(words, k) or _zsh_noexec(words[k:])
 
 
 def _zsh_noexec(words: list[str]) -> bool:
-    """May zsh's `setopt`, `unsetopt`, `set -o` or `options[...]` here turn off running commands? zsh reads an option
-    name without case or underscores, `no` before it turns it off, and a flag word may name it by its letter."""
+    """May zsh's `setopt`, `unsetopt`, `set`, `emulate` or `options` here stop it running what follows: noexec, or
+    `-t` and `onecmd`, which end the shell after one command? zsh reads an option name without case or underscores,
+    `no` before it turns it off, and a flag word may name it by its letter."""
     names = [word.lower().replace("_", "") for word in words]
-    if names[0].startswith(("options[", "options=", "options+=")) and "exec" in " ".join(names):
-        return True
+    if names[0].startswith(("options=", "options+=")):  # `=(` pairs are read before; a plain value makes zsh fail
+        return not names[0].startswith(("options=(", "options+=("))
+    if names[0].startswith("options["):
+        return "exec" in " ".join(names)
+    stops = {"noexec", "singlecommand", "onecmd"}
     if words[0] == "emulate":
-        return any(flag == "-o" and name == "noexec" or flag == "+o" and name == "exec" for flag, name in zip(words, names[1:]))
+        return any(re.fullmatch(r"-[a-zA-Z]*[nt][a-zA-Z]*", flag) or flag == "-o" and name in stops
+                   or flag == "+o" and name == "exec" for flag, name in zip(words[1:], names[2:] + [""]))
     if words[0] in ("setopt", "unsetopt"):
-        return any(word[:1] in ("-", "+") for word in words[1:]) or ("noexec" if words[0] == "setopt" else "exec") in names[1:]
-    return words[0] == "set" and any(re.fullmatch(r"-\w*o", flag) and name == "noexec" or re.fullmatch(r"\+\w*o", flag)
-                                     and name == "exec" for flag, name in zip(words[1:], names[2:]))
+        return (any(word[:1] in ("-", "+") for word in words[1:])
+                or bool(stops & set(names[1:]) if words[0] == "setopt" else "exec" in names[1:]))
+    if words[0] != "set":
+        return False
+    for n, flag in enumerate(words[1:words.index("--")] if "--" in words else words[1:], 1):
+        if not re.fullmatch(r"[-+][a-zA-Z]+", flag):
+            continue
+        letters, _, joined = flag[1:].partition("o")  # `-oerrexit` names an option; its `t` is no flag
+        name = joined.lower().replace("_", "") if joined else names[n + 1] if n + 1 < len(names) else ""
+        if flag[0] == "-" and ("t" in letters or "o" in flag and name in stops) or flag[0] == "+" and "o" in flag and name == "exec":
+            return True
+    return False
 
 
 # Words before a command that leave it the shell's own: `builtin set -n` and `{ set -n; }` still stop the shell.
