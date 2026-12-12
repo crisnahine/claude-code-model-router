@@ -84,6 +84,8 @@ NO_CHECK = [
     "export options=1; pytest", "typeset options=1; pytest", "x=1 options=1 pytest", "export options=(exec 0); pytest",
     "builtin options=(exec on); pytest", "echo options=(exec on); pytest", "then pytest", "do pytest", "else pytest",
     "x; then pytest", "elif true; then pytest", "true; else pytest; fi", "while false; do :; done; do pytest",
+    "typeset -g options=1; pytest", "integer options=1; pytest", "a=1 b=2 options=1; pytest", "eval options=1 pytest",
+    "if options=1; then :; fi; pytest", "a=$(x) options=1; pytest", "a=$(x) options=(exec off); pytest",
 ]
 STILL_CHECKS = [
     "ruff check .", "ruff format --check", "ruff .", "make lint", "make test-database", "npm run lint",
@@ -126,6 +128,9 @@ STILL_CHECKS = [
     "x=1 options=(exec on) pytest", "if true; then pytest; elif false; then x; else y; fi", "if (true) then pytest; fi",
     "for x in a; do pytest; done", "while false; do :; done; pytest", "if true; then if true; then pytest; fi; fi",
     "for ((i=0; i<1; i++)) do pytest; done", "select x in a; do pytest; break; done",
+    "case a in a) if true; then pytest; fi;; esac", "if (true) then for t in a; do pytest; done; fi",
+    "f() { for t in a b; do pytest; done; }; f", "make -k options=1 test", "echo a=1 options=1; pytest",
+    "if options=(a b); then :; fi; pytest",
 ]
 # Task names that hold a check word and check nothing.
 NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",
@@ -272,7 +277,8 @@ class CheckReading(Sandbox):
                         "composer " + "-d x " * 20_000 + "test", "mage " + "-v " * 30_000 + "test",
                         "dbt " + "--profiles-dir x " * 6_000 + "test", "make -" + "n" * 100_000 + "! test",
                         " options=(" * 20_000 + " pytest", "pytest; " + "if-ok; " * 20_000, "(x) " * 30_000 + "done",
-                        "}>" * 49_000, "echo " + "a}>b" * 20_000):
+                        "}>" * 49_000, "echo " + "a}>b" * 20_000, "a=1;" * 50_000 + "pytest", "options=1 " * 100_000,
+                        "(a" * 49_000, "echo hi; " + "(x" * 45_000):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)

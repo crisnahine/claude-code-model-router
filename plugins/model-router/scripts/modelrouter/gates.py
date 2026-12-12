@@ -962,7 +962,7 @@ _SEPARATOR = r"(?<![<>&|])(?:&&|\|\||[;&|(])[ \t]*"  # not the `|` of `>|` or th
 _KEYWORD_LEAD = r"(?:(?:then|do|else|time|!|\{)[ \t]+)*"
 _KEYWORD_END = r"(?=$|[ \t;&|()<>])"  # so `if-ok` and `select-editor` are commands
 _CLOSERS = re.compile(rf"(?:^|{_SEPARATOR}|\)[ \t]*|(?:^|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(fi|done|esac){_KEYWORD_END}")
-_OPENERS = re.compile(rf"(?:^|{_SEPARATOR}){_KEYWORD_LEAD}(if|for|while|until|select|case){_KEYWORD_END}")
+_OPENERS = re.compile(rf"(?:^|{_SEPARATOR}|\)[ \t]*|(?:^|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(if|for|while|until|select|case){_KEYWORD_END}")
 _MIDDLES = re.compile(rf"(?:^|{_SEPARATOR}|\)[ \t]*|(?:^|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(then|do|else|elif){_KEYWORD_END}")
 _FD_REDIRECTS = re.compile(r"(?<![\w&<>])\d*[<>]&[\d-]+|&>>?|>\|")  # redirects whose `&` or `|` is no separator
 _FD_DUP_TO = re.compile(r"(?<![\w&<>])(\d*)[<>]&(\d+)(?![^\s;&|()<>])")  # `>&3x` and `>&3-` name a file or move a descriptor
@@ -972,7 +972,7 @@ _FD_OPENED = re.compile(r"(?<![\w&<>])(\d+)(?:<>|>>|>|<)(?!&-)")
 def _skeleton(text: str) -> str | None | bool:
     """The command with quoted words, substitutions and the inside of groups blanked to `x`, one character for each of its
     own. None when a quote never closes, so the shell refuses it; False when the quoting is too odd to judge."""
-    out, stack, i = ["x"] * len(text), [], 0
+    out, stack, i, groups = ["x"] * len(text), [], 0, 0
     while i < len(text):
         c, top = text[i], stack[-1] if stack else ""
         if top == "'":
@@ -1004,11 +1004,12 @@ def _skeleton(text: str) -> str | None | bool:
             stack.append("}")
             i += 1
         elif c == "(":
-            out[i] = "(" if all(kind == "G" for kind in stack) else "x"
+            out[i] = "(" if groups == len(stack) else "x"
             stack.append("G")
+            groups += 1
         elif c in ")}" and top == {")": ")", "}": "}"}[c] or c == ")" and top == "G":
-            out[i] = ")" if top == "G" and all(kind == "G" for kind in stack) else "x"
-            stack.pop()
+            out[i] = ")" if top == "G" and groups == len(stack) else "x"
+            groups -= stack.pop() == "G"
         elif c == "#" and (i == 0 or text[i - 1] in " \t;&|("):
             break
         elif not stack:
@@ -1112,7 +1113,7 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
     if "|" in kept and _EMPTY_PIPE.search(_bare(kept.replace(f"python -c '{_CHECKED}'", ""))):
         return False
     # zsh's options array: pairs that turn running off, or an assigned plain value, which zsh fails on
-    if posix and (any(map(_options_array_stops, _OPTIONS_ARRAY.finditer(kept))) or _OPTIONS_SCALAR.search(kept)):
+    if posix and (any(map(_options_array_stops, _OPTIONS_ARRAY.finditer(kept))) or _assigns_options(kept)):
         return False
     parts = _parts(kept)
     for n, words in enumerate(rewrite(parts) if rewrite else parts):
@@ -1756,9 +1757,11 @@ def _takes_c(words: list[str], i: int) -> bool:
     return False
 
 
-_OPTIONS_ARRAY = re.compile(r"(?:(?:^|[;&|(\n])[ \t]*|(?<![^\s;&|()])(?P<word>[^\s;&|()]+)[ \t]+)options\+?=\((?P<pairs>[^)]*)")
-_OPTIONS_SCALAR = re.compile(r"(?:^|[;&|(\n])[ \t]*(?:(?:export|typeset|local|declare|readonly|builtin|command|time|then|do"
-                             r"|else|!|\{|\w+=\S*)[ \t]+)?options\+?=(?!\()")
+_OPTIONS_ARRAY = re.compile(r"(?:(?:^|[;&|()\n])[ \t]*|(?<![^\s;&|()])(?P<word>[^\s;&|()]+)[ \t]+)options\+?=\((?P<pairs>[^)]*)")
+_OPTIONS_SCALAR = re.compile(r"(?<![^\s;&|()])options\+?=(?!\()")
+# Words after which `options=1` is still an assignment, or a declaration of it, which zsh fails on as one.
+_ASSIGNING = frozenset({"export", "typeset", "local", "declare", "readonly", "integer", "float", "builtin", "command",
+                        "time", "then", "do", "else", "if", "elif", "while", "until", "!", "{", "eval"})
 
 
 def _options_stop(pairs: str) -> bool:
@@ -1773,8 +1776,22 @@ def _options_array_stops(found: re.Match) -> bool:
     """Does this `options=(...)` stop zsh, or the whole line? Its pairs may turn running off, and after a command word
     it is a syntax error in bash, or a declaration (`export`, `typeset`) of the array zsh fails on."""
     word = found["word"]
-    plain = word is None or word in ("then", "do", "else", "!", "{", "time") or re.fullmatch(r"\w+=[^(]*", word)
+    plain = (word is None or word in ("then", "do", "else", "!", "{", "time", "if", "elif", "while", "until")
+             or re.fullmatch(r"\w+=[^(]*", word))
     return not plain or _options_stop(found["pairs"])
+
+
+def _assigns_options(command: str) -> bool:
+    """Is a plain `options=value` assigned here, which zsh fails on: at a command's start, after other assignments or
+    flags, or after a word that keeps it an assignment (`if`, `export`, `typeset -g`)? It looks back 256 characters."""
+    for found in _OPTIONS_SCALAR.finditer(command):
+        before = command[max(0, found.start() - 256):found.start()]
+        words = re.split(r"[;&|()\n]", before)[-1].split()
+        while words and (words[-1].startswith("-") or re.fullmatch(r"\w+=.*", words[-1])):
+            words.pop()
+        if not words or words[-1] in _ASSIGNING:
+            return True
+    return False
 
 
 def _given_script(words: list[str], i: int) -> bool:
