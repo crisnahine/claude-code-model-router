@@ -1652,11 +1652,6 @@ def _assigned(spots: list[tuple[int, int]], subs: list[tuple[int, int, str]]) ->
 
 _PASSING = frozenset({"time", "timeout", "gtimeout", "command", "nice", "nohup", "env", "eval"})  # wrappers that exit as what they run
 _DECLARING = frozenset({"export", "declare", "typeset"})  # these exit 0 whatever a substitution in a value returns
-# `read x` and `printf -v x` in the shell itself, not in a pipeline or the background, set the variable x.
-_READS_INTO = re.compile(r"(?:^|[;\n]|&&|\|\|)[ \t]*(?:read(?:[ \t]+-[res]+)*(?P<names>(?:[ \t]+[A-Za-z_]\w*)+)|printf[ \t]+-v[ \t]+(?P<name>[A-Za-z_]\w*))"
-                         r"(?=[^;&|()]*(?:;|&&|\|\||$))")
-# What an arithmetic expression assigns: `f=1`, `f+=1`, `f++`, `--f`.
-_ARITHMETIC_SETS = re.compile(r"(?<![\w$.#@])(?:(?P<name>[A-Za-z_]\w*)[ \t]*(?:[-+*/%&|^]|<<|>>)?=(?!=)|(?:\+\+|--)[ \t]*(?P<pre>[A-Za-z_]\w*)|(?P<post>[A-Za-z_]\w*)[ \t]*(?:\+\+|--))")
 _DECLARED = re.compile(r"[A-Za-z_]\w*\+?(?:=(?!\().*|=\([^()]*\)?)?|[^()]*\)", re.S)  # a name, `name=value` or an array's words, as `export` takes it
 _SUBSHELL = re.compile(r"\(\s*(?P<lead>(?:[^;&|()$`\"'\\{}<>\s][^;&|()$`\"'\\{}<>]*;\s*)*)"
                        r"(?:(?P<nots>(?:!\s+)*)(?P<word>true|false|:)|(?P<end>exit|return)(?:[ \t]+(?P<n>\d{1,3}))?)(?:\s*;)?\s*\)")
@@ -1898,7 +1893,7 @@ _STOPPERS = frozenset({"set", "setopt", "unsetopt", "emulate", "builtin", "comma
 _EXEC_REDIRECT = re.compile(r"(?:\d+|\{\w+\})?[<>\x01\x02]")  # a redirect, a dup that `_masked` marked included
 
 
-def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = None, arithmetic: dict | None = None
+def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = None
                ) -> tuple[list[tuple[int, int]], ...] | None:
     """The spans of the commands that run in a subshell of their own though no parentheses say so, a command or group
     before `|`, `|&` or `&`, or after `coproc`; then the spans of the bodies of the functions no later command calls by
@@ -2050,7 +2045,7 @@ def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = No
             dead_from = at
             break
     pattern_spans = [(at, _CASE_TOKEN.match(masked, at).end()) for at in sorted(pattern_words)]
-    idle, alone, split = _idle_bodies(bodies, line, pattern_closes, spans, groups or [], sorted(pattern_spans + cuts), dead_from, tails, arithmetic)
+    idle, alone, split = _idle_bodies(bodies, line, pattern_closes, spans, groups or [], sorted(pattern_spans + cuts), dead_from, tails)
     return spans, idle, cuts, alone, split
 
 
@@ -2058,145 +2053,6 @@ def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = No
 _CALL_LEAD = r"(?:[ \t]*(?:!|time|coproc|then|do|else|elif|if|while|until|(?:builtin[ \t]+)?eval(?:[ \t]+--)?|[A-Za-z_]\w*=[^\s;&|()]*)(?=[ \t]))*"
 _CALL_WORD = _CALL_LEAD + r"[ \t]*([^\s;&|()<>`$\"'{}=!]+)(?=$|[\s;&|)`<>])(?![ \t]*\()"
 _CALL = re.compile(r"(?:^|[;&|(`]|(?<![^\s;&|(`])\{)" + _CALL_WORD)
-# a later `trap` may reset it, and an `exec` that runs a command skips it
-_TRAP_LATER = re.compile(r"(?<![^\s;&|(`{])trap(?:[ \t]+--)?((?:[ \t]+[^\s;&|()<>]+)*)")
-_EXEC_RUNS = re.compile(r"(?<![^\s;&|(`{])exec(?=(?:[ \t]+\d*[<>&][^\s;&|)<>]*)*[ \t]+[^\s;&|)<>\d])")
-_SIGNAL = re.compile(r"[A-Z0-9]+")
-
-
-@functools.lru_cache(maxsize=4)
-def _undoers(text: str) -> tuple:
-    """The commands in `text` that reset or replace a trap, and the `exec` words that run a command, each with how deep
-    in parentheses it stands: the sorted positions of the traps' resets by signal (None for every one), and the same for
-    the `exec`s with the lowest depth from each on."""
-    balance, level = [], 0
-    for char in text:
-        level += (char == "(") - (char == ")")
-        balance.append(level)
-    resets: dict = {}
-    for found in _TRAP_LATER.finditer(text):
-        words = found[1].split()
-        if words[:1] == ["-"]:
-            names = words[1:] or [None]
-        elif len(words) == 1 and _SIGNAL.fullmatch(words[0]):
-            names = words
-        else:
-            names = words[1:]
-        for name in names:
-            resets[name] = found.start()  # the last one stands
-    execs = [(found.start(), balance[found.start()]) for found in _EXEC_RUNS.finditer(text)]
-    lowest = [0] * len(execs)
-    low = 1 << 30
-    for n in range(len(execs) - 1, -1, -1):
-        low = min(low, execs[n][1])
-        lowest[n] = low
-    return balance, resets, [at for at, _ in execs], lowest
-
-
-def _trap_undone(text: str, end: int, signals: list[str]) -> bool:
-    """Does a command after the `trap` that ends at `end` reset or replace a trap on one of `signals`, or an `exec` with
-    a command in the same shell drop them all? A bare `trap`, one on other signals and the word in an argument do not."""
-    balance, resets, exec_at, lowest = _undoers(text)
-    if any(resets.get(name, -1) >= end for name in (*signals, None)):
-        return True
-    k = bisect.bisect_left(exec_at, end)
-    return k < len(exec_at) and lowest[k] <= balance[end - 1]
-
-
-# `trap f EXIT` calls `f` as the shell ends; a trap on another signal, or on ERR, may never run.
-_TRAP_CALL = re.compile(r"(?:^|[;&|(`]|(?<![^\s;&|(`])\{)" + _CALL_LEAD + r"[ \t]*trap(?:[ \t]+--)?[ \t]+([^\s;&|()<>`$\"'{}=!-][^\s;&|()<>`$\"'{}=!]*)"
-                        r"(?=[ \t])((?:[ \t]+[^\s;&|()<>]+)*)")
-_NEXT_COMMAND = re.compile(r"[;&|(][ \t]*[^\s;&|()]")
-_FALSE_COMMAND = re.compile(r"(?:^|[;\n{(])[ \t]*false[ \t]*(?:[;\n})]|$)")  # a `false` that stands alone, so an ERR trap fires
-_KILL_SELF = re.compile(r"(?<![^\s;&|(`{])kill[ \t]+(?:-[sn][ \t]+\w+[ \t]+|-[\w-]*[ \t]+)*[\"']?\$\$")  # `kill -9 $$`: no EXIT trap runs after it
-
-
-def _trap_fires(signals: list[str], text: str, end: int) -> bool:
-    """Does a trap on these signals run its action in a `-c` shell: one on `EXIT` or `0` at its end, one on `DEBUG` before
-    each command after it, one on `ERR` after a `false`? zsh knows the names in capitals only."""
-    stop = _group_end(text, end)  # a trap set in a subshell fires for what that subshell runs
-    return (("EXIT" in signals or "0" in signals) and not _KILL_SELF.search(text, end)
-            or "DEBUG" in signals and bool(_NEXT_COMMAND.search(text, end, stop))
-            or "ERR" in signals and bool(_FALSE_COMMAND.search(text, end, stop)))
-
-
-def _group_end(text: str, at: int) -> int:
-    """Where the parentheses or braces open at `at` close, or the end of the text."""
-    depth = 0
-    for k in range(at, len(text)):
-        char = text[k]
-        if char in "({":
-            depth += 1
-        elif char in ")}":
-            if not depth:
-                return k + 1
-            depth -= 1
-    return len(text)
-
-
-def _trap_set_in_pipe(text: str, at: int, end: int) -> bool:
-    """Is the `trap` at `at` a stage of a pipeline, so that it is set in a subshell and the shell has no trap?"""
-    return _alone_in_stage(text, end) or bool(re.search(r"(?<!\|)\|&?[ \t]*$", text[max(0, at - 8):at]))
-
-
-def _trap_events(text: str, alive) -> list[tuple[int, int, str]]:
-    """The calls of a function a `trap` makes: at the end of the line for an EXIT trap, since the shell runs whatever body
-    the name has then, and at the trap for the others."""
-    events = []
-    for found in itertools.islice(_TRAP_CALL.finditer(text), 16):  # past 16 it reads no more, which leaves the rest as no call
-        signals = found[2].split()
-        if (not alive(found.start(1)) or not _trap_fires(signals, text, found.end()) or _trap_set_in_pipe(text, found.start(), found.end())
-                or _trap_undone(text, found.end(), signals)):
-            continue
-        late = "EXIT" in signals or "0" in signals
-        events.append((len(text) if late else found.start(1), 2, found[1]))
-    return events
-
-
-# What drops a function: bash's `unset`, zsh's `unset -f`, `unhash -f` and `unfunction`, with the names they take.
-_NAME_AFTER = r"[ \t]+[^\s;&|()<>`$\"'{}=!-][^\s;&|()<>`$\"'{}=!]*(?=$|[\s;&|)`<>])"
-_UNSET = re.compile(r"(?:^|[;&|(`]|(?<![^\s;&|(`])\{)" + _CALL_LEAD + r"[ \t]*(?P<prefix>(?:(?:builtin|command(?:[ \t]+-p)?|nocorrect|noglob)[ \t]+)*)"
-                    r"(?P<verb>unset|unhash|unfunction|disable)(?P<flags>(?:[ \t]+-[A-Za-z-]*)*)(?P<names>(?:" + _NAME_AFTER + ")+)")
-_UNSET_WORD = re.compile(r"unset|unhash|unfunction|disable")
-_UNSET_GLOB = re.compile(r"(?<![^\s;&|(`{])(?:(?:builtin|nocorrect|noglob)[ \t]+)*(?P<verb>unfunction|unhash)(?P<flags>(?:[ \t]+-\w+)+)"
-                         r"[ \t]+(?P<name>'[^']*'|\"[^\"$`\\]*\"|(?:\\.|[^\s;&|()<>'\"`$\\])+)")
-# A command of only assignments, or a declaration, that sets a variable for the rest of the line: its words.
-_STANDING_ASSIGN = re.compile(
-    r"(?:^|[;&|])[ \t]*((?:(?:export|readonly|declare|typeset|local)[ \t]+(?:-\w+[ \t]+)*(?:[A-Za-z_]\w*(?:\+?=[^\s;&|()]*)?[ \t]*)+)"
-    r"|(?:[A-Za-z_]\w*\+?=[^\s;&|()]*[ \t]*)+)(?=[;&|]|$)")
-_DECLARATION = re.compile(r"(export|readonly|declare|typeset|local)[ \t]+((?:-\w+[ \t]+)*)")
-_DECLARED_FLAG = re.compile(r"-(\w+)")
-_DECLARED_SETS = {"export": "p", "readonly": "aAp", "declare": "aAgiIlrtux", "typeset": "aAgiIlrtux"}  # the flags that leave a variable set
-_QUOTED_EVAL = re.compile(r"""((?<![^\s;&|(`{])eval[ \t]+)(['"])([^'"\\$`\n]*)\2""")
-_STANDING_NAME = re.compile(r"(?<![\w.-])([A-Za-z_]\w*)(?=\+?=|[ \t]|$)")
-
-
-def _in_stage(text: str, start: int, end: int) -> bool:
-    """Is the command that ends at `end`, after the separator at `start` if there is one, a stage of a pipeline or a job
-    in the background, which runs in a subshell?"""
-    before, after = text[max(0, start - 1):start + 1], text[end:end + 2]
-    return (before[1:] == "|" and before[:1] != "|" or before[1:] == "&" and before[:1] == "|"
-            or after[:1] == "|" and after != "||" or after[:1] == "&" and after != "&&")
-
-
-def _dropped(found: re.Match, assigned: dict[str, int]) -> tuple[list[str], bool]:
-    """The names that `unset`, `unhash` or `unfunction` drops as functions in bash or in zsh. Bash drops on a plain `unset f`
-    unless a variable of that name was assigned before it, and on `-f` without `-v`; zsh drops on `unset -f`, `unhash -f`
-    and `unfunction`, but not past `command`. `nocorrect` and `noglob` are zsh's only."""
-    letters: set[str] = set()
-    for flag in found["flags"].split():
-        if flag.startswith("--") and flag != "--":
-            return [], True
-        letters.update(flag[1:] if flag != "--" else "")
-    verb, prefix, names = found["verb"], found["prefix"], found["names"].split()
-    zsh = "command" not in prefix and (letters == {"f"} if verb in ("unhash", "disable") else letters <= {"m"} if verb == "unfunction"
-                                       else "f" in letters and letters <= {"f", "v"})
-    bash = verb == "unset" and not ("nocorrect" in prefix or "noglob" in prefix) and (not letters or letters == {"f"})
-    if verb == "unset" and "f" in letters and not letters <= {"f", "v"}:
-        return names, False  # `unset -fn f`: a flag only one shell knows, so one of them drops the function
-    if bash and not letters and not zsh:
-        return [name for name in names if assigned.get(name, found.start()) >= found.start()], False
-    return (names if zsh or bash else []), zsh and bash
 
 
 _CASE_CALL = re.compile(_CALL_WORD)  # the same, after a case pattern's `)`
@@ -2243,7 +2099,7 @@ _AMPERSAND_REDIRECT = re.compile(r"\d*[<>]&(?:\d+|-)?|&>>?")
 
 
 def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None = None, groups: list | None = None,
-                 dead: list | None = None, dead_from=float("inf"), tails: list | None = None, arithmetic: dict | None = None
+                 dead: list | None = None, dead_from=float("inf"), tails: list | None = None
                  ) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
     """The spans of the bodies no call reaches, then the spans of the bodies only a lone call in a subshell reaches, as in
     `(f)` or `f | cat`. A call outside every body reaches the last body of its name defined before it, in a subshell that
@@ -2253,25 +2109,6 @@ def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None
         return [], [], False
     text = _call_text(line)
     after_patterns = (_CASE_CALL.match(text, close + 1) for close in pattern_closes)
-    unsets = []
-    if _UNSET_WORD.search(line):
-        assigned: dict[str, int] = dict(arithmetic or {})  # where each variable is first assigned
-        for read in _READS_INTO.finditer(text) if "read" in text or "printf" in text else ():
-            for name in (read["names"] or read["name"]).split():
-                assigned.setdefault(name, read.start())
-        for stand in _STANDING_ASSIGN.finditer(text):
-            if (declared := _DECLARATION.match(stand[1])) and (declared[1] == "local" or set("".join(_DECLARED_FLAG.findall(declared[2]))) - set(_DECLARED_SETS[declared[1]])):
-                continue  # a declaration that sets no variable: it names a function, prints or moves, or `local` in no function
-            if _in_stage(text, stand.start(), stand.end(1)):
-                continue  # one in a pipeline's stage or a background job sets nothing in the shell
-            for found in _STANDING_NAME.finditer(stand[1]):
-                assigned.setdefault(found[1], stand.start(1) + found.start())
-        # `eval 'unset -f f'` runs the string as code
-        code = _call_text(_QUOTED_EVAL.sub(lambda found: f"{found[1]} {found[3]} ", line)) if "eval" in line else text
-        unsets = [(found.start("names"), *dropped) for found in _UNSET.finditer(code) if (dropped := _dropped(found, assigned))[0]]
-        if "unfunction" in line or "unhash" in line:  # zsh's `-m` takes a pattern, which a quote or a backslash keeps from the files
-            unsets += [(found.start("name"), [re.sub(r"['\"\\]", "", found["name"])], False) for found in _UNSET_GLOB.finditer(line)
-                       if re.search(r"['\"\\]", found["name"]) and "m" in found["flags"] and (found["verb"] == "unfunction" or "f" in found["flags"])]
     dead = dead or []  # case pattern words and what follows a `return`, which call nothing
     merged: list[list[int]] = []
     for start, end in sorted(dead):
@@ -2293,8 +2130,6 @@ def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None
                     + [(close, 1, n) for n, (_, _, close) in enumerate(bodies)]
                     + [(found.start(1), 2, found[1]) for found in (*_CALL.finditer(text), *filter(None, after_patterns))
                        if alive(found.start(1))]
-                    + (_trap_events(text, alive) if "trap" in text else [])
-                    + [(at, 3, (names, both)) for at, names, both in unsets]
                     + [(start, -1, n) for n, (start, _) in enumerate(scopes)] + [(end, 5, n) for n, (_, end) in enumerate(scopes)])
     grouped = sorted(groups or [])  # the groups and substitutions that hold a function definition
     grouped = [span for span in grouped if "()" in text[span[0]:span[1]] or "function" in text[span[0]:span[1]]]
@@ -2315,32 +2150,30 @@ def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None
     lone: dict[int, bool] = {}  # whether a subshell holds nothing but one simple command
     shut: list[int] = []  # where each body closes or a name is unset, in order
     live, reached, seen, todo = set(), set(), set(), []
-    split: set[str] = set()  # names a drop or a definition gave a body in one shell only
 
-    scanned: dict[int, tuple[bool, bool, set[str]]] = {}  # per body: an ender word, an unset word, the names it calls
+    scanned: dict[int, tuple[bool, set[str]]] = {}  # per body: an ender word, the names it calls
     called: dict[int, tuple[int, bool]] = {}  # per body: whether it called a defined name, by how many names were defined then
-    verdicts: dict[tuple[str, bool], tuple[tuple[int, int], bool]] = {}  # per name, what its bodies could do, by what was defined then
+    verdicts: dict[str, tuple[tuple[int, int], bool]] = {}  # per name, whether its bodies could end the shell, by what was defined then
 
-    def scan(n: int) -> tuple[bool, bool, set[str]]:
+    def scan(n: int) -> tuple[bool, set[str]]:
         if n not in scanned:
-            scanned[n] = (bool(_BODY_ENDERS.search(text, bodies[n][1], bodies[n][2])), bool(_UNSET_WORD.search(text, bodies[n][1], bodies[n][2])),
+            scanned[n] = (bool(_BODY_ENDERS.search(text, bodies[n][1], bodies[n][2])),
                           {found[1] for found in _CALL.finditer(text, bodies[n][1] + 1, bodies[n][2])})
         return scanned[n]
 
     def _CALL_IN_BODY(n: int) -> bool:  # does the body call a function defined on the line?
         size, hit = called.get(n, (-1, False))
         if not hit and size != len(history):
-            hit = any(name in history for name in scan(n)[2])
+            hit = any(name in history for name in scan(n)[1])
             called[n] = (len(history), hit)
         return hit
 
-    def may_split(name: str, ends: bool) -> bool:  # does a body of the name end the shell or call a function (`ends`), or drop one?
-        key, bodied = (len(history[name]), len(history)), verdicts.get((name, ends))
+    def may_split(name: str) -> bool:  # does a body of the name end the shell or call a function?
+        key, bodied = (len(history[name]), len(history)), verdicts.get(name)
         if not bodied or bodied[0] != key:
-            bodied = verdicts[name, ends] = (key, any(
-                scan(n)[0] or _CALL_IN_BODY(n) if ends else scan(n)[1] for _, n, _ in history[name] if n >= 0))
+            bodied = verdicts[name] = (key, any(scan(n)[0] or _CALL_IN_BODY(n) for _, n, _ in history[name]))
         return bodied[1]
-    split_hit = dropped = False  # whether a call of such a name follows, and whether a call that drops a function ran
+    split_hit = False  # whether a call of a name defined in a last stage follows, whose body may end the shell
     for at, kind, what in events:
         scope = open_scopes[-1] if open_scopes else None
         if kind == -1:
@@ -2360,37 +2193,20 @@ def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None
                     nested.setdefault(open_bodies[-1], []).append(what)  # defined once the body around it runs
                 else:
                     defined.setdefault(bodies[what][0], []).append((what, scope))
-                    if scope is None:
-                        split.discard(bodies[what][0])
                 history.setdefault(bodies[what][0], []).append((at, what, scope))
                 if scope in last_stages:
                     stage_names.setdefault(scope, set()).add(bodies[what][0])
-        elif kind == 3:  # a body that holds one is read as having run it, where it stands
-            shut.append(at)
-            what, both = what
-            if not open_bodies:  # dropped in one shell only, as bash's plain `unset f`: a later call runs the body in the other
-                (split.difference_update if both else split.update)(what)
-            for name in [match for pattern in (word.strip("'\"") for word in what) for match in (
-                    fnmatch.filter(history, pattern) if re.search(r"[*?\[]", pattern) else [pattern])]:
-                defined.setdefault(name, []).append((-1, scope))
-                history.setdefault(name, []).append((at, -1, scope))
-                if scope in last_stages:
-                    stage_names.setdefault(scope, set()).add(name)
         elif open_bodies:
             inside.setdefault(open_bodies[-1], []).append(what)
         elif grouped and (k := bisect.bisect_right(grouped, (at, len(line))) - 1) >= 0 and at < grouped[k][1] and what in own_names(k):
             continue  # a group that defines the name itself reads its own calls
         else:
-            if dropped and what in history:
-                split_hit = True  # a call after one whose body drops a function can't be read
-            if (what in split or what in muddled) and what in history and may_split(what, True):
+            if what in muddled and what in history and may_split(what):
                 split_hit = True  # a body that may end the shell runs in one shell only
-            elif unsets and scope is None and what in history and may_split(what, False):
-                dropped = True  # a body that drops a function runs when it is called, and a subshell or a pipe stage drops nothing here
             entries = defined.get(what)
             while entries and entries[-1][1] is not None and scopes[entries[-1][1]][1] <= at:
                 entries.pop()  # defined in a subshell that has ended
-            if entries and entries[-1][0] >= 0 and what not in muddled:
+            if entries and what not in muddled:
                 if nested and (entries[-1][0], scope) not in ran:
                     ran.add((entries[-1][0], scope))
                     for m in nested.get(entries[-1][0], ()):
@@ -2402,7 +2218,7 @@ def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None
                 if (entries[-1][0], len(shut), scope, alone) not in seen:
                     seen.add((entries[-1][0], len(shut), scope, alone))  # calls between the same two closes find the same bodies
                     todo.append((entries[-1][0], len(shut), scope, alone))
-    budget, latest = 4096, len(bodies) + len(unsets) + 1
+    budget, latest = 4096, len(bodies) + 1
     while todo:
         n, when, scope, alone = todo.pop()
         if budget < 0 and (when != latest or scope is not None or alone):  # too many to follow: each body a live
@@ -2422,7 +2238,7 @@ def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None
                     scope is not None and scopes[past[k][2]][0] <= scopes[scope][0] and scopes[scope][1] <= scopes[past[k][2]][1]):
                 k = -1 if past[k][2] in last_stages else k - 1  # defined in a subshell the call is not in, or zsh may reach it
                 budget -= 1
-            if k >= 0 and past[k][1] >= 0 and (past[k][1], when, scope, False) not in seen:
+            if k >= 0 and (past[k][1], when, scope, False) not in seen:
                 seen.add((past[k][1], when, scope, False))
                 todo.append((past[k][1], when, scope, False))
     return ([(opens, close) for n, (_, opens, close) in enumerate(bodies) if n not in live],
@@ -2681,11 +2497,7 @@ def _unrefused(command: str) -> str | None:
     if len(line) > _JUDGE_LIMIT or "\n" in line or "\r" in line or "[[" in line:
         return command
     broken: list[int] = []  # where a `$((...))` the shells fail on stands
-    sets: dict[str, int] = {}  # the variables an arithmetic expression assigns, with where
     if "((" in line and _ARITHMETIC.search(line):  # arithmetic runs no command: `x=$((pytest))` reads a variable
-        for found in _ARITHMETIC.finditer(line):
-            for named in _ARITHMETIC_SETS.finditer(found[2]):
-                sets.setdefault(named["name"] or named["pre"] or named["post"], found.start(2))
 
         def blank(found: re.Match) -> str:
             if found[1] == "$" and _arith_error(found[2][2:-2]):
@@ -2757,7 +2569,7 @@ def _unrefused(command: str) -> str | None:
         masked = "".join(blanked)
     for start, end in inner or []:
         out[start:end] = ":" + " " * (end - start - 1)
-    wrap, idle, cuts, alone, split = (_subshells(masked, "".join(out), groups, sets) or ([], [], [], [], False)) if ends else ([], [], [], [], False)
+    wrap, idle, cuts, alone, split = (_subshells(masked, "".join(out), groups) or ([], [], [], [], False)) if ends else ([], [], [], [], False)
     if groups and ("()" in line or "function" in line):
         for found in _group_functions(line, groups, 1):
             if found[0] == 3:
