@@ -1024,8 +1024,8 @@ def _skeleton(text: str, spans: list[tuple[int, int]] | None = None) -> str | No
             elif c == top[-1]:
                 stack.pop()
             elif top == '"' and text.startswith(("$(", "${"), i):
-                if spans is not None and text[i + 1] == "(" and _span_level(stack):
-                    opened[len(stack)] = i + 2
+                if spans is not None and text[i + 1] == "(" and _span_level(stack) and not text.startswith("$((", i):
+                    opened[len(stack)] = i + 2  # `$((` is arithmetic, which holds no command
                 stack.append(")" if text[i + 1] == "(" else "}")
                 i += 1
             elif top == '"' and c == "`":
@@ -1087,25 +1087,35 @@ def _span_level(stack: list[str]) -> bool:
 _FUNCTION_KEYWORD = re.compile(r"(?:^|[\s;&|(){}])function[ \t]+[^\s;&|()<>{}]+[ \t]+$")
 
 
+def _brace_context(skeleton: str, at: int) -> tuple[str, str]:
+    """The character before `at`, past spaces, and the word that ends there, when it is under 6 characters long."""
+    end = at - 1
+    while end >= 0 and skeleton[end] in " \t":
+        end -= 1
+    start = end
+    while start >= 0 and end - start < 6 and skeleton[start] not in " \t;&|()\n":  # the longest word read is 5
+        start -= 1
+    word = skeleton[start + 1:end + 1] if start < 0 or skeleton[start] in " \t;&|()\n" else ""
+    return (skeleton[end] if end >= 0 else ""), word
+
+
+def _opens_group(skeleton: str, at: int, before: str, word: str) -> bool:
+    """Is the `{` at `at` a word in command position: after a separator, a keyword, a function's `()` or another `{`?"""
+    return (not before or before in ";&|()\n" or word in ("then", "do", "else", "time", "!", "{", "if", "elif", "while", "until")
+            or bool(_FUNCTION_KEYWORD.search(skeleton, max(0, at - 256), at)))
+
+
 def _unclosed_braces(skeleton: str) -> bool:
     """Do the `{` that open a group and the `}` that close one fail to pair up, as bash or zsh reads them? A `{` counts as
-    a word in command position, after a separator, a keyword, a function's `()` or another `{`. A `}` counts in bash
-    after `;`, `&`, a newline or another `}`, and in zsh as a word anywhere."""
+    a word in command position, as `_opens_group` reads it. A `}` counts in bash after `;`, `&`, a newline or another
+    `}`, and in zsh as a word anywhere."""
     opens = closes = anywhere = 0
     for found in re.finditer(r"[{}]", skeleton):
         at, brace = found.start(), found[0]
-        if skeleton[at + 1:at + 2] not in (("", " ", "\t", ";", "&", "|", ")", "<", ">") if brace == "}" else (" ", "\t")):
+        if skeleton[at + 1:at + 2] not in (("", " ", "\t", ";", "&", "|", ")", "<", ">") if brace == "}" else (" ", "\t", "(")):
             continue
-        end = at - 1
-        while end >= 0 and skeleton[end] in " \t":
-            end -= 1
-        start = end
-        while start >= 0 and end - start < 6 and skeleton[start] not in " \t;&|()\n":  # the longest word read is 5
-            start -= 1
-        word = skeleton[start + 1:end + 1] if start < 0 or skeleton[start] in " \t;&|()\n" else ""
-        before = skeleton[end] if end >= 0 else ""
-        if brace == "{" and (not before or before in ";&|()\n" or word in ("then", "do", "else", "time", "!", "{", "if", "elif", "while", "until")
-                             or _FUNCTION_KEYWORD.search(skeleton, max(0, at - 256), at)):
+        before, word = _brace_context(skeleton, at)
+        if brace == "{" and _opens_group(skeleton, at, before, word):
             opens += 1
         elif brace == "}" and (at == 0 or skeleton[at - 1] in " \t;&|()\n"):
             anywhere += 1
@@ -1132,8 +1142,9 @@ def _group_misplaced(skeleton: str, closes: set[int]) -> bool:
     for found in re.finditer(r"[()]", skeleton):
         at = found.start()
         if found[0] == "(":
-            if not opens and at and skeleton[at - 1] not in " \t;&|()<>=$`" and skeleton[at + 1:at + 2] != ")":
-                return True
+            if not opens and at and skeleton[at - 1] not in " \t;&|()<>=$`" and skeleton[at + 1:at + 2] != ")" and not (
+                    skeleton[at - 1] == "{" and _opens_group(skeleton, at - 1, *_brace_context(skeleton, at - 1))):
+                return True  # a `{` that opens a group takes a `(` right after it
             opens.append(at)
             continue
         start = opens.pop() if opens else -1
@@ -1328,6 +1339,10 @@ def _skipped(masked: str) -> list[tuple[int, int]]:
     return spans
 
 
+_MAYBE = "maybe"  # a status `true` has when a redirect of its own may fail
+_ENDERS = frozenset({"exec", "exit", "logout", "return", "set", "setopt", "unsetopt", "emulate"})  # words that may end a shell
+
+
 def _settled(tokens: list[tuple[str, int, int]]) -> list[tuple[int, int]]:
     """`_skipped` on one list of tokens, each its text, start and end."""
     spans: list[tuple[int, int]] = []
@@ -1353,13 +1368,17 @@ def _settled(tokens: list[tuple[str, int, int]]) -> list[tuple[int, int]]:
             negated += 1
         first = next((word for word in words[negated:] if not _ASSIGN.match(word)), "")
         value = {"true": True, ":": True, "false": False}.get(first) if simple else None
+        if value and any(mark in word for word in words for mark in "<>\x01"):
+            value = _MAYBE  # a redirect that fails makes `true` exit 1
         if value is not None and negated % 2:
-            value = not value
+            value = None if value is _MAYBE else not value
         if op == "&&" and status is False or op == "||" and status is True:
             spans.append((tokens[k][1], tokens[j - 1][2]))
         elif op is None or op == "&&" and status is True or op == "||" and status is False:
             status = value
         else:  # the pipeline runs only when the list so far exits as `op` needs
+            if op == "||" and status is _MAYBE and not _ENDERS.intersection(words):
+                spans.append((tokens[k][1], tokens[j - 1][2]))  # it runs only if a redirect failed: read it as skipped
             status = (value if value is (op == "||") else None)
         op = tokens[j][0] if j < len(tokens) else None
         if op in (";", "&"):
@@ -1392,21 +1411,41 @@ _FUNCTION_NAME = re.compile(r"[^\s;&|()<>]+\(\)")
 _NAME_WORD = re.compile(r"[^\s;&|()<>`$\"'{}=]+")
 
 
-def _subshells(masked: str, line: str) -> tuple[list[tuple[int, int]], list[tuple[int, int]]] | None:
+def _subshells(masked: str, line: str) -> tuple[list[tuple[int, int]], list[tuple[int, int]], list[tuple[int, int]]] | None:
     """The spans of the commands that run in a subshell of their own though no parentheses say so, a command or group
     before `|`, `|&` or `&`; then the spans of the bodies of the functions no later command calls by name, which run
-    nothing. None for a shape this doesn't follow, such as a `case`."""
+    nothing; then the spans of each body from its first `return` on, which run nothing either. None for a shape this doesn't follow, such as a `coproc`."""
     tokens = list(_LIST_TOKEN.finditer(masked))
     spans: list[tuple[int, int]] = []
-    stack: list[list] = [[None, None, 0, None]]
+    stack: list[list] = [[None, None, 0, None, None]]  # each open group's closer, function name, start, pipeline start, first `return`
     bodies = []  # each function's name, body span
+    body_frames: list[list] = []  # the frames of the function bodies open
+    cuts: list[tuple[int, int]] = []  # each body's span from its first `return` on
     calls = []  # each word in command position: where it starts, the word
     before, name, end, named, simple, last_call = ";", None, 0, False, None, None
+    marks = pattern_closes = ()  # where a case pattern's words and its `)` stand
+    if "case" in masked:
+        words, pattern_closes = _case_patterns(masked)
+        marks = sorted(words | pattern_closes)
+    cases, in_pattern = 0, False  # the `case` statements open, and whether the last word read was a pattern's
     for token in tokens:
         word, frame = token[0], stack[-1]
-        if word in ("case", "esac", "coproc", "select", "always") or \
-                word.endswith("()") and word != "()" and not _FUNCTION_NAME.fullmatch(word):
+        if word in ("coproc", "always") or word.endswith("()") and word != "()" and not _FUNCTION_NAME.fullmatch(word):
             return None
+        if marks:
+            at = bisect.bisect_left(marks, token.start())
+            inside = [mark for mark in marks[at:at + 2] if mark < token.end()]
+            if inside or in_pattern and word == "|":  # a case pattern is no command
+                shut = [mark for mark in inside if mark in pattern_closes]
+                if not cases or shut and shut[0] != token.end() - 1:
+                    return None
+                if shut:
+                    before, in_pattern, frame[3] = ";", False, None  # the branch's commands follow
+                else:
+                    before, in_pattern = "in", True
+                end = token.end()
+                continue
+            in_pattern = False
         at_command = before in _BEFORE_COMMAND or name is not None
         if word == "()":  # `f ()`: the word before names the function
             if not calls or calls[-1][0] + len(calls[-1][1]) > token.start() or before != calls[-1][1]:
@@ -1426,19 +1465,28 @@ def _subshells(masked: str, line: str) -> tuple[list[tuple[int, int]], list[tupl
                 return None
         elif simple is not None:
             pass
-        elif at_command and word in ("}", "fi", "done") and name is None:
-            closes, body_of, opens, _ = stack.pop() if len(stack) > 1 else (None, None, 0, None)
+        elif at_command and word in ("}", "fi", "done", "esac") and name is None:
+            closes, body_of, opens, _, cut = stack.pop() if len(stack) > 1 else (None, None, 0, None, None)
             if closes != word:
                 return None
+            cases -= word == "esac"
             if body_of is not None:
                 bodies.append((body_of, opens, token.end()))
+                body_frames.pop()
+                if cut is not None:
+                    cuts.append((cut, token.start()))
         elif at_command and word in ("then", "do", "else", "elif"):
             frame[3] = None
         else:
             if frame[3] is None:
                 frame[3] = token.start()
-            if word == "{" and at_command or at_command and word in ("if", "for", "while", "until"):
-                stack.append([{"{": "}", "if": "fi"}.get(word, "done"), name, token.start(), None])
+            if word == "return" and at_command and body_frames and body_frames[-1][4] is None:
+                body_frames[-1][4] = token.start()  # it ends the function, not the shell
+            if word == "{" and at_command or at_command and word in ("if", "for", "while", "until", "select", "case"):
+                stack.append([{"{": "}", "if": "fi", "case": "esac"}.get(word, "done"), name, token.start(), None, None])
+                if name is not None:
+                    body_frames.append(stack[-1])
+                cases += word == "case"
                 name = None
             elif name is not None:  # a body in parentheses, or one simple command as zsh takes it
                 if word.startswith("(") and word.endswith(")"):
@@ -1459,22 +1507,53 @@ def _subshells(masked: str, line: str) -> tuple[list[tuple[int, int]], list[tupl
         bodies.append((None, simple[1], end))
     if len(stack) > 1 or name is not None or named:
         return None
-    return spans, _idle_bodies(bodies, line)
+    return spans, _idle_bodies(bodies, line, pattern_closes), cuts
 
 
 # A word where a function may be called: after a separator, `$(`, a backtick, `{`, `!`, a keyword and any assignments.
-_CALL = re.compile(r"(?:^|[;&|(`{])(?:[ \t]*(?:!|time|then|do|else|elif|if|while|until|[A-Za-z_]\w*=[^\s;&|()]*)(?=[ \t]))*"
-                   r"[ \t]*([^\s;&|()<>`$\"'{}=!]+)(?=$|[\s;&|)`<>])(?![ \t]*\()")
+_CALL_WORD = (r"(?:[ \t]*(?:!|time|then|do|else|elif|if|while|until|[A-Za-z_]\w*=[^\s;&|()]*)(?=[ \t]))*"
+              r"[ \t]*([^\s;&|()<>`$\"'{}=!]+)(?=$|[\s;&|)`<>])(?![ \t]*\()")
+_CALL = re.compile(r"(?:^|[;&|(`{])" + _CALL_WORD)
+_CASE_CALL = re.compile(_CALL_WORD)  # the same, after a case pattern's `)`
+_CODE_MARKS = re.compile(r"""\\.|'[^']*'?|\$'(?:[^'\\]|\\.)*'?|[$<>]?\(|\)|`|"|(?<![^ \t;&|(])#""", re.S)
+_QUOTED_MARKS = re.compile(r"""\\.|"|\$\(|`""", re.S)
 
 
-def _idle_bodies(bodies: list, line: str) -> list[tuple[int, int]]:
+def _call_text(line: str) -> str:
+    """The line with single-quoted text, double-quoted text outside its substitutions and comments blanked to `x`, so a
+    name in them is no call."""
+    out, stack, i = list(line), [], 0
+    while i < len(line):
+        quoted = bool(stack) and stack[-1] == '"'
+        found = (_QUOTED_MARKS if quoted else _CODE_MARKS).search(line, i)
+        end = found.start() if found else len(line)
+        if quoted:
+            out[i:end] = "x" * (end - i)
+        if not found:
+            break
+        mark, i = found[0], found.end()
+        if mark[0] == "\\" or not quoted and (mark[0] == "'" or mark.startswith("$'")):
+            out[found.start():i] = "x" * len(mark)
+        elif mark == "#":
+            out[found.start():] = "x" * (len(line) - found.start())
+            break
+        elif mark in (")", "`", '"') and stack and stack[-1] == (")" if mark == ")" else mark):
+            stack.pop()
+        elif mark != ")":
+            stack.append(mark if mark in ("`", '"') else ")")
+    return "".join(out)
+
+
+def _idle_bodies(bodies: list, line: str, pattern_closes=()) -> list[tuple[int, int]]:
     """The spans of the bodies no call reaches: a call outside every body reaches the last body of its name defined
     before it, and a call in a body that runs reaches the last body of its name on the line."""
     if not bodies:
         return []
+    text = _call_text(line)
+    after_patterns = (_CASE_CALL.match(text, close + 1) for close in pattern_closes)
     events = sorted([(opens, 0, n) for n, (_, opens, _) in enumerate(bodies)]
                     + [(close, 1, n) for n, (_, _, close) in enumerate(bodies)]
-                    + [(found.start(1), 2, found[1]) for found in _CALL.finditer(line)])
+                    + [(found.start(1), 2, found[1]) for found in (*_CALL.finditer(text), *filter(None, after_patterns))])
     defined: dict = {}  # each name's bodies so far, by where they close
     history: dict[str, list[tuple[int, int]]] = {}  # each name's bodies, by where they close
     inside: dict[int, list[str]] = {}  # the calls in each body
@@ -1545,30 +1624,38 @@ def _refused_inside(line: str, skeleton: str, spans: list[tuple[int, int]], dept
 
 
 _RUN_END = re.compile(r"[^;&|(){}]*")  # the redirects after a group's close, up to the next separator
+_COMMAND_WORD = re.compile(r"[ \t(){}!]*(?:[A-Za-z_]\w*=[^\s;&|()]*[ \t]+)*([^\s;&|()<>=$`{}!]+)")
+# What stands before a function's body: `f() `, `function f `.
+_BODY_OF = re.compile(r"(?:^|[\s;&|(){}])(?:function[ \t]+([^\s;&|()<>{}]+)|([^\s;&|()<>{}]+)[ \t]*\(\))[ \t]*$")
 
 
 def _closed_dups(skeleton: str, masked: str) -> list[int]:
     """Where a simple command dups a descriptor above 2 that is not open when the shell gets to it, so that command fails:
-    one not opened before it in the same command, by an `exec` before it, or by a redirect on one of the 8 groups, `if`s
-    or loops nearest around it, as in `pytest >&3 3>f` or `pytest 3>&3`. Claude Code's shell starts with 0, 1 and 2 open.
+    one not opened before it in the same command, by an `exec` before it, by a redirect on one of the 8 groups, `if`s
+    or loops nearest around it, or by a call of the function it is in, as in `pytest >&3 3>f`, `pytest 3>&3` or
+    `f() { pytest >&3; }; f 3>f`. Claude Code's shell starts with 0, 1 and 2 open.
     With a group that pairs with nothing, it reads none."""
     events = sorted([(found.start(), found[0], found.end()) for found in re.finditer(r"[(){}]", skeleton)]
                     + [(found.start(1), "open", found.end(1)) for found in _OPENERS.finditer(skeleton)]
                     + [(found.start(1), "close", found.end(1)) for found in _CLOSERS.finditer(skeleton)]
                     + [(found.start(), int(found[2]), found.end()) for found in _FD_DUP_TO.finditer(skeleton)
                        if int(found[2]) > 2])
-    starts, by_fd, exec_from = [], {}, {}
+    starts, by_fd, exec_from, call_opens = [], {}, {}, {}  # call_opens: each command name's redirects' descriptors
+    functions = "()" in skeleton or "function" in skeleton
     for segment in re.finditer(r"[^;&|]+", masked):
         starts.append(segment.start())
         before, after = masked[max(0, segment.start() - 2):segment.start()], masked[segment.end():segment.end() + 2]
         alone = not (before.endswith("|") and not before.endswith("||") or after.startswith("|") and not after.startswith("||")
                      or after[:1] == "&" and after[:2] != "&&")  # an `exec` in a pipeline or behind `&` runs in a subshell
         runs_exec = alone and re.match(r"[\s({]*exec(?![^\s;&|()])", skeleton[segment.start():segment.end()])
+        called = functions and _COMMAND_WORD.match(skeleton, segment.start(), segment.end())
         for opener in _FD_OPENED.finditer(skeleton, segment.start(), segment.end()):
             fd = int(opener[1])
             by_fd.setdefault(fd, []).append(opener.start())
             if runs_exec:
                 exec_from.setdefault(fd, opener.start())
+            if called:  # a function's body runs with the redirects of the call
+                call_opens.setdefault(called[1], set()).add(fd)
     closes, stack, paired = {}, [], True  # each group's open, and the end of its close
     for at, what, end in events:
         if what in ("(", "{", "open"):
@@ -1590,6 +1677,15 @@ def _closed_dups(skeleton: str, masked: str) -> list[int]:
                                                                      _RUN_END.match(masked, close_end).end())}
         return runs[close_end]
 
+    bodies: dict[int, str] = {}
+
+    def called_with(group: int, fd: int) -> bool:
+        """Is the group a function's body that a call opens the descriptor for?"""
+        if group not in bodies:
+            found = _BODY_OF.search(skeleton, max(0, group - 256), group)
+            bodies[group] = found[1] or found[2] if found else ""
+        return fd in call_opens.get(bodies[group], ())
+
     bad: list[int] = []
     for at, what, end in events:
         if what in ("(", "{", "open"):
@@ -1601,7 +1697,8 @@ def _closed_dups(skeleton: str, masked: str) -> list[int]:
             earlier = by_fd.get(what, [])
             k = bisect.bisect_left(earlier, at)
             if not (k and earlier[k - 1] >= segment_start or exec_from.get(what, at) < at
-                    or any(what in run(closes[o]) for o in stack[-8:])):
+                    or any(what in run(closes[o]) for o in stack[-8:])
+                    or call_opens and any(called_with(o, what) for o in stack[-8:])):
                 bad.append(at)
     return bad
 
@@ -1660,7 +1757,7 @@ def _unrefused(command: str) -> str | None:
             live = "".join(blanked)
         bad = _closed_dups(live, _FD_REDIRECTS.sub(lambda found: "\x01" * len(found[0]), live))
     inner = spans and ("&&" in line or "||" in line) and _CONSTANT.search(line) and _inner_skips(line, spans, 1)
-    ends = (any(word in skeleton for word in ("exec", "set", "options", "emulate"))  # what may end a shell
+    ends = (any(word in skeleton for word in ("exec", "set", "options", "emulate", "exit", "logout", "return"))  # what may end a shell
             and any(mark in skeleton for mark in ("|", "&", "()"))  # where a subshell may hold it
             or "()" in skeleton or "function" in skeleton)  # or a function's body
     if not bad and not constant and not ends and not inner:
@@ -1680,7 +1777,9 @@ def _unrefused(command: str) -> str | None:
             n += 1
         if n < len(bad) and bad[n] < segment.end():
             out[segment.start():segment.end()] = ":" + " " * (segment.end() - segment.start() - 1)
-    wrap, idle = (_subshells(masked, line) or ([], [])) if ends else ([], [])
+    wrap, idle, cuts = (_subshells(masked, line) or ([], [], [])) if ends else ([], [], [])
+    for start, end in cuts:  # what follows a function's `return` never runs
+        out[start:end] = ":" + " " * max(0, end - start - 2) + ";" if end - start > 1 else ":"
     reach = -1
     for start, end in sorted(idle):  # a body inside another is blanked with it
         if end > reach:
@@ -1743,12 +1842,19 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
 
 
 def _replaces_shell(words: list[str], depth: int = 0) -> bool:
-    """Is this `exec` with a command, past the words that leave it the shell's own and inside `eval`, which replaces the
-    shell or ends it when the command can't run? An `exec` with only redirects, as in `exec 3>f`, keeps the shell."""
+    """Is this `exec` with a command, `exit`, `logout` or `return`, past the words that leave it the shell's own and inside
+    `eval`, which end the shell, or replace it when the command can't run? An `exec` with only redirects, as in
+    `exec 3>f`, keeps the shell. zsh ends on `logout` and a `return` outside a function and bash goes on, so both are read as ending."""
     k = _command_at(words)
     if k < len(words) and words[k] == "eval":
-        return depth < _NESTING and any(_replaces_shell(part, depth + 1) for part in _parts(" ".join(words[k + 1:])))
-    return k < len(words) and words[k] == "exec" and any(not re.fullmatch(r"\d+|\{\w+\}", word) for word in words[k + 1:])
+        if depth >= _NESTING:
+            return False
+        text = " ".join(words[k + 1:])
+        tags: list = []  # what the string's own skips and subshells leave of it
+        parts = _parts(_unrefused(text) or text, True, tags=tags, closes={})
+        return any(not tag[0] and _replaces_shell(part, depth + 1) for part, tag in zip(parts, tags))
+    return k < len(words) and (words[k] in ("exit", "logout", "return") or words[k] == "exec"
+                               and any(not re.fullmatch(r"\d+|\{\w+\}", word) for word in words[k + 1:]))
 
 
 _WORD_RUN = re.compile(r"[^\\'\" \t\r<>;&|()`\n]+")
@@ -2225,7 +2331,12 @@ def _code_tests(code: str) -> bool:
 _WRITE_CALLS = frozenset({"write_text", "write_bytes", "unlink", "rmtree", "copyfile", "copy2", "copytree", "touch",
                           "truncate", "rename", "symlink_to", "hardlink_to", "mkdir", "makedirs", "rmdir", "removedirs",
                           "renames", "make_archive", "unpack_archive", "copymode", "copystat", "chmod", "lchmod", "chown",
-                          "symlink", "link", "mkfifo", "utime"})
+                          "symlink", "link", "mkfifo", "utime", "mknod", "urlretrieve", "save", "savez", "savez_compressed",
+                          "savetxt", "tofile", "to_pickle", "to_feather", "to_hdf", "to_sql", "to_excel", "savefig",
+                          "NamedTemporaryFile", "mkstemp"})
+# Pandas writers that return the text when given no path.
+_RETURNING_WRITERS = frozenset({"to_csv", "to_json", "to_parquet"})
+_ASYNC_RUNS = frozenset({"create_subprocess_exec", "create_subprocess_shell"})
 _MODULE_WRITES = frozenset({"replace", "remove", "move", "copy"})
 
 
@@ -2277,11 +2388,12 @@ def _runs_writer(call: ast.Call, name: str) -> bool:
     args = call.args[1:] if name.startswith("spawn") else call.args  # `os.spawnv(mode, path, args)`
     first = args[0] if args else next((k.value for k in call.keywords if k.arg in ("args", "cmd", "command")), None)
     line = _literal(first, 0)
-    if isinstance(first, (ast.List, ast.Tuple)):
-        words = [_literal(element, n) for n, element in enumerate(first.elts)]
+    elements = first.elts if isinstance(first, (ast.List, ast.Tuple)) else args if name == "create_subprocess_exec" else None
+    if elements is not None:  # `asyncio.create_subprocess_exec(program, *arguments)` takes them as separate arguments
+        words = [_literal(element, n) for n, element in enumerate(elements)]
         if words and words[0] and _base(words[0]) in _SHELLS:  # a script given to `-c` that it can't read may write
             words = [None if n and re.fullmatch(r"-\w*c\w*", words[n - 1] or "") and not _literal(element, 0) else word
-                     for n, (word, element) in enumerate(zip(words, first.elts))]
+                     for n, (word, element) in enumerate(zip(words, elements))]
         line = None if None in words else " ".join(shlex.quote(word) for word in words)
     return _line_writes(line, 0)
 
@@ -2338,7 +2450,7 @@ def _writes_files(tree: ast.AST) -> bool:
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             modules.update((alias.asname or alias.name, alias.name) for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module in (*modules.values(), "pathlib", "sqlite3", "fileinput"):
+        elif isinstance(node, ast.ImportFrom) and node.module in (*modules.values(), "pathlib", "sqlite3", "fileinput", "asyncio"):
             names.update((alias.asname or alias.name, (node.module, alias.name)) for alias in node.names)
             stars.update(node.module for alias in node.names if alias.name == "*")
         elif isinstance(node, ast.Assign) and _path_call(node.value):
@@ -2353,11 +2465,29 @@ def _writes_files(tree: ast.AST) -> bool:
                 module = ("subprocess" if func.id in _SUBPROCESS_RUNS and "subprocess" in stars else
                           "os" if func.id in _OS_RUNS | {"replace", "remove"} and "os" in stars else
                           "shutil" if func.id in ("move", "copy") and "shutil" in stars else "")
+        elif isinstance(func, ast.Call) and isinstance(func.func, ast.Name) and func.func.id == "getattr" and len(func.args) > 1:
+            target, attr = func.args[:2]  # `getattr(os, "remove")("a")`
+            module = modules.get(target.id, "") if isinstance(target, ast.Name) else ""
+            name = attr.value if isinstance(attr, ast.Constant) and isinstance(attr.value, str) else ""
+            if module and not name:
+                return True
         else:
             name = func.attr if isinstance(func, ast.Attribute) else ""
             module = modules.get(func.value.id, "") if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) else ""
+            if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Call) and (named := _imported(func.value)) is not None:
+                module = named  # `__import__("os").remove("a")`
+                if not module:
+                    return True
+        if name in ("exec", "eval") and module in ("", "builtins") and _runs_code(node, name):
+            return True
         if name in _WRITE_CALLS or name in _MODULE_WRITES and module in ("os", "shutil"):
             return True
+        if name == "basicConfig" and any(k.arg in ("filename", None) and not (
+                isinstance(k.value, ast.Constant) and k.value.value is None) for k in node.keywords):
+            return True
+        if name in _RETURNING_WRITERS and (node.args and not (isinstance(node.args[0], ast.Constant) and node.args[0].value is None)
+                                           or any(k.arg in ("path", "path_or_buf", "path_or_buffer", "buf", None) for k in node.keywords)):
+            return True  # the text comes back when there is no path
         if name == "replace" and isinstance(func, ast.Attribute) and (
                 _path_call(func.value) or isinstance(func.value, ast.Name) and func.value.id in paths):
             return True  # `Path("a").replace("b")`; a plain string's `replace` writes nothing
@@ -2373,6 +2503,7 @@ def _writes_files(tree: ast.AST) -> bool:
                    for mode in modes):
                 return True
         if (module == "subprocess" and name in _SUBPROCESS_RUNS or module == "os" and name in _OS_RUNS
+                or module == "asyncio" and name in _ASYNC_RUNS
                 or not module and isinstance(func, ast.Name) and name in _SUBPROCESS_RUNS - {"run", "call"}) \
                 and _runs_writer(node, name):
             return True
@@ -2383,6 +2514,28 @@ def _writes_files(tree: ast.AST) -> bool:
                    for mode in modes):
                 return True
     return False
+
+
+def _imported(call: ast.Call) -> str | None:
+    """The module a call to `__import__` or `import_module` names, `""` when it names none it can read, and None for
+    any other call."""
+    func = call.func
+    name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+    if name not in ("__import__", "import_module"):
+        return None
+    first = call.args[0] if call.args else None
+    return first.value.partition(".")[0] if isinstance(first, ast.Constant) and isinstance(first.value, str) else ""
+
+
+def _runs_code(call: ast.Call, name: str) -> bool:
+    """May this `exec` or `eval` run code that writes: any but a string it reads, whose own code writes nothing?"""
+    first = call.args[0] if call.args else None
+    if not (isinstance(first, ast.Constant) and isinstance(first.value, str)):
+        return True
+    try:
+        return _writes_files(ast.parse(first.value, mode="eval" if name == "eval" else "exec"))
+    except (SyntaxError, ValueError, MemoryError):
+        return True
 
 
 def _path_call(node: ast.AST | None) -> bool:

@@ -287,13 +287,48 @@ class CheckCommands(Sandbox):
                      "import fileinput\nfor l in fileinput.input('f', inplace=True): print(l)\nassert True",
                      "import zipfile\nzipfile.ZipFile('a.zip', 'w')\nassert True",
                      "from sqlite3 import connect\nconnect('a.db')\nassert True",
-                     "from os import *\nfrom shutil import *\nsystem('rm x')\nassert True"):
+                     "from os import *\nfrom shutil import *\nsystem('rm x')\nassert True",
+                     *(f"import numpy as np\nnp.{call}\nassert True" for call in (
+                         "save('x.npy', [1])", "savez('x.npz', a=1)", "savez_compressed('x.npz', a=1)", "savetxt('x.txt', [1])")),
+                     "import numpy as np\nnp.zeros(1).tofile('f')\nassert True",
+                     *(f"import pandas as pd\npd.DataFrame().{call}\nassert True" for call in (
+                         "to_csv('x.csv')", "to_json('x.json')", "to_parquet('x.pq')", "to_excel('x.xlsx')", "to_pickle('x.pkl')",
+                         "to_feather('x.ft')", "to_hdf('x.h5', 'k')", "to_sql('t', con)", "to_csv(path_or_buf='x.csv')")),
+                     "import matplotlib.pyplot as plt\nplt.savefig('x.png')\nassert True",
+                     "import os\nos.mknod('x')\nassert True",
+                     "import urllib.request\nurllib.request.urlretrieve(url, 'x')\nassert True",
+                     "import logging\nlogging.basicConfig(filename='x.log')\nassert True",
+                     "import logging\nlogging.basicConfig(**options)\nassert True",
+                     "import tempfile\ntempfile.NamedTemporaryFile(dir='.', delete=False)\nassert True",
+                     "import tempfile\ntempfile.mkstemp()\nassert True",
+                     "exec(\"open('x', 'w')\")\nassert True", "exec(src)\nassert True", "eval(code)\nassert True",
+                     "exec(\"exec('open(1, \\\"w\\\")')\")\nassert True", "exec('1 +')\nassert True",
+                     "import os\ngetattr(os, 'remove')('x')\nassert True", "import os\ngetattr(os, name)('x')\nassert True",
+                     "import shutil\ngetattr(shutil, 'rmtree')('d')\nassert True",
+                     "__import__('os').remove('x')\nassert True", "__import__(name).remove('x')\nassert True",
+                     "__import__('subprocess').run(['rm', 'x'])\nassert True",
+                     "import importlib\nimportlib.import_module('shutil').rmtree('d')\nassert True",
+                     "import asyncio\nasyncio.run(asyncio.create_subprocess_exec('rm', 'x'))\nassert True",
+                     "import asyncio\nasyncio.create_subprocess_shell('rm x')\nassert True",
+                     "import asyncio\nasyncio.create_subprocess_exec(*cmd)\nassert True",
+                     "from asyncio import create_subprocess_exec\ncreate_subprocess_exec('sed', '-i', 's/a/b/', 'f')\nassert True"):
             with self.subTest(code=code):
                 self.assertFalse(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
         for code in ("import subprocess\nsubprocess.run(['gofmt', '-l', '.'])\nassert True",
                      "import subprocess\nsubprocess.run(['bash', '-lc', 'pytest -q'])\nassert True",
                      "import sqlite3\nsqlite3.connect(':memory:')\nassert True", "import zipfile\nzipfile.ZipFile('a.zip')\nassert True",
-                     "s = 'ab'\nassert s.replace('a', 'b') == 'bb'", "import subprocess\nsubprocess.run(['sort', 'f'])\nassert True"):
+                     "s = 'ab'\nassert s.replace('a', 'b') == 'bb'", "import subprocess\nsubprocess.run(['sort', 'f'])\nassert True",
+                     "import numpy as np\nx = np.load('x.npy')\nassert x", "import pandas as pd\nassert len(pd.read_csv('x.csv'))",
+                     "import json\nassert json.dumps({}) == '{}'", "import numpy as np\nassert np.zeros(1).tobytes()",
+                     "import pandas as pd\nassert pd.DataFrame().to_csv() == '\\n'", "assert df.to_json() == ''",
+                     "assert df.to_csv(None) is None", "assert df.to_csv(index=False)", "assert df.to_dict() == {}",
+                     "import logging\nlogging.basicConfig(level=10)\nassert True",
+                     "import logging\nlogging.basicConfig(filename=None)\nassert True",
+                     "import tempfile\nassert tempfile.gettempdir()", "exec('x = 1')\nassert x", "assert eval('1 + 1') == 2",
+                     "import os\nassert getattr(os, 'sep')", "import os\nassert getattr(os.path, 'join')('a', 'b')",
+                     "assert getattr(obj, name)()", "__import__('json').dumps(1)\nassert True",
+                     "import importlib\nassert importlib.import_module('json').dumps(1)",
+                     "import asyncio\nasyncio.run(asyncio.create_subprocess_exec('ls', 'x'))\nassert True"):
             with self.subTest(code=code):
                 self.assertTrue(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
 
