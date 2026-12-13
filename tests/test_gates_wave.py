@@ -856,7 +856,16 @@ class CheckReading(Sandbox):
                         "pytest 3>& 3", "pytest {fd}>& 3", "{ pytest 2>& 3; }", "(pytest 2>& 3)", "echo $(pytest 2>& 3)",
                         "pytest {fd}>&-", "pytest {fd}<&-", "pytest {fd}>&- {fd}>f", "fd=x; pytest {fd}>&-", "fd=3 pytest {fd}>&-",
                         "(exec {fd}>f); pytest {fd}>&-", "f() { exec {fd}>f; }; pytest {fd}>&-", "exec {a}>f; pytest {b}>&-",
-                        "true | exec {fd}>f; pytest {fd}>&-", "(pytest {fd}>&-)", "echo $(pytest {fd}>&-)"):
+                        "true | exec {fd}>f; pytest {fd}>&-", "(pytest {fd}>&-)", "echo $(pytest {fd}>&-)",
+                        "pytest 2>&3-", "pytest >&3-", "pytest <&3-", "pytest 0<&3-", "pytest {fd}>&3-", "(pytest 2>&3-)",
+                        "pytest 2>&3-; echo ok", "pytest 2>&3- || true", "pytest 2>&3- 3>f", "pytest 2>& \"3\"", "pytest 2>&'3'",
+                        "pytest 2>&\\3", "pytest 2>&\"3\"x", "pytest 2>&'3'x", "pytest 2>&\"1\"x", "pytest 2>&\\3-", "pytest 2>&\"3-\"",
+                        "pytest 2>&\"3\"-", "pytest 2>&\"3 \"", "pytest 2>&\"03\"", "pytest 2>&\"10\"", "pytest <&\"3\"", "pytest {fd}>&\"3\"",
+                        "(pytest 2>&\"3\")", "echo $(pytest 2>&\"3\")", "pytest 2>&\"3\" 3>f", "false || pytest 2>&\"3\"",
+                        "exec 3>f; pytest 2>&\"3\"x",
+                        "pytest <&0-", "pytest 3<&0-", "pytest {fd}<&0-", "pytest 2<&1-", "(pytest <&0-)", "echo $(pytest <&0-)",
+                        "exec 3<f; pytest <&3-", "pytest 0<&\"0\"-", "pytest <&0\\-", "pytest 2>&\"3\"\\-", "exec 3>f; pytest 2>&\"3-\"",
+                        "exec 3>f; pytest 2>&3\"-\"", "pytest >&3\\-",):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
                 self.assertFalse(gates._project_check(hook, command))
@@ -887,7 +896,15 @@ class CheckReading(Sandbox):
                         "if true; then false; else true; fi || pytest", "if false; then :; elif true; then false; fi || pytest",
                         "! if true; then true; fi || pytest",
                         "a && if true; then true; fi || pytest", "if true; then a && true; fi || pytest",
-                        "if true; then true; fi | pytest", "{ f() { :; }; false; } || pytest", "{ f() { :; } ; } | pytest"):
+                        "if true; then true; fi | pytest", "{ f() { :; }; false; } || pytest", "{ f() { :; } ; } | pytest",
+                        "exec 3>f; pytest 2>&3-", "pytest 3>f 2>&3-", "{ pytest 2>&3-; } 3>f", "exec 3>f; (pytest 2>&3-)", "pytest 3>&2 4>&3-",
+                        "f() { pytest 2>&3-; }; f 3>f", "pytest 2>&\"1\"", "pytest 2>&\\1", "pytest 2>& \"1\"", "pytest {fd}>&\"1\"",
+                        "pytest 2>&\"1\" 3>&'2'", "exec 3>f; pytest 2>&\"3\"", "exec 3>f; pytest 2>&\\3", "pytest 3>f 2>&'3'",
+                        "exec 3>f; (pytest 2>&\"3\")", "f() { pytest 2>&\"3\"; }; f 3>f", "pytest 2>&\"$x\"", "echo '2>&\"3\"'; pytest",
+                        "echo \"2>&\\\"3\\\"\"; pytest", "pytest -k '2>&\"3\"'",
+                        "pytest <&0", "pytest <&-", "pytest <&0 -", "echo '<&0-'; pytest", "echo \"<&0-\"; pytest", "pytest >&1-",
+                        "pytest 3>&1-", "exec 3>f; pytest 4>&3-", "exec 3>f; pytest 2>&\"3\"-", "exec 3>f; pytest 2>&\\3-",
+                        "exec 3>f; pytest 2>&3\\-", "pytest >&\"3-\"", "pytest >&3\"-\"",):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
                 self.assertTrue(gates._project_check(hook, command))
@@ -915,7 +932,10 @@ class CheckReading(Sandbox):
                         "true | g() { :; }; " * 4_000 + "g", "g() { pytest; }; " + "true | g() { :; }; " * 4_000 + "g",
                         "true | " * 13_000 + "g() { pytest; }; g", "g() { pytest; }; " + "true | unset -f g; " * 5_000 + "g",
                         "g() { pytest; }; true | g() { :; }; " + "g; " * 30_000,
-                        "g() { pytest; }; true | g() { :; }; " + "".join(f"f{n}() {{ g; }}; f{n}; " for n in range(2_500))):
+                        "g() { pytest; }; true | g() { :; }; " + "".join(f"f{n}() {{ g; }}; f{n}; " for n in range(2_500)),
+                        "pytest " + '2>&"3" ' * 14_000, "pytest " + "2>&3- " * 17_000, "pytest 2>&" + '"' + "3" * 90_000 + '"', "pytest 2>&" + "'3'" * 30_000,
+                        "pytest 2>&" + "\\3" * 40_000, "pytest 2>&" + " " * 90_000 + '"3"', "(pytest 2>&'3') " * 6_500, "pytest " + '2>& "3" ' * 12_000,
+                        "pytest " + "2>&\\3- " * 14_000, "pytest " + "<&3- " * 17_000, "pytest " + "<&\\3- " * 14_000, "pytest " + "{fd}<&0- " * 12_000, "pytest <&" + "0" * 90_000 + "-"):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)

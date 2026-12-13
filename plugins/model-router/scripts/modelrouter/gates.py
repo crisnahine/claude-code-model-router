@@ -1008,7 +1008,7 @@ _OPENERS = re.compile(rf"(?:^[ \t]*|{_SEPARATOR}|\)[ \t]*|(?:^[ \t]*|{_SEPARATOR
 _KEYWORD = re.compile(r"\b(?:if|for|while|until|select|case|then|do|else|elif|fi|done|esac)\b")
 _MIDDLES = re.compile(rf"(?:^[ \t]*|{_SEPARATOR}|\)[ \t]*|(?:^[ \t]*|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(then|do|else|elif){_KEYWORD_END}")
 _FD_REDIRECTS = re.compile(r"(?<![\w&<>])\d*[<>]&[\d-]+|&>>?|>\|")  # redirects whose `&` or `|` is no separator
-_FD_DUP_TO = re.compile(r"(?<![\w&<>])(\d*)[<>]&(\d+)(?![^\s;&|()<>])")  # `>&3x` and `>&3-` name a file or move a descriptor
+_FD_DUP_TO = re.compile(r"(?<![\w&<>])(\d*)[<>]&(\d+)-?(?![^\s;&|()<>])")  # `>&3-` moves the descriptor, so it dups it; `>&3x` names a file
 _DUP_TARGET = re.compile(r"&(\d+)")
 _FD_OPENED = re.compile(r"(?<![\w&<>])(\d+)(?:<>|>>|>|<)(?!&-)")
 _SAFE_DUP = re.compile(r"\d*[<>]&(?:0*[0-2]|-)(?![\d-])")  # a dup onto 0, 1 or 2, or a close, which cannot fail
@@ -1026,6 +1026,37 @@ _DUP_ABOVE_2 = re.compile(r"[<>]&0*(?:[3-9]|[1-9]\d)|" + _WORD_DUP.pattern + "|"
 
 _SPACED_AMP = re.compile(r"[<>]&[ \t]")
 _SPACED_DUP = re.compile(r"(?<![&<>])[<>]&(?P<gap>[ \t]+)(?P<word>[\w./-]+)(?![^\s;&|()<>])")
+
+
+_QUOTED_AMP = re.compile(r"""[<>]&[ \t]*(?:\d[\w-]*)?["'\\]""")
+_QUOTED_DUP = re.compile(r"""(?<![\w&<>])\d*[<>]&[ \t]*(?P<word>(?:"[^"$`\\]*"|'[^']*'|\\.|[^\s;&|()<>"'\\$`])+)(?![^\s;&|()<>])""")
+_WORD_PIECE = re.compile(r"""\"([^"]*)"|'([^']*)'|\\(.)|(.)""", re.S)
+
+
+def _piece_value(piece: re.Match) -> str:
+    """What a piece of a word reads as: a quoted `-` is none, so it becomes `x`, while a plain or escaped one is a move's."""
+    if piece[1] is not None or piece[2] is not None:
+        return (piece[1] if piece[1] is not None else piece[2]).replace("-", "x")
+    return piece[3] if piece[3] is not None else piece[4]
+
+
+def _unquoted_dups(line: str) -> str:
+    """The line with the word after the `&` of a dup read without its quotes when it then starts with a digit, as in `2>&3  `
+    for `2>&"3"` and `2>&3x ` for `2>&"3"x`: every shell reads the two alike. It keeps its length. A character in such a
+    word that no plain word could hold becomes `x`, and a word with a substitution in it stays put."""
+    text = _call_text(line)
+    pieces, at = [], 0
+    for found in _QUOTED_DUP.finditer(line):
+        start, end = found.span("word")
+        amp = line.rfind("&", 0, start)
+        if text[amp - 1:amp + 1] != line[amp - 1:amp + 1]:
+            continue
+        value = "".join(_piece_value(piece) for piece in _WORD_PIECE.finditer(line[start:end]))
+        if value != line[start:end] and value[:1].isdigit() and value[0].isascii():
+            clean = re.sub(r"[^\w./-]", "x", value, flags=re.A)
+            pieces += (line[at:start], clean + " " * (end - start - len(clean)))
+            at = end
+    return "".join(pieces) + line[at:]
 
 
 def _closed_up(line: str) -> str:
@@ -1346,6 +1377,8 @@ def _refused(skeleton: str, command: str) -> bool:
         return True  # `coproc f() { :; }` and `coproc function f { :; }`, which bash refuses
     if "!" in skeleton and re.search(r"(?<![^\s;&|(])![ \t]+!(?![^\s;&|)])", skeleton):
         return True  # `! ! true`, which zsh and bash 3.2 refuse
+    if "<&" in skeleton and _INPUT_MOVE.search(skeleton):
+        return True  # `pytest <&0-`, which zsh refuses
     if _NO_TARGET.search(skeleton) or _LIST_OPERATORS.search(skeleton) or (
             "&" in skeleton and (_AMP_SEMICOLON.search(skeleton) or _BACKGROUND_ASSIGN.search(skeleton))) or "function" in skeleton and (
             _BARE_FUNCTION.search(skeleton) or _GLUED_BRACE.search(skeleton)):
@@ -1360,6 +1393,8 @@ def _refused(skeleton: str, command: str) -> bool:
                 or bool(closed) and not opened)
 
 
+# A move of an input descriptor, `<&3-` or `{fd}<&0-`: zsh asks for a file number and refuses the line.
+_INPUT_MOVE = re.compile(r"(?:(?<![\w&<>])\d*|(?<![^\s;&|()])\{[A-Za-z_]\w*\})<&\d+-")
 # `coproc` before a function's name or the `function` keyword.
 _COPROC_FUNCTION = re.compile(r"(?<![^\s;&|({])coproc[ \t]+(?:function(?![^\s;&|(){}])|[^\s;&|()<>{}]+[ \t]*\(\))")
 # A command of only assignments and redirects, with an assignment, that a lone `&` follows: zsh refuses `x=a & pytest`.
@@ -2391,6 +2426,9 @@ def _unrefused(command: str) -> str | None:
     line = command.rstrip("\n\r")
     if len(line) > _JUDGE_LIMIT or "\n" in line or "\r" in line or "[[" in line:
         return command
+    if _QUOTED_AMP.search(line):
+        line = _unquoted_dups(line)
+        command = line + command[len(line):]
     if _SPACED_AMP.search(line):
         line = _closed_up(line)
         command = line + command[len(line):]
