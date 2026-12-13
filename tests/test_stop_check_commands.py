@@ -274,9 +274,28 @@ class CheckCommands(Sandbox):
                      "import subprocess\nsubprocess.run(['git', 'branch', '-D', 'x'])\nassert True",
                      "import subprocess\nsubprocess.run(['git', 'config', 'user.name', 'x'])\nassert True",
                      "import subprocess\nsubprocess.run(['git', 'remote', 'add', 'o', 'u'])\nassert True",
-                     "import subprocess\nsubprocess.run(['git', 'diff', '--output=f'])\nassert True"):
+                     "import subprocess\nsubprocess.run(['git', 'diff', '--output=f'])\nassert True",
+                     "import subprocess\nsubprocess.run(['bash', '-lc', 'rm -f x'])\nassert True",
+                     "import subprocess\nc = 'rm x'\nsubprocess.run(['sh', '-c', c])\nassert True",
+                     "import subprocess, sys\nsubprocess.run([sys.executable, '-m', 'black', '.'])\nassert True",
+                     "import subprocess\nsubprocess.run(['gofmt', '-w', '.'])\nassert True",
+                     "import subprocess\nsubprocess.run(['clang-format', '-i', 'a.c'])\nassert True",
+                     "import subprocess\nsubprocess.run(['sort', '-o', 'f', 'f'])\nassert True",
+                     "from pathlib import Path\np = Path('a')\np.replace('b')\nassert True",
+                     "import os\nos.makedirs('d')\nassert True", "from pathlib import Path\nPath('d').mkdir()\nassert True",
+                     "import shutil\nshutil.make_archive('a', 'zip', '.')\nassert True",
+                     "import fileinput\nfor l in fileinput.input('f', inplace=True): print(l)\nassert True",
+                     "import zipfile\nzipfile.ZipFile('a.zip', 'w')\nassert True",
+                     "from sqlite3 import connect\nconnect('a.db')\nassert True",
+                     "from os import *\nfrom shutil import *\nsystem('rm x')\nassert True"):
             with self.subTest(code=code):
                 self.assertFalse(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
+        for code in ("import subprocess\nsubprocess.run(['gofmt', '-l', '.'])\nassert True",
+                     "import subprocess\nsubprocess.run(['bash', '-lc', 'pytest -q'])\nassert True",
+                     "import sqlite3\nsqlite3.connect(':memory:')\nassert True", "import zipfile\nzipfile.ZipFile('a.zip')\nassert True",
+                     "s = 'ab'\nassert s.replace('a', 'b') == 'bb'", "import subprocess\nsubprocess.run(['sort', 'f'])\nassert True"):
+            with self.subTest(code=code):
+                self.assertTrue(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
 
     def test_a_mock_call_is_no_check_however_mock_is_imported(self):
         for command in ("python3 -c 'from unittest import mock; mock.patch(\"os.getcwd\")'",
@@ -673,6 +692,14 @@ class RefusedCommands(Sandbox):
         for command in NOT_JUDGED:
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
+
+    def test_an_exec_or_set_n_in_a_subshell_of_its_own_counts_on_the_stop_path_too(self):
+        hook = {"cwd": str(self.project)}
+        for command in ("(set -n); pytest", "set -n | cat; pytest", "exec true | pytest", "exec true & pytest",
+                        "(exec true); pytest", "x=$(exec true); pytest", "exec true $(pytest)", 'echo "$(set -n)"; pytest'):
+            with self.subTest(command=command):
+                self.assertTrue(gates._project_check(hook, command))
+        self.assertFalse(gates._project_check(hook, "exec true; pytest"))
 
     def test_a_dup_of_a_descriptor_the_command_never_opened_fails_only_its_own_command(self):
         # Claude Code's shell starts with 0, 1 and 2 open, so `>&3` fails there unless an earlier `3>` opened it.

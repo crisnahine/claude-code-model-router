@@ -132,6 +132,17 @@ NO_CHECK = [
     "echo | while read x; do false && pytest; done", "(x) pytest", "(cd web) pytest", "(x) (y); pytest",
     "(a; (b) c); pytest", "x=$( (a) b ); pytest", "echo *(.) ; pytest", "a(b); pytest", "\"a\"(b); pytest",
     "echo @(a|b); pytest", "echo !(a); pytest", "stdbuf -o0 FOO=1 pytest", "nohup -- FOO=1 pytest", "xargs -0 FOO=1 pytest",
+    'echo "case"; fi; pytest', "for f in tests/*case*.py; pytest $f; done", "if true; else pytest; fi; echo case",
+    'pytest; fi; echo "test case"', "case x in a) pytest;; esac; fi", "case x in a) :;; esac; done; pytest",
+    "pytest; case x in a) :;; esac; esac", "echo case;; pytest", "echo case; pytest )", "x=$(echo case; fi); pytest",
+    "(echo case; fi); pytest", "exec true >& /dev/null; pytest", "exec true >&/dev/null; pytest", "exec true x>&2; pytest",
+    "set -n >& /dev/null; pytest", "function f pytest", "f() pytest", "function f; pytest", "function f() pytest",
+    "f() pytest | cat", "f() pytest; f", "f() { pytest; }; echo f", "f() { pytest; }; f=1", "f() { pytest; }; g() { f; }",
+    "f() { pytest; }; f() { :; }; f", "f () { pytest; }", "exec 2>&1 true; pytest", "exec >&2 true; pytest",
+    "exec &>/dev/null true; pytest", "& pytest", "(&); pytest", "x=$(&); pytest", "(); pytest", "( ); pytest",
+    "if ( ); then :; fi; pytest", 'echo "${x:-$(do)}"; pytest', "echo ${x:-$(do)}; pytest", "echo `do`; pytest",
+    'eval "exec true"; pytest', "env time a=1 pytest", "command time a=1 pytest", "x=1 time a=1 pytest",
+    "true `false && pytest`",
 ]
 STILL_CHECKS = [
     "ruff check .", "ruff format --check", "ruff .", "make lint", "make test-database", "npm run lint",
@@ -254,6 +265,11 @@ RUNNERS_COUNTED = [
     "case a in a) true && pytest;; esac", "case false in false) pytest;; esac", "x=(a b) pytest", "f() (pytest); f",
     "f () { pytest; }; f", "{ (x) }; pytest", "{ (pytest) }", "(x) >f; pytest", "(x) 2>&1 | cat; pytest",
     "case a in a) (pytest) ;; esac", "timeout -- 5 pytest", "env -- FOO=1 pytest", "nohup -- pytest", "stdbuf -oL pytest",
+    "f() (pytest); f", "f() { pytest; }; x=1 f", "f() { pytest; }; (f)", "f() { pytest; }; echo $(f)", "f() { pytest; }; ! f",
+    "f() { pytest; }; time f", "f() { pytest; }; g() { f; }; g", "f () { pytest; }; f", ">&2 pytest", "pytest &>log",
+    "2>&1 pytest", "2>/dev/null pytest", "time a=1 pytest", "echo `date`; pytest", "x=`git rev-parse HEAD`; pytest",
+    "x=( ); pytest", "echo $( ); pytest", "pytest -n 2>/dev/null", "echo `exec true`; pytest", "echo `set -n`; pytest",
+    "echo `pytest`", "&>/dev/null pytest", 'echo "2">f; pytest', "f() if true; then pytest; fi; f",
 ]
 # What those runners do besides check: build, run, install, generate, list, or run a command of their own.
 RUNNERS_NO_CHECK = [
@@ -381,6 +397,8 @@ class CheckReading(Sandbox):
                         "{ a >&3; } 3>f; " * 6_000, "(a) >f; " * 10_000, "if a; then false && b; fi; " * 3_500 + "pytest",
                         "(false && a) " * 7_000 + "pytest", "case a in a) false && b;; esac; " * 3_000, "a(b) " * 20_000,
                         "(a) b; " * 14_000, "nohup -- " * 11_000 + "pytest", "if a; then b >&3; fi 3>f; " * 3_800,
+                        "f() { " * 11_000 + ":" + "; }" * 11_000, ":||x;" * 19_800 + "pytest", "echo `a`; " * 11_000,
+                        "( ); " * 19_000, "time " * 19_000 + "a=1 pytest", "x=1 time " * 11_000 + "pytest",
                         "f() { pytest; }; " * 25_000, "f() { :; }; " + "f; " * 30_000, "exec true | " * 30_000 + "pytest",
                         "set -n & " * 40_000 + "pytest", "x=$(" * 50_000 + "pytest", 'echo "$(' * 40_000 + "pytest",
                         "x=($(" * 20_000 + "pytest", "(set -n); " * 30_000 + "pytest", "exec true $(" * 12_000 + "pytest",
