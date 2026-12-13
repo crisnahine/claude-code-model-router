@@ -327,7 +327,26 @@ class CheckCommands(Sandbox):
                      "import subprocess\nsubprocess.run(['git', 'config', '--edit'])\nassert True",
                      "import subprocess\nsubprocess.run(['git', 'config', 'edit'])\nassert True",
                      "import subprocess\nrun = subprocess.run\nrun(['rm', 'x'])\nassert True",
-                     "import os\nrm = os.remove\nrm('x')\nassert True"):
+                     "import os\nrm = os.remove\nrm('x')\nassert True",
+                     "import os\ngetattr(__import__('os'), 'remove')('x')\nassert True",
+                     "import subprocess\nsp = subprocess\nsp.run(['rm', 'x'])\nassert True",
+                     "import os\no = os\no.remove('x')\nassert True", "import os\nf = getattr(os, 'remove')\nf('x')\nassert True",
+                     "import importlib\nm = importlib.import_module('os')\nm.remove('x')\nassert True",
+                     "import importlib\nimportlib.import_module('os').remove('x')\nassert True",
+                     "__import__('os.path').remove('x')\nassert True", "import builtins\nbuiltins.exec(\"open('y', 'w')\")\nassert True",
+                     "import asyncio.subprocess\nasyncio.subprocess.create_subprocess_exec('rm', 'x')\nassert True",
+                     "from asyncio import subprocess as asp\nasp.create_subprocess_exec('rm', 'x')\nassert True",
+                     "import os\nos.__dict__['remove']('x')\nassert True",
+                     "import logging\nlogging.FileHandler('y')\nassert True",
+                     "import logging.handlers\nlogging.handlers.RotatingFileHandler('y')\nassert True",
+                     "import tempfile\ntempfile.mkdtemp(dir='.')\nassert True", "import shelve\nshelve.open('y')\nassert True",
+                     "import dbm\ndbm.open('y', 'c')\nassert True",
+                     *(f"import pandas as pd\npd.DataFrame().{call}\nassert True" for call in (
+                         "to_html('x.html')", "to_markdown('x.md')", "to_latex(buf='x.tex')", "to_string('x.txt')", "to_xml('x.xml')",
+                         "to_stata('x.dta')", "to_parquet(path='x.pq')", "to_csv(**opts)", "to_xml(path_or_buffer='x.xml')")),
+                     "import numpy as np\nnp.zeros(1).dump('x')\nassert True",
+                     "import numpy as np\nnp.memmap('x', mode='w+')\nassert True",
+                     "from missing_mod import check_output\ncheck_output(['rm', 'x'])\nassert True"):
             with self.subTest(code=code):
                 self.assertFalse(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
         for code in ("import subprocess\nsubprocess.run(['gofmt', '-l', '.'])\nassert True",
@@ -337,6 +356,7 @@ class CheckCommands(Sandbox):
                      "import numpy as np\nx = np.load('x.npy')\nassert x", "import pandas as pd\nassert len(pd.read_csv('x.csv'))",
                      "import json\nassert json.dumps({}) == '{}'", "import numpy as np\nassert np.zeros(1).tobytes()",
                      "import pandas as pd\nassert pd.DataFrame().to_csv() == '\\n'", "assert df.to_json() == ''",
+                     "assert df.to_html()", "assert df.to_markdown() and df.to_xml()", "import dbm\nassert dbm.open('y')",
                      "assert df.to_csv(None) is None", "assert df.to_csv(index=False)", "assert df.to_dict() == {}",
                      "import logging\nlogging.basicConfig(level=10)\nassert True",
                      "import logging\nlogging.basicConfig(filename=None)\nassert True",
@@ -470,10 +490,10 @@ class CheckCommands(Sandbox):
     def test_a_case_group_or_nested_arithmetic_still_counts_and_many_open_braces_get_an_answer(self):
         for command in ("(case x in x) pytest -q;; esac)", "(\n case x in\n x) pytest -q ;;\n esac\n)",
                         "(case x in a) echo 1;; esac); pytest -q", "pytest -q && echo $((2*(3+4)))",
-                        'os=$(case "$(uname)" in Darwin) echo mac;; *) echo linux;; esac); pytest -q',
-                        "pytest " + "${a" * 20000 + ")"):
+                        'os=$(case "$(uname)" in Darwin) echo mac;; *) echo linux;; esac); pytest -q'):
             with self.subTest(command=command[:60]):
                 self.assertTrue(gates.is_check(command))
+        self.assertFalse(gates.is_check("pytest " + "${a" * 20000 + ")"))  # no `}` closes them, which every shell refuses
 
     def test_a_file_descriptor_redirect_on_either_side_of_the_heredoc_still_feeds_python(self):
         for command in ("python3 - 2>&1 <<'EOF'\nassert 1\nEOF", "cd x && python3 - 2>&1 <<'EOF'\nassert 1\nEOF",
