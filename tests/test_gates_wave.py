@@ -745,23 +745,48 @@ class CheckReading(Sandbox):
             "typeset x=a || pytest", "export x || pytest", "export x=a >f || false || pytest",
             "( echo >&3 3>/dev/null && pytest )", "echo $( echo >&3 && pytest )", "( timeout 5 true >&3 && pytest )",
             "( ( echo >&3 && pytest ) )", "f() { pytest; } || pytest",
+            "true >f || exec pytest", "true >f || exec pytest || pytest", "{ true; true; } || pytest", "{ :; true; } || pytest",
+            "( :; true ) || pytest", "( true; true; ) || pytest", "{ ! true; true; } || pytest", "! { true; true; } && pytest",
+            "{ true; true; } >f || pytest", "{ echo >&3; } && pytest", "{ echo x; echo >&3; } && pytest",
+            "( echo >&3 ) && pytest", "( echo x; echo >&3; ) && pytest", "( cat | echo >&3 ) && pytest",
+            "( true && echo >&3 ) && pytest", "time ( true ) || pytest", "time { true; } || pytest",
+            "time { true; true; } || pytest", "time { false; } && pytest", "time ( echo >&3 ) && pytest",
+            "time { echo >&3; } && pytest", "if time { true; } || pytest; then :; fi", "env -i true || pytest",
+            "env -v true || pytest", "env -iv true || pytest", "env -uX true || pytest", "env -iuX true || pytest",
+            "env -u X true || pytest", "env -iu X true || pytest", "env -C /tmp true || pytest", "env - true || pytest",
+            "env -u pytest true || pytest", "env -i X=1 true || pytest", "command -p true || pytest",
+            "command -pp true || pytest", "command -p -- true || pytest", "nice -n 5 true || pytest",
+            "nice -n5 true || pytest", "nice -5 true || pytest", "nice --5 true || pytest", "nice -n -5 true || pytest",
+            "nohup -- true || pytest", "timeout -s KILL 5 true || pytest", "if f() { :; } || pytest; then :; fi",
+            "{ f() { :; } || pytest; }", "if true; then f() { :; } || pytest; fi",
+            "if function f { :; } || pytest; then :; fi", "if f () { :; } || pytest; then :; fi",
+            "( ( echo >&3 ) ) && pytest", "( { echo >&3; } ) && pytest", "( ( echo >&3 ) && pytest )",
+            "{ ( echo >&3 ); } && pytest", "( x; ( echo >&3 ) ) && pytest",
         ]
         counted = [
             "echo >&3 || pytest", "! echo >&3 && pytest", "echo >&3; pytest", "echo >&3 && echo x || pytest",
             "true >&3 || pytest", "true >f || false && pytest", "true >f && false || pytest", "true >f || echo a; pytest",
-            "true >f || exec pytest", "timeout 5 true && pytest", "timeout 5 false || pytest", "timeout -k 5 5 true && pytest",
+            "true >f || exec pytest; pytest", "true >f || exec pytest && pytest", "timeout 5 true && pytest",
+            "timeout 5 false || pytest", "timeout -k 5 5 true && pytest",
             "timeout 5 pytest", "sudo true || pytest", "time x=1 true && pytest", "time -p true && pytest",
             "{ true; } && pytest", "( true ) && pytest", "(! true) || pytest", "{ ! true; } || pytest",
-            "if (true) then pytest; fi", "{ true; true; } || pytest", "f() { :; } && pytest", "f() { pytest; } || true; f",
+            "if (true) then pytest; fi", "{ true; true; } && pytest", "{ :; false; } || pytest", "{ true; ! true; } || pytest",
+            "( true; false ) || pytest", "( :; true ) && pytest", "f() { :; } && pytest", "f() { pytest; } || true; f",
             "x=(a $(false)) || pytest", "x[1]=$(false) || pytest", "export x=$(false) && pytest", "export -n x=a || pytest",
             "local x=a || pytest", "unset -f f && pytest", "( echo >&3 || pytest )", "( timeout 5 true >&3 || pytest )",
             "exec 3>f; ( echo >&3 && pytest )", "( echo >&3 && pytest ) 3>f", "echo >&3 | cat && pytest",
-            "eval a[1]=1 true && pytest", "export 'a b' || pytest",
+            "eval a[1]=1 true && pytest", "export 'a b' || pytest", "{ echo >&3; } || pytest", "{ echo >&3; echo x; } && pytest",
+            "{ echo >&3; } 3>f && pytest", "( echo >&3 ) || pytest", "( echo >&3; echo x ) && pytest", "( echo >&3 | cat ) && pytest",
+            "( true || echo >&3 ) && pytest", "( ! echo >&3 ) && pytest", "( echo >&3 ) 3>f && pytest",
+            "exec 3>f; ( echo >&3 ) && pytest", "time ( false ) || pytest", "time { echo >&3; } || pytest",
+            "env X=1 -i true || pytest", "env -u X pytest", "env -i pytest", "command -p pytest", "nice -n 5 pytest",
+            "nice -5 pytest", "if x && f() { :; } || pytest; then :; fi", "{ x && f() { :; } || pytest; }",
+            "( ( echo >&3 ) || pytest )", "( ! ( echo >&3 ) ) && pytest", "( ( echo >&3; echo x ) ) && pytest",
+            "( ( echo >&3 ) 3>f ) && pytest", "{ ( echo >&3 ); echo x; } && pytest",
         ]
         limits = [  # read as run though no shell runs pytest, as the guide says
             "echo x || pytest", "[ a ] || pytest", "(exit) || pytest", "case x in x) true;; esac || pytest",
-            "{ true; true; } || pytest", "true >f || exec pytest", "export -p || pytest", "env -i true || pytest",
-            "time ( true ) || pytest", "{ echo >&3; } && pytest", "if true; then f() { :; } || pytest; fi",
+            "export -p || pytest", "echo >&3 | cat || pytest",
         ]
         for command in skipped:
             with self.subTest(command=command):
@@ -778,7 +803,14 @@ class CheckReading(Sandbox):
                         "if true; then { true; } || pytest; fi; " * 2_400, "{ " + "! " * 40_000 + "true; } || pytest",
                         "'time' true || " * 6_500 + "pytest", "timeout -k 5 true && " * 4_500 + "pytest",
                         "( echo >&3 && pytest ); " * 3_500, "echo $( echo >&3 && pytest ) " * 3_000,
-                        "( ( ( echo >&3 && pytest ) ) ); " * 2_500, "f() { pytest; } || " * 6_000 + "pytest"):
+                        "( ( ( echo >&3 && pytest ) ) ); " * 2_500, "f() { pytest; } || " * 6_000 + "pytest",
+                        "{ " + "true; " * 16_000 + "} || pytest", "( " + "true; " * 15_000 + "true ) || pytest",
+                        "( true" + " " * 90_000 + "x ) || pytest", "env -iuX " * 10_000 + "true || pytest",
+                        "nice -n -5 " * 8_000 + "true || pytest", "command -p " * 8_000 + "true || pytest",
+                        "time { true; } || " * 5_500 + "pytest", "time ( true ) || " * 5_600 + "pytest",
+                        "true >f || exec x || " * 4_700 + "pytest", "{ echo >&3; } && " * 5_800 + "pytest",
+                        "( echo >&3 ) && " * 5_900 + "pytest", "( " + "echo >&3; " * 9_000 + ") && pytest",
+                        "if f() { :; } || pytest; then :; fi; " * 2_400, "{ f() { :; } || pytest; } " * 3_800):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)

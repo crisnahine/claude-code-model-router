@@ -1370,35 +1370,43 @@ _BEFORE_COMMAND = frozenset({";", "&", "&&", "||", "|", "|&", "then", "do", "els
 _LIST_KEYWORDS = _OPENS | _CLOSES | {"then", "do", "else", "elif"}
 
 
-def _skipped(masked: str, subs: list[tuple[int, int, str]] = (), text: str = "", failing: list[int] = ()) -> list[tuple[int, int]]:
+def _skipped(masked: str, subs: list[tuple[int, int, str]] = (), text: str = "", failing: list[int] = (),
+             inside: list[tuple[int, int]] = ()) -> list[tuple[int, int]]:
     """The spans of the pipelines that never run because a `true`, `:` or `false` before them settles an `&&` or `||`,
     as in `false && pytest` or `! true && pytest`, also inside an `if`, a loop or a `{ }` group. `subs` are the start, end
-    and text of each substitution on the line, `text` the line itself and `failing` where a redirect of a simple command
-    fails. Anything it can't follow leaves nothing skipped."""
+    and text of each substitution on the line, `text` the line itself, `failing` where a redirect of a simple command
+    fails and `inside` the spans of the commands in a subshell that fail so. Anything it can't follow leaves nothing
+    skipped."""
     tokens = [(found[0], found.start(), found.end()) for found in _LIST_TOKEN.finditer(masked)]
     subs = sorted(subs)
-    spans = _settled(tokens, subs, text, failing)
+    spans = _settled(tokens, subs, text, failing, inside)
     if any(word in _LIST_KEYWORDS for word, _, _ in tokens):
         closes = _case_patterns(masked)[1] if "case" in masked else set()
         # Each keyword starts a list of its own; a compound's exit status, which `&&` and `||` after it read, is unknown.
         flat: list[tuple[str, int, int]] = []
         before = prev = ";"
         skip = 0
+        fresh: list[bool] = []  # each group, `if` or loop open: whether it is a function's body that is a list of its own
         for n, (word, start, end) in enumerate(tokens):
             if skip:
                 skip -= 1
                 continue
-            if word == "{" and before in _BEFORE_COMMAND and (size := _constant_group(tokens, n)):
-                flat += tokens[n + 1:n + size - 2]  # a group of one `true`, `:` or `false` is that command
+            if word == "{" and before in _BEFORE_COMMAND and (found := _constant_group(tokens, n))[0]:
+                size, first = found
+                if flat and flat[-1][0] == "time" and (len(flat) < 2 or flat[-2][0] in ("", ";", "&", "&&", "||", "|", "|&")):
+                    flat.pop()  # `time` exits as the group does
+                flat += tokens[first:n + size - 2]  # a group of `true`, `:` and `false` is its last command
                 before, prev, skip = tokens[n + size - 3][0], tokens[n + size - 4][0], size - 1
                 continue
             if (before in _BEFORE_COMMAND or _opens_body(word, before, prev)) and word in _LIST_KEYWORDS:
+                if word in _OPENS:
+                    fresh.append(_opens_body(word, before, prev) and _starts_list(flat, before, prev))
                 if flat and flat[-1][0] in ("&&", "||"):
                     flat.append(("", -1, -1))
                 if flat and flat[-1][0] not in (";", "&"):
                     flat.append((";", start, end))
                 if word in _CLOSES:
-                    flat.append(("", -1, -1))
+                    flat.append(("f()", -1, -1) if fresh and fresh.pop() else ("", -1, -1))  # a definition exits 0
             elif word in (";", "&") and (not flat or flat[-1][0] in (";", "&")):
                 pass  # the `;;` that ends a case branch
             else:
@@ -1407,7 +1415,7 @@ def _skipped(masked: str, subs: list[tuple[int, int, str]] = (), text: str = "",
                     flat.append((";", end, end))
                     word = ";"
             before, prev = word, before
-        spans += [span for span in _settled(flat, subs, text, failing) if span[0] >= 0]
+        spans += [span for span in _settled(flat, subs, text, failing, inside) if span[0] >= 0]
     return spans
 
 
@@ -1417,14 +1425,26 @@ def _settles(text: str) -> bool:
     return bool(_CONSTANT.search(text)) or "()" in text or "function" in text
 
 
-def _constant_group(tokens: list[tuple[str, int, int]], n: int) -> int:
-    """How many tokens the group `{ true; }` takes from the `{` at `n`, with any `!` before its command; 0 for none."""
+def _starts_list(flat: list[tuple[str, int, int]], before: str, prev: str) -> bool:
+    """Does the function whose body opens now, after the head `f()`, `f ()`, `function f` or `function f()` at the end of
+    `flat`, start a list of its own, so what follows its body reads the definition's exit status?"""
+    head = 3 if before == "()" and len(flat) > 2 and flat[-3][0] == "function" else 2 if before == "()" or prev == "function" else 1
+    return len(flat) <= head or flat[-1 - head][0] in (";", "&", "")
+
+
+def _constant_group(tokens: list[tuple[str, int, int]], n: int) -> tuple[int, int]:
+    """How many tokens the group `{ true; }` or `{ :; ! false; }` takes from the `{` at `n`, and where its last command
+    starts, with any `!` before it; (0, 0) when a command is no `true`, `:` or `false`."""
     k = n + 1
-    while k < len(tokens) and tokens[k][0] == "!":
-        k += 1
-    if k + 2 < len(tokens) and tokens[k][0] in ("true", "false", ":") and tokens[k + 1][0] == ";" and tokens[k + 2][0] == "}":
-        return k + 3 - n
-    return 0
+    while True:
+        first = k
+        while k < len(tokens) and tokens[k][0] == "!":
+            k += 1
+        if k + 1 >= len(tokens) or tokens[k][0] not in ("true", "false", ":") or tokens[k + 1][0] != ";":
+            return 0, 0
+        k += 2
+        if k < len(tokens) and tokens[k][0] == "}":
+            return k + 1 - n, first
 
 
 _MAYBE = "maybe"  # a status `true` has when a redirect of its own may fail
@@ -1453,9 +1473,10 @@ def _assigned(spots: list[tuple[int, int]], subs: list[tuple[int, int, str]]) ->
 _PASSING = frozenset({"time", "timeout", "gtimeout", "command", "nice", "nohup", "env", "eval"})  # wrappers that exit as what they run
 _DECLARING = frozenset({"export", "readonly", "declare", "typeset"})  # these exit 0 whatever a substitution in a value returns
 _DECLARED = re.compile(r"[A-Za-z_]\w*\+?(?:=(?!\().*)?", re.S)  # a name or `name=value`, as `export` takes it
-_SUBSHELL = re.compile(r"\(\s*((?:!\s+)*)(true|false|:)\s*;?\s*\)")
+_SUBSHELL = re.compile(r"\(\s*(?:(?:!\s+)*(?:true|false|:)\s*;\s*)*((?:!\s+)*)(true|false|:)(?:\s*;)?\s*\)")
 _QUOTES = re.compile(r"[\\'\"]")  # a quoted command word, as in `\time`, which the skeleton leaves as `xxime`
 _REDIRECT_MARKS = "<>\x01\x02"
+_GROUP_STOPS = _LIST_KEYWORDS | {"&&", "||", "|", "|&", "&"}  # words in a brace group that its last command's status isn't read through
 
 
 def _wrapped_status(command: str) -> bool | None:
@@ -1478,33 +1499,79 @@ def _wrapped_status(command: str) -> bool | None:
     return {"true": True, ":": True, "false": False}.get(words[i], False if _EVAL_ASSIGN.match(words[i]) else None)  # bash runs `a[1]=1` after `eval`
 
 
-def _known_status(words: list[str], spots: list[tuple[int, int]], text: str, simple: bool, piped: bool) -> bool | None:
+def _group_status(words: list[str], spots: list[tuple[int, int]], text: str, failing: list[int],
+                  inside: list[tuple[int, int]]) -> bool | None:
+    """What the brace group `{ a; b; }`, the words from its `{`, exits with, when it is known: its last command's status
+    when every command is a `true`, `:` or `false` with any `!` before it, and a failure when its last command dups a
+    descriptor that is not open. Redirects after the `}` are fine; None for any other shape."""
+    if "}" not in words:
+        return None
+    close = words.index("}")
+    body = words[1:close - 1]
+    if close < 3 or words[close - 1] != ";" or any(word in _GROUP_STOPS for word in body) \
+            or any(not any(mark in word for mark in _REDIRECT_MARKS) for word in words[close + 1:]):
+        return None
+    commands, current = [], []
+    for word in body:
+        if word == ";":
+            commands.append(current)
+            current = []
+        else:
+            current.append(word)
+    commands.append(current)
+    if not all(commands):
+        return None
+    negated = [next((n for n, word in enumerate(command) if word != "!"), len(command)) for command in commands]
+    if all(len(command) == n + 1 and command[n] in ("true", "false", ":") for command, n in zip(commands, negated)):
+        return (commands[-1][-1] != "false") != bool(negated[-1] % 2)
+    last = commands[-1]
+    at = close - len(last) - 1  # where the last command starts among the words
+    if last[0] == "!":
+        return None
+    if len(last) == 1 and last[0][:1] == "(":
+        return False if inside and _subshell_fails(text, *spots[at], inside) else None
+    return False if failing and _fails(spots[at:at + len(last)], failing) else None
+
+
+def _subshell_fails(text: str, start: int, end: int, inside: list[tuple[int, int]]) -> bool:
+    """Does the last command of the subshell `text[start:end]` fail on a dup of a descriptor that is not open? `inside` are
+    the sorted spans of the commands in groups that do."""
+    k = bisect.bisect_left(inside, (end - 1,)) - 1
+    if k < 0 or inside[k][0] <= start or inside[k][1] > end - 1:
+        return False
+    at, stop = inside[k]
+    head = text[start + 1:at].rstrip(" \t({")
+    return (not head.endswith(("||", "!")) and text[at:stop].lstrip()[:1] != "!"
+            and not text[stop:end - 1].strip(" \t;)}"))  # no `||` or `!` before it, only closing groups after it
+
+
+def _known_status(words: list[str], spots: list[tuple[int, int]], text: str, simple: bool, piped: bool,
+                  failing: list[int] = (), inside: list[tuple[int, int]] = ()) -> bool | None:
     """What a command that is no `true`, `:` or `false` exits with, when it is known: a declaration (`export x=$(false)`),
-    a subshell or brace group holding one `true`, `:` or `false`, a function's definition, or a wrapper around one."""
+    a subshell or brace group holding `true`, `:` or `false`, or ending in a command that fails, a function's definition,
+    or a wrapper around one."""
     lead = 0
     while lead < len(words) and _ASSIGN.match(words[lead]):
         lead += 1
     if lead == len(words) or piped:
         return None
     first, rest = words[lead], words[lead + 1:]
+    if not lead and first == "time" and rest[:1] and (rest[0] == "{" or rest[0][:1] == "("):
+        return _known_status(rest, spots[1:], text, simple, piped, failing, inside)  # `time` exits as the group does
     if not lead and (first == "function" or _FUNCTION_NAME.fullmatch(first)
                      or rest[:1] and first not in _BEFORE_COMMAND | _LIST_KEYWORDS and re.fullmatch(r"\(x*\)", rest[0])):
         return True  # a definition exits 0 whatever its body does
     if not simple:
-        negated = 1
-        while words[negated:negated + 1] == ["!"]:
-            negated += 1
-        if first != "{" or lead or words[negated + 1:negated + 3] != [";", "}"] or words[negated] not in ("true", "false", ":") \
-                or any(not any(mark in word for mark in _REDIRECT_MARKS) for word in words[negated + 3:]):
-            return None
-        return (words[negated] != "false") != bool((negated - 1) % 2)
+        return None if first != "{" or lead else _group_status(words, spots, text, failing, inside)
     if first in _DECLARING:
         return True if text and all(any(mark in word for mark in _REDIRECT_MARKS) or _DECLARED.fullmatch(text, *spot)
                                     for word, spot in zip(rest, spots[lead + 1:])) else None
     if first[:1] == "(":
-        found = _SUBSHELL.fullmatch(text, spots[lead][0], spots[lead][1]) if text else None
-        if not found or any(not any(mark in word for mark in _REDIRECT_MARKS) for word in rest):
+        if any(not any(mark in word for mark in _REDIRECT_MARKS) for word in rest):
             return None
+        found = _SUBSHELL.fullmatch(text, spots[lead][0], spots[lead][1]) if text else None
+        if not found:
+            return False if inside and _subshell_fails(text, *spots[lead], inside) else None
         return (found[2] != "false") != bool(found[1].count("!") % 2)
     if text and (_base(first) in _PASSING or _QUOTES.search(text, *spots[lead])):
         return _wrapped_status(text[spots[lead][0]:spots[-1][1]])
@@ -1516,11 +1583,16 @@ def _fails(spots: list[tuple[int, int]], failing: list[int]) -> bool:
     return any((k := bisect.bisect_left(failing, start)) < len(failing) and failing[k] < end for start, end in spots)
 
 
+def _last_list(tokens: list[tuple[str, int, int]]) -> int:
+    """Where the last list of the tokens starts: the index of the last `;` or `&` that a command follows."""
+    return max((n for n, token in enumerate(tokens[:-1]) if token[0] in (";", "&")), default=-1)
+
+
 def _settled(tokens: list[tuple[str, int, int]], subs: list[tuple[int, int, str]] = (), text: str = "",
-             failing: list[int] = ()) -> list[tuple[int, int]]:
+             failing: list[int] = (), inside: list[tuple[int, int]] = ()) -> list[tuple[int, int]]:
     """`_skipped` on one list of tokens, each its text, start and end."""
     spans: list[tuple[int, int]] = []
-    status = op = None  # what the list so far exits with, when it is known, and the operator before this pipeline
+    status = op = last = None  # what the list so far exits with, when it is known, and the operator before this pipeline
     k = 0
     while k < len(tokens):
         depth, j, words, spots, simple, plain, before, prev, piped, tail = 0, k, [], [], True, True, ";", ";", False, 0
@@ -1549,7 +1621,7 @@ def _settled(tokens: list[tuple[str, int, int]], subs: list[tuple[int, int, str]
         if value is None and simple and negated < len(words) and all(_ASSIGN.match(word) for word in words[negated:]):
             value = _assigned(spots[negated:], subs)
         elif value is None and negated < len(words):
-            value = _known_status(words[negated:], spots[negated:], text, simple, piped)
+            value = _known_status(words[negated:], spots[negated:], text, simple, piped, failing, inside)
         if value and any(mark in word for word in words for mark in "<>\x01"):
             value = _MAYBE  # a redirect that fails makes `true` exit 1
         if failing and plain and _fails(spots[max(tail, negated):], failing):
@@ -1561,7 +1633,9 @@ def _settled(tokens: list[tuple[str, int, int]], subs: list[tuple[int, int, str]
         elif op is None or op == "&&" and status is True or op == "||" and status is False:
             status = value
         else:  # the pipeline runs only when the list so far exits as `op` needs
-            if op == "||" and status is _MAYBE and not _ENDERS.intersection(words):
+            if ended := op == "||" and status is _MAYBE and _ENDERS.intersection(words):
+                last = _last_list(tokens) if last is None else last
+            if op == "||" and status is _MAYBE and (not ended or ended == {"exec"} and j > last):
                 spans.append((tokens[k][1], tokens[j - 1][2]))  # it runs only if a redirect failed: read it as skipped
             else:
                 status = (value if value is (op == "||") else None)
@@ -2106,7 +2180,11 @@ def _inner_skips(line: str, spans: list[tuple[int, int]], depth: int, outer_open
         failing = []
         if not outer_open and _DUP_ABOVE_2.search(inner_skeleton):
             failing = _closed_dups(inner_skeleton, _FD_REDIRECTS.sub(lambda match: "\x01" * len(match[0]), inner_skeleton))
-        found += [(start + a, start + b) for a, b in _skipped(masked, [(a, b, inner[a:b]) for a, b in nested], inner, failing)]
+        inside = []
+        if nested and _DUP_ABOVE_2.search(inner):
+            groups = [span for span in nested if inner[span[0] - 2:span[0]] != "=("]
+            inside = sorted(_group_dups(inner, groups, depth + 1, outer_open or _opens_fd(inner_skeleton)))
+        found += [(start + a, start + b) for a, b in _skipped(masked, [(a, b, inner[a:b]) for a, b in nested], inner, failing, inside)]
         if nested and depth < _NESTING:
             found += [(start + a, start + b) for a, b in _inner_skips(inner, nested, depth + 1, outer_open or _opens_fd(inner_skeleton))]
     return found
@@ -2180,7 +2258,7 @@ def _unrefused(command: str) -> str | None:
         return command
     masked = _masked(skeleton)
     out, n = list(command), 0
-    skipped = _skipped(masked, subs, line, bad) if constant or bad and chain else []
+    skipped = _skipped(masked, subs, line, bad, sorted(failing)) if constant or (bad or failing) and chain else []
     if skipped:
         blanked = list(masked)
         for start, end in skipped:
@@ -2651,22 +2729,62 @@ def _known(word: str) -> bool:
     return _named(word) or bool(_VARIABLE.fullmatch(word) or _SCRIPT.fullmatch(word))
 
 
-def _find(words: list[str], i: int, positionals: int, wanted, values: set | None = None, assigns=_ASSIGN) -> int:
+# The flags of the wrappers whose own options are known: the letters that are switches, the letters and long flags that
+# take a value, and whether a bare `-` or a number as a flag is a switch. A flag it doesn't list is read as any other.
+_OWN_FLAGS = {
+    "env": {"switches": "iv0", "values": "uCPSa", "bare": True,
+            "long": {"--ignore-environment": 0, "--null": 0, "--debug": 0, "--unset": 1, "--chdir": 1, "--split-string": 1,
+                     "--argv0": 1, "--block-signal": 0, "--default-signal": 0, "--ignore-signal": 0,
+                     "--list-signal-handling": 0}},
+    "nice": {"switches": "0123456789", "values": "n", "numbers": True, "long": {"--adjustment": 1}},
+    "command": {"switches": "p", "values": ""},
+}
+
+
+def _own_flag(word: str, own: dict) -> int | None:
+    """1 when this flag of a wrapper in `_OWN_FLAGS` takes the word after it, 0 when it is a switch or carries its value,
+    None for one the wrapper doesn't list. A cluster such as `-iu` ends at the first letter that takes a value, and a long
+    flag stands for the one it abbreviates."""
+    if word == "-":
+        return 0 if own.get("bare") else None
+    if word.startswith("--"):
+        name, equals, _ = word.partition("=")
+        if own.get("numbers") and name[2:].isdigit():
+            return 0
+        long = own.get("long", {})
+        named = [flag for flag in long if flag.startswith(name)] if len(name) > 2 else []
+        flag = name if name in long else named[0] if len(named) == 1 else None
+        return None if flag is None else int(bool(long[flag]) and not equals)
+    for n, letter in enumerate(word[1:], 2):
+        if letter in own["values"]:
+            return int(n == len(word))
+        if letter not in own["switches"]:
+            return None
+    return 0
+
+
+def _find(words: list[str], i: int, positionals: int, wanted, values: set | None = None, assigns=_ASSIGN,
+          own: dict | None = None) -> int:
     """The index of the next command word from `i`, past assignments that match `assigns` when given, `positionals`
     other words and flags with the value each takes: the next word unless it is `wanted`, or, when `values` is given,
-    only for a flag in it."""
+    only for a flag in it. For a wrapper with `own` flags, those are read as the wrapper reads them and end at the first
+    word that is no flag."""
     flags = True
     while i < len(words):
         word = words[i]
         if flags and word == "--":
             flags, i = False, i + 1
-        elif flags and word.startswith(("-", "+")) and len(word) > 1:
+        elif flags and (word.startswith(("-", "+")) and len(word) > 1 or own and own.get("bare") and word == "-"):
             i += 1
-            if "=" not in word and i < len(words) and (word in values if values is not None else (
+            known = _own_flag(word, own) if own and word[0] == "-" else None
+            if known is not None:
+                i += known if i < len(words) else 0
+            elif "=" not in word and i < len(words) and (word in values if values is not None else (
                     not words[i].startswith(("-", "+")) and not wanted(words[i]))):
                 i += 1
         elif assigns and assigns.match(word):
             i += 1
+            flags = flags and not own
         elif positionals and not wanted(word):
             positionals, i = positionals - 1, i + 1
         else:
@@ -2728,7 +2846,7 @@ def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
             return len(words)  # zsh refuses `eval x=1 time pytest`
         own = key in _SHELL_ASSIGNS and "/" not in words[i] and (shell or key != "time")
         assigns = (_EVAL_ASSIGN if key == "eval" else _ASSIGN) if own else _PLAIN_ASSIGN if key in _TAKE_ASSIGNS else None  # `env time FOO=1` runs `FOO=1`
-        command = _find(words, i + key.count(" ") + 1, _WRAPPERS[key], _known, _VALUE_FLAGS.get(key), assigns)
+        command = _find(words, i + key.count(" ") + 1, _WRAPPERS[key], _known, _VALUE_FLAGS.get(key), assigns, _OWN_FLAGS.get(key))
         shell = own and not any(_ASSIGN.match(word) for word in words[i + 1:command])  # `eval x=1 time`
         assigned = key == "eval" and own and not shell
         if key in ("timeout", "gtimeout"):
