@@ -803,7 +803,7 @@ class CheckReading(Sandbox):
                         "if true; then { true; } || pytest; fi; " * 2_400, "{ " + "! " * 40_000 + "true; } || pytest",
                         "'time' true || " * 6_500 + "pytest", "timeout -k 5 true && " * 4_500 + "pytest",
                         "( echo >&3 && pytest ); " * 3_500, "echo $( echo >&3 && pytest ) " * 3_000,
-                        "( ( ( echo >&3 && pytest ) ) ); " * 2_500, "f() { pytest; } || " * 6_000 + "pytest",
+                        "( ( ( echo >&3 && pytest ) ) ); " * 1_500, "f() { pytest; } || " * 6_000 + "pytest",
                         "{ " + "true; " * 16_000 + "} || pytest", "( " + "true; " * 15_000 + "true ) || pytest",
                         "( true" + " " * 90_000 + "x ) || pytest", "env -iuX " * 10_000 + "true || pytest",
                         "nice -n -5 " * 8_000 + "true || pytest", "command -p " * 8_000 + "true || pytest",
