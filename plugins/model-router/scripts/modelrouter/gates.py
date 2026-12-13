@@ -1725,7 +1725,9 @@ def _assigned(spots: list[tuple[int, int]], subs: list[tuple[int, int, str]]) ->
     found = _CONSTANT_SUBSTITUTION.fullmatch(subs[k][2])
     if not found:
         return _MAYBE
-    return (found[2] != "false" and not (found[3] and int(found[3]) % 256)) != bool(found[1].count("!") % 2)
+    if found[3]:
+        return not int(found[3]) % 256  # `! exit 3` ends the substitution with 3, as a `!` is never applied
+    return (found[2] != "false") != bool(found[1].count("!") % 2)
 
 
 _PASSING = frozenset({"time", "timeout", "gtimeout", "command", "nice", "nohup", "env", "eval"})  # wrappers that exit as what they run
@@ -1779,6 +1781,8 @@ def _group_status(words: list[str], spots: list[tuple[int, int]], text: str, fai
     if close < 3 or words[close - 1] != ";" or any(word in _GROUP_STOPS for word in body) \
             or any(not any(mark in word for mark in _REDIRECT_MARKS) for word in words[close + 1:]):
         return None
+    if failing and close + 1 < len(words) and _fails(spots[close + 1:], failing):
+        return False  # a redirect after the `}` dups a descriptor that is not open
     commands, current = [], []
     for word in body:
         if word == ";":
@@ -1943,6 +1947,9 @@ def _settled(tokens: list[tuple[str, int, int]], subs: list[tuple[int, int, str]
             value = _MAYBE if _may_be_readonly(words[negated:], text, spots[negated][0]) else _assigned(spots[negated:], subs)
         elif value is None and negated < len(words):
             value = _known_status(words[negated:], spots[negated:], text, simple, piped, failing, inside)
+        if value is False and negated % 2 and failing and words[negated] == "{" and "}" in words and _fails(
+                spots[words.index("}") + 1:], failing):
+            value = _SPLIT  # bash keeps a failed redirect's status past a `!`, and zsh does not
         if value is None and piped and tail > negated and len(words) - tail <= 16:  # a pipeline exits with its last command
             last_stage: list = []
             _settled(tokens[k + tail:j], subs, text, failing, inside, last_stage)
@@ -1963,6 +1970,9 @@ def _settled(tokens: list[tuple[str, int, int]], subs: list[tuple[int, int, str]
         if status is _SPLIT and op in ("&&", "||"):
             if _ENDERS.intersection(words):
                 status = None  # it may end the shell in one of them
+            elif _changes_state(words, text):
+                spans.append((0 if "trap" in words else tokens[k][1], tokens[-1][2]))  # one shell makes the change, so what follows can't be read
+                break
             else:
                 spans.append((tokens[k][1], tokens[j - 1][2]))
         elif op == "&&" and status is False or op == "||" and status is True:
@@ -1983,6 +1993,17 @@ def _settled(tokens: list[tuple[str, int, int]], subs: list[tuple[int, int, str]
     if final is not None:
         final.append(status)
     return spans
+
+
+_STATE_WORDS = frozenset({"trap", "alias", "unalias", "hash"})
+_DROP_WORDS = frozenset({"unset", "unfunction", "unhash", "disable"})
+
+
+def _changes_state(words: list[str], text: str) -> bool:
+    """Does this pipeline change what a later command reads: a trap, an alias, a hash, a function's definition or drop?"""
+    if _STATE_WORDS.intersection(words) or any(word.endswith("()") or word == "function" for word in words):
+        return True
+    return bool(_DROP_WORDS.intersection(words)) and ("()" in text or "function" in text)
 
 
 def _out_of_order(words: list[str]) -> bool:
@@ -2172,7 +2193,50 @@ _CALL_LEAD = r"(?:[ \t]*(?:!|time|coproc|then|do|else|elif|if|while|until|(?:bui
 _CALL_WORD = _CALL_LEAD + r"[ \t]*([^\s;&|()<>`$\"'{}=!]+)(?=$|[\s;&|)`<>])(?![ \t]*\()"
 _CALL = re.compile(r"(?:^|[;&|(`]|(?<![^\s;&|(`])\{)" + _CALL_WORD)
 # a later `trap` may reset it, and an `exec` that runs a command skips it
-_TRAP_UNDONE = re.compile(r"\btrap\b.*\b(?:trap|exec(?=(?:[ \t]+\d*[<>&][^\s;&|)]*)*[ \t]+[^\s;&|)<>\d]))\b", re.S)
+_TRAP_LATER = re.compile(r"(?<![^\s;&|(`{])trap(?:[ \t]+--)?((?:[ \t]+[^\s;&|()<>]+)*)")
+_EXEC_RUNS = re.compile(r"(?<![^\s;&|(`{])exec(?=(?:[ \t]+\d*[<>&][^\s;&|)<>]*)*[ \t]+[^\s;&|)<>\d])")
+_SIGNAL = re.compile(r"[A-Z0-9]+")
+
+
+@functools.lru_cache(maxsize=4)
+def _undoers(text: str) -> tuple:
+    """The commands in `text` that reset or replace a trap, and the `exec` words that run a command, each with how deep
+    in parentheses it stands: the sorted positions of the traps' resets by signal (None for every one), and the same for
+    the `exec`s with the lowest depth from each on."""
+    balance, level = [], 0
+    for char in text:
+        level += (char == "(") - (char == ")")
+        balance.append(level)
+    resets: dict = {}
+    for found in _TRAP_LATER.finditer(text):
+        words = found[1].split()
+        if words[:1] == ["-"]:
+            names = words[1:] or [None]
+        elif len(words) == 1 and _SIGNAL.fullmatch(words[0]):
+            names = words
+        else:
+            names = words[1:]
+        for name in names:
+            resets[name] = found.start()  # the last one stands
+    execs = [(found.start(), balance[found.start()]) for found in _EXEC_RUNS.finditer(text)]
+    lowest = [0] * len(execs)
+    low = 1 << 30
+    for n in range(len(execs) - 1, -1, -1):
+        low = min(low, execs[n][1])
+        lowest[n] = low
+    return balance, resets, [at for at, _ in execs], lowest
+
+
+def _trap_undone(text: str, end: int, signals: list[str]) -> bool:
+    """Does a command after the `trap` that ends at `end` reset or replace a trap on one of `signals`, or an `exec` with
+    a command in the same shell drop them all? A bare `trap`, one on other signals and the word in an argument do not."""
+    balance, resets, exec_at, lowest = _undoers(text)
+    if any(resets.get(name, -1) >= end for name in (*signals, None)):
+        return True
+    k = bisect.bisect_left(exec_at, end)
+    return k < len(exec_at) and lowest[k] <= balance[end - 1]
+
+
 # `trap f EXIT` calls `f` as the shell ends; a trap on another signal, or on ERR, may never run.
 _TRAP_CALL = re.compile(r"(?:^|[;&|(`]|(?<![^\s;&|(`])\{)" + _CALL_LEAD + r"[ \t]*trap(?:[ \t]+--)?[ \t]+([^\s;&|()<>`$\"'{}=!-][^\s;&|()<>`$\"'{}=!]*)"
                         r"(?=[ \t])((?:[ \t]+[^\s;&|()<>]+)*)")
@@ -2186,9 +2250,24 @@ _KILL_SELF = re.compile(r"(?<![^\s;&|(`{])kill[ \t]+(?:-[sn][ \t]+\w+[ \t]+|-[\w
 def _trap_fires(signals: list[str], text: str, end: int) -> bool:
     """Does a trap on these signals run its action in a `-c` shell: one on `EXIT` or `0` at its end, one on `DEBUG` before
     each command after it, one on `ERR` after a `false`? zsh knows the names in capitals only."""
+    stop = _group_end(text, end)  # a trap set in a subshell fires for what that subshell runs
     return (("EXIT" in signals or "0" in signals) and not _KILL_SELF.search(text, end)
-            or "DEBUG" in signals and bool(_NEXT_COMMAND.search(text, end))
-            or "ERR" in signals and bool(_FALSE_COMMAND.search(text, end)))
+            or "DEBUG" in signals and bool(_NEXT_COMMAND.search(text, end, stop))
+            or "ERR" in signals and bool(_FALSE_COMMAND.search(text, end, stop)))
+
+
+def _group_end(text: str, at: int) -> int:
+    """Where the parentheses or braces open at `at` close, or the end of the text."""
+    depth = 0
+    for k in range(at, len(text)):
+        char = text[k]
+        if char in "({":
+            depth += 1
+        elif char in ")}":
+            if not depth:
+                return k + 1
+            depth -= 1
+    return len(text)
 
 
 def _trap_set_in_pipe(text: str, at: int, end: int) -> bool:
@@ -2200,9 +2279,10 @@ def _trap_events(text: str, alive) -> list[tuple[int, int, str]]:
     """The calls of a function a `trap` makes: at the end of the line for an EXIT trap, since the shell runs whatever body
     the name has then, and at the trap for the others."""
     events = []
-    for found in _TRAP_CALL.finditer(text):
+    for found in itertools.islice(_TRAP_CALL.finditer(text), 16):  # past 16 it reads no more, which leaves the rest as no call
         signals = found[2].split()
-        if not alive(found.start(1)) or not _trap_fires(signals, text, found.end()) or _trap_set_in_pipe(text, found.start(), found.end()):
+        if (not alive(found.start(1)) or not _trap_fires(signals, text, found.end()) or _trap_set_in_pipe(text, found.start(), found.end())
+                or _trap_undone(text, found.end(), signals)):
             continue
         late = "EXIT" in signals or "0" in signals
         events.append((len(text) if late else found.start(1), 2, found[1]))
@@ -2332,7 +2412,7 @@ def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None
                     + [(close, 1, n) for n, (_, _, close) in enumerate(bodies)]
                     + [(found.start(1), 2, found[1]) for found in (*_CALL.finditer(text), *filter(None, after_patterns))
                        if alive(found.start(1))]
-                    + (_trap_events(text, alive) if "trap" in text and not _TRAP_UNDONE.search(text) else [])
+                    + (_trap_events(text, alive) if "trap" in text else [])
                     + [(at, 3, (names, both)) for at, names, both in unsets]
                     + [(start, -1, n) for n, (start, _) in enumerate(scopes)] + [(end, 5, n) for n, (_, end) in enumerate(scopes)])
     grouped = sorted(groups or [])  # the groups and substitutions that hold a function definition
@@ -2358,7 +2438,7 @@ def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None
 
     def _CALL_IN_BODY(n: int) -> bool:  # does the body call a function defined on the line?
         return any(found[1] in history for found in _CALL.finditer(text, bodies[n][1] + 1, bodies[n][2]))
-    split_hit = False  # whether a call of such a name follows
+    split_hit = dropped = False  # whether a call of such a name follows, and whether a call that drops a function ran
     for at, kind, what in events:
         scope = open_scopes[-1] if open_scopes else None
         if kind == -1:
@@ -2399,11 +2479,14 @@ def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None
         elif grouped and (k := bisect.bisect_right(grouped, (at, len(line))) - 1) >= 0 and at < grouped[k][1] and what in own_names(k):
             continue  # a group that defines the name itself reads its own calls
         else:
+            if dropped and what in history:
+                split_hit = True  # a call after one whose body drops a function can't be read
             if (what in split or what in muddled) and what in history and any(
                     _BODY_ENDERS.search(text, bodies[n][1], bodies[n][2]) or _CALL_IN_BODY(n) for _, n, _ in history[what] if n >= 0):
                 split_hit = True  # a body that may end the shell runs in one shell only
-            elif unsets and what in history and any(_UNSET_WORD.search(text, bodies[n][1], bodies[n][2]) for _, n, _ in history[what] if n >= 0):
-                split_hit = True  # a body that drops a function runs when it is called, not where it is defined
+            elif unsets and scope is None and what in history and any(
+                    _UNSET_WORD.search(text, bodies[n][1], bodies[n][2]) for _, n, _ in history[what] if n >= 0):
+                dropped = True  # a body that drops a function runs when it is called, and a subshell or a pipe stage drops nothing here
             entries = defined.get(what)
             while entries and entries[-1][1] is not None and scopes[entries[-1][1]][1] <= at:
                 entries.pop()  # defined in a subshell that has ended
@@ -3252,11 +3335,12 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
     if posix and "options" in kept and (any(map(_options_array_stops, _OPTIONS_ARRAY.finditer(kept)))
                                         or _assigns_options(kept)):
         return False
-    if posix and "trap" in kept and "kill" not in kept and not _TRAP_UNDONE.search(kept):  # `trap pytest EXIT` runs the action at the end
-        for found in _TRAP_ACTION.finditer(kept):
+    if posix and "trap" in kept and "kill" not in kept:  # `trap pytest EXIT` runs the action at the end
+        for found in itertools.islice(_TRAP_ACTION.finditer(kept), 16):
             action = next(group for group in found.group("single", "double", "plain") if group is not None)
             if action.strip() and _trap_fires(found["signals"].split(), kept, found.end()) and not _trap_set_in_pipe(
-                    kept, found.start(), found.end()) and is_check(action, rewrite, depth + 1):
+                    kept, found.start(), found.end()) and not _trap_undone(kept, found.end(), found["signals"].split()
+                                                                           ) and is_check(action, rewrite, depth + 1):
                 return True
     tags, closes = ([], {}) if posix else (None, None)  # a rewrite keeps one list of words per simple command
     parts = _parts(kept, True, tags=tags, closes=closes)
