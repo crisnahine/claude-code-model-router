@@ -726,6 +726,54 @@ class CheckReading(Sandbox):
             self.assertIsNone(safe({"session_id": "s1"}, tail="x"))
         note.assert_called_once()
 
+    def test_a_group_a_definition_a_declaration_a_wrapper_or_a_failed_dup_settles_what_follows_it(self):
+        hook = {"cwd": str(self.project)}
+        skipped = [
+            "echo >&3 3>/dev/null && pytest", "true >&3 && pytest", "cat | echo >&3 && pytest", "x=1 echo >&3 && pytest",
+            "true >/dev/null || false || pytest", "true >f || false || pytest", "true >f || echo x || pytest",
+            "true >f || { false; } || pytest", "true >f || f() { :; } || pytest",
+            "timeout -k 5 true && pytest", "\\time x=1 true && pytest", "nice timeout -k 5 true && pytest",
+            "nohup x=1 true && pytest", "timeout 5 true || pytest", "\\time true || pytest", "'time' true || pytest",
+            "timeout 5 false && pytest", "FOO=1 timeout 5 true || pytest", "nohup true || pytest", "env x=1 true || pytest",
+            "eval x=1 true || pytest", "command true || pytest", "timeout 5 true >f || pytest", "time true || pytest",
+            "! timeout 5 true && pytest", "{ true; } || pytest", "( true ) || pytest", "(true) || pytest",
+            "{ false; } && pytest", "( false ) && pytest", "! { true; } && pytest", "{ ! true; } && pytest",
+            "{ true; } >f || pytest", "( true ) >f || pytest", "if true; then { true; } || pytest; fi",
+            "{ { true; } || pytest; }", "f() { :; } || pytest", "f () { :; } || pytest", "function f { :; } || pytest",
+            "function f() { :; } || pytest", "f() ( : ) || pytest", "x[1]=a || pytest", "x=(a $(false)) && pytest",
+            "export x=$(false) || pytest", "readonly x=$(false) || pytest", "declare x=$(false) || pytest",
+            "typeset x=a || pytest", "export x || pytest", "export x=a >f || false || pytest",
+        ]
+        counted = [
+            "echo >&3 || pytest", "! echo >&3 && pytest", "echo >&3; pytest", "echo >&3 && echo x || pytest",
+            "true >&3 || pytest", "true >f || false && pytest", "true >f && false || pytest", "true >f || echo a; pytest",
+            "true >f || exec pytest", "timeout 5 true && pytest", "timeout 5 false || pytest", "timeout -k 5 5 true && pytest",
+            "timeout 5 pytest", "sudo true || pytest", "time x=1 true && pytest", "time -p true && pytest",
+            "{ true; } && pytest", "( true ) && pytest", "(! true) || pytest", "{ ! true; } || pytest",
+            "if (true) then pytest; fi", "{ true; true; } || pytest", "f() { :; } && pytest", "f() { pytest; } || true; f",
+            "x=(a $(false)) || pytest", "x[1]=$(false) || pytest", "export x=$(false) && pytest", "export -n x=a || pytest",
+            "local x=a || pytest", "echo x || pytest", "[ a ] || pytest", "(exit) || pytest",
+            "case x in x) true;; esac || pytest", "unset -f f && pytest",
+        ]
+        for command in skipped:
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
+                self.assertFalse(gates._project_check(hook, command))
+        for command in counted:
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command))
+        for command in ("timeout 5 true || " * 5_000 + "pytest", "export x=a || " * 6_500 + "pytest", "{ true; } || " * 7_000 + "pytest",
+                        "( true ) || " * 7_500 + "pytest", "f() { :; } || " * 6_500 + "pytest", "echo >&3 && " * 8_000 + "pytest",
+                        "echo >&3 3>/dev/null && " * 4_000 + "pytest", "cat | echo >&3 && " * 5_500 + "pytest",
+                        "true >f || false || " * 5_000 + "pytest", "x[1]=a || " * 9_000 + "pytest", "x=(a $(false)) || " * 5_000 + "pytest",
+                        "timeout 5 " * 9_000 + "true || pytest", "nice " * 18_000 + "true || pytest", "{ true; " * 11_000 + "pytest",
+                        "if true; then { true; } || pytest; fi; " * 2_400, "{ " + "! " * 40_000 + "true; } || pytest",
+                        "'time' true || " * 6_500 + "pytest", "timeout -k 5 true && " * 4_500 + "pytest"):
+            with self.subTest(command=command[:30]):
+                start = time.process_time()
+                gates.is_check(command)
+                self.assertLess(time.process_time() - start, 5 * SLOWDOWN)
+
 
 class HookRunBudget(StopTranscripts):
     def stop_after_edit(self, *rows: dict):
