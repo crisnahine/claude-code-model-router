@@ -114,7 +114,7 @@ _ONLY_PRINTS = {"--version", "--help", "-h", "--collect-only", "--co", "--list",
                 "--list-extensions", "--generate-rcfile", "--generate-toml-config", "--help-msg", "--full-documentation",
                 "--long-help", "--env-info", "--collectonly", "--fixtures-per-test"}
 # Each wrapper's own arguments before the command it runs: a container or service, a time limit.
-_WRAPPERS = {**dict.fromkeys(("sudo", "env", "time", "coproc", "nice", "nohup", "stdbuf", "xargs", "npx", "pnpx", "bunx",
+_WRAPPERS = {**dict.fromkeys(("sudo", "env", "time", "nice", "nohup", "stdbuf", "xargs", "npx", "pnpx", "bunx",
                               "uvx", "nyc", "c8", "if", "then", "else", "elif", "do", "while", "until", "!", "{",
                               "command", "exec", "eval", "watch", "xvfb-run", "cross-env", "caffeinate", "unbuffer",
                               "chronic", "ionice", "arch", "elixir -S", "devbox run",
@@ -1013,7 +1013,7 @@ def _stop_then_operator(skeleton: str, case: bool) -> bool:
 
 _LEADING_OPERATOR = re.compile(r"[ \t]*(?:&&|\|\||\|(?!&)|;(?!;)|&(?![&>]))")
 # A function defined after a word of its own command, as in `x=1 f() { :; }` or `command f() { :; }`, which a shell refuses.
-_KEYWORDS_BEFORE_FUNCTION = r"(?:then|do|else|elif|if|while|until|function|coproc|!|\{)(?=[ \t])"
+_KEYWORDS_BEFORE_FUNCTION = r"(?:then|do|else|elif|if|while|until|function|!|\{)(?=[ \t])"
 _PREFIXED_FUNCTION = re.compile(
     r"(?:^|[;&|()`\n])[ \t]*(?:" + _KEYWORDS_BEFORE_FUNCTION + r"[ \t]+)*(?:"
     r"(?:(?!" + _KEYWORDS_BEFORE_FUNCTION + r")[^\s;&|()<>{}]+[ \t]+)+[^\s;&|()<>{}=]+[ \t]*\(\)"
@@ -1031,7 +1031,7 @@ _AMP_SEMICOLON = re.compile(r"(?<![<>&|])&[ \t]*;(?![;&])")  # `pytest &;`
 _ASSIGN_WORD = r"[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=(?:\([^()]*\)|[^\s;&|()<>])*"
 _REDIRECT_WORD = r"\d*(?:>>|>&|<&|>\||<<<|<<|<>|>|<|&>>|&>)[ \t]*[^\s;&|()<>]+"
 _BACKGROUND_ASSIGN = re.compile(
-    r"(?:^|(?<![<>])(?:[;|()]|&(?!>)))[ \t]*(?:(?:!|time|coproc|then|do|else|elif|if|while|until|\{)[ \t]+)*"
+    r"(?:^|(?<![<>])(?:[;|()]|&(?!>)))[ \t]*(?:(?:!|time|then|do|else|elif|if|while|until|\{)[ \t]+)*"
     rf"(?:(?:{_ASSIGN_WORD}|{_REDIRECT_WORD})[ \t]+)*(?:{_ASSIGN_WORD}|{_REDIRECT_WORD})[ \t]*(?<![&<>|])&(?![&>])")
 _BARE_FUNCTION = re.compile(r"(?:^|[;&|(\n])[ \t]*function(?:[ \t]+(?!\{(?:[ \t;&|]|\Z))[^\s;&|()<>]+(?:[ \t]*\(\))?)?[ \t]*(?:\Z|[;&|])")  # `function` with no body
 # A group in command position, blanked inside: after a separator, `{`, `!` or a keyword.
@@ -1165,7 +1165,7 @@ def _brace_context(skeleton: str, at: int) -> tuple[str, str]:
 
 def _opens_group(skeleton: str, at: int, before: str, word: str) -> bool:
     """Is the `{` at `at` a word in command position: after a separator, a keyword, a function's `()` or another `{`?"""
-    return (not before or before in ";&|()\n" or word in ("then", "do", "else", "time", "!", "{", "if", "elif", "while", "until", "coproc")
+    return (not before or before in ";&|()\n" or word in ("then", "do", "else", "time", "!", "{", "if", "elif", "while", "until")
             or bool(_FUNCTION_KEYWORD.search(skeleton, max(0, at - 256), at)))
 
 
@@ -1205,7 +1205,7 @@ def _unclosed_braces(skeleton: str) -> bool:
 
 
 _WORD_BEFORE = re.compile(r"([^\s;&|()<>]+)[ \t]+\Z")
-_BEFORE_GROUP = frozenset({"if", "then", "else", "elif", "do", "while", "until", "time", "!", "{", "in", "coproc"})  # may take a group
+_BEFORE_GROUP = frozenset({"if", "then", "else", "elif", "do", "while", "until", "time", "!", "{", "in"})  # may take a group
 _AFTER_GROUP_WORD = re.compile(r"[ \t]*([^\s;&|()<>]+|\()")
 _AFTER_GROUP_FINE = frozenset({"then", "do", "else", "elif", "fi", "done", "esac", "}", "if", "for", "while", "until",
                                "select", "case"})
@@ -1354,8 +1354,6 @@ def _refused(skeleton: str, command: str) -> bool:
         return True  # `x=1 time pytest` and `x=1 ! true`, which zsh refuses
     if "&" in skeleton and "=" in skeleton and _AMP_AFTER_WORD.search(skeleton) and _ASSIGNED_BACKGROUND.search(skeleton):
         return True  # `x=a & pytest`, which zsh refuses
-    if "coproc" in skeleton and _COPROC_FUNCTION.search(skeleton):
-        return True  # `coproc f() { :; }` and `coproc function f { :; }`, which bash refuses
     if "!" in skeleton and re.search(_COMMAND_LEAD + r"![ \t]+!(?![^\s;&|)])", skeleton):
         return True  # `! ! true`, which zsh and bash 3.2 refuse
     if not command.isascii() and any(skeleton[found.start():found.start() + 2] == found[0][:2] for found in _UNICODE_DUP.finditer(command)):
@@ -1384,10 +1382,6 @@ def _refused(skeleton: str, command: str) -> bool:
 
 # A move of an input descriptor, `<&3-` or `{fd}<&0-`: zsh asks for a file number and refuses the line.
 _INPUT_MOVE = re.compile(r"(?:(?<![\w&<>])\d*|(?<![^\s;&|()])\{[A-Za-z_]\w*\})<&\d+-")
-# `coproc` before a function's name or the `function` keyword.
-# Or before `!` or another `coproc` that no `{` follows, which bash can't run.
-_COPROC_FUNCTION = re.compile(r"(?<![^\s;&|({])coproc[ \t]+(?:function(?![^\s;&|(){}])|[^\s;&|()<>{}]+[ \t]*\(\)|!(?![^\s;&|(){}])"
-                              r"|coproc(?![^\s;&|(){}]))")
 # A command of only assignments and redirects, with an assignment, that a lone `&` follows: zsh refuses `x=a & pytest`.
 _ASSIGNED_BACKGROUND = re.compile(
     r"(?:^|[;&|(`\n]|(?<![^\s;&|(])(?:then|do|else|elif|if|while|until|time|nocorrect|!|\{)(?=[ \t]))[ \t]*"
@@ -1437,7 +1431,7 @@ _LIST_TOKEN = re.compile(r"\|&|&&|\|\||[;&|]|[^\s;&|]+")
 _OPENS = frozenset({"{", "if", "for", "while", "until", "select", "case"})
 _CLOSES = frozenset({"}", "fi", "done", "esac"})
 _BEFORE_COMMAND = frozenset({";", "&", "&&", "||", "|", "|&", "then", "do", "else", "elif", "!", "time", "{", "if",
-                             "while", "until", "coproc"})
+                             "while", "until"})
 
 
 _LIST_KEYWORDS = _OPENS | _CLOSES | {"then", "do", "else", "elif"}
@@ -1808,7 +1802,7 @@ def _settled(tokens: list[tuple[str, int, int]], subs: list[tuple[int, int, str]
         while negated < len(words) and words[negated] == "!":
             negated += 1
         first = next((word for word in words[negated:] if not _ASSIGN.match(word)), "")
-        value = True if first == "coproc" else _CONSTANT_STATUS.get(first) if simple else None
+        value = _CONSTANT_STATUS.get(first) if simple else None
         if value is None and simple and first == "exec" and words[negated] == "exec" and all(
                 any(mark in word for mark in "<>\x01") or not word.strip("\x02") for word in words[negated + 1:]):
             value = True  # `exec 3>&-` exits 0, and a redirect that may fail makes it `_MAYBE` below
@@ -1887,16 +1881,12 @@ def _out_of_order(words: list[str]) -> bool:
 
 
 _FUNCTION_NAME = re.compile(r"[^\s;&|()<>]+\(\)")
-_STOPPERS = frozenset({"set", "setopt", "unsetopt", "emulate", "builtin", "command", "noglob", "nocorrect"})  # may lead a `set -n`
-
-
-_EXEC_REDIRECT = re.compile(r"(?:\d+|\{\w+\})?[<>\x01\x02]")  # a redirect, a dup that `_masked` marked included
 
 
 def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = None
                ) -> tuple[list[tuple[int, int]], ...] | None:
     """The spans of the commands that run in a subshell of their own though no parentheses say so, a command or group
-    before `|`, `|&` or `&`, or after `coproc`; then the spans of the bodies of the functions no later command calls by
+    before `|`, `|&` or `&`; then the spans of the bodies of the functions no later command calls by
     name, which run nothing; then the spans of each body from its first `return` on, which run nothing either; then the
     bodies that only a lone call in a subshell reaches. `groups` are the spans of the groups and substitutions on the line.
     None for a shape this doesn't follow, such as `always`."""
@@ -1914,20 +1904,17 @@ def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = No
         pattern_words, pattern_closes = _case_patterns(masked)
         marks = sorted(pattern_words | pattern_closes)
     cases, in_pattern = 0, False  # the `case` statements open, and whether the last word read was a pattern's
-    coprocs: set[int] = set()  # the frames whose current pipeline starts a coprocess, a subshell of its own
-    ending: list | None = None  # an `exit`, `exec` or `set` outside a function body: its start, word, whether an argument came, `set`'s words
-    ended: list[int] = []  # where an `exit`, `exec` or `set -n` may end the shell: a call from there on runs no body
+    ending: list | None = None  # an `exit` or `exec` outside a function body: its start, word, whether an argument came
+    ended: list[int] = []  # where an `exit` or `exec` may end the shell: a call from there on runs no body
     for token in tokens:
         word, frame = token[0], stack[-1]
         if ending is not None:
             if word in (";", "&", "|", "|&", "&&", "||"):
-                if word in (";", "&&", "||") and (len(ending) < 4 or _stops(ending[3])) and (ending[1] != "exec" or ending[2]):
+                if word in (";", "&&", "||") and (ending[1] != "exec" or ending[2]):
                     ended.append(ending[0])
                 ending = None
-            elif len(ending) > 3:
-                ending[3].append(word)
-            elif not ending[2] and not (ending[1] == "exec" and _EXEC_REDIRECT.match(word)):
-                ending[2] = True  # an `exec` of only redirects, as `exec 3>f`, keeps the shell
+            else:
+                ending[2] = True  # a bare `exec` keeps the shell
         if word == "always" or word.endswith("()") and word != "()" and not _FUNCTION_NAME.fullmatch(word):
             return None
         if marks:
@@ -1958,7 +1945,7 @@ def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = No
             if simple is not None:  # one simple command as a body, which bash refuses, so it never runs
                 bodies.append((None, simple[1], end))
                 simple = None
-            if (word in ("&", "|", "|&") or id(frame) in coprocs) and frame[3] is not None:
+            if word in ("&", "|", "|&") and frame[3] is not None:
                 spans.append((frame[3], end))
             if word in ("|", "|&"):
                 frame[5] = True  # the next stage may be the last
@@ -1966,7 +1953,6 @@ def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = No
                 if frame[5] is not True:
                     tails.append((frame[5], end))
                 frame[5] = None
-            coprocs.discard(id(frame))
             if name is None:
                 frame[3] = None
             elif word != ";":
@@ -1992,8 +1978,6 @@ def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = No
                 frame[3] = token.start()
             if frame[5] is True:
                 frame[5] = token.start()
-            if word == "coproc" and at_command:
-                coprocs.add(id(frame))
             if word == "return" and at_command and body_frames and body_frames[-1][4] is None:
                 body_frames[-1][4] = token.start()  # it ends the function, not the shell
             if word == "{" and at_command or at_command and word in ("if", "for", "while", "until", "select", "case"):
@@ -2015,11 +1999,8 @@ def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = No
             elif at_command and word not in _BEFORE_COMMAND:
                 calls.append((token.start(), word))
                 if word in ("exit", "logout", "return", "exec") and not body_frames and name is None and before not in (
-                        "&", "|", "|&", "!", "time", "coproc"):
+                        "&", "|", "|&", "!", "time"):
                     ending = [token.start(), word, False]
-                elif word in _STOPPERS and not body_frames and name is None and before not in (
-                        "&", "|", "|&", "!", "time", "coproc"):
-                    ending = [token.start(), word, False, [word]]
                 if _ASSIGN.match(word) and "=" in word:
                     word = ";"  # the word after an assignment stands in command position
         before, end = word, token.end()
@@ -2027,8 +2008,6 @@ def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = No
         bodies.append((None, simple[1], end))
     if len(stack) > 1 or name is not None or named:
         return None
-    if id(stack[0]) in coprocs and stack[0][3] is not None:
-        spans.append((stack[0][3], end))
     if stack[0][5] is not None and stack[0][5] is not True:
         tails.append((stack[0][5], end))
     # one in a group that runs in a subshell of its own, as in `{ exit; } &`, ends only that
@@ -2050,7 +2029,7 @@ def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = No
 
 
 # A word where a function may be called: after a separator, `$(`, a backtick, `{`, `!`, a keyword and any assignments.
-_CALL_LEAD = r"(?:[ \t]*(?:!|time|coproc|then|do|else|elif|if|while|until|(?:builtin[ \t]+)?eval(?:[ \t]+--)?|[A-Za-z_]\w*=[^\s;&|()]*)(?=[ \t]))*"
+_CALL_LEAD = r"(?:[ \t]*(?:!|time|then|do|else|elif|if|while|until|(?:builtin[ \t]+)?eval(?:[ \t]+--)?|[A-Za-z_]\w*=[^\s;&|()]*)(?=[ \t]))*"
 _CALL_WORD = _CALL_LEAD + r"[ \t]*([^\s;&|()<>`$\"'{}=!]+)(?=$|[\s;&|)`<>])(?![ \t]*\()"
 _CALL = re.compile(r"(?:^|[;&|(`]|(?<![^\s;&|(`])\{)" + _CALL_WORD)
 
@@ -2058,7 +2037,7 @@ _CALL = re.compile(r"(?:^|[;&|(`]|(?<![^\s;&|(`])\{)" + _CALL_WORD)
 _CASE_CALL = re.compile(_CALL_WORD)  # the same, after a case pattern's `)`
 _CODE_MARKS = re.compile(r"""(?P<name>(?<![^\s;&|(`{])(?:"[A-Za-z_][\w.-]*"|'[A-Za-z_][\w.-]*'|\\[A-Za-z_])(?=[\s;&|)`<>]|$))"""
                          r"""|\\.|'[^']*'?|\$'(?:[^'\\]|\\.)*'?|[$<>]?\(|\)|`|"|(?<![^ \t;&|(])#""", re.S)  # a name may be quoted
-_RESERVED = frozenset({"time", "coproc", "then", "do", "else", "elif", "if", "while", "until"})
+_RESERVED = frozenset({"time", "then", "do", "else", "elif", "if", "while", "until"})
 _QUOTED_MARKS = re.compile(r"""\\.|"|\$\(|`""", re.S)
 
 
@@ -2448,7 +2427,7 @@ def _group_wraps(line: str, groups: list[tuple[int, int]], depth: int) -> list[t
     found: list[tuple[int, int]] = []
     for start, end in groups:
         inner = line[start:end]
-        if not _SHELL_ENDERS.search(inner) or "|" not in inner and "&" not in inner and "coproc" not in inner:
+        if not _SHELL_ENDERS.search(inner) or "|" not in inner and "&" not in inner:
             continue
         nested: list[tuple[int, int]] = []
         skeleton = _skeleton(inner, nested)
@@ -2553,10 +2532,10 @@ def _unrefused(command: str) -> str | None:
         inner = [*(inner or []), *_exits_stage(line, spans, 1)]
     groups = [span for span in (*spans, *arrays) if line[span[0] - 2:span[0]] != "=("]  # the subshells the line holds
     ends = (_SHELL_ENDERS.search(skeleton)  # what may end a shell
-            and any(mark in skeleton for mark in ("|", "&", "()", "coproc"))  # where a subshell may hold it
+            and any(mark in skeleton for mark in ("|", "&", "()"))  # where a subshell may hold it
             or "()" in skeleton or "function" in skeleton)  # or a function's body
     held = not ends and bool(groups) and ("()" in line or "function" in line)  # a function defined in a subshell
-    held_wraps = _group_wraps(line, groups, 1) if groups and ("|" in line or "&" in line or "coproc" in line) and _SHELL_ENDERS.search(line) else []
+    held_wraps = _group_wraps(line, groups, 1) if groups and ("|" in line or "&" in line) and _SHELL_ENDERS.search(line) else []
     if not constant and not ends and not inner and not held and not held_wraps:
         return command
     masked = _masked(skeleton)
@@ -2629,7 +2608,7 @@ _RARE_WORDS = re.compile(
     r"|(?:\$\(|`)\s*(?:!|exit(?![\w-]))|!\s+!")
 _RAW_RARE = re.compile(r"""\$'[^']*\\|[<>]\s*&\s*["'\\]""")  # `$'\x74rap'`, and a dup to a quoted word
 _REMOVERS = re.compile(r"(?<![\w$.-])(?:unset|unfunction|unhash|disable)(?![\w.-])")
-_SET_FLAGS = re.compile(r"(?<![\w$.-])set\s+(?:[-+]\w*\s+)*[-+][A-Za-z]*[eno]")
+_SET_FLAGS = re.compile(r"(?<![\w$.-])set\s+(?:[-+]\w*\s+)*[-+][A-Za-z]*[enot]")
 _SEGMENTS = re.compile(r"[;|\n(){}`]|&&|(?<![<>])&(?!>)")
 _ENV_ARG = re.compile(r"-i|\w+=.*")
 _PREFIXES = frozenset(("sudo", "nohup", "command", "builtin", "env", "time", "nice", "xargs", "eval", "!", "then", "do", "else", "if",
@@ -2701,11 +2680,6 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
         if n < skip_to:
             continue  # a `set -n` or an `exec` before it ended the subshell it is in
         shell, opened = tags[n] if tags else (0, 0)
-        if posix and _stops(words, depth):
-            if not shell:
-                return False  # the shell reads what follows and runs none of it
-            skip_to = closes.get(shell, len(parts))
-            continue
         start = words[0] == "}" and words[1:2] in _AFTER_GROUP
         if _runs_check(words, _find(words, start, 0, _known), rewrite, depth):
             return True
@@ -3235,7 +3209,7 @@ def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
                 i = k + 1
                 continue
             return i
-        if key == "!" and (not shell or any(name not in _SHELL_ASSIGNS and name != "coproc" for name in crossed if name)):
+        if key == "!" and (not shell or any(name not in _SHELL_ASSIGNS for name in crossed if name)):
             crossed.append(None)
             return len(words)  # `!` is a command name after a wrapper or an assignment, which no shell finds
         if _WRAPPERS[key] is None or key == "time" and assigned and "/" not in words[i]:
@@ -4325,14 +4299,6 @@ def _takes_c(words: list[str], i: int) -> bool:
     return False
 
 
-def _options_stop(pairs: str) -> bool:
-    """Do these `options=(...)` pairs turn zsh's running off: `exec off` or `noexec on`, the name in any case or
-    spelling, or leave a name with no value, which zsh fails on? zsh takes no value but `on` and `off`."""
-    words = re.sub(r"['\"]", "", pairs).split()
-    found = dict(zip((word.lower().replace("_", "") for word in words[::2]), words[1::2]))
-    return len(words) % 2 == 1 or found.get("exec") == "off" or found.get("noexec") == "on"
-
-
 def _given_script(words: list[str], i: int) -> bool:
     """Is the shell at `words[i]` given a script, so a heredoc it is fed is that script's input and never runs?"""
     value = "o" if _base(words[i]) == "zsh" else "oO"  # zsh's `-O` is an option of its own, not bash's shopt
@@ -4345,17 +4311,6 @@ def _given_script(words: list[str], i: int) -> bool:
     k += k < len(words) and words[k] == "--"
     # `2` is what a `2>err` leaves; `/dev/stdin` is the heredoc itself
     return k < len(words) and words[k] not in ("-", "/dev/stdin", "/dev/fd/0") and not words[k].isdigit()
-
-
-def _stops(words: list[str], depth: int = 0) -> bool:
-    """Does this simple command stop the shell running what follows: `set -n` or zsh's noexec, past the words that
-    leave it the shell's own (`builtin`, `command -p`, `x=1`, `{`, `then`, zsh's `repeat 2`), and inside `eval`?"""
-    k = _command_at(words)
-    if k >= len(words):
-        return False
-    if words[k] == "eval":
-        return depth < _NESTING and any(_stops(part, depth + 1) for part in _parts(" ".join(words[k + 1:])))
-    return words[k] == "set" and _noexec(words, k) or _zsh_noexec(words[k:])
 
 
 _AFTER_GROUP = (["then"], ["do"], ["else"], ["elif"])  # keywords that may follow a group's `}` with no `;`
@@ -4377,33 +4332,6 @@ def _command_at(words: list[str], k: int = 0) -> int:
         else:
             break
     return k
-
-
-def _zsh_noexec(words: list[str]) -> bool:
-    """May zsh's `setopt`, `unsetopt`, `set`, `emulate` or `options` here stop it running what follows: noexec, or
-    `-t` and `onecmd`, which end the shell after one command (`emulate` takes only noexec)? zsh reads an option name
-    without case or underscores, `no` before it turns it off, and a flag word may name it by its letter."""
-    names = [word.lower().replace("_", "") for word in words]
-    if names[0].startswith("options["):
-        key, _, value = words[0][len("options["):].partition("]=")  # before a command, it is that command's alone
-        return len(words) == 1 and _options_stop(f"{key} {value or '_'}")
-    stops = {"noexec", "singlecommand", "onecmd"}
-    if words[0] == "emulate":
-        return any(re.fullmatch(r"-[a-zA-Z]*n[a-zA-Z]*", flag) or flag == "-o" and name == "noexec"
-                   or flag == "+o" and name == "exec" for flag, name in zip(words[1:], names[2:] + [""]))
-    if words[0] in ("setopt", "unsetopt"):
-        return (any(word[:1] in ("-", "+") for word in words[1:])
-                or ("noexec" in names[1:] if words[0] == "setopt" else "exec" in names[1:]))
-    if words[0] != "set":
-        return False
-    for n, flag in enumerate(words[1:words.index("--")] if "--" in words else words[1:], 1):
-        if not re.fullmatch(r"[-+][a-zA-Z]+", flag):
-            continue
-        letters, _, joined = flag[1:].partition("o")  # `-oerrexit` names an option; its `t` is no flag
-        name = joined.lower().replace("_", "") if joined else names[n + 1] if n + 1 < len(names) else ""
-        if flag[0] == "-" and ("t" in letters or "o" in flag and name in stops) or flag[0] == "+" and "o" in flag and name == "exec":
-            return True
-    return False
 
 
 # Words before a command that leave it the shell's own: `builtin set -n` and `{ set -n; }` still stop the shell.
