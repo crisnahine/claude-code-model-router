@@ -321,6 +321,13 @@ What the reader can't see:
 - A function that ends the shell, defined before a check that runs ahead of its call. `die() { exit 1; }; pytest || die x` reads as ending the shell before `pytest`, so it is no check, though `pytest` runs.
 - A `{fd}` close after a variable set in a group, an `if` or a loop, or by `read` or `declare`. `{ exec {fd}>f; }; pytest {fd}>&-` and `if true; then exec {fd}>f; fi; pytest {fd}>&-` read as no check, though the shell runs `pytest`.
 - A descriptor a function closes. `f() { exec 3>&-; }; exec 3>f; f; (pytest >&3)` reads as a check, though the close makes the dup fail.
+- A descriptor a function opens or closes. `f() { exec 3>f; }; f; (pytest >&3)` reads as no check, though the shell runs `pytest`. A close in a function body counts shut whether or not the function is called, so `f() { exec 3>&-; }; exec 3>f; pytest >&3` reads as no check too.
+- A function that ends the shell, called through a redirect that fails. `f() { exit; } >&3; f; pytest` reads as no check, though the redirect fails and the shell runs `pytest`.
+- An `exec` of only redirects before `||` or `&&`. `f() { exit; }; exec 2>&1 || f; pytest` reads as no check, though `exec` exits 0 and the shell skips `f`.
+- A line of more than 8 groups with an `exit` in a group whose dup may fail, and something that may open the descriptor unseen. It reads as no check, though the shell may run `pytest`.
+- A GNU-only flag of a wrapper before `true`. `env --unset=X true || pytest` reads as no check, though a shell with GNU `env` runs `pytest`.
+- `time -p pytest`, which zsh runs as the command `-p` and so runs no check. The reader counts it.
+- A redirect on a function's definition or on a `case`. `f() { pytest; } >&3; f` and `case x in x) pytest;; esac >&3` read as a check, though the redirect fails and the shell runs no `pytest`.
 - A dup to a quoted expansion glued after a digit. `pytest 2>&1"$x"` reads as no check, though every shell runs it when `x` is empty.
 - A call that gets its redirect from another call. `f() { pytest >&3; }; g() { f; }; g 3>/dev/null` and `f() { pytest >&3; }; f 3>/dev/null; f() { :; }` read as a dup nothing opened, so they are no check, though `pytest` runs.
 - A redirect to a file that can't be opened. `true > /nonexistent/x && pytest` reads as a check, though the redirect fails and the shell skips `pytest`. After `readonly x=1`, any later `x=...` word on a command of its own reads as a failed assignment, so `readonly x=1; echo x=2; pytest` reads as no check, though the shell runs `pytest`.
