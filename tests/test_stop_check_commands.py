@@ -530,7 +530,10 @@ class CheckCommands(Sandbox):
                 "import pydoc\npydoc.writedoc('os')\nassert True",
                 "import multiprocessing.shared_memory as sm\nsm.SharedMemory('y', create=True)\nassert True",
                 "import joblib\njoblib.dump(model, 'm.pkl')\nassert True",
-                "import cv2\ncv2.imwrite('y.png', img)\nassert True",):
+                "import cv2\ncv2.imwrite('y.png', img)\nassert True",
+                "import socket\ns = socket.socket(socket.AF_UNIX)\ns.bind('y.sock')\nassert True",
+                "import socket\ns = socket.socket(socket.AF_UNIX)\ns.bind(path)\nassert True",
+                "from socket import socket, AF_UNIX\nsocket(AF_UNIX).bind(b'y.sock')\nassert True",):
             with self.subTest(code=code):
                 self.assertFalse(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
                 self.assertFalse(gates.is_check("python3 -c " + shlex.quote(code)))
@@ -563,6 +566,9 @@ class CheckCommands(Sandbox):
                 "import dbm; assert dbm.open('d')",
                 "import xml.etree.ElementTree as ET; assert ET.tostring(ET.Element('a'))",
                 'import os, sys; assert os.path.join(sys.argv[0])',
+                "import socket\ns = socket.socket()\ns.bind(('127.0.0.1', 0))\nassert s.getsockname()",
+                "import socket\nassert socket.gethostname()",
+                "assert server.bind('x')",
                 "import subprocess; run = subprocess.run; run(['pytest']); assert True",
                 'import subprocess; assert subprocess.run',
                 "import pytest; pytest.main(['-q'])\nassert True",

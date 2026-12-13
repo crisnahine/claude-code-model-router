@@ -3402,7 +3402,7 @@ _STAR_FUNCTIONS = {"subprocess": _SUBPROCESS_RUNS, "os": _OS_RUNS | {"replace", 
 _SUBMODULES = {("asyncio", "subprocess"): "asyncio", ("dbm", "dumb"): "dbm.dumb", ("dbm", "gnu"): "dbm.gnu",
                ("dbm", "ndbm"): "dbm.ndbm", ("dbm", "sqlite3"): "dbm.sqlite3"}
 _MODULE_ALIASES = {"posix": "os", "nt": "os", "_io": "io"}
-_FROM_MODULES = frozenset({"pathlib", "sqlite3", "fileinput", "asyncio", "sys", "pty", "importlib", *_MODULE_FUNCTIONS,
+_FROM_MODULES = frozenset({"pathlib", "sqlite3", "fileinput", "asyncio", "sys", "pty", "importlib", "socket", *_MODULE_FUNCTIONS,
                            *_SUBMODULES.values()})
 # Modules whose own use as a value (`[os][0]`, `return os`, `f(os)`) can reach a function that writes.
 _ESCAPING = _PATH_FIRST | frozenset(_MODULE_FUNCTIONS) | {"shutil", "subprocess", "shelve", "dbm", "sqlite3", "fileinput", "tempfile",
@@ -3691,6 +3691,7 @@ def _writes_files(tree: ast.AST) -> bool:
 
     settled = True
     star_order = sorted(stars)
+    sockets = "socket" in modules.values() or any(found[0] == "socket" for found in names.values())
     callees: set[int] = set()  # each function a call names
     harmless: set[int] = set()  # each value only bound to a name or left as a statement
     keyed: set[int] = set()  # each namespace the code looks a name up in
@@ -3785,6 +3786,9 @@ def _writes_files(tree: ast.AST) -> bool:
             return True  # `Path("a").replace("b")`; a plain string's `replace` writes nothing
         if name == "write" and isinstance(func, ast.Attribute) and not module and _writes_a_path(node, func.value, sinks):
             return True
+        if name == "bind" and sockets and isinstance(func, ast.Attribute) and not (
+                len(node.args) == 1 and not node.keywords and isinstance(node.args[0], ast.Tuple)):
+            return True  # a unix socket makes a file at the path; an `(address, port)` tuple makes none
         if module == "sqlite3" and name == "connect" and not (
                 node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == ":memory:"):
             return True
