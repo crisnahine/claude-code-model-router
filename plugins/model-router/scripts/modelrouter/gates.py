@@ -1014,7 +1014,9 @@ _FD_OPENED = re.compile(r"(?<![\w&<>])(\d+)(?:<>|>>|>|<)(?!&-)")
 _SAFE_DUP = re.compile(r"\d*[<>]&(?:0*[0-2]|-)(?![\d-])")  # a dup onto 0, 1 or 2, or a close, which cannot fail
 # A dup to a word that starts with digits but is none (`2>&1x`, `<&0x`), which bash fails; `>&1x` and `1>&1x` name a file.
 _WORD_DUP = re.compile(r"(?<![\w&<>])(?:\d*<|(?!1>)\d+>)&\d+(?!\d)(?![$]|-?(?:[\s;&|()<>]|\Z))")
-_DUP_ABOVE_2 = re.compile(r"[<>]&0*(?:[3-9]|[1-9]\d)|" + _WORD_DUP.pattern)
+# A dup to a word that starts with a letter, `.`, `/` or `_` after an explicit descriptor (`2>&x1`, `<&x`), which bash fails.
+_NAME_DUP = re.compile(r"(?<![\w&<>])(?:\d*<|(?!1>)\d+>)&(?P<name>[A-Za-z_./])[^\s;&|()<>]*")
+_DUP_ABOVE_2 = re.compile(r"[<>]&0*(?:[3-9]|[1-9]\d)|" + _WORD_DUP.pattern + "|" + _NAME_DUP.pattern)
 
 
 def _masked(text: str) -> str:
@@ -1137,11 +1139,16 @@ _ASSIGN_LEAD = re.compile(r"(?:\A|[;&|(\n])[ \t]*(?:(?:export|typeset|readonly|d
                           r"(?:[A-Za-z_]\w*=[^\s;&|()]*[ \t]+)*\Z")
 
 
+_FUNCTION_NAME_WORD = re.compile(r"(?<![^\s;&|(){}])function[ \t]+(?!\{(?:[ \t;&|]|\Z))([^\s;&|()<>]+)")
+
+
 def _unclosed_braces(skeleton: str) -> bool:
     """Do the `{` that open a group and the `}` that close one fail to pair up, as bash or zsh reads them? A `{` counts as
     a word in command position, as `_opens_group` reads it. A `}` counts in bash after `;`, `&`, a newline or another
     `}`, and in zsh as a word anywhere."""
     opens = closes = anywhere = 0
+    if "function" in skeleton:  # a name may hold braces: `function {a} { :; }`
+        skeleton = _FUNCTION_NAME_WORD.sub(lambda found: found[0][:found.start(1) - found.start()] + "x" * len(found[1]), skeleton)
     for found in re.finditer(r"[{}]", skeleton):
         at, brace = found.start(), found[0]
         if skeleton[at + 1:at + 2] not in (("", " ", "\t", ";", "&", "|", ")", "<", ">") if brace == "}" else (" ", "\t", "(")):
@@ -1319,7 +1326,7 @@ def _refused(skeleton: str, command: str) -> bool:
         return True  # `(); pytest` or `( )`, which bash refuses
     if case:  # its patterns end in `)` and its branches in `;;`
         return False
-    return bool(";;" in skeleton or skeleton.count(")") > skeleton.count("(")
+    return bool(";;" in skeleton or ";&" in skeleton or skeleton.count(")") > skeleton.count("(")
                 or bool(closed) and not opened)
 
 
@@ -1874,12 +1881,13 @@ def _innermost_called(groups: list[int], fd: int, called_with, bodies: dict) -> 
     return False
 
 
-def _closed_dups(skeleton: str, masked: str) -> list[int]:
+def _closed_dups(skeleton: str, masked: str, raw: str = "") -> list[int]:
     """Where a simple command dups a descriptor above 2 that is not open when the shell gets to it, so that command fails:
     one not opened before it in the same command, by an `exec` before it, by a redirect on one of the 8 groups, `if`s
     or loops nearest around it, or by a call of the function it is in, as in `pytest >&3 3>f`, `pytest 3>&3` or
     `f() { pytest >&3; }; f 3>f`. Claude Code's shell starts with 0, 1 and 2 open.
-    With a group that pairs with nothing, it reads none."""
+    With a group that pairs with nothing, it reads none. `raw` is the text the skeleton came from: a quoted word
+    after the `&` is no name."""
     events = sorted([(found.start(), found[0], found.end()) for found in re.finditer(r"[(){}]", skeleton)]
                     + [(found.start(1), "open", found.end(1)) for found in _OPENERS.finditer(skeleton)]
                     + [(found.start(1), "close", found.end(1)) for found in _CLOSERS.finditer(skeleton)]
@@ -1913,6 +1921,9 @@ def _closed_dups(skeleton: str, masked: str) -> list[int]:
                 break
             closes[stack.pop()] = end
     words = [found.start() for found in _WORD_DUP.finditer(skeleton)]
+    if raw and len(raw) == len(skeleton):
+        words = sorted(words + [found.start() for found in _NAME_DUP.finditer(skeleton)
+                                if raw[found.start("name")] == skeleton[found.start("name")]])
     if stack or not paired:  # a group that pairs with nothing, as a case pattern's `)`: open anywhere on the line counts
         opened = {int(found[1]) for found in _FD_OPENED.finditer(skeleton)}
         return sorted(words + [at for at, what, _ in events if isinstance(what, int) and what not in opened])
@@ -2042,7 +2053,7 @@ def _unrefused(command: str) -> str | None:
             for start, end in _skipped(masked):
                 blanked[start:end] = ":" + " " * (end - start - 1)
             live = "".join(blanked)
-        bad = _closed_dups(live, _FD_REDIRECTS.sub(lambda found: "\x01" * len(found[0]), live))
+        bad = _closed_dups(live, _FD_REDIRECTS.sub(lambda found: "\x01" * len(found[0]), live), line)
     inner = spans and ("&&" in line or "||" in line) and _CONSTANT.search(line) and _inner_skips(line, spans, 1)
     groups = [span for span in (*spans, *arrays) if line[span[0] - 2:span[0]] != "=("]  # the subshells the line holds
     failing = _group_dups(line, groups, 1, _opens_fd(skeleton)) if groups and _DUP_ABOVE_2.search(line) else []
@@ -2088,15 +2099,19 @@ def _unrefused(command: str) -> str | None:
     return "".join(out)
 
 
-def _opens_fd(skeleton: str) -> bool:
-    """May something in this text open a descriptor above 2 for the groups in it: an `exec`, a redirect or a `{fd}`?"""
-    return "exec" in skeleton or bool(_FD_OPENED.search(skeleton) or re.search(r"\{\w+\}[<>]", skeleton))
+def _opens_fd(skeleton: str) -> frozenset[int]:
+    """The descriptors something in this text opens for the groups in it: those a redirect names, and -1 for a `{fd}`
+    redirect, which opens one of 10 or above that nobody can name."""
+    opened = {int(found[1]) for found in _FD_OPENED.finditer(skeleton)}
+    if "{" in skeleton and re.search(r"\{\w+\}[<>]", skeleton):
+        opened.add(-1)
+    return frozenset(opened)
 
 
-def _group_dups(line: str, groups: list[tuple[int, int]], depth: int, outer_open: bool) -> list[tuple[int, int]]:
+def _group_dups(line: str, groups: list[tuple[int, int]], depth: int, outer_open: frozenset[int]) -> list[tuple[int, int]]:
     """The simple commands inside the groups and substitutions of the line that dup a descriptor above 2 nothing opened,
-    as in `(pytest >&3)`: each fails. A line that opens a descriptor anywhere outside its groups is left to them, down to
-    `_NESTING` groups deep, with each span placed on the whole line."""
+    as in `(pytest >&3)`: each fails. A descriptor a redirect or `exec` opens anywhere outside its groups counts as open
+    in them, down to `_NESTING` groups deep, with each span placed on the whole line."""
     found: list[tuple[int, int]] = []
     for start, end in groups:
         inner = line[start:end]
@@ -2107,16 +2122,18 @@ def _group_dups(line: str, groups: list[tuple[int, int]], depth: int, outer_open
         if not skeleton:
             continue
         masked = re.sub(r"[<>]&", "\x01\x01", _FD_REDIRECTS.sub(lambda match: "\x01" * len(match[0]), skeleton))
-        if not outer_open:
-            bad, n = _closed_dups(skeleton, _FD_REDIRECTS.sub(lambda match: "\x01" * len(match[0]), skeleton)), 0
-            for segment in re.finditer(r"[^;&|]+", masked):
-                while n < len(bad) and bad[n] < segment.start():
-                    n += 1
-                if n < len(bad) and bad[n] < segment.end():
-                    found.append((start + segment.start(), start + segment.end()))
+        bad, n = _closed_dups(skeleton, _FD_REDIRECTS.sub(lambda match: "\x01" * len(match[0]), skeleton), inner), 0
+        if outer_open:
+            bad = [at for at in bad if not ((dup := _FD_DUP_TO.match(skeleton, at))
+                                            and (int(dup[2]) in outer_open or -1 in outer_open and int(dup[2]) > 9))]
+        for segment in re.finditer(r"[^;&|]+", masked):
+            while n < len(bad) and bad[n] < segment.start():
+                n += 1
+            if n < len(bad) and bad[n] < segment.end():
+                found.append((start + segment.start(), start + segment.end()))
         nested = [span for span in nested if inner[span[0] - 2:span[0]] != "=("]
         if nested and depth < _NESTING:
-            found += [(start + a, start + b) for a, b in _group_dups(inner, nested, depth + 1, outer_open or _opens_fd(skeleton))]
+            found += [(start + a, start + b) for a, b in _group_dups(inner, nested, depth + 1, outer_open | _opens_fd(skeleton))]
     return found
 
 

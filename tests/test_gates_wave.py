@@ -722,7 +722,12 @@ class CheckReading(Sandbox):
                         "f() { pytest; }; set -n; f", "f() { pytest; }; set -o onecmd; f", "f() { pytest; }; { set -n; }; f",
                         "f() { pytest; }; command set -n; f", "f() { pytest; }; setopt noexec; f", "f() { pytest; }; set -n; true; f",
                         "pytest; function {a}", "pytest; function {a} | cat",
-                        "pytest 2>&1x", "pytest 2>&1#c", "pytest 2>&10x", "(pytest 2>&1x)", "pytest 2<&0x"):
+                        "pytest 2>&1x", "pytest 2>&1#c", "pytest 2>&10x", "(pytest 2>&1x)", "pytest 2<&0x",
+                        "pytest; ;& true", "pytest ;& true", "pytest;& true", "pytest; ;;& true", "pytest;;& true", "(pytest ;& true)",
+                        "pytest 2>&x1", "pytest 2>&x", "pytest 0>&x", "pytest 3>&_", "pytest 2>&/dev/null", "pytest 2>&x$y",
+                        "pytest <&x", "pytest 2<&x1", "(pytest 2>&x1)", "echo $(pytest 2>&x1)", "exec 3>f; (pytest 2>&x1)",
+                        "exec 3>/dev/null; (pytest >&4)", "true >&3 2>f; (pytest >&3)", "exec 3>f; echo $(pytest >&4)",
+                        "{ exec 3>f; }; (pytest >&4)", "exec {fd}>f; (pytest >&4)"):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
                 self.assertFalse(gates._project_check(hook, command))
@@ -731,7 +736,12 @@ class CheckReading(Sandbox):
                         "f() { pytest; }; time f", "f() { pytest; }; 'f'", "f() { pytest; }; \\f", "f() { pytest; }; 'eval' f",
                         "f() { pytest; }; (set -n); f", "f() { pytest; }; set -n | cat; f", "f() { pytest; }; set +n; f",
                         "f() { pytest; }; f; set -n", "f() { pytest; }; false && set -n; f", "f() { pytest; }; set -e; f",
-                        "function a { :; }; pytest", "pytest >&1x", "pytest 1>&2x", "pytest 2>&1-", "pytest 2>&1$x"):
+                        "function a { :; }; pytest", "pytest >&1x", "pytest 1>&2x", "pytest 2>&1-", "pytest 2>&1$x",
+                        "case x in x) pytest;& y) :;; esac", "case x in x) :;& y) pytest;; esac", "echo \\;& pytest", "echo ';&'; pytest",
+                        "pytest 1>&x1", "pytest >&x", "pytest 2>&\"$fd\"", "pytest 2>&'1'", "pytest <&\"$fd\"", "pytest <&-", "pytest 2>&$x",
+                        "function {a} { :; }; pytest", "function {a} { :; }; function {b} { :; }; pytest", "function {a}b { :; }; pytest",
+                        "exec 3>f; (pytest >&3)", "exec 3>/dev/null; (pytest >&3)", "f() { :; }; (pytest >&3) 3>f; exec 4>g",
+                        "exec 3>f; echo $(pytest >&3)", "exec 3>f; (echo $(pytest >&3))"):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
                 self.assertTrue(gates._project_check(hook, command))
@@ -741,7 +751,10 @@ class CheckReading(Sandbox):
                         "f() { :; }; " + "'time' f; " * 8_500, "'time' " * 12_000 + "f", "f() { :; }; " + "set +n; " * 11_000 + "f",
                         "f() { :; }; " + "command " * 11_000 + "true; f", "f() { :; }; " + "set -n; f; " * 8_000,
                         "function {a} " * 7_000 + "pytest", "function " + "{a}" * 30_000, "pytest " + "2>&1x " * 15_000,
-                        "pytest " + "2>&1 " * 17_000, "pytest 2>&" + "1" * 90_000 + "x", "1" * 90_000 + ">&1x"):
+                        "pytest " + "2>&1 " * 17_000, "pytest 2>&" + "1" * 90_000 + "x", "1" * 90_000 + ">&1x",
+                        "pytest ;& " * 9_000, "pytest;" * 20_000 + "& true", "pytest 2>&x " * 14_000, "pytest 2>&" + "x" * 90_000, "<&" + "x" * 90_000,
+                        "exec 3>f; " + "(pytest >&4); " * 6_000, "exec 3>f; " + "(pytest >&3) " * 7_000, "exec 3>f; " + "(" * 400 + "pytest >&4" + ")" * 400,
+                        "function {a} { :; }; " * 4_000 + "pytest", "function " + "{a} " * 20_000 + "{ :; }"):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)
