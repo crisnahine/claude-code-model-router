@@ -2545,11 +2545,10 @@ def _unrefused(command: str) -> str | None:
 
 
 def _opens_fd(skeleton: str) -> frozenset[int | str]:
-    """The descriptors something in this text opens for the groups in it: those a redirect names, and -1 for a `{fd}`
-    redirect, which opens one of 10 or above that nobody can name. The variables a `{fd}` redirect sets come too."""
+    """The descriptors something in this text opens for the groups in it: those a redirect names, and the variables a
+    `{fd}` redirect sets. A `{fd}` redirect opens one of 10 or above that nobody can name, so no literal dup counts."""
     opened: set[int | str] = {int(found[1]) for found in _FD_OPENED.finditer(skeleton)}
     if "{" in skeleton and re.search(r"\{\w+\}[<>]", skeleton):
-        opened.add(-1)
         opened.update(found["name"] for found in _NAMED_OPEN.finditer(skeleton))
     return frozenset(opened)
 
@@ -2571,7 +2570,7 @@ def _group_dups(line: str, groups: list[tuple[int, int]], depth: int, outer_open
         bad, n = _closed_dups(skeleton, _FD_REDIRECTS.sub(lambda match: "\x01" * len(match[0]), skeleton), inner), 0
         if outer_open:
             bad = [at for at in bad if not ((dup := _FD_DUP_TO.match(skeleton, at))
-                                            and (int(dup[2]) in outer_open or -1 in outer_open and int(dup[2]) > 9))
+                                            and int(dup[2]) in outer_open)
                    and not ((close := _NAMED_CLOSE.match(skeleton, at)) and close["var"] in outer_open)]
         for segment in re.finditer(r"[^;&|]+", masked):
             while n < len(bad) and bad[n] < segment.start():
@@ -3512,10 +3511,12 @@ def _writes_files(tree: ast.AST) -> bool:
             return True
         if name == "open" and module == "shelve":
             return True  # it creates the file
-        if name == "open" and module == "dbm" and any(
-                not (isinstance(flag, ast.Constant) and flag.value == "r")
-                for flag in [*node.args[1:2], *(k.value for k in node.keywords if k.arg == "flag")]):
-            return True  # `dbm.open` reads unless given another flag
+        if name == "open" and module == "dbm":
+            if any(isinstance(arg, ast.Starred) for arg in node.args) or any(
+                    not (isinstance(flag, ast.Constant) and flag.value == "r")
+                    for flag in [*node.args[1:2], *(k.value for k in node.keywords if k.arg in ("flag", None))]):
+                return True  # `w`, `c`, `n` and any flag it can't read
+            continue  # the flag defaults to `r`, which reads; the file name is no mode
         if name == "dump" and isinstance(func, ast.Attribute) and not module and len(node.args) == 1 and not node.keywords:
             return True  # `array.dump("f")` takes a path; `yaml.dump(data)` returns text
         if name == "extract" and isinstance(func, ast.Attribute) and (

@@ -831,6 +831,8 @@ class CheckReading(Sandbox):
                         "pytest <&x", "pytest 2<&x1", "(pytest 2>&x1)", "echo $(pytest 2>&x1)", "exec 3>f; (pytest 2>&x1)",
                         "exec 3>/dev/null; (pytest >&4)", "true >&3 2>f; (pytest >&3)", "exec 3>f; echo $(pytest >&4)",
                         "{ exec 3>f; }; (pytest >&4)", "exec {fd}>f; (pytest >&4)",
+                        "exec {fd}>f; (pytest >&10)", "exec {fd}>f; echo $(pytest >&10)", "exec {fd}>f; (pytest >&11)",
+                        "exec {a}>f; exec {b}>g; (pytest >&10)", "exec {fd}>f; if true; then (pytest >&10); fi",
                         "pytest 2>& x1", "pytest 2>&  x1", "pytest 2>& 1x", "pytest 2<& x", "(pytest 2>& x1)", "pytest 3>& ./x",
                         "pytest {fd}>&x", "pytest {fd}>& x", "pytest {fd}>&1x", "pytest {fd}>&x1", "pytest {fd}<&x", "(pytest {fd}>&x)",
                         "case x in x) :;; esac; pytest; ;; true", "case x in x) :;; esac; pytest; ;& true",
@@ -904,7 +906,8 @@ class CheckReading(Sandbox):
                         "echo \"2>&\\\"3\\\"\"; pytest", "pytest -k '2>&\"3\"'",
                         "pytest <&0", "pytest <&-", "pytest <&0 -", "echo '<&0-'; pytest", "echo \"<&0-\"; pytest", "pytest >&1-",
                         "pytest 3>&1-", "exec 3>f; pytest 4>&3-", "exec 3>f; pytest 2>&\"3\"-", "exec 3>f; pytest 2>&\\3-",
-                        "exec 3>f; pytest 2>&3\\-", "pytest >&\"3-\"", "pytest >&3\"-\"",):
+                        "exec 3>f; pytest 2>&3\\-", "pytest >&\"3-\"", "pytest >&3\"-\"",
+                        "exec {fd}>f; (pytest >&$fd)", "exec {fd}>f; echo $(pytest >&$fd)", "exec 3>f; exec {fd}>g; (pytest >&3)"):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
                 self.assertTrue(gates._project_check(hook, command))
