@@ -1351,7 +1351,8 @@ def _array_after_command(skeleton: str, command: str) -> bool:
     return False
 
 
-_CONSTANT = re.compile(r"(?<![^\s;&|(!])(?:true|false|:)(?![^\s;&|)])")
+_CONSTANT = re.compile(r"(?<![^\s;&|(!])(?:(?:true|false|:)(?![^\s;&|)])"
+                      r"|(?:[A-Za-z_]\w*\+?=[^\s;&|()]*[ \t]+)*[A-Za-z_]\w*\+?=[^\s;&|()]*[ \t]*\|\|)")  # also an assignment before `||`
 _LIST_TOKEN = re.compile(r"\|&|&&|\|\||[;&|]|[^\s;&|]+")
 _OPENS = frozenset({"{", "if", "for", "while", "until", "select", "case"})
 _CLOSES = frozenset({"}", "fi", "done", "esac"})
@@ -1427,6 +1428,8 @@ def _settled(tokens: list[tuple[str, int, int]]) -> list[tuple[int, int]]:
             negated += 1
         first = next((word for word in words[negated:] if not _ASSIGN.match(word)), "")
         value = True if first == "coproc" else {"true": True, ":": True, "false": False}.get(first) if simple else None
+        if value is None and simple and negated < len(words) and all(_ASSIGN.match(word) for word in words[negated:]):
+            value = _MAYBE  # assignments exit 0 unless a substitution in one fails
         if value and any(mark in word for word in words for mark in "<>\x01"):
             value = _MAYBE  # a redirect that fails makes `true` exit 1
         if value is not None and negated % 2:

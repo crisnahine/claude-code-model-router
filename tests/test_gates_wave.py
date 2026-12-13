@@ -242,6 +242,7 @@ NO_CHECK = [
     "unset -f f; h() ( pytest >&3 ); \"h\"; eval f", "x=(a) time pytest", "time x=1 time pytest", "eval x=1 time pytest",
     "\"time\" x=1 pytest", "t\\ime x=1 pytest", "'time' x=1 pytest", "pytest && ;", "pytest&&;:", "true &&; pytest",
     "true ||; pytest", "timeout 10S pytest", "timeout 10M pytest", "timeout -k 5 pytest", "f() { pytest; }; unset -vf f; f",
+    "x=a || pytest", "x=a} || pytest", "x=a y=b || pytest", "x+=a || pytest", "x=a} || { pytest; }",
 ]
 STILL_CHECKS = [
     "ruff .", "make test-database", "npm run lint",
@@ -340,6 +341,7 @@ STILL_CHECKS = [
     "f() { :; }; g() { f() { pytest; }; }; g; f", "x=1 \"time\" pytest", "echo \"time\" x=1; pytest",
     "eval x=1 nice time pytest", "eval time pytest", "timeout -k 1 5 pytest", "timeout ' 5' pytest",
     "timeout -s KILL 5 pytest", "x=a}; pytest", "export x=a}; pytest", "FOO=a} pytest", "pytest; local x=a}",
+    "x=a && pytest", "x=a} && pytest",
 ]
 # Task names that hold a check word and check nothing.
 NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",
@@ -621,6 +623,7 @@ class CheckReading(Sandbox):
                         "g() { " + "f; " * 7_000 + "}; " + "f() { :; }; g; " * 1_500, "case x in a) :;; esac; echo " + "case " * 13_000,
                         "{ case " * 10_000, "f() { return; }; " * 3_000 + "pytest", "f() { :; }; " + 'echo "$(a)" ' * 6_000,
                         "f() { pytest; }; " + "exit; " * 12_000 + "f",
+                        "a0() { :; }; " + "".join(f"a{i}() {{ a{i - 1}; a{i - 1}; }}; " for i in range(1, 25)) + "a24",
                         "echo $(a >&3) " * 4_500 + "pytest", "(a (b >&3)) " * 8_000 + "pytest", "x=a} " * 19_000 + "pytest",
                         "f() { " + "g() { :; }; " * 3_000 + "}; " + "f; " * 6_000 + "g", '"time" x=1 ' * 8_000 + "pytest",
                         "eval x=1 time " * 7_000 + "pytest", "timeout -k 2s -s TERM " * 4_500 + "5 pytest"):
