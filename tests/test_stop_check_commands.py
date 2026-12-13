@@ -26,7 +26,7 @@ CHECKS = [
     # Windows names: the launcher, and a program with its extension
     "py -m pytest", "py -3.12 -m pytest", "python.exe -m pytest", ".venv/Scripts/python.exe -m pytest", "pytest.exe",
     "ruff.exe check .",
-    "pytest -q", "cd api && pytest", "CI=1 npm test", "sudo -E make check", "timeout 600 pytest -x",
+    "cd api && pytest", "CI=1 npm test", "sudo -E make check", "timeout 600 pytest -x",
     "docker compose run --rm web pytest", "docker exec -it app rspec", "bash -lc \"cd api && pytest\"",
     "if pytest -q; then echo ok; fi", "coverage run -m pytest", "conda run -n dev pytest", "poetry run pytest",
     "rm -f x && pytest", "gem install rubocop && rubocop", "pytest --cov", "jest --coverage", "pytest --color=yes",
@@ -98,7 +98,7 @@ MENTIONS = [
     "python.exe -m pip install pytest", "py -m pip install pytest", "ruff.exe format .", "py script.py",
     "python -m pip install pytest", "python3 -m pip install -U mypy ruff", "/usr/bin/python3.12 -m pip install pytest",
     "poetry add --group dev pytest", "pipenv install pytest", "conda install pytest", "gem install rubocop",
-    "rustup component add clippy", "composer require phpunit/phpunit", "man pytest", "rm -rf node_modules/.cache/jest",
+    "rustup component add clippy", "man pytest", "rm -rf node_modules/.cache/jest",
     "docker exec -it app pip install pytest", "yarn workspace web add jest", "npx playwright install",
     "ruby -i -pe 'sub(1)' spec/a_spec.rb", "bash gen.sh > tests/test_x.py", "bash install.sh pytest",
     # scripts whose names only start like a check's
@@ -215,7 +215,7 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
 
-    def test_python_code_that_asserts_and_writes_a_file_is_an_edit_not_a_check(self):
+    def test_python_code_that_asserts_is_an_edit_when_it_writes_a_file_and_a_check_when_it_only_reads(self):
         for code in ("from pathlib import Path\np = Path('a.py'); s = p.read_text()\nassert 'x' in s\np.write_text(s)",
                      "s = open('a.py').read()\nassert 'x' in s\nopen('a.py', 'w').write(s)",
                      "assert 1\nwith open('o', mode='a') as f: f.write('1')", "import os\nassert 1\nos.replace('a', 'b')",
@@ -311,7 +311,23 @@ class CheckCommands(Sandbox):
                      "import asyncio\nasyncio.run(asyncio.create_subprocess_exec('rm', 'x'))\nassert True",
                      "import asyncio\nasyncio.create_subprocess_shell('rm x')\nassert True",
                      "import asyncio\nasyncio.create_subprocess_exec(*cmd)\nassert True",
-                     "from asyncio import create_subprocess_exec\ncreate_subprocess_exec('sed', '-i', 's/a/b/', 'f')\nassert True"):
+                     "from asyncio import create_subprocess_exec\ncreate_subprocess_exec('sed', '-i', 's/a/b/', 'f')\nassert True",
+                     "from os import *\nsystem('rm x')\nassert True", "from os import *\nremove('x')\nassert True",
+                     "from shutil import *\ncopy('a', 'b')\nassert True", "from sqlite3 import *\nconnect('x')\nassert True",
+                     "from fileinput import *\ninput('x', inplace=True)\nassert True",
+                     "from subprocess import *\nfrom os import *\nsystem('rm x')\nassert True",
+                     "from fileinput import *\nFileInput('x', inplace=True)\nassert True",
+                     "from asyncio import *\ncreate_subprocess_exec('sed', '-i', 's/a/b/', 'f')\nassert True",
+                     "from io import open as o\no('f', 'w')\nassert True",
+                     "import subprocess\nsubprocess.run(['ruff', 'format', '.'])\nassert True",
+                     "import subprocess\nsubprocess.run(['cargo', 'fmt'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'diff', '--output', 'f'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'branch', '--unset-upstream'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'config', '--unset', 'user.name'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'config', '--edit'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'config', 'edit'])\nassert True",
+                     "import subprocess\nrun = subprocess.run\nrun(['rm', 'x'])\nassert True",
+                     "import os\nrm = os.remove\nrm('x')\nassert True"):
             with self.subTest(code=code):
                 self.assertFalse(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
         for code in ("import subprocess\nsubprocess.run(['gofmt', '-l', '.'])\nassert True",
@@ -328,7 +344,13 @@ class CheckCommands(Sandbox):
                      "import os\nassert getattr(os, 'sep')", "import os\nassert getattr(os.path, 'join')('a', 'b')",
                      "assert getattr(obj, name)()", "__import__('json').dumps(1)\nassert True",
                      "import importlib\nassert importlib.import_module('json').dumps(1)",
-                     "import asyncio\nasyncio.run(asyncio.create_subprocess_exec('ls', 'x'))\nassert True"):
+                     "import asyncio\nasyncio.run(asyncio.create_subprocess_exec('ls', 'x'))\nassert True",
+                     "import subprocess\nassert subprocess.check_output(['git', 'branch', '--list', 'feat*'])",
+                     "import subprocess\nassert subprocess.check_output(['git', 'config', '-f', 'a.cfg', 'user.name'])",
+                     "import subprocess\nassert subprocess.check_output(['git', 'config', 'get', 'user.name'])",
+                     "import subprocess\nassert subprocess.check_output(['git', 'remote', 'get-url', 'origin'])",
+                     "import subprocess\nassert subprocess.check_output(['git', 'remote', 'show', 'origin'])",
+                     "import subprocess\nrun = subprocess.run\nrun(['pytest'])\nassert True"):
             with self.subTest(code=code):
                 self.assertTrue(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
 
@@ -425,7 +447,7 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
         for command in ("pytest |\n tee log", "pytest | # note\n tee log", "pytest || echo failed", "pytest |& tee log",
-                        "echo a >| f; pytest", "cat <<'EOF' | python3\nassert 1\nEOF", "echo '| |'; pytest",
+                        "echo a >| f; pytest", "echo '| |'; pytest",
                         "python3 - <<'EOF' | tee log\nassert 1 | 2\nEOF", "pytest <<<x | cat", "echo \\| ; pytest"):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))

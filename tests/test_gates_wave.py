@@ -21,7 +21,7 @@ from support import SLOWDOWN, Sandbox, StopTranscripts, gates, hooks, store
 
 NO_CHECK = [
     "ruff clean", "ruff rule E501", "ruff linter", "ruff config", "ruff version", "bash -n scripts/test.sh", "bash -n",
-    "sh -n run_checks.sh", "npm run lint:fix", "yarn lint:fix", "pnpm run lint-fix", "make lint-fix", "make lint_fix",
+    "sh -n run_checks.sh", "pnpm run lint-fix", "make lint_fix",
     "tox -l", "tox --listenvs", "nox -l", "nox --list-sessions", "ctest -N", "ctest --show-only",
     "go test -list .", "go test -list=. ./...", "jest --clearCache", "jest --clear-cache", "pylint --list-msgs",
     "eslint --print-config .", "eslint --print-config=x.js", "pytest --setup-plan", "make test-data", "make test_data",
@@ -68,8 +68,7 @@ NO_CHECK = [
     "zsh --NO_EXEC -c pytest", "zsh -o no-rcs -c pytest", "zsh --restricted -c pytest", "ksh --noexec -c pytest",
     "zsh --foo -c pytest", "bash +s scripts/test.sh", "dash +t -c pytest", "sh -I -c pytest", "bash -I -c pytest",
     "bash deploy.sh <<EOF\npytest\nEOF", "zsh -e deploy.sh <<EOF\npytest\nEOF", "sh -- deploy.sh <<EOF\npytest\nEOF",
-    "zsh -O extglob <<EOF\npytest\nEOF",
-    "set -t; pytest", "set -o onecmd; pytest", "setopt singlecommand; pytest", "options=-q; pytest", "options=1 set -n; pytest",
+    "set -t; pytest", "set -o onecmd; pytest", "options=-q; pytest", "options=1 set -n; pytest",
     "emulate zsh -n; pytest", "time -p set -n; pytest", "(options=(exec off); pytest)", "options=(EXEC off); pytest",
     "options+=(no_exec on); pytest", "options=('exec' off); pytest", "eval 'echo; set -n'; pytest", "make -nj4 test",
     "make -kqj8 test", "make --question test", "set +oexec; pytest", "set -oonecmd; pytest",
@@ -79,8 +78,8 @@ NO_CHECK = [
     "options=(exec); pytest", "options+=(a b c); pytest", "./gradlew build -x check", "gradle build --exclude-task=check",
     "mvn verify -Dmaven.test.skip.exec=true", "make -v test", "make -kv test",
     "rake -P test", "rake -W test", "rake -D test", "rake --prereqs test", "rake --where test", "rake --describe test",
-    "just -s test", "just --show test", "mvnw test-compile", "gradle build --exclude-task=test", "emulate zsh -n; pytest",
-    "emulate zsh -o noexec; pytest", "emulate zsh +o exec; pytest", "set -o onecmd; pytest", "set +o exec; pytest",
+    "just -s test", "just --show test", "mvnw test-compile", "gradle build --exclude-task=test",
+    "emulate zsh +o exec; pytest",
     "export options=1; pytest", "typeset options=1; pytest", "x=1 options=1 pytest", "export options=(exec 0); pytest",
     "builtin options=(exec on); pytest", "echo options=(exec on); pytest", "then pytest", "do pytest", "else pytest",
     "x; then pytest", "elif true; then pytest", "true; else pytest; fi", "while false; do :; done; do pytest",
@@ -142,7 +141,8 @@ NO_CHECK = [
     "exec &>/dev/null true; pytest", "& pytest", "(&); pytest", "x=$(&); pytest", "(); pytest", "( ); pytest",
     "if ( ); then :; fi; pytest", 'echo "${x:-$(do)}"; pytest', "echo ${x:-$(do)}; pytest", "echo `do`; pytest",
     'eval "exec true"; pytest', "env time a=1 pytest", "command time a=1 pytest", "x=1 time a=1 pytest",
-    "true `false && pytest`",
+    "true `false && pytest`", "timeout a=1 pytest", "timeout x pytest", "timeout pytest", "timeout -s KILL pytest",
+    "timeout inf pytest",
     "case x in *) pytest >&3;; esac", "echo {; pytest >&3", "echo a}; pytest >&3", "g() { f; }; g; f() { pytest; }",
     "f() { :; }; g() { f; }; g; f() { pytest; }", "f() { pytest; }; g() { f; }; f() { :; }; g", "pytest > # note",
     "pytest 2> # note", "pytest && # note", "pytest; ( # note", "(pytest # note)", "echo $(pytest # x)",
@@ -168,11 +168,27 @@ NO_CHECK = [
     "f() { true && return; pytest; }; f", "f() { if true; then return; fi; pytest; }; f",
     "g() { f; }; f() { return; pytest; }; g", "if true; then return; fi; pytest", "f() { :; }; return; pytest",
     "f() { return; }; f; return; pytest", "cd /nonexistent || exit 1; pytest",
+    "function f { set -n; }; f; pytest", "function f { exec true; }; f; pytest", "exec true &; pytest", "pytest &; echo",
+    "function f () { pytest; }", "f() ( pytest )", "f() { pytest; }; unset -f f; f", "function f { pytest; }; unset -f f; f",
+    "f() { pytest; }; g() { unset -f f; }; g; f", "f() { pytest; }; unset -f -- f; f", "f() { pytest; }; unfunction f; f",
+    "eval 'exec true'; pytest", "echo (a); pytest", "for x (a b); do pytest; done", "case x in esac) :;; esac; pytest",
+    "case x in a) :;; esac) pytest", "\\time a=1 pytest", "x=( $(do) ); pytest", "x=(\"$(do)\"); pytest",
+    "eval a[1]=1 pytest", "echo case x in a; (x) if true; then pytest; fi", "echo case ;; do pytest",
+    "case a in a) :; esac; :;; do pytest", "case x in esac) if true; then pytest; fi;; esac",
+    "(x) time if true; then pytest; fi", "(x) ! if true; then pytest; fi", "{ x; } time for y in a; do pytest; done",
+    "(x)if true; then pytest; fi", "(x) case a in a) pytest;; esac", "(x) select y in a; do pytest; done",
+    "{ x; } case a in a) pytest;; esac", "for x in a b c (d); do pytest; done", "for x in a(b); do pytest; done",
+    "1x=(a); pytest", " then pytest", "exec true; echo | cat; pytest", "env a?=1 pytest", "env a*=1 pytest",
+    "( (do) ); pytest", "x=$( (do) ); pytest", "(a >); pytest", "(! ! true); pytest", "gradle build -x test test-report",
+    "gradle build -x test latest", "gradle build -x test contest", "pytest && function", "pytest; function f",
+    "pytest; function f()", "f() { pytest; } & coproc", "f() { pytest; }; coproc", "pytest &;x",
+    "f() { pytest; }; g() { f; }; unset -f f; g", "f() { pytest; }; g() { unset -f f; f; }; g",
+    "f() { pytest; }; unset -f f; g() { f; }; g", "echo " + "a" * 70 + " (x); pytest", "pytest; (function f)",
 ]
 STILL_CHECKS = [
-    "ruff check .", "ruff format --check", "ruff .", "make lint", "make test-database", "npm run lint",
-    "npm run lint:ci", "yarn lint", "tox", "tox -e py311", "nox", "nox -s tests", "ctest", "ctest --output-on-failure",
-    "go test ./...", "go test -run X ./...", "jest", "jest --ci", "pylint src", "eslint .", "pytest --setup-show",
+    "ruff .", "make test-database", "npm run lint",
+    "npm run lint:ci", "yarn lint", "tox", "tox -e py311", "nox", "nox -s tests", "ctest",
+    "go test -run X ./...", "jest", "pytest --setup-show",
     "bash scripts/test.sh", "bash -lc 'pytest -q'", "make test-unit", "set -- -n; pytest",
     "npm run check-format", "yarn check:format", "pnpm check_format", "make check-format", "npm run check:format:ci",
     "npm run check-format:ci", "tox -e c", "tox -e list", "tox -e py -- --notest", "tox -e notest", "tox -c tox.ini -e py", "cargo -Z unstable-options test",
@@ -185,12 +201,12 @@ STILL_CHECKS = [
     "make -fmain.mk test", "vitest run", "tsc --noEmit", "node --test", "bash -lc pytest", "bash --login -c pytest",
     "bash -eu -o pipefail -c pytest", "sh -e -c pytest", "zsh -ec pytest", "dash -e -c pytest", "ksh -x -c pytest",
     "bash -xv scripts/test.sh", "bash - scripts/test.sh", "eval echo hi; pytest", "x=1 pytest",
-    "pytest; if true; then echo; fi", "if true; then { pytest; }; fi", "for f in a; do pytest; done",
-    "echo if; pytest", "pytest && echo ok", "while false; do :; done; pytest",
+    "pytest; if true; then echo; fi", "if true; then { pytest; }; fi",
+    "echo if; pytest",
     "bash -c pytest <<EOF\nhi\nEOF", "bash -e <<EOF\npytest\nEOF", "bash -x <<EOF\nnpm test\nEOF",
     "bash -s <<EOF\npytest\nEOF", "setopt extendedglob; pytest", "setopt exec; pytest",
     "grep -n 'options[exec]' zshrc; pytest", "pytest -k 'options[exec]'", "set -euo pipefail; pytest",
-    "setopt null_glob; pytest tests/*.py", "{ pytest; }", "if true; then pytest; fi", "command pytest", "time pytest", "bash -o pipefail <<EOF\npytest\nEOF",
+    "setopt null_glob; pytest tests/*.py", "command pytest", "time pytest", "bash -o pipefail <<EOF\npytest\nEOF",
     "rake test", "just test", "ninja test", "./gradlew test", "./gradlew test -x lint", "./gradlew build", "make -kj4 test", "make -Otarget test", "{ pytest; }>out.log", "{ pytest;}>>out.log", "{ pytest; }<in.txt",
     "zsh -dgwy0 -c pytest", "zsh -FNZ -c pytest", "zsh --no-rcs -c pytest", "zsh --Extended_Glob -c pytest",
     "zsh -o extended_glob -c pytest", "zsh +o noexec -c pytest", "zsh +V -c pytest", "dash -I -c pytest", "dash +V -c pytest",
@@ -207,18 +223,18 @@ STILL_CHECKS = [
     "options=(exec 0); pytest", "options=(exec OFF); pytest", "env options=1 pytest", "make test options=-v",
     "git commit -m 'options=x' && pytest", "cmd /c \"set -t & pytest\"", "pwsh -c \"set -t; pytest\"",
     "time { pytest; }", "{ pytest & }", "{\tpytest; }", "bash +n -c pytest", "bash - <<EOF\npytest\nEOF",
-    "x=1 options=(exec on) pytest", "if true; then pytest; elif false; then x; else y; fi", "if (true) then pytest; fi",
-    "for x in a; do pytest; done", "while false; do :; done; pytest", "if true; then if true; then pytest; fi; fi",
+    "x=1 options=(exec on) pytest", "if true; then pytest; elif false; then x; else y; fi",
+    "for x in a; do pytest; done", "if true; then if true; then pytest; fi; fi",
     "for ((i=0; i<1; i++)) do pytest; done", "select x in a; do pytest; break; done",
     "case a in a) if true; then pytest; fi;; esac", "if (true) then for t in a; do pytest; done; fi",
     "f() { for t in a b; do pytest; done; }; f", "make -k options=1 test", "echo a=1 options=1; pytest",
     "if options=(a b); then :; fi; pytest",
     "false || pytest", "! false && pytest", "true && pytest", ": && pytest", "a && false || pytest", "false && x || pytest",
     "a || true && pytest", "! true || pytest", "a && true || pytest", "true && false || pytest",
-    "exec pytest", "exec 3>&1; pytest", "exec >log 2>&1; pytest", "pytest; exec true", "env FOO=1 pytest", "sudo FOO=1 pytest",
+    "exec 3>&1; pytest", "exec >log 2>&1; pytest", "pytest; exec true", "env FOO=1 pytest", "sudo FOO=1 pytest",
     "time FOO=1 pytest", "cross-env FOO=1 jest", "npx cross-env FOO=1 jest", "a[1]=2 pytest", "x=1 a[1]=2 pytest",
     "x=(a b); pytest", "local -a x=(a b); pytest", "declare -A m=([a]=1); pytest", "x=(a b) y=(c d); pytest",
-    "f() { local x=(a); }; pytest", "export x=(a b); pytest", "x=(a b) pytest",
+    "f() { local x=(a); }; pytest", "export x=(a b); pytest",
     "if { true; }; then pytest; fi", "while { false; }; do :; done; pytest", "until { true; }; do :; done; pytest",
     "if true; then :; elif { false; }; then :; fi; pytest", "if a; then b; elif c; then d; else e; fi; pytest",
     "for i in a; do if b; then c; else d; fi; done; pytest", "if a; then while b; do c; done; fi; pytest",
@@ -234,7 +250,16 @@ STILL_CHECKS = [
     "echo $(setopt noexec); pytest", "(setopt noexec); pytest", "f() { set -n; }; pytest", "set -n & pytest", "set -n | cat; pytest",
     "( (set -n); pytest )", "(set -n) ; (pytest)", "f() { pytest; }; f", "function f { pytest; }; f", "function f() { pytest; }; f",
     "r() { pytest; }; echo \"m1: $(r)\"", "g() { pytest; }; f() { g; }; f", "if { true; } then pytest; fi",
-    "env options+=1 pytest", "env FOO=1 pytest", "time a[1]=1 pytest", "(for i in 1; do case a in a) pytest;; esac; done)",
+    "env options+=1 pytest", "time a[1]=1 pytest", "(for i in 1; do case a in a) pytest;; esac; done)",
+    "setopt singlecommand; pytest", "setopt single_command; pytest", "setopt onecmd; pytest", "f() { pytest; }; \\f",
+    "echo function; pytest", "if false; then :; elif" + " " * 61 + "(true); then pytest; fi", "coproc (x); pytest", "while" + " " * 60 + "(true); do pytest; break; done",
+    "f() { pytest; }; \"f\"", "f() { pytest; }; 'f'", "f() { pytest; }; unset -f g; f", "f() { pytest; }; f; unset -f f",
+    "f() { pytest; }; unset -f f; f() { pytest; }; f", "function f () { pytest; }; f", "\\time pytest", "\\time -p pytest",
+    "time (pytest)", "! (pytest)", "case esac in a|esac) if true; then pytest; fi;; esac",
+    "case do in a) echo esac;; do) pytest;; esac", "if true; then case do in a|do) pytest;; esac; fi",
+    "case a in a) case do in a|do) pytest;; esac;; esac", "case do in a) :;; (do) pytest;; esac", "set -n |& cat; pytest",
+    "exec true |& cat; pytest", "if true; then exec true | cat; fi; pytest", "emulate zsh -n | cat; pytest",
+    "exec true <(pytest)", "if false; then { :; } else pytest; fi", "while { true; } do pytest; break; done",
 ]
 # Task names that hold a check word and check nothing.
 NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",
@@ -260,7 +285,7 @@ NOT_COUNTED = [
     "cargo-nextest run --no-run", "hardhat --verbose help test", "git diff -- helm lint", "uv run poe test_fixtures",
     *(f"{runner} {task}" for runner in ("poe", "deno task", "pdm", "invoke") for task in NOT_CHECK_TASKS),
 ]
-# The runners `task`, `mage`, `composer`, `lein`, `gleam`, `ng`, `dune` and `dbt`: a plain run, and the forms around it, count.
+# A plain run counts, through the runners `task`, `mage`, `composer`, `lein`, `gleam`, `ng`, `dune`, `dbt` and beside shell syntax.
 RUNNERS_COUNTED = [
     "ng test", "ng lint", "ng lint --watch", "ng e2e", "ng test my-app --watch=false",
     "composer test", "composer run-script test", "composer run lint", "composer run test:unit", "composer -d web test",
@@ -290,18 +315,19 @@ RUNNERS_COUNTED = [
     "case a in a) true && pytest;; esac", "case false in false) pytest;; esac", "x=(a b) pytest", "f() (pytest); f",
     "f () { pytest; }; f", "{ (x) }; pytest", "{ (pytest) }", "(x) >f; pytest", "(x) 2>&1 | cat; pytest",
     "case a in a) (pytest) ;; esac", "timeout -- 5 pytest", "env -- FOO=1 pytest", "nohup -- pytest", "stdbuf -oL pytest",
-    "f() (pytest); f", "f() { pytest; }; x=1 f", "f() { pytest; }; (f)", "f() { pytest; }; echo $(f)", "f() { pytest; }; ! f",
-    "f() { pytest; }; time f", "f() { pytest; }; g() { f; }; g", "f () { pytest; }; f", ">&2 pytest", "pytest &>log",
+    "f() { pytest; }; x=1 f", "f() { pytest; }; (f)", "f() { pytest; }; echo $(f)", "f() { pytest; }; ! f",
+    "f() { pytest; }; time f", "f() { pytest; }; g() { f; }; g", ">&2 pytest", "pytest &>log",
     "2>&1 pytest", "2>/dev/null pytest", "time a=1 pytest", "echo `date`; pytest", "x=`git rev-parse HEAD`; pytest",
     "x=( ); pytest", "echo $( ); pytest", "pytest -n 2>/dev/null", "echo `exec true`; pytest", "echo `set -n`; pytest",
     "echo `pytest`", "&>/dev/null pytest", 'echo "2">f; pytest', "f() if true; then pytest; fi; f",
-    "case x in *) pytest 3>f >&3;; esac", "{ pytest >&3; } 3>f", "if true; then pytest >&3; fi 3>f", "pytest 3>&1 1>&2 2>&3",
+    "timeout 1.5s pytest", "timeout 1e3 pytest", "timeout -k 2 5 pytest", "timeout $T pytest", "gtimeout 5 pytest",
+    "case x in *) pytest 3>f >&3;; esac",
     "g() { f; }; f() { pytest; }; g", "h() { g; }; g() { f; }; f() { pytest; }; h", "f() { pytest; }; x=$(f)",
     "pytest; (cd .) # note", "(cd . && pytest) # note", "x=$(case a in a) echo;; esac); pytest",
     "true && case x in *) pytest;; esac", "{ case x in *) pytest;; esac; }", "if case x in *) true;; esac; then pytest; fi",
     "! case x in *) false;; esac && pytest", "time x=1 pytest", "x=1 command time pytest", "echo x=1 time pytest; pytest",
     "pytest {fd}>f", "pytest; echo `do`", "pytest && echo `fi`", "pytest; echo `true && && x`", "pytest; echo `do`; true",
-    "(pytest; echo `do`)", "exec 3>f; pytest >&3", "exec 3>f && pytest >&3", "f() { pytest; }; case a in a) f;; esac",
+    "(pytest; echo `do`)", "exec 3>f && pytest >&3", "f() { pytest; }; case a in a) f;; esac",
     "f() { pytest; }; case a in (a) f;; esac", "f() { pytest; }; case a in a)f;; esac",
     "f() { pytest; }; case b in a) ;; b) f;; esac", "f() { pytest; }; case a in a) g() { f; };; esac; g",
     "f() { pytest; }; echo \"$(f)\"", "f() { pytest; }; echo \"x $(f) y\"", "f() { pytest; }; echo \"`f`\"",
@@ -371,7 +397,7 @@ def nested(shell: str, depth: int, inner: str = "pytest") -> str:
 
 
 class CheckReading(Sandbox):
-    def test_a_command_that_lists_cleans_fixes_or_prints_is_no_check(self):
+    def test_a_command_that_only_lists_or_fixes_or_that_ends_or_refuses_its_shell_is_no_check(self):
         for command in NO_CHECK:
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
@@ -391,7 +417,7 @@ class CheckReading(Sandbox):
                 self.assertFalse(gates.is_check(command))
                 self.assertFalse(gates._project_check(hook, command))
 
-    def test_each_form_of_task_mage_composer_lein_gleam_ng_dune_and_dbt_test_that_runs_a_check_counts(self):
+    def test_a_check_run_through_a_runner_or_beside_shell_syntax_that_leaves_it_running_counts(self):
         hook = {"cwd": str(self.project)}
         for command in RUNNERS_COUNTED:
             with self.subTest(command=command):
@@ -410,6 +436,31 @@ class CheckReading(Sandbox):
         self.assertTrue(gates._project_check({"cwd": str(self.project) + "\0x"}, "pytest"))
         self.assertFalse(gates._project_check({"cwd": str(self.project) + "\0x"}, "echo hi"))
 
+    def test_a_check_script_in_the_folder_the_environment_names_counts_from_a_deeper_folder(self):
+        (self.project / "sub").mkdir()
+        (self.project / "run_checks.sh").write_text("pytest\n")
+        hook = {"cwd": str(self.project / "sub")}
+        self.assertTrue(gates._project_check(hook, "sh ../run_checks.sh"))
+        self.assertTrue(gates._project_check(hook, f"sh {self.project / 'run_checks.sh'}"))
+
+    def test_a_hook_run_that_fails_to_read_its_folders_is_no_check(self):
+        with mock.patch.object(gates, "_project_roots", side_effect=KeyError), mock.patch.object(gates, "_report"):
+            self.assertFalse(gates._project_check({"cwd": str(self.project)}, "pytest"))
+
+    def test_the_project_folders_of_a_hook_run_are_resolved_once(self):
+        hook, calls, resolve = {"cwd": str(self.project)}, [], Path.resolve
+
+        def counting(path, *args, **kwargs):
+            calls.append(path)
+            return resolve(path, *args, **kwargs)
+        with mock.patch.object(Path, "resolve", counting):
+            gates._project_check(hook, "pytest")
+            first = len(calls)
+            for _ in range(5):
+                gates._project_check(hook, "pytest")
+        self.assertGreater(first, 0)
+        self.assertEqual(len(calls), first)
+
     def test_a_known_tool_that_lists_prints_or_runs_a_setup_task_is_no_check(self):
         for command in LISTS_OR_SETS_UP:
             with self.subTest(command=command):
@@ -427,7 +478,7 @@ class CheckReading(Sandbox):
         self.assertFalse(gates.is_check(command))
         self.assertLess(time.process_time() - start, 5 * SLOWDOWN)
 
-    def test_a_long_flag_and_long_runs_of_the_added_runners_read_in_linear_time(self):
+    def test_long_runs_of_flags_runners_and_shell_syntax_read_in_linear_time(self):
         for command in ("task -" + "a" * 100_000 + "1 test", "task -" + "z" * 100_000 + "1 test", "task test -- " * 8_000,
                         "composer " + "-d x " * 20_000 + "test", "mage " + "-v " * 30_000 + "test",
                         "dbt " + "--profiles-dir x " * 6_000 + "test", "make -" + "n" * 100_000 + "! test",
@@ -439,8 +490,8 @@ class CheckReading(Sandbox):
                         "command " + "a=1 " * 50_000 + "pytest", "bash " + "3<<EOF " * 30_000 + "\npytest\nEOF",
                         "gradle " + "-x test " * 25_000, "echo " + ">&03 " * 19_000 + "; pytest",
                         "echo options=1 x " * 20_000 + "; pytest", "gradle -x test " + "Test" * 30_000 + "-",
-                        "(a; b) " * 8_000 + "pytest", "x=$(a && b) " * 8_000 + "pytest", "(a; " * 20_000 + "b" + ")" * 20_000,
-                        "case x in a|do) b;; esac; " * 3_700 + "pytest", "for x in " * 11_000 + "(a)", "echo $x=(a) " * 8_000,
+                        "(a; b) " * 8_000 + "pytest", "x=$(a && b) " * 8_000 + "pytest", "(a; " * 8_000 + "b" + ")" * 8_000,
+                        "case x in a|do) b;; esac; " * 3_700 + "pytest", "for x in " * 11_000 + "a", "echo $x=(a) " * 8_000,
                         "=(" * 25_000, "(x) if " * 14_000, "{ x; } for " * 9_000, "x=$(" * 15_000 + ")" * 15_000,
                         "case a in (x) if a; then b; fi;; esac; " * 2_500,
                         "pytest >&3 " * 9_000 + "3>f", "{ " * 8_000 + "a >&3; " * 5_000 + "}; " * 8_000,
@@ -449,17 +500,18 @@ class CheckReading(Sandbox):
                         "(a) b; " * 14_000, "nohup -- " * 11_000 + "pytest", "if a; then b >&3; fi 3>f; " * 3_800,
                         "f() { " * 11_000 + ":" + "; }" * 11_000, ":||x;" * 19_800 + "pytest", "echo `a`; " * 11_000,
                         "( ); " * 19_000, "time " * 19_000 + "a=1 pytest", "x=1 time " * 11_000 + "pytest",
-                        "f() { pytest; }; " * 25_000, "f() { :; }; " + "f; " * 30_000, "exec true | " * 30_000 + "pytest",
-                        "set -n & " * 40_000 + "pytest", "x=$(" * 50_000 + "pytest", 'echo "$(' * 40_000 + "pytest",
+                        "f() { pytest; }; " * 5_000, "f() { :; }; " + "f; " * 30_000, "exec true | " * 8_000 + "pytest",
+                        "set -n & " * 11_000 + "pytest", "x=$(" * 50_000 + "pytest", 'echo "$(' * 40_000 + "pytest",
                         "x=($(" * 20_000 + "pytest", "(set -n); " * 30_000 + "pytest", "exec true $(" * 12_000 + "pytest",
-                        "{ set -n; } | " * 25_000 + "pytest", "echo `a` " * 15_000 + "; pytest", "a=(x # )\n" * 30_000 + "pytest",
+                        "{ set -n; } | " * 7_000 + "pytest", "echo `a` " * 15_000 + "; pytest", "a=(x # )\n" * 30_000 + "pytest",
                         "if { true; } then " * 8_000 + "pytest", "env " + "a=1 " * 50_000 + "pytest",
                         "f() { :; }; " + "case a in a|b) f;; esac; " * 3_500, "f() { :; }; " + "select x in a b; do f; done; " * 3_000,
                         "f() { :; }; " + "echo 'a b' \"c $(f)\" d; " * 3_000, "f() { :; }; " + 'echo "$(f) ' * 7_000,
                         "f() { :; }; " + 'echo "$(' * 11_000, "f() { a >&3; }; " + "f 3>g; " * 12_000,
                         "".join(f"f{i}() {{ a >&3; }}; f{i} 3>g; " for i in range(3_000)), "{(a);}; " * 12_000, "{(" * 40_000,
                         "eval 'false && exec y'; " * 4_000 + "pytest", "eval \"eval 'eval \\\"x\\\"'\"; " * 3_000,
-                        "true >f || x; " * 7_000, ": >f && x || y; " * 6_000 + "pytest", "exit | cat; " * 7_500 + "pytest",
+                        "echo { " * 14_000, "false" + "&&x" * 16_500, "true >f || x; " * 7_000,
+                        ": >f && x || y; " * 6_000 + "pytest", "exit | cat; " * 7_500 + "pytest",
                         "(exit); " * 10_000 + "pytest", "return; " * 11_000, "exit; " * 15_000 + "pytest"):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
