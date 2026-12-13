@@ -3075,7 +3075,7 @@ def _unrefused(command: str) -> str | None:
             reach = end
             blanked.append((start, end))
     for start, end in (*wrap, *held_wraps):
-        out[start], out[end - 1] = "(" + out[start], out[end - 1] + ")"
+        out[start], out[end - 1] = " ( " + out[start], out[end - 1] + " )"  # spaced, so `$(` plus `(` is no `$((`
     for start, end in alone:  # a body only a lone subshell call runs ends that subshell with its `exit`, not the shell
         k = bisect.bisect_right(blanked, (start, len(out))) - 1
         if k < 0 or blanked[k][1] <= start:

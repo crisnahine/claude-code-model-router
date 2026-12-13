@@ -1291,7 +1291,7 @@ class CheckReading(Sandbox):
                         "( exec true | cat; pytest )", "( exec true & pytest )", "( set -n | cat; pytest )", "( { exec true; } | cat; pytest )",
                         "echo $(exec true | cat; pytest)", "( ( exec true | cat; pytest ) )", "( exit | cat; pytest )", "f() { exec 3>f; }; f; (pytest >&3)",
                         "f() { exec 3>f; }; f; pytest >&3",
-                        "eval -- pytest", "f() { pytest; }; eval -- f", "f() { pytest; }; trap f EXIT; kill 1234", "f() { pytest; }; trap f EXIT", "f() { pytest; }; trap f ERR; false", "f() { pytest; }; trap f ERR; false; true", "f() { pytest; }; trap f EXIT; f() { pytest; }", "f() { :; }; trap f EXIT; f() { pytest; }", "f() { pytest; }; trap f DEBUG; true"):
+                        "eval -- pytest", 'echo "$(bundle exec rspec f | grep x)"', 'for f in a b; do echo "$f: $(bundle exec rspec $f 2>&1 | grep x)"; done', "f() { pytest; }; eval -- f", "f() { pytest; }; trap f EXIT; kill 1234", "f() { pytest; }; trap f EXIT", "f() { pytest; }; trap f ERR; false", "f() { pytest; }; trap f ERR; false; true", "f() { pytest; }; trap f EXIT; f() { pytest; }", "f() { :; }; trap f EXIT; f() { pytest; }", "f() { pytest; }; trap f DEBUG; true"):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
                 self.assertTrue(gates._project_check(hook, command))
