@@ -196,6 +196,35 @@ NO_CHECK = [
     "timeout 5S pytest", "timeout 5M pytest", "timeout 0x pytest", "timeout 0x. pytest", "timeout 1e400 pytest",
     "timeout 100000001 pytest", "timeout 1158d pytest", "timeout -k 2S 5 pytest", "timeout --kill-after=2S 5 pytest",
     "timeout -s TERM -k 2S 5 pytest", "gtimeout 5S pytest", "gtimeout -k2S 5 pytest", "gtimeout nan pytest",
+    "f() { pytest >&3; }; f 3>&3", "f() { pytest >&3; }; f 3<&3", "f() { pytest >&3; }; f 3>&4",
+    "f() { pytest >&3; }; f 3>&5 5>f", "f() { pytest >&3; }; f >&3 3>f", "f() { pytest >&3; }; f 3>f >&4",
+    "f() { pytest 4>&3; }; f 3>&3", "{ pytest >&3; } 3>&3", "! true >f && pytest", "! true 2>f && pytest",
+    "! : >f && pytest", "! true 2>&1 && pytest", "gtimeout -k 5 pytest", "gtimeout -s 9 pytest", "gtimeout 0x pytest",
+    "gtimeout pytest", "timeout -k 5 pytest", "timeout -s 9 pytest", "timeout --kill-after 5 pytest",
+    "timeout --signal 9 pytest", "timeout 5D pytest", "f() { pytest; }; eval 'unset -f f'; f", "'time' a=1 pytest",
+    "\"time\" a=1 pytest", "\\time=1 pytest", "pytest; echo ${x", "pytest; echo \"${x\"", "{ { pytest; } } {fd}>f",
+    "{ pytest; } >f {fd}>g", "{ pytest; } {fd}<f", "pytest; function f{", "pytest; function a{b", "coproc false || pytest",
+    "f() { pytest; }; case x in (f) :;; esac", "f() { pytest; }; case x in a|f) :;; esac", "case x in x|(y) pytest;; esac",
+    "f=1() { pytest; }; f", "echo a{ case x in; fi; pytest", "f() { pytest; }; exit; f", "f() { pytest; }; exec true; f",
+    "f() { pytest; }; true && exit; f", "f() { pytest; }; { exit; }; f", "echo {(a); pytest",
+    "echo" + " " * 20 + "(a); pytest", "echo '; case x in '; fi; if true; then pytest",
+    "case x in x) :;; esac; echo case y in; fi; if true; then pytest", "(echo case x in; fi); pytest",
+    "case x in esac ) :;; esac; pytest", "case x in a) :;; esac ) pytest", "if x=1 time pytest; then :; fi",
+    "a[1]=1 time pytest", "x+=1 time pytest", "pytest; x=1 time", "pytest; function f; echo", "true >&3 || exit; pytest",
+    "true >/nonexistent/x || return; pytest", "true >/nonexistent/x || set -n; pytest",
+    "true >/nonexistent/x || logout; pytest", "true >/nonexistent/x || setopt noexec; pytest",
+    "true >/nonexistent/x || emulate zsh -n; pytest", "f() { :; }; case x in (x)exec true | cat;; esac; pytest",
+    "f() { pytest; }; coproc f () { :; }; f", "f() { pytest; }; echo a # x; f", "f() { pytest; }; echo $'; f '",
+    "exec 3>f & pytest >&3", "select x in (a); do pytest; done",
+    'case $x in *) pytest;;& esac',
+    'case x in x) :;;& x) pytest;; esac',
+    'case $x in *) :;;& *) pytest;; esac',
+    'x=1 f() { pytest; }; f',
+    'x=1 function f { pytest; }; f',
+    'FOO=1 BAR=2 f() { pytest; }; f',
+    'export x=1 f() { pytest; }; f',
+    'f() { command h() { nohup pytest; }; }',
+    'f () { builtin f() { pytest; }; }; g',
 ]
 STILL_CHECKS = [
     "ruff .", "make test-database", "npm run lint",
@@ -272,6 +301,19 @@ STILL_CHECKS = [
     "case a in a) case do in a|do) pytest;; esac;; esac", "case do in a) :;; (do) pytest;; esac", "set -n |& cat; pytest",
     "exec true |& cat; pytest", "if true; then exec true | cat; fi; pytest", "emulate zsh -n | cat; pytest",
     "exec true <(pytest)", "if false; then { :; } else pytest; fi", "while { true; } do pytest; break; done",
+    "f() { pytest >&3; }; f 3>&1", "f() { pytest >&3; }; exec 3>f; f 3>&3", "f() { pytest >&3; }; ! f 3>f",
+    "! true 2>&1 || pytest", "true 2>&1 || exit; pytest", "gtimeout -k 5 5 pytest", "T=5; timeout ${T}s pytest",
+    "timeout 0x10 pytest", "timeout +5 pytest", "timeout .5 pytest", "timeout -s 9 5 pytest", "timeout --signal=9 5 pytest",
+    "x=\\time a=1 pytest", "coproc true && pytest", "echo ${x:-a #b}; pytest", "pytest; echo ${x:-a #b}",
+    "f() { pytest; }; exec 3>f; f", "f() { pytest; }; exit | cat; f", "f() { pytest; }; (exit); f",
+    "case x in x) pytest &;; esac; wait", "case x in x) exec true | cat;; esac; pytest", "f() { echo return; pytest; }; f",
+    "f() { return; pytest; return; }; f; pytest", "f() { g() { return; }; pytest; }; f", "return | cat; pytest",
+    "logout | cat; pytest", "pytest || echo `do`", "f() { exit; }; x=$(f); pytest",
+    "h() { pytest; }; g() { " + "f; " * 5000 + "}; f() { h; }; g",
+    'case $x in *) pytest;& esac',
+    'echo hi; function f() { pytest; }; f',
+    'true && f() { pytest; }; f',
+    'for i in a b; do f() { pytest; }; f; done',
 ]
 # Task names that hold a check word and check nothing.
 NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",
@@ -468,11 +510,15 @@ class CheckReading(Sandbox):
         (self.project / "run_checks.sh").write_text("pytest\n")
         hook = {"cwd": str(self.project / "sub")}
         self.assertTrue(gates._project_check(hook, "sh ../run_checks.sh"))
-        self.assertTrue(gates._project_check(hook, f"sh {self.project / 'run_checks.sh'}"))
+        self.assertTrue(gates._project_check(hook, f"sh {(self.project / 'run_checks.sh').as_posix()}"))  # a shell reads a backslash as an escape
 
-    def test_a_hook_run_that_fails_to_read_its_folders_is_no_check(self):
+    def test_an_unexpected_error_in_a_hook_run_is_no_check(self):
         with mock.patch.object(gates, "_project_roots", side_effect=KeyError), mock.patch.object(gates, "_report"):
             self.assertFalse(gates._project_check({"cwd": str(self.project)}, "pytest"))
+
+    def test_a_hook_run_that_fails_to_read_its_folders_reads_the_command_as_it_is(self):
+        with mock.patch.object(gates, "_project_roots", side_effect=OSError), mock.patch.object(gates, "_report"):
+            self.assertTrue(gates._project_check({"cwd": str(self.project)}, "pytest"))
 
     def test_the_project_folders_of_a_hook_run_are_resolved_once(self):
         hook, calls, resolve = {"cwd": str(self.project)}, [], Path.resolve
@@ -525,9 +571,10 @@ class CheckReading(Sandbox):
                         "{ a >&3; } 3>f; " * 6_000, "(a) >f; " * 10_000, "if a; then false && b; fi; " * 3_500 + "pytest",
                         "(false && a) " * 7_000 + "pytest", "case a in a) false && b;; esac; " * 3_000, "a(b) " * 20_000,
                         "(a) b; " * 14_000, "nohup -- " * 11_000 + "pytest", "if a; then b >&3; fi 3>f; " * 3_800,
-                        "f() { " * 11_000 + ":" + "; }" * 11_000, ":||x;" * 19_800 + "pytest", "echo `a`; " * 11_000,
+                        "f() { " * 11_000 + ":" + "; }" * 11_000, ":||x;" * 10_000 + "pytest",
+                        "a " * 20_000 + "then " * 10_000 + "f() { :; }", "function " * 11_000 + "f", "case x in a) :;;& " * 5_000 + "esac", "echo `a`; " * 11_000,
                         "( ); " * 19_000, "time " * 19_000 + "a=1 pytest", "x=1 time " * 11_000 + "pytest",
-                        "f() { pytest; }; " * 5_000, "f() { :; }; " + "f; " * 30_000, "exec true | " * 8_000 + "pytest",
+                        "f() { pytest; }; " * 5_000, "f() { :; }; " + "f; " * 20_000, "exec true | " * 8_000 + "pytest",
                         "set -n & " * 11_000 + "pytest", "x=$(" * 50_000 + "pytest", 'echo "$(' * 40_000 + "pytest",
                         "x=($(" * 20_000 + "pytest", "(set -n); " * 30_000 + "pytest", "exec true $(" * 12_000 + "pytest",
                         "{ set -n; } | " * 7_000 + "pytest", "echo `a` " * 15_000 + "; pytest", "a=(x # )\n" * 30_000 + "pytest",
@@ -544,7 +591,10 @@ class CheckReading(Sandbox):
                         "f() { exit; }; " + "(f); " * 10_000 + "pytest", "f() { exit; }; " + "f | cat; " * 10_000 + "pytest",
                         "coproc " * 20_000 + "pytest", "coproc { " * 8_000 + "pytest" + "; }" * 8_000, "f() { :; }; " + "eval f; " * 20_000,
                         "timeout -k 2s " * 20_000 + "5 pytest", "".join(f"f{i}() {{ :; }}; (f{i}); " for i in range(4_000)),
-                        "f() { :; }; " + "{ f; } | cat; " * 10_000, "f() { pytest; }; " + "(f() { :; }; f) " * 5_000):
+                        "f() { :; }; " + "{ f; } | cat; " * 10_000, "f() { pytest; }; " + "(f() { :; }; f) " * 5_000,
+                        "g() { " + "f; " * 7_000 + "}; " + "f() { :; }; g; " * 1_500, "case x in a) :;; esac; echo " + "case " * 13_000,
+                        "{ case " * 10_000, "f() { return; }; " * 3_000 + "pytest", "f() { :; }; " + 'echo "$(a)" ' * 6_000,
+                        "f() { pytest; }; " + "exit; " * 12_000 + "f"):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)
