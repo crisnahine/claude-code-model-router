@@ -184,6 +184,18 @@ NO_CHECK = [
     "pytest; function f()", "f() { pytest; } & coproc", "f() { pytest; }; coproc", "pytest &;x",
     "f() { pytest; }; g() { f; }; unset -f f; g", "f() { pytest; }; g() { unset -f f; f; }; g",
     "f() { pytest; }; unset -f f; g() { f; }; g", "echo " + "a" * 70 + " (x); pytest", "pytest; (function f)",
+    "coproc f() { pytest; }; f", "coproc f () ( pytest ); f", "coproc function f { pytest; }; f", "coproc function f() { pytest; }; f",
+    "coproc { f() { pytest; }; }; f", "coproc (f() { pytest; }); f", "pytest; coproc f() { :; }",
+    "(f() { pytest; }); f", "(f() { pytest; })", "f() { pytest; } | true; f", "f() { pytest; } |& true; f", "f() { pytest; } & f",
+    "x=$(f() { pytest; }); f", "echo \"$(f() { pytest; })\"; f", "echo `f() { pytest; }`; f", "{ f() { pytest; }; } | cat; f",
+    "f() { pytest; } | f", "f() { pytest; }; (f() { :; }; f)", "f() { pytest; }; x=$(function f { :; }; f)",
+    "f() { pytest; }; unset f; f", "f() { pytest; }; builtin unset -f f; f", "f() { pytest; }; command unset -f f; f",
+    "f() { pytest; }; eval unset -f f; f", "f() { pytest; }; unhash -f f; f", "f() { pytest; }; unset -fv f; f",
+    "f() { pytest; }; unset f g; f", "f() { pytest; }; unfunction -- f; f", "f() { pytest; }; (unset -f f; f)",
+    "f() { pytest; }; x=$(unset -f f; f)", "f() { pytest; }; time unset -f f; f",
+    "timeout 5S pytest", "timeout 5M pytest", "timeout 0x pytest", "timeout 0x. pytest", "timeout 1e400 pytest",
+    "timeout 100000001 pytest", "timeout 1158d pytest", "timeout -k 2S 5 pytest", "timeout --kill-after=2S 5 pytest",
+    "timeout -s TERM -k 2S 5 pytest", "gtimeout 5S pytest", "gtimeout -k2S 5 pytest", "gtimeout nan pytest",
 ]
 STILL_CHECKS = [
     "ruff .", "make test-database", "npm run lint",
@@ -346,6 +358,21 @@ RUNNERS_COUNTED = [
     "f() { return; pytest; }; f; pytest", "f() { if true; then return; fi; }; f; pytest",
     "g() { f; }; f() { return; }; g; pytest", "f() { [ -z x ] && return; echo; }; f; pytest", "f() { return; }; pytest",
     "pytest; f() { return; }; f",
+    "(f() { pytest; }; f)", "( f() { pytest; }; (f) )", "x=$(f() { pytest; }; f)", "echo `f() { pytest; }; f`",
+    "{ f() { pytest; }; f; } | cat", "{ f() { pytest; }; } & wait; pytest", "f() { pytest; }; (f() { :; }); f",
+    "f() { pytest; }; (function g { :; }; f)", "f() { pytest; } | cat; f() { pytest; }; f", "coproc { f() { pytest; }; f; }",
+    "f() { exit; }; (f); pytest", "f() { exit; }; f | cat; pytest", "f() { exit; }; f |& cat; pytest", "f() { exit; }; f & pytest",
+    "f() { exit; }; echo $(f); pytest", "f() { exit; }; x=`f`; pytest", "f() { exit; }; (f 2>&1); pytest",
+    "f() { exec true; }; f | cat; pytest", "f() { set -n; }; (f); pytest", "f() { exit; }; (f); g() { :; }; g; pytest",
+    "coproc pytest", "coproc { pytest; }", "coproc { exit; }; pytest", "coproc exit; pytest", "f() { pytest; }; coproc f",
+    "f() { pytest; }; eval f", "f() { pytest; }; eval f x", "f() { pytest; }; trap f EXIT", "f() { pytest; }; trap 'f' 0",
+    "f() { pytest; }; trap -- f EXIT", "f() { pytest; }; (unset -f f); f", "f() { pytest; }; unset -f f | cat; f",
+    "f() { pytest; }; unset -v f; f", "f() { pytest; }; unset -n f; f", "f() { pytest; }; f=1; unset f; f",
+    "f() { pytest; }; unset g; f", "f() { pytest; }; command unhash -f f; f", "f() { pytest; }; unfunction -m f; f",
+    "timeout 5s pytest", "timeout 1E3 pytest", "timeout 0X10 pytest", "timeout 0x1P4 pytest", "timeout +.5 pytest",
+    "timeout 5. pytest", "timeout 1e8 pytest", "timeout 1157d pytest", "timeout -k 2s 5 pytest", "timeout -k2s 5 pytest",
+    "timeout --kill-after=2s -s TERM 5 pytest", "gtimeout inf pytest", "gtimeout infinity pytest", "gtimeout 1e400 pytest",
+    "gtimeout 100000001 pytest", "/opt/homebrew/bin/gtimeout +inf pytest",
 ]
 # What those runners do besides check: build, run, install, generate, list, or run a command of their own.
 RUNNERS_NO_CHECK = [
@@ -512,7 +539,12 @@ class CheckReading(Sandbox):
                         "eval 'false && exec y'; " * 4_000 + "pytest", "eval \"eval 'eval \\\"x\\\"'\"; " * 3_000,
                         "echo { " * 14_000, "false" + "&&x" * 16_500, "true >f || x; " * 7_000,
                         ": >f && x || y; " * 6_000 + "pytest", "exit | cat; " * 7_500 + "pytest",
-                        "(exit); " * 10_000 + "pytest", "return; " * 11_000, "exit; " * 15_000 + "pytest"):
+                        "(exit); " * 10_000 + "pytest", "return; " * 11_000, "exit; " * 15_000 + "pytest",
+                        "f() { :; }; " + "unset f; " * 30_000 + "f", "(f() { :; }); " * 10_000 + "f", "f() { :; } | cat; " * 9_000 + "f",
+                        "f() { exit; }; " + "(f); " * 10_000 + "pytest", "f() { exit; }; " + "f | cat; " * 10_000 + "pytest",
+                        "coproc " * 20_000 + "pytest", "coproc { " * 8_000 + "pytest" + "; }" * 8_000, "f() { :; }; " + "eval f; " * 20_000,
+                        "timeout -k 2s " * 20_000 + "5 pytest", "".join(f"f{i}() {{ :; }}; (f{i}); " for i in range(4_000)),
+                        "f() { :; }; " + "{ f; } | cat; " * 10_000, "f() { pytest; }; " + "(f() { :; }; f) " * 5_000):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)
