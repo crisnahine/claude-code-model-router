@@ -743,6 +743,8 @@ class CheckReading(Sandbox):
             "function f() { :; } || pytest", "f() ( : ) || pytest", "x[1]=a || pytest", "x=(a $(false)) && pytest",
             "export x=$(false) || pytest", "readonly x=$(false) || pytest", "declare x=$(false) || pytest",
             "typeset x=a || pytest", "export x || pytest", "export x=a >f || false || pytest",
+            "( echo >&3 3>/dev/null && pytest )", "echo $( echo >&3 && pytest )", "( timeout 5 true >&3 && pytest )",
+            "( ( echo >&3 && pytest ) )", "f() { pytest; } || pytest",
         ]
         counted = [
             "echo >&3 || pytest", "! echo >&3 && pytest", "echo >&3; pytest", "echo >&3 && echo x || pytest",
@@ -752,14 +754,20 @@ class CheckReading(Sandbox):
             "{ true; } && pytest", "( true ) && pytest", "(! true) || pytest", "{ ! true; } || pytest",
             "if (true) then pytest; fi", "{ true; true; } || pytest", "f() { :; } && pytest", "f() { pytest; } || true; f",
             "x=(a $(false)) || pytest", "x[1]=$(false) || pytest", "export x=$(false) && pytest", "export -n x=a || pytest",
-            "local x=a || pytest", "echo x || pytest", "[ a ] || pytest", "(exit) || pytest",
-            "case x in x) true;; esac || pytest", "unset -f f && pytest",
+            "local x=a || pytest", "unset -f f && pytest", "( echo >&3 || pytest )", "( timeout 5 true >&3 || pytest )",
+            "exec 3>f; ( echo >&3 && pytest )", "( echo >&3 && pytest ) 3>f", "echo >&3 | cat && pytest",
+            "eval a[1]=1 true && pytest", "export 'a b' || pytest",
+        ]
+        limits = [  # read as run though no shell runs pytest, as the guide says
+            "echo x || pytest", "[ a ] || pytest", "(exit) || pytest", "case x in x) true;; esac || pytest",
+            "{ true; true; } || pytest", "true >f || exec pytest", "export -p || pytest", "env -i true || pytest",
+            "time ( true ) || pytest", "{ echo >&3; } && pytest", "if true; then f() { :; } || pytest; fi",
         ]
         for command in skipped:
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
                 self.assertFalse(gates._project_check(hook, command))
-        for command in counted:
+        for command in counted + limits:
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
         for command in ("timeout 5 true || " * 5_000 + "pytest", "export x=a || " * 6_500 + "pytest", "{ true; } || " * 7_000 + "pytest",
@@ -768,7 +776,9 @@ class CheckReading(Sandbox):
                         "true >f || false || " * 5_000 + "pytest", "x[1]=a || " * 9_000 + "pytest", "x=(a $(false)) || " * 5_000 + "pytest",
                         "timeout 5 " * 9_000 + "true || pytest", "nice " * 18_000 + "true || pytest", "{ true; " * 11_000 + "pytest",
                         "if true; then { true; } || pytest; fi; " * 2_400, "{ " + "! " * 40_000 + "true; } || pytest",
-                        "'time' true || " * 6_500 + "pytest", "timeout -k 5 true && " * 4_500 + "pytest"):
+                        "'time' true || " * 6_500 + "pytest", "timeout -k 5 true && " * 4_500 + "pytest",
+                        "( echo >&3 && pytest ); " * 3_500, "echo $( echo >&3 && pytest ) " * 3_000,
+                        "( ( ( echo >&3 && pytest ) ) ); " * 2_500, "f() { pytest; } || " * 6_000 + "pytest"):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)

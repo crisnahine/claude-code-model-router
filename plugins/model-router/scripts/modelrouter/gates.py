@@ -1411,6 +1411,12 @@ def _skipped(masked: str, subs: list[tuple[int, int, str]] = (), text: str = "",
     return spans
 
 
+def _settles(text: str) -> bool:
+    """May something in this text settle an `&&` or `||` after it: a `true`, `:` or `false`, an assignment, a declaration
+    or a function's definition?"""
+    return bool(_CONSTANT.search(text)) or "()" in text or "function" in text
+
+
 def _constant_group(tokens: list[tuple[str, int, int]], n: int) -> int:
     """How many tokens the group `{ true; }` takes from the `{` at `n`, with any `!` before its command; 0 for none."""
     k = n + 1
@@ -1446,7 +1452,7 @@ def _assigned(spots: list[tuple[int, int]], subs: list[tuple[int, int, str]]) ->
 
 _PASSING = frozenset({"time", "timeout", "gtimeout", "command", "nice", "nohup", "env", "eval"})  # wrappers that exit as what they run
 _DECLARING = frozenset({"export", "readonly", "declare", "typeset"})  # these exit 0 whatever a substitution in a value returns
-_DECLARED = re.compile(r"[A-Za-z_]\w*\+?(?:=[^\s()]*)?")
+_DECLARED = re.compile(r"[A-Za-z_]\w*\+?(?:=(?!\().*)?", re.S)  # a name or `name=value`, as `export` takes it
 _SUBSHELL = re.compile(r"\(\s*((?:!\s+)*)(true|false|:)\s*;?\s*\)")
 _QUOTES = re.compile(r"[\\'\"]")  # a quoted command word, as in `\time`, which the skeleton leaves as `xxime`
 _REDIRECT_MARKS = "<>\x01\x02"
@@ -1469,7 +1475,7 @@ def _wrapped_status(command: str) -> bool | None:
         return False
     if i >= len(words):
         return None
-    return {"true": True, ":": True, "false": False}.get(words[i], False if _ASSIGN.match(words[i]) else None)
+    return {"true": True, ":": True, "false": False}.get(words[i], False if _EVAL_ASSIGN.match(words[i]) else None)  # bash runs `a[1]=1` after `eval`
 
 
 def _known_status(words: list[str], spots: list[tuple[int, int]], text: str, simple: bool, piped: bool) -> bool | None:
@@ -1493,7 +1499,8 @@ def _known_status(words: list[str], spots: list[tuple[int, int]], text: str, sim
             return None
         return (words[negated] != "false") != bool((negated - 1) % 2)
     if first in _DECLARING:
-        return True if all(_DECLARED.fullmatch(word) or any(mark in word for mark in _REDIRECT_MARKS) for word in rest) else None
+        return True if text and all(any(mark in word for mark in _REDIRECT_MARKS) or _DECLARED.fullmatch(text, *spot)
+                                    for word, spot in zip(rest, spots[lead + 1:])) else None
     if first[:1] == "(":
         found = _SUBSHELL.fullmatch(text, spots[lead][0], spots[lead][1]) if text else None
         if not found or any(not any(mark in word for mark in _REDIRECT_MARKS) for word in rest):
@@ -2082,22 +2089,26 @@ def _closed_dups(skeleton: str, masked: str) -> list[int]:
     return bad
 
 
-def _inner_skips(line: str, spans: list[tuple[int, int]], depth: int) -> list[tuple[int, int]]:
+def _inner_skips(line: str, spans: list[tuple[int, int]], depth: int, outer_open: bool = True) -> list[tuple[int, int]]:
     """`_skipped` inside each group and substitution on the line, down to `_NESTING` groups deep, as in
-    `(false && pytest)`, with each span placed on the whole line."""
+    `(false && pytest)`, with each span placed on the whole line. `outer_open` is whether something outside may open a
+    descriptor above 2 for them; if not, a command inside that dups one nothing opens fails."""
     found: list[tuple[int, int]] = []
     for start, end in spans:
         inner = line[start:end]
-        if not ("&&" in inner or "||" in inner) or not _CONSTANT.search(inner):
+        if not ("&&" in inner or "||" in inner) or not (_settles(inner) or _DUP_ABOVE_2.search(inner)):
             continue
         nested: list[tuple[int, int]] = []
         inner_skeleton = _skeleton(inner, nested)
         if not inner_skeleton:
             continue
         masked = _masked(inner_skeleton)
-        found += [(start + a, start + b) for a, b in _skipped(masked, [(a, b, inner[a:b]) for a, b in nested], inner)]
+        failing = []
+        if not outer_open and _DUP_ABOVE_2.search(inner_skeleton):
+            failing = _closed_dups(inner_skeleton, _FD_REDIRECTS.sub(lambda match: "\x01" * len(match[0]), inner_skeleton))
+        found += [(start + a, start + b) for a, b in _skipped(masked, [(a, b, inner[a:b]) for a, b in nested], inner, failing)]
         if nested and depth < _NESTING:
-            found += [(start + a, start + b) for a, b in _inner_skips(inner, nested, depth + 1)]
+            found += [(start + a, start + b) for a, b in _inner_skips(inner, nested, depth + 1, outer_open or _opens_fd(inner_skeleton))]
     return found
 
 
@@ -2147,7 +2158,7 @@ def _unrefused(command: str) -> str | None:
         spans = [span for span in spans if span[1] <= cut]
     bad = []
     chain = "&&" in skeleton or "||" in skeleton
-    constant = chain and (_CONSTANT.search(skeleton) or skeleton != line and _CONSTANT.search(line))
+    constant = chain and (_settles(skeleton) or skeleton != line and _settles(line))
     subs = [(start, end, line[start:end]) for start, end in (*spans, *arrays)] if chain else []
     if _DUP_ABOVE_2.search(skeleton):
         live = skeleton  # an `exec 3>f` a `false &&` skips opens nothing
@@ -2158,7 +2169,7 @@ def _unrefused(command: str) -> str | None:
                 blanked[start:end] = ":" + " " * (end - start - 1)
             live = "".join(blanked)
         bad = _closed_dups(live, _FD_REDIRECTS.sub(lambda found: "\x01" * len(found[0]), live))
-    inner = spans and ("&&" in line or "||" in line) and _CONSTANT.search(line) and _inner_skips(line, spans, 1)
+    inner = spans and ("&&" in line or "||" in line) and (_settles(line) or _DUP_ABOVE_2.search(line)) and _inner_skips(line, spans, 1, _opens_fd(skeleton))
     groups = [span for span in (*spans, *arrays) if line[span[0] - 2:span[0]] != "=("]  # the subshells the line holds
     failing = _group_dups(line, groups, 1, _opens_fd(skeleton)) if groups and _DUP_ABOVE_2.search(line) else []
     ends = (any(word in skeleton for word in ("exec", "set", "options", "emulate", "exit", "logout", "return", "coproc"))  # what may end a shell
