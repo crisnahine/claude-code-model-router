@@ -242,7 +242,13 @@ class CheckCommands(Sandbox):
                      "import subprocess\nsubprocess.run(f'echo {1}', shell=True)\nassert True",
                      "import subprocess as sp\nassert sp.check_output(['git', 'status'])", "from subprocess import run\nrun(['pytest'])\nassert True",
                      "import subprocess\nsubprocess.run(['bash', '-c', 'pytest -q'])\nassert True",
-                     "import subprocess\nsubprocess.run(f'git -C {1} status', shell=True)\nassert True"):
+                     "import subprocess\nsubprocess.run(f'git -C {1} status', shell=True)\nassert True",
+                     "import subprocess\nassert subprocess.check_output(['git', 'branch', '-vv'])",
+                     "import subprocess\nassert subprocess.check_output(['git', 'config', '--get', 'user.name'])",
+                     "import subprocess\nassert subprocess.check_output(['git', 'config', 'user.name'])",
+                     "import subprocess\nassert subprocess.check_output(['git', 'remote', '-v'])",
+                     "import subprocess\nassert subprocess.run(['black', '--check', '.']).returncode == 0",
+                     "import subprocess\nassert subprocess.check_output(['find', '.', '-name', 'x'])"):
             with self.subTest(code=code):
                 self.assertTrue(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
 
@@ -261,7 +267,14 @@ class CheckCommands(Sandbox):
                      "from os import remove\nremove('x')\nassert True", "import shutil as sh\nsh.move('a', 'b')\nassert True",
                      "from subprocess import *\ncall(['rm', 'x'])\nassert True", "from os import spawnv\nspawnv(0, '/bin/rm', ['rm', 'x'])\nassert True",
                      "import io as i\ni.open('f', 'w')\nassert True", "import subprocess\nsubprocess.run(['bash', '-c', 'echo hi > f'])\nassert True",
-                     "import subprocess\nsubprocess.run(f'{cmd}', shell=True)\nassert True"):
+                     "import subprocess\nsubprocess.run(f'{cmd}', shell=True)\nassert True",
+                     "import subprocess\nsubprocess.run(['find', '.', '-delete'])\nassert True",
+                     "import subprocess\nsubprocess.run(['black', '.'])\nassert True",
+                     "import subprocess\nsubprocess.run(['ruff', 'check', '--fix'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'branch', '-D', 'x'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'config', 'user.name', 'x'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'remote', 'add', 'o', 'u'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'diff', '--output=f'])\nassert True"):
             with self.subTest(code=code):
                 self.assertFalse(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
 

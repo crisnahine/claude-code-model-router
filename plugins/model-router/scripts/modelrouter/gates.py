@@ -406,10 +406,7 @@ def _bare(command: str, powershell: bool = False, nested: bool = True) -> str:
             i = plain.end()
             continue
         char = command[i]
-        if top in ("'", "`"):
-            if char == top:
-                inside.pop()
-        elif char == "\\" or (char == "`" and powershell):
+        if char == "\\" or (char == "`" and powershell):
             if keep:
                 out.append("" if top == '"' else command[i:i + 2])
             escaped, i = i + 2, i + 1
@@ -984,10 +981,10 @@ _SEPARATOR = r"(?<![<>&|])(?:&&|\|\||[;&|(])[ \t]*"  # not the `|` of `>|` or th
 # A keyword stands after a separator, or after `then`, `time`, `!` or `{`; `fi` and `done` also after a group's close.
 _KEYWORD_LEAD = r"(?:(?:then|do|else|time|!|\{)[ \t]+)*"
 _KEYWORD_END = r"(?=$|[ \t;&|()<>])"  # so `if-ok` and `select-editor` are commands
-_CLOSERS = re.compile(rf"(?:^|{_SEPARATOR}|\)[ \t]*|(?:^|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(fi|done|esac){_KEYWORD_END}")
-_OPENERS = re.compile(rf"(?:^|{_SEPARATOR}|\)[ \t]*|(?:^|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(if|for|while|until|select|case){_KEYWORD_END}")
+_CLOSERS = re.compile(rf"(?:^[ \t]*|{_SEPARATOR}|\)[ \t]*|(?:^[ \t]*|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(fi|done|esac){_KEYWORD_END}")
+_OPENERS = re.compile(rf"(?:^[ \t]*|{_SEPARATOR}|\)[ \t]*|(?:^[ \t]*|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(if|for|while|until|select|case){_KEYWORD_END}")
 _KEYWORD = re.compile(r"\b(?:if|for|while|until|select|case|then|do|else|elif|fi|done|esac)\b")
-_MIDDLES = re.compile(rf"(?:^|{_SEPARATOR}|\)[ \t]*|(?:^|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(then|do|else|elif){_KEYWORD_END}")
+_MIDDLES = re.compile(rf"(?:^[ \t]*|{_SEPARATOR}|\)[ \t]*|(?:^[ \t]*|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(then|do|else|elif){_KEYWORD_END}")
 _FD_REDIRECTS = re.compile(r"(?<![\w&<>])\d*[<>]&[\d-]+|&>>?|>\|")  # redirects whose `&` or `|` is no separator
 _FD_DUP_TO = re.compile(r"(?<![\w&<>])(\d*)[<>]&(\d+)(?![^\s;&|()<>])")  # `>&3x` and `>&3-` name a file or move a descriptor
 _FD_OPENED = re.compile(r"(?<![\w&<>])(\d+)(?:<>|>>|>|<)(?!&-)")
@@ -999,10 +996,11 @@ _SKELETON_GROUPED = re.compile(r"(?:[^\\'\"$`()}<>#]|[<>](?!\()|\$(?![('{])|(?<=
 _SKELETON_QUOTED = {"'": re.compile(r"[^']+"), '"': re.compile(r"[^\\\"$`]+"), "$'": re.compile(r"[^\\']+")}
 
 
-def _skeleton(text: str) -> str | None | bool:
+def _skeleton(text: str, spans: list[tuple[int, int]] | None = None) -> str | None | bool:
     """The command with quoted words, substitutions and the inside of groups blanked to `x`, one character for each of its
-    own. None when a quote never closes, so the shell refuses it; False when the quoting is too odd to judge."""
-    out, stack, i, groups = ["x"] * len(text), [], 0, 0
+    own. None when a quote never closes, so the shell refuses it; False when the quoting is too odd to judge. Into
+    `spans` go the start and end of what each group and substitution holds, outside any other but a double quote."""
+    out, stack, i, groups, opened = ["x"] * len(text), [], 0, 0, {}
     while i < len(text):
         top = stack[-1] if stack else ""
         if plain := (_SKELETON_QUOTED[top] if top in _SKELETON_QUOTED else _SKELETON_GROUPED if top
@@ -1021,6 +1019,8 @@ def _skeleton(text: str) -> str | None | bool:
             elif c == top[-1]:
                 stack.pop()
             elif top == '"' and text.startswith(("$(", "${"), i):
+                if spans is not None and len(stack) == 1 and text[i + 1] == "(":
+                    opened[1] = i + 2
                 stack.append(")" if text[i + 1] == "(" else "}")
                 i += 1
             elif top == '"' and c == "`":
@@ -1035,6 +1035,8 @@ def _skeleton(text: str) -> str | None | bool:
         elif c == "`" or text.startswith(("((", "$(("), i):
             return False
         elif text.startswith(("$(", "<(", ">("), i):
+            if spans is not None and not stack:
+                opened[0] = i + 2
             stack.append(")")
             i += 1
         elif text.startswith("${", i):
@@ -1042,11 +1044,15 @@ def _skeleton(text: str) -> str | None | bool:
             i += 1
         elif c == "(":
             out[i] = "(" if groups == len(stack) else "x"
+            if spans is not None and not stack:
+                opened[0] = i + 1
             stack.append("G")
             groups += 1
         elif c in ")}" and top == {")": ")", "}": "}"}[c] or c == ")" and top == "G":
             out[i] = ")" if top == "G" and groups == len(stack) else "x"
             groups -= stack.pop() == "G"
+            if c == ")" and len(stack) in opened:
+                spans.append((opened.pop(len(stack)), i))
         elif c == "#" and (i == 0 or text[i - 1] in " \t;&|("):
             break
         elif not stack:
@@ -1086,17 +1092,57 @@ def _unclosed_braces(skeleton: str) -> bool:
     return not opens == closes == anywhere
 
 
+_CASE_TOKEN = re.compile(r";;&?|;&|[()|;&]|[^\s()|;&]+")
+_COMMAND_START = frozenset({"", ";", "&", "|", "(", "then", "do", "else", "elif", "if", "while", "until", "!", "{", "time"})
+# A keyword that opens, right after a group's close: only a case pattern's `)` may stand there.
+_GROUP_THEN_OPENER = re.compile(rf"(?:(?P<paren>\))[ \t]*|(?:^[ \t]*|{_SEPARATOR})\}}[ \t]+)(?:(?:time|!)[ \t]+)*"
+                                rf"(?:if|for|while|until|select|case){_KEYWORD_END}")
+
+
+def _case_patterns(skeleton: str) -> tuple[set[int], set[int]]:
+    """Where each word of a case pattern starts, as `do` in `case x in a|do)`, and where each `)` that ends one stands."""
+    words, closes, state, depth, prev, first = set(), set(), "", 0, "", False
+    for token in _CASE_TOKEN.finditer(skeleton):
+        word = token.group()
+        if state == "pattern":
+            if word == ")":
+                closes.add(token.start())
+                state, prev = "", ""
+            elif first and word == "esac":  # `;; esac` ends the case
+                state, prev, depth = "", "esac", depth - 1
+            elif word not in ("(", "|"):
+                words.add(token.start())
+            first = False
+        elif state == "subject":
+            state = "in"
+        elif state == "in":
+            state, first, depth = ("pattern", True, depth) if word == "in" else ("", False, depth - 1)
+        else:
+            if word == "case" and prev in _COMMAND_START:
+                state, depth = "subject", depth + 1
+            elif word in (";;", ";&", ";;&") and depth:
+                state, first = "pattern", True
+            elif word == "esac" and depth and prev in _COMMAND_START:
+                depth -= 1
+            prev = word
+    return words, closes
+
+
 def _refused(skeleton: str, command: str) -> bool:
     """Is this one-line command refused whole by the shell, by a syntax error that no earlier line leaves behind?"""
-    words = []
+    words, case = [], "case" in command and re.search(r"\bcase\b", command)
     if _KEYWORD.search(skeleton):  # most commands hold none, and the three scans below cost a pass each
-        words = [word for _, word in sorted((found.start(1), found[1]) for scan in (_OPENERS, _CLOSERS, _MIDDLES)
-                                            for found in scan.finditer(skeleton))]
+        patterns, closes = _case_patterns(skeleton) if case else (set(), set())
+        if any(not (found["paren"] and found.start("paren") in closes) for found in _GROUP_THEN_OPENER.finditer(skeleton)):
+            return True  # `(x) if true; then ...` or `{ x; } for ...`
+        if _LOOP_WORD_GROUP.search(skeleton):
+            return True
+        words = [word for at, word in sorted((found.start(1), found[1]) for scan in (_OPENERS, _CLOSERS, _MIDDLES)
+                                             for found in scan.finditer(skeleton)) if at not in patterns]
     opened = [word for word in words if word in ("if", "for", "while", "until", "select", "case")]
     closed = [word for word in words if word in ("fi", "done", "esac")]
     middles = [word for word in words if word in ("then", "do", "else", "elif")]
     loops = sum(word in ("for", "while", "until", "select") for word in opened)
-    case = "case" in command and re.search(r"\bcase\b", command)
     if not case and _out_of_order(words):
         return True  # a `fi`, `done`, `then`, `do`, `else` or `elif` before what opens it
     if (middles.count("then") > opened.count("if") + middles.count("elif") or middles.count("do") > loops
@@ -1106,28 +1152,38 @@ def _refused(skeleton: str, command: str) -> bool:
             or loops > closed.count("done") or re.search(r"(?:&&|\|\|)[ \t]*$", skeleton)
             or _unclosed_braces(skeleton)):
         return True  # an opener that never closes, or a list that ends in `&&`
-    if "=(" in skeleton and _array_after_command(skeleton):
-        return True  # `echo x=(a b)`: an array only follows an assignment, a keyword or a declaration
+    if "=(" in skeleton and _array_after_command(skeleton, command):
+        return True  # `echo x=(a b)` or `$x=(a)`: an array only follows a keyword or a declaration, and needs a name
     if "!" in skeleton and re.search(r"(?<![^\s;&|(])![ \t]+!(?![^\s;&|)])", skeleton):
         return True  # `! ! true`, which zsh and bash 3.2 refuse
+    if _NO_TARGET.search(skeleton) or _LIST_OPERATORS.search(skeleton):
+        return True
     if case:  # its patterns end in `)` and its branches in `;;`
         return False
-    return bool(_NO_TARGET.search(skeleton) or _LIST_OPERATORS.search(skeleton) or ";;" in skeleton
-                or skeleton.count(")") > skeleton.count("(")
+    return bool(";;" in skeleton or skeleton.count(")") > skeleton.count("(")
                 or bool(closed) and not opened)
 
 
-_ARRAY = re.compile(r"(?<![^\s;&|()])[A-Za-z_]\w*\+?=\(")
+_ARRAY_TARGET = re.compile(r"[A-Za-z_]\w*\+?")  # bash refuses a list for one element, as in `a[1]=(b)`
+# A `(` among the words of a `for` or `select`, as in `for x in (a)`, past at most 64 words.
+_LOOP_WORD_GROUP = re.compile(r"(?<![^\s;&|(])(?:for|select)[ \t]+[^\s;&|()]+[ \t]+in(?:[ \t]+[^\s;&|()]+){0,64}[ \t]*\(")
 _DECLARES = frozenset({"export", "typeset", "readonly", "declare", "local"})
 _KEYWORD_WORDS = frozenset({"then", "do", "else", "!", "{", "time", "if", "elif", "while", "until"})
 
 
-def _array_after_command(skeleton: str) -> bool:
-    """Does an array assignment such as `x=(a b)` follow a command word, which bash and zsh refuse as a syntax error?
-    Past flags and other assignments, it may follow only a keyword or a declaration. It looks back 256 characters."""
-    for found in _ARRAY.finditer(skeleton):
-        before = skeleton[max(0, found.start() - 256):found.start()]
-        if found.start() > 256 and not re.search(r"[;&|()\n]", before):
+def _array_after_command(skeleton: str, command: str) -> bool:
+    """Does an array assignment such as `x=(a b)` follow a command word, or a `=(` follow no name, as in `$x=(a)`, which
+    bash refuses as a syntax error? Past flags and other assignments, an array may follow only a keyword or a
+    declaration. It looks back 256 characters."""
+    for found in re.finditer(r"=\(", skeleton):
+        at = found.start()
+        before = skeleton[max(0, at - 256):at]
+        name = re.split(r"[\s;&|()<>]", before)[-1]
+        if not _ARRAY_TARGET.fullmatch(command[at - len(name):at]):
+            return True
+        at -= len(name)
+        before = skeleton[max(0, at - 256):at]
+        if at > 256 and not re.search(r"[;&|()\n]", before):
             return True
         words = re.split(r"[;&|()\n]", before)[-1].split()
         while words and (words[-1][:1] in ("-", "+") or _ARRAY_NAME.match(words[-1])):
@@ -1259,6 +1315,32 @@ def _subshells(masked: str, line: str) -> tuple[list[tuple[int, int]], list[tupl
     return spans, [(opens, close) for body_of, opens, close in bodies if last.get(body_of, -1) < close]
 
 
+_INNER_WORTH = re.compile(r"[;&|{}!=<>]|(?<![\w-])(?:if|for|while|until|select|case|then|do|else|elif|fi|done|esac)(?![\w-])")
+
+
+def _refused_inside(line: str, skeleton: str, spans: list[tuple[int, int]], depth: int) -> bool:
+    """Does the shell refuse what a group or a substitution holds, as in `(do); pytest` or `x=$(a && && b)`, down to
+    `_NESTING` groups deep? An array's words and a case pattern in parentheses are no group."""
+    case = "case" in skeleton and re.search(r"\bcase\b", skeleton)
+    for start, end in spans:
+        inner = line[start:end]
+        if not _INNER_WORTH.search(inner) or line[start - 2:start - 1] == "=" or "case" in inner and re.search(r"\bcase\b", inner):
+            continue  # a case pattern's `)` may close the group early, so a group with a case in it is read as it is
+        if case and (line[start - 2:start - 1] not in ("$", "<", ">") or start < 2):
+            before = skeleton[max(0, start - 65):start - 1].rstrip(" \t")
+            if before.endswith((";;", ";&")) or before.endswith("in") and before[-3:-2] in ("", " ", "\t", ";", "&", "|", "(", ")"):
+                continue
+        nested: list[tuple[int, int]] = []
+        inner_skeleton = _skeleton(inner, nested)
+        if inner_skeleton is None:
+            return True
+        if inner_skeleton is False:
+            continue
+        if _refused(inner_skeleton, inner) or nested and depth < _NESTING and _refused_inside(inner, inner_skeleton, nested, depth + 1):
+            return True
+    return False
+
+
 def _unrefused(command: str) -> str | None:
     """None when the shell refuses the whole one-line command, else the command with each simple command blanked whose
     own redirect dups a descriptor above 2 that nothing on the line opens: Claude Code's shell starts with 0, 1 and 2
@@ -1269,12 +1351,13 @@ def _unrefused(command: str) -> str | None:
     line = command.rstrip("\n\r")
     if len(line) > _JUDGE_LIMIT or "\n" in line or "\r" in line or "[[" in line:
         return command
-    skeleton = _skeleton(line)
+    spans: list[tuple[int, int]] = []
+    skeleton = _skeleton(line, spans)
     if skeleton is None:
         return None
     if skeleton is False:
         return command
-    if _refused(skeleton, line):
+    if _refused(skeleton, line) or spans and _refused_inside(line, skeleton, spans, 1):
         return None
     bad = []
     if _DUP_ABOVE_2.search(skeleton):
@@ -1844,6 +1927,32 @@ _WRITERS = frozenset({"rm", "mv", "cp", "touch", "tee", "mkdir", "rmdir", "ln", 
                       "patch", "chmod", "chown", "unzip", "tar"})
 _GIT_READS = frozenset({"status", "diff", "log", "show", "grep", "ls-files", "rev-parse", "blame", "branch", "describe",
                         "config", "remote", "cat-file", "merge-base", "shortlog", "--version", "version"})
+_FIND_WRITES = {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"}
+_GIT_CONFIG_WRITES = {"--unset", "--unset-all", "--add", "--replace-all", "--rename-section", "--remove-section", "-e",
+                      "--edit"}
+
+
+def _git_writes(sub: str, args: list[str]) -> bool:
+    """May `git sub args` write? Only `_GIT_READS` read, and of those `branch`, `config` and `remote` only when listing or
+    getting, and `diff`, `log` and `show` only without `--output`."""
+    if sub not in _GIT_READS or any(a == "--output" or a.startswith("--output=") for a in args):
+        return True
+    named = [a for a in args if not a.startswith("-")]
+    if sub == "branch":
+        return (any(re.fullmatch(r"-[a-zA-Z]*[dDmMcCfut][a-zA-Z]*", a) or a.startswith(("--delete", "--move", "--copy",
+                    "--force", "--set-upstream", "--unset-upstream", "--edit-description", "--track", "--no-track"))
+                    for a in args) or bool(named) and not {"--list", "-l"}.intersection(args))
+    if sub == "config":
+        if _GIT_CONFIG_WRITES.intersection(args) or named[:1] in (["set"], ["unset"], ["rename-section"],
+                                                                  ["remove-section"], ["edit"]):
+            return True
+        valued = sum(a in ("-f", "--file", "--blob", "--type", "--default", "--comment", "--value") for a in args)
+        return not any(a.startswith("--get") or a in ("--list", "-l") for a in args) and named[:1] not in (["get"], ["list"]) \
+            and len(named) - valued > 1
+    if sub == "remote":
+        return bool(named) and named[0] not in ("show", "get-url")
+    return False
+
 
 
 def _runs_writer(call: ast.Call, name: str) -> bool:
@@ -1870,9 +1979,12 @@ def _line_writes(line: str | None, depth: int) -> bool:
         if name == "git":
             while rest[:1] and rest[0] in ("-C", "-c"):
                 rest = rest[2:]
-            if not (rest[:1] and rest[0] in _GIT_READS):
+            if not rest or _git_writes(rest[0], rest[1:]):
                 return True
-        elif name in _WRITERS or name in ("sed", "gsed", "perl") and any(re.match(r"-[^-\s]*i|--in-place", w) for w in rest):
+        elif (name in _WRITERS or name in ("sed", "gsed", "perl") and any(re.match(r"-[^-\s]*i|--in-place", w) for w in rest)
+              or name == "find" and _FIND_WRITES.intersection(rest) or any(w in ("--fix", "--write") for w in rest)
+              or (name in _FORMATTERS or f"{name} {rest[0] if rest else ''}" in _FORMATTERS)
+              and not _FORMAT_CHECKS.intersection(rest)):
             return True
         elif name in _SHELLS and "-c" in rest[:-1] and _line_writes(rest[rest.index("-c") + 1], depth + 1):
             return True
@@ -2069,7 +2181,12 @@ def _skips_tests(args: list[str]) -> bool:
             named.append(args[k])
         k += 1
     return bool(excluded & {"test", "check"}) and not any(
-        re.fullmatch(r"(?:\S*:)?(?:test|\w*Test)\w*", task) and task not in excluded for task in named)
+        _test_task(task.rpartition(":")[2]) and task not in excluded for task in named)
+
+
+def _test_task(name: str) -> bool:
+    """Is this Gradle task name, past any project path, a test task: `test`, `testDebug`, `integrationTest`?"""
+    return bool(re.fullmatch(r"\w+", name)) and (name.startswith("test") or "Test" in name)
 
 
 def _noexec(words: list[str], i: int) -> bool:
