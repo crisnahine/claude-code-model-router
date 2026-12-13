@@ -1432,8 +1432,6 @@ def _array_after_command(skeleton: str, command: str) -> bool:
 _CONSTANT = re.compile("(?:" + "|".join(rf"{word}(?<![^\s;&|(!]{word})" for word in (
     "true", "false", ":", "export", "declare", "typeset")) + r")(?![^\s;&|)])")
 _EXEC_FIRST = re.compile(r"(?:^|[;&|(!{])[ \t]*exec(?![^\s;&|)])")  # `exec` as a command, not the word after `bundle`
-_ZSH_ONLY = re.compile("(?:" + "|".join(rf"{word}(?<![^\s;&|(!]{word})" for word in (
-    "setopt", "unsetopt", "emulate", "zmodload", "autoload", "zstyle", "bindkey", "compdef", "unfunction", "unhash")) + r")(?![^\s;&|)])")
 _ASSIGNED_CHAIN = re.compile(r"(?<![^\s;&|(!])[A-Za-z_]\w*(?:\[[1-9]\d*\])?\+?=(?:[^\s;&|()]|\([^()]*\))*(?:[ \t]+\d*[<>]&[^\s;&|()]+)*[ \t]*(?:\|\||&&)")
 _LIST_TOKEN = re.compile(r"\|&|&&|\|\||[;&|]|[^\s;&|]+")
 _OPENS = frozenset({"{", "if", "for", "while", "until", "select", "case"})
@@ -1445,8 +1443,7 @@ _BEFORE_COMMAND = frozenset({";", "&", "&&", "||", "|", "|&", "then", "do", "els
 _LIST_KEYWORDS = _OPENS | _CLOSES | {"then", "do", "else", "elif"}
 
 
-def _part_status(flat: list[tuple[str, int, int]], start: int, end: int, subs: list[tuple[int, int, str]], text: str,
-                 failing: list[int], inside: list[tuple[int, int]]) -> bool | None:
+def _part_status(flat: list[tuple[str, int, int]], start: int, end: int, subs: list[tuple[int, int, str]], text: str) -> bool | None:
     """What the part `flat[start:end]` of an `if` or group exits with, when its last list, the tokens after its last `;`
     or `&`, is a command of known status or ends in `&`; None otherwise."""
     if end >= len(flat) or flat[end][0] not in (";", "&"):
@@ -1459,7 +1456,7 @@ def _part_status(flat: list[tuple[str, int, int]], start: int, end: int, subs: l
     if k == end:
         return None
     final: list = []
-    _settled(flat[k:end], subs, text, failing, inside, final)
+    _settled(flat[k:end], subs, text, final)
     return final[0] if final and final[0] in (True, False) else None
 
 
@@ -1487,16 +1484,13 @@ def _if_status(marks: list[tuple[str, int]], end: int, *scan) -> bool | None:
     return outcomes.pop() if len(outcomes) == 1 and outcomes <= {True, False} else None
 
 
-def _skipped(masked: str, subs: list[tuple[int, int, str]] = (), text: str = "", failing: list[int] = (),
-             inside: list[tuple[int, int]] = ()) -> list[tuple[int, int]]:
+def _skipped(masked: str, subs: list[tuple[int, int, str]] = (), text: str = "") -> list[tuple[int, int]]:
     """The spans of the pipelines that never run because a `true`, `:` or `false` before them settles an `&&` or `||`,
     as in `false && pytest` or `! true && pytest`, also inside an `if`, a loop or a `{ }` group. `subs` are the start, end
-    and text of each substitution on the line, `text` the line itself, `failing` where a redirect of a simple command
-    fails and `inside` the spans of the commands in a subshell that fail so. Anything it can't follow leaves nothing
-    skipped."""
+    and text of each substitution on the line, `text` the line itself. Anything it can't follow leaves nothing skipped."""
     tokens = [(found[0], found.start(), found.end()) for found in _LIST_TOKEN.finditer(masked)]
     subs = sorted(subs)
-    spans = _settled(tokens, subs, text, failing, inside)
+    spans = _settled(tokens, subs, text)
     if any(word in _LIST_KEYWORDS for word, _, _ in tokens):
         closes = _case_patterns(masked)[1] if "case" in masked else set()
         # Each keyword starts a list of its own; a compound's exit status, which `&&` and `||` after it read, is unknown.
@@ -1527,13 +1521,13 @@ def _skipped(masked: str, subs: list[tuple[int, int, str]] = (), text: str = "",
                     nots = len(flat)
                     while nots and flat[nots - 1][0] == "!":
                         nots -= 1
-                    runs = bool(flat) and flat[-1][0] in ("&&", "||") and _runs_after(flat, seen, subs, text, failing, inside)
+                    runs = bool(flat) and flat[-1][0] in ("&&", "||") and _runs_after(flat, seen, subs, text)
                     shapes.append([len(flat) - nots, []] if word in ("if", "{") and not _opens_body(word, before, prev)
                                   and (not nots or runs or flat[nots - 1][0] in (";", "&")) else None)
                     maybe.append(bool(flat) and flat[-1][0] == "||" and not runs)
                     cut = None  # where a definition that an `&&` or `||` skips starts: its body is skipped with it
                     if _opens_body(word, before, prev) and len(flat) > 1 and before.endswith("()") and len(before) > 2 and flat[-2][0] in ("&&", "||") and (
-                            _before_op(flat, len(flat) - 2, seen, subs, text, failing, inside) is (flat[-2][0] == "||")):
+                            _before_op(flat, len(flat) - 2, seen, subs, text) is (flat[-2][0] == "||")):
                         cut = flat[-1][1]
                     bodies_cut.append(cut)
                 if flat and flat[-1][0] in ("&&", "||"):
@@ -1546,9 +1540,9 @@ def _skipped(masked: str, subs: list[tuple[int, int, str]] = (), text: str = "",
                     shape = shapes.pop() if shapes else None
                     known = None
                     if shape and word == "fi":
-                        known = _if_status(shape[1], len(flat), flat, subs, text, failing, inside)
+                        known = _if_status(shape[1], len(flat), flat, subs, text)
                     elif shape and word == "}":
-                        known = _part_status(flat, shape[1][0][1], len(flat) - 1, subs, text, failing, inside)
+                        known = _part_status(flat, shape[1][0][1], len(flat) - 1, subs, text)
                     body = fresh.pop() if fresh else False
                     skips = maybe.pop() if maybe else False
                     if (cut := bodies_cut.pop() if bodies_cut else None) is not None and cut >= 0:
@@ -1565,11 +1559,11 @@ def _skipped(masked: str, subs: list[tuple[int, int, str]] = (), text: str = "",
                     flat.append((";", end, end))
                     word = ";"
             before, prev = word, before
-        spans += [span for span in _settled(flat, subs, text, failing, inside) if span[0] >= 0] + gone
+        spans += [span for span in _settled(flat, subs, text) if span[0] >= 0] + gone
     return spans
 
 
-def _before_op(flat: list[tuple[str, int, int]], end: int, seen: list[int], subs, text: str, failing, inside) -> bool | None:
+def _before_op(flat: list[tuple[str, int, int]], end: int, seen: list[int], subs, text: str) -> bool | None:
     """What the list before the `&&` or `||` at `flat[end]` exits with, when that is the only one in its list and the
     status is known. `seen` is the reading state, as `_skipped` keeps it."""
     for k in range(min(seen[0], end + 1), len(flat)):
@@ -1583,20 +1577,20 @@ def _before_op(flat: list[tuple[str, int, int]], end: int, seen: list[int], subs
     if seen[3] != 1 or seen[1] >= seen[2] or seen[2] != end:
         return None
     final: list = []
-    _settled(flat[seen[1]:seen[2]], subs, text, failing, inside, final)
+    _settled(flat[seen[1]:seen[2]], subs, text, final)
     return final[0] if final and final[0] in (True, False) else None
 
 
-def _runs_after(flat: list[tuple[str, int, int]], seen: list[int], subs, text: str, failing, inside) -> bool:
+def _runs_after(flat: list[tuple[str, int, int]], seen: list[int], subs, text: str) -> bool:
     """Does the `&&` or `||` that ends `flat` let what follows it run for sure?"""
-    return _before_op(flat, len(flat) - 1, seen, subs, text, failing, inside) is (flat[-1][0] == "&&")
+    return _before_op(flat, len(flat) - 1, seen, subs, text) is (flat[-1][0] == "&&")
 
 
 def _settles(text: str) -> bool:
     """May something in this text settle an `&&` or `||` after it: a `true`, `:` or `false`, an assignment, a declaration
     or a function's definition?"""
-    if _CONSTANT.search(text) or "exec" in text and _EXEC_FIRST.search(text) or "()" in text or "function" in text or "(" in text and ("exit" in text or "return" in text) and _SUBSHELL_END.search(text) or ("opt" in text or "emulate" in text or "zmodload" in text or "autoload" in text or "zstyle" in text or "bindkey" in text
-                                               or "compdef" in text or "unfunction" in text or "unhash" in text) and _ZSH_ONLY.search(text):
+    if _CONSTANT.search(text) or "exec" in text and _EXEC_FIRST.search(text) or "()" in text or "function" in text or (
+            "(" in text and ("exit" in text or "return" in text) and _SUBSHELL_END.search(text)):
         return True
     at = text.find("=")  # an assignment before `||` or `&&` starts no earlier than the word of the first `=`
     if at < 0 or text.find("&&", at) < 0 and text.find("||", at) < 0:
@@ -1630,7 +1624,7 @@ _CONSTANT_STATUS = {"true": True, ":": True, "false": False}
 _GROUP_ENDS = frozenset({";", "&", "&&", "||", "|", "|&", "}", "fi", "done", "esac", "then", "do", "else", "elif"})
 _MAYBE = "maybe"  # a status `true` has when a redirect of its own may fail
 _SPLIT = "split"  # a status the shells give differently: what an `&&` or `||` after it reads as run, skipped, or ending the shell
-_ENDERS = frozenset({"exec", "exit", "logout", "return", "set", "setopt", "unsetopt", "emulate"})  # words that may end a shell
+_ENDERS = frozenset({"exec", "exit", "logout", "return"})  # words that may end a shell
 
 
 def _opens_body(word: str, before: str, prev: str) -> bool:
@@ -1657,8 +1651,7 @@ def _assigned(spots: list[tuple[int, int]], subs: list[tuple[int, int, str]]) ->
 
 
 _PASSING = frozenset({"time", "timeout", "gtimeout", "command", "nice", "nohup", "env", "eval"})  # wrappers that exit as what they run
-_ZSH_BUILTINS = frozenset({"setopt", "unsetopt", "emulate", "zmodload", "autoload", "zstyle", "bindkey", "compdef", "unfunction", "unhash"})
-_DECLARING = frozenset({"export", "readonly", "declare", "typeset"})  # these exit 0 whatever a substitution in a value returns
+_DECLARING = frozenset({"export", "declare", "typeset"})  # these exit 0 whatever a substitution in a value returns
 # `read x` and `printf -v x` in the shell itself, not in a pipeline or the background, set the variable x.
 _READS_INTO = re.compile(r"(?:^|[;\n]|&&|\|\|)[ \t]*(?:read(?:[ \t]+-[res]+)*(?P<names>(?:[ \t]+[A-Za-z_]\w*)+)|printf[ \t]+-v[ \t]+(?P<name>[A-Za-z_]\w*))"
                          r"(?=[^;&|()]*(?:;|&&|\|\||$))")
@@ -1701,11 +1694,10 @@ def _wrapped_status(command: str) -> bool | None:
     return status
 
 
-def _group_status(words: list[str], spots: list[tuple[int, int]], text: str, failing: list[int],
-                  inside: list[tuple[int, int]]) -> bool | None:
+def _group_status(words: list[str]) -> bool | None:
     """What the brace group `{ a; b; }`, the words from its `{`, exits with, when it is known: its last command's status
-    when every command is a `true`, `:` or `false` with any `!` before it, and a failure when its last command dups a
-    descriptor that is not open. Redirects after the `}` are fine; None for any other shape."""
+    when every command is a `true`, `:` or `false` with any `!` before it. Redirects after the `}` are fine; None for any
+    other shape."""
     if "}" not in words:
         return None
     close = words.index("}")
@@ -1713,8 +1705,6 @@ def _group_status(words: list[str], spots: list[tuple[int, int]], text: str, fai
     if close < 3 or words[close - 1] != ";" or any(word in _GROUP_STOPS for word in body) \
             or any(not any(mark in word for mark in _REDIRECT_MARKS) for word in words[close + 1:]):
         return None
-    if failing and close + 1 < len(words) and _fails(spots[close + 1:], failing):
-        return False  # a redirect after the `}` dups a descriptor that is not open
     commands, current = [], []
     for word in body:
         if word == ";":
@@ -1728,25 +1718,7 @@ def _group_status(words: list[str], spots: list[tuple[int, int]], text: str, fai
     negated = [next((n for n, word in enumerate(command) if word != "!"), len(command)) for command in commands]
     if all(len(command) == n + 1 and command[n] in ("true", "false", ":") for command, n in zip(commands, negated)):
         return (commands[-1][-1] != "false") != bool(negated[-1] % 2)
-    last = commands[-1]
-    at = close - len(last) - 1  # where the last command starts among the words
-    if last[0] == "!":
-        return None
-    if len(last) == 1 and last[0][:1] == "(":
-        return False if inside and _subshell_fails(text, *spots[at], inside) else None
-    return False if failing and _fails(spots[at:at + len(last)], failing) else None
-
-
-def _subshell_fails(text: str, start: int, end: int, inside: list[tuple[int, int]]) -> bool:
-    """Does the last command of the subshell `text[start:end]` fail on a dup of a descriptor that is not open? `inside` are
-    the sorted spans of the commands in groups that do."""
-    k = bisect.bisect_left(inside, (end - 1,)) - 1
-    if k < 0 or inside[k][0] <= start or inside[k][1] > end - 1:
-        return False
-    at, stop = inside[k]
-    head = text[start + 1:at].rstrip(" \t({")
-    return (not head.endswith(("||", "!")) and text[at:stop].lstrip()[:1] != "!"
-            and not text[stop:end - 1].strip(" \t;)}"))  # no `||` or `!` before it, only closing groups after it
+    return None
 
 
 @functools.lru_cache(maxsize=8)
@@ -1770,8 +1742,7 @@ def _subshell_status(found: re.Match, text: str) -> bool | str:
     return False if code else _SPLIT  # bash refuses a `return` outside a function, and zsh ends the subshell with its status
 
 
-def _known_status(words: list[str], spots: list[tuple[int, int]], text: str, simple: bool, piped: bool,
-                  failing: list[int] = (), inside: list[tuple[int, int]] = ()) -> bool | None:
+def _known_status(words: list[str], spots: list[tuple[int, int]], text: str, simple: bool, piped: bool) -> bool | None:
     """What a command that is no `true`, `:` or `false` exits with, when it is known: a declaration (`export x=$(false)`),
     a subshell or brace group holding `true`, `:` or `false`, or ending in a command that fails, a function's definition,
     or a wrapper around one."""
@@ -1782,58 +1753,30 @@ def _known_status(words: list[str], spots: list[tuple[int, int]], text: str, sim
         return None
     first, rest = words[lead], words[lead + 1:]
     if not lead and first == "time" and rest[:1] and (rest[0] == "{" or rest[0][:1] == "("):
-        return _known_status(rest, spots[1:], text, simple, piped, failing, inside)  # `time` exits as the group does
+        return _known_status(rest, spots[1:], text, simple, piped)  # `time` exits as the group does
     if not lead and (first == "function" or _FUNCTION_NAME.fullmatch(first)
                      or rest[:1] and first not in _BEFORE_COMMAND | _LIST_KEYWORDS and re.fullmatch(r"\(x*\)", rest[0])):
         return True  # a definition exits 0 whatever its body does
     if not simple:
-        return None if first != "{" or lead else _group_status(words, spots, text, failing, inside)
-    if first in _ZSH_BUILTINS and not lead:
-        return _SPLIT  # bash has none of these, so it fails where zsh exits 0
-    if first in _DECLARING and rest == ["-p"] or first == "export" and rest[:1] == ["-n"] and not _fails(spots, failing):
-        return True if rest == ["-p"] else _SPLIT  # bash's `export -n x` unexports it, and zsh has no `-n`
+        return None if first != "{" or lead else _group_status(words)
     if first in _DECLARING:
-        return True if text and not _may_be_readonly(rest, text, spots[lead][0]) and all(any(mark in word for mark in _REDIRECT_MARKS) or _DECLARED.fullmatch(text, *spot)
+        return True if text and all(any(mark in word for mark in _REDIRECT_MARKS) or _DECLARED.fullmatch(text, *spot)
                                     for word, spot in zip(rest, spots[lead + 1:])) else None
     if first[:1] == "(":
         if any(not any(mark in word for mark in _REDIRECT_MARKS) for word in rest):
             return None
         found = _SUBSHELL.fullmatch(text, spots[lead][0], spots[lead][1]) if text else None
         if not found:
-            if text and "=" in text[spots[lead][0]:spots[lead][1]] and spots[lead][0] > _first_readonly(text):
-                return _SPLIT  # an assignment in it may be to the read-only name, which fails the subshell
-            return False if inside and _subshell_fails(text, *spots[lead], inside) else None
+            return None
         return _subshell_status(found, text)
     if text and (_base(first) in _PASSING or _QUOTES.search(text, *spots[lead])):
         return _wrapped_status(text[spots[lead][0]:spots[-1][1]])
     return None
 
 
-_READONLY_MARK = re.compile(r"(?<![^\s;&|(])(?:readonly|(?:declare|typeset|local|export)(?:[ \t]+-\w+)*[ \t]+-\w*r)(?![^\s;&|)])")
-
-
-def _may_be_readonly(words: list[str], text: str, at: int) -> bool:
-    """May an assignment to one of these names fail, as one to a read-only variable does: an upper-case name, as the
-    shells' own read-only ones are (`PPID`, `UID`, `SHELLOPTS`), or any name once the line has marked one read-only
-    before `at`?"""
-    names = [word.split("=", 1)[0].split("[", 1)[0].rstrip("+") for word in words if "=" in word]
-    return any(name.isupper() or name == "_" for name in names) or bool(text and at > _first_readonly(text))
-
-
-@functools.lru_cache(maxsize=8)
-def _first_readonly(text: str) -> float:
-    found = _READONLY_MARK.search(text)
-    return found.start() if found else float("inf")
-
-
 @functools.lru_cache(maxsize=8)
 def _pipefail(text: str) -> bool:
     return "pipefail" in text.lower().replace("_", "")
-
-
-def _fails(spots: list[tuple[int, int]], failing: list[int]) -> bool:
-    """Does a position in `failing`, sorted, fall in one of these words?"""
-    return any((k := bisect.bisect_left(failing, start)) < len(failing) and failing[k] < end for start, end in spots)
 
 
 def _last_list(tokens: list[tuple[str, int, int]]) -> int:
@@ -1842,7 +1785,7 @@ def _last_list(tokens: list[tuple[str, int, int]]) -> int:
 
 
 def _settled(tokens: list[tuple[str, int, int]], subs: list[tuple[int, int, str]] = (), text: str = "",
-             failing: list[int] = (), inside: list[tuple[int, int]] = (), final: list | None = None) -> list[tuple[int, int]]:
+             final: list | None = None) -> list[tuple[int, int]]:
     """`_skipped` on one list of tokens, each its text, start and end. Into `final` goes what the list exits with."""
     spans: list[tuple[int, int]] = []
     status = op = last = None  # what the list so far exits with, when it is known, and the operator before this pipeline
@@ -1876,27 +1819,17 @@ def _settled(tokens: list[tuple[str, int, int]], subs: list[tuple[int, int, str]
             value = True  # `exec 3>&-` exits 0, and a redirect that may fail makes it `_MAYBE` below
         if value is None and simple and negated < len(words) and _ASSIGN.match(words[negated]) and all(
                 _ASSIGN.match(word) or word.strip("\x02") == "" for word in words[negated:]):  # a dup that can't fail is no word
-            value = _MAYBE if _may_be_readonly(words[negated:], text, spots[negated][0]) else _assigned(spots[negated:], subs)
+            value = _assigned(spots[negated:], subs)
         elif value is None and negated < len(words):
-            value = _known_status(words[negated:], spots[negated:], text, simple, piped, failing, inside)
-        if value is False and negated % 2 and failing and words[negated] == "{" and "}" in words and _fails(
-                spots[words.index("}") + 1:], failing):
-            value = _SPLIT  # bash keeps a failed redirect's status past a `!`, and zsh does not
+            value = _known_status(words[negated:], spots[negated:], text, simple, piped)
         if value is None and piped and tail > negated and len(words) - tail <= 16:  # a pipeline exits with its last command
             last_stage: list = []
-            _settled(tokens[k + tail:j], subs, text, failing, inside, last_stage)
+            _settled(tokens[k + tail:j], subs, text, last_stage)
             value = last_stage[0] if last_stage and last_stage[0] in (True, False, _MAYBE, _SPLIT) else None
             if value is not False and value is not None and _pipefail(text):
                 value = _SPLIT  # `pipefail` makes a failing early stage fail the pipeline
         if value and value is not _SPLIT and any(mark in word for word in words[tail:] for mark in "<>\x01"):
             value = _MAYBE  # a redirect that fails makes `true` exit 1
-        if value is not None and negated < len(words) and _ASSIGN.match(words[negated]):
-            lead = list(itertools.takewhile(_ASSIGN.match, words[negated:]))
-            if _may_be_readonly(lead, text, spots[negated][0]):
-                value = _MAYBE  # `x=1 true` fails when `x` is read-only
-        if failing and plain and first != "?" and _fails(spots[max(tail, negated):], failing):
-            # a dup of a descriptor that isn't open fails the command; bash keeps that status past a `!` on a subshell
-            value = _SPLIT if negated and words[max(tail, negated)][:1] == "(" or spots[max(tail, negated)][0] == -2 else False
         if value is not None and value is not _SPLIT and negated % 2:
             value = not value
         if status is _SPLIT and op in ("&&", "||"):
@@ -2304,7 +2237,7 @@ def _call_text(line: str) -> str:
     return "".join(out)
 
 
-_BODY_ENDERS = re.compile("exec|set|options|emulate|exit|logout")  # what in a body may end the shell that calls it
+_BODY_ENDERS = re.compile("exec|exit|logout")  # what in a body may end the shell that calls it
 _DEFINED_NAME = re.compile(r"(?<![^\s;&|(){}`])(?:function[ \t]+([^\s;&|()<>{}]+)|([^\s;&|()<>{}=$`]+)[ \t]*\(\))")
 _AMPERSAND_REDIRECT = re.compile(r"\d*[<>]&(?:\d+|-)?|&>>?")
 
@@ -2559,7 +2492,7 @@ def _array_spans(line: str, skeleton: str) -> list[tuple[int, int]]:
     return spans
 
 
-_SHELL_ENDERS = re.compile("exec|set|options|emulate|exit|logout|return|coproc")
+_SHELL_ENDERS = re.compile("exec|exit|logout|return")
 
 
 _NEGATED_DEFINITION = re.compile(r"(?<![^\s;&|(`{])![ \t]+(?:function[ \t]+[^\s;&|()<>{}]+|[^\s;&|()<>{}=]+[ \t]*\(\))")
