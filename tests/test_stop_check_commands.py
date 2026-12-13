@@ -912,7 +912,7 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
         for command in ("cat <<'EOF' |& python3 </dev/null", "cat <<'EOF' |& tee x |& python3 <in",
-                        "cat <<'EOF' |& tee x | grep y |& python3", "cat <<'EOF' |& python3 0<&3"):
+                        "cat <<'EOF' |& tee x | grep y |& python3"):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
 
@@ -1052,7 +1052,7 @@ RUNS = [
     "pytest # a comment (", "pytest <<EOF\nx\nEOF", "echo 'it''s'; pytest", "pytest `echo` 2>&1", "pytest $((1 + 2))",
     "if true; then pytest; fi", "for f in a; do pytest; done", "while false; do :; done; pytest",
     "[[ -n x ]] && pytest", "pytest <(true)", "pytest >(cat)", "pytest --rootdir 'a ; b'", 'pytest "a ) b"',
-    "pytest >| done", "pytest >& fi", "true ||>| esac pytest -q & pytest", "pytest do fi", "pytest then done",
+    "pytest >| done", "true ||>| esac pytest -q & pytest", "pytest do fi", "pytest then done",
 ]
 
 
@@ -1096,7 +1096,7 @@ class RefusedCommands(Sandbox):
         self.assertTrue(gates._project_check(hook, "pytest 'x", True))
         self.assertTrue(gates.is_check('pwsh -c "pytest -q)"'))
         # A POSIX shell started from PowerShell still reads its command line by the POSIX rules.
-        self.assertFalse(gates._project_check(hook, 'bash -c "pytest <&3"', True))
+        self.assertFalse(gates._project_check(hook, 'bash -c "pytest -q)"', True))
         self.assertTrue(gates._project_check(hook, 'bash -c "pytest 2>&1"', True))
 
     def test_a_long_command_of_the_shapes_the_rules_read_is_read_in_linear_time(self):

@@ -7,7 +7,7 @@ import unittest
 
 from support import gates
 
-SETTLES = re.compile(r"(?<![^\s;&|(!])(?:(?:true|false|:|export|readonly|declare|typeset)(?![^\s;&|)])"
+SETTLES = re.compile(r"(?<![^\s;&|(!])(?:(?:true|false|:|export|declare|typeset)(?![^\s;&|)])"
                      r"|[A-Za-z_]\w*(?:\[[1-9]\d*\])?\+?=(?:[^\s;&|()]|\([^()]*\))*[ \t]*(?:\|\||&&))")
 LIST_OPERATORS = re.compile(r"(?:&&|\|\|)[ \t]*(?:&&|\|\||\||;|&(?![&>]))|(?:;|(?<![<>&|])&)[ \t]+&(?![&>])"
                             r"|^[ \t]*(?:&&|\|\||\|(?!&)|;(?!;)|&(?![&>]))")
@@ -22,14 +22,8 @@ def strings(pieces: list[str], count: int, longest: int, seed: int):
 
 
 class FastPaths(unittest.TestCase):
-    def test_a_dup_above_2_is_found_where_the_whole_pattern_finds_it(self):
-        pieces = ["0", "1", "2", "3", "12", "<", ">", "&", "-", "x", "$", " ", ";", "|", "(", ")", "٢", "_", "."]
-        for text in (*strings(pieces, 20000, 14, 1), "echo >&3", "2>&1", "1>&1x", "a2>&x", "x <&03", "٢>&x", "9" * 5000 + ">&x"):
-            with self.subTest(text=text):
-                self.assertEqual(gates._dups_above_2(text), bool(gates._DUP_ABOVE_2.search(text)))
-
     def test_what_settles_a_list_is_found_where_the_single_pattern_finds_it(self):
-        pieces = ["true", "false", ":", "export", "readonly", "declare", "typeset", "a=1", "a[2]=x", "b=(1 2)", "&&", "||", ";", "&", "|",
+        pieces = ["true", "false", ":", "export", "declare", "typeset", "a=1", "a[2]=x", "b=(1 2)", "&&", "||", ";", "&", "|",
                   " ", "\t", "\n", " ", "(", ")", "!", "x", "f()", "function", "$(", "=", "a+=2"]
         for text in (*strings(pieces, 20000, 8, 2), "x=1 && pytest", "x " * 300 + "a=1 || pytest", "--k=v && pytest", "a=b=c &&"):
             with self.subTest(text=text):

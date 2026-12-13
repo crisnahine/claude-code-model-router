@@ -1045,92 +1045,11 @@ _OPENERS = re.compile(rf"(?:^[ \t]*|{_SEPARATOR}|\)[ \t]*|(?:^[ \t]*|{_SEPARATOR
 _KEYWORD = re.compile(r"\b(?:if|for|while|until|select|case|then|do|else|elif|fi|done|esac)\b")
 _MIDDLES = re.compile(rf"(?:^[ \t]*|{_SEPARATOR}|\)[ \t]*|(?:^[ \t]*|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(then|do|else|elif){_KEYWORD_END}")
 _FD_REDIRECTS = re.compile(r"(?<![\w&<>])\d*[<>]&[\d-]+|&>>?|>\|")  # redirects whose `&` or `|` is no separator
-_FD_DUP_TO = re.compile(r"(?<![\d&<>])(\d*)[<>]&(\d+)-?(?![^\s;&|()<>])")  # `>&3-` moves the descriptor, so it dups it; `>&3x` names a file
-_DUP_TARGET = re.compile(r"&(\d+)")
-_FD_OPENED = re.compile(r"(?<![\w&<>])(\d+)(?:<>|>>|>|<)(?!&-)")
 _SAFE_DUP = re.compile(r"\d*[<>]&(?:0*[0-2]|-)(?![\d-])")  # a dup onto 0, 1 or 2, or a close, which cannot fail
-# A dup to a word that starts with digits but is none (`2>&1x`, `{fd}>&1x`, `<&0x`), which bash fails; `>&1x` and `1>&1x` name a file.
-_WORD_DUP = re.compile(r"(?:(?<![\w&<>])(?:\d*<|(?!1>)\d+>)|(?<![^\s;&|()])\{[A-Za-z_]\w*\}>)&\d+(?!\d)(?![$]|-?(?:[\s;&|()<>]|\Z))")
-# A dup to a word that starts with a letter, `.`, `/` or `_` after an explicit descriptor (`2>&x1`, `{fd}>&x`, `<&x`), which bash fails.
-_NAME_DUP = re.compile(r"(?:(?<![\w&<>])(?:\d*<|(?!1>)\d+>)|(?<![^\s;&|()])\{[A-Za-z_]\w*\}>)&(?P<name>[A-Za-z_./])[^\s;&|()<>]*")
-# A close of the descriptor a variable names, `{fd}>&-`, which fails when nothing set the variable.
-_NAMED_CLOSE = re.compile(r"(?<![^\s;&|()])\{(?P<var>[A-Za-z_]\w*)\}[<>]&-(?![^\s;&|()<>])")
 _UNICODE_DUP = re.compile(r"(?:(?<![\w&<>])(?:\d*<|(?!1>)\d+>)|(?<![^\s;&|()])\{[A-Za-z_]\w*\}>)&[\"']?[^\x00-\x7f]")
 _NAMED_CLOSE_JUNK = re.compile(r"(?<![^\s;&|()])\{(?P<var>[A-Za-z_]\w*)\}(?P<op>[<>])&-[^\s;&|()<>]")  # `{fd}>&-a`, which bash refuses
 _NAMED_OPEN = re.compile(r"(?<![^\s;&|()])\{(?P<name>[A-Za-z_]\w*)\}(?![<>]&-)(?:[<>]&|<>|>>|>\||>|<)")  # a redirect that sets the variable
 _NUMBER_ASSIGN = re.compile(r"(?<!\S)(?P<name>[A-Za-z_]\w*)=\d+(?!\S)")
-_ASSIGNMENTS = re.compile(r"[ \t]*(?:[A-Za-z_]\w*\+?=[^\s;&|()<>]*[ \t]*)+")
-_DUP_ABOVE_2 = re.compile(r"[<>]&0*(?:[3-9]|[1-9]\d)|" + _WORD_DUP.pattern + "|" + _NAME_DUP.pattern + "|" + _NAMED_CLOSE.pattern)
-_DUP_OPERATOR = re.compile(r"[<>]&")
-
-
-def _dups_above_2(text: str) -> bool:
-    """Whether `_DUP_ABOVE_2` matches the text, tried only where a match can start: at each `<&` or `>&`, at the digits
-    before it, or at the `{` of a `{name}` right before it."""
-    if ">&" not in text and "<&" not in text:
-        return False
-    for found in _DUP_OPERATOR.finditer(text):
-        at = start = found.start()
-        while start and text[start - 1].isdecimal():
-            start -= 1
-        if _DUP_ABOVE_2.match(text, start) or start < at and _DUP_ABOVE_2.match(text, at):
-            return True
-        if at > 1 and text[at - 1] == "}":
-            brace = at - 2
-            while brace >= 0 and (text[brace].isalnum() or text[brace] == "_"):
-                brace -= 1
-            if brace >= 0 and text[brace] == "{" and _DUP_ABOVE_2.match(text, brace):
-                return True
-    return False
-
-
-_SPACED_AMP = re.compile(r"[<>]&[ \t]")
-_SPACED_DUP = re.compile(r"(?<![&<>])[<>]&(?P<gap>[ \t]+)(?P<word>[\w./-]+)(?![^\s;&|()<>])")
-
-
-_QUOTED_AMP = re.compile(r"""[<>]&[ \t]*(?:\d[\w-]*)?["'\\]""")
-_QUOTED_DUP = re.compile(r"""(?<![\w&<>])\d*[<>]&[ \t]*(?P<word>(?:"[^"$`\\]*"|'[^']*'|\\.|[^\s;&|()<>"'\\$`])+)(?![^\s;&|()<>])""")
-_WORD_PIECE = re.compile(r"""\"([^"]*)"|'([^']*)'|\\(.)|(.)""", re.S)
-
-
-def _piece_value(piece: re.Match) -> str:
-    """What a piece of a word reads as: a quoted `-` is none, so it becomes `x`, while a plain or escaped one is a move's."""
-    if piece[1] is not None or piece[2] is not None:
-        return (piece[1] if piece[1] is not None else piece[2]).replace("-", "x")
-    return piece[3] if piece[3] is not None else piece[4]
-
-
-def _unquoted_dups(line: str) -> str:
-    """The line with the word after the `&` of a dup read without its quotes when it then starts with a digit, as in `2>&3  `
-    for `2>&"3"` and `2>&3x ` for `2>&"3"x`: every shell reads the two alike. It keeps its length. A character in such a
-    word that no plain word could hold becomes `x`, and a word with a substitution in it stays put."""
-    text = _call_text(line)
-    pieces, at = [], 0
-    for found in _QUOTED_DUP.finditer(line):
-        start, end = found.span("word")
-        amp = line.rfind("&", 0, start)
-        if text[amp - 1:amp + 1] != line[amp - 1:amp + 1]:
-            continue
-        value = "".join(_piece_value(piece) for piece in _WORD_PIECE.finditer(line[start:end]))
-        if value != line[start:end] and value[:1].isdigit() and value[0].isascii():
-            clean = re.sub(r"[^\w./-]", "x", value, flags=re.A)
-            pieces += (line[at:start], clean + " " * (end - start - len(clean)))
-            at = end
-    return "".join(pieces) + line[at:]
-
-
-def _closed_up(line: str) -> str:
-    """The line with a blank after the `&` of a dup moved behind its word, as in `2>&3 ` for `2>& 3`: every shell reads the
-    two alike. It keeps its length, and a word with a quote or a substitution in it stays put."""
-    text = _call_text(line)
-    edits = [found for found in _SPACED_DUP.finditer(text) if text[found.start("word"):found.end("word")]
-             == line[found.start("word"):found.end("word")]]
-    pieces, at = [], 0
-    for found in edits:
-        gap, word = found.span("gap"), found.span("word")
-        pieces += (line[at:gap[0]], line[word[0]:word[1]], line[gap[0]:gap[1]])
-        at = word[1]
-    return "".join(pieces) + line[at:]
 
 
 def _masked(text: str) -> str:
@@ -1511,7 +1430,7 @@ def _array_after_command(skeleton: str, command: str) -> bool:
 
 # Each word carries its own look-behind, so the scan skips to the letters a word starts with.
 _CONSTANT = re.compile("(?:" + "|".join(rf"{word}(?<![^\s;&|(!]{word})" for word in (
-    "true", "false", ":", "export", "readonly", "declare", "typeset")) + r")(?![^\s;&|)])")
+    "true", "false", ":", "export", "declare", "typeset")) + r")(?![^\s;&|)])")
 _EXEC_FIRST = re.compile(r"(?:^|[;&|(!{])[ \t]*exec(?![^\s;&|)])")  # `exec` as a command, not the word after `bundle`
 _ZSH_ONLY = re.compile("(?:" + "|".join(rf"{word}(?<![^\s;&|(!]{word})" for word in (
     "setopt", "unsetopt", "emulate", "zmodload", "autoload", "zstyle", "bindkey", "compdef", "unfunction", "unhash")) + r")(?![^\s;&|)])")
@@ -2041,7 +1960,6 @@ def _out_of_order(words: list[str]) -> bool:
 
 _FUNCTION_NAME = re.compile(r"[^\s;&|()<>]+\(\)")
 _STOPPERS = frozenset({"set", "setopt", "unsetopt", "emulate", "builtin", "command", "noglob", "nocorrect"})  # may lead a `set -n`
-_NAME_WORD = re.compile(r"[^\s;&|()<>`$\"'{}=]+")
 
 
 _EXEC_REDIRECT = re.compile(r"(?:\d+|\{\w+\})?[<>\x01\x02]")  # a redirect, a dup that `_masked` marked included
@@ -2255,8 +2173,6 @@ def _trap_undone(text: str, end: int, signals: list[str]) -> bool:
 # `trap f EXIT` calls `f` as the shell ends; a trap on another signal, or on ERR, may never run.
 _TRAP_CALL = re.compile(r"(?:^|[;&|(`]|(?<![^\s;&|(`])\{)" + _CALL_LEAD + r"[ \t]*trap(?:[ \t]+--)?[ \t]+([^\s;&|()<>`$\"'{}=!-][^\s;&|()<>`$\"'{}=!]*)"
                         r"(?=[ \t])((?:[ \t]+[^\s;&|()<>]+)*)")
-_TRAP_ACTION = re.compile(r"""(?<![^\s;&|(`{])(?:(?:builtin|command)[ \t]+)?trap(?:[ \t]+--)?[ \t]+(?:'(?P<single>[^']*)'|"(?P<double>[^"$`\\]*)"|"""
-                          r"""(?P<plain>[^\s;&|()<>`$"'{}=!-][^\s;&|()<>`$"'{}=!]*))(?P<signals>(?:[ \t]+[^\s;&|()<>]+)+)""")
 _NEXT_COMMAND = re.compile(r"[;&|(][ \t]*[^\s;&|()]")
 _FALSE_COMMAND = re.compile(r"(?:^|[;\n{(])[ \t]*false[ \t]*(?:[;\n})]|$)")  # a `false` that stands alone, so an ERR trap fires
 _KILL_SELF = re.compile(r"(?<![^\s;&|(`{])kill[ \t]+(?:-[sn][ \t]+\w+[ \t]+|-[\w-]*[ \t]+)*[\"']?\$\$")  # `kill -9 $$`: no EXIT trap runs after it
@@ -2320,7 +2236,6 @@ _DECLARED_FLAG = re.compile(r"-(\w+)")
 _DECLARED_SETS = {"export": "p", "readonly": "aAp", "declare": "aAgiIlrtux", "typeset": "aAgiIlrtux"}  # the flags that leave a variable set
 _QUOTED_EVAL = re.compile(r"""((?<![^\s;&|(`{])eval[ \t]+)(['"])([^'"\\$`\n]*)\2""")
 _STANDING_NAME = re.compile(r"(?<![\w.-])([A-Za-z_]\w*)(?=\+?=|[ \t]|$)")
-_ASSIGNED_NAME = re.compile(r"(?<![\w.-])([A-Za-z_]\w*)\+?=")
 
 
 def _in_stage(text: str, start: int, end: int) -> bool:
@@ -2613,293 +2528,21 @@ def _refused_inside(line: str, skeleton: str, spans: list[tuple[int, int]], dept
     return False
 
 
-_RUN_END = re.compile(r"[^;&|(){}]*")  # the redirects after a group's close, up to the next separator
-_COMMAND_WORD = re.compile(r"[ \t(){}!]*(?:[A-Za-z_]\w*=[^\s;&|()]*[ \t]+)*([^\s;&|()<>=$`{}!]+)")
-# What stands before a function's body: `f() `, `function f `.
-_BODY_OF = re.compile(r"(?:^|[\s;&|(){}])(?:function[ \t]+([^\s;&|()<>{}]+)|([^\s;&|()<>{}]+)[ \t]*\(\))[ \t]*$")
-
-
-def _openers(skeleton: str, start: int, end: int) -> Iterator[tuple[int, int, bool]]:
-    """The descriptors the redirects between two places open, each with where it stands and whether it surely opens: a
-    dup of a descriptor above 2 that no redirect before it in these places opened, as `3>&3`, opens only if it is open
-    by other means."""
-    opened: set[int] = set()
-    for found in _FD_OPENED.finditer(skeleton, start, end):
-        dup = _DUP_TARGET.match(skeleton, found.end())
-        sure = not dup or int(dup[1]) <= 2 or int(dup[1]) in opened
-        if sure:
-            opened.add(int(found[1]))
-        yield int(found[1]), found.start(), sure
-
-
-def _innermost_called(groups: list[int], fd: int, called_with, bodies: dict) -> bool:
-    """Does a call open the descriptor for the innermost function body among these groups? A body further out runs
-    a nested function's code only when that function is called, with its own redirects."""
-    for group in reversed(groups):
-        if called_with(group, fd):
-            return True
-        if bodies.get(group):
-            return False
-    return False
-
-
-def _group_braces(skeleton: str) -> list[tuple[int, str]]:
-    """Each `{` and `}` that is a word of its own and so opens or closes a group, as `_unclosed_braces` reads them: not one
-    glued to a word, as in `x=a}`, `echo {a}` or `echo a}`."""
-    found = []
-    for match in re.finditer(r"[{}]", skeleton):
-        at, brace = match.start(), match[0]
-        if skeleton[at + 1:at + 2] not in (("", " ", "\t", ";", "&", "|", ")", "<", ">") if brace == "}" else (" ", "\t", "(")):
-            continue
-        if brace == "}":
-            if at == 0 or skeleton[at - 1] in " \t;&|()\n":
-                found.append((at, brace))
-        elif _opens_group(skeleton, at, *_brace_context(skeleton, at)):
-            found.append((at, brace))
-    return found
-
-
-def _unset_closes(skeleton: str, events: list, named: list[tuple[int, str]], paired: bool) -> list[int]:
-    """Where a `{name}>&-` closes the descriptor of a variable nothing set before it in a group or loop still open there, so
-    that command fails. With groups that pair with nothing, a variable set anywhere on the line counts."""
-    if not paired:
-        names = {name for _, name in named}
-        return [found.start() for found in _NAMED_CLOSE.finditer(skeleton) if found["var"] not in names]
-    todo = sorted([(at, 0, what) for at, what, _ in events if not isinstance(what, int)] + [(at, 1, name) for at, name in named]
-                  + [(found.start(), 2, found["var"]) for found in _NAMED_CLOSE.finditer(skeleton)], key=lambda item: item[:2])
-    scopes: list[set[str]] = [set()]  # the variables set in each group open at this point
-    found: list[int] = []
-    for at, kind, what in todo:
-        if kind == 0:
-            if what in ("(", "{", "open"):
-                scopes.append(set())
-            elif len(scopes) > 1:
-                scopes.pop()
-        elif kind == 1:
-            scopes[-1].add(what)
-        elif not any(what in names for names in scopes):
-            found.append(at)
-    return found
-
-
-_CLOSE_OR_MOVE = re.compile(r"(?<![\w&<>])(?:(\d+)[<>]&-|\d*[<>]&(\d+)-)")  # `3>&-` closes 3, `4>&3-` moves 3 to 4
-_EXEC_COMMAND = re.compile(r"[ \t]*(?:[A-Za-z_]\w*=[^\s;&|()]*[ \t]+)*(?:eval[ \t]+[\"']?[ \t]*)?exec(?![^\s;&|()])")
-_COMMAND_STARTS = re.compile(r"[;&|(`{\n]")
-
-
-def _exec_shuts(text: str) -> list[tuple[int, int, bool]]:
-    """Where an `exec` closes or moves a descriptor above 2, with the descriptor and whether it is a move."""
-    if "&" not in text or "-" not in text or "exec" not in text:
-        return []
-    starts = [found.end() for found in _COMMAND_STARTS.finditer(text)]
-    shuts = []
-    for found in _CLOSE_OR_MOVE.finditer(text):
-        k = bisect.bisect_right(starts, found.start())
-        if int(found[1] or found[2]) > 2 and _EXEC_COMMAND.match(text, starts[k - 1] if k else 0):
-            shuts.append((found.start(), int(found[1] or found[2]), bool(found[2])))
-    return shuts
-
-
-def _shut_fds(skeleton: str, raw: str, closes: dict[int, int], paired: bool, functions: bool) -> set[int]:
-    """The descriptors above 2 that an `exec` may have shut where the reader doesn't follow it, by a close or a move: a move,
-    a close in a function's body, which runs in the shell, and a close in a quoted string, as in `eval 'exec 3>&-'`."""
-    text = raw if raw and len(raw) == len(skeleton) and "eval" in raw else skeleton
-    shuts = _exec_shuts(text)
-    if not shuts:
-        return set()
-    spans: list[list[int]] = []
-    if functions and paired:
-        for o, end in sorted(closes.items()):
-            if skeleton[o] in "{(" and _BODY_OF.search(skeleton, max(0, o - 256), o):
-                if spans and o < spans[-1][1]:
-                    spans[-1][1] = max(spans[-1][1], end)
-                else:
-                    spans.append([o, end])
-    shut: set[int] = set()
-    for at, fd, move in shuts:
-        j = bisect.bisect_right(spans, [at, float("inf")]) - 1
-        if move or not paired or text is not skeleton and skeleton[at] != raw[at] or j >= 0 and at < spans[j][1]:
-            shut.add(fd)
-    return shut
-
-
-def _closed_dups(skeleton: str, masked: str, raw: str = "", compounds: list | None = None) -> list[int]:
-    """Where a simple command dups a descriptor above 2 that is not open when the shell gets to it, so that command fails:
-    one not opened before it in the same command, by an `exec` before it, by a redirect on one of the 8 groups, `if`s
-    or loops nearest around it, or by a call of the function it is in, as in `pytest >&3 3>f`, `pytest 3>&3` or
-    `f() { pytest >&3; }; f 3>f`. Claude Code's shell starts with 0, 1 and 2 open.
-    With a group that pairs with nothing, it reads none. `raw` is the text the skeleton came from: a quoted word
-    after the `&` is no name."""
-    events = sorted([(found.start(), found[0], found.end()) for found in re.finditer(r"[()]", skeleton)]
-                    + [(at, brace, at + 1) for at, brace in _group_braces(skeleton)]
-                    + [(found.start(1), "open", found.end(1)) for found in _OPENERS.finditer(skeleton)]
-                    + [(found.start(1), "close", found.end(1)) for found in _CLOSERS.finditer(skeleton)]
-                    + [(found.start(), int(found[2]), found.end()) for found in _FD_DUP_TO.finditer(skeleton)
-                       if int(found[2]) > 2])
-    if "case" in skeleton and ")" in skeleton and (patterns := _case_patterns(skeleton)[1]):
-        events = [event for event in events if not (event[1] == ")" and event[0] in patterns)]  # a pattern's `)` closes nothing
-    starts, by_fd, calls = [], {}, []  # calls: each call's name, span and the descriptors its redirects open
-    functions = "()" in skeleton or "function" in skeleton
-    closing = _NAMED_CLOSE.search(skeleton)
-    named: list[tuple[int, str]] = []  # where the shell itself sets a variable a `{fd}` close may name
-    for segment in re.finditer(r"[^;&|]+", masked):
-        starts.append(segment.start())
-        before, after = masked[max(0, segment.start() - 2):segment.start()], masked[segment.end():segment.end() + 2]
-        alone = not (before.endswith("|") and not before.endswith("||") or after.startswith("|") and not after.startswith("||")
-                     or after[:1] == "&" and after[:2] != "&&")  # an `exec` in a pipeline or behind `&` runs in a subshell
-        called = functions and _COMMAND_WORD.match(skeleton, segment.start(), segment.end())
-        if closing and alone:
-            named += [(found.start(), found["name"]) for found in _NAMED_OPEN.finditer(skeleton, segment.start(), segment.end())]
-            if _ASSIGNMENTS.fullmatch(skeleton, segment.start(), segment.end()):
-                named += [(found.start(), found["name"]) for found in _NUMBER_ASSIGN.finditer(skeleton, segment.start(), segment.end())]
-        fds: list[tuple[int, int]] = []
-        for fd, at, sure in _openers(skeleton, segment.start(), segment.end()):
-            if sure:
-                by_fd.setdefault(fd, []).append(at)
-            fds.append((fd, at))
-        if called:  # a function's body runs with the redirects of the call, if they all work
-            calls.append((called[1], segment.start(), segment.end(), fds))
-    closes, stack, paired = {}, [], True  # each group's open, and the end of its close
-    for at, what, end in events:
-        if what in ("(", "{", "open"):
-            stack.append(at)
-        elif what in (")", "}", "close"):
-            if not stack:
-                paired = False
-                break
-            closes[stack.pop()] = end
-    words = [found.start() for found in _WORD_DUP.finditer(skeleton)]
-    if raw and len(raw) == len(skeleton):
-        words = sorted(words + [found.start() for found in _NAME_DUP.finditer(skeleton)
-                                if raw[found.start("name")] == skeleton[found.start("name")]])
-    if closing:
-        words = sorted(words + _unset_closes(skeleton, events, named, paired and not stack))
-    if shut := _shut_fds(skeleton, raw, closes, paired and not stack, functions):
-        words = sorted(words + [found.start() for found in _FD_DUP_TO.finditer(skeleton) if int(found[2]) in shut])
-    if stack or not paired:  # a group that pairs with nothing, as a case pattern's `)`: open anywhere on the line counts
-        opened = {int(found[1]) for found in _FD_OPENED.finditer(skeleton)}
-        return sorted(words + [at for at, what, _ in events if isinstance(what, int) and what not in opened])
-    runs: dict[int, set[int]] = {}
-
-    def run(close_end: int) -> set[int]:
-        """The descriptors the redirects after a group's close open."""
-        if close_end not in runs:
-            runs[close_end] = {fd for fd, _, sure in _openers(skeleton, close_end, _RUN_END.match(masked, close_end).end())
-                               if sure}
-        return runs[close_end]
-
-    bodies: dict[int, str] = {}
-
-    def called_with(group: int, fd: int, call_opens: dict[str, set[int]]) -> bool:
-        """Is the group a function's body that a call opens the descriptor for?"""
-        if group not in bodies:
-            found = _BODY_OF.search(skeleton, max(0, group - 256), group)
-            bodies[group] = found[1] or found[2] if found else ""
-        return fd in call_opens.get(bodies[group], ())
-
-    # the redirects after a function's body belong to its calls: the definition itself exits 0
-    def_runs = [(end, _RUN_END.match(masked, end).end()) for o, end in closes.items()
-                if functions and skeleton[o] in "{(" and _BODY_OF.search(skeleton, max(0, o - 256), o)]
-
-    exec_open = _outer_opens(skeleton, masked, [(at, at) for at, what, _ in events if isinstance(what, int)]) if "exec" in skeleton else {}
-
-    def_merged: list[list[int]] = []
-    for start, stop in sorted(def_runs):
-        if def_merged and start <= def_merged[-1][1]:
-            def_merged[-1][1] = max(def_merged[-1][1], stop)
-        else:
-            def_merged.append([start, stop])
-
-    def scan(call_opens: dict[str, set[int]]) -> list[int]:
-        found: list[int] = []
-        stack.clear()
-        for at, what, end in events:
-            if what in ("(", "{", "open"):
-                stack.append(at)
-            elif what in (")", "}", "close"):
-                stack.pop()
-            elif def_runs and (k := bisect.bisect_right(def_merged, [at, float("inf")]) - 1) >= 0 and at < def_merged[k][1]:
-                continue
-            else:
-                segment_start = starts[bisect.bisect_right(starts, at) - 1] if starts else 0
-                earlier = by_fd.get(what, [])
-                k = bisect.bisect_left(earlier, at)
-                if not (k and earlier[k - 1] >= segment_start or what in exec_open.get(at, ())
-                        or any(what in run(closes[o]) for o in stack[-8:])
-                        or call_opens and _innermost_called(stack[-8:], what, lambda o, fd: called_with(o, fd, call_opens), bodies)):
-                    found.append(at)
-        return found
-
-    def opened_by_calls(failed: list[int]) -> dict[str, set[int]]:
-        opens: dict[str, set[int]] = {}
-        failed, gone = sorted(failed), set(failed)
-        for name, start, end, fds in calls:
-            k = bisect.bisect_left(failed, start)
-            if not (k < len(failed) and failed[k] < end):
-                opens.setdefault(name, set()).update(fd for fd, at in fds if at not in gone)
-        if opens:  # a name defined twice, or unset, may reach another body
-            defined = [found[1] or found[2] for found in _DEFINED_NAME.finditer(skeleton)]
-            opens = {} if "unset" in skeleton or "unfunction" in skeleton else {
-                name: fds for name, fds in opens.items() if defined.count(name) == 1}
-        return opens
-
-    bad = scan(opened_by_calls([]))
-    if calls and bad:  # a call whose own redirect fails never runs the body
-        bad = scan(opened_by_calls(bad))
-    if compounds is not None and def_merged and raw and len(raw) == len(skeleton):  # a body whose redirect dups a descriptor nothing opens fails at every call
-        where = [event[0] for event in events]
-        looked = 0
-        for o, end in closes.items():
-            if skeleton[o] not in "{(":
-                continue
-            run_end = _RUN_END.match(masked, end).end()
-            dups = [(at, fd) for at, fd, _ in events[bisect.bisect_left(where, end):bisect.bisect_left(where, run_end)] if isinstance(fd, int)]
-            if not dups or looked >= 8 or not (body := _BODY_OF.search(skeleton, max(0, o - 256), o)):  # past 8 bodies it reads no more
-                continue
-            looked += 1
-            name = re.escape(body[1] or body[2])
-            at_calls = [found.start() for found in re.finditer(
-                rf"(?<![^\s;&|({{`]){name}(?![^\s;&|)`<>]|[ \t]*\(\)|[ \t]*\{{)", raw) if not o - 256 <= found.start() < o]
-            if at_calls and any(not any(
-                    any(first < call for first in by_fd.get(fd, ())) or re.search(
-                        rf"(?<![\w&<>]){fd}(?:<>|>>|>|<)(?!&-)", raw[call:call + len(_RUN_END.match(raw, call).group())])
-                    for call in at_calls) for _, fd in dups):
-                compounds.append((o, run_end))
-    if compounds is not None and (bad or words):  # a group, `if` or loop whose own redirect fails is never entered
-        failed = sorted(words + bad)
-        for o, end in closes.items():
-            run_end = _RUN_END.match(masked, end).end()
-            k = bisect.bisect_left(failed, end)
-            if k < len(failed) and failed[k] < run_end and not (
-                    functions and skeleton[o] in "{(" and _BODY_OF.search(skeleton, max(0, o - 256), o)):
-                compounds.append((o, run_end))
-    return sorted(words + bad) if words else bad
-
-
-def _inner_skips(line: str, spans: list[tuple[int, int]], depth: int, outer_open: bool = True) -> list[tuple[int, int]]:
+def _inner_skips(line: str, spans: list[tuple[int, int]], depth: int) -> list[tuple[int, int]]:
     """`_skipped` inside each group and substitution on the line, down to `_NESTING` groups deep, as in
-    `(false && pytest)`, with each span placed on the whole line. `outer_open` is whether something outside may open a
-    descriptor above 2 for them; if not, a command inside that dups one nothing opens fails."""
+    `(false && pytest)`, with each span placed on the whole line."""
     found: list[tuple[int, int]] = []
     for start, end in spans:
         inner = line[start:end]
-        if not ("&&" in inner or "||" in inner) or not (_settles(inner) or _dups_above_2(inner)):
+        if not ("&&" in inner or "||" in inner) or not _settles(inner):
             continue
         nested: list[tuple[int, int]] = []
         inner_skeleton = _skeleton(inner, nested)
         if not inner_skeleton:
             continue
-        masked = _masked(inner_skeleton)
-        failing = []
-        if not outer_open and _dups_above_2(inner_skeleton):
-            failing = _closed_dups(inner_skeleton, _FD_REDIRECTS.sub(lambda match: "\x01" * len(match[0]), inner_skeleton), inner)
-        inside = []
-        if nested and _dups_above_2(inner):
-            groups = [span for span in nested if inner[span[0] - 2:span[0]] != "=("]
-            inside = sorted(_group_dups(inner, groups, depth + 1, outer_open or _opens_fd(inner_skeleton)))
-        found += [(start + a, start + b) for a, b in _skipped(masked, [(a, b, inner[a:b]) for a, b in nested], inner, failing, inside)]
+        found += [(start + a, start + b) for a, b in _skipped(_masked(inner_skeleton), [(a, b, inner[a:b]) for a, b in nested], inner)]
         if nested and depth < _NESTING:
-            found += [(start + a, start + b) for a, b in _inner_skips(inner, nested, depth + 1, outer_open or _opens_fd(inner_skeleton))]
+            found += [(start + a, start + b) for a, b in _inner_skips(inner, nested, depth + 1)]
     return found
 
 
@@ -2916,43 +2559,10 @@ def _array_spans(line: str, skeleton: str) -> list[tuple[int, int]]:
     return spans
 
 
-# A `setopt` that an `&&`, `then` or `do` follows.
-_ONECMD_LIST = re.compile(r"(?<![^\s;&|(!{])setopt((?:[ \t]+[^\s;&|()<>]+)+)[ \t]*(?:&&|;[ \t]*(?:then|do)(?![^\s;&|()]))")
-
-
 _SHELL_ENDERS = re.compile("exec|set|options|emulate|exit|logout|return|coproc")
-_READONLY_NAME = re.compile(r"(?<![^\s;&|(`{])(?:readonly|(?:declare|typeset|local)(?:[ \t]+-\w+)*[ \t]+-\w*r\w*)(?:[ \t]+-\w+)*[ \t]+([A-Za-z_]\w*)")
 
 
-def _assigned_readonly(line: str, spans: list[tuple[int, int]] = (), skeleton: str = "") -> bool:
-    """Does the line set a name again after making it read-only, as in `readonly x=1; x=2`, which stops every shell? A
-    name made read-only or set inside a subshell or a substitution, which `spans` hold, or in a stage that runs in a job of
-    its own, ends only that."""
-    merged: list[list[int]] = []
-    for start, end in sorted(spans):
-        if merged and start <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], end)
-        else:
-            merged.append([start, end])
-
-    def outside(at: int) -> bool:
-        k = bisect.bisect_right(merged, [at, len(line) + 1]) - 1
-        return not (k >= 0 and at < merged[k][1]) and not (skeleton and _alone_in_stage(skeleton, at))
-
-    found = [mark for mark in _READONLY_NAME.finditer(line) if outside(mark.start())]
-    if len(found) > 8:
-        return True
-    return any(outside(hit.start()) for mark in found for hit in re.compile(
-        rf"(?<![\w.$-]){re.escape(mark[1])}(?:\+?=|\[)|(?<![^\s;&|(`{{])(?:export|declare|typeset|local|unset|read|for|readonly)[ \t]+(?:-\w+[ \t]+)*"
-        rf"{re.escape(mark[1])}(?![\w])").finditer(line, mark.end()))
-
-
-# An assignment to a name every shell, or both bashes, make read-only, which stops the shell.
-_SHELL_READONLY = re.compile(r"(?:^|[;&|({`]|\b(?:then|do|else|elif|if|while|until)\b|!)[ \t]*(?:(?:export|declare|typeset|local)[ \t]+(?:[^\s;&|()]+[ \t]+)*?"
-                             r"|(?:[A-Za-z_]\w*\+?=[^\s;&|()]*[ \t]+)*)(?P<name>UID|EUID|PPID|SHELLOPTS|BASHOPTS)\+?=")
 _NEGATED_DEFINITION = re.compile(r"(?<![^\s;&|(`{])![ \t]+(?:function[ \t]+[^\s;&|()<>{}]+|[^\s;&|()<>{}=]+[ \t]*\(\))")
-_ERREXIT = re.compile(r"(?<![^\s;&|{])(?:set[ \t]+(?:-[A-Za-z]*e[A-Za-z]*|-o[ \t]+errexit)|setopt[ \t]+errexit)(?![^\s;&|)])")
-_BARE_FALSE = re.compile(r"(?:^|[;{\n])[ \t]*false[ \t]*(?:[;}]|$)")
 _BRACE_IN_PARAMETER = re.compile(r"\$\{[^}$]*\{")
 def _alone_in_stage(skeleton: str, at: int) -> bool:
     """Is the command at `at` followed by a `|` or a lone `&`, so that it runs in a job of its own and stops that job only?"""
@@ -2967,11 +2577,6 @@ _EVAL_SUBSCRIPT = re.compile(r"(?<![^\s;&|(`{])eval[ \t]+(?:[A-Za-z_]\w*\+?=[^\s
 # A declaration whose name is no identifier: it starts with a quote and holds a blank, or has a `-` in it.
 _BAD_DECLARED = re.compile(r"""(?<![^\s;&|(`{])(?:export|readonly|declare|typeset)[ \t]+(?:-[A-Za-z]+[ \t]+)*"""
                            r"""(?:'[^'=]*[ \t.-][^'=]*'|"[^"=$]*[ \t.-][^"=$]*"|[A-Za-z_]\w*-[^\s;&|()<>=]*(?![^\s;&|()<>]))""")
-# Dups bash fails and zsh runs, or the other way round: to a word (`2>&x1`, `2>&1x`), a closed descriptor to itself.
-_SOFT_DUP = re.compile(_WORD_DUP.pattern + "|" + _NAME_DUP.pattern
-                       + r"|(?<![\w&<>])(\d+)[<>]&0*(?P=self_fd)(?![\w-])".replace("(\\d+)", "(?P<self_fd>\\d+)", 1))
-_SOFT_HINT = re.compile(r"[<>]&(?:[ \t]*(?:['\"\\\\]|0*(?:[A-Za-z_./]|\d+[^\s\d;&|()<>-]))|(?<=(\d)[<>]&)0*\1(?![\w-]))")  # cheap first look
-_SHAPES_STATUS = re.compile(r"&&|\|\||!|exec|set|options|emulate|exit|logout|return|unset|unfunction|unhash|\(\)|function|eval|source|\.[ \t]")
 
 
 def _arith_number(word: str) -> bool:
@@ -3130,53 +2735,6 @@ def _quoted_at(line: str, ats: list[int]) -> list[bool]:
     return out
 
 
-_SHAPES_BEFORE = re.compile(r"set|options|emulate|eval|source|\.[ \t]")  # what may make a failed dup end the shell
-_OPENED_FD = re.compile(r"(?<![\w&<>])(\d+)[<>](?!&)")
-
-
-def _soft_dup_matters(line: str) -> bool:
-    """Does a dup one shell fails and another runs, as in `2>&x1` or `3>&3` of a closed descriptor, have an effect that the
-    shells read differently: something after it reads its status or ends the shell, or `set -e` may stop the shell at it?"""
-    first = last = None
-    opened: dict[str, int] | None = None
-    for soft in _SOFT_DUP.finditer(_call_text(line)):
-        if soft["self_fd"]:
-            if opened is None:
-                opened = {}
-                for found in _OPENED_FD.finditer(line):
-                    opened.setdefault(found[1], found.start())
-            if opened.get(soft["self_fd"], soft.start()) < soft.start():
-                continue  # an earlier redirect opened it
-        last = soft.start()
-        if first is None:
-            first = last
-    if first is None:
-        return False
-    first = max(line.rfind(mark, 0, first) for mark in ";&|(`{\n") + 1  # the dup's own command may end the shell
-    return bool(_SHAPES_STATUS.search(line, first) or _SHAPES_BEFORE.search(line, 0, last))
-
-
-_ENDER_WORD = re.compile(r"(?<![\w.$-])(?:exec|set|setopt|options|emulate|exit|logout|return|coproc)(?![\w-])")
-_OPENS_UNSEEN = re.compile(r"exec|eval|source|\.[ \t]|\(\)|function|coproc")  # what may open a descriptor the reader doesn't follow
-
-
-def _may_end(line: str, skeleton: str, spans: list[tuple[int, int]]) -> bool:
-    """Does a group, `if` or loop (not a subshell, which ends nothing outside it) that the reader thinks never runs hold a
-    word that may end the shell, or a call of a function defined on the line, where something may open its descriptor
-    that the reader doesn't see: an `exec`, `eval`, a function or a nest of 9 groups?"""
-    if not (_OPENS_UNSEEN.search(line) or skeleton.count("{") + skeleton.count("(") > 8):
-        return False
-    defined = {found[1] or found[2] for found in _DEFINED_NAME.finditer(skeleton)} if "()" in skeleton or "function" in skeleton else set()
-    marks = [found.start() for found in _ENDER_WORD.finditer(line)]
-    if defined:
-        marks = sorted(marks + [found.start() for found in _WORDS.finditer(line) if found[0] in defined])
-    for start, end in spans:
-        k = bisect.bisect_left(marks, start)
-        if skeleton[start] != "(" and k < len(marks) and marks[k] < end:
-            return True
-    return False
-
-
 _WORDS = re.compile(r"[^\s;&|(){}<>`$\"']+")
 
 
@@ -3202,12 +2760,6 @@ def _unrefused(command: str) -> str | None:
             return found[1] + ("0" if found[1] == "$" else "x") * len(found[2])
         line = _ARITHMETIC.sub(blank, line)
         command = line + command[len(line):]
-    if _QUOTED_AMP.search(line):
-        line = _unquoted_dups(line)
-        command = line + command[len(line):]
-    if _SPACED_AMP.search(line):
-        line = _closed_up(line)
-        command = line + command[len(line):]
     spans: list[tuple[int, int]] = []
     skeleton = _skeleton(line, spans)
     if skeleton is None:
@@ -3218,9 +2770,6 @@ def _unrefused(command: str) -> str | None:
     arrays = _array_spans(line, skeleton) if "=(" in skeleton and ("$(" in line or "`" in line) else []
     if _refused(skeleton, line) or (spans or arrays) and _refused_inside(line, skeleton, spans + arrays, 1, late):
         return None
-    if "setopt" in line and any({word.lower().replace("_", "") for word in found[1].split()} & {"onecmd", "singlecommand"}
-                                    for found in _ONECMD_LIST.finditer(line if spans else skeleton)):
-        return None  # zsh runs nothing more of the list or the compound command, as in `setopt onecmd && pytest`
     if "|" in skeleton and _ends_word(skeleton) and _LAST_STAGE_END.search(skeleton):
         for found in _LAST_STAGE_END.finditer(skeleton):
             if not _alone_in_stage(skeleton, found.end()):
@@ -3238,71 +2787,43 @@ def _unrefused(command: str) -> str | None:
             if not quoted and not (k >= 0 and at < merged[k][1]) and not _alone_in_stage(skeleton, at):
                 late.append(at)
                 break
-    if "set" in skeleton and "(" not in skeleton and (errexit := _ERREXIT.search(skeleton)) and (
-            ending := _BARE_FALSE.search(skeleton, errexit.end())):
-        late.append(ending.start())  # `set -e; false; pytest`: the `false` ends the shell
     if "!" in skeleton and "&&" in skeleton and (negated := _NEGATED_DEFINITION.search(skeleton)) and "&&" in skeleton[negated.end():]:
         late.append(negated.start())  # `! f() { :; } && pytest`: the definition exits 0, and the shells read its negation differently
-    if ("readonly" in line or " -" in line and ("declare" in line or "typeset" in line or "local" in line)) and _assigned_readonly(line, spans, skeleton):
-        return None  # a name made read-only and then set again: every shell stops there
-    if ("UID" in skeleton or "PPID" in skeleton or "OPTS" in skeleton) and (readonly := _SHELL_READONLY.search(skeleton)):
-        late.append(readonly.start("name"))  # `UID=1; pytest`: the assignment stops the shell
     if "${" in line and _BRACE_IN_PARAMETER.search(_call_text(line)):
         return None  # `echo ${x:-{a}; pytest`: zsh counts the inner `{` and refuses the line, bash ends the parameter at the first `}`
     for found in (_EVAL_SUBSCRIPT.search(skeleton) if "eval" in skeleton else None,
                   _BAD_DECLARED.search(line) if "export" in line or "readonly" in line or "declare" in line or "typeset" in line else None):
         if found and not _alone_in_stage(skeleton, found.start()):
             late.append(found.start())  # zsh stops at `eval a[1]=1 true` (a pattern that matches nothing) and at `export 'a b'`
-    if ("<&" in line or ">&" in line) and _SOFT_HINT.search(line) and _soft_dup_matters(line):
-        return None  # a dup one shell fails and another runs, as in `2>&x1` or `3>&3`, where what follows reads its status or ends the shell
     if late:  # zsh stops at the pipeline whose backticks it can't parse, and bash runs nothing after it we can read
         cut = max((found.end() for found in re.finditer(r"&&|\|\||;|(?<![<>|&])&(?![&>])", skeleton[:min(late)])), default=0)
         command = line = line[:cut] + " " * (len(line) - cut)
         skeleton = skeleton[:cut] + " " * (len(skeleton) - cut)
         spans = [span for span in spans if span[1] <= cut]
-    bad = []
     chain = "&&" in skeleton or "||" in skeleton
     constant = chain and (_settles(skeleton) or skeleton != line and _settles(line))
     subs = [(start, end, line[start:end]) for start, end in (*spans, *arrays)] if chain else []
-    live = skeleton  # an `exec 3>f` a `false &&` skips opens nothing
-    never: list[tuple[int, int]] = []  # the groups, `if`s and loops a failed redirect of their own keeps from running
-    if constant and ("exec" in skeleton or "()" in skeleton or "function" in skeleton):
-        blanked = list(skeleton)
-        for start, end in _skipped(_masked(skeleton), subs, line):
-            blanked[start:end] = ":" + " " * (end - start - 1)
-        live = "".join(blanked)
-    if _dups_above_2(skeleton):
-        bad = _closed_dups(live, _FD_REDIRECTS.sub(lambda found: "\x01" * len(found[0]), live), line, never)
-        if never and _may_end(line, skeleton, never):
-            return None  # the reader may have missed what opens the descriptor, and then the group runs and ends the shell
-    inner = spans and ("&&" in line or "||" in line) and (_settles(line) or _dups_above_2(line)) and _inner_skips(line, spans, 1, _opens_fd(skeleton))
+    inner = spans and ("&&" in line or "||" in line) and _settles(line) and _inner_skips(line, spans, 1)
     if spans and "|" in line and _ends_word(line) and _LAST_STAGE_END.search(line):
         inner = [*(inner or []), *_exits_stage(line, spans, 1)]
     groups = [span for span in (*spans, *arrays) if line[span[0] - 2:span[0]] != "=("]  # the subshells the line holds
-    failing = _group_dups(line, groups, 1, _opens_fd(skeleton),
-                          _outer_opens(live, _masked(live), groups)) if groups and _dups_above_2(line) else []
     ends = (_SHELL_ENDERS.search(skeleton)  # what may end a shell
             and any(mark in skeleton for mark in ("|", "&", "()", "coproc"))  # where a subshell may hold it
             or "()" in skeleton or "function" in skeleton)  # or a function's body
     held = not ends and bool(groups) and ("()" in line or "function" in line)  # a function defined in a subshell
     held_wraps = _group_wraps(line, groups, 1) if groups and ("|" in line or "&" in line or "coproc" in line) and _SHELL_ENDERS.search(line) else []
-    if not bad and not constant and not ends and not inner and not held and not failing and not never and not held_wraps:
+    if not constant and not ends and not inner and not held and not held_wraps:
         return command
     masked = _masked(skeleton)
-    out, n = list(command), 0
-    skipped = _skipped(masked, subs, line, bad, sorted(failing)) if constant or (bad or failing) and chain else []
+    out = list(command)
+    skipped = _skipped(masked, subs, line) if constant else []
     if skipped:
         blanked = list(masked)
         for start, end in skipped:
             out[start:end] = blanked[start:end] = ":" + " " * (end - start - 1)
         masked = "".join(blanked)
-    for start, end in (*(inner or []), *failing, *never):
+    for start, end in inner or []:
         out[start:end] = ":" + " " * (end - start - 1)
-    for segment in re.finditer(r"[^;&|]+", masked):
-        while n < len(bad) and bad[n] < segment.start():
-            n += 1
-        if n < len(bad) and bad[n] < segment.end():
-            out[segment.start():segment.end()] = ":" + " " * (segment.end() - segment.start() - 1)
     wrap, idle, cuts, alone, split = (_subshells(masked, "".join(out), groups, sets) or ([], [], [], [], False)) if ends else ([], [], [], [], False)
     if groups and ("()" in line or "function" in line):
         for found in _group_functions(line, groups, 1):
@@ -3327,155 +2848,6 @@ def _unrefused(command: str) -> str | None:
         if k < 0 or blanked[k][1] <= start:
             out[start], out[end - 1] = "(" + out[start], out[end - 1] + ")"
     return "".join(out)
-
-
-def _opens_fd(skeleton: str) -> frozenset[int | str]:
-    """The descriptors something in this text opens for the groups in it: those a redirect names, and the variables a
-    `{fd}` redirect sets. A `{fd}` redirect opens one of 10 or above that nobody can name, so no literal dup counts."""
-    opened: set[int | str] = {int(found[1]) for found in _FD_OPENED.finditer(skeleton)}
-    if "{" in skeleton and re.search(r"\{\w+\}[<>]", skeleton):
-        opened.update(found["name"] for found in _NAMED_OPEN.finditer(skeleton))
-    return frozenset(opened)
-
-
-def _outer_opens(skeleton: str, masked: str, groups: list[tuple[int, int]]) -> dict[int, frozenset]:
-    """For each subshell's start, the descriptors open when it runs: those an `exec` before it opened for the shell and no
-    later `exec` closed, and those a redirect on it or on a group around it opens. An `exec` in a subshell, a pipeline, a
-    backgrounded command or a function's body leaves the shell as it was."""
-    items: list[tuple[int, int, object]] = []  # position, order, what
-    patterns = _case_patterns(skeleton)[1] if "case" in skeleton and ")" in skeleton else ()  # a case pattern's `)` closes no group
-    for found in re.finditer(r"[()]", skeleton):
-        if found.start() not in patterns:
-            items.append((found.start(), 0, found[0]))
-    for at, brace in _group_braces(skeleton):
-        items.append((at, 0, brace))
-    for found in _OPENERS.finditer(skeleton):
-        items.append((found.start(1), 0, "open"))
-    for found in _CLOSERS.finditer(skeleton):
-        items.append((found.start(1), 0, "close"))
-    functions = "()" in skeleton or "function" in skeleton
-    for segment in re.finditer(r"[^;&|]+", masked):
-        before, after = masked[max(0, segment.start() - 2):segment.start()], masked[segment.end():segment.end() + 2]
-        alone = not (before.endswith("|") and not before.endswith("||") or after.startswith("|") and not after.startswith("||")
-                     or after[:1] == "&" and after[:2] != "&&")
-        if alone and functions and (called := _COMMAND_WORD.match(skeleton, segment.start(), segment.end())):
-            items.append((segment.start(), 1, ("call", called[1])))
-        if alone and re.match(r"[\s({]*(?:(?:[^\s;&|()<>{}]+[ \t]*\(\)|function[ \t]+[^\s;&|()<>{}]+(?:[ \t]*\(\))?)[ \t]*\{[\s{]*)?(?:(?:then|do|else)[ \t]+)?exec(?![^\s;&|()])", skeleton[segment.start():segment.end()]):
-            for fd, at, sure in _openers(skeleton, segment.start(), segment.end()):
-                if sure:
-                    items.append((at, 1, (fd, True)))
-            for found in re.finditer(r"(?<![\w&<>])(\d+)[<>]&-", skeleton[segment.start():segment.end()]):
-                items.append((segment.start() + found.start(), 1, (int(found[1]), False)))
-    for start, _ in groups:
-        items.append((start, 2, start))
-    items.sort(key=lambda item: item[:2])
-    opened: set[int] = set()
-    body_opens: dict[str, set[int]] = {}  # the descriptors the `exec`s in each function's body open
-    stack: list[tuple[int, frozenset, frozenset]] = []  # each open group's end, what the shell had open, what its redirects and those around it open
-    starts = {}
-    ends: dict[int, int] = {}
-    pending: list[int] = []
-    for at, _, what in items:
-        if not isinstance(what, str):
-            continue
-        if what in ("(", "{", "open"):
-            pending.append(at)
-        elif what in (")", "}", "close"):
-            if not pending:
-                return {}
-            ends[pending.pop()] = found_end = at + 1
-    pending.clear()
-    changes, shot = 0, (-1, frozenset())  # how often `opened` changed, and its last copy by that count
-
-    def snapshot() -> frozenset:
-        nonlocal shot
-        if shot[0] != changes:
-            shot = (changes, frozenset(opened))
-        return shot[1]
-
-    def joined(first: frozenset, second: frozenset) -> frozenset:
-        return first | second if first and second else first or second
-
-    in_body, body_marks = 0, []  # how many of the groups open around this point are function bodies, where a call may open anything
-
-    for at, _, what in items:
-        if isinstance(what, int):
-            if what not in starts and not in_body:
-                starts[what] = joined(snapshot(), stack[-1][2] if stack else frozenset())
-        elif isinstance(what, tuple):
-            if what[0] == "call":  # a call of a function whose body ran an `exec` leaves what it opened
-                opened.update(body_opens.get(what[1], ()))
-                changes += 1
-                continue
-            fd, opens = what
-            (opened.add if opens else opened.discard)(fd)
-            if opens and pending and skeleton[pending[-1]] == "{" and (body := _BODY_OF.search(skeleton, max(0, pending[-1] - 256), pending[-1])):
-                body_opens.setdefault(body[1] or body[2], set()).add(fd)
-            changes += 1
-        elif what in ("(", "{", "open"):
-            end = ends.get(at, at + 1)
-            own = frozenset()
-            if end <= len(masked) and not (what == "(" and skeleton[max(0, at - 1)] in "$<>"):
-                own = frozenset(fd for fd, _, sure in _openers(skeleton, end, _RUN_END.match(masked, end).end()) if sure)
-            around = joined(stack[-1][2] if stack else frozenset(), own)
-            if what == "(" and at + 1 not in starts and not in_body:
-                starts[at + 1] = joined(snapshot(), around)
-            stack.append((end, snapshot(), around))
-            pending.append(at)
-            body_marks.append(what != "open" and bool(_BODY_OF.search(skeleton, max(0, at - 256), at)))
-            in_body += body_marks[-1]
-        elif what in (")", "}", "close") and stack:
-            end, before, own = stack.pop()
-            at_open = pending.pop() if pending else 0
-            in_body -= body_marks.pop()
-            tail = masked[end:end + 3].lstrip()
-            head = masked[:at_open].rstrip()
-            if skeleton[at_open] == "(" or tail.startswith("|") and not tail.startswith("||") or (
-                    tail.startswith("&") and not tail.startswith("&&")) or head.endswith("|") and not head.endswith("||") or (
-                    skeleton[at_open] != "(" and _BODY_OF.search(skeleton, max(0, at_open - 256), at_open)):
-                if shot[0] != changes or shot[1] is not before:  # what its `exec`s opened or closed stays in the group
-                    opened = set(before)
-                    changes += 1
-                    shot = (changes, before)
-    return starts
-
-
-def _group_dups(line: str, groups: list[tuple[int, int]], depth: int, outer_open: frozenset[int | str],
-                outer_at: dict[int, frozenset] | None = None, named: frozenset | None = None) -> list[tuple[int, int]]:
-    """The simple commands inside the groups and substitutions of the line that dup a descriptor above 2 nothing opened,
-    as in `(pytest >&3)`: each fails. A descriptor a redirect or `exec` opens anywhere outside its groups counts as open
-    in them, down to `_NESTING` groups deep, with each span placed on the whole line."""
-    found: list[tuple[int, int]] = []
-    if named is None:
-        named = frozenset(name for name in outer_open if isinstance(name, str))
-    for start, end in groups:
-        inner = line[start:end]
-        if not _dups_above_2(inner):
-            continue
-        nested: list[tuple[int, int]] = []
-        skeleton = _skeleton(inner, nested)
-        if not skeleton:
-            continue
-        masked = re.sub(r"[<>]&", "\x01\x01", _FD_REDIRECTS.sub(lambda match: "\x01" * len(match[0]), skeleton))
-        bad, n = _closed_dups(skeleton, _FD_REDIRECTS.sub(lambda match: "\x01" * len(match[0]), skeleton), inner), 0
-        opened = outer_open if outer_at is None or start not in outer_at or _BODY_OF.search(line, max(0, start - 257), start - 1) else (
-            outer_at.get(start, frozenset()) | named if named else outer_at.get(start, frozenset()))  # a call opens a body's
-        if opened:
-            shut = {fd for _, fd, _ in _exec_shuts(skeleton)}
-            bad = [at for at in bad if not ((dup := _FD_DUP_TO.match(skeleton, at))
-                                            and int(dup[2]) in opened and int(dup[2]) not in shut)
-                   and not ((close := _NAMED_CLOSE.match(skeleton, at)) and close["var"] in opened)]
-        for segment in re.finditer(r"[^;&|]+", masked):
-            while n < len(bad) and bad[n] < segment.start():
-                n += 1
-            if n < len(bad) and bad[n] < segment.end():
-                found.append((start + segment.start(), start + segment.end()))
-        nested = [span for span in nested if inner[span[0] - 2:span[0]] != "=("]
-        if nested and depth < _NESTING:
-            here = _opens_fd(skeleton)
-            found += [(start + a, start + b) for a, b in _group_dups(
-                inner, nested, depth + 1, opened | here if here else opened, None, named | {name for name in here if isinstance(name, str)} if here else named)]
-    return found
 
 
 def _group_functions(line: str, groups: list[tuple[int, int]], depth: int) -> list[tuple]:
@@ -3506,9 +2878,11 @@ def _group_functions(line: str, groups: list[tuple[int, int]], depth: int) -> li
 _NO_QUOTES = str.maketrans("", "", "'\"\\")
 _RARE_WORDS = re.compile(
     r"(?<![\w$.-])(?:trap|readonly|local|coproc|setopt|unsetopt|emulate|zmodload|autoload|errexit)(?![\w.-])"
-    r"|(?<![\w$])options\[|(?<![\w${])(?:UID|EUID|PPID|BASHOPTS|SHELLOPTS)(?!\w)"
-    r"|(?<![\w$.-])(?:[3-9]|[1-9]\d+)[<>]|[<>]\s*&\s*(?:\d+-|\d\d|[3-9]|-|\$)|\{[A-Za-z_]\w*\}\s*[<>]"
-    r"|[$`]\(?\s*(?:!|exit(?![\w-]))|!\s+!|\$'[^']*\\")
+    r"|(?<![\w$-])options(?:\[|\+?=)|(?<![\w${])(?:UID|EUID|PPID|BASHOPTS|SHELLOPTS)(?!\w)"
+    r"|(?<![\w$.-])(?:[3-9]|[1-9]\d+)[<>]|\{[A-Za-z_]\w*\}\s*[<>]"  # a descriptor above 2, named or numbered
+    r"|[<>]\s*&(?!(?:[0-2]|-)(?![^\s;&|()<>`]))|[<>]\s+&"  # a dup or move to anything but 0, 1, 2 or a close
+    r"|(?:\$\(|`)\s*(?:!|exit(?![\w-]))|!\s+!")
+_RAW_RARE = re.compile(r"""\$'[^']*\\|[<>]\s*&\s*["'\\]""")  # `$'\x74rap'`, and a dup to a quoted word
 _REMOVERS = re.compile(r"(?<![\w$.-])(?:unset|unfunction|unhash|disable)(?![\w.-])")
 _SET_FLAGS = re.compile(r"(?<![\w$.-])set\s+(?:[-+]\w*\s+)*[-+][A-Za-z]*[eno]")
 _SEGMENTS = re.compile(r"[;|\n(){}`]|&&|(?<![<>])&(?!>)")
@@ -3521,7 +2895,7 @@ def _rare(command: str) -> bool:
     """Whether the command uses a construct the reader does not model, with its quotes and backslashes taken out:
     the shells differ on these, or fail on them in ways that depend on state the reader does not follow."""
     text = command.translate(_NO_QUOTES)
-    if _RARE_WORDS.search(text) or _REMOVERS.search(text) and _DEFINES.search(text) or _SET_FLAGS.search(text):
+    if _RAW_RARE.search(command) or _RARE_WORDS.search(text) or _REMOVERS.search(text) and _DEFINES.search(text) or _SET_FLAGS.search(text):
         return True
     for segment in _SEGMENTS.split(text):
         lead = True  # only prefixes of a command come before the word
@@ -3571,17 +2945,6 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
     # The pipe that ends a heredoc's line takes the command after the heredoc, not the code the heredoc stands for.
     if "|" in kept and _EMPTY_PIPE.search(_bare(kept.replace(f"python -c '{_CHECKED}'", ""))):
         return False
-    # zsh's options array: pairs that turn running off, or an assigned plain value, which zsh fails on
-    if posix and "options" in kept and (any(map(_options_array_stops, _OPTIONS_ARRAY.finditer(kept)))
-                                        or _assigns_options(kept)):
-        return False
-    if posix and "trap" in kept and "kill" not in kept:  # `trap pytest EXIT` runs the action at the end
-        for found in itertools.islice(_TRAP_ACTION.finditer(kept), 16):
-            action = next(group for group in found.group("single", "double", "plain") if group is not None)
-            if action.strip() and _trap_fires(found["signals"].split(), kept, found.end()) and not _trap_set_in_pipe(
-                    kept, found.start(), found.end()) and not _trap_undone(kept, found.end(), found["signals"].split()
-                                                                           ) and is_check(action, rewrite, depth + 1):
-                return True
     tags, closes = ([], {}) if posix else (None, None)  # a rewrite keeps one list of words per simple command
     parts = _parts(kept, True, tags=tags, closes=closes)
     skip_to, later = 0, []  # read nothing before `skip_to`, and from each `later` start on, nothing before its end
@@ -4379,7 +3742,6 @@ def _git_writes(sub: str, args: list[str]) -> bool:
     if sub == "remote":
         return bool(named) and named[0] not in ("show", "get-url")
     return False
-
 
 
 def _runs_writer(call: ast.Call, name: str) -> bool:
@@ -5218,46 +4580,12 @@ def _takes_c(words: list[str], i: int) -> bool:
     return False
 
 
-_OPTIONS_ARRAY = re.compile(r"(?:(?:^|[;&|()\n])[ \t]*|(?<![^\s;&|()])(?P<word>[^\s;&|()]+)[ \t]+)options\+?=\((?P<pairs>[^)]*)")
-_OPTIONS_SCALAR = re.compile(r"(?<![^\s;&|()])options\+?=(?!\()")
-_MORE = re.compile(r"[^\s;&|()]*[ \t]+[^\s;&|()]")  # another word after this one, in the same simple command
-_MORE_OR_AND = re.compile(r"[^\s;&|()]*(?:[ \t]+[^\s;&|()]|[ \t]*&&)")
-# Words after which `options=1` is still an assignment, or a declaration of it, which zsh fails on as one.
-_ASSIGNING = frozenset({"export", "typeset", "local", "declare", "readonly", "integer", "float", "nocorrect", "then",
-                        "do", "else", "if", "elif", "while", "until", "!", "{"})
-
-
 def _options_stop(pairs: str) -> bool:
     """Do these `options=(...)` pairs turn zsh's running off: `exec off` or `noexec on`, the name in any case or
     spelling, or leave a name with no value, which zsh fails on? zsh takes no value but `on` and `off`."""
     words = re.sub(r"['\"]", "", pairs).split()
     found = dict(zip((word.lower().replace("_", "") for word in words[::2]), words[1::2]))
     return len(words) % 2 == 1 or found.get("exec") == "off" or found.get("noexec") == "on"
-
-
-def _options_array_stops(found: re.Match) -> bool:
-    """Does this `options=(...)` stop zsh, or the whole line? Its pairs may turn running off, and after a command word
-    it is a syntax error in bash, or a declaration (`export`, `typeset`) of the array zsh fails on."""
-    word = found["word"]
-    plain = (word is None or word in ("then", "do", "else", "!", "{", "time", "if", "elif", "while", "until", "nocorrect")
-             or re.fullmatch(r"\w+=[^(]*", word))
-    return not plain or _options_stop(found["pairs"])
-
-
-def _assigns_options(command: str) -> bool:
-    """Is a plain `options=value` assigned here, which zsh fails on: at a command's start, after other assignments or
-    flags, or after a word that keeps it an assignment (`if`, `export`, `typeset -g`)? It looks back 256 characters."""
-    for found in _OPTIONS_SCALAR.finditer(command):
-        before = command[max(0, found.start() - 256):found.start()]
-        words = re.split(r"[;&|()\n]", before)[-1].split()
-        while words and (words[-1].startswith("-") or re.fullmatch(r"\w+=.*", words[-1])):
-            words.pop()
-        if not words or words[-1] in _ASSIGNING or words[-2:-1] == ["repeat"] and words[-3:-2] in ([], ["{"]):
-            return True
-        if words[-1] == "time" and _MORE.match(command, found.end()) or words[-1] in ("eval", "builtin", "command") \
-                and _MORE_OR_AND.match(command, found.end()):
-            return True  # `eval options=1 pytest` and `eval options=1 && pytest` fail before pytest; `; pytest` runs it
-    return False
 
 
 def _given_script(words: list[str], i: int) -> bool:
