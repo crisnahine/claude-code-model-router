@@ -3502,6 +3502,54 @@ def _group_functions(line: str, groups: list[tuple[int, int]], depth: int) -> li
     return found
 
 
+# Constructs the reader does not model: a command that uses one reads as no check, the answer that costs one ask.
+_NO_QUOTES = str.maketrans("", "", "'\"\\")
+_RARE_WORDS = re.compile(
+    r"(?<![\w$.-])(?:trap|readonly|local|coproc|setopt|unsetopt|emulate|zmodload|autoload|errexit)(?![\w.-])"
+    r"|(?<![\w$])options\[|(?<![\w${])(?:UID|EUID|PPID|BASHOPTS|SHELLOPTS)(?!\w)"
+    r"|(?<![\w$.-])(?:[3-9]|[1-9]\d+)[<>]|[<>]\s*&\s*(?:\d+-|\d\d|[3-9]|-|\$)|\{[A-Za-z_]\w*\}\s*[<>]"
+    r"|[$`]\(?\s*(?:!|exit(?![\w-]))|!\s+!|\$'[^']*\\")
+_REMOVERS = re.compile(r"(?<![\w$.-])(?:unset|unfunction|unhash|disable)(?![\w.-])")
+_SET_FLAGS = re.compile(r"(?<![\w$.-])set\s+(?:[-+]\w*\s+)*[-+][A-Za-z]*[eno]")
+_SEGMENTS = re.compile(r"[;|\n(){}`]|&&|(?<![<>])&(?!>)")
+_ENV_ARG = re.compile(r"-i|\w+=.*")
+_PREFIXES = frozenset(("sudo", "nohup", "command", "builtin", "env", "time", "nice", "xargs", "eval", "!", "then", "do", "else", "if",
+                       "while", "until", "sh", "bash", "zsh", "dash", "ksh"))
+
+
+def _rare(command: str) -> bool:
+    """Whether the command uses a construct the reader does not model, with its quotes and backslashes taken out:
+    the shells differ on these, or fail on them in ways that depend on state the reader does not follow."""
+    text = command.translate(_NO_QUOTES)
+    if _RARE_WORDS.search(text) or _REMOVERS.search(text) and _DEFINES.search(text) or _SET_FLAGS.search(text):
+        return True
+    for segment in _SEGMENTS.split(text):
+        lead = True  # only prefixes of a command come before the word
+        declared = False
+        words = segment.split()
+        for k, word in enumerate(words):
+            name = word.rsplit("/", 1)[-1]
+            after = words[k + 1] if k + 1 < len(words) else ""
+            if lead and name in ("declare", "typeset", "export") and not declared:
+                declared = True
+                if any(item[:1] in "-+" and item[1:2].isalpha() for item in words[k + 1:]):
+                    return True
+            elif lead and name == "exec" and ("<" in segment or ">" in segment):
+                return True
+            elif name in ("time", "nice") and after[:1] == "-" or name == "command" and after[:1] == "-" and after not in ("-v", "-V"):
+                return True
+            elif name in ("timeout", "gtimeout") and after and not after.isdecimal():
+                return True
+            elif name == "env":
+                j = k + 1
+                while j < len(words) and (_ENV_ARG.fullmatch(words[j]) or words[j] == "-u" and j + 1 < len(words)):
+                    j += 2 if words[j] == "-u" else 1
+                if j < len(words) and words[j][:1] == "-":
+                    return True
+            lead = lead and (word[:1] == "-" or name in _PREFIXES or bool(_ENV_ARG.fullmatch(word)))
+    return False
+
+
 @_or_else(False)
 def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> bool:
     """Whether a part of this shell command runs a check tool past any wrappers (`sudo`, `npx`, `uv run`, `docker exec`);
@@ -3516,6 +3564,8 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
     kept = _without_heredocs(command, True)
     if "eval" in kept and "--" in kept:
         kept = _EVAL_DASHES.sub(lambda found: found[1] + "eval   ", kept)  # `eval -- x` is `eval x`, whatever reads `eval` next
+    if posix and not depth and _rare(kept):
+        return False
     if posix and (kept := _unrefused(kept)) is None:
         return False
     # The pipe that ends a heredoc's line takes the command after the heredoc, not the code the heredoc stands for.

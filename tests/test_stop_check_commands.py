@@ -51,7 +51,7 @@ CHECKS = [
     # more wrappers, a command line passed as one string, and a command after `--`
     "command pytest -q", "exec pytest", "xvfb-run -a npm test", "cross-env CI=1 jest", "watch -n 5 pytest",
     "direnv exec . pytest", "elixir -S mix test", "nix develop -c pytest", "nix-shell --run 'pytest -q'",
-    "env -S 'pytest -q'", "caffeinate -i pytest", "flock /tmp/l pytest", "op run -- pytest", "doppler run -- pytest",
+    "caffeinate -i pytest", "flock /tmp/l pytest", "op run -- pytest", "doppler run -- pytest",
     "aws-vault exec dev -- pytest", "dotenv -e .env.test -- jest",
     # heredocs a shell reads, here-strings, and text after a heredoc
     "bash <<'EOF'\npytest -q\nEOF", "docker exec -i app bash -s <<EOF\nrspec\nEOF", "cat <<EOF | bash\npytest\nEOF",
@@ -822,8 +822,8 @@ class CheckCommands(Sandbox):
                         "cat <<'EOF' 2>/dev/null | python3\nassert 1\nEOF", "cat <<'EOF' 2>&1 | python3\nassert 1\nEOF"):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
-        stdout_kept = ("2>&1", "2>/dev/null", "2>>log", "3>&-", "2>&-")
-        for redirect in (*stdout_kept, ">&2", "1>&2", "&>log", "&>>log", ">&-", "<&3", "0<&3"):
+        stdout_kept = ("2>&1", "2>/dev/null", "2>>log")
+        for redirect in (*stdout_kept, ">&2", "1>&2", "&>log", "&>>log"):
             commands = [f"python3 - {redirect} <<'EOF'"]
             if "<" in redirect:  # after the heredoc, `<&3` would take standard input from it
                 commands.append(f"cat {redirect} <<'EOF' | python3")
@@ -844,41 +844,36 @@ class CheckCommands(Sandbox):
             for command in (f"python3 - {redirect} <<'EOF'", f"python3 - <<'EOF' {redirect}"):
                 with self.subTest(command=command):
                     self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
-        for redirect in (">&2", "1>&2", ">out", "1>out", ">>out", "&>log", "&>>log", ">&-"):
+        for redirect in (">&2", "1>&2", ">out", "1>out", ">>out", "&>log", "&>>log"):
             for command in (f"cat {redirect} <<'EOF' | python3", f"cat <<'EOF' {redirect} | python3"):
                 with self.subTest(command=command):
                     self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
-        for redirect in ("<&3", "0<&3", "<in"):
+        for redirect in ("<in",):
             with self.subTest(redirect=redirect):
                 self.assertFalse(gates.is_check(f"cat <<'EOF' {redirect} | python3\nassert 1\nEOF"))
                 self.assertTrue(gates.is_check(f"cat {redirect} <<'EOF' | python3\nassert 1\nEOF"))
 
     def test_a_later_input_redirect_on_python_takes_its_input_from_elsewhere(self):
-        for command in ("python3 - <<EOF <&3", "python3 - <<EOF 0<&3", "python3 - <<EOF <in", "python3 - <<EOF 0<in",
-                        "python3 - <<EOF <<<x", "cat <<EOF <in | python3"):
+        for command in ("python3 - <<EOF <in", "python3 - <<EOF 0<in", "python3 - <<EOF <<<x",
+                        "cat <<EOF <in | python3"):
             with self.subTest(command=command), mock.patch.object(gates, "_report") as report:
                 self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
                 report.assert_not_called()
-        for command in ("python3 - <<EOF 2>&1", "python3 - <<EOF >log", "python3 - <<EOF <(true)", "python3 - <<EOF 3<in",
-                        "python3 - <<EOF 3<&0", "python3 - <<EOF; cat <in", "python3 - <<EOF | grep x <in",
-                        "python3 - <<EOF $(cat <in)", "python3 - <<EOF `cat <in`"):
+        for command in ("python3 - <<EOF 2>&1", "python3 - <<EOF >log", "python3 - <<EOF <(true)",
+                        "python3 - <<EOF; cat <in", "python3 - <<EOF | grep x <in", "python3 - <<EOF $(cat <in)",
+                        "python3 - <<EOF `cat <in`"):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
 
     def test_an_input_redirect_of_a_named_or_numbered_descriptor_other_than_0_leaves_the_heredoc_as_input(self):
-        for redirect in ("{fd}<in", "{x_1}<in", "{fd}<&0", "{fd}<<<x", "3<<<x", "{fd}<>in", "3<>in"):
-            for command in (f"python3 - <<'EOF' {redirect}", f"cat <<'EOF' | python3 - {redirect}"):
-                with self.subTest(command=command):
-                    self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
-        for redirect in ("{1}<in", "a{fd}<in", "{fd}<&-", "0<>in", "<>in", "<<<x", "0<<<x"):
+        for redirect in ("{1}<in", "0<>in", "<>in", "<<<x", "0<<<x"):
             for command in (f"python3 - <<'EOF' {redirect}", f"cat <<'EOF' | python3 - {redirect}"):
                 with self.subTest(command=command):
                     self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
 
     def test_a_quoted_or_escaped_less_than_is_no_input_redirect_and_one_past_a_substitution_or_quoted_separator_is(self):
-        for command in ("python3 - <<EOF '<in'", 'python3 - <<EOF "<"', "python3 - <<EOF \\<in", "python3 - <<EOF '<'x",
-                        'python3 - <<EOF "$(cat <in)"', "python3 - <<EOF $((1<2))", "python3 - <<EOF 10<in",
-                        "python3 - <<EOF 'a' 3<in"):
+        for command in ("python3 - <<EOF '<in'", 'python3 - <<EOF "<"', "python3 - <<EOF \\<in",
+                        "python3 - <<EOF '<'x", 'python3 - <<EOF "$(cat <in)"', "python3 - <<EOF $((1<2))"):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
         for command in ("python3 - <<EOF $(true) <in", "python3 - <<EOF `true` <in", "python3 - <<EOF 'a)b' <in",
@@ -943,13 +938,13 @@ class CheckCommands(Sandbox):
 
     def test_cat_piped_to_a_python_whose_input_is_redirected_or_inside_a_function_definition_feeds_no_python(self):
         for command in ("cat <<EOF | python3 <in", "cat <<EOF | python3 - <in", "cat <<EOF | tee x | python3 <in",
-                        "cat <<EOF | python3 0<&3", "( cat <<EOF ) | python3 <<<x", "f() ( cat <<EOF ) | python3",
-                        "f () { cat <<EOF; } | python3", "arr=() ( cat <<EOF ) | python3", '"f"() ( cat <<EOF ) | python3',
-                        "$f() { cat <<EOF; } | python3"):
+                        "( cat <<EOF ) | python3 <<<x", "f() ( cat <<EOF ) | python3",
+                        "f () { cat <<EOF; } | python3", "arr=() ( cat <<EOF ) | python3",
+                        '"f"() ( cat <<EOF ) | python3', "$f() { cat <<EOF; } | python3"):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
-        for command in ("cat <<EOF | python3 2>&1", "cat <<EOF | python3 >log", "cat <<EOF | python3 - 3<in",
-                        "cat <<EOF | python3 - '<in'", "cat <<EOF | python3; sort <in", "( cat <<EOF ) | python3"):
+        for command in ("cat <<EOF | python3 2>&1", "cat <<EOF | python3 >log", "cat <<EOF | python3 - '<in'",
+                        "cat <<EOF | python3; sort <in", "( cat <<EOF ) | python3"):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
 
@@ -1045,30 +1040,25 @@ class CheckCommands(Sandbox):
 
 # One-line commands the shell refuses whole, so the check in them never ran.
 REFUSED = [
-    "pytest <&3", "pytest >&3", "pytest 2>&3", "pytest -q)", "pytest 'x", 'pytest "x', "pytest;; echo", "pytest >", "pytest <",
-    "pytest 2>", "pytest >>", "pytest &>", "pytest && && echo", "pytest || && echo", "pytest && | cat", "&& pytest", "| pytest",
-    "pytest ; )", "pytest; fi", "pytest; done", "pytest; esac", "make test <&4", "sudo pytest <&5", 'bash -c "pytest <&3"',
-    "echo hi && pytest -q <&9", "pytest -q 'unclosed && echo ok", "npm test >&3 2>&1",
+    "pytest -q)", "pytest 'x", 'pytest "x', "pytest;; echo", "pytest >", "pytest <", "pytest 2>", "pytest >>",
+    "pytest &>", "pytest && && echo", "pytest || && echo", "pytest && | cat", "&& pytest", "| pytest", "pytest ; )",
+    "pytest; fi", "pytest; done", "pytest; esac", "pytest -q 'unclosed && echo ok",
 ]
 # Commands that run a check, beside the shapes above that look like a refused one.
 RUNS = [
-    "pytest 2>&1", "pytest >&2", "pytest <&0", "pytest >&-", "pytest 3>&-", "exec 3>f; pytest >&3", "exec 3>f; pytest 2>&3",
-    "pytest 3>&1 1>&2 2>&3", "pytest 3>f >&3", "true >&3; pytest", "pytest | cat >&3",
-    "pytest; true >&3", "case x in x) pytest;; esac", "pytest 'a b'", 'pytest "$(cat f)"', "pytest -k 'a)'",
-    'pytest -k "a || b"', "pytest 2>/dev/null", "pytest > out.txt", "pytest &>/dev/null", "pytest &> out.txt", "pytest &",
-    "pytest && echo ok", "pytest || true", "(pytest)", "{ pytest; }", "pytest # a comment (",
-    "pytest <<EOF\nx\nEOF", "echo 'it''s'; pytest", "pytest `echo` 2>&1",
-    "pytest $((1 + 2))", "if true; then pytest; fi", "for f in a; do pytest; done", "while false; do :; done; pytest",
-    "[[ -n x ]] && pytest", "pytest <(true)", "pytest >(cat)", "pytest 4<f <&4", "pytest 9<>f >&9",
-    "pytest --rootdir 'a ; b'", 'pytest "a ) b"', "pytest >| done", "pytest >& fi", "true ||>| esac pytest -q & pytest",
-    "{ pytest >&3; } 3>f", "( pytest >&3 ) 3>f", "if true; then pytest >&3; fi 3>f", "pytest >&3{", "pytest do fi", "pytest then done",
+    "pytest 2>&1", "pytest >&2", "pytest <&0", "case x in x) pytest;; esac", "pytest 'a b'", 'pytest "$(cat f)"',
+    "pytest -k 'a)'", 'pytest -k "a || b"', "pytest 2>/dev/null", "pytest > out.txt", "pytest &>/dev/null",
+    "pytest &> out.txt", "pytest &", "pytest && echo ok", "pytest || true", "(pytest)", "{ pytest; }",
+    "pytest # a comment (", "pytest <<EOF\nx\nEOF", "echo 'it''s'; pytest", "pytest `echo` 2>&1", "pytest $((1 + 2))",
+    "if true; then pytest; fi", "for f in a; do pytest; done", "while false; do :; done; pytest",
+    "[[ -n x ]] && pytest", "pytest <(true)", "pytest >(cat)", "pytest --rootdir 'a ; b'", 'pytest "a ) b"',
+    "pytest >| done", "pytest >& fi", "true ||>| esac pytest -q & pytest", "pytest do fi", "pytest then done",
 ]
 
 
 # Commands bash and zsh part ways on, that refuse only from a later line, or that a later redirect may make valid: not
 # judged, so they stay checks.
-NOT_JUDGED = ["pytest\n)\n", "true;; pytest\npytest", "pytest [[", "pytest 'x\necho '", "pytest <&3\necho ok",
-              "make test &>| cd src; cd src"]
+NOT_JUDGED = ["pytest\n)\n", "true;; pytest\npytest", "pytest [[", "pytest 'x\necho '", "make test &>| cd src; cd src"]
 
 
 class RefusedCommands(Sandbox):
@@ -1094,45 +1084,25 @@ class RefusedCommands(Sandbox):
 
     def test_an_exec_or_set_n_in_a_subshell_of_its_own_counts_on_the_stop_path_too(self):
         hook = {"cwd": str(self.project)}
-        for command in ("(set -n); pytest", "set -n | cat; pytest", "exec true | pytest", "exec true & pytest",
-                        "(exec true); pytest", "x=$(exec true); pytest", "exec true $(pytest)", 'echo "$(set -n)"; pytest'):
+        for command in ("exec true | pytest", "exec true & pytest", "(exec true); pytest", "x=$(exec true); pytest",
+                        "exec true $(pytest)"):
             with self.subTest(command=command):
                 self.assertTrue(gates._project_check(hook, command))
         self.assertFalse(gates._project_check(hook, "exec true; pytest"))
-
-    def test_a_dup_of_a_descriptor_the_command_never_opened_fails_only_its_own_command(self):
-        # Claude Code's shell starts with 0, 1 and 2 open, so `>&3` fails there unless an earlier `3>` opened it.
-        self.assertFalse(gates.is_check("pytest >&3"))
-        self.assertTrue(gates.is_check("pytest; echo >&3"))
-        self.assertTrue(gates.is_check("echo >&3; pytest"))
-        self.assertTrue(gates.is_check("echo >&3 | pytest"))
-        self.assertFalse(gates.is_check("echo >&3 | pytest >&4"))
-        self.assertTrue(gates.is_check("exec 3>f; echo; pytest >&3"))
-        # The descriptor must be open when the shell gets to the dup: a `3>` after it, or in another command, is too late.
-        for command in ("pytest >&3 3>f", "pytest 4>&3 3>f", "pytest >&3; exec 3>f", "x 3>f; pytest >&3",
-                        "{ x 3>f; pytest >&3; }", "pytest 3>&3", "if true; then pytest >&3; fi; true 3>f"):
-            with self.subTest(command=command):
-                self.assertFalse(gates.is_check(command))
-        for command in ("{ pytest >&3; } 3>f", "( pytest >&3 ) 3>f", "if true; then pytest >&3; fi 3>f",
-                        "while true; do pytest >&3; break; done 3>f", "{ { pytest >&3; }; } 3>f", "pytest 3>&1 1>&2 2>&3"):
-            with self.subTest(command=command):
-                self.assertTrue(gates.is_check(command))
 
     def test_a_windows_shells_command_line_is_not_judged_by_the_posix_rules(self):
         hook = {"cwd": str(self.project)}
         self.assertTrue(gates._project_check(hook, 'pytest --rootdir "C:\\proj\\"', True))
         self.assertTrue(gates._project_check(hook, "pytest 'x", True))
-        for command in ('powershell -Command "pytest <&3"', 'cmd /c "pytest >&3"', 'pwsh -c "pytest -q)"'):
-            with self.subTest(command=command):
-                self.assertTrue(gates.is_check(command))
+        self.assertTrue(gates.is_check('pwsh -c "pytest -q)"'))
         # A POSIX shell started from PowerShell still reads its command line by the POSIX rules.
         self.assertFalse(gates._project_check(hook, 'bash -c "pytest <&3"', True))
         self.assertTrue(gates._project_check(hook, 'bash -c "pytest 2>&1"', True))
 
     def test_a_long_command_of_the_shapes_the_rules_read_is_read_in_linear_time(self):
-        for command in ("true >&3; " * 12_000 + "pytest", "pytest >&3 " * 10_000, "echo 'a b' " * 20_000 + "pytest",
-                        "(" * 20_000 + "pytest", "pytest " + "'" * 100_001, "pytest " + "$(" * 30_000, "pytest " + ")" * 50_000,
-                        "pytest >" * 20_000, "pytest && " * 20_000 + "pytest", "pytest 3>f " * 8_000 + ">&3"):
+        for command in ("echo 'a b' " * 20_000 + "pytest", "(" * 20_000 + "pytest", "pytest " + "'" * 100_001,
+                        "pytest " + "$(" * 30_000, "pytest " + ")" * 50_000, "pytest >" * 20_000,
+                        "pytest && " * 20_000 + "pytest"):
             with self.subTest(command=command[:24] + str(len(command))):
                 start = time.process_time()
                 gates.is_check(command)
