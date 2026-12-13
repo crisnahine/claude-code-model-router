@@ -713,6 +713,40 @@ class CheckReading(Sandbox):
             self.assertIsNone(safe({"session_id": "s1"}, tail="x"))
         note.assert_called_once()
 
+    def test_a_lone_ampersand_a_background_assignment_a_quoted_keyword_a_stop_before_a_call_and_a_word_dup_are_read_as_shells_do(self):
+        hook = {"cwd": str(self.project)}
+        for command in ("pytest; & true", "pytest && & true", "pytest || & true", "pytest & & true",
+                        "x=$(pytest) & echo a", "pytest; x=1 &", "x=1 y=2 & pytest", "x=1 >f & pytest", "echo a | x=1 & pytest",
+                        "f() { x=1 & pytest; }; f", "x=1 && y=2 & pytest", "{ x=1 & pytest; }", "if true; then x=1 & fi; pytest",
+                        "f() { pytest; }; 'time' f", 'f() { pytest; }; "time" f', "f() { pytest; }; 'then' f",
+                        "f() { pytest; }; set -n; f", "f() { pytest; }; set -o onecmd; f", "f() { pytest; }; { set -n; }; f",
+                        "f() { pytest; }; command set -n; f", "f() { pytest; }; setopt noexec; f", "f() { pytest; }; set -n; true; f",
+                        "pytest; function {a}", "pytest; function {a} | cat",
+                        "pytest 2>&1x", "pytest 2>&1#c", "pytest 2>&10x", "(pytest 2>&1x)", "pytest 2<&0x"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
+                self.assertFalse(gates._project_check(hook, command))
+        for command in ("pytest; &>f true", "pytest & true", "pytest 2>&1 & true", "pytest & >f true",
+                        "x=1 pytest &", "x=1 | pytest &", "export x=1 & pytest", "(x=1) & pytest", "echo x=1 & pytest",
+                        "f() { pytest; }; time f", "f() { pytest; }; 'f'", "f() { pytest; }; \\f", "f() { pytest; }; 'eval' f",
+                        "f() { pytest; }; (set -n); f", "f() { pytest; }; set -n | cat; f", "f() { pytest; }; set +n; f",
+                        "f() { pytest; }; f; set -n", "f() { pytest; }; false && set -n; f", "f() { pytest; }; set -e; f",
+                        "function a { :; }; pytest", "pytest >&1x", "pytest 1>&2x", "pytest 2>&1-", "pytest 2>&1$x"):
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command))
+                self.assertTrue(gates._project_check(hook, command))
+        for command in ("pytest; " * 11_000, "pytest & " * 10_000 + "true", "pytest && " * 9_000 + "& true", "x=1; " * 17_000 + "pytest &",
+                        "x=1 >f " * 12_000 + "pytest &", "x=$(a) " * 12_000 + "pytest &", "x=" + "a" * 90_000 + " pytest &",
+                        "2>&1 " * 17_000 + "&", "x=1 >&2 " * 11_000 + "&", "(x=1) " * 14_000 + "pytest &",
+                        "f() { :; }; " + "'time' f; " * 8_500, "'time' " * 12_000 + "f", "f() { :; }; " + "set +n; " * 11_000 + "f",
+                        "f() { :; }; " + "command " * 11_000 + "true; f", "f() { :; }; " + "set -n; f; " * 8_000,
+                        "function {a} " * 7_000 + "pytest", "function " + "{a}" * 30_000, "pytest " + "2>&1x " * 15_000,
+                        "pytest " + "2>&1 " * 17_000, "pytest 2>&" + "1" * 90_000 + "x", "1" * 90_000 + ">&1x"):
+            with self.subTest(command=command[:30]):
+                start = time.process_time()
+                gates.is_check(command)
+                self.assertLess(time.process_time() - start, 5 * SLOWDOWN)
+
 
 class HookRunBudget(StopTranscripts):
     def stop_after_edit(self, *rows: dict):
