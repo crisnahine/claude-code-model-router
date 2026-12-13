@@ -830,7 +830,19 @@ class CheckReading(Sandbox):
                         "pytest 2>&x1", "pytest 2>&x", "pytest 0>&x", "pytest 3>&_", "pytest 2>&/dev/null", "pytest 2>&x$y",
                         "pytest <&x", "pytest 2<&x1", "(pytest 2>&x1)", "echo $(pytest 2>&x1)", "exec 3>f; (pytest 2>&x1)",
                         "exec 3>/dev/null; (pytest >&4)", "true >&3 2>f; (pytest >&3)", "exec 3>f; echo $(pytest >&4)",
-                        "{ exec 3>f; }; (pytest >&4)", "exec {fd}>f; (pytest >&4)"):
+                        "{ exec 3>f; }; (pytest >&4)", "exec {fd}>f; (pytest >&4)",
+                        "pytest 2>& x1", "pytest 2>&  x1", "pytest 2>& 1x", "pytest 2<& x", "(pytest 2>& x1)", "pytest 3>& ./x",
+                        "pytest {fd}>&x", "pytest {fd}>& x", "pytest {fd}>&1x", "pytest {fd}>&x1", "pytest {fd}<&x", "(pytest {fd}>&x)",
+                        "case x in x) :;; esac; pytest; ;; true", "case x in x) :;; esac; pytest; ;& true",
+                        "case x in x) case y in y) :;; esac;; esac; pytest; ;; true", "case x in x) :;; esac; pytest ;;",
+                        "case x in x) :;; esac; case y in y) :;; esac; pytest;; true",
+                        "if true; then f() { :; }; fi || pytest", "if false; then f() { :; }; fi || pytest",
+                        "if true; then f() { :; }; else false; fi || pytest", "if true; then true; else false; fi || pytest",
+                        "if x; then true; fi || pytest", "if x; then true; elif y; then true; else true; fi || pytest",
+                        "if true; then false & fi || pytest", "if true; then a || true; fi || pytest", "! if true; then false; fi || pytest",
+                        "if true; then if true; then f() { :; }; fi; fi || pytest", "if true; then f() { :; }; fi >f || pytest",
+                        "{ f() { :; } ; } || pytest", "{ { f() { :; }; }; } || pytest", "{ false; f() { :; }; } || pytest",
+                        "{ false & } || pytest", "! { f() { :; }; false; } || pytest"):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
                 self.assertFalse(gates._project_check(hook, command))
@@ -844,7 +856,16 @@ class CheckReading(Sandbox):
                         "pytest 1>&x1", "pytest >&x", "pytest 2>&\"$fd\"", "pytest 2>&'1'", "pytest <&\"$fd\"", "pytest <&-", "pytest 2>&$x",
                         "function {a} { :; }; pytest", "function {a} { :; }; function {b} { :; }; pytest", "function {a}b { :; }; pytest",
                         "exec 3>f; (pytest >&3)", "exec 3>/dev/null; (pytest >&3)", "f() { :; }; (pytest >&3) 3>f; exec 4>g",
-                        "exec 3>f; echo $(pytest >&3)", "exec 3>f; (echo $(pytest >&3))"):
+                        "exec 3>f; echo $(pytest >&3)", "exec 3>f; (echo $(pytest >&3))",
+                        "pytest 2>& 1", "pytest 2>& -", "pytest 2>& 1-", "pytest {fd}>&1", "pytest {fd}>&2", "pytest {fd}<&0",
+                        "echo 2>& x1; pytest", "echo {fd}>&x; pytest",
+                        "(case x in x) :;; esac); pytest", "case x in x) :;; esac; pytest", "case x in x) :;& y) :;; esac; pytest",
+                        "case x in x) case y in y) :;; esac;; esac; pytest",
+                        "if true; then f() { :; }; fi && pytest", "{ f() { :; } ; } && pytest",
+                        "if true; then false; else true; fi || pytest", "if false; then :; elif true; then false; fi || pytest",
+                        "! if true; then true; fi || pytest",
+                        "a && if true; then true; fi || pytest", "if true; then a && true; fi || pytest",
+                        "if true; then true; fi | pytest", "{ f() { :; }; false; } || pytest", "{ f() { :; } ; } | pytest"):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
                 self.assertTrue(gates._project_check(hook, command))
@@ -857,7 +878,14 @@ class CheckReading(Sandbox):
                         "pytest " + "2>&1 " * 17_000, "pytest 2>&" + "1" * 90_000 + "x", "1" * 90_000 + ">&1x",
                         "pytest ;& " * 9_000, "pytest;" * 20_000 + "& true", "pytest 2>&x " * 14_000, "pytest 2>&" + "x" * 90_000, "<&" + "x" * 90_000,
                         "exec 3>f; " + "(pytest >&4); " * 6_000, "exec 3>f; " + "(pytest >&3) " * 7_000, "exec 3>f; " + "(" * 400 + "pytest >&4" + ")" * 400,
-                        "function {a} { :; }; " * 4_000 + "pytest", "function " + "{a} " * 20_000 + "{ :; }"):
+                        "function {a} { :; }; " * 4_000 + "pytest", "function " + "{a} " * 20_000 + "{ :; }",
+                        "pytest " + "2>& x " * 14_000, "pytest 2>&" + " " * 90_000 + "x", "pytest " + "{fd}>&x " * 10_000,
+                        "pytest {" + "a" * 90_000 + "}>&x", "pytest; ;; " * 8_000, "case x in x) :;; esac; " * 4_000 + "pytest; ;; true",
+                        "if true; then true; fi; " * 4_000 + "pytest", "if true; then f() { :; }; fi; " * 3_000 + "pytest",
+                        "{ f() { :; }; }; " * 5_000 + "pytest", "if true; then " * 3_000 + "f() { :; }; " + "fi; " * 3_000 + "pytest",
+                        "{ " * 3_000 + "f() { :; }; " + "}; " * 3_000 + "pytest", "if true; then " + "true && " * 12_000 + "true; fi || pytest",
+                        "{ " + "true && " * 12_000 + "true; } || pytest", "if x; then true; " + "elif y; then true; " * 4_000 + "fi || pytest",
+                        "! " * 30_000 + "if true; then true; fi || pytest", "if true; then false & fi; " * 4_000 + "pytest"):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)

@@ -1012,10 +1012,10 @@ _FD_DUP_TO = re.compile(r"(?<![\w&<>])(\d*)[<>]&(\d+)(?![^\s;&|()<>])")  # `>&3x
 _DUP_TARGET = re.compile(r"&(\d+)")
 _FD_OPENED = re.compile(r"(?<![\w&<>])(\d+)(?:<>|>>|>|<)(?!&-)")
 _SAFE_DUP = re.compile(r"\d*[<>]&(?:0*[0-2]|-)(?![\d-])")  # a dup onto 0, 1 or 2, or a close, which cannot fail
-# A dup to a word that starts with digits but is none (`2>&1x`, `<&0x`), which bash fails; `>&1x` and `1>&1x` name a file.
-_WORD_DUP = re.compile(r"(?<![\w&<>])(?:\d*<|(?!1>)\d+>)&\d+(?!\d)(?![$]|-?(?:[\s;&|()<>]|\Z))")
-# A dup to a word that starts with a letter, `.`, `/` or `_` after an explicit descriptor (`2>&x1`, `<&x`), which bash fails.
-_NAME_DUP = re.compile(r"(?<![\w&<>])(?:\d*<|(?!1>)\d+>)&(?P<name>[A-Za-z_./])[^\s;&|()<>]*")
+# A dup to a word that starts with digits but is none (`2>&1x`, `2>& 1x`, `{fd}>&1x`, `<&0x`), which bash fails; `>&1x` and `1>&1x` name a file.
+_WORD_DUP = re.compile(r"(?:(?<![\w&<>])(?:\d*<|(?!1>)\d+>)|(?<![^\s;&|()])\{[A-Za-z_]\w*\}>)&[ \t]*\d+(?!\d)(?![$]|-?(?:[\s;&|()<>]|\Z))")
+# A dup to a word that starts with a letter, `.`, `/` or `_` after an explicit descriptor (`2>&x1`, `2>& x1`, `{fd}>&x`, `<&x`), which bash fails.
+_NAME_DUP = re.compile(r"(?:(?<![\w&<>])(?:\d*<|(?!1>)\d+>)|(?<![^\s;&|()])\{[A-Za-z_]\w*\}>)&[ \t]*(?P<name>[A-Za-z_./])[^\s;&|()<>]*")
 _DUP_ABOVE_2 = re.compile(r"[<>]&0*(?:[3-9]|[1-9]\d)|" + _WORD_DUP.pattern + "|" + _NAME_DUP.pattern)
 
 
@@ -1222,9 +1222,10 @@ _GROUP_THEN_OPENER = re.compile(rf"(?:(?<!\()(?P<paren>\))[ \t]*|(?:^[ \t]*|{_SE
                                 rf"(?:if|for|while|until|select|case){_KEYWORD_END}")
 
 
-def _case_patterns(skeleton: str, stray: list[int] | None = None) -> tuple[set[int], set[int]]:
+def _case_patterns(skeleton: str, stray: list[int] | None = None, loose: list[int] | None = None) -> tuple[set[int], set[int]]:
     """Where each word of a case pattern starts, as `do` in `case x in a|do)`, and where each `)` that ends one stands.
-    Into `stray` go the `(` that is no pattern's first word, as in `x|(y)`, which the shells refuse."""
+    Into `stray` go the `(` that is no pattern's first word, as in `x|(y)`, which the shells refuse, and into `loose` a
+    `;;` or `;&` that stands outside every case."""
     words, closes, state, depth, prev, first = set(), set(), "", 0, "", False
     for token in _CASE_TOKEN.finditer(skeleton):
         word = token.group()
@@ -1246,8 +1247,11 @@ def _case_patterns(skeleton: str, stray: list[int] | None = None) -> tuple[set[i
         else:
             if word == "case" and prev in _COMMAND_START:
                 state, depth = "subject", depth + 1
-            elif word in (";;", ";&", ";;&") and depth:
-                state, first = "pattern", True
+            elif word in (";;", ";&", ";;&"):
+                if depth:
+                    state, first = "pattern", True
+                elif loose is not None:
+                    loose.append(token.start())
             elif word == "esac" and depth and prev in _COMMAND_START:
                 depth -= 1
             prev = word
@@ -1276,9 +1280,10 @@ def _refused(skeleton: str, command: str) -> bool:
     shown = not case or len(re.findall(r"\bcase\b", skeleton)) == len(re.findall(r"\bcase\b", command))  # none inside a group
     if _KEYWORD.search(skeleton):  # most commands hold none, and the three scans below cost a pass each
         stray: list[int] = []
-        patterns, closes = _case_patterns(skeleton, stray) if case else (set(), set())
-        if stray or case and ";;&" in skeleton:
-            return True  # `case x in a|(b) ...`, and `;;&`, which zsh and bash 3.2 refuse
+        loose: list[int] = []
+        patterns, closes = _case_patterns(skeleton, stray, loose) if case else (set(), set())
+        if stray or case and ";;&" in skeleton or loose and shown:
+            return True  # `case x in a|(b) ...`, `;;&`, which zsh and bash 3.2 refuse, and `case x in x) :;; esac; ;;`
         if any(not (found["paren"] and found.start("paren") in closes) for found in _GROUP_THEN_OPENER.finditer(skeleton)):
             return True  # `(x) if true; then ...` or `{ x; } for ...`
         if _LOOP_WORD_GROUP.search(skeleton):
@@ -1386,6 +1391,48 @@ _BEFORE_COMMAND = frozenset({";", "&", "&&", "||", "|", "|&", "then", "do", "els
 _LIST_KEYWORDS = _OPENS | _CLOSES | {"then", "do", "else", "elif"}
 
 
+def _part_status(flat: list[tuple[str, int, int]], start: int, end: int, subs: list[tuple[int, int, str]], text: str,
+                 failing: list[int], inside: list[tuple[int, int]]) -> bool | None:
+    """What the part `flat[start:end]` of an `if` or group exits with, when its last list, the tokens after its last `;`
+    or `&`, is a command of known status or ends in `&`; None otherwise."""
+    if end >= len(flat) or flat[end][0] not in (";", "&"):
+        return None
+    if flat[end][0] == "&":
+        return True  # a command in the background exits 0
+    k = end
+    while k > start and flat[k - 1][0] not in (";", "&"):
+        k -= 1
+    if k == end:
+        return None
+    final: list = []
+    _settled(flat[k:end], subs, text, failing, inside, final)
+    return final[0] if final and final[0] in (True, False) else None
+
+
+def _if_status(marks: list[tuple[str, int]], end: int, *scan) -> bool | None:
+    """What an `if` exits with when every way through it ends in the same known status: the last command of the branch
+    its condition takes, or 0 when none is taken. `marks` are where each part starts in the flat list, `end` where the
+    `fi` stands and `scan` what `_part_status` takes besides the part."""
+    kinds = [kind for kind, _ in marks]
+    if kinds[:2] != ["if", "then"] or kinds.count("else") > 1 or kinds[-1:] == ["elif"] or any(
+            a == b or a in ("if", "elif") and b != "then" or a == "then" and b not in ("elif", "else") or a == "else"
+            for a, b in zip(kinds, kinds[1:])):
+        return None
+    where = [at for _, at in marks] + [end]
+    parts = [_part_status(scan[0], where[n], where[n + 1] - 1, *scan[1:]) for n in range(len(marks))]
+    outcomes, taken = set(), False
+    for n in range(0, len(kinds) - kinds[-1:].count("else"), 2):
+        if parts[n] is False:
+            continue
+        outcomes.add(parts[n + 1])
+        if parts[n] is True:
+            taken = True
+            break
+    if not taken:
+        outcomes.add(parts[-1] if kinds[-1] == "else" else True)
+    return outcomes.pop() if len(outcomes) == 1 and outcomes <= {True, False} else None
+
+
 def _skipped(masked: str, subs: list[tuple[int, int, str]] = (), text: str = "", failing: list[int] = (),
              inside: list[tuple[int, int]] = ()) -> list[tuple[int, int]]:
     """The spans of the pipelines that never run because a `true`, `:` or `false` before them settles an `&&` or `||`,
@@ -1403,6 +1450,7 @@ def _skipped(masked: str, subs: list[tuple[int, int, str]] = (), text: str = "",
         before = prev = ";"
         skip = 0
         fresh: list[bool] = []  # each group, `if` or loop open: whether it is a function's body that is a list of its own
+        shapes: list = []  # the same, for an `if` or group that starts a list: its `!` count and where each of its parts starts
         for n, (word, start, end) in enumerate(tokens):
             if skip:
                 skip -= 1
@@ -1417,12 +1465,29 @@ def _skipped(masked: str, subs: list[tuple[int, int, str]] = (), text: str = "",
             if (before in _BEFORE_COMMAND or _opens_body(word, before, prev)) and word in _LIST_KEYWORDS:
                 if word in _OPENS:
                     fresh.append(_opens_body(word, before, prev) and _starts_list(flat, before, prev))
+                    nots = len(flat)
+                    while nots and flat[nots - 1][0] == "!":
+                        nots -= 1
+                    shapes.append([len(flat) - nots, []] if word in ("if", "{") and not _opens_body(word, before, prev)
+                                  and (not nots or flat[nots - 1][0] in (";", "&")) else None)
                 if flat and flat[-1][0] in ("&&", "||"):
                     flat.append(("", -1, -1))
                 if flat and flat[-1][0] not in (";", "&"):
                     flat.append((";", start, end))
+                if shapes and shapes[-1] and word in ("then", "elif", "else") or word in _OPENS and shapes[-1]:
+                    shapes[-1][1].append((word, len(flat)))
                 if word in _CLOSES:
-                    flat.append(("f()", -1, -1) if fresh and fresh.pop() else ("", -1, -1))  # a definition exits 0
+                    shape = shapes.pop() if shapes else None
+                    known = None
+                    if shape and word == "fi":
+                        known = _if_status(shape[1], len(flat), flat, subs, text, failing, inside)
+                    elif shape and word == "}":
+                        known = _part_status(flat, shape[1][0][1], len(flat) - 1, subs, text, failing, inside)
+                    body = fresh.pop() if fresh else False
+                    if known is not None:  # an `if` or group whose every way through ends in one status exits with it
+                        flat.append(("true" if known != bool(shape[0] % 2) else "false", -1, -1))
+                    else:
+                        flat.append(("f()" if body else "", -1, -1))  # a definition exits 0
             elif word in (";", "&") and (not flat or flat[-1][0] in (";", "&")):
                 pass  # the `;;` that ends a case branch
             else:
@@ -1605,8 +1670,8 @@ def _last_list(tokens: list[tuple[str, int, int]]) -> int:
 
 
 def _settled(tokens: list[tuple[str, int, int]], subs: list[tuple[int, int, str]] = (), text: str = "",
-             failing: list[int] = (), inside: list[tuple[int, int]] = ()) -> list[tuple[int, int]]:
-    """`_skipped` on one list of tokens, each its text, start and end."""
+             failing: list[int] = (), inside: list[tuple[int, int]] = (), final: list | None = None) -> list[tuple[int, int]]:
+    """`_skipped` on one list of tokens, each its text, start and end. Into `final` goes what the list exits with."""
     spans: list[tuple[int, int]] = []
     status = op = last = None  # what the list so far exits with, when it is known, and the operator before this pipeline
     k = 0
@@ -1659,6 +1724,8 @@ def _settled(tokens: list[tuple[str, int, int]], subs: list[tuple[int, int, str]
         if op in (";", "&"):
             status = op = None
         k = j + 1
+    if final is not None:
+        final.append(status)
     return spans
 
 
