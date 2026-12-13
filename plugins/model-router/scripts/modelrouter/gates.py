@@ -1505,7 +1505,8 @@ def _array_after_command(skeleton: str, command: str) -> bool:
 
 # Each word carries its own look-behind, so the scan skips to the letters a word starts with.
 _CONSTANT = re.compile("(?:" + "|".join(rf"{word}(?<![^\s;&|(!]{word})" for word in (
-    "true", "false", ":", "export", "readonly", "declare", "typeset", "exec")) + r")(?![^\s;&|)])")
+    "true", "false", ":", "export", "readonly", "declare", "typeset")) + r")(?![^\s;&|)])")
+_EXEC_FIRST = re.compile(r"(?:^|[;&|(!{])[ \t]*exec(?![^\s;&|)])")  # `exec` as a command, not the word after `bundle`
 _ZSH_ONLY = re.compile("(?:" + "|".join(rf"{word}(?<![^\s;&|(!]{word})" for word in (
     "setopt", "unsetopt", "emulate", "zmodload", "autoload", "zstyle", "bindkey", "compdef", "unfunction", "unhash")) + r")(?![^\s;&|)])")
 _ASSIGNED_CHAIN = re.compile(r"(?<![^\s;&|(!])[A-Za-z_]\w*(?:\[[1-9]\d*\])?\+?=(?:[^\s;&|()]|\([^()]*\))*(?:[ \t]+\d*[<>]&[^\s;&|()]+)*[ \t]*(?:\|\||&&)")
@@ -1669,7 +1670,7 @@ def _runs_after(flat: list[tuple[str, int, int]], seen: list[int], subs, text: s
 def _settles(text: str) -> bool:
     """May something in this text settle an `&&` or `||` after it: a `true`, `:` or `false`, an assignment, a declaration
     or a function's definition?"""
-    if _CONSTANT.search(text) or "()" in text or "function" in text or "(" in text and ("exit" in text or "return" in text) or ("opt" in text or "emulate" in text or "zmodload" in text or "autoload" in text or "zstyle" in text or "bindkey" in text
+    if _CONSTANT.search(text) or "exec" in text and _EXEC_FIRST.search(text) or "()" in text or "function" in text or "(" in text and ("exit" in text or "return" in text) and _SUBSHELL_END.search(text) or ("opt" in text or "emulate" in text or "zmodload" in text or "autoload" in text or "zstyle" in text or "bindkey" in text
                                                or "compdef" in text or "unfunction" in text or "unhash" in text) and _ZSH_ONLY.search(text):
         return True
     at = text.find("=")  # an assignment before `||` or `&&` starts no earlier than the word of the first `=`
@@ -1736,6 +1737,7 @@ _DECLARING = frozenset({"export", "readonly", "declare", "typeset"})  # these ex
 _DECLARED = re.compile(r"[A-Za-z_]\w*\+?(?:=(?!\().*|=\([^()]*\)?)?|[^()]*\)", re.S)  # a name, `name=value` or an array's words, as `export` takes it
 _SUBSHELL = re.compile(r"\(\s*(?P<lead>(?:[^;&|()$`\"'\\{}<>\s][^;&|()$`\"'\\{}<>]*;\s*)*)"
                        r"(?:(?P<nots>(?:!\s+)*)(?P<word>true|false|:)|(?P<end>exit|return)(?:[ \t]+(?P<n>\d{1,3}))?)(?:\s*;)?\s*\)")
+_SUBSHELL_END = re.compile(r"\((?:[^()]*;)?\s*(?:exit|return)(?![^\s;)])")  # a subshell or group that ends in `exit` or `return`
 _LEAD_ENDS = re.compile(r"(?<![^\s;!])(?:exit|return|exec|logout|set|setopt|unsetopt|emulate|trap|kill|eval|source|\.|builtin|command|wait)(?![^\s;])")
 _CONSTANT_LEAD = re.compile(r"(?:\s*(?:!\s+)*(?:true|false|:)\s*;)*\s*")
 _QUOTES = re.compile(r"[\\'\"]")  # a quoted command word, as in `\time`, which the skeleton leaves as `xxime`
@@ -2942,6 +2944,10 @@ def _arith_error(expr: str) -> bool:
 _LAST_STAGE_END = re.compile(r"(?<![|&])\|&?[ \t]*(?:\{[ \t]*)?(?:exit|logout|return|exec)(?![^\s;&|)}])")
 
 
+def _ends_word(text: str) -> bool:
+    return "exit" in text or "exec" in text or "return" in text or "logout" in text
+
+
 def _pipeline_start(masked: str, at: int) -> int:
     """Where the pipeline that holds `masked[at]` starts: past the last `;`, `&`, `&&`, `||` or newline outside the groups
     that close before `at`, or past the `(` or `{` that opens around it."""
@@ -2965,7 +2971,7 @@ def _exits_stage(line: str, spans: list[tuple[int, int]], depth: int) -> list[tu
     found: list[tuple[int, int]] = []
     for start, end in spans:
         inner = line[start:end]
-        if "|" not in inner or not _SHELL_ENDERS.search(inner):
+        if "|" not in inner or not _ends_word(inner) or not _LAST_STAGE_END.search(inner):
             continue
         nested: list[tuple[int, int]] = []
         skeleton = _skeleton(inner, nested)
@@ -3060,7 +3066,7 @@ def _unrefused(command: str) -> str | None:
     if "setopt" in line and any({word.lower().replace("_", "") for word in found[1].split()} & {"onecmd", "singlecommand"}
                                     for found in _ONECMD_LIST.finditer(line if spans else skeleton)):
         return None  # zsh runs nothing more of the list or the compound command, as in `setopt onecmd && pytest`
-    if "|" in skeleton and _SHELL_ENDERS.search(skeleton):
+    if "|" in skeleton and _ends_word(skeleton) and _LAST_STAGE_END.search(skeleton):
         for found in _LAST_STAGE_END.finditer(skeleton):
             if not _alone_in_stage(skeleton, found.end()):
                 late.append(_pipeline_start(_masked(skeleton), found.start()))  # `pytest | exit`: zsh exits without waiting
@@ -3113,7 +3119,7 @@ def _unrefused(command: str) -> str | None:
     if _dups_above_2(skeleton):
         bad = _closed_dups(live, _FD_REDIRECTS.sub(lambda found: "\x01" * len(found[0]), live), line, never)
     inner = spans and ("&&" in line or "||" in line) and (_settles(line) or _dups_above_2(line)) and _inner_skips(line, spans, 1, _opens_fd(skeleton))
-    if spans and "|" in line and _SHELL_ENDERS.search(line):
+    if spans and "|" in line and _ends_word(line) and _LAST_STAGE_END.search(line):
         inner = [*(inner or []), *_exits_stage(line, spans, 1)]
     groups = [span for span in (*spans, *arrays) if line[span[0] - 2:span[0]] != "=("]  # the subshells the line holds
     failing = _group_dups(line, groups, 1, _opens_fd(skeleton),
@@ -3122,7 +3128,7 @@ def _unrefused(command: str) -> str | None:
             and any(mark in skeleton for mark in ("|", "&", "()", "coproc"))  # where a subshell may hold it
             or "()" in skeleton or "function" in skeleton)  # or a function's body
     held = not ends and bool(groups) and ("()" in line or "function" in line)  # a function defined in a subshell
-    held_wraps = _group_wraps(line, groups, 1) if groups and _SHELL_ENDERS.search(line) else []
+    held_wraps = _group_wraps(line, groups, 1) if groups and ("|" in line or "&" in line or "coproc" in line) and _SHELL_ENDERS.search(line) else []
     if not bad and not constant and not ends and not inner and not held and not failing and not never and not held_wraps:
         return command
     masked = _masked(skeleton)
