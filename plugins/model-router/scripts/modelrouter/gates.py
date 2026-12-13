@@ -1352,7 +1352,7 @@ def _array_after_command(skeleton: str, command: str) -> bool:
 
 
 _CONSTANT = re.compile(r"(?<![^\s;&|(!])(?:(?:true|false|:)(?![^\s;&|)])"
-                      r"|(?:[A-Za-z_]\w*\+?=[^\s;&|()]*[ \t]+)*[A-Za-z_]\w*\+?=[^\s;&|()]*[ \t]*\|\|)")  # also an assignment before `||`
+                      r"|[A-Za-z_]\w*\+?=(?:[^\s;&|()]|\([^()]*\))*[ \t]*(?:\|\||&&))")  # also an assignment before `||` or `&&`
 _LIST_TOKEN = re.compile(r"\|&|&&|\|\||[;&|]|[^\s;&|]+")
 _OPENS = frozenset({"{", "if", "for", "while", "until", "select", "case"})
 _CLOSES = frozenset({"}", "fi", "done", "esac"})
@@ -1363,12 +1363,13 @@ _BEFORE_COMMAND = frozenset({";", "&", "&&", "||", "|", "|&", "then", "do", "els
 _LIST_KEYWORDS = _OPENS | _CLOSES | {"then", "do", "else", "elif"}
 
 
-def _skipped(masked: str) -> list[tuple[int, int]]:
+def _skipped(masked: str, subs: list[tuple[int, int, str]] = ()) -> list[tuple[int, int]]:
     """The spans of the pipelines that never run because a `true`, `:` or `false` before them settles an `&&` or `||`,
-    as in `false && pytest` or `! true && pytest`, also inside an `if`, a loop or a `{ }` group. Anything it can't
-    follow leaves nothing skipped."""
+    as in `false && pytest` or `! true && pytest`, also inside an `if`, a loop or a `{ }` group. `subs` are the start, end
+    and text of each substitution on the line. Anything it can't follow leaves nothing skipped."""
     tokens = [(found[0], found.start(), found.end()) for found in _LIST_TOKEN.finditer(masked)]
-    spans = _settled(tokens)
+    subs = sorted(subs)
+    spans = _settled(tokens, subs)
     if any(word in _LIST_KEYWORDS for word, _, _ in tokens):
         closes = _case_patterns(masked)[1] if "case" in masked else set()
         # Each keyword starts a list of its own; a compound's exit status, which `&&` and `||` after it read, is unknown.
@@ -1390,7 +1391,7 @@ def _skipped(masked: str) -> list[tuple[int, int]]:
                     flat.append((";", end, end))
                     word = ";"
             before, prev = word, before
-        spans += [span for span in _settled(flat) if span[0] >= 0]
+        spans += [span for span in _settled(flat, subs) if span[0] >= 0]
     return spans
 
 
@@ -1403,13 +1404,27 @@ def _opens_body(word: str, before: str, prev: str) -> bool:
     return word == "{" and (before.endswith("()") or prev == "function")
 
 
-def _settled(tokens: list[tuple[str, int, int]]) -> list[tuple[int, int]]:
+_CONSTANT_SUBSTITUTION = re.compile(r"\s*((?:!\s*)*)(true|false|:)\s*;?\s*")
+
+
+def _assigned(spots: list[tuple[int, int]], subs: list[tuple[int, int, str]]) -> bool | str:
+    """What a command of only assignments exits with, the words at `spots`: 0 when none holds a substitution, else the
+    status of the last substitution, when that is one `true`, `:` or `false`, and _MAYBE when it is anything else.
+    `subs` are in order."""
+    k = bisect.bisect_right(subs, (spots[-1][1], 0, "")) - 1  # the last substitution that starts before the last word ends
+    if k < 0 or subs[k][0] < spots[0][0]:
+        return True
+    found = _CONSTANT_SUBSTITUTION.fullmatch(subs[k][2])
+    return _MAYBE if not found else (found[2] != "false") != bool(found[1].count("!") % 2)
+
+
+def _settled(tokens: list[tuple[str, int, int]], subs: list[tuple[int, int, str]] = ()) -> list[tuple[int, int]]:
     """`_skipped` on one list of tokens, each its text, start and end."""
     spans: list[tuple[int, int]] = []
     status = op = None  # what the list so far exits with, when it is known, and the operator before this pipeline
     k = 0
     while k < len(tokens):
-        depth, j, words, simple, before, prev = 0, k, [], True, ";", ";"
+        depth, j, words, spots, simple, before, prev = 0, k, [], [], True, ";", ";"
         while j < len(tokens) and not (depth == 0 and tokens[j][0] in (";", "&", "&&", "||")):
             word = tokens[j][0]
             if (before in _BEFORE_COMMAND or _opens_body(word, before, prev)) and word in _OPENS:
@@ -1420,6 +1435,7 @@ def _settled(tokens: list[tuple[str, int, int]]) -> list[tuple[int, int]]:
                 return []
             simple = simple and depth == 0 and word not in ("|", "|&", "}") and word not in _CLOSES
             words.append(word)
+            spots.append((tokens[j][1], tokens[j][2]))
             before, prev, j = word, before, j + 1
         if depth or not words:
             return []
@@ -1429,7 +1445,7 @@ def _settled(tokens: list[tuple[str, int, int]]) -> list[tuple[int, int]]:
         first = next((word for word in words[negated:] if not _ASSIGN.match(word)), "")
         value = True if first == "coproc" else {"true": True, ":": True, "false": False}.get(first) if simple else None
         if value is None and simple and negated < len(words) and all(_ASSIGN.match(word) for word in words[negated:]):
-            value = _MAYBE  # assignments exit 0 unless a substitution in one fails
+            value = _assigned(spots[negated:], subs)
         if value and any(mark in word for word in words for mark in "<>\x01"):
             value = _MAYBE  # a redirect that fails makes `true` exit 1
         if value is not None and negated % 2:
@@ -1855,13 +1871,30 @@ def _innermost_called(groups: list[int], fd: int, called_with, bodies: dict) -> 
     return False
 
 
+def _group_braces(skeleton: str) -> list[tuple[int, str]]:
+    """Each `{` and `}` that is a word of its own and so opens or closes a group, as `_unclosed_braces` reads them: not one
+    glued to a word, as in `x=a}`, `echo {a}` or `echo a}`."""
+    found = []
+    for match in re.finditer(r"[{}]", skeleton):
+        at, brace = match.start(), match[0]
+        if skeleton[at + 1:at + 2] not in (("", " ", "\t", ";", "&", "|", ")", "<", ">") if brace == "}" else (" ", "\t", "(")):
+            continue
+        if brace == "}":
+            if at == 0 or skeleton[at - 1] in " \t;&|()\n":
+                found.append((at, brace))
+        elif _opens_group(skeleton, at, *_brace_context(skeleton, at)):
+            found.append((at, brace))
+    return found
+
+
 def _closed_dups(skeleton: str, masked: str) -> list[int]:
     """Where a simple command dups a descriptor above 2 that is not open when the shell gets to it, so that command fails:
     one not opened before it in the same command, by an `exec` before it, by a redirect on one of the 8 groups, `if`s
     or loops nearest around it, or by a call of the function it is in, as in `pytest >&3 3>f`, `pytest 3>&3` or
     `f() { pytest >&3; }; f 3>f`. Claude Code's shell starts with 0, 1 and 2 open.
     With a group that pairs with nothing, it reads none."""
-    events = sorted([(found.start(), found[0], found.end()) for found in re.finditer(r"[(){}]", skeleton)]
+    events = sorted([(found.start(), found[0], found.end()) for found in re.finditer(r"[()]", skeleton)]
+                    + [(at, brace, at + 1) for at, brace in _group_braces(skeleton)]
                     + [(found.start(1), "open", found.end(1)) for found in _OPENERS.finditer(skeleton)]
                     + [(found.start(1), "close", found.end(1)) for found in _CLOSERS.finditer(skeleton)]
                     + [(found.start(), int(found[2]), found.end()) for found in _FD_DUP_TO.finditer(skeleton)
@@ -1962,7 +1995,7 @@ def _inner_skips(line: str, spans: list[tuple[int, int]], depth: int) -> list[tu
         if not inner_skeleton:
             continue
         masked = _masked(inner_skeleton)
-        found += [(start + a, start + b) for a, b in _skipped(masked)]
+        found += [(start + a, start + b) for a, b in _skipped(masked, [(a, b, inner[a:b]) for a, b in nested])]
         if nested and depth < _NESTING:
             found += [(start + a, start + b) for a, b in _inner_skips(inner, nested, depth + 1)]
     return found
@@ -2014,12 +2047,13 @@ def _unrefused(command: str) -> str | None:
         spans = [span for span in spans if span[1] <= cut]
     bad = []
     constant = ("&&" in skeleton or "||" in skeleton) and _CONSTANT.search(skeleton)
+    subs = [(start, end, line[start:end]) for start, end in spans] if constant else []
     if _DUP_ABOVE_2.search(skeleton):
         live = skeleton  # an `exec 3>f` a `false &&` skips opens nothing
         if constant:
             masked = _masked(skeleton)
             blanked = list(skeleton)
-            for start, end in _skipped(masked):
+            for start, end in _skipped(masked, subs):
                 blanked[start:end] = ":" + " " * (end - start - 1)
             live = "".join(blanked)
         bad = _closed_dups(live, _FD_REDIRECTS.sub(lambda found: "\x01" * len(found[0]), live))
@@ -2034,7 +2068,7 @@ def _unrefused(command: str) -> str | None:
         return command
     masked = _masked(skeleton)
     out, n = list(command), 0
-    skipped = _skipped(masked) if constant else []
+    skipped = _skipped(masked, subs) if constant else []
     if skipped:
         blanked = list(masked)
         for start, end in skipped:

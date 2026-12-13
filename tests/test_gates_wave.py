@@ -243,6 +243,10 @@ NO_CHECK = [
     "\"time\" x=1 pytest", "t\\ime x=1 pytest", "'time' x=1 pytest", "pytest && ;", "pytest&&;:", "true &&; pytest",
     "true ||; pytest", "timeout 10S pytest", "timeout 10M pytest", "timeout -k 5 pytest", "f() { pytest; }; unset -vf f; f",
     "x=a || pytest", "x=a} || pytest", "x=a y=b || pytest", "x+=a || pytest", "x=a} || { pytest; }",
+    "x=$(true) || pytest", "x=${y?} || pytest", "readonly x=1; x=2 || pytest", "x=a || false || pytest", "x=a || pytest || pytest",
+    "x=(a b) || pytest", "x=$(echo a) || pytest", "x=$(false) && pytest", "x=`false` && pytest", "x=a y=$(false) && pytest",
+    "! x=$(false) || pytest", "x=$(false) y=$(true) || pytest", "x=a} | pytest >&3; echo >&3 3>/dev/null",
+    "true | exec 3>/dev/null & x=a} || false || pytest", "x=a} pytest >&3; echo >&3 3>/dev/null",
 ]
 STILL_CHECKS = [
     "ruff .", "make test-database", "npm run lint",
@@ -341,7 +345,11 @@ STILL_CHECKS = [
     "f() { :; }; g() { f() { pytest; }; }; g; f", "x=1 \"time\" pytest", "echo \"time\" x=1; pytest",
     "eval x=1 nice time pytest", "eval time pytest", "timeout -k 1 5 pytest", "timeout ' 5' pytest",
     "timeout -s KILL 5 pytest", "x=a}; pytest", "export x=a}; pytest", "FOO=a} pytest", "pytest; local x=a}",
-    "x=a && pytest", "x=a} && pytest",
+    "x=a && pytest", "x=a} && pytest", "x=$(false) || pytest", "x=`false` || pytest", "x=a y=$(false) || pytest",
+    "x=\"$(false)\" || pytest", "x=a$(false)b || pytest", "x=$(true) y=$(false) || pytest", "x=$(true)$(false) || pytest",
+    "! x=a || pytest", "x=a && false || pytest", "x=a >/nonexistent/f || pytest", "x=$(true) && pytest",
+    "f() { :; }; f && echo `pytest` && x=a}", "x=a} && x=$(pytest) | exit", "x=a} | case x in x) false;; esac || (pytest)",
+    "x=a}; { pytest >&3; } 3>f", "f() { pytest >&3; }; x=a}; f 3>f", "function g { false && return; pytest; }; g",
 ]
 # Task names that hold a check word and check nothing.
 NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",
@@ -625,6 +633,7 @@ class CheckReading(Sandbox):
                         "f() { pytest; }; " + "exit; " * 12_000 + "f",
                         "a0() { :; }; " + "".join(f"a{i}() {{ a{i - 1}; a{i - 1}; }}; " for i in range(1, 25)) + "a24",
                         "echo $(a >&3) " * 4_500 + "pytest", "(a (b >&3)) " * 8_000 + "pytest", "x=a} " * 19_000 + "pytest",
+                        "x=a " * 19_000 + "pytest && z", "x=$(a) " * 8_000 + "pytest && z", "x=$(false) " * 6_000 + "|| pytest",
                         "f() { " + "g() { :; }; " * 3_000 + "}; " + "f; " * 6_000 + "g", '"time" x=1 ' * 8_000 + "pytest",
                         "eval x=1 time " * 7_000 + "pytest", "timeout -k 2s -s TERM " * 4_500 + "5 pytest"):
             with self.subTest(command=command[:30]):
