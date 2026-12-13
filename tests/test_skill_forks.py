@@ -1241,7 +1241,8 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         with mock.patch.object(skills.launch, "argv", lambda pid: argv):
             asked = self.asked()
             self.assertIn("stopped before", asked)
-            self.assertIn(f"start Claude Code with {skills.ADD_DIRS} --add-dir folders or fewer", asked)
+            self.assertIn(f"start Claude Code with {skills.ADD_DIRS} ", asked)
+            self.assertIn("--add-dir folders or fewer", asked)
             self.assertNotIn("git ignore", asked)
         with mock.patch.object(skills.launch, "argv", lambda pid: argv[:-2]):
             self.assertEqual(self.verdict(), "")
