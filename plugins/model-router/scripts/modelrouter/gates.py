@@ -84,7 +84,7 @@ _VALUE_FLAGS = {
     "stdbuf": {"-i", "-o", "-e", "--input", "--output", "--error"},  # `stdbuf -o0 FOO=1 pytest` runs `FOO=1`
     "xargs": {"-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "-J", "-R", "-S", "--arg-file", "--delimiter", "--max-args",
               "--max-procs", "--max-chars", "--max-lines", "--process-slot-var"},
-    "time": {"-o", "-f", "--format", "--output"},  # `/usr/bin/time -p true` runs `true`
+    "env": {"-u"},
     "lein": set(),  # `lein -o test`: every flag before the task is a switch
     "dbt": {"--profiles-dir", "--project-dir", "--log-path", "--log-level", "--log-format", "--target-path"},
     "npm": {"-w", "--workspace", "-C", "--prefix", "-c", "--call", "--package", "--script-shell", "--loglevel"},
@@ -132,7 +132,7 @@ _WRAPPERS = {**dict.fromkeys(("sudo", "env", "time", "nice", "nohup", "stdbuf", 
 _TAKE_ASSIGNS = frozenset({"sudo", "env", "cross-env", "watch"})
 _SHELL_ASSIGNS = frozenset({"time", "eval", "if", "then", "else", "elif", "do", "while", "until", "!", "{", "function"})
 # The flag whose value is a whole command line, read as `sh -c` reads one.
-_LINE_FLAGS = {"nix-shell": ("--run", "--command"), "env": ("-S", "--split-string")}
+_LINE_FLAGS = {"nix-shell": ("--run", "--command")}
 _COMMANDS = (_RUNNERS | set(_SUBCOMMAND) | _TASK_FIRST | _TASK_ANY | _PACKAGE_MANAGERS | _SHELLS | set(_INLINE)
              | set(_WINDOWS_SHELLS)
              | set(_LINE_FLAGS) | {key.split()[0] for key in (*_WRAPPERS, *_FORMATTERS)} | {"coverage", "composer"})
@@ -1668,18 +1668,13 @@ def _wrapped_status(command: str) -> bool | None:
         return None
     words, crossed = parts[0], []
     i = _unwrap(words, 0, crossed)
-    if _SPLIT in crossed:
-        return _SPLIT
     if not crossed or None in crossed or not {name for name in crossed if name} <= _PASSING:
         return None
     if False in crossed:
         return False
-    if i >= len(words) or "env" in crossed and any(word.startswith(("-P", "-S", "-L", "-U", "--sp"))
-                                                   for word in words[:i]):
-        return None  # `env -P dir true` looks for `true` in `dir` alone, and `env -C dir` may fail to get there
+    if i >= len(words):
+        return None
     status = {"true": True, ":": True, "false": False}.get(words[i], False if _EVAL_ASSIGN.match(words[i]) else None)  # bash runs `a[1]=1` after `eval`
-    if crossed[0] == "time" and words[0] == "time" and words[1:2] and words[1][:1] == "-":
-        return _SPLIT if status else status  # bash's `time -p` is its option, and zsh runs `-p` as the command, which fails
     return status
 
 
@@ -1824,8 +1819,8 @@ def _settled(tokens: list[tuple[str, int, int]], subs: list[tuple[int, int, str]
         if status is _SPLIT and op in ("&&", "||"):
             if _ENDERS.intersection(words):
                 status = None  # it may end the shell in one of them
-            elif _changes_state(words, text):
-                spans.append((0 if "trap" in words else tokens[k][1], tokens[-1][2]))  # one shell makes the change, so what follows can't be read
+            elif _changes_state(words):
+                spans.append((tokens[k][1], tokens[-1][2]))  # one shell makes the change, so what follows can't be read
                 break
             else:
                 spans.append((tokens[k][1], tokens[j - 1][2]))
@@ -1849,15 +1844,12 @@ def _settled(tokens: list[tuple[str, int, int]], subs: list[tuple[int, int, str]
     return spans
 
 
-_STATE_WORDS = frozenset({"trap", "alias", "unalias", "hash"})
-_DROP_WORDS = frozenset({"unset", "unfunction", "unhash", "disable"})
+_STATE_WORDS = frozenset({"alias", "unalias", "hash"})
 
 
-def _changes_state(words: list[str], text: str) -> bool:
-    """Does this pipeline change what a later command reads: a trap, an alias, a hash, a function's definition or drop?"""
-    if _STATE_WORDS.intersection(words) or any(word.endswith("()") or word == "function" for word in words):
-        return True
-    return bool(_DROP_WORDS.intersection(words)) and ("()" in text or "function" in text)
+def _changes_state(words: list[str]) -> bool:
+    """Does this pipeline change what a later command reads: an alias, a hash or a function's definition?"""
+    return bool(_STATE_WORDS.intersection(words)) or any(word.endswith("()") or word == "function" for word in words)
 
 
 def _out_of_order(words: list[str]) -> bool:
@@ -2610,7 +2602,7 @@ _RAW_RARE = re.compile(r"""\$'[^']*\\|[<>]\s*&\s*["'\\]""")  # `$'\x74rap'`, and
 _REMOVERS = re.compile(r"(?<![\w$.-])(?:unset|unfunction|unhash|disable)(?![\w.-])")
 _SET_FLAGS = re.compile(r"(?<![\w$.-])set\s+(?:[-+]\w*\s+)*[-+][A-Za-z]*[enot]")
 _SEGMENTS = re.compile(r"[;|\n(){}`]|&&|(?<![<>])&(?!>)")
-_ENV_ARG = re.compile(r"-i|\w+=.*")
+_ENV_ASSIGN = re.compile(r"\w+=.*")
 _PREFIXES = frozenset(("sudo", "nohup", "command", "builtin", "env", "time", "nice", "xargs", "eval", "!", "then", "do", "else", "if",
                        "while", "until", "sh", "bash", "zsh", "dash", "ksh"))
 
@@ -2636,15 +2628,22 @@ def _rare(command: str) -> bool:
                 return True
             elif name in ("time", "nice") and after[:1] == "-" or name == "command" and after[:1] == "-" and after not in ("-v", "-V"):
                 return True
-            elif name in ("timeout", "gtimeout") and after and not after.isdecimal():
+            elif name in ("timeout", "gtimeout") and after and not (after.isascii() and after.isdecimal() and len(after) < 9):
                 return True
             elif name == "env":
-                j = k + 1
-                while j < len(words) and (_ENV_ARG.fullmatch(words[j]) or words[j] == "-u" and j + 1 < len(words)):
-                    j += 2 if words[j] == "-u" else 1
+                j, assigned = k + 1, False
+                while j < len(words):
+                    if words[j] == "-i" and not assigned:
+                        j += 1
+                    elif words[j] == "-u" and not assigned and j + 1 < len(words):
+                        j += 2
+                    elif _ENV_ASSIGN.fullmatch(words[j]):
+                        assigned, j = True, j + 1
+                    else:
+                        break
                 if j < len(words) and words[j][:1] == "-":
                     return True
-            lead = lead and (word[:1] == "-" or name in _PREFIXES or bool(_ENV_ARG.fullmatch(word)))
+            lead = lead and (word[:1] == "-" or name in _PREFIXES or bool(_ENV_ASSIGN.fullmatch(word)))
     return False
 
 
@@ -2719,23 +2718,6 @@ _BACKTICK_END = re.compile(r"(?:[^\\`]|\\.)*`?", re.S)
 
 
 _SHELL_IDS = itertools.count(1)
-# A duration both GNU and macOS `timeout` take: a decimal or hex number, then one lowercase unit.
-_DURATION = re.compile(r"(\+?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|0[xX](?:[0-9a-fA-F]+\.?[0-9a-fA-F]*|\.[0-9a-fA-F]+)(?:[pP][+-]?\d+)?))([smhd]?)")
-_INFINITE = re.compile(r"\+?(?i:inf(?:inity)?)[smhd]?")
-
-
-def _duration(word: str, gnu: bool, after: bool = False) -> bool:
-    """Is this a duration `timeout` takes? macOS refuses 100,000,001 seconds or more and `inf`, which GNU `gtimeout` takes.
-    The time after `-k` may carry a sign and has no limit when it has no unit."""
-    word = word.lstrip(" \t\n\v\f\r")  # both skip leading white space
-    found = _DURATION.fullmatch(word[1:] if after and word[:1] == "-" else word)
-    if not found:
-        return gnu and bool(_INFINITE.fullmatch(word))
-    try:
-        number = float.fromhex(found[1]) if "x" in found[1].lower() else float(found[1])
-    except OverflowError:
-        return gnu or after
-    return gnu or number * {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}[found[2]] < 100_000_001 or after and not found[2]
 
 
 _FD_NUMBER = re.compile(r"[0-9]+")
@@ -3032,89 +3014,22 @@ def _known(word: str) -> bool:
     return _named(word) or bool(_VARIABLE.fullmatch(word) or _SCRIPT.fullmatch(word))
 
 
-# The flags of the wrappers whose own options are known: the letters that are switches, the letters and long flags that
-# take a value, and whether a bare `-` or a number as a flag is a switch. `mac` holds the flags macOS takes; the rest are GNU's,
-# which macOS refuses. A flag in neither is read as any other.
-_OWN_FLAGS = {
-    "env": {"switches": "iv0", "values": "uCPSa", "bare": True,
-            "long": {"--ignore-environment": 0, "--null": 0, "--debug": 0, "--unset": 1, "--chdir": 1, "--split-string": 1,
-                     "--argv0": 1, "--block-signal": 0, "--default-signal": 0, "--ignore-signal": 0,
-                     "--list-signal-handling": 0},
-            "mac": {"switches": "iv", "values": "uPSC", "bare": True}},
-    "nice": {"switches": "0123456789", "values": "n", "numbers": True, "long": {"--adjustment": 1},
-             "mac": {"switches": "0123456789", "values": "n", "numbers": True}},
-    "command": {"switches": "p", "values": "", "mac": {"switches": "p", "values": ""}},
-}
-
-
-def _flag_issue(flags: list[str], full: dict, mac: dict, key: str = "") -> str:
-    """"bad" when one of these flags of a wrapper is no flag of its, "path" when one sets the search path the check is found
-    on (`env -i`, `env -`, `env -P dir`, `command -p`), "gnu" when one is GNU's alone, which macOS refuses, else ""."""
-    issue, k = "", 0
-    while k < len(flags):
-        word, k = flags[k], k + 1
-        if word == "--":
-            break
-        if not (word[:1] == "-" and len(word) > 1 or word == "-"):
-            continue
-        if key == "env" and (word == "-" or word[:2] != "--" and next((c for c in word[1:] if c in "iuSCP"), "") in ("i", "P")):
-            if not any(item.startswith("PATH=") for item in flags):  # `env -i PATH=$PATH pytest` names its own path
-                return "path"
-        if key == "command" and word[:2] != "--" and "p" in word[1:]:
-            return "path"
-        known = _own_flag(word, mac)
-        if known is None:
-            known = _own_flag(word, full)
-            if known is None:
-                return "bad"
-            issue = "gnu"
-        k += known
-    return issue
-
-def _own_flag(word: str, own: dict) -> int | None:
-    """1 when this flag of a wrapper in `_OWN_FLAGS` takes the word after it, 0 when it is a switch or carries its value,
-    None for one the wrapper doesn't list. A cluster such as `-iu` ends at the first letter that takes a value, and a long
-    flag stands for the one it abbreviates."""
-    if word == "-":
-        return 0 if own.get("bare") else None
-    if word.startswith("--"):
-        name, equals, _ = word.partition("=")
-        if own.get("numbers") and name[2:].isdigit():
-            return 0
-        long = own.get("long", {})
-        named = [flag for flag in long if flag.startswith(name)] if len(name) > 2 else []
-        flag = name if name in long else named[0] if len(named) == 1 else None
-        return None if flag is None else int(bool(long[flag]) and not equals)
-    for n, letter in enumerate(word[1:], 2):
-        if letter in own["values"]:
-            return int(n == len(word))
-        if letter not in own["switches"]:
-            return None
-    return 0
-
-
-def _find(words: list[str], i: int, positionals: int, wanted, values: set | None = None, assigns=_ASSIGN,
-          own: dict | None = None) -> int:
+def _find(words: list[str], i: int, positionals: int, wanted, values: set | None = None, assigns=_ASSIGN) -> int:
     """The index of the next command word from `i`, past assignments that match `assigns` when given, `positionals`
     other words and flags with the value each takes: the next word unless it is `wanted`, or, when `values` is given,
-    only for a flag in it. For a wrapper with `own` flags, those are read as the wrapper reads them and end at the first
-    word that is no flag."""
+    only for a flag in it."""
     flags = True
     while i < len(words):
         word = words[i]
         if flags and word == "--":
             flags, i = False, i + 1
-        elif flags and (word.startswith(("-", "+")) and len(word) > 1 or own and own.get("bare") and word == "-"):
+        elif flags and word.startswith(("-", "+")) and len(word) > 1:
             i += 1
-            known = _own_flag(word, own) if own and word[0] == "-" else None
-            if known is not None:
-                i += known if i < len(words) else 0
-            elif "=" not in word and i < len(words) and (word in values if values is not None else (
+            if "=" not in word and i < len(words) and (word in values if values is not None else (
                     not words[i].startswith(("-", "+")) and not wanted(words[i]))):
                 i += 1
         elif assigns and assigns.match(word):
             i += 1
-            flags = flags and not own
         elif positionals and not wanted(word):
             positionals, i = positionals - 1, i + 1
         else:
@@ -3122,71 +3037,11 @@ def _find(words: list[str], i: int, positionals: int, wanted, values: set | None
     return i
 
 
-_TIMEOUT_LONG = {"--foreground": 0, "--preserve-status": 0, "--verbose": 0, "--kill-after": 1, "--signal": 1}
-_SIGNAL_NAMES = frozenset("HUP INT QUIT ILL TRAP ABRT EMT FPE KILL BUS SEGV SYS PIPE ALRM TERM URG STOP TSTP CONT CHLD "
-                          "TTIN TTOU IO XCPU XFSZ VTALRM PROF WINCH INFO USR1 USR2".split())  # macOS's
-_GNU_SIGNAL_NAMES = _SIGNAL_NAMES | frozenset("IOT CLD POLL PWR STKFLT".split())
-
-
-def _signal(word: str, gnu: bool) -> bool:
-    """Is this a signal `timeout -s` takes: a name, with or without `SIG` and in any case, or a number from 1 up?"""
-    if word.isdigit():
-        return 1 <= int(word) <= (64 if gnu else 31)
-    name = word.upper()
-    return (name[3:] if name.startswith("SIG") else name) in (_GNU_SIGNAL_NAMES if gnu else _SIGNAL_NAMES)
-
-
-def _after_duration(words: list[str], i: int, gnu: bool) -> int | None:
-    """The index of the command a `timeout` at `words[i]` runs, past its flags and its duration; None when a flag is one it
-    doesn't take, the word where the duration goes is none, or a `-k` or `-s` value is none. A flag's value is no
-    duration, as in `timeout -k 5 pytest`."""
-    k = i + 1
-    letters = "fkpsv"  # GNU 9 takes `-f` and `-p` too
-    while k < len(words) and words[k].startswith("-") and len(words[k]) > 1:
-        flag, k = words[k], k + 1
-        if flag == "--":
-            break
-        value, kind = None, ""
-        if flag.startswith("--"):
-            name, equals, given = flag.partition("=")
-            named = [name] if name in _TIMEOUT_LONG else [long for long in _TIMEOUT_LONG if long.startswith(name)]
-            if len(named) != 1:
-                return None  # a flag it doesn't take, or `--help`, which runs nothing
-            kind = named[0][2]  # `k`, `s`, `f`, `p` or `v`
-            if _TIMEOUT_LONG[named[0]]:
-                value = given if equals else (words[k] if k < len(words) else "")
-                k += not equals
-            elif equals:
-                return None
-        else:
-            for n, letter in enumerate(flag[1:], 2):
-                if letter not in letters:
-                    return None
-                if letter in "ks":
-                    kind, value = letter, flag[n:]
-                    if not value:
-                        value, k = words[k] if k < len(words) else "", k + 1
-                    break
-        if value is not None and ("$" in value or not (
-                _duration(value, gnu, True) if kind == "k" else _signal(value, gnu) if kind == "s" else True)):
-            return None  # the kill-after time is a duration and the signal a signal, and a variable may hold neither
-    if k >= len(words) or "$" in words[k] or not _duration(words[k], gnu):
-        return None  # a variable may be empty, and then `timeout` takes the command as its duration
-    return k + 1
-
-
-def _bad_increment(flags: list[str]) -> bool:
-    """Does a `nice` given these words get an increment that is no whole number: `-n false`, `--adjustment=x`?"""
-    for n, word in enumerate(flags):
-        if word == "-n" or word == "--adjustment":
-            value = flags[n + 1] if n + 1 < len(flags) else ""
-        elif word.startswith("--adjustment=") or word.startswith("-n") and len(word) > 2 and not word.startswith("--"):
-            value = word.partition("=")[2] if word.startswith("--") else word[2:]
-        else:
-            continue
-        if "$" not in value and not re.fullmatch(r"[-+]?\d+", value):
-            return True
-    return False
+def _after_duration(words: list[str], i: int) -> int | None:
+    """The index of the command a `timeout` at `words[i]` runs, past its duration; None when the word where the duration
+    goes is no whole number of seconds, as in `timeout pytest`, which runs nothing."""
+    given = words[i + 1].lstrip(" \t\n\v\f\r") if i + 1 < len(words) else ""  # both skip leading white space
+    return i + 2 if given.isascii() and given.isdecimal() else None
 
 
 def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
@@ -3220,21 +3075,15 @@ def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
             return len(words)  # macOS `xargs` runs nothing on empty input, and the reader can't see the input
         own = key in _SHELL_ASSIGNS and "/" not in words[i] and (shell or key != "time")
         assigns = (_EVAL_ASSIGN if key == "eval" else _ASSIGN) if own else _PLAIN_ASSIGN if key in _TAKE_ASSIGNS else None  # `env time FOO=1` runs `FOO=1`
-        command = _find(words, i + key.count(" ") + 1, _WRAPPERS[key], _known, _VALUE_FLAGS.get(key), assigns, _OWN_FLAGS.get(key))
+        command = _find(words, i + key.count(" ") + 1, _WRAPPERS[key], _known, _VALUE_FLAGS.get(key), assigns)
         shell = own and not any(_ASSIGN.match(word) for word in words[i + 1:command])  # `eval x=1 time`
         assigned = key == "eval" and own and not shell
-        if key == "env" and command < len(words) and not {"-0", "--null"}.isdisjoint(words[i + 1:command]):
-            crossed += [key, False]
-            return len(words)  # `env -0 true`: every `env` refuses a command with `-0`
-        if key in _OWN_FLAGS and (issue := _flag_issue(words[i + 1:command], _OWN_FLAGS[key], _OWN_FLAGS[key]["mac"], key)) and not (
-                issue == "path" and words[command:command + 1] in (["true"], ["false"])):  # the system path has those two
-            crossed += [key, False if issue == "bad" else None if issue == "path" else _SPLIT]
-            return len(words)  # a flag the wrapper doesn't take, or one only GNU's takes: nothing runs on macOS
-        if key == "nice" and _bad_increment(words[i + 1:command]):
-            crossed += [key, False]
-            return len(words)  # `nice -n false pytest`: no increment it can read, so nothing runs
+        if key == "env" and "-i" in words[i + 1:command] and not any(w.startswith("PATH=") for w in words[i + 1:command]) and (
+                words[command:command + 1] not in (["true"], ["false"])):  # the system path has those two
+            crossed += [key, None]
+            return len(words)  # `env -i pytest`: with no path to look in, nothing runs
         if key in ("timeout", "gtimeout"):
-            command = _after_duration(words, i, key == "gtimeout")
+            command = _after_duration(words, i)
             if command is None:
                 crossed += [key, False]
                 return len(words)  # `timeout pytest`, `timeout -k 5 pytest`: no duration it can read, so nothing runs
