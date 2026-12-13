@@ -1067,12 +1067,15 @@ def _skeleton(text: str, spans: list[tuple[int, int]] | None = None) -> str | No
             if c == ")" and len(stack) in opened:
                 spans.append((opened.pop(len(stack)), i))
         elif c == "#" and (i == 0 or text[i - 1] in " \t;&|("):
+            if stack and "}" not in stack:
+                return None  # the comment runs to the line's end, past the `)` that would close the group
+            out[i:] = " " * (len(text) - i)  # a comment is no word
             break
         elif not stack:
             out[i] = c
         i += 1
-    if stack:
-        return None if all(kind in ("'", '"', "$'") for kind in stack) else False
+    if stack:  # a quote, group or substitution that never closes, which the shells refuse; `${x:-(}` is too odd to judge
+        return None if "}" not in stack else False
     return "".join(out)
 
 
@@ -1107,6 +1110,11 @@ def _unclosed_braces(skeleton: str) -> bool:
         elif brace == "}" and (at == 0 or skeleton[at - 1] in " \t;&|()\n"):
             anywhere += 1
             closes += before in ";&\n)" or word == "}"
+        elif brace == "}":  # zsh refuses a word that ends in a `}` no `{` in it opens, as in `echo a}`
+            k = at - 1
+            while k >= 0 and skeleton[k] not in " \t;&|()<>\n":
+                k -= 1
+            anywhere += skeleton.count("{", k + 1, at) < skeleton.count("}", k + 1, at) + 1
     return not opens == closes == anywhere
 
 
@@ -1139,9 +1147,13 @@ def _group_misplaced(skeleton: str, closes: set[int]) -> bool:
             if word not in ("{", "(") and word not in _AFTER_GROUP_FINE:
                 return True
         elif word == "(" or word not in _AFTER_GROUP_FINE and not (
-                re.fullmatch(r"\d+|\{\w+\}", word) and skeleton[after.end(1):after.end(1) + 1] in ("<", ">")):
-            return True
+                re.fullmatch(r"\d+", word) and skeleton[after.end(1):after.end(1) + 1] in ("<", ">")):
+            return True  # zsh refuses a `{fd}>f` on a group, and bash 3.2 on any compound command
     return False
+
+
+# A `{fd}` redirect after a `}`, `fi`, `done` or `esac`, past other redirects: zsh and bash 3.2 refuse it.
+_COMPOUND_FD_NAME = re.compile(r"(?:[ \t]+\d*(?:[<>]{1,2}|<>|>\||[<>]&)(?:[ \t]*[^\s;&|()<>]+)?)*[ \t]+\{\w+\}[<>]")
 
 
 _CASE_TOKEN = re.compile(r";;&?|;&|[()|;&]|[^\s()|;&]+")
@@ -1181,12 +1193,22 @@ def _case_patterns(skeleton: str) -> tuple[set[int], set[int]]:
 
 
 _CASE_STATEMENT = re.compile(r"(?<![^\s;&|(=`])case[ \t]+[^;&|\n]{0,256}?[ \t]in(?![^\s;&|()])")
+# The same in command position: after a separator, a group's open, `!`, `time` or a keyword, not as a command's word.
+_CASE_COMMAND = re.compile(r"(?:^|[;&|(`{\n])(?:[ \t]*(?:then|do|else|elif|if|while|until|time|!|\{)(?=[ \t]))*"
+                           r"[ \t]*case[ \t]+[^;&|\n]{0,256}?[ \t]in(?![^\s;&|()])")
+
+
+def _cases(command: str) -> int:
+    """How many `case` statements the command holds: unquoted, and in command position."""
+    if "case" not in command or not re.search(r"\bcase\b", command):
+        return 0
+    return min(len(_CASE_STATEMENT.findall(_bare(command))), len(_CASE_COMMAND.findall(command)))
 
 
 def _refused(skeleton: str, command: str) -> bool:
     """Is this one-line command refused whole by the shell, by a syntax error that no earlier line leaves behind?"""
     words, closes = [], set()
-    case = "case" in command and re.search(r"\bcase\b", command) and _CASE_STATEMENT.search(_bare(command))
+    case = _cases(command)
     if _KEYWORD.search(skeleton):  # most commands hold none, and the three scans below cost a pass each
         patterns, closes = _case_patterns(skeleton) if case else (set(), set())
         if any(not (found["paren"] and found.start("paren") in closes) for found in _GROUP_THEN_OPENER.finditer(skeleton)):
@@ -1198,11 +1220,16 @@ def _refused(skeleton: str, command: str) -> bool:
     if ")" in skeleton and (not case or len(re.findall(r"\bcase\b", skeleton)) == len(re.findall(r"\bcase\b", command))) \
             and _group_misplaced(skeleton, closes):
         return True  # `(cd web) npm test`, `echo *(.)`
+    if "}<" in skeleton or "}>" in skeleton:
+        ends = [found.end(1) for found in _CLOSERS.finditer(skeleton)] + [
+            found.end() for found in re.finditer(r"(?:^|[;&\n}])[ \t]*\}", skeleton)]
+        if any(_COMPOUND_FD_NAME.match(skeleton, end) for end in ends):
+            return True  # `{ pytest; } {fd}>f`
     opened = [word for word in words if word in ("if", "for", "while", "until", "select", "case")]
     closed = [word for word in words if word in ("fi", "done", "esac")]
     middles = [word for word in words if word in ("then", "do", "else", "elif")]
     loops = sum(word in ("for", "while", "until", "select") for word in opened)
-    if not (case and len(_CASE_STATEMENT.findall(_bare(command))) > opened.count("case")) and _out_of_order(words):
+    if not (case and case > opened.count("case")) and _out_of_order(words):
         return True  # a `fi`, `done`, `then`, `do`, `else` or `elif` before what opens it
     if (middles.count("then") > opened.count("if") + middles.count("elif") or middles.count("do") > loops
             or ("else" in middles or "elif" in middles) and "if" not in opened):
@@ -1213,6 +1240,8 @@ def _refused(skeleton: str, command: str) -> bool:
         return True  # an opener that never closes, or a list that ends in `&&`
     if "=(" in skeleton and _array_after_command(skeleton, command):
         return True  # `echo x=(a b)` or `$x=(a)`: an array only follows a keyword or a declaration, and needs a name
+    if "time" in skeleton and _ASSIGNED_TIME.search(skeleton):
+        return True  # `x=1 time pytest`, which zsh refuses
     if "!" in skeleton and re.search(r"(?<![^\s;&|(])![ \t]+!(?![^\s;&|)])", skeleton):
         return True  # `! ! true`, which zsh and bash 3.2 refuse
     if _NO_TARGET.search(skeleton) or _LIST_OPERATORS.search(skeleton):
@@ -1225,6 +1254,9 @@ def _refused(skeleton: str, command: str) -> bool:
                 or bool(closed) and not opened)
 
 
+# `time` after an assignment in command position.
+_ASSIGNED_TIME = re.compile(r"(?:^|[;&|({`\n]|(?<![^\s;&|(])(?:then|do|else|elif|if|while|until|!|\{)(?=[ \t]))[ \t]*"
+                            r"(?:[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=[^\s;&|()]*[ \t]+)+time(?=$|[\s;&|)])")
 _ARRAY_TARGET = re.compile(r"[A-Za-z_]\w*\+?")  # bash refuses a list for one element, as in `a[1]=(b)`
 # A `(` among the words of a `for` or `select`, as in `for x in (a)`, past at most 64 words.
 _LOOP_WORD_GROUP = re.compile(r"(?<![^\s;&|(])(?:for|select)[ \t]+[^\s;&|()]+[ \t]+in(?:[ \t]+[^\s;&|()]+){0,64}[ \t]*\(")
@@ -1444,41 +1476,56 @@ def _idle_bodies(bodies: list, line: str) -> list[tuple[int, int]]:
                     + [(close, 1, n) for n, (_, _, close) in enumerate(bodies)]
                     + [(found.start(1), 2, found[1]) for found in _CALL.finditer(line)])
     defined: dict = {}  # each name's bodies so far, by where they close
-    last = {name: n for n, (name, _, _) in enumerate(bodies) if name is not None}
+    history: dict[str, list[tuple[int, int]]] = {}  # each name's bodies, by where they close
     inside: dict[int, list[str]] = {}  # the calls in each body
     open_bodies: list[int] = []
-    live, todo = set(), []
+    shut: list[int] = []  # where each body closes, in order
+    live, seen, todo = set(), set(), []
     for at, kind, what in events:
         if kind == 0:
             open_bodies.append(what)
         elif kind == 1:
+            shut.append(at)
             if open_bodies and open_bodies[-1] == what:
                 open_bodies.pop()
             if bodies[what][0] is not None:
                 defined[bodies[what][0]] = what
+                history.setdefault(bodies[what][0], []).append((at, what))
         elif open_bodies:
             inside.setdefault(open_bodies[-1], []).append(what)
-        elif what in defined and defined[what] not in live:
-            live.add(defined[what])
-            todo.append(defined[what])
+        elif what in defined and (defined[what], len(shut)) not in seen:
+            seen.add((defined[what], len(shut)))  # calls between the same two closes find the same bodies
+            todo.append((defined[what], len(shut)))
+    budget, latest = 4096, len(bodies) + 1
     while todo:
-        for name in inside.get(todo.pop(), ()):
-            if name in last and last[name] not in live:
-                live.add(last[name])
-                todo.append(last[name])
+        n, when = todo.pop()
+        if budget < 0 and when != latest:  # too many to follow: each body a live body names runs, at its latest
+            if (n, latest) in seen:
+                continue
+            seen.add((n, latest))
+            when = latest
+        live.add(n)
+        for name in inside.get(n, ()):
+            budget -= 1
+            past = history.get(name, ())
+            # the body of that name defined when the outer call ran: past entries closed among the first `when` closes
+            k = len(past) - 1 if when == latest else bisect.bisect_right(past, (shut[when - 1], len(bodies))) - 1 if when else -1
+            if k >= 0 and (past[k][1], when) not in seen:
+                seen.add((past[k][1], when))
+                todo.append((past[k][1], when))
     return [(opens, close) for n, (_, opens, close) in enumerate(bodies) if n not in live]
 
 
 _INNER_WORTH = re.compile(r"[;&|{}!=<>()]|(?<![\w-])(?:if|for|while|until|select|case|then|do|else|elif|fi|done|esac)(?![\w-])")
 
 
-def _refused_inside(line: str, skeleton: str, spans: list[tuple[int, int]], depth: int) -> bool:
+def _refused_inside(line: str, skeleton: str, spans: list[tuple[int, int]], depth: int, late: list | None = None) -> bool:
     """Does the shell refuse what a group or a substitution holds, as in `(do); pytest` or `x=$(a && && b)`, down to
     `_NESTING` groups deep? An array's words and a case pattern in parentheses are no group."""
     case = "case" in skeleton and re.search(r"\bcase\b", skeleton)
     for start, end in spans:
         inner = line[start:end]
-        if not _INNER_WORTH.search(inner) or line[start - 2:start - 1] == "=" or "case" in inner and _CASE_STATEMENT.search(_bare(inner)):
+        if not _INNER_WORTH.search(inner) or line[start - 2:start - 1] == "=" or _cases(inner):
             continue  # a case pattern's `)` may close the group early, so a group with a case in it is read as it is
         if case and (line[start - 2:start - 1] not in ("$", "<", ">") or start < 2):
             before = skeleton[max(0, start - 65):start - 1].rstrip(" \t")
@@ -1486,11 +1533,13 @@ def _refused_inside(line: str, skeleton: str, spans: list[tuple[int, int]], dept
                 continue
         nested: list[tuple[int, int]] = []
         inner_skeleton = _skeleton(inner, nested)
-        if inner_skeleton is None:
-            return True
         if inner_skeleton is False:
             continue
-        if _refused(inner_skeleton, inner) or nested and depth < _NESTING and _refused_inside(inner, inner_skeleton, nested, depth + 1):
+        if inner_skeleton is None or _refused(inner_skeleton, inner) or nested and depth < _NESTING and _refused_inside(
+                inner, inner_skeleton, nested, depth + 1):
+            if late is not None and line[start - 1] == "`":  # the shells parse backticks only as they run them
+                late.append(start)
+                continue
             return True
     return False
 
@@ -1511,22 +1560,27 @@ def _closed_dups(skeleton: str, masked: str) -> list[int]:
     starts, by_fd, exec_from = [], {}, {}
     for segment in re.finditer(r"[^;&|]+", masked):
         starts.append(segment.start())
-        runs_exec = re.match(r"[\s({]*exec(?![^\s;&|()])", skeleton[segment.start():segment.end()])
+        before, after = masked[max(0, segment.start() - 2):segment.start()], masked[segment.end():segment.end() + 2]
+        alone = not (before.endswith("|") and not before.endswith("||") or after.startswith("|") and not after.startswith("||")
+                     or after[:1] == "&" and after[:2] != "&&")  # an `exec` in a pipeline or behind `&` runs in a subshell
+        runs_exec = alone and re.match(r"[\s({]*exec(?![^\s;&|()])", skeleton[segment.start():segment.end()])
         for opener in _FD_OPENED.finditer(skeleton, segment.start(), segment.end()):
             fd = int(opener[1])
             by_fd.setdefault(fd, []).append(opener.start())
             if runs_exec:
                 exec_from.setdefault(fd, opener.start())
-    closes, stack = {}, []  # each group's open, and the end of its close
+    closes, stack, paired = {}, [], True  # each group's open, and the end of its close
     for at, what, end in events:
         if what in ("(", "{", "open"):
             stack.append(at)
         elif what in (")", "}", "close"):
             if not stack:
-                return []
+                paired = False
+                break
             closes[stack.pop()] = end
-    if stack:
-        return []
+    if stack or not paired:  # a group that pairs with nothing, as a case pattern's `)`: open anywhere on the line counts
+        opened = {int(found[1]) for found in _FD_OPENED.finditer(skeleton)}
+        return [at for at, what, _ in events if isinstance(what, int) and what not in opened]
     runs: dict[int, set[int]] = {}
 
     def run(close_end: int) -> set[int]:
@@ -1586,12 +1640,25 @@ def _unrefused(command: str) -> str | None:
         return None
     if skeleton is False:
         return command
-    if _refused(skeleton, line) or spans and _refused_inside(line, skeleton, spans, 1):
+    late: list[int] = []
+    if _refused(skeleton, line) or spans and _refused_inside(line, skeleton, spans, 1, late):
         return None
+    if late:  # zsh stops at the pipeline whose backticks it can't parse, and bash runs nothing after it we can read
+        cut = max((found.end() for found in re.finditer(r"&&|\|\||[;&]", skeleton[:min(late)])), default=0)
+        command = line = line[:cut] + " " * (len(line) - cut)
+        skeleton = skeleton[:cut] + " " * (len(skeleton) - cut)
+        spans = [span for span in spans if span[1] <= cut]
     bad = []
-    if _DUP_ABOVE_2.search(skeleton):
-        bad = _closed_dups(skeleton, _FD_REDIRECTS.sub(lambda found: "\x01" * len(found[0]), skeleton))
     constant = ("&&" in skeleton or "||" in skeleton) and _CONSTANT.search(skeleton)
+    if _DUP_ABOVE_2.search(skeleton):
+        live = skeleton  # an `exec 3>f` a `false &&` skips opens nothing
+        if constant:
+            masked = re.sub(r"[<>]&", "\x01\x01", _FD_REDIRECTS.sub(lambda found: "\x01" * len(found[0]), skeleton))
+            blanked = list(skeleton)
+            for start, end in _skipped(masked):
+                blanked[start:end] = ":" + " " * (end - start - 1)
+            live = "".join(blanked)
+        bad = _closed_dups(live, _FD_REDIRECTS.sub(lambda found: "\x01" * len(found[0]), live))
     inner = spans and ("&&" in line or "||" in line) and _CONSTANT.search(line) and _inner_skips(line, spans, 1)
     ends = (any(word in skeleton for word in ("exec", "set", "options", "emulate"))  # what may end a shell
             and any(mark in skeleton for mark in ("|", "&", "()"))  # where a subshell may hold it
@@ -2000,8 +2067,8 @@ def _unwrap(words: list[str], i: int) -> int:
             return len(words)
         own = key in _SHELL_ASSIGNS and "/" not in words[i] and (shell or key != "time")
         assigns = _ASSIGN if own else _PLAIN_ASSIGN if key in _TAKE_ASSIGNS else None  # `env time FOO=1` runs `FOO=1`
-        shell = own
         command = _find(words, i + key.count(" ") + 1, _WRAPPERS[key], _known, _VALUE_FLAGS.get(key), assigns)
+        shell = own and not any(_ASSIGN.match(word) for word in words[i + 1:command])  # `eval x=1 time`
         if any(w in _LINE_FLAGS.get(key, ()) for w in words[i + 1:command]):
             return i
         i = command
