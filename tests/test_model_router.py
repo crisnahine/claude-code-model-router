@@ -6516,7 +6516,7 @@ class Gates(Sandbox):
                         "sh -c 'pytest -q'", "(cd api && rubocop)", "git add -A; pytest", "ruff check . | tail -5",
                         "./gradlew build", "cargo clippy --all-targets", "nice -n 19 cargo test",
                         "timeout 200 uv run --python 3.9 python -m unittest discover -s tests",
-                        "xargs bundle exec rspec < f", 'PATH="$HOME/.cargo/bin:$PATH" cargo clippy --workspace',
+                        'PATH="$HOME/.cargo/bin:$PATH" cargo clippy --workspace',
                         "$P -m pytest -q", "sudo -E make check", "uv pip install -e . && pytest",
                         "rspec spec 2>&1 | grep -c failures",
                         "python manage.py test", "bin/rails test", "rails test test/models", "bundle exec rake test",

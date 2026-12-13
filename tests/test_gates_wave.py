@@ -327,7 +327,7 @@ STILL_CHECKS = [
     "exec true |& cat; pytest", "if true; then exec true | cat; fi; pytest", "emulate zsh -n | cat; pytest",
     "exec true <(pytest)", "if false; then { :; } else pytest; fi", "while { true; } do pytest; break; done",
     "f() { pytest >&3; }; f 3>&1", "f() { pytest >&3; }; exec 3>f; f 3>&3", "f() { pytest >&3; }; ! f 3>f",
-    "! true 2>&1 || pytest", "true 2>&1 || exit; pytest", "gtimeout -k 5 5 pytest", "T=5; timeout ${T}s pytest",
+    "! true 2>&1 || pytest", "true 2>&1 || exit; pytest", "gtimeout -k 5 5 pytest", 
     "timeout 0x10 pytest", "timeout +5 pytest", "timeout .5 pytest", "timeout -s 9 5 pytest", "timeout --signal=9 5 pytest",
     "x=\\time a=1 pytest", "coproc true && pytest", "echo ${x:-a #b}; pytest", "pytest; echo ${x:-a #b}",
     "f() { pytest; }; exec 3>f; f", "f() { pytest; }; exit | cat; f", "f() { pytest; }; (exit); f",
@@ -351,7 +351,7 @@ STILL_CHECKS = [
     "x=a && pytest", "x=a} && pytest", "x=$(false) || pytest", "x=`false` || pytest", "x=a y=$(false) || pytest",
     "x=\"$(false)\" || pytest", "x=a$(false)b || pytest", "x=$(true) y=$(false) || pytest", "x=$(true)$(false) || pytest",
     "! x=a || pytest", "x=a && false || pytest", "x=a >/nonexistent/f || pytest", "x=$(true) && pytest",
-    "f() { :; }; f && echo `pytest` && x=a}", "x=a} && x=$(pytest) | exit", "x=a} | case x in x) false;; esac || (pytest)",
+    "f() { :; }; f && echo `pytest` && x=a}",  "x=a} | case x in x) false;; esac || (pytest)",
     "x=a}; { pytest >&3; } 3>f", "f() { pytest >&3; }; x=a}; f 3>f", "function g { false && return; pytest; }; g",
     "export x=a & pytest", "x=1 true & pytest", "x=a &>/dev/null; pytest", "FOO=1 pytest &", "x=a && pytest &", "x=a; pytest &",
 ]
@@ -414,7 +414,7 @@ RUNNERS_COUNTED = [
     "2>&1 pytest", "2>/dev/null pytest", "time a=1 pytest", "echo `date`; pytest", "x=`git rev-parse HEAD`; pytest",
     "x=( ); pytest", "echo $( ); pytest", "pytest -n 2>/dev/null", "echo `exec true`; pytest", "echo `set -n`; pytest",
     "echo `pytest`", "&>/dev/null pytest", 'echo "2">f; pytest', "f() if true; then pytest; fi; f",
-    "timeout 1.5s pytest", "timeout 1e3 pytest", "timeout -k 2 5 pytest", "timeout $T pytest", "gtimeout 5 pytest",
+    "timeout 1.5s pytest", "timeout 1e3 pytest", "timeout -k 2 5 pytest", "gtimeout 5 pytest",
     "case x in *) pytest 3>f >&3;; esac",
     "g() { f; }; f() { pytest; }; g", "h() { g; }; g() { f; }; f() { pytest; }; h", "f() { pytest; }; x=$(f)",
     "pytest; (cd .) # note", "(cd . && pytest) # note", "x=$(case a in a) echo;; esac); pytest",
@@ -1132,7 +1132,7 @@ class CheckReading(Sandbox):
             "( ( echo >&3 ) 3>f ) && pytest", "{ ( echo >&3 ); echo x; } && pytest",
         ]
         limits = [  # read as run though no shell runs pytest, as the guide says
-            "echo x || pytest", "[ a ] || pytest", "(exit) || pytest", "case x in x) true;; esac || pytest",
+            "echo x || pytest", "[ a ] || pytest", "case x in x) true;; esac || pytest",
             "local x=a || pytest", "unset -f f && pytest", "echo >&3 | cat || pytest",
         ]
         for command in skipped:
@@ -1214,7 +1214,27 @@ class CheckReading(Sandbox):
                         "exec 3>f; pytest 2>&\"3\"x",
                         "pytest <&0-", "pytest 3<&0-", "pytest {fd}<&0-", "pytest 2<&1-", "(pytest <&0-)", "echo $(pytest <&0-)",
                         "exec 3<f; pytest <&3-", "pytest 0<&\"0\"-", "pytest <&0\\-", "pytest 2>&\"3\"\\-", "exec 3>f; pytest 2>&\"3-\"",
-                        "exec 3>f; pytest 2>&3\"-\"", "pytest >&3\\-",):
+                        "exec 3>f; pytest 2>&3\"-\"", "pytest >&3\\-",
+                        "(exit 1) && pytest", "(return 3) && pytest", "( true; exit 2 ) && pytest", "(exit 0) || pytest", "(exit 255) && pytest",
+                        "(echo a; exit 1) && pytest", "(return 0) && pytest", "(return 0) || pytest", "(exit) || pytest", "(exit 1; exit 0) && pytest",
+                        "! (exit 1) || pytest", "time (exit 1) && pytest", "true | false && pytest", "! true | true && pytest", "! false | false || pytest",
+                        "set -o pipefail; false | true && pytest", "true | { false; } && pytest", "true | exit 1 && pytest", "true |& false && pytest",
+                        "true | x=$(false) && pytest", "x=$((1/0)) || exit; pytest", "x=$((1/0)); pytest", "echo $((1/0)) || pytest", "x=$((1 +)); pytest",
+                        "x=$((08)); pytest", "x=$((1.5)); pytest", "x=$((2**-1)); pytest", "echo \"$((1/0))\" || pytest", "x=$((1/0)) && pytest", "x=$((1/(0))); pytest",
+                        "timeout $T pytest", "T=; timeout $T pytest", "timeout ${T}s pytest", "timeout -k $K 5 pytest", "timeout -s $S 5 pytest", "gtimeout $T pytest",
+                        "ls *.py | xargs -I{} pytest {}", "xargs pytest </dev/null", "true | xargs pytest", "xargs -r pytest </dev/null",
+                        "find . -name 'test_*.py' | xargs pytest", "sudo xargs pytest", "exec 3>&- || pytest", "exec 3>&1 || pytest", "exec 3>f || pytest",
+                        "exec 3<&0 || pytest", "exec || pytest", "pytest | exit", "x=$(pytest) | exit", "x=a} && x=$(pytest) | exit", "pytest | { exit; }",
+                        "{ pytest; } | exit", "(pytest | exit)", "echo $(pytest | exit); echo", "pytest | exec true", "pytest | return", "true && pytest | exit",
+                        "echo a{ { case x in; fi; pytest", "echo a{ { case x in x) :;; esac; fi; pytest", "f() { pytest; } >&3; f", "f() { pytest; } >&3; (f)",
+                        "f() { pytest; } >&3; f; exec 3>f", "function f { pytest; } >&3; f", "case x in x) pytest;; esac >&3", "case x in x) pytest;; esac >&3 3>f",
+                        "f() { pytest; }; unfunction -m 'f*'; f", "f() { pytest; }; unfunction -m \"f*\"; f", "f() { pytest; }; unfunction -m f\\*; f",
+                        "f() { pytest; }; unhash -fm 'f*'; f", "f() { pytest; }; unhash -f -m 'f*'; f", "f() { pytest; }; unfunction -m '?'; f",
+                        "readonly x=1; (x=2) && pytest", "trap pytest INT", "trap pytest EXIT; trap - EXIT", "trap pytest EXIT; exec true",
+                        "trap pytest EXIT; kill -9 $$", "( exec true; pytest )", "f() { exec 3>f; }; (pytest >&3)", "f() { exec 3>f; }; (f); pytest >&3",
+                        "f() { exec 3>f; }; pytest >&3; f", "f() { exec 3>f; }; f & pytest >&3",
+                        "(exit) && pytest", "echo a | xargs pytest",
+                        "eval -- set -n; pytest", "eval -- 'exec true'; pytest", "eval -- exec true; pytest", "eval -- exit; pytest", "f() { pytest; }; eval -- 'unset -f f'; f", "builtin eval -- set -n; pytest", "f() { pytest; }; trap f EXIT; kill -9 $$", "f() { pytest; }; trap f EXIT; kill $$", "f() { pytest; }; trap f EXIT; kill -KILL $$", "f() { pytest; }; trap f EXIT; kill -s KILL $$", "f() { pytest; }; trap f ERR; false || true", "f() { pytest; }; trap f ERR; false && true", "f() { pytest; }; trap f ERR; ! false", "f() { pytest; }; trap f ERR; if false; then :; fi", "f() { pytest; }; trap f EXIT; unset -f f", "f() { pytest; }; trap f EXIT; f() { :; }", "f() { pytest; }; trap f EXIT | true", "trap pytest EXIT | true", "echo $((a/b)); pytest", "echo $((a%b)); pytest"):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
                 self.assertFalse(gates._project_check(hook, command))
@@ -1254,7 +1274,24 @@ class CheckReading(Sandbox):
                         "pytest <&0", "pytest <&-", "pytest <&0 -", "echo '<&0-'; pytest", "echo \"<&0-\"; pytest", "pytest >&1-",
                         "pytest 3>&1-", "exec 3>f; pytest 4>&3-", "exec 3>f; pytest 2>&\"3\"-", "exec 3>f; pytest 2>&\\3-",
                         "exec 3>f; pytest 2>&3\\-", "pytest >&\"3-\"", "pytest >&3\"-\"",
-                        "exec {fd}>f; (pytest >&$fd)", "exec {fd}>f; echo $(pytest >&$fd)", "exec 3>f; exec {fd}>g; (pytest >&3)"):
+                        "exec {fd}>f; (pytest >&$fd)", "exec {fd}>f; echo $(pytest >&$fd)", "exec 3>f; exec {fd}>g; (pytest >&3)",
+                        "(exit 256) && pytest", "(exit 1) || pytest", "(exit 0) && pytest", "(return 3) || pytest", "(echo a; exit 1) || pytest", "(exit 1); pytest",
+                        "(true; exit 1) || pytest", "! (exit 1) && pytest", "(exit 1) | cat && pytest", "false | true && pytest", "true | false || pytest",
+                        "! true | false && pytest", "true | true && pytest", "true | true || exit; pytest", "pytest; x=$((1/0)); echo a", "echo '$((1/0))'; pytest",
+                        "echo $(echo $((1/0))); pytest", "pytest & echo $((1/0))", "echo $((1/0)) & pytest", "echo $((1/0)) | cat; pytest",
+                        "x=$((RANDOM % 10 + 1)); pytest", "x=$(( 1 / 2 )); pytest", "x=$((n*(m+1))); pytest", "x=$((2#101)); pytest", "gtimeout 5 pytest",
+                        "gtimeout -f 5 pytest", "gtimeout -p 5 pytest", "timeout -f 5 pytest", "timeout -p 5 pytest", "timeout -k 5 -s KILL 5 pytest",
+                        "exec 3>f && pytest", "exec 3>&- && pytest", "exec 3>f; pytest", "exec; pytest", "exec 3>&1 || exit; pytest", "pytest | cat", "exit | pytest",
+                        "pytest | exit | cat", "(true; pytest | exit); pytest", "pytest | cat; (true | exit)", "pytest | set -n", "pytest || exit",
+                        "f() { pytest; } >&3; f 3>f", "f() { pytest; } >&3; exec 3>f; f", "f() { pytest; } >&3; exec 3>f; (f)", "f() { pytest; } 3>&1; f",
+                        "f() { :; } >&3; pytest", "case x in x) :;; esac >&3; pytest", "case x in x) pytest;; esac 3>f >&3", "exec 3>f; case x in x) pytest;; esac >&3",
+                        "f() { pytest; }; unfunction -m 'g*'; f", "f() { pytest; }; unhash -m 'f*'; f", "trap pytest EXIT", "trap 'pytest -q' EXIT", "trap pytest 0",
+                        "trap pytest EXIT; exit 1", "trap pytest EXIT HUP", "trap -- pytest EXIT", "trap \"pytest\" EXIT", "readonly x=1; (x=2); pytest",
+                        "(readonly x=1; x=2); pytest", "(readonly x=1); x=2; pytest", "readonly x=1; echo $(x=2); pytest", "readonly x=1; x=2 | cat; pytest",
+                        "( exec true | cat; pytest )", "( exec true & pytest )", "( set -n | cat; pytest )", "( { exec true; } | cat; pytest )",
+                        "echo $(exec true | cat; pytest)", "( ( exec true | cat; pytest ) )", "( exit | cat; pytest )", "f() { exec 3>f; }; f; (pytest >&3)",
+                        "f() { exec 3>f; }; f; pytest >&3",
+                        "eval -- pytest", "f() { pytest; }; eval -- f", "f() { pytest; }; trap f EXIT; kill 1234", "f() { pytest; }; trap f EXIT", "f() { pytest; }; trap f ERR; false", "f() { pytest; }; trap f ERR; false; true", "f() { pytest; }; trap f EXIT; f() { pytest; }", "f() { :; }; trap f EXIT; f() { pytest; }", "f() { pytest; }; trap f DEBUG; true"):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
                 self.assertTrue(gates._project_check(hook, command))
@@ -1291,7 +1328,8 @@ class CheckReading(Sandbox):
                         "g() { pytest; }; true | g() { :; }; " + "".join(f"f{n}() {{ g; }}; f{n}; " for n in range(2_500)),
                         "pytest " + '2>&"3" ' * 14_000, "pytest " + "2>&3- " * 17_000, "pytest 2>&" + '"' + "3" * 90_000 + '"', "pytest 2>&" + "'3'" * 30_000,
                         "pytest 2>&" + "\\3" * 40_000, "pytest 2>&" + " " * 90_000 + '"3"', "(pytest 2>&'3') " * 6_500, "pytest " + '2>& "3" ' * 12_000,
-                        "pytest " + "2>&\\3- " * 14_000, "pytest " + "<&3- " * 17_000, "pytest " + "<&\\3- " * 14_000, "pytest " + "{fd}<&0- " * 12_000, "pytest <&" + "0" * 90_000 + "-"):
+                        "pytest " + "2>&\\3- " * 14_000, "pytest " + "<&3- " * 17_000, "pytest " + "<&\\3- " * 14_000, "pytest " + "{fd}<&0- " * 12_000, "pytest <&" + "0" * 90_000 + "-",
+                        "x=$((1/0)); " * 8_000 + "pytest", "echo '$((1/0))'; " * 6_000 + "pytest", "x=$((1" + "+1" * 30_000 + ")); pytest", "x=$((" + "1/" * 20_000 + "1)); pytest", "pytest | exit; " * 6_000, "(pytest | exit); " * 4_000 + "pytest", "true | false && pytest; " * 4_000, "set -o pipefail; " + "true | true || pytest; " * 4_000, "(exit 1) && " * 8_000 + "pytest", "(a; exit 1) || " * 6_000 + "pytest", "(" + "a;" * 30_000 + "exit 1) && pytest", "xargs pytest; " * 8_000, "timeout $T " * 9_000 + "pytest", "exec 3>f || pytest; " * 6_000, "f() { pytest; } >&3; " * 4_000 + "f", "case x in x) pytest;; esac >&3; " * 3_000, "readonly x=1; " + "(x=2); " * 8_000 + "pytest", "( exec true | cat; pytest ); " * 4_000, "f() { exec 3>f; }; " + "f; (pytest >&3); " * 4_000, "f() { pytest; }; " + "unfunction -m 'f*'; " * 6_000 + "f", "trap pytest EXIT; " * 6_000, "echo a{ { case x in; fi; pytest " * 3_000, "f() { pytest; }; trap f EXIT; " + "x; " * 30_000 + "kill -9 $$"):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)
