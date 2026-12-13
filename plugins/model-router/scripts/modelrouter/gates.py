@@ -81,6 +81,9 @@ _VALUE_FLAGS = {
     "task": {"-d", "--dir", "-t", "--taskfile", "-o", "--output", "-C", "--concurrency", "-I", "--interval", "--sort"},
     "mage": {"-d", "-w", "-t", "-compile", "-gocmd", "-goos", "-goarch", "-ldflags"},
     "composer": {"-d", "--working-dir"},
+    "stdbuf": {"-i", "-o", "-e", "--input", "--output", "--error"},  # `stdbuf -o0 FOO=1 pytest` runs `FOO=1`
+    "xargs": {"-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "-J", "-R", "-S", "--arg-file", "--delimiter", "--max-args",
+              "--max-procs", "--max-chars", "--max-lines", "--process-slot-var"},
     "lein": set(),  # `lein -o test`: every flag before the task is a switch
     "dbt": {"--profiles-dir", "--project-dir", "--log-path", "--log-level", "--log-format", "--target-path"},
     "npm": {"-w", "--workspace", "-C", "--prefix", "-c", "--call", "--package", "--script-shell", "--loglevel"},
@@ -1088,14 +1091,48 @@ def _unclosed_braces(skeleton: str) -> bool:
             opens += 1
         elif brace == "}" and (at == 0 or skeleton[at - 1] in " \t;&|()\n"):
             anywhere += 1
-            closes += before in ";&\n" or word == "}"
+            closes += before in ";&\n)" or word == "}"
     return not opens == closes == anywhere
+
+
+_AFTER_GROUP_WORD = re.compile(r"[ \t]*([^\s;&|()<>]+|\()")
+_AFTER_GROUP_FINE = frozenset({"then", "do", "else", "elif", "fi", "done", "esac", "}", "if", "for", "while", "until",
+                               "select", "case"})
+
+
+def _group_misplaced(skeleton: str, closes: set[int]) -> bool:
+    """Does a `( )` group stand where the shell refuses it: glued to the word before it, as in `a(b)` or `echo *(.)`,
+    which bash refuses, or with a word or a group right after its close, as in `(cd web) npm test` or `(x) (y)`, which
+    every shell refuses? It reads only groups inside no other, since `_refused_inside` reads the rest. An array, a case
+    pattern, a function's `()` with its body, a keyword and a redirect are fine."""
+    opens: list[int] = []
+    for found in re.finditer(r"[()]", skeleton):
+        at = found.start()
+        if found[0] == "(":
+            if not opens and at and skeleton[at - 1] not in " \t;&|()<>=$`" and skeleton[at + 1:at + 2] != ")":
+                return True
+            opens.append(at)
+            continue
+        start = opens.pop() if opens else -1
+        if opens or start < 0 or at in closes or skeleton[start - 1:start] == "=":
+            continue
+        after = _AFTER_GROUP_WORD.match(skeleton, found.end())
+        if not after:
+            continue
+        word = after[1]
+        if start + 1 == at:  # `f() { ...; }`, `f() (...)`
+            if word not in ("{", "(") and word not in _AFTER_GROUP_FINE:
+                return True
+        elif word == "(" or word not in _AFTER_GROUP_FINE and not (
+                re.fullmatch(r"\d+|\{\w+\}", word) and skeleton[after.end(1):after.end(1) + 1] in ("<", ">")):
+            return True
+    return False
 
 
 _CASE_TOKEN = re.compile(r";;&?|;&|[()|;&]|[^\s()|;&]+")
 _COMMAND_START = frozenset({"", ";", "&", "|", "(", "then", "do", "else", "elif", "if", "while", "until", "!", "{", "time"})
 # A keyword that opens, right after a group's close: only a case pattern's `)` may stand there.
-_GROUP_THEN_OPENER = re.compile(rf"(?:(?P<paren>\))[ \t]*|(?:^[ \t]*|{_SEPARATOR})\}}[ \t]+)(?:(?:time|!)[ \t]+)*"
+_GROUP_THEN_OPENER = re.compile(rf"(?:(?<!\()(?P<paren>\))[ \t]*|(?:^[ \t]*|{_SEPARATOR})\}}[ \t]+)(?:(?:time|!)[ \t]+)*"
                                 rf"(?:if|for|while|until|select|case){_KEYWORD_END}")
 
 
@@ -1130,7 +1167,7 @@ def _case_patterns(skeleton: str) -> tuple[set[int], set[int]]:
 
 def _refused(skeleton: str, command: str) -> bool:
     """Is this one-line command refused whole by the shell, by a syntax error that no earlier line leaves behind?"""
-    words, case = [], "case" in command and re.search(r"\bcase\b", command)
+    words, case, closes = [], "case" in command and re.search(r"\bcase\b", command), set()
     if _KEYWORD.search(skeleton):  # most commands hold none, and the three scans below cost a pass each
         patterns, closes = _case_patterns(skeleton) if case else (set(), set())
         if any(not (found["paren"] and found.start("paren") in closes) for found in _GROUP_THEN_OPENER.finditer(skeleton)):
@@ -1139,6 +1176,9 @@ def _refused(skeleton: str, command: str) -> bool:
             return True
         words = [word for at, word in sorted((found.start(1), found[1]) for scan in (_OPENERS, _CLOSERS, _MIDDLES)
                                              for found in scan.finditer(skeleton)) if at not in patterns]
+    if ")" in skeleton and (not case or len(re.findall(r"\bcase\b", skeleton)) == len(re.findall(r"\bcase\b", command))) \
+            and _group_misplaced(skeleton, closes):
+        return True  # `(cd web) npm test`, `echo *(.)`
     opened = [word for word in words if word in ("if", "for", "while", "until", "select", "case")]
     closed = [word for word in words if word in ("fi", "done", "esac")]
     middles = [word for word in words if word in ("then", "do", "else", "elif")]
@@ -1201,10 +1241,42 @@ _BEFORE_COMMAND = frozenset({";", "&", "&&", "||", "|", "|&", "then", "do", "els
                              "while", "until"})
 
 
+_LIST_KEYWORDS = _OPENS | _CLOSES | {"then", "do", "else", "elif"}
+
+
 def _skipped(masked: str) -> list[tuple[int, int]]:
     """The spans of the pipelines that never run because a `true`, `:` or `false` before them settles an `&&` or `||`,
-    as in `false && pytest` or `! true && pytest`. Anything it can't follow leaves nothing skipped."""
-    tokens = list(_LIST_TOKEN.finditer(masked))
+    as in `false && pytest` or `! true && pytest`, also inside an `if`, a loop or a `{ }` group. Anything it can't
+    follow leaves nothing skipped."""
+    tokens = [(found[0], found.start(), found.end()) for found in _LIST_TOKEN.finditer(masked)]
+    spans = _settled(tokens)
+    if any(word in _LIST_KEYWORDS for word, _, _ in tokens):
+        closes = _case_patterns(masked)[1] if "case" in masked else set()
+        # Each keyword starts a list of its own; a compound's exit status, which `&&` and `||` after it read, is unknown.
+        flat: list[tuple[str, int, int]] = []
+        before = ";"
+        for word, start, end in tokens:
+            if before in _BEFORE_COMMAND and word in _LIST_KEYWORDS:
+                if flat and flat[-1][0] in ("&&", "||"):
+                    flat.append(("", -1, -1))
+                if flat and flat[-1][0] not in (";", "&"):
+                    flat.append((";", start, end))
+                if word in _CLOSES:
+                    flat.append(("", -1, -1))
+            elif word in (";", "&") and (not flat or flat[-1][0] in (";", "&")):
+                pass  # the `;;` that ends a case branch
+            else:
+                flat.append((word, start, end))
+                if end - 1 in closes:  # a case pattern's `)`: its branch is a list of its own
+                    flat.append((";", end, end))
+                    word = ";"
+            before = word
+        spans += [span for span in _settled(flat) if span[0] >= 0]
+    return spans
+
+
+def _settled(tokens: list[tuple[str, int, int]]) -> list[tuple[int, int]]:
+    """`_skipped` on one list of tokens, each its text, start and end."""
     spans: list[tuple[int, int]] = []
     status = op = None  # what the list so far exits with, when it is known, and the operator before this pipeline
     k = 0
@@ -1231,7 +1303,7 @@ def _skipped(masked: str) -> list[tuple[int, int]]:
         if value is not None and negated % 2:
             value = not value
         if op == "&&" and status is False or op == "||" and status is True:
-            spans.append((tokens[k].start(), tokens[j - 1].end()))
+            spans.append((tokens[k][1], tokens[j - 1][2]))
         elif op is None or op == "&&" and status is True or op == "||" and status is False:
             status = value
         else:  # the pipeline runs only when the list so far exits as `op` needs
@@ -1315,7 +1387,7 @@ def _subshells(masked: str, line: str) -> tuple[list[tuple[int, int]], list[tupl
     return spans, [(opens, close) for body_of, opens, close in bodies if last.get(body_of, -1) < close]
 
 
-_INNER_WORTH = re.compile(r"[;&|{}!=<>]|(?<![\w-])(?:if|for|while|until|select|case|then|do|else|elif|fi|done|esac)(?![\w-])")
+_INNER_WORTH = re.compile(r"[;&|{}!=<>()]|(?<![\w-])(?:if|for|while|until|select|case|then|do|else|elif|fi|done|esac)(?![\w-])")
 
 
 def _refused_inside(line: str, skeleton: str, spans: list[tuple[int, int]], depth: int) -> bool:
@@ -1341,6 +1413,82 @@ def _refused_inside(line: str, skeleton: str, spans: list[tuple[int, int]], dept
     return False
 
 
+_RUN_END = re.compile(r"[^;&|(){}]*")  # the redirects after a group's close, up to the next separator
+
+
+def _closed_dups(skeleton: str, masked: str) -> list[int]:
+    """Where a simple command dups a descriptor above 2 that is not open when the shell gets to it, so that command fails:
+    one not opened before it in the same command, by an `exec` before it, or by a redirect on one of the 8 groups, `if`s
+    or loops nearest around it, as in `pytest >&3 3>f` or `pytest 3>&3`. Claude Code's shell starts with 0, 1 and 2 open.
+    With a group that pairs with nothing, it reads none."""
+    events = sorted([(found.start(), found[0], found.end()) for found in re.finditer(r"[(){}]", skeleton)]
+                    + [(found.start(1), "open", found.end(1)) for found in _OPENERS.finditer(skeleton)]
+                    + [(found.start(1), "close", found.end(1)) for found in _CLOSERS.finditer(skeleton)]
+                    + [(found.start(), int(found[2]), found.end()) for found in _FD_DUP_TO.finditer(skeleton)
+                       if int(found[2]) > 2])
+    starts, by_fd, exec_from = [], {}, {}
+    for segment in re.finditer(r"[^;&|]+", masked):
+        starts.append(segment.start())
+        runs_exec = re.match(r"[\s({]*exec(?![^\s;&|()])", skeleton[segment.start():segment.end()])
+        for opener in _FD_OPENED.finditer(skeleton, segment.start(), segment.end()):
+            fd = int(opener[1])
+            by_fd.setdefault(fd, []).append(opener.start())
+            if runs_exec:
+                exec_from.setdefault(fd, opener.start())
+    closes, stack = {}, []  # each group's open, and the end of its close
+    for at, what, end in events:
+        if what in ("(", "{", "open"):
+            stack.append(at)
+        elif what in (")", "}", "close"):
+            if not stack:
+                return []
+            closes[stack.pop()] = end
+    if stack:
+        return []
+    runs: dict[int, set[int]] = {}
+
+    def run(close_end: int) -> set[int]:
+        """The descriptors the redirects after a group's close open."""
+        if close_end not in runs:
+            runs[close_end] = {int(o[1]) for o in _FD_OPENED.finditer(skeleton, close_end,
+                                                                     _RUN_END.match(masked, close_end).end())}
+        return runs[close_end]
+
+    bad: list[int] = []
+    for at, what, end in events:
+        if what in ("(", "{", "open"):
+            stack.append(at)
+        elif what in (")", "}", "close"):
+            stack.pop()
+        else:
+            segment_start = starts[bisect.bisect_right(starts, at) - 1] if starts else 0
+            earlier = by_fd.get(what, [])
+            k = bisect.bisect_left(earlier, at)
+            if not (k and earlier[k - 1] >= segment_start or exec_from.get(what, at) < at
+                    or any(what in run(closes[o]) for o in stack[-8:])):
+                bad.append(at)
+    return bad
+
+
+def _inner_skips(line: str, spans: list[tuple[int, int]], depth: int) -> list[tuple[int, int]]:
+    """`_skipped` inside each group and substitution on the line, down to `_NESTING` groups deep, as in
+    `(false && pytest)`, with each span placed on the whole line."""
+    found: list[tuple[int, int]] = []
+    for start, end in spans:
+        inner = line[start:end]
+        if not ("&&" in inner or "||" in inner) or not _CONSTANT.search(inner):
+            continue
+        nested: list[tuple[int, int]] = []
+        inner_skeleton = _skeleton(inner, nested)
+        if not inner_skeleton:
+            continue
+        masked = _FD_REDIRECTS.sub(lambda match: "\x01" * len(match[0]), inner_skeleton)
+        found += [(start + a, start + b) for a, b in _skipped(masked)]
+        if nested and depth < _NESTING:
+            found += [(start + a, start + b) for a, b in _inner_skips(inner, nested, depth + 1)]
+    return found
+
+
 def _unrefused(command: str) -> str | None:
     """None when the shell refuses the whole one-line command, else the command with each simple command blanked whose
     own redirect dups a descriptor above 2 that nothing on the line opens: Claude Code's shell starts with 0, 1 and 2
@@ -1361,20 +1509,21 @@ def _unrefused(command: str) -> str | None:
         return None
     bad = []
     if _DUP_ABOVE_2.search(skeleton):
-        opened = {int(found[1]) for found in _FD_OPENED.finditer(skeleton)}
-        bad = [found.start() for found in _FD_DUP_TO.finditer(skeleton)
-               if int(found[2]) > 2 and int(found[2]) not in opened and found[1] != found[2]]
+        bad = _closed_dups(skeleton, _FD_REDIRECTS.sub(lambda found: "\x01" * len(found[0]), skeleton))
     constant = ("&&" in skeleton or "||" in skeleton) and _CONSTANT.search(skeleton)
+    inner = spans and ("&&" in line or "||" in line) and _CONSTANT.search(line) and _inner_skips(line, spans, 1)
     ends = (any(word in skeleton for word in ("exec", "set", "options", "emulate"))  # what may end a shell
             and any(mark in skeleton for mark in ("|", "&", "()"))  # where a subshell may hold it
             or "()" in skeleton or "function" in skeleton)  # or a function's body
-    if not bad and not constant and not ends:
+    if not bad and not constant and not ends and not inner:
         return command
     masked = _FD_REDIRECTS.sub(lambda found: "\x01" * len(found[0]), skeleton)
     out, n = list(command), 0
     for start, end in _skipped(masked) if constant else []:
         out[start:end] = ":" + " " * (end - start - 1)
         masked = masked[:start] + ":" + " " * (end - start - 1) + masked[end:]
+    for start, end in inner or []:
+        out[start:end] = ":" + " " * (end - start - 1)
     for segment in re.finditer(r"[^;&|]+", masked):
         while n < len(bad) and bad[n] < segment.start():
             n += 1
@@ -1723,9 +1872,12 @@ def _find(words: list[str], i: int, positionals: int, wanted, values: set | None
     """The index of the next command word from `i`, past assignments that match `assigns` when given, `positionals`
     other words and flags with the value each takes: the next word unless it is `wanted`, or, when `values` is given,
     only for a flag in it."""
+    flags = True
     while i < len(words):
         word = words[i]
-        if word.startswith(("-", "+")) and len(word) > 1:
+        if flags and word == "--":
+            flags, i = False, i + 1
+        elif flags and word.startswith(("-", "+")) and len(word) > 1:
             i += 1
             if "=" not in word and i < len(words) and (word in values if values is not None else (
                     not words[i].startswith(("-", "+")) and not wanted(words[i]))):
@@ -2529,7 +2681,6 @@ def _powershell_env(match: re.Match) -> str:
     return next((value for key, value in os.environ.items() if key.lower() == name), match.group(0))
 
 
-@_or_else(False)
 @functools.lru_cache(maxsize=8)
 def _project_roots(project: str, env_project: str) -> tuple[str, tuple[str, ...]]:
     """The project folder resolved, and the folders a check script inside the project starts with. A hook run reads
@@ -2538,6 +2689,7 @@ def _project_roots(project: str, env_project: str) -> tuple[str, tuple[str, ...]
     return cwd, tuple(root.rstrip(os.sep) + os.sep for root in (cwd, str(Path(env_project or cwd).resolve())))
 
 
+@_or_else(False)
 def _project_check(hook_input: dict, command: str, powershell: bool = False) -> bool:
     """Whether this command is a check once a check script outside the project is set aside, since an agent that writes a
     script beside the project and runs it has graded its own work; one inside counts as the work's own test."""

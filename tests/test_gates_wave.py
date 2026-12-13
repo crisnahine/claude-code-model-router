@@ -125,6 +125,13 @@ NO_CHECK = [
     "echo \"$(fi)\"; pytest", "diff <(do) a; pytest", "for x in (a); do pytest; done", "select x in a (b); do pytest; done",
     "case a in a) :;; esac; pytest >", "case a in a) :;; esac; pytest && && echo", "case a in a) :;; esac; (x) if true; then pytest; fi",
     " fi; pytest", "( (x) if true; then pytest; fi )", " { x; } for i in a; do pytest; done",
+    "{ false && pytest; }", "(false && pytest)", "if true; then false && pytest; fi", "if false && pytest; then :; fi",
+    "while false && pytest; do :; done", "for x in a; do false && pytest; done", "x=$(false && pytest); echo",
+    "{ true || pytest; }", "true && { false && pytest; }", "case a in a) false && pytest;; esac",
+    "case a in a|b) false && pytest;; esac", "case a in a) :;; b) true || pytest;; esac",
+    "echo | while read x; do false && pytest; done", "(x) pytest", "(cd web) pytest", "(x) (y); pytest",
+    "(a; (b) c); pytest", "x=$( (a) b ); pytest", "echo *(.) ; pytest", "a(b); pytest", "\"a\"(b); pytest",
+    "echo @(a|b); pytest", "echo !(a); pytest", "stdbuf -o0 FOO=1 pytest", "nohup -- FOO=1 pytest", "xargs -0 FOO=1 pytest",
 ]
 STILL_CHECKS = [
     "ruff check .", "ruff format --check", "ruff .", "make lint", "make test-database", "npm run lint",
@@ -243,6 +250,10 @@ RUNNERS_COUNTED = [
     "if (true) then for i in a; do pytest; done; fi", "f() { for i in a; do pytest; done; }; f", "x+=(a); pytest",
     " for x in a; do pytest; done", "\tif true; then pytest; fi", "( for x in a; do pytest; done )",
     "x=$( for x in a; do echo; done ); pytest",
+    "{ false; } || pytest", "if false; then :; fi && pytest", "if a; then b; fi && false || pytest", "echo then false && pytest",
+    "case a in a) true && pytest;; esac", "case false in false) pytest;; esac", "x=(a b) pytest", "f() (pytest); f",
+    "f () { pytest; }; f", "{ (x) }; pytest", "{ (pytest) }", "(x) >f; pytest", "(x) 2>&1 | cat; pytest",
+    "case a in a) (pytest) ;; esac", "timeout -- 5 pytest", "env -- FOO=1 pytest", "nohup -- pytest", "stdbuf -oL pytest",
 ]
 # What those runners do besides check: build, run, install, generate, list, or run a command of their own.
 RUNNERS_NO_CHECK = [
@@ -328,6 +339,11 @@ class CheckReading(Sandbox):
                 self.assertFalse(gates.is_check(command))
                 self.assertFalse(gates._project_check(hook, command))
 
+    def test_a_project_folder_that_cannot_be_resolved_reads_the_command_as_it_is(self):
+        # A resolve error must not escape the read at a turn's end, which would leave the Stop hook with no answer.
+        self.assertTrue(gates._project_check({"cwd": str(self.project) + "\0x"}, "pytest"))
+        self.assertFalse(gates._project_check({"cwd": str(self.project) + "\0x"}, "echo hi"))
+
     def test_a_known_tool_that_lists_prints_or_runs_a_setup_task_is_no_check(self):
         for command in LISTS_OR_SETS_UP:
             with self.subTest(command=command):
@@ -361,6 +377,10 @@ class CheckReading(Sandbox):
                         "case x in a|do) b;; esac; " * 3_700 + "pytest", "for x in " * 11_000 + "(a)", "echo $x=(a) " * 8_000,
                         "=(" * 25_000, "(x) if " * 14_000, "{ x; } for " * 9_000, "x=$(" * 15_000 + ")" * 15_000,
                         "case a in (x) if a; then b; fi;; esac; " * 2_500,
+                        "pytest >&3 " * 9_000 + "3>f", "{ " * 8_000 + "a >&3; " * 5_000 + "}; " * 8_000,
+                        "{ a >&3; } 3>f; " * 6_000, "(a) >f; " * 10_000, "if a; then false && b; fi; " * 3_500 + "pytest",
+                        "(false && a) " * 7_000 + "pytest", "case a in a) false && b;; esac; " * 3_000, "a(b) " * 20_000,
+                        "(a) b; " * 14_000, "nohup -- " * 11_000 + "pytest", "if a; then b >&3; fi 3>f; " * 3_800,
                         "f() { pytest; }; " * 25_000, "f() { :; }; " + "f; " * 30_000, "exec true | " * 30_000 + "pytest",
                         "set -n & " * 40_000 + "pytest", "x=$(" * 50_000 + "pytest", 'echo "$(' * 40_000 + "pytest",
                         "x=($(" * 20_000 + "pytest", "(set -n); " * 30_000 + "pytest", "exec true $(" * 12_000 + "pytest",

@@ -649,8 +649,8 @@ RUNS = [
 
 # Commands bash and zsh part ways on, that refuse only from a later line, or that a later redirect may make valid: not
 # judged, so they stay checks.
-NOT_JUDGED = ["pytest\n)\n", "true;; pytest\npytest", "pytest [[", "pytest 'x\necho '", "pytest <&3\necho ok", "pytest 3>&3",
-              "make test &>| cd src; cd src", "pytest >&3 3>f", "pytest 4>&3 3>f", "pytest >&3; exec 3>f"]
+NOT_JUDGED = ["pytest\n)\n", "true;; pytest\npytest", "pytest [[", "pytest 'x\necho '", "pytest <&3\necho ok",
+              "make test &>| cd src; cd src"]
 
 
 class RefusedCommands(Sandbox):
@@ -669,7 +669,7 @@ class RefusedCommands(Sandbox):
                 self.assertTrue(gates._project_check(hook, command))
 
     def test_a_command_that_the_shells_read_differently_is_not_judged(self):
-        # bash runs the lines before a bad one and zsh runs none, and the two read `[[`, `3>&3` and `&>|` differently.
+        # bash runs the lines before a bad one and zsh runs none, and the two read `[[` and `&>|` differently.
         for command in NOT_JUDGED:
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
@@ -682,6 +682,15 @@ class RefusedCommands(Sandbox):
         self.assertTrue(gates.is_check("echo >&3 | pytest"))
         self.assertFalse(gates.is_check("echo >&3 | pytest >&4"))
         self.assertTrue(gates.is_check("exec 3>f; echo; pytest >&3"))
+        # The descriptor must be open when the shell gets to the dup: a `3>` after it, or in another command, is too late.
+        for command in ("pytest >&3 3>f", "pytest 4>&3 3>f", "pytest >&3; exec 3>f", "x 3>f; pytest >&3",
+                        "{ x 3>f; pytest >&3; }", "pytest 3>&3", "if true; then pytest >&3; fi; true 3>f"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
+        for command in ("{ pytest >&3; } 3>f", "( pytest >&3 ) 3>f", "if true; then pytest >&3; fi 3>f",
+                        "while true; do pytest >&3; break; done 3>f", "{ { pytest >&3; }; } 3>f", "pytest 3>&1 1>&2 2>&3"):
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command))
 
     def test_a_windows_shells_command_line_is_not_judged_by_the_posix_rules(self):
         hook = {"cwd": str(self.project)}
