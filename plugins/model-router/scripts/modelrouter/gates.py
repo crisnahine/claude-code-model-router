@@ -1046,10 +1046,6 @@ _KEYWORD = re.compile(r"\b(?:if|for|while|until|select|case|then|do|else|elif|fi
 _MIDDLES = re.compile(rf"(?:^[ \t]*|{_SEPARATOR}|\)[ \t]*|(?:^[ \t]*|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(then|do|else|elif){_KEYWORD_END}")
 _FD_REDIRECTS = re.compile(r"(?<![\w&<>])\d*[<>]&[\d-]+|&>>?|>\|")  # redirects whose `&` or `|` is no separator
 _SAFE_DUP = re.compile(r"\d*[<>]&(?:0*[0-2]|-)(?![\d-])")  # a dup onto 0, 1 or 2, or a close, which cannot fail
-_UNICODE_DUP = re.compile(r"(?:(?<![\w&<>])(?:\d*<|(?!1>)\d+>)|(?<![^\s;&|()])\{[A-Za-z_]\w*\}>)&[\"']?[^\x00-\x7f]")
-_NAMED_CLOSE_JUNK = re.compile(r"(?<![^\s;&|()])\{(?P<var>[A-Za-z_]\w*)\}(?P<op>[<>])&-[^\s;&|()<>]")  # `{fd}>&-a`, which bash refuses
-_NAMED_OPEN = re.compile(r"(?<![^\s;&|()])\{(?P<name>[A-Za-z_]\w*)\}(?![<>]&-)(?:[<>]&|<>|>>|>\||>|<)")  # a redirect that sets the variable
-_NUMBER_ASSIGN = re.compile(r"(?<!\S)(?P<name>[A-Za-z_]\w*)=\d+(?!\S)")
 
 
 def _masked(text: str) -> str:
@@ -1170,7 +1166,7 @@ def _opens_group(skeleton: str, at: int, before: str, word: str) -> bool:
 
 
 _ASSIGNED_WORD = re.compile(r"[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=")
-_ASSIGN_LEAD = re.compile(r"(?:\A|[;&|(\n])[ \t]*(?:(?:export|typeset|readonly|declare|local)[ \t]+(?:-\w+[ \t]+)*)?"
+_ASSIGN_LEAD = re.compile(r"(?:\A|[;&|(\n])[ \t]*(?:(?:export|typeset|declare)[ \t]+)?"
                           r"(?:[A-Za-z_]\w*=[^\s;&|()]*[ \t]+)*\Z")
 
 
@@ -1244,10 +1240,6 @@ def _group_misplaced(skeleton: str, closes: set[int]) -> bool:
                 re.fullmatch(r"\d+", word) and skeleton[after.end(1):after.end(1) + 1] in ("<", ">")):
             return True  # zsh refuses a `{fd}>f` on a group, and bash 3.2 on any compound command
     return False
-
-
-# A `{fd}` redirect after a `}`, `fi`, `done` or `esac`, past other redirects: zsh and bash 3.2 refuse it.
-_COMPOUND_FD_NAME = re.compile(r"(?:[ \t]+\d*(?:[<>]{1,2}|<>|>\||[<>]&)(?:[ \t]*[^\s;&|()<>]+)?)*[ \t]+\{\w+\}[<>]")
 
 
 _CASE_TOKEN = re.compile(r";;&?|;&|[()|;&]|[^\s()|;&]+")
@@ -1330,11 +1322,6 @@ def _refused(skeleton: str, command: str) -> bool:
             return True  # `esac)` and `case x in esac) ...`
     if ")" in skeleton and shown and _group_misplaced(skeleton, closes):
         return True  # `(cd web) npm test`, `echo *(.)`
-    if "}<" in skeleton or "}>" in skeleton:
-        ends = [found.end(1) for found in _CLOSERS.finditer(skeleton)] + [
-            found.end() for found in re.finditer(r"(?:^|(?<=[;&\n}]))[ \t]*\}", skeleton)]
-        if any(_COMPOUND_FD_NAME.match(skeleton, end) for end in ends):
-            return True  # `{ pytest; } {fd}>f`
     opened = [word for word in words if word in ("if", "for", "while", "until", "select", "case")]
     closed = [word for word in words if word in ("fi", "done", "esac")]
     middles = [word for word in words if word in ("then", "do", "else", "elif")]
@@ -1354,18 +1341,6 @@ def _refused(skeleton: str, command: str) -> bool:
         return True  # `x=1 time pytest` and `x=1 ! true`, which zsh refuses
     if "&" in skeleton and "=" in skeleton and _AMP_AFTER_WORD.search(skeleton) and _ASSIGNED_BACKGROUND.search(skeleton):
         return True  # `x=a & pytest`, which zsh refuses
-    if "!" in skeleton and re.search(_COMMAND_LEAD + r"![ \t]+!(?![^\s;&|)])", skeleton):
-        return True  # `! ! true`, which zsh and bash 3.2 refuse
-    if not command.isascii() and any(skeleton[found.start():found.start() + 2] == found[0][:2] for found in _UNICODE_DUP.finditer(command)):
-        return True  # `pytest 2>&"٣"`: a digit that is no digit to the shell, with the `>&` outside quotes
-    if "}" in skeleton and "&-" in skeleton and (junk := list(_NAMED_CLOSE_JUNK.finditer(skeleton))):
-        first: dict[str, int] = {}  # where each variable is first set
-        for found in sorted((*_NAMED_OPEN.finditer(skeleton), *_NUMBER_ASSIGN.finditer(skeleton)), key=lambda found: found.start()):
-            first.setdefault(found["name"], found.start())
-        if any(found["op"] == "<" or first.get(found["var"], len(skeleton)) >= found.start() for found in junk):
-            return True  # `pytest {fd}>&-a`; with the variable set only bash 3.2 refuses it, as it does every `{fd}`
-    if "<&" in skeleton and _INPUT_MOVE.search(skeleton):
-        return True  # `pytest <&0-`, which zsh refuses
     if _NO_TARGET.search(skeleton) or _LEADING_OPERATOR.match(skeleton) or _LIST_OPERATORS.search(skeleton) or _stop_then_operator(skeleton, case) or (
             "&" in skeleton and (_AMP_SEMICOLON.search(skeleton) or _LONE_AMP.search(skeleton) and _BACKGROUND_ASSIGN.search(skeleton))) or "function" in skeleton and (
             _BARE_FUNCTION.search(skeleton) or _GLUED_BRACE.search(skeleton) or _OPEN_BRACE_NAME.search(skeleton)):
@@ -1380,8 +1355,6 @@ def _refused(skeleton: str, command: str) -> bool:
                 or bool(closed) and not opened)
 
 
-# A move of an input descriptor, `<&3-` or `{fd}<&0-`: zsh asks for a file number and refuses the line.
-_INPUT_MOVE = re.compile(r"(?:(?<![\w&<>])\d*|(?<![^\s;&|()])\{[A-Za-z_]\w*\})<&\d+-")
 # A command of only assignments and redirects, with an assignment, that a lone `&` follows: zsh refuses `x=a & pytest`.
 _ASSIGNED_BACKGROUND = re.compile(
     r"(?:^|[;&|(`\n]|(?<![^\s;&|(])(?:then|do|else|elif|if|while|until|time|nocorrect|!|\{)(?=[ \t]))[ \t]*"
@@ -1395,7 +1368,7 @@ _LIST_BREAKS = re.compile(r"[;&|()\n]")
 _ARRAY_TARGET = re.compile(r"[A-Za-z_]\w*\+?")  # bash refuses a list for one element, as in `a[1]=(b)`
 # A `(` among the words of a `for` or `select`, as in `for x in (a)`, past at most 64 words.
 _LOOP_WORD_GROUP = re.compile(r"(?<![^\s;&|(])(?:for|select)[ \t]+[^\s;&|()]+[ \t]+in(?:[ \t]+[^\s;&|()]+){0,64}[ \t]*\(")
-_DECLARES = frozenset({"export", "typeset", "readonly", "declare", "local"})
+_DECLARES = frozenset({"export", "typeset", "declare"})
 _KEYWORD_WORDS = frozenset({"then", "do", "else", "!", "{", "time", "if", "elif", "while", "until"})
 
 
@@ -1650,7 +1623,7 @@ _DECLARED = re.compile(r"[A-Za-z_]\w*\+?(?:=(?!\().*|=\([^()]*\)?)?|[^()]*\)", r
 _SUBSHELL = re.compile(r"\(\s*(?P<lead>(?:[^;&|()$`\"'\\{}<>\s][^;&|()$`\"'\\{}<>]*;\s*)*)"
                        r"(?:(?P<nots>(?:!\s+)*)(?P<word>true|false|:)|(?P<end>exit|return)(?:[ \t]+(?P<n>\d{1,3}))?)(?:\s*;)?\s*\)")
 _SUBSHELL_END = re.compile(r"\((?:[^()]*;)?\s*(?:exit|return)(?![^\s;)])")  # a subshell or group that ends in `exit` or `return`
-_LEAD_ENDS = re.compile(r"(?<![^\s;!])(?:exit|return|exec|logout|set|setopt|unsetopt|emulate|trap|kill|eval|source|\.|builtin|command|wait)(?![^\s;])")
+_LEAD_ENDS = re.compile(r"(?<![^\s;!])(?:exit|return|exec|logout|kill|eval|source|\.|builtin|command|wait)(?![^\s;])")
 _CONSTANT_LEAD = re.compile(r"(?:\s*(?:!\s+)*(?:true|false|:)\s*;)*\s*")
 _QUOTES = re.compile(r"[\\'\"]")  # a quoted command word, as in `\time`, which the skeleton leaves as `xxime`
 _REDIRECT_MARKS = "<>\x01\x02"
@@ -2095,7 +2068,7 @@ def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None
     only = set(tails or []) - set(shells or [])  # a pipeline's last stage, which bash runs in a subshell and zsh does not
     scopes = sorted(set(shells or []) | set(groups or []) | only, key=lambda span: (span[0], -span[1]))  # laminar, outer first
     last_stages = {n for n, span in enumerate(scopes) if span in only}
-    muddled: set[str] = set()  # names a last stage defined or unset: zsh runs it in the shell, so a call after it may reach it
+    muddled: set[str] = set()  # names a last stage defined: zsh runs it in the shell, so a call after it may reach it
     stage_names: dict[int, set[str]] = {}
     events = sorted([(opens, 0, n) for n, (_, opens, _) in enumerate(bodies)]
                     + [(close, 1, n) for n, (_, _, close) in enumerate(bodies)]
@@ -2111,7 +2084,7 @@ def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None
             names[k] = {a or b for a, b in _DEFINED_NAME.findall(text, *grouped[k])}
         return names[k]
 
-    defined: dict = {}  # each name's bodies so far with the subshell each was defined in, -1 for an unset
+    defined: dict = {}  # each name's bodies so far with the subshell each was defined in, None for the shell itself
     history: dict[str, list[tuple[int, int, int | None]]] = {}  # the same, by where each closes
     inside: dict[int, list[str]] = {}  # the calls in each body
     open_bodies: list[int] = []
@@ -2119,7 +2092,7 @@ def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None
     nested: dict[int, list[int]] = {}  # the functions each body defines
     ran: set[tuple[int, int | None]] = set()  # the bodies a call outside every body has reached, by subshell
     lone: dict[int, bool] = {}  # whether a subshell holds nothing but one simple command
-    shut: list[int] = []  # where each body closes or a name is unset, in order
+    shut: list[int] = []  # where each body closes, in order
     live, reached, seen, todo = set(), set(), set(), []
 
     scanned: dict[int, tuple[bool, set[str]]] = {}  # per body: an ender word, the names it calls
@@ -2295,8 +2268,8 @@ def _alone_in_stage(skeleton: str, at: int) -> bool:
 
 _EVAL_SUBSCRIPT = re.compile(r"(?<![^\s;&|(`{])eval[ \t]+(?:[A-Za-z_]\w*\+?=[^\s;&|()]*[ \t]+)*[A-Za-z_]\w*\[[^\]\s]*\]\+?=")
 # A declaration whose name is no identifier: it starts with a quote and holds a blank, or has a `-` in it.
-_BAD_DECLARED = re.compile(r"""(?<![^\s;&|(`{])(?:export|readonly|declare|typeset)[ \t]+(?:-[A-Za-z]+[ \t]+)*"""
-                           r"""(?:'[^'=]*[ \t.-][^'=]*'|"[^"=$]*[ \t.-][^"=$]*"|[A-Za-z_]\w*-[^\s;&|()<>=]*(?![^\s;&|()<>]))""")
+_BAD_DECLARED = re.compile(r"""(?<![^\s;&|(`{])(?:export|declare|typeset)[ \t]+"""
+                           r"""(?:'[^'= \t.-]*[ \t.-][^'=]*'|"[^"=$ \t.-]*[ \t.-][^"=$]*"|[A-Za-z_]\w*-[^\s;&|()<>=]*(?![^\s;&|()<>]))""")
 
 
 def _arith_number(word: str) -> bool:
@@ -2508,7 +2481,7 @@ def _unrefused(command: str) -> str | None:
     if "${" in line and _BRACE_IN_PARAMETER.search(_call_text(line)):
         return None  # `echo ${x:-{a}; pytest`: zsh counts the inner `{` and refuses the line, bash ends the parameter at the first `}`
     for found in (_EVAL_SUBSCRIPT.search(skeleton) if "eval" in skeleton else None,
-                  _BAD_DECLARED.search(line) if "export" in line or "readonly" in line or "declare" in line or "typeset" in line else None):
+                  _BAD_DECLARED.search(line) if "export" in line or "declare" in line or "typeset" in line else None):
         if found and not _alone_in_stage(skeleton, found.start()):
             late.append(found.start())  # zsh stops at `eval a[1]=1 true` (a pattern that matches nothing) and at `export 'a b'`
     if late:  # zsh stops at the pipeline whose backticks it can't parse, and bash runs nothing after it we can read
@@ -2548,7 +2521,7 @@ def _unrefused(command: str) -> str | None:
             else:
                 (idle, cuts, alone)[found[0]].append(found[1:])
     if split:
-        return None  # a call that runs a body in one shell only, after bash's plain `unset f` or a definition in a last stage
+        return None  # a call that runs a body in one shell only: a definition in a last stage
     for start, end in cuts:  # what follows a function's `return` never runs
         out[start:end] = ":" + " " * max(0, end - start - 2) + ";" if end - start > 1 else ":"
     reach, blanked = -1, []
