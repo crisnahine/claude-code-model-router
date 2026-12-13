@@ -1296,6 +1296,8 @@ def _refused(skeleton: str, command: str) -> bool:
         return True  # `echo x=(a b)` or `$x=(a)`: an array only follows a keyword or a declaration, and needs a name
     if "time" in skeleton and _ASSIGNED_TIME.search(skeleton):
         return True  # `x=1 time pytest`, which zsh refuses
+    if "&" in skeleton and "=" in skeleton and _ASSIGNED_BACKGROUND.search(skeleton):
+        return True  # `x=a & pytest`, which zsh refuses
     if "coproc" in skeleton and _COPROC_FUNCTION.search(skeleton):
         return True  # `coproc f() { :; }` and `coproc function f { :; }`, which bash refuses
     if "!" in skeleton and re.search(r"(?<![^\s;&|(])![ \t]+!(?![^\s;&|)])", skeleton):
@@ -1316,6 +1318,11 @@ def _refused(skeleton: str, command: str) -> bool:
 
 # `coproc` before a function's name or the `function` keyword.
 _COPROC_FUNCTION = re.compile(r"(?<![^\s;&|({])coproc[ \t]+(?:function(?![^\s;&|(){}])|[^\s;&|()<>{}]+[ \t]*\(\))")
+# A command of only assignments and redirects, with an assignment, that a lone `&` follows: zsh refuses `x=a & pytest`.
+_ASSIGNED_BACKGROUND = re.compile(
+    r"(?:^|[;&|(`\n]|(?<![^\s;&|(])(?:then|do|else|elif|if|while|until|time|nocorrect|!|\{)(?=[ \t]))[ \t]*"
+    r"(?:\d*[<>]{1,2}&?[^\s;&|()<>]+[ \t]+)*[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=(?:\([^()]*\)|[^\s;&|()<>])*"
+    r"(?:[ \t]+(?:[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=(?:\([^()]*\)|[^\s;&|()<>])*|\d*[<>]{1,2}&?[^\s;&|()<>]+))*[ \t]*&(?![&>])")
 # `time` after an assignment in command position.
 _ASSIGNED_TIME = re.compile(r"(?:^|[;&|(`\n]|(?<![^\s;&|(])(?:then|do|else|elif|if|while|until|time|!|\{)(?=[ \t]))[ \t]*"
                             r"(?:[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=(?:\([^()]*\)|[^\s;&|()])*[ \t]+)+time(?=$|[\s;&|)])")
