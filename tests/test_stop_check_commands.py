@@ -580,6 +580,102 @@ class CheckCommands(Sandbox):
                 self.assertTrue(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
                 self.assertTrue(gates.is_check("python3 -c " + shlex.quote(code)))
 
+    def test_python_code_that_binds_a_module_or_a_writer_in_a_form_the_reader_does_not_follow_is_an_edit_not_a_check(self):
+        for code in (
+                "import os\no: object = os\no.remove('x')\nassert True",
+                "import os\no: 'object' = os\no.remove('x')\nassert True",
+                "o: object = __import__('os')\no.remove('x')\nassert True",
+                "import importlib\no: object = importlib.import_module('os')\no.remove('x')\nassert True",
+                "import sys\no: object = sys.modules['os']\no.remove('x')\nassert True",
+                "import sys\ns: object = sys\ns.modules['os'].remove('x')\nassert True",
+                "import subprocess\nsp: object = subprocess\nsp.run(['rm', 'x'])\nassert True",
+                "import os\nif (o := os):\n    o.remove('x')\nassert True",
+                "if (o := __import__('os')):\n    o.remove('x')\nassert True",
+                "import os\nfor o in (os,):\n    o.remove('x')\nassert True",
+                "for o in (__import__('os'),):\n    o.remove('x')\nassert True",
+                "import sys\nfor s in (sys,):\n    s.modules['os'].remove('x')\nassert True",
+                "import contextlib, os\nwith contextlib.nullcontext(os) as o:\n    o.remove('x')\nassert True",
+                "import os\na, b = os, 1\na.remove('x')\nassert True",
+                "import os\no = os if True else None\no.remove('x')\nassert True",
+                "import os\ndef f(o=os):\n    o.remove('x')\nf()\nassert True",
+                "def f(o=__import__('os')):\n    o.remove('x')\nf()\nassert True",
+                "import sys\ndef f(s=sys):\n    s.modules['os'].remove('x')\nf()\nassert True",
+                "import os\nclass C:\n    o = os\nC.o.remove('x')\nassert True",
+                "import os\nclass C:\n    o = os\nC().o.remove('x')\nassert True",
+                "class C:\n    o = __import__('os')\nC.o.remove('x')\nassert True",
+                "import subprocess\nclass C:\n    run = subprocess.run\nC.run(['rm', 'x'])\nassert True",
+                "import shutil\nshutil.os.remove('x')\nassert True",
+                "import shutil\nshutil.os.system('rm x')\nassert True",
+                "import os.path as p\np.os.remove('x')\nassert True",
+                "import pathlib\npathlib.os.remove('x')\nassert True",
+                "import subprocess\nsubprocess.os.remove('x')\nassert True",
+                "import tempfile\ntempfile._os.remove('x')\nassert True",
+                "import tempfile\ntempfile.os.remove('x')\nassert True",
+                "import glob\nglob.os.remove('x')\nassert True",
+                "import shutil\no = shutil.os\no.remove('x')\nassert True",
+                "import shutil\nshutil.sys.modules['os'].remove('x')\nassert True",
+                "import os\nos.sys.modules['os'].remove('x')\nassert True",
+                "import subprocess\nsubprocess.builtins.open('x', 'w')\nassert True",
+                "import pathlib\npathlib.io.open('x', 'w')\nassert True",
+                "from pathlib import Path\n(p := Path('x')).replace('y')\nassert True",
+                "from pathlib import Path\nfor p in [Path('x')]:\n    p.replace('y')\nassert True",
+                "from pathlib import Path\ndef f(p=Path('x')):\n    p.replace('y')\nf()\nassert True",
+                "from pathlib import Path\nclass C:\n    p = Path('x')\nC.p.replace('y')\nassert True",
+                "import tarfile\nfor t in [tarfile.open('a.tar')]:\n    t.extract('m')\nassert True",
+                "import tarfile\nclass C:\n    t = tarfile.open('a.tar')\nC.t.extract('m')\nassert True",
+                "import tarfile\nt: object = tarfile.open('a.tar')\nt.extract('m')\nassert True",
+                "import tarfile\n(t := tarfile.open('a.tar')).extract('m')\nassert True",
+                "open(*['x', 'w'])\nassert True",
+                "open('x', **{'mode': 'w'})\nassert True",
+                "args = ['x', 'w']\nopen(*args)\nassert True",
+                "kw = {'mode': 'w'}\nopen('x', **kw)\nassert True",
+                "open(**{'file': 'x', 'mode': 'w'})\nassert True",
+                "import io\nio.open(*['x', 'w'])\nassert True",
+                "import codecs\ncodecs.open('x', **{'mode': 'w'})\nassert True",
+                "import gzip\ngzip.open(*['x', 'wt'])\nassert True",
+                "import gzip\ngzip.GzipFile('x', **{'mode': 'w'})\nassert True",
+                "import bz2\nbz2.open(*['x', 'w'])\nassert True",
+                "import tarfile\ntarfile.open(*['x.tar', 'w'])\nassert True",
+                "import tarfile\ntarfile.open('x.tar', **{'mode': 'w'})\nassert True",
+                "import zipfile\nzipfile.ZipFile(*['x.zip', 'w'])\nassert True",
+                "import zipfile\nzipfile.ZipFile('x.zip', **{'mode': 'w'})\nassert True",
+                "import os\nos.open(*['x', os.O_WRONLY])\nassert True",
+                "import os\nos.open('x', **{'flags': os.O_WRONLY})\nassert True",
+                "import wave\nwave.open(*['x.wav', 'wb'])\nassert True",
+                "import wave\nwave.open('x.wav', **{'mode': 'wb'})\nassert True",
+                "from pathlib import Path\nPath('x').open(**{'mode': 'w'})\nassert True",
+                "import pickle\npickle.dump(1, open(*['x', 'wb']))\nassert True",
+                "import fileinput\nfileinput.input(['x'], **{'inplace': True})\nassert True",
+                "import fileinput\nfileinput.input(*['x'])\nassert True",
+                "import fileinput\nfileinput.input(['x'], True)\nassert True",
+                "import joblib\njoblib.dump(*[1, 'x'])\nassert True",
+                "import timeit\ntimeit.timeit(**{'stmt': \"open('x', 'w')\", 'number': 1})\nassert True",
+                "import os\nglobals()['os'].remove('x')\nassert True",
+                "import importlib\nimportlib.import_module('o' + 's').remove('x')\nassert True",
+                "from pty import spawn\nspawn(['rm', 'x'])\nassert True",):
+            with self.subTest(code=code):
+                self.assertFalse(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
+                self.assertFalse(gates.is_check("python3 -c " + shlex.quote(code)))
+        for code in (
+                "import os\nclass C:\n    sep = os.sep\nassert C.sep",
+                "import os\no: str = os.sep\nassert o",
+                "import os\ndef f(p=os.sep):\n    return p\nassert f()",
+                "import os\nfor p in (os.sep,):\n    assert p",
+                "import sys\nfor a in sys.argv:\n    assert a",
+                "import sys\ndef f(s=sys.argv):\n    return s\nassert f()",
+                "import shutil\nassert shutil.os.sep",
+                "import shutil\nassert shutil.sys.argv",
+                "import sys\nfor s in (sys.stdout,):\n    s.write('a b')\nassert 1",
+                "import io\nfor b in [io.StringIO()]:\n    b.write('hi there')\nassert 1",
+                "from pathlib import Path\np: Path = Path('x')\nassert p.exists()",
+                "from pathlib import Path\nfor p in [Path('x')]:\n    assert p.exists()",
+                "import tarfile\nfor t in [tarfile.open('a.tar')]:\n    assert t.getnames()",
+                "import os\nprint(*['x'])\nassert True",
+                "import os\nassert os.path.join(*['x', 'y'])",):
+            with self.subTest(code=code):
+                self.assertTrue(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
+                self.assertTrue(gates.is_check("python3 -c " + shlex.quote(code)))
+
     def test_python_code_of_the_shapes_the_python_reader_follows_is_read_in_linear_time(self):
         for code in ("from pathlib import Path\np = Path('a')\n" + "q = p / 'b'\n" * 2_500 + "assert 1",
                      "import os\n" + "assert os.path.join(os.sep)\n" * 1_000 + "assert 1",
@@ -587,7 +683,14 @@ class CheckCommands(Sandbox):
                      "import os\na0 = os.sep\n" + "".join(f"a{i} = a{i - 1}\n" for i in range(1, 2_000)) + "assert 1",
                      "import sys\n" + "sys.stdout.write('a b')\n" * 1_000 + "assert 1",
                      "import os\nassert [" + "os.sep, " * 3_000 + "1]", "from os import *\nassert f(" + "a, " * 8_000 + "a)",
-                     "import os\n" + "assert vars(os)['sep']\n" * 1_000, "import timeit\n" + "timeit.timeit('1')\n" * 1_200):
+                     "import os\n" + "assert vars(os)['sep']\n" * 1_000, "import timeit\n" + "timeit.timeit('1')\n" * 1_200,
+                     "import os\n" + "".join(f"a{i}: object = os\n" for i in range(1_700)) + "assert 1",
+                     "import os\n" + "".join(f"for a{i} in (os.sep, 1):\n    pass\n" for i in range(900)) + "assert 1",
+                     "import os\n" + "".join(f"def f{i}(a=os.sep, b=1):\n    pass\n" for i in range(800)) + "assert 1",
+                     "import os\n" + "".join(f"a{i}, b{i} = os.sep, 1\n" for i in range(1_000)) + "assert 1",
+                     "import shutil\n" + "assert shutil.os.sep\n" * 1_200 + "assert 1",
+                     "import os\nclass C:\n    o = os\n" + "assert C.o.sep\n" * 1_500 + "assert 1",
+                     "import os\nassert open(" + "*a, " * 6_000 + "x)"):
             with self.subTest(code=code[:30] + str(len(code))):
                 start = time.process_time()
                 gates.is_check("python3 -c " + shlex.quote(code))

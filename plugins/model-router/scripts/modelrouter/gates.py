@@ -3660,20 +3660,21 @@ def _code_tests(code: str) -> bool:
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return False
     names, asserts = set(tools), False
-    for node in ast.walk(tree):
+    nodes = list(ast.walk(tree))
+    for node in nodes:
         asserts = asserts or isinstance(node, ast.Assert)
         # A helper module, such as `unittest.mock` or `unittest.util`, runs no test.
         if isinstance(node, ast.ImportFrom) and node.module in tools:
             names.update(alias.asname or alias.name for alias in node.names if alias.name not in _HELPERS)
         elif isinstance(node, ast.Import):
             names.update(alias.asname for alias in node.names if alias.asname and alias.name in tools)
-    for node in ast.walk(tree):
+    for node in nodes:
         func = node.func if isinstance(node, ast.Call) else None
         if isinstance(func, ast.Attribute):  # `pytest.main()`, not `pytest.__version__.split()`
             func = func.value if isinstance(func.value, ast.Name) else None
         if isinstance(func, ast.Name) and func.id in names:
             return True
-    return asserts and not _writes_files(tree)
+    return asserts and not _writes_files(tree, nodes)
 
 
 # Calls that write, move or delete a file, by their own name, and the ones that do only as `os.` or `shutil.`.
@@ -3815,7 +3816,9 @@ _FROM_MODULES = frozenset({"pathlib", "sqlite3", "fileinput", "asyncio", "sys", 
                            *_SUBMODULES.values()})
 # Modules whose own use as a value (`[os][0]`, `return os`, `f(os)`) can reach a function that writes.
 _ESCAPING = _PATH_FIRST | frozenset(_MODULE_FUNCTIONS) | {"shutil", "subprocess", "shelve", "dbm", "sqlite3", "fileinput", "tempfile",
-                                                          "pty", "asyncio", "importlib", "wave"}
+                                                          "pty", "asyncio", "importlib", "wave", "sys"}
+# The modules another stdlib module brings in under their own name, or with a leading `_` (`shutil.os`, `tempfile._os`).
+_REACHED = {prefix + name: _MODULE_ALIASES.get(name, name) for name in (*_ESCAPING, "sys", *_MODULE_ALIASES) for prefix in ("", "_")}
 _FILE_OPENERS = frozenset({"shelve", "dbm", "dbm.dumb", "dbm.gnu", "dbm.ndbm", "dbm.sqlite3", "tarfile", "zipfile", "wave"})
 _LOOKUPS = ("get", "pop", "__getitem__", "setdefault")
 _INSPECTORS = frozenset({"getattr", "hasattr", "setattr", "delattr", "dir", "vars", "type", "id", "repr", "str", "print"})
@@ -3826,11 +3829,32 @@ _PATH_RESULTS = frozenset({"joinpath", "with_name", "with_suffix", "with_stem", 
 _PATH_MOVES = frozenset({"replace", "copy", "move", "copy_into", "move_into"})  # a Path method; any other object's may be text
 _MODE_SECOND = frozenset({"ZipFile", "PyZipFile", "TarFile", "GzipFile", "BZ2File", "LZMAFile", "FileIO", "fdopen", "gzopen",
                           "bz2open", "xzopen", "taropen"})
+_MODE_TAKERS = _MODE_SECOND | {"open", "dump"}
 _DBM = frozenset({"dbm", "dbm.dumb", "dbm.gnu", "dbm.ndbm", "dbm.sqlite3"})
 _STREAMS = frozenset({"stdout", "stderr", "stdin", "__stdout__", "__stderr__"})
 # Calls that run the code in a string they are given, as `exec` does.
 _CODE_RUNNERS = {"timeit": {"timeit", "repeat", "Timer"}, "cProfile": {"run", "runctx"}, "profile": {"run", "runctx"},
                  "pdb": {"run", "runeval", "runctx"}}
+
+
+def _bound_names(target: ast.AST) -> list[str]:
+    """Each name an assignment, loop or `with` target binds: `a`, `(a, b)`, `[a, *b]`."""
+    if isinstance(target, ast.Name):
+        return [target.id]
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return [name for element in target.elts for name in _bound_names(element)]
+    return _bound_names(target.value) if isinstance(target, ast.Starred) else []
+
+
+def _values_held(value: ast.AST) -> list[ast.AST]:
+    """Each value an expression may be: an item of a list, tuple or set, either side of a conditional, `or` or `:=`."""
+    if isinstance(value, (ast.Tuple, ast.List, ast.Set)):
+        return [held for element in value.elts for held in _values_held(element)]
+    if isinstance(value, ast.IfExp):
+        return [*_values_held(value.body), *_values_held(value.orelse)]
+    if isinstance(value, ast.BoolOp):
+        return [held for part in value.values for held in _values_held(part)]
+    return _values_held(value.value) if isinstance(value, (ast.Starred, ast.NamedExpr)) else [value]
 
 
 def _module_name(name: str) -> str:
@@ -3853,6 +3877,7 @@ def _runs_by_name(module: str, name: str) -> bool:
 
 def _opens_archive(node: ast.AST, modules: dict[str, str], names: dict[str, tuple[str, str]]) -> bool:
     """Is this a call that opens a tar or zip file: `tarfile.open(p)`, `zf.ZipFile(p)`, `ZipFile(p)`?"""
+    node = node.value if isinstance(node, ast.NamedExpr) else node
     if not isinstance(node, ast.Call):
         return False
     func = node.func
@@ -3894,7 +3919,7 @@ def _runs_strings(call: ast.Call, module: str) -> bool:
     """May the code in the strings this `exec`-like call is given write? A lambda is read where it stands; any other
     argument that is not a string it can read may."""
     given = call.args[:2] if module == "timeit" else call.args[:1]
-    given = [*given, *(k.value for k in call.keywords if k.arg in ("stmt", "setup", "statement", "cmd", "command"))]
+    given = [*given, *(k.value for k in call.keywords if k.arg in ("stmt", "setup", "statement", "cmd", "command", None))]
     for arg in given:
         if isinstance(arg, ast.Lambda) or isinstance(arg, ast.Constant) and not isinstance(arg.value, str):
             continue
@@ -3918,10 +3943,11 @@ def _picks_writer(call: ast.Call, name: str) -> bool:
                or any(part in _ALL_WRITERS for part in pick.value.split(".")) for pick in picks)
 
 
-def _writes_files(tree: ast.AST) -> bool:
+def _writes_files(tree: ast.AST, nodes: list[ast.AST] | None = None) -> bool:
     """Does this code write, move or delete a file: `open` in a mode that writes, or a mode it can't read,
     `Path.write_text`, `os.replace`, `shutil.move`, also under another name (`import subprocess as sp`,
     `from os import remove`), passed as a value (`map(os.remove, ...)`) or reached by name (`getattr(os, "remove")`)?"""
+    nodes = list(ast.walk(tree)) if nodes is None else nodes
     modules = {name: name for name in ("shutil", "subprocess", "shelve", "dbm", "sys", *_PATH_FIRST)}  # each name the code calls a module by
     modules["__builtins__"] = "builtins"
     settled = False  # set once the names are known, from when the answers can be kept
@@ -3932,9 +3958,8 @@ def _writes_files(tree: ast.AST) -> bool:
     paths: set[str] = set()  # each name given a path
     archives: set[str] = set()  # each name given a tar or zip file
     sinks: set[str] = set()  # each name given a `StringIO` or `BytesIO`
-    assigns: list[ast.Assign] = []
-    withs: list[ast.withitem] = []
-    for node in ast.walk(tree):
+    binds: list[tuple[list[str], ast.AST]] = []  # each name bound by an assignment, loop, `with`, `:=` or default, and its value
+    for node in nodes:
         if isinstance(node, ast.Import):
             modules.update((alias.asname or alias.name.partition(".")[0],
                             _module_name(alias.name if alias.asname else alias.name.partition(".")[0])) for alias in node.names)
@@ -3945,9 +3970,19 @@ def _writes_files(tree: ast.AST) -> bool:
             modules.update((alias.asname or alias.name, _SUBMODULES[root, alias.name]) for alias in node.names
                            if (root, alias.name) in _SUBMODULES)
         elif isinstance(node, ast.Assign):
-            assigns.append(node)
-        elif isinstance(node, ast.withitem):
-            withs.append(node)
+            binds.append(([name for target in node.targets for name in _bound_names(target)], node.value))
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            binds.append((_bound_names(node.target), node.value))
+        elif isinstance(node, ast.NamedExpr):
+            binds.append(([node.target.id], node.value))
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            binds.append((_bound_names(node.target), node.iter))
+        elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+            binds.append((_bound_names(node.optional_vars), node.context_expr))
+        elif isinstance(node, ast.arguments):
+            positional = [*getattr(node, "posonlyargs", []), *node.args]
+            binds.extend(([arg.arg], value) for arg, value in zip(positional[len(positional) - len(node.defaults):], node.defaults))
+            binds.extend(([arg.arg], value) for arg, value in zip(node.kwonlyargs, node.kw_defaults) if value is not None)
 
     def key_of(node: ast.AST) -> str | None:
         """The string a subscript or an argument holds; None when it can't be read."""
@@ -4007,7 +4042,8 @@ def _writes_files(tree: ast.AST) -> bool:
                 return _module_name(key.partition(".")[0]) if key else ""
             return (modules.get(key) if key else "") if space == "<scope>" else None
         if isinstance(expr, ast.Attribute):
-            return _SUBMODULES.get((module_of(expr.value), expr.attr))
+            found = _SUBMODULES.get((module_of(expr.value), expr.attr)) or _REACHED.get(expr.attr)  # `shutil.os`
+            return found if found is not None else modules.get(expr.attr) if expr.attr in aliased else None  # `C.o`
         return None
 
     def reach(expr: ast.AST) -> tuple[str, str] | None:
@@ -4020,7 +4056,9 @@ def _writes_files(tree: ast.AST) -> bool:
                          or expr.id in _MODULE_FUNCTIONS.get(mod, ())), ("", expr.id))
         if isinstance(expr, ast.Attribute):
             module = module_of(expr.value)
-            return ("", expr.attr) if module is None else (module, expr.attr) if module else None
+            if module is None:  # a class attribute: `class C: run = subprocess.run`, `C.run`
+                return names[expr.attr] if expr.attr in aliased and expr.attr in names else ("", expr.attr)
+            return (module, expr.attr) if module else None
         if isinstance(expr, ast.Call):
             func, target, attr = expr.func, None, None
             if isinstance(func, ast.Name) and func.id == "getattr" and len(expr.args) > 1:
@@ -4067,36 +4105,37 @@ def _writes_files(tree: ast.AST) -> bool:
         if isinstance(expr, ast.Subscript):
             return pathy(expr.value)
         if isinstance(expr, ast.Attribute):
-            return expr.attr in ("parent", "parents") and pathy(expr.value)
+            return expr.attr in ("parent", "parents") and pathy(expr.value) or expr.attr in paths  # `C.p` for `class C: p = Path("x")`
+        if isinstance(expr, ast.NamedExpr):
+            return pathy(expr.value)
         if isinstance(expr, ast.Call):
             func = expr.func
             return path_class(func) or isinstance(func, ast.Attribute) and (
                 func.attr in ("cwd", "home") and path_class(func.value) or func.attr in _PATH_RESULTS and pathy(func.value))
         return False
 
+    aliased = {name for targets, _ in binds for name in targets}  # each name that may be a class attribute
     for _ in range(3):  # `o = os`, `run = subprocess.run`, `f = getattr(os, "remove")`, `m = importlib.import_module("os")`
-        for node in assigns:
-            value, targets = node.value, [t.id for t in node.targets if isinstance(t, ast.Name)]
-            if pathy(value):
-                paths.update(targets)
-            if _opens_archive(value, modules, names):
-                archives.update(targets)
-            if isinstance(value, ast.Call) and _is_stream(value, sinks):
-                sinks.update(targets)
-            if isinstance(value, ast.Name) and value.id in names:
-                names.update((target, names[value.id]) for target in targets)
-            elif isinstance(value, ast.Attribute) and isinstance(value.value, ast.Name) and (module := modules.get(value.value.id)):
-                names.update((target, (module, value.attr)) for target in targets)
-                modules.update((target, _SUBMODULES[module, value.attr]) for target in targets if (module, value.attr) in _SUBMODULES)
-            elif isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "getattr" and len(value.args) > 1:
-                attr = value.args[1]
-                if module_of(value.args[0]) and isinstance(attr, ast.Constant) and isinstance(attr.value, str):
-                    names.update((target, (module_of(value.args[0]), attr.value)) for target in targets)
-            elif (module := module_of(value)) is not None:
-                modules.update((target, module) for target in targets)
-        for item in withs:
-            if _opens_archive(item.context_expr, modules, names) and isinstance(item.optional_vars, ast.Name):
-                archives.add(item.optional_vars.id)
+        for targets, bound_value in binds:
+            for value in _values_held(bound_value):
+                if pathy(value):
+                    paths.update(targets)
+                if _opens_archive(value, modules, names):
+                    archives.update(targets)
+                if isinstance(value, ast.Call) and _is_stream(value, sinks):
+                    sinks.update(targets)
+                if isinstance(value, ast.Name) and value.id in names:
+                    names.update((target, names[value.id]) for target in targets)
+                elif isinstance(value, ast.Attribute) and isinstance(value.value, ast.Name) and (module := modules.get(value.value.id)):
+                    names.update((target, (module, value.attr)) for target in targets)
+                    modules.update((target, _SUBMODULES[module, value.attr]) for target in targets if (module, value.attr) in _SUBMODULES)
+                elif isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "getattr" and len(value.args) > 1:
+                    attr = value.args[1]
+                    if module_of(value.args[0]) and isinstance(attr, ast.Constant) and isinstance(attr.value, str):
+                        names.update((target, (module_of(value.args[0]), attr.value)) for target in targets)
+                if not isinstance(value, ast.Name) or value.id not in names:
+                    if (module := module_of(value)) is not None:
+                        modules.update((target, module) for target in targets)
 
     settled = True
     star_order = sorted(stars)
@@ -4106,7 +4145,7 @@ def _writes_files(tree: ast.AST) -> bool:
     keyed: set[int] = set()  # each namespace the code looks a name up in
     held: set[int] = set()  # each module the code takes an attribute of, inspects or compares
     passed: set[int] = set()  # each value handed on: an argument, an item of a list, a returned value
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Call):
             callees.add(id(node.func))
             passed.update(id(arg.value if isinstance(arg, ast.Starred) else arg) for arg in node.args)
@@ -4140,7 +4179,7 @@ def _writes_files(tree: ast.AST) -> bool:
                 or name == "__dict__" and (module in _ESCAPING or module == "?") and id(node) not in keyed
                 or (module, name) in (("importlib", "import_module"), ("sys", "modules")) and id(node) not in used)
 
-    for node in ast.walk(tree):  # a write function used as a value: `map(os.remove, ...)`, `partial(os.system, ...)`
+    for node in nodes:  # a write function used as a value: `map(os.remove, ...)`, `partial(os.system, ...)`
         if isinstance(getattr(node, "ctx", None), (ast.Store, ast.Del)) or id(node) in callees:
             continue
         if isinstance(node, ast.Name):
@@ -4156,14 +4195,18 @@ def _writes_files(tree: ast.AST) -> bool:
                     return True  # `map(Path.unlink, ...)`
             elif not module or is_writer(module, node.attr, node):
                 return True
+            if module_of(node) in _ESCAPING and id(node) not in bound:  # `f(shutil.os)`, `for o in (shutil.os,)`
+                return True
         elif isinstance(node, (ast.Call, ast.Subscript)):
             found = reach(node)
             if found is None or is_writer(*found, node):
                 return True
+            if module_of(node) in _ESCAPING | {""} and id(node) not in bound:  # `for o in (__import__("os"),)`
+                return True
             space = space_of(node)
             if space is not None and id(node) not in used and (space in _ESCAPING or space in ("?", "<scope>")):
                 return True  # `d = vars(os)`, `d = globals()`
-    for node in ast.walk(tree):
+    for node in nodes:
         if not isinstance(node, ast.Call):
             continue
         func = node.func
@@ -4201,9 +4244,12 @@ def _writes_files(tree: ast.AST) -> bool:
         if module == "sqlite3" and name == "connect" and not (
                 node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == ":memory:"):
             return True
-        if name in ("input", "FileInput") and module == "fileinput" and any(
-                k.arg == "inplace" and not (isinstance(k.value, ast.Constant) and not k.value.value) for k in node.keywords):
+        if name in ("input", "FileInput") and module == "fileinput" and (any(isinstance(arg, ast.Starred) for arg in node.args) or any(
+                not (isinstance(flag, ast.Constant) and not flag.value)
+                for flag in [*node.args[1:2], *(k.value for k in node.keywords if k.arg in ("inplace", None))])):
             return True
+        if name in _MODE_TAKERS and (any(isinstance(arg, ast.Starred) for arg in node.args) or any(k.arg is None for k in node.keywords)):
+            return True  # the mode or the path may be in the arguments it can't read
         if name in _MODE_SECOND:
             modes = [*node.args[1:2], *(k.value for k in node.keywords if k.arg == "mode")]
             if any(not isinstance(mode, ast.Constant) or isinstance(mode.value, str) and set(mode.value) & set("wax+")
@@ -4229,7 +4275,8 @@ def _writes_files(tree: ast.AST) -> bool:
                 or len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str)):
             return True  # `array.dump("f")` and `joblib.dump(x, "f")` take a path; `yaml.dump(data)` returns text
         if name == "extract" and isinstance(func, ast.Attribute) and (
-                isinstance(func.value, ast.Name) and func.value.id in archives or _opens_archive(func.value, modules, names)):
+                isinstance(func.value, ast.Name) and func.value.id in archives
+                or isinstance(func.value, ast.Attribute) and func.value.attr in archives or _opens_archive(func.value, modules, names)):
             return True  # a member of a tar or zip file, written to disk
         if name == "open":  # `Path.open(mode)` takes no path; `open`, `io.open`, `os.open` and the like take it first
             owner = func.value.attr if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Attribute) else (
