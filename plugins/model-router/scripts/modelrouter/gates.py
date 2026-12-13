@@ -980,8 +980,8 @@ _JUDGE_LIMIT = 100_000  # a command longer than this is read as it is, with no l
 # straight to a `<`, `>` or `&`.
 _NO_TARGET = re.compile("(?:" + "|".join(rf"{re.escape(op)}(?<![<>&|]{re.escape(op)})" for op in (
     "<<<", "<<", "<>", ">>", ">&", "<&", ">|", ">", "<", "&>>", "&>")) + r")(?![<>&|])[ \t]*(?=$|[;&|)])")
-_LIST_OPERATORS = re.compile(r"(?:&&|\|\|)[ \t]*(?:&&|\|\||\||;|&(?![&>]))|(?:;|(?<![<>&|])&)[ \t]+&(?![&>])"
-                             r"|^[ \t]*(?:&&|\|\||\|(?!&)|;(?!;)|&(?![&>]))")
+_LIST_OPERATORS = re.compile(r"(?:&&|\|\|)[ \t]*(?:&&|\|\||\||;|&(?![&>]))|;[ \t]+&(?![&>])|&(?<![<>&|]&)[ \t]+&(?![&>])")
+_LEADING_OPERATOR = re.compile(r"[ \t]*(?:&&|\|\||\|(?!&)|;(?!;)|&(?![&>]))")
 # A function defined after a word of its own command, as in `x=1 f() { :; }` or `command f() { :; }`, which a shell refuses.
 _KEYWORDS_BEFORE_FUNCTION = r"(?:then|do|else|elif|if|while|until|function|coproc|!|\{)(?=[ \t])"
 _PREFIXED_FUNCTION = re.compile(
@@ -989,6 +989,8 @@ _PREFIXED_FUNCTION = re.compile(
     r"(?:(?!" + _KEYWORDS_BEFORE_FUNCTION + r")[^\s;&|()<>{}]+[ \t]+)+(?:function[ \t]+[^\s;&|()<>{}]+|[^\s;&|()<>{}=]+[ \t]*\(\))")
 _ASSIGNED_FUNCTION = re.compile(r"(?<![^\s;&|({])[A-Za-z_]\w*\+?=[^\s;&|()<>]+\(\)")  # `f=1() { :; }`, which every shell refuses
 _GLUED_BRACE = re.compile(r"(?:^|[\s;&|(){}])function[ \t]+[^\s;&|()<>{}]+\{")  # `function f{`, which bash refuses
+_LONE_AMP = re.compile(r"&(?<![&<>|]&)(?![&>])")  # an `&` that is no `&&`, `>&` or `&>`
+_AMP_AFTER_WORD = re.compile(r"&(?<![&<>|;]&)(?![&>])")
 _AMP_SEMICOLON = re.compile(r"(?<![<>&|])&[ \t]*;(?![;&])")  # `pytest &;`
 # A command of only assignments and redirects sent to the background, as in `x=$(pytest) & echo a`, which zsh refuses.
 _ASSIGN_WORD = r"[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=(?:\([^()]*\)|[^\s;&|()<>])*"
@@ -1017,10 +1019,26 @@ _WORD_DUP = re.compile(r"(?<![\w&<>])(?:\d*<|(?!1>)\d+>)&\d+(?!\d)(?![$]|-?(?:[\
 # A dup to a word that starts with a letter, `.`, `/` or `_` after an explicit descriptor (`2>&x1`, `<&x`), which bash fails.
 _NAME_DUP = re.compile(r"(?<![\w&<>])(?:\d*<|(?!1>)\d+>)&(?P<name>[A-Za-z_./])[^\s;&|()<>]*")
 _DUP_ABOVE_2 = re.compile(r"[<>]&0*(?:[3-9]|[1-9]\d)|" + _WORD_DUP.pattern + "|" + _NAME_DUP.pattern)
+_DUP_OPERATOR = re.compile(r"[<>]&")
+
+
+def _dups_above_2(text: str) -> bool:
+    """Whether `_DUP_ABOVE_2` matches the text, tried only at each `<&` or `>&` and the digits before it, where a match must start."""
+    if ">&" not in text and "<&" not in text:
+        return False
+    for found in _DUP_OPERATOR.finditer(text):
+        at = start = found.start()
+        while start and text[start - 1].isdecimal():
+            start -= 1
+        if _DUP_ABOVE_2.match(text, start) or start < at and _DUP_ABOVE_2.match(text, at):
+            return True
+    return False
 
 
 def _masked(text: str) -> str:
     """The text with the redirects whose `&` or `|` is no separator masked, a dup that cannot fail apart from the others."""
+    if "<&" not in text and ">&" not in text and "&>" not in text and ">|" not in text:
+        return text  # no redirect of those forms to mask
     return re.sub(r"[<>]&", "\x01\x01", _FD_REDIRECTS.sub(
         lambda found: ("\x02" if _SAFE_DUP.fullmatch(found[0]) else "\x01") * len(found[0]), text))
 
@@ -1312,14 +1330,14 @@ def _refused(skeleton: str, command: str) -> bool:
         return True  # `echo x=(a b)` or `$x=(a)`: an array only follows a keyword or a declaration, and needs a name
     if "time" in skeleton and _ASSIGNED_TIME.search(skeleton):
         return True  # `x=1 time pytest`, which zsh refuses
-    if "&" in skeleton and "=" in skeleton and _ASSIGNED_BACKGROUND.search(skeleton):
+    if "&" in skeleton and "=" in skeleton and _AMP_AFTER_WORD.search(skeleton) and _ASSIGNED_BACKGROUND.search(skeleton):
         return True  # `x=a & pytest`, which zsh refuses
     if "coproc" in skeleton and _COPROC_FUNCTION.search(skeleton):
         return True  # `coproc f() { :; }` and `coproc function f { :; }`, which bash refuses
     if "!" in skeleton and re.search(r"(?<![^\s;&|(])![ \t]+!(?![^\s;&|)])", skeleton):
         return True  # `! ! true`, which zsh and bash 3.2 refuse
-    if _NO_TARGET.search(skeleton) or _LIST_OPERATORS.search(skeleton) or (
-            "&" in skeleton and (_AMP_SEMICOLON.search(skeleton) or _BACKGROUND_ASSIGN.search(skeleton))) or "function" in skeleton and (
+    if _NO_TARGET.search(skeleton) or _LEADING_OPERATOR.match(skeleton) or _LIST_OPERATORS.search(skeleton) or (
+            "&" in skeleton and (_AMP_SEMICOLON.search(skeleton) or _LONE_AMP.search(skeleton) and _BACKGROUND_ASSIGN.search(skeleton))) or "function" in skeleton and (
             _BARE_FUNCTION.search(skeleton) or _GLUED_BRACE.search(skeleton)):
         return True
     if ("()" in skeleton or "function" in skeleton) and (_ASSIGNED_FUNCTION.search(skeleton) or _PREFIXED_FUNCTION.search(skeleton)):
@@ -1374,8 +1392,10 @@ def _array_after_command(skeleton: str, command: str) -> bool:
     return False
 
 
-_CONSTANT = re.compile(r"(?<![^\s;&|(!])(?:(?:true|false|:|export|readonly|declare|typeset)(?![^\s;&|)])"
-                      r"|[A-Za-z_]\w*(?:\[[1-9]\d*\])?\+?=(?:[^\s;&|()]|\([^()]*\))*[ \t]*(?:\|\||&&))")  # also an assignment before `||` or `&&`
+# Each word carries its own look-behind, so the scan skips to the letters a word starts with.
+_CONSTANT = re.compile("(?:" + "|".join(rf"{word}(?<![^\s;&|(!]{word})" for word in (
+    "true", "false", ":", "export", "readonly", "declare", "typeset")) + r")(?![^\s;&|)])")
+_ASSIGNED_CHAIN = re.compile(r"(?<![^\s;&|(!])[A-Za-z_]\w*(?:\[[1-9]\d*\])?\+?=(?:[^\s;&|()]|\([^()]*\))*[ \t]*(?:\|\||&&)")
 _LIST_TOKEN = re.compile(r"\|&|&&|\|\||[;&|]|[^\s;&|]+")
 _OPENS = frozenset({"{", "if", "for", "while", "until", "select", "case"})
 _CLOSES = frozenset({"}", "fi", "done", "esac"})
@@ -1414,7 +1434,7 @@ def _skipped(masked: str, subs: list[tuple[int, int, str]] = (), text: str = "",
                 flat += tokens[first:n + size - 2]  # a group of `true`, `:` and `false` is its last command
                 before, prev, skip = tokens[n + size - 3][0], tokens[n + size - 4][0], size - 1
                 continue
-            if (before in _BEFORE_COMMAND or _opens_body(word, before, prev)) and word in _LIST_KEYWORDS:
+            if word in _LIST_KEYWORDS and (before in _BEFORE_COMMAND or _opens_body(word, before, prev)):
                 if word in _OPENS:
                     fresh.append(_opens_body(word, before, prev) and _starts_list(flat, before, prev))
                 if flat and flat[-1][0] in ("&&", "||"):
@@ -1438,7 +1458,12 @@ def _skipped(masked: str, subs: list[tuple[int, int, str]] = (), text: str = "",
 def _settles(text: str) -> bool:
     """May something in this text settle an `&&` or `||` after it: a `true`, `:` or `false`, an assignment, a declaration
     or a function's definition?"""
-    return bool(_CONSTANT.search(text)) or "()" in text or "function" in text
+    if _CONSTANT.search(text) or "()" in text or "function" in text:
+        return True
+    at = text.find("=")  # an assignment before `||` or `&&` starts no earlier than the word of the first `=`
+    if at < 0 or text.find("&&", at) < 0 and text.find("||", at) < 0:
+        return False
+    return bool(_ASSIGNED_CHAIN.search(text, max(text.rfind(mark, 0, at) for mark in " \t\n;&|(!") + 1))
 
 
 def _starts_list(flat: list[tuple[str, int, int]], before: str, prev: str) -> bool:
@@ -1463,6 +1488,7 @@ def _constant_group(tokens: list[tuple[str, int, int]], n: int) -> tuple[int, in
             return k + 1 - n, first
 
 
+_CONSTANT_STATUS = {"true": True, ":": True, "false": False}
 _MAYBE = "maybe"  # a status `true` has when a redirect of its own may fail
 _ENDERS = frozenset({"exec", "exit", "logout", "return", "set", "setopt", "unsetopt", "emulate"})  # words that may end a shell
 
@@ -1614,7 +1640,7 @@ def _settled(tokens: list[tuple[str, int, int]], subs: list[tuple[int, int, str]
         depth, j, words, spots, simple, plain, before, prev, piped, tail = 0, k, [], [], True, True, ";", ";", False, 0
         while j < len(tokens) and not (depth == 0 and tokens[j][0] in (";", "&", "&&", "||")):
             word = tokens[j][0]
-            if (before in _BEFORE_COMMAND or _opens_body(word, before, prev)) and word in _OPENS:
+            if word in _OPENS and (before in _BEFORE_COMMAND or _opens_body(word, before, prev)):
                 depth += 1
             elif before in _BEFORE_COMMAND and word in _CLOSES:
                 depth -= 1
@@ -1633,7 +1659,7 @@ def _settled(tokens: list[tuple[str, int, int]], subs: list[tuple[int, int, str]
         while negated < len(words) and words[negated] == "!":
             negated += 1
         first = next((word for word in words[negated:] if not _ASSIGN.match(word)), "")
-        value = True if first == "coproc" else {"true": True, ":": True, "false": False}.get(first) if simple else None
+        value = True if first == "coproc" else _CONSTANT_STATUS.get(first) if simple else None
         if value is None and simple and negated < len(words) and all(_ASSIGN.match(word) for word in words[negated:]):
             value = _assigned(spots[negated:], subs)
         elif value is None and negated < len(words):
@@ -2201,7 +2227,7 @@ def _inner_skips(line: str, spans: list[tuple[int, int]], depth: int, outer_open
     found: list[tuple[int, int]] = []
     for start, end in spans:
         inner = line[start:end]
-        if not ("&&" in inner or "||" in inner) or not (_settles(inner) or _DUP_ABOVE_2.search(inner)):
+        if not ("&&" in inner or "||" in inner) or not (_settles(inner) or _dups_above_2(inner)):
             continue
         nested: list[tuple[int, int]] = []
         inner_skeleton = _skeleton(inner, nested)
@@ -2209,10 +2235,10 @@ def _inner_skips(line: str, spans: list[tuple[int, int]], depth: int, outer_open
             continue
         masked = _masked(inner_skeleton)
         failing = []
-        if not outer_open and _DUP_ABOVE_2.search(inner_skeleton):
+        if not outer_open and _dups_above_2(inner_skeleton):
             failing = _closed_dups(inner_skeleton, _FD_REDIRECTS.sub(lambda match: "\x01" * len(match[0]), inner_skeleton), inner)
         inside = []
-        if nested and _DUP_ABOVE_2.search(inner):
+        if nested and _dups_above_2(inner):
             groups = [span for span in nested if inner[span[0] - 2:span[0]] != "=("]
             inside = sorted(_group_dups(inner, groups, depth + 1, outer_open or _opens_fd(inner_skeleton)))
         found += [(start + a, start + b) for a, b in _skipped(masked, [(a, b, inner[a:b]) for a, b in nested], inner, failing, inside)]
@@ -2236,6 +2262,9 @@ def _array_spans(line: str, skeleton: str) -> list[tuple[int, int]]:
 
 # A `setopt` that an `&&`, `then` or `do` follows.
 _ONECMD_LIST = re.compile(r"(?<![^\s;&|(!{])setopt((?:[ \t]+[^\s;&|()<>]+)+)[ \t]*(?:&&|;[ \t]*(?:then|do)(?![^\s;&|()]))")
+
+
+_SHELL_ENDERS = re.compile("exec|set|options|emulate|exit|logout|return|coproc")
 
 
 def _unrefused(command: str) -> str | None:
@@ -2269,7 +2298,7 @@ def _unrefused(command: str) -> str | None:
     chain = "&&" in skeleton or "||" in skeleton
     constant = chain and (_settles(skeleton) or skeleton != line and _settles(line))
     subs = [(start, end, line[start:end]) for start, end in (*spans, *arrays)] if chain else []
-    if _DUP_ABOVE_2.search(skeleton):
+    if _dups_above_2(skeleton):
         live = skeleton  # an `exec 3>f` a `false &&` skips opens nothing
         if constant:
             masked = _masked(skeleton)
@@ -2278,10 +2307,10 @@ def _unrefused(command: str) -> str | None:
                 blanked[start:end] = ":" + " " * (end - start - 1)
             live = "".join(blanked)
         bad = _closed_dups(live, _FD_REDIRECTS.sub(lambda found: "\x01" * len(found[0]), live), line)
-    inner = spans and ("&&" in line or "||" in line) and (_settles(line) or _DUP_ABOVE_2.search(line)) and _inner_skips(line, spans, 1, _opens_fd(skeleton))
+    inner = spans and ("&&" in line or "||" in line) and (_settles(line) or _dups_above_2(line)) and _inner_skips(line, spans, 1, _opens_fd(skeleton))
     groups = [span for span in (*spans, *arrays) if line[span[0] - 2:span[0]] != "=("]  # the subshells the line holds
-    failing = _group_dups(line, groups, 1, _opens_fd(skeleton)) if groups and _DUP_ABOVE_2.search(line) else []
-    ends = (any(word in skeleton for word in ("exec", "set", "options", "emulate", "exit", "logout", "return", "coproc"))  # what may end a shell
+    failing = _group_dups(line, groups, 1, _opens_fd(skeleton)) if groups and _dups_above_2(line) else []
+    ends = (_SHELL_ENDERS.search(skeleton)  # what may end a shell
             and any(mark in skeleton for mark in ("|", "&", "()", "coproc"))  # where a subshell may hold it
             or "()" in skeleton or "function" in skeleton)  # or a function's body
     held = not ends and bool(groups) and ("()" in line or "function" in line)  # a function defined in a subshell
@@ -2339,7 +2368,7 @@ def _group_dups(line: str, groups: list[tuple[int, int]], depth: int, outer_open
     found: list[tuple[int, int]] = []
     for start, end in groups:
         inner = line[start:end]
-        if not _DUP_ABOVE_2.search(inner):
+        if not _dups_above_2(inner):
             continue
         nested: list[tuple[int, int]] = []
         skeleton = _skeleton(inner, nested)
@@ -2483,7 +2512,8 @@ _FD_NUMBER = re.compile(r"[0-9]+")
 def _quoted_word(word: str, escaped: int | None, before: list[str]) -> str:
     """A word as the shell reads it once quoted, in command position: `'time'` is the program, as `\\time` is, and a word with
     a quote or a backslash before its `=` names a command, as in `\\time=1`, and is no assignment."""
-    if escaped is None or not all(w in _KEYWORD_WORDS or _ASSIGN.match(w) for w in before):
+    if escaped is None or before and not (before[0] in _KEYWORD_WORDS or _ASSIGN.match(before[0])) or not all(
+            w in _KEYWORD_WORDS or _ASSIGN.match(w) for w in before):
         return word
     if word == "time":
         return "/usr/bin/time"
