@@ -225,6 +225,23 @@ NO_CHECK = [
     'export x=1 f() { pytest; }; f',
     'f() { command h() { nohup pytest; }; }',
     'f () { builtin f() { pytest; }; }; g',
+    "pytest 2>&1 `do`", "pytest >&2 `fi`", "pytest &>/dev/null `done`", "pytest 2>&1 | cat `do`", "pytest <&0 `esac`",
+    "pytest >&- `do`", "x=1 pytest 2>&1 `do`", "f() { pytest >&3; }; f 3>&3", "f() { pytest >&3; }; f 3<&3",
+    "f() { pytest >&3; }; f >&3 3>/dev/null", "f() { pytest >&3; }; f; f() { :; }; f 3>/dev/null",
+    "f() { pytest >&3; }; f; unset -f f; f 3>/dev/null", "f() { pytest >&3; }; g() { f; }; g; f() { :; }; f 3>/dev/null",
+    "f() { g() { pytest >&3; }; }; f 3>/dev/null; g", "setopt onecmd && pytest", "setopt singlecommand && pytest",
+    "if setopt onecmd; then pytest; fi", "pytest >#x", "pytest 2>#x", "pytest <#x", "pytest; echo hi >#x",
+    "f() { pytest; }; case x in (f) :;; esac", "f() { pytest; }; case x in a|f) :;; esac",
+    "f() { pytest; }; case x in *) :;; f) :;; esac", "f() { pytest; }; case x in *) :;& f) :;; esac",
+    "g() { pytest; }; f() { return; g; }; f", "f() { true || pytest; }; f", "function h { true || pytest; }; x=1 h",
+    "false && f() { :; pytest; }", "true || f() { :; pytest; }", "h; false && function h { return; pytest; }",
+    "f() { pytest; }; false && f", "f() { pytest; }; true || f", "f() { pytest; }; if true; then true || f; fi",
+    "(pytest <&3)", "(pytest >&3)", "echo $(pytest >&3)", "(true; (pytest >&3))", "(exec 3>f); pytest >&3",
+    "f() { :; }; g() { f() { pytest; }; }; (g); f", "f() { g() { pytest; }; }; g; f", "g() { f() { pytest; }; }; f; g",
+    "f() { g() { pytest; }; }; (f); g", "f() { g() { pytest; }; }; f | cat; g",
+    "unset -f f; h() ( pytest >&3 ); \"h\"; eval f", "x=(a) time pytest", "time x=1 time pytest", "eval x=1 time pytest",
+    "\"time\" x=1 pytest", "t\\ime x=1 pytest", "'time' x=1 pytest", "pytest && ;", "pytest&&;:", "true &&; pytest",
+    "true ||; pytest", "timeout 10S pytest", "timeout 10M pytest", "timeout -k 5 pytest", "f() { pytest; }; unset -vf f; f",
 ]
 STILL_CHECKS = [
     "ruff .", "make test-database", "npm run lint",
@@ -314,6 +331,15 @@ STILL_CHECKS = [
     'echo hi; function f() { pytest; }; f',
     'true && f() { pytest; }; f',
     'for i in a b; do f() { pytest; }; f; done',
+    "pytest 2>&1; echo `do`", "f() { pytest >&3; }; f 3>/dev/null", "x=1; f() { pytest >&3; }; x=1 f 3>/dev/null",
+    "f() { pytest >&3; }; ! f 3>/dev/null", "pytest >a#b", "pytest 2>/dev/null # note",
+    "f() { pytest; }; case a in (a) f;; f) :;; esac", "g() { pytest; }; f() { return; }; f; g",
+    "f() { true || :; pytest; }; f", "f() { pytest; }; true && f", "f() { pytest; }; false || f", "exec 3>f; (pytest >&3)",
+    "(exec 3>f; pytest >&3)", "(pytest >&3) 3>f", "(pytest >&3; pytest)", "f() { g() { pytest; }; }; f; g",
+    "f() { g() { pytest; }; g; }; f", "f() { g() { h() { pytest; }; }; }; f; g; h", "f() { g() { pytest; }; }; (f; g)",
+    "f() { :; }; g() { f() { pytest; }; }; g; f", "x=1 \"time\" pytest", "echo \"time\" x=1; pytest",
+    "eval x=1 nice time pytest", "eval time pytest", "timeout -k 1 5 pytest", "timeout ' 5' pytest",
+    "timeout -s KILL 5 pytest", "x=a}; pytest", "export x=a}; pytest", "FOO=a} pytest", "pytest; local x=a}",
 ]
 # Task names that hold a check word and check nothing.
 NOT_CHECK_TASKS = ["test-setup", "test-clean", "test-seed", "test-env", "test-db-reset", "test_fixtures", "test:fixtures",
@@ -594,7 +620,10 @@ class CheckReading(Sandbox):
                         "f() { :; }; " + "{ f; } | cat; " * 10_000, "f() { pytest; }; " + "(f() { :; }; f) " * 5_000,
                         "g() { " + "f; " * 7_000 + "}; " + "f() { :; }; g; " * 1_500, "case x in a) :;; esac; echo " + "case " * 13_000,
                         "{ case " * 10_000, "f() { return; }; " * 3_000 + "pytest", "f() { :; }; " + 'echo "$(a)" ' * 6_000,
-                        "f() { pytest; }; " + "exit; " * 12_000 + "f"):
+                        "f() { pytest; }; " + "exit; " * 12_000 + "f",
+                        "echo $(a >&3) " * 4_500 + "pytest", "(a (b >&3)) " * 8_000 + "pytest", "x=a} " * 19_000 + "pytest",
+                        "f() { " + "g() { :; }; " * 3_000 + "}; " + "f; " * 6_000 + "g", '"time" x=1 ' * 8_000 + "pytest",
+                        "eval x=1 time " * 7_000 + "pytest", "timeout -k 2s -s TERM " * 4_500 + "5 pytest"):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)

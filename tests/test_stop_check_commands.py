@@ -220,6 +220,13 @@ class CheckCommands(Sandbox):
                      "s = open('a.py').read()\nassert 'x' in s\nopen('a.py', 'w').write(s)",
                      "assert 1\nwith open('o', mode='a') as f: f.write('1')", "import os\nassert 1\nos.replace('a', 'b')",
                      "import shutil\nassert 1\nshutil.move('a', 'b')", "m = 'r'\nassert 1\nopen('o', m)",
+                     "import numpy as np\nassert 1\nnp.array([1]).dump('f')", "import tarfile\nassert 1\ntarfile.open('a.tar').extract('x')",
+                     "import zipfile\nassert 1\nwith zipfile.ZipFile('a.zip') as z:\n    z.extract('x')",
+                     "import tarfile\nt = tarfile.open('a.tar')\nassert 1\nt.extract('x')",
+                     "import tarfile\nassert 1\ntarfile.open('a.tar').extractall()", "import logging\nassert 1\nlogging.FileHandler('f.log')",
+                     "import tempfile\nassert 1\ntempfile.mkdtemp(dir='.')", "import shelve\nassert 1\nshelve.open('db')",
+                     "import pty\nassert 1\npty.spawn(['rm', 'f'])", "import os\nassert 1\nos.lchown('a', 0, 0)",
+                     "import pandas as pd\nassert 1\npd.DataFrame().to_html('f.html')",
                      *(f"from pathlib import Path\nimport os, shutil\nassert 1\n{call}" for call in (
                          "Path('a').write_bytes(b'')", "Path('a').unlink()", "shutil.rmtree('d')", "shutil.copyfile('a', 'b')",
                          "shutil.copy2('a', 'b')", "shutil.copytree('a', 'b')", "Path('a').touch()", "os.truncate('a', 0)",
@@ -232,6 +239,9 @@ class CheckCommands(Sandbox):
             with self.subTest(code=code):
                 self.assertFalse(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
         for code in ("s = open('a.py').read()\nassert 'x' in s", "s = 'ab'.replace('a', 'b')\nassert s == 'bb'",
+                     "import yaml\nassert yaml.dump({})", "import pty\nassert 1\npty.spawn(['ls'])",
+                     "import pandas as pd\ns = pd.Series(['a'])\nassert not s.str.extract('(a)').empty",
+                     "import pandas as pd\nassert pd.DataFrame().to_html()", "import tarfile\nassert tarfile.open('a.tar').getnames()",
                      "x = [1]\nx.remove(1)\nassert not x", "import pytest\nopen('o', 'w').write('1')\npytest.main(['-q'])",
                      "import io\nassert io.open('a.py').read()", "from pathlib import Path\nassert Path('a.py').open().read()",
                      "import subprocess\nsubprocess.run(['pytest'])\nassert True", "import os\nos.system('pytest -q')\nassert True",

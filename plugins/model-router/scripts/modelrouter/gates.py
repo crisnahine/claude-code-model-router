@@ -980,7 +980,7 @@ _JUDGE_LIMIT = 100_000  # a command longer than this is read as it is, with no l
 # straight to a `<`, `>` or `&`.
 _NO_TARGET = re.compile("(?:" + "|".join(rf"{re.escape(op)}(?<![<>&|]{re.escape(op)})" for op in (
     "<<<", "<<", "<>", ">>", ">&", "<&", ">|", ">", "<", "&>>", "&>")) + r")(?![<>&|])[ \t]*(?=$|[;&|)])")
-_LIST_OPERATORS = re.compile(r"(?:&&|\|\|)[ \t]*(?:&&|\|\||\|)|^[ \t]*(?:&&|\|\||\|(?!&)|;(?!;)|&(?![&>]))")
+_LIST_OPERATORS = re.compile(r"(?:&&|\|\|)[ \t]*(?:&&|\|\||\||;)|^[ \t]*(?:&&|\|\||\|(?!&)|;(?!;)|&(?![&>]))")
 # A function defined after a word of its own command, as in `x=1 f() { :; }` or `command f() { :; }`, which a shell refuses.
 _KEYWORDS_BEFORE_FUNCTION = r"(?:then|do|else|elif|if|while|until|function|coproc|!|\{)(?=[ \t])"
 _PREFIXED_FUNCTION = re.compile(
@@ -1014,8 +1014,8 @@ def _masked(text: str) -> str:
         lambda found: ("\x02" if _SAFE_DUP.fullmatch(found[0]) else "\x01") * len(found[0]), text))
 
 
-_SKELETON_PLAIN = re.compile(r"(?:[^\\'\"$`(<>#]|[<>](?!\()|\$(?![('{])|(?<=[^ \t;&|(])#)+")
-_SKELETON_GROUPED = re.compile(r"(?:[^\\'\"$`()}<>#]|[<>](?!\()|\$(?![('{])|(?<=[^ \t;&|(])#)+")
+_SKELETON_PLAIN = re.compile(r"(?:[^\\'\"$`(<>#]|[<>](?!\()|\$(?![('{])|(?<=[^ \t;&|(<>])#)+")
+_SKELETON_GROUPED = re.compile(r"(?:[^\\'\"$`()}<>#]|[<>](?!\()|\$(?![('{])|(?<=[^ \t;&|(<>])#)+")
 _SKELETON_QUOTED = {"'": re.compile(r"[^']+"), '"': re.compile(r"[^\\\"$`]+"), "$'": re.compile(r"[^\\']+")}
 
 
@@ -1084,7 +1084,7 @@ def _skeleton(text: str, spans: list[tuple[int, int]] | None = None) -> str | No
             groups -= stack.pop() == "G"
             if c == ")" and len(stack) in opened:
                 spans.append((opened.pop(len(stack)), i))
-        elif c == "#" and top != "}" and (i == 0 or text[i - 1] in " \t;&|("):
+        elif c == "#" and top != "}" and (i == 0 or text[i - 1] in " \t;&|(<>"):
             if stack and "}" not in stack:
                 return None  # the comment runs to the line's end, past the `)` that would close the group
             out[i:] = " " * (len(text) - i)  # a comment is no word
@@ -1123,6 +1123,11 @@ def _opens_group(skeleton: str, at: int, before: str, word: str) -> bool:
             or bool(_FUNCTION_KEYWORD.search(skeleton, max(0, at - 256), at)))
 
 
+_ASSIGNED_WORD = re.compile(r"[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=")
+_ASSIGN_LEAD = re.compile(r"(?:\A|[;&|(\n])[ \t]*(?:(?:export|typeset|readonly|declare|local)[ \t]+(?:-\w+[ \t]+)*)?"
+                          r"(?:[A-Za-z_]\w*=[^\s;&|()]*[ \t]+)*\Z")
+
+
 def _unclosed_braces(skeleton: str) -> bool:
     """Do the `{` that open a group and the `}` that close one fail to pair up, as bash or zsh reads them? A `{` counts as
     a word in command position, as `_opens_group` reads it. A `}` counts in bash after `;`, `&`, a newline or another
@@ -1142,6 +1147,8 @@ def _unclosed_braces(skeleton: str) -> bool:
             k = at - 1
             while k >= 0 and skeleton[k] not in " \t;&|()<>\n":
                 k -= 1
+            if _ASSIGNED_WORD.match(skeleton, k + 1) and _ASSIGN_LEAD.search(("\0" if k > 256 else "") + skeleton[max(0, k - 256):k + 1]):
+                continue  # `x=a}`, `export x=a}`: an assignment takes the brace as part of its value
             anywhere += skeleton.count("{", k + 1, at) < skeleton.count("}", k + 1, at) + 1
     return not opens == closes == anywhere
 
@@ -1310,8 +1317,8 @@ def _refused(skeleton: str, command: str) -> bool:
 # `coproc` before a function's name or the `function` keyword.
 _COPROC_FUNCTION = re.compile(r"(?<![^\s;&|({])coproc[ \t]+(?:function(?![^\s;&|(){}])|[^\s;&|()<>{}]+[ \t]*\(\))")
 # `time` after an assignment in command position.
-_ASSIGNED_TIME = re.compile(r"(?:^|[;&|({`\n]|(?<![^\s;&|(])(?:then|do|else|elif|if|while|until|!|\{)(?=[ \t]))[ \t]*"
-                            r"(?:[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=[^\s;&|()]*[ \t]+)+time(?=$|[\s;&|)])")
+_ASSIGNED_TIME = re.compile(r"(?:^|[;&|(`\n]|(?<![^\s;&|(])(?:then|do|else|elif|if|while|until|time|!|\{)(?=[ \t]))[ \t]*"
+                            r"(?:[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=(?:\([^()]*\)|[^\s;&|()])*[ \t]+)+time(?=$|[\s;&|)])")
 _WORD_STOPS = re.compile(r"[\s;&|()<>]")
 _LIST_BREAKS = re.compile(r"[;&|()\n]")
 _ARRAY_TARGET = re.compile(r"[A-Za-z_]\w*\+?")  # bash refuses a list for one element, as in `a[1]=(b)`
@@ -1365,9 +1372,9 @@ def _skipped(masked: str) -> list[tuple[int, int]]:
         closes = _case_patterns(masked)[1] if "case" in masked else set()
         # Each keyword starts a list of its own; a compound's exit status, which `&&` and `||` after it read, is unknown.
         flat: list[tuple[str, int, int]] = []
-        before = ";"
+        before = prev = ";"
         for word, start, end in tokens:
-            if before in _BEFORE_COMMAND and word in _LIST_KEYWORDS:
+            if (before in _BEFORE_COMMAND or _opens_body(word, before, prev)) and word in _LIST_KEYWORDS:
                 if flat and flat[-1][0] in ("&&", "||"):
                     flat.append(("", -1, -1))
                 if flat and flat[-1][0] not in (";", "&"):
@@ -1381,7 +1388,7 @@ def _skipped(masked: str) -> list[tuple[int, int]]:
                 if end - 1 in closes:  # a case pattern's `)`: its branch is a list of its own
                     flat.append((";", end, end))
                     word = ";"
-            before = word
+            before, prev = word, before
         spans += [span for span in _settled(flat) if span[0] >= 0]
     return spans
 
@@ -1390,16 +1397,21 @@ _MAYBE = "maybe"  # a status `true` has when a redirect of its own may fail
 _ENDERS = frozenset({"exec", "exit", "logout", "return", "set", "setopt", "unsetopt", "emulate"})  # words that may end a shell
 
 
+def _opens_body(word: str, before: str, prev: str) -> bool:
+    """Is this `{` a function's body, after `f()`, `f ()` or `function f`?"""
+    return word == "{" and (before.endswith("()") or prev == "function")
+
+
 def _settled(tokens: list[tuple[str, int, int]]) -> list[tuple[int, int]]:
     """`_skipped` on one list of tokens, each its text, start and end."""
     spans: list[tuple[int, int]] = []
     status = op = None  # what the list so far exits with, when it is known, and the operator before this pipeline
     k = 0
     while k < len(tokens):
-        depth, j, words, simple, before = 0, k, [], True, ";"
+        depth, j, words, simple, before, prev = 0, k, [], True, ";", ";"
         while j < len(tokens) and not (depth == 0 and tokens[j][0] in (";", "&", "&&", "||")):
             word = tokens[j][0]
-            if before in _BEFORE_COMMAND and word in _OPENS:
+            if (before in _BEFORE_COMMAND or _opens_body(word, before, prev)) and word in _OPENS:
                 depth += 1
             elif before in _BEFORE_COMMAND and word in _CLOSES:
                 depth -= 1
@@ -1407,7 +1419,7 @@ def _settled(tokens: list[tuple[str, int, int]]) -> list[tuple[int, int]]:
                 return []
             simple = simple and depth == 0 and word not in ("|", "|&", "}") and word not in _CLOSES
             words.append(word)
-            before, j = word, j + 1
+            before, prev, j = word, before, j + 1
         if depth or not words:
             return []
         negated = 0
@@ -1578,17 +1590,18 @@ def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = No
         return None
     if id(stack[0]) in coprocs and stack[0][3] is not None:
         spans.append((stack[0][3], end))
-    idle, alone = _idle_bodies(bodies, line, pattern_closes, spans, groups or [], pattern_words, dead_from)
+    pattern_spans = [(at, _CASE_TOKEN.match(masked, at).end()) for at in sorted(pattern_words)]
+    idle, alone = _idle_bodies(bodies, line, pattern_closes, spans, groups or [], sorted(pattern_spans + cuts), dead_from)
     return spans, idle, cuts, alone
 
 
 # A word where a function may be called: after a separator, `$(`, a backtick, `{`, `!`, a keyword and any assignments.
 _CALL_LEAD = r"(?:[ \t]*(?:!|time|coproc|then|do|else|elif|if|while|until|eval|trap(?:[ \t]+--)?|[A-Za-z_]\w*=[^\s;&|()]*)(?=[ \t]))*"
 _CALL_WORD = _CALL_LEAD + r"[ \t]*([^\s;&|()<>`$\"'{}=!]+)(?=$|[\s;&|)`<>])(?![ \t]*\()"
-_CALL = re.compile(r"(?:^|[;&|(`{])" + _CALL_WORD)
+_CALL = re.compile(r"(?:^|[;&|(`]|(?<![^\s;&|(`])\{)" + _CALL_WORD)
 # What drops a function: bash's `unset`, zsh's `unset -f`, `unhash -f` and `unfunction`, with the names they take.
 _NAME_AFTER = r"[ \t]+[^\s;&|()<>`$\"'{}=!-][^\s;&|()<>`$\"'{}=!]*(?=$|[\s;&|)`<>])"
-_UNSET = re.compile(r"(?:^|[;&|(`{])" + _CALL_LEAD + r"[ \t]*(?P<prefix>(?:(?:builtin|command(?:[ \t]+-p)?|nocorrect|noglob)[ \t]+)*)"
+_UNSET = re.compile(r"(?:^|[;&|(`]|(?<![^\s;&|(`])\{)" + _CALL_LEAD + r"[ \t]*(?P<prefix>(?:(?:builtin|command(?:[ \t]+-p)?|nocorrect|noglob)[ \t]+)*)"
                     r"(?P<verb>unset|unhash|unfunction)(?P<flags>(?:[ \t]+-[A-Za-z-]*)*)(?P<names>(?:" + _NAME_AFTER + ")+)")
 _UNSET_WORD = re.compile(r"unset|unhash|unfunction")
 _QUOTED_EVAL = re.compile(r"""((?<![^\s;&|(`{])eval[ \t]+)(['"])([^'"\\$`\n]*)\2""")
@@ -1653,7 +1666,7 @@ _AMPERSAND_REDIRECT = re.compile(r"\d*[<>]&(?:\d+|-)?|&>>?")
 
 
 def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None = None, groups: list | None = None,
-                 pattern_words=(), dead_from=float("inf")
+                 dead: list | None = None, dead_from=float("inf")
                  ) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
     """The spans of the bodies no call reaches, then the spans of the bodies only a lone call in a subshell reaches, as in
     `(f)` or `f | cat`. A call outside every body reaches the last body of its name defined before it, in a subshell that
@@ -1670,11 +1683,23 @@ def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None
         # `eval 'unset -f f'` runs the string as code
         code = _call_text(_QUOTED_EVAL.sub(lambda found: f"{found[1]} {found[3]} ", line)) if "eval" in line else text
         unsets = [(found.start("names"), dropped) for found in _UNSET.finditer(code) if (dropped := _dropped(found, assigned))]
+    dead = dead or []  # case pattern words and what follows a `return`, which call nothing
+    merged: list[list[int]] = []
+    for start, end in sorted(dead):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+
+    def alive(at: int) -> bool:
+        k = bisect.bisect_right(merged, [at, len(line) + 1]) - 1
+        return at < dead_from and (k < 0 or not merged[k][0] <= at < merged[k][1])
+
     scopes = sorted(set(shells or []) | set(groups or []), key=lambda span: (span[0], -span[1]))  # laminar, outer first
     events = sorted([(opens, 0, n) for n, (_, opens, _) in enumerate(bodies)]
                     + [(close, 1, n) for n, (_, _, close) in enumerate(bodies)]
                     + [(found.start(1), 2, found[1]) for found in (*_CALL.finditer(text), *filter(None, after_patterns))
-                       if found.start(1) not in pattern_words and found.start(1) < dead_from]
+                       if alive(found.start(1))]
                     + [(at, 3, names) for at, names in unsets]
                     + [(start, -1, n) for n, (start, _) in enumerate(scopes)] + [(end, 5, n) for n, (_, end) in enumerate(scopes)])
     grouped = sorted(groups or [])  # the groups and substitutions that hold a function definition
@@ -1691,6 +1716,8 @@ def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None
     inside: dict[int, list[str]] = {}  # the calls in each body
     open_bodies: list[int] = []
     open_scopes: list[int] = []  # the subshells open at this point, outer first
+    nested: dict[int, list[int]] = {}  # the functions each body defines
+    ran: set[tuple[int, int | None]] = set()  # the bodies a call outside every body has reached, by subshell
     lone: dict[int, bool] = {}  # whether a subshell holds nothing but one simple command
     shut: list[int] = []  # where each body closes or a name is unset, in order
     live, reached, seen, todo = set(), set(), set(), []
@@ -1708,7 +1735,10 @@ def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None
             if open_bodies and open_bodies[-1] == what:
                 open_bodies.pop()
             if bodies[what][0] is not None:
-                defined.setdefault(bodies[what][0], []).append((what, scope))
+                if open_bodies:
+                    nested.setdefault(open_bodies[-1], []).append(what)  # defined once the body around it runs
+                else:
+                    defined.setdefault(bodies[what][0], []).append((what, scope))
                 history.setdefault(bodies[what][0], []).append((at, what, scope))
         elif kind == 3:  # a body that holds one is read as having run it, where it stands
             shut.append(at)
@@ -1724,6 +1754,10 @@ def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None
             while entries and entries[-1][1] is not None and scopes[entries[-1][1]][1] <= at:
                 entries.pop()  # defined in a subshell that has ended
             if entries and entries[-1][0] >= 0:
+                if nested and (entries[-1][0], scope) not in ran:
+                    ran.add((entries[-1][0], scope))
+                    for m in nested.get(entries[-1][0], ()):
+                        defined.setdefault(bodies[m][0], []).append((m, scope))
                 if scope is not None and scope not in lone:
                     start, end = scopes[scope]
                     lone[scope] = not re.search(r"[;&|()`{}\n]", _AMPERSAND_REDIRECT.sub("", text[start:end]))
@@ -1807,6 +1841,17 @@ def _openers(skeleton: str, start: int, end: int) -> Iterator[tuple[int, int, bo
         yield int(found[1]), found.start(), sure
 
 
+def _innermost_called(groups: list[int], fd: int, called_with, bodies: dict) -> bool:
+    """Does a call open the descriptor for the innermost function body among these groups? A body further out runs
+    a nested function's code only when that function is called, with its own redirects."""
+    for group in reversed(groups):
+        if called_with(group, fd):
+            return True
+        if bodies.get(group):
+            return False
+    return False
+
+
 def _closed_dups(skeleton: str, masked: str) -> list[int]:
     """Where a simple command dups a descriptor above 2 that is not open when the shell gets to it, so that command fails:
     one not opened before it in the same command, by an `exec` before it, by a redirect on one of the 8 groups, `if`s
@@ -1880,7 +1925,7 @@ def _closed_dups(skeleton: str, masked: str) -> list[int]:
                 k = bisect.bisect_left(earlier, at)
                 if not (k and earlier[k - 1] >= segment_start or exec_from.get(what, at) < at
                         or any(what in run(closes[o]) for o in stack[-8:])
-                        or call_opens and any(called_with(o, what, call_opens) for o in stack[-8:])):
+                        or call_opens and _innermost_called(stack[-8:], what, lambda o, fd: called_with(o, fd, call_opens), bodies)):
                     found.append(at)
         return found
 
@@ -1889,6 +1934,10 @@ def _closed_dups(skeleton: str, masked: str) -> list[int]:
         for name, start, end, fds in calls:
             if not any(start <= at < end for at in failed):
                 opens.setdefault(name, set()).update(fd for fd, at in fds if at not in failed)
+        if opens:  # a name defined twice, or unset, may reach another body
+            defined = [found[1] or found[2] for found in _DEFINED_NAME.finditer(skeleton)]
+            opens = {} if "unset" in skeleton or "unfunction" in skeleton else {
+                name: fds for name, fds in opens.items() if defined.count(name) == 1}
         return opens
 
     bad = scan(opened_by_calls([]))
@@ -1929,6 +1978,10 @@ def _array_spans(line: str, skeleton: str) -> list[tuple[int, int]]:
     return spans
 
 
+# A `setopt` that an `&&`, `then` or `do` follows.
+_ONECMD_LIST = re.compile(r"(?<![^\s;&|(!{])setopt((?:[ \t]+[^\s;&|()<>]+)+)[ \t]*(?:&&|;[ \t]*(?:then|do)(?![^\s;&|()]))")
+
+
 def _unrefused(command: str) -> str | None:
     """None when the shell refuses the whole one-line command, else the command with each simple command blanked whose
     own redirect dups a descriptor above 2 that is not open yet: Claude Code's shell starts with 0, 1 and 2 open, so
@@ -1948,8 +2001,11 @@ def _unrefused(command: str) -> str | None:
     arrays = _array_spans(line, skeleton) if "=(" in skeleton and ("$(" in line or "`" in line) else []
     if _refused(skeleton, line) or (spans or arrays) and _refused_inside(line, skeleton, spans + arrays, 1, late):
         return None
+    if "setopt" in skeleton and any({word.lower().replace("_", "") for word in found[1].split()} & {"onecmd", "singlecommand"}
+                                    for found in _ONECMD_LIST.finditer(skeleton)):
+        return None  # zsh runs nothing more of the list or the compound command, as in `setopt onecmd && pytest`
     if late:  # zsh stops at the pipeline whose backticks it can't parse, and bash runs nothing after it we can read
-        cut = max((found.end() for found in re.finditer(r"&&|\|\||[;&]", skeleton[:min(late)])), default=0)
+        cut = max((found.end() for found in re.finditer(r"&&|\|\||;|(?<![<>|&])&(?![&>])", skeleton[:min(late)])), default=0)
         command = line = line[:cut] + " " * (len(line) - cut)
         skeleton = skeleton[:cut] + " " * (len(skeleton) - cut)
         spans = [span for span in spans if span[1] <= cut]
@@ -1966,11 +2022,12 @@ def _unrefused(command: str) -> str | None:
         bad = _closed_dups(live, _FD_REDIRECTS.sub(lambda found: "\x01" * len(found[0]), live))
     inner = spans and ("&&" in line or "||" in line) and _CONSTANT.search(line) and _inner_skips(line, spans, 1)
     groups = [span for span in (*spans, *arrays) if line[span[0] - 2:span[0]] != "=("]  # the subshells the line holds
+    failing = _group_dups(line, groups, 1, _opens_fd(skeleton)) if groups and _DUP_ABOVE_2.search(line) else []
     ends = (any(word in skeleton for word in ("exec", "set", "options", "emulate", "exit", "logout", "return", "coproc"))  # what may end a shell
             and any(mark in skeleton for mark in ("|", "&", "()", "coproc"))  # where a subshell may hold it
             or "()" in skeleton or "function" in skeleton)  # or a function's body
     held = not ends and bool(groups) and ("()" in line or "function" in line)  # a function defined in a subshell
-    if not bad and not constant and not ends and not inner and not held:
+    if not bad and not constant and not ends and not inner and not held and not failing:
         return command
     masked = _masked(skeleton)
     out, n = list(command), 0
@@ -1980,14 +2037,14 @@ def _unrefused(command: str) -> str | None:
         for start, end in skipped:
             out[start:end] = blanked[start:end] = ":" + " " * (end - start - 1)
         masked = "".join(blanked)
-    for start, end in inner or []:
+    for start, end in (*(inner or []), *failing):
         out[start:end] = ":" + " " * (end - start - 1)
     for segment in re.finditer(r"[^;&|]+", masked):
         while n < len(bad) and bad[n] < segment.start():
             n += 1
         if n < len(bad) and bad[n] < segment.end():
             out[segment.start():segment.end()] = ":" + " " * (segment.end() - segment.start() - 1)
-    wrap, idle, cuts, alone = (_subshells(masked, line, groups) or ([], [], [], [])) if ends else ([], [], [], [])
+    wrap, idle, cuts, alone = (_subshells(masked, "".join(out), groups) or ([], [], [], [])) if ends else ([], [], [], [])
     if groups and ("()" in line or "function" in line):
         for found in _group_functions(line, groups, 1):
             (idle, cuts, alone)[found[0]].append(found[1:])
@@ -2006,6 +2063,38 @@ def _unrefused(command: str) -> str | None:
         if k < 0 or blanked[k][1] <= start:
             out[start], out[end - 1] = "(" + out[start], out[end - 1] + ")"
     return "".join(out)
+
+
+def _opens_fd(skeleton: str) -> bool:
+    """May something in this text open a descriptor above 2 for the groups in it: an `exec`, a redirect or a `{fd}`?"""
+    return "exec" in skeleton or bool(_FD_OPENED.search(skeleton) or re.search(r"\{\w+\}[<>]", skeleton))
+
+
+def _group_dups(line: str, groups: list[tuple[int, int]], depth: int, outer_open: bool) -> list[tuple[int, int]]:
+    """The simple commands inside the groups and substitutions of the line that dup a descriptor above 2 nothing opened,
+    as in `(pytest >&3)`: each fails. A line that opens a descriptor anywhere outside its groups is left to them, down to
+    `_NESTING` groups deep, with each span placed on the whole line."""
+    found: list[tuple[int, int]] = []
+    for start, end in groups:
+        inner = line[start:end]
+        if not _DUP_ABOVE_2.search(inner):
+            continue
+        nested: list[tuple[int, int]] = []
+        skeleton = _skeleton(inner, nested)
+        if not skeleton:
+            continue
+        masked = re.sub(r"[<>]&", "\x01\x01", _FD_REDIRECTS.sub(lambda match: "\x01" * len(match[0]), skeleton))
+        if not outer_open:
+            bad, n = _closed_dups(skeleton, _FD_REDIRECTS.sub(lambda match: "\x01" * len(match[0]), skeleton)), 0
+            for segment in re.finditer(r"[^;&|]+", masked):
+                while n < len(bad) and bad[n] < segment.start():
+                    n += 1
+                if n < len(bad) and bad[n] < segment.end():
+                    found.append((start + segment.start(), start + segment.end()))
+        nested = [span for span in nested if inner[span[0] - 2:span[0]] != "=("]
+        if nested and depth < _NESTING:
+            found += [(start + a, start + b) for a, b in _group_dups(inner, nested, depth + 1, outer_open or _opens_fd(skeleton))]
+    return found
 
 
 def _group_functions(line: str, groups: list[tuple[int, int]], depth: int) -> list[tuple]:
@@ -2113,6 +2202,7 @@ _INFINITE = re.compile(r"\+?(?i:inf(?:inity)?)[smhd]?")
 
 def _duration(word: str, gnu: bool) -> bool:
     """Is this a duration `timeout` takes? macOS refuses more than 100,000,000 seconds and `inf`, which GNU `gtimeout` takes."""
+    word = word.lstrip(" \t\n\v\f\r")  # both skip leading white space
     found = _DURATION.fullmatch(word)
     if not found:
         return gnu and bool(_INFINITE.fullmatch(word))
@@ -2467,6 +2557,7 @@ def _after_duration(words: list[str], i: int, gnu: bool) -> int | None:
 def _unwrap(words: list[str], i: int) -> int:
     """The index of the command that runs once the wrappers from `i` are past."""
     shell = not (i and _ASSIGN.match(words[i - 1]))  # `time` is the shell's own only where a keyword can be, not after `x=1`
+    assigned = False  # whether the wrapper before is `eval` with assignments, as in `eval x=1 time pytest`
     while i < len(words):
         name, rest = _base(words[i]), words[i + 1:i + 3]
         key = next((k for k in (" ".join([name, *rest]), " ".join([name, *rest[:1]]), name) if k in _WRAPPERS), None)
@@ -2480,12 +2571,13 @@ def _unwrap(words: list[str], i: int) -> int:
                 i = k + 1
                 continue
             return i
-        if _WRAPPERS[key] is None:
-            return len(words)
+        if _WRAPPERS[key] is None or key == "time" and assigned and "/" not in words[i]:
+            return len(words)  # zsh refuses `eval x=1 time pytest`
         own = key in _SHELL_ASSIGNS and "/" not in words[i] and (shell or key != "time")
         assigns = (_EVAL_ASSIGN if key == "eval" else _ASSIGN) if own else _PLAIN_ASSIGN if key in _TAKE_ASSIGNS else None  # `env time FOO=1` runs `FOO=1`
         command = _find(words, i + key.count(" ") + 1, _WRAPPERS[key], _known, _VALUE_FLAGS.get(key), assigns)
         shell = own and not any(_ASSIGN.match(word) for word in words[i + 1:command])  # `eval x=1 time`
+        assigned = key == "eval" and own and not shell
         if key in ("timeout", "gtimeout"):
             command = _after_duration(words, i, key == "gtimeout")
             if command is None:
@@ -2648,10 +2740,12 @@ _WRITE_CALLS = frozenset({"write_text", "write_bytes", "unlink", "rmtree", "copy
                           "renames", "make_archive", "unpack_archive", "copymode", "copystat", "chmod", "lchmod", "chown",
                           "symlink", "link", "mkfifo", "utime", "mknod", "urlretrieve", "save", "savez", "savez_compressed",
                           "savetxt", "tofile", "to_pickle", "to_feather", "to_hdf", "to_sql", "to_excel", "savefig",
-                          "NamedTemporaryFile", "mkstemp", "mkdtemp", "TemporaryDirectory", "to_stata", "dump", "memmap",
-                          "FileHandler", "WatchedFileHandler", "RotatingFileHandler", "TimedRotatingFileHandler"})
+                          "NamedTemporaryFile", "mkstemp", "mkdtemp", "TemporaryDirectory", "to_stata", "memmap",
+                          "FileHandler", "WatchedFileHandler", "RotatingFileHandler", "TimedRotatingFileHandler", "extractall",
+                          "lchown", "setxattr", "removexattr", "chflags", "lchflags", "posix_fallocate", "ftruncate"})
 # Pandas writers that return the text when given no path.
-_RETURNING_WRITERS = frozenset({"to_csv", "to_json", "to_parquet", "to_html", "to_markdown", "to_latex", "to_string", "to_xml"})
+_RETURNING_WRITERS = frozenset({"to_csv", "to_json", "to_parquet", "to_html", "to_markdown", "to_latex", "to_string", "to_xml",
+                                "to_orc"})
 _ASYNC_RUNS = frozenset({"create_subprocess_exec", "create_subprocess_shell"})
 _MODULE_WRITES = frozenset({"replace", "remove", "move", "copy"})
 
@@ -2701,7 +2795,7 @@ def _git_writes(sub: str, args: list[str]) -> bool:
 def _runs_writer(call: ast.Call, name: str) -> bool:
     """Does this call to `subprocess` or `os` function `name` run a command that may write: one named in `_WRITERS`,
     `sed -i`, a `>`, or a command it can't read, such as one held in a variable?"""
-    args = call.args[1:] if name.startswith("spawn") else call.args  # `os.spawnv(mode, path, args)`
+    args = call.args[1:] if name.startswith("spawn") and name != "spawn" else call.args  # `os.spawnv(mode, path, args)`
     first = args[0] if args else next((k.value for k in call.keywords if k.arg in ("args", "cmd", "command")), None)
     line = _literal(first, 0)
     elements = first.elts if isinstance(first, (ast.List, ast.Tuple)) else args if name == "create_subprocess_exec" else None
@@ -2765,6 +2859,16 @@ def _module_name(name: str) -> str:
     return "asyncio" if name == "asyncio.subprocess" else name
 
 
+def _opens_archive(node: ast.AST) -> bool:
+    """Is this a call that opens a tar or zip file: `tarfile.open(p)`, `ZipFile(p)`?"""
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    return (func.attr in ("open", "ZipFile", "PyZipFile", "TarFile") and isinstance(func.value, ast.Name)
+            and func.value.id in ("tarfile", "zipfile")) if isinstance(func, ast.Attribute) else (
+        isinstance(func, ast.Name) and func.id in ("ZipFile", "PyZipFile", "TarFile"))
+
+
 def _writes_files(tree: ast.AST) -> bool:
     """Does this code write, move or delete a file: `open` in a mode that writes, or a mode it can't read,
     `Path.write_text`, `os.replace`, `shutil.move`, also under another name (`import subprocess as sp`,
@@ -2774,6 +2878,7 @@ def _writes_files(tree: ast.AST) -> bool:
     stars: set[str] = set()  # each module imported with `*`
     paths: set[str] = set()  # each name given a `Path(...)`
     aliased: list[ast.Assign] = []  # each assignment of a module's attribute, or a module, to a name
+    archives: set[str] = set()  # each name given a tar or zip file
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             modules.update((alias.asname or alias.name.partition(".")[0], _module_name(alias.name) if alias.asname
@@ -2783,6 +2888,10 @@ def _writes_files(tree: ast.AST) -> bool:
             stars.update(node.module for alias in node.names if alias.name == "*")
             modules.update((alias.asname or alias.name, "asyncio") for alias in node.names
                            if (node.module, alias.name) == ("asyncio", "subprocess"))
+        elif isinstance(node, ast.Assign) and _opens_archive(node.value):
+            archives.update(target.id for target in node.targets if isinstance(target, ast.Name))
+        elif isinstance(node, ast.withitem) and _opens_archive(node.context_expr) and isinstance(node.optional_vars, ast.Name):
+            archives.add(node.optional_vars.id)
         elif isinstance(node, ast.Assign) and _path_call(node.value):
             paths.update(target.id for target in node.targets if isinstance(target, ast.Name))
         elif isinstance(node, ast.Assign):
@@ -2863,7 +2972,7 @@ def _writes_files(tree: ast.AST) -> bool:
                    for mode in modes):
                 return True
         if (module == "subprocess" and name in _SUBPROCESS_RUNS or module == "os" and name in _OS_RUNS
-                or module == "asyncio" and name in _ASYNC_RUNS
+                or module == "asyncio" and name in _ASYNC_RUNS or module == "pty" and name == "spawn"
                 or not module and isinstance(func, ast.Name) and name in _SUBPROCESS_RUNS - {"run", "call"}) \
                 and _runs_writer(node, name):
             return True
@@ -2873,6 +2982,11 @@ def _writes_files(tree: ast.AST) -> bool:
                 not (isinstance(flag, ast.Constant) and flag.value == "r")
                 for flag in [*node.args[1:2], *(k.value for k in node.keywords if k.arg == "flag")]):
             return True  # `dbm.open` reads unless given another flag
+        if name == "dump" and isinstance(func, ast.Attribute) and not module and len(node.args) == 1 and not node.keywords:
+            return True  # `array.dump("f")` takes a path; `yaml.dump(data)` returns text
+        if name == "extract" and isinstance(func, ast.Attribute) and (
+                isinstance(func.value, ast.Name) and func.value.id in archives or _opens_archive(func.value)):
+            return True  # a member of a tar or zip file, written to disk
         if name == "open":  # `Path.open(mode)` takes no path; `open`, `io.open`, `os.open` and the like take it first
             first = isinstance(func, ast.Name) or module in _PATH_FIRST
             modes = [*node.args[1 if first else 0:][:1], *(k.value for k in node.keywords if k.arg in ("mode", "flags"))]
