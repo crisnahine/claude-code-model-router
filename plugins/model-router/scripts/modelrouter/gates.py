@@ -2687,7 +2687,7 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
     kept = _without_heredocs(command, True)
     if "eval" in kept and "--" in kept:
         kept = _EVAL_DASHES.sub(lambda found: found[1] + "eval   ", kept)  # `eval -- x` is `eval x`, whatever reads `eval` next
-    if posix and not depth and _rare(kept):
+    if not depth and _rare(kept):
         return False
     if posix and (kept := _unrefused(kept)) is None:
         return False

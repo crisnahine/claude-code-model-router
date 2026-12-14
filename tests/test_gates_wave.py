@@ -999,6 +999,10 @@ class CheckReading(Sandbox):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
                 self.assertFalse(gates._project_check(hook, command))
+        for command in ('bash -c "set -n; pytest"', "zsh -c 'set -o noexec; pytest'", 'bash -c "pytest <&3"', "command -p pytest"):
+            with self.subTest(command=command, powershell=True):
+                self.assertFalse(gates.is_check(command, posix=False))
+        self.assertTrue(gates.is_check("Invoke-Pester", posix=False))
         for command in GATED_CHECK:
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
