@@ -1932,7 +1932,7 @@ def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = No
                 simple = None
             if word in ("&", "|", "|&") and frame[3] is not None:
                 spans.append((frame[3], end))
-            if word == "&" and frame[6] is not None:
+            if word == "&" and frame[6] is not None :
                 spans.append((frame[6], end))  # bash runs the whole `a && b &` list in a subshell
             if word not in ("&&", "||"):
                 frame[6] = None
@@ -2628,6 +2628,25 @@ def _nested_definition(text: str) -> bool:
     return False
 
 
+_BACKGROUND_TOKEN = re.compile(r"\b(?:exit|exec|return|logout)\b|&&|\|\||(?<![&>|<])&(?![&>])|\n")
+
+
+def _background_end(text: str) -> bool:
+    """Whether an `exit`, `exec`, `return` or `logout` comes before an `&&` or `||` in a list that ends in a lone `&`:
+    zsh ends its own shell there where bash ends only a subshell."""
+    state = 0
+    for token in _BACKGROUND_TOKEN.finditer(text):
+        word = token[0]
+        if word == "\n":
+            state = 0
+        elif word == "&":
+            if state == 2:
+                return True
+        elif word in ("&&", "||"):
+            state = 2 if state else 0
+        else:
+            state = 1
+    return False
 _BRACE_IN_SUBSTITUTION = re.compile(r"\$\{[^}$()\s]{0,40}\$\([^()}]{0,80}\{")
 
 
@@ -2636,7 +2655,7 @@ def _rare(command: str) -> bool:
     the shells differ on these, or fail on them in ways that depend on state the reader does not follow."""
     text = command.translate(_NO_QUOTES)
     if _RAW_RARE.search(command) or _RARE_WORDS.search(text) or _FLAGGED_REMOVERS.search(text) or "${" in text and (
-            text.count("${") > text.count("}") or _BRACE_IN_SUBSTITUTION.search(text)) or _REMOVERS.search(text) and _DEFINES.search(text) or _SET_FLAGS.search(text) or (
+            text.count("${") > text.count("}") or _BRACE_IN_SUBSTITUTION.search(text)) or _REMOVERS.search(text) and _DEFINES.search(text) or _SET_FLAGS.search(text) or _background_end(text) or (
             "()" in text or "function" in text) and _nested_definition(text):
         return True
     for segment in _SEGMENTS.split(text):

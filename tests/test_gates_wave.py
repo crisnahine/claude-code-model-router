@@ -429,6 +429,7 @@ GATED_CHECK = (
 
 # Rows the shells settle: none runs `pytest` for the first, all three run it for the second.
 SHELL_RULED_NO_CHECK = (
+    "exit && true & pytest", "true && exit && true & pytest", "false || exit || true & pytest",
     "f() { exit; }; { exit; } & f; pytest", "f() { exit; }; { exit; } | cat; f; pytest",
     "f() { exit; }; if true; then exit; fi & f; pytest", "f() { exit; }; while true; do exit; done & f; pytest",
     "f() { exit; }; { exec true; } & f; pytest", "cat </dev/null | f() { exit; }; f; pytest",
@@ -531,6 +532,7 @@ SHELL_RULED_NO_CHECK = (
     "echo | time || pytest", "echo || time && pytest",
 )
 SHELL_RULED_CHECK = (
+    "true && exit & pytest", "true && f() { :; } & f; pytest",
     "f() { pytest; }; { exit; } & f", "f() { pytest; }; exec; f", "grep -rn function /dev/null; pytest",
     "echo function foo; pytest", "rg function -l .; pytest", "x=$(true) 2>&1 || exit; pytest",
     "f() { pytest; }; eval -- f", "echo ${x:-\\`echo #\\`}; pytest", "x=a &>/dev/null; pytest &",
@@ -1011,7 +1013,8 @@ class CheckReading(Sandbox):
                         "echo ${x}; " * 8_000 + "pytest", "kill " * 20_000 + "x; pytest", "f() { :; } && " * 4_000 + "true & pytest",
                         "unset x; " * 8_000 + "pytest", "${x:-$(" * 9_000 + "pytest", "a " * 40_000 + "pytest",
                         "env -i " * 15_000 + "pytest", "env " + "x=1 " * 20_000 + "pytest", "{ :; } " * 15_000 + "pytest",
-                        "declare " * 15_000 + "x; pytest", "timeout 5 " * 10_000 + "pytest", "time " * 20_000 + "pytest"):
+                        "declare " * 15_000 + "x; pytest", "timeout 5 " * 10_000 + "pytest", "time " * 20_000 + "pytest",
+                        "exit " * 20_000 + "&& true & pytest", "true && exit " * 8_000 + "& pytest"):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)
