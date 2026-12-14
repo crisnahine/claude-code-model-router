@@ -2594,9 +2594,14 @@ _NO_QUOTES = str.maketrans("", "", "'\"\\")
 _RARE_WORDS = re.compile(
     r"(?<![\w$.-])(?:trap|readonly|local|coproc|setopt|unsetopt|emulate|zmodload|autoload|errexit)(?![\w.-])"
     r"|(?<![\w$-])options(?:\[|\+?=)|(?<![\w${])(?:UID|EUID|PPID|BASHOPTS|SHELLOPTS)(?!\w)"
-    r"|(?<![\w$.-])(?:[3-9]|[1-9]\d+)[<>]|\{[A-Za-z_]\w*\}\s*[<>]"  # a descriptor above 2, named or numbered
-    r"|[<>]\s*&(?!(?:[0-2]|-)(?![^\s;&|()<>`]))|[<>]\s+&"  # a dup or move to anything but 0, 1, 2 or a close
-    r"|(?:\$\(|`)\s*(?:!|exit(?![\w-]))|!\s+!|(?<![\w$.-])kill(?![\w.-])[^;&|\n]{0,40}\$\$")
+    r"|(?<![\w$.-])kill(?![\w.-])[^;&|\n]{0,40}\$\$")
+_WORD_HINTS = ("trap", "readonly", "local", "coproc", "setopt", "unsetopt", "emulate", "zmodload", "autoload", "errexit", "options",
+               "UID", "PPID", "SHELLOPTS", "BASHOPTS", "kill")
+_RARE_FDS = re.compile(r"(?<![\w$.-])(?:[3-9]|[1-9]\d+)[<>]|\{[A-Za-z_]\w*\}\s*[<>]")  # a descriptor above 2, named or numbered
+_RARE_DUPS = re.compile(r"[<>]\s*&(?!(?:[0-2]|-)(?![^\s;&|()<>`]))|[<>]\s+&")  # a dup or move to anything but 0, 1, 2 or a close
+_RARE_SUBSTITUTIONS = re.compile(r"(?:\$\(|`)\s*(?:!|exit(?![\w-]))|!\s+!")
+_LEAD_HINTS = ("declare", "typeset", "export", "exec", "time", "nice", "command", "env")
+_BACKGROUND_HINTS = ("exit", "exec", "return", "logout")
 _RAW_RARE = re.compile(r"""\$'[^']*\\|[<>]\s*&\s*["'\\]""")  # `$'\x74rap'`, and a dup to a quoted word
 _REMOVERS = re.compile(r"(?<![\w$.-])unset(?![\w.-])")
 _FLAGGED_REMOVERS = re.compile(r"(?<![\w$.-])(?:unset[ \t]+-|(?:unfunction|unhash|disable)(?![\w.-]))")
@@ -2654,10 +2659,25 @@ def _rare(command: str) -> bool:
     """Whether the command uses a construct the reader does not model, with its quotes and backslashes taken out:
     the shells differ on these, or fail on them in ways that depend on state the reader does not follow."""
     text = command.translate(_NO_QUOTES)
-    if _RAW_RARE.search(command) or _RARE_WORDS.search(text) or _FLAGGED_REMOVERS.search(text) or "${" in text and (
-            text.count("${") > text.count("}") or _BRACE_IN_SUBSTITUTION.search(text)) or _REMOVERS.search(text) and _DEFINES.search(text) or _SET_FLAGS.search(text) or _background_end(text) or (
-            "()" in text or "function" in text) and _nested_definition(text):
+    if ("$'" in command or "&" in command) and _RAW_RARE.search(command) or any(word in text for word in _WORD_HINTS) and _RARE_WORDS.search(text):
         return True
+    if "<" in text or ">" in text:
+        if _RARE_FDS.search(text) or "&" in text and _RARE_DUPS.search(text):
+            return True
+    if ("$(" in text or "`" in text or "!" in text) and _RARE_SUBSTITUTIONS.search(text):
+        return True
+    if "set" in text and _SET_FLAGS.search(text) or "unset" in text and (
+            _FLAGGED_REMOVERS.search(text) or _REMOVERS.search(text) and _DEFINES.search(text)) or (
+            "unfunction" in text or "unhash" in text or "disable" in text) and _FLAGGED_REMOVERS.search(text):
+        return True
+    if "${" in text and (text.count("${") > text.count("}") or _BRACE_IN_SUBSTITUTION.search(text)):
+        return True
+    if "&" in text and any(word in text for word in _BACKGROUND_HINTS) and _background_end(text):
+        return True
+    if ("()" in text or "function" in text) and _nested_definition(text):
+        return True
+    if not any(word in text for word in _LEAD_HINTS):
+        return False
     for segment in _SEGMENTS.split(text):
         lead = True  # only prefixes of a command come before the word
         declared = False
