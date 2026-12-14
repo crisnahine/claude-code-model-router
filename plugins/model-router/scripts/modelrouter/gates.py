@@ -1203,6 +1203,8 @@ def _unclosed_braces(skeleton: str) -> bool:
 _WORD_BEFORE = re.compile(r"([^\s;&|()<>]+)[ \t]+\Z")
 _BEFORE_GROUP = frozenset({"if", "then", "else", "elif", "do", "while", "until", "time", "!", "{", "in"})  # may take a group
 _AFTER_GROUP_WORD = re.compile(r"[ \t]*([^\s;&|()<>]+|\()")
+_AFTER_BRACE = re.compile(r"(?:^|[;&|\n])[ \t]*\}[ \t]+([^\s;&|()<>]+)")
+_AFTER_BRACE_FINE = frozenset({"always", "}"}).union({"then", "do", "else", "elif", "fi", "done", "esac", "if", "for", "while", "until", "select", "case"})
 _AFTER_GROUP_FINE = frozenset({"then", "do", "else", "elif", "fi", "done", "esac", "}", "if", "for", "while", "until",
                                "select", "case"})
 
@@ -1322,6 +1324,9 @@ def _refused(skeleton: str, command: str) -> bool:
             return True  # `esac)` and `case x in esac) ...`
     if ")" in skeleton and shown and _group_misplaced(skeleton, closes):
         return True  # `(cd web) npm test`, `echo *(.)`
+    if "}" in skeleton and any(found[1] not in _AFTER_BRACE_FINE and not (found[1].isdigit() and skeleton[found.end(1):found.end(1) + 1] in ("<", ">"))
+                               for found in _AFTER_BRACE.finditer(skeleton)):
+        return True  # `{ pytest; } npm test`
     opened = [word for word in words if word in ("if", "for", "while", "until", "select", "case")]
     closed = [word for word in words if word in ("fi", "done", "esac")]
     middles = [word for word in words if word in ("then", "do", "else", "elif")]
@@ -1398,8 +1403,8 @@ def _array_after_command(skeleton: str, command: str) -> bool:
 # Each word carries its own look-behind, so the scan skips to the letters a word starts with.
 _CONSTANT = re.compile("(?:" + "|".join(rf"{word}(?<![^\s;&|(!]{word})" for word in (
     "true", "false", ":", "export", "declare", "typeset")) + r")(?![^\s;&|)])")
-_EXEC_FIRST = re.compile(r"(?:^|[;&|(!{])[ \t]*exec(?![^\s;&|)])")  # `exec` as a command, not the word after `bundle`
-_ASSIGNED_CHAIN = re.compile(r"(?<![^\s;&|(!])[A-Za-z_]\w*(?:\[[1-9]\d*\])?\+?=(?:[^\s;&|()]|\([^()]*\))*(?:[ \t]+\d*[<>]&[^\s;&|()]+)*[ \t]*(?:\|\||&&)")
+_EXEC_FIRST = re.compile(r"(?:^|[;&|(!{])[ \t]*(?:[A-Za-z_]\w*=[^\s;&|()]*[ \t]+)*exec(?![^\s;&|)])")  # `exec` as a command, not the word after `bundle`
+_ASSIGNED_CHAIN = re.compile(r"(?<![^\s;&|(!])[A-Za-z_]\w*(?:\[[1-9]\d*\])?\+?=(?:[^\s;&|()]|\([^()]*\))*(?:[ \t]+\d*[<>]+&?[ \t]*[^\s;&|()<>]+)*[ \t]*(?:\|\||&&)")
 _LIST_TOKEN = re.compile(r"\|&|&&|\|\||[;&|]|[^\s;&|]+")
 _OPENS = frozenset({"{", "if", "for", "while", "until", "select", "case"})
 _CLOSES = frozenset({"}", "fi", "done", "esac"})
@@ -1617,6 +1622,22 @@ def _assigned(spots: list[tuple[int, int]], subs: list[tuple[int, int, str]]) ->
     return (found[2] != "false") != bool(found[1].count("!") % 2)
 
 
+_REDIRECT_WORD = re.compile(r"\d*[<>]+(?:&?[^\s<>]+)?")
+
+
+def _assignments(words: list[str]) -> bool:
+    """Are these words only assignments and redirects (a dup that can't fail is no word)?"""
+    target = False
+    for word in words:
+        if target or _ASSIGN.match(word) or word.strip("\x02") == "":
+            target = False
+        elif _REDIRECT_WORD.fullmatch(word):
+            target = word[-1] in "<>"
+        else:
+            return False
+    return not target
+
+
 _PASSING = frozenset({"time", "timeout", "gtimeout", "command", "nice", "nohup", "env", "eval"})  # wrappers that exit as what they run
 _DECLARING = frozenset({"export", "declare", "typeset"})  # these exit 0 whatever a substitution in a value returns
 _DECLARED = re.compile(r"[A-Za-z_]\w*\+?(?:=(?!\().*|=\([^()]*\)?)?|[^()]*\)", re.S)  # a name, `name=value` or an array's words, as `export` takes it
@@ -1771,11 +1792,10 @@ def _settled(tokens: list[tuple[str, int, int]], subs: list[tuple[int, int, str]
             negated += 1
         first = next((word for word in words[negated:] if not _ASSIGN.match(word)), "")
         value = _CONSTANT_STATUS.get(first) if simple else None
-        if value is None and simple and first == "exec" and words[negated] == "exec" and all(
-                any(mark in word for mark in "<>\x01") or not word.strip("\x02") for word in words[negated + 1:]):
+        if value is None and simple and first == "exec" and all(
+                any(mark in word for mark in "<>\x01") or not word.strip("\x02") for word in words[words.index(first) + 1:]):
             value = True  # `exec 3>&-` exits 0, and a redirect that may fail makes it `_MAYBE` below
-        if value is None and simple and negated < len(words) and _ASSIGN.match(words[negated]) and all(
-                _ASSIGN.match(word) or word.strip("\x02") == "" for word in words[negated:]):  # a dup that can't fail is no word
+        if value is None and simple and negated < len(words) and _ASSIGN.match(words[negated]) and _assignments(words[negated:]):
             value = _assigned(spots[negated:], subs)
         elif value is None and negated < len(words):
             value = _known_status(words[negated:], spots[negated:], text, simple, piped)
@@ -1857,7 +1877,7 @@ def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = No
     None for a shape this doesn't follow, such as `always`."""
     tokens = list(_LIST_TOKEN.finditer(masked))
     spans: list[tuple[int, int]] = []
-    stack: list[list] = [[None, None, 0, None, None, None]]  # each open group's closer, function name, start, pipeline start, first `return`, last stage's start
+    stack: list[list] = [[None, None, 0, None, None, None, None]]  # each open group's closer, function name, start, pipeline start, first `return`, last stage's start, list start
     bodies = []  # each function's name, body span
     body_frames: list[list] = []  # the frames of the function bodies open
     cuts: list[tuple[int, int]] = []  # each body's span from its first `return` on
@@ -1912,6 +1932,10 @@ def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = No
                 simple = None
             if word in ("&", "|", "|&") and frame[3] is not None:
                 spans.append((frame[3], end))
+            if word == "&" and frame[6] is not None:
+                spans.append((frame[6], end))  # bash runs the whole `a && b &` list in a subshell
+            if word not in ("&&", "||"):
+                frame[6] = None
             if word in ("|", "|&"):
                 frame[5] = True  # the next stage may be the last
             elif frame[5] is not None:
@@ -1925,7 +1949,7 @@ def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = No
         elif simple is not None:
             pass
         elif at_command and word in ("}", "fi", "done", "esac") and name is None:
-            closes, body_of, opens, _, cut, tail = stack.pop() if len(stack) > 1 else (None, None, 0, None, None, None)
+            closes, body_of, opens, _, cut, tail, _ = stack.pop() if len(stack) > 1 else (None, None, 0, None, None, None, None)
             if closes != word:
                 return None
             cases -= word == "esac"
@@ -1941,12 +1965,14 @@ def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = No
         else:
             if frame[3] is None:
                 frame[3] = token.start()
+            if frame[6] is None:
+                frame[6] = token.start()
             if frame[5] is True:
                 frame[5] = token.start()
             if word == "return" and at_command and body_frames and body_frames[-1][4] is None:
                 body_frames[-1][4] = token.start()  # it ends the function, not the shell
             if word == "{" and at_command or at_command and word in ("if", "for", "while", "until", "select", "case"):
-                stack.append([{"{": "}", "if": "fi", "case": "esac"}.get(word, "done"), name, token.start(), None, None, None])
+                stack.append([{"{": "}", "if": "fi", "case": "esac"}.get(word, "done"), name, token.start(), None, None, None, None])
                 if name is not None:
                     body_frames.append(stack[-1])
                 cases += word == "case"
@@ -2570,9 +2596,10 @@ _RARE_WORDS = re.compile(
     r"|(?<![\w$-])options(?:\[|\+?=)|(?<![\w${])(?:UID|EUID|PPID|BASHOPTS|SHELLOPTS)(?!\w)"
     r"|(?<![\w$.-])(?:[3-9]|[1-9]\d+)[<>]|\{[A-Za-z_]\w*\}\s*[<>]"  # a descriptor above 2, named or numbered
     r"|[<>]\s*&(?!(?:[0-2]|-)(?![^\s;&|()<>`]))|[<>]\s+&"  # a dup or move to anything but 0, 1, 2 or a close
-    r"|(?:\$\(|`)\s*(?:!|exit(?![\w-]))|!\s+!")
+    r"|(?:\$\(|`)\s*(?:!|exit(?![\w-]))|!\s+!|(?<![\w$.-])kill(?![\w.-])[^;&|\n]{0,40}\$\$")
 _RAW_RARE = re.compile(r"""\$'[^']*\\|[<>]\s*&\s*["'\\]""")  # `$'\x74rap'`, and a dup to a quoted word
-_REMOVERS = re.compile(r"(?<![\w$.-])(?:unset|unfunction|unhash|disable)(?![\w.-])")
+_REMOVERS = re.compile(r"(?<![\w$.-])unset(?![\w.-])")
+_FLAGGED_REMOVERS = re.compile(r"(?<![\w$.-])(?:unset[ \t]+-|(?:unfunction|unhash|disable)(?![\w.-]))")
 _SET_FLAGS = re.compile(r"(?<![\w$.-])set\s+(?:[-+]\w*\s+)*[-+][A-Za-z]*[enot]")
 _SEGMENTS = re.compile(r"[;|\n(){}`]|&&|(?<![<>])&(?!>)")
 _ENV_ASSIGN = re.compile(r"\w+=.*")
@@ -2580,11 +2607,37 @@ _PREFIXES = frozenset(("sudo", "nohup", "command", "builtin", "env", "time", "ni
                        "while", "until", "sh", "bash", "zsh", "dash", "ksh"))
 
 
+_BRACES = re.compile(r"[{}]|(?<![^\s;&|(])(?:function[ \t]+[^\s;&|(){}]+|[^\s;&|(){}=$`]+[ \t]*\(\))(?:[ \t]*(\{))?")
+
+
+def _nested_definition(text: str) -> bool:
+    """Is a function defined inside the braces of another's body?"""
+    stack: list[bool] = []  # each open brace: whether it opens a function's body
+    for found in _BRACES.finditer(text):
+        word = found[0]
+        if word == "}":
+            if stack:
+                stack.pop()
+        elif word == "{":
+            stack.append(False)
+        else:
+            if any(stack):
+                return True
+            if found[1]:
+                stack.append(True)
+    return False
+
+
+_BRACE_IN_SUBSTITUTION = re.compile(r"\$\{[^}$()\s]{0,40}\$\([^()}]{0,80}\{")
+
+
 def _rare(command: str) -> bool:
     """Whether the command uses a construct the reader does not model, with its quotes and backslashes taken out:
     the shells differ on these, or fail on them in ways that depend on state the reader does not follow."""
     text = command.translate(_NO_QUOTES)
-    if _RAW_RARE.search(command) or _RARE_WORDS.search(text) or _REMOVERS.search(text) and _DEFINES.search(text) or _SET_FLAGS.search(text):
+    if _RAW_RARE.search(command) or _RARE_WORDS.search(text) or _FLAGGED_REMOVERS.search(text) or "${" in text and (
+            text.count("${") > text.count("}") or _BRACE_IN_SUBSTITUTION.search(text)) or _REMOVERS.search(text) and _DEFINES.search(text) or _SET_FLAGS.search(text) or (
+            "()" in text or "function" in text) and _nested_definition(text):
         return True
     for segment in _SEGMENTS.split(text):
         lead = True  # only prefixes of a command come before the word
@@ -3369,6 +3422,8 @@ _MODE_TAKERS = _MODE_SECOND | {"open", "dump"}
 _DBM = frozenset({"dbm", "dbm.dumb", "dbm.gnu", "dbm.ndbm", "dbm.sqlite3"})
 _STREAMS = frozenset({"stdout", "stderr", "stdin", "__stdout__", "__stderr__"})
 # Calls that run the code in a string they are given, as `exec` does.
+_RUN_METHODS = frozenset({"run", "runctx", "runeval", "runcall", "runfunc", "runsource", "runcode"})
+_RUN_MODULES = frozenset({"trace", "cProfile", "profile", "bdb", "pdb", "code"})
 _CODE_RUNNERS = {"timeit": {"timeit", "repeat", "Timer"}, "cProfile": {"run", "runctx"}, "profile": {"run", "runctx"},
                  "pdb": {"run", "runeval", "runctx"}}
 
@@ -3758,6 +3813,8 @@ def _writes_files(tree: ast.AST, nodes: list[ast.AST] | None = None) -> bool:
             return True
         if name in _CODE_RUNNERS.get(module, ()) and _runs_strings(node, module):
             return True
+        if name in _RUN_METHODS and isinstance(func, ast.Attribute) and _RUN_MODULES.intersection(modules.values()) and _runs_strings(node, ""):
+            return True  # `trace.Trace().run(code)`, `cProfile.Profile().run(code)`, `code.InteractiveInterpreter().runsource(code)`
         if module in ("cProfile", "profile") and name in ("run", "runctx"):  # the file the profile is saved to
             at = 1 if name == "run" else 3
             if any(isinstance(arg, ast.Starred) for arg in node.args) or any(
@@ -3803,7 +3860,7 @@ def _writes_files(tree: ast.AST, nodes: list[ast.AST] | None = None) -> bool:
                     not (isinstance(flag, ast.Constant) and flag.value == "r")
                     for flag in [*node.args[1:2], *(k.value for k in node.keywords if k.arg in ("flag", None))]):
                 return True  # `w`, `c`, `n` and any flag it can't read
-            if module == "dbm.dumb" and len(node.args) < 2 and not node.keywords:
+            if module == "dbm.dumb" and len(node.args) < 2 and not any(k.arg == "flag" for k in node.keywords):
                 return True  # its flag defaults to `c`, which creates the file
             continue  # the flag defaults to `r`, which reads; the file name is no mode
         if name == "dump" and isinstance(func, ast.Attribute) and (
