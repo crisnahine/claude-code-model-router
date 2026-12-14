@@ -1174,7 +1174,8 @@ class CheckReading(Sandbox):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)
-                self.assertLess(time.process_time() - start, 0.5 * SLOWDOWN)
+                # The slowest rows take about 0.25 s here and 2.5 times that on a CI runner; a square-time scan takes seconds.
+                self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
         # A run ten times as long may take about ten times as long; a scan that grows with the square of it takes a hundred times.
         for make in (lambda n: "true | " * n + "pytest", lambda n: "{ exit; } | " * n + "pytest",
                      lambda n: "{ exit; } & " * n + "pytest", lambda n: "f() { :; }; " + "case a in a|b) f;; esac; " * n + "pytest",

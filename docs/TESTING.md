@@ -48,7 +48,7 @@ Not run by hand: a session on Sonnet at `medium`, where the session check offers
 
 ## Latest results
 
-The checks ran on 2026-12-14 for 0.2.8.3. CI ran on the branch at `316f1120` (run `49250410769`), and every job that ran passed: `live` runs only when asked for. The local checks ran by hand on macOS (Darwin 27.2.0, Python 3.9.6 and 3.13.13, Node 22.22.3) at `66ab7426`, on Claude Code 2.1.345 and 2.1.346. The commits after it change only the changelog, `docs/PERFORMANCE.md`, `docs/FAQ.md`, this page and the site page. On a pull request and on each push to `main`, CI runs the unit tests, the mod tests and the live probe on Ubuntu, macOS and Windows, and the type check, plugin validation and render tests on Ubuntu:
+The checks ran on 2026-12-14 for 0.2.8.3. CI ran on the branch at `316f1120` (run `49250410769`), and every job that ran passed: `live` runs only when asked for. The local checks ran by hand on macOS (Darwin 27.2.0, Python 3.9.6 and 3.13.13, Node 22.22.3) at `66ab7426`, on Claude Code 2.1.345 and 2.1.346. The commits after it change only the changelog, `docs/PERFORMANCE.md`, `docs/FAQ.md`, this page, the site page and one time limit in `tests/test_gates_wave.py`. On a pull request and on each push to `main`, CI runs the unit tests, the mod tests and the live probe on Ubuntu, macOS and Windows, and the type check, plugin validation and render tests on Ubuntu:
 
 | Gate | Result |
 | :- | :- |
