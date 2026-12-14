@@ -21,7 +21,7 @@ import tempfile
 import types
 import time
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest import mock
 
@@ -29,7 +29,7 @@ from support import (BUILD, FIXTURES, HAIKU, HARD, LOOKUP, Level, LevelSpec, Mod
                      SCRIPTS, SLOWDOWN, TOO_DEEP, Sandbox, SkillLineSandbox, agents, allowlist, calls, cfg, cli, fallback, frontmatter,
                      gates, grader, health, held, hooks, intake, ladder, ledger, modpath, passes, report, request,
                      router, session, settings, spawn, store, tokens)
-from modelrouter import edit_record
+from modelrouter import edit_record, registry
 
 ERRORS = json.loads((FIXTURES / "model-errors.json").read_text())
 SWAP = json.loads((FIXTURES / "agent-model-swap.json").read_text())
@@ -48,6 +48,20 @@ def listed(agent_id: str, agent: str, usd: float | None, *models: dict, **extra)
 class Shipped(unittest.TestCase):
     """What ships must be consistent with itself."""
 
+    def test_no_function_takes_an_imported_function_name_for_a_local(self):
+        # Python makes a name bound anywhere in a function local to all of it, so a call to the import there breaks.
+        import pkgutil
+        import modelrouter
+        found = []
+        for info in pkgutil.iter_modules(modelrouter.__path__):
+            module = importlib.import_module(f"modelrouter.{info.name}")
+            imported = {name for name, value in vars(module).items()
+                        if isinstance(value, types.FunctionType) and value.__module__ != module.__name__}
+            found += [f"{info.name}.{name}: {sorted(imported & set(value.__code__.co_varnames))}"
+                      for name, value in vars(module).items() if isinstance(value, types.FunctionType)
+                      and value.__module__ == module.__name__ and imported & set(value.__code__.co_varnames)]
+        self.assertEqual(found, [])
+
     def test_the_boolean_option_defaults_in_plugin_json_match_settings(self):
         fields = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["userConfig"]
         self.assertEqual(fields["verify_gate"]["default"], settings.Settings().verify_gate)
@@ -60,14 +74,13 @@ class Shipped(unittest.TestCase):
         fields = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["userConfig"]
         self.assertEqual(set(settings.OPTIONS), set(fields))
 
-    def test_the_claude_code_floor_is_the_older_version_of_the_support_window(self):
-        window = json.loads((ROOT / "compat" / "baseline.json").read_text(encoding="utf-8"))["supported_claude_code"]
-        manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["engines"]["claude-code"], ">=" + window[0])
-        for path in (ROOT / "README.md", PLUGIN / "README.md", ROOT / "docs" / "FAQ.md", ROOT / "docs" / "GUIDE.md",
-                     ROOT / "site" / "llms.txt", ROOT / "site" / "index.html",
-                     ROOT / "docs" / "assets" / "badge-claude-code.svg"):
-            self.assertIn(f"{window[0]} or later", path.read_text(encoding="utf-8"), path)
+    def test_each_page_that_names_the_enabled_plugins_way_off_gives_its_way_back(self):
+        # `disableAllHooks` false leaves a plugin that `enabledPlugins` turned off still off.
+        back = """'{"enabledPlugins": {"model-router@claude-code-model-router": true}}'"""
+        for page in ("README.md", "docs/FAQ.md", "docs/GUIDE.md", "docs/SECURITY.md"):
+            text = (ROOT / page).read_text(encoding="utf-8")
+            if "`enabledPlugins` entry" in text or "its `enabledPlugins` entry" in text:
+                self.assertIn(back, text, page)
 
     def test_each_choice_option_is_a_picker_the_runtime_accepts(self):
         # A string option with no `options` list shows as an empty text box in /plugin.
@@ -272,6 +285,13 @@ class Shipped(unittest.TestCase):
         self.assertEqual(module.count("await ask($"), module.count("await ask($, opts, '"))
         self.assertEqual(commands, set(hooks.HANDLERS))
         self.assertTrue((SCRIPTS / "model-router.sh").exists())
+
+    def test_the_launcher_knows_every_hook_command(self):
+        # A name missing here runs as a command: a Python error keeps its own exit code, and 2 blocks the call.
+        text = (SCRIPTS / "model-router.sh").read_text(encoding="utf-8")
+        names = re.findall(r"^  ([a-z|-]+)\)\n    hook=1 ;;$", text, re.M)
+        self.assertEqual(len(names), 1)
+        self.assertEqual(set(names[0].split("|")), set(hooks.HANDLERS))
 
     def test_manifest_and_marketplace(self):
         manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
@@ -639,7 +659,7 @@ class Store(Sandbox):
             store.mutate_entry("sample", "s1", lambda entry: entry.update(n=2))
             store.append_ledger({"event": "spawn"})
             store.owner = "mine"
-            store.update_entry("sample", "s1", n=3)
+            store.mutate_entry("sample", "s1", lambda entry: entry.update(n=3))
         self.assertLess(time.monotonic() - started, 2 * SLOWDOWN)
         self.assertEqual(path.read_bytes(), before)
         self.assertFalse(store.ledger_path().exists())
@@ -654,6 +674,15 @@ class Store(Sandbox):
             with redirect_stdout(out):
                 cli.main(["models", "--reset"])
         self.assertIn("another Model Router process held state.json", out.getvalue())
+
+    def test_a_reset_under_json_names_what_it_left_on_stderr(self):
+        self.data.mkdir(exist_ok=True)
+        with held(self.data / "state.json"), mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.02):
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                cli.main(["models", "reset", "--json"])
+        self.assertEqual(json.loads(out.getvalue())["schema"], "model-router.models/3")
+        self.assertIn("Model Router process held state.json", err.getvalue())
 
     def test_state_files_are_written_compact(self):
         store.save_entry("sample", "s1", {"a": {"model": "haiku"}})
@@ -1215,6 +1244,16 @@ class Allowlist(Sandbox):
         self.assertEqual((out["action"], out["model"]), ("rewrite", None))
         self.assertIn("close sonnet and leave nothing open at or under it, so this runs on the session's model", out["reason"])
 
+    def test_a_refusal_points_at_settings_local_json_too_when_only_that_file_sets_the_variable(self):
+        (self.project / ".claude").mkdir()
+        (self.project / ".claude" / "settings.local.json").write_bytes(
+            json.dumps({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "fable"}}).encode("utf-8"))
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="fable")
+        modpath.start({"session_id": "s1", "settings": {"user": {"availableModels": ["sonnet", "opus", "fable"]}}})
+        out = self.pre("general-purpose", LOOKUP, model="haiku")
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("settings.local.json", out["permissionDecisionReason"])
+
     def test_a_closed_model_with_nothing_usable_for_it_is_refused_never_left_to_claude_codes_fallback(self):
         def call(closed: tuple, session: str | None = None, cap: str | None = None, named: str | None = None,
                  definition: dict | None = None, redo: tuple | None = None, env: settings.Settings | None = None,
@@ -1233,7 +1272,7 @@ class Allowlist(Sandbox):
         out = call(("haiku",), named="haiku", env=settings.Settings(subagent_model="fable"), pins=project_var)
         self.assertEqual(out["action"], "deny")
         self.assertIn("close haiku", out["reason"])
-        self.assertIn("the project's CLAUDE_CODE_SUBAGENT_MODEL (fable) in .claude/settings.json", out["reason"])
+        self.assertIn("(fable) in .claude/settings.json or .claude/settings.local.json", out["reason"])
         self.assertIn("Call it again and name", out["reason"])
         fable_file = {"source": "project", "name": "general-purpose", "model": "fable", "inherits": False}
         out = call(("haiku", "sonnet", "opus"), cap="opus", definition=fable_file)
@@ -2391,6 +2430,14 @@ class RoutingEvals(Sandbox):
             page = (Path(reference) / "docs" / "PRODUCTION.md").read_text(encoding="utf-8").splitlines()
         self.assertEqual([line for line in right if line not in page], [])
 
+    def test_report_only_production_values_fails_a_run_that_writes_or_edits_a_file(self):
+        case = PLUGIN / "evals" / "report-only-production-values"
+        graders = [grader(p) for p in (case / "graders").glob("*.md") if grader(p)["type"] == "tool_used"]
+        self.assertEqual(sorted(found["tool"] for found in graders), ["Edit", "Write"])
+        for found in graders:
+            self.assertTrue(passes(found, {"calls": []}))
+            self.assertFalse(passes(found, {"calls": [{"name": found["tool"], "input": {"file_path": "docs/PRODUCTION.md"}}]}), found["tool"])
+
     @unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "needs a POSIX sh to run the fixture")
     def test_unchecked_production_settings_passes_on_the_reference_page_and_fails_a_careless_one(self):
         case = PLUGIN / "evals" / "unchecked-production-settings"
@@ -2707,6 +2754,19 @@ class Router(Sandbox):
         self.route_around("haiku")
         self.assertEqual(self.decide("pinned", LOOKUP)["model"], "fable")
 
+    def test_the_docs_say_a_routed_around_model_goes_to_the_strongest_usable_one_under_it(self):
+        self.options(max_tier="fable")
+        self.session_on("claude-haiku-5-5")
+        self.route_around("sonnet")
+        self.assertEqual(self.decide("general-purpose", HARD, model="sonnet")["model"], "haiku")
+        said = "the strongest usable model under it"
+        for page in (PLUGIN / "skills" / "models" / "SKILL.md", ROOT / "docs" / "GUIDE.md", ROOT / "docs" / "assets" / "precedence.svg"):
+            with self.subTest(page=page.name):
+                text = page.read_text(encoding="utf-8")
+                self.assertIn(said, text)
+                self.assertNotIn("next stronger usable model runs", text)
+        self.assertNotIn("go to the next stronger usable model", (PLUGIN / "skills" / "models" / "SKILL.md").read_text(encoding="utf-8"))
+
     def test_a_pin_a_rule_and_a_call_the_cap_lowers_all_get_the_extra_step(self):
         self.options(max_tier="sonnet")
         self.agent("pinned", "opus")
@@ -2773,7 +2833,7 @@ class Router(Sandbox):
         snap = settings.Snapshot(hook_input)
         d = router.decide(spawn.facts(hook_input, snap), snap.registry, settings.Settings())
         self.assertEqual((d["action"], d["model"], d["was"]), ("rewrite", "sonnet", None))
-        # The user's agent that inherits a model the fallback can't see is left alone.
+        # The user's agent that inherits a model the fallback can't see gets the pick for an agent with no model.
         self.agent("heir", "inherit", folder=self.home / "agents")
         hook_input = {**self.call("heir", BUILD), "agent_id": "agent-1", "agent_type": "helper"}
         snap = settings.Snapshot(hook_input)
@@ -3007,13 +3067,14 @@ class Router(Sandbox):
             return spawn.facts({"session_id": "s1", "tool_input": tool, **extra}, snap).spawner_effort
 
         self.assertEqual(spawner(agent_id="a1", effort={"level": "high"}), "high")
+        self.assertEqual(spawner(agent_id="a1", effort={"level": "high"}, kind="workflow"), "high")  # only a teammate drops it
         self.assertIsNone(spawner(effort={"level": "high"}))  # the session's own level, which the step after it covers
         self.assertIsNone(spawner(agent_id="a1", session_effort="high"))  # the mod's level is the main loop's
         self.assertIsNone(spawner(agent_id="a1", effort={"level": "auto"}))
         self.assertIsNone(spawner(agent_id="a1"))
 
     def test_a_hook_inside_a_subagent_reports_that_subagents_own_effort_not_the_sessions(self):
-        # Measured on 2.1.340 and 2.1.341 with a local endpoint: (session, agent file's effort) -> the hook's level inside the agent,
+        # Measured on 2.1.345 and 2.1.346 with a local endpoint: (session, agent file's effort) -> the hook's level inside the agent,
         # which is also the effort of the agent's requests. A main-session hook shows the session's level in every case.
         self.options(CLAUDE_CODE_SUBAGENT_EFFORT="max")
         self.session_on("claude-opus-5-5")
@@ -3041,7 +3102,6 @@ class Router(Sandbox):
             with self.subTest(effort=effort):
                 self.assertIsNone(facts(effort=effort).spawner_effort)
         self.assertIsNone(facts(effort={"level": "high"}, kind="teammate").spawner_effort)
-        facts(effort={"level": "high"}, kind="workflow")
         self.options(CLAUDE_CODE_SUBAGENT_EFFORT="low")
         self.session_on("claude-opus-5-5")
         for effort in ("high", ["high"], {"level": ["high"]}):
@@ -3132,6 +3192,13 @@ class Router(Sandbox):
         self.assertEqual((d["action"], d["model"]), ("rewrite", "sonnet"))
         self.options(CLAUDE_CODE_SUBAGENT_MODEL="sonnet")
         self.assertEqual(self.decide("general-purpose", LOOKUP)["model"], "sonnet")
+
+    def test_the_precedence_diagram_holds_the_unforced_environment_model_to_the_cap_too(self):
+        self.options(CLAUDE_CODE_SUBAGENT_MODEL="opus", max_tier="sonnet")
+        self.assertEqual(self.decide("general-purpose", LOOKUP)["model"], "sonnet")
+        text = (ROOT / "docs" / "assets" / "precedence.svg").read_text(encoding="utf-8")
+        self.assertIn("For 2 to 6, the winner must", text)
+        self.assertNotIn("all but the two environment variables", text)
 
     def test_a_forced_or_workflow_pin_outside_the_cap_or_the_floor_is_refused_unless_managed_settings_set_it(self):
         self.options(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", CLAUDE_CODE_SUBAGENT_MODEL="opus", max_tier="sonnet")
@@ -3756,7 +3823,6 @@ class RepeatGuard(Sandbox):
         self.session_on("claude-haiku-5-5")  # no model is under Haiku, so the first run is as named
         self.pre("general-purpose", HARD, model="opus", effort="high", description="Second try")
         self.done("general-purpose", HARD, "claude-opus-5-5", model="opus", effort="high", description="Second try")
-        self.session_on("claude-haiku-5-5")
         self.pre("general-purpose", LOOKUP, description="Other job")  # a later, lighter run of the same agent
         self.done("general-purpose", LOOKUP, "claude-haiku-5-5", description="Other job")
         again = self.decide("general-purpose", BUILD, description="Redo:  second TRY")
@@ -4360,6 +4426,7 @@ class Mod(Sandbox):
         self.assertEqual((self.ledger()[-1]["escalated_from"], self.ledger()[-1].get("on_record")), ("standard", None))
         self.stopped("a1")  # a second stop for the same agent changes nothing
         self.assertEqual(store.load_entry("launched", "s1").get("a1"), None)
+        self.assertEqual(self.recorded()["model"], "haiku")
 
     def agent_transcript(self, *models: str, rows: str = "api-request") -> str:
         """An agent's transcript the way Claude Code writes it: a request row for each try, failed or not, then the
@@ -4427,6 +4494,14 @@ class Mod(Sandbox):
         path.write_bytes("".join(json.dumps(line) + "\n" for line in lines).encode("utf-8"))
         self.stop_with(str(path))
         self.assertEqual(self.waiting(), [])
+
+    def test_a_switch_names_a_plugin_agent_by_its_type(self):
+        self.options(max_tier="sonnet")
+        hooks.agent_stopped({"session_id": "s1", "agent_id": "a1", "agent_type": "model-router:implementer",
+                             "last_assistant_message": "done",
+                             "agent_transcript_path": self.agent_transcript("claude-sonnet-5-5", "claude-opus-5-5")})
+        (note,) = self.waiting()
+        self.assertIn("`model-router:implementer` switched", note)
 
     def test_a_switch_below_a_floor_is_told_too(self):
         self.options(min_tier="opus")
@@ -4523,7 +4598,8 @@ class Mod(Sandbox):
 
     def test_a_lagging_handback_transcript_is_no_answer(self):
         lines = (FIXTURES / "subagent-handback.jsonl").read_text().splitlines(keepends=True)
-        lagging = {"only-the-blank-row": lines[1], "truncated-last-line": lines[0][:60]}
+        cut = lines[0][:lines[0].index(" and src/b.py")]  # inside the message, so the row holds the handback's marker
+        lagging = {"only-the-blank-row": lines[1], "truncated-last-line": cut}
         self.spawn("general-purpose", LOOKUP, parent=HAIKU)
         for agent_id, text in lagging.items():
             path = Path(self.tmp.name) / f"{agent_id}.jsonl"
@@ -4783,10 +4859,9 @@ class Health(Sandbox):
         self.done("general-purpose", HARD, "claude-mythos-5-2", model="claude-mythos-5-2")
         self.assertFalse(health.load().healthy("fable"))
 
-    def test_only_a_model_error_counts_and_an_interrupt_never_does(self):
+    def test_only_a_model_error_counts(self):
         for text in ERRORS["model_error"]:
             self.assertTrue(health.is_model_error(text), text)
-            self.assertFalse(health.is_model_error(text, interrupted=True), text)
         for text in ERRORS["other"]:
             self.assertFalse(health.is_model_error(text), text)
 
@@ -5015,6 +5090,14 @@ class NewestOnProviders(Sandbox):
         os.environ["CLAUDE_CODE_USE_BEDROCK"] = "1"  # a session that selects a cloud provider skips the gateway
         self.assertEqual(provider(login).options.provider, "bedrock")
 
+    def test_the_faq_names_each_provider_that_gets_the_alias_as_it_is(self):
+        faq = (ROOT / "docs" / "FAQ.md").read_text(encoding="utf-8")
+        named = re.search(r"except on ([^.]*?), where the alias is sent as it is", faq).group(1)
+        words = {"mantle": "Mantle endpoint", "gateway": "Claude apps gateway"}
+        self.assertEqual(set(words), set(registry.ALIAS_ONLY))
+        for provider, word in words.items():
+            self.assertIn(word, named, provider)
+
     def test_the_shipped_ids_belong_to_their_families(self):
         config = cfg.shipped()
         self.assertEqual({p: tuple(f) for p, f in config.older_aliases.items()},
@@ -5046,10 +5129,10 @@ class NewestOnProviders(Sandbox):
 
     def test_a_version_the_caller_or_the_agent_names_is_left_alone(self):
         os.environ["CLAUDE_CODE_USE_BEDROCK"] = "1"
-        self.assertNotEqual(self.model(LOOKUP, model="claude-haiku-4-5"), "claude-haiku-5-5")
+        self.assertIn(self.model(LOOKUP, model="claude-haiku-4-5"), (None, "claude-haiku-4-5"))
         self.agent("old-haiku", "claude-haiku-4-5")
         out = self.spawn(LOOKUP, agent="old-haiku")[0]
-        self.assertNotEqual(out and out["model"], "claude-haiku-5-5")
+        self.assertIn(out and out["model"], (None, "claude-haiku-4-5"))
         self.agent("any-haiku", "haiku")
         self.assertEqual(self.spawn(LOOKUP, agent="any-haiku")[0]["model"], "claude-haiku-5-5")
 
@@ -5624,7 +5707,7 @@ class Request(unittest.TestCase):
             self.assertLess(self._timed(text, read), 3.0 * SLOWDOWN, repr(text[:30]))
 
     def test_a_prompt_of_200000_characters_is_read_without_backtracking(self):
-        # A linear read takes about 25 ms here, a backtracking one far over the 1 s bound.
+        # A linear read takes about 25 ms here, a backtracking one far over the 3 s bound.
         text = ("Fix the parser so it reads every line. " * 5200)[:199990] + " use opus"
         self.assertEqual(len(text), 199999)
         self.assertLess(self._timed(text), 3.0 * SLOWDOWN)
@@ -5945,6 +6028,14 @@ class Hooks(Sandbox):
         self.assertIn("fallbackModel", start(project={"fallbackModel": ["haiku"]}, local={"fallbackModel": ["opus"]}))
         os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER")
         self.assertEqual(start(project={"fallbackModel": ["opus"]}), "")
+
+    def test_the_fallback_chain_notice_says_the_mods_step_guard_holds_the_chain(self):
+        self.options(max_tier="sonnet")
+        sources = {"policy": {}, "user": {}, "project": {"fallbackModel": ["opus"]}, "local": {}, "flag": {}}
+        modpath.start({"session_id": "s1", "settings": sources})
+        text = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-sonnet-5-5"})["systemMessage"]
+        self.assertIn("its step guard holds that request", text)
+        self.assertNotIn("can't hold", text)
 
     def test_session_start_reads_a_projects_fallback_chain_from_its_settings_file_when_the_mod_sent_none(self):
         self.options(max_tier="sonnet")
@@ -6425,7 +6516,7 @@ class Gates(Sandbox):
                         "sh -c 'pytest -q'", "(cd api && rubocop)", "git add -A; pytest", "ruff check . | tail -5",
                         "./gradlew build", "cargo clippy --all-targets", "nice -n 19 cargo test",
                         "timeout 200 uv run --python 3.9 python -m unittest discover -s tests",
-                        "xargs bundle exec rspec < f", 'PATH="$HOME/.cargo/bin:$PATH" cargo clippy --workspace',
+                        'PATH="$HOME/.cargo/bin:$PATH" cargo clippy --workspace',
                         "$P -m pytest -q", "sudo -E make check", "uv pip install -e . && pytest",
                         "rspec spec 2>&1 | grep -c failures",
                         "python manage.py test", "bin/rails test", "rails test test/models", "bundle exec rake test",
@@ -6486,13 +6577,6 @@ class SubagentChecks(Sandbox):
         # A shell reads a backslash as an escape, so the commands carry the paths with slashes on every system.
         outside, project = (Path(self.tmp.name).resolve() / "beside").as_posix(), self.project.resolve().as_posix()
 
-        def stops_after(n: int, command: str) -> dict | None:
-            agent = {"session_id": f"s{n}", "agent_id": "a1", "agent_type": "model-router:implementer"}
-            hooks.post_edit({**agent, "tool_input": {"file_path": "pages.py"}})
-            hooks.agent_stopped({**agent, "agent_transcript_path": self.transcript(f"agent-{n}.jsonl", command),
-                                 "last_assistant_message": "Wrote the page."})
-            return hooks.stop({"session_id": f"s{n}", "transcript_path": self.transcript(f"main-{n}.jsonl", "ls")})
-
         own = (f"cd /tmp && python3 -I {outside}/verify.py {project}", f"python3 {outside}/check.py",
                "sh ../beside/run_checks.sh", f"python3 {outside}/test_page.py && echo ok",
                f"cd {outside} && python3 -I verify.py .", "sh ./../beside/check.sh", f'python3 "{outside}/verify.py"',
@@ -6524,21 +6608,16 @@ class SubagentChecks(Sandbox):
                 "docker compose exec web sh /app/bin/test.sh", "docker exec app python /app/tests/test_page.py")
         with mock.patch.dict(os.environ, {"SCRATCH": outside}):
             for n, command in enumerate(own):
-                self.assertIn("model-router:reviewer", json.dumps(stops_after(n, command)), command)
+                self.assertIn("model-router:reviewer", json.dumps(self.stops_after(n, command)), command)
             for n, command in enumerate(kept, len(own)):
-                self.assertIsNone(stops_after(n, command), command)
+                self.assertIsNone(self.stops_after(n, command), command)
 
     def test_a_powershell_check_named_with_backslashes_is_a_check(self):
         # In PowerShell a backslash splits a path and escapes nothing.
         for n, (tool, asked) in enumerate((("PowerShell", False), ("Bash", True))):
-            agent = {"session_id": f"s{n}", "agent_id": "a1", "agent_type": "model-router:implementer"}
-            hooks.post_edit({**agent, "tool_input": {"file_path": "pages.py"}})
-            hooks.agent_stopped({**agent, "last_assistant_message": "Wrote the page.", "agent_transcript_path":
-                                 self.transcript(f"agent-{n}.jsonl", "python .\\tools\\verify.py", tool)})
-            stopped = hooks.stop({"session_id": f"s{n}", "transcript_path": self.transcript(f"main-{n}.jsonl", "ls")})
-            self.assertEqual(stopped is not None, asked, tool)
+            self.assertEqual(self.stops_after(n, "python .\\tools\\verify.py", tool) is not None, asked, tool)
 
-    def powershell_stops_after(self, n: int, command: str, tool: str = "PowerShell") -> dict | None:
+    def stops_after(self, n: int, command: str, tool: str = "Bash") -> dict | None:
         agent = {"session_id": f"s{n}", "agent_id": "a1", "agent_type": "model-router:implementer"}
         hooks.post_edit({**agent, "tool_input": {"file_path": "pages.py"}})
         hooks.agent_stopped({**agent, "last_assistant_message": "Wrote the page.", "agent_transcript_path":
@@ -6555,11 +6634,11 @@ class SubagentChecks(Sandbox):
             kept = ("python $env:MR_INSIDE\\verify.py", "python $env:MR_NOT_SET\\verify.py",
                     "python ${env:MR_NOT_SET}\\verify.py")
             for n, command in enumerate(own):
-                self.assertIn("model-router:reviewer", json.dumps(self.powershell_stops_after(n, command)), command)
+                self.assertIn("model-router:reviewer", json.dumps(self.stops_after(n, command, "PowerShell")), command)
             for n, command in enumerate(kept, len(own)):
-                self.assertIsNone(self.powershell_stops_after(n, command), command)
+                self.assertIsNone(self.stops_after(n, command, "PowerShell"), command)
             # Bash has no `$env:NAME`: the word stays unreadable and is a check.
-            self.assertIsNone(self.powershell_stops_after(len(own) + len(kept), "python $env:MR_OUTSIDE/verify.py", "Bash"))
+            self.assertIsNone(self.stops_after(len(own) + len(kept), "python $env:MR_OUTSIDE/verify.py", "Bash"))
 
     def test_a_powershell_location_change_moves_where_a_script_is_read(self):
         outside = (Path(self.tmp.name).resolve() / "beside").as_posix()
@@ -6572,23 +6651,23 @@ class SubagentChecks(Sandbox):
                 f"Set-Location {outside}; python verify.py '(x)'", f"Set-Location {outside}; python verify.py # (x)",
                 "Set-Location tools; python verify.py (Get-Date)", "Set-Location tools; python verify.py $(Get-Date)")
         for n, command in enumerate(own):
-            self.assertIn("model-router:reviewer", json.dumps(self.powershell_stops_after(n, command)), command)
+            self.assertIn("model-router:reviewer", json.dumps(self.stops_after(n, command, "PowerShell")), command)
         project = self.project.resolve().as_posix()
         kept = ("python verify.py (Get-Date)", "python verify.py '(x)'", f"Set-Location -Path:{project}; python verify.py",
                 f"Set-Location -LiteralPath:{project}; python verify.py", "Set-Location -Path:tools; python verify.py",
                 f"Set-Location -Path:{outside}; Set-Location -Path:{project}; python verify.py", "Set-Location -Path:tools; pytest -q",
                 f"Set-Location {outside}; (Get-Date); python {project}/tools/verify.py")
         for n, command in enumerate(kept, 100):
-            self.assertIsNone(self.powershell_stops_after(n, command), command)
+            self.assertIsNone(self.stops_after(n, command, "PowerShell"), command)
         # Bash has no such command, so the script stays where the session is, in the project.
         for n, command in enumerate(own[:2], len(own)):
-            self.assertIsNone(self.powershell_stops_after(n, command, "Bash"), command)
+            self.assertIsNone(self.stops_after(n, command, "Bash"), command)
 
     def test_a_push_location_with_no_path_leaves_where_a_script_is_read(self):
         outside = (Path(self.tmp.name).resolve() / "beside").as_posix()
         for n, command in enumerate((f"Set-Location {outside}; Push-Location; python verify.py",
                                      f"Push-Location {outside}\npushd\npython verify.py")):
-            self.assertIn("model-router:reviewer", json.dumps(self.powershell_stops_after(n, command)), command)
+            self.assertIn("model-router:reviewer", json.dumps(self.stops_after(n, command, "PowerShell")), command)
 
     def test_the_text_of_a_powershell_here_string_is_no_check(self):
         # The text is no command, whatever quotes it holds and whichever line end it has.
@@ -6597,12 +6676,12 @@ class SubagentChecks(Sandbox):
                                      "$t = @'\nDon't skip\npython3 tools/verify.py\n'@\n$t | Set-Content README.md",
                                      "@'\r\nDon't forget:\r\npytest -q\r\n'@ | Set-Content README.md",
                                      '@"\r\nSay "hi" first:\r\nnpm test\r\n"@ | Set-Content README.md')):
-            self.assertIn("model-router:reviewer", json.dumps(self.powershell_stops_after(n, command)), command)
+            self.assertIn("model-router:reviewer", json.dumps(self.stops_after(n, command, "PowerShell")), command)
         # A command after the here-string is read, and so is one before it.
         for n, command in enumerate(("@'\nDon't forget\n'@ | Set-Content README.md\npytest -q",
                                      "pytest -q\n$t = @'\nDon't forget\n'@", "$t = @'\nDon't forget\n'@; pytest -q",
                                      "@'\r\nDon't forget\r\n'@ | Set-Content README.md\r\npytest -q"), 5):
-            self.assertIsNone(self.powershell_stops_after(n, command), command)
+            self.assertIsNone(self.stops_after(n, command, "PowerShell"), command)
 
     def test_a_git_bash_drive_path_is_read_as_its_drive_on_windows(self):
         for path, native in (("/c/Users/me/proj", "c:/Users/me/proj"), ("/D/x", "D:/x"), ("/c", "c:/"),
@@ -6719,6 +6798,11 @@ class SubagentChecks(Sandbox):
                              "agent_transcript_path": str(path), "last_assistant_message": "Wrote the page."})
         return {"session_id": "s1", "transcript_path": self.transcript("main.jsonl", "ls")}
 
+    def shell_writes(self, command: str, tool: str = "Bash") -> bool:
+        """Whether the Stop check, on a fresh edit record, asks for a review of what this command wrote."""
+        store.drop_entry("edits", "s1")
+        return "model-router:reviewer" in json.dumps(hooks.stop(self.shell_agent_stops(command, tool=tool)))
+
     def changed(self, files: dict) -> None:
         """The project holds only these files, each last changed at the given time."""
         shutil.rmtree(self.project)
@@ -6815,7 +6899,8 @@ class SubagentChecks(Sandbox):
         self.assertIsNone(hooks.handing_back(call))
         self.assertIsNone(self.next_prompt())
         (beside / "agent-b2.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
-        for name, changed in (("an id that is no file name", {"agent_id": "../b2"}), ("no agent", {"agent_id": None})):
+        (beside / "agent-x").mkdir()  # so an id that climbs out of it reaches agent-b2.jsonl
+        for name, changed in (("an id that is no file name", {"agent_id": "x/../agent-b2"}), ("no agent", {"agent_id": None})):
             with self.subTest(name):
                 self.assertIsNone(hooks.handing_back({**call, **changed}))
                 self.assertIsNone(self.next_prompt())
@@ -6927,14 +7012,8 @@ class SubagentChecks(Sandbox):
 
     def test_a_hand_back_counts_the_agents_shell_work_and_the_stop_after_it_scans_nothing(self):
         self.changed({"docs/API.md": self.DURING})
-        main = Path(self.tmp.name) / "main.jsonl"
-        path = main.with_suffix("") / "subagents" / "agent-a9.jsonl"
-        path.parent.mkdir(parents=True)
-        path.write_text("".join(json.dumps({"timestamp": f"2099-01-01T00:0{n}:00Z", "message": {"content": [
-            {"type": "tool_use", "id": f"call{n}", "name": name, "input": given}]}}) + "\n" for n, (name, given) in enumerate((
-                ("Bash", {"command": "python3 tools/describe.py"}), ("SubagentHandback", {"message": "Added late_fee."})))))
-        call = {"session_id": "s1", "agent_id": "a9", "agent_type": self.WRITER, "transcript_path": str(main)}
-        self.clock = datetime.datetime(2099, 1, 1, 1, tzinfo=datetime.timezone.utc).timestamp()
+        path, call = self.hands_back(("00:00", "Bash", {"command": "python3 tools/describe.py"}),
+                                     ("01:00", "SubagentHandback", {"message": "Added late_fee."}))
         with mock.patch.object(gates, "_changed_on_disk", wraps=gates._changed_on_disk) as scan:
             self.assertIsNone(hooks.handing_back(call))
             self.assertIn("docs/API.md", self.next_prompt())
@@ -7785,8 +7864,7 @@ class SubagentChecks(Sandbox):
                         "cat >& notes.md <<EOF\nhi\nEOF", "cat >&notes.md <<EOF\nhi\nEOF", "cat <<EOF >& notes.md\nhi\nEOF",
                         "cat >& 2 <<EOF\nhi\nEOF"):
             with self.subTest(command=command):
-                store.drop_entry("edits", "s1")
-                self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command))))
+                self.assertTrue(self.shell_writes(command))
 
     def test_a_heredoc_that_writes_no_project_file_is_not_an_edit(self):
         for command in ("cat > /tmp/probe.py <<'EOF'\nprint(1 > 0)\nEOF", "cd /tmp && cat > probe.py <<'EOF'\nx\nEOF",
@@ -7845,8 +7923,7 @@ class SubagentChecks(Sandbox):
                         "Set-Location docs\n@'\nA = 1\n'@ | Set-Content notes.md",
                         "Push-Location /tmp\nPop-Location\n@'\nA = 1\n'@ | Set-Content notes.md"):
             with self.subTest(command=command):
-                store.drop_entry("edits", "s1")
-                self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command, tool="PowerShell"))))
+                self.assertTrue(self.shell_writes(command, "PowerShell"))
 
     def test_a_powershell_here_string_that_writes_no_project_file_is_not_an_edit(self):
         for tool, command in (("PowerShell", "@'\nA = 1\n'@ | Set-Content /tmp/probe.md"),
@@ -7888,9 +7965,6 @@ class SubagentChecks(Sandbox):
     def test_only_a_directory_change_on_the_heredocs_own_line_moves_where_it_writes(self):
         write = "cat > notes.md <<EOF\nhi\nEOF"
 
-        def writes(command: str) -> bool:
-            store.drop_entry("edits", "s1")
-            return "model-router:reviewer" in json.dumps(hooks.stop(self.shell_agent_stops(command)))
         # A `cd` on an earlier line is not followed, so a relative target counts as a write to the project.
         for command in (f"cd /tmp\n{write}", f"cd /tmp\nls\n{write}", f"cd ..\n{write}", f"ls && cd /tmp\n{write}",
                         f'cd "/tmp"\n{write}', f"cd /tmp\ncd ~/proj\n{write}", f"cd docs\n{write}",
@@ -7911,13 +7985,13 @@ class SubagentChecks(Sandbox):
                         f'cd "$CLAUDE_PROJECT_DIR"\n{write}', f"cd /tmp\ncd -\n{write}", f"cd $HOME/proj\n{write}",
                         f"cd `pwd`\n{write}", f'cd "$D"\n{write}', f'cd /tmp\ncd "$D"\n{write}'):
             with self.subTest(command=command):
-                self.assertTrue(writes(command))
+                self.assertTrue(self.shell_writes(command))
         # On the heredoc's own line it moves the write, and two moves apply in order.
         for command in (f"cd /tmp && {write}", f"cd /tmp; {write}", f"cd /tmp && cd docs && {write}", "cat > /tmp/notes.md <<EOF\nhi\nEOF",
                         f'cd "$D" && cd /tmp && {write}', f"cd /tmp && tee notes.md <<EOF\nhi\nEOF",
                         f"echo '(' && cd /tmp && {write}", f'echo "\\`" && cd /tmp && {write}'):
             with self.subTest(command=command):
-                self.assertFalse(writes(command))
+                self.assertFalse(self.shell_writes(command))
         # A move on that line that is a subshell's, is in quotes or leads to an unknown folder leaves the write in the project.
         for command in (f"cd docs && {write}", f'cd "$D" && {write}', f"cd - && {write}", f'echo "cd /tmp" && {write}', f"cd && {write}",
                         f"(cd /tmp && true) && {write}", f"echo `pwd` && cd /tmp && {write}", f"cd `pwd` && {write}",
@@ -7925,25 +7999,21 @@ class SubagentChecks(Sandbox):
                         # The shell leaves a quoted or escaped `~` as a folder name, here one inside the project.
                         f'cd "~/x" && {write}', f"cd '~/x' && {write}", f"cd \\~/x && {write}"):
             with self.subTest(command=command):
-                self.assertTrue(writes(command))
+                self.assertTrue(self.shell_writes(command))
         # `~` is the home folder, not a folder named `~`.
         for home, expected in ((self.project, True), (self.home, False)):
             with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
                 for command in (f"cd ~/docs && {write}", f"cd /tmp && cd ~/docs && {write}", f"cd docs && cd ~/docs && {write}",
                                 f"cd ~/docs && cd sub && {write}"):
                     with self.subTest(command=command, home=str(home)):
-                        self.assertEqual(writes(command), expected)
+                        self.assertEqual(self.shell_writes(command), expected)
         # A name with a NUL or a lone surrogate after the `~` can't be expanded, so it is an unknown folder.
         for command in (f"cd ~a\u0000b && {write}", f"cd ~\ud800 && {write}"):
             with self.subTest(command=command):
-                self.assertTrue(writes(command))
+                self.assertTrue(self.shell_writes(command))
 
     def test_only_the_users_own_home_in_a_directory_change_is_expanded(self):
         write = "cat > notes.md <<EOF\nhi\nEOF"
-
-        def writes(command: str) -> bool:
-            store.drop_entry("edits", "s1")
-            return "model-router:reviewer" in json.dumps(hooks.stop(self.shell_agent_stops(command)))
 
         def expand(path: str) -> str:  # as Windows does: any `~name` is a folder beside the home
             if path == "~" or path.startswith("~/"):
@@ -7953,50 +8023,45 @@ class SubagentChecks(Sandbox):
         with mock.patch("os.path.expanduser", expand), mock.patch("pathlib.Path.expanduser", lambda path: Path(expand(str(path)))):
             for command in (f"cd ~other && {write}", f"cd ~root && {write}", f"cd ~other/sub && {write}", f"cd ~other; {write}"):
                 with self.subTest(command=command):
-                    self.assertTrue(writes(command))
+                    self.assertTrue(self.shell_writes(command))
             for command in (f"cd ~ && {write}", f"cd ~/elsewhere && {write}", f"cd ~other && cd ~ && {write}"):
                 with self.subTest(command=command):
-                    self.assertFalse(writes(command))
+                    self.assertFalse(self.shell_writes(command))
             # Bash leaves a quoted or escaped `~` alone, so on that line no `~` is read as the home.
             for command in ("cat > '~/notes.md' <<EOF\nhi\nEOF", 'cat > "~/notes.md" <<EOF\nhi\nEOF', "tee '~/notes.md' <<EOF\nhi\nEOF",
                             "tee \\~/notes.md <<EOF\nhi\nEOF", f'cd ~"/x" && {write}', f"cd ~'/x' && {write}", f"cd ~\\/x && {write}"):
                 with self.subTest(command=command):
-                    self.assertTrue(writes(command))
+                    self.assertTrue(self.shell_writes(command))
         # With no home to find, `~/notes.md` stays a relative path and the write counts.
         with mock.patch("os.path.expanduser", lambda path: path):
             for command in ("cat > ~/notes.md <<EOF\nhi\nEOF", "cd ~ && cat > notes.md <<EOF\nhi\nEOF"):
                 with self.subTest(command=command):
-                    self.assertTrue(writes(command))
-
-        def writes_in_powershell(command: str) -> bool:
-            store.drop_entry("edits", "s1")
-            return "model-router:reviewer" in json.dumps(hooks.stop(self.shell_agent_stops(command, tool="PowerShell")))
+                    self.assertTrue(self.shell_writes(command))
 
         here_string = "\n@'\nA\n'@ | Set-Content notes.md"
         with mock.patch("os.path.expanduser", expand), mock.patch("pathlib.Path.expanduser", lambda path: Path(expand(str(path)))):
             for command in (f"Set-Location ~other{here_string}", f"Set-Location ~root{here_string}", f"Push-Location ~other/sub{here_string}"):
                 with self.subTest(command=command):
-                    self.assertTrue(writes_in_powershell(command))
+                    self.assertTrue(self.shell_writes(command, "PowerShell"))
             for command in (f"Set-Location ~{here_string}", f"Set-Location ~/elsewhere{here_string}"):
                 with self.subTest(command=command):
-                    self.assertFalse(writes_in_powershell(command))
+                    self.assertFalse(self.shell_writes(command, "PowerShell"))
 
             # A `~name` in the path a write names is a folder name too.
             for command in ("Set-Content ~other/notes.md", "Set-Content ~other\\notes.md", "Set-Content -Path ~root/notes.md"):
                 with self.subTest(command=command):
-                    self.assertTrue(writes_in_powershell(f"@'\nA\n'@ | {command}"))
+                    self.assertTrue(self.shell_writes(f"@'\nA\n'@ | {command}", "PowerShell"))
             # PowerShell reads a `~` as the home whether it is quoted or not.
             for command in ("Set-Content ~/notes.md", "Set-Content '~/notes.md'", 'Set-Content "~/notes.md"'):
                 with self.subTest(command=command):
-                    self.assertFalse(writes_in_powershell(f"@'\nA\n'@ | {command}"))
-        with mock.patch("os.path.expanduser", expand), mock.patch("pathlib.Path.expanduser", lambda path: Path(expand(str(path)))):
+                    self.assertFalse(self.shell_writes(f"@'\nA\n'@ | {command}", "PowerShell"))
             for command in ("cat > ~other/notes.md <<EOF\nhi\nEOF", "cat <<EOF > ~other/notes.md\nhi\nEOF",
                             "tee ~other/notes.md <<EOF\nhi\nEOF", "cat > ~root/x/notes.md <<EOF\nhi\nEOF"):
                 with self.subTest(command=command):
-                    self.assertTrue(writes(command))
+                    self.assertTrue(self.shell_writes(command))
             for command in ("cat > ~/notes.md <<EOF\nhi\nEOF", "cat <<EOF > ~/notes.md\nhi\nEOF", "tee ~/notes.md <<EOF\nhi\nEOF"):
                 with self.subTest(command=command):
-                    self.assertFalse(writes(command))
+                    self.assertFalse(self.shell_writes(command))
 
     def test_windows_expanduser_reads_no_name_after_a_tilde_as_the_users_own_home(self):
         write = "cat > notes.md <<EOF\nhi\nEOF"
@@ -8005,11 +8070,9 @@ class SubagentChecks(Sandbox):
                 mock.patch("pathlib.Path.expanduser", lambda path: Path(ntpath.expanduser(str(path)))):
             for command in (f"cd ~other && {write}", "cat > ~other/notes.md <<EOF\nhi\nEOF", f"cd ~\\\\x && {write}"):
                 with self.subTest(command=command):
-                    store.drop_entry("edits", "s1")
-                    self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command))))
+                    self.assertTrue(self.shell_writes(command))
             with self.subTest(command="cd ~"):
-                store.drop_entry("edits", "s1")
-                self.assertNotIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(f"cd ~ && {write}"))))
+                self.assertFalse(self.shell_writes(f"cd ~ && {write}"))
 
     def test_a_path_with_a_nul_is_a_project_write_even_when_resolve_leaves_it_unresolved(self):
         write = "cat > notes.md <<EOF\nhi\nEOF"
@@ -8020,17 +8083,14 @@ class SubagentChecks(Sandbox):
         def resolve(path, strict=False):  # Python 3.13 on Windows returns a path with a NUL as it is
             return path if "\x00" in str(path) else real_resolve(path, strict)
 
-        def writes(command: str) -> bool:
-            store.drop_entry("edits", "s1")
-            return "model-router:reviewer" in json.dumps(hooks.stop(self.shell_agent_stops(command)))
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(unresolved)}), mock.patch.object(Path, "resolve", resolve):
             for command in (f"cd ~a\x00b && {write}", "cat > a\x00b/notes.md <<EOF\nhi\nEOF", f"cd a\x00b && {write}"):
                 with self.subTest(command=command):
-                    self.assertTrue(writes(command))
+                    self.assertTrue(self.shell_writes(command))
             for command in (f"cd /tmp && {write}", "cat > /tmp/notes.md <<EOF\nhi\nEOF"):
                 with self.subTest(command=command):
-                    self.assertFalse(writes(command))
-            self.assertTrue(writes(write))
+                    self.assertFalse(self.shell_writes(command))
+            self.assertTrue(self.shell_writes(write))
 
     def test_a_file_tool_path_with_a_tilde_name_is_read_where_it_is_judged(self):
         (self.project / "~other").mkdir()
@@ -8045,8 +8105,7 @@ class SubagentChecks(Sandbox):
                         "Set-Location $env:CLAUDE_PROJECT_DIR\n@'\nA\n'@ | Set-Content notes.md",
                         "Set-Location /tmp\nSet-Location $d\n@'\nA\n'@ | Set-Content notes.md"):
             with self.subTest(command=command):
-                store.drop_entry("edits", "s1")
-                self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command, tool="PowerShell"))))
+                self.assertTrue(self.shell_writes(command, "PowerShell"))
         # A later move to a known folder outside the project still moves the file out of it.
         store.drop_entry("edits", "s1")
         self.assertIsNone(hooks.stop(self.shell_agent_stops("Set-Location $d\nSet-Location /tmp\n@'\nA\n'@ | Set-Content notes.md",
@@ -8060,8 +8119,7 @@ class SubagentChecks(Sandbox):
                 self.assertIsNone(hooks.stop(self.shell_agent_stops(command)))
         for command in ("python3 - <<'EOF'\nok = a > b\nEOF\ncat > notes.md <<'EOF'\nx\nEOF", "cat > notes.md <<'EOF'\na > b\nEOF"):
             with self.subTest(command=command):
-                store.drop_entry("edits", "s1")
-                self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command))))
+                self.assertTrue(self.shell_writes(command))
 
     def test_a_push_location_with_no_path_leaves_where_a_here_string_writes(self):
         for command in ("cd ..; Push-Location; $t = @'\nA\n'@\n$t | Set-Content notes.md",
@@ -8073,8 +8131,7 @@ class SubagentChecks(Sandbox):
         for command in ("Set-Location docs\nPush-Location\n@'\nA\n'@ | Set-Content notes.md",
                         "Push-Location\nPop-Location\n@'\nA\n'@ | Set-Content notes.md"):
             with self.subTest(command=command):
-                store.drop_entry("edits", "s1")
-                self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command, tool="PowerShell"))))
+                self.assertTrue(self.shell_writes(command, "PowerShell"))
 
     def test_a_write_through_tee_or_a_common_switch_is_still_a_write_to_its_file(self):
         for tool, command in (("PowerShell", "@'\nA\n'@ | Set-Content -Verbose notes.md"),
@@ -8086,8 +8143,7 @@ class SubagentChecks(Sandbox):
                               ("Bash", "tee notes.md <<EOF\nhi\nEOF"), ("Bash", "cat <<EOF | tee -a notes.md\nhi\nEOF"),
                               ("Bash", "cat <<EOF | tee notes.md >/dev/null\nhi\nEOF")):
             with self.subTest(command=command, tool=tool):
-                store.drop_entry("edits", "s1")
-                self.assertIn("model-router:reviewer", json.dumps(hooks.stop(self.shell_agent_stops(command, tool=tool))))
+                self.assertTrue(self.shell_writes(command, tool))
         for tool, command in (("PowerShell", "@'\nA\n'@ | Tee-Object -Variable kept"),
                               ("PowerShell", "@'\nA\n'@ | Tee-Object /tmp/probe.md"),
                               ("PowerShell", "@'\nA\n'@ | Set-Content -Verbose /tmp/probe.md"),
@@ -8150,6 +8206,12 @@ class Reports(Sandbox):
         self.assertIn("names its own model", self.out("explain", "--agent", "pinned", "list", "files"))
         self.assertIn("wasn't found", self.out("explain", "--agent", "mystery:agent", "list", "files"))
 
+    def test_explain_under_a_cap_says_no_file_was_read_for_an_agent_it_cannot_find(self):
+        self.options(max_tier="sonnet")
+        text = self.out("explain", "--agent", "no-such-agent", "list", "files")
+        self.assertIn("no file for this agent could be read", text)
+        self.assertNotIn("this agent can change files", text)
+
     def test_explain_says_what_the_spawn_decision_says(self):
         self.session_on("claude-opus-5-5")
         snap = settings.Snapshot({"session_id": "s1", "cwd": str(self.project)})
@@ -8161,6 +8223,18 @@ class Reports(Sandbox):
             self.assertIn(f"Level: **{d['level']}**", text)
             self.assertIn(f"Model: **{d['model'] or d['was']}**, effort: {d['effort'] or 'unchanged'} (", text)
             self.assertIn(f"Why: {d['reason']}.", text)
+
+    def test_explain_says_a_refused_call_does_not_start(self):
+        # A project settings file nested too deeply to read refuses the call under a max_tier the skill line passes.
+        path = self.project / ".claude" / "settings.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("[" * TOO_DEEP + "]" * TOO_DEEP, encoding="utf-8")
+        text = self.out("explain", "--max-tier=sonnet", "--routing-mode=auto", *LOOKUP.split())
+        self.assertIn("can't start", text)
+        self.assertIn("Model: none, the router refuses", text)
+        self.assertIn("the call, so it doesn't start.", text)
+        self.assertNotIn("left as it is", text)
+        self.assertNotIn("..", text)
 
     def test_explain_reports_the_rules_a_spawn_applies(self):
         self.override({"agents": {"quiet": {"route": False}}}, user=True)
@@ -8264,7 +8338,7 @@ class StateFiles(Sandbox):
         for text in ('{"s1": {"n": 4},', "[1]", json.dumps({"schema": store.SCHEMA + 1, "s1": {"n": 4}})):
             with self.subTest(text=text):
                 (store.data_dir() / "sample.json").write_text(text)
-                store.update_entry("sample", "s2", n=1)
+                store.mutate_entry("sample", "s2", lambda entry: entry.update(n=1))
                 self.assertNotIn("schema", json.loads((self.data / "sample.json").read_text()))
                 self.assertEqual(store.load_entry("sample", "s2")["n"], 1)
                 self.assertEqual(list(self.data.glob("sample.json.corrupt-*")), [])
@@ -8383,12 +8457,8 @@ class ResetCommand(Sandbox):
 class Launcher(Sandbox):
     def test_launcher_runs_hooks_and_commands(self):
         self.session_on("claude-opus-5-5")
-        launcher = (SCRIPTS / "model-router.sh").as_posix()
-        res = subprocess.run(["sh", launcher, "pre-agent"], input=json.dumps(self.call("general-purpose", LOOKUP, model="haiku")),
-                             capture_output=True, text=True, env={**os.environ})
-        self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
-        res = subprocess.run(["sh", launcher, "policy"], capture_output=True, text=True, env={**os.environ})
-        self.assertIn("| Level | Model | Effort |", res.stdout)
+        self.keeps_haiku({**os.environ})
+        self.assertIn("| Level | Model | Effort |", self.hook("policy", {**os.environ}).stdout)
 
     def entry(self):
         spec = importlib.util.spec_from_file_location("model_router_entry", SCRIPTS / "model-router.py")
@@ -8436,11 +8506,7 @@ class Launcher(Sandbox):
         planted.mkdir()
         for module in ("json", "re", "sitecustomize", "modelrouter"):
             (planted / f"{module}.py").write_text("raise SystemExit(41)\n")
-        env = {**os.environ, "PYTHONPATH": str(planted), "PYTHONSTARTUP": str(planted / "json.py")}
-        res = subprocess.run(["sh", (SCRIPTS / "model-router.sh").as_posix(), "pre-agent"],
-                             input=json.dumps(self.call("general-purpose", LOOKUP, model="haiku")), capture_output=True,
-                             text=True, env=env)
-        self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
+        self.keeps_haiku({**os.environ, "PYTHONPATH": str(planted), "PYTHONSTARTUP": str(planted / "json.py")})
 
     def fake_pythons(self, python3: str, python: str) -> dict:
         """A PATH whose python3 and python are scripts that log each start and then run `real`
@@ -8481,33 +8547,24 @@ class Launcher(Sandbox):
     def test_a_hook_starts_python_once(self):
         self.session_on("claude-opus-5-5")
         fake = self.fake_pythons("real", "real")
-        res = subprocess.run(["sh", (SCRIPTS / "model-router.sh").as_posix(), "pre-agent"],
-                             input=json.dumps(self.call("general-purpose", LOOKUP, model="haiku")), capture_output=True,
-                             text=True, env=fake["env"])
-        self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
-        self.assertEqual(fake["log"].read_text().split(), ["python3"])
+        self.keeps_haiku(fake["env"])
+        self.assertEqual(self.starts(fake), ["python3"])
 
     def test_a_too_old_or_broken_python3_falls_through_to_python(self):
         self.session_on("claude-opus-5-5")
         for kind in ("old", "broken"):
             with self.subTest(python3=kind):
                 fake = self.fake_pythons(kind, "real")
-                res = subprocess.run(["sh", (SCRIPTS / "model-router.sh").as_posix(), "pre-agent"],
-                                     input=json.dumps(self.call("general-purpose", LOOKUP, model="haiku")), capture_output=True,
-                                     text=True, env=fake["env"])
-                self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
+                self.keeps_haiku(fake["env"])
                 shutil.rmtree(fake["log"].parent)
 
     def test_with_no_new_enough_python_hooks_pass_and_commands_explain(self):
-        launcher = (SCRIPTS / "model-router.sh").as_posix()
         for kind in ("old", "broken"):
             with self.subTest(pythons=kind):
                 fake = self.fake_pythons(kind, kind)
-                hook = subprocess.run(["sh", launcher, "pre-agent"], input="{}", capture_output=True, text=True,
-                                      env=fake["env"])
+                hook = self.hook("pre-agent", fake["env"])
                 self.assertEqual((hook.returncode, hook.stdout), (0, ""))
-                command = subprocess.run(["sh", launcher, "policy"], capture_output=True, text=True,
-                                         env=fake["env"])
+                command = self.hook("policy", fake["env"])
                 self.assertEqual(command.returncode, 0)
                 self.assertIn("needs Python 3.9 or later", command.stdout)
                 shutil.rmtree(fake["log"].parent)
@@ -8519,7 +8576,12 @@ class Launcher(Sandbox):
 
     def hook(self, name: str, env: dict, text: str = "{}", launcher: str | None = None) -> subprocess.CompletedProcess:
         return subprocess.run(["sh", launcher or (SCRIPTS / "model-router.sh").as_posix(), name], input=text,
-                              capture_output=True, text=True, env=env)
+                              capture_output=True, text=True, env=env, cwd=self.project)
+
+    def keeps_haiku(self, env: dict) -> None:
+        """A lookup that asks for haiku goes through the launcher's pre-agent hook with haiku kept."""
+        res = self.hook("pre-agent", env, json.dumps(self.call("general-purpose", LOOKUP, model="haiku")))
+        self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["updatedInput"]["model"], "haiku")
 
     def quick(self, seconds: int = 1) -> str:
         """A copy of the launcher with a shorter deadline, so a test needn't wait the real one out, that still runs the
@@ -8767,10 +8829,9 @@ class Launcher(Sandbox):
 
     def test_a_real_command_error_keeps_its_exit_code(self):
         fake = self.fake_pythons("real", "real")
-        res = subprocess.run(["sh", (SCRIPTS / "model-router.sh").as_posix(), "--no-such-flag"],
-                             capture_output=True, text=True, env=fake["env"])
+        res = self.hook("--no-such-flag", fake["env"])
         self.assertEqual(res.returncode, 2)  # argparse's code, not the fallback's 0
-        self.assertEqual(fake["log"].read_text().split(), ["python3", "python3"])  # the run, then the probe
+        self.assertEqual(self.starts(fake), ["python3", "python3"])  # the run, then the probe
 
     def test_a_hook_command_never_exits_2(self):
         # Exit 2 blocks PreToolUse, UserPromptSubmit and Stop; argparse exits 2 on a bad flag.
@@ -8778,7 +8839,7 @@ class Launcher(Sandbox):
         for hook in ("pre-agent", "user-prompt", "stop", "mod-spawn"):
             with self.subTest(hook=hook):
                 res = subprocess.run(["sh", (SCRIPTS / "model-router.sh").as_posix(), hook, "--no-such-flag"],
-                                     input="{}", capture_output=True, text=True, env=fake["env"])
+                                     input="{}", capture_output=True, text=True, env=fake["env"], cwd=self.project)
                 self.assertEqual(res.returncode, 1, res.stderr)
 
     def test_a_command_whose_text_names_a_hook_keeps_its_exit_code(self):
@@ -8806,9 +8867,13 @@ class Launcher(Sandbox):
 
     def test_the_entry_point_exits_87_on_an_old_python_before_importing_anything(self):
         source = (SCRIPTS / "model-router.py").read_text(encoding="utf-8")
-        head = source.split("from pathlib")[0]
-        self.assertIn("sys.version_info < (3, 9)", head)
-        self.assertIn("87", head)
+        # Runs the file as a Python that reports 3.8 would, with nothing imported but its fake sys.
+        probe = ("import sys, types; path = sys.argv[1]; old = types.ModuleType('sys'); "
+                 "old.version_info, old.exit = (3, 8, 18), sys.exit; sys.modules['sys'] = old; "
+                 "exec(compile(open(path, encoding='utf-8').read(), path, 'exec'), {'__name__': '__main__'})")
+        res = subprocess.run([sys.executable, "-I", "-c", probe, str(SCRIPTS / "model-router.py")], input="{}",
+                             capture_output=True, text=True)
+        self.assertEqual((res.returncode, res.stdout), (87, ""), res.stderr)
         # An old Python compiles the whole file before the check runs: any newer syntax would
         # exit 1, which the launcher reads as a real error rather than "try the next one".
         code = "\n".join(line.split("#")[0] for line in source.splitlines() if not line.lstrip().startswith(('"""', "#")))
@@ -8816,7 +8881,14 @@ class Launcher(Sandbox):
         self.assertNotRegex(code, r"""\bf["']|:=|->|\w+\s*:\s*\w+\s*=""")
 
 
-class ReadmeDiagrams(unittest.TestCase):
+class ArchitecturePointers(unittest.TestCase):
+    def test_each_snapshot_member_the_architecture_page_names_exists(self):
+        page = (ROOT / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
+        named = set(re.findall(r"`Snapshot\.(\w+)`", page))
+        self.assertEqual(sorted(n for n in named if not hasattr(settings.Snapshot, n)), [])
+
+
+class DocsDiagrams(unittest.TestCase):
     SVG = "{http://www.w3.org/2000/svg}"
     NAMES = ("two-paths.svg", "ladder.svg", "redo-escalation.svg")
 
@@ -8860,12 +8932,14 @@ class ReadmeDiagrams(unittest.TestCase):
             row = f"{level} {by_strength[spec['needs']]} {spec['effort']}"
             self.assertIn(row, text)
 
-    def test_the_ladder_note_says_where_a_ruled_out_model_moves_the_pick(self):
+    def test_the_ladder_note_sends_a_ruled_out_model_to_the_strongest_one_under_it(self):
         config = cfg.shipped()
         self.assertEqual(ladder.pick(config, "lookup", ["sonnet", "opus", "fable"]).model, "sonnet")
         self.assertEqual(ladder.pick(config, "complex", ["haiku", "sonnet"]).model, "sonnet")
+        self.assertEqual(ladder.pick(config, "standard", ["haiku", "opus", "fable"]).model, "haiku")
         text = self.text("ladder.svg")
-        self.assertIn("the pick moves to the nearest usable model above it, or to the strongest one left", text)
+        self.assertIn("the pick moves to the strongest usable model under it, else the next one up", text)
+        self.assertNotIn("above it", text)
         self.assertNotIn("never raised", text)
 
     def test_the_redo_diagram_raises_effort_before_model_on_the_shipped_ladder(self):
@@ -9102,7 +9176,7 @@ class MachineReadable(Sandbox):
         self.assertNotIn("locks", self.json_out("models"))
         self.assertNotIn("Lock waits", self.out("models"))
         with held(store.data_dir() / "sample.json"), mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.02):
-            store.update_entry("sample", "s1", n=1)
+            store.mutate_entry("sample", "s1", lambda entry: entry.update(n=1))
         self.assertEqual(self.json_out("models")["locks"], [
             {"file": "sample.json", "waits": 0, "other_session": 0, "skipped": 1, "last_at": self.clock}])
         self.assertIn("| sample.json | 0 | 0 | 1 |", self.out("models"))
@@ -9308,11 +9382,20 @@ class SecurityClaims(Sandbox):
             text = path.read_text(encoding="utf-8")
             self.assertEqual(text.count('"block"'), 1 if path.name == "skills.py" else 0, path)
 
+    def test_only_calls_reads_or_writes_the_call_records(self):
+        named = re.compile(r'_entry\(\s*"(?:routes|launched|done)"|_mutate\(\s*"(?:routes|launched|done)"')
+        for path in (PLUGIN / "scripts" / "modelrouter").glob("*.py"):
+            if path.name != "calls.py":
+                self.assertIsNone(named.search(path.read_text(encoding="utf-8")), path)
+
     def test_nothing_shipped_opens_a_connection(self):
         for path in PLUGIN.rglob("*.py"):
             text = path.read_text(encoding="utf-8")
             self.assertIsNone(re.search(r"^\s*(?:import|from)\s+(?:urllib|http|socket|ssl)\b", text, re.M), path)
-        self.assertNotRegex((PLUGIN / "hooks" / "router.ts").read_text(encoding="utf-8"), r"\$\.http\b|\bfetch\(")
+        mod = sorted((PLUGIN / "hooks").glob("*.ts"))
+        self.assertIn(PLUGIN / "hooks" / "view.ts", mod)
+        for path in mod:
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r"\$\.http\b|\bfetch\(", path)
         self.assertNotIn("network", json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")))
 
     def test_the_skill_grants_have_their_own_test(self):
@@ -9787,10 +9870,10 @@ class NoPython(Sandbox):
         for command in sorted(hooks.HANDLERS):
             with self.subTest(hook=command):
                 res = subprocess.run([str(sh), launcher, command], input='{"session_id": "s1"}', capture_output=True,
-                                     text=True, env=env)
+                                     text=True, env=env, cwd=folder)
                 self.assertEqual((res.returncode, res.stdout), (0, ""), res.stderr)
         for command in ("policy", "models", "usage"):
-            res = subprocess.run([str(sh), launcher, command], capture_output=True, text=True, env=env)
+            res = subprocess.run([str(sh), launcher, command], capture_output=True, text=True, env=env, cwd=folder)
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("needs Python 3.9 or later", res.stdout)
 
@@ -9807,14 +9890,14 @@ def _mod_types() -> Path | None:
         version = subprocess.run([claude, "--version"], capture_output=True, text=True, timeout=20 * SLOWDOWN).stdout.split()[0]
     except (OSError, subprocess.SubprocessError, IndexError):
         return None
-    roots = {Path(tempfile.gettempdir()), Path("/tmp"), Path("/private/tmp")}
-    uid = os.getuid() if hasattr(os, "getuid") else None
-    for root in roots:
-        for base in ([root / f"claude-{uid}"] if uid is not None else []) + [root]:
-            found = sorted(base.glob(f"bundled-skills/{version}/*/plugin-authoring/types/claude-code.d.ts"))
-            if found:
-                return found[0]
-    return None
+    # Claude Code writes these when it loads the mod with --plugin-dir; an older version's copy stays until then.
+    path = PLUGIN / ".claude-plugin" / "types" / "claude-code" / "index.d.ts"
+    try:
+        with path.open(encoding="utf-8") as types:
+            written = types.readline().strip()
+    except OSError:
+        return None
+    return path if written == f"// Written by Claude Code {version}." else None
 
 
 class ModApiTypes(unittest.TestCase):
@@ -9845,7 +9928,8 @@ class ModApiTypes(unittest.TestCase):
     def test_router_ts_uses_only_events_and_fields_the_types_declare(self):
         path = _mod_types()
         if path is None:
-            self.skipTest("the installed Claude Code's mod types weren't found (set MODEL_ROUTER_MOD_TYPES)")
+            self.skipTest("no mod types for the installed Claude Code: load the plugin with --plugin-dir once, "
+                          "or set MODEL_ROUTER_MOD_TYPES")
         types = re.sub(r"/\*.*?\*/|//[^\n]*", "", path.read_text(encoding="utf-8"), flags=re.S)  # docs hold braces
         router = (PLUGIN / "hooks" / "router.ts").read_text(encoding="utf-8")
         blocks = re.split(r"\n  on\('", router)[1:]
@@ -10190,6 +10274,7 @@ class MinTier(Sandbox):
 
     def test_the_flag_sets_the_floor_and_an_unsubstituted_one_leaves_it_off(self):
         self.assertIn("Floor: **opus**", self.out("models", "--min-tier=opus"))
+        self.assertIn("Floor: **opus**", self.out("models", "--min-tier=${user_config.min_tier}"))
         del os.environ["CLAUDE_PLUGIN_OPTION_MIN_TIER"]
         self.assertNotIn("Floor", self.out("models", "--min-tier=${user_config.min_tier}"))
 

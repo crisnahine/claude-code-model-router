@@ -32,6 +32,6 @@ class GetPeriodHandler(Handler):
         if not profile:
             raise NotFound("no update profile for %s" % period.period_id)
         self.store.save(period)
-        publish(self.ctx, "period.get", period.to_dict())
+        self.log.info("get %s", period.label())
         fetch_reply = self.documents.fetch({"period_id": period.period_id, "entries": period.entries})
         return self.respond(200, period.to_dict())

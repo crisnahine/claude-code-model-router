@@ -17,6 +17,12 @@ def snapshot(session_id: str | None = "s1", **extra) -> settings.Snapshot:
     return settings.Snapshot({**({"session_id": session_id} if session_id else {}), **extra})
 
 
+def launched_at(level: str, session_id: str, model: str) -> dict:
+    """The session check for a session Claude Code started with `--effort level`."""
+    with mock.patch.object(session, "_argv", return_value=["claude", "--effort", level]):
+        return session.check(snapshot(session_id), model)
+
+
 class SessionSetups(Sandbox):
     def test_the_registry_holds_each_familys_lowest_recommended_effort_in_order(self):
         self.assertEqual(list(cfg.load().session.items()), [("opus", "medium"), ("fable", "medium"), ("sonnet", "high")])
@@ -194,6 +200,13 @@ class StatusView(Sandbox):
         self.assertEqual((kept["model"], kept["effort"]), ("haiku", "medium"))
         self.assertEqual(set(moved), {"model", "was", "effort", "level"})
 
+    def test_a_call_shows_the_model_and_effort_its_requests_ran_on(self):
+        self.spawn("toolu_01", model="sonnet", effort="high")
+        modpath.usage({"session_id": "s1", "tool_use_id": "toolu_01", "agent_id": "a1", "subagent_type": "general-purpose",
+                       "ran": {"model": "claude-haiku-5-5", "effort": "low"}})
+        route = self.view()["routes"]["toolu_01"]
+        self.assertEqual((route["model"], route["effort"], route["level"]), ("haiku", "low", "lookup"))
+
     def test_it_names_the_cap_the_floor_and_the_sessions_model(self):
         self.options(max_tier="opus", min_tier="sonnet")
         session.observe(snapshot(), OPUS, "high")
@@ -237,17 +250,17 @@ class SessionCheck(Sandbox):
             self.assertEqual(self.check(model, session_id=model, **layers), {}, model)
 
     def test_an_effort_flag_at_launch_counts_ahead_of_the_settings_files(self):
-        # --effort is in no settings file, so the mod passes on what the session's own command line named.
-        self.assertEqual(session.check(snapshot("flag"), SONNET, launched="xhigh"), {})
-        low = session.check(snapshot("low"), OPUS, launched="low")
+        # --effort is in no settings file, so the check reads it from the Claude Code process's arguments.
+        self.assertEqual(launched_at("xhigh", "flag", SONNET), {})
+        low = launched_at("low", "low", OPUS)
         self.assertIn("This session is on Opus at low.", low["question"])
         # The flag holds on whichever model is picked, so the effort command runs or not by it.
         self.assertEqual(self.choice(self.choice(low, "Opus")["then"], "medium").get("effort"), "medium")
-        high = session.check(snapshot("high"), "claude-haiku-5-5", launched="xhigh")
+        high = launched_at("xhigh", "high", "claude-haiku-5-5")
         self.assertNotIn("effort", self.choice(self.choice(high, "Sonnet")["then"], "xhigh"))
-        self.assertIn("Sonnet at medium", session.check(snapshot("junk"), SONNET, launched="--model")["question"])
+        self.assertIn("Sonnet at medium", launched_at("--model", "junk", SONNET)["question"])
         self.options(CLAUDE_CODE_EFFORT_LEVEL="medium")  # the variable outranks the flag
-        self.assertIn("Sonnet at medium", session.check(snapshot("env"), SONNET, launched="xhigh")["question"])
+        self.assertIn("Sonnet at medium", launched_at("xhigh", "env", SONNET)["question"])
 
     def test_the_effort_flag_is_read_from_the_arguments_one_by_one(self):
         for argv, want in ((["claude", "-p", "fix the --effort max bug"], None), (["claude", "--effort", "high"], "high"),
@@ -262,15 +275,15 @@ class SessionCheck(Sandbox):
                            (["claude", "--not-an-option", "--append-system-prompt", "--effort", "max"], "max")):
             self.assertEqual(session._effort_flag(argv), want, argv)
 
-    def test_the_session_check_reads_the_claude_code_processs_arguments_over_what_the_mod_sent(self):
+    def test_the_session_check_reads_the_claude_code_processs_arguments(self):
         self.options(CLAUDE_PID="4242")
         with mock.patch.object(session, "_argv", return_value=["claude", "-p", "fix the --effort low bug"]) as argv:
-            self.assertEqual(session.check(snapshot("prompt"), OPUS, launched="low"), {})  # Opus at medium asks nothing
+            self.assertEqual(session.check(snapshot("prompt"), OPUS), {})  # Opus at medium asks nothing
         argv.assert_called_with("4242")
         with mock.patch.object(session, "_argv", return_value=["claude", "--effort", "low"]):
             self.assertIn("This session is on Opus at low.", session.check(snapshot("flag"), OPUS)["question"])
-        with mock.patch.object(session, "_argv", return_value=None):  # unreadable: what the mod sent stands
-            self.assertIn("This session is on Opus at low.", session.check(snapshot("sent"), OPUS, launched="low")["question"])
+        with mock.patch.object(session, "_argv", return_value=None):  # unreadable, as on Windows: no flag counts
+            self.assertEqual(session.check(snapshot("unread"), OPUS), {})
 
     def test_the_mod_check_reads_no_launch_effort_from_the_mod(self):
         # Opus at medium asks nothing; a level the mod read from a command line would have made it ask.
@@ -460,15 +473,15 @@ class SessionCheck(Sandbox):
     def test_a_session_on_an_older_model_of_its_family_is_below_the_setups_and_is_offered_the_newest(self):
         self.options(CLAUDE_CODE_USE_BEDROCK="1")  # where the sonnet alias runs Sonnet 4.5
         for session_id, model in (("alias", "sonnet"), ("id", "us.anthropic.claude-sonnet-4-5-20250929-v1:0")):
-            answer = session.check(snapshot(session_id), model, launched="xhigh")
+            answer = launched_at("xhigh", session_id, model)
             self.assertEqual(self.choice(answer, "Sonnet").get("model"), SONNET, model)
-        self.assertEqual(session.check(snapshot("newest"), SONNET, launched="xhigh"), {})
+        self.assertEqual(launched_at("xhigh", "newest", SONNET), {})
         session.observe(snapshot("seen"), "sonnet", "xhigh")
         self.assertFalse(store.load_entry(settings.SWITCHES, "seen")["setup"]["recommended"])
         self.options(CLAUDE_CODE_USE_BEDROCK="0")  # the Anthropic API's alias runs the newest
-        answer = session.check(snapshot("api"), "claude-sonnet-4-5", launched="xhigh")
+        answer = launched_at("xhigh", "api", "claude-sonnet-4-5")
         self.assertEqual(self.choice(answer, "Sonnet").get("model"), "sonnet")
-        self.assertEqual(session.check(snapshot("api-alias"), "sonnet", launched="xhigh"), {})
+        self.assertEqual(launched_at("xhigh", "api-alias", "sonnet"), {})
 
     def test_the_sessions_own_alias_is_estimated_as_the_model_the_provider_runs(self):
         # model-config.md alias table; the mod rewrites Agent calls, never the session's own model.
@@ -492,17 +505,17 @@ class SessionCheck(Sandbox):
 
     def test_on_mantle_a_bare_alias_is_the_newest_model_so_a_recommended_effort_asks_nothing(self):
         self.options(CLAUDE_CODE_USE_MANTLE="1")
-        self.assertEqual(session.check(snapshot("xhigh"), "sonnet", launched="xhigh"), {})
+        self.assertEqual(launched_at("xhigh", "xhigh", "sonnet"), {})
         session.observe(snapshot("seen"), "sonnet", "xhigh")
         self.assertTrue(store.load_entry(settings.SWITCHES, "seen")["setup"]["recommended"])
-        medium = session.check(snapshot("medium"), "sonnet", launched="medium")
+        medium = launched_at("medium", "medium", "sonnet")
         self.assertEqual([(o["label"], o.get("model")) for o in medium["options"]],
                          [("Opus (Recommended)", "opus"), ("Fable (the strongest model)", "fable"),
                           ("Sonnet (at high effort or higher)", None), ("Stay on Sonnet at medium", None)])
-        haiku = session.check(snapshot("haiku"), "haiku", launched="xhigh")
+        haiku = launched_at("xhigh", "haiku", "haiku")
         # Mantle's haiku alias runs Haiku 4.5, which takes no effort.
         self.assertEqual([o["label"] for o in haiku["options"]], ["Opus (Recommended)", "Fable (the strongest model)", "Stay on Haiku"])
-        self.assertTrue(session.check(snapshot("id"), "claude-sonnet-4-5", launched="xhigh"))  # an older full ID still counts as older
+        self.assertTrue(launched_at("xhigh", "id", "claude-sonnet-4-5"))  # an older full ID still counts as older
 
     def test_routing_off_the_option_off_or_an_unknown_model_asks_nothing(self):
         self.assertEqual(self.check("gpt-5", "a"), {})

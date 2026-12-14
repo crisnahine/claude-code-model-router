@@ -43,7 +43,7 @@ class Reward:
     member_id: str = ""
     points: int = 0
     kind: str = ""
-    status: str = "failed"
+    status: str = "held"
     updated_at: str = ""
 
     @classmethod

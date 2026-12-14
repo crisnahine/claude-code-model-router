@@ -43,7 +43,7 @@ class Rma:
     order_id: str = ""
     reason: str = ""
     items: int = 0
-    status: str = "closed"
+    status: str = "open"
     updated_at: str = ""
 
     @classmethod

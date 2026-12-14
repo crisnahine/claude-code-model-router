@@ -23,7 +23,7 @@ class GetCaseHandler(Handler):
         if not case.analyst:
             raise BadRequest("analyst is required")
         case.priority = max(0, case.priority)
-        publish(self.ctx, "case.get", case.to_dict())
+        self.log.info("get %s", case.label())
         self._refresh_case(case, body)
         return self.respond(200, case.to_dict())
 

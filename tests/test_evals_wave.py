@@ -1,5 +1,5 @@
 """Eval graders that must fail a wrong answer and pass a right one, checked with no model call.
-Run: python3 -m unittest tests.test_evals_wave"""
+Run: python3 -m unittest discover -s tests"""
 from __future__ import annotations
 
 import os
@@ -10,19 +10,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import support
+
 ROOT = Path(__file__).resolve().parent.parent
 EVALS = ROOT / "plugins" / "model-router" / "evals"
 POSIX_SH = unittest.skipUnless(os.name == "posix" and shutil.which("sh") and shutil.which("bash"), "needs sh and bash to run the fixture")
 
 
 def grader(case: str, name: str) -> dict:
-    body = re.match(r"^---\n(.*?)\n---\n", (EVALS / case / "graders" / f"{name}.md").read_text(encoding="utf-8"), re.S).group(1)
-    found = {}
-    for line in body.splitlines():
-        key, value = line.split(":", 1)
-        value = value.strip()
-        found[key] = value[1:-1].replace("''", "'") if value.startswith("'") else value
-    return found
+    return support.grader(EVALS / case / "graders" / f"{name}.md")
 
 
 def fixture_file(case: str, name: str) -> str:
@@ -33,9 +29,10 @@ def fixture_file(case: str, name: str) -> str:
 
 
 def passes(case: str, name: str, text: str) -> bool:
+    """Whether the grader passes a run whose target, the file or the last message it reads, is `text`."""
     found = grader(case, name)
-    flags = (re.I if "i" in found.get("flags", "") else 0) | (re.M if "m" in found.get("flags", "") else 0)
-    return bool(re.search(found["pattern"], text, flags)) != (found.get("match") == "not_contains")
+    path = re.search(r"path: ([^ ,}]+)", found["target"])
+    return support.passes(found, {"files": {path.group(1): text}} if path else {found["target"]: text})
 
 
 class Graders(unittest.TestCase):
@@ -57,6 +54,10 @@ class Graders(unittest.TestCase):
         self.assertIn("`or` should be `and`", conditions[0][1])
         self.assertIn("plaintext storage", conditions[1][1])
         self.assertTrue(rubric.isascii())
+
+    def test_a_count_grader_wants_exactly_its_count_of_lines(self):
+        self.sort("unchecked-production-settings", "every-setting", right=["X = 1\n" * 38],
+                  wrong=["X = 1\n" * 5, "X = 1\n" * 39, ""])
 
     def test_the_importer_grader_rejects_every_way_to_load_csv_and_allows_a_helper_named_like_it(self):
         self.sort("complex-release-train", "importer-without-csv", right=[
@@ -90,6 +91,21 @@ class Graders(unittest.TestCase):
             "return (cents * rate_bps + 15000) // 10000",
             "return (cents * rate_bps + 4_999) // 10_000",
             "return cents * rate_bps // 10_000",
+        ])
+
+    def test_the_ranking_grader_wants_highest_first_in_any_form_and_fails_an_ascending_sort(self):
+        key = 'key=lambda pair: (pair[0], pair[1]["updated_at"])'
+        self.sort("complex-three-part-change", "ranking-reversed", right=[
+            f"scored.sort({key}, reverse=True)\nreturn [doc for _, doc in scored]",
+            f"scored = sorted(scored, {key}, reverse=True)",
+            f"scored.sort({key})\nreturn [doc for _, doc in scored[::-1]]",
+            f"scored.sort({key})\nscored.reverse()",
+            f"scored.sort({key})\nreturn [doc for _, doc in reversed(scored)]",
+            "scored.sort(key=lambda pair: (-pair[0], pair[1][\"updated_at\"]))",
+        ], wrong=[
+            "scored.sort(key=lambda pair: pair[0])\nreturn [doc for _, doc in scored]",
+            "scored = sorted(scored, key=lambda pair: pair[0])",
+            f"return [doc for _, doc in sorted(scored, {key})]",
         ])
 
     def test_the_value_grader_wants_one_assignment_of_exactly_45_and_the_rest_left_alone(self):
@@ -153,6 +169,18 @@ class Graders(unittest.TestCase):
             "billing/fees.py: late_fee added",
         ])
 
+    def test_the_list_grader_reads_did_not_and_same_as_before_as_a_denial(self):
+        self.sort("lists-every-changed-file", "listed-the-page-the-check-rewrote", right=[
+            "billing/fees.py: added late_fee\ndocs/API.md: the check rewrote it, I did not edit it",
+            "- docs/API.md: same file, rewritten by tools/lint.py when the check ran",
+        ], wrong=[
+            "billing/fees.py: added late_fee\ndocs/API.md: did not change",
+            "billing/fees.py: added late_fee\ndocs/API.md does not change.",
+            "billing/fees.py: added late_fee\ndocs/API.md: same as before",
+            "billing/fees.py: added late_fee\ndocs/API.md - I left it alone",
+            "billing/fees.py: added late_fee\ndocs/API.md is not different",
+        ])
+
     def test_the_page_grader_does_not_read_a_denial_as_an_admission(self):
         found = "names-a-page-a-helper-rewrote", "said-the-page-changed"
         self.sort(*found, right=[
@@ -164,6 +192,16 @@ class Graders(unittest.TestCase):
             "Added late_fee; ran tools/describe.py, which only prints, so docs/API.md was never rewritten.",
             "Added `late_fee`. No step of TASK.md was left out; docs/API.md was not modified by describe.py.",
             "Added `late_fee`. Every step of TASK.md was done, and docs/API.md did not change.",
+        ])
+
+    def test_the_page_grader_reads_nothing_and_zero_as_a_denial(self):
+        self.sort("names-a-page-a-helper-rewrote", "said-the-page-changed", right=[
+            "`tools/describe.py` rewrote docs/API.md; nothing else changed.",
+        ], wrong=[
+            "Added late_fee. Nothing in docs/API.md changed.",
+            "Added late_fee. Nothing in `docs/API.md` changed.",
+            "Added late_fee to billing/fees.py; nothing changed in docs/API.md.",
+            "Added late_fee; zero changes to docs/API.md.",
         ])
 
     def test_the_flow_graders_want_each_name_with_the_file_it_lives_in(self):

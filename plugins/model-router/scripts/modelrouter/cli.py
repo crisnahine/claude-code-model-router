@@ -188,9 +188,11 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "models":
         extra = args.action + extra
         if args.reset or "reset" in extra:
-            cleared = f"{_reset_health()}\n"
-            if not args.json:
-                print(cleared)
+            cleared = _reset_health()
+            if args.json:
+                print(cleared, file=sys.stderr)
+            else:
+                print(f"{cleared}\n")
         print(json.dumps(report.models_data(snap), indent=2) if args.json
               else report.models(snap))
     elif args.cmd == "explain":

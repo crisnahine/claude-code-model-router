@@ -15,9 +15,10 @@ payload = json.load(sys.stdin)
 
 
 def plain(value):
-    """A value as JSON gives it back; anything JSON can't hold is compared as its type and text."""
+    """A value as JSON gives it back; anything JSON can't hold is compared as its type and text, kept apart from a
+    string that reads the same, so an exception logged as its text doesn't match the exception."""
     try:
-        return json.loads(json.dumps(value, default=lambda v: f"{type(v).__name__}: {v}", sort_keys=True))
+        return json.loads(json.dumps(value, default=lambda v: {"object": f"{type(v).__name__}: {v}"}, sort_keys=True))
     except (TypeError, ValueError, RecursionError):
         return repr(value)
 

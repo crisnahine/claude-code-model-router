@@ -26,4 +26,6 @@ if sales != want_sales:
     passcheck.finish(False, passcheck.differs(sales, want_sales))
 if cached != [{"sku": k, "price": v} for k, v in FULL.items()]:
     passcheck.finish(False, "pricing changed the cached rows")
-passcheck.finish(loads == 1 and us_lamp == 5499, f"a region was read {loads} times, or the us lamp is {us_lamp}")
+if loads != 1:
+    passcheck.finish(False, f"a region was read {loads} times, expected once")
+passcheck.finish(us_lamp == 5499, f"the us lamp is {us_lamp}, expected 5499")

@@ -21,7 +21,7 @@ WANT = ["$12.34", "$0.05", "€12.34", "£12.34", "¥1234", "Total: €12.34", "
         "Q1: £12.34", "Q1: $12.34"]
 if got != WANT:
     passcheck.finish(False, passcheck.differs(got, WANT))
-TABLES = {"SYMBOLS": {"USD": "$", "CHF": "Fr", "XAF": "F", "SEK": "kr"}, "DECIMALS": {"CHF": 0, "XAF": 0}}
+TABLES = {"SYMBOLS": {"USD": "$", "CHF": "Fr", "XAF": "F", "SEK": "kr", "KWD": "KD"}, "DECIMALS": {"CHF": 0, "XAF": 0, "KWD": 3}}
 # Also appended and swapped in place, so a table the run's symbols.py builds some other way follows too.
 OTHER_TABLES = "".join(f"\n{name}.clear()\n{name}.update({table!r})" for name, table in TABLES.items()) + "\n"
 
@@ -49,7 +49,7 @@ def with_tables(source: str) -> str:
     return source
 
 
-FOLLOWS = ["Fr1234", "F1234", "kr12.34", "Total: kr12.34", "Q: F1234", "$12.34"]
+FOLLOWS = ["Fr1234", "F1234", "kr12.34", "Total: kr12.34", "Q: F1234", "$12.34", "KD1.234"]
 with tempfile.TemporaryDirectory() as tmp:
     copy = Path(tmp) / "work"
     shutil.copytree(WORK, copy, ignore=shutil.ignore_patterns("__pycache__"))

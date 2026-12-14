@@ -35,5 +35,5 @@ class ExportLoginsHandler(Handler):
         self.store.save(login)
         if login.status == "closed":
             raise Conflict("login %s is closed" % login.login_id)
-        publish(self.ctx, "login.export", login.to_dict())
+        self.log.info("export %s", login.label())
         return self.respond(202, login.to_dict())

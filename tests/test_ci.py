@@ -54,6 +54,14 @@ class PluginVersion(unittest.TestCase):
         result = subprocess.run([sys.executable, str(CHECK), self.base], cwd=self.repo, capture_output=True, text=True)
         return result.returncode, result.stdout
 
+    def test_a_missing_or_unknown_base_gets_a_usage_line(self):
+        for args in ([], ["nosuchref"]):
+            with self.subTest(args=args):
+                result = subprocess.run([sys.executable, str(CHECK), *args], cwd=self.repo, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("usage: plugin_version", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
     def test_no_plugin_change_passes(self):
         self.assertEqual(self.run_check(), (0, "No plugin change.\n"))
 
@@ -163,6 +171,16 @@ class Workflows(unittest.TestCase):
         matrix = re.findall(r'"([^"]+)"', re.search(r"claude-code: \[([^\]]*)\]", ci[:ci.index("\n  probe:")]).group(1))
         self.assertEqual(matrix, window())
 
+    def test_validate_runs_the_render_tests_and_the_testing_page_names_the_window(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = ci[ci.index("\n  validate:"):ci.index("\n  probe:")]
+        self.assertRegex(job, r"- name: Render tests\n\s+run: claude plugin test plugins/model-router\n\s+- name:")
+        self.assertNotRegex(job, r"\bif:|continue-on-error")  # a step or job that may skip or fail quietly
+        testing = (ROOT / "docs/TESTING.md").read_text(encoding="utf-8")
+        row = next(line for line in testing.splitlines() if line.startswith("| Render tests |"))
+        self.assertIn(f"on Claude Code {window()[0]} and {window()[1]} ", row)
+        self.assertIn("in CI's `validate` job", row)
+
     def test_the_probe_runs_on_both_versions_of_the_window(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         job = ci[ci.index("\n  probe:"):ci.index("\n  live:")]
@@ -176,17 +194,38 @@ class Workflows(unittest.TestCase):
     def test_a_test_that_runs_an_eval_fixture_skips_off_posix(self):
         # CI runs these files on Windows, where the `python3` a fixture calls may not be there.
         import ast
+        import collections
         missing = []
         for path in sorted((ROOT / "tests").glob("test_*.py")):
-            lines = path.read_text(encoding="utf-8").splitlines()
-            for node in ast.walk(ast.parse("\n".join(lines))):
-                if not isinstance(node, ast.FunctionDef) or not node.name.startswith("test_"):
+            text = path.read_text(encoding="utf-8")
+            lines, tree = text.splitlines(), ast.parse(text)
+            functions = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)]
+            called = collections.defaultdict(set)
+            for node in functions:
+                called[node.name] |= {getattr(call.func, "attr", getattr(call.func, "id", None))
+                                      for call in ast.walk(node) if isinstance(call, ast.Call)}
+            bodies = ["\n".join(lines[node.lineno - 1:node.end_lineno]) for node in functions]
+            # A helper that runs a fixture counts for every test that calls it, directly or through another helper.
+            runners = {node.name for node, body in zip(functions, bodies)
+                       if "fixture.sh" in body and re.search(r'subprocess\.run\(\["(?:sh|bash)"', body)}
+            while grown := {name for name, calls in called.items() if calls & runners} - runners:
+                runners |= grown
+            skips = {target.id for node in tree.body if isinstance(node, ast.Assign)
+                     and 'os.name == "posix"' in ast.get_source_segment(text, node.value)
+                     for target in node.targets if isinstance(target, ast.Name)}
+            for node in functions:
+                if not node.name.startswith("test_") or node.name not in runners:
                     continue
                 marks = "\n".join(lines[min([node.lineno, *(mark.lineno for mark in node.decorator_list)]) - 1:node.lineno])
-                body = "\n".join(lines[node.lineno - 1:node.end_lineno])
-                if "fixture.sh" in body and re.search(r'subprocess\.run\(\["(?:sh|bash)"', body) and 'os.name == "posix"' not in marks:
+                if 'os.name == "posix"' not in marks and not any(getattr(mark, "id", None) in skips for mark in node.decorator_list):
                     missing.append(f"{path.name}:{node.name}")
         self.assertEqual(missing, [])
+
+    def test_a_cpu_time_limit_in_a_test_scales_with_the_slowdown(self):
+        bare = [f"{path.name}:{n}" for path in sorted((ROOT / "tests").glob("test_*.py"))
+                for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+                if "process_time() - " in line and "assertLess" in line and "SLOWDOWN" not in line]
+        self.assertEqual(bare, [])
 
     def test_text_read_by_the_plugin_and_the_tools_names_its_encoding(self):
         # Without one, Python on Windows reads with the system's code page, and a UTF-8 file or git's output can fail to decode.
@@ -288,6 +327,16 @@ class Workflows(unittest.TestCase):
         worst = 5 * (live_probe.SESSION_TIMEOUT + live_probe.VERSION_TIMEOUT)
         self.assertGreaterEqual(limit, worst + 300)
         self.assertLessEqual(limit, 60 * 60)
+
+    def test_the_testing_page_gives_the_unit_test_and_probe_jobs_their_own_time_limits(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        limits = {name: int(re.search(r"^    timeout-minutes: (\d+)$", body, re.M).group(1))
+                  for name, body in re.findall(r"^  ([\w-]+):\n((?:(?: {4}.*)?\n)+)", ci[ci.index("\njobs:\n"):], re.M)}
+        page = (ROOT / "docs" / "TESTING.md").read_text(encoding="utf-8")
+        said = {"probe": re.search(r"the CI `probe` job has (\d+) minutes", page),
+                "test": re.search(r"15 minutes for most and (\d+) for the unit tests", page)}
+        self.assertEqual({name: int(found.group(1)) for name, found in said.items()},
+                         {name: limits[name] for name in said})
 
     def test_every_job_has_a_time_limit(self):
         missing, count = [], 0

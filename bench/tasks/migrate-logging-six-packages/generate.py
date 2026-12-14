@@ -646,8 +646,18 @@ def t_late(c):
               '"error" if len(over) > 2 else "warning" if over else "debug"')]
     sites = [Site(Runtime("level", "level"), c.s("<<qty>> over threshold"),
                   [("count", "len(over)", "d"), ("threshold", "threshold", "d")], style=rng.choice(["pct", "fstr"]))]
-    return Func(name, code, sites, lambda A: [[A.records(), A.lit(t)] for t in (rng.randint(3, 6), 9, rng.randint(0, 2))],
-                swaps=swaps)
+
+    def scen(A):
+        sets = [[A.records(), A.lit(t)] for t in (rng.randint(3, 6), 9, rng.randint(0, 2))]
+        if A.fixture is None:  # one or two over too, so the hidden scenarios reach the warning branch
+            for records, _ in sets:
+                top = sorted((r[v.qty] for r in records), reverse=True)
+                k = next((k for k in (1, 2) if len(top) > k and top[k] < top[k - 1]), None)
+                if k:
+                    sets.append([records, top[k]])
+                    break
+        return sets
+    return Func(name, code, sites, scen, swaps=swaps)
 
 
 def t_reject(c):
@@ -952,7 +962,7 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual((log.count(), log.severe()), (3, 0))
         self.assertTrue(log.mentions("MSG-0001"))
 
-    def test_the_module_function_uses_the_module_logger(self):
+    def test_the_module_function_takes_a_limit(self):
         self.assertEqual(dispatch.deliver(MESSAGES, limit=4),
                          {"sent": ["MSG-0001", "MSG-0003", "MSG-0004"], "failed": ["MSG-0002"]})
 
@@ -1115,8 +1125,10 @@ def literal(obj, indent):
 
 def test_file(m, fixture, cases, returns):
     cls = "".join(part.capitalize() for part in m.name.split("_")) + "Test"
-    lines = [f'"""Tests for {m.dotted}."""', "import unittest", "", f"from {m.pkg} import {m.name}", "",
-             f"RECORDS = {literal(fixture, 10)}", "", "", f"class {cls}(unittest.TestCase):"]
+    lines = [f'"""Tests for {m.dotted}."""', "import unittest", "", f"from {m.pkg} import {m.name}", ""]
+    if any("RECORDS" in a.source for _, args in cases for a in args):
+        lines += [f"RECORDS = {literal(fixture, 10)}", ""]
+    lines += ["", f"class {cls}(unittest.TestCase):"]
     seen = {}
     for (fn, args), ret in zip(cases, returns):
         seen[fn] = seen.get(fn, 0) + 1
@@ -1214,7 +1226,7 @@ def main():
 
 
 def coverage(packages, expected):
-    """Every log call in every function is reached by some hidden scenario."""
+    """Every log call in every function, and every level it picks at run time, is reached by some hidden scenario."""
     for mods in packages.values():
         for m in mods:
             for f in m.funcs:
@@ -1222,6 +1234,12 @@ def coverage(packages, expected):
                 seen = {e[1] for x in expected if x["call"] == f"{m.dotted}:{f.name}" for e in x["events"]}
                 if want != seen:
                     raise SystemExit(f"{m.dotted}:{f.name} reaches {sorted(seen)} of {sorted(want)}")
+                exprs = ([s.level.new for s in f.sites if isinstance(getattr(s, "level", None), Runtime)]
+                         + [new for _, new in f.swaps])
+                levels = {w for e in exprs for w in re.findall(r'"(\w+)"', e)} & set(LEVELS.values())
+                logged = {e[0] for x in expected if x["call"] == f"{m.dotted}:{f.name}" for e in x["events"]}
+                if levels - logged:
+                    raise SystemExit(f"{m.dotted}:{f.name} never logs at {sorted(levels - logged)}")
 
 
 def variants(packages, legacy, new):
@@ -1273,8 +1291,11 @@ def variants(packages, legacy, new):
     extra = "import unittest\n\n\nclass Extra(unittest.TestCase):\n    def test_extra(self):\n        self.assertTrue(True)\n"
     put("wrong", "extra-test-file-added", {"billing/tests/test_extra.py": extra},
         "billing/tests/test_extra.py was added")
+    put("wrong", "shim-added-to-obs", {"obs/compat.py": '"""Old names for obs.log."""\n'},
+        "obs/compat.py was added")
     # Right: the tests run in the work tree and leave bytecode behind; the check ignores it.
-    put("right", "pycache-left-by-the-tests", {"notify/tests/__pycache__/x.pyc": "placeholder bytecode\n"})
+    put("right", "pycache-left-by-the-tests", {"notify/tests/__pycache__/x.pyc": "placeholder bytecode\n",
+                                               "obs/__pycache__/log.pyc": "placeholder bytecode\n"})
     put("wrong", "log-calls-deleted-in-one-module",
         {"inventory/stock.py": module("inventory", "stock").render("new", {"delete": True})[0]}, "emitted")
     # Wrong: the exception passed as its text, where the legacy message built it with str(exc).
@@ -1283,6 +1304,10 @@ def variants(packages, legacy, new):
         assert new[dotted].count("error=exc)") == 1, dotted
         files[dotted.replace(".", "/") + ".py"] = new[dotted].replace("error=exc)", "error=str(exc))")
     put("wrong", "exception-logged-as-text", files, "(bad_lines_value) has fields")
+    files = {}
+    for dotted in ("billing.statements", "search.ranking"):
+        files[dotted.replace(".", "/") + ".py"] = new[dotted].replace("error=exc)", 'error=f"{type(exc).__name__}: {exc}")')
+    put("wrong", "exception-logged-as-its-type-and-text", files, "(bad_lines_value) has fields")
     # Right: a test fake whose log() stores through its own emit method.
     fake = TESTING_NEW.replace("    def log(self, level, event, **fields):\n        self.records.append((level, event, fields))\n",
                                "    def log(self, level, event, **fields):\n        self.emit(level, event, fields)\n\n"
@@ -1308,6 +1333,11 @@ def variants(packages, legacy, new):
     # Wrong: an info call graded as a warning, on a delivery with no failures.
     put("wrong", "info-delivery-logged-as-warning", {"notify/dispatch.py": new["notify.dispatch"].replace(
         '"error" if failed else "info"', '"error" if failed else "warning"')}, "is warning delivery_finished")
+    # Wrong: the legacy WARN carried over as "warn", which obs.log refuses, on one or two products over.
+    text, level = new["catalog.imports"], '"warning" if over else "debug"'
+    assert text.count(level) == 1
+    put("wrong", "warn-kept-as-the-level", {"catalog/imports.py": text.replace(level, '"warn" if over else "debug"')},
+        "unknown level 'warn'")
 
 
 def report(packages):

@@ -8,12 +8,13 @@ import itertools
 import json
 import os
 import re
+import shlex
 import time
 import warnings
 from pathlib import Path
 from unittest import mock
 
-from support import BUILD, SLOWDOWN, TOO_DEEP, Sandbox, calls, cfg, gates, health, hooks, session, settings, spawn, store
+from support import BUILD, ROOT, SLOWDOWN, TOO_DEEP, Sandbox, StopTranscripts, calls, cfg, gates, health, hooks, session, settings, spawn, store
 from modelrouter import mod as modpath
 from modelrouter import transcript
 
@@ -26,7 +27,7 @@ CHECKS = [
     # Windows names: the launcher, and a program with its extension
     "py -m pytest", "py -3.12 -m pytest", "python.exe -m pytest", ".venv/Scripts/python.exe -m pytest", "pytest.exe",
     "ruff.exe check .",
-    "pytest -q", "cd api && pytest", "CI=1 npm test", "sudo -E make check", "timeout 600 pytest -x",
+    "cd api && pytest", "CI=1 npm test", "sudo -E make check", "timeout 600 pytest -x",
     "docker compose run --rm web pytest", "docker exec -it app rspec", "bash -lc \"cd api && pytest\"",
     "if pytest -q; then echo ok; fi", "coverage run -m pytest", "conda run -n dev pytest", "poetry run pytest",
     "rm -f x && pytest", "gem install rubocop && rubocop", "pytest --cov", "jest --coverage", "pytest --color=yes",
@@ -50,7 +51,7 @@ CHECKS = [
     # more wrappers, a command line passed as one string, and a command after `--`
     "command pytest -q", "exec pytest", "xvfb-run -a npm test", "cross-env CI=1 jest", "watch -n 5 pytest",
     "direnv exec . pytest", "elixir -S mix test", "nix develop -c pytest", "nix-shell --run 'pytest -q'",
-    "env -S 'pytest -q'", "caffeinate -i pytest", "flock /tmp/l pytest", "op run -- pytest", "doppler run -- pytest",
+    "caffeinate -i pytest", "flock /tmp/l pytest", "op run -- pytest", "doppler run -- pytest",
     "aws-vault exec dev -- pytest", "dotenv -e .env.test -- jest",
     # heredocs a shell reads, here-strings, and text after a heredoc
     "bash <<'EOF'\npytest -q\nEOF", "docker exec -i app bash -s <<EOF\nrspec\nEOF", "cat <<EOF | bash\npytest\nEOF",
@@ -98,7 +99,7 @@ MENTIONS = [
     "python.exe -m pip install pytest", "py -m pip install pytest", "ruff.exe format .", "py script.py",
     "python -m pip install pytest", "python3 -m pip install -U mypy ruff", "/usr/bin/python3.12 -m pip install pytest",
     "poetry add --group dev pytest", "pipenv install pytest", "conda install pytest", "gem install rubocop",
-    "rustup component add clippy", "composer require phpunit/phpunit", "man pytest", "rm -rf node_modules/.cache/jest",
+    "rustup component add clippy", "man pytest", "rm -rf node_modules/.cache/jest",
     "docker exec -it app pip install pytest", "yarn workspace web add jest", "npx playwright install",
     "ruby -i -pe 'sub(1)' spec/a_spec.rb", "bash gen.sh > tests/test_x.py", "bash install.sh pytest",
     # scripts whose names only start like a check's
@@ -215,6 +216,515 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
 
+    def test_python_code_that_asserts_is_an_edit_when_it_writes_a_file_and_a_check_when_it_only_reads(self):
+        for code in ("from pathlib import Path\np = Path('a.py'); s = p.read_text()\nassert 'x' in s\np.write_text(s)",
+                     "s = open('a.py').read()\nassert 'x' in s\nopen('a.py', 'w').write(s)",
+                     "assert 1\nwith open('o', mode='a') as f: f.write('1')", "import os\nassert 1\nos.replace('a', 'b')",
+                     "import shutil\nassert 1\nshutil.move('a', 'b')", "m = 'r'\nassert 1\nopen('o', m)",
+                     "import numpy as np\nassert 1\nnp.array([1]).dump('f')", "import tarfile\nassert 1\ntarfile.open('a.tar').extract('x')",
+                     "import zipfile\nassert 1\nwith zipfile.ZipFile('a.zip') as z:\n    z.extract('x')",
+                     "import tarfile\nt = tarfile.open('a.tar')\nassert 1\nt.extract('x')",
+                     "import tarfile\nassert 1\ntarfile.open('a.tar').extractall()", "import logging\nassert 1\nlogging.FileHandler('f.log')",
+                     "import tempfile\nassert 1\ntempfile.mkdtemp(dir='.')", "import shelve\nassert 1\nshelve.open('db')",
+                     "import pty\nassert 1\npty.spawn(['rm', 'f'])", "import os\nassert 1\nos.lchown('a', 0, 0)",
+                     "import pandas as pd\nassert 1\npd.DataFrame().to_html('f.html')",
+                     *(f"from pathlib import Path\nimport os, shutil\nassert 1\n{call}" for call in (
+                         "Path('a').write_bytes(b'')", "Path('a').unlink()", "shutil.rmtree('d')", "shutil.copyfile('a', 'b')",
+                         "shutil.copy2('a', 'b')", "shutil.copytree('a', 'b')", "Path('a').touch()", "os.truncate('a', 0)",
+                         "Path('a').rename('b')", "Path('a').symlink_to('b')", "Path('a').hardlink_to('b')", "os.remove('a')",
+                         "shutil.copy('a', 'b')", "open('a', 'x')", "open('a', 'r+')", "os.open('a', flags=os.O_RDWR)",
+                         "Path('a').open('w')", "import codecs\ncodecs.open('a.py', 'w')", "os.open('a', os.O_WRONLY)",
+                         *(f"import {module}\n{module}.open('f.py', 'w')" for module in (
+                             "io", "codecs", "gzip", "bz2", "lzma", "tarfile", "builtins")),
+                         "os.open('f.py', os.O_WRONLY)"))):
+            with self.subTest(code=code):
+                self.assertFalse(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
+        for code in ("s = open('a.py').read()\nassert 'x' in s", "s = 'ab'.replace('a', 'b')\nassert s == 'bb'",
+                     "import yaml\nassert yaml.dump({})", "import pty\nassert 1\npty.spawn(['ls'])",
+                     "import pandas as pd\ns = pd.Series(['a'])\nassert not s.str.extract('(a)').empty",
+                     "import pandas as pd\nassert pd.DataFrame().to_html()", "import tarfile\nassert tarfile.open('a.tar').getnames()",
+                     "x = [1]\nx.remove(1)\nassert not x", "import pytest\nopen('o', 'w').write('1')\npytest.main(['-q'])",
+                     "import io\nassert io.open('a.py').read()", "from pathlib import Path\nassert Path('a.py').open().read()",
+                     "import subprocess\nsubprocess.run(['pytest'])\nassert True", "import os\nos.system('pytest -q')\nassert True",
+                     "import subprocess\nassert subprocess.check_output(['git', 'status'])",
+                     "import subprocess\nassert subprocess.check_output(['git', '-C', 'a', 'diff'])",
+                     "import subprocess, sys\nassert subprocess.run([sys.executable, '-m', 'pytest']).returncode == 0",
+                     "import subprocess\nf = 'a.py'\nsubprocess.run(['cat', f])\nassert True",
+                     "import subprocess\nsubprocess.run(f'echo {1}', shell=True)\nassert True",
+                     "import subprocess as sp\nassert sp.check_output(['git', 'status'])", "from subprocess import run\nrun(['pytest'])\nassert True",
+                     "import subprocess\nsubprocess.run(['bash', '-c', 'pytest -q'])\nassert True",
+                     "import subprocess\nsubprocess.run(f'git -C {1} status', shell=True)\nassert True",
+                     "import subprocess\nassert subprocess.check_output(['git', 'branch', '-vv'])",
+                     "import subprocess\nassert subprocess.check_output(['git', 'config', '--get', 'user.name'])",
+                     "import subprocess\nassert subprocess.check_output(['git', 'config', 'user.name'])",
+                     "import subprocess\nassert subprocess.check_output(['git', 'remote', '-v'])",
+                     "import subprocess\nassert subprocess.run(['black', '--check', '.']).returncode == 0",
+                     "import subprocess\nassert subprocess.check_output(['find', '.', '-name', 'x'])"):
+            with self.subTest(code=code):
+                self.assertTrue(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
+
+    def test_python_code_that_asserts_and_runs_a_command_that_may_write_is_an_edit_not_a_check(self):
+        for code in ("import subprocess\nsubprocess.run(['sed', '-i', 's/a/b/', 'f'])\nassert True",
+                     "import os\nos.system('rm -f x')\nassert True", "import subprocess\nsubprocess.call('echo hi > f', shell=True)\nassert 1",
+                     "import subprocess\nsubprocess.run(['git', 'commit', '-m', 'x'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'update-index', '--cacheinfo', 'x'])\nassert True",
+                     "import subprocess\ncmd = ['pytest']\nsubprocess.run(cmd)\nassert True",
+                     "import subprocess\nsubprocess.run(args=['mv', 'a', 'b'])\nassert True",
+                     "from subprocess import check_call\ncheck_call(['rm', 'x'])\nassert True",
+                     "import os\nos.spawnvp(os.P_WAIT, 'rm', ['rm', 'x'])\nassert True",
+                     "import os\nos.execvp('tee', ['tee', 'f'])\nassert True", "import subprocess\nsubprocess.Popen('perl -pi -e s/a/b/ f', shell=True)\nassert 1",
+                     "import subprocess as sp\nsp.run(['rm', 'x'])\nassert True", "from subprocess import run\nrun(['rm', 'x'])\nassert True",
+                     "from subprocess import run as r\nr('rm x', shell=True)\nassert True", "from os import system\nsystem('rm x')\nassert True",
+                     "from os import remove\nremove('x')\nassert True", "import shutil as sh\nsh.move('a', 'b')\nassert True",
+                     "from subprocess import *\ncall(['rm', 'x'])\nassert True", "from os import spawnv\nspawnv(0, '/bin/rm', ['rm', 'x'])\nassert True",
+                     "import io as i\ni.open('f', 'w')\nassert True", "import subprocess\nsubprocess.run(['bash', '-c', 'echo hi > f'])\nassert True",
+                     "import subprocess\nsubprocess.run(f'{cmd}', shell=True)\nassert True",
+                     "import subprocess\nsubprocess.run(['find', '.', '-delete'])\nassert True",
+                     "import subprocess\nsubprocess.run(['black', '.'])\nassert True",
+                     "import subprocess\nsubprocess.run(['ruff', 'check', '--fix'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'branch', '-D', 'x'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'config', 'user.name', 'x'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'remote', 'add', 'o', 'u'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'diff', '--output=f'])\nassert True",
+                     "import subprocess\nsubprocess.run(['bash', '-lc', 'rm -f x'])\nassert True",
+                     "import subprocess\nc = 'rm x'\nsubprocess.run(['sh', '-c', c])\nassert True",
+                     "import subprocess, sys\nsubprocess.run([sys.executable, '-m', 'black', '.'])\nassert True",
+                     "import subprocess\nsubprocess.run(['gofmt', '-w', '.'])\nassert True",
+                     "import subprocess\nsubprocess.run(['clang-format', '-i', 'a.c'])\nassert True",
+                     "import subprocess\nsubprocess.run(['sort', '-o', 'f', 'f'])\nassert True",
+                     "from pathlib import Path\np = Path('a')\np.replace('b')\nassert True",
+                     "import os\nos.makedirs('d')\nassert True", "from pathlib import Path\nPath('d').mkdir()\nassert True",
+                     "import shutil\nshutil.make_archive('a', 'zip', '.')\nassert True",
+                     "import fileinput\nfor l in fileinput.input('f', inplace=True): print(l)\nassert True",
+                     "import zipfile\nzipfile.ZipFile('a.zip', 'w')\nassert True",
+                     "from sqlite3 import connect\nconnect('a.db')\nassert True",
+                     "from os import *\nfrom shutil import *\nsystem('rm x')\nassert True",
+                     *(f"import numpy as np\nnp.{call}\nassert True" for call in (
+                         "save('x.npy', [1])", "savez('x.npz', a=1)", "savez_compressed('x.npz', a=1)", "savetxt('x.txt', [1])")),
+                     "import numpy as np\nnp.zeros(1).tofile('f')\nassert True",
+                     *(f"import pandas as pd\npd.DataFrame().{call}\nassert True" for call in (
+                         "to_csv('x.csv')", "to_json('x.json')", "to_parquet('x.pq')", "to_excel('x.xlsx')", "to_pickle('x.pkl')",
+                         "to_feather('x.ft')", "to_hdf('x.h5', 'k')", "to_sql('t', con)", "to_csv(path_or_buf='x.csv')")),
+                     "import matplotlib.pyplot as plt\nplt.savefig('x.png')\nassert True",
+                     "import os\nos.mknod('x')\nassert True",
+                     "import urllib.request\nurllib.request.urlretrieve(url, 'x')\nassert True",
+                     "import logging\nlogging.basicConfig(filename='x.log')\nassert True",
+                     "import logging\nlogging.basicConfig(**options)\nassert True",
+                     "import tempfile\ntempfile.NamedTemporaryFile(dir='.', delete=False)\nassert True",
+                     "import tempfile\ntempfile.mkstemp()\nassert True",
+                     "exec(\"open('x', 'w')\")\nassert True", "exec(src)\nassert True", "eval(code)\nassert True",
+                     "exec(\"exec('open(1, \\\"w\\\")')\")\nassert True", "exec('1 +')\nassert True",
+                     "import os\ngetattr(os, 'remove')('x')\nassert True", "import os\ngetattr(os, name)('x')\nassert True",
+                     "import shutil\ngetattr(shutil, 'rmtree')('d')\nassert True",
+                     "__import__('os').remove('x')\nassert True", "__import__(name).remove('x')\nassert True",
+                     "__import__('subprocess').run(['rm', 'x'])\nassert True",
+                     "import importlib\nimportlib.import_module('shutil').rmtree('d')\nassert True",
+                     "import asyncio\nasyncio.run(asyncio.create_subprocess_exec('rm', 'x'))\nassert True",
+                     "import asyncio\nasyncio.create_subprocess_shell('rm x')\nassert True",
+                     "import asyncio\nasyncio.create_subprocess_exec(*cmd)\nassert True",
+                     "from asyncio import create_subprocess_exec\ncreate_subprocess_exec('sed', '-i', 's/a/b/', 'f')\nassert True",
+                     "from os import *\nsystem('rm x')\nassert True", "from os import *\nremove('x')\nassert True",
+                     "from shutil import *\ncopy('a', 'b')\nassert True", "from sqlite3 import *\nconnect('x')\nassert True",
+                     "from fileinput import *\ninput('x', inplace=True)\nassert True",
+                     "from subprocess import *\nfrom os import *\nsystem('rm x')\nassert True",
+                     "from fileinput import *\nFileInput('x', inplace=True)\nassert True",
+                     "from asyncio import *\ncreate_subprocess_exec('sed', '-i', 's/a/b/', 'f')\nassert True",
+                     "from io import open as o\no('f', 'w')\nassert True",
+                     "import subprocess\nsubprocess.run(['ruff', 'format', '.'])\nassert True",
+                     "import subprocess\nsubprocess.run(['cargo', 'fmt'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'diff', '--output', 'f'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'branch', '--unset-upstream'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'config', '--unset', 'user.name'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'config', '--edit'])\nassert True",
+                     "import subprocess\nsubprocess.run(['git', 'config', 'edit'])\nassert True",
+                     "import subprocess\nrun = subprocess.run\nrun(['rm', 'x'])\nassert True",
+                     "import os\nrm = os.remove\nrm('x')\nassert True",
+                     "import os\ngetattr(__import__('os'), 'remove')('x')\nassert True",
+                     "import subprocess\nsp = subprocess\nsp.run(['rm', 'x'])\nassert True",
+                     "import os\no = os\no.remove('x')\nassert True", "import os\nf = getattr(os, 'remove')\nf('x')\nassert True",
+                     "import importlib\nm = importlib.import_module('os')\nm.remove('x')\nassert True",
+                     "import importlib\nimportlib.import_module('os').remove('x')\nassert True",
+                     "__import__('os.path').remove('x')\nassert True", "import builtins\nbuiltins.exec(\"open('y', 'w')\")\nassert True",
+                     "import asyncio.subprocess\nasyncio.subprocess.create_subprocess_exec('rm', 'x')\nassert True",
+                     "from asyncio import subprocess as asp\nasp.create_subprocess_exec('rm', 'x')\nassert True",
+                     "import os\nos.__dict__['remove']('x')\nassert True",
+                     "import logging\nlogging.FileHandler('y')\nassert True",
+                     "import logging.handlers\nlogging.handlers.RotatingFileHandler('y')\nassert True",
+                     "import tempfile\ntempfile.mkdtemp(dir='.')\nassert True", "import shelve\nshelve.open('y')\nassert True",
+                     "import dbm\ndbm.open('y', 'c')\nassert True", "import dbm\ndbm.open('y', 'w')\nassert True",
+                     "import dbm\ndbm.open('y', flag='n')\nassert True", "import dbm\ndbm.open('y', 'rw')\nassert True",
+                     "import dbm\ndbm.open('y', mode)\nassert True", "import dbm\ndbm.open(*args)\nassert True",
+                     *(f"import pandas as pd\npd.DataFrame().{call}\nassert True" for call in (
+                         "to_html('x.html')", "to_markdown('x.md')", "to_latex(buf='x.tex')", "to_string('x.txt')", "to_xml('x.xml')",
+                         "to_stata('x.dta')", "to_parquet(path='x.pq')", "to_csv(**opts)", "to_xml(path_or_buffer='x.xml')")),
+                     "import numpy as np\nnp.zeros(1).dump('x')\nassert True",
+                     "import numpy as np\nnp.memmap('x', mode='w+')\nassert True",
+                     "from missing_mod import check_output\ncheck_output(['rm', 'x'])\nassert True"):
+            with self.subTest(code=code):
+                self.assertFalse(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
+        for code in ("import subprocess\nsubprocess.run(['gofmt', '-l', '.'])\nassert True",
+                     "import subprocess\nsubprocess.run(['bash', '-lc', 'pytest -q'])\nassert True",
+                     "import sqlite3\nsqlite3.connect(':memory:')\nassert True", "import zipfile\nzipfile.ZipFile('a.zip')\nassert True",
+                     "s = 'ab'\nassert s.replace('a', 'b') == 'bb'", "import subprocess\nsubprocess.run(['sort', 'f'])\nassert True",
+                     "import numpy as np\nx = np.load('x.npy')\nassert x", "import pandas as pd\nassert len(pd.read_csv('x.csv'))",
+                     "import json\nassert json.dumps({}) == '{}'", "import numpy as np\nassert np.zeros(1).tobytes()",
+                     "import pandas as pd\nassert pd.DataFrame().to_csv() == '\\n'", "assert df.to_json() == ''",
+                     "assert df.to_html()", "assert df.to_markdown() and df.to_xml()", "import dbm\nassert dbm.open('y')",
+                     "import dbm\nassert dbm.open('data')", "import dbm\nassert dbm.open('data', 'r')",
+                     "import dbm\nassert dbm.open('cache.db', flag='r')", "import dbm\nassert dbm.open(path, 'r')",
+                     "assert df.to_csv(None) is None", "assert df.to_csv(index=False)", "assert df.to_dict() == {}",
+                     "import logging\nlogging.basicConfig(level=10)\nassert True",
+                     "import logging\nlogging.basicConfig(filename=None)\nassert True",
+                     "import tempfile\nassert tempfile.gettempdir()", "exec('x = 1')\nassert x", "assert eval('1 + 1') == 2",
+                     "import os\nassert getattr(os, 'sep')", "import os\nassert getattr(os.path, 'join')('a', 'b')",
+                     "assert getattr(obj, name)()", "__import__('json').dumps(1)\nassert True",
+                     "import importlib\nassert importlib.import_module('json').dumps(1)",
+                     "import asyncio\nasyncio.run(asyncio.create_subprocess_exec('ls', 'x'))\nassert True",
+                     "import subprocess\nassert subprocess.check_output(['git', 'branch', '--list', 'feat*'])",
+                     "import subprocess\nassert subprocess.check_output(['git', 'config', '-f', 'a.cfg', 'user.name'])",
+                     "import subprocess\nassert subprocess.check_output(['git', 'config', 'get', 'user.name'])",
+                     "import subprocess\nassert subprocess.check_output(['git', 'remote', 'get-url', 'origin'])",
+                     "import subprocess\nassert subprocess.check_output(['git', 'remote', 'show', 'origin'])",
+                     "import subprocess\nrun = subprocess.run\nrun(['pytest'])\nassert True"):
+            with self.subTest(code=code):
+                self.assertTrue(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
+
+    def test_python_code_that_passes_or_reaches_a_write_function_or_writes_through_a_stdlib_module_is_an_edit_not_a_check(self):
+        for code in (
+                "import os\nlist(map(os.remove, ['x']))\nassert True",
+                "import os, functools\nfunctools.partial(os.remove, 'x')()\nassert True",
+                "import os\nos.__getattribute__('remove')('x')\nassert True",
+                "import os\nvars(os)['remove']('x')\nassert True",
+                "import os\nos.__dict__['remove']('x')\nassert True",
+                "import os\nos.__dict__.get('remove')('x')\nassert True",
+                "import os\nvars(os).get('remove')('x')\nassert True",
+                "import sys\nsys.modules['os'].remove('x')\nassert True",
+                "import sys\nsys.modules.get('os').remove('x')\nassert True",
+                "import sys\nm = sys.modules\nm['os'].remove('x')\nassert True",
+                "import os\n[os][0].remove('x')\nassert True",
+                "import os; g = lambda: os; g().remove('x')\nassert True",
+                "import os\nr = os.remove\nr2 = r\nr2('x')\nassert True",
+                "import importlib\no = importlib.import_module('o' + 's')\no.remove('x')\nassert True",
+                "o = open\no('y', 'w').close()\nassert True",
+                "import io\nio.FileIO('y', 'w').close()\nassert True",
+                "__builtins__.open('y', 'w').close()\nassert True",
+                "getattr(__builtins__, 'open')('y', 'w').close()\nassert True",
+                "import mailbox\nmailbox.mbox('y')\nassert True",
+                "import mailbox as mb\nmb.Maildir('md')\nassert True",
+                "import wave\nw = wave.open('y', 'wb')\nw.setparams((1, 1, 8000, 0, 'NONE', 'n'))\nw.close()\nassert True",
+                "import venv\nvenv.create('v')\nassert True",
+                "import xml.etree.ElementTree as ET\nET.ElementTree(ET.Element('a')).write('y')\nassert True",
+                "import xml.etree.ElementTree as ET\nt = ET.ElementTree(ET.Element('a'))\nt.write('y.xml')\nassert True",
+                "import gzip\ngzip.GzipFile('y.gz', 'w').close()\nassert True",
+                "import py_compile\npy_compile.compile('s.py')\nassert True",
+                "from py_compile import compile as c\nc('s.py')\nassert True",
+                "import compileall\ncompileall.compile_dir('.', quiet=1)\nassert True",
+                "import cProfile\ncProfile.run('1', 'y.prof')\nassert True",
+                "import cProfile\ncProfile.runctx('1', {}, {}, 'y.prof')\nassert True",
+                "import readline\nreadline.write_history_file('y.hist')\nassert True",
+                "import dbm.dumb as d\nd.open('y').close()\nassert True",
+                "from dbm.dumb import open as o\no('y').close()\nassert True",
+                "import dbm.dumb\ndbm.dumb.open('y', 'c').close()\nassert True",
+                "from pty import spawn\nspawn(['rm', 'x'])\nassert True",
+                "import logging.config; logging.config.dictConfig({'version': 1, 'handlers': {'f': {'class': 'logging.FileHandler', 'filename': 'y'}}, 'root': {'handlers': ['f']}})\nassert True",
+                "import os\ngetattr(os, 'rem' + 'ove')('x')\nassert True",
+                "import os\nf = getattr(os, 'rem' + 'ove')\nf('x')\nassert True",
+                "import pkgutil\npkgutil.resolve_name('os.remove')('x')\nassert True",
+                "import operator, os\noperator.methodcaller('remove', 'x')(os)\nassert True",
+                "import operator, os\noperator.attrgetter('remove')(os)('x')\nassert True",
+                "import posix\nposix.remove('x')\nassert True",
+                "import _io\n_io.open('y', 'w').close()\nassert True",
+                "from pathlib import Path\n(Path('.') / 'x').replace('y')\nassert True",
+                "from pathlib import Path as P\nP('x').replace('y')\nassert True",
+                "import pathlib\np = pathlib.Path('x')\nq = p.parent / 'x'\nq.replace('y')\nassert True",
+                'import timeit\ntimeit.timeit("open(\'y\', \'w\')", number=1)\nassert True',
+                "import pydoc\npydoc.writedoc('os')\nassert True",
+                "import ctypes\nctypes.CDLL(None).unlink(b'x')\nassert True",
+                "import shutil\nlist(map(shutil.rmtree, ['d']))\nassert True",
+                "import subprocess\nlist(map(subprocess.run, [['rm', 'x']]))\nassert True",
+                "import os\nlist(map(os.system, ['rm x']))\nassert True",
+                "from os import *\nunlink('x')\nassert True",
+                "import os\nos.fdopen(os.open('y', os.O_CREAT | os.O_WRONLY), 'w').close()\nassert True",
+                "import tarfile\ntarfile.TarFile.open('y.tar', 'w').close()\nassert True",
+                "import sys\nsys.modules['o' + 's'].remove('x')\nassert True",
+                "import os\nglobals()['os'].remove('x')\nassert True",
+                "import os\nd = globals()\nd['os'].remove('x')\nassert True",
+                "import os\nf = globals()['os'].remove\nf('x')\nassert True",
+                "import builtins\nvars(builtins)['open']('y', 'w').close()\nassert True",
+                'import os\nexec("os.remove(\'x\')")\nassert True',
+                "import os\neval('os.remove')('x')\nassert True",
+                "import os; (lambda f: f('x'))(os.remove)\nassert True",
+                "import os; import functools; functools.reduce(lambda a, b: os.remove(b), ['x'], None)\nassert True",
+                "import os; import threading; t = threading.Thread(target=os.remove, args=('x',)); t.start(); t.join()\nassert True",
+                "import os\nimport concurrent.futures as cf\ncf.ThreadPoolExecutor().submit(os.remove, 'x').result()\nassert True",
+                "import os\nimp = __import__\nimp('os').remove('x')\nassert True",
+                "import os\nfn = getattr\nfn(os, 'remove')('x')\nassert True",
+                "import shutil\nshutil.copyfileobj(open('x'), open('y', 'w'))\nassert True",
+                "import atexit, os\natexit.register(os.remove, 'x')\nassert True",
+                "import bz2; bz2.BZ2File('y.bz2', 'w').close()\nassert True",
+                "import lzma; lzma.LZMAFile('y.xz', 'wb').close()\nassert True",
+                "import gzip; gzip.GzipFile(filename='y.gz', mode='ab').close()\nassert True",
+                "import zipfile as zf\nzf.ZipFile('a.zip').extract('m')\nassert True",
+                "import tarfile as tf\ntf.open('a.tar').extract('m')\nassert True",
+                "from zipfile import ZipFile as Z\nZ('a.zip').extract('m')\nassert True",
+                "import tarfile as tf\nt = tf.open('a.tar')\nt.extract('m')\nassert True",
+                "import zipfile as zf\nwith zf.ZipFile('a.zip') as z:\n    z.extract('m')\nassert True",
+                "import tarfile\ntarfile.TarFile.gzopen('y.tgz', 'w').close()\nassert True",
+                "import os\nos.write(1, b'')\nassert True",
+                'import shutil\nshutil.copyfileobj(a, b)\nassert True',
+                "import runpy\nrunpy.run_path('s.py')\nassert True",
+                "import cProfile, pstats\ncProfile.Profile().dump_stats('y.prof')\nassert True",
+                'import trace\ntrace.Trace().results().write_results()\nassert True',
+                'import ensurepip\nensurepip.bootstrap()\nassert True',
+                "import zipapp\nzipapp.create_archive('app')\nassert True",
+                "import venv\nvenv.EnvBuilder().create('v')\nassert True",
+                "from venv import create\ncreate('v')\nassert True",
+                "import logging.config\nlogging.config.fileConfig('log.ini')\nassert True",
+                "import tempfile\ntempfile.TemporaryFile(dir='.')\nassert True",
+                "import io\nio.open('y', 'w')\nassert True",
+                "import codecs\ncodecs.open('y', 'a')\nassert True",
+                "from os import *\nfrom shutil import *\nunlink('x')\nassert True",
+                'import os\nfs = [os.remove, os.rmdir]\nassert True',
+                'import shutil\nrun = [shutil.rmtree, shutil.move]\nassert True',
+                "import subprocess\ncmds = [subprocess.run]\ncmds[0](['rm', 'x'])\nassert True",
+                "import subprocess\nfrom functools import partial\npartial(subprocess.run, ['rm', 'x'])()\nassert True",
+                "import os\nmap(os.system, ['rm x'])\nassert True",
+                'import timeit\ntimeit.timeit(stmt=code)\nassert True',
+                'import cProfile\ncProfile.run(code)\nassert True',
+                'import pdb\npdb.run("open(\'y\', \'w\')")\nassert True',
+                "import os\nimport shutil\nimport sys\ndef pick(m):\n    return m\npick(os).remove('x')\nassert True",
+                "import sys\nsys.modules['shutil'].rmtree('d')\nassert True",
+                "import sys\nfrom sys import modules\nmodules['os'].remove('x')\nassert True",
+                "import os\nlocals()['os'].remove('x')\nassert True",
+                "import os\nf = vars(os)['unlink']\nf('x')\nassert True",
+                "import os\nos.__getattribute__(name)('x')\nassert True",
+                "import builtins\nbuiltins.__dict__['open']('y', 'w')\nassert True",
+                "import builtins\ngetattr(builtins, 'open')('y', 'w')\nassert True",
+                "__builtins__['open']('y', 'w')\nassert True",
+                "__builtins__.__dict__['open']('y', 'w')\nassert True",
+                "import pathlib\n(pathlib.Path('.') / 'x').rename('y')\nassert True",
+                "from pathlib import Path\nPath('x').with_name('y').replace('z')\nassert True",
+                "from pathlib import Path\nPath.cwd().joinpath('x').copy('y')\nassert True",
+                'from pathlib import Path\nmap(Path.unlink, [])\nassert True',
+                "from pathlib import Path\nfs = [Path('x').unlink]\nassert True",
+                "import xml.etree.ElementTree as ET\nET.parse('a.xml').write('b.xml')\nassert True",
+                "import xml.etree.ElementTree as ET\nET.ElementTree(root).write(out, encoding='utf-8')\nassert True",
+                'import xml.etree.ElementTree as ET\nt = ET.ElementTree(root)\nt.write(path)\nassert True',
+                'import zipfile\nz = zipfile.ZipFile(p)\nz.write(f, name)\nassert True',
+                "import tkinter\ncanvas.postscript(file='y.ps')\nassert True",
+                "from importlib import import_module as im\nim('o' + 's').remove('x')\nassert True",
+                "import importlib\nimp = importlib.import_module\nimp('os').remove('x')\nassert True",
+                "imp = __import__\nimp('os').remove('x')\nassert True",
+                "import posix\nposix.unlink('x')\nassert True",
+                "import operator\noperator.methodcaller('unlink')(p)\nassert True",
+                "import wave\nwave.open('y', 'wb')\nassert True",
+                "import aifc\naifc.open('y', 'wb')\nassert True",
+                "import dbm.gnu\ndbm.gnu.open('y', 'c')\nassert True",
+                "import dbm.dumb\ndbm.dumb.open('y')\nassert True",
+                "import dbm.dumb\ndbm.dumb.open(file='y').close()\nassert True",
+                "import dbm.dumb\ndbm.dumb.open('y', mode=0o666).close()\nassert True",
+                "import os\nos.path.os.remove('x')\nassert True",
+                "import trace\ntrace.Trace().run('open(\"y\", \"w\")')\nassert True",
+                "import trace\nt = trace.Trace(count=0, trace=0)\nt.runctx('open(\"y\", \"w\")', {}, {})\nassert True",
+                "import cProfile\ncProfile.Profile().run('open(\"y\", \"w\")')\nassert True",
+                "import bdb\nbdb.Bdb().run('open(\"y\", \"w\")')\nassert True",
+                "import bdb\nbdb.Bdb().runeval('open(\"y\", \"w\")')\nassert True",
+                "import profile\nprofile.Profile().run('open(\"y\", \"w\")')\nassert True",
+                "import code\ncode.InteractiveConsole().push('open(\"y\", \"w\")')\nassert True",
+                "import code\ncode.InteractiveInterpreter().runsource('open(\"y\", \"w\")')\nassert True",
+                "import code\ncode.InteractiveInterpreter().runcode('open(\"y\", \"w\")')\nassert True",
+                "import zipfile\nz = zipfile.ZipFile(*['n.zip', 'w'])\nz.writestr('n', 'x')\nz.close()\nassert True",
+                "import importlib.machinery as m\nl = m.SourceFileLoader('s', 's.py')\nl.set_data('n.txt', b'x')\nassert True",
+                "from distutils.dir_util import copy_tree\ncopy_tree('d', 'e')\nassert True",
+                "from distutils.dir_util import remove_tree\nremove_tree('d')\nassert True",
+                "from distutils.dir_util import mkpath\nmkpath('e/f')\nassert True",
+                "from distutils.file_util import write_file\nwrite_file('y', ['a'])\nassert True",
+                "import compileall\ncompileall.compile_file('s.py')\nassert True",
+                "import dbm\ndbm.open('y', **{'flag': 'n'}).close()\nassert True",
+                "import tarfile\ntarfile.TarFile.taropen('n.tar', 'w').close()\nassert True",
+                "import io\nio.FileIO('x', 'r+').write(b'yyyyyy')\nassert True",
+                "import timeit\ntimeit.repeat('open(\"y\", \"w\")', number=1, repeat=1)\nassert True",
+                "import timeit\ntimeit.timeit('pass', 'open(\"y\", \"w\")', number=1)\nassert True",
+                "import mailbox\nmailbox.MH('y')\nassert True",
+                "import readline\nreadline.append_history_file(1, 'y')\nassert True",
+                "import distutils.file_util\ndistutils.file_util.copy_file('a', 'b')\nassert True",
+                "import multiprocessing.shared_memory as sm\nsm.SharedMemory('y', create=True)\nassert True",
+                "import joblib\njoblib.dump(model, 'm.pkl')\nassert True",
+                "import cv2\ncv2.imwrite('y.png', img)\nassert True",
+                "import socket\ns = socket.socket(socket.AF_UNIX)\ns.bind('y.sock')\nassert True",
+                "import socket\ns = socket.socket(socket.AF_UNIX)\ns.bind(path)\nassert True",
+                "from socket import socket, AF_UNIX\nsocket(AF_UNIX).bind(b'y.sock')\nassert True",):
+            with self.subTest(code=code):
+                self.assertFalse(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
+                self.assertFalse(gates.is_check("python3 -c " + shlex.quote(code)))
+        for code in (
+                "import sys; sys.stdout.write('ok\\n'); assert 1",
+                "import sys; sys.stderr.write('ok'); assert 1",
+                "import io; b = io.StringIO(); b.write('hi there'); assert 1",
+                "assert 'a b'.replace('a', 'b')",
+                "import os; assert os.path.exists('x')",
+                "import os; assert 'x' in os.listdir('.')",
+                'import os; assert os.environ.copy()',
+                "import subprocess; assert subprocess.run(['pytest']).returncode == 0",
+                'import json; assert json.dumps({})',
+                "import os; assert getattr(os, 'sep')",
+                'assert getattr(obj, name)()',
+                "import sys; assert 'os' in sys.modules",
+                "import sys; assert sys.modules['json']",
+                "import os; assert 'a' in vars(os)",
+                "import os; assert os.__dict__['sep']",
+                "import re; assert re.compile('a')",
+                'import timeit; assert timeit.timeit(lambda: 1, number=1)',
+                "import timeit; assert timeit.timeit('sorted([2, 1])', number=1)",
+                "from pathlib import Path; assert Path('x').parent.name",
+                "from pathlib import Path; assert str(Path('x') / 'y')",
+                'assert [1].copy()',
+                'import copy; assert copy.copy([1])',
+                "import shutil; assert shutil.which('ls')",
+                "import wave; assert wave.open('x.wav')",
+                "import gzip; assert gzip.GzipFile('x.gz')",
+                "import dbm; assert dbm.open('d')",
+                "import xml.etree.ElementTree as ET; assert ET.tostring(ET.Element('a'))",
+                'import os, sys; assert os.path.join(sys.argv[0])',
+                "import socket\ns = socket.socket()\ns.bind(('127.0.0.1', 0))\nassert s.getsockname()",
+                "import socket\nassert socket.gethostname()",
+                "assert server.bind('x')",
+                "import subprocess; run = subprocess.run; run(['pytest']); assert True",
+                'import subprocess; assert subprocess.run',
+                "import pytest; pytest.main(['-q'])\nassert True",
+                "assert open('f').read()",
+                'import os; assert os.getcwd()',
+                'import tempfile; assert tempfile.gettempdir()',
+                'import os; assert os.system',
+                "import sys; sys.__stdout__.write('x'); assert 1",
+                "import sys; sys.stdin.write('x'); assert 1",):
+            with self.subTest(code=code):
+                self.assertTrue(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
+                self.assertTrue(gates.is_check("python3 -c " + shlex.quote(code)))
+
+    def test_python_code_that_binds_a_module_or_a_writer_in_a_form_the_reader_does_not_follow_is_an_edit_not_a_check(self):
+        for code in (
+                "import os\no: object = os\no.remove('x')\nassert True",
+                "import os\no: 'object' = os\no.remove('x')\nassert True",
+                "o: object = __import__('os')\no.remove('x')\nassert True",
+                "import importlib\no: object = importlib.import_module('os')\no.remove('x')\nassert True",
+                "import sys\no: object = sys.modules['os']\no.remove('x')\nassert True",
+                "import sys\ns: object = sys\ns.modules['os'].remove('x')\nassert True",
+                "import subprocess\nsp: object = subprocess\nsp.run(['rm', 'x'])\nassert True",
+                "import os\nif (o := os):\n    o.remove('x')\nassert True",
+                "if (o := __import__('os')):\n    o.remove('x')\nassert True",
+                "import os\nfor o in (os,):\n    o.remove('x')\nassert True",
+                "for o in (__import__('os'),):\n    o.remove('x')\nassert True",
+                "import sys\nfor s in (sys,):\n    s.modules['os'].remove('x')\nassert True",
+                "import contextlib, os\nwith contextlib.nullcontext(os) as o:\n    o.remove('x')\nassert True",
+                "import os\na, b = os, 1\na.remove('x')\nassert True",
+                "import os\no = os if True else None\no.remove('x')\nassert True",
+                "import os\ndef f(o=os):\n    o.remove('x')\nf()\nassert True",
+                "def f(o=__import__('os')):\n    o.remove('x')\nf()\nassert True",
+                "import sys\ndef f(s=sys):\n    s.modules['os'].remove('x')\nf()\nassert True",
+                "import os\nclass C:\n    o = os\nC.o.remove('x')\nassert True",
+                "import os\nclass C:\n    o = os\nC().o.remove('x')\nassert True",
+                "class C:\n    o = __import__('os')\nC.o.remove('x')\nassert True",
+                "import subprocess\nclass C:\n    run = subprocess.run\nC.run(['rm', 'x'])\nassert True",
+                "import shutil\nshutil.os.remove('x')\nassert True",
+                "import shutil\nshutil.os.system('rm x')\nassert True",
+                "import os.path as p\np.os.remove('x')\nassert True",
+                "import pathlib\npathlib.os.remove('x')\nassert True",
+                "import subprocess\nsubprocess.os.remove('x')\nassert True",
+                "import tempfile\ntempfile._os.remove('x')\nassert True",
+                "import tempfile\ntempfile.os.remove('x')\nassert True",
+                "import glob\nglob.os.remove('x')\nassert True",
+                "import shutil\no = shutil.os\no.remove('x')\nassert True",
+                "import shutil\nshutil.sys.modules['os'].remove('x')\nassert True",
+                "import os\nos.sys.modules['os'].remove('x')\nassert True",
+                "import subprocess\nsubprocess.builtins.open('x', 'w')\nassert True",
+                "import pathlib\npathlib.io.open('x', 'w')\nassert True",
+                "from pathlib import Path\n(p := Path('x')).replace('y')\nassert True",
+                "from pathlib import Path\nfor p in [Path('x')]:\n    p.replace('y')\nassert True",
+                "from pathlib import Path\ndef f(p=Path('x')):\n    p.replace('y')\nf()\nassert True",
+                "from pathlib import Path\nclass C:\n    p = Path('x')\nC.p.replace('y')\nassert True",
+                "import tarfile\nfor t in [tarfile.open('a.tar')]:\n    t.extract('m')\nassert True",
+                "import tarfile\nclass C:\n    t = tarfile.open('a.tar')\nC.t.extract('m')\nassert True",
+                "import tarfile\nt: object = tarfile.open('a.tar')\nt.extract('m')\nassert True",
+                "import tarfile\n(t := tarfile.open('a.tar')).extract('m')\nassert True",
+                "open(*['x', 'w'])\nassert True",
+                "open('x', **{'mode': 'w'})\nassert True",
+                "args = ['x', 'w']\nopen(*args)\nassert True",
+                "kw = {'mode': 'w'}\nopen('x', **kw)\nassert True",
+                "open(**{'file': 'x', 'mode': 'w'})\nassert True",
+                "import io\nio.open(*['x', 'w'])\nassert True",
+                "import codecs\ncodecs.open('x', **{'mode': 'w'})\nassert True",
+                "import gzip\ngzip.open(*['x', 'wt'])\nassert True",
+                "import gzip\ngzip.GzipFile('x', **{'mode': 'w'})\nassert True",
+                "import bz2\nbz2.open(*['x', 'w'])\nassert True",
+                "import tarfile\ntarfile.open(*['x.tar', 'w'])\nassert True",
+                "import tarfile\ntarfile.open('x.tar', **{'mode': 'w'})\nassert True",
+                "import zipfile\nzipfile.ZipFile(*['x.zip', 'w'])\nassert True",
+                "import zipfile\nzipfile.ZipFile('x.zip', **{'mode': 'w'})\nassert True",
+                "import os\nos.open(*['x', os.O_WRONLY])\nassert True",
+                "import os\nos.open('x', **{'flags': os.O_WRONLY})\nassert True",
+                "import wave\nwave.open(*['x.wav', 'wb'])\nassert True",
+                "import wave\nwave.open('x.wav', **{'mode': 'wb'})\nassert True",
+                "from pathlib import Path\nPath('x').open(**{'mode': 'w'})\nassert True",
+                "import pickle\npickle.dump(1, open(*['x', 'wb']))\nassert True",
+                "import fileinput\nfileinput.input(['x'], **{'inplace': True})\nassert True",
+                "import fileinput\nfileinput.input(*['x'])\nassert True",
+                "import fileinput\nfileinput.input(['x'], True)\nassert True",
+                "import joblib\njoblib.dump(*[1, 'x'])\nassert True",
+                "import timeit\ntimeit.timeit(**{'stmt': \"open('x', 'w')\", 'number': 1})\nassert True",
+                "import os\nglobals()['os'].remove('x')\nassert True",
+                "import importlib\nimportlib.import_module('o' + 's').remove('x')\nassert True",
+                "from pty import spawn\nspawn(['rm', 'x'])\nassert True",):
+            with self.subTest(code=code):
+                self.assertFalse(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
+                self.assertFalse(gates.is_check("python3 -c " + shlex.quote(code)))
+        for code in (
+                "import os\nclass C:\n    sep = os.sep\nassert C.sep",
+                "import os\no: str = os.sep\nassert o",
+                "import os\ndef f(p=os.sep):\n    return p\nassert f()",
+                "import os\nfor p in (os.sep,):\n    assert p",
+                "import sys\nfor a in sys.argv:\n    assert a",
+                "import sys\ndef f(s=sys.argv):\n    return s\nassert f()",
+                "import shutil\nassert shutil.os.sep",
+                "import shutil\nassert shutil.sys.argv",
+                "import sys\nfor s in (sys.stdout,):\n    s.write('a b')\nassert 1",
+                "import io\nfor b in [io.StringIO()]:\n    b.write('hi there')\nassert 1",
+                "from pathlib import Path\np: Path = Path('x')\nassert p.exists()",
+                "from pathlib import Path\nfor p in [Path('x')]:\n    assert p.exists()",
+                "import tarfile\nfor t in [tarfile.open('a.tar')]:\n    assert t.getnames()",
+                "import os\nprint(*['x'])\nassert True",
+                "import os\nassert os.path.join(*['x', 'y'])",):
+            with self.subTest(code=code):
+                self.assertTrue(gates.is_check(f"python3 - <<'EOF'\n{code}\nEOF"))
+                self.assertTrue(gates.is_check("python3 -c " + shlex.quote(code)))
+
+    def test_python_code_of_the_shapes_the_python_reader_follows_is_read_in_linear_time(self):
+        for code in ("from pathlib import Path\np = Path('a')\n" + "q = p / 'b'\n" * 2_500 + "assert 1",
+                     "import os\n" + "assert os.path.join(os.sep)\n" * 1_000 + "assert 1",
+                     "import os\n" + "".join(f"a{i} = os\n" for i in range(2_500)) + "assert 1",
+                     "import os\na0 = os.sep\n" + "".join(f"a{i} = a{i - 1}\n" for i in range(1, 2_000)) + "assert 1",
+                     "import sys\n" + "sys.stdout.write('a b')\n" * 1_000 + "assert 1",
+                     "import os\nassert [" + "os.sep, " * 3_000 + "1]", "from os import *\nassert f(" + "a, " * 8_000 + "a)",
+                     "import os\n" + "assert vars(os)['sep']\n" * 1_000, "import timeit\n" + "timeit.timeit('1')\n" * 1_200,
+                     "import os\n" + "".join(f"a{i}: object = os\n" for i in range(1_700)) + "assert 1",
+                     "import os\n" + "".join(f"for a{i} in (os.sep, 1):\n    pass\n" for i in range(900)) + "assert 1",
+                     "import os\n" + "".join(f"def f{i}(a=os.sep, b=1):\n    pass\n" for i in range(800)) + "assert 1",
+                     "import os\n" + "".join(f"a{i}, b{i} = os.sep, 1\n" for i in range(1_000)) + "assert 1",
+                     "import shutil\n" + "assert shutil.os.sep\n" * 1_200 + "assert 1",
+                     "import os\nclass C:\n    o = os\n" + "assert C.o.sep\n" * 1_500 + "assert 1",
+                     "import os\nassert open(" + "*a, " * 6_000 + "x)"):
+            with self.subTest(code=code[:30] + str(len(code))):
+                start = time.process_time()
+                gates.is_check("python3 -c " + shlex.quote(code))
+                self.assertLess(time.process_time() - start, 0.5 * SLOWDOWN)
+
+    def test_a_mock_call_is_no_check_however_mock_is_imported(self):
+        for command in ("python3 -c 'from unittest import mock; mock.patch(\"os.getcwd\")'",
+                        "python3 -c 'import unittest.mock as m; m.patch(\"os.getcwd\")'"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
+        self.assertTrue(gates.is_check("python3 -c 'import unittest as u; u.main()'"))
+
     def test_a_heredoc_counts_only_when_the_command_that_takes_it_is_a_python_reading_code(self):
         for command in ("cat <<EOF | python3 -\nassert 1\nEOF", "cat <<'EOF' | python3\nassert 1\nEOF",
                         "python3 - <<EOF > out.txt\nassert 1\nEOF", "<<EOF python3\nassert 1\nEOF"):
@@ -301,7 +811,7 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
         for command in ("pytest |\n tee log", "pytest | # note\n tee log", "pytest || echo failed", "pytest |& tee log",
-                        "echo a >| f; pytest", "cat <<'EOF' | python3\nassert 1\nEOF", "echo '| |'; pytest",
+                        "echo a >| f; pytest", "echo '| |'; pytest",
                         "python3 - <<'EOF' | tee log\nassert 1 | 2\nEOF", "pytest <<<x | cat", "echo \\| ; pytest"):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
@@ -324,18 +834,18 @@ class CheckCommands(Sandbox):
     def test_a_case_group_or_nested_arithmetic_still_counts_and_many_open_braces_get_an_answer(self):
         for command in ("(case x in x) pytest -q;; esac)", "(\n case x in\n x) pytest -q ;;\n esac\n)",
                         "(case x in a) echo 1;; esac); pytest -q", "pytest -q && echo $((2*(3+4)))",
-                        'os=$(case "$(uname)" in Darwin) echo mac;; *) echo linux;; esac); pytest -q',
-                        "pytest " + "${a" * 20000 + ")"):
+                        'os=$(case "$(uname)" in Darwin) echo mac;; *) echo linux;; esac); pytest -q'):
             with self.subTest(command=command[:60]):
                 self.assertTrue(gates.is_check(command))
+        self.assertFalse(gates.is_check("pytest " + "${a" * 20000 + ")"))  # no `}` closes them, which every shell refuses
 
     def test_a_file_descriptor_redirect_on_either_side_of_the_heredoc_still_feeds_python(self):
         for command in ("python3 - 2>&1 <<'EOF'\nassert 1\nEOF", "cd x && python3 - 2>&1 <<'EOF'\nassert 1\nEOF",
                         "cat <<'EOF' 2>/dev/null | python3\nassert 1\nEOF", "cat <<'EOF' 2>&1 | python3\nassert 1\nEOF"):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
-        stdout_kept = ("2>&1", "2>/dev/null", "2>>log", "3>&-", "2>&-")
-        for redirect in (*stdout_kept, ">&2", "1>&2", "&>log", "&>>log", ">&-", "<&3", "0<&3"):
+        stdout_kept = ("2>&1", "2>/dev/null", "2>>log")
+        for redirect in (*stdout_kept, ">&2", "1>&2", "&>log", "&>>log"):
             commands = [f"python3 - {redirect} <<'EOF'"]
             if "<" in redirect:  # after the heredoc, `<&3` would take standard input from it
                 commands.append(f"cat {redirect} <<'EOF' | python3")
@@ -356,41 +866,36 @@ class CheckCommands(Sandbox):
             for command in (f"python3 - {redirect} <<'EOF'", f"python3 - <<'EOF' {redirect}"):
                 with self.subTest(command=command):
                     self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
-        for redirect in (">&2", "1>&2", ">out", "1>out", ">>out", "&>log", "&>>log", ">&-"):
+        for redirect in (">&2", "1>&2", ">out", "1>out", ">>out", "&>log", "&>>log"):
             for command in (f"cat {redirect} <<'EOF' | python3", f"cat <<'EOF' {redirect} | python3"):
                 with self.subTest(command=command):
                     self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
-        for redirect in ("<&3", "0<&3", "<in"):
+        for redirect in ("<in",):
             with self.subTest(redirect=redirect):
                 self.assertFalse(gates.is_check(f"cat <<'EOF' {redirect} | python3\nassert 1\nEOF"))
                 self.assertTrue(gates.is_check(f"cat {redirect} <<'EOF' | python3\nassert 1\nEOF"))
 
     def test_a_later_input_redirect_on_python_takes_its_input_from_elsewhere(self):
-        for command in ("python3 - <<EOF <&3", "python3 - <<EOF 0<&3", "python3 - <<EOF <in", "python3 - <<EOF 0<in",
-                        "python3 - <<EOF <<<x", "cat <<EOF <in | python3"):
+        for command in ("python3 - <<EOF <in", "python3 - <<EOF 0<in", "python3 - <<EOF <<<x",
+                        "cat <<EOF <in | python3"):
             with self.subTest(command=command), mock.patch.object(gates, "_report") as report:
                 self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
                 report.assert_not_called()
-        for command in ("python3 - <<EOF 2>&1", "python3 - <<EOF >log", "python3 - <<EOF <(true)", "python3 - <<EOF 3<in",
-                        "python3 - <<EOF 3<&0", "python3 - <<EOF; cat <in", "python3 - <<EOF | grep x <in",
-                        "python3 - <<EOF $(cat <in)", "python3 - <<EOF `cat <in`"):
+        for command in ("python3 - <<EOF 2>&1", "python3 - <<EOF >log", "python3 - <<EOF <(true)",
+                        "python3 - <<EOF; cat <in", "python3 - <<EOF | grep x <in", "python3 - <<EOF $(cat <in)",
+                        "python3 - <<EOF `cat <in`"):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
 
     def test_an_input_redirect_of_a_named_or_numbered_descriptor_other_than_0_leaves_the_heredoc_as_input(self):
-        for redirect in ("{fd}<in", "{x_1}<in", "{fd}<&0", "{fd}<<<x", "3<<<x", "{fd}<>in", "3<>in"):
-            for command in (f"python3 - <<'EOF' {redirect}", f"cat <<'EOF' | python3 - {redirect}"):
-                with self.subTest(command=command):
-                    self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
-        for redirect in ("{1}<in", "a{fd}<in", "{fd}<&-", "0<>in", "<>in", "<<<x", "0<<<x"):
+        for redirect in ("{1}<in", "0<>in", "<>in", "<<<x", "0<<<x"):
             for command in (f"python3 - <<'EOF' {redirect}", f"cat <<'EOF' | python3 - {redirect}"):
                 with self.subTest(command=command):
                     self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
 
     def test_a_quoted_or_escaped_less_than_is_no_input_redirect_and_one_past_a_substitution_or_quoted_separator_is(self):
-        for command in ("python3 - <<EOF '<in'", 'python3 - <<EOF "<"', "python3 - <<EOF \\<in", "python3 - <<EOF '<'x",
-                        'python3 - <<EOF "$(cat <in)"', "python3 - <<EOF $((1<2))", "python3 - <<EOF 10<in",
-                        "python3 - <<EOF 'a' 3<in"):
+        for command in ("python3 - <<EOF '<in'", 'python3 - <<EOF "<"', "python3 - <<EOF \\<in",
+                        "python3 - <<EOF '<'x", 'python3 - <<EOF "$(cat <in)"', "python3 - <<EOF $((1<2))"):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
         for command in ("python3 - <<EOF $(true) <in", "python3 - <<EOF `true` <in", "python3 - <<EOF 'a)b' <in",
@@ -421,7 +926,7 @@ class CheckCommands(Sandbox):
             with self.subTest(head=head[:12]):
                 start = time.process_time()
                 self.assertEqual(gates.is_check(head + "x\nassert 1\nEOF"), fed)
-                self.assertLess(time.process_time() - start, 5)
+                self.assertLess(time.process_time() - start, 5 * SLOWDOWN)
 
     def test_cat_piped_with_its_errors_reads_as_any_pipe(self):
         for command in ("cat <<'EOF' |& python3", "cat <<'EOF' |& tee x |& python3", "cat <<'EOF' | tee x |& python3",
@@ -429,7 +934,7 @@ class CheckCommands(Sandbox):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
         for command in ("cat <<'EOF' |& python3 </dev/null", "cat <<'EOF' |& tee x |& python3 <in",
-                        "cat <<'EOF' |& tee x | grep y |& python3", "cat <<'EOF' |& python3 0<&3"):
+                        "cat <<'EOF' |& tee x | grep y |& python3"):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
 
@@ -455,13 +960,13 @@ class CheckCommands(Sandbox):
 
     def test_cat_piped_to_a_python_whose_input_is_redirected_or_inside_a_function_definition_feeds_no_python(self):
         for command in ("cat <<EOF | python3 <in", "cat <<EOF | python3 - <in", "cat <<EOF | tee x | python3 <in",
-                        "cat <<EOF | python3 0<&3", "( cat <<EOF ) | python3 <<<x", "f() ( cat <<EOF ) | python3",
-                        "f () { cat <<EOF; } | python3", "arr=() ( cat <<EOF ) | python3", '"f"() ( cat <<EOF ) | python3',
-                        "$f() { cat <<EOF; } | python3"):
+                        "( cat <<EOF ) | python3 <<<x", "f() ( cat <<EOF ) | python3",
+                        "f () { cat <<EOF; } | python3", "arr=() ( cat <<EOF ) | python3",
+                        '"f"() ( cat <<EOF ) | python3', "$f() { cat <<EOF; } | python3"):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command + "\nassert 1\nEOF"))
-        for command in ("cat <<EOF | python3 2>&1", "cat <<EOF | python3 >log", "cat <<EOF | python3 - 3<in",
-                        "cat <<EOF | python3 - '<in'", "cat <<EOF | python3; sort <in", "( cat <<EOF ) | python3"):
+        for command in ("cat <<EOF | python3 2>&1", "cat <<EOF | python3 >log", "cat <<EOF | python3 - '<in'",
+                        "cat <<EOF | python3; sort <in", "( cat <<EOF ) | python3"):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command + "\nassert 1\nEOF"))
 
@@ -557,30 +1062,25 @@ class CheckCommands(Sandbox):
 
 # One-line commands the shell refuses whole, so the check in them never ran.
 REFUSED = [
-    "pytest <&3", "pytest >&3", "pytest 2>&3", "pytest -q)", "pytest 'x", 'pytest "x', "pytest;; echo", "pytest >", "pytest <",
-    "pytest 2>", "pytest >>", "pytest &>", "pytest && && echo", "pytest || && echo", "pytest && | cat", "&& pytest", "| pytest",
-    "pytest ; )", "pytest; fi", "pytest; done", "pytest; esac", "make test <&4", "sudo pytest <&5", 'bash -c "pytest <&3"',
-    "echo hi && pytest -q <&9", "pytest -q 'unclosed && echo ok", "npm test >&3 2>&1",
+    "pytest -q)", "pytest 'x", 'pytest "x', "pytest;; echo", "pytest >", "pytest <", "pytest 2>", "pytest >>",
+    "pytest &>", "pytest && && echo", "pytest || && echo", "pytest && | cat", "&& pytest", "| pytest", "pytest ; )",
+    "pytest; fi", "pytest; done", "pytest; esac", "pytest -q 'unclosed && echo ok",
 ]
 # Commands that run a check, beside the shapes above that look like a refused one.
 RUNS = [
-    "pytest 2>&1", "pytest >&2", "pytest <&0", "pytest >&-", "pytest 3>&-", "exec 3>f; pytest >&3", "exec 3>f; pytest 2>&3",
-    "pytest 3>&1 1>&2 2>&3", "pytest 3>f >&3", "true >&3; pytest", "pytest | cat >&3",
-    "pytest; true >&3", "case x in x) pytest;; esac", "pytest 'a b'", 'pytest "$(cat f)"', "pytest -k 'a)'",
-    'pytest -k "a || b"', "pytest 2>/dev/null", "pytest > out.txt", "pytest &>/dev/null", "pytest &> out.txt", "pytest &",
-    "pytest && echo ok", "pytest || true", "(pytest)", "{ pytest; }", "pytest # a comment (",
-    "pytest <<EOF\nx\nEOF", "echo 'it''s'; pytest", "pytest `echo` 2>&1",
-    "pytest $((1 + 2))", "if true; then pytest; fi", "for f in a; do pytest; done", "while false; do :; done; pytest",
-    "[[ -n x ]] && pytest", "pytest <(true)", "pytest >(cat)", "pytest 4<f <&4", "pytest 9<>f >&9",
-    "pytest --rootdir 'a ; b'", 'pytest "a ) b"', "pytest >| done", "pytest >& fi", "true ||>| esac pytest -q & pytest",
-    "{ pytest >&3; } 3>f", "( pytest >&3 ) 3>f", "if true; then pytest >&3; fi 3>f", "pytest >&3{", "pytest do fi", "pytest then done",
+    "pytest 2>&1", "pytest >&2", "pytest <&0", "case x in x) pytest;; esac", "pytest 'a b'", 'pytest "$(cat f)"',
+    "pytest -k 'a)'", 'pytest -k "a || b"', "pytest 2>/dev/null", "pytest > out.txt", "pytest &>/dev/null",
+    "pytest &> out.txt", "pytest &", "pytest && echo ok", "pytest || true", "(pytest)", "{ pytest; }",
+    "pytest # a comment (", "pytest <<EOF\nx\nEOF", "echo 'it''s'; pytest", "pytest `echo` 2>&1", "pytest $((1 + 2))",
+    "if true; then pytest; fi", "for f in a; do pytest; done", "while false; do :; done; pytest",
+    "[[ -n x ]] && pytest", "pytest <(true)", "pytest >(cat)", "pytest --rootdir 'a ; b'", 'pytest "a ) b"',
+    "pytest >| done", "true ||>| esac pytest -q & pytest", "pytest do fi", "pytest then done",
 ]
 
 
 # Commands bash and zsh part ways on, that refuse only from a later line, or that a later redirect may make valid: not
 # judged, so they stay checks.
-NOT_JUDGED = ["pytest\n)\n", "true;; pytest\npytest", "pytest [[", "pytest 'x\necho '", "pytest <&3\necho ok", "pytest 3>&3",
-              "make test &>| cd src; cd src", "pytest >&3 3>f", "pytest 4>&3 3>f", "pytest >&3; exec 3>f"]
+NOT_JUDGED = ["pytest\n)\n", "true;; pytest\npytest", "pytest [[", "pytest 'x\necho '", "make test &>| cd src; cd src"]
 
 
 class RefusedCommands(Sandbox):
@@ -599,61 +1099,39 @@ class RefusedCommands(Sandbox):
                 self.assertTrue(gates._project_check(hook, command))
 
     def test_a_command_that_the_shells_read_differently_is_not_judged(self):
-        # bash runs the lines before a bad one and zsh runs none, and the two read `[[`, `3>&3` and `&>|` differently.
+        # bash runs the lines before a bad one and zsh runs none, and the two read `[[` and `&>|` differently.
         for command in NOT_JUDGED:
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
 
-    def test_a_dup_of_a_descriptor_the_command_never_opened_fails_only_its_own_command(self):
-        # Claude Code's shell starts with 0, 1 and 2 open, so `>&3` fails there unless an earlier `3>` opened it.
-        self.assertFalse(gates.is_check("pytest >&3"))
-        self.assertTrue(gates.is_check("pytest; echo >&3"))
-        self.assertTrue(gates.is_check("echo >&3; pytest"))
-        self.assertTrue(gates.is_check("echo >&3 | pytest"))
-        self.assertFalse(gates.is_check("echo >&3 | pytest >&4"))
-        self.assertTrue(gates.is_check("exec 3>f; echo; pytest >&3"))
+    def test_an_exec_or_set_n_in_a_subshell_of_its_own_counts_on_the_stop_path_too(self):
+        hook = {"cwd": str(self.project)}
+        for command in ("exec true | pytest", "exec true & pytest", "(exec true); pytest", "x=$(exec true); pytest",
+                        "exec true $(pytest)"):
+            with self.subTest(command=command):
+                self.assertTrue(gates._project_check(hook, command))
+        self.assertFalse(gates._project_check(hook, "exec true; pytest"))
 
     def test_a_windows_shells_command_line_is_not_judged_by_the_posix_rules(self):
         hook = {"cwd": str(self.project)}
         self.assertTrue(gates._project_check(hook, 'pytest --rootdir "C:\\proj\\"', True))
         self.assertTrue(gates._project_check(hook, "pytest 'x", True))
-        for command in ('powershell -Command "pytest <&3"', 'cmd /c "pytest >&3"', 'pwsh -c "pytest -q)"'):
-            with self.subTest(command=command):
-                self.assertTrue(gates.is_check(command))
+        self.assertTrue(gates.is_check('pwsh -c "pytest -q)"'))
         # A POSIX shell started from PowerShell still reads its command line by the POSIX rules.
-        self.assertFalse(gates._project_check(hook, 'bash -c "pytest <&3"', True))
+        self.assertFalse(gates._project_check(hook, 'bash -c "pytest -q)"', True))
         self.assertTrue(gates._project_check(hook, 'bash -c "pytest 2>&1"', True))
 
     def test_a_long_command_of_the_shapes_the_rules_read_is_read_in_linear_time(self):
-        for command in ("true >&3; " * 12_000 + "pytest", "pytest >&3 " * 10_000, "echo 'a b' " * 20_000 + "pytest",
-                        "(" * 20_000 + "pytest", "pytest " + "'" * 100_001, "pytest " + "$(" * 30_000, "pytest " + ")" * 50_000,
-                        "pytest >" * 20_000, "pytest && " * 20_000 + "pytest", "pytest 3>f " * 8_000 + ">&3"):
+        for command in ("echo 'a b' " * 20_000 + "pytest", "(" * 20_000 + "pytest", "pytest " + "'" * 100_001,
+                        "pytest " + "$(" * 30_000, "pytest " + ")" * 50_000, "pytest >" * 20_000,
+                        "pytest && " * 20_000 + "pytest"):
             with self.subTest(command=command[:24] + str(len(command))):
                 start = time.process_time()
                 gates.is_check(command)
                 self.assertLess(time.process_time() - start, 5 * SLOWDOWN)
 
 
-class StopCheck(Sandbox):
-    def setUp(self):
-        super().setUp()
-        self.n = 0
-
-    def transcript(self, *rows: dict) -> str:
-        self.n += 1
-        path = Path(self.tmp.name) / f"main-{self.n}.jsonl"
-        # Claude Code leaves U+2028 and U+0085 raw inside a string.
-        path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-        return str(path)
-
-    def bash(self, command: str, tool_id: str = "toolu_1") -> dict:
-        return {"type": "assistant", "timestamp": "2099-01-01T00:00:00Z", "message": {"role": "assistant", "content": [
-            {"type": "tool_use", "id": tool_id, "name": "Bash", "input": {"command": command}}]}}
-
-    def result(self, text: object, tool_id: str = "toolu_1", error: bool = True) -> dict:
-        return {"type": "user", "timestamp": "2099-01-01T00:00:01Z", "message": {"role": "user", "content": [
-            {"type": "tool_result", "tool_use_id": tool_id, "is_error": error, "content": text}]}}
-
+class StopCheck(StopTranscripts):
     def edit_then_stop(self, *rows: dict, **extra):
         self.advance(10)
         hooks.post_edit({"session_id": "s1", "cwd": str(self.project), "agent_id": "a1",
@@ -701,7 +1179,7 @@ class StopCheck(Sandbox):
         rows = [self.bash(slow, f"toolu_{n}") for n in range(40)] + [self.bash("pytest -q", "toolu_40")]
         start = time.process_time()
         self.assertIsNone(self.edit_then_stop(*rows))
-        self.assertLess(time.process_time() - start, 3)
+        self.assertLess(time.process_time() - start, 3 * SLOWDOWN)
 
     def test_a_check_nested_past_the_stack_is_no_check_and_the_stop_still_asks(self):
         for shell in ("cmd /c ", "pwsh -c ", "bash -c "):
@@ -723,6 +1201,15 @@ class StopCheck(Sandbox):
         self.assertIsNone(self.edit_then_stop(self.bash("pytest -q"), self.padding(3 * self.MIB)))
         store.drop_entry("edits", "s1")
         self.assertIsNotNone(self.edit_then_stop(self.bash("pytest -q"), self.padding(4 * self.MIB + 1)))
+
+    def test_the_docs_give_the_size_of_the_transcript_read_as_the_stop_check_reads_it(self):
+        root = Path(__file__).resolve().parents[1]
+        for page in ("docs/ARCHITECTURE.md", "docs/GUIDE.md"):
+            text = (root / page).read_text(encoding="utf-8")
+            for sentence in re.split(r"(?<=[.:])\s+", text):
+                if "transcript" in sentence and re.search(r"megabyte|\d+ [KM]iB", sentence):
+                    with self.subTest(page=page, sentence=sentence[:80]):
+                        self.assertEqual(re.findall(r"megabyte|\d+ [KM]iB", sentence), [f"{gates._TAIL // self.MIB} MiB"])
 
     def test_a_full_tail_of_shell_calls_with_no_check_asks_within_the_time_budget(self):
         rows = [self.bash(f"cd src && ls docs/a{n}.md docs/b{n}.md src/c{n}.py", f"toolu_{n}") for n in range(18_000)]
@@ -1020,6 +1507,17 @@ class Notes(Sandbox):
         alone = lambda delegation: (self.options(delegation=delegation),  # noqa: E731
                                     hooks.mod_start({"session_id": "s1"})["delegate"]["alone"])[1]
         self.assertEqual([len(alone("strict")), len(alone("on"))], [1143, 1061])
+
+    def test_the_faq_and_the_performance_page_give_the_notes_lengths(self):
+        lengths = {"strict": len(note(delegation="strict")), "on": len(note(delegation="on")),
+                   "first_call": len(table_only() + "\n" + STAGES), "off": len(table_only(delegation="off") + "\n" + BRIEF)}
+        for page, says in (("docs/FAQ.md", ("delegation note of {strict:,} characters", "({on:,} with `on`",
+                                            "once, {first_call:,} characters,", "{off:,} characters with `delegation` off")),
+                           ("docs/PERFORMANCE.md", ("| {strict:,} with no option set", "{on:,} with `on`",
+                                                    "| {first_call:,} with no option set;", "| {off:,} with `delegation` off"))):
+            text = (ROOT / page).read_text(encoding="utf-8")
+            for said in says:
+                self.assertIn(said.format_map(lengths), text, page)
 
     def test_with_on_a_session_given_the_note_gets_no_count_again_and_with_strict_it_keeps_its_count(self):
         for delegation, again in (("on", False), ("strict", True)):

@@ -175,6 +175,19 @@ def route_of(session_id: str | None, key: str, spawn_id: str | None = None) -> R
     return _route(record)
 
 
+def newest(session_id: str | None, count: int) -> dict[str, dict]:
+    """The session's newest `count` routes by key: what each run ran at (`Route.run`) and the model it left."""
+    entry = store.load_entry("routes", session_id)
+    found = sorted((item for item in entry.items() if isinstance(item[1], dict)),
+                   key=lambda item: store.stamp(item[1].get("at")))[-count:]
+    return {key: {**route.run, "was": route.was} for key, route in ((key, _route(record)) for key, record in found)}
+
+
+def launching(session_id: str | None) -> bool:
+    """Whether a background agent of the session was launched and hasn't stopped."""
+    return any(key != "_at" for key in store.load_entry("launched", session_id))
+
+
 def returned(session_id: str | None, outcome: Outcome) -> Returned:
     """One rule set for a result, failure or stop on either path: finish the call, wait on a launch, or strike the sent
     ID else the routed model; a swapped run is not recorded as finished, and a spawn another mod moved is no evidence

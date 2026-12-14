@@ -97,6 +97,11 @@ class EffortForTheIdThatRuns(Sandbox):
         # With no ID known, every entry of the family counts, at the highest of them.
         self.assertEqual(found.effort_cap(self.config, "opus"), None)
 
+    def test_with_no_id_known_every_versioned_entry_counts_at_the_highest_of_them(self):
+        found = allowlist.from_layers({"user": {"modelSettings": {
+            "claude-opus-5": {"maxEffortLevel": "high"}, "claude-opus-5-5": {"maxEffortLevel": "medium"}}}})
+        self.assertEqual(found.effort_cap(self.config, "opus"), "high")
+
     def test_a_key_with_no_version_applies_to_every_version_of_its_family(self):
         found = allowlist.from_layers({"user": {"modelSettings": {"opus": {"maxEffortLevel": "low"}}}})
         self.assertEqual(found.effort_cap(self.config, "opus", "claude-opus-5"), "low")

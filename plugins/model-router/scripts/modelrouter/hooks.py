@@ -190,7 +190,7 @@ def session_start(hook_input: dict) -> dict | None:
 
 def _chain(snap: settings.Snapshot) -> list[str]:
     """A notice when a project's fallbackModel chain holds a model above max_tier, which an overloaded subagent can move
-    to and no hook can hold."""
+    to: only the mod's step guard holds that request, and no settings hook can."""
     if not snap.options.cap or not snap.fallback or snap.fallback[0] not in ("project", "local"):
         return []
     reg, cap = snap.registry, snap.options.cap
@@ -200,8 +200,9 @@ def _chain(snap: settings.Snapshot) -> list[str]:
         return []
     file = ".claude/settings.json" if snap.fallback[0] == "project" else ".claude/settings.local.json"
     return [f"The fallbackModel chain in this project's {file} holds " + ", ".join(cfg.plain(e, "a model") for e in above)
-            + f", above the max_tier you set ({cap}): a subagent whose model is overloaded can move to it, which the router "
-            "can't hold. Lower or remove those entries, or raise max_tier."]
+            + f", above the max_tier you set ({cap}): a subagent whose model is overloaded can move to it. Where the "
+            "router's mod runs, its step guard holds that request to your limits; without the mod nothing holds it. "
+            "Lower or remove those entries, or raise max_tier."]
 
 
 def _advisor(snap: settings.Snapshot) -> list[str]:
@@ -356,10 +357,11 @@ def _delegate(options: settings.Settings, reg: Registry, top: str | None = None,
 def mod_delegate(hook_input: dict) -> dict:
     """The mod wants to give the delegation note, gave one, refused a call until an agent starts, or ended the refusals.
     A `reminder` claims the note for the mod under the lock, so a settings hook gives no table it carries, and writes
-    one ledger row. The mod gives the note only when `noted` is "saved", and without the table when `table` is false:
-    the session has the table for this model already. With no refusal to follow, a second note is "refused"; any other
-    answer leaves it owed. The claim counts once the mod confirms it (`given`, with the note's `id`); until then a
-    mod-start, a switch, a compaction or an ask for another note voids it, and the note and its table are owed again.
+    one ledger row. With no refusal to follow, a second note is "refused" and the mod drops it. On no answer or "busy"
+    the mod holds the note and asks again; on any other answer it gives it now, without the table when `table` is
+    false: the session has the table for this model already. An "unreadable" store records nothing, so the note stays
+    owed here. The claim counts once the mod confirms it (`given`, with the note's `id`); until then a mod-start,
+    a switch, a compaction or an ask for another note voids it, and the note and its table are owed again.
     An ask that repeats the claim's `id` and model gets the same answer and writes nothing."""
     kind = hook_input.get("kind")
     row = {"deny": "delegate-deny", "lifted": "delegate-lifted"}.get(kind) if isinstance(kind, str) else None
@@ -823,7 +825,7 @@ def _switched(hook_input: dict, snap: settings.Snapshot, tail: str | None) -> st
         else:
             continue
         kind = hook_input.get("agent_type")
-        who = f"agent `{kind}`" if isinstance(kind, str) and _AGENT_ID.fullmatch(kind) else "an agent"
+        who = f"agent `{kind}`" if isinstance(kind, str) and _AGENT_TYPE.fullmatch(kind) else "an agent"
         return (f"Model Router: {who} switched {f'from {start} ' if start else ''}to {family} mid-run, {where}. Claude Code "
                 "moves an agent along a fallbackModel chain when its model is overloaded, and to a fallback model when a "
                 "safety classifier flags a request. Say so when you report its result.")
@@ -831,6 +833,7 @@ def _switched(hook_input: dict, snap: settings.Snapshot, tail: str | None) -> st
 
 
 _AGENT_ID = re.compile(r"[\w-]{1,80}")
+_AGENT_TYPE = re.compile(r"[\w:-]{1,80}")  # a plugin's agents are `plugin:agent`
 
 
 def handing_back(hook_input: dict) -> dict | None:

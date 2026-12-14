@@ -40,7 +40,7 @@ B. Client operates outdoor clothing and equipment stores, an online store and a 
 
 2.3 Vendor will attend emergencies within four hours after a call.
 
-2.4 Vendor will keep a maintenance record for each asset and give it to the Customer each quarter.
+2.4 Vendor will keep a maintenance record for each asset and give it to the Client each quarter.
 
 2.5 **Standard of performance.** Vendor will perform the Services with the skill, care and diligence expected of a competent provider of similar services, in compliance with Applicable Law and with Client's site rules notified to Vendor in advance.
 

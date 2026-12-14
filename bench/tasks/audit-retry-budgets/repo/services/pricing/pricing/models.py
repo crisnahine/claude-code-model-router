@@ -43,7 +43,7 @@ class Rule:
     name: str = ""
     percent_off: int = 0
     priority: int = 0
-    status: str = "archived"
+    status: str = "held"
     updated_at: str = ""
 
     @classmethod

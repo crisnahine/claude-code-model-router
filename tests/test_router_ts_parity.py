@@ -1,4 +1,4 @@
-"""The constants hooks/router.ts keeps for itself match config/models.json and the Python side."""
+"""The constants hooks/router.ts and hooks/view.ts keep for themselves match config/models.json and the Python side."""
 from __future__ import annotations
 
 import re
@@ -9,6 +9,7 @@ from modelrouter import config as cfg
 from modelrouter import settings
 
 ROUTER = PLUGIN / "hooks" / "router.ts"
+VIEW = PLUGIN / "hooks" / "view.ts"
 
 
 def text_of_router() -> str:
@@ -70,6 +71,11 @@ class RouterTsConstants(unittest.TestCase):
 
     def test_a_changed_plain_name_pattern_is_found(self):
         self.assertEqual([d.split(":")[0] for d in self.mutated("{1,100}$/\n// The mod", "{1,64}$/\n// The mod")], ["PLAIN_NAME"])
+
+    def test_the_view_draws_only_the_names_the_python_side_calls_plain(self):
+        view = VIEW.read_bytes().decode("utf-8")
+        self.assertEqual(plain_name(view), cfg._PLAIN_NAME.pattern)
+        self.assertNotEqual(plain_name(view.replace("{1,100}$/\nconst WORD", "{1,400}$/\nconst WORD")), cfg._PLAIN_NAME.pattern)
 
     def test_a_missing_constant_is_found(self):
         self.assertEqual([d.split(":")[0] for d in differences(text_of_router().replace("const TIERS", "const TIER"))], ["TIERS"])

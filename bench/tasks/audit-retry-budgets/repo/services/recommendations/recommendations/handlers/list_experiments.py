@@ -21,7 +21,7 @@ class ListExperimentsHandler(Handler):
         body = dict(request.query)
         body.setdefault("experiment_id", "")
         experiment = Experiment.from_dict(body)
-        publish(self.ctx, "experiment.list", experiment.to_dict())
+        self.log.info("list %s", experiment.label())
         if experiment.status == "closed":
             raise Conflict("experiment %s is closed" % experiment.experiment_id)
         suggest = self.finder.suggest({"experiment_id": experiment.experiment_id})

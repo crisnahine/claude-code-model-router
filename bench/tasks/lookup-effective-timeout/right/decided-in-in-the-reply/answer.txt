@@ -1,1 +1,0 @@
-25 seconds, decided in app/client.py

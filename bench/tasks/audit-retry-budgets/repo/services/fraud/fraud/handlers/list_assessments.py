@@ -21,7 +21,7 @@ class ListAssessmentsHandler(Handler):
         body.setdefault("assessment_id", "")
         assessment = Assessment.from_dict(body)
         self.log.debug("list assessment %s, decision=%s", assessment.assessment_id, assessment.decision)
-        publish(self.ctx, "assessment.list", assessment.to_dict())
+        self.log.info("list %s", assessment.label())
         self._refresh_assessment(assessment, body)
         self._notify(assessment, body)
         return self.respond(200, assessment.to_dict())

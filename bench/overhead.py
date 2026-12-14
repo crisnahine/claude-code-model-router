@@ -121,14 +121,14 @@ def claude_stand_in(base: Path):
 
 
 class Sandbox:
-    """Throwaway data, home, project and bytecode folders plus a 1 MB transcript; each Sandbox gets new folders, so a
+    """Throwaway data, home and project folders plus a 1 MB transcript; each Sandbox gets new folders, so a
         file a scanner holds open can't break the next run."""
     counter = itertools.count()
 
     def __init__(self, base: Path):
         self.base = base
         self.root = self.base / f"box{next(self.counter)}"
-        for name in ("data", "home", "project", "pycache"):
+        for name in ("data", "home", "project"):
             (self.root / name).mkdir(parents=True)
         self.transcript = self.root / "transcript.jsonl"
         row = json.dumps({"type": "assistant", "message": {"model": SESSION_MODEL, "content": [
@@ -136,11 +136,9 @@ class Sandbox:
         self.transcript.write_text((row + "\n") * (1024 * 1024 // (len(row) + 1)), encoding="utf-8")
 
     def env(self) -> dict:
-        env = {k: v for k, v in os.environ.items()
-               if not k.startswith(("CLAUDE_", "ANTHROPIC_")) and k != "PYTHONDONTWRITEBYTECODE"}
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE_", "ANTHROPIC_"))}
         env.update({"CLAUDE_PLUGIN_DATA": str(self.root / "data"), "CLAUDE_CONFIG_DIR": str(self.root / "home"),
-                    "CLAUDE_PROJECT_DIR": str(self.root / "project"), "CLAUDE_PLUGIN_ROOT": str(PLUGIN),
-                    "PYTHONPYCACHEPREFIX": str(self.root / "pycache")})
+                    "CLAUDE_PROJECT_DIR": str(self.root / "project"), "CLAUDE_PLUGIN_ROOT": str(PLUGIN)})
         if CLAUDE_PID:
             env["CLAUDE_PID"] = CLAUDE_PID
         return env
@@ -168,7 +166,7 @@ def seed(box: Sandbox) -> None:
 
 def hook_latency(base: Path, inputs: dict, runs: int) -> list[dict]:
     """Cold is no state, as on a session's first hook (bytecode an earlier hook wrote is still used, since the
-        launcher's -I ignores PYTHONPYCACHEPREFIX, so the first hook after an install is slower), and warm is a seeded
+        launcher's -I ignores every PYTHON* variable, so the first hook after an install is slower), and warm is a seeded
         session in place, as on every later hook."""
     rows = []
     for command, payload in inputs.items():
@@ -187,7 +185,7 @@ def hook_latency(base: Path, inputs: dict, runs: int) -> list[dict]:
 
 # The launcher's own loop (scripts/model-router.sh) with no router code after it.
 FLOOR = ("for py in python3 python; do if command -v \"$py\" >/dev/null 2>&1; then "
-         "\"$py\" -c pass; code=$?; [ \"$code\" -eq 87 ] || exit \"$code\"; fi; done; exit 1")
+         "\"$py\" -I -c pass; code=$?; [ \"$code\" -eq 87 ] || exit \"$code\"; fi; done; exit 1")
 
 
 def python_floor(runs: int) -> dict:
@@ -199,6 +197,22 @@ def python_floor(runs: int) -> dict:
         subprocess.run(["sh", "-c", FLOOR], check=True, timeout=60, capture_output=True)
         samples.append((time.perf_counter() - started) * 1000)
     return summary(samples[1:], command="launcher with no router code (floor)", phase="warm")
+
+
+def disk_scan(runs: int) -> dict:
+    """The file scan `agent-stopped` makes after an agent's shell command (`gates._scan`), over this repository's
+    working tree with no file changed since the command started."""
+    if str(PLUGIN / "scripts") not in sys.path:
+        sys.path.insert(0, str(PLUGIN / "scripts"))
+    from modelrouter import gates
+    files = len(gates._scan(ROOT, 0.0, math.inf))
+    samples = []
+    for _ in range(runs + 1):
+        since = time.time()
+        started = time.perf_counter()
+        gates._scan(ROOT, since, since)
+        samples.append((time.perf_counter() - started) * 1000)
+    return summary(samples[1:], command=f"agent-stopped scan of this repository ({files} files)", phase="warm")
 
 
 def lock_rows(spawn_locks: dict) -> list[dict]:
@@ -360,7 +374,20 @@ const runs = %(runs)d
 const pick = JSON.stringify({ model: 'haiku', effort: 'low', reason: 'lookup subtask', level: 'complex' })
 const hooks = {}
 const on = (event, ...rest) => { hooks[event] = rest.pop(); return { catch: () => {} } }
-const $ = { plugin: { root: '/plugin' }, session: { model: async () => 'claude-opus-5-5', id: async () => 'bench' },
+const kept = new Map()
+// The engine's state store is kept in memory, so its own cost isn't timed; settings reads fail, as they aren't timed either.
+const $ = { plugin: { root: '/plugin' },
+  session: { model: async () => 'claude-opus-5-5', id: async () => 'bench', cwd: async () => '/project',
+             info: async () => ({ transcriptPath: '' }) },
+  state: { get: async ({ key }) => ({ value: kept.get(key)?.value, version: kept.get(key)?.version ?? 0 }),
+           set: async ({ key }, value, options) => {
+             const now = kept.get(key)?.version ?? 0
+             if (options?.ifVersion !== undefined && options.ifVersion !== now) return { isSet: false, version: now }
+             kept.set(key, { value: JSON.parse(JSON.stringify(value)), version: now + 1 })
+             return { isSet: true, version: now + 1 }
+           } },
+  settings: { read: async () => { throw new Error('not timed') } },
+  clock: { after: (ms, fn) => { const id = setTimeout(fn, ms); return { cancel: () => clearTimeout(id) } } },
   process: { hookEnv: async () => ({ CLAUDE_CODE_SESSION_ID: 'bench' }),
              run: async () => ({ exitCode: 0, stdout: pick, stderr: '' }) } }
 register(on, {})
@@ -368,9 +395,21 @@ const same = (e) => e
 const ms = (f) => async () => { const t = performance.now(); await f(); return performance.now() - t }
 async function drain(gen) { let r = await gen.next(); while (!r.done) r = await gen.next() }
 async function* model() { yield { kind: 'text', text: 'hi' }; return { done: true } }
+const spawn = (engine) => hooks['agent.spawn'](engine, { prompt: 'p', subagentType: 'general-purpose' },
+                                               (e) => ({ ...e, agentId: 'a1' }))
+// One untimed spawn through a watched engine: the handlers' own catches would hide a call the stub lacks.
+const missing = new Set()
+const watch = (o, path) => new Proxy(o, { get(t, k) {
+  if (typeof k === 'string' && k !== 'then' && !(k in t)) missing.add(`${path}.${k}`)
+  return t[k] && typeof t[k] === 'object' ? watch(t[k], `${path}.${k}`) : t[k]
+} })
+const ran = await spawn(watch($, '$'))
+if (missing.size || ran?.model !== 'haiku') {
+  console.error(`the timed path didn't run as in a session: missing ${[...missing].join(', ') || 'nothing'}, model ${ran?.model}`)
+  process.exit(1)
+}
 const cases = {
-  'agent.spawn': ms(() => hooks['agent.spawn']($, { prompt: 'p', subagentType: 'general-purpose' },
-                                            (e) => ({ ...e, agentId: 'a1' }))),
+  'agent.spawn': ms(() => spawn($)),
   'turn.start': ms(() => hooks['turn.start']($, { turnId: 't1', text: 'fix the auth migration' }, same)),
   'turn.step': ms(() => drain(hooks['turn.step']($, { turnId: 't1', effort: 'medium' }, model))),
 }
@@ -437,7 +476,7 @@ def main() -> int:
         hook_rows = hook_latency(base, HOOK_INPUTS, args.runs)
         mod_rows = hook_latency(base, MOD_INPUTS, args.runs)
         decide_row, state, locks = in_process(base, args.calls, args.runs)
-        mod_rows += [decide_row, *mod_handlers(base, args.runs)]
+        mod_rows += [decide_row, disk_scan(args.runs), *mod_handlers(base, args.runs)]
     report = {"machine": host, "runs": args.runs, "calls": args.calls, "floor": floor,
               "hooks": hook_rows, "mod": mod_rows, "state": state, "locks": locks}
     if args.json:

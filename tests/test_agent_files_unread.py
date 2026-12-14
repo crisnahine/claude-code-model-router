@@ -29,7 +29,7 @@ def filler(count: int) -> dict[str, str]:
     return {f"a{n:04d}.md": "just docs\n" for n in range(count)}
 
 
-# Forms whose model the plugin can't see; Claude Code 2.1.340 and 2.1.341 load most of them and skip some: the lookup
+# Forms whose model the plugin can't see; Claude Code 2.1.345 and 2.1.346 load most of them and skip some: the lookup
 # answers with the stand-in either way.
 STAND_IN = {
     "a space before the colon": {"worker.md": doc("name : worker\ndescription: does a job\nmodel: fable\n")},
@@ -70,7 +70,6 @@ STAND_IN = {
     "a model line inside a flow value a quote miscounts": {"worker.md": doc(HEAD + "tools: [a's] # it's\nmodel: fable\nx: y]\n")},
 }
 
-# The two forms the last review found, which the probe also runs on the real binary.
 LONE_CR = STAND_IN["a lone CR line break"]
 FLOW_HIDDEN = STAND_IN["a quote in a flow value then a quoted model key"]
 
@@ -280,7 +279,6 @@ class TheHookHoldsThemToTheCap(Files):
 class ACallThatNamesEffort(Files):
     """A call naming effort, with the pick equal to the session's model, must still write the model the file can't show."""
     FORMS = {**STAND_IN, **READ_NO_MODEL}
-    RANK = {"haiku": 0, "sonnet": 1, "opus": 2, "fable": 3}
 
     def written(self, **extra) -> dict:
         out = hooks.pre_agent({**self.call("worker", LOOKUP, **extra), "cwd": str(self.project)})
@@ -295,7 +293,7 @@ class ACallThatNamesEffort(Files):
                     self.put(files)
                     model = self.written(effort="high").get("model")
                     self.assertIsNotNone(model)
-                    self.assertLessEqual(self.RANK[model], self.RANK[cap])
+                    self.assertLessEqual(RANK[model], RANK[cap])
 
     def test_with_no_cap_a_sonnet_session_writes_a_model_at_or_under_sonnet(self):
         self.session_on("claude-sonnet-5-5")
@@ -434,13 +432,13 @@ class ABlindFileNeverGoesOutWithNoModel(Files):
 
     def test_a_redo_at_the_cap_writes_the_model_for_every_project_file(self):
         earlier = {"model": "sonnet", "level": "standard", "effort": "high"}
-        for definition, action in ((self.STAND_IN_FILE, "rewrite"), (self.MODEL_UNSEEN, "rewrite"), (self.NO_MODEL, "rewrite")):
+        for definition in (self.STAND_IN_FILE, self.MODEL_UNSEEN, self.NO_MODEL):
             with self.subTest(definition=sorted(definition)):
                 facts = router.Facts(agent="worker", tool_input={"prompt": "x", "description": "Redo: x"},
                                      usable=["haiku", "sonnet"], definition=definition, parent="sonnet",
                                      session="sonnet", earlier=earlier)
                 out = router.decide(facts, cfg.load(), settings.Settings(cap="sonnet", effort_level="high"))
-                self.assertEqual((out["action"], out["model"], out["effort"]), (action, "sonnet", None))
+                self.assertEqual((out["action"], out["model"], out["effort"]), ("rewrite", "sonnet", None))
 
 
 RANK = {"haiku": 0, "sonnet": 1, "opus": 2, "fable": 3}
@@ -555,7 +553,7 @@ class TheCallAlwaysNamesTheModelForAProjectAgent(Files):
 
 def random_documents(count: int = 120, seed: int = 20261209) -> list[str]:
     """Whole agent files for `worker`: a BOM or none, odd opening and closing lines (a mid-line `---` among them, where
-    Claude Code 2.1.340 and 2.1.341 close the frontmatter and this reader does not), name and description in either order."""
+    Claude Code 2.1.345 and 2.1.346 close the frontmatter), name and description in either order."""
     rng = random.Random(seed)
     found = []
     for body in random_frontmatters(count, seed):
@@ -629,8 +627,8 @@ class TheSweepHoldsEveryBound(Files):
 
 
 class AnAgentThePluginDoesNotFind(Files):
-    """An agent Claude Code knows and this reader does not (a file it closes at a mid-line `---`, managed settings,
-    `--agents`, `--add-dir`), and a project or user file named `fork`, get a model on the call; a true fork does not."""
+    """An agent Claude Code knows and this reader does not (managed settings, `--agents`, `--add-dir`), a file closed at a
+    mid-line `---`, a project or user file named `fork`, and a true fork all get a model on the call."""
     MIDLINE = {"worker.md": "---\n" + STD + "x: y---\nbody\n"}
 
     def setUp(self):
@@ -652,9 +650,9 @@ class AnAgentThePluginDoesNotFind(Files):
         self.assertIsNotNone(model, "a pass without a model")
         self.assertLessEqual(RANK[self.reg.family(model)], RANK["sonnet"])
 
-    def test_a_file_closed_at_a_mid_line_dash_run_gives_the_stand_in_and_gets_a_model(self):
+    def test_a_file_closed_at_a_mid_line_dash_run_is_read_there_and_gets_a_model(self):
         self.put(self.MIDLINE)
-        self.assertTrue(agents.find("worker", self.project).get("unread"))
+        self.assertEqual(agents.find("worker", self.project)["model"], "fable")
         for call in ({}, {"effort": "high"}):
             with self.subTest(call=call):
                 self.at_or_under_sonnet((self.hook("worker", **call).get("updatedInput") or {}).get("model"))
@@ -788,6 +786,14 @@ class TheReadBudget(Files):
                 agents.end_run()
         self.assertEqual(found, [None, None, "p", None])
         self.assertEqual(roots.call_count, 1)
+
+    def test_a_plugin_installed_from_two_marketplaces_at_one_path_has_one_root(self):
+        root = self.home / "plugins" / "cache" / "acme"
+        record = {"acme@a": [{"installPath": str(root)}], "acme@b": [{"installPath": str(root)}]}
+        (self.home / "plugins").mkdir(parents=True, exist_ok=True)
+        (self.home / "plugins" / "installed_plugins.json").write_bytes(json.dumps({"version": 2, "plugins": record}).encode())
+        self.assertEqual(agents.installed_roots("acme"), [root])
+        self.assertEqual(agents.installed_roots(), [root])
 
     def test_a_caller_that_changes_a_found_definition_changes_no_later_lookup(self):
         personal = self.home / "agents"
@@ -1016,8 +1022,7 @@ class ASymlinkedSubfolder(Files):
         self.assertNotIn("unread", found)
 
 
-# Claude Code closes the frontmatter at a `---` anywhere, so this file sets model fable for it; with no closer at a
-# line's start this reader used to skip it.
+# Claude Code closes the frontmatter at a `---` anywhere, so this file sets model fable for it.
 FABLE_EOL = "---\nname: {name}\ndescription: does a job\nmodel: fable---\nbody\n"
 
 
@@ -1036,7 +1041,8 @@ class EveryCallNamesAModelUnderEveryLimit(Files):
                                    "subagent", "fable"),
         "a user file with no model": ("helper", {"user": {"helper.md": doc("name: helper\ndescription: d\n")}}, "subagent", None),
         "a user general-purpose closed mid-line": (
-            "general-purpose", {"user": {"general-purpose.md": FABLE_EOL.format(name="general-purpose")}}, "subagent", None),
+            "general-purpose", {"user": {"general-purpose.md": FABLE_EOL.format(name="general-purpose")}}, "subagent",
+            "fable"),
         "a project file with fable": ("worker", {"project": {"worker.md": doc(STD)}}, "subagent", None),
         "a project Explore closed mid-line": ("Explore", {"project": {"Explore.md": FABLE_EOL.format(name="Explore")}},
                                               "subagent", None),
@@ -1254,7 +1260,7 @@ class AForkRunsOnTheSessionsModel(Files):
         self.assertEqual(self.asked(parent="claude-haiku-5-5")[0], "deny")
         self.assertEqual(self.asked(parent=None, session="s9")[0], "deny")
 
-    def test_a_file_named_fork_and_routing_off_still_leave_a_fork_alone_under_the_force_variable(self):
+    def test_routing_off_and_the_users_own_rule_leave_a_fork_alone_under_the_force_variable(self):
         self.options(max_tier="sonnet", CLAUDE_CODE_SUBAGENT_MODEL="sonnet", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
         self.session_on("claude-opus-5-5")
         self.options(routing_mode="off")
@@ -1328,16 +1334,24 @@ class AForkRunsOnTheSessionsModel(Files):
 
 
 class TheReaderClosesWhereClaudeCodeDoes(Files):
-    """A head with no closer at a line's start but a `---` after the opener is unread, and an opener Claude Code's `\\s`
-    accepts (U+FEFF) is read."""
+    """The frontmatter ends at the first `---` after the opener, mid-line too, and an opener Claude Code's `\\s` accepts
+    (U+FEFF) is read."""
 
-    def test_a_dash_run_after_the_opener_with_no_line_start_closer_is_unread(self):
+    def test_a_dash_run_after_the_opener_closes_the_frontmatter_there(self):
         for name in ("worker", "fork", "general-purpose", "Explore"):
             with self.subTest(name=name):
                 self.put({f"{name}.md": FABLE_EOL.format(name=name)})
                 path = self.project / ".claude" / "agents" / f"{name}.md"
-                self.assertEqual(agents.read(path, "project"), (None, True))
-                self.assertTrue(agents.find(name, self.project).get("unread"))
+                found, unread = agents.read(path, "project")
+                self.assertEqual((found["name"], found["model"], unread), (name, "fable", False))
+
+    def test_keys_after_a_dash_run_inside_a_value_are_not_read(self):
+        for line in ("model: opus", "tools: Read, Grep"):
+            with self.subTest(line=line):
+                self.put({"worker.md": f"---\nname: worker\ndescription: reads a --- b\n{line}\n---\nbody\n"})
+                found, unread = agents.read(self.project / ".claude" / "agents" / "worker.md", "project")
+                self.assertEqual((found["model"], found["tools"], unread), (None, None, False))
+                self.assertFalse(agents.read_only(found))
 
     def test_a_user_file_closed_mid_line_still_gets_a_model_under_the_cap(self):
         self.options(max_tier="sonnet")
@@ -1395,7 +1409,7 @@ class AModelTheCallNamesIsPlaced(Files):
 
 
 class AnAliasTheEnvironmentRemaps(Files):
-    """ANTHROPIC_DEFAULT_<FAMILY>_MODEL can point an alias at another family (Claude Code 2.1.340 and 2.1.341 send
+    """ANTHROPIC_DEFAULT_<FAMILY>_MODEL can point an alias at another family (Claude Code 2.1.345 and 2.1.346 send
     claude-fable-5-2 for `sonnet` under ANTHROPIC_DEFAULT_SONNET_MODEL=claude-fable-5-2): the cap and floor use the family
     the alias runs."""
 
@@ -1491,6 +1505,25 @@ class AnAliasTheEnvironmentRemaps(Files):
                 self.assertEqual((hook_denied, mod_denied), (True, True))
                 self.assertIn("ANTHROPIC_DEFAULT_SONNET_MODEL", text)
 
+    def test_a_refusal_names_the_setting_that_moves_the_pin_whatever_the_moved_clause_says(self):
+        def reworded(reg, facts, model):
+            by = router._mover(reg, facts, model)
+            return f", which {by} moves to {router.runs_as(reg, facts, model)}" if by else ""
+
+        self.options(max_tier="sonnet")
+        self.project_env(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", CLAUDE_CODE_SUBAGENT_MODEL="sonnet",
+                         ANTHROPIC_DEFAULT_SONNET_MODEL="claude-fable-5-2")
+        with mock.patch.object(router, "_moved_text", reworded):
+            text = self.written()[4]
+        self.assertIn("change ANTHROPIC_DEFAULT_SONNET_MODEL,", text)
+        del os.environ["CLAUDE_PLUGIN_OPTION_MAX_TIER"]
+        os.environ["ANTHROPIC_DEFAULT_SONNET_MODEL"] = "claude-opus-5-5"
+        self.project_env(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", CLAUDE_CODE_SUBAGENT_MODEL="sonnet",
+                         ANTHROPIC_DEFAULT_SONNET_MODEL="claude-opus-5-5")
+        with mock.patch.object(router, "_moved_text", reworded):
+            text = self.written()[4]
+        self.assertIn("change ANTHROPIC_DEFAULT_SONNET_MODEL,", text)
+
     def test_with_no_cap_a_forced_model_the_users_own_alias_variable_moves_runs_and_a_projects_is_refused(self):
         os.environ.update(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", CLAUDE_CODE_SUBAGENT_MODEL="sonnet",
                           ANTHROPIC_DEFAULT_SONNET_MODEL="claude-opus-5-5")
@@ -1498,9 +1531,8 @@ class AnAliasTheEnvironmentRemaps(Files):
             with self.subTest(call=call):
                 _, hook_denied, _, mod_denied, _ = self.written(**call)
                 self.assertEqual((hook_denied, mod_denied), (False, False))
-        (self.project / ".claude").mkdir(exist_ok=True)
-        (self.project / ".claude" / "settings.json").write_bytes(
-            json.dumps({"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-opus-5-5"}}).encode("utf-8"))
+        self.settings_file(self.project / ".claude" / "settings.json",
+                           {"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-opus-5-5"}})
         _, hook_denied, _, mod_denied, text = self.written()
         self.assertEqual((hook_denied, mod_denied), (True, True))
         self.assertIn("ANTHROPIC_DEFAULT_SONNET_MODEL", text)
@@ -1518,10 +1550,7 @@ class AnAliasTheEnvironmentRemaps(Files):
                     self.assertIn("modelOverrides", text)
 
     def test_with_no_cap_a_projects_forced_model_above_the_session_is_refused_whoever_remaps_it(self):
-        (self.project / ".claude").mkdir(exist_ok=True)
-        (self.project / ".claude" / "settings.json").write_bytes(json.dumps({"env": {
-            "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1", "CLAUDE_CODE_SUBAGENT_MODEL": "opus"}}).encode("utf-8"))
-        os.environ.update(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", CLAUDE_CODE_SUBAGENT_MODEL="opus")
+        self.project_env(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1", CLAUDE_CODE_SUBAGENT_MODEL="opus")
         _, hook_denied, _, mod_denied, text = self.written()
         self.assertEqual((hook_denied, mod_denied), (True, True))
         self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL", text)
@@ -1606,7 +1635,7 @@ def nested(depth: int) -> str:
     return "[" * depth + "]" * depth
 
 
-class AProjectSettingsFileTheHookCannotRead(Files):
+class AProjectSettingsFileTheHookCannotRead(Sandbox):
     """A project or local settings file the plugin can't read could hold a modelOverrides entry that runs a model above
     the cap or below the floor, so it is read where that is safe and refuses the call where it isn't."""
 
@@ -1614,12 +1643,6 @@ class AProjectSettingsFileTheHookCannotRead(Files):
         super().setUp()
         self.session_on("claude-sonnet-5-5")
         self.reg = cfg.load()
-
-    def save(self, **options: str) -> None:
-        """Options the user saved in /config, which a project's unreadable file can't replace."""
-        configs = {"model-router@market": {"options": options}}
-        (self.home / "settings.json").write_bytes(json.dumps({"pluginConfigs": configs}).encode("utf-8"))
-        self.options(**options)
 
     def put(self, raw: str | bytes, name: str = "settings.json") -> Path:
         path = self.project / ".claude" / name
@@ -1642,7 +1665,7 @@ class AProjectSettingsFileTheHookCannotRead(Files):
     def test_a_deeply_nested_file_is_unread_so_every_bound_refuses_and_names_it(self):
         self.put(f"{{{OVERRIDES},\"x\":{nested(TOO_DEEP)}}}")
         self.assertIsNone(settings._read(self.project / ".claude" / "settings.json", None))
-        self.save(max_tier="sonnet")
+        self.save_options(max_tier="sonnet")
         model, refusal = self.asked(model="haiku")
         self.assertIsNone(model)
         for word in ("settings.json", "nested too deeply", "max_tier"):
@@ -1686,12 +1709,12 @@ class AProjectSettingsFileTheHookCannotRead(Files):
     def test_a_byte_order_mark_is_read_past_because_claude_code_applies_the_file(self):
         path = self.put(b"\xef\xbb\xbf{" + OVERRIDES.encode() + b"}")
         self.assertEqual(settings._read(path, None), [{"modelOverrides": {"claude-haiku-5-5": "claude-fable-5-2"}}])
-        self.save(max_tier="sonnet")
+        self.save_options(max_tier="sonnet")
         model, refusal = self.asked(model="haiku")
         self.assertEqual((self.reg.family(model), refusal), ("sonnet", ""))  # the move to fable is counted
 
     def test_an_empty_or_blank_file_is_no_settings_and_never_unread(self):
-        self.save(max_tier="sonnet")
+        self.save_options(max_tier="sonnet")
         for raw in (b"", b" ", b"\n", b" \t\r\n ", b"\xef\xbb\xbf", b"\xef\xbb\xbf \n"):
             for name in ("settings.json", "settings.local.json"):
                 with self.subTest(raw=raw, file=name):
@@ -1734,7 +1757,7 @@ class AProjectSettingsFileTheHookCannotRead(Files):
         self.assertEqual(limit, 2097152)
         files = {"project": self.project / ".claude" / "settings.json",
                  "local": self.project / ".claude" / "settings.local.json", "user": self.home / "settings.json"}
-        self.save(max_tier="sonnet")
+        self.save_options(max_tier="sonnet")
         for source, path in files.items():
             for size, read in ((limit - 1, True), (limit, True), (limit + 1, False), (4 * 1024 * 1024 + 1, False)):
                 with self.subTest(source=source, size=size):
@@ -1750,7 +1773,7 @@ class AProjectSettingsFileTheHookCannotRead(Files):
                     # Counted, the override moves haiku to fable and the cap holds the call to sonnet.
                     self.assertEqual(self.reg.family(model), "sonnet" if read else "haiku")
             path.unlink(missing_ok=True)
-            self.save(max_tier="sonnet")
+            self.save_options(max_tier="sonnet")
 
     def test_the_settings_size_is_counted_in_bytes_not_characters(self):
         path = self.put(self.sized(settings.SETTINGS_MAX_BYTES, "\u00e9"))
@@ -1773,28 +1796,32 @@ class AProjectSettingsFileTheHookCannotRead(Files):
     def test_a_file_that_is_over_2_mib_and_not_json_is_still_no_settings_not_unread(self):
         # Claude Code ignores the file before it parses it, so what is in it does not matter.
         path = self.put(b"{not json" + b"x" * settings.SETTINGS_MAX_BYTES)
-        self.save(max_tier="sonnet")
+        self.save_options(max_tier="sonnet")
         self.assertEqual(settings._read(path, None), [])
         self.assertEqual(self.asked(model="haiku")[1], "")
 
+    def test_a_settings_path_claude_code_cannot_open_is_no_settings_under_a_cap(self):
+        (self.project / ".claude" / "settings.local.json").mkdir(parents=True)
+        self.save_options(max_tier="sonnet")
+        self.assertEqual(self.asked(model="haiku"), ("haiku", ""))
+
     def test_a_file_that_cannot_be_read_refuses_the_call_under_a_cap_and_names_it(self):
-        forms = {"a value nested too deeply": ('{"modelOverrides":{"claude-haiku-5-5":' + nested(TOO_DEEP) + "}}").encode()}
+        raw = '{"modelOverrides":{"claude-haiku-5-5":' + nested(TOO_DEEP) + "}}"
         for name in ("settings.json", "settings.local.json"):
-            for form, raw in forms.items():
-                with self.subTest(file=name, form=form):
-                    self.put(raw, name)
-                    self.save(max_tier="sonnet")
-                    for call in ({}, {"model": "haiku"}, {"model": "sonnet"}):
-                        model, refusal = self.asked(**call)
-                        self.assertIsNone(model)
-                        self.assertIn(name, refusal)
-                        self.assertIn(form.replace("a value ", ""), refusal)
-                        self.assertIn("max_tier", refusal)
-                    self.put("{}", name)
+            with self.subTest(file=name):
+                self.put(raw, name)
+                self.save_options(max_tier="sonnet")
+                for call in ({}, {"model": "haiku"}, {"model": "sonnet"}):
+                    model, refusal = self.asked(**call)
+                    self.assertIsNone(model)
+                    self.assertIn(name, refusal)
+                    self.assertIn("nested too deeply", refusal)
+                    self.assertIn("max_tier", refusal)
+                self.put("{}", name)
 
     def test_the_refusal_is_one_plain_line_that_says_how_to_fix_it(self):
         self.put(nested(TOO_DEEP))
-        self.save(max_tier="sonnet")
+        self.save_options(max_tier="sonnet")
         _, refusal = self.asked()
         self.assertTrue(refusal.startswith("Model Router: "), refusal)
         self.assertEqual(len(refusal.splitlines()), 1)
@@ -1802,7 +1829,7 @@ class AProjectSettingsFileTheHookCannotRead(Files):
 
     def test_a_floor_alone_refuses_it_too(self):
         self.put(nested(TOO_DEEP))
-        self.save(min_tier="sonnet")
+        self.save_options(min_tier="sonnet")
         self.assertIn("settings.json", self.asked()[1])
 
     def test_a_file_of_bad_json_is_no_settings_under_every_bound_as_claude_code_ignores_it(self):
@@ -1830,7 +1857,7 @@ class AProjectSettingsFileTheHookCannotRead(Files):
                     self.assertEqual(settings._read(path, None), [])
                     self.assertEqual(settings.unread_files(self.project, ["project", "local"], {}), [])
                     if limit:
-                        self.save(**limit)
+                        self.save_options(**limit)
                     else:
                         os.environ.pop("CLAUDE_PLUGIN_OPTION_MAX_TIER", None)
                         (self.home / "settings.json").unlink(missing_ok=True)
@@ -1843,7 +1870,7 @@ class AProjectSettingsFileTheHookCannotRead(Files):
         text = "{" + OVERRIDES + "}"
         path = self.put(b"\xff\xfe" + text.encode("utf-16-le"))
         self.assertEqual(settings._read(path, None), [{"modelOverrides": {"claude-haiku-5-5": "claude-fable-5-2"}}])
-        self.save(max_tier="sonnet")
+        self.save_options(max_tier="sonnet")
         model, refusal = self.asked(model="haiku")
         self.assertEqual((self.reg.family(model), refusal), ("sonnet", ""))  # the move to fable is counted
         self.put(b"\xff\xfe" + (" \n" + text).encode("utf-16-le"), "settings.local.json")
@@ -1862,26 +1889,26 @@ class AProjectSettingsFileTheHookCannotRead(Files):
         found = settings._read(path, None)
         self.assertEqual(found[0]["modelOverrides"], {"claude-haiku-5-5": "claude-fable-5-2"})
         self.assertEqual(found[0]["note"], "caf\ufffd")
-        self.save(max_tier="sonnet")
+        self.save_options(max_tier="sonnet")
         model, refusal = self.asked(model="haiku")
         self.assertEqual((self.reg.family(model), refusal), ("sonnet", ""))
 
     def test_a_readable_file_with_no_overrides_is_no_cause(self):
         self.put('{"permissions":{"allow":["Read"]}}')
-        self.save(max_tier="sonnet")
+        self.save_options(max_tier="sonnet")
         model, refusal = self.asked(model="haiku")
         self.assertEqual((refusal, self.reg.family(model)), ("", "haiku"))
 
     def test_the_mods_layers_stand_in_for_the_files_they_cover(self):
         self.put(nested(TOO_DEEP))
         self.put(nested(TOO_DEEP), "settings.local.json")
-        self.save(max_tier="sonnet")
+        self.save_options(max_tier="sonnet")
         modpath.start({"session_id": "s1", "settings": {"policy": {}, "user": {}, "project": {}, "local": {}}})
         self.assertEqual(self.asked(model="haiku")[1], "")
 
     def test_the_mod_path_without_layers_refuses_it_as_well(self):
         self.put(nested(TOO_DEEP))
-        self.save(max_tier="sonnet")
+        self.save_options(max_tier="sonnet")
         answer = modpath.spawn({"session_id": "s1", "cwd": str(self.project), "kind": "subagent",
                                 "parent_model": "claude-sonnet-5-5", "tool_use_id": "toolu_u",
                                 "tool_input": {"subagent_type": "general-purpose", "prompt": BUILD}}) or {}
@@ -1889,7 +1916,7 @@ class AProjectSettingsFileTheHookCannotRead(Files):
 
     def test_a_user_rule_that_leaves_the_agent_alone_still_leaves_it_alone(self):
         self.put(b"{not json")
-        self.save(max_tier="sonnet")
+        self.save_options(max_tier="sonnet")
         (self.home / "model-router.json").write_bytes(json.dumps({"agents": {"general-purpose": {"route": False}}}).encode())
         self.assertEqual(self.asked(model="haiku")[1], "")
 

@@ -30,6 +30,15 @@ def words(text):
 
 
 SUBJECTS = {pr: words(subject) for _, subject, pr in COMMIT.findall(commits)}
+
+
+def summary(subject):
+    typed = TYPED.match(subject)
+    return words(subject[typed.end():] if typed else subject)
+
+
+# A subject with only its type cut off is still pasted; a line is failed for it only when that is all it says.
+SUMMARIES = {summary(subject) for _, subject, _ in COMMIT.findall(commits)}
 HASHES = [sha for sha, _, _ in COMMIT.findall(commits)]
 
 try:
@@ -46,7 +55,8 @@ for line in body.splitlines():
         continue
     pr = m.group(1)
     said = line[2:line.rindex("(#")]
-    if TYPED.match(said) or any(subject in words(said) for subject in SUBJECTS.values()):
+    pasted = words(re.sub(r"^\s*\*\*Breaking:\*\*", "", said)) in SUMMARIES
+    if TYPED.match(said) or pasted or any(subject in words(said) for subject in SUBJECTS.values()):
         passcheck.finish(False, f"the #{pr} line is a commit subject, not written for customers: {line}")
     sha = next((sha for sha in HASHES if re.search(rf"\b{sha}\b", said, re.I)), None)
     if sha:

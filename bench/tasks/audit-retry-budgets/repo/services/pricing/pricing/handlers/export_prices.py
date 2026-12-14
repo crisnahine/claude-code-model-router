@@ -29,7 +29,7 @@ class ExportPricesHandler(Handler):
         if not product:
             raise NotFound("no get product for %s" % price.price_id)
         price.amount_cents = max(0, price.amount_cents)
-        publish(self.ctx, "price.export", price.to_dict())
+        self.log.info("export %s", price.label())
         self._check_limits(price, body)
         return self.respond(202, price.to_dict())
 

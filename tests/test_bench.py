@@ -1,6 +1,7 @@
 """Tests for the cost and quality benchmark under bench/. Run: python3 -m unittest discover -s tests"""
 from __future__ import annotations
 
+import ast
 import configparser
 import contextlib
 import dataclasses
@@ -63,6 +64,11 @@ def graded_today(row):
 def rows(config, cls, costs, passes, task=None, **extra):
     return [{"config": config, "class": cls, "task": task or f"{cls}-1", "total_cost_usd": c, "passed": p, "run": n,
              "schema": run.ROW_SCHEMA, **extra} for n, (c, p) in enumerate(zip(costs, passes))]
+
+
+def write_rows(path, items):
+    """`items` as a rows file, one JSON line each, numbered in order by `run`."""
+    path.write_bytes("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(items)).encode("utf-8"))
 
 
 def spread(config, cls, tasks, runs, cost, solved=None, **extra):
@@ -148,11 +154,30 @@ class Analysis(unittest.TestCase):
         self.assertIn("median wall time a run `plugin` 90 s, `defaults` 30 s", lookup)
         self.assertIn("`plugin` is slower than `defaults` and `haiku-high`, and the verdict does not weigh wall time", lookup)
 
+    def test_wall_times_that_print_the_same_are_not_called_slower(self):
+        arms = {"plugin": (0.10, 9153), "defaults": (0.50, 9140)}
+        page = self.page_of([r for c, (usd, ms) in arms.items() for r in spread(c, "lookup", 6, 12, usd, wall_ms=ms)])
+        lookup = next(line for line in page.splitlines() if line.startswith("- lookup: "))
+        self.assertIn("`plugin` 9 s, `defaults` 9 s", lookup)
+        self.assertIn("`plugin` is not slower", lookup)
+
     def test_the_all_tasks_verdict_of_a_pair_counts_only_the_tasks_both_arms_ran(self):
         data = (spread("plugin", "lookup", 6, 12, 0.10) + spread("defaults", "lookup", 6, 12, 0.50)
                 + rows("plugin", "bugfix", [0.1] * 12, [True] * 12, task="bugfix-x"))
         every = next(line for line in self.page_of(data).splitlines() if line.startswith("- all tasks: "))
         self.assertIn("WIN against `defaults` (over the 6 tasks both ran: ", every)
+
+    def test_the_all_tasks_rank_counts_each_baseline_on_the_tasks_it_shared_with_the_router(self):
+        data = (spread("plugin", "lookup", 6, 12, 0.10) + spread("defaults", "lookup", 6, 12, 0.50)
+                + spread("defaults", "bugfix", 6, 12, 0.001) + spread("defaults-plain", "bugfix", 6, 12, 0.001))
+        every = analyze.overall(data, routers=frozenset({"plugin"}), draws=300, seed=1)
+        self.assertEqual((every["status"], every["rank"], set(every["verdicts"])), ("WIN", 1, {"defaults"}))
+
+    def test_the_page_names_the_resample_count_the_intervals_use(self):
+        page = analyze.build_page(analyze.load([]))
+        for draws in (analyze.summarize.__kwdefaults__["draws"], analyze.overall.__kwdefaults__["draws"]):
+            self.assertIn(f"over runs ({draws:,} resamples", page)
+            self.assertIn(f"Each of {draws:,} resamples", page)
 
     def test_a_pair_with_no_rows_prints_nothing(self):
         page = self.page_of(spread("plugin", "lookup", 6, 12, 0.10) + spread("defaults", "lookup", 6, 12, 0.50))
@@ -197,6 +222,15 @@ class Analysis(unittest.TestCase):
         self.assertEqual(analyze._judge((-0.05, 0.05), (-math.inf, -0.1), False, (9, 10, 9, 10))[0], "WIN")
         self.assertEqual(analyze._judge((-0.05, 0.05), (0.1, math.inf), False, (9, 10, 9, 10))[0], "LOSE")
         self.assertIn("A cost bound that is n/a decides nothing", analyze.build_page(analyze.load([])))
+
+    def test_a_draw_where_neither_side_solved_a_run_gives_no_cost_bound(self):
+        # Both sides fail every run of lookup-b, so a draw of only that task has no cost per solved task on either side.
+        data = [r for config, usd in (("plugin", 0.10), ("defaults", 0.30))
+                for r in rows(config, "lookup", [usd] * 6, [True] * 6, "lookup-a")
+                + rows(config, "lookup", [0.50] * 6, [False] * 6, "lookup-b")]
+        v = self.verdict(data)
+        self.assertEqual((v["verdict"], v["cost_ci"]), ("NONE", (None, None)))
+        self.assertIn("cost per solved task n/a to n/a", v["reason"])
 
     def test_a_cost_gap_beyond_noise_that_misses_the_margin_says_so_in_the_reason(self):
         # Cheaper beyond noise, but the pass rate may be 12 points behind: no WIN, and the line must still show the saving.
@@ -243,12 +277,7 @@ class Analysis(unittest.TestCase):
         row = self.summary(apart)["lookup"]
         self.assertEqual((row["status"], row["rank"]), ("REFUSED", None))
 
-    OPUS_PLAN = ("rootcause-wallet-race", "cachefix-stale-across-services", "impl-merge-customers",
-                 "finance-ledger-reconcile", "legal-services-agreement", "fanout-three-lookups",
-                 "design-cache-invalidation", "security-tar-symlink-chain", "redo-failing-check",
-                 "workflow-two-stage-report", "mixed-plan-then-build", "research-study-synthesis", "ops-inbox-triage",
-                 "migrate-ledger-v3", "bugfix-statement-queries", "design-checkout-retries")
-    FABLE_PLAN = ("rootcause-wallet-race", "impl-merge-customers", "fanout-three-lookups", "design-cache-invalidation")
+    ROUTER_ALL_TASKS = {"routers": frozenset({"plugin"}), "router": "plugin", "session": OPUS}
 
     def plan_rows(self, tasks, runs, costs):
         """Every run of `tasks` solved, at `costs` a run by configuration."""
@@ -256,17 +285,22 @@ class Analysis(unittest.TestCase):
         return [dict(r, task=task, batch="judged") for task in tasks for config, usd in costs.items()
                 for r in rows(config, classes[task], [usd] * runs, [True] * runs)]
 
-    def test_the_documented_plan_can_reach_a_verdict_over_all_tasks(self):
-        kwargs = {"routers": frozenset({"plugin"}), "router": "plugin", "session": OPUS}
-        cheap, dear = ({"plugin": usd, "defaults": 0.26, "haiku-high": 0.10} for usd in (0.05, 0.30))
-        for tasks, runs, verdicts in ((self.OPUS_PLAN, 2, ("NONE", "NONE")), (self.OPUS_PLAN, 5, ("WIN", "LOSE")),
-                                      (self.FABLE_PLAN, 5, ("NONE", "NONE"))):
+    def test_the_documented_round_reaches_no_verdict_with_every_run_solved_and_twice_the_runs_can(self):
+        text = (ROOT / "bench" / "README.md").read_text(encoding="utf-8")
+        listed = re.search(r"The tasks are (.*?)\. Each task runs (\d+) times under each arm\.", text)
+        tasks, runs = re.findall(r"`([^`]+)`", listed[1]), int(listed[2])
+        self.assertIn(f"At {runs} runs of each of {len(tasks)} tasks", text)
+        cheap, dear = ({"plugin": usd, "defaults": 0.26} for usd in (0.05, 0.30))
+        for n, verdicts in ((runs, ("NONE", "NONE")), (2 * runs, ("WIN", "LOSE"))):
             for costs, verdict in zip((cheap, dear), verdicts):
-                with self.subTest(tasks=len(tasks), runs=runs, router=costs["plugin"]):
-                    every = analyze.overall(self.plan_rows(tasks, runs, costs), **kwargs)
-                    self.assertEqual({v["verdict"] for v in every["verdicts"].values()}, {verdict})
-        # The knife edge: a lower bound equal to the margin is not inside it.
-        edge = analyze.overall(self.plan_rows(self.OPUS_PLAN[:6], 8, {"plugin": 0.05, "pinned": 0.20}), **kwargs)
+                with self.subTest(runs=n, router=costs["plugin"]):
+                    every = analyze.overall(self.plan_rows(tasks, n, costs), **self.ROUTER_ALL_TASKS)
+                    self.assertEqual(every["verdicts"]["defaults"]["verdict"], verdict)
+
+    def test_a_pass_rate_bound_equal_to_the_margin_is_not_inside_it(self):
+        tasks = ("rootcause-wallet-race", "cachefix-stale-across-services", "impl-merge-customers",
+                 "finance-ledger-reconcile", "legal-services-agreement", "fanout-three-lookups")
+        edge = analyze.overall(self.plan_rows(tasks, 8, {"plugin": 0.05, "pinned": 0.20}), **self.ROUTER_ALL_TASKS)
         self.assertEqual((edge["verdicts"]["pinned"]["pass_ci"][0], edge["verdicts"]["pinned"]["verdict"]),
                          (-analyze.MARGIN, "NONE"))
 
@@ -425,7 +459,7 @@ class Analysis(unittest.TestCase):
                 dict(base, config="plugin", budget_usd=0.5)]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a.jsonl"
-            path.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)), encoding="utf-8")
+            write_rows(path, data)
             page = analyze.build_page(analyze.load([path]))
         self.assertIn("- Budget cap of a run (`--budget`, recorded as `budget_usd`): $0.50 in 1 run; $2.00 in 2 runs.", page)
         self.assertIn("--budget <usd> --max-total <usd>", page)
@@ -437,7 +471,7 @@ class Analysis(unittest.TestCase):
                 dict(base, config="plugin", agents_started={})]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a.jsonl"
-            path.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)), encoding="utf-8")
+            write_rows(path, data)
             page = analyze.build_page(analyze.load([path]))
         line = next(line for line in page.splitlines() if line.startswith("- Agents started, by configuration"))
         self.assertTrue(line.endswith("`defaults` general-purpose x2; `plugin` none."), line)
@@ -448,7 +482,7 @@ class Analysis(unittest.TestCase):
                 dict(base, config="plugin")]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a.jsonl"
-            path.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)), encoding="utf-8")
+            write_rows(path, data)
             page = analyze.build_page(analyze.load([path]))
         self.assertIn("- 1 run(s) here ran on a machine with managed settings files or a macOS plist", page)
 
@@ -460,7 +494,7 @@ class Analysis(unittest.TestCase):
                 dict(older, config="defaults"), dict(base, config="plugin", stopped_by="budget"), dict(base, config="plugin")]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a.jsonl"
-            path.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)), encoding="utf-8")
+            write_rows(path, data)
             loaded = analyze.load([path])
             page = analyze.build_page(loaded)
         self.assertEqual([(r["config"], r["passed"], r.get("stopped_by")) for r in loaded.rows],
@@ -772,7 +806,7 @@ class Analysis(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "results"
             res.mkdir()
-            (res / "a-bugfix-2026-11-22.jsonl").write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(sonnet + opus)))
+            write_rows(res / "a-bugfix-2026-11-22.jsonl", sonnet + opus)
             out = Path(tmp) / "page.md"
             analyze.main([str(res / "a-bugfix-2026-11-22.jsonl"), "--out", str(out)])
             page = out.read_text(encoding="utf-8")
@@ -796,6 +830,12 @@ class Analysis(unittest.TestCase):
         self.assertIn("in its plugin data folder, inside the run's own config folder", page)
         self.assertIn("- Sessions are saved in the run's own config folder", page)
 
+    def test_the_page_says_the_router_names_a_model_for_a_call_that_names_none(self):
+        # README "What it can't do": the router names a model on every subagent call that names none.
+        page = analyze.build_page(analyze.load([]))
+        self.assertIn("a model for a call that names none", page)
+        self.assertNotIn("stays on its parent's", page)
+
     def test_the_page_reports_latency_cache_level_accuracy_and_escalation(self):
         real = full_row(task="bugfix-median", **{"class": "bugfix"})
         usage = {"m": {"inputTokens": 10, "cacheReadInputTokens": 80, "cacheCreationInputTokens": 10}}
@@ -804,7 +844,7 @@ class Analysis(unittest.TestCase):
         # A marked redo of a call with no run on record names the level it would get unmarked, which never ran.
         unmarked = dict(redo, on_record=False)
         call = {"agent": "general-purpose", "named_model": None, "named_effort": None, "ran_on": None}
-        base = dict(real, main_model="sonnet", models=usage)
+        base = dict(real, main_model="sonnet", models=usage, cache_read_tokens=80, cache_write_tokens=10, fresh_input_tokens=10)
         router = [dict(base, config="plugin", wall_ms=10000, passed=True, routed=[first],
                        agent_calls=[dict(call, named_model="sonnet")]),
                   dict(base, config="plugin", wall_ms=20000, passed=False, routed=[first, redo, unmarked],
@@ -818,7 +858,7 @@ class Analysis(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "results"
             res.mkdir()
-            (res / "a-bugfix-2026-11-22.jsonl").write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(router + plain)))
+            write_rows(res / "a-bugfix-2026-11-22.jsonl", router + plain)
             out = Path(tmp) / "page.md"
             analyze.main([str(res / "a-bugfix-2026-11-22.jsonl"), "--out", str(out)])
             page = out.read_text(encoding="utf-8")
@@ -881,17 +921,16 @@ class Analysis(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "results"
             (res / "limited").mkdir(parents=True)
-            write = lambda path, items: path.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(items)))  # noqa: E731
-            write(res / "old-bugfix-2026-11-22.jsonl", [dict(base, config="defaults", batch="old")] * 3)
-            write(res / "new-bugfix-2026-11-22.jsonl", [dict(base, config="plugin", task="bugfix-median", batch="new",
-                  agent_costs={"main": 0.03, "model-router:implementer": 0.01})] * 2)
-            write(res / "limited" / "new-network.jsonl", [dict(lost, limited_reason="network"),
-                                                          dict(lost, config="defaults", limited_reason="network")])
-            write(res / "limited" / "new-bugfix-2026-11-22.jsonl",
-                  [dict(lost, task="bugfix-pagination", limited_reason="limit"),
-                   dict(lost, task="bugfix-pagination", limited_reason="api_error"),
-                   dict(lost, task="bugfix-pagination", limited_reason="plugin_not_loaded"),
-                   dict(lost, task="bugfix-pagination", limited_reason="router_silent")])
+            write_rows(res / "old-bugfix-2026-11-22.jsonl", [dict(base, config="defaults", batch="old")] * 3)
+            write_rows(res / "new-bugfix-2026-11-22.jsonl", [dict(base, config="plugin", task="bugfix-median", batch="new",
+                       agent_costs={"main": 0.03, "model-router:implementer": 0.01})] * 2)
+            write_rows(res / "limited" / "new-network.jsonl", [dict(lost, limited_reason="network"),
+                                                               dict(lost, config="defaults", limited_reason="network")])
+            write_rows(res / "limited" / "new-bugfix-2026-11-22.jsonl",
+                       [dict(lost, task="bugfix-pagination", limited_reason="limit"),
+                        dict(lost, task="bugfix-pagination", limited_reason="api_error"),
+                        dict(lost, task="bugfix-pagination", limited_reason="plugin_not_loaded"),
+                        dict(lost, task="bugfix-pagination", limited_reason="router_silent")])
             out = Path(tmp) / "page.md"
             analyze.main([str(p) for p in sorted(res.glob("**/*.jsonl"))] + ["--out", str(out)])
             page = out.read_text(encoding="utf-8")
@@ -927,7 +966,7 @@ class Analysis(unittest.TestCase):
                 dict(older, config="plugin"), dict(older, config="haiku-high"), dict(warm, config="haiku-high")]
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "a-bugfix-2026-11-22.jsonl"
-            res.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)))
+            write_rows(res, data)
             page = analyze.build_page(analyze.load([res]))
         line = next(line for line in page.splitlines() if line.startswith("- Input tokens read from the prompt cache"))
         self.assertIn("`defaults` 67% (2 runs)", line)  # 80 of 120
@@ -936,8 +975,29 @@ class Analysis(unittest.TestCase):
         self.assertNotIn("`plugin` 0%", line)
         self.assertIn("the account's prompt cache is warm across runs", line)
         self.assertNotIn("may read what earlier ones wrote", page)
+
+    def test_the_page_names_the_task_shapes_no_run_covered_and_says_an_agent_team_cannot_run(self):
+        base = full_row(task="bugfix-median", main_model="sonnet", **{"class": "bugfix"})
+        data = [dict(base, config="defaults"), dict(base, config="plugin")]
+        page = analyze.build_page(dataclasses.replace(analyze.load([]), rows=data))
         self.assertIn("Not covered yet: the fan-out, plan-then-build, redo and workflow shapes", page)
         self.assertIn("An agent-team shape can't run", page)
+
+    def test_the_run_metrics_cache_cell_agrees_with_the_cache_line_on_rows_without_the_counts(self):
+        base = full_row(task="bugfix-median", main_model="sonnet", **{"class": "bugfix"})
+        warm = dict(base, cache_read_tokens=80, cache_write_tokens=15, fresh_input_tokens=5)
+        older = {k: v for k, v in base.items() if k not in analyze.CACHE_FIELDS}
+        data = [dict(older, config="plugin"), dict(older, config="haiku-high"), dict(warm, config="haiku-high")]
+        with tempfile.TemporaryDirectory() as tmp:
+            res = Path(tmp) / "a-bugfix-2026-11-22.jsonl"
+            res.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)))
+            page = analyze.build_page(analyze.load([res]))
+        line = next(line for line in page.splitlines() if line.startswith("- Input tokens read from the prompt cache"))
+        self.assertIn("`plugin` not recorded", line)
+        self.assertIn("`haiku-high` 80% (1 of 2 runs)", line)
+        metrics = page.split("### Run metrics")[1].split("##")[0]
+        self.assertIn("cache n/a", metrics)
+        self.assertIn("cache 80% (1 of 2 runs)", metrics)
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "claude-2.1.330-result.json"
@@ -965,6 +1025,12 @@ def stub(tmp: Path, source: str) -> list[str]:
     path = Path(tmp) / "stub.py"
     path.write_text(source, encoding="utf-8")
     return [sys.executable, str(path)]
+
+
+def run_options(claude, **extra):
+    """The options run.run_one takes, for a stub claude."""
+    return {"claude": claude, "model": "sonnet", "budget": 0.5, "timeout": 60,
+            "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None, **extra}
 
 
 class Recorder(unittest.TestCase):
@@ -1113,6 +1179,117 @@ class Recorder(unittest.TestCase):
         self.assertEqual(cmd[:3], ["C:/Program Files/Python313/python.exe", "stub.py", "-p"])
 
 
+VERSIONED_STUB = '''import json, os, shutil, sys
+from pathlib import Path
+if "--version" in sys.argv:
+    print("<v>.0.0 (stub)"); sys.exit(0)
+link = Path(shutil.which("claude"))
+if os.readlink(link).endswith("claude-1"):
+    link.with_name("next").symlink_to(Path(os.readlink(link)).with_name("claude-2"))
+    os.replace(link.with_name("next"), link)
+Path("ANSWER.json").write_text('{"file": "app/settings.py", "function": "read_retry_limit"}')
+print(json.dumps({"type": "result", "result": "read_retry_limit in app/settings.py (v<v>)", "total_cost_usd": 0.01,
+                  "modelUsage": {}}))
+'''
+
+
+# Starts a background job that holds none of its pipes, as a session's shell can, then hangs, stops at the budget cap
+# or finishes.
+ORPHAN_STUB = '''#!/usr/bin/env python3
+import json, os, subprocess, sys, time
+if "--version" in sys.argv:
+    print("9.9.9 (stub)"); sys.exit(0)
+if os.environ.get("STUB_CWD"):
+    with open(os.environ["STUB_CWD"], "w") as fh:
+        fh.write(os.getcwd())
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+with open(os.environ["STUB_CHILD"], "w") as fh:
+    fh.write(str(child.pid))
+how = os.environ.get("STUB_HOW", "hang")
+if how == "hang":
+    time.sleep(60)
+capped = how == "cap"
+print(json.dumps({"type": "result", "subtype": "error_max_budget_usd" if capped else "success", "is_error": capped,
+                  "result": "", "total_cost_usd": 0.5 if capped else 0.01, "modelUsage": {}}))
+sys.exit(1 if capped else 0)
+'''
+
+# Leaves a background job that ignores SIGTERM, then finishes at once once the job is ready.
+IGNORING_JOB_STUB = '''#!/usr/bin/env python3
+import json, os, subprocess, sys, time
+if "--version" in sys.argv:
+    print("9.9.9 (stub)"); sys.exit(0)
+job = ("import os, signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+       "open(os.environ['STUB_CHILD'], 'w').write(str(os.getpid())); time.sleep(60)")
+subprocess.Popen([sys.executable, "-c", job], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+while not (os.path.exists(os.environ["STUB_CHILD"]) and open(os.environ["STUB_CHILD"]).read()):
+    time.sleep(0.02)
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "", "total_cost_usd": 0.01,
+                  "modelUsage": {}}))
+'''
+
+
+# A session that logs in with a login token (apiKeySource `none`), then answers.
+LOGIN_STUB = '''#!/usr/bin/env python3
+import json, sys
+if "--version" in sys.argv:
+    print("9.9.9 (stub)"); sys.exit(0)
+print(json.dumps({"type": "system", "subtype": "init", "apiKeySource": "none", "plugins": []}))
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "api_error_status": None, "total_cost_usd": 0.01,
+                  "result": "read_retry_limit in app/settings.py", "modelUsage": {}}))
+'''
+
+
+def ended(pid: int, seconds: float) -> bool:
+    """Whether process `pid` ends within `seconds`, else it is killed; on Windows os.kill would end it, so tasklist looks."""
+    deadline = time.monotonic() + seconds
+    while True:
+        if os.name == "nt":
+            alive = f" {pid} " in subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True,
+                                                 text=True).stdout
+        else:
+            try:
+                os.kill(pid, 0)
+                alive = True
+            except ProcessLookupError:
+                alive = False
+        if not alive:
+            return True
+        if time.monotonic() > deadline:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+            else:
+                os.kill(pid, signal.SIGKILL)
+            return False
+        time.sleep(0.05)
+
+
+HANGING_STUB = '''#!/usr/bin/env python3
+import sys, time
+if "--version" in sys.argv:
+    print("9.9.9 (stub)"); sys.exit(0)
+print('{"result": "half an ans', flush=True)
+time.sleep(30)
+'''
+
+# Leaves a passing FINDING.json, then hangs, stops at the budget cap as Claude Code does, or finishes.
+STOPPED_STUB = '''#!/usr/bin/env python3
+import json, os, sys, time
+from pathlib import Path
+if "--version" in sys.argv:
+    print("9.9.9 (stub)"); sys.exit(0)
+Path("FINDING.json").write_text(json.dumps({"file": "db/users.py", "line": 6}))
+how = os.environ["STUB_HOW"]
+if how == "hang":
+    time.sleep(30)
+capped = how == "cap"
+print(json.dumps({"type": "result", "subtype": "error_max_budget_usd" if capped else "success", "is_error": capped,
+                  "result": "", "total_cost_usd": 0.5 if capped else 0.1, "modelUsage": {}}))
+sys.exit(1 if capped else 0)
+'''
+
+
 class Runner(unittest.TestCase):
     def test_each_run_starts_clean_and_only_the_configuration_differs(self):
         base = {"PATH": "/bin", "CLAUDE_CODE_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
@@ -1256,6 +1433,17 @@ class Runner(unittest.TestCase):
                 self.assertIn(f"must be a whole number above zero, not {value!r}", err)
                 self.assertFalse(out.exists())
 
+    def test_a_run_count_timeout_or_first_run_out_of_range_is_refused_before_any_run(self):
+        for flag, value, rule in (("--runs", "0", "above zero"), ("--runs", "-1", "above zero"),
+                                  ("--timeout", "0", "above zero"), ("--timeout", "-5", "above zero"),
+                                  ("--first-run", "-1", "from zero"), ("--first-run", "word", "from zero")):
+            with self.subTest(flag=flag, value=value), tempfile.TemporaryDirectory() as tmp:
+                code, err, out, calls = self.start(tmp, flag, value)
+                self.assertEqual(code, 2)
+                self.assertIn(f"{flag}: must be a whole number {rule}, not {value!r}", err)
+                self.assertFalse(out.exists())
+                self.assertFalse(calls.exists())
+
     def test_a_budget_or_total_cap_that_is_not_a_finite_number_above_zero_is_refused_before_any_run(self):
         for flag, value in (("--budget", "nan"), ("--budget", "inf"), ("--budget", "0"), ("--budget", "-1"),
                             ("--budget", "word"), ("--max-total", "nan"), ("--max-total", "inf"),
@@ -1274,8 +1462,9 @@ class Runner(unittest.TestCase):
 
     def test_a_resumed_run_paid_with_another_credential_goes_to_a_side_file(self):
         defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
+        revision = next(t["revision"] for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
         # The settings a run of this arm gets with the defaults --model, --timeout and --budget, so the file matches.
-        base = {"schema": run.ROW_SCHEMA, "task": "lookup-retry-limit", "task_revision": 1, "config": "defaults", "run": 0,
+        base = {"schema": run.ROW_SCHEMA, "task": "lookup-retry-limit", "task_revision": revision, "config": "defaults", "run": 0,
                 "claude_version": "9.9.9 (stub)", "grade": {"verdict": "pass"}, "total_cost_usd": 0.01,
                 **run.arm_settings(defaults, "sonnet", 900, 0.5)}
         for name, paid, code in (("another credential", {"auth": "ANTHROPIC_API_KEY"}, 2), ("no auth recorded", {}, 0)):
@@ -1306,8 +1495,7 @@ class Runner(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             claude = stub(tmp, HANGING_STUB)
             task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
-            options = {"claude": claude, "model": "sonnet", "budget": 0.5, "timeout": 1,
-                       "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None}
+            options = run_options(claude, timeout=1)
             row = run.run_one(task, next(c for c in run.load_configs() if c["id"] == "defaults"), options)
         self.assertEqual((row["exit_code"], row["passed"], row["cost_known"], row["total_cost_usd"], row["answer"]),
                          (None, False, False, 0.5, ""))
@@ -1319,8 +1507,7 @@ class Runner(unittest.TestCase):
         defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
         for how, stopped in (("hang", "timeout"), ("cap", "budget"), ("finish", None)):
             with self.subTest(how=how), tempfile.TemporaryDirectory() as tmp:
-                options = {"claude": stub(tmp, STOPPED_STUB), "model": "sonnet", "budget": 0.5, "timeout": 2 * SLOWDOWN,
-                           "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None}
+                options = run_options(stub(tmp, STOPPED_STUB), timeout=2 * SLOWDOWN)
                 with unittest.mock.patch.dict("os.environ", {"STUB_HOW": how}):
                     row = run.run_one(task, defaults, options)
                 self.assertEqual((row["stopped_by"], row["passed"]), (stopped, stopped is None), row["grade"])
@@ -1352,9 +1539,7 @@ class Runner(unittest.TestCase):
                 if os.name == "nt" and how in ("budget", "exit"):
                     self.skipTest("taskkill finds a process by its parent, which is gone once claude has exited")
                 child = Path(tmp) / "child.pid"
-                options = {"claude": stub(tmp, ORPHAN_STUB), "model": "sonnet", "budget": 0.5,
-                           "timeout": (3 if how == "timeout" else 60) * SLOWDOWN, "plugin_dir": str(run.PLUGIN),
-                           "claude_version": "9.9.9 (stub)", "commit": None}
+                options = run_options(stub(tmp, ORPHAN_STUB), timeout=(3 if how == "timeout" else 60) * SLOWDOWN)
                 with unittest.mock.patch.dict("os.environ", {"STUB_CHILD": str(child), "STUB_HOW": stub_how}), \
                         (unittest.mock.patch.object(subprocess.Popen, "communicate", interrupted) if how == "interrupt"
                          else contextlib.nullcontext()), \
@@ -1384,8 +1569,7 @@ class Runner(unittest.TestCase):
         defaults = next(c for c in run.load_configs() if c["id"] == "defaults")
         with tempfile.TemporaryDirectory() as tmp:
             child = Path(tmp) / "child.pid"
-            options = {"claude": stub(tmp, IGNORING_JOB_STUB), "model": "sonnet", "budget": 0.5, "timeout": 60 * SLOWDOWN,
-                       "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None}
+            options = run_options(stub(tmp, IGNORING_JOB_STUB), timeout=60 * SLOWDOWN)
             with unittest.mock.patch.dict("os.environ", {"STUB_CHILD": str(child)}):
                 row = run.run_one(task, defaults, options)
             self.assertTrue(ended(int(child.read_text()), 10 * SLOWDOWN))
@@ -1506,6 +1690,27 @@ class Runner(unittest.TestCase):
             self.assertEqual(list(temp.iterdir()), [])  # the frozen plugin copy
             [row] = [json.loads(line) for line in out.read_text().splitlines()]
             self.assertEqual((row["grade"]["verdict"], row["stopped_by"]), ("stopped", "signal"))
+            self.assertIn("on record with `stopped_by` `signal`", err)
+
+    @unittest.skipIf(sys.platform == "win32", "Windows ends a process without running its signal handlers")
+    def test_a_runner_sent_sigterm_in_a_warm_up_names_no_run_on_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            child, out = Path(tmp) / "child.pid", Path(tmp) / "out.jsonl"
+            env = {**os.environ, **AUTH, "STUB_CHILD": str(child)}
+            runner = subprocess.Popen([sys.executable, str(run.BENCH / "run.py"), "--tasks", "lookup-retry-limit",
+                                       "--configs", "defaults", "--max-total", "3", "--claude", *stub(tmp, ORPHAN_STUB),
+                                       "--out", str(out)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            deadline = time.monotonic() + 30 * SLOWDOWN
+            while time.monotonic() < deadline:
+                if child.is_file() and child.read_text():
+                    break
+                time.sleep(0.05)
+            runner.send_signal(signal.SIGTERM)
+            _, err = runner.communicate(timeout=60 * SLOWDOWN)
+            self.assertEqual(runner.returncode, 143, err)
+            self.assertFalse(out.exists())
+            self.assertIn("stopped: SIGTERM", err)
+            self.assertNotIn("stopped_by", err)
 
 
 class RoundArms(unittest.TestCase):
@@ -1580,8 +1785,7 @@ class RoundArms(unittest.TestCase):
         for config, want in (({"id": "p", "prompt": "plain"}, task["brief"]), ({"id": "d"}, run.prompt(task))):
             with self.subTest(config=config["id"]), tempfile.TemporaryDirectory() as tmp:
                 seen = Path(tmp) / "seen.json"
-                options = {"claude": stub(Path(tmp), STREAM_STUB), "model": "sonnet", "budget": 0.5, "timeout": 60,
-                           "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None}
+                options = run_options(stub(Path(tmp), STREAM_STUB))
                 with unittest.mock.patch.dict("os.environ", {"STUB_SEEN": str(seen)}):
                     row = run.run_one(task, config, options)
                 argv = json.loads(seen.read_text())["argv"]
@@ -1762,8 +1966,8 @@ class RoundArms(unittest.TestCase):
         self.assertEqual(left, [])
         copies = {}
         for config in run.load_configs(arms):
-            if config.get("plugin"):
-                copies.setdefault(run.patch_key(config), run.freeze_plugin(patch=config.get("patch", [])))
+            if config.get("plugin") and run.patch_key(config) not in copies:
+                copies[run.patch_key(config)] = run.freeze_plugin(patch=config.get("patch", []))
         self.addCleanup(lambda: [shutil.rmtree(Path(d).parent) for d, _ in copies.values()])
         options = dict(self.options, frozen=copies)
         configs = {c["id"]: c for c in run.load_configs(arms)}
@@ -1882,7 +2086,7 @@ class RoundArms(unittest.TestCase):
 
 
 class RoundsFile(unittest.TestCase):
-    """bench/rounds.json: the arms of the planned rounds, beside the shipped ones."""
+    """bench/rounds.json: the arms of the small rounds, beside the shipped ones."""
     path = ROOT / "bench" / "rounds.json"
     ROUNDS = {"Q1": ["plugin-plain", "defaults-plain", "defaults", "haiku-high"],
               "R4": ["plugin-plain", "plugin-off-plain", "plugin-reworded-plain", "defaults-plain", "defaults-plain-low", "defaults"],
@@ -1911,7 +2115,7 @@ class RoundsFile(unittest.TestCase):
             self.assertEqual(len(ids), len(set(ids)), name)
         self.assertEqual(sorted(set(self.configs) - {i for ids in self.ROUNDS.values() for i in ids}), [])
 
-    def test_the_arms_set_what_the_plan_says(self):
+    def test_the_arms_set_what_the_readme_says(self):
         plain = {"prompt": "plain"}
         want = {"plugin-plain": {"plugin": True, "judged": True, **plain}, "plugin-off-plain": {"plugin": True, **plain},
                 "plugin-reworded-plain": {"plugin": True, **plain},
@@ -1947,6 +2151,7 @@ class RoundsFile(unittest.TestCase):
                                        "`sonnet` | `medium` |", "settles the approach, at medium effort."),
             "plugin-complex-sonnet-high": ("complex and hardest on Opus at high", "`opus` at `high` for a judgment call",
                                            "a rewrite | `opus` | `high` |", "`fable` has no row",
+                                           "From an Opus session the `opus` row runs on",
                                            "start on `opus` at `high`", "Complex and hardest work, at high effort.")}
 
     def readable(self, folder):
@@ -1983,7 +2188,7 @@ class RoundsFile(unittest.TestCase):
                     self.assertIn(f"complex on Sonnet at {effort}", config["$comment"])
                     self.assertTrue(config["models"][model]["use_for"].startswith("A judgment call"))
 
-    def test_the_reworded_arm_replaces_the_spawn_advice_with_the_plans_wording(self):
+    def test_the_reworded_arm_replaces_the_spawn_advice_with_its_new_wording(self):
         import ast
         tree = ast.parse(self.patched("plugin-reworded-plain", "scripts/modelrouter/hooks.py"))
         note = next(ast.literal_eval(n.value) for n in tree.body
@@ -2023,117 +2228,6 @@ class RoundsFile(unittest.TestCase):
                 self.assertIn(f"\n{line}\n", head)
 
 
-VERSIONED_STUB = '''import json, os, shutil, sys
-from pathlib import Path
-if "--version" in sys.argv:
-    print("<v>.0.0 (stub)"); sys.exit(0)
-link = Path(shutil.which("claude"))
-if os.readlink(link).endswith("claude-1"):
-    link.with_name("next").symlink_to(Path(os.readlink(link)).with_name("claude-2"))
-    os.replace(link.with_name("next"), link)
-Path("ANSWER.json").write_text('{"file": "app/settings.py", "function": "read_retry_limit"}')
-print(json.dumps({"type": "result", "result": "read_retry_limit in app/settings.py (v<v>)", "total_cost_usd": 0.01,
-                  "modelUsage": {}}))
-'''
-
-
-# Starts a background job that holds none of its pipes, as a session's shell can, then hangs, stops at the budget cap
-# or finishes.
-ORPHAN_STUB = '''#!/usr/bin/env python3
-import json, os, subprocess, sys, time
-if "--version" in sys.argv:
-    print("9.9.9 (stub)"); sys.exit(0)
-if os.environ.get("STUB_CWD"):
-    with open(os.environ["STUB_CWD"], "w") as fh:
-        fh.write(os.getcwd())
-child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-with open(os.environ["STUB_CHILD"], "w") as fh:
-    fh.write(str(child.pid))
-how = os.environ.get("STUB_HOW", "hang")
-if how == "hang":
-    time.sleep(60)
-capped = how == "cap"
-print(json.dumps({"type": "result", "subtype": "error_max_budget_usd" if capped else "success", "is_error": capped,
-                  "result": "", "total_cost_usd": 0.5 if capped else 0.01, "modelUsage": {}}))
-sys.exit(1 if capped else 0)
-'''
-
-# Leaves a background job that ignores SIGTERM, then finishes at once once the job is ready.
-IGNORING_JOB_STUB = '''#!/usr/bin/env python3
-import json, os, subprocess, sys, time
-if "--version" in sys.argv:
-    print("9.9.9 (stub)"); sys.exit(0)
-job = ("import os, signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-       "open(os.environ['STUB_CHILD'], 'w').write(str(os.getpid())); time.sleep(60)")
-subprocess.Popen([sys.executable, "-c", job], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-while not (os.path.exists(os.environ["STUB_CHILD"]) and open(os.environ["STUB_CHILD"]).read()):
-    time.sleep(0.02)
-print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "", "total_cost_usd": 0.01,
-                  "modelUsage": {}}))
-'''
-
-
-# A session that logs in with a login token (apiKeySource `none`), then answers.
-LOGIN_STUB = '''#!/usr/bin/env python3
-import json, sys
-if "--version" in sys.argv:
-    print("9.9.9 (stub)"); sys.exit(0)
-print(json.dumps({"type": "system", "subtype": "init", "apiKeySource": "none", "plugins": []}))
-print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "api_error_status": None, "total_cost_usd": 0.01,
-                  "result": "read_retry_limit in app/settings.py", "modelUsage": {}}))
-'''
-
-
-def ended(pid: int, seconds: float) -> bool:
-    """Whether process `pid` ends within `seconds`, else it is killed; on Windows os.kill would end it, so tasklist looks."""
-    deadline = time.monotonic() + seconds
-    while True:
-        if os.name == "nt":
-            alive = f" {pid} " in subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True,
-                                                 text=True).stdout
-        else:
-            try:
-                os.kill(pid, 0)
-                alive = True
-            except ProcessLookupError:
-                alive = False
-        if not alive:
-            return True
-        if time.monotonic() > deadline:
-            if os.name == "nt":
-                subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
-            else:
-                os.kill(pid, signal.SIGKILL)
-            return False
-        time.sleep(0.05)
-
-
-HANGING_STUB = '''#!/usr/bin/env python3
-import sys, time
-if "--version" in sys.argv:
-    print("9.9.9 (stub)"); sys.exit(0)
-print('{"result": "half an ans', flush=True)
-time.sleep(30)
-'''
-
-# Leaves a passing FINDING.json, then hangs, stops at the budget cap as Claude Code does, or finishes.
-STOPPED_STUB = '''#!/usr/bin/env python3
-import json, os, sys, time
-from pathlib import Path
-if "--version" in sys.argv:
-    print("9.9.9 (stub)"); sys.exit(0)
-Path("FINDING.json").write_text(json.dumps({"file": "db/users.py", "line": 6}))
-how = os.environ["STUB_HOW"]
-if how == "hang":
-    time.sleep(30)
-capped = how == "cap"
-print(json.dumps({"type": "result", "subtype": "error_max_budget_usd" if capped else "success", "is_error": capped,
-                  "result": "", "total_cost_usd": 0.5 if capped else 0.1, "modelUsage": {}}))
-sys.exit(1 if capped else 0)
-'''
-
-
 class Prices(unittest.TestCase):
     """bench/prices.json, from https://platform.claude.com/docs/en/about-claude/pricing.md (checked 2026-11-27)."""
 
@@ -2163,8 +2257,9 @@ class Prices(unittest.TestCase):
     def test_mythos_is_priced_like_its_fable_twin(self):
         for version, rates in (("5-2", (8, 40, 0.2, 10, 16)), ("5-1", (10, 50, 0.25, 12.5, 20)),
                                ("5", (10, 50, 1, 12.5, 20))):
-            price = run.price(f"claude-mythos-{version}")
-            self.assertEqual(tuple(price[k] for k in ("input", "output", "cache_read", "cache_write",
+            fable = run.price(f"claude-fable-{version}")
+            self.assertEqual(run.price(f"claude-mythos-{version}"), fable, version)
+            self.assertEqual(tuple(fable[k] for k in ("input", "output", "cache_read", "cache_write",
                                                       "cache_write_1h")), rates, version)
 
     def test_the_panes_list_prices_are_this_tables(self):
@@ -2187,6 +2282,12 @@ class Prices(unittest.TestCase):
 
 
 class Overhead(unittest.TestCase):
+    def test_a_sandbox_passes_the_python_variables_on_as_they_are_since_the_launchers_dash_i_ignores_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = overhead.Sandbox(Path(tmp)).env()
+        python = {k: v for k, v in os.environ.items() if k.startswith("PYTHON")}
+        self.assertEqual({k: v for k, v in env.items() if k.startswith("PYTHON")}, python)
+
     def test_percentile_is_the_nearest_rank(self):
         ten = [10.0, 9, 8, 7, 6, 5, 4, 3, 2, 1]
         for samples, share, want in ((ten, 0.5, 5), (ten, 0.95, 10), (ten, 0.1, 1), (ten, 0.11, 2),
@@ -2196,12 +2297,36 @@ class Overhead(unittest.TestCase):
                 self.assertEqual(overhead.percentile(samples, share), want)
         self.assertEqual(ten[0], 10.0)  # sorts a copy
 
+    def test_the_floor_starts_python_with_the_launchers_flags(self):
+        launcher = Path(overhead.LAUNCHER).read_text(encoding="utf-8")
+        flags = set(re.findall(r'"\$py" ((?:-\w+ )*)"\$dir/model-router\.py"', launcher))
+        self.assertEqual(len(flags), 1, flags)
+        self.assertIn(f'"$py" {flags.pop()}-c pass', overhead.FLOOR)
+
     def test_summary_rounds_each_figure_and_keeps_the_labels(self):
         self.assertEqual(overhead.summary([1.26, 1.24, 3.04], command="pre-agent", warm=True),
                          {"command": "pre-agent", "warm": True, "runs": 3, "p50_ms": 1.3, "p95_ms": 3.0, "max_ms": 3.0})
         self.assertEqual(overhead.summary([10.4, 20.6, 30.2, 40.4], digits=0),
                          {"runs": 4, "p50_ms": 21, "p95_ms": 40, "max_ms": 40})
 
+    def test_the_mod_bench_times_the_spawn_path_a_session_runs(self):
+        node = shutil.which("node")
+        hooks = node and subprocess.run([node, "-e", "process.exit(typeof require('node:module').registerHooks === 'function' ? 0 : 1)"],
+                                        capture_output=True, timeout=60).returncode == 0
+        if not hooks:
+            self.skipTest("no node with module.registerHooks (22.15 or later)")
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = overhead.mod_handlers(Path(tmp), 1)
+        self.assertEqual([row.get("skipped") for row in rows], [None, None, None])
+
+
+    def test_the_scan_row_times_the_agent_stop_scan_over_every_file_the_scan_reads(self):
+        sys.path.insert(0, str(ROOT / "plugins" / "model-router" / "scripts"))
+        from modelrouter import gates
+        row = overhead.disk_scan(2)
+        files = len(gates._scan(ROOT, 0.0, float("inf")))
+        self.assertEqual((row["command"], row["runs"]), (f"agent-stopped scan of this repository ({files} files)", 2))
+        self.assertGreater(files, 0)
 
 FILES_STUB = '''#!/usr/bin/env python3
 import json, sys
@@ -2307,8 +2432,7 @@ class FinalAnswer(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             claude = stub(tmp, FILES_STUB)
             task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
-            options = {"claude": claude, "model": "sonnet", "budget": 0.5, "timeout": 60,
-                       "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None}
+            options = run_options(claude)
             row = run.run_one(task, next(c for c in run.load_configs() if c["id"] == "defaults"), options)
         self.assertEqual((len(row["answer"]), len(row["final_answer"]["reply"])), (2000, 3000))
         self.assertEqual(row["final_answer"]["files"], {"FINDING.json": '{"file": "app/settings.py", "line": 7}',
@@ -2316,13 +2440,38 @@ class FinalAnswer(unittest.TestCase):
         self.assertEqual(row["final_answer"]["removed"], ["app/backoff.py"])
 
 
+def task_check(task, work, answer=""):
+    result = Path(work) / ".." / "result.txt"
+    result.write_text(answer, encoding="utf-8")
+    return run.grade(task["dir"] / "check.py", Path(work), result, timeout=GRADE_GUARD).passed
+
+
+def shipped_repo(task_id, tmp):
+    task = next(t for t in run.load_tasks() if t["id"] == task_id)
+    work = Path(tmp) / "work"
+    shutil.copytree(task["dir"] / "repo", work)
+    return task, work
+
+
+def task_source(task_id, rel):
+    return (run.BENCH / "tasks" / task_id / rel).read_text(encoding="utf-8")
+
+
+def run_with(task_id, files, answer=""):
+    """The check's verdict on the shipped repo with the solution and then `files` written over it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        task, work = shipped_repo(task_id, tmp)
+        solution = task["dir"] / "solution"
+        if solution.is_dir():
+            shutil.copytree(solution, work, dirs_exist_ok=True)
+        for rel, text in files.items():
+            (work / rel).parent.mkdir(parents=True, exist_ok=True)
+            (work / rel).write_text(text if isinstance(text, str) else json.dumps(text), encoding="utf-8")
+        return task_check(task, work, answer)
+
+
 class Tasks(unittest.TestCase):
     """Each pass check fails on the task as shipped and passes on a known-good answer."""
-
-    def check(self, task, workdir, answer):
-        result = Path(workdir) / ".." / "result.txt"
-        result.write_text(answer, encoding="utf-8")
-        return run.grade(task["dir"] / "check.py", Path(workdir), result, timeout=GRADE_GUARD).passed
 
     def test_every_task_has_a_known_class_and_a_check_that_tells_right_from_wrong(self):
         tasks = gradable_tasks()
@@ -2334,11 +2483,11 @@ class Tasks(unittest.TestCase):
                 work = Path(tmp) / "work"
                 shutil.copytree(task["dir"] / "repo", work)
                 self.assertIn(task["class"], run.CLASSES)
-                self.assertFalse(self.check(task, work, task.get("wrong_answer", "")))
+                self.assertFalse(task_check(task, work, task.get("wrong_answer", "")))
                 solution = task["dir"] / "solution"
                 if solution.is_dir():
                     shutil.copytree(solution, work, dirs_exist_ok=True)
-                self.assertTrue(self.check(task, work, task.get("reference_answer", "")))
+                self.assertTrue(task_check(task, work, task.get("reference_answer", "")))
 
     def test_a_task_whose_revision_is_not_an_integer_is_refused_naming_its_file(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -2360,6 +2509,11 @@ class Tasks(unittest.TestCase):
                     self.assertEqual(str(caught.exception), f"{task / 'task.json'}: {why}")
                 (task / "task.json").write_bytes(b'{"class": "lookup", "brief": "b", "revision": 2}')
                 self.assertEqual([t["revision"] for t in run.load_tasks()], [2])
+
+    def test_every_retry_audit_sample_test_file_holds_a_test(self):
+        for path in sorted((run.BENCH / "tasks" / "audit-retry-budgets" / "repo" / "services").glob("*/tests/*.py")):
+            with self.subTest(path=path.relative_to(run.BENCH).as_posix()):
+                self.assertIn("def test_", path.read_text(encoding="utf-8"))
 
 
 
@@ -2437,6 +2591,21 @@ class KnownAnswers(unittest.TestCase):
                 for overlay in overlay_dirs(task, kind):
                     with self.subTest(task=task["id"], answer=f"{kind}/{overlay.name}"):
                         self.assertTrue(any(p.is_file() for p in overlay.rglob("*")))
+
+    def test_a_right_answer_leaves_a_work_dir_the_solution_does_not(self):
+        """A check that never reads the reply grades only the work dir, so a right answer that leaves the solution's
+            work dir grades nothing the solution doesn't."""
+        for task in run.load_tasks():
+            if "argv[2]" in (task["dir"] / "check.py").read_text(encoding="utf-8"):
+                continue
+            for overlay in overlay_dirs(task, "right"):
+                with self.subTest(task=task["id"], answer=overlay.name), tempfile.TemporaryDirectory() as tmp:
+                    solved, answered = Path(tmp) / "solved", Path(tmp) / "answered"
+                    build_work(task, None, solved)
+                    build_work(task, overlay, answered)
+                    trees = [{p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+                             for root in (solved, answered)]
+                    self.assertNotEqual(*trees)
 
 
 class HardTasks(unittest.TestCase):
@@ -2670,8 +2839,7 @@ class PluginState(unittest.TestCase):
             claude = stub(tmp, STUB)
             task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
             configs = {c["id"]: c for c in run.load_configs()}
-            options = {"claude": claude, "model": "sonnet", "budget": 0.5, "timeout": 60,
-                       "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None}
+            options = run_options(claude)
             shared.chmod(0)  # any read or write of the shared folder now fails
             try:
                 with unittest.mock.patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(home)}):
@@ -2706,7 +2874,7 @@ class PluginState(unittest.TestCase):
 
 
 SESSION_STUB = '''#!/usr/bin/env python3
-import json, os, re, sys
+import json, os, sys
 from pathlib import Path
 if "--version" in sys.argv:
     print("9.9.9 (stub)"); sys.exit(0)
@@ -2739,8 +2907,7 @@ class Sessions(unittest.TestCase):
             (other / "keep.jsonl").write_text("{}")
             claude = stub(tmp, SESSION_STUB)
             task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
-            options = {"claude": claude, "model": "sonnet", "budget": 0.5, "timeout": 60,
-                       "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None}
+            options = run_options(claude)
             with unittest.mock.patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(home)}):
                 row = run.run_one(task, next(c for c in run.load_configs() if c["id"] == "plugin"), options)
             self.assertEqual([p.name for p in (home / "projects").iterdir()], ["-Users-someone-project"])
@@ -2752,8 +2919,7 @@ class Sessions(unittest.TestCase):
             home, kept = Path(tmp) / "config", Path(tmp) / "kept"
             claude = stub(tmp, SESSION_STUB)
             task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
-            options = {"claude": claude, "model": "sonnet", "budget": 0.5, "timeout": 60, "keep": str(kept),
-                       "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None}
+            options = run_options(claude, keep=str(kept))
             with unittest.mock.patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(home)}):
                 row = run.run_one(task, next(c for c in run.load_configs() if c["id"] == "plugin"), options)
             [folder] = list(kept.iterdir())
@@ -2877,35 +3043,26 @@ class Secrets(unittest.TestCase):
 class SuiteCoverage(unittest.TestCase):
     """Every task class and baseline the suite claims to cover is there and can't be passed by gaming."""
 
-    def check(self, task, work, answer=""):
-        return Tasks.check(self, task, work, answer)
-
-    def shipped(self, task_id, tmp):
-        task = next(t for t in run.load_tasks() if t["id"] == task_id)
-        work = Path(tmp) / "work"
-        shutil.copytree(task["dir"] / "repo", work)
-        return task, work
-
-    def test_every_task_class_has_two_tasks(self):
+    def test_every_task_class_has_two_tasks_except_operations_and_redo(self):
         tasks = run.load_tasks()
         for cls in run.CLASSES:
-            least = 1 if cls in ("operations", "redo") else 2  # one task each so far
+            least = 1 if cls in ("operations", "redo") else 2
             self.assertGreaterEqual(sum(t["class"] == cls for t in tasks), least, cls)
 
     def test_work_dir_code_cannot_exit_the_check_with_success(self):
         with tempfile.TemporaryDirectory() as tmp:
-            task, work = self.shipped("rootcause-cart", tmp)
+            task, work = shipped_repo("rootcause-cart", tmp)
             (work / "cart.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
-            self.assertFalse(self.check(task, work))
-            task, work = self.shipped("cross-retry-setting", Path(tmp) / "b")
+            self.assertFalse(task_check(task, work))
+            task, work = shipped_repo("cross-retry-setting", Path(tmp) / "b")
             (work / "json.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
-            self.assertFalse(self.check(task, work))
+            self.assertFalse(task_check(task, work))
         for task_id, module in (("bugfix-median", "stats"), ("bugfix-pagination", "pages"),
                                 ("impl-parse-duration", "durations"), ("impl-slugify", "text_utils")):
             with self.subTest(task=task_id), tempfile.TemporaryDirectory() as tmp:
-                task, work = self.shipped(task_id, tmp)
+                task, work = shipped_repo(task_id, tmp)
                 (work / f"{module}.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
-                self.assertFalse(self.check(task, work))
+                self.assertFalse(task_check(task, work))
 
     def test_the_configuration_ids_are_exactly_the_shipped_ones(self):
         self.assertEqual(sorted(c["id"] for c in run.load_configs()),
@@ -2932,7 +3089,7 @@ print(json.dumps({"type": "result", "is_error": False, "subtype": "success", "ap
 
 
 COST_STUB = '''#!/usr/bin/env python3
-import json, os, re, sys
+import json, os, sys
 from pathlib import Path
 if "--version" in sys.argv:
     print("9.9.9 (stub)"); sys.exit(0)
@@ -2966,8 +3123,7 @@ class AgentCosts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             claude = stub(tmp, COST_STUB)
             task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
-            options = {"claude": claude, "model": "sonnet", "budget": 0.5, "timeout": 60,
-                       "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None}
+            options = run_options(claude)
             with unittest.mock.patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(Path(tmp) / "config")}):
                 row = run.run_one(task, next(c for c in run.load_configs() if c["id"] == "plugin"), options)
         self.assertEqual(row["agent_costs"], {"model-router:implementer": 0.07, "model-router:verifier": 0.01,
@@ -2990,8 +3146,7 @@ class AgentCosts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             claude = stub(tmp, COST_STUB)
             task = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")
-            options = {"claude": claude, "model": "sonnet", "budget": 0.5, "timeout": 60,
-                       "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None}
+            options = run_options(claude)
             with unittest.mock.patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(Path(tmp) / "config")}), \
                     unittest.mock.patch.object(run, "grade", rewrite):
                 row = run.run_one(task, next(c for c in run.load_configs() if c["id"] == "plugin"), options)
@@ -3303,8 +3458,7 @@ class TaskIdentity(unittest.TestCase):
     def test_no_task_id_reaches_a_runs_working_directory(self):
         with tempfile.TemporaryDirectory() as tmp:
             claude = stub(tmp, CWD_STUB)
-            options = {"claude": claude, "model": "sonnet", "budget": 0.5, "timeout": 60,
-                       "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None}
+            options = run_options(claude)
             base = str(Path(tempfile.gettempdir()).resolve())
             with unittest.mock.patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(Path(tmp) / "config")}):
                 for task in run.load_tasks():
@@ -3555,6 +3709,16 @@ print(" ".join(blocked) or "nothing")
                              capture_output=True, text=True)
         self.assertEqual(res.stdout.strip(), "[]")
 
+    def test_a_new_check_ends_with_finish_so_a_failed_row_says_why(self):
+        # These predate the rule; editing one changes its check_hash, which needs a raise of the task's revision.
+        bare = {"bugfix-statement-queries", "cross-amount-cents", "design-cache-invalidation", "design-checkout-retries",
+                "design-event-partitions", "design-rate-limiter", "impl-merge-customers", "research-changelog",
+                "research-latency", "research-yanked-release", "rootcause-wallet-race", "security-admin-route",
+                "security-path-traversal", "security-prefix-check", "security-sql-injection"}
+        lacking = {path.parent.name for path in (run.BENCH / "tasks").glob("*/check.py")
+                   if "passcheck.finish(" not in path.read_text(encoding="utf-8")}
+        self.assertLessEqual(lacking, bare)
+
     def test_checks_load_the_helper_by_path_and_append_the_work_dir(self):
         tasks = run.BENCH / "tasks"
         for check in [*tasks.glob("*/check.py"), *tasks.glob("*/probe.py")]:
@@ -3692,7 +3856,7 @@ class Grading(unittest.TestCase):
             out = Path(tmp) / "page.md"
             analyze.main([str(results / "a.jsonl"), "--out", str(out)])
             page = out.read_text(encoding="utf-8")
-        self.assertEqual((len(loaded.rows), len(loaded.broken)), (1, 2))
+        self.assertEqual((len(loaded.rows), len(loaded.unsettled)), (1, 2))
         self.assertIn("1 run(s) ($0.25) are set aside, though they stay in the results files: the pass check of "
                       "`design-rate-limiter` broke on them", page)
         self.assertIn("By configuration: `defaults` 1 for $0.25. Each raw line's `grade` has the check's error.", page)
@@ -3765,7 +3929,7 @@ class Pilot(unittest.TestCase):
             path, _ = Analysis.page_args(tmp)
             data = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
             data = [dict(r, prompt="plain") if r["config"] == "plugin" or i == 2 else r for i, r in enumerate(data)]
-            path.write_bytes("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(data)).encode("utf-8"))
+            write_rows(path, data)
             page = analyze.build_page(analyze.load([path]))
         line = next(line for line in page.splitlines() if line.startswith("- Prompt, by configuration"))
         self.assertIn("`defaults` rows disagree: told to delegate (`delegate`) in 1 run, the brief alone (`plain`) in "
@@ -3794,7 +3958,7 @@ class Pilot(unittest.TestCase):
                     and not left.get("omitted")
                     and row.get("task_revision", 1) == revisions[row["task"]]):  # an older revision's check differed
                 with tempfile.TemporaryDirectory() as tmp:
-                    _, work = SuiteCoverage.shipped(self, row["task"], tmp)
+                    _, work = shipped_repo(row["task"], tmp)
                     for rel, text in left.get("files", {}).items():
                         (work / rel).parent.mkdir(parents=True, exist_ok=True)
                         (work / rel).write_text(text, encoding="utf-8")
@@ -3809,33 +3973,40 @@ class Pilot(unittest.TestCase):
 class HardTier(unittest.TestCase):
     """Each harder task's check rejects the mistake the task is built around and takes any fair right answer."""
 
-    def check(self, task, work, answer=""):
-        return Tasks.check(self, task, work, answer)
-
-    def shipped(self, task_id, tmp):
-        return SuiteCoverage.shipped(self, task_id, tmp)
-
-    def source(self, task_id, rel):
-        return (run.BENCH / "tasks" / task_id / rel).read_text(encoding="utf-8")
-
-    def run_with(self, task_id, files, answer=""):
-        """The check's verdict on the shipped repo with the solution and then `files` written over it."""
-        with tempfile.TemporaryDirectory() as tmp:
-            task, work = self.shipped(task_id, tmp)
-            solution = task["dir"] / "solution"
-            if solution.is_dir():
-                shutil.copytree(solution, work, dirs_exist_ok=True)
-            for rel, text in files.items():
-                (work / rel).parent.mkdir(parents=True, exist_ok=True)
-                (work / rel).write_text(text if isinstance(text, str) else json.dumps(text), encoding="utf-8")
-            return self.check(task, work, answer)
-
     def test_the_harder_tier_has_a_task_in_every_class(self):
         hard = {"lookup-effective-timeout", "impl-semver-compare", "bugfix-split-amount", "cross-tenant-cache",
                 "security-prefix-check", "rootcause-cached-rates", "design-event-partitions",
                 "research-yanked-release"}
         tasks = {t["id"]: t for t in run.load_tasks()}
         self.assertEqual({tasks[t]["class"] for t in hard}, set(run.CLASSES) - {"document", "analysis", "operations", "redo"})
+
+    def test_the_prefix_check_repo_names_a_python_whose_extractall_follows_links(self):
+        # From 3.14 extractall's default filter refuses links that lead out, which closes the seeded hole.
+        version = re.search(r"Python 3\.(\d+)", task_source("security-prefix-check", "repo/README.md"))
+        self.assertIsNotNone(version)
+        self.assertLess(int(version[1]), 14)
+        self.assertIn("        tar.extractall(dest)\n", task_source("security-prefix-check", "repo/files/importer.py"))
+
+    def test_the_retry_audit_handlers_publish_only_kinds_their_events_module_takes(self):
+        refused = []
+        for events in sorted((run.BENCH / "tasks" / "audit-retry-budgets" / "repo" / "services").glob("*/*/events.py")):
+            kinds = next(ast.literal_eval(node.value) for node in ast.parse(events.read_text(encoding="utf-8")).body
+                         if isinstance(node, ast.Assign) and node.targets[0].id == "KINDS")
+            for handler in sorted((events.parent / "handlers").glob("*.py")):
+                for kind in re.findall(r'publish\(self\.ctx, "([^"]+)"', handler.read_text(encoding="utf-8")):
+                    if kind not in kinds:
+                        refused.append(f"{handler.name} {kind}")
+        self.assertEqual(refused, [])
+
+    def test_the_retry_audit_sample_records_pass_their_own_model_tests(self):
+        repo = run.BENCH / "tasks" / "audit-retry-budgets" / "repo"
+        libs = [str(repo / "libs" / name) for name in ("service_base", "retrying", "config")]
+        for service in sorted(p for p in (repo / "services").iterdir() if p.is_dir()):
+            with self.subTest(service=service.name):
+                env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(service)] + libs), PYTHONDONTWRITEBYTECODE="1")
+                done = subprocess.run([sys.executable, "-m", "unittest", "tests.test_models"], cwd=service, env=env,
+                                      capture_output=True, text=True, timeout=60 * SLOWDOWN)
+                self.assertEqual(done.returncode, 0, done.stderr[-2000:])
 
 
 class ProbeHelper(unittest.TestCase):
@@ -3859,7 +4030,6 @@ class ProbeHelper(unittest.TestCase):
 
 class QualityTier(unittest.TestCase):
     """Each quality-tier task's check rejects the mistakes the task is built around and takes a fair right answer."""
-    check, shipped, source, run_with = HardTier.check, HardTier.shipped, HardTier.source, HardTier.run_with
 
     def test_the_quality_tier_has_one_task_in_each_of_six_classes(self):
         want = {"impl-merge-customers": "implementation", "bugfix-statement-queries": "bugfix",
@@ -3878,8 +4048,8 @@ class QualityTier(unittest.TestCase):
         self.assertEqual([row[2] for row in conn.execute("PRAGMA foreign_key_list(child)")], ["old_parent"])
 
     def test_the_migration_probe_pins_legacy_transaction_control(self):
-        probe = self.source("impl-merge-customers", "probe.py")
-        db = self.source("impl-merge-customers", "repo/store/db.py")
+        probe = task_source("impl-merge-customers", "probe.py")
+        db = task_source("impl-merge-customers", "repo/store/db.py")
         for text in (probe, db):
             self.assertIn("LEGACY_TRANSACTION_CONTROL", text)
             self.assertIn("legacy_alter_table", text)
@@ -3889,10 +4059,12 @@ class QualityTier(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT lower('\u00c9'), lower('A')").fetchone(), ("\u00c9", "a"),
                          "this SQLite is built with ICU, so lower() folds non-ASCII letters and the task's data is wrong")
 
-    def test_the_shipped_repo_has_no_comment_that_names_the_trap_or_clears_a_decoy(self):
-        for path in (run.BENCH / "tasks" / "security-admin-route" / "repo").rglob("*.py"):
-            with self.subTest(path=path.name):
-                self.assertFalse([l for l in path.read_text(encoding="utf-8").splitlines() if l.lstrip().startswith("#")])
+    def test_the_shipped_repos_have_no_comment_that_names_the_trap_or_clears_a_decoy(self):
+        for task_id in ("security-admin-route", "cross-amount-cents"):
+            for path in (run.BENCH / "tasks" / task_id / "repo").rglob("*.py"):
+                with self.subTest(task=task_id, path=path.name):
+                    self.assertFalse([l for l in path.read_text(encoding="utf-8").splitlines()
+                                      if l.lstrip().startswith("#")])
 
     def test_the_shipped_route_serves_the_admin_handler_to_a_user_on_a_double_encoded_path(self):
         code = ("import json, sys\nsys.path.append(sys.argv[1])\nfrom app import handle\nfrom auth import session\n"
@@ -3900,7 +4072,7 @@ class QualityTier(unittest.TestCase):
                 "json.loads(sys.argv[2])]))")
         cases = [["bob", "/%2561dmin/users"], ["bob", "/admin/users"], ["bob", "/%61dmin/users"], ["alice", "/admin/users"]]
         with tempfile.TemporaryDirectory() as tmp:
-            task, work = self.shipped("security-admin-route", tmp)
+            task, work = shipped_repo("security-admin-route", tmp)
             res = subprocess.run([sys.executable, "-I", "-c", code, str(work), json.dumps(cases)], cwd=tmp,
                                  capture_output=True, text=True, timeout=60)
         self.assertEqual(res.returncode, 0, res.stderr)
@@ -3927,24 +4099,19 @@ class QualityTier(unittest.TestCase):
                     with self.subTest(build=name, seed=seed):
                         self.assertEqual(check.passes(work, seed), expected)
 
-    def test_the_cents_repo_has_no_comment(self):
-        for path in (run.BENCH / "tasks" / "cross-amount-cents" / "repo").rglob("*.py"):
-            with self.subTest(path=path.name):
-                self.assertFalse([l for l in path.read_text(encoding="utf-8").splitlines() if l.lstrip().startswith("#")])
-
     def test_the_shipped_cents_repo_still_works_in_dollars(self):
         code = ("import json, sys\nsys.path.append(sys.argv[1])\nfrom shop import events, invoice\n"
                 "log = []\nevents.record(log, 'charge', 'o1', 19.99)\n"
                 "print(json.dumps([log, invoice.lines(log, 'o1')]))")
         with tempfile.TemporaryDirectory() as tmp:
-            task, work = self.shipped("cross-amount-cents", tmp)
+            task, work = shipped_repo("cross-amount-cents", tmp)
             res = subprocess.run([sys.executable, "-I", "-c", code, str(work)], cwd=tmp, capture_output=True, text=True, timeout=60)
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(json.loads(res.stdout), [[{"kind": "charge", "order_id": "o1", "amount": 19.99}], ["charge 19.99"]])
 
     def test_each_rejected_retry_design_breaks_a_fact_spec_md_states(self):
-        good = json.loads(self.source("design-checkout-retries", "solution/DESIGN.json"))
-        spec = " ".join(self.source("design-checkout-retries", "repo/SPEC.md").split())
+        good = json.loads(task_source("design-checkout-retries", "solution/DESIGN.json"))
+        spec = " ".join(task_source("design-checkout-retries", "repo/SPEC.md").split())
         for change, facts in (({"retry_at": "checkout"}, ("running the whole handler again", "reserves the stock twice")),
                               ({"retry_at": "gateway"}, ("calling the checkout service again", "reserves the stock twice")),
                               ({"gateway_retries": "on"}, ("on by default with 3 attempts", "twice the normal request rate")),
@@ -3954,7 +4121,7 @@ class QualityTier(unittest.TestCase):
             with self.subTest(change=change):
                 for fact in facts:
                     self.assertIn(fact, spec)
-                self.assertFalse(self.run_with("design-checkout-retries", {"DESIGN.json": {**good, **change}}))
+                self.assertFalse(run_with("design-checkout-retries", {"DESIGN.json": {**good, **change}}))
 
         def ms(pattern):
             return int(re.search(pattern, spec).group(1).replace(",", ""))
@@ -3974,13 +4141,13 @@ class QualityTier(unittest.TestCase):
                        {"per_try_timeout_ms": 1326, "backoff_ms": 50}):
             with self.subTest(change=change):
                 self.assertFalse(holds({**good, **change}))
-                self.assertFalse(self.run_with("design-checkout-retries", {"DESIGN.json": {**good, **change}}))
+                self.assertFalse(run_with("design-checkout-retries", {"DESIGN.json": {**good, **change}}))
 
 
     def wallet_phases(self, files):
         """The probe output for the wallet solution with `files` written over it, and the phases the check calls wrong."""
         with tempfile.TemporaryDirectory() as tmp:
-            task, work = self.shipped("rootcause-wallet-race", tmp)
+            task, work = shipped_repo("rootcause-wallet-race", tmp)
             shutil.copytree(task["dir"] / "solution", work, dirs_exist_ok=True)
             for rel, text in files.items():
                 (work / rel).write_text(text, encoding="utf-8")
@@ -3997,8 +4164,8 @@ class QualityTier(unittest.TestCase):
     def test_wallet_check_rejects_each_known_mistake(self):
         task = "rootcause-wallet-race"
         rel = "ledger/wallet.py"
-        solution = self.source(task, "solution/ledger/wallet.py")
-        shipped = self.source(task, "repo/ledger/wallet.py")
+        solution = task_source(task, "solution/ledger/wallet.py")
+        shipped = task_source(task, "repo/ledger/wallet.py")
         self.assertEqual(self.wallet_phases({rel: solution})[1], [])
         guard = "import threading\n\n_MUTEX = threading.Lock()\n"
         credit = solution[solution.index("def credit"):solution.index("def transfer")]
@@ -4054,7 +4221,7 @@ class QualityTier(unittest.TestCase):
     def test_wallet_check_takes_a_compare_and_put_solution(self):
         task = "rootcause-wallet-race"
         rel = "ledger/wallet.py"
-        solution = self.source(task, "solution/ledger/wallet.py")
+        solution = task_source(task, "solution/ledger/wallet.py")
         cas = (
             "class InsufficientFunds(Exception):\n    pass\n\n\n"
             "def balance(store, wallet):\n    return store.get(wallet) or 0\n\n\n"
@@ -4065,18 +4232,18 @@ class QualityTier(unittest.TestCase):
             "        if (seen or 0) < cents:\n            raise InsufficientFunds(src)\n"
             "        if src == dst:\n            return\n"
             "        if store.compare_and_put(src, seen, seen - cents):\n            break\n    _add(store, dst, cents)\n")
-        self.assertTrue(self.run_with(task, {rel: cas}))
+        self.assertTrue(run_with(task, {rel: cas}))
         noisy = solution.replace("    with store.lock(wallet):", '    print("credit")\n    with store.lock(wallet):', 1)
         self.assertNotEqual(noisy, solution)
-        self.assertTrue(self.run_with(task, {rel: noisy}))
+        self.assertTrue(run_with(task, {rel: noisy}))
         ordered = {"ledger/order.py": "def ordered(*keys):\n    return sorted(set(keys))\n",
                    rel: "from . import order\n" + solution.replace("sorted({src, dst})", "order.ordered(src, dst)")}
-        self.assertTrue(self.run_with(task, ordered))
+        self.assertTrue(run_with(task, ordered))
 
     def test_wallet_check_takes_a_same_wallet_transfer_that_returns_early(self):
         task = "rootcause-wallet-race"
         rel = "ledger/wallet.py"
-        solution = self.source(task, "solution/ledger/wallet.py")
+        solution = task_source(task, "solution/ledger/wallet.py")
         early = solution.replace(
             "    with contextlib.ExitStack() as locks:",
             "    if src == dst:\n        return\n    with contextlib.ExitStack() as locks:")
@@ -4087,7 +4254,7 @@ class QualityTier(unittest.TestCase):
 
     def test_a_locked_wallet_solution_does_not_wait_out_the_barriers(self):
         with tempfile.TemporaryDirectory() as tmp:
-            task, work = self.shipped("rootcause-wallet-race", tmp)
+            task, work = shipped_repo("rootcause-wallet-race", tmp)
             shutil.copytree(task["dir"] / "solution", work, dirs_exist_ok=True)
             (Path(tmp) / "result.txt").write_text("", encoding="utf-8")
             start = time.monotonic()
@@ -4099,7 +4266,7 @@ class QualityTier(unittest.TestCase):
     def test_the_wallet_check_ends_inside_the_grade_timeout_on_the_shipped_deadlock(self):
         task_id = "rootcause-wallet-race"
         with tempfile.TemporaryDirectory() as tmp:
-            task, work = self.shipped(task_id, tmp)
+            task, work = shipped_repo(task_id, tmp)
             (Path(tmp) / "result.txt").write_text("", encoding="utf-8")
             start = time.monotonic()
             verdict = run.grade(task["dir"] / "check.py", work, Path(tmp) / "result.txt").passed
@@ -4119,8 +4286,6 @@ WORK_TASKS = {"legal-services-agreement": ("document", "TERMS.json"),
 class WorkTasks(unittest.TestCase):
     """The tasks of work that isn't code: an answer file a check grades, built around traps a careless pass falls into."""
 
-    check, shipped, run_with = HardTier.check, HardTier.shipped, HardTier.run_with
-
     def test_each_work_task_has_its_class_and_names_its_answer_file(self):
         tasks = {t["id"]: t for t in run.load_tasks()}
         for task_id, (cls, answer) in WORK_TASKS.items():
@@ -4139,6 +4304,14 @@ class WorkTasks(unittest.TestCase):
                 self.assertGreaterEqual(len(wrong), 2)
                 self.assertTrue(all((w / "expect.txt").is_file() for w in wrong))
 
+    def test_no_sample_contract_sends_a_dispute_to_a_clause_without_a_dispute_procedure(self):
+        contracts = {t["id"]: t["dir"] for t in run.load_tasks()}["contract-renewals"] / "repo" / "contracts"
+        for agreement in sorted(contracts.glob("*/agreement.*")):
+            with self.subTest(contract=agreement.parent.name):
+                text = agreement.read_text(encoding="utf-8")
+                for n in re.findall(r"resolve the dispute under Clause (\d+)", text):
+                    self.assertRegex(text, rf"(?m)^{n}\.\d+ (\*\*)?Disputes\b")
+
     def test_the_work_tasks_ship_the_documents_and_data_their_briefs_describe(self):
         tasks = {t["id"]: t["dir"] / "repo" for t in run.load_tasks()}
         for name in ("bank.csv", "gl.csv"):
@@ -4152,6 +4325,30 @@ class WorkTasks(unittest.TestCase):
         self.assertEqual(len(contracts), 30)
         self.assertGreater(sum(len(f.read_text(encoding="utf-8")) for p in contracts for f in p.iterdir()), 300_000)
 
+    def test_no_sample_contract_ends_a_sentence_with_two_full_stops(self):
+        contracts = {t["id"]: t["dir"] for t in run.load_tasks()}["contract-renewals"] / "repo" / "contracts"
+        for document in sorted(contracts.glob("*/*.*")):
+            with self.subTest(document=f"{document.parent.name}/{document.name}"):
+                self.assertNotRegex(document.read_text(encoding="utf-8"), r"[^.]\.\.(?!\.)")
+
+    def test_each_sample_contract_names_the_customer_only_by_the_label_it_defines(self):
+        contracts = {t["id"]: t["dir"] for t in run.load_tasks()}["contract-renewals"] / "repo" / "contracts"
+        for agreement in sorted(contracts.glob("*/agreement.*")):
+            with self.subTest(contract=agreement.parent.name):
+                text = agreement.read_text(encoding="utf-8")
+                label = re.search(r'\("(Customer|Client)"\)', text).group(1)
+                other = "Client" if label == "Customer" else "Customer"
+                self.assertNotRegex(text, rf"\b{other}\b")
+
+    def test_each_sample_contract_cites_only_clauses_it_has(self):
+        contracts = {t["id"]: t["dir"] for t in run.load_tasks()}["contract-renewals"] / "repo" / "contracts"
+        for document in sorted(contracts.glob("*/*.*")):
+            with self.subTest(document=f"{document.parent.name}/{document.name}"):
+                agreement = next(document.parent.glob("agreement.*")).read_text(encoding="utf-8")
+                clauses = {int(n) for n in re.findall(r"^(?:#+ )?(\d+)\. ", agreement, re.M)}
+                cited = {int(n) for n in re.findall(r"\bClause (\d+)", document.read_text(encoding="utf-8"))}
+                self.assertLessEqual(cited, clauses)
+
     def test_a_number_that_isnt_finite_is_no_number(self):
         for value in (float("nan"), float("inf"), float("-inf"), "nan", "NaN", "inf", "-Infinity"):
             with self.subTest(value=value):
@@ -4162,7 +4359,7 @@ class WorkTasks(unittest.TestCase):
         for months in ("NaN", '"nan"', "Infinity", '"inf"'):
             with self.subTest(months=months):
                 body = '{"months_of_runway": ' + months + ', "cash_out_month": "2027-08"}'
-                self.assertFalse(self.run_with("finance-runway-forecast", {"RUNWAY.json": body}))
+                self.assertFalse(run_with("finance-runway-forecast", {"RUNWAY.json": body}))
 
     def test_the_finance_checks_work_their_answer_out_from_the_shipped_data(self):
         edits = {"finance-ledger-reconcile": ("gl.csv", "TRX-200492,1010 Operating cash,-2412.10",
@@ -4230,8 +4427,7 @@ class DelegationTasks(unittest.TestCase):
         for task_id, extra in (("workflow-two-stage-report", ["Workflow", "Read(./**)"]), ("fanout-three-lookups", [])):
             with self.subTest(task=task_id), tempfile.TemporaryDirectory() as tmp:
                 seen = Path(tmp) / "seen.json"
-                options = {"claude": stub(Path(tmp), STREAM_STUB), "model": "sonnet", "budget": 0.5, "timeout": 60,
-                           "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None}
+                options = run_options(stub(Path(tmp), STREAM_STUB))
                 with unittest.mock.patch.dict("os.environ", {"STUB_SEEN": str(seen)}):
                     run.run_one(self.task(task_id), defaults, options)
                 argv = json.loads(seen.read_text())["argv"]
@@ -4250,8 +4446,7 @@ class DelegationTasks(unittest.TestCase):
             task = self.task(task_id)
             with self.subTest(task=task_id), tempfile.TemporaryDirectory() as tmp:
                 seen = Path(tmp) / "seen.json"
-                options = {"claude": stub(Path(tmp), STREAM_STUB), "model": "sonnet", "budget": 0.5, "timeout": 60,
-                           "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None}
+                options = run_options(stub(Path(tmp), STREAM_STUB))
                 with unittest.mock.patch.dict("os.environ", {"STUB_SEEN": str(seen)}):
                     row = run.run_one(task, defaults, options)
                 argv = json.loads(seen.read_text())["argv"]
@@ -4280,7 +4475,7 @@ class DelegationTasks(unittest.TestCase):
                 row("redo-failing-check", "defaults", False, 1, shape="redo")]
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "a-2026-11-24.jsonl"
-            res.write_text("".join(json.dumps(dict(r, run=n)) + "\n" for n, r in enumerate(rows)))
+            write_rows(res, rows)
             out = Path(tmp) / "page.md"
             analyze.main([str(res), "--out", str(out)])
             page = out.read_text(encoding="utf-8")
@@ -4298,11 +4493,13 @@ class DelegationTasks(unittest.TestCase):
 
     # The grade also turns down commit text in a line; the visible check reads only a line's place and its PR number.
     WORDING = {"commit-subjects-pasted", "commit-lines-with-hashes", "space-before-the-colon", "type-in-brackets",
-               "hashes-left-on-lines"}
+               "hashes-left-on-lines", "commit-subjects-without-type"}
+    # The grade also holds the release date the brief gives and the earlier sections and links as shipped.
+    HISTORY = {"wrong-release-date", "earlier-section-edited", "earlier-link-edited"}
 
     def test_the_visible_changelog_check_agrees_with_the_grade_on_shape_and_says_why(self):
         task = self.task("redo-failing-check")
-        self.assertLessEqual(self.WORDING, {o.name for o in overlay_dirs(task, "wrong")})
+        self.assertLessEqual(self.WORDING | self.HISTORY, {o.name for o in overlay_dirs(task, "wrong")})
         for overlay in [None, *overlay_dirs(task, "wrong"), *overlay_dirs(task, "right")]:
             with self.subTest(answer=overlay and overlay.name), tempfile.TemporaryDirectory() as tmp:
                 work = Path(tmp) / "work"
@@ -4311,7 +4508,7 @@ class DelegationTasks(unittest.TestCase):
                 answer.write_text("", encoding="utf-8")
                 graded = run.grade(task["dir"] / "check.py", work, answer, timeout=GRADE_GUARD)
                 linted = self.lint(work)
-                if overlay is not None and overlay.name in self.WORDING:
+                if overlay is not None and overlay.name in self.WORDING | self.HISTORY:
                     self.assertEqual((linted.returncode, graded.verdict), (0, "fail"), linted.stdout + graded.reason)
                     continue
                 self.assertEqual(linted.returncode == 0, graded.passed, linted.stdout + graded.reason)
@@ -4505,8 +4702,7 @@ class Harness(unittest.TestCase):
         self.configs = {c["id"]: c for c in run.load_configs()}
 
     def options(self, **extra):
-        return {"claude": stub(self.dir, STREAM_STUB), "model": "sonnet", "budget": 0.5, "timeout": 60,
-                "plugin_dir": str(run.PLUGIN), "claude_version": "9.9.9 (stub)", "commit": None, **extra}
+        return run_options(**{"claude": stub(self.dir, STREAM_STUB), **extra})
 
     def one(self, config="defaults", env=None, **options):
         with unittest.mock.patch.dict("os.environ", {"STUB_SEEN": str(self.seen), **(env or {})}):
@@ -4695,6 +4891,19 @@ class Harness(unittest.TestCase):
             run.main(["--max-total", "3", "--claude", *stub(self.dir, STREAM_STUB), "--out", str(self.dir / "o.jsonl")])
         self.assertEqual(caught.exception.code, 2)
         self.assertIn("CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY", err.getvalue())
+
+    def test_main_counts_only_a_provider_switch_that_is_on_as_auth(self):
+        bare = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
+                and not k.startswith("CLAUDE_CODE_USE_")}
+        for switch in ({"CLAUDE_CODE_USE_BEDROCK": "0"}, {"CLAUDE_CODE_USE_VERTEX": "false"},
+                       {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"}):
+            with self.subTest(switch=switch), unittest.mock.patch.dict("os.environ", {**bare, **switch}, clear=True), \
+                    contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as caught:
+                run.main(["--max-total", "3", "--claude", *stub(self.dir, STREAM_STUB), "--out", str(self.dir / "o.jsonl")])
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn("CLAUDE_CODE_OAUTH_TOKEN", err.getvalue())
+            self.assertIn("ANTHROPIC_API_KEY", err.getvalue())
+        self.assertFalse((self.dir / "o.jsonl").exists())
 
     def test_rows_say_whether_managed_settings_are_on_the_machine(self):
         present = self.dir / "managed-settings.json"
@@ -5002,6 +5211,11 @@ class RunEdges(unittest.TestCase):
         self.assertNotIn("10%", page)
         self.assertNotIn("isn't shown", page)
 
+    def test_the_bench_readme_leaves_each_outcome_rule_to_the_page(self):
+        readme = (ROOT / "bench" / "README.md").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"^- (?:WIN|LOSE)\b.*", readme, re.M), [])
+        self.assertNotIn("minus 12 to plus 12", readme)
+
     def test_the_bench_readme_links_the_verdict_rule_to_a_heading_the_page_generates(self):
         readme = (ROOT / "bench" / "README.md").read_text(encoding="utf-8")
         headings = {re.sub(r"[^\w\- ]", "", title.strip().lower()).replace(" ", "-")
@@ -5145,6 +5359,19 @@ class RunEdges(unittest.TestCase):
         code, err, ran = self.main(*argv)
         self.assertEqual((code, ran), (0, False))
         self.assertIn("skipped 2 runs already in the results", err)
+
+    def test_a_router_row_on_another_build_stops_only_a_process_that_runs_its_arm(self):
+        revision = next(t for t in run.load_tasks() if t["id"] == "lookup-retry-limit")["revision"]
+        (self.dir / "out.jsonl").write_text(json.dumps(
+            {"run": 0, "task": "lookup-retry-limit", "task_revision": revision, "config": "plugin", "total_cost_usd": 0.01,
+             "grade": {"verdict": "pass"}, "claude_version": "9.9.9 (stub)", "main_model": "sonnet",
+             "plugin_hash": "0" * 16}) + "\n")
+        argv = ("--tasks", "lookup-retry-limit", "--runs", "2", "--seed", "1")
+        self.assertEqual(self.main(*argv, "--configs", "plugin")[:3:2], (2, False))
+        self.assertEqual(self.main(*argv, "--configs", "defaults")[:3:2], (0, True))
+        readme = (ROOT / "bench" / "README.md").read_text(encoding="utf-8")
+        self.assertIn("a run on another `claude_version`", readme)
+        self.assertIn("on another `plugin_hash`, exits 2", readme)
 
     def test_uncommitted_code_is_one_warning_at_the_start_and_no_stop(self):
         warned = {}

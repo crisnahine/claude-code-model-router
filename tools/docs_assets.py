@@ -220,8 +220,8 @@ def diagram_ladder() -> str:
     out.append(text(32, 452, "A redo adds effort first, then the next model: from lookup, Haiku at high, which no level picks, then Sonnet.",
                     "mut", 13))
     out.append(text(32, 472, "When the cap, the floor, availableModels, deniedModels or failures rule a model out, the "
-                    "pick moves to the nearest usable", "mut", 13))
-    out.append(text(32, 492, "model above it, or to the strongest one left. A pick weaker than its level needs gets "
+                    "pick moves to the strongest", "mut", 13))
+    out.append(text(32, 492, "usable model under it, else the next one up. A pick weaker than its level needs gets "
                     "one more effort step, up to xhigh.", "mut", 13))
     title = "The ladder: five levels to a model and an effort"
     label = ("Lookup runs on Haiku at medium effort, standard on Sonnet at medium, complex and hardest on Opus at high, "
@@ -229,8 +229,8 @@ def diagram_ladder() -> str:
              "or the one its named effort reaches. "
              "A call Claude marks as a redo runs one effort step higher on its model while it ran below high, and "
              "after that on the next stronger model: Haiku, Sonnet, Opus, then Fable. When the cap, the floor, the availableModels or "
-             "deniedModels settings, or failures rule a model out, the pick moves to the nearest usable model above "
-             "it, or to the strongest one left, and a pick weaker than its level needs gets one more effort step, up "
+             "deniedModels settings, or failures rule a model out, the pick moves to the strongest usable model under "
+             "it, else the next one up, and a pick weaker than its level needs gets one more effort step, up "
              "to xhigh.")
     return svg(w, h, title, label, "".join(out))
 
@@ -365,9 +365,9 @@ def diagram_precedence() -> str:
     out.append(f'<rect x="22" y="{top + 5 * rh + 8}" width="5" height="36" rx="2.5" class="rt"/>')
     out.append(f'<path d="M592 {top + 5 * rh + 26}H612V{top + 26}H624M619 {top + 21}L624 {top + 26}L619 {top + 31}" '
                f'{ARROW}/>')
-    cap = ["For 2, 3, 4 and 6, the winner must", "be usable: inside max_tier, no", "weaker than min_tier, allowed by",
-           "availableModels and deniedModels,", "and known to work. If not, the", "next stronger usable model runs,",
-           "else the strongest usable one left."]
+    cap = ["For 2 to 6, the winner must", "be usable: inside max_tier, no", "weaker than min_tier, allowed by",
+           "availableModels and deniedModels,", "and known to work. If not, the", "strongest usable model under it",
+           "runs, else the next one up."]
     out.append(card(632, 92, 256, 66 + 19 * len(cap), rx=12))
     out.append(f'<rect x="633" y="108" width="4" height="{34 + 19 * len(cap)}" rx="2" class="rt"/>')
     out.append(text(652, 120, "Then the cap and floor", "ink b", 14.5))
@@ -381,15 +381,15 @@ def diagram_precedence() -> str:
     out.append(lines(652, ey + 117, ["CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_SUBAGENT_EFFORT"], "mono ink", 11.5, 18))
     out.append(text(32, 476, "A workflow agent whose script names no model runs on CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL "
                     "when it is set.", "mut", 13))
-    out.append(text(32, 496, "Example: a call that names sonnet and no effort runs on Sonnet at high. A rule's level "
+    out.append(text(32, 496, "Example: a call that names sonnet and no effort runs on Sonnet at medium. A rule's level "
                     "raises a model below it.", "mut", 13))
     title = "Who decides the model: the order of authority"
     label = ("Strongest first: CLAUDE_CODE_SUBAGENT_MODEL_FORCE, then a model named on the call, then a per-agent "
              "rule in model-router.json, then the agent's own model field, where inherit means the parent's model, then "
              "CLAUDE_CODE_SUBAGENT_MODEL, then the level the agent's tools put it at: lookup for an agent that can't edit, write or run commands "
-             "and for the built-in Explore and Plan, standard for any other. For all but the two environment variables, the winner must be inside max_tier, "
-             "no weaker than min_tier and allowed by your settings, else the next stronger usable model runs, or the strongest usable one when "
-             "nothing stronger is left. A project's rule can only raise a call. A redo climbs past a rule's model, the "
+             "and for the built-in Explore and Plan, standard for any other. For all but CLAUDE_CODE_SUBAGENT_MODEL_FORCE, the winner must be inside max_tier, "
+             "no weaker than min_tier and allowed by your settings, else the strongest usable model under it runs, or the next one up when "
+             "nothing under it is usable. A project's rule can only raise a call. A redo climbs past a rule's model, the "
              "agent's own, CLAUDE_CODE_SUBAGENT_MODEL and a call's model that asks for no more than the run it redoes. "
              "A workflow agent whose script names no "
              "model runs on "
@@ -412,7 +412,7 @@ def diagram_stop_checks() -> str:
             "recompute for figures. With no check to run, a", "review by model-router:reviewer. Off in /config."]
     out.append(card(x, 182, 410, 252, rx=12))
     out.append(text(x + 20, 212, name, "mono ink b", 14))
-    out.append(pill(x + 26 + width_of(name, 14, True), 194, "on by default", cls="r1", tcls="tag", size=11.5))
+    out.append(pill(x + 26 + width_of(name, 14, True), 194, "on by default", size=11.5))
     out.append(text(x + 20, 244, "Asks when", "mut b", 12))
     out.append(lines(x + 20, 266, when, "ink", 13, 20))
     out.append(f'<path d="M{x + 20} 306H{x + 390}" class="ln" stroke-width="1"/>')
@@ -523,6 +523,8 @@ def site_files(faq: str, texts: dict, v: str, day: str, floor: str) -> dict:
         llms, found = re.subn(r"(?m)^- Levels: [^.\n]*\.", lambda m: f"- Levels: {levels}.", texts["site/llms.txt"])
         if found != 1:
             raise SystemExit(f"site/llms.txt: expected one '- Levels: ...' line, found {found}")
+        if old and old != url:
+            llms = llms.replace(old, url)
         out["site/llms.txt"] = with_floor(llms, floor)
     return out
 
@@ -630,6 +632,18 @@ def problems_in_svg(name: str, source: str) -> list:
         found.append(f"{name}: {len(source.encode())} bytes, over 40 KB")
     if "var(" in source:
         found.append(f"{name}: CSS variables render black in some viewers")
+    found += [f"{name}: {problem}" for problem in pill_problems(source)]
+    return found
+
+
+def pill_problems(source: str) -> list:
+    """Pill text in the tag color, checked against its fill in both palettes at the 4.5:1 normal text needs."""
+    found = []
+    for fill, label in re.findall(r'class="(rt|r\d)"/><text [^>]*class="mono tag"[^>]*>([^<]*)<', source):
+        for name, p in (("light", LIGHT), ("dark", DARK)):
+            bg = p["route"] if fill == "rt" else p["rungs"][int(fill[1:]) - 1]
+            if contrast(p["tag"], bg) < 4.5:
+                found.append(f"{name}: {label} pill text on {fill} is {contrast(p['tag'], bg):.2f}:1, under 4.5")
     return found
 
 

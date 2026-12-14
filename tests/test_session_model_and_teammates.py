@@ -112,7 +112,7 @@ GATEWAY = "gw-frontier-1"
 class AnUnplaceableSessionModel(Sandbox):
     """A session on a gateway name or an ARN: no family name in it, so the registry can't tell how strong it is."""
 
-    def ran(self, snapshot: bool = False, **named) -> tuple | None:
+    def ran(self, **named) -> tuple | None:
         hook_input = self.call("general-purpose", BUILD, **named)
         snap = settings.Snapshot(hook_input)
         facts = spawn.facts(hook_input, snap)

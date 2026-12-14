@@ -1,5 +1,6 @@
 """The Stop check's reader of an agent's transcript, at the edge of each cut-off on both sides: when a brief counts, which
-tools read, how far before an edit a check may start, and how many notes fit."""
+tools read, how far before an edit a check may start, how a PowerShell command, a reviewer's name and
+background work read, and how many notes fit."""
 from __future__ import annotations
 
 import datetime
@@ -90,6 +91,8 @@ class CheckStart(Sandbox):
                     call("Bash", SINCE + 3, "ruff check .", "c"))
         self.assertEqual(self.started(text), SINCE + 3)
 
+
+class CallsAndTasks(unittest.TestCase):
     def test_a_backslash_in_a_powershell_command_reads_as_a_slash(self):
         block = {"name": "PowerShell", "input": {"command": "cd web\\app"}}
         self.assertEqual(gates._slashed(block)["input"]["command"], "cd web/app")

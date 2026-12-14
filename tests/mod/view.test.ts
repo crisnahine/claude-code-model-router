@@ -274,6 +274,8 @@ test('publishing writes the routes once per change and lists agents only while t
   assert.equal(done.lists, 0)
   await publish($, mine, undefined) // no answer keeps the last routes up
   assert.equal(done.sets.length, 1)
+  await publish($, mine, { cap: 'opus', routes: { ...raw.routes, t2: { model: 'haiku' } } })
+  assert.deepEqual(done.sets[1], ['routes', { cap: 'opus', routes: { t1: { model: 'sonnet', was: 'opus', level: 'standard' }, t2: { model: 'haiku' } } }])
 })
 
 test('a terminal with no UTF-8 locale or no Unicode face is drawn in ASCII', async () => {
@@ -406,6 +408,28 @@ test('the list of agents kept is bounded', () => {
   const mine = desk()
   for (let at = 0; at < 40; at++) began(mine, `a${at}`, undefined, `task ${at}`)
   assert.deepEqual([mine.seen.size, mine.seen.has('a9'), mine.seen.has('a10')], [30, false, true])
+})
+
+test('a narrow pane with few rows keeps its newest agents and the cost note inside its rows', () => {
+  const many = [...Array(8).keys()].map(i => agent(`a${i}`, { status: i % 3 ? 'completed' : 'failed', usd: 0.1, call: `t${i}` }))
+  const routes = (was: string) => ({ routes: Object.fromEntries(many.map((_, i) => [`t${i}`, { model: 'claude-sonnet-5-5', was, effort: 'medium', level: 'standard' }])) })
+  for (const [view, agents, rows] of [[routes('opus'), many, 12], [routes('claude-opus-5-5'), many.slice(0, 6), 20]] as const) {
+    const lines = flat(paneLines(view, { agents: [...agents], model: 'claude-opus-5-5' }, 46, 'bars', rows))
+    assert.ok(lines.length <= rows, lines.join('\n'))
+    assert.equal(lines.at(-1), 'Each cost is an estimate at list price.')
+    assert.ok(lines.some(line => line.includes(`task ${agents.at(-1)!.id}`)), lines.join('\n'))
+  }
+})
+
+test('an agent a reloaded mod saw start goes after the last board, and a full list drops the oldest', () => {
+  for (const kept of [3, 30]) {
+    const mine = desk()
+    began(mine, 'new', 't9', 'newest task')
+    const prior = { agents: [...Array(kept).keys()].map(at => agent(`p${at}`)) }
+    const board = boardOf([LISTED('new', { startTime: 9 })] as any, mine, undefined, prior)
+    assert.deepEqual([board.agents.length, board.agents[0].id, board.agents.at(-1)!.id, board.agents.at(-1)!.call],
+      [Math.min(kept + 1, 30), kept === 30 ? 'p1' : 'p0', 'new', 't9'])
+  }
 })
 
 test('an agent with no cost above zero shows no cost', () => {

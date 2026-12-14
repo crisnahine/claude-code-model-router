@@ -2,7 +2,6 @@
 setups the registry recommends for the session that plans and delegates."""
 from __future__ import annotations
 
-import datetime as _dt
 import os
 
 from . import launch, router, settings, store, transcript
@@ -70,7 +69,7 @@ def launched_model(snap: settings.Snapshot | None = None) -> str | None:
     if saved:
         return saved
     default = launched.get("ANTHROPIC_DEFAULT_MODEL", "").strip()
-    if not default or default.lower() in IGNORED_DEFAULTS or settings.default_model_ignored(project, read):
+    if not default or default.lower() in IGNORED_DEFAULTS or settings.default_model_ignored(read):
         return None
     if snap is None:
         return default
@@ -166,11 +165,11 @@ def _named(family: str, effort: str | None) -> str:
 
 def _efforts(snap: settings.Snapshot, family: str) -> list[str]:
     """The efforts a session on `family` may pick: from its lowest recommended one up, held to maxEffortLevel, or only
-    the pinned one since CLAUDE_CODE_EFFORT_LEVEL outranks /effort."""
+    the pinned one since lockedEffortLevel and CLAUDE_CODE_EFFORT_LEVEL outrank /effort."""
     reg, model_id = snap.registry, snap.runs_as(family)
     floor, cap = reg.session[family], snap.allowed.effort_cap(reg, family, model_id) or "max"
     levels = [e for e in EFFORTS[EFFORTS.index(floor):] if EFFORTS.index(e) <= EFFORTS.index(cap)]
-    pinned = _pinned(snap, family, model_id)
+    pinned = router.capped(snap.effort_lock, cap)[0] if snap.effort_lock else _pinned(snap, family, model_id)
     if pinned:
         return [pinned] if pinned in levels else []
     return levels
@@ -208,10 +207,10 @@ def _model_choice(snap: settings.Snapshot, family: str | None, name: str, launch
         "header": HEADER, "options": picks}}
 
 
-def check(snap: settings.Snapshot, model: object, locked: bool = False, launched: object = None) -> dict:
+def check(snap: settings.Snapshot, model: object, locked: bool = False) -> dict:
     """The session check for a session that starts below the recommended setups, or {} to ask nothing; `locked` means
-    managed settings own session_check, and `launched` is a --effort level, used only where the arguments of the
-    Claude Code process CLAUDE_PID names can't be read here."""
+    managed settings own session_check. A --effort flag counts only where the arguments of the Claude Code process
+    CLAUDE_PID names can be read."""
     reg, options, session_id = snap.registry, snap.options, snap.session_id
     if not isinstance(session_id, str) or not isinstance(model, str) or options.mode != "auto" or options.session_check == "off":
         return {}
@@ -219,8 +218,7 @@ def check(snap: settings.Snapshot, model: object, locked: bool = False, launched
     if store.load_entry(settings.SWITCHES, session_id).get("checked"):
         return {}
     argv = _argv(os.environ.get("CLAUDE_PID"))
-    if argv is not None:
-        launched = _effort_flag(argv)
+    launched = _effort_flag(argv) if argv is not None else None
     family = reg.family(model)
     effort = effort_on(snap, model, launched, sent=False) if family else None
     stale = older(reg, options.provider, model)
@@ -325,11 +323,7 @@ def from_transcript(transcript_path: object) -> tuple[str | None, float | None]:
             continue
         model = _row_model(row)
         if model:
-            try:
-                at = _dt.datetime.fromisoformat(str(row.get("timestamp", "")).replace("Z", "+00:00")).timestamp()
-            except ValueError:
-                at = None
-            return model, at
+            return model, transcript._written_at(row)
     return None, None
 
 

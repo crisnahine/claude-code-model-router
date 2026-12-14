@@ -29,7 +29,7 @@ class ExportAccountsHandler(Handler):
             self.log.info("%s is final, leaving it as it is", account.label())
         if account.status == "closed":
             raise Conflict("account %s is closed" % account.account_id)
-        publish(self.ctx, "account.export", account.to_dict())
+        self.log.info("export %s", account.label())
         get_balance_reply = self.billing_api.get_balance({"account_id": account.account_id, "country": account.country})
         account.status = get_balance_reply.get("status", account.status)
         self.log.debug("export account %s, country=%s", account.account_id, account.country)

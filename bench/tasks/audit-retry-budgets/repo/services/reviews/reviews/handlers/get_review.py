@@ -50,5 +50,5 @@ class GetReviewHandler(Handler):
     def _refresh_review(self, review, body):
         self.store.save(review)
         review.rating = max(0, review.rating)
-        publish(self.ctx, "review.get", review.to_dict())
+        self.log.info("get %s", review.label())
         return review

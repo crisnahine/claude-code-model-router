@@ -277,7 +277,8 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
     """By default the highest-ranked managed source that holds a policy key supplies them all: the macOS plist above the
     managed files, and a later file of those above an earlier one; `merge` lets a lower source fill what it leaves out."""
 
-    def read(self, mdm: dict | None, files: list[dict]) -> tuple:
+    def managed(self, mdm: dict | list | None, *files: dict):
+        """The plist (none when `mdm` is None) and the managed files in rank order, as settings reads them."""
         paths = []
         if mdm is not None:
             paths.append(self.home.parent / "policy.plist")
@@ -285,9 +286,12 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
         for n, data in enumerate(files):
             paths.append(self.home.parent / f"managed-{n}.json")
             paths[-1].write_bytes(json.dumps(data).encode("utf-8"))
-        with mock.patch.object(settings, "MANAGED_SETTINGS", tuple(map(str, paths))):
+        return mock.patch.object(settings, "MANAGED_SETTINGS", tuple(map(str, paths)))
+
+    def read(self, mdm: dict | None, files: list[dict]) -> tuple:
+        with self.managed(mdm, *files):
             return (settings.saved_model(self.project, {}), settings.gateway({}),
-                    settings.default_model_ignored(self.project, {}))
+                    settings.default_model_ignored({}))
 
     def test_the_plist_outranks_the_managed_files_and_a_later_file_an_earlier_one(self):
         login = {"forceLoginMethod": "gateway", "model": "opus", "enforceAvailableModels": True}
@@ -303,21 +307,13 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
         self.assertEqual(self.read({"managedSourcesBehavior": "merge", "enforceAvailableModels": False}, [login])[2], True)
         self.assertEqual(self.read({"enforceAvailableModels": False}, [login])[2], False)
 
-    def managed(self, mdm: dict, *files: dict):
-        paths = [self.home.parent / "policy.plist"]
-        paths[0].write_bytes(plistlib.dumps(mdm))
-        for n, data in enumerate(files):
-            paths.append(self.home.parent / f"managed-{n}.json")
-            paths[-1].write_bytes(json.dumps(data).encode("utf-8"))
-        return mock.patch.object(settings, "MANAGED_SETTINGS", tuple(map(str, paths)))
-
     def test_only_the_value_merge_combines_sources(self):
         for value in ("replace", True, "", "Merge", ["merge"]):
             with self.subTest(value=value), self.managed({"model": "sonnet", "managedSourcesBehavior": value},
                                                          {"lockedEffortLevel": "low"}):
-                self.assertEqual(settings.locked_layer(self.project, {}), {})
+                self.assertEqual(settings.locked_layer({}), {})
         with self.managed({"model": "sonnet", "managedSourcesBehavior": "merge"}, {"lockedEffortLevel": "low"}):
-            self.assertEqual(settings.locked_layer(self.project, {}), {"policy": {"lockedEffortLevel": "low"}})
+            self.assertEqual(settings.locked_layer({}), {"policy": {"lockedEffortLevel": "low"}})
 
     def test_the_managed_effort_level_follows_the_ranking(self):
         cases = ((({"model": "sonnet"}, {"effortLevel": "low"}), {}),
@@ -357,27 +353,24 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
         for nested in ({"lockedEffortLevel": "low", "enforceAvailableModels": True},
                        json.dumps({"lockedEffortLevel": "low", "enforceAvailableModels": True})):
             with self.subTest(nested=type(nested).__name__), self.managed({"Settings": nested}, {"lockedEffortLevel": "max"}):
-                self.assertEqual(settings.locked_layer(self.project, {}), {"policy": {"lockedEffortLevel": "low"}})
-                self.assertTrue(settings.default_model_ignored(self.project, {}))
+                self.assertEqual(settings.locked_layer({}), {"policy": {"lockedEffortLevel": "low"}})
+                self.assertTrue(settings.default_model_ignored({}))
         with self.managed({"lockedEffortLevel": "max", "Settings": {"lockedEffortLevel": "low"}}):
-            self.assertEqual(settings.locked_layer(self.project, {}), {"policy": {"lockedEffortLevel": "low"}})
+            self.assertEqual(settings.locked_layer({}), {"policy": {"lockedEffortLevel": "low"}})
         for bad in ("{", "[1]", 3, ["x"]):
             with self.subTest(bad=bad), self.managed({"lockedEffortLevel": "max", "Settings": bad}):
-                self.assertEqual(settings.locked_layer(self.project, {}), {"policy": {"lockedEffortLevel": "max"}})
+                self.assertEqual(settings.locked_layer({}), {"policy": {"lockedEffortLevel": "max"}})
 
     def test_top_level_keys_still_apply_beside_settings_and_a_list_root_breaks_nothing(self):
         with self.managed({"enforceAvailableModels": True, "model": "y", "Settings": {"lockedEffortLevel": "low"}}):
-            self.assertEqual(settings.locked_layer(self.project, {}), {"policy": {"lockedEffortLevel": "low"}})
-            self.assertTrue(settings.default_model_ignored(self.project, {}))
-        paths = [self.home.parent / "policy.plist", self.home.parent / "managed-0.json"]
-        paths[0].write_bytes(plistlib.dumps(["x"]))
-        paths[1].write_bytes(b'{"lockedEffortLevel": "max"}')
-        with mock.patch.object(settings, "MANAGED_SETTINGS", tuple(map(str, paths))):
-            self.assertEqual(settings.locked_layer(self.project, {}), {"policy": {"lockedEffortLevel": "max"}})
+            self.assertEqual(settings.locked_layer({}), {"policy": {"lockedEffortLevel": "low"}})
+            self.assertTrue(settings.default_model_ignored({}))
+        with self.managed(["x"], {"lockedEffortLevel": "max"}):
+            self.assertEqual(settings.locked_layer({}), {"policy": {"lockedEffortLevel": "max"}})
 
     def test_a_lock_only_the_plist_sets_holds_under_merge(self):
         with self.managed({"managedSourcesBehavior": "merge", "enforceAvailableModels": True}, {"model": "y"}):
-            self.assertTrue(settings.default_model_ignored(self.project, {}))
+            self.assertTrue(settings.default_model_ignored({}))
 
     def test_a_nested_block_merges_to_a_fixed_depth_and_a_later_value_wins_whole_past_it(self):
         def chain(levels, leaf):
@@ -402,11 +395,11 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
 
     def test_a_lock_in_an_earlier_file_of_a_source_holds_under_merge_and_only_true_counts(self):
         with self.managed({"managedSourcesBehavior": "merge", "model": "x"}, {"enforceAvailableModels": True}, {"model": "y"}):
-            self.assertTrue(settings.default_model_ignored(self.project, {}))
+            self.assertTrue(settings.default_model_ignored({}))
         for value in ("yes", 1, "true"):
             with self.subTest(value=value), self.managed({"managedSourcesBehavior": "merge", "enforceAvailableModels": value},
                                                          {"model": "y"}):
-                self.assertFalse(settings.default_model_ignored(self.project, {}))
+                self.assertFalse(settings.default_model_ignored({}))
 
     def test_a_later_block_wins_a_clash_across_sources_files_and_nesting(self):
         plist = {"managedSourcesBehavior": "merge",
@@ -468,11 +461,8 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
                 "advisorModel": "opus"}
         for mdm, want in (({"model": "sonnet"}, False), ({"model": "sonnet", "managedSourcesBehavior": "merge"}, True)):
             with self.subTest(mdm=mdm):
-                plist, file = self.home.parent / "policy.plist", self.home.parent / "managed-0.json"
-                plist.write_bytes(plistlib.dumps(mdm))
-                file.write_bytes(json.dumps(keys).encode("utf-8"))
-                with mock.patch.object(settings, "MANAGED_SETTINGS", (str(plist), str(file))):
-                    found = (settings.locked_layer(self.project, {}), settings.fallback_layers(self.project, ["policy"], {}),
+                with self.managed(mdm, keys):
+                    found = (settings.locked_layer({}), settings.fallback_layers(self.project, ["policy"], {}),
                              settings.override_layers(self.project, ["policy"], {}),
                              settings.Snapshot({"session_id": "s1", "cwd": str(self.project)}).advisor)
                 self.assertEqual([bool(f) for f in found], [want] * 4)

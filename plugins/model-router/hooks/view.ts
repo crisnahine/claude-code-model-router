@@ -130,7 +130,7 @@ function detailParts(route: Route | undefined, look: Look, effort?: string): Par
 }
 
 // The model, then the effort and the level.
-export function routeParts(route: Route | undefined, look: Look, runs?: string, effort?: string): Part[] {
+function routeParts(route: Route | undefined, look: Look, runs?: string, effort?: string): Part[] {
   const model = modelParts(route, look, runs)
   const details = detailParts(route, look, effort)
   return model.length && details.length ? [...model, dot(look), ...details] : model
@@ -254,7 +254,7 @@ function delegationLines(gauge: Gauge | undefined, width: number, look: Look): L
   const head: Part[] = [{ text: 'DELEGATION', bold: true }, { text: `  ${mode}`, dim: true }]
   if (said || !gauge || gauge.bar === undefined) return [head, ...(said ? [[said]] : [])]
   const text = `${grouped(gauge.moved)} of ${grouped(gauge.bar)} characters before a refusal`
-  return [head, { label: "The main session's own work before a refusal", value: gauge.moved, max: gauge.bar, text, color: near(gauge) },
+  return [head, { label: "The main session's own work", value: gauge.moved, max: gauge.bar, text, color: near(gauge) },
     // Off the terminal the surface's own progress element carries the text.
     ...(look !== 'dots' && width < text.length + 24 ? [[{ text, dim: true }] as Part[]] : [])]
 }
@@ -342,6 +342,15 @@ export function paneLines(view: Routes | undefined, board: Board | undefined, wi
       ...(earlier ? [[{ text: `${earlier} earlier agent${earlier === 1 ? '' : 's'} not shown`, dim: true } as Part]] : []),
       ...some.flatMap(agent => agentLines(agent, agent.call ? view?.routes?.[agent.call] : undefined, width, look))]
   }
+  // How many of the newest agents fit in `left` rows, with one kept for the line that counts the rest.
+  const fitting = (left: number): number => {
+    let used = 0
+    for (const [n, agent] of [...agents].reverse().entries()) {
+      used += agentLines(agent, agent.call ? view?.routes?.[agent.call] : undefined, width, look).length
+      if (used + (n + 1 < agents.length ? 1 : 0) > left) return n
+    }
+    return agents.length
+  }
   // A pane with few rows, such as one drawn above the prompt, leads with the count and the saving, then its newest agents.
   if (rows !== undefined && rows < 22) {
     lines.pop()
@@ -349,10 +358,9 @@ export function paneLines(view: Routes | undefined, board: Board | undefined, wi
     const note = 'costs are estimates at list price'
     const noted = costed && size(header) + 3 + note.length <= width
     lines.push(noted ? [...header, dot(look), { text: note, dim: true }] : header)
-    const left = rows - lines.length
-    const room = Math.floor(left / each)
-    lines.push(...listed(agents.length > room ? Math.floor((left - 1) / each) : room))
-    if (costed && !noted) lines.push([{ text: 'Each cost is an estimate at list price.', dim: true }])
+    const footer = costed && !noted ? 1 : 0
+    lines.push(...listed(fitting(rows - lines.length - footer)))
+    if (footer) lines.push([{ text: 'Each cost is an estimate at list price.', dim: true }])
     return lines
   }
   lines.push(header, ...listed(Math.max(3, Math.floor(((rows ?? 36) - 13) / each))))
@@ -431,7 +439,13 @@ export function forget(desk: Desk): void {
 // start, and over `prior`, the last board, which outlives a reload of the mod.
 export function boardOf(agents: readonly Listed[], desk: Pick<Desk, 'calls' | 'gauge' | 'routing' | 'seen' | 'agentless'>, model: string | undefined,
   prior: Board | undefined): Board {
-  for (const row of prior?.agents ?? []) if (!desk.seen.has(row.id)) keep(desk, row)
+  const earlier = (prior?.agents ?? []).filter(row => !desk.seen.has(row.id))
+  if (earlier.length) {
+    // The last board's rows go before any agent seen to start since the reload.
+    const since = [...desk.seen.values()]
+    desk.seen.clear()
+    for (const row of [...earlier, ...since]) keep(desk, row)
+  }
   const live = new Set(agents.map(agent => agent.id))
   for (const agent of [...agents].sort((a, b) => a.startTime - b.startTime)) {
     const before = desk.seen.get(agent.id)

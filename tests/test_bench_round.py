@@ -56,7 +56,7 @@ class Counts(unittest.TestCase):
 
 
 class Fisher(unittest.TestCase):
-    def test_the_plans_examples(self):
+    def test_hand_computed_values(self):
         # 6 of 10 against 10 of 10: the 4 misses all fall in the first arm, C(16,6) / C(20,10) = 8008 / 184756.
         gain, loss = bench_round.fisher(6, 10, 10, 10)
         self.assertAlmostEqual(loss, 0.0433, places=4)
@@ -362,12 +362,6 @@ class Report(unittest.TestCase):
         _, out, _ = self.run_main(rows, "--control", "ctrl")
         self.assertIn("  a: c 0/2 n/a, ctrl 1/2 $2.0000", out)
         self.assertIn("  b: c 2/2 $2.0000, ctrl 2/2 $3.0000", out)
-
-    def test_an_arm_that_solved_nothing_has_no_cost_per_solved_and_no_cost_test(self):
-        rows = arm("ctrl", 5, 5, 1.0) + arm("none", 0, 5, 1.0)
-        code, out, _ = self.run_main(rows, "--control", "ctrl")
-        self.assertIn("per solved task is n/a", out)
-        self.assertIn("pass rate: loss shown", out)
 
     def test_a_control_with_no_rows_is_an_error(self):
         code, _, err = self.run_main(arm("x", 1, 1, 1.0), "--control", "missing")

@@ -40,7 +40,7 @@ class ExportVariantsHandler(CatalogHandler):
             self.log.info("%s is final, leaving it as it is", variant.label())
         self.log.debug("export variant %s, color=%s", variant.variant_id, variant.color)
         variant.updated_at = self.now()
-        publish(self.ctx, "variant.export", variant.to_dict())
+        self.log.info("export %s", variant.label())
         if body.get("dry_run") is not True:
             thumbnail_reply = self.assets.thumbnail({"variant_id": variant.variant_id, "product_id": variant.product_id})
             self.log.debug("thumbnail answered for %s", variant.variant_id)

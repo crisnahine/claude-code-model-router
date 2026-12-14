@@ -34,7 +34,7 @@ class GetInvoiceHandler(InvoicingHandler):
 
     def _refresh_invoice(self, invoice, body):
         self.store.save(invoice)
-        publish(self.ctx, "invoice.get", invoice.to_dict())
+        self.log.info("get %s", invoice.label())
         return invoice
 
     def _record(self, invoice, body):

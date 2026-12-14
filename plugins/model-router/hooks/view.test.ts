@@ -45,7 +45,8 @@ test('the pane draws the agents, the count and the saving on every surface', asy
     // A terminal draws the count in characters; the other surfaces get their own progress element, with its label and text.
     const whole = (await ui.find({ type: 'Box' }))?.text ?? ''
     expect(/█+░+ +46%/.test(whole)).toBe(terminal)
-    expect(whole.includes("The main session's own work before a refusal 46,200 of 100,000 characters before a refusal")).toBe(!terminal)
+    expect(whole.includes("The main session's own work 46,200 of 100,000 characters before a refusal")).toBe(!terminal)
+    expect(whole.split('before a refusal').length).toBe(2)
     expect(whole.split('46,200 of 100,000').length).toBe(2)
     await ui.unmount()
   }

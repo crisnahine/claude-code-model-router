@@ -40,9 +40,9 @@ B. Client operates outdoor clothing and equipment stores, an online store and a 
 
 2.2 Supplier will collect parcels within the collection windows in Schedule 2.
 
-2.3 Supplier will give the Customer tracking for every parcel through its online portal.
+2.3 Supplier will give the Client tracking for every parcel through its online portal.
 
-2.4 Supplier will carry insurance for goods in transit up to the limit in Clause 14.
+2.4 Supplier will carry insurance for goods in transit of at least US$50,000 per consignment.
 
 2.5 **Standard of performance.** Supplier will perform the Services with the skill, care and diligence expected of a competent provider of similar services, in compliance with Applicable Law and with Client's site rules notified to Supplier in advance.
 

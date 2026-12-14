@@ -42,7 +42,7 @@ B. Client operates outdoor clothing and equipment stores, an online store and a 
 
 2.3 Supplier will release security fixes within the times in Schedule 3.
 
-2.4 Supplier will give the Customer at least sixty days' notice of any change that removes a feature.
+2.4 Supplier will give the Client at least sixty days' notice of any change that removes a feature.
 
 2.5 **Standard of performance.** Supplier will perform the Services with the skill, care and diligence expected of a competent provider of similar services, in compliance with Applicable Law and with Client's site rules notified to Supplier in advance.
 
@@ -64,7 +64,7 @@ B. Client operates outdoor clothing and equipment stores, an online store and a 
 
 4.3 **Payment.** Client will pay each correct and undisputed invoice within thirty (30) days after receiving it, by electronic transfer to the account Supplier names in writing.
 
-4.4 **Disputes.** If Client disputes an invoice in good faith, it will pay the undisputed part and tell Supplier the reasons for the dispute. The parties will try to resolve the dispute under Clause 13.
+4.4 **Disputes.** If Client disputes an invoice in good faith, it will pay the undisputed part and tell Supplier the reasons for the dispute.
 
 4.5 **Adjustment.** Supplier may increase the Charges once in each Contract Year after the first, by giving Client at least sixty (60) days' written notice. No increase may exceed the rise in the Consumer Price Index for All Urban Consumers over the previous twelve months, or four percent, whichever is less.
 

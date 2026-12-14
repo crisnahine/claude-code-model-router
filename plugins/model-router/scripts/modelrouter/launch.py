@@ -139,7 +139,7 @@ def started(pid: object) -> float | None:
     return None
 
 
-# Claude Code's options on 2.1.340 and 2.1.341, hidden ones included, by what each takes, as measured: a command line
+# Claude Code's options on 2.1.345 and 2.1.346, hidden ones included, by what each takes, as measured: a command line
 # refuses to start on any other, though a `--bg` worker's own arguments are others. Its parser gives a value option the
 # next argument whatever it holds, a list option that one and those after it up to the next that starts with "-", and an
 # optional one the next unless that starts with "-"; the last of a repeated option wins.

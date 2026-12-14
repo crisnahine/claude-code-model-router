@@ -83,8 +83,8 @@ def claude_runs(sent: str | None, agent: dict, variable: str | None, force: bool
 
 
 def definition(kind: str, model: str | None) -> dict:
-    if kind == "builtin":
-        return {"source": "builtin", "name": "general-purpose", "model": None, "effort": None}
+    if kind in ("builtin", "Explore", "Plan"):
+        return {"source": "builtin", "name": "general-purpose" if kind == "builtin" else kind, "model": None, "effort": None}
     if kind == "implementer":
         return {"source": "plugin", "name": "model-router:implementer", "model": "sonnet", "effort": None, "inherits": False}
     if kind == "architect":
@@ -100,7 +100,7 @@ class Call:
     cap: str | None
     lists: tuple  # availableModels and deniedModels
     named: str | None  # the model the call names
-    agent: str  # builtin, implementer, architect, or the source of an agent file: user, plugin or project
+    agent: str  # builtin, Explore, Plan, implementer, architect, or the source of an agent file: user, plugin or project
     agent_model: str | None  # what that agent file names: a registry model, the gateway model or inherit
     project: str | None  # rule (a model), level, var or force: what a project's settings set
     project_model: str
@@ -156,7 +156,7 @@ def calls(seed: int = 7):
     runs = [None] + [(m, e) for m in ORDER for e in ("low", "medium", "high")]
     for session, cap, closed, named, run in itertools.product([None, *ORDER], [None, *ORDER], sets, [None, *ORDER], runs):
         for _ in range(1 if session or cap else 6):
-            agent = rng.choice(["builtin", "implementer", "architect", "user", "project"])
+            agent = rng.choice(["builtin", "Explore", "Plan", "implementer", "architect", "user", "project"])
             project = rng.choice([None, "rule", "level", "var", "force"])
             own = rng.choice([None, "rule", "var"])
             if project in ("var", "force") and own == "var":
@@ -171,7 +171,8 @@ def calls(seed: int = 7):
                    "var" if own else None, own or "haiku", None)
     for (agent, model), named, lists, var, project in itertools.product(
             [("user", GATEWAY), ("project", GATEWAY), ("plugin", GATEWAY), ("user", "inherit"), ("project", "inherit"),
-             ("project", "opus"), ("builtin", None), ("user", WIDE), ("project", WRAPPED)], [None, "haiku", "opus"], LISTS,
+             ("project", "opus"), ("builtin", None), ("Explore", None), ("Plan", None), ("user", WIDE),
+             ("project", WRAPPED)], [None, "haiku", "opus"], LISTS,
             [None, ("own", "fable"), ("var", "fable"), ("managed", "haiku"), ("own", GATEWAY)],
             [None, ("rule", "opus"), ("level", "opus")]):
         source, value = var or (None, "haiku")

@@ -11,7 +11,7 @@ class Shipment:
     order_id: str = ""
     carrier: str = ""
     weight_g: int = 0
-    status: str = "archived"
+    status: str = "open"
     updated_at: str = ""
 
     @classmethod
@@ -43,7 +43,7 @@ class Label:
     shipment_id: str = ""
     carrier: str = ""
     format: str = ""
-    status: str = "archived"
+    status: str = "open"
     updated_at: str = ""
 
     @classmethod

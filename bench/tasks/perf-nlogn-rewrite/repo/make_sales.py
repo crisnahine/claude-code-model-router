@@ -1,6 +1,6 @@
 """Write a sales export of any size for trying the report on: python3 make_sales.py OUT.csv [ROWS] [SEED]
 
-The rows look like a real month: about one customer for every five sales, a few hundred products, a retried row
+The rows look like a real month: about one customer for every five sales, 120 products, a retried row
 now and then (the same txn_id again) and a few rows the report rejects.
 """
 import csv

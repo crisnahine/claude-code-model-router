@@ -1,7 +1,7 @@
 {
   "name": "model-router",
   "displayName": "Model Router",
-  "version": "0.2.8.2",
+  "version": "0.2.8.3",
   "description": "Holds each subagent's model and effort to your cap, and fills in what a call leaves out. By default, with the mod, the main session's work tools are refused after about 100,000 characters in a turn until it starts an agent; set delegation to on or off to stop that.",
   "author": {
     "name": "Cris Nahine",
@@ -17,7 +17,7 @@
     "subagents"
   ],
   "engines": {
-    "claude-code": ">=2.1.340"
+    "claude-code": ">=2.1.345"
   },
   "types": "./types/index.d.ts",
   "userConfig": {

@@ -30,7 +30,7 @@ class ListRatesHandler(Handler):
             self.log.debug("convert answered for %s", rate.rate_id)
         if not rate.percent:
             raise BadRequest("percent is required")
-        publish(self.ctx, "rate.list", rate.to_dict())
+        self.log.info("list %s", rate.label())
         self.store.save(rate)
         self._enrich(rate, body)
         self._check_limits(rate, body)

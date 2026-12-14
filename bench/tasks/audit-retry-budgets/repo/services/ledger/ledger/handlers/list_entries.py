@@ -48,7 +48,7 @@ class ListEntriesHandler(LedgerHandler):
         previous = self.store.get(entry.entry_id)
         if previous is not None and previous.status != entry.status:
             self.log.info("%s moves from %s to %s", entry.label(), previous.status, entry.status)
-        publish(self.ctx, "entry.list", entry.to_dict())
+        self.log.info("list %s", entry.label())
         entry.amount_cents = max(0, entry.amount_cents)
         for item in body.get("items", []):
             self.accounts.close_account({"entry_id": entry.entry_id, "item": item})

@@ -38,7 +38,7 @@ class GetLabelHandler(Handler):
         fetch_reply = self.docs.fetch({"label_id": label.label_id})
         if fetch_reply.get("error"):
             raise Conflict(fetch_reply["error"])
-        publish(self.ctx, "label.get", label.to_dict())
+        self.log.info("get %s", label.label())
         previous = self.store.get(label.label_id)
         if previous is not None and previous.status != label.status:
             self.log.info("%s moves from %s to %s", label.label(), previous.status, label.status)

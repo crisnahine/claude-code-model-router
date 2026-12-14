@@ -41,5 +41,5 @@ class ExportCartsHandler(Handler):
         if body.get("dry_run") is not True:
             review_status_reply = self.fraud.review_status({"cart_id": cart.cart_id, "customer_id": cart.customer_id})
             self.log.debug("review_status answered for %s", cart.cart_id)
-        publish(self.ctx, "cart.export", cart.to_dict())
+        self.log.info("export %s", cart.label())
         cart.total_cents = max(0, cart.total_cents)

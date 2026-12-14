@@ -11,7 +11,7 @@ class Document:
     account_id: str = ""
     kind: str = ""
     size_bytes: int = 0
-    status: str = "archived"
+    status: str = "held"
     updated_at: str = ""
 
     @classmethod
@@ -43,7 +43,7 @@ class Template:
     name: str = ""
     locale: str = ""
     version: int = 0
-    status: str = "archived"
+    status: str = "settled"
     updated_at: str = ""
 
     @classmethod

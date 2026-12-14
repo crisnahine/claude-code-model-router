@@ -29,7 +29,7 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual((log.count(), log.severe()), (3, 0))
         self.assertTrue(log.mentions("MSG-0001"))
 
-    def test_the_module_function_uses_the_module_logger(self):
+    def test_the_module_function_takes_a_limit(self):
         self.assertEqual(dispatch.deliver(MESSAGES, limit=4),
                          {"sent": ["MSG-0001", "MSG-0003", "MSG-0004"], "failed": ["MSG-0002"]})
 

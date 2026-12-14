@@ -26,7 +26,7 @@ from headless import run_limited, session_env, sigterm_exits
 
 PLUGIN = live_probe.PLUGIN
 CREDENTIALS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_FEDERATION_RULE_ID",
-               "ANTHROPIC_ORGANIZATION_ID", "ANTHROPIC_IDENTITY_TOKEN_FILE")
+               "ANTHROPIC_ORGANIZATION_ID", "ANTHROPIC_IDENTITY_TOKEN_FILE", "ANTHROPIC_IDENTITY_TOKEN", "ANTHROPIC_WORKSPACE_ID")
 SESSION_TIMEOUT, VERSION_TIMEOUT = live_probe.SESSION_TIMEOUT, live_probe.VERSION_TIMEOUT  # seconds; CI's live job fits two of each, with its setup, in 20 minutes
 NOTES = {"alpha.txt": "one\ntwo\nthree\n", "beta.txt": "four\nfive\n"}
 OUTPUT = "made.txt"  # the file live_probe.py's scripted agent writes, so --scripted needs no command of its own
@@ -164,7 +164,7 @@ def run(claude: str, args: argparse.Namespace, given: dict) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--scripted", action="store_true", help="play the model with live_probe.py's local endpoint")
     parser.add_argument("--plugin-dir", default=PLUGIN, help="the plugin to load (default: this repository's)")
     parser.add_argument("--shell", choices=("auto", "bash", "powershell"), default="auto")

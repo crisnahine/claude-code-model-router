@@ -188,7 +188,7 @@
       },
       {
         "file": "skills/route/SKILL.md",
-        "old": "`fable` has no row: it is for the session itself. A subagent runs on it when a redo climbs there",
+        "old": "From an Opus session the `opus` row runs on `sonnet` at `high` on a first run, and a redo climbs to `opus`. `fable` has no row: it is for the session itself. A subagent runs on it when a redo climbs there",
         "new": "`opus` and `fable` have no row: they are for the session itself. A subagent runs on one when a redo climbs there"
       },
       {

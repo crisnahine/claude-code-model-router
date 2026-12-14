@@ -291,8 +291,12 @@ def settings(env: dict, hidden: list[str] | None = None, own: str | None = None)
     return {"sandbox": sandbox, "permissions": {"deny": rules}}
 
 
+def provider_on(env) -> bool:
+    return any(env.get(k, "").strip().lower() in ("1", "true", "yes", "on") for k in PROVIDERS)
+
+
 def command(prompt: str, config: dict, options: dict, base_env: dict, shape: str = "single") -> tuple[list[str], dict]:
-    provider = any(base_env.get(k, "").strip().lower() in ("1", "true", "yes", "on") for k in PROVIDERS)
+    provider = provider_on(base_env)
     env = {k: v for k, v in base_env.items()
            if k not in DROPPED and not k.upper().startswith(EVAL)
            and (k in KEPT_EXACT or k.startswith(KEPT) or not k.startswith(CLEARED)) and (provider or not k.startswith(STEERING))}
@@ -658,7 +662,7 @@ def ledger_rows(env: dict) -> list[dict] | None:
     if not path.is_file():
         return None
     try:
-        path.read_text(encoding="utf-8")  # read_ledger gives [] for an unreadable file and raises on invalid UTF-8
+        path.read_text(encoding="utf-8")  # read_ledger gives [] for an unreadable file and reads past bad bytes
     except (OSError, ValueError):
         return None
     return read_ledger(path=path)
@@ -666,7 +670,7 @@ def ledger_rows(env: dict) -> list[dict] | None:
 
 def agent_types(env: dict) -> dict[str, str]:
     """Each subagent's type by id, from the saved session's subagents/agent-<id>.meta.json (a layout no page documents;
-        Claude Code 2.1.330 writes it), read only by the ledger spend join."""
+        Claude Code 2.1.330 writes it), read by the ledger spend join and the `router_silent` check."""
     types = {}
     for meta in session_dir(env).glob("*/subagents/agent-*.meta.json"):
         try:
@@ -1110,6 +1114,16 @@ def _whole_above_zero(text: str) -> int:
     return value
 
 
+def _whole_from_zero(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        value = -1
+    if value < 0:
+        raise argparse.ArgumentTypeError(f"must be a whole number from zero, not {text!r}")
+    return value
+
+
 class Terminated(KeyboardInterrupt):
     """A SIGTERM of the runner, raised where it lands so the paid run's row is still written."""
 
@@ -1122,8 +1136,10 @@ def main(argv: list[str] | None = None) -> int:
     before = signal.getsignal(signal.SIGTERM) if hasattr(signal, "SIGTERM") else None
     try:
         return _round(argv)
-    except Terminated:
-        print("stopped: SIGTERM; the run it cut short is on record with `stopped_by` `signal`", file=sys.stderr)
+    except Terminated as exc:
+        # Only a paid run carries a row; a warm-up, a pause or setup cut short has none with `stopped_by`.
+        cut = "; the run it cut short is on record with `stopped_by` `signal`" if getattr(exc, "row", None) else ""
+        print(f"stopped: SIGTERM{cut}", file=sys.stderr)
         return 128 + signal.SIGTERM
     finally:
         # A caller in the same process, a test for one, gets back the handler it had.
@@ -1137,8 +1153,8 @@ def _round(argv: list[str] | None) -> int:
     parser.add_argument("--configs", nargs="+", help="configuration ids (default: all)")
     parser.add_argument("--extra-configs", type=Path, help="a JSON file of configurations to add to the shipped ones; "
                         "--configs must then name the ones to run")
-    parser.add_argument("--runs", type=int, default=1, help="runs of each task under each configuration")
-    parser.add_argument("--first-run", type=int, default=0, help="number of the first run, to go on from an earlier round")
+    parser.add_argument("--runs", type=_whole_above_zero, default=1, help="runs of each task under each configuration")
+    parser.add_argument("--first-run", type=_whole_from_zero, default=0, help="number of the first run, to go on from an earlier round")
     parser.add_argument("--seed", type=int, help="the run order's shuffle seed (default: a random one, recorded)")
     parser.add_argument("--batch", help="the batch name every row records; processes started together share one")
     parser.add_argument("--model", default="sonnet", help="the session model, the same for every configuration that sets none")
@@ -1146,7 +1162,7 @@ def _round(argv: list[str] | None) -> int:
     parser.add_argument("--max-total", type=_finite_above_zero, required=True, help="stop before total spend could pass this")
     parser.add_argument("--max-runs", type=_whole_above_zero, default=49,
                         help="the most runs this command may start; a round stays under 50")
-    parser.add_argument("--timeout", type=int, default=900, help="seconds before a run is killed")
+    parser.add_argument("--timeout", type=_whole_above_zero, default=900, help="seconds before a run is killed")
     parser.add_argument("--claude", nargs="+", default=["claude"], help="the claude command as an argv prefix")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--keep", type=Path, help="copy each run's scratch folder and transcripts here")
@@ -1175,8 +1191,8 @@ def _round(argv: list[str] | None) -> int:
         if repeated:
             parser.error(f"{flag} names an id more than once: {', '.join(repeated)}")
     # Each run has its own config folder, and a Keychain login is keyed to the folder, so it can't sign in.
-    if not (any(os.environ.get(k) for k in AUTH) or any(k.startswith("CLAUDE_CODE_USE_") and v for k, v in os.environ.items())):
-        parser.error("set CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY (or a CLAUDE_CODE_USE_* provider switch)")
+    if not (any(os.environ.get(k) for k in AUTH) or provider_on(os.environ)):
+        parser.error("set CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY (or turn a CLAUDE_CODE_USE_* provider switch on)")
     seed = args.seed if args.seed is not None else random.SystemRandom().randrange(2 ** 31)
     batch = args.batch or f"{datetime.datetime.now(datetime.timezone.utc):%Y%m%dT%H%M%SZ}-{seed}"
     # The file the installer's symlink names now: an update during the round moves the link, never this.

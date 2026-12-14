@@ -29,7 +29,7 @@ class ExportAlbumsHandler(MediaHandler):
         return self.respond(202, album.to_dict())
 
     def _refresh_album(self, album, body):
-        publish(self.ctx, "album.export", album.to_dict())
+        self.log.info("export %s", album.label())
         if album.is_final():
             self.log.info("%s is final, leaving it as it is", album.label())
         object = self.object_store.put_object({"album_id": album.album_id})

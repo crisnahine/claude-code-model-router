@@ -35,6 +35,12 @@ def kill_tree(proc, windows: bool) -> None:
         proc.kill()
 
 
+def end_group(proc) -> None:
+    """Ends what is left of the child's process group after it exited: a background job the session started can outlive it."""
+    with contextlib.suppress(OSError):  # an empty group, or one not ours to signal
+        os.killpg(proc.pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+
+
 def run_limited(argv: list[str], timeout: int, input: str | None = None, windows: bool = os.name == "nt", **kwargs):
     """subprocess.run with a limit that ends the whole process tree, returning the result and whether it timed out; a tree that still holds the pipes 10 s after the kill costs the rest of the output."""
     proc = None
@@ -42,6 +48,8 @@ def run_limited(argv: list[str], timeout: int, input: str | None = None, windows
         proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 encoding="utf-8", errors="replace", start_new_session=not windows, **kwargs)
         out, err = proc.communicate(input, timeout=timeout)
+        if not windows:  # taskkill finds nothing once the child has exited
+            end_group(proc)
         return subprocess.CompletedProcess(argv, proc.returncode, out, err), False
     except subprocess.TimeoutExpired:
         kill_tree(proc, windows)

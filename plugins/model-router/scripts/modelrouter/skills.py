@@ -22,7 +22,7 @@ OPEN_SECONDS = 4.0  # with no limit set, where a cut refuses nothing, well insid
 LINK_WORK = 100_000  # telling where a link leads, which may run a chain of links
 # Before 3.12 Windows gives a 64-bit file number, which ReFS may give two folders; a final path doesn't repeat.
 NUMBERS_REPEAT = os.name == "nt" and sys.version_info < (3, 12)
-ADD_DIRS = 20  # folders named by --add-dir that are searched
+ADD_DIRS = 20  # folders named by --add-dir that are searched; more stop the search short
 Found = tuple[Path, str]  # a skill file and where it comes from: "project", "user" or "plugin"
 
 
@@ -329,7 +329,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
         added, sure = _added(snap.project)
         # An agent file changed since the session started may not be what Claude Code runs; that matters under a limit.
         definition = agents.above_project(agent, managed, launch.argv(os.environ.get("CLAUDE_PID")), snap.project, limited) \
-            or (sure or not limited) and agents.find(agent, snap.project, every=True, added=added,
+            or (sure or not limited) and agents.find(agent, snap.project, every=True, added=added[:ADD_DIRS],
                                     after=launch.started(os.environ.get("CLAUDE_PID")) if limited else None) \
             or agents.unseen(agent)
         if agents.blind(definition):
@@ -377,10 +377,14 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
                          f"{where}, so it can't run. Ask the user to change the model the skill or its agent names "
                          f"({shown}), or max_tier or min_tier in /config{then}.")
     if cut and limited:
-        return _deny(f"the search for {skill} stopped before it had looked in every folder, so the router can't tell "
-                     f"whether a skill of that name in a folder it didn't reach forks a subagent onto a model outside the "
-                     f"max_tier or min_tier the user set, and {it} can't run. Ask the user to have git ignore the "
-                     "repository's large folders, or to change max_tier or min_tier in /config.")
+        many = len(_added(snap.project)[0]) > ADD_DIRS
+        why = f" (the session names more than {ADD_DIRS} --add-dir folders, and the router searches {ADD_DIRS})" if many else ""
+        fix = f"start Claude Code with {ADD_DIRS} --add-dir folders or fewer" if many else \
+            "have git ignore the repository's large folders"
+        return _deny(f"the search for {skill} stopped before it had looked in every folder{why}, so the router can't "
+                     f"tell whether a skill of that name in a folder it didn't reach forks a subagent onto a model "
+                     f"outside the max_tier or min_tier the user set, and {it} can't run. Ask the user to {fix}, or to "
+                     "change max_tier or min_tier in /config.")
     levels = {info["effort"] for info in read}
     if (read and not cut and len(levels) == 1 and None not in levels and all(i["sure"] and not i["fork"] for i in read)
             and not hook_input.get("agent_id")):
@@ -496,12 +500,14 @@ def _in_commands(root: Path, below: list[str], leaf: str, source: str, search: _
         if _safe(leaf) and os.path.isfile(folder / want):
             return [(folder / want, source)]
         with os.scandir(folder) as listing:
-            for count, entry in enumerate(listing):
-                if count >= SCAN_ENTRIES:
-                    search.cut = True
-                    break
+            folders = 0
+            for entry in listing:
                 if _same(entry.name, want) and not _isdir(entry):
                     return [(Path(entry.path), source)]
+                folders += entry.is_dir(follow_symlinks=False)
+                if folders > SCAN_ENTRIES:
+                    search.cut = True
+                    break
     except (OSError, UnicodeError):
         pass
     return []
@@ -587,12 +593,12 @@ def _added(project: Path) -> tuple[list[Path], bool]:
             path = Path(os.path.expanduser(value))
             sure = sure and (path.is_absolute() or not launch.moved(parsed))
             found.append(path if path.is_absolute() else Path(os.environ.get("CLAUDE_PROJECT_DIR") or project) / path)
-    return list(dict.fromkeys(found))[:ADD_DIRS], sure
+    return list(dict.fromkeys(found)), sure
 
 
 def added_folders(project: Path) -> list[Path]:
-    """Every folder that may be an `--add-dir` one."""
-    return _added(project)[0]
+    """The folders that may be `--add-dir` ones, the first ADD_DIRS of them."""
+    return _added(project)[0][:ADD_DIRS]
 
 
 def _plugin_roots(only: str | None = None) -> list[Path]:
@@ -600,14 +606,7 @@ def _plugin_roots(only: str | None = None) -> list[Path]:
     roots = [cfg.PLUGIN_ROOT] if only in (None, cfg.PLUGIN_NAME) else []
     if only == cfg.PLUGIN_NAME:
         return roots
-    record = store.load_dict(store.claude_home() / "plugins" / "installed_plugins.json").get("plugins")
-    for key, installs in record.items() if isinstance(record, dict) else []:
-        if only is not None and str(key).split("@")[0] != only:
-            continue
-        for install in installs if isinstance(installs, list) else [installs]:
-            if isinstance(install, dict) and isinstance(install.get("installPath"), str):
-                roots.append(Path(install["installPath"]))
-    return list(dict.fromkeys(roots))
+    return list(dict.fromkeys(roots + agents.installed_roots(only)))
 
 
 def _in_plugin(root: Path, leaf: str, search: _Search, whole: str | None = None) -> list[Found]:
@@ -640,6 +639,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     folders = cfg.project_folders(project)
     roots = list(dict.fromkeys([*cfg.skill_folders(project), *(agents.recorded(project, roots=True) if limited else ())]))
     added, sure = _added(project)
+    search.cut, added = len(added) > ADD_DIRS, added[:ADD_DIRS]
     managed = [Path(settings.MANAGED_SETTINGS[0]).parent] if settings.MANAGED_SETTINGS else []
     bases = [(f / ".claude", "project") for f in roots] + [(f / ".claude", "user") for f in (*added, *managed)] \
         + [(store.claude_home(), "user")]
@@ -658,7 +658,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         | {base for base, source in bases if source == "user" and (sure or base.parent not in added)}
 
     def outranks(folder: Path, entry: str, path: Path, hits: list[Found]) -> bool:
-        # Measured on 2.1.340 and 2.1.341: a skill folder or a command file of exactly the name, in a folder Claude Code
+        # Measured on 2.1.345 and 2.1.346: a skill folder or a command file of exactly the name, in a folder Claude Code
         # loaded at start, wins over a nested skill, and a skill that only gives the name in its `name` doesn't. Any other
         # folder, one a `/cd` moved to included, and another case are left to the walk.
         if folder.parent not in loaded or not any(found == path for found, _ in hits):
@@ -722,45 +722,17 @@ def _read(path: Path, search: _Search | None = None) -> dict:
     if raw is None:
         return unsure
     head = raw.decode("utf-8-sig", "replace")
-    opener = agents._OPEN.match(head)
-    if not opener:
+    if not agents._OPEN.match(head):
         return {**unsure, "sure": True, "name_sure": True}
-    # Claude Code closes the frontmatter at the first `---` after the opener, mid-line too, and reads a short file with
-    # none as plain text.
-    close = head.find("---", opener.end())
-    if close < 0:
+    text = agents.frontmatter(head)
+    if text is None:  # Claude Code reads a short file with no close as plain text
         sure = len(raw) < agents.HEAD_BYTES
         return {**unsure, "sure": sure, "name_sure": sure}
-    text = head[opener.end():close]
     (context, c), (model, m), (agent, a), (name, n), (effort, e) = (
-        _scalar(text, key) for key in ("context", "model", "agent", "name", "effort"))
+        agents._scalar(text, key) for key in ("context", "model", "agent", "name", "effort"))
     plain = not agents._odd_shape(text)
     inherits = (model or "").lower() == "inherit"
     level = (effort or "").lower() if e and plain else None
     return {"fork": context == "fork", "model": None if inherits else model, "inherits": inherits, "agent": agent,
             "name": name, "effort": level if level in cfg.EFFORTS else None, "sure": c and m and a and plain,
             "name_sure": n and plain}
-
-
-def _scalar(text: str, key: str) -> tuple[str | None, bool]:
-    """The frontmatter's `key` as a plain or quoted word on its own line, and whether this reader is sure of it: sure of
-    no line whose key could be `key` (None), or of one `key:` line at the top level whose value is one word on that line."""
-    lines = [line.rstrip("\r") for line in text.split("\n")]
-    maybe = re.compile(r"""(?:[?{\[,-][ \t]*|[&!]\S*[ \t]+)*["']?%s["']?[ \t]*(?::|$)""" % re.escape(key))
-    hits = [i for i, line in enumerate(lines) if maybe.match(line)]
-    if not hits:
-        return None, True
-    first = next((line for line in lines if line.strip() and not line.lstrip().startswith("#")), "")
-    if len(hits) > 1 or not lines[hits[0]].startswith(f"{key}:") or first[:1] in (" ", "\t"):
-        return None, False
-    below = next((line for line in lines[hits[0] + 1:] if line.strip() and not line.lstrip().startswith("#")), "")
-    if below[:1] in (" ", "\t", "-"):  # the value goes on under the key
-        return None, False
-    value = agents._uncomment(lines[hits[0]][len(key) + 1:])
-    if agents._NO_MODEL.fullmatch(value):
-        return None, True
-    if value[:1] in ("'", '"'):
-        inner = value[1:-1]
-        quoted = len(value) > 1 and value[-1] == value[0] and value[0] not in inner and "\\" not in inner
-        return (inner, True) if quoted and inner and inner == inner.strip() else (None, False)
-    return (value, True) if agents._PLAIN.fullmatch(value) and not agents._NOT_TEXT.fullmatch(value) else (None, False)

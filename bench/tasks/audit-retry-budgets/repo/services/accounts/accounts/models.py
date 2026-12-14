@@ -44,7 +44,7 @@ class Member:
     account_id: str = ""
     email: str = ""
     role: str = ""
-    status: str = "closed"
+    status: str = "open"
     updated_at: str = ""
 
     @classmethod

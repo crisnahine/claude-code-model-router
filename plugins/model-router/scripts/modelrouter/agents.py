@@ -18,7 +18,6 @@ BUILTIN = ("general-purpose", "Explore", "Plan", "claude")
 READ_ONLY_BUILTINS = ("Explore", "Plan")
 # The tools that change files or run commands: an agent with none of them can only read.
 CHANGES = frozenset(("Edit", "Write", "NotebookEdit", "Bash", "PowerShell", "Monitor"))
-_FRONTMATTER = re.compile(r"^---(?:[^\S\n]|\ufeff)*\n(.*?)\n---", re.S)  # not \s*\n, which rescans the head per blank line
 HEAD_CHARS = 6000
 HEAD_BYTES = 4 * HEAD_CHARS  # how much of an agent file is read
 PROJECT_FILES = 500  # the .md files read in one project agents folder
@@ -191,6 +190,16 @@ def read_only(definition: dict) -> bool:
 
 # JavaScript's \s, which Claude Code reads the opener with, takes U+FEFF and Python's does not.
 _OPEN = re.compile(r"---(?:[^\S\n]|\ufeff)*(?:\n|$)")
+
+
+def frontmatter(head: str) -> str | None:
+    """What lies between the opener and the first `---` after it, mid-line too, where Claude Code closes the frontmatter
+    of an agent or a skill file; None with no opener or no close."""
+    opener = _OPEN.match(head)
+    close = head.find("---", opener.end()) if opener else -1
+    return head[opener.end():close] if close >= 0 else None
+
+
 # Line breaks a YAML reader may split on that this reader doesn't: a CR alone, NEL, and the Unicode line and paragraph
 # separators.
 _ODD_BREAK = re.compile(r"\r(?!\n|\Z)|[\x85\u2028\u2029]")
@@ -227,30 +236,31 @@ def _odd_shape(text: str) -> bool:
     return first[:1] in (" ", "\t") or depth > 0  # a flow value left open is a YAML error Claude Code may read around
 
 
-# Any top-level line whose key YAML could read as `model`: quoted, a complex key, after an anchor or tag, a space before
-# the colon. YAML keys are case-sensitive, and Claude Code reads `model` alone, so `Model` is another key.
-_MAYBE_MODEL = re.compile(r"""(?:[?{\[,-][ \t]*|[&!]\S*[ \t]+)*["']?model["']?[ \t]*(?::|$)""")
+# A top-level line whose key YAML could read as the one asked for: quoted, a complex key, after an anchor or tag, a space
+# before the colon. YAML keys are case-sensitive, and Claude Code reads `model` alone, so `Model` is another key.
+_MAYBE_KEY = r"""(?:[?{\[,-][ \t]*|[&!]\S*[ \t]+)*["']?%s["']?[ \t]*(?::|$)"""
 # A one-line plain scalar YAML reads as text: no indicator, digit, sign or dot first, no `: ` or ` #` inside, no tab.
 _PLAIN = re.compile(r"(?![-?:,\[\]{}#&*!|>'\"%@`.+\d\s])(?:(?!: | #)[^\t])*(?<![:\s])")
-_NO_MODEL = re.compile(r"|null|Null|NULL|~|''|\"\"")  # YAML values that set no model
+_NO_MODEL = re.compile(r"|null|Null|NULL|~|''|\"\"")  # YAML values that set no value
 
 
-def _model(text: str) -> tuple[str | None, bool]:
-    """The model the frontmatter sets, and whether this reader is sure of it: sure only of no line whose key could be
-    `model`, or of one `model:` line at the top level whose value is one plain or quoted word on that line. Any other
-    shape may set a model this reader can't see."""
+def _scalar(text: str, key: str) -> tuple[str | None, bool]:
+    """The frontmatter's `key`, and whether this reader is sure of it: sure only of no line whose key could be `key`, or
+    of one `key:` line at the top level whose value is one plain or quoted word on that line. Any other shape may set a
+    value this reader can't see."""
     lines = [line.rstrip("\r") for line in text.split("\n")]
     first = next((line for line in lines if line.strip() and not line.lstrip().startswith("#")), "")
-    keys = [i for i, line in enumerate(lines) if _MAYBE_MODEL.match(line)]
+    maybe = re.compile(_MAYBE_KEY % re.escape(key))
+    keys = [i for i, line in enumerate(lines) if maybe.match(line)]
     if not keys:
         return None, first[:1] not in (" ", "\t")
     at = keys[0]
-    if len(keys) > 1 or not lines[at].startswith("model:") or first[:1] in (" ", "\t"):
+    if len(keys) > 1 or not lines[at].startswith(f"{key}:") or first[:1] in (" ", "\t"):
         return None, False
     below = next((line for line in lines[at + 1:] if line.strip() and not line.lstrip().startswith("#")), "")
     if below[:1] in (" ", "\t", "-"):  # the value goes on under the key, which YAML reads as the value
         return None, False
-    value = _uncomment(lines[at][len("model:"):])
+    value = _uncomment(lines[at][len(key) + 1:])
     if _NO_MODEL.fullmatch(value):
         return None, True
     if value[:1] in ("'", '"'):
@@ -273,12 +283,9 @@ def read(path: Path, source: str) -> tuple[dict | None, bool]:
     head = raw.decode("utf-8-sig", "replace")
     if not _OPEN.match(head):
         return None, False
-    block = _FRONTMATTER.match(head)
-    if not block:
-        # Claude Code closes at a `---` anywhere after the opener and skips a short file with none; a longer one may close
-        # past the head.
-        return None, len(raw) >= HEAD_BYTES or "---" in head[_OPEN.match(head).end():]
-    text = block.group(1)
+    text = frontmatter(head)
+    if text is None:  # Claude Code skips a short file with no close; a longer one may close past the head
+        return None, len(raw) >= HEAD_BYTES
     name = _field(text, "name")
     # Claude Code takes the last of a repeated key, this reader the first.
     unread = (_keys(text, "name") > 1 or _keys(text, "model") > 1 or (name is None and _is_text(text, "name"))
@@ -287,7 +294,7 @@ def read(path: Path, source: str) -> tuple[dict | None, bool]:
     if source != "plugin" and (not name or name.startswith("-") or ":" in name or len(name) > 256
                                or not (_is_text(text, "name") and _is_text(text, "description"))):
         return None, unread
-    model, sure = _model(text)
+    model, sure = _scalar(text, "model")
     hidden = unread or not sure
     return {
         "source": source,
@@ -305,10 +312,6 @@ def read(path: Path, source: str) -> tuple[dict | None, bool]:
 
 def parse(path: Path, source: str) -> dict | None:
     return read(path, source)[0]
-
-
-def _named(paths: Iterable[Path], source: str, name: str) -> dict | None:
-    return next((found for path in paths if (found := parse(path, source)) and found["name"] == name), None)
 
 
 class _Index:
@@ -329,7 +332,7 @@ class _Index:
 
 
 def _indexed(key: tuple, paths: Callable[[], Iterable[Path]], source: str, name: str) -> dict | None:
-    """`_named` over `paths`, whose files a hook run reads once however many names it looks up."""
+    """The first definition of `name` in `paths`, whose files a hook run reads once however many names it looks up."""
     index = _run.indexes.get(key) if _run else None
     if index is None:
         index = _Index(paths(), source)
@@ -406,18 +409,18 @@ def _agent_files(root: Path) -> list[Path]:
         return []
 
 
-def installed_roots(plugin: str) -> list[Path]:
-    """Install folders of a plugin from Claude Code's install record alone, one file read and no folder walk, so a plugin
-    it doesn't list (`--plugin-dir`) isn't found."""
+def installed_roots(plugin: str | None = None) -> list[Path]:
+    """Install folders of a plugin, or of every plugin, from Claude Code's install record alone, one file read and no
+    folder walk, so a plugin it doesn't list (`--plugin-dir`) isn't found."""
     roots: list[Path] = []
     record = store.load_dict(store.claude_home() / "plugins" / "installed_plugins.json").get("plugins")
     for key, installs in record.items() if isinstance(record, dict) else []:
-        if str(key).split("@")[0] != plugin:
+        if plugin is not None and str(key).split("@")[0] != plugin:
             continue
         for install in installs if isinstance(installs, list) else [installs]:
             if isinstance(install, dict) and isinstance(install.get("installPath"), str):
                 roots.append(Path(install["installPath"]))
-    return roots
+    return list(dict.fromkeys(roots))
 
 
 def _listed(plugin: str, root: Path) -> list[Path]:
@@ -637,12 +640,13 @@ def _stand_in(name: str) -> dict:
             "disallowed": None, "unread": True}
 
 
-# Claude Code's own helpers that only read, so one this reader finds no file for is picked as a lookup.
+# Claude Code's own helpers, which edit no file; claude-code-guide has Bash too but runs at lookup, as Explore and Plan do.
 READ_ONLY_HELPERS = ("web-fetch", "claude-code-guide")
 
 
 def unseen(name: str) -> dict:
-    """The stand-in for an agent Claude Code may know that this reader finds no file for."""
+    """The stand-in for an agent Claude Code may know that this reader finds no file for; one of its own helpers gets a
+    reader's tools, so it runs at lookup."""
     return {**_stand_in(name), **({"tools": ["Read", "WebFetch"]} if name in READ_ONLY_HELPERS else {})}
 
 

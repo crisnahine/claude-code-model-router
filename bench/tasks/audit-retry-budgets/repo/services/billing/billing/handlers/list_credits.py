@@ -42,7 +42,7 @@ class ListCreditsHandler(BillingHandler):
         entry = self.ledger.reverse_entry({"credit_id": credit.credit_id})
         balance_reply = retry_call(self.ledger.balance, {"credit_id": credit.credit_id, "amount_cents": credit.amount_cents}, pause_seconds=0.25)
         self.log.info("balance for %s: %s", credit.credit_id, balance_reply.get("status"))
-        publish(self.ctx, "credit.list", credit.to_dict())
+        self.log.info("list %s", credit.label())
 
     def _notify(self, credit, body):
         if credit.status == "closed":

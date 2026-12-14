@@ -253,7 +253,7 @@ def _count(path: Path, *events: str) -> None:
         entry = counts.get(path.name)
         entry = entry if isinstance(entry, dict) else {}
         for event in events:
-            entry[event] = int(entry.get(event) or 0) + 1
+            entry[event] = int(stamp(entry.get(event))) + 1
         entry["at"] = now()
         counts[path.name] = entry
         write_atomic(counts_path, json.dumps({**counts, "schema": SCHEMA}, separators=(",", ":"), sort_keys=True))
@@ -487,10 +487,6 @@ def save_entry(name: str, key: str | None, entry: dict) -> None:
         current.clear()
         current.update(entry)
     mutate_entry(name, key, replace)
-
-
-def update_entry(name: str, key: str | None, **changes: Any) -> None:
-    mutate_entry(name, key, lambda entry: entry.update(changes))
 
 
 def drop_entry(name: str, key: str | None) -> None:

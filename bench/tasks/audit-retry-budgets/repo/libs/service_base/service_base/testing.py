@@ -6,6 +6,7 @@ from types import SimpleNamespace
 class FakeContext:
     def __init__(self, settings=None):
         self.settings = settings or {}
+        self.database = None
         self.fakes = {}
 
     def logger(self, name):

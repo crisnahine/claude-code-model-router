@@ -1,5 +1,6 @@
 """Run the work's code in a child, so code that exits at import can't pass for the check."""
 import importlib.util
+import itertools
 import json
 import os
 import sys
@@ -11,7 +12,6 @@ sys.modules["passcheck"] = passcheck
 _spec.loader.exec_module(passcheck)
 
 WORK = Path(sys.argv[1])
-import itertools
 
 payload = json.load(sys.stdin)
 try:

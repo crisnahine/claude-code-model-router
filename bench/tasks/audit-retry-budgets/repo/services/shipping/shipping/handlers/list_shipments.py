@@ -55,5 +55,5 @@ class ListShipmentsHandler(Handler):
         shipment.weight_g = max(0, shipment.weight_g)
         if shipment.is_final():
             self.log.info("%s is final, leaving it as it is", shipment.label())
-        publish(self.ctx, "shipment.list", shipment.to_dict())
+        self.log.info("list %s", shipment.label())
         self.store.save(shipment)

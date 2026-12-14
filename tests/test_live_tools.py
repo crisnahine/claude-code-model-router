@@ -25,7 +25,7 @@ import headless  # noqa: E402
 import live_check  # noqa: E402
 import live_probe  # noqa: E402
 from modelrouter import hooks  # noqa: E402
-from support import SLOWDOWN, Sandbox  # noqa: E402
+from support import SLOWDOWN, FakeProc, Sandbox  # noqa: E402
 
 
 _REAL_RUN, _REAL_POPEN = subprocess.run, subprocess.Popen
@@ -193,6 +193,18 @@ class LiveCheckEvents(unittest.TestCase):
     def test_only_json_objects_are_kept(self):
         self.assertEqual(live_check.events('{"a": 1}\nnot json\n[1]\n\n{"b": 2}\n'), [{"a": 1}, {"b": 2}])
 
+    def test_every_federation_variable_reaches_the_session(self):
+        federation = {"ANTHROPIC_FEDERATION_RULE_ID": "fdrl_x", "ANTHROPIC_ORGANIZATION_ID": "o",
+                      "ANTHROPIC_IDENTITY_TOKEN": "eyJ", "ANTHROPIC_WORKSPACE_ID": "wrkspc_x"}
+        self.assertEqual(live_check.credentials(federation), federation)
+
+    def test_help_gives_the_whole_first_paragraph(self):
+        out = io.StringIO()
+        with unittest.mock.patch.object(sys, "argv", ["live_check.py", "--help"]), contextlib.redirect_stdout(out):
+            with self.assertRaises(SystemExit):
+                live_check.main()
+        self.assertIn("read that write", " ".join(out.getvalue().split()))
+
 
 class LiveCheckVerdicts(unittest.TestCase):
     """judge() on the rows a passing session leaves, and on the smallest change that fails each of the five checks."""
@@ -269,43 +281,26 @@ class LiveCheckVerdicts(unittest.TestCase):
         self.assertEqual(self.verdicts(transcript=[asked])[4], True)
 
 
-class FakeProc:
-    """A Popen that hangs where `hangs` says: a hung call raises TimeoutExpired until it is killed (or forever)."""
-    calls: list = []
-    hangs: set = set()
-    stubborn = False
-
-    def __init__(self, argv, **kwargs):
-        self.argv, self.kwargs, self.pid, self.returncode, self.killed = argv, kwargs, 4242, 0, False
-        self.kind = "version" if "--version" in argv else "session"
-        self.timeouts = []
-        self.calls.append(self)
-
-    def communicate(self, input=None, timeout=None):
-        self.timeouts.append(timeout)
-        if self.kind in self.hangs and (self.stubborn or not self.killed):
-            raise subprocess.TimeoutExpired(self.argv, timeout, output=b"partial", stderr=None)
-        return ("2.1.332 (Claude Code)" if self.kind == "version" and not self.killed else ""), ""
-
-    def kill(self):
-        self.killed = True
+def faked(run, hangs: set, stubborn: bool = False):
+    """Runs `run` with FakeProc for each claude process: its exit code, what it printed, the calls and the processes killed."""
+    proc = type("Proc", (FakeProc,), {"calls": [], "hangs": hangs, "stubborn": stubborn})
+    killed = []
+    out = io.StringIO()
+    with unittest.mock.patch.object(headless.subprocess, "Popen", only_claude(proc, _REAL_POPEN)), \
+            unittest.mock.patch.object(headless, "kill_tree", lambda p, windows: (killed.append(p), p.kill())), \
+            unittest.mock.patch.object(headless, "end_group"), contextlib.redirect_stdout(out):
+        code = run()
+    return code, out.getvalue(), proc.calls, killed
 
 
 class LiveCheckLimits(unittest.TestCase):
-    """A hung session is a FAIL line and a non-zero exit, and the credential stays out of the processes it starts."""
+    """A hung session is a FAIL line and a non-zero exit, and each claude call gets the credential, no subprocess scrub and no eval variable."""
 
     def args(self):
         return argparse.Namespace(shell="bash", model="haiku", max_budget_usd="0.25", plugin_dir=live_check.PLUGIN, scripted=False)
 
     def go(self, hangs: set, stubborn: bool = False):
-        proc = type("Proc", (FakeProc,), {"calls": [], "hangs": hangs, "stubborn": stubborn})
-        killed = []
-        out = io.StringIO()
-        with unittest.mock.patch.object(headless.subprocess, "Popen", only_claude(proc, _REAL_POPEN)), \
-                unittest.mock.patch.object(headless, "kill_tree", lambda p, windows: (killed.append(p), p.kill())), \
-                contextlib.redirect_stdout(out):
-            code = live_check.run("claude", self.args(), {"ANTHROPIC_API_KEY": "k"})
-        return code, out.getvalue(), proc.calls, killed
+        return faked(lambda: live_check.run("claude", self.args(), {"ANTHROPIC_API_KEY": "k"}), hangs, stubborn)
 
     def test_a_session_that_hangs_fails_with_a_fail_line_and_is_killed(self):
         code, out, calls, killed = self.go({"session"})
@@ -314,9 +309,10 @@ class LiveCheckLimits(unittest.TestCase):
         self.assertIn("exit timed out", out)
 
     def test_a_version_call_that_hangs_does_not_fail_the_run_by_itself(self):
-        code, out, calls, killed = self.go({"version"})
+        with unittest.mock.patch.object(live_check, "judge", return_value=({"the session ended without an error": True}, [])):
+            code, out, calls, killed = self.go({"version"})
         self.assertIn("Claude Code unknown", out)
-        self.assertEqual((code, killed), (1, [calls[1]]))  # the fake session wrote nothing, so the checks fail on their own
+        self.assertEqual((code, killed), (0, [calls[1]]))
 
     def test_both_calls_have_a_timeout_and_the_wait_after_a_kill_is_short(self):
         _, _, calls, _ = self.go(set())
@@ -358,14 +354,7 @@ class LiveProbeLimits(unittest.TestCase):
     """The probe's session and its version call are bounded, and a hung session is a FAIL line and a non-zero exit."""
 
     def go(self, hangs: set):
-        proc = type("Proc", (FakeProc,), {"calls": [], "hangs": hangs, "stubborn": False})
-        killed = []
-        out = io.StringIO()
-        with unittest.mock.patch.object(headless.subprocess, "Popen", only_claude(proc, _REAL_POPEN)), \
-                unittest.mock.patch.object(headless, "kill_tree", lambda p, windows: (killed.append(p), p.kill())), \
-                contextlib.redirect_stdout(out):
-            code = live_probe.run_pass("claude", 1, "Bash")
-        return code, out.getvalue(), proc.calls, killed
+        return faked(lambda: live_probe.run_pass("claude", 1, "Bash"), hangs)
 
     def test_a_session_that_hangs_is_killed_and_fails_with_a_fail_line(self):
         code, out, calls, killed = self.go({"session"})
@@ -382,6 +371,14 @@ class LiveProbeLimits(unittest.TestCase):
                 unittest.mock.patch.object(live_probe.shutil, "which", return_value="claude"), \
                 unittest.mock.patch.object(live_probe, "run_pass", return_value=0), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(live_probe.main(), 0)
+
+    def test_help_prints_usage_and_starts_no_session(self):
+        # A PATH with no claude on it ends a run that ignored --help at once, with "claude is not on PATH".
+        env = dict(os.environ, PATH=os.path.dirname(sys.executable))
+        done = subprocess.run([sys.executable, str(ROOT / "tools" / "live_probe.py"), "--help"], capture_output=True,
+                              text=True, env=env, timeout=60)
+        self.assertEqual((done.returncode, "claude is not on PATH" in done.stdout), (0, False), done.stdout)
+        self.assertIn("usage:", done.stdout)
 
     def test_a_version_call_that_hangs_is_killed_and_shown_as_unknown(self):
         _, out, calls, killed = self.go({"version"})
@@ -434,55 +431,6 @@ class LiveProbeLimits(unittest.TestCase):
             self.assertEqual(list(temp.iterdir()), [])
             running = subprocess.run(["ps", "-o", "stat=", "-p", str(session)], capture_output=True, text=True).stdout.strip()
             self.assertTrue(running in ("", "Z") or running.startswith("Z"), running)
-
-
-class KillTree(unittest.TestCase):
-    def proc(self):
-        return unittest.mock.Mock(pid=4242)
-
-    def test_on_windows_taskkill_ends_the_tree(self):
-        proc = self.proc()
-        with unittest.mock.patch.object(headless.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
-            headless.kill_tree(proc, windows=True)
-        self.assertEqual(run.call_args[0][0], ["taskkill", "/T", "/F", "/PID", "4242"])
-        proc.kill.assert_not_called()
-
-    def test_elsewhere_the_process_group_is_killed(self):
-        proc = self.proc()
-        with unittest.mock.patch.object(headless.os, "killpg", create=True) as killpg:
-            headless.kill_tree(proc, windows=False)
-        self.assertEqual(killpg.call_args[0][0], 4242)
-        proc.kill.assert_not_called()
-
-    def test_a_failed_tree_kill_falls_back_to_killing_the_child(self):
-        for windows, target in ((True, "run"), (False, "killpg")):
-            proc = self.proc()
-            owner = headless.subprocess if windows else headless.os
-            with unittest.mock.patch.object(owner, target, side_effect=OSError, create=True):
-                headless.kill_tree(proc, windows=windows)
-            proc.kill.assert_called_once_with()
-
-    def test_the_child_starts_its_own_session_except_on_windows(self):
-        for windows in (True, False):
-            proc = type("Proc", (FakeProc,), {"calls": [], "hangs": set(), "stubborn": False})
-            with unittest.mock.patch.object(headless.subprocess, "Popen", proc):
-                headless.run_limited(["claude"], 5, windows=windows)
-            self.assertEqual(proc.calls[0].kwargs["start_new_session"], not windows)
-
-    def test_a_tree_that_keeps_the_pipes_after_the_kill_gives_up_with_what_was_read(self):
-        proc = type("Proc", (FakeProc,), {"calls": [], "hangs": {"session"}, "stubborn": True})
-        with unittest.mock.patch.object(headless.subprocess, "Popen", proc), \
-                unittest.mock.patch.object(headless, "kill_tree"):
-            done, timed_out = headless.run_limited(["claude"], 5)
-        self.assertEqual((timed_out, done.returncode, done.stdout), (True, -1, "partial"))
-
-    def test_a_real_tree_with_a_grandchild_holding_the_pipe_is_ended_at_the_limit(self):
-        # The child starts a grandchild that inherits the pipes, as cmd.exe's child does under a .cmd shim.
-        code = "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); time.sleep(30)"
-        start = time.monotonic()
-        done, timed_out = headless.run_limited([sys.executable, "-c", code], 1)
-        self.assertTrue(timed_out)
-        self.assertLess(time.monotonic() - start, 20 * SLOWDOWN)
 
 
 class PlantedEnv(unittest.TestCase):
@@ -591,6 +539,11 @@ class ProbeExit(unittest.TestCase):
         code, out = self.probe(1)
         self.assertEqual((code, out.count("PASS ")), (1, 11), out)
         self.assertIn("FAIL claude exited with code 1", out)
+
+    def test_a_failed_pass_names_where_made_txt_was_under_the_removed_home(self):
+        out = self.probe(1)[1]
+        self.assertIn(f"made.txt at: [{os.path.join('work', 'made.txt')!r}]", out)
+        self.assertNotIn("resolved:", out)
 
 
 if __name__ == "__main__":

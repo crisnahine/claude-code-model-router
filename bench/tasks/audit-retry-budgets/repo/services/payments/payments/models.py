@@ -43,7 +43,7 @@ class Payout:
     merchant_id: str = ""
     amount_cents: int = 0
     currency: str = ""
-    status: str = "archived"
+    status: str = "open"
     updated_at: str = ""
 
     @classmethod

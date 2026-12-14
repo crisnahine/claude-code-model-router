@@ -242,7 +242,7 @@ class ProjectFileNeverRunsACallWeaker(Sandbox):
     CONTEXTS = (("main", "low"), ("main", "max"), ("nested", None), ("fallback", None))
     AGENTS = ("general-purpose", "Explore", "deep", "bedrock-worker", "heir")
     MODELS = (None, "haiku", "sonnet", "opus")
-    EFFORTS = (None, "low", "max")
+    ASKED_EFFORTS = (None, "low", "max")
 
     def setUp(self):
         super().setUp()
@@ -262,7 +262,7 @@ class ProjectFileNeverRunsACallWeaker(Sandbox):
 
     def calls(self):
         for parent, (context, session_effort), agent, model, effort in itertools.product(
-                self.PARENTS, self.CONTEXTS, self.AGENTS, self.MODELS, self.EFFORTS):
+                self.PARENTS, self.CONTEXTS, self.AGENTS, self.MODELS, self.ASKED_EFFORTS):
             tool_input = {k: v for k, v in (("model", model), ("effort", effort)) if v}
             hook_input = {"session_id": "s1", "cwd": str(self.project),
                           "tool_input": {"subagent_type": agent, "prompt": LOOKUP, **tool_input}}

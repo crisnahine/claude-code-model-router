@@ -58,7 +58,7 @@ B. Customer operates outdoor clothing and equipment stores, an online store and 
 
 3.3 **Payment.** Customer will pay each correct and undisputed invoice within sixty (60) days after receiving it, by electronic transfer to the account Supplier names in writing.
 
-3.4 **Disputes.** If Customer disputes an invoice in good faith, it will pay the undisputed part and tell Supplier the reasons for the dispute. The parties will try to resolve the dispute under Clause 12.
+3.4 **Disputes.** If Customer disputes an invoice in good faith, it will pay the undisputed part and tell Supplier the reasons for the dispute.
 
 3.5 **Taxes.** The Charges exclude sales and use tax, which the paying party will pay where it applies. Each party is responsible for taxes on its own income.
 
