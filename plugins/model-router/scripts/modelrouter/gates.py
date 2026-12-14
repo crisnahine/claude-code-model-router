@@ -33,9 +33,11 @@ class _Lazy:
         self.pattern, self.flags, self.name, self.real = pattern, flags, None, None
 
     def __getattr__(self, attr: str):
+        if attr in _Lazy.__slots__:  # an instance built without __init__, as copy.copy makes one
+            raise AttributeError(attr)
         if self.real is None:
             self.real = re.compile(self.pattern, self.flags)
-            if self.name:
+            if self.name and globals().get(self.name) is self:
                 globals()[self.name] = self.real
         return getattr(self.real, attr)
 

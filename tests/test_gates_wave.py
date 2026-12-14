@@ -1203,6 +1203,16 @@ class PatternLoading(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr[-2000:])
         self.assertEqual(run.stdout.splitlines(), ["['_ASSIGN']", "[]"])
 
+    def test_every_pattern_compiles_with_no_warning(self):
+        code = ("import re, sys; sys.path.insert(0, sys.argv[1]); from modelrouter import gates\n"
+                "lazy = [v for v in vars(gates).values() if type(v) is gates._Lazy]\n"
+                "for value in lazy: re.compile(value.pattern, value.flags)\n"
+                "print(len(lazy))\n")
+        run = subprocess.run([sys.executable, "-W", "error", "-c", code, str(SCRIPTS)], capture_output=True, text=True,
+                             timeout=60)
+        self.assertEqual(run.returncode, 0, run.stderr[-2000:])
+        self.assertGreater(int(run.stdout), 100)
+
 
 class HookRunBudget(StopTranscripts):
     def stop_after_edit(self, *rows: dict):
