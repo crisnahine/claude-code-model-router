@@ -983,6 +983,7 @@ _ARITH_NUMBER = re.compile(r"0[xX][0-9a-fA-F]*|0[0-7]*|[1-9]\d*")
 _ARITH_BASED = re.compile(r"(\d+)#([0-9A-Za-z]+)")
 _ARITH_ZERO = re.compile(r"0+|0[xX]0*")
 _EVAL_DASHES = re.compile(r"((?<![^\s;&|(`{])(?:builtin[ \t]+)?)eval[ \t]+--(?=[ \t])")
+_BUILTIN_EVAL = re.compile(r"(?<![^\s;&|(`{])(builtin[ \t]+)(?=eval(?![\w.-]))")
 _JUDGE_LIMIT = 100_000  # a command longer than this is read as it is, with no look at whether the shell refuses it
 # A redirect with no target. Each operator comes before the look back at what stands before it, so a search skips
 # straight to a `<`, `>` or `&`.
@@ -2592,11 +2593,14 @@ def _group_functions(line: str, groups: list[tuple[int, int]], depth: int) -> li
 # Constructs the reader does not model: a command that uses one reads as no check, the answer that costs one ask.
 _NO_QUOTES = str.maketrans("", "", "'\"\\")
 _RARE_WORDS = re.compile(
-    r"(?<![\w$.-])(?:trap|readonly|local|coproc|setopt|unsetopt|emulate|zmodload|autoload|errexit)(?![\w.-])"
+    r"(?<![\w$./-])(?:trap|readonly|local|coproc|setopt|unsetopt|emulate|zmodload|autoload|errexit)(?![\w./-])"
     r"|(?<![\w$-])options(?:\[|\+?=)|(?<![\w${])(?:UID|EUID|PPID|BASHOPTS|SHELLOPTS)(?!\w)"
-    r"|(?<![\w$.-])kill(?![\w.-])[^;&|\n]{0,40}\$\$")
+    r"|(?<![\w$.-])kill(?![\w.-])[^;&|\n]{0,40}\$(?:\$|\{\$\}|\{?BASHPID)|(?<![\w$.-])shopt\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*o")
+# A shell started with `-e` or `pipefail`, on a line with a literal failure that either one turns into a stop.
+_STOPPING_SHELL = re.compile(r"(?<![\w$.-])(?:ba|z|da|k)?sh\s+(?:-[A-Za-z]+\s+|[-+]o\s+\w+\s+)*(?:-[A-Za-z]*e|-o\s+pipefail)")
+_LITERAL_FAILURE = re.compile(r"(?<![\w$.-])(?:false|exit|return)(?![\w.-])|!\s")
 _WORD_HINTS = ("trap", "readonly", "local", "coproc", "setopt", "unsetopt", "emulate", "zmodload", "autoload", "errexit", "options",
-               "UID", "PPID", "SHELLOPTS", "BASHOPTS", "kill")
+               "UID", "PPID", "SHELLOPTS", "BASHOPTS", "kill", "shopt")
 _RARE_FDS = re.compile(r"(?<![\w$.-])(?:[3-9]|[1-9]\d+)[<>]|\{[A-Za-z_]\w*\}\s*[<>]")  # a descriptor above 2, named or numbered
 _RARE_DUPS = re.compile(r"[<>]\s*&(?!(?:[0-2]|-)(?![^\s;&|()<>`]))|[<>]\s+&")  # a dup or move to anything but 0, 1, 2 or a close
 _RARE_SUBSTITUTIONS = re.compile(r"(?:\$\(|`)\s*(?:!|exit(?![\w-]))|!\s+!")
@@ -2607,6 +2611,7 @@ _PROGRAM_WRAPPERS = frozenset(("nice", "nohup", "env", "timeout", "gtimeout", "s
 _BACKGROUND_HINTS = ("exit", "exec", "return", "logout")
 _RAW_RARE = re.compile(r"""\$'[^']*\\|[<>]\s*&\s*["'\\]""")  # `$'\x74rap'`, and a dup to a quoted word
 _REMOVERS = re.compile(r"(?<![\w$.-])unset(?![\w.-])")
+_DOLLAR_QUOTE = re.compile(r"\$(?=['\"])")  # `$'set'` and `$"set"` are the word `set`
 _FLAGGED_REMOVERS = re.compile(r"(?<![\w$.-])(?:unset[ \t]+-|(?:unfunction|unhash|disable)(?![\w.-]))")
 _SET_FLAGS = re.compile(r"(?<![\w$.-])set\s+(?:[-+]\w*\s+)*[-+][A-Za-z]*[enot]")
 _SEGMENTS = re.compile(r"[;|\n(){}`]|&&|(?<![<>])&(?!>)")
@@ -2661,12 +2666,14 @@ _BRACE_IN_SUBSTITUTION = re.compile(r"\$\{[^}$()\s]{0,40}\$\([^()}]{0,80}\{")
 def _rare(command: str) -> bool:
     """Whether the command uses a construct the reader does not model, with its quotes and backslashes taken out:
     the shells differ on these, or fail on them in ways that depend on state the reader does not follow."""
-    text = command.translate(_NO_QUOTES)
+    text = (_DOLLAR_QUOTE.sub("", command) if "$'" in command or '$"' in command else command).translate(_NO_QUOTES)
     if ("$'" in command or "&" in command) and _RAW_RARE.search(command) or any(word in text for word in _WORD_HINTS) and _RARE_WORDS.search(text):
         return True
     if "<" in text or ">" in text:
         if _RARE_FDS.search(text) or "&" in text and _RARE_DUPS.search(text):
             return True
+    if "sh -" in text and _STOPPING_SHELL.search(text) and _LITERAL_FAILURE.search(text):
+        return True
     if ("$(" in text or "`" in text or "!" in text) and _RARE_SUBSTITUTIONS.search(text):
         return True
     if "set" in text and _SET_FLAGS.search(text) or "unset" in text and (
@@ -2745,6 +2752,8 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
     if depth > _NESTING:
         return False
     kept = _without_heredocs(command, True)
+    if "builtin" in kept and "eval" in kept:
+        kept = _BUILTIN_EVAL.sub(lambda found: " " * len(found[1]), kept)  # `builtin eval` is `eval`
     if "eval" in kept and "--" in kept:
         kept = _EVAL_DASHES.sub(lambda found: found[1] + "eval   ", kept)  # `eval -- x` is `eval x`, whatever reads `eval` next
     if not depth and _rare(kept):

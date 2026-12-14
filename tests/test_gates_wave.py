@@ -422,12 +422,19 @@ GATED_NO_CHECK = (
     'eval -- exit; pytest', 'f() { pytest; } & f', 'x=1 exec 2>&1 || pytest', 'nohup exec pytest', 'nice exec pytest',
     'timeout 5 eval pytest', 'env FOO=1 exec pytest', 'env -i exec pytest', 'stdbuf -o0 exec pytest', 'nice -n 5 exec pytest',
     'sudo -u bob exec pytest', 'command exec pytest', 'caffeinate -i eval pytest',
+    "bash -o pipefail -c 'false | true && pytest'", "zsh -o pipefail -c 'false | true && pytest'", "$'set' -n; pytest",
+    '$"set" -e; false; pytest', "$'kill' -9 $$; pytest", "$'readonly' x=1; x=2 || exit; pytest", 'builtin eval true || pytest',
+    "bash -e -c 'false; pytest'", "bash -ec 'false; pytest'", "sh -e -c 'false; pytest'", 'shopt -so noexec; pytest',
+    "bash -eu -o pipefail -c '(exit 1); pytest'", 'shopt -s -o noexec; pytest',
+    'kill -9 ${$}; pytest', 'kill -9 $BASHPID; pytest', '/bin/kill -9 $$; pytest',
 )
 GATED_CHECK = (
     'echo ${x:-a}; pytest', '{ pytest; } && pytest', '{ pytest; }; pytest', 'x=1 exec; pytest', 'f() { pytest; }; x=1 exec; f',
     'x=1 2>&1 && pytest', 'x=1 >f && pytest', 'x=1 >f; pytest', 'f() { pytest; } && true; f', 'f() { pytest; }; f &',
     'true && pytest &', 'env -i x=1 true; pytest', 'echo ${x}; pytest', '{ pytest; } 2>&1', 'unset x && pytest',
     'nice -n 5 pytest', 'nice -n 19 pytest -q', 'nice -n 5 -- pytest', 'x=1 exec pytest', 'FOO=1 eval pytest',
+    '/usr/local/bin/pytest', 'cd /usr/local/lib && pytest', 'pytest tests/local/test_a.py', 'cd ~/trap && pytest',
+    "bash -lc 'pytest'", "grep '$' f; pytest", 'builtin eval pytest', 'shopt -s extglob; pytest',
 )
 
 # Rows the shells settle: none runs `pytest` for the first, all three run it for the second.
