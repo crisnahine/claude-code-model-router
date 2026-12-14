@@ -6,7 +6,7 @@
 
 Times and sizes come from `python3 bench/overhead.py` (`--json` for JSON), which makes no paid call and works in throwaway folders.
 
-Measured on 2026-12-14 at `316f1120`, on an Apple M3 Pro (11 cores), macOS 27.2.1, Node 22.22.3 and Claude Code 2.1.346. Other work was light (one-minute load average 1.73 to 2.18, read before each run). Each hook runs beside a stand-in for Claude Code, a Python process started as `claude` whose ID reaches the hooks as `CLAUDE_PID`, so they read its start time and arguments as in a session. Each figure in the tables is the mean of the medians of 3 runs of the script, made in turn with Apple's Python 3.9.6 as `python3` and again with Python 3.13.14. Each was first on `PATH`, so the launcher ran the hooks on it too. Over the 3 runs a row's median moved by at most 1.05 times (`pre-skill`), and the bare launcher's by at most 1.03 times. `strict` is the default, and the tables are at `strict`.
+Measured on 2026-12-14 at `a85d86cc`, on an Apple M3 Pro (11 cores), macOS 27.2.1, Node 22.22.3 and Claude Code 2.1.346. Other work was light (one-minute load average 1.94 to 3.18, read before each run). Each hook runs beside a stand-in for Claude Code, a Python process started as `claude` whose ID reaches the hooks as `CLAUDE_PID`, so they read its start time and arguments as in a session. Each figure in the tables is the mean of the medians of 3 runs of the script, made in turn with Apple's Python 3.9.6 as `python3` and again with Python 3.13.14. Each was first on `PATH`, so the launcher ran the hooks on it too. Over the 3 runs a row's median moved by at most 1.15 times (`post-edit` on 3.9.6, 84.6 ms in one run against 73.5 and 73.9 in the others), and the bare launcher's by at most 1.04 times. `strict` is the default, and the tables are at `strict`.
 
 ## Hook time
 
@@ -14,54 +14,54 @@ Warm p50 milliseconds per call (30 calls a run, mean of 3 runs), each through `s
 
 | Command | 3.9.6 | 3.13 |
 | :- | -: | -: |
-| `session-start`, at `SessionStart` | 78 | 62 |
-| `user-prompt`, at each prompt (`UserPromptSubmit`) | 74 | 57 |
-| `pre-agent`, before an `Agent` call | 76 | 59 |
-| `pre-skill`, before a `Skill` call | 78 | 63 |
-| `post-agent`, after an `Agent` call | 91 | 69 |
-| `post-workflow`, after a `Workflow` call | 72 | 57 |
-| `post-edit`, after an edit | 90 | 69 |
-| `agent-failed`, after an `Agent` call fails | 72 | 56 |
-| `agent-started`, at each agent's start or resume (`SubagentStart`) | 72 | 56 |
-| `agent-stopped`, at each agent's stop (`SubagentStop`) | 90 | 69 |
-| `handing-back`, before a `SubagentHandback` call | 90 | 68 |
-| `stop`, at `Stop` | 90 | 68 |
-| `model-switch`, at a switch of the session's model (`PostModelSwitch`) | 74 | 58 |
-| `mod-start`, at the mod's `session.start` and the first main-loop turn after `/clear`, `/resume`, `/branch` or a change of the session's model | 74 | 58 |
-| `mod-spawn`, at `agent.spawn` | 74 | 58 |
-| `mod-usage`, at each subagent turn's `turn.complete` | 72 | 56 |
+| `session-start`, at `SessionStart` | 77 | 62 |
+| `user-prompt`, at each prompt (`UserPromptSubmit`) | 73 | 57 |
+| `pre-agent`, before an `Agent` call | 76 | 60 |
+| `pre-skill`, before a `Skill` call | 76 | 63 |
+| `post-agent`, after an `Agent` call | 75 | 64 |
+| `post-workflow`, after a `Workflow` call | 71 | 58 |
+| `post-edit`, after an edit | 77 | 61 |
+| `agent-failed`, after an `Agent` call fails | 72 | 57 |
+| `agent-started`, at each agent's start or resume (`SubagentStart`) | 72 | 57 |
+| `agent-stopped`, at each agent's stop (`SubagentStop`) | 74 | 61 |
+| `handing-back`, before a `SubagentHandback` call | 75 | 61 |
+| `stop`, at `Stop` | 77 | 60 |
+| `model-switch`, at a switch of the session's model (`PostModelSwitch`) | 75 | 59 |
+| `mod-start`, at the mod's `session.start` and the first main-loop turn after `/clear`, `/resume`, `/branch` or a change of the session's model | 74 | 59 |
+| `mod-spawn`, at `agent.spawn` | 75 | 59 |
+| `mod-usage`, at each subagent turn's `turn.complete` | 73 | 57 |
 
-`post-agent`, `post-edit`, `agent-stopped`, `handing-back` and `stop` load the Stop check's command reader, and compiling its 159 patterns takes about 17 ms on 3.9.6 and 10 ms on 3.13 at each start. A command's p95, averaged over the 3 runs, ran 76 to 96 ms on 3.9.6 and 58 to 73 ms on 3.13. The highest p95 in any one run was 99 ms and 78 ms. The launcher's loop with no router code after it (`sh` and one `python3 -I -c pass`) takes 21.0 ms on 3.13 at p50 and 21.5 ms at p95. Apple's 3.9.6 writes no bytecode under the launcher's `-I` and ships none for its standard library. So each of its starts compiles the modules Python loads before any router code, and `-I` made a start 13 to 16 ms slower at p50 than `python3 -c pass` in side-by-side runs. For the modules loaded after that, the launcher gives it a private cache in `~/.cache/model-router/pycache`. Once a day a session start drops the bytecode kept for a plugin folder that is gone, so the cache holds one tree for each copy of the plugin still on disk. Without the cache, a hook took about 2.6 times as long in a side-by-side run on 2026-12-01 (162 to 168 ms against 62 to 65 ms, calling `python3 -I model-router.py` directly).
+`post-agent`, `post-edit`, `agent-stopped`, `handing-back` and `stop` load the Stop check's command reader. It compiles each pattern the first time a command needs it, so loading it takes about 1.7 ms on 3.9.6 and 2.0 ms on 3.13. A command's p95, averaged over the 3 runs, ran 74 to 83 ms on 3.9.6 and 58 to 75 ms on 3.13. The highest p95 in any one run was 99 ms and 92 ms. The launcher's loop with no router code after it (`sh` and one `python3 -I -c pass`) takes 21.2 ms on 3.13 at p50 and 22.2 ms at p95. Apple's 3.9.6 writes no bytecode under the launcher's `-I` and ships none for its standard library. So each of its starts compiles the modules Python loads before any router code, and `-I` made a start 13 to 16 ms slower at p50 than `python3 -c pass` in side-by-side runs. For the modules loaded after that, the launcher gives it a private cache in `~/.cache/model-router/pycache`. Once a day a session start drops the bytecode kept for a plugin folder that is gone, so the cache holds one tree for each copy of the plugin still on disk. Without the cache, a hook took about 2.6 times as long in a side-by-side run on 2026-12-01 (162 to 168 ms against 62 to 65 ms, calling `python3 -I model-router.py` directly).
 
-The routing decision itself (`config.load`, `spawn.facts`, `router.decide`), timed inside a hook run as each hook runs it, takes about 1.5 ms in process on 3.9.6 and 1.1 ms on 3.13. The mod's `agent.spawn` handler takes under 0.1 ms in Node, and its `turn.start` and `turn.step` handlers 0.001 ms. So nearly all of each figure is starting Python and loading the plugin. After an agent ran a shell command, `agent-stopped` also scans the project's files for ones the shell changed (`gates._changed_on_disk`), and where the report goes back through `SubagentHandback`, `handing-back` makes that scan in its place. An agent is scanned once: a later hook for it scans again only after another shell command, or while one runs in the background. Its time on this repository's working tree is the `agent-stopped scan` row of `bench/overhead.py`, which names how many files the scan reads: for 2,912 files it took 58 ms at p50 on 3.9.6 and 45 ms on 3.13. It looks for a `.gitignore` in each folder it walks, tests each folder, and each file that changed, against every rule of the `.gitignore` files above it, and it stops after 20,000 files and folders or 3 seconds. The Stop check (`gates.unverified_edit`) reads the last 4 MiB of the transcript. It runs once per turn and only while an edit has no check after it, and it asks once for each batch of edits. Its in-process time depends on how many calls in that 4 MiB came after the edit and how many paths each holds. Measured on 2026-12-14 on Python 3.9.6, then 3.13 after the slash, at commit `c4148043` and a one-minute load of 4.6 to 5.0 (best of 3 runs, repeated once, the two within 0.01 s). About 1.4 s / 1.1 s for the 6,200 or so real Bash calls of 100 to 600 characters that fit in the 4 MiB it reads. They come from Claude Code sessions (`cd` chains, git, heredoc writes, background jobs), every one after the edit and none a check. About 1.15 s / 0.9 s for the 7,300 or so calls of 100 to 250 characters that fit with three or more paths each, the same way. About 40 ms / 25 ms for either when every call is older than the edit, with the rows parsed on each run. The first two are stress cases, not a usual turn: each needs 6,000 to 7,000 shell calls after one edit with no test among them, and each path in a command adds work. A hook run stops reading after 2 seconds and asks (`gates._RUN_SECONDS`), so a slower machine reads fewer of them. Neither stress case reaches that limit on this machine, though a slower or busier one can. Not timed: the mod's settings reads, which wait at most 2 s (`SETTINGS_MS` in `hooks/router.ts`), and Claude Code's own store behind `$.state`, which the script keeps in memory.
+The routing decision itself (`config.load`, `spawn.facts`, `router.decide`), timed inside a hook run as each hook runs it, takes about 1.5 ms in process on 3.9.6 and 1.1 ms on 3.13. The mod's `agent.spawn` handler takes under 0.1 ms in Node, and its `turn.start` and `turn.step` handlers 0.001 ms. So nearly all of each figure is starting Python and loading the plugin. After an agent ran a shell command, `agent-stopped` also scans the project's files for ones the shell changed (`gates._changed_on_disk`), and where the report goes back through `SubagentHandback`, `handing-back` makes that scan in its place. An agent is scanned once: a later hook for it scans again only after another shell command, or while one runs in the background. Its time on this repository's working tree is the `agent-stopped scan` row of `bench/overhead.py`, which names how many files the scan reads: for 2,912 files it took 61 ms at p50 on 3.9.6 and 47 ms on 3.13. It looks for a `.gitignore` in each folder it walks, tests each folder, and each file that changed, against every rule of the `.gitignore` files above it, and it stops after 20,000 files and folders or 3 seconds. The Stop check (`gates.unverified_edit`) reads the last 4 MiB of the transcript. It runs once per turn and only while an edit has no check after it, and it asks once for each batch of edits. Its in-process time depends on how many calls in that 4 MiB came after the edit and how many paths each holds. Measured on 2026-12-14 on Python 3.9.6, then 3.13 after the slash, at commit `c4148043` and a one-minute load of 4.6 to 5.0 (best of 3 runs, repeated once, the two within 0.01 s). About 1.4 s / 1.1 s for the 6,200 or so real Bash calls of 100 to 600 characters that fit in the 4 MiB it reads. They come from Claude Code sessions (`cd` chains, git, heredoc writes, background jobs), every one after the edit and none a check. About 1.15 s / 0.9 s for the 7,300 or so calls of 100 to 250 characters that fit with three or more paths each, the same way. About 40 ms / 25 ms for either when every call is older than the edit, with the rows parsed on each run. The first two are stress cases, not a usual turn: each needs 6,000 to 7,000 shell calls after one edit with no test among them, and each path in a command adds work. A hook run stops reading after 2 seconds and asks (`gates._RUN_SECONDS`), so a slower machine reads fewer of them. Neither stress case reaches that limit on this machine, though a slower or busier one can. Not timed: the mod's settings reads, which wait at most 2 s (`SETTINGS_MS` in `hooks/router.ts`), and Claude Code's own store behind `$.state`, which the script keeps in memory.
 
 No hook runs async, and the mod waits for each answer it routes by. In a session with a person at the prompt, the mod also runs `mod-status` (the status line) after each spawn and each main-loop turn, `mod-check` once at the start, and `mod-end` at a `/clear`, and `/model-router` waits on one `mod-status`. Each starts a process like the commands above, and they weren't timed. The line under an Agent call and the routing pane draw from those same answers and from Claude Code's own agent list, read every 2 seconds while the pane shows, so they start no process of their own. With `delegation` at `on` or `strict`, a delegation note, a refusal or the end of the refusals runs `mod-delegate` the same way, and the script doesn't time it. The call that brings the note waits on its `mod-delegate`, one ask per call. When that ask gets no answer or a busy lock, the next call that runs asks again, and so can the next turn's start, each for up to 8 seconds. After that second ask the note comes with the call after it, with no ask. An ask, a `mod-start` or a main Agent or Workflow call also waits for a confirm still on its way and its one resend, inside its own 8 seconds. An ask or `mod-start` goes unsent if the confirm is still out then. Calls made at the same time don't wait for each other's asks. With the runtime hanging, the last of 10 calls made at once waited 1.03 of those 8-second limits and one call alone 1.02 (`tests/mod/router.test.ts`, with the limit scaled down). No call or turn start waits more than two, about 16 seconds, plus the settings reads. So a note runs `mod-delegate` once, and 2 times when an ask gets no answer or a busy lock. At `off`, none of that runs: the session gets the routing table only. The status refresh and the session check run after the hook that asks for them has returned, so no spawn or turn waits on them, and a spawn during a refresh adds one more refresh, not one each. An agent whose report goes back through `SubagentHandback` adds one `handing-back` to its call. Summed at p50:
 
 | What | Commands | 3.9.6 | 3.13 |
 | :- | :- | -: | -: |
-| A prompt | `user-prompt`, `stop` | 164 | 125 |
-| An `Agent` call through the mod, one subagent turn | `pre-agent`, `mod-spawn`, `post-agent`, `agent-stopped`, `mod-usage` | 404 | 312 |
-| An `Agent` call with no mod | `pre-agent`, `post-agent`, `agent-stopped` | 257 | 198 |
-| A `Skill` call | `pre-skill` | 78 | 63 |
-| An edit | `post-edit` | 90 | 69 |
-| A Workflow call | `post-workflow` | 72 | 57 |
+| A prompt | `user-prompt`, `stop` | 150 | 117 |
+| An `Agent` call through the mod, one subagent turn | `pre-agent`, `mod-spawn`, `post-agent`, `agent-stopped`, `mod-usage` | 372 | 301 |
+| An `Agent` call with no mod | `pre-agent`, `post-agent`, `agent-stopped` | 225 | 185 |
+| A `Skill` call | `pre-skill` | 76 | 63 |
+| An edit | `post-edit` | 77 | 61 |
+| A Workflow call | `post-workflow` | 71 | 58 |
 
 A skill the person types reaches `user-prompt` as `UserPromptExpansion`, which the script doesn't send, so the table has no row for it.
 
 ## State on disk
 
-After 1,000 routed calls through the real hook functions, half the sessions on each path (the first 3.9.6 run; the other runs, on either Python, are within 33 bytes per file, and `ledger.jsonl` and `state.json` are identical):
+After 1,000 routed calls through the real hook functions, half the sessions on each path (the first 3.9.6 run; the other runs, on either Python, are within 36 bytes per file, and `ledger.jsonl` and `state.json` are identical):
 
 | File | Bytes | Bounded by |
 | :- | -: | :- |
 | `ledger.jsonl` | 835,279 | 30 days, trimmed once a day; past 4 MiB, replaced usage rows go, then the older half (about 5,200 calls) |
-| `routes.json`, `done.json`, `launched.json` | 187,298, 98,119, 1,602 | 200 sessions, a day idle, 100 records each |
-| `allowlist.json`, `edits.json`, `sessions.json` | 5,511, 2,397, 2,896 | 200 sessions. In `edits.json` a session keeps at most 100 file-tool writes, 100 noted agents, 20 scanned agents and 6,000 characters of lines not yet given |
-| `pending.json` | 801 | 200 sessions, 100 calls each |
-| `switches.json` | 7,249 | 200 sessions, a day idle |
+| `routes.json`, `done.json`, `launched.json` | 187,307, 98,113, 1,609 | 200 sessions, a day idle, 100 records each |
+| `allowlist.json`, `edits.json`, `sessions.json` | 5,511, 2,401, 2,902 | 200 sessions. In `edits.json` a session keeps at most 100 file-tool writes, 100 noted agents, 20 scanned agents and 6,000 characters of lines not yet given |
+| `pending.json` | 803 | 200 sessions, 100 calls each |
+| `switches.json` | 7,250 | 200 sessions, a day idle |
 | `state.json` | 265 | one entry per model or failed full ID, in a table per provider |
-| `briefs.json` | 4,353 | 200 sessions. The flags `told`, `table`, `note` and `retable`, the model the last table was built for (`table_for`) and the model a delegating session last switched to (`switched`). `leaves-table` once the mod answered the session's start (`mod`). The last delegation note's id and answer (`note_ask`): 142 bytes while a claim waits, 218 when it also names the note given before it, 116 to 200 after a void and 44 to 65 once confirmed. Those sizes are for the mod's 11-character ids. This run sends no note. The time each entry was written. |
-| `agent-folders.json` | 1,312 | one record per Claude Code process still running: a session start drops the record of a process that ended |
+| `briefs.json` | 4,344 | 200 sessions. The flags `told`, `table`, `note` and `retable`, the model the last table was built for (`table_for`) and the model a delegating session last switched to (`switched`). `leaves-table` once the mod answered the session's start (`mod`). The last delegation note's id and answer (`note_ask`): 142 bytes while a claim waits, 218 when it also names the note given before it, 116 to 200 after a void and 44 to 65 once confirmed. Those sizes are for the mod's 11-character ids. This run sends no note. The time each entry was written. |
+| `agent-folders.json` | 1,313 | one record per Claude Code process still running: a session start drops the record of a process that ended |
 
 The script also lowers the caps and runs past them twice. Every file stayed bounded, and `OverheadBench.test_the_overhead_bench_reports_every_hook_and_state_file` holds `ledger.jsonl` and `state.json` to it. A spawn takes one lock per file it writes: 2 through the mod, 3 without it (`SpawnPaths.test_a_spawn_takes_one_lock_per_state_file_it_writes`).
 

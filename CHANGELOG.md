@@ -4,6 +4,13 @@
 
 # Changelog
 
+## 0.2.8.4 - 2026-12-14
+
+This release needs Claude Code 2.1.345 or later. It makes the five hooks that load the Stop check start as fast as in 0.2.8.2 again.
+
+- `post-agent`, `post-edit`, `agent-stopped`, `handing-back` and `stop` load the Stop check's command reader, which compiled its 159 patterns at each start, so in 0.2.8.3 they started about 11 ms slower on Apple's Python 3.9.6 and 7 ms slower on 3.13 than in 0.2.8.2. Each pattern now compiles the first time a command needs it, and loading the reader takes about 1.7 ms on 3.9.6 and 2.0 ms on 3.13 (17.4 ms and 10.9 ms in 0.2.8.3, 5.3 ms and 3.5 ms in 0.2.8.2). The five hooks take 74 to 77 ms at the median on 3.9.6, 13 to 16 ms less than in 0.2.8.3 and 2 to 5 ms less than in 0.2.8.2. On 3.13 they take 60 to 64 ms, 5 to 9 ms less than in 0.2.8.3 and within 3 ms of 0.2.8.2. The reader gives the same answer as 0.2.8.3 for every command in the test sets (18,538 written forms and 229,275 commands from real sessions), and reads them as fast.
+- The reader's linear-time test rows allow 1.5 s each, up from 0.5 s. A busy macOS runner took 0.565 s on a row that takes 0.23 s on an M3 Pro. A scan whose time grows with the square of the input still takes seconds.
+
 ## 0.2.8.3 - 2026-12-14
 
 This release needs Claude Code 2.1.345 or later. It fixes what a whole-repository audit proved, with a proof and a check for each fix, and moves the support window to Claude Code 2.1.345 and 2.1.346.

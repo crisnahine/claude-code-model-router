@@ -11,8 +11,6 @@ SETTLES = re.compile(r"(?<![^\s;&|(!])(?:(?:true|false|:|export|declare|typeset)
                      r"|[A-Za-z_]\w*(?:\[[1-9]\d*\])?\+?=(?:[^\s;&|()]|\([^()]*\))*[ \t]*(?:\|\||&&))")
 LIST_OPERATORS = re.compile(r"(?:&&|\|\|)[ \t]*(?:&&|\|\||\||;|&(?![&>]))|(?:;|(?<![<>&|])&)[ \t]+&(?![&>])"
                             r"|^[ \t]*(?:&&|\|\||\|(?!&)|;(?!;)|&(?![&>]))")
-BACKGROUND_ASSIGN = gates._BACKGROUND_ASSIGN
-ASSIGNED_BACKGROUND = gates._ASSIGNED_BACKGROUND
 
 
 def strings(pieces: list[str], count: int, longest: int, seed: int):
@@ -40,10 +38,10 @@ class FastPaths(unittest.TestCase):
         pieces = ["a=1", "b=", "&", "&&", ";", "|", "(", ")", ">", "<", ">&2", " ", "x", "then", "!", "time", "{"]
         for text in (*strings(pieces, 20000, 9, 4), "a=1 &", "a=1 & b", "a=1 &&", "x=a >f &"):
             with self.subTest(text=text):
-                self.assertEqual(bool(gates._LONE_AMP.search(text) and BACKGROUND_ASSIGN.search(text)), bool(BACKGROUND_ASSIGN.search(text)))
+                self.assertEqual(bool(gates._LONE_AMP.search(text) and gates._BACKGROUND_ASSIGN.search(text)), bool(gates._BACKGROUND_ASSIGN.search(text)))
                 if "=" in text:
-                    self.assertEqual(bool(gates._AMP_AFTER_WORD.search(text) and ASSIGNED_BACKGROUND.search(text)),
-                                     bool(ASSIGNED_BACKGROUND.search(text)))
+                    self.assertEqual(bool(gates._AMP_AFTER_WORD.search(text) and gates._ASSIGNED_BACKGROUND.search(text)),
+                                     bool(gates._ASSIGNED_BACKGROUND.search(text)))
 
 
 if __name__ == "__main__":

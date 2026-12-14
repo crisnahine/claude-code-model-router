@@ -12,12 +12,13 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import SLOWDOWN, Sandbox, StopTranscripts, gates, hooks, store
+from support import SCRIPTS, SLOWDOWN, Sandbox, StopTranscripts, gates, hooks, store
 
 NO_CHECK = [
     "ruff clean", "ruff rule E501", "ruff linter", "ruff config", "ruff version", "bash -n scripts/test.sh",
@@ -1174,7 +1175,8 @@ class CheckReading(Sandbox):
             with self.subTest(command=command[:30]):
                 start = time.process_time()
                 gates.is_check(command)
-                self.assertLess(time.process_time() - start, 0.5 * SLOWDOWN)
+                # The slowest rows take about 0.25 s here and 2.5 times that on a CI runner; a square-time scan takes seconds.
+                self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
         # A run ten times as long may take about ten times as long; a scan that grows with the square of it takes a hundred times.
         for make in (lambda n: "true | " * n + "pytest", lambda n: "{ exit; } | " * n + "pytest",
                      lambda n: "{ exit; } & " * n + "pytest", lambda n: "f() { :; }; " + "case a in a|b) f;; esac; " * n + "pytest",
@@ -1189,6 +1191,27 @@ class CheckReading(Sandbox):
                         runs.append(time.process_time() - start)
                     costs.append(min(runs))
                 self.assertLess(costs[1], 30 * max(costs[0], 0.01) + 0.1)
+
+
+class PatternLoading(unittest.TestCase):
+    def test_loading_the_reader_compiles_no_pattern_and_a_used_one_takes_its_name(self):
+        code = ("import re, sys; sys.path.insert(0, sys.argv[1]); from modelrouter import gates\n"
+                "print(sorted(k for k, v in vars(gates).items() if isinstance(v, re.Pattern)))\n"
+                "gates.is_check('trap f EXIT; pytest')\n"
+                "print(sorted(k for k, v in vars(gates).items() if type(v) is gates._Lazy and v.real is not None))\n")
+        run = subprocess.run([sys.executable, "-c", code, str(SCRIPTS)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stderr[-2000:])
+        self.assertEqual(run.stdout.splitlines(), ["['_ASSIGN']", "[]"])
+
+    def test_every_pattern_compiles_with_no_warning(self):
+        code = ("import re, sys; sys.path.insert(0, sys.argv[1]); from modelrouter import gates\n"
+                "lazy = [v for v in vars(gates).values() if type(v) is gates._Lazy]\n"
+                "for value in lazy: re.compile(value.pattern, value.flags)\n"
+                "print(len(lazy))\n")
+        run = subprocess.run([sys.executable, "-W", "error", "-c", code, str(SCRIPTS)], capture_output=True, text=True,
+                             timeout=60)
+        self.assertEqual(run.returncode, 0, run.stderr[-2000:])
+        self.assertGreater(int(run.stdout), 100)
 
 
 class HookRunBudget(StopTranscripts):

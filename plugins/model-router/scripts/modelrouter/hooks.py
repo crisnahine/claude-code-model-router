@@ -233,7 +233,7 @@ def _early(hook_input: dict, options: settings.Settings) -> str | None:
     """With an agent's work back in the main conversation: the line that no check has run on what agents changed."""
     if options.mode != "auto" or not options.verify_gate or hook_input.get("agent_id"):
         return None
-    from . import gates  # imported where used: its 48 patterns cost a hook that never checks work about 5 ms
+    from . import gates  # imported where used, so a hook that never checks work doesn't load it
     line = gates.unchecked_at_return(hook_input.get("session_id"))
     if line:
         ledger.gate(hook_input.get("session_id"), "verify-early")
