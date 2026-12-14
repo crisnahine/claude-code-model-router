@@ -2645,7 +2645,7 @@ def _background_end(text: str) -> bool:
         elif word in ("&&", "||"):
             state = 2 if state else 0
         else:
-            state = 1
+            state = state or 1
     return False
 _BRACE_IN_SUBSTITUTION = re.compile(r"\$\{[^}$()\s]{0,40}\$\([^()}]{0,80}\{")
 

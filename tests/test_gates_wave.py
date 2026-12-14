@@ -429,6 +429,7 @@ GATED_CHECK = (
 
 # Rows the shells settle: none runs `pytest` for the first, all three run it for the second.
 SHELL_RULED_NO_CHECK = (
+    "[ a ] || exit 1 || true || exit & echo `pytest`",
     "exit && true & pytest", "true && exit && true & pytest", "false || exit || true & pytest",
     "f() { exit; }; { exit; } & f; pytest", "f() { exit; }; { exit; } | cat; f; pytest",
     "f() { exit; }; if true; then exit; fi & f; pytest", "f() { exit; }; while true; do exit; done & f; pytest",
