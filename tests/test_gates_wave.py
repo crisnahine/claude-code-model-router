@@ -170,7 +170,6 @@ NO_CHECK = [
     'x=1 function f { pytest; }; f', 'FOO=1 BAR=2 f() { pytest; }; f', 'export x=1 f() { pytest; }; f',
     "pytest 2>&1 `do`", "pytest >&2 `fi`", "pytest &>/dev/null `done`", "pytest 2>&1 | cat `do`", "pytest <&0 `esac`",
     "x=1 pytest 2>&1 `do`", "pytest >#x", "pytest 2>#x", "pytest <#x", "pytest; echo hi >#x",
-    "f() { pytest; }; case x in (f) :;; esac", "f() { pytest; }; case x in a|f) :;; esac",
     "f() { pytest; }; case x in *) :;; f) :;; esac", "f() { pytest; }; case x in *) :;& f) :;; esac",
     "g() { pytest; }; f() { return; g; }; f", "f() { true || pytest; }; f", "function h { true || pytest; }; x=1 h",
     "false && f() { :; pytest; }", "true || f() { :; pytest; }", "h; false && function h { return; pytest; }",
@@ -404,6 +403,30 @@ def nested(shell: str, depth: int, inner: str = "pytest") -> str:
 
 
 # BEGIN round rows
+# Constructs the reader does not model. Each row reads as no check, though some shells run `pytest` on it: the
+# reader asks where it can not tell. GATED_CHECK rows run `pytest` in all three shells and read as a check.
+GATED_NO_CHECK = (
+    'f() { pytest; }; trap f EXIT', 'trap pytest EXIT', 'f() { pytest; }; unset f; f', 'unset -f f && pytest',
+    'unfunction f; pytest', 'readonly x=1; x=2 || exit; pytest', 'declare -f f; pytest', 'export -n x; pytest',
+    'local x; pytest', 'UID=1; pytest', 'export PPID=1 || pytest', 'coproc pytest', 'setopt extendedglob && pytest',
+    'emulate sh; pytest', 'zmodload zsh/datetime; pytest', 'autoload -U compinit; pytest', 'exec 3>f; pytest >&3',
+    'pytest 3>&-', 'exec {fd}>f; pytest >&$fd', 'true >&3 && pytest', '{ exit; } >&3; pytest', 'x=$(exit 3) && pytest',
+    'x=$(! true) && pytest', '! ! true; pytest', 'time -p true || exit; pytest', '/usr/bin/time -f x pytest',
+    'timeout -k 5 pytest', 'timeout 1e9 pytest', 'timeout 5s pytest', 'env -0 true || pytest', 'env -S true || pytest',
+    'env -P /usr/bin true || pytest', 'nice -n 5 pytest', 'command -p pytest', 'set -e; false; pytest',
+    'set -o errexit; false; pytest', 'set +e; false; pytest', 'set -n; pytest', 'x=1 >f || pytest', 'x=1 > f || pytest',
+    'x=1 2>&1 || pytest', 'x=1 exec|| f', 'x=1 exec || pytest', 'f() { pytest; }; x=1 exec|| f',
+    'f() { pytest; }&& { exit; } & f', 'f() { pytest; } && true & f', 'true && f() { pytest; } & f',
+    'f() { g() { pytest; }; }; (f | g)', 'f() { g() { pytest; }; }; f; g', 'pytest; (echo ${x)', 'x=(a ${false)) && pytest',
+    '{ pytest; } ! true', '{ pytest; } x', 'f() { pytest; } x', 'echo ${x:-$({ pytest; })}', 'f() { pytest; }; kill -9 $$; f',
+    'eval -- exit; pytest', 'f() { pytest; } & f', 'x=1 exec 2>&1 || pytest',
+)
+GATED_CHECK = (
+    'echo ${x:-a}; pytest', '{ pytest; } && pytest', '{ pytest; }; pytest', 'x=1 exec; pytest', 'f() { pytest; }; x=1 exec; f',
+    'x=1 2>&1 && pytest', 'x=1 >f && pytest', 'x=1 >f; pytest', 'f() { pytest; } && true; f', 'f() { pytest; }; f &',
+    'true && pytest &', 'env -i x=1 true; pytest', 'echo ${x}; pytest', '{ pytest; } 2>&1', 'unset x && pytest',
+)
+
 # Rows the shells settle: none runs `pytest` for the first, all three run it for the second.
 SHELL_RULED_NO_CHECK = (
     "f() { exit; }; { exit; } & f; pytest", "f() { exit; }; { exit; } | cat; f; pytest",
@@ -539,7 +562,7 @@ SHELL_RULED_CHECK = (
     "f() { exit; }; pytest 2>&1; echo $((1))", "false && exit & eval a[1]=1 true & (pytest)",
     "false && exit || pytest | cat; echo $((1))", "logout | echo $((1)); pytest 2>&1",
     "pytest; case x in a|g) :;; esac; if true; then function g { (return); pytest; }; fi; \"h\"", "UID2=1; pytest",
-    "f() { pytest; }; exec; f", "x=1 !true; pytest", "! x=1 pytest", "echo '${x:-{a}'; pytest",
+    "x=1 !true; pytest", "! x=1 pytest", "echo '${x:-{a}'; pytest",
     "echo \"${x:-{}\"; pytest", "node -e 'console.log(`${JSON.stringify({a:1})}`)'; pytest", "echo | time && pytest",
     "! f() { :; } || pytest", "true && ! f() { :; } || pytest", "! function f { :; } || pytest",
     "echo function f {} ; pytest", "{ echo function f {; }; pytest",
@@ -923,12 +946,6 @@ class CheckReading(Sandbox):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
                 self.assertTrue(gates._project_check(hook, command))
-        for command in SHELL_RULED_NO_CHECK:
-            with self.subTest(command=command):
-                self.assertFalse(gates.is_check(command))
-        for command in SHELL_RULED_CHECK:
-            with self.subTest(command=command):
-                self.assertTrue(gates.is_check(command))
         for command in ("pytest; " * 11_000, "pytest & " * 10_000 + "true", "pytest && " * 9_000 + "& true",
                         "x=1; " * 17_000 + "pytest &", "x=1 >f " * 12_000 + "pytest &",
                         "x=$(a) " * 12_000 + "pytest &", "x=" + "a" * 90_000 + " pytest &", "2>&1 " * 17_000 + "&",
@@ -967,6 +984,48 @@ class CheckReading(Sandbox):
                 start = time.process_time()
                 gates.is_check(command)
                 self.assertLess(time.process_time() - start, 5 * SLOWDOWN)
+
+    def test_the_forms_the_shells_settle_and_the_constructs_the_reader_does_not_model_read_as_the_rows_say(self):
+        hook = {"cwd": str(self.project)}
+        for command in SHELL_RULED_NO_CHECK:
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
+                self.assertFalse(gates._project_check(hook, command))
+        for command in SHELL_RULED_CHECK:
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command))
+                self.assertTrue(gates._project_check(hook, command))
+        for command in GATED_NO_CHECK:
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
+                self.assertFalse(gates._project_check(hook, command))
+        for command in GATED_CHECK:
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command))
+                self.assertTrue(gates._project_check(hook, command))
+        for command in ("x=1 >f " * 12_000 + "|| pytest", "{ :; }; " * 12_000 + "pytest", "f() { :; }; " * 6_000 + "pytest",
+                        "echo ${x}; " * 8_000 + "pytest", "kill " * 20_000 + "x; pytest", "f() { :; } && " * 4_000 + "true & pytest",
+                        "unset x; " * 8_000 + "pytest", "${x:-$(" * 9_000 + "pytest", "a " * 40_000 + "pytest",
+                        "env -i " * 15_000 + "pytest", "env " + "x=1 " * 20_000 + "pytest", "{ :; } " * 15_000 + "pytest",
+                        "declare " * 15_000 + "x; pytest", "timeout 5 " * 10_000 + "pytest", "time " * 20_000 + "pytest"):
+            with self.subTest(command=command[:30]):
+                start = time.process_time()
+                gates.is_check(command)
+                self.assertLess(time.process_time() - start, 0.5 * SLOWDOWN)
+        # A run ten times as long may take about ten times as long; a scan that grows with the square of it takes a hundred times.
+        for make in (lambda n: "true | " * n + "pytest", lambda n: "{ exit; } | " * n + "pytest",
+                     lambda n: "{ exit; } & " * n + "pytest", lambda n: "f() { :; }; " + "case a in a|b) f;; esac; " * n + "pytest",
+                     lambda n: "f() { :; } && true & " * n + "f", lambda n: "x=1 >f || " * n + "pytest"):
+            with self.subTest(command=make(2)):
+                costs = []
+                for n in (1_200, 12_000):
+                    runs = []
+                    for _ in range(2):
+                        start = time.process_time()
+                        gates.is_check(make(n))
+                        runs.append(time.process_time() - start)
+                    costs.append(min(runs))
+                self.assertLess(costs[1], 30 * max(costs[0], 0.01) + 0.1)
 
 
 class HookRunBudget(StopTranscripts):
