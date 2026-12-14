@@ -2594,16 +2594,25 @@ def _group_functions(line: str, groups: list[tuple[int, int]], depth: int) -> li
 _NO_QUOTES = str.maketrans("", "", "'\"\\")
 _RARE_WORDS = re.compile(
     r"(?<![\w$./-])(?:trap|readonly|local|coproc|setopt|unsetopt|emulate|zmodload|autoload|errexit)(?![\w./-])"
-    r"|(?<![\w$-])options(?:\[|\+?=)|(?<![\w${])(?:UID|EUID|PPID|BASHOPTS|SHELLOPTS)(?!\w)"
-    r"|(?<![\w$.-])kill(?![\w.-])[^;&|\n]{0,40}\$(?:\$|\{\$\}|\{?BASHPID)|(?<![\w$.-])shopt\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*o")
+    r"|(?<![\w$-])options(?:\[|\+?=)|(?<![\w${])(?:UID|EUID|PPID|BASHOPTS|SHELLOPTS)(?!\w)|(?<![\w$./-])TRAP[A-Z]+(?![\w.-])"
+    r"|(?<![\w$.{-])(?:status|ARGC|HISTCMD|ZSH_SUBSHELL|BASH_VERSINFO)\+?=|(?<![\w$./-])(?:integer|float)\s+-[A-Za-z]*r"
+    r"|(?<![\w$./-])ulimit\s+(?:-\S+\s+)*-[A-Za-z]*[up]"  # a limit on processes
+    r"|(?<![\w$.-])shopt\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*o")
 # A shell started with `-e` or `pipefail`, on a line with a literal failure that either one turns into a stop.
 _STOPPING_SHELL = re.compile(r"(?<![\w$.-])(?:ba|z|da|k)?sh\s+(?:-[A-Za-z]+\s+|[-+]o\s+\w+\s+)*(?:-[A-Za-z]*e|-o\s+pipefail)")
 _LITERAL_FAILURE = re.compile(r"(?<![\w$.-])(?:false|exit|return)(?![\w.-])|!\s")
 _WORD_HINTS = ("trap", "readonly", "local", "coproc", "setopt", "unsetopt", "emulate", "zmodload", "autoload", "errexit", "options",
-               "UID", "PPID", "SHELLOPTS", "BASHOPTS", "kill", "shopt")
+               "UID", "PPID", "SHELLOPTS", "BASHOPTS", "kill", "shopt", "TRAP", "status", "ARGC", "HISTCMD", "ZSH_SUBSHELL", "BASH_VERSINFO", "integer",
+               "float", "ulimit")
 _RARE_FDS = re.compile(r"(?<![\w$.-])(?:[3-9]|[1-9]\d+)[<>]|\{[A-Za-z_]\w*\}\s*[<>]")  # a descriptor above 2, named or numbered
 _RARE_DUPS = re.compile(r"[<>]\s*&(?!(?:[0-2]|-)(?![^\s;&|()<>`]))|[<>]\s+&")  # a dup or move to anything but 0, 1, 2 or a close
-_RARE_SUBSTITUTIONS = re.compile(r"(?:\$\(|`)\s*(?:!|exit(?![\w-]))|!\s+!")
+# A substitution with an `exit`, a `return` or a `!` in it, one level of parentheses deep, and `! !`.
+_RARE_SUBSTITUTIONS = re.compile(r"\$\((?:[^()`]|\([^()`]*\))*?(?<=[(;&|{\n])\s*\(?\s*(?:(?:builtin|eval|command)\s+)?(?:(?:exit|return)(?![\w-])|!\s)"
+                                 r"|`(?:[^`]*?[;&|{(\n])?\s*(?:(?:builtin|eval|command)\s+)?(?:(?:exit|return)(?![\w-])|!\s)|!\s+!")
+_KILL = re.compile(r"(?<![\w$.-])kill(?![\w.-])")
+_OWN_PID = re.compile(r"\$(?:\$|\{\$\}|\{?BASHPID)")
+_COMMAND_ENDS = re.compile(r"[;&|\n]")
+_DEFAULT_WORD = re.compile(r"\$\{#?\w*:?[-=+?]([^{}$\s]*)\}")  # the word in `${x:-word}` can be a command
 _LEAD_HINTS = ("declare", "typeset", "export", "exec", "eval", "time", "nice", "command", "env")
 # Wrappers that are programs, or that a shell runs as one, so an `exec` or `eval` after them is a program that is not there.
 _PROGRAM_WRAPPERS = frozenset(("nice", "nohup", "env", "timeout", "gtimeout", "sudo", "doas", "stdbuf", "caffeinate", "unbuffer",
@@ -2611,33 +2620,38 @@ _PROGRAM_WRAPPERS = frozenset(("nice", "nohup", "env", "timeout", "gtimeout", "s
 _BACKGROUND_HINTS = ("exit", "exec", "return", "logout")
 _RAW_RARE = re.compile(r"""\$'[^']*\\|[<>]\s*&\s*["'\\]""")  # `$'\x74rap'`, and a dup to a quoted word
 _REMOVERS = re.compile(r"(?<![\w$.-])unset(?![\w.-])")
-_DOLLAR_QUOTE = re.compile(r"\$(?=['\"])")  # `$'set'` and `$"set"` are the word `set`
+_DOLLAR_QUOTE = re.compile(r"(?<!\$)\$(?=['\"])")  # `$'set'` and `$"set"` are the word `set`, and `$$'x'` keeps its `$$`
+_FUNCTION_WORD = re.compile(r"(?<![^\s;&|(){}!])function[ \t]+[^\s;&|()<>]")  # `then function f`, `! function f`, a new line
+_EVAL_RUNNERS = frozenset(("exec", "run", "npx", "pnpx", "bunx", "uvx", "x", "flock", "watch", "script"))
+_REDIRECT_LEAD = re.compile(r"\d*[<>]|&>")  # a redirect before the command word, as in `2>/dev/null declare -r x`
 _FLAGGED_REMOVERS = re.compile(r"(?<![\w$.-])(?:unset[ \t]+-|(?:unfunction|unhash|disable)(?![\w.-]))")
-_SET_FLAGS = re.compile(r"(?<![\w$.-])set\s+(?:[-+]\w*\s+)*[-+][A-Za-z]*[enot]")
+_SET_FLAGS = re.compile(r"(?<![\w$.-])set\s+(?:[-+]\w*\s+)*[-+][A-Za-z]*[enoturbcijmqzZ]")
 _SEGMENTS = re.compile(r"[;|\n(){}`]|&&|(?<![<>])&(?!>)")
 _ENV_ASSIGN = re.compile(r"\w+=.*")
 _PREFIXES = frozenset(("sudo", "nohup", "command", "builtin", "env", "time", "nice", "xargs", "eval", "!", "then", "do", "else", "if",
-                       "while", "until", "sh", "bash", "zsh", "dash", "ksh"))
+                       "while", "until", "sh", "bash", "zsh", "dash", "ksh", "elif", "noglob", "nocorrect", "repeat"))
 
 
-_BRACES = re.compile(r"[{}]|(?<![^\s;&|(])(?:function[ \t]+[^\s;&|(){}]+|[^\s;&|(){}=$`]+[ \t]*\(\))(?:[ \t]*(\{))?")
+_BRACES = re.compile(r"[{}]|(?<![^\s;&|(])(?:function[ \t]+[^\s;&|(){}]+|[^\s;&|(){}=$`]+[ \t]*\(\))(?:\s*(\{))?")
 
 
 def _nested_definition(text: str) -> bool:
     """Is a function defined inside the braces of another's body?"""
     stack: list[bool] = []  # each open brace: whether it opens a function's body
+    bodies = 0  # the open braces that open a body
     for found in _BRACES.finditer(text):
         word = found[0]
         if word == "}":
             if stack:
-                stack.pop()
+                bodies -= stack.pop()
         elif word == "{":
             stack.append(False)
         else:
-            if any(stack):
+            if bodies:
                 return True
             if found[1]:
                 stack.append(True)
+                bodies += 1
     return False
 
 
@@ -2663,10 +2677,20 @@ def _background_end(text: str) -> bool:
 _BRACE_IN_SUBSTITUTION = re.compile(r"\$\{[^}$()\s]{0,40}\$\([^()}]{0,80}\{")
 
 
-def _rare(command: str) -> bool:
+def _rare(command: str, posix: bool = True) -> bool:
     """Whether the command uses a construct the reader does not model, with its quotes and backslashes taken out:
     the shells differ on these, or fail on them in ways that depend on state the reader does not follow."""
+    if "\\\n" in command:
+        command = command.replace("\\\n", "")  # a line continuation joins the words it splits
     text = (_DOLLAR_QUOTE.sub("", command) if "$'" in command or '$"' in command else command).translate(_NO_QUOTES)
+    if not posix and "`" in text:
+        text = text.replace("`", "")  # PowerShell's escape
+    braced = text
+    if "${" in text:
+        text = _DEFAULT_WORD.sub(r"\1", text)
+    if "kill" in text and _KILL.search(text) and "$" in text and any(
+            _KILL.search(part) and _OWN_PID.search(part) for part in _COMMAND_ENDS.split(text) if "kill" in part):
+        return True
     if ("$'" in command or "&" in command) and _RAW_RARE.search(command) or any(word in text for word in _WORD_HINTS) and _RARE_WORDS.search(text):
         return True
     if "<" in text or ">" in text:
@@ -2677,10 +2701,10 @@ def _rare(command: str) -> bool:
     if ("$(" in text or "`" in text or "!" in text) and _RARE_SUBSTITUTIONS.search(text):
         return True
     if "set" in text and _SET_FLAGS.search(text) or "unset" in text and (
-            _FLAGGED_REMOVERS.search(text) or _REMOVERS.search(text) and _DEFINES.search(text)) or (
+            _FLAGGED_REMOVERS.search(text) or _REMOVERS.search(text) and (_DEFINES.search(text) or _FUNCTION_WORD.search(text))) or (
             "unfunction" in text or "unhash" in text or "disable" in text) and _FLAGGED_REMOVERS.search(text):
         return True
-    if "${" in text and (text.count("${") > text.count("}") or _BRACE_IN_SUBSTITUTION.search(text)):
+    if "${" in braced and (braced.count("${") > braced.count("}") or _BRACE_IN_SUBSTITUTION.search(braced)):
         return True
     if "&" in text and any(word in text for word in _BACKGROUND_HINTS) and _background_end(text):
         return True
@@ -2690,13 +2714,12 @@ def _rare(command: str) -> bool:
         return False
     for segment in _SEGMENTS.split(text):
         lead = True  # only prefixes of a command come before the word
-        declared = False
+        wrapped = False  # past a program wrapper, its flags, their values, numbers and assignments
         words = segment.split()
         for k, word in enumerate(words):
             name = word.rsplit("/", 1)[-1]
             after = words[k + 1] if k + 1 < len(words) else ""
-            if lead and name in ("declare", "typeset", "export") and not declared:
-                declared = True
+            if lead and name in ("declare", "typeset", "export"):
                 if any(item[:1] in "-+" and item[1:2].isalpha() for item in words[k + 1:]):
                     return True
             elif lead and name == "exec" and ("<" in segment or ">" in segment):
@@ -2708,8 +2731,8 @@ def _rare(command: str) -> bool:
                 return True
             elif name in ("timeout", "gtimeout") and after and not (after.isascii() and after.isdecimal() and len(after) < 9):
                 return True
-            elif name in ("exec", "eval") and k and _wrapped_builtin(words, k):
-                return True
+            elif name in ("exec", "eval") and wrapped or name == "eval" and k and words[k - 1].rsplit("/", 1)[-1] in _EVAL_RUNNERS:
+                return True  # a program that runs `eval` finds no such program
             elif name == "env":
                 j, assigned = k + 1, False
                 while j < len(words):
@@ -2723,20 +2746,10 @@ def _rare(command: str) -> bool:
                         break
                 if j < len(words) and words[j][:1] == "-":
                     return True
-            lead = lead and (word[:1] == "-" or name in _PREFIXES or bool(_ENV_ASSIGN.fullmatch(word)))
-    return False
-
-
-def _wrapped_builtin(words: list, k: int) -> bool:
-    """Is `words[k]` the command a program wrapper runs, past its flags, their values, numbers and assignments?"""
-    j = k - 1
-    while j >= 0:
-        word = words[j]
-        if word.rsplit("/", 1)[-1] in _PROGRAM_WRAPPERS:
-            return True
-        if not (word[:1] == "-" or word.isdecimal() or _ENV_ASSIGN.fullmatch(word) or j and words[j - 1][:1] == "-"):
-            return False
-        j -= 1
+            lead = lead and (word[:1] == "-" or name in _PREFIXES or bool(_ENV_ASSIGN.fullmatch(word)) or bool(_REDIRECT_LEAD.match(word))
+                             or k > 0 and (words[k - 1] == "repeat" or words[k - 1][-1] in "<>"))
+            wrapped = name in _PROGRAM_WRAPPERS or wrapped and (
+                word[:1] == "-" or word.isdecimal() or bool(_ENV_ASSIGN.fullmatch(word)) or k > 0 and words[k - 1][:1] == "-")
     return False
 
 
@@ -2756,7 +2769,7 @@ def is_check(command: str, rewrite=None, depth: int = 0, posix: bool = True) -> 
         kept = _BUILTIN_EVAL.sub(lambda found: " " * len(found[1]), kept)  # `builtin eval` is `eval`
     if "eval" in kept and "--" in kept:
         kept = _EVAL_DASHES.sub(lambda found: found[1] + "eval   ", kept)  # `eval -- x` is `eval x`, whatever reads `eval` next
-    if not depth and _rare(kept):
+    if not depth and _rare(kept, posix):
         return False
     if posix and (kept := _unrefused(kept)) is None:
         return False
@@ -3491,7 +3504,7 @@ _MODE_TAKERS = _MODE_SECOND | {"open", "dump"}
 _DBM = frozenset({"dbm", "dbm.dumb", "dbm.gnu", "dbm.ndbm", "dbm.sqlite3"})
 _STREAMS = frozenset({"stdout", "stderr", "stdin", "__stdout__", "__stderr__"})
 # Calls that run the code in a string they are given, as `exec` does.
-_RUN_METHODS = frozenset({"run", "runctx", "runeval", "runcall", "runfunc", "runsource", "runcode"})
+_RUN_METHODS = frozenset({"run", "runctx", "runeval", "runcall", "runfunc", "runsource", "runcode", "push"})
 _RUN_MODULES = frozenset({"trace", "cProfile", "profile", "bdb", "pdb", "code"})
 _CODE_RUNNERS = {"timeit": {"timeit", "repeat", "Timer"}, "cProfile": {"run", "runctx"}, "profile": {"run", "runctx"},
                  "pdb": {"run", "runeval", "runctx"}}
