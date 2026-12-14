@@ -413,18 +413,21 @@ GATED_NO_CHECK = (
     'pytest 3>&-', 'exec {fd}>f; pytest >&$fd', 'true >&3 && pytest', '{ exit; } >&3; pytest', 'x=$(exit 3) && pytest',
     'x=$(! true) && pytest', '! ! true; pytest', 'time -p true || exit; pytest', '/usr/bin/time -f x pytest',
     'timeout -k 5 pytest', 'timeout 1e9 pytest', 'timeout 5s pytest', 'env -0 true || pytest', 'env -S true || pytest',
-    'env -P /usr/bin true || pytest', 'nice -n 5 pytest', 'command -p pytest', 'set -e; false; pytest',
+    'env -P /usr/bin true || pytest', 'nice -5 pytest', 'nice -n -5 pytest', 'nice -n x pytest', 'command -p pytest', 'set -e; false; pytest',
     'set -o errexit; false; pytest', 'set +e; false; pytest', 'set -n; pytest', 'x=1 >f || pytest', 'x=1 > f || pytest',
     'x=1 2>&1 || pytest', 'x=1 exec|| f', 'x=1 exec || pytest', 'f() { pytest; }; x=1 exec|| f',
     'f() { pytest; }&& { exit; } & f', 'f() { pytest; } && true & f', 'true && f() { pytest; } & f',
     'f() { g() { pytest; }; }; (f | g)', 'f() { g() { pytest; }; }; f; g', 'pytest; (echo ${x)', 'x=(a ${false)) && pytest',
     '{ pytest; } ! true', '{ pytest; } x', 'f() { pytest; } x', 'echo ${x:-$({ pytest; })}', 'f() { pytest; }; kill -9 $$; f',
-    'eval -- exit; pytest', 'f() { pytest; } & f', 'x=1 exec 2>&1 || pytest',
+    'eval -- exit; pytest', 'f() { pytest; } & f', 'x=1 exec 2>&1 || pytest', 'nohup exec pytest', 'nice exec pytest',
+    'timeout 5 eval pytest', 'env FOO=1 exec pytest', 'env -i exec pytest', 'stdbuf -o0 exec pytest', 'nice -n 5 exec pytest',
+    'sudo -u bob exec pytest', 'command exec pytest', 'caffeinate -i eval pytest',
 )
 GATED_CHECK = (
     'echo ${x:-a}; pytest', '{ pytest; } && pytest', '{ pytest; }; pytest', 'x=1 exec; pytest', 'f() { pytest; }; x=1 exec; f',
     'x=1 2>&1 && pytest', 'x=1 >f && pytest', 'x=1 >f; pytest', 'f() { pytest; } && true; f', 'f() { pytest; }; f &',
     'true && pytest &', 'env -i x=1 true; pytest', 'echo ${x}; pytest', '{ pytest; } 2>&1', 'unset x && pytest',
+    'nice -n 5 pytest', 'nice -n 19 pytest -q', 'nice -n 5 -- pytest', 'x=1 exec pytest', 'FOO=1 eval pytest',
 )
 
 # Rows the shells settle: none runs `pytest` for the first, all three run it for the second.

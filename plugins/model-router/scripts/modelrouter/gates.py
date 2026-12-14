@@ -2600,7 +2600,10 @@ _WORD_HINTS = ("trap", "readonly", "local", "coproc", "setopt", "unsetopt", "emu
 _RARE_FDS = re.compile(r"(?<![\w$.-])(?:[3-9]|[1-9]\d+)[<>]|\{[A-Za-z_]\w*\}\s*[<>]")  # a descriptor above 2, named or numbered
 _RARE_DUPS = re.compile(r"[<>]\s*&(?!(?:[0-2]|-)(?![^\s;&|()<>`]))|[<>]\s+&")  # a dup or move to anything but 0, 1, 2 or a close
 _RARE_SUBSTITUTIONS = re.compile(r"(?:\$\(|`)\s*(?:!|exit(?![\w-]))|!\s+!")
-_LEAD_HINTS = ("declare", "typeset", "export", "exec", "time", "nice", "command", "env")
+_LEAD_HINTS = ("declare", "typeset", "export", "exec", "eval", "time", "nice", "command", "env")
+# Wrappers that are programs, or that a shell runs as one, so an `exec` or `eval` after them is a program that is not there.
+_PROGRAM_WRAPPERS = frozenset(("nice", "nohup", "env", "timeout", "gtimeout", "sudo", "doas", "stdbuf", "caffeinate", "unbuffer",
+                               "chronic", "ionice", "xvfb-run", "command", "time", "arch"))
 _BACKGROUND_HINTS = ("exit", "exec", "return", "logout")
 _RAW_RARE = re.compile(r"""\$'[^']*\\|[<>]\s*&\s*["'\\]""")  # `$'\x74rap'`, and a dup to a quoted word
 _REMOVERS = re.compile(r"(?<![\w$.-])unset(?![\w.-])")
@@ -2691,9 +2694,14 @@ def _rare(command: str) -> bool:
                     return True
             elif lead and name == "exec" and ("<" in segment or ">" in segment):
                 return True
+            elif name == "nice" and after == "-n" and k + 2 < len(words) and words[k + 2].isascii() and words[k + 2].isdecimal() \
+                    and len(words[k + 2]) < 3:
+                pass  # `nice -n 19` takes a plain increment the way every shell runs it
             elif name in ("time", "nice") and after[:1] == "-" or name == "command" and after[:1] == "-" and after not in ("-v", "-V"):
                 return True
             elif name in ("timeout", "gtimeout") and after and not (after.isascii() and after.isdecimal() and len(after) < 9):
+                return True
+            elif name in ("exec", "eval") and k and _wrapped_builtin(words, k):
                 return True
             elif name == "env":
                 j, assigned = k + 1, False
@@ -2709,6 +2717,19 @@ def _rare(command: str) -> bool:
                 if j < len(words) and words[j][:1] == "-":
                     return True
             lead = lead and (word[:1] == "-" or name in _PREFIXES or bool(_ENV_ASSIGN.fullmatch(word)))
+    return False
+
+
+def _wrapped_builtin(words: list, k: int) -> bool:
+    """Is `words[k]` the command a program wrapper runs, past its flags, their values, numbers and assignments?"""
+    j = k - 1
+    while j >= 0:
+        word = words[j]
+        if word.rsplit("/", 1)[-1] in _PROGRAM_WRAPPERS:
+            return True
+        if not (word[:1] == "-" or word.isdecimal() or _ENV_ASSIGN.fullmatch(word) or j and words[j - 1][:1] == "-"):
+            return False
+        j -= 1
     return False
 
 
