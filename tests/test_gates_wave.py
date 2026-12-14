@@ -12,12 +12,13 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import SLOWDOWN, Sandbox, StopTranscripts, gates, hooks, store
+from support import SCRIPTS, SLOWDOWN, Sandbox, StopTranscripts, gates, hooks, store
 
 NO_CHECK = [
     "ruff clean", "ruff rule E501", "ruff linter", "ruff config", "ruff version", "bash -n scripts/test.sh",
@@ -1190,6 +1191,17 @@ class CheckReading(Sandbox):
                         runs.append(time.process_time() - start)
                     costs.append(min(runs))
                 self.assertLess(costs[1], 30 * max(costs[0], 0.01) + 0.1)
+
+
+class PatternLoading(unittest.TestCase):
+    def test_loading_the_reader_compiles_no_pattern_and_a_used_one_takes_its_name(self):
+        code = ("import re, sys; sys.path.insert(0, sys.argv[1]); from modelrouter import gates\n"
+                "print(sorted(k for k, v in vars(gates).items() if isinstance(v, re.Pattern)))\n"
+                "gates.is_check('trap f EXIT; pytest')\n"
+                "print(sorted(k for k, v in vars(gates).items() if type(v) is gates._Lazy and v.real is not None))\n")
+        run = subprocess.run([sys.executable, "-c", code, str(SCRIPTS)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stderr[-2000:])
+        self.assertEqual(run.stdout.splitlines(), ["['_ASSIGN']", "[]"])
 
 
 class HookRunBudget(StopTranscripts):

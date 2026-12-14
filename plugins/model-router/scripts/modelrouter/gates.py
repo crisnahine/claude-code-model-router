@@ -23,13 +23,30 @@ from . import calls, edit_record, session, store, transcript
 from . import config as cfg
 from .settings import Settings
 
+
+class _Lazy:
+    """A pattern compiled on first use, which then takes the place of its module name: a hook that reads no command never
+    pays to compile the reader's patterns."""
+    __slots__ = ("pattern", "flags", "name", "real")
+
+    def __init__(self, pattern: str, flags: int = 0):
+        self.pattern, self.flags, self.name, self.real = pattern, flags, None, None
+
+    def __getattr__(self, attr: str):
+        if self.real is None:
+            self.real = re.compile(self.pattern, self.flags)
+            if self.name:
+                globals()[self.name] = self.real
+        return getattr(self.real, attr)
+
+
 # A script named for a check: test_api.py, run_checks.sh, run_checks.ps1, lint.sh, verify.sh. `checkout.sh`, `verify-token.js` and
 # `lint_fix.py` are not.
-_SCRIPT = re.compile(r"(?:\S*/)?(?:(?:tests?|checks?|spec|lint(?![_.-]fix\b)|type-?check)(?:[_.-][\w.-]*)?"
+_SCRIPT = _Lazy(r"(?:\S*/)?(?:(?:tests?|checks?|spec|lint(?![_.-]fix\b)|type-?check)(?:[_.-][\w.-]*)?"
                      r"|[\w.-]*[_.-](?:tests?|checks?|specs?|lint|type-?check)|verify|validate)\.(?:py|[cm]?js|ts|rb|sh|ps1|cmd|bat)")
 # A task named for setting up, cleaning, fixing or watching checks nothing: `lint:fix`, `test-setup`, `test:watch`.
 # `format` alone is one of those, but a task that starts with `check` and names it, `check-format`, runs `prettier --check`.
-_TASK = re.compile(r"(?![\w:.-]*[:_-](?:fix|data|setup|clean|seed|env|db|reset|fixtures|install|server|watch|updates|gen"
+_TASK = _Lazy(r"(?![\w:.-]*[:_-](?:fix|data|setup|clean|seed|env|db|reset|fixtures|install|server|watch|updates|gen"
                    r"|bundle|autofix|fixall|write|staged)(?![^\W_]))"
                    r"(?!(?!check[:_-])[\w:.-]*[:_-]format(?![^\W_]))"
                    r"(?:tests?|lint|type-?check|check|vet|verify|validate|spec|clippy|nextest|analyze|credo|dialyzer"
@@ -136,32 +153,32 @@ _LINE_FLAGS = {"nix-shell": ("--run", "--command")}
 _COMMANDS = (_RUNNERS | set(_SUBCOMMAND) | _TASK_FIRST | _TASK_ANY | _PACKAGE_MANAGERS | _SHELLS | set(_INLINE)
              | set(_WINDOWS_SHELLS)
              | set(_LINE_FLAGS) | {key.split()[0] for key in (*_WRAPPERS, *_FORMATTERS)} | {"coverage", "composer"})
-_PYTHON = re.compile(r"py(?:thon[\d.]*)?")  # `py` is the Windows launcher
-_VARIABLE = re.compile(r"\$\{?\w+\}?")  # "$PY -m pytest": a variable that holds the interpreter
+_PYTHON = _Lazy(r"py(?:thon[\d.]*)?")  # `py` is the Windows launcher
+_VARIABLE = _Lazy(r"\$\{?\w+\}?")  # "$PY -m pytest": a variable that holds the interpreter
 _ASSIGN = re.compile(r"[A-Za-z_]\w*(?:\[[1-9]\d*\])?\+?=")  # zsh fails on `a[0]=1 cmd` and `a[x]=1 cmd`
-_EVAL_ASSIGN = re.compile(r"[A-Za-z_]\w*\+?=")  # zsh gives `eval` the word `a[1]=1` as a pattern that matches no file
-_PLAIN_ASSIGN = re.compile(r"[^\s=\[\]*?]+=")  # `env` sets any `name=value`; zsh fails on a pattern that matches no file
-_ARRAY_NAME = re.compile(r"[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=")
-_HEREDOC = re.compile(r"""(?<!<)<<(?!<)(-?)[ \t]*((?:[^\s'"\\<>|&;()]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+)""")
-_TAG_QUOTE = re.compile(r"""'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)""")  # a heredoc tag's quotes and backslashes, which bash drops
+_EVAL_ASSIGN = _Lazy(r"[A-Za-z_]\w*\+?=")  # zsh gives `eval` the word `a[1]=1` as a pattern that matches no file
+_PLAIN_ASSIGN = _Lazy(r"[^\s=\[\]*?]+=")  # `env` sets any `name=value`; zsh fails on a pattern that matches no file
+_ARRAY_NAME = _Lazy(r"[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=")
+_HEREDOC = _Lazy(r"""(?<!<)<<(?!<)(-?)[ \t]*((?:[^\s'"\\<>|&;()]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+)""")
+_TAG_QUOTE = _Lazy(r"""'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)""")  # a heredoc tag's quotes and backslashes, which bash drops
 # A pipe with no command after it, or a `<` with a pipe for its file, is a syntax error, so nothing in the command runs.
 # The look back comes after the `|` or `<`, so a search skips straight to one.
-_EMPTY_PIPE = re.compile(r"\|(?<![\\|]\|)(?:&|(?![&|]))\s*(?:[|&;)]|!(?!\S)|$)|<(?<![<\\]<)\s*\|")
-_BASH_ESCAPE = re.compile(r"\\([\\$`\n])|\$[({]|`")  # what bash rewrites in an unquoted heredoc's body
+_EMPTY_PIPE = _Lazy(r"\|(?<![\\|]\|)(?:&|(?![&|]))\s*(?:[|&;)]|!(?!\S)|$)|<(?<![<\\]<)\s*\|")
+_BASH_ESCAPE = _Lazy(r"\\([\\$`\n])|\$[({]|`")  # what bash rewrites in an unquoted heredoc's body
 _SEPARATORS = frozenset(";&|()`\n")
-_FD_DUP = re.compile(r"(?<![^\s;&|()])(\d*)([<>])&(?:\d+|-)(?![^\s;&|()<>])")  # `2>&1`, `>&2`, `<&3`, `3>&-`
-_FD_FILE = re.compile(r"""(?<![^\s;&|()])(?:&(?=>)|(?:[02-9]|\d\d+)>>?[ \t]*(?:"[^"\n]*"|'[^'\n]*'|[^\s'"<>|&;()]+))""")
-_PLAIN = re.compile(r"(?:[^\\'\"`$(#]|\$(?!\()|(?<=[^ \t\n;&|()])#)+")
-_PLAIN_GROUPED = re.compile(r"(?:[^\\'\"`$()#]|\$(?!\()|(?<=[^ \t\n;&|()])#)+")  # inside `(` or `$(`, where `)` closes
-_PLAIN_QUOTED = re.compile(r"[^\\\"$`]+")  # inside double quotes
+_FD_DUP = _Lazy(r"(?<![^\s;&|()])(\d*)([<>])&(?:\d+|-)(?![^\s;&|()<>])")  # `2>&1`, `>&2`, `<&3`, `3>&-`
+_FD_FILE = _Lazy(r"""(?<![^\s;&|()])(?:&(?=>)|(?:[02-9]|\d\d+)>>?[ \t]*(?:"[^"\n]*"|'[^'\n]*'|[^\s'"<>|&;()]+))""")
+_PLAIN = _Lazy(r"(?:[^\\'\"`$(#]|\$(?!\()|(?<=[^ \t\n;&|()])#)+")
+_PLAIN_GROUPED = _Lazy(r"(?:[^\\'\"`$()#]|\$(?!\()|(?<=[^ \t\n;&|()])#)+")  # inside `(` or `$(`, where `)` closes
+_PLAIN_QUOTED = _Lazy(r"[^\\\"$`]+")  # inside double quotes
 # An input redirect, with the descriptor it names when a number or a `{name}` stands alone before it; `{fd}<&-` fails
 # with no `$fd`, so it reads as one of 0. `<<<`, `<<` and `<>` go with their descriptor.
-_INPUT_REDIRECT = re.compile(r"(?:(?<!\S)(\d+|\{[A-Za-z_]\w*\}(?!<&-)))?<(?:<<?|>)?(?!\()")
+_INPUT_REDIRECT = _Lazy(r"(?:(?<!\S)(\d+|\{[A-Za-z_]\w*\}(?!<&-)))?<(?:<<?|>)?(?!\()")
 # What may follow cat's heredoc: its `-`, the end of a `( ... )` or `{ ...; }` it is alone in, a pipe or `|&`, then `tee`s.
-_CAT_PIPE = re.compile(r"[ \t]*(?:-[ \t]*)?(?:(\)|;[ \t]*[)}])[ \t]*)?\|(?:&|(?!\|))"
+_CAT_PIPE = _Lazy(r"[ \t]*(?:-[ \t]*)?(?:(\)|;[ \t]*[)}])[ \t]*)?\|(?:&|(?!\|))"
                        r"((?:[ \t]*tee(?:[ \t]+[^\s;&|<>()`$'\"\\]+)*[ \t]*\|(?:&|(?!\|)))*)")
 # `f()` or `function f`: a function definition, whose body runs only when called.
-_DEFINES = re.compile(r"(?:^|[\s;&|(){}])[^\s;&|()<>=$`{}]+[ \t]*\([ \t]*\)|(?:^|[;&|(){}])[ \t]*function[ \t]+[^\s;&|()<>]")
+_DEFINES = _Lazy(r"(?:^|[\s;&|(){}])[^\s;&|()<>=$`{}]+[ \t]*\([ \t]*\)|(?:^|[;&|(){}])[ \t]*function[ \t]+[^\s;&|()<>]")
 _CODE_LIMIT = 32_000  # characters of Python code read for a check; longer code asks for one
 _code_left = _CODE_LIMIT  # what is left of it in one `is_check` call, over all the code its command line holds
 _CHECKED = "\0"  # the code a heredoc's code that is a check reads as, so it is not parsed or counted twice
@@ -335,10 +352,10 @@ def _keep_scan(hook_input: dict, shell: _Shell, wrote: float) -> None:
 
 
 # `serve &` and `(serve &)`, not `a && b`, `2>&1`, `&>log` or `|&`.
-_DETACHED = re.compile(r"(?<![&>|<\\])&(?=\s|\)|$)")
+_DETACHED = _Lazy(r"(?<![&>|<\\])&(?=\s|\)|$)")
 # In PowerShell an `&` that opens a statement runs the command after it, and only one after a command is a job.
 # So is a `Start-Job` or a `Start-Process` with no `-Wait`, as a statement or as what a variable is set to.
-_DETACHED_POWERSHELL = re.compile(r"[^\s;|({=&><][ \t]*&(?=\s|\)|$)"
+_DETACHED_POWERSHELL = _Lazy(r"[^\s;|({=&><][ \t]*&(?=\s|\)|$)"
                                   r"|(?:^|[;|({&=])[ \t]*(?:start-job|sajb|start-threadjob"
                                   # Only an `Invoke-Command` with `-AsJob` is a job; `_without_idle_invoke_command` blanks the rest.
                                   r"|invoke-command|icm"
@@ -348,13 +365,13 @@ _DETACHED_POWERSHELL = re.compile(r"[^\s;|({=&><][ \t]*&(?=\s|\)|$)"
                                   r"(?!(?:[^;|&\n`]|`[ \t]*\n|`){0,300}\s-wait\b(?!:[ \t]*\$false)))(?![\w-])",
                                   re.IGNORECASE | re.MULTILINE)
 # A statement runs to a `;`, `|`, `&` or line break, and a backtick before a line break joins the next line.
-_ASJOB = re.compile(r"\s-asjob\b(?!:[ \t]*\$false)", re.IGNORECASE)
-_STATEMENT_RUN = re.compile(r"(?:[^;|&\n`]|`[ \t]*\n|`)+")
-_INVOKE_COMMAND = re.compile(r"((?:^|[;|({&=])[ \t]*)(invoke-command|icm)(?![\w-])", re.IGNORECASE | re.MULTILINE)
+_ASJOB = _Lazy(r"\s-asjob\b(?!:[ \t]*\$false)", re.IGNORECASE)
+_STATEMENT_RUN = _Lazy(r"(?:[^;|&\n`]|`[ \t]*\n|`)+")
+_INVOKE_COMMAND = _Lazy(r"((?:^|[;|({&=])[ \t]*)(invoke-command|icm)(?![\w-])", re.IGNORECASE | re.MULTILINE)
 # A command that ends a job it started: `kill %1`, `kill $PID`, `wait $PID`. A `wait` alone ends them all.
-_REAPS = re.compile(r"(?<![^;&|({\n])[ \t]*(?:(?:then|do|else)[ \t]+)?(wait|p?kill)(?![\w.-])[ \t]*([^;&|)\n]*)")
+_REAPS = _Lazy(r"(?<![^;&|({\n])[ \t]*(?:(?:then|do|else)[ \t]+)?(wait|p?kill)(?![\w.-])[ \t]*([^;&|)\n]*)")
 # `$p.WaitForExit()` waits for the process `$p` holds; with a timeout it may return with the process still running.
-_REAPS_POWERSHELL = re.compile(r"(?:(?<![^;&|({=\n])[ \t]*|(?<=[\w)\]])\.(?=waitforexit\(\s*\)))"
+_REAPS_POWERSHELL = _Lazy(r"(?:(?<![^;&|({=\n])[ \t]*|(?<=[\w)\]])\.(?=waitforexit\(\s*\)))"
                                r"(wait-job|wjb|(?:stop|wait)-process|spps|stop-job|spjb|p?kill|waitforexit"
                                r"|(?:receive-job|rcjb)(?=[^;&|)\n]{0,300}\s-wait\b))"
                                r"(?![\w-])[ \t]*([^;&|)\n]*)", re.IGNORECASE)
@@ -545,8 +562,8 @@ def handing_back(hook_input: dict) -> str | None:
     return note
 
 
-_SAFE_NAME = re.compile(r"[\w./@+()\[\]-]{1,160}", re.ASCII)
-_AGENT_NAME = re.compile(r"[\w-]{1,80}", re.ASCII)
+_SAFE_NAME = _Lazy(r"[\w./@+()\[\]-]{1,160}", re.ASCII)
+_AGENT_NAME = _Lazy(r"[\w-]{1,80}", re.ASCII)
 _NAMES_SHOWN = 8
 
 
@@ -594,18 +611,18 @@ def _nth(n: int) -> str:
 
 
 # A redirect into a file: `> notes.md`, `>> "docs/a b.md"`, `1>`, `&>`, `>|`. Not `2>`, `>&2` or `<<`.
-_REDIRECT = re.compile(r"""(?:(?<![<>&\d])|(?<![\w<>&])1|(?<![<>&])&)>>?(?:\||&(?![\d-]))?[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s'"<>|&;()]+))""")
+_REDIRECT = _Lazy(r"""(?:(?<![<>&\d])|(?<![\w<>&])1|(?<![<>&])&)>>?(?:\||&(?![\d-]))?[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s'"<>|&;()]+))""")
 # A PowerShell here-string opens on a line ending in `@'` or `@"` and closes on a line starting with `'@` or `"@`.
-_HERE_STRING_OPEN = re.compile(r"""(?:^|[ \t=(,])@(['"])[ \t]*$""")
+_HERE_STRING_OPEN = _Lazy(r"""(?:^|[ \t=(,])@(['"])[ \t]*$""")
 # `tee` is Tee-Object's alias, so it counts only as the first word of a statement.
-_POWERSHELL_WRITER = re.compile(r"(?:\b(?:set-content|add-content|out-file|tee-object)\b|^\s*tee(?![\w-]))(.*)", re.IGNORECASE)
+_POWERSHELL_WRITER = _Lazy(r"(?:\b(?:set-content|add-content|out-file|tee-object)\b|^\s*tee(?![\w-]))(.*)", re.IGNORECASE)
 _POWERSHELL_PATH_FLAGS = {"-path", "-filepath", "-literalpath"}
 _POWERSHELL_SWITCHES = {"-nonewline", "-force", "-append", "-passthru", "-noclobber", "-confirm", "-whatif",
                         "-asbytestream", "-usetransaction", "-verbose", "-debug"}
 # Quoted text is matched first, so a `>` inside it is not read as a redirect.
-_QUOTED_OR_REDIRECT = re.compile(r"""'[^']*'|"(?:`.|[^"`])*"|""" + _REDIRECT.pattern)
+_QUOTED_OR_REDIRECT = _Lazy(r"""'[^']*'|"(?:`.|[^"`])*"|""" + _REDIRECT.pattern)
 # The writer's own statement: up to the first `;`, `|` or `&` outside quotes.
-_STATEMENT = re.compile(r"""(?:'[^']*'|"[^"]*"|[^;|&'"])*""")
+_STATEMENT = _Lazy(r"""(?:'[^']*'|"[^"]*"|[^;|&'"])*""")
 
 
 def _outside_here_strings(lines: list[str]) -> set[int]:
@@ -675,7 +692,7 @@ def _moved_to(line: str, base: str | None, pushed: list) -> str | None:
 
 
 # A word that is `cd` or `tee` once its quotes and escapes are gone.
-_CD_OR_TEE = re.compile(r"""c["'\\]*d|t["'\\]*e["'\\]*e""")
+_CD_OR_TEE = _Lazy(r"""c["'\\]*d|t["'\\]*e["'\\]*e""")
 
 
 @_or_else(True)
@@ -741,7 +758,7 @@ def _ran_until(tail: str | None, started: dict) -> list[tuple[float, float]]:
             for call, start in started.items()]
 
 
-_STAMP = re.compile(r'"timestamp"\s*:\s*"([^"]+)"')
+_STAMP = _Lazy(r'"timestamp"\s*:\s*"([^"]+)"')
 
 
 def _started(transcript_path: object) -> float:
@@ -757,15 +774,15 @@ def _started(transcript_path: object) -> float:
 # Folders that hold dependencies, caches and build output, not an agent's work.
 _NOT_WORK = frozenset({"node_modules", "__pycache__", "venv", "target", "dist", "build", "vendor"})
 _FOLDS = os.name == "nt" or sys.platform == "darwin"  # git's guess on a volume with no repository config to read
-_SECTION = re.compile(r"\s*\[([^\]]*)\](.*)")
-_HEADER = re.compile(r'[-.A-Za-z0-9]+(?: "(?:[^"\\]|\\.)*")?')  # git's `name` or `name "subsection"`, nothing else
-_KEY = re.compile(r"\s*(?:[#;].*|[A-Za-z][-A-Za-z0-9]*(?:\s*[=#;].*)?\s*)?")  # a key git reads, with its value or comment
+_SECTION = _Lazy(r"\s*\[([^\]]*)\](.*)")
+_HEADER = _Lazy(r'[-.A-Za-z0-9]+(?: "(?:[^"\\]|\\.)*")?')  # git's `name` or `name "subsection"`, nothing else
+_KEY = _Lazy(r"\s*(?:[#;].*|[A-Za-z][-A-Za-z0-9]*(?:\s*[=#;].*)?\s*)?")  # a key git reads, with its value or comment
 # A `#` or `;` starts a comment outside double quotes only. A quote left open runs to the end of the line.
-_IGNORECASE = re.compile(r'\s*ignorecase\s*(?:=\s*((?:[^#;"\\]|\\.|"(?:[^"\\]|\\.)*(?:"|$))*?))?\s*(?:[#;].*)?$', re.IGNORECASE)
-_CONTINUED = re.compile(r'(?:[^#;"\\]|\\.|"(?:[^"\\]|\\.)*")*\\')  # a value that goes on past its trailing backslash
+_IGNORECASE = _Lazy(r'\s*ignorecase\s*(?:=\s*((?:[^#;"\\]|\\.|"(?:[^"\\]|\\.)*(?:"|$))*?))?\s*(?:[#;].*)?$', re.IGNORECASE)
+_CONTINUED = _Lazy(r'(?:[^#;"\\]|\\.|"(?:[^"\\]|\\.)*")*\\')  # a value that goes on past its trailing backslash
 _BOOLEANS = {**dict.fromkeys(("true", "yes", "on"), True), **dict.fromkeys(("false", "no", "off", ""), False)}
 # Any other value git reads as C's strtoimax does in base 0, with a k, m or g unit, and refuses outside a 32-bit int.
-_INTEGER = re.compile(r"([+-]?)(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)([kKmMgG]?)")
+_INTEGER = _Lazy(r"([+-]?)(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)([kKmMgG]?)")
 # The scan stops at whichever comes first, so a slow disk or a long .gitignore can't run the hook into its timeout.
 _SCAN_LIMIT, _SCAN_SECONDS = 20000, 3.0
 
@@ -976,20 +993,20 @@ def _told_at(tail: str | None, since: float, started: float) -> float:
     return min((at for at in [started, *transcript.rows(tail).briefed()] if at >= since), default=float("inf"))
 
 
-_ARITHMETIC = re.compile(r"(\$|(?:^|[;&|(`{\n])[ \t]*)(\(\((?:[^()$`]|\$(?!\()|\([^()$`]*\))*\)\))")
-_ARITH_TOKEN = re.compile(r"\s*(?:(\d[\w.#@]*)|([A-Za-z_]\w*)|(\$(?:[A-Za-z_]\w*|\{[^{}$]*\}|[0-9?#!@*$-]))"
+_ARITHMETIC = _Lazy(r"(\$|(?:^|[;&|(`{\n])[ \t]*)(\(\((?:[^()$`]|\$(?!\()|\([^()$`]*\))*\)\))")
+_ARITH_TOKEN = _Lazy(r"\s*(?:(\d[\w.#@]*)|([A-Za-z_]\w*)|(\$(?:[A-Za-z_]\w*|\{[^{}$]*\}|[0-9?#!@*$-]))"
                           r"|(\*\*=?|<<=?|>>=?|\+\+|--|&&|\|\||[<>!=]=|[-+*/%&|^]=|[-+*/%&|^~!<>=?:,()]))")
-_ARITH_NUMBER = re.compile(r"0[xX][0-9a-fA-F]*|0[0-7]*|[1-9]\d*")
-_ARITH_BASED = re.compile(r"(\d+)#([0-9A-Za-z]+)")
-_ARITH_ZERO = re.compile(r"0+|0[xX]0*")
-_EVAL_DASHES = re.compile(r"((?<![^\s;&|(`{])(?:builtin[ \t]+)?)eval[ \t]+--(?=[ \t])")
-_BUILTIN_EVAL = re.compile(r"(?<![^\s;&|(`{])(builtin[ \t]+)(?=eval(?![\w.-]))")
+_ARITH_NUMBER = _Lazy(r"0[xX][0-9a-fA-F]*|0[0-7]*|[1-9]\d*")
+_ARITH_BASED = _Lazy(r"(\d+)#([0-9A-Za-z]+)")
+_ARITH_ZERO = _Lazy(r"0+|0[xX]0*")
+_EVAL_DASHES = _Lazy(r"((?<![^\s;&|(`{])(?:builtin[ \t]+)?)eval[ \t]+--(?=[ \t])")
+_BUILTIN_EVAL = _Lazy(r"(?<![^\s;&|(`{])(builtin[ \t]+)(?=eval(?![\w.-]))")
 _JUDGE_LIMIT = 100_000  # a command longer than this is read as it is, with no look at whether the shell refuses it
 # A redirect with no target. Each operator comes before the look back at what stands before it, so a search skips
 # straight to a `<`, `>` or `&`.
-_NO_TARGET = re.compile("(?:" + "|".join(rf"{re.escape(op)}(?<![<>&|]{re.escape(op)})" for op in (
+_NO_TARGET = _Lazy("(?:" + "|".join(rf"{re.escape(op)}(?<![<>&|]{re.escape(op)})" for op in (
     "<<<", "<<", "<>", ">>", ">&", "<&", ">|", ">", "<", "&>>", "&>")) + r")(?![<>&|])[ \t]*(?=$|[;&|)])")
-_LIST_OPERATORS = re.compile(r"(?:&&|\|\|)[ \t]*(?:&&|\|\||\||;|&(?![&>]))|;[ \t]+&(?![&>])|&(?<![<>&|]&)[ \t]+&(?![&>])")
+_LIST_OPERATORS = _Lazy(r"(?:&&|\|\|)[ \t]*(?:&&|\|\||\||;|&(?![&>]))|;[ \t]+&(?![&>])|&(?<![<>&|]&)[ \t]+&(?![&>])")
 _COMMAND_LEAD = r"(?:^|[;&|(`\n]|(?<![^\s;&|(`])(?:then|do|else|elif|if|while|until|\{))[ \t]*"
 _TIME_LEAD = r"(?:^|[;(`\n]|(?<!\|)&|(?<=\|)\||(?<![^\s;&|(`])(?:then|do|else|elif|if|while|until|\{))[ \t]*"  # `time` after a `|` is a stage, no keyword
 # Operators that stand where no command is: a `;` or `&` before `&&` or `|` (`pytest; && x`, `pytest & | x`), a spaced `; ;`, a
@@ -999,12 +1016,12 @@ _STOP_PARTS = (
     r"(?:&&|\|\||(?<![<>])\|&?)[ \t]*(?:then|do|else|elif|fi|done|esac|\}|;;)(?![^\s;&|()])",
     rf"(?:{_COMMAND_LEAD}!|{_TIME_LEAD}time)(?:[ \t]+(?:!|time|-p))*[ \t]*(?:&&|\|\||\|&?|&(?![>&]))",
     r"(?<!\|)\|&?[ \t]*time(?:[ \t]+(?:!|time|-p))*[ \t]*(?:\|\||\|&?|&(?![>&]))")
-_STOP_THEN_OPERATOR = re.compile("|".join(_STOP_PARTS))
+_STOP_THEN_OPERATOR = _Lazy("|".join(_STOP_PARTS))
 # With a `case` on the line, a keyword after a `|` may be a pattern word, as in `a|do)`.
 _STOP_GUARDS = tuple(re.compile(pattern) for pattern in (  # each starts on a literal, so the scan is quick
     r";[ \t]*[;&|]", r"&(?![&>])[ \t]*[&|]", r"[<>]&&", r"[&|][ \t]*(?:then|do|else|elif|fi|done|esac|\})", r"![ \t]*[&|]",
     r"time[ \t]*(?:-p[ \t]*)*[&|]"))
-_STOP_THEN_OPERATOR_IN_CASE = re.compile("|".join((_STOP_PARTS[0], _STOP_PARTS[1] + r"(?![ \t]*[|)])", _STOP_PARTS[2], _STOP_PARTS[3])))
+_STOP_THEN_OPERATOR_IN_CASE = _Lazy("|".join((_STOP_PARTS[0], _STOP_PARTS[1] + r"(?![ \t]*[|)])", _STOP_PARTS[2], _STOP_PARTS[3])))
 
 
 def _stop_then_operator(skeleton: str, case: bool) -> bool:
@@ -1012,41 +1029,41 @@ def _stop_then_operator(skeleton: str, case: bool) -> bool:
     return any(guard.search(skeleton) for guard in _STOP_GUARDS) and bool(
         (_STOP_THEN_OPERATOR_IN_CASE if case else _STOP_THEN_OPERATOR).search(skeleton))
 
-_LEADING_OPERATOR = re.compile(r"[ \t]*(?:&&|\|\||\|(?!&)|;(?!;)|&(?![&>]))")
+_LEADING_OPERATOR = _Lazy(r"[ \t]*(?:&&|\|\||\|(?!&)|;(?!;)|&(?![&>]))")
 # A function defined after a word of its own command, as in `x=1 f() { :; }` or `command f() { :; }`, which a shell refuses.
 _KEYWORDS_BEFORE_FUNCTION = r"(?:then|do|else|elif|if|while|until|function|!|\{)(?=[ \t])"
-_PREFIXED_FUNCTION = re.compile(
+_PREFIXED_FUNCTION = _Lazy(
     r"(?:^|[;&|()`\n])[ \t]*(?:" + _KEYWORDS_BEFORE_FUNCTION + r"[ \t]+)*(?:"
     r"(?:(?!" + _KEYWORDS_BEFORE_FUNCTION + r")[^\s;&|()<>{}]+[ \t]+)+[^\s;&|()<>{}=]+[ \t]*\(\)"
     r"|(?:[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=[^\s;&|()<>{}]*[ \t]+)+function[ \t]+[^\s;&|()<>{}]+)")
-_ARGUMENT_FUNCTION = re.compile(  # `echo function f { :; }`: a definition keyword after a command word is a plain word, but the body still parses
+_ARGUMENT_FUNCTION = _Lazy(  # `echo function f { :; }`: a definition keyword after a command word is a plain word, but the body still parses
     r"(?:^|[;&|()`\n])[ \t]*(?:" + _KEYWORDS_BEFORE_FUNCTION + r"[ \t]+)*(?:(?!" + _KEYWORDS_BEFORE_FUNCTION + r")[^\s;&|()<>{}]+[ \t]+)+"
     r"function[ \t]+[^\s;&|()<>{}]+[ \t]*(?:\(\)[ \t]*)?\{(?=[ \t])")
-_ASSIGNED_FUNCTION = re.compile(r"(?<![^\s;&|({])[A-Za-z_]\w*\+?=[^\s;&|()<>]+\(\)")  # `f=1() { :; }`, which every shell refuses
-_OPEN_BRACE_NAME = re.compile(r"(?<![^\s;&|(`{])function[ \t]+\{[ \t]*(?:$|[;&|)])")  # `function {` with no name or body
-_GLUED_BRACE = re.compile(r"(?:^|[\s;&|(){}])function[ \t]+[^\s;&|()<>{}]+\{")  # `function f{`, which bash refuses
-_LONE_AMP = re.compile(r"&(?<![&<>|]&)(?![&>])")  # an `&` that is no `&&`, `>&` or `&>`
-_AMP_AFTER_WORD = re.compile(r"&(?<![&<>|;]&)(?![&>])")
-_AMP_SEMICOLON = re.compile(r"(?<![<>&|])&[ \t]*;(?![;&])")  # `pytest &;`
+_ASSIGNED_FUNCTION = _Lazy(r"(?<![^\s;&|({])[A-Za-z_]\w*\+?=[^\s;&|()<>]+\(\)")  # `f=1() { :; }`, which every shell refuses
+_OPEN_BRACE_NAME = _Lazy(r"(?<![^\s;&|(`{])function[ \t]+\{[ \t]*(?:$|[;&|)])")  # `function {` with no name or body
+_GLUED_BRACE = _Lazy(r"(?:^|[\s;&|(){}])function[ \t]+[^\s;&|()<>{}]+\{")  # `function f{`, which bash refuses
+_LONE_AMP = _Lazy(r"&(?<![&<>|]&)(?![&>])")  # an `&` that is no `&&`, `>&` or `&>`
+_AMP_AFTER_WORD = _Lazy(r"&(?<![&<>|;]&)(?![&>])")
+_AMP_SEMICOLON = _Lazy(r"(?<![<>&|])&[ \t]*;(?![;&])")  # `pytest &;`
 # A command of only assignments and redirects sent to the background, as in `x=$(pytest) & echo a`, which zsh refuses.
 _ASSIGN_WORD = r"[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=(?:\([^()]*\)|[^\s;&|()<>])*"
 _REDIRECT_WORD = r"\d*(?:>>|>&|<&|>\||<<<|<<|<>|>|<|&>>|&>)[ \t]*[^\s;&|()<>]+"
-_BACKGROUND_ASSIGN = re.compile(
+_BACKGROUND_ASSIGN = _Lazy(
     r"(?:^|(?<![<>])(?:[;|()]|&(?!>)))[ \t]*(?:(?:!|time|then|do|else|elif|if|while|until|\{)[ \t]+)*"
     rf"(?:(?:{_ASSIGN_WORD}|{_REDIRECT_WORD})[ \t]+)*(?:{_ASSIGN_WORD}|{_REDIRECT_WORD})[ \t]*(?<![&<>|])&(?![&>])")
-_BARE_FUNCTION = re.compile(r"(?:^|[;&|(\n])[ \t]*function(?:[ \t]+(?!\{(?:[ \t;&|]|\Z))[^\s;&|()<>]+(?:[ \t]*\(\))?)?[ \t]*(?:\Z|[;&|])")  # `function` with no body
+_BARE_FUNCTION = _Lazy(r"(?:^|[;&|(\n])[ \t]*function(?:[ \t]+(?!\{(?:[ \t;&|]|\Z))[^\s;&|()<>]+(?:[ \t]*\(\))?)?[ \t]*(?:\Z|[;&|])")  # `function` with no body
 # A group in command position, blanked inside: after a separator, `{`, `!` or a keyword.
-_EMPTY_GROUP = re.compile(r"(?:^|[;&|({!]|(?<![^\s;&|(])(?:if|then|else|elif|do|while|until|time))[ \t]*\((x*)\)")
+_EMPTY_GROUP = _Lazy(r"(?:^|[;&|({!]|(?<![^\s;&|(])(?:if|then|else|elif|do|while|until|time))[ \t]*\((x*)\)")
 _SEPARATOR = r"(?<![<>&|])(?:&&|\|\||[;&|(])[ \t]*"  # not the `|` of `>|` or the `&` of `>&`
 # A keyword stands after a separator, or after `then`, `time`, `!` or `{`; `fi` and `done` also after a group's close.
 _KEYWORD_LEAD = r"(?:(?:then|do|else|time|!|\{)[ \t]+)*"
 _KEYWORD_END = r"(?=$|[ \t;&|()<>])"  # so `if-ok` and `select-editor` are commands
-_CLOSERS = re.compile(rf"(?:^[ \t]*|{_SEPARATOR}|\)[ \t]*|(?:^[ \t]*|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(fi|done|esac){_KEYWORD_END}")
-_OPENERS = re.compile(rf"(?:^[ \t]*|{_SEPARATOR}|\)[ \t]*|(?:^[ \t]*|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(if|for|while|until|select|case){_KEYWORD_END}")
-_KEYWORD = re.compile(r"\b(?:if|for|while|until|select|case|then|do|else|elif|fi|done|esac)\b")
-_MIDDLES = re.compile(rf"(?:^[ \t]*|{_SEPARATOR}|\)[ \t]*|(?:^[ \t]*|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(then|do|else|elif){_KEYWORD_END}")
-_FD_REDIRECTS = re.compile(r"(?<![\w&<>])\d*[<>]&[\d-]+|&>>?|>\|")  # redirects whose `&` or `|` is no separator
-_SAFE_DUP = re.compile(r"\d*[<>]&(?:0*[0-2]|-)(?![\d-])")  # a dup onto 0, 1 or 2, or a close, which cannot fail
+_CLOSERS = _Lazy(rf"(?:^[ \t]*|{_SEPARATOR}|\)[ \t]*|(?:^[ \t]*|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(fi|done|esac){_KEYWORD_END}")
+_OPENERS = _Lazy(rf"(?:^[ \t]*|{_SEPARATOR}|\)[ \t]*|(?:^[ \t]*|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(if|for|while|until|select|case){_KEYWORD_END}")
+_KEYWORD = _Lazy(r"\b(?:if|for|while|until|select|case|then|do|else|elif|fi|done|esac)\b")
+_MIDDLES = _Lazy(rf"(?:^[ \t]*|{_SEPARATOR}|\)[ \t]*|(?:^[ \t]*|{_SEPARATOR})\}}[ \t]+){_KEYWORD_LEAD}(then|do|else|elif){_KEYWORD_END}")
+_FD_REDIRECTS = _Lazy(r"(?<![\w&<>])\d*[<>]&[\d-]+|&>>?|>\|")  # redirects whose `&` or `|` is no separator
+_SAFE_DUP = _Lazy(r"\d*[<>]&(?:0*[0-2]|-)(?![\d-])")  # a dup onto 0, 1 or 2, or a close, which cannot fail
 
 
 def _masked(text: str) -> str:
@@ -1057,8 +1074,8 @@ def _masked(text: str) -> str:
         lambda found: ("\x02" if _SAFE_DUP.fullmatch(found[0]) else "\x01") * len(found[0]), text))
 
 
-_SKELETON_PLAIN = re.compile(r"(?:[^\\'\"$`(<>#]|[<>](?!\()|\$(?![('{])|(?<=[^ \t;&|(<>])#)+")
-_SKELETON_GROUPED = re.compile(r"(?:[^\\'\"$`()}<>#]|[<>](?!\()|\$(?![('{])|(?<=[^ \t;&|(<>])#)+")
+_SKELETON_PLAIN = _Lazy(r"(?:[^\\'\"$`(<>#]|[<>](?!\()|\$(?![('{])|(?<=[^ \t;&|(<>])#)+")
+_SKELETON_GROUPED = _Lazy(r"(?:[^\\'\"$`()}<>#]|[<>](?!\()|\$(?![('{])|(?<=[^ \t;&|(<>])#)+")
 _SKELETON_QUOTED = {"'": re.compile(r"[^']+"), '"': re.compile(r"[^\\\"$`]+"), "$'": re.compile(r"[^\\']+")}
 
 
@@ -1145,7 +1162,7 @@ def _span_level(stack: list[str]) -> bool:
     return len(stack) <= 4 and all(kind in ('"', "}") for kind in stack)
 
 
-_FUNCTION_KEYWORD = re.compile(r"(?:^|[\s;&|(){}])function[ \t]+[^\s;&|()<>{}]+[ \t]+$")
+_FUNCTION_KEYWORD = _Lazy(r"(?:^|[\s;&|(){}])function[ \t]+[^\s;&|()<>{}]+[ \t]+$")
 
 
 def _brace_context(skeleton: str, at: int) -> tuple[str, str]:
@@ -1166,12 +1183,12 @@ def _opens_group(skeleton: str, at: int, before: str, word: str) -> bool:
             or bool(_FUNCTION_KEYWORD.search(skeleton, max(0, at - 256), at)))
 
 
-_ASSIGNED_WORD = re.compile(r"[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=")
-_ASSIGN_LEAD = re.compile(r"(?:\A|[;&|(\n])[ \t]*(?:(?:export|typeset|declare)[ \t]+)?"
+_ASSIGNED_WORD = _Lazy(r"[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=")
+_ASSIGN_LEAD = _Lazy(r"(?:\A|[;&|(\n])[ \t]*(?:(?:export|typeset|declare)[ \t]+)?"
                           r"(?:[A-Za-z_]\w*=[^\s;&|()]*[ \t]+)*\Z")
 
 
-_FUNCTION_NAME_WORD = re.compile(r"(?<![^\s;&|(){}])function[ \t]+(?!\{(?:[ \t;&|]|\Z))([^\s;&|()<>]+)")
+_FUNCTION_NAME_WORD = _Lazy(r"(?<![^\s;&|(){}])function[ \t]+(?!\{(?:[ \t;&|]|\Z))([^\s;&|()<>]+)")
 
 
 def _unclosed_braces(skeleton: str) -> bool:
@@ -1201,10 +1218,10 @@ def _unclosed_braces(skeleton: str) -> bool:
     return not opens == closes == anywhere
 
 
-_WORD_BEFORE = re.compile(r"([^\s;&|()<>]+)[ \t]+\Z")
+_WORD_BEFORE = _Lazy(r"([^\s;&|()<>]+)[ \t]+\Z")
 _BEFORE_GROUP = frozenset({"if", "then", "else", "elif", "do", "while", "until", "time", "!", "{", "in"})  # may take a group
-_AFTER_GROUP_WORD = re.compile(r"[ \t]*([^\s;&|()<>]+|\()")
-_AFTER_BRACE = re.compile(r"(?:^|[;&|\n])[ \t]*\}[ \t]+([^\s;&|()<>]+)")
+_AFTER_GROUP_WORD = _Lazy(r"[ \t]*([^\s;&|()<>]+|\()")
+_AFTER_BRACE = _Lazy(r"(?:^|[;&|\n])[ \t]*\}[ \t]+([^\s;&|()<>]+)")
 _AFTER_BRACE_FINE = frozenset({"always", "}"}).union({"then", "do", "else", "elif", "fi", "done", "esac", "if", "for", "while", "until", "select", "case"})
 _AFTER_GROUP_FINE = frozenset({"then", "do", "else", "elif", "fi", "done", "esac", "}", "if", "for", "while", "until",
                                "select", "case"})
@@ -1245,10 +1262,10 @@ def _group_misplaced(skeleton: str, closes: set[int]) -> bool:
     return False
 
 
-_CASE_TOKEN = re.compile(r";;&?|;&|[()|;&]|[^\s()|;&]+")
+_CASE_TOKEN = _Lazy(r";;&?|;&|[()|;&]|[^\s()|;&]+")
 _COMMAND_START = frozenset({"", ";", "&", "|", "then", "do", "else", "elif", "if", "while", "until", "!", "{", "time"})
 # A keyword that opens, right after a group's close: only a case pattern's `)` may stand there.
-_GROUP_THEN_OPENER = re.compile(rf"(?:(?<!\()(?P<paren>\))[ \t]*|(?:^[ \t]*|{_SEPARATOR})\}}[ \t]+)(?:(?:time|!)[ \t]+)*"
+_GROUP_THEN_OPENER = _Lazy(rf"(?:(?<!\()(?P<paren>\))[ \t]*|(?:^[ \t]*|{_SEPARATOR})\}}[ \t]+)(?:(?:time|!)[ \t]+)*"
                                 rf"(?:if|for|while|until|select|case){_KEYWORD_END}")
 
 
@@ -1288,11 +1305,11 @@ def _case_patterns(skeleton: str, stray: list[int] | None = None, loose: list[in
     return words, closes
 
 
-_CLOSE_PAREN = re.compile(r"[ \t]*\)")
-_ESAC_FIRST = re.compile(r"(?<![^\s;&|(`])case[ \t]+[^;&|\n]{0,256}?[ \t]in[ \t]+esac[ \t]*\)")
-_CASE_STATEMENT = re.compile(r"(?<![^\s;&|(=`])case[ \t]+[^;&|\n]{0,256}?[ \t]in(?![^\s;&|()])")
+_CLOSE_PAREN = _Lazy(r"[ \t]*\)")
+_ESAC_FIRST = _Lazy(r"(?<![^\s;&|(`])case[ \t]+[^;&|\n]{0,256}?[ \t]in[ \t]+esac[ \t]*\)")
+_CASE_STATEMENT = _Lazy(r"(?<![^\s;&|(=`])case[ \t]+[^;&|\n]{0,256}?[ \t]in(?![^\s;&|()])")
 # The same in command position: after a separator, a group's open, `!`, `time` or a keyword, not as a command's word.
-_CASE_COMMAND = re.compile(r"(?:^|[;&|(`\n]|\)[ \t]*\{|(?<![^\s;&|(`{])function[ \t]+[^\s;&|()<>{}]+[ \t]*\{)(?:[ \t]*(?:then|do|else|elif|if|while|until|time|!|\{)(?=[ \t]))*"
+_CASE_COMMAND = _Lazy(r"(?:^|[;&|(`\n]|\)[ \t]*\{|(?<![^\s;&|(`{])function[ \t]+[^\s;&|()<>{}]+[ \t]*\{)(?:[ \t]*(?:then|do|else|elif|if|while|until|time|!|\{)(?=[ \t]))*"
                            r"[ \t]*case[ \t]+[^;&|\n]{0,256}?[ \t]in(?![^\s;&|()])")
 
 
@@ -1362,18 +1379,18 @@ def _refused(skeleton: str, command: str) -> bool:
 
 
 # A command of only assignments and redirects, with an assignment, that a lone `&` follows: zsh refuses `x=a & pytest`.
-_ASSIGNED_BACKGROUND = re.compile(
+_ASSIGNED_BACKGROUND = _Lazy(
     r"(?:^|[;&|(`\n]|(?<![^\s;&|(])(?:then|do|else|elif|if|while|until|time|nocorrect|!|\{)(?=[ \t]))[ \t]*"
     r"(?:\d*[<>]{1,2}&?[^\s;&|()<>]+[ \t]+)*[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=(?:\([^()]*\)|[^\s;&|()<>])*"
     r"(?:[ \t]+(?:[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=(?:\([^()]*\)|[^\s;&|()<>])*|\d*[<>]{1,2}&?[^\s;&|()<>]+))*[ \t]*&(?![&>])")
 # `time` after an assignment in command position.
-_ASSIGNED_TIME = re.compile(r"(?:^|[;&|(`\n]|(?<![^\s;&|(])(?:then|do|else|elif|if|while|until|time|!|\{)(?=[ \t]))[ \t]*"
+_ASSIGNED_TIME = _Lazy(r"(?:^|[;&|(`\n]|(?<![^\s;&|(])(?:then|do|else|elif|if|while|until|time|!|\{)(?=[ \t]))[ \t]*"
                             r"(?:[A-Za-z_]\w*(?:\[[^\]\s]*\])?\+?=(?:\([^()]*\)|[^\s;&|()])*[ \t]+)+(?:time(?=$|[\s;&|)])|!(?=[ \t]))")
-_WORD_STOPS = re.compile(r"[\s;&|()<>]")
-_LIST_BREAKS = re.compile(r"[;&|()\n]")
-_ARRAY_TARGET = re.compile(r"[A-Za-z_]\w*\+?")  # bash refuses a list for one element, as in `a[1]=(b)`
+_WORD_STOPS = _Lazy(r"[\s;&|()<>]")
+_LIST_BREAKS = _Lazy(r"[;&|()\n]")
+_ARRAY_TARGET = _Lazy(r"[A-Za-z_]\w*\+?")  # bash refuses a list for one element, as in `a[1]=(b)`
 # A `(` among the words of a `for` or `select`, as in `for x in (a)`, past at most 64 words.
-_LOOP_WORD_GROUP = re.compile(r"(?<![^\s;&|(])(?:for|select)[ \t]+[^\s;&|()]+[ \t]+in(?:[ \t]+[^\s;&|()]+){0,64}[ \t]*\(")
+_LOOP_WORD_GROUP = _Lazy(r"(?<![^\s;&|(])(?:for|select)[ \t]+[^\s;&|()]+[ \t]+in(?:[ \t]+[^\s;&|()]+){0,64}[ \t]*\(")
 _DECLARES = frozenset({"export", "typeset", "declare"})
 _KEYWORD_WORDS = frozenset({"then", "do", "else", "!", "{", "time", "if", "elif", "while", "until"})
 
@@ -1402,11 +1419,11 @@ def _array_after_command(skeleton: str, command: str) -> bool:
 
 
 # Each word carries its own look-behind, so the scan skips to the letters a word starts with.
-_CONSTANT = re.compile("(?:" + "|".join(rf"{word}(?<![^\s;&|(!]{word})" for word in (
+_CONSTANT = _Lazy("(?:" + "|".join(rf"{word}(?<![^\s;&|(!]{word})" for word in (
     "true", "false", ":", "export", "declare", "typeset")) + r")(?![^\s;&|)])")
-_EXEC_FIRST = re.compile(r"(?:^|[;&|(!{])[ \t]*(?:[A-Za-z_]\w*=[^\s;&|()]*[ \t]+)*exec(?![^\s;&|)])")  # `exec` as a command, not the word after `bundle`
-_ASSIGNED_CHAIN = re.compile(r"(?<![^\s;&|(!])[A-Za-z_]\w*(?:\[[1-9]\d*\])?\+?=(?:[^\s;&|()]|\([^()]*\))*(?:[ \t]+\d*[<>]+&?[ \t]*[^\s;&|()<>]+)*[ \t]*(?:\|\||&&)")
-_LIST_TOKEN = re.compile(r"\|&|&&|\|\||[;&|]|[^\s;&|]+")
+_EXEC_FIRST = _Lazy(r"(?:^|[;&|(!{])[ \t]*(?:[A-Za-z_]\w*=[^\s;&|()]*[ \t]+)*exec(?![^\s;&|)])")  # `exec` as a command, not the word after `bundle`
+_ASSIGNED_CHAIN = _Lazy(r"(?<![^\s;&|(!])[A-Za-z_]\w*(?:\[[1-9]\d*\])?\+?=(?:[^\s;&|()]|\([^()]*\))*(?:[ \t]+\d*[<>]+&?[ \t]*[^\s;&|()<>]+)*[ \t]*(?:\|\||&&)")
+_LIST_TOKEN = _Lazy(r"\|&|&&|\|\||[;&|]|[^\s;&|]+")
 _OPENS = frozenset({"{", "if", "for", "while", "until", "select", "case"})
 _CLOSES = frozenset({"}", "fi", "done", "esac"})
 _BEFORE_COMMAND = frozenset({";", "&", "&&", "||", "|", "|&", "then", "do", "else", "elif", "!", "time", "{", "if",
@@ -1605,7 +1622,7 @@ def _opens_body(word: str, before: str, prev: str) -> bool:
     return word == "{" and (before.endswith("()") or prev == "function")
 
 
-_CONSTANT_SUBSTITUTION = re.compile(r"\s*((?:!\s*)*)(true|false|:|exit[ \t]+(\d{1,3}))\s*;?\s*")
+_CONSTANT_SUBSTITUTION = _Lazy(r"\s*((?:!\s*)*)(true|false|:|exit[ \t]+(\d{1,3}))\s*;?\s*")
 
 
 def _assigned(spots: list[tuple[int, int]], subs: list[tuple[int, int, str]]) -> bool | str:
@@ -1623,7 +1640,7 @@ def _assigned(spots: list[tuple[int, int]], subs: list[tuple[int, int, str]]) ->
     return (found[2] != "false") != bool(found[1].count("!") % 2)
 
 
-_REDIRECT_WORD = re.compile(r"\d*[<>]+(?:&?[^\s<>]+)?")
+_REDIRECT_WORD = _Lazy(r"\d*[<>]+(?:&?[^\s<>]+)?")
 
 
 def _assignments(words: list[str]) -> bool:
@@ -1641,13 +1658,13 @@ def _assignments(words: list[str]) -> bool:
 
 _PASSING = frozenset({"time", "timeout", "gtimeout", "command", "nice", "nohup", "env", "eval"})  # wrappers that exit as what they run
 _DECLARING = frozenset({"export", "declare", "typeset"})  # these exit 0 whatever a substitution in a value returns
-_DECLARED = re.compile(r"[A-Za-z_]\w*\+?(?:=(?!\().*|=\([^()]*\)?)?|[^()]*\)", re.S)  # a name, `name=value` or an array's words, as `export` takes it
-_SUBSHELL = re.compile(r"\(\s*(?P<lead>(?:[^;&|()$`\"'\\{}<>\s][^;&|()$`\"'\\{}<>]*;\s*)*)"
+_DECLARED = _Lazy(r"[A-Za-z_]\w*\+?(?:=(?!\().*|=\([^()]*\)?)?|[^()]*\)", re.S)  # a name, `name=value` or an array's words, as `export` takes it
+_SUBSHELL = _Lazy(r"\(\s*(?P<lead>(?:[^;&|()$`\"'\\{}<>\s][^;&|()$`\"'\\{}<>]*;\s*)*)"
                        r"(?:(?P<nots>(?:!\s+)*)(?P<word>true|false|:)|(?P<end>exit|return)(?:[ \t]+(?P<n>\d{1,3}))?)(?:\s*;)?\s*\)")
-_SUBSHELL_END = re.compile(r"\((?:[^()]*;)?\s*(?:exit|return)(?![^\s;)])")  # a subshell or group that ends in `exit` or `return`
-_LEAD_ENDS = re.compile(r"(?<![^\s;!])(?:exit|return|exec|logout|kill|eval|source|\.|builtin|command|wait)(?![^\s;])")
-_CONSTANT_LEAD = re.compile(r"(?:\s*(?:!\s+)*(?:true|false|:)\s*;)*\s*")
-_QUOTES = re.compile(r"[\\'\"]")  # a quoted command word, as in `\time`, which the skeleton leaves as `xxime`
+_SUBSHELL_END = _Lazy(r"\((?:[^()]*;)?\s*(?:exit|return)(?![^\s;)])")  # a subshell or group that ends in `exit` or `return`
+_LEAD_ENDS = _Lazy(r"(?<![^\s;!])(?:exit|return|exec|logout|kill|eval|source|\.|builtin|command|wait)(?![^\s;])")
+_CONSTANT_LEAD = _Lazy(r"(?:\s*(?:!\s+)*(?:true|false|:)\s*;)*\s*")
+_QUOTES = _Lazy(r"[\\'\"]")  # a quoted command word, as in `\time`, which the skeleton leaves as `xxime`
 _REDIRECT_MARKS = "<>\x01\x02"
 _GROUP_STOPS = _LIST_KEYWORDS | {"&&", "||", "|", "|&", "&"}  # words in a brace group that its last command's status isn't read through
 
@@ -1866,7 +1883,7 @@ def _out_of_order(words: list[str]) -> bool:
     return False
 
 
-_FUNCTION_NAME = re.compile(r"[^\s;&|()<>]+\(\)")
+_FUNCTION_NAME = _Lazy(r"[^\s;&|()<>]+\(\)")
 
 
 def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = None
@@ -2023,14 +2040,14 @@ def _subshells(masked: str, line: str, groups: list[tuple[int, int]] | None = No
 # A word where a function may be called: after a separator, `$(`, a backtick, `{`, `!`, a keyword and any assignments.
 _CALL_LEAD = r"(?:[ \t]*(?:!|time|then|do|else|elif|if|while|until|(?:builtin[ \t]+)?eval(?:[ \t]+--)?|[A-Za-z_]\w*=[^\s;&|()]*)(?=[ \t]))*"
 _CALL_WORD = _CALL_LEAD + r"[ \t]*([^\s;&|()<>`$\"'{}=!]+)(?=$|[\s;&|)`<>])(?![ \t]*\()"
-_CALL = re.compile(r"(?:^|[;&|(`]|(?<![^\s;&|(`])\{)" + _CALL_WORD)
+_CALL = _Lazy(r"(?:^|[;&|(`]|(?<![^\s;&|(`])\{)" + _CALL_WORD)
 
 
-_CASE_CALL = re.compile(_CALL_WORD)  # the same, after a case pattern's `)`
-_CODE_MARKS = re.compile(r"""(?P<name>(?<![^\s;&|(`{])(?:"[A-Za-z_][\w.-]*"|'[A-Za-z_][\w.-]*'|\\[A-Za-z_])(?=[\s;&|)`<>]|$))"""
+_CASE_CALL = _Lazy(_CALL_WORD)  # the same, after a case pattern's `)`
+_CODE_MARKS = _Lazy(r"""(?P<name>(?<![^\s;&|(`{])(?:"[A-Za-z_][\w.-]*"|'[A-Za-z_][\w.-]*'|\\[A-Za-z_])(?=[\s;&|)`<>]|$))"""
                          r"""|\\.|'[^']*'?|\$'(?:[^'\\]|\\.)*'?|[$<>]?\(|\)|`|"|(?<![^ \t;&|(])#""", re.S)  # a name may be quoted
 _RESERVED = frozenset({"time", "then", "do", "else", "elif", "if", "while", "until"})
-_QUOTED_MARKS = re.compile(r"""\\.|"|\$\(|`""", re.S)
+_QUOTED_MARKS = _Lazy(r"""\\.|"|\$\(|`""", re.S)
 
 
 def _call_text(line: str) -> str:
@@ -2064,9 +2081,9 @@ def _call_text(line: str) -> str:
     return "".join(out)
 
 
-_BODY_ENDERS = re.compile("exec|exit|logout")  # what in a body may end the shell that calls it
-_DEFINED_NAME = re.compile(r"(?<![^\s;&|(){}`])(?:function[ \t]+([^\s;&|()<>{}]+)|([^\s;&|()<>{}=$`]+)[ \t]*\(\))")
-_AMPERSAND_REDIRECT = re.compile(r"\d*[<>]&(?:\d+|-)?|&>>?")
+_BODY_ENDERS = _Lazy("exec|exit|logout")  # what in a body may end the shell that calls it
+_DEFINED_NAME = _Lazy(r"(?<![^\s;&|(){}`])(?:function[ \t]+([^\s;&|()<>{}]+)|([^\s;&|()<>{}=$`]+)[ \t]*\(\))")
+_AMPERSAND_REDIRECT = _Lazy(r"\d*[<>]&(?:\d+|-)?|&>>?")
 
 
 def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None = None, groups: list | None = None,
@@ -2216,7 +2233,7 @@ def _idle_bodies(bodies: list, line: str, pattern_closes=(), shells: list | None
             [(opens, close) for n, (_, opens, close) in enumerate(bodies) if n in live and n not in reached], split_hit)
 
 
-_INNER_WORTH = re.compile(r"[;&|{}!=<>()]|(?<![\w-])(?:if|for|while|until|select|case|then|do|else|elif|fi|done|esac|function)(?![\w-])")
+_INNER_WORTH = _Lazy(r"[;&|{}!=<>()]|(?<![\w-])(?:if|for|while|until|select|case|then|do|else|elif|fi|done|esac|function)(?![\w-])")
 
 
 def _refused_inside(line: str, skeleton: str, spans: list[tuple[int, int]], depth: int, late: list | None = None) -> bool:
@@ -2279,11 +2296,11 @@ def _array_spans(line: str, skeleton: str) -> list[tuple[int, int]]:
     return spans
 
 
-_SHELL_ENDERS = re.compile("exec|exit|logout|return")
+_SHELL_ENDERS = _Lazy("exec|exit|logout|return")
 
 
-_NEGATED_DEFINITION = re.compile(r"(?<![^\s;&|(`{])![ \t]+(?:function[ \t]+[^\s;&|()<>{}]+|[^\s;&|()<>{}=]+[ \t]*\(\))")
-_BRACE_IN_PARAMETER = re.compile(r"\$\{[^}$]*\{")
+_NEGATED_DEFINITION = _Lazy(r"(?<![^\s;&|(`{])![ \t]+(?:function[ \t]+[^\s;&|()<>{}]+|[^\s;&|()<>{}=]+[ \t]*\(\))")
+_BRACE_IN_PARAMETER = _Lazy(r"\$\{[^}$]*\{")
 def _alone_in_stage(skeleton: str, at: int) -> bool:
     """Is the command at `at` followed by a `|` or a lone `&`, so that it runs in a job of its own and stops that job only?"""
     end = re.compile(r"[;&|]").search(skeleton, at)
@@ -2293,9 +2310,9 @@ def _alone_in_stage(skeleton: str, at: int) -> bool:
     return after[:1] == "|" and after != "||" or after[:1] == "&" and after != "&&"
 
 
-_EVAL_SUBSCRIPT = re.compile(r"(?<![^\s;&|(`{])eval[ \t]+(?:[A-Za-z_]\w*\+?=[^\s;&|()]*[ \t]+)*[A-Za-z_]\w*\[[^\]\s]*\]\+?=")
+_EVAL_SUBSCRIPT = _Lazy(r"(?<![^\s;&|(`{])eval[ \t]+(?:[A-Za-z_]\w*\+?=[^\s;&|()]*[ \t]+)*[A-Za-z_]\w*\[[^\]\s]*\]\+?=")
 # A declaration whose name is no identifier: it starts with a quote and holds a blank, or has a `-` in it.
-_BAD_DECLARED = re.compile(r"""(?<![^\s;&|(`{])(?:export|declare|typeset)[ \t]+"""
+_BAD_DECLARED = _Lazy(r"""(?<![^\s;&|(`{])(?:export|declare|typeset)[ \t]+"""
                            r"""(?:'[^'= \t.-]*[ \t.-][^'=]*'|"[^"=$ \t.-]*[ \t.-][^"=$]*"|[A-Za-z_]\w*-[^\s;&|()<>=]*(?![^\s;&|()<>]))""")
 
 
@@ -2366,7 +2383,7 @@ def _arith_error(expr: str) -> bool:
     return not expr[pos:].strip() and seen and (operand or bool(depth) or bool(ternary))
 
 
-_LAST_STAGE_END = re.compile(r"(?<![|&])\|&?[ \t]*(?:\{[ \t]*)?(?:exit|logout|return|exec)(?![^\s;&|)}])")
+_LAST_STAGE_END = _Lazy(r"(?<![|&])\|&?[ \t]*(?:\{[ \t]*)?(?:exit|logout|return|exec)(?![^\s;&|)}])")
 
 
 def _ends_word(text: str) -> bool:
@@ -2455,7 +2472,7 @@ def _quoted_at(line: str, ats: list[int]) -> list[bool]:
     return out
 
 
-_WORDS = re.compile(r"[^\s;&|(){}<>`$\"']+")
+_WORDS = _Lazy(r"[^\s;&|(){}<>`$\"']+")
 
 
 def _unrefused(command: str) -> str | None:
@@ -2592,47 +2609,47 @@ def _group_functions(line: str, groups: list[tuple[int, int]], depth: int) -> li
 
 # Constructs the reader does not model: a command that uses one reads as no check, the answer that costs one ask.
 _NO_QUOTES = str.maketrans("", "", "'\"\\")
-_RARE_WORDS = re.compile(
+_RARE_WORDS = _Lazy(
     r"(?<![\w$./-])(?:trap|readonly|local|coproc|setopt|unsetopt|emulate|zmodload|autoload|errexit)(?![\w./-])"
     r"|(?<![\w$-])options(?:\[|\+?=)|(?<![\w${])(?:UID|EUID|PPID|BASHOPTS|SHELLOPTS)(?!\w)|(?<![\w$./-])TRAP[A-Z]+(?![\w.-])"
     r"|(?<![\w$.{-])(?:status|ARGC|HISTCMD|ZSH_SUBSHELL|BASH_VERSINFO)\+?=|(?<![\w$./-])(?:integer|float)\s+-[A-Za-z]*r"
     r"|(?<![\w$./-])ulimit\s+(?:-\S+\s+)*-[A-Za-z]*[up]"  # a limit on processes
     r"|(?<![\w$.-])shopt\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*o")
 # A shell started with `-e` or `pipefail`, on a line with a literal failure that either one turns into a stop.
-_STOPPING_SHELL = re.compile(r"(?<![\w$.-])(?:ba|z|da|k)?sh\s+(?:-[A-Za-z]+\s+|[-+]o\s+\w+\s+)*(?:-[A-Za-z]*e|-o\s+pipefail)")
-_LITERAL_FAILURE = re.compile(r"(?<![\w$.-])(?:false|exit|return)(?![\w.-])|!\s")
+_STOPPING_SHELL = _Lazy(r"(?<![\w$.-])(?:ba|z|da|k)?sh\s+(?:-[A-Za-z]+\s+|[-+]o\s+\w+\s+)*(?:-[A-Za-z]*e|-o\s+pipefail)")
+_LITERAL_FAILURE = _Lazy(r"(?<![\w$.-])(?:false|exit|return)(?![\w.-])|!\s")
 _WORD_HINTS = ("trap", "readonly", "local", "coproc", "setopt", "unsetopt", "emulate", "zmodload", "autoload", "errexit", "options",
                "UID", "PPID", "SHELLOPTS", "BASHOPTS", "kill", "shopt", "TRAP", "status", "ARGC", "HISTCMD", "ZSH_SUBSHELL", "BASH_VERSINFO", "integer",
                "float", "ulimit")
-_RARE_FDS = re.compile(r"(?<![\w$.-])(?:[3-9]|[1-9]\d+)[<>]|\{[A-Za-z_]\w*\}\s*[<>]")  # a descriptor above 2, named or numbered
-_RARE_DUPS = re.compile(r"[<>]\s*&(?!(?:[0-2]|-)(?![^\s;&|()<>`]))|[<>]\s+&")  # a dup or move to anything but 0, 1, 2 or a close
+_RARE_FDS = _Lazy(r"(?<![\w$.-])(?:[3-9]|[1-9]\d+)[<>]|\{[A-Za-z_]\w*\}\s*[<>]")  # a descriptor above 2, named or numbered
+_RARE_DUPS = _Lazy(r"[<>]\s*&(?!(?:[0-2]|-)(?![^\s;&|()<>`]))|[<>]\s+&")  # a dup or move to anything but 0, 1, 2 or a close
 # A substitution with an `exit`, a `return` or a `!` in it, one level of parentheses deep, and `! !`.
-_RARE_SUBSTITUTIONS = re.compile(r"\$\((?:[^()`]|\([^()`]*\))*?(?<=[(;&|{\n])\s*\(?\s*(?:(?:builtin|eval|command)\s+)?(?:(?:exit|return)(?![\w-])|!\s)"
+_RARE_SUBSTITUTIONS = _Lazy(r"\$\((?:[^()`]|\([^()`]*\))*?(?<=[(;&|{\n])\s*\(?\s*(?:(?:builtin|eval|command)\s+)?(?:(?:exit|return)(?![\w-])|!\s)"
                                  r"|`(?:[^`]*?[;&|{(\n])?\s*(?:(?:builtin|eval|command)\s+)?(?:(?:exit|return)(?![\w-])|!\s)|!\s+!")
-_KILL = re.compile(r"(?<![\w$.-])kill(?![\w.-])")
-_OWN_PID = re.compile(r"\$(?:\$|\{\$\}|\{?BASHPID)")
-_COMMAND_ENDS = re.compile(r"[;&|\n]")
-_DEFAULT_WORD = re.compile(r"\$\{#?\w*:?[-=+?]([^{}$\s]*)\}")  # the word in `${x:-word}` can be a command
+_KILL = _Lazy(r"(?<![\w$.-])kill(?![\w.-])")
+_OWN_PID = _Lazy(r"\$(?:\$|\{\$\}|\{?BASHPID)")
+_COMMAND_ENDS = _Lazy(r"[;&|\n]")
+_DEFAULT_WORD = _Lazy(r"\$\{#?\w*:?[-=+?]([^{}$\s]*)\}")  # the word in `${x:-word}` can be a command
 _LEAD_HINTS = ("declare", "typeset", "export", "exec", "eval", "time", "nice", "command", "env")
 # Wrappers that are programs, or that a shell runs as one, so an `exec` or `eval` after them is a program that is not there.
 _PROGRAM_WRAPPERS = frozenset(("nice", "nohup", "env", "timeout", "gtimeout", "sudo", "doas", "stdbuf", "caffeinate", "unbuffer",
                                "chronic", "ionice", "xvfb-run", "command", "time", "arch"))
 _BACKGROUND_HINTS = ("exit", "exec", "return", "logout")
-_RAW_RARE = re.compile(r"""\$'[^']*\\|[<>]\s*&\s*["'\\]""")  # `$'\x74rap'`, and a dup to a quoted word
-_REMOVERS = re.compile(r"(?<![\w$.-])unset(?![\w.-])")
-_DOLLAR_QUOTE = re.compile(r"(?<!\$)\$(?=['\"])")  # `$'set'` and `$"set"` are the word `set`, and `$$'x'` keeps its `$$`
-_FUNCTION_WORD = re.compile(r"(?<![^\s;&|(){}!])function[ \t]+[^\s;&|()<>]")  # `then function f`, `! function f`, a new line
+_RAW_RARE = _Lazy(r"""\$'[^']*\\|[<>]\s*&\s*["'\\]""")  # `$'\x74rap'`, and a dup to a quoted word
+_REMOVERS = _Lazy(r"(?<![\w$.-])unset(?![\w.-])")
+_DOLLAR_QUOTE = _Lazy(r"(?<!\$)\$(?=['\"])")  # `$'set'` and `$"set"` are the word `set`, and `$$'x'` keeps its `$$`
+_FUNCTION_WORD = _Lazy(r"(?<![^\s;&|(){}!])function[ \t]+[^\s;&|()<>]")  # `then function f`, `! function f`, a new line
 _EVAL_RUNNERS = frozenset(("exec", "run", "npx", "pnpx", "bunx", "uvx", "x", "flock", "watch", "script"))
-_REDIRECT_LEAD = re.compile(r"\d*[<>]|&>")  # a redirect before the command word, as in `2>/dev/null declare -r x`
-_FLAGGED_REMOVERS = re.compile(r"(?<![\w$.-])(?:unset[ \t]+-|(?:unfunction|unhash|disable)(?![\w.-]))")
-_SET_FLAGS = re.compile(r"(?<![\w$.-])set\s+(?:[-+]\w*\s+)*[-+][A-Za-z]*[enoturbcijmqzZ]")
-_SEGMENTS = re.compile(r"[;|\n(){}`]|&&|(?<![<>])&(?!>)")
-_ENV_ASSIGN = re.compile(r"\w+=.*")
+_REDIRECT_LEAD = _Lazy(r"\d*[<>]|&>")  # a redirect before the command word, as in `2>/dev/null declare -r x`
+_FLAGGED_REMOVERS = _Lazy(r"(?<![\w$.-])(?:unset[ \t]+-|(?:unfunction|unhash|disable)(?![\w.-]))")
+_SET_FLAGS = _Lazy(r"(?<![\w$.-])set\s+(?:[-+]\w*\s+)*[-+][A-Za-z]*[enoturbcijmqzZ]")
+_SEGMENTS = _Lazy(r"[;|\n(){}`]|&&|(?<![<>])&(?!>)")
+_ENV_ASSIGN = _Lazy(r"\w+=.*")
 _PREFIXES = frozenset(("sudo", "nohup", "command", "builtin", "env", "time", "nice", "xargs", "eval", "!", "then", "do", "else", "if",
                        "while", "until", "sh", "bash", "zsh", "dash", "ksh", "elif", "noglob", "nocorrect", "repeat"))
 
 
-_BRACES = re.compile(r"[{}]|(?<![^\s;&|(])(?:function[ \t]+[^\s;&|(){}]+|[^\s;&|(){}=$`]+[ \t]*\(\))(?:\s*(\{))?")
+_BRACES = _Lazy(r"[{}]|(?<![^\s;&|(])(?:function[ \t]+[^\s;&|(){}]+|[^\s;&|(){}=$`]+[ \t]*\(\))(?:\s*(\{))?")
 
 
 def _nested_definition(text: str) -> bool:
@@ -2655,7 +2672,7 @@ def _nested_definition(text: str) -> bool:
     return False
 
 
-_BACKGROUND_TOKEN = re.compile(r"\b(?:exit|exec|return|logout)\b|&&|\|\||(?<![&>|<])&(?![&>])|\n")
+_BACKGROUND_TOKEN = _Lazy(r"\b(?:exit|exec|return|logout)\b|&&|\|\||(?<![&>|<])&(?![&>])|\n")
 
 
 def _background_end(text: str) -> bool:
@@ -2674,7 +2691,7 @@ def _background_end(text: str) -> bool:
         else:
             state = state or 1
     return False
-_BRACE_IN_SUBSTITUTION = re.compile(r"\$\{[^}$()\s]{0,40}\$\([^()}]{0,80}\{")
+_BRACE_IN_SUBSTITUTION = _Lazy(r"\$\{[^}$()\s]{0,40}\$\([^()}]{0,80}\{")
 
 
 def _rare(command: str, posix: bool = True) -> bool:
@@ -2817,18 +2834,18 @@ def _replaces_shell(words: list[str], depth: int = 0) -> bool:
                                and any(not re.fullmatch(r"\d+|\{\w+\}", word) for word in words[k + 1:]))
 
 
-_WORD_RUN = re.compile(r"[^\\'\" \t\r<>;&|()`\n]+")
-_QUOTED_RUN = re.compile(r'[^"\\]*')
+_WORD_RUN = _Lazy(r"[^\\'\" \t\r<>;&|()`\n]+")
+_QUOTED_RUN = _Lazy(r'[^"\\]*')
 
 
-_QUOTED_SUBSTITUTION = re.compile(r"\$\((?!\()|`")
-_BACKTICK_END = re.compile(r"(?:[^\\`]|\\.)*`?", re.S)
+_QUOTED_SUBSTITUTION = _Lazy(r"\$\((?!\()|`")
+_BACKTICK_END = _Lazy(r"(?:[^\\`]|\\.)*`?", re.S)
 
 
 _SHELL_IDS = itertools.count(1)
 
 
-_FD_NUMBER = re.compile(r"[0-9]+")
+_FD_NUMBER = _Lazy(r"[0-9]+")
 
 
 def _quoted_word(word: str, escaped: int | None, before: list[str]) -> str:
@@ -2961,7 +2978,7 @@ def _heredoc_fd(line: str, at: int) -> int:
 
 
 # In an array: single-quoted text, which nothing runs in, or a substitution, unquoted or in double quotes.
-_ARRAY_SUBSTITUTION = re.compile(r"'[^']*'?|\\.|(?<![^\s(])#[^\n]*|(?P<at>\$\((?!\()|`)", re.S)
+_ARRAY_SUBSTITUTION = _Lazy(r"'[^']*'?|\\.|(?<![^\s(])#[^\n]*|(?P<at>\$\((?!\()|`)", re.S)
 
 
 def _substitution_end(command: str, at: int) -> int:
@@ -4383,11 +4400,11 @@ def _names(path: str) -> int:
     return path.count(os.sep) + (path.count(os.altsep) if os.altsep else 0) + 1
 
 
-_POWERSHELL_ENV = re.compile(r"\$(?:env:(\w+)|\{env:(\w+)\})", re.IGNORECASE)
+_POWERSHELL_ENV = _Lazy(r"\$(?:env:(\w+)|\{env:(\w+)\})", re.IGNORECASE)
 _MOVES = {"cd", "pushd"}
 _POWERSHELL_MOVES = _MOVES | {"set-location", "sl", "chdir", "push-location"}
 # A command with none of these names, quotes and escapes dropped, has no move for `_moved_to` to read.
-_MOVE_NAME = re.compile("|".join(map(re.escape, sorted((*_POWERSHELL_MOVES, "pop-location", "popd")))))
+_MOVE_NAME = _Lazy("|".join(map(re.escape, sorted((*_POWERSHELL_MOVES, "pop-location", "popd")))))
 _UNQUOTE = str.maketrans("", "", "'\"\\")
 
 
@@ -4548,3 +4565,11 @@ def before_stop(hook_input: dict, settings: Settings) -> str | None:
             or still_running(hook_input):
         return None
     return unverified_edit(hook_input)
+
+
+for _name, _value in list(globals().items()):
+    if type(_value) is _Lazy:
+        _value.name = _name
+        if _value.real is not None:
+            globals()[_name] = _value.real
+del _name, _value
