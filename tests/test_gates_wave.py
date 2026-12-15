@@ -1143,6 +1143,26 @@ class CheckReading(Sandbox):
                 gates.is_check(command)
                 self.assertLess(time.process_time() - start, 5 * SLOWDOWN)
 
+    def test_a_shell_that_stops_on_error_reads_so_whatever_long_options_come_before_its_flag(self):
+        for command in ("bash --noprofile --norc -eo pipefail -c 'false; pytest'", "bash --norc -e -c 'exit 1; pytest'",
+                        "bash --login --norc --noprofile -e -c 'false; pytest'", "sh --posix -e -c 'false; pytest'",
+                        "bash --rcfile rc.sh -e -c 'false; pytest'", "bash --init-file rc.sh -eu -o pipefail -c '! true; pytest'",
+                        "bash --norc -o pipefail -c 'false | true; pytest'", "bash -a " * 16 + "-e -c 'false; pytest'",
+                        "bash " + "-a " * 17 + "-c 'pytest'", "bash " + "--a-b " * 20 + "-c 'pytest'", "sh " + "-a " * 18 + "-c pytest",
+                        "zsh " + "-o x " * 18 + "-c pytest"):
+            with self.subTest(command=command):
+                self.assertFalse(gates.is_check(command))
+        for command in ("bash --noprofile --norc -c 'pytest'", "bash --norc -o pipefail -c 'pytest'", "bash " + "-a " * 16 + "-c 'pytest'",
+                        "bash --norc --noprofile -e -c 'pytest'"):
+            with self.subTest(command=command):
+                self.assertTrue(gates.is_check(command))
+        for command in ("sh " + "-a " * 33_000 + "-c", "bash --" + "a-" * 50_000, "sh " + "--rcfile " * 12_000, "bash " + "-o x " * 25_000 + "-e",
+                        "bash " + "--a " * 25_000 + "-e -c", "sh -" + "e" * 100_000, "sh " + "-a " * 16 + "x" * 100_000):
+            with self.subTest(command=command[:20]):
+                start = time.process_time()
+                gates.is_check(command + "\nfalse; pytest")
+                self.assertLess(time.process_time() - start, 1 * SLOWDOWN)
+
     def test_the_forms_the_shells_settle_and_the_constructs_the_reader_does_not_model_read_as_the_rows_say(self):
         hook = {"cwd": str(self.project)}
         for command in SHELL_RULED_NO_CHECK:
@@ -1634,7 +1654,9 @@ class ScanRules(Sandbox):
         self.assertEqual(self.scanned(), self.git_untracked())
 
     def has_birth_time(self) -> bool:
-        return gates._born(os.stat(self.project)) is not None
+        """Whether a new entry explains its folder's move here: a birth time, and a folder time with a fraction."""
+        info = os.stat(self.project)
+        return gates._born(info) is not None and info.st_mtime_ns % 1_000_000_000 != 0
 
     def changes(self, change) -> list:
         """What the scan reports after `change()` runs in a project whose files all have old times."""
@@ -1737,8 +1759,10 @@ class ScanRules(Sandbox):
         def delete_beside_a_changed_old_subfolder():
             (self.project / "src" / "sub" / "b.py").write_text("y", encoding="utf-8")
             (self.project / "src" / "gone.py").unlink()
+        real = gates._born
         for birth in (None, 0.0, -1.0):
-            with self.subTest(birth=birth), mock.patch.object(gates, "_born", lambda info, birth=birth: birth or None):
+            reported = types.SimpleNamespace() if birth is None else types.SimpleNamespace(st_birthtime=birth)
+            with self.subTest(birth=birth), mock.patch.object(gates, "_born", lambda info, reported=reported: real(reported)):
                 self.write({"src/gone.py": "x"})
                 self.assertEqual(self.changes(delete_after_a_change_to_an_old_entry), ["src"])
                 self.write({"src/gone.py": "x"})
@@ -1766,6 +1790,33 @@ class ScanRules(Sandbox):
         root = self.project.resolve()
         found = gates._scan(root, since, time.time() + 5 * SLOWDOWN)
         self.assertEqual(sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in found), ["src"])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    def test_a_folder_time_a_float_rounds_to_a_whole_second_still_has_a_fraction(self):
+        self.write({"src/app.py": "x", "src/gone.py": "x"})
+        old = time.time() - 3 * 86400
+        for path in self.project.rglob("*"):
+            os.utime(path, (old, old))
+        since = time.time()
+        time.sleep(1.02 - time.time() % 1)
+        (self.project / "src" / "__pycache__").mkdir()
+        (self.project / "src" / "gone.py").unlink()
+        stamp = int(time.time()) * 1_000_000_000 + 100
+        os.utime(self.project / "src", ns=(stamp, stamp))
+        info = os.stat(self.project / "src")
+        if info.st_mtime_ns != stamp or info.st_mtime != int(info.st_mtime):
+            self.skipTest("this volume keeps no such fraction")
+        root = self.project.resolve()
+        found = gates._scan(root, since, time.time() + 5 * SLOWDOWN)
+        reported = sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in found)
+        self.assertEqual(reported, [] if gates._born(os.stat(self.project / "src" / "__pycache__")) is not None else ["src"])
+
+    def test_an_entry_is_born_with_its_folders_move_only_where_the_folders_time_has_a_fraction(self):
+        born = types.SimpleNamespace(st_birthtime=100.05)
+        entry = types.SimpleNamespace()
+        self.assertTrue(gates._arrived(entry, 100.0, False, born))
+        self.assertFalse(gates._arrived(entry, 100.0, True, born))
+        self.assertFalse(gates._arrived(entry, 100.0, False, types.SimpleNamespace()))
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
     def test_a_renamed_folder_is_a_change_of_the_folder_that_holds_it(self):

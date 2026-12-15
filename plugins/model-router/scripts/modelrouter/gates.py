@@ -889,12 +889,13 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
     folds, posix = _folds(root), os.name != "nt"
     found, seen = [], 0
     try:
-        moved_at = os.stat(root).st_mtime if posix else 0.0
+        top = os.stat(root) if posix else None
+        moved_at, whole = (top.st_mtime, top.st_mtime_ns % 1_000_000_000 == 0) if top else (0.0, True)
     except OSError:
-        moved_at = 0.0
-    todo = [(str(root), 0, [], moved_at)]
+        moved_at, whole = 0.0, True
+    todo = [(str(root), 0, [], moved_at, whole)]
     while todo:
-        folder, depth, rules, moved_at = todo.pop()
+        folder, depth, rules, moved_at, whole = todo.pop()
         # A folder whose own time moved and that holds no entry made with the move lost one: a delete leaves no file to stat.
         moved, explained = since < moved_at <= now, False
         # Rules a folder's own .gitignore holds come after its parents', so they win.
@@ -907,7 +908,7 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                         return found
                     probe = moved and not explained and entry.name != ".git"
                     if entry.name.startswith("."):
-                        explained = explained or probe and _arrived(entry, moved_at)
+                        explained = explained or probe and _arrived(entry, moved_at, whole)
                         continue
                     parts = entry.path[len(str(root)) + 1:].replace(os.sep, "/").split("/")
                     try:
@@ -915,10 +916,11 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                             name = entry.name.lower() if folds else entry.name
                             if name not in _NOT_WORK and not _ignored(parts, rules, True) and not _junction(entry):
                                 info = entry.stat(follow_symlinks=False) if posix else None
-                                todo.append((entry.path, len(parts), rules, info.st_mtime if info else 0.0))
-                                explained = explained or probe and bool(info) and _arrived(entry, moved_at, info)
+                                todo.append((entry.path, len(parts), rules, info.st_mtime if info else 0.0,
+                                             not info or info.st_mtime_ns % 1_000_000_000 == 0))
+                                explained = explained or probe and bool(info) and _arrived(entry, moved_at, whole, info)
                             else:
-                                explained = explained or probe and _arrived(entry, moved_at)
+                                explained = explained or probe and _arrived(entry, moved_at, whole)
                             continue
                         info = entry.stat(follow_symlinks=False)
                     except OSError:
@@ -927,7 +929,7 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                     if at is None:
                         continue
                     if _ignored(parts, rules, False):
-                        explained = explained or probe and _arrived(entry, moved_at, info)
+                        explained = explained or probe and _arrived(entry, moved_at, whole, info)
                     else:
                         explained = True
                         found.append((at, entry.path, info.st_size))
@@ -940,11 +942,11 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
     return found
 
 
-def _arrived(entry: os.DirEntry, moved_at: float, info: os.stat_result | None = None) -> bool:
+def _arrived(entry: os.DirEntry, moved_at: float, whole: bool, info: os.stat_result | None = None) -> bool:
     """Whether an entry the scan doesn't report was made as its folder's time moved, so it, not a delete, moved it. Only a
     birth time says so: a write time can't, since an entry that was changed has one that is new too. Where the system
     keeps none, or the folder's time is in whole seconds, no entry explains the move."""
-    if moved_at == int(moved_at):  # a coarse clock puts an entry and the folder in one step
+    if whole:  # a coarse clock puts an entry and the folder in one step
         return False
     try:
         born = _born(info or entry.stat(follow_symlinks=False))
@@ -2685,7 +2687,10 @@ _RARE_WORDS = _Lazy(
     r"|(?<![\w$./-])ulimit\s+(?:-\S+\s+)*-[A-Za-z]*[up]"  # a limit on processes
     r"|(?<![\w$.-])shopt\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*o")
 # A shell started with `-e` or `pipefail`, on a line with a literal failure that either one turns into a stop.
-_STOPPING_SHELL = _Lazy(r"(?<![\w$.-])(?:ba|z|da|k)?sh\s+(?:-[A-Za-z]+\s+|[-+]o\s+\w+\s+){0,16}(?:-[A-Za-z]*e|-o\s+pipefail)")
+_SHELL_OPTION = r"(?:--(?:rcfile|init-file)[ \t]+[^\s-]\S*|--[\w-]*|[-+][A-Za-z]*o\s+\w+|[-+][A-Za-z]+)\s+"
+_STOPPING_SHELL = _Lazy(r"(?<![\w$.-])(?:ba|z|da|k)?sh\s+(?:" + _SHELL_OPTION + r"){0,16}(?:-[A-Za-z]*e|-o\s+pipefail)")
+# An option word past the 17 that `_STOPPING_SHELL` reads, so whether the shell stops on an error is unknown.
+_MANY_OPTIONS = _Lazy(r"(?<![\w$.-])(?:ba|z|da|k)?sh\s+(?:" + _SHELL_OPTION + r"){17}(?=[-+])")
 _LITERAL_FAILURE = _Lazy(r"(?<![\w$.-])(?:false|exit|return)(?![\w.-])|!\s")
 _WORD_HINTS = ("trap", "readonly", "local", "coproc", "setopt", "unsetopt", "emulate", "zmodload", "autoload", "errexit", "options",
                "UID", "PPID", "SHELLOPTS", "BASHOPTS", "kill", "shopt", "TRAP", "status", "ARGC", "HISTCMD", "ZSH_SUBSHELL", "BASH_VERSINFO", "integer",
@@ -2782,7 +2787,7 @@ def _rare(command: str, posix: bool = True) -> bool:
     if "<" in text or ">" in text:
         if _RARE_FDS.search(text) or "&" in text and _RARE_DUPS.search(text):
             return True
-    if "sh -" in text and _STOPPING_SHELL.search(text) and _LITERAL_FAILURE.search(text):
+    if "sh" in text and (_STOPPING_SHELL.search(text) and _LITERAL_FAILURE.search(text) or _MANY_OPTIONS.search(text)):
         return True
     if ("$(" in text or "`" in text or "!" in text) and _RARE_SUBSTITUTIONS.search(text):
         return True
@@ -4566,21 +4571,29 @@ _TOKEN = _Lazy(r"""(?P<word>(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s;&|()<>'"\\])+)
 
 def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = False) -> tuple[int, int] | None:
     """Where the first bare word of the command, from `start` on, that is one of `names` starts, and where the statement
-    that holds it ends (the start of what an unconditional `;` or a line break lets run after it), or None when no such
-    word stands there. A word with a quote in it and a redirect's target are not bare. `fold` reads names without case."""
-    after_redirect, spot, end = False, None, None
-    previous, bases = start, {os.path.basename(name).lower() if fold else os.path.basename(name) for name in names}
-    for token in _TOKEN.finditer(command, start):
-        if spot is not None and end is None and ("\n" in command[previous:token.start()] or (
+    that holds it ends (the start of what an unconditional `;` or a line break lets run after it; a line break after `&&`,
+    `||`, `|`, `|&`, `(` or `{` goes on), or None when no such word stands there. A word with a quote in it and a redirect's
+    target are not bare. `fold` reads names without case."""
+    after_redirect, spot, end, joins = False, None, None, False
+    previous, pos, bases = start, start, {os.path.basename(name).lower() if fold else os.path.basename(name) for name in names}
+    while token := _TOKEN.search(command, pos):
+        pos, word, gap = token.end(), token["word"], command[previous:token.start()]
+        if spot is not None and ("\n" in gap and not joins or (
                 token["op"] and ";" in token["op"] and "&" not in token["op"] and "|" not in token["op"])):
-            end = previous + command[previous:token.start()].index("\n") + 1 if "\n" in command[previous:token.start()] else token.end()
+            end = previous + gap.index("\n") + 1 if "\n" in gap and not joins else pos
             break
-        previous = token.end()
+        previous = pos
+        if word == "\\\n":
+            continue
+        if word and word[0] == "#" and (token.start() == 0 or command[token.start() - 1] in " \t\n;&|("):
+            pos = command.find("\n", pos) % (len(command) + 1)  # a comment runs to the line's end
+            continue
+        joins = word == "{" or bool(token["op"]) and token["op"].endswith(("&&", "||", "|", "|&", "("))
         if token["redirect"]:
             after_redirect = True
-        elif token["word"]:
-            if (spot is None and not after_redirect and not _QUOTES.search(token["word"])
-                    and (os.path.basename(token["word"]).lower() if fold else os.path.basename(token["word"])) in bases):
+        elif word:
+            if (spot is None and not after_redirect and not _QUOTES.search(word)
+                    and (os.path.basename(word).lower() if fold else os.path.basename(word)) in bases):
                 spot = token.start()
             after_redirect = False
         else:
@@ -4590,16 +4603,42 @@ def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = F
 
 _MISSING_STATEMENTS = 64  # statements with a missing name that are read apart; past it the command reads as no check
 # Each option word is bounded, so a long run of letters backtracks a fixed number of steps. `eval` takes its string alone.
-_SHELL_STRING = _Lazy(r"""\b(?:(?:ba|z|da|k|)sh[ \t]+(?:(?:[-+][A-Za-z]{0,15}o[ \t]+[\w-]{1,24}|--[\w-]{1,24}|[-+]\w{1,16})[ \t]+){0,4}"""
-                      r"""-[A-Za-z]{0,16}c[A-Za-z]{0,16}|eval)[ \t]+(?:'([^']*)'|"((?:\\.|[^"\\])*)")""")
+_SHELL_STRING = _Lazy(r"""\b((?:ba|z|da|k|)sh[ \t]+(?:(?:[-+][A-Za-z]{0,15}o[ \t]+[\w-]{1,24}|--[\w-]{1,24}|[-+]\w{1,16})[ \t]+){0,16}"""
+                      r"""-[A-Za-z]{0,16}c[A-Za-z]{0,16}|eval(?:[ \t]+--)?)[ \t]+(?:'([^']*)'|"((?:\\.|[^"\\])*)")""")
+_SHORT_OPTIONS = _Lazy(r"[-+][A-Za-z]+")
 
 
-def _inline_shell_strings(command: str) -> str:
+def _stops_on_error(shell: str) -> bool:
+    """Whether the options of a `sh -c` start (`-e`, `-eo pipefail`, `-o errexit`, the last one wins) leave it stopping at a
+    failed command."""
+    stops, words = False, shell.split()[1:]
+    for n, word in enumerate(words):
+        if not _SHORT_OPTIONS.fullmatch(word):
+            continue
+        for letter in word[1:]:
+            if letter == "e":
+                stops = word[0] == "-"
+            elif letter == "o" and n + 1 < len(words) and words[n + 1] == "errexit":
+                stops = word[0] == "-"
+    return stops
+
+
+def _inline_shell_strings(command: str, names: tuple | list = (), stops: bool = False, depth: int = 0) -> str:
     """The command with each `sh -c 'line'` replaced by its line, down to `_NESTING` shells, so a word inside the string
-    reads as a word of the command."""
+    reads as a word of the command. A string a shell that stops on an error runs ends where the statement of the first of
+    `names` ends: nothing after it ran."""
+    def inline(match) -> str:
+        line = match[2] if match[2] is not None else re.sub(r'\\(["\\$`])', r"\1", match[3])
+        here = stops if match[1].startswith("eval") else _stops_on_error(match[1])
+        if stops and not here:
+            return match[0]  # a shell of its own, which the next pass reads
+        if here and names and depth < _NESTING:
+            line = _inline_shell_strings(line, names, True, depth + 1)
+            if found := _missing_word(line, list(names)):
+                line = line[:found[1]]
+        return line
     for _ in range(_NESTING):
-        command, count = _SHELL_STRING.subn(
-            lambda match: match[1] if match[1] is not None else re.sub(r'\\(["\\$`])', r"\1", match[2]), command)
+        command, count = _SHELL_STRING.subn(inline, command)
         if not count:
             break
     return command
@@ -4625,9 +4664,9 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         if call not in commands or not _charge(0):
             return False
         command, powershell = commands[call]
-        command = command if powershell else _inline_shell_strings(command)
         if transcript.CD in names:  # a failed `cd` is found by its own word, whatever its target
-            names = [name for name in names if name != transcript.CD] + sorted(_POWERSHELL_MOVES if powershell else {"cd"})
+            names = [name for name in names if name != transcript.CD] + sorted(_POWERSHELL_MOVES if powershell else _MOVES | {"popd"})
+        command = command if powershell else _inline_shell_strings(command, names)
         found = _missing_word(command, names, fold=powershell)
         if found is None:
             return True

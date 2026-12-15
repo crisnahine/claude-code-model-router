@@ -1207,6 +1207,8 @@ class StopCheck(StopTranscripts):
         ("bash -o pipefail -c 'pytest'", "Exit code 127\nbash: line 1: pytest: command not found"),
         ("bash -eo pipefail -c 'pytest -q'", "Exit code 127\nbash: line 1: pytest: command not found"),
         ("bash +o history --norc -c \"pytest -q\"", "Exit code 127\nbash: line 1: pytest: command not found"),
+        ("bash --norc --noprofile -u -x -v -c 'cd api && pytest -q'", "Exit code 1\nbash: line 1: cd: api: No such file or directory"),
+        ("bash -a -b -u -x -v -B -C -H -c 'pytest'", "Exit code 127\nbash: line 1: pytest: command not found"),
         ("eval \"pytest\"", "Exit code 127\nbash: line 1: pytest: command not found"),
         ("eval 'pytest -q'", "Exit code 127\n(eval):1: command not found: pytest"),
         ("bash -c $'pytest -q'", "Exit code 127\nbash: line 1: pytest: command not found"),
@@ -1285,10 +1287,97 @@ class StopCheck(StopTranscripts):
                 store.drop_entry("edits", "s1")
                 self.assertIsNone(self.edit_then_stop(self.bash(command), self.result(text)))
 
+    CD_GONE = "Exit code 1\nbash: line 1: cd: api: No such file or directory"
+    TOOL_GONE = "Exit code 127\nbash: line 1: missing_tool: command not found"
+
+    def asked_after(self, command: str, text: str, powershell: bool = False) -> bool:
+        store.drop_entry("edits", "s1")
+        row = self.bash(command)
+        if powershell:
+            row["message"]["content"][0]["name"] = "PowerShell"
+        return self.edit_then_stop(row, self.result(text)) is not None
+
+    def test_a_line_break_after_an_operator_continues_the_statement_of_a_missing_name(self):
+        for command, text in (("cd api &&\n  pytest -q", self.CD_GONE), ("cd api && \\\n  pytest -q", self.CD_GONE),
+                              ("cd api ||\npytest -q", self.CD_GONE), ("cd api |\npytest -q", self.CD_GONE),
+                              ("cd api |&\npytest -q", self.CD_GONE), ("cd api &&\n\n  pytest -q", self.CD_GONE),
+                              ("cd api && # then the tests\n  pytest -q", self.CD_GONE), ("cd api &&   \\\n\\\n pytest -q", self.CD_GONE),
+                              ("sh -c 'cd api &&\n pytest -q'", self.CD_GONE), ("cd api &&\n true &&\n pytest -q", self.CD_GONE),
+                              ("missing_tool &&\n  pytest -q", self.TOOL_GONE), ("missing_tool ||\n pytest -q", self.TOOL_GONE),
+                              ("missing_tool |\n pytest -q", self.TOOL_GONE)):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, text))
+
+    def test_a_check_after_a_statement_that_ends_at_a_line_break_or_semicolon_ran_though_an_operator_came_before(self):
+        for command, text in (("cd api &&\n true;\n pytest -q", self.CD_GONE), ("cd api &&\n true\npytest -q", self.CD_GONE),
+                              ("cd api &\npytest -q", self.CD_GONE), ("cd api # a note with &&\npytest -q", self.CD_GONE),
+                              ("missing_tool &&\n true; pytest -q", self.TOOL_GONE)):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, text))
+
+    def test_any_failed_cd_pushd_or_popd_line_means_the_move_did_not_happen(self):
+        failed = ("bash: line 1: cd: too many arguments", "sh: 1: cd: too many arguments", "(eval):cd:1: string not in pwd: my",
+                  "zsh:cd:1: string not in pwd: my", "zsh:cd:1: too many arguments", "bash: line 1: cd: HOME not set",
+                  "bash: line 1: cd: OLDPWD not set", "bash: line 1: cd: -x: invalid option\ncd: usage: cd [-L|-P] [dir]",
+                  "bash: line 1: pushd: nodir: No such file or directory", "bash: line 1: pushd: no other directory",
+                  "bash: line 1: popd: directory stack empty", "zsh:pushd:1: no such file or directory: nodir",
+                  "(eval):popd:1: directory stack empty", "bash: line 1: cd: a: Stale file handle", "cd: HOME not set",
+                  "/work/run.sh: line 4: cd: too many arguments")
+        for text in failed:
+            with self.subTest(text=text):
+                self.assertIn(transcript.CD, transcript.not_started(text)[1])
+        for text in ("cd-tool: not found", "grep: cd: No such file", "ccd: x: y", "(eval):cdx:1: no", "echo cd: nodir", "pushdx: a: b"):
+            with self.subTest(text=text):
+                self.assertNotIn(transcript.CD, transcript.not_started(text)[1])
+        for command, text in (("cd my dir && pytest -q", "bash: line 1: cd: too many arguments"),
+                              ("cd my dir && pytest -q", "(eval):cd:1: string not in pwd: my"),
+                              ("cd - && pytest -q", "bash: line 1: cd: OLDPWD not set"), ("cd && pytest -q", "bash: line 1: cd: HOME not set"),
+                              ("cd -x api && pytest -q", "bash: line 1: cd: -x: invalid option"),
+                              ("pushd nodir && pytest -q", "bash: line 1: pushd: nodir: No such file or directory"),
+                              ("popd && pytest -q", "bash: line 1: popd: directory stack empty"),
+                              ("pushd nodir && pytest -q", "(eval):pushd:1: no such file or directory: nodir"),
+                              ("sh -c 'pushd nodir && pytest -q'", "sh: 1: pushd: not found")):
+            with self.subTest(command=command, text=text):
+                self.assertTrue(self.asked_after(command, "Exit code 1\n" + text))
+
+    def test_a_failed_move_in_a_shell_that_stops_on_error_leaves_nothing_after_it_run(self):
+        for command in ("bash -e -c 'cd api; pytest -q'", "bash -ec 'cd api; pytest -q'", "sh -e -c 'cd api; pytest -q'",
+                        "bash -o errexit -c 'cd api; pytest -q'", "bash -eo pipefail -c 'cd api; pytest -q'",
+                        "bash --noprofile --norc -e -c 'cd api; pytest -q'", "bash -e -c 'cd api\npytest -q'",
+                        "bash -eu -o pipefail -c 'cd api; pytest -q'", "bash -e -c \"cd api; pytest -q\"",
+                        "bash -c 'set -e; cd api; pytest -q'", "bash -c 'set -o errexit; cd api; pytest -q'",
+                        "set -e; cd api; pytest -q", "set -eu; cd api; pytest -q", "set -euo pipefail\ncd api\npytest -q",
+                        "set -o errexit; cd api; pytest -q", "set -o pipefail -o errexit; cd api\npytest -q", "set -e\ncd api\npytest -q",
+                        "bash -e -c \"eval 'cd api; pytest -q'\"", "set -e; eval 'cd api; pytest -q'", "set -e; eval -- 'cd api; pytest -q'",
+                        "bash -e -c 'cd api\n\npytest -q'", "bash -e -c 'cd api; true; pytest -q'", "set -e; sh -c 'cd api; pytest -q'",
+                        "sudo bash -e -c 'cd api; pytest -q'", "bash -e -c 'cd api || true; pytest -q'", "set -ex; cd api; pytest -q"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, self.CD_GONE))
+        for command in ("bash -c 'cd api; pytest -q'", "bash -e -c 'cd api'; pytest -q", "bash +e -c 'cd api; pytest -q'",
+                        "bash -e -c 'pytest -q; cd api'", "bash -c \"bash -c 'cd api; pytest -q'\"", "bash -e -c 'cd api'\npytest -q",
+                        "sh -c 'cd api; pytest -q'", "bash -o pipefail -c 'cd api; pytest -q'", "bash -e -c 'true' && cd api; pytest -q",
+                        "bash -e -c 'pytest -q' || cd api"):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, self.CD_GONE))
+
+    def test_eval_takes_a_string_after_its_double_dash_too(self):
+        for command, text in (("eval -- 'cd api' && pytest -q", self.CD_GONE), ("eval -- \"cd api\" && pytest -q", self.CD_GONE),
+                              ("eval 'cd api' && pytest -q", self.CD_GONE), ("eval -- 'missing_tool' && pytest -q", self.TOOL_GONE),
+                              ("bash -lc \"eval -- 'cd api' && pytest -q\"", self.CD_GONE)):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, text))
+        for command, text in (("eval -- 'cd api'; pytest -q", self.CD_GONE), ("eval -- 'missing_tool'\npytest -q", self.TOOL_GONE)):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, text))
+        self.assertEqual(gates._inline_shell_strings("eval -- 'pytest -q'"), "pytest -q")
+        self.assertEqual(gates._inline_shell_strings("eval 'pytest -q'"), "pytest -q")
+
     def test_a_shell_string_of_100000_characters_reads_in_under_a_second(self):
         text = "Exit code 127\nbash: line 1: pytest: command not found"
         for command in ("sh -" + "c" * 100_000, "bash -" + "c" * 100_000 + " 'pytest'", "sh " + "-a " * 33_000 + "-c",
-                        "sh" + " " * 100_000, "bash -c '" * 11_000, "eval '" * 16_000, "bash -c $'" * 10_000, "sh -o " * 16_000):
+                        "sh" + " " * 100_000, "bash -c '" * 11_000, "eval '" * 16_000, "bash -c $'" * 10_000, "sh -o " * 16_000,
+                        "bash -e -c '" * 8_000, "bash " + "--a-b " * 16_000 + "-c", "sh --rcfile " * 8_000, "eval -- '" * 11_000,
+                        "cd x &&\n" * 12_000, "cd x # c\n" * 10_000, "cd x && \\\n" * 12_000, "# " * 50_000):
             with self.subTest(command=command[:14]):
                 start = time.process_time()
                 gates._inline_shell_strings(command)
@@ -1514,7 +1603,9 @@ class StopCheck(StopTranscripts):
         def import_module():
             (self.project / "src" / "__pycache__").mkdir()
             (self.project / "src" / "__pycache__" / "app.pyc").write_bytes(b"x")
-        born = gates._born(os.stat(self.project)) is not None  # with no birth time a new cache folder can't be told from a delete
+        info = os.stat(self.project)
+        # with no birth time, or a folder time in whole seconds, a new cache folder can't be told from a delete
+        born = gates._born(info) is not None and info.st_mtime_ns % 1_000_000_000 != 0
         for command, change, asks in (("cat src/app.py", lambda: None, False), ("python3 -c 'import app'", import_module, not born)):
             with self.subTest(command=command):
                 store.drop_entry("edits", "s1")

@@ -62,10 +62,10 @@ _NOT_FOUND = (_SHELL_LINE + r"([^\s:]+): (?:command not found|not found|No such 
               r"The term '([^'\n]+)' is not recognized", r"^'([^'\n]+)' is not recognized as an internal or external command")
 
 
-# A failed `cd`, by the shell's own line: bash, dash, zsh and PowerShell. The command it joins is found by the `cd` word, not
+# A failed `cd`, `pushd` or `popd`, by the shell's own line whatever its reason: bash, dash, zsh and PowerShell. The command it joins is found by the `cd` word, not
 # by its target, which a quote, a variable or an argument of a `-c` string hides.
-_CD_FAILED = (r"^(?:\S*(?:ba|z|da|k|)sh: )?(?:(?:line )?\d+: )?cd: (?:can't cd to [^\n]*|[^\n]*: (?:No such file or directory|Not a directory|Permission denied))[ \t\r]*$",
-              r"^\(eval\):cd:\d+: (?:no such file or directory|not a directory|permission denied): [^\n]*$",
+_CD_FAILED = (r"^(?:\S*(?:ba|z|da|k|)sh: )?(?:(?:line )?\d+: )?(?:cd|pushd|popd): ",
+              r"^(?:\(eval\)|\S*(?:ba|z|da|k|)sh):(?:cd|pushd|popd):\d+: ",
               r"^(?:Set-Location|Push-Location|cd|chdir|sl|pushd)[ \t]*:[ \t]*Cannot find path ")
 CD = "cd"  # in the names `not_started` gives, for a failed `cd`
 
