@@ -26,8 +26,12 @@ class SkillCase(Sandbox):
         # The walk up from the project stops at the home folder, so no skills folder above the temp folder is read.
         patch = mock.patch.dict(os.environ, {"HOME": self.tmp.name, "USERPROFILE": self.tmp.name})
         patch.start()
-        self.addCleanup(patch.stop)
+        self.home_patch = patch
         self.session_on("claude-sonnet-5-5")
+
+    def tearDown(self):
+        self.home_patch.stop()
+        super().tearDown()
 
     def put(self, front: str | bytes, folder: Path | None = None, name: str = "forky") -> Path:
         path = (folder or self.project / ".claude" / "skills") / name / "SKILL.md"
@@ -1954,3 +1958,17 @@ class TheFoldersClaudeCodeLoadsSkillsFrom(SkillCase):
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(Path.home())}):
             self.assertEqual(skills.cfg.launch_folders(), [])
 
+
+
+class EnvironmentAfterASkillTest(unittest.TestCase):
+    def test_the_environment_is_what_it_was_before_a_skill_test_ran(self):
+        class Probe(SkillCase):
+            def test_it(self):
+                pass
+
+        before = dict(os.environ)
+        result = unittest.TestResult()
+        Probe("test_it").run(result)
+        self.assertTrue(result.wasSuccessful())
+        self.assertEqual(sorted(os.environ), sorted(before))
+        self.assertTrue(dict(os.environ) == before, "a value changed")
