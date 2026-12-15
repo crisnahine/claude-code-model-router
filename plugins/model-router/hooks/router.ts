@@ -13,7 +13,7 @@ const KEYS = ['availableModels', 'deniedModels', 'availableModelsMatch', 'modelO
 // and before the session's model is known a project's may only lower a call.
 const PINS = ['CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_EFFORT', 'CLAUDE_CODE_EFFORT_LEVEL']
 const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
-// The max_tier and min_tier ladder, weakest first, for a call the runtime didn't answer; TWINS are names a family's models hold, ALIASES whole names it answers to.
+// The max_tier and min_tier ladder, weakest first, for a call the runtime didn't answer; TWINS are names a family's models hold, ALIASES whole names it answers to, with any [..] suffix left off.
 const TIERS: readonly string[] = ['haiku', 'sonnet', 'opus', 'fable']
 const TWINS: Readonly<Record<string, string>> = { mythos: 'fable' }
 const ALIASES: Readonly<Record<string, string>> = { best: 'opus' }
@@ -161,7 +161,7 @@ function family(model: string | undefined): string | undefined {
   const name = model?.toLowerCase()
   return name === undefined ? undefined
     : TIERS.find(tier => name.includes(tier)) ?? Object.entries(TWINS).find(([twin]) => name.includes(twin))?.[1]
-      ?? Object.entries(ALIASES).find(([alias]) => name === alias)?.[1] ?? name
+      ?? Object.entries(ALIASES).find(([alias]) => alias === name.split('[')[0])?.[1] ?? name
 }
 
 // Whether a later link moved the spawn to another family than this mod sent: the engine's own entry holds what core

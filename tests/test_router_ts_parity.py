@@ -55,8 +55,9 @@ def ts_family(source: str, model: str) -> str:
     twins, aliases = names(source, "TWINS") or {}, names(source, "ALIASES") or {}
     tiers = strings(source, "TIERS") or []
     name = model.lower()
+    whole = name.split("[")[0]
     return (next((tier for tier in tiers if tier in name), None) or next((v for k, v in twins.items() if k in name), None)
-            or next((v for k, v in aliases.items() if k == name), None) or name)
+            or next((v for k, v in aliases.items() if k == whole), None) or name)
 
 
 def family_source(source: str) -> str:
@@ -97,7 +98,7 @@ class RouterTsConstants(unittest.TestCase):
         source = text_of_router()
         reg = cfg.load({})
         for model in ["claude-opus-5-5", "claude-fable-5-2", "claude-mythos-1", "mythos", "best", "BEST", "claude-best-x", "acme-best-v2",
-                      "bestest-model", "opus[1m]", "my-gateway-llm", "claude-haiku-5-5"]:
+                      "bestest-model", "opus[1m]", "best[1m]", "BEST[1M]", "my-gateway-llm", "claude-haiku-5-5"]:
             want = reg.family(model)
             got = ts_family(source, model)
             self.assertEqual(got if got in reg.models else None, want, model)
@@ -105,7 +106,7 @@ class RouterTsConstants(unittest.TestCase):
     def test_the_router_matches_twins_inside_a_name_and_aliases_only_whole(self):
         body = family_source(text_of_router())
         self.assertIn("name.includes(twin)", body)
-        self.assertIn("name === alias", body)
+        self.assertIn("alias === name.split('[')[0]", body)
         self.assertNotIn("includes(alias)", body)
 
     def test_a_missing_constant_is_found(self):

@@ -262,10 +262,11 @@ def passes(found: dict, run: dict) -> bool:
     """Whether `claude plugin eval` passes `run` (its calls as {"name", "input"}, files, last message and trace) on this grader.
 
     Patterns run with Python `re`, the eval's engine is JavaScript. CRLF is folded to LF under `m`, where JavaScript's `$` stops before a CR;
-    `\\w`, `\\d` and `\\b` on non-ASCII text still differ.
+    `\\w`, `\\d` and `\\b` on non-ASCII text still differ, as do `.` (JavaScript's stops at a line or paragraph
+    separator, Python's only at `\\n`) and a literal `\\n` in the pattern.
     """
     if found["type"] == "tool_used":
-        count = sum(bool(re.search(found.get("input_match", ""), json.dumps(call.get("input"), separators=(",", ":"))))
+        count = sum(bool(re.search(found.get("input_match", ""), json.dumps(call.get("input"), separators=(",", ":"), ensure_ascii=False)))
                     for call in run.get("calls", []) if call.get("name") == found["tool"])
         return int(found.get("min", 1)) <= count <= int(found.get("max", count))
     target = found["target"]
