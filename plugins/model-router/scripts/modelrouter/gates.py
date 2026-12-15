@@ -4601,16 +4601,42 @@ def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = F
 
 _MISSING_STATEMENTS = 64  # statements with a missing name that are read apart; past it the command reads as no check
 # Each option word is bounded, so a long run of letters backtracks a fixed number of steps. `eval` takes its string alone.
-_SHELL_STRING = _Lazy(r"""\b(?:(?:ba|z|da|k|)sh[ \t]+(?:(?:[-+][A-Za-z]{0,15}o[ \t]+[\w-]{1,24}|--[\w-]{1,24}|[-+]\w{1,16})[ \t]+){0,4}"""
+_SHELL_STRING = _Lazy(r"""\b((?:ba|z|da|k|)sh[ \t]+(?:(?:[-+][A-Za-z]{0,15}o[ \t]+[\w-]{1,24}|--[\w-]{1,24}|[-+]\w{1,16})[ \t]+){0,4}"""
                       r"""-[A-Za-z]{0,16}c[A-Za-z]{0,16}|eval)[ \t]+(?:'([^']*)'|"((?:\\.|[^"\\])*)")""")
+_SHORT_OPTIONS = _Lazy(r"[-+][A-Za-z]+")
 
 
-def _inline_shell_strings(command: str) -> str:
+def _stops_on_error(shell: str) -> bool:
+    """Whether the options of a `sh -c` start (`-e`, `-eo pipefail`, `-o errexit`, the last one wins) leave it stopping at a
+    failed command."""
+    stops, words = False, shell.split()[1:]
+    for n, word in enumerate(words):
+        if not _SHORT_OPTIONS.fullmatch(word):
+            continue
+        for letter in word[1:]:
+            if letter == "e":
+                stops = word[0] == "-"
+            elif letter == "o" and n + 1 < len(words) and words[n + 1] == "errexit":
+                stops = word[0] == "-"
+    return stops
+
+
+def _inline_shell_strings(command: str, names: tuple | list = (), stops: bool = False, depth: int = 0) -> str:
     """The command with each `sh -c 'line'` replaced by its line, down to `_NESTING` shells, so a word inside the string
-    reads as a word of the command."""
+    reads as a word of the command. A string a shell that stops on an error runs ends where the statement of the first of
+    `names` ends: nothing after it ran."""
+    def inline(match) -> str:
+        line = match[2] if match[2] is not None else re.sub(r'\\(["\\$`])', r"\1", match[3])
+        here = stops if match[1].startswith("eval") else _stops_on_error(match[1])
+        if stops and not here:
+            return match[0]  # a shell of its own, which the next pass reads
+        if here and names and depth < _NESTING:
+            line = _inline_shell_strings(line, names, True, depth + 1)
+            if found := _missing_word(line, list(names)):
+                line = line[:found[1]]
+        return line
     for _ in range(_NESTING):
-        command, count = _SHELL_STRING.subn(
-            lambda match: match[1] if match[1] is not None else re.sub(r'\\(["\\$`])', r"\1", match[2]), command)
+        command, count = _SHELL_STRING.subn(inline, command)
         if not count:
             break
     return command
@@ -4636,9 +4662,9 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         if call not in commands or not _charge(0):
             return False
         command, powershell = commands[call]
-        command = command if powershell else _inline_shell_strings(command)
         if transcript.CD in names:  # a failed `cd` is found by its own word, whatever its target
             names = [name for name in names if name != transcript.CD] + sorted(_POWERSHELL_MOVES if powershell else _MOVES | {"popd"})
+        command = command if powershell else _inline_shell_strings(command, names)
         found = _missing_word(command, names, fold=powershell)
         if found is None:
             return True

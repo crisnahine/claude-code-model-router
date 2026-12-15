@@ -1338,6 +1338,26 @@ class StopCheck(StopTranscripts):
             with self.subTest(command=command, text=text):
                 self.assertTrue(self.asked_after(command, "Exit code 1\n" + text))
 
+    def test_a_failed_move_in_a_shell_that_stops_on_error_leaves_nothing_after_it_run(self):
+        for command in ("bash -e -c 'cd api; pytest -q'", "bash -ec 'cd api; pytest -q'", "sh -e -c 'cd api; pytest -q'",
+                        "bash -o errexit -c 'cd api; pytest -q'", "bash -eo pipefail -c 'cd api; pytest -q'",
+                        "bash --noprofile --norc -e -c 'cd api; pytest -q'", "bash -e -c 'cd api\npytest -q'",
+                        "bash -eu -o pipefail -c 'cd api; pytest -q'", "bash -e -c \"cd api; pytest -q\"",
+                        "bash -c 'set -e; cd api; pytest -q'", "bash -c 'set -o errexit; cd api; pytest -q'",
+                        "set -e; cd api; pytest -q", "set -eu; cd api; pytest -q", "set -euo pipefail\ncd api\npytest -q",
+                        "set -o errexit; cd api; pytest -q", "set -o pipefail -o errexit; cd api\npytest -q", "set -e\ncd api\npytest -q",
+                        "bash -e -c \"eval 'cd api; pytest -q'\"", "set -e; eval 'cd api; pytest -q'", "set -e; eval -- 'cd api; pytest -q'",
+                        "bash -e -c 'cd api\n\npytest -q'", "bash -e -c 'cd api; true; pytest -q'", "set -e; sh -c 'cd api; pytest -q'",
+                        "sudo bash -e -c 'cd api; pytest -q'", "bash -e -c 'cd api || true; pytest -q'", "set -ex; cd api; pytest -q"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, self.CD_GONE))
+        for command in ("bash -c 'cd api; pytest -q'", "bash -e -c 'cd api'; pytest -q", "bash +e -c 'cd api; pytest -q'",
+                        "bash -e -c 'pytest -q; cd api'", "bash -c \"bash -c 'cd api; pytest -q'\"", "bash -e -c 'cd api'\npytest -q",
+                        "sh -c 'cd api; pytest -q'", "bash -o pipefail -c 'cd api; pytest -q'", "bash -e -c 'true' && cd api; pytest -q",
+                        "bash -e -c 'pytest -q' || cd api"):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, self.CD_GONE))
+
     def test_a_shell_string_of_100000_characters_reads_in_under_a_second(self):
         text = "Exit code 127\nbash: line 1: pytest: command not found"
         for command in ("sh -" + "c" * 100_000, "bash -" + "c" * 100_000 + " 'pytest'", "sh " + "-a " * 33_000 + "-c",
