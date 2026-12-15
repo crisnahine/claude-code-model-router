@@ -1133,6 +1133,31 @@ class RefusedCommands(Sandbox):
                 self.assertLess(time.process_time() - start, 5 * SLOWDOWN)
 
 
+    def test_a_long_command_that_runs_out_of_the_hook_runs_time_reads_as_no_check_within_a_few_seconds(self):
+        for command in ("! { " * 25_000 + "\necho pytest", "do ! " * 25_000 + "\necho pytest", 'do "" ' * 20_000 + "\necho pytest"):
+            with self.subTest(command=command[:12]):
+                start = time.process_time()
+                self.assertFalse(gates._one_run(lambda: gates.is_check(command))())
+                self.assertLess(time.process_time() - start, 3 * SLOWDOWN)
+
+    def test_the_wrappers_and_quoted_words_a_command_repeats_are_read_in_linear_time(self):
+        for unit in ("do ! ", "! { ", "if ! ", "then ! ", "time ! ", 'do "" ', "{ '' ", "\\\n{ "):
+            costs = []
+            for n in (2_000, 8_000):
+                start = time.process_time()
+                gates.is_check(unit * n + "\npytest -q")
+                costs.append(time.process_time() - start)
+            with self.subTest(unit=unit):
+                self.assertLess(costs[1], 6 * max(costs[0], 0.05) + 0.2)
+
+    def test_a_long_nest_of_shell_strings_reads_as_no_check_within_a_few_seconds(self):
+        for unit in ('$(bash -c "', "\"$(sh -c '"):
+            with self.subTest(unit=unit):
+                start = time.process_time()
+                self.assertFalse(gates._one_run(lambda: gates.is_check(unit * 20_000 + "\npytest -q"))())
+                self.assertLess(time.process_time() - start, 6 * SLOWDOWN)
+
+
 class StopCheck(StopTranscripts):
     def edit_then_stop(self, *rows: dict, **extra):
         self.advance(10)

@@ -194,6 +194,10 @@ _run_until = 0.0
 _reported = False  # whether this hook run has printed a reader error
 
 
+class _TimeUp(Exception):
+    """The hook run's time or budget ran out while a command was being split."""
+
+
 def _charge(names: int) -> bool:
     """Takes `names` off the hook run's budget. False once it is spent or its time is up."""
     global _run_left
@@ -224,6 +228,8 @@ def _or_else(answer):
         def safe(*args, **kwargs):
             try:
                 return read(*args, **kwargs)
+            except _TimeUp:
+                return answer(*args, **kwargs) if callable(answer) else answer
             except Exception as exc:
                 _report(exc)
                 return answer(*args, **kwargs) if callable(answer) else answer
@@ -2881,11 +2887,11 @@ _SHELL_IDS = itertools.count(1)
 _FD_NUMBER = _Lazy(r"[0-9]+")
 
 
-def _quoted_word(word: str, escaped: int | None, before: list[str]) -> str:
+def _quoted_word(word: str, escaped: int | None, leading: bool) -> str:
     """A word as the shell reads it once quoted, in command position: `'time'` is the program, as `\\time` is, and a word with
-    a quote or a backslash before its `=` names a command, as in `\\time=1`, and is no assignment."""
-    if escaped is None or before and not (before[0] in _KEYWORD_WORDS or _ASSIGN.match(before[0])) or not all(
-            w in _KEYWORD_WORDS or _ASSIGN.match(w) for w in before):
+    a quote or a backslash before its `=` names a command, as in `\\time=1`, and is no assignment. `leading` is whether
+    every word before it is a keyword or an assignment."""
+    if escaped is None or not leading:
         return word
     if word == "time":
         return "/usr/bin/time"
@@ -2904,10 +2910,15 @@ def _parts(command: str, subs: bool = False, nest: int = 0, tags: list | None = 
     words: list[str] = []
     word: str | None = None
     quote, i, target = None, 0, False
+    leading = True  # whether every word so far in `words` is a keyword or an assignment
     escaped: int | None = None  # where the first quote or backslash of this word stands in it
     has_brace = "${" in command
     brace = 0  # the `${` this word holds that no `}` closes: its spaces and `#` are no break and no comment
+    steps = 0
     while i < len(command):
+        steps += 1
+        if not steps & 1023 and not _charge(0):
+            raise _TimeUp
         c = command[i]
         if quote and c != quote and c != "\\":
             end = command.find(quote, i) if quote == "'" else _QUOTED_RUN.match(command, i).end()
@@ -2964,7 +2975,8 @@ def _parts(command: str, subs: bool = False, nest: int = 0, tags: list | None = 
                     i += 1
                     continue
                 if not target and not (c in "<>" and _FD_NUMBER.fullmatch(word) and command[i - len(word):i] == word):
-                    words.append(word if escaped is None else _quoted_word(word, escaped, words))
+                    words.append(word if escaped is None else _quoted_word(word, escaped, leading))
+                    leading = leading and (words[-1] in _KEYWORD_WORDS or bool(_ASSIGN.match(words[-1])))
                 word, target, escaped = None, False, None
                 if brace:
                     brace = 0
@@ -2978,7 +2990,7 @@ def _parts(command: str, subs: bool = False, nest: int = 0, tags: list | None = 
                     opened = next(_SHELL_IDS) * (-1 if c == "`" else 1)
                 if words:
                     parts.append(words)
-                    words = []
+                    words, leading = [], True
                     if tags is not None:
                         tags.append((abs(inside[-1]) if inside else shell,
                                      abs(opened) if c == "`" or i and command[i - 1] in "$<>" else 0))
@@ -2995,7 +3007,7 @@ def _parts(command: str, subs: bool = False, nest: int = 0, tags: list | None = 
             continue
         i += 1
     if word is not None and not target:
-        words.append(word if escaped is None else _quoted_word(word, escaped, words))
+        words.append(word if escaped is None else _quoted_word(word, escaped, leading))
     if words:
         parts.append(words)
         if tags is not None:
@@ -3021,6 +3033,8 @@ def _substitution_end(command: str, at: int) -> int:
 
 def _substitution_parts(command: str, at: int, end: int, nest: int, tags: list | None, closes: dict | None) -> list[list[str]]:
     """The simple commands inside the substitution at `command[at:end]`, tagged in `tags` as in a subshell of its own."""
+    if not _charge(0):
+        raise _TimeUp
     inner = command[at + 2 if command[at] == "$" else at + 1:end]
     inner = inner[:-1] if inner.endswith(")" if command[at] == "$" else "`") else inner
     shell = next(_SHELL_IDS)
@@ -3208,6 +3222,7 @@ def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
     crossed = [] if crossed is None else crossed
     shell = not (i and _ASSIGN.match(words[i - 1]))  # `time` is the shell's own only where a keyword can be, not after `x=1`
     assigned = False  # whether the wrapper before is `eval` with assignments, as in `eval x=1 time pytest`
+    named = any(name not in _SHELL_ASSIGNS for name in crossed if name)  # whether a wrapper past is no shell assignment
     while i < len(words):
         name, rest = _base(words[i]), words[i + 1:i + 3]
         key = next((k for k in (" ".join([name, *rest]), " ".join([name, *rest[:1]]), name) if k in _WRAPPERS), None)
@@ -3222,7 +3237,7 @@ def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
                 i = k + 1
                 continue
             return i
-        if key == "!" and (not shell or any(name not in _SHELL_ASSIGNS for name in crossed if name)):
+        if key == "!" and (not shell or named):
             crossed.append(None)
             return len(words)  # `!` is a command name after a wrapper or an assignment, which no shell finds
         if _WRAPPERS[key] is None or key == "time" and assigned and "/" not in words[i]:
@@ -3248,6 +3263,7 @@ def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
         if any(w in _LINE_FLAGS.get(key, ()) for w in words[i + 1:command]):
             return i
         crossed.append(key)
+        named = named or key not in _SHELL_ASSIGNS
         i = command
     return i
 
