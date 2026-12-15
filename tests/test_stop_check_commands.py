@@ -1207,6 +1207,8 @@ class StopCheck(StopTranscripts):
         ("bash -o pipefail -c 'pytest'", "Exit code 127\nbash: line 1: pytest: command not found"),
         ("bash -eo pipefail -c 'pytest -q'", "Exit code 127\nbash: line 1: pytest: command not found"),
         ("bash +o history --norc -c \"pytest -q\"", "Exit code 127\nbash: line 1: pytest: command not found"),
+        ("bash --norc --noprofile -u -x -v -c 'cd api && pytest -q'", "Exit code 1\nbash: line 1: cd: api: No such file or directory"),
+        ("bash -a -b -u -x -v -B -C -H -c 'pytest'", "Exit code 127\nbash: line 1: pytest: command not found"),
         ("eval \"pytest\"", "Exit code 127\nbash: line 1: pytest: command not found"),
         ("eval 'pytest -q'", "Exit code 127\n(eval):1: command not found: pytest"),
         ("bash -c $'pytest -q'", "Exit code 127\nbash: line 1: pytest: command not found"),
