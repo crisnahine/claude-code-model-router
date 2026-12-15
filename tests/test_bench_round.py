@@ -176,6 +176,14 @@ class Verdicts(unittest.TestCase):
         self.assertEqual(sorted(set(bench_round.cost_ratios(cand + ctrl, "cand", "ctrl"))), [0.5])
         self.assertEqual(self.label(cand, ctrl)["cost"]["verdict"], "lower shown")
 
+    def test_one_costly_control_run_does_not_move_the_median_every_ratio_is_read_against(self):
+        ctrl = [row("ctrl", "a", True, c) for c in (1.0, 1.0, 1.0, 1.0, 21.0)]  # median 1, mean 5
+        cand = arm("cand", 5, 5, 1.0)
+        self.assertEqual(bench_round.cost_ratios(cand + ctrl, "cand", "ctrl"), [1.0] * 5)
+        self.assertEqual(bench_round.cost_ratios(cand + ctrl, "ctrl", "ctrl"), [1.0, 1.0, 1.0, 1.0, 21.0])
+        odd = [row("cand", "a", True, c) for c in (1.0, 1.0, 1.0, 1.0, 21.0)]
+        self.assertEqual(self.label(odd, arm("ctrl", 5, 5, 1.0))["cost"]["run_change"], 0.0)
+
     def test_a_stopped_run_counts_failed_in_the_pass_test_and_its_cost_stays(self):
         cand = [row("cand", "a", i < 6, 1.0 + (i >= 6), stopped_by="timeout" if i >= 6 else None) for i in range(10)]
         found = self.label(cand, arm("ctrl", 10, 10, 1.0))
