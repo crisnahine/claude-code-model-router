@@ -55,23 +55,34 @@ def _moved(text: str) -> bool:
 _RUNNER_NEVER = (r"Missing script|No rule to make target|Command \"[^\"\n]+\" not found|could not find `Cargo\.toml`"
                  r"|go\.mod file not found|This is not the tsc command")
 # The shell's own lines only: a utility's `cat: x: No such file or directory` says nothing of the check.
-_SHELL_LINE = r"^(?:\S*(?:ba|z|da|k|)sh: |\(eval\):(?:\w+:)?\d+: )?(?:(?:line )?\d+: )?(?:(?:cd|source|\.|exec|eval|command|builtin): )?"
+_SHELL_LINE = r"^(?:\S*(?:ba|z|da|k|)sh: |\(eval\):(?!cd:)(?:\w+:)?\d+: )?(?:(?:line )?\d+: )?(?:(?:source|\.|exec|eval|command|builtin): )?"
 _NOT_FOUND = (_SHELL_LINE + r"([^\s:]+): (?:command not found|not found|No such file or directory|Permission denied|cannot execute[^\n]*)[ \t\r]*$",
-              r"^(?:\S*sh: |\(eval\):(?:\w+:)?\d+: )(?:command not found|no such file or directory|permission denied): (\S+)[ \t\r]*$",
+              r"^(?:\S*sh: |\(eval\):(?!cd:)(?:\w+:)?\d+: )(?:command not found|no such file or directory|permission denied): (\S+)[ \t\r]*$",
               r"No module named '?([\w.]+)", r"can't open file '([^'\n]+)'",
               r"The term '([^'\n]+)' is not recognized", r"^'([^'\n]+)' is not recognized as an internal or external command")
 
 
+# A failed `cd`, by the shell's own line: bash, dash, zsh and PowerShell. The command it joins is found by the `cd` word, not
+# by its target, which a quote, a variable or an argument of a `-c` string hides.
+_CD_FAILED = (r"^(?:\S*(?:ba|z|da|k|)sh: )?(?:(?:line )?\d+: )?cd: (?:can't cd to [^\n]*|[^\n]*: (?:No such file or directory|Not a directory|Permission denied))[ \t\r]*$",
+              r"^\(eval\):cd:\d+: (?:no such file or directory|not a directory|permission denied): [^\n]*$",
+              r"^(?:Set-Location|Push-Location|cd|chdir|sl|pushd)[ \t]*:[ \t]*Cannot find path ")
+CD = "cd"  # in the names `not_started` gives, for a failed `cd`
+
+
 @functools.lru_cache(maxsize=None)
 def _never() -> tuple:
-    return re.compile(_RUNNER_NEVER), [re.compile(pattern, re.M) for pattern in _NOT_FOUND]
+    return (re.compile(_RUNNER_NEVER), [re.compile(pattern, re.M) for pattern in _NOT_FOUND],
+            [re.compile(pattern, re.M | re.I) for pattern in _CD_FAILED])
 
 
 def not_started(text: str) -> tuple[bool, list[str]]:
-    """Whether a failed command's text is a runner's own not-found line, and the names its shell or interpreter couldn't find."""
-    runner, finders = _never()
+    """Whether a failed command's text is a runner's own not-found line, and the names its shell or interpreter couldn't find,
+    `CD` for a `cd` that failed."""
+    runner, finders, moves = _never()
     text = text[:65536]
-    return bool(runner.search(text)), [name for finder in finders for name in finder.findall(text)]
+    names = [name for finder in finders for name in finder.findall(text)]
+    return bool(runner.search(text)), names + [CD] * any(move.search(text) for move in moves)
 
 
 class Rows:

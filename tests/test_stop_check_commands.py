@@ -1211,6 +1211,12 @@ class StopCheck(StopTranscripts):
         ("eval 'pytest -q'", "Exit code 127\n(eval):1: command not found: pytest"),
         ("bash -c $'pytest -q'", "Exit code 127\nbash: line 1: pytest: command not found"),
         ("bash -c $'ruff check .\\npytest -q'", "Exit code 127\nbash: line 1: ruff: command not found\nbash: line 2: pytest: command not found"),
+        ("cd \"api\" && pytest -q", "Exit code 1\nbash: line 1: cd: api: No such file or directory"),
+        ("cd $API_DIR && pytest -q", "Exit code 1\nbash: line 1: cd: /home/u/api: No such file or directory"),
+        ("cd \"$API_DIR\" && pytest -q", "Exit code 1\n(eval):cd:1: no such file or directory: /home/u/api"),
+        ("bash -c 'cd \"$1\" && pytest -q' _ api", "Exit code 1\nbash: line 1: cd: api: No such file or directory"),
+        ("sh -c 'cd api && pytest -q'", "Exit code 2\nsh: 1: cd: can't cd to api"),
+        ("cd api && pytest -q", "Exit code 1\nbash: line 1: cd: api: Not a directory"),
     ]
 
     # A result that is no error, as when a pipe or `|| true` hides the exit code of the check.
@@ -1220,6 +1226,8 @@ class StopCheck(StopTranscripts):
         ("pytest -q; true", "/bin/bash: line 1: pytest: command not found"),
         ("npm test | tail -5", "npm error Missing script: \"test\""),
         ("cd api && pytest -q || true", "(eval):cd:1: no such file or directory: api"),
+        ("cd \"api\" && pytest -q | tail", "bash: line 1: cd: api: No such file or directory"),
+        ("cd $API_DIR && pytest -q || true", "bash: line 1: cd: /home/u/api: No such file or directory"),
     ]
 
     def test_a_check_whose_tool_never_started_never_ran(self):
@@ -1252,13 +1260,27 @@ class StopCheck(StopTranscripts):
                 self.assertIsNotNone(self.edit_then_stop(self.bash(command), self.result(text)))
                 self.assertLess(time.process_time() - start, 3 * SLOWDOWN)
 
+    def test_a_powershell_set_location_that_failed_leaves_what_it_joins_unrun_and_what_follows_a_semicolon_ran(self):
+        failed = "Exit code 1\nSet-Location: Cannot find path 'C:\\work\\api' because it does not exist."
+        for command, asked in (("Set-Location api && pytest -q", True), ("cd 'api' && pytest -q", True), ("sl $dir && pytest -q", True),
+                               ("Set-Location api; pytest -q", False), ("cd $dir\npytest -q", False)):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                row = self.bash(command)
+                row["message"]["content"][0]["name"] = "PowerShell"
+                self.assertEqual(self.edit_then_stop(row, self.result(failed)) is not None, asked)
+
     def test_a_check_that_follows_a_missing_name_after_a_semicolon_or_line_break_ran(self):
         for command, text in (("cd nodir; pytest -q", "Exit code 1\nbash: line 1: cd: nodir: No such file or directory"),
                               ("missing_tool\npytest -q", "Exit code 1\nbash: line 1: missing_tool: command not found"),
                               ("pytest -q; ruff check .", "Exit code 127\n/bin/bash: line 1: ruff: command not found"),
                               ("bash -c 'pytest -q; codecov'", "Exit code 127\nbash: line 1: codecov: command not found"),
                               ("bash --login -c 'pytest -q; codecov'", "Exit code 127\nbash: line 1: codecov: command not found"),
-                              ("bash -o pipefail -c 'pytest -q; codecov'", "Exit code 127\nbash: line 1: codecov: command not found")):
+                              ("bash -o pipefail -c 'pytest -q; codecov'", "Exit code 127\nbash: line 1: codecov: command not found"),
+                              ("cd \"api\"; pytest -q", "Exit code 1\nbash: line 1: cd: api: No such file or directory"),
+                              ("cd $API_DIR\npytest -q", "Exit code 1\nbash: line 1: cd: /home/u/api: No such file or directory"),
+                              ("cd api\npytest -q && ruff check .", "Exit code 1\nbash: line 1: cd: api: No such file or directory"),
+                              ("sh -c 'cd api; pytest -q'", "Exit code 2\nsh: 1: cd: can't cd to api")):
             with self.subTest(command=command):
                 store.drop_entry("edits", "s1")
                 self.assertIsNone(self.edit_then_stop(self.bash(command), self.result(text)))

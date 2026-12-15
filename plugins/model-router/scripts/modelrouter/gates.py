@@ -4564,12 +4564,12 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
 _TOKEN = _Lazy(r"""(?P<word>(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s;&|()<>'"\\])+)|(?P<redirect>\d*[<>]+&?)|(?P<op>[;&|()]+)""", re.S)
 
 
-def _missing_word(command: str, names: list[str], start: int = 0) -> tuple[int, int] | None:
+def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = False) -> tuple[int, int] | None:
     """Where the first bare word of the command, from `start` on, that is one of `names` starts, and where the statement
     that holds it ends (the start of what an unconditional `;` or a line break lets run after it), or None when no such
-    word stands there. A word with a quote in it and a redirect's target are not bare."""
+    word stands there. A word with a quote in it and a redirect's target are not bare. `fold` reads names without case."""
     after_redirect, spot, end = False, None, None
-    previous, bases = start, {os.path.basename(name) for name in names}
+    previous, bases = start, {os.path.basename(name).lower() if fold else os.path.basename(name) for name in names}
     for token in _TOKEN.finditer(command, start):
         if spot is not None and end is None and ("\n" in command[previous:token.start()] or (
                 token["op"] and ";" in token["op"] and "&" not in token["op"] and "|" not in token["op"])):
@@ -4580,7 +4580,7 @@ def _missing_word(command: str, names: list[str], start: int = 0) -> tuple[int, 
             after_redirect = True
         elif token["word"]:
             if (spot is None and not after_redirect and not _QUOTES.search(token["word"])
-                    and os.path.basename(token["word"]) in bases):
+                    and (os.path.basename(token["word"]).lower() if fold else os.path.basename(token["word"])) in bases):
                 spot = token.start()
             after_redirect = False
         else:
@@ -4626,14 +4626,16 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
             return False
         command, powershell = commands[call]
         command = command if powershell else _inline_shell_strings(command)
-        found = _missing_word(command, names)
+        if transcript.CD in names:  # a failed `cd` is found by its own word, whatever its target
+            names = [name for name in names if name != transcript.CD] + sorted(_POWERSHELL_MOVES if powershell else {"cd"})
+        found = _missing_word(command, names, fold=powershell)
         if found is None:
             return True
         parts, at = [], 0
         while found and len(parts) <= _MISSING_STATEMENTS and _charge(0):
             parts.append(command[at:found[0]].rstrip(" \t\n;&|"))
             at = found[1]
-            found = _missing_word(command, names, at)
+            found = _missing_word(command, names, at, powershell)
         parts.append(command[at:])
         return len(parts) <= _MISSING_STATEMENTS and bool(
             _charge(0) and any(part.strip() and _project_check(hook_input, part, powershell) for part in parts))
