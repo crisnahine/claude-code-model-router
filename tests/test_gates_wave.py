@@ -1758,6 +1758,26 @@ class ScanRules(Sandbox):
         self.assertEqual(self.changes(lambda: shutil.copy2(self.project / "docs" / "a.md", self.project / "docs" / "copy.md")),
                          ["docs/copy.md"])
 
+    def test_windows_reads_the_later_of_the_write_time_and_the_creation_time(self):
+        since, now = 100.0, 200.0
+        for name, info, expected in (
+                ("created after a kept write time", types.SimpleNamespace(st_mtime=50.0, st_ctime=150.0, st_birthtime=150.0), 150.0),
+                ("python before 3.12", types.SimpleNamespace(st_mtime=50.0, st_ctime=150.0), 150.0),
+                ("written after it was created", types.SimpleNamespace(st_mtime=160.0, st_ctime=150.0, st_birthtime=150.0), 160.0),
+                ("both before the window", types.SimpleNamespace(st_mtime=50.0, st_ctime=60.0, st_birthtime=60.0), None),
+                ("a creation time after the window", types.SimpleNamespace(st_mtime=50.0, st_ctime=250.0, st_birthtime=250.0), None)):
+            with self.subTest(name), mock.patch.object(gates.os, "name", "nt"):
+                self.assertEqual(gates._changed_in(info, since, now), expected)
+        with mock.patch.object(gates.os, "name", "nt"):  # a change time is no creation time on a later Python
+            later = types.SimpleNamespace(st_mtime=50.0, st_ctime=150.0, st_birthtime=60.0)
+            self.assertIsNone(gates._changed_in(later, since, now))
+
+    @unittest.skipUnless(os.name == "nt", "the creation time of a copy is read on Windows")
+    def test_a_copy_that_keeps_the_write_time_is_a_change_on_windows(self):
+        self.write({"src/app.py": "x", "docs/a.md": "x"})
+        self.assertEqual(self.changes(lambda: shutil.copy2(self.project / "docs" / "a.md", self.project / "docs" / "copy.md")),
+                         ["docs/copy.md"])
+
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
     def test_a_delete_beside_a_changed_old_subfolder_is_still_a_delete_of_its_folder(self):
         self.write({"src/app.py": "x", "src/gone.py": "x", "src/sub/a.py": "x"})
@@ -1810,7 +1830,9 @@ class ScanRules(Sandbox):
         (self.project / "src" / "gone.py").unlink()
         os.utime(self.project / "src", (whole, whole))
         root = self.project.resolve()
-        found = gates._scan(root, since, time.time() + 5 * SLOWDOWN)
+        # A birth time that matches the folder's whole second, whatever system this runs on.
+        with mock.patch.object(gates, "_born", lambda info: whole + 0.05):
+            found = gates._scan(root, since, time.time() + 5 * SLOWDOWN)
         self.assertEqual(sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in found), ["src"])
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
@@ -1829,9 +1851,9 @@ class ScanRules(Sandbox):
         if info.st_mtime_ns != stamp or info.st_mtime != int(info.st_mtime):
             self.skipTest("this volume keeps no such fraction")
         root = self.project.resolve()
-        found = gates._scan(root, since, time.time() + 5 * SLOWDOWN)
-        reported = sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in found)
-        self.assertEqual(reported, [] if gates._born(os.stat(self.project / "src" / "__pycache__")) is not None else ["src"])
+        with mock.patch.object(gates, "_born", lambda info: stamp / 1e9 + 0.05):
+            found = gates._scan(root, since, time.time() + 5 * SLOWDOWN)
+        self.assertEqual(sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in found), [])
 
     def test_an_entry_is_born_with_its_folders_move_only_where_the_folders_time_has_a_fraction(self):
         born = types.SimpleNamespace(st_birthtime=100.05)
