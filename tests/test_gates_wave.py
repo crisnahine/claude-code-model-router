@@ -1738,6 +1738,26 @@ class ScanRules(Sandbox):
             (self.project / "src" / "run.log").write_text("x", encoding="utf-8")
         self.assertEqual(self.changes(change), [] if self.has_birth_time() else ["src"])
 
+    def test_windows_reads_the_later_of_the_write_time_and_the_creation_time(self):
+        since, now = 100.0, 200.0
+        for name, info, expected in (
+                ("created after a kept write time", types.SimpleNamespace(st_mtime=50.0, st_ctime=150.0, st_birthtime=150.0), 150.0),
+                ("python before 3.12", types.SimpleNamespace(st_mtime=50.0, st_ctime=150.0), 150.0),
+                ("written after it was created", types.SimpleNamespace(st_mtime=160.0, st_ctime=150.0, st_birthtime=150.0), 160.0),
+                ("both before the window", types.SimpleNamespace(st_mtime=50.0, st_ctime=60.0, st_birthtime=60.0), None),
+                ("a creation time after the window", types.SimpleNamespace(st_mtime=50.0, st_ctime=250.0, st_birthtime=250.0), None)):
+            with self.subTest(name), mock.patch.object(gates.os, "name", "nt"):
+                self.assertEqual(gates._changed_in(info, since, now), expected)
+        with mock.patch.object(gates.os, "name", "nt"):  # a change time is no creation time on a later Python
+            later = types.SimpleNamespace(st_mtime=50.0, st_ctime=150.0, st_birthtime=60.0)
+            self.assertIsNone(gates._changed_in(later, since, now))
+
+    @unittest.skipUnless(os.name == "nt", "the creation time of a copy is read on Windows")
+    def test_a_copy_that_keeps_the_write_time_is_a_change_on_windows(self):
+        self.write({"src/app.py": "x", "docs/a.md": "x"})
+        self.assertEqual(self.changes(lambda: shutil.copy2(self.project / "docs" / "a.md", self.project / "docs" / "copy.md")),
+                         ["docs/copy.md"])
+
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
     def test_a_delete_beside_a_changed_old_subfolder_is_still_a_delete_of_its_folder(self):
         self.write({"src/app.py": "x", "src/gone.py": "x", "src/sub/a.py": "x"})

@@ -878,9 +878,13 @@ _SAME_CHANGE = 0.05  # seconds between a file's write and change times that make
 
 def _changed_in(info: os.stat_result, since: float, now: float) -> float | None:
     """The latest of a file's write and change times inside the window, or None: a rename, a copy that keeps times and an
-    unpack move only its change time, and a mode change after the window must not hide a write inside it. Windows keeps
-    its creation time there."""
-    times = (info.st_mtime,) if os.name == "nt" else (info.st_mtime, info.st_ctime)
+    unpack move only its change time, and a mode change after the window must not hide a write inside it. Windows has no
+    change time there, so it reads the creation time, which a copy that keeps the write time sets afresh."""
+    if os.name == "nt":
+        created = getattr(info, "st_birthtime", None)
+        times = (info.st_mtime, info.st_ctime if created is None else created)
+    else:
+        times = (info.st_mtime, info.st_ctime)
     return max((at for at in times if since < at <= now), default=None)
 
 
