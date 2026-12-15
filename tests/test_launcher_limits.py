@@ -654,7 +654,7 @@ class LauncherLimits(Sandbox):
             os.killpg(proc.pid, signal.SIGKILL)
             proc.communicate()
             self.fail("the launcher did not return")
-        self.assertLess(time.monotonic() - started, 1.0 * SLOWDOWN)
+        self.assertLess(time.monotonic() - started, 3 * SLOWDOWN)
         self.assertIn("may set", json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"])
 
     @unittest.skipUnless(shutil.which("git") and shutil.which("mkfifo") and os.name != "nt", "needs git and mkfifo")

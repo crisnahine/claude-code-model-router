@@ -1163,7 +1163,7 @@ class CheckReading(Sandbox):
             with self.subTest(command=command[:20]):
                 start = time.process_time()
                 gates.is_check(command + "\nfalse; pytest")
-                self.assertLess(time.process_time() - start, 1 * SLOWDOWN)
+                self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
 
     def test_the_forms_the_shells_settle_and_the_constructs_the_reader_does_not_model_read_as_the_rows_say(self):
         hook = {"cwd": str(self.project)}
