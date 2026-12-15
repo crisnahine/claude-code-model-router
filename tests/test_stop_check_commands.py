@@ -1203,6 +1203,14 @@ class StopCheck(StopTranscripts):
         ("bash -lc 'pytest'", "Exit code 127\nbash: line 1: pytest: command not found"),
         ("sh -c \"cd x && pytest\"", "Exit code 1\nsh: line 1: cd: x: No such file or directory"),
         ("bash -lc \"bash -c 'cd x && pytest'\"", "Exit code 1\nbash: line 1: cd: x: No such file or directory"),
+        ("bash --login -c 'pytest'", "Exit code 127\nbash: line 1: pytest: command not found"),
+        ("bash -o pipefail -c 'pytest'", "Exit code 127\nbash: line 1: pytest: command not found"),
+        ("bash -eo pipefail -c 'pytest -q'", "Exit code 127\nbash: line 1: pytest: command not found"),
+        ("bash +o history --norc -c \"pytest -q\"", "Exit code 127\nbash: line 1: pytest: command not found"),
+        ("eval \"pytest\"", "Exit code 127\nbash: line 1: pytest: command not found"),
+        ("eval 'pytest -q'", "Exit code 127\n(eval):1: command not found: pytest"),
+        ("bash -c $'pytest -q'", "Exit code 127\nbash: line 1: pytest: command not found"),
+        ("bash -c $'ruff check .\\npytest -q'", "Exit code 127\nbash: line 1: ruff: command not found\nbash: line 2: pytest: command not found"),
     ]
 
     # A result that is no error, as when a pipe or `|| true` hides the exit code of the check.
@@ -1248,10 +1256,26 @@ class StopCheck(StopTranscripts):
         for command, text in (("cd nodir; pytest -q", "Exit code 1\nbash: line 1: cd: nodir: No such file or directory"),
                               ("missing_tool\npytest -q", "Exit code 1\nbash: line 1: missing_tool: command not found"),
                               ("pytest -q; ruff check .", "Exit code 127\n/bin/bash: line 1: ruff: command not found"),
-                              ("bash -c 'pytest -q; codecov'", "Exit code 127\nbash: line 1: codecov: command not found")):
+                              ("bash -c 'pytest -q; codecov'", "Exit code 127\nbash: line 1: codecov: command not found"),
+                              ("bash --login -c 'pytest -q; codecov'", "Exit code 127\nbash: line 1: codecov: command not found"),
+                              ("bash -o pipefail -c 'pytest -q; codecov'", "Exit code 127\nbash: line 1: codecov: command not found")):
             with self.subTest(command=command):
                 store.drop_entry("edits", "s1")
                 self.assertIsNone(self.edit_then_stop(self.bash(command), self.result(text)))
+
+    def test_a_shell_string_of_100000_characters_reads_in_under_a_second(self):
+        text = "Exit code 127\nbash: line 1: pytest: command not found"
+        for command in ("sh -" + "c" * 100_000, "bash -" + "c" * 100_000 + " 'pytest'", "sh " + "-a " * 33_000 + "-c",
+                        "sh" + " " * 100_000, "bash -c '" * 11_000, "eval '" * 16_000, "bash -c $'" * 10_000, "sh -o " * 16_000):
+            with self.subTest(command=command[:14]):
+                start = time.process_time()
+                gates._inline_shell_strings(command)
+                transcript.not_started(command + "\n" + text)
+                self.assertLess(time.process_time() - start, 1 * SLOWDOWN)
+                store.drop_entry("edits", "s1")
+                start = time.process_time()
+                self.edit_then_stop(self.bash(command + "\npytest -q"), self.result(text))
+                self.assertLess(time.process_time() - start, 1 * SLOWDOWN)
 
     def test_a_check_that_started_counts_whatever_its_output_or_a_later_command_says(self):
         for command, text in (("pytest -q", "Exit code 1\n=== 1 failed, 3 passed in 0.12s ==="),

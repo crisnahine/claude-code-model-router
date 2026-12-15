@@ -2685,7 +2685,7 @@ _RARE_WORDS = _Lazy(
     r"|(?<![\w$./-])ulimit\s+(?:-\S+\s+)*-[A-Za-z]*[up]"  # a limit on processes
     r"|(?<![\w$.-])shopt\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*o")
 # A shell started with `-e` or `pipefail`, on a line with a literal failure that either one turns into a stop.
-_STOPPING_SHELL = _Lazy(r"(?<![\w$.-])(?:ba|z|da|k)?sh\s+(?:-[A-Za-z]+\s+|[-+]o\s+\w+\s+)*(?:-[A-Za-z]*e|-o\s+pipefail)")
+_STOPPING_SHELL = _Lazy(r"(?<![\w$.-])(?:ba|z|da|k)?sh\s+(?:-[A-Za-z]+\s+|[-+]o\s+\w+\s+){0,16}(?:-[A-Za-z]*e|-o\s+pipefail)")
 _LITERAL_FAILURE = _Lazy(r"(?<![\w$.-])(?:false|exit|return)(?![\w.-])|!\s")
 _WORD_HINTS = ("trap", "readonly", "local", "coproc", "setopt", "unsetopt", "emulate", "zmodload", "autoload", "errexit", "options",
                "UID", "PPID", "SHELLOPTS", "BASHOPTS", "kill", "shopt", "TRAP", "status", "ARGC", "HISTCMD", "ZSH_SUBSHELL", "BASH_VERSINFO", "integer",
@@ -4589,7 +4589,9 @@ def _missing_word(command: str, names: list[str], start: int = 0) -> tuple[int, 
 
 
 _MISSING_STATEMENTS = 64  # statements with a missing name that are read apart; past it the command reads as no check
-_SHELL_STRING = _Lazy(r"""\b(?:ba|z|da|k|)sh[ \t]+(?:[-+]\w+[ \t]+){0,4}-\w*c\w*[ \t]+(?:'([^']*)'|"((?:\\.|[^"\\])*)")""")
+# Each option word is bounded, so a long run of letters backtracks a fixed number of steps. `eval` takes its string alone.
+_SHELL_STRING = _Lazy(r"""\b(?:(?:ba|z|da|k|)sh[ \t]+(?:(?:[-+][A-Za-z]{0,15}o[ \t]+[\w-]{1,24}|--[\w-]{1,24}|[-+]\w{1,16})[ \t]+){0,4}"""
+                      r"""-[A-Za-z]{0,16}c[A-Za-z]{0,16}|eval)[ \t]+(?:'([^']*)'|"((?:\\.|[^"\\])*)")""")
 
 
 def _inline_shell_strings(command: str) -> str:
@@ -4620,7 +4622,7 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         """Whether a check ran apart from the names its shell could not find: one that is no bare word of the command is
         something its own script ran; else a check must stand before the first of them, or after the `;` or line break
         that ends the statement of one."""
-        if call not in commands:
+        if call not in commands or not _charge(0):
             return False
         command, powershell = commands[call]
         command = command if powershell else _inline_shell_strings(command)
@@ -4628,7 +4630,7 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         if found is None:
             return True
         parts, at = [], 0
-        while found and len(parts) <= _MISSING_STATEMENTS:
+        while found and len(parts) <= _MISSING_STATEMENTS and _charge(0):
             parts.append(command[at:found[0]].rstrip(" \t\n;&|"))
             at = found[1]
             found = _missing_word(command, names, at)
