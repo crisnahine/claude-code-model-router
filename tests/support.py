@@ -259,9 +259,13 @@ def grader(path: Path) -> dict:
 
 
 def passes(found: dict, run: dict) -> bool:
-    """Whether `claude plugin eval` passes `run` (its Agent calls' inputs, last message and trace) on this grader."""
+    """Whether `claude plugin eval` passes `run` (its calls as {"name", "input"}, files, last message and trace) on this grader.
+
+    Patterns run with Python `re`, the eval's engine is JavaScript: they differ on `$` before a CR with `m`, and on `\\w`, `\\d`, `\\b` for non-ASCII text.
+    """
     if found["type"] == "tool_used":
-        count = sum(bool(re.search(found.get("input_match", ""), json.dumps(call))) for call in run.get("calls", []))
+        count = sum(bool(re.search(found.get("input_match", ""), json.dumps(call.get("input"), separators=(",", ":"))))
+                    for call in run.get("calls", []) if call.get("name") == found["tool"])
         return int(found.get("min", 1)) <= count <= int(found.get("max", count))
     target = found["target"]
     if target.startswith("{"):  # a file the run wrote: { source: file, path: P }
