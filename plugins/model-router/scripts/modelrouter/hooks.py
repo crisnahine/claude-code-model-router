@@ -761,16 +761,18 @@ def agent_failed(hook_input: dict) -> dict | None:
     # snap.health may predate the strike just written, so the list reads the table again.
     usable = reg.available(snap.options.cap, floor=snap.options.floor, allowed=snap.allowed,
                            table=health.load(snap.options.provider), sendable=snap.sendable)
-    # Weaker than the failed model first, then stronger, the strongest of each first.
-    order = sorted((n for n in usable if n != asked),
+    # A model a project added is offered only where no other is usable. Weaker than the failed model first, then
+    # stronger, the strongest of the weaker group first and the weakest of the stronger.
+    pool = [n for n in usable if reg.models[n].trusted] or usable
+    order = sorted((n for n in pool if n != asked),
                    key=lambda n: (reg.stronger(n, asked), reg.strength(n) * (1 if reg.stronger(n, asked) else -1)))
     common = spawn.shared(hook_input, snap)
 
     def runs_on(model: str) -> str | None:
         decision = spawn.decide({**hook_input, "tool_input": {**cfg.tool_input(hook_input), "model": model}}, snap, common).decision
-        return decision["model"] or decision["was"]
+        return None if decision["action"] == "deny" else decision["model"] or decision["was"]
 
-    offer = next((n for n in order if runs_on(n) != asked), None)
+    offer = next((n for n in order if runs_on(n) not in (None, asked)), None)
     if not offer:
         return None
     return _context("PostToolUseFailure", (

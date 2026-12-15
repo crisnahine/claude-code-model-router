@@ -428,8 +428,10 @@ class LauncherLimits(Sandbox):
         main, tree = base / "main", base / "wt"
         main.mkdir(parents=True)
         git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+        env = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+               "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
         for args in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "one"], ["worktree", "add", "-q", str(tree)]):
-            subprocess.run([*git, "-C", str(main), *args], check=True, capture_output=True)
+            subprocess.run([*git, "-C", str(main), *args], check=True, capture_output=True, env=env)
         return main, tree
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
@@ -449,8 +451,42 @@ class LauncherLimits(Sandbox):
             out = json.loads(run_hook("pre-agent", call))["hookSpecificOutput"]["updatedInput"]
             self.assertEqual(out["model"], "sonnet")
             self.assertEqual(self.written(), "limited")
-            self.assertEqual(settings._paths(tree)["local"][-1], main / ".claude" / "settings.local.json")
+            self.assertEqual(settings._paths(tree)["local"][0], main / ".claude" / "settings.local.json")
             self.assertNotIn(main / ".claude" / "settings.json", settings._paths(tree)["project"])
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_the_main_checkouts_local_file_wins_over_the_worktrees_own_for_the_same_key(self):
+        main, tree = self.linked_worktree()
+        self.project_file(json.dumps({"effortLevel": "high"}), "settings.local.json", main)
+        self.project_file(json.dumps({"effortLevel": "low"}), "settings.local.json", tree)
+        self.assertEqual(settings.effort_layers(tree)["local"], {"effortLevel": "high"})
+
+    def test_a_session_started_in_a_subfolder_reads_the_repository_roots_local_file_first(self):
+        (self.project / ".git").mkdir()
+        sub = self.project / "src" / "pkg"
+        sub.mkdir(parents=True)
+        self.project_file(json.dumps({"effortLevel": "high"}), "settings.local.json")
+        self.project_file(json.dumps({"effortLevel": "low"}), "settings.local.json", sub)
+        local = settings._paths(sub)["local"]
+        self.assertEqual(local[0], self.project / ".claude" / "settings.local.json")
+        self.assertEqual(settings.effort_layers(sub)["local"], {"effortLevel": "high"})
+        self.assertEqual(settings._paths(sub)["project"][0], sub / ".claude" / "settings.json")
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs a folder chmod can lock")
+    def test_a_main_checkout_folder_the_user_cannot_enter_adds_no_local_file_and_raises_nothing(self):
+        base = Path(self.tmp.name).resolve() / "repos"
+        main, tree, gitdir = base / "main", base / "wt", base / "gitdir"
+        for folder in (main, tree, gitdir):
+            folder.mkdir(parents=True)
+        (tree / ".git").write_bytes(f"gitdir: {gitdir}\n".encode("utf-8"))
+        (gitdir / "commondir").write_bytes(f"{main / '.git'}\n".encode("utf-8"))
+        main.chmod(0o000)
+        try:
+            self.assertEqual(settings._main_locals([tree]), [])
+            with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree), "CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}):
+                self.assertEqual(settings.project_options([tree]), frozenset())
+        finally:
+            main.chmod(0o755)
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_the_main_checkouts_local_file_is_not_read_when_another_user_owns_it_or_it_is_the_users_config_folder(self):
@@ -472,6 +508,49 @@ class LauncherLimits(Sandbox):
         self.assertEqual(self.reason(self.hook("pre-agent", env, cwd=tree)), "")
         self.project_file(body, "settings.local.json", main)
         self.assertIn("may set", self.reason(self.hook("pre-agent", env, cwd=tree)))
+
+    def worktree_hook(self, main: Path, tree: Path, git_text: bytes | None = None, **env) -> str:
+        """The refusal the no-Python launcher gives in `tree`, when main's local file names an option."""
+        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}), "settings.local.json", main)
+        if git_text is not None:
+            (tree / ".git").write_bytes(git_text)
+        full = {**self.python(), "CLAUDE_PROJECT_DIR": str(tree), **env}
+        return self.reason(self.hook("pre-agent", full, cwd=tree))
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_without_python_a_relative_gitdir_a_byte_order_mark_and_spaces_before_gitdir_still_find_the_main_checkout(self):
+        main, tree = self.linked_worktree()
+        gitdir = next((main / ".git" / "worktrees").iterdir())
+        relative = os.path.relpath(gitdir, tree)
+        for label, text in (("relative", f"gitdir: {relative}\n"), ("bom", f"\ufeffgitdir: {gitdir}\n"),
+                            ("spaces", f"  \n  gitdir:   {gitdir}  \n"), ("crlf", f"gitdir: {gitdir}\r\n")):
+            with self.subTest(label):
+                self.assertIn("may set", self.worktree_hook(main, tree, text.encode("utf-8")))
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_without_python_the_main_checkouts_local_file_is_skipped_for_the_home_folder_and_the_users_config_folder(self):
+        main, tree = self.linked_worktree()
+        self.assertIn("may set", self.worktree_hook(main, tree))
+        self.assertEqual(self.worktree_hook(main, tree, HOME=str(main)), "")
+        self.assertEqual(self.worktree_hook(main, tree, CLAUDE_CONFIG_DIR=str(main / ".claude")), "")
+
+    @unittest.skipUnless(shutil.which("git") and shutil.which("mkfifo") and os.name != "nt", "needs git and mkfifo")
+    def test_without_python_a_commondir_that_is_a_pipe_or_a_device_or_too_large_does_not_hold_the_launcher(self):
+        main, tree = self.linked_worktree()
+        common = next((main / ".git" / "worktrees").iterdir()) / "commondir"
+        original = common.read_bytes()
+        for label in ("pipe", "device", "large"):
+            with self.subTest(label):
+                common.unlink()
+                if label == "pipe":
+                    os.mkfifo(common)
+                elif label == "device":
+                    common.symlink_to("/dev/zero")
+                else:
+                    common.write_bytes(original.rstrip(b"\n") + b" " * (1 << 21) + b"\n")
+                started = time.monotonic()
+                self.assertEqual(self.worktree_hook(main, tree), "")
+                self.assertLess(time.monotonic() - started, 3)
 
     def test_the_users_own_settings_file_is_not_a_project_file(self):
         user_home = Path(self.tmp.name) / "uhome"

@@ -92,15 +92,25 @@ same_folder() {
   [ -d "$1" ] && [ -d "$2" ] || return 1
   [ "$(cd -P "$1" 2>/dev/null && pwd -P)" = "$(cd -P "$2" 2>/dev/null && pwd -P)" ]
 }
+# The first non-blank line of a .git or commondir file with its byte order mark and surrounding space gone, as Python reads
+# it; nothing for a file that isn't a regular file (a pipe or a device would block here) or is over the 1 MiB Claude Code reads.
+link_line() {
+  [ -f "$1" ] || return 1
+  size=$(wc -c 2>/dev/null <"$1") || return 1
+  [ "$size" -le 1048576 ] 2>/dev/null || return 1
+  bom=$(printf '\357\273\277')
+  tr -d '\r' 2>/dev/null <"$1" | sed -n -e "1s/^$bom//" -e '/^[[:space:]]*$/d' -e 's/^[[:space:]]*//;s/[[:space:]]*$//;p;q'
+}
 # Sets `main` to the main checkout of the linked git worktree whose root is `$1`, or empty: the parent of the common git
 # directory, or that directory itself when it isn't named .git.
 main_checkout() {
   main=
-  [ -f "$1/.git" ] || return 1
-  line=$(sed -n '1{s/^gitdir:[[:space:]]*//p;q;}' "$1/.git" 2>/dev/null | tr -d '\r')
+  text=$(link_line "$1/.git") || return 1
+  case $text in gitdir:*) line=${text#gitdir:} ;; *) return 1 ;; esac
+  while [ "${line#[[:space:]]}" != "$line" ]; do line=${line#?}; done
   [ -n "$line" ] || return 1
   case $line in /*) gitdir=$line ;; *) gitdir=$1/$line ;; esac
-  common=$(sed -n '1{s/^[[:space:]]*//;s/[[:space:]]*$//;p;q;}' "$gitdir/commondir" 2>/dev/null | tr -d '\r')
+  common=$(link_line "$gitdir/commondir") || return 1
   [ -n "$common" ] || return 1
   case $common in /*) ;; *) common=$gitdir/$common ;; esac
   common=$(cd -P "$common" 2>/dev/null && pwd -P) || return 1
