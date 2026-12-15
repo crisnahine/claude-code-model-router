@@ -759,13 +759,23 @@ def agent_failed(hook_input: dict) -> dict | None:
         return None  # under FORCE neither a named model nor a route-around moves the call
     asked = returned.asked
     # snap.health may predate the strike just written, so the list reads the table again.
-    usable = [n for n in reg.available(snap.options.cap, floor=snap.options.floor, allowed=snap.allowed,
-                                       table=health.load(snap.options.provider), sendable=snap.sendable) if n != asked]
-    if not usable:
+    usable = reg.available(snap.options.cap, floor=snap.options.floor, allowed=snap.allowed,
+                           table=health.load(snap.options.provider), sendable=snap.sendable)
+    # Weaker than the failed model first, then stronger, the strongest of each first.
+    order = sorted((n for n in usable if n != asked),
+                   key=lambda n: (reg.stronger(n, asked), reg.strength(n) * (1 if reg.stronger(n, asked) else -1)))
+    common = spawn.shared(hook_input, snap)
+
+    def runs_on(model: str) -> str | None:
+        decision = spawn.decide({**hook_input, "tool_input": {**cfg.tool_input(hook_input), "model": model}}, snap, common).decision
+        return decision["model"] or decision["was"]
+
+    offer = next((n for n in order if runs_on(n) != asked), None)
+    if not offer:
         return None
     return _context("PostToolUseFailure", (
         f"The '{asked}' model looks unavailable here. This agent call re-issued with model: "
-        f"\"{reg.clamp(asked, usable)}\" runs on a usable model."
+        f"\"{offer}\" runs on a usable model."
         + (" Model Router will route around it for up to a day." if returned.note == calls.ROUTED_AROUND else "")))
 
 

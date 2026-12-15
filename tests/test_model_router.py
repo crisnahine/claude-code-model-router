@@ -4834,8 +4834,9 @@ class Mod(Sandbox):
         self.spawn("rev", LOOKUP)
         with mock.patch.object(agents, "find", side_effect=AssertionError("agents.find on a result")):
             self.done("rev", LOOKUP, "claude-opus-5-5")
-            for _ in range(2):
-                hooks.agent_failed({**self.call("rev", LOOKUP), "error": "API Error: 404 not_found_error: model"})
+        # The failure note's offer routes the re-issued call as pre-agent does, so it reads the agent's file.
+        for _ in range(2):
+            hooks.agent_failed({**self.call("rev", LOOKUP), "error": "API Error: 404 not_found_error: model"})
         seen = health.load()
         self.assertEqual([seen.healthy("opus"), seen.healthy("haiku")], [False, True])
 
@@ -10376,6 +10377,51 @@ class LevelTableRows(Sandbox):
         self.options(delegation="strict")
         note = hooks.mod_start({"session_id": "s2", "model": "my-gateway-model"})["delegate"]["note"]
         self.assertEqual(re.findall(r"^- (\w+) at (\w+): ", note, re.M), [("haiku", "medium"), ("haiku", "high"), ("haiku", "high")])
+
+
+class FailedAgentOffer(Sandbox):
+    """The model the failure note offers runs somewhere other than the one that failed."""
+
+    ERROR = 'API Error: 404 {"type":"error","error":{"type":"not_found_error","message":"model: x"}}'
+
+    def failed(self, named: str, sid: str = "s1") -> str | None:
+        out = hooks.agent_failed({**self.call("general-purpose", LOOKUP, session_id=sid, model=named), "error": self.ERROR})
+        return out["hookSpecificOutput"]["additionalContext"] if out else None
+
+    def runs(self, named: str, sid: str = "s1") -> str | None:
+        out = hooks.pre_agent(self.call("general-purpose", LOOKUP, session_id=sid, model=named))
+        return {"model": named, **((out or {}).get("hookSpecificOutput") or {}).get("updatedInput", {})}["model"]
+
+    def test_an_offer_under_a_floor_is_not_held_back_to_the_failed_model(self):
+        self.options(min_tier="sonnet")
+        self.session_on("claude-opus-5-5")
+        self.assertEqual(self.runs("sonnet"), "sonnet")
+        self.assertIsNone(self.failed("sonnet"))
+        note = self.failed("sonnet")
+        self.assertIn('model: "opus"', note)
+        self.assertEqual(self.runs("opus"), "opus")
+
+    def test_a_haiku_session_is_offered_no_model_it_holds_back_to_haiku(self):
+        self.session_on("claude-haiku-5-5")
+        self.assertEqual(self.runs("haiku"), "haiku")
+        self.assertIsNone(self.failed("haiku"))
+
+    def test_an_offered_model_never_runs_on_the_one_that_failed(self):
+        for number, (session, floor, cap, asked) in enumerate(
+                (s, f, c, a) for s in ("haiku", "sonnet", "opus", "fable") for f in (None, "sonnet") for c in (None, "opus")
+                for a in ("haiku", "sonnet", "opus")):
+            with self.subTest(session=session, floor=floor, cap=cap, asked=asked):
+                for name, value in (("min_tier", floor), ("max_tier", cap)):
+                    os.environ.pop(f"CLAUDE_PLUGIN_OPTION_{name.upper()}", None)
+                    if value:
+                        self.options(**{name: value})
+                health.forget()
+                sid = f"s{number}"
+                self.session_on("claude-fable-5-2" if session == "fable" else f"claude-{session}-5-5", sid)
+                note = self.failed(asked, sid)
+                offered = re.search(r'model: "(\w+)"', note or "")
+                if offered:
+                    self.assertNotEqual(self.runs(offered[1], sid), asked)
 
 
 if __name__ == "__main__":
