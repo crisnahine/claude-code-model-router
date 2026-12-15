@@ -1158,6 +1158,21 @@ test("a workflow agent, which Claude Code doesn't list, sends its turn's tokens 
   ])
 })
 
+test('a resumed conversation starts the pane with no agent of the one before, and the first turn keeps the board', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) }, 'mod-end': RAN })
+  await mod.sessionStart(START)
+  await mod.spawn(spawnEvent())
+  await mod.command('view')
+  await mod.start(mainTurn)
+  assert.equal(JSON.parse(mod.state.get('model-router.board')!).agents.length, 1)
+  await mod.end({ reason: 'resume', sessionId: 's1', resume: {} })
+  mod.engine.session = 's2'
+  await mod.start(mainTurn)
+  ;[...mod.ui.timers].forEach(tick => tick())
+  await settled()
+  assert.deepEqual(JSON.parse(mod.state.get('model-router.board')!).agents, [])
+})
+
 // The status line, the /model-router command and the session check, which exist only with a person at the prompt.
 const START = { cwd: '/p', surface: 'terminal', isInteractive: true }
 const HEADLESS = { cwd: '/p', surface: null, isInteractive: false }

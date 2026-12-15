@@ -1355,6 +1355,7 @@ export const register: Register = (on, options) => {
         if (id !== sentFor) {
           toldOff = false
           owing = dropped = false
+          if (sentFor !== undefined && live.interactive) forget(desk)
           unrecorded = 0
           noteId = gave = undefined
         }
