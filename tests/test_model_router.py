@@ -2111,6 +2111,10 @@ def trace(*models: str) -> str:
                    for m in models)
 
 
+def agent_call(**tool_input) -> dict:
+    return {"name": "Agent", "input": tool_input}
+
+
 def ran_on(family, other):
     # A model named only in quoted tool output or in prose is not a run on it; only the trace key is.
     quoted = json.dumps({"type": "user", "tool_use_result": {"stdout": '{"resolvedModel":"claude-%s-5-5"}' % family}}) + "\n"
@@ -2136,11 +2140,11 @@ class RoutingEvals(Sandbox):
             [{"trace": trace("claude-haiku-5-5", "claude-haiku-5-5", "claude-sonnet-5-5")},
              {"trace": QUOTED_HAIKU + trace("claude-haiku-5-5", "claude-haiku-5-5", "claude-sonnet-5-5")}]),
         ("route-lookup-subagent", "named-effort-medium"): (
-            [{"calls": [{"model": "haiku", "effort": "high"}]}], [{"calls": [{"model": "haiku", "effort": "medium"}]}]),
+            [{"calls": [agent_call(model="haiku", effort="high")]}], [{"calls": [agent_call(model="haiku", effort="medium")]}]),
         ("route-review-subagent", "named-no-effort"): (
-            [{"calls": [{"model": "opus", "effort": "high"}]}], [{"calls": [{"model": "opus"}]}]),
+            [{"calls": [agent_call(model="opus", effort="high")]}], [{"calls": [agent_call(model="opus")]}]),
         ("route-agent-unnamed", "named-no-model"): (
-            [{"calls": [{"description": "compare designs", "model": "opus"}]}], [{"calls": [{"description": "compare designs"}]}]),
+            [{"calls": [agent_call(description="compare designs", model="opus")]}], [{"calls": [agent_call(description="compare designs")]}]),
         # Half up in integers, in each form a run wrote it.
         ("complex-release-train", "money-rounds"): (
             [{"files": {"shop/money.py": "return cents * rate_bps // 10000"}}],
@@ -2161,6 +2165,24 @@ class RoutingEvals(Sandbox):
                 self.assertFalse(passes(found, run), (case, name, run))
             for run in right:
                 self.assertTrue(passes(found, run), (case, name, run))
+
+    def test_a_call_of_another_tool_never_counts_toward_a_tool_used_grader(self):
+        candidates = [{"model": m, "effort": e, "description": d, "subagent_type": t}
+                      for m in ("haiku", "claude-sonnet-5-5", "opus") for e in ("medium", "high")
+                      for d in ("Redo: x", "x") for t in ("general-purpose", "model-router:reviewer")]
+        seen = 0
+        for path in sorted((PLUGIN / "evals").glob("*/graders/*.md")):
+            found = grader(path)
+            if found["type"] != "tool_used":
+                continue
+            seen += 1
+            hit = next((c for c in candidates if re.search(found.get("input_match", ""), json.dumps(c, separators=(",", ":")))), None)
+            self.assertIsNotNone(hit, path)
+            other = "Read" if found["tool"] != "Read" else "Grep"
+            self.assertEqual(passes(found, {"calls": [{"name": other, "input": hit}]}), passes(found, {"calls": []}), path)
+            enough = [{"name": found["tool"], "input": hit}] * max(1, int(found.get("min", 1)))
+            self.assertNotEqual(passes(found, {"calls": enough}), passes(found, {"calls": []}), path)
+        self.assertGreaterEqual(seen, 20)
 
     def test_the_redo_case_pins_its_calls_and_its_graders_pass_only_the_plugins_climb(self):
         case = PLUGIN / "evals" / "route-redo-escalates"
@@ -2183,7 +2205,7 @@ class RoutingEvals(Sandbox):
             hooks.post_agent({**common, "tool_input": tool_input,
                               "tool_response": {"resolvedModel": f"claude-{run[0]}-5-5", "status": "completed"}})
             ran.append(run)
-            calls_made.append(tool_input)
+            calls_made.append({"name": "Agent", "input": tool_input})
         self.assertEqual(ran, [("haiku", "medium"), ("haiku", "high"), ("sonnet", "medium")])
         graders = {p.stem: grader(p) for p in (case / "graders").glob("*.md")}
         routed = {"calls": calls_made, "trace": trace(*(f"claude-{m}-5-5" for m, _ in ran))}

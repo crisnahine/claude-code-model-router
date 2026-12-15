@@ -261,6 +261,16 @@ class LiveCheckVerdicts(unittest.TestCase):
         self.assertEqual(self.verdicts(rows=sonnet, model="haiku"), [True, True, False, True, True])
         self.assertEqual(self.verdicts(model="claude-haiku-5-5"), [True] * 5)
 
+    def test_one_writer_on_the_wrong_model_fails_the_third_check_though_another_is_right(self):
+        def call(parent, name, ident):
+            return {"type": "assistant", "parent_tool_use_id": parent,
+                    "message": {"content": [{"type": "tool_use", "id": ident, "name": name, "input": {}}]}}
+        second = [call(None, "Agent", "A2"), call("A2", "Bash", "B2"),
+                  {"type": "user", "tool_use_result": {"resolvedModel": "claude-opus-4-5"},
+                   "message": {"content": [{"type": "tool_result", "tool_use_id": "A2"}]}}]
+        rows = self.session()["rows"]
+        self.assertEqual(self.verdicts(rows=rows[:-1] + second + rows[-1:]), [True, True, False, True, True])
+
     def test_a_writer_with_no_resolved_model_fails_the_third_check(self):
         rows = [row for row in self.session()["rows"] if row.get("type") != "user"]
         self.assertEqual(self.verdicts(rows=rows)[2], False)
@@ -497,6 +507,8 @@ class ProbeExit(unittest.TestCase):
             rows = gate[:1] + [{"ts": "2026-12-05T10:00:00+00:00", "event": "spawn", "via": "mod", "session": "s1",
                                 "model": "sonnet"}] + gate[1:]
             (data / "ledger.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            for name in self.leftover:
+                (data / name).write_text("", encoding="utf-8")
             Path(kwargs["cwd"], "made.txt").write_text("x\n", encoding="utf-8")
             received = {name: name in self.received for name in live_probe.PLANTED}
             Path(kwargs["cwd"]).parent.joinpath("planted.jsonl").write_text(
@@ -504,13 +516,16 @@ class ProbeExit(unittest.TestCase):
             base = {"model": "x", "effort": None, "asked": False, "told": False, "early": False, "numbered": False,
                     "hands_out": False, "shells": ["Bash"], "result": None}
             live_probe.seen += [
-                dict(base, who="main", told=True, numbered=True, early=True, asked=True, hands_out=True),
-                dict(base, who="agent", model="claude-sonnet-4-5", effort="medium"),
+                {**base, "who": "main", "told": True, "numbered": True, "early": True, "asked": True, "hands_out": True, **self.main},
+                {**base, "who": "agent", "model": "claude-sonnet-4-5", "effort": "medium", **self.agent},
                 dict(base, who="agent", model="claude-sonnet-4-5", effort="medium")]
             return subprocess.CompletedProcess(argv, code, "", "")
         return run
 
     received: tuple = ()
+    main: dict = {}
+    agent: dict = {}
+    leftover: tuple = ()
 
     def probe(self, code: int, gates=GATES) -> tuple[int, str]:
         out = io.StringIO()
@@ -534,6 +549,22 @@ class ProbeExit(unittest.TestCase):
         for gates, passed in [(self.GATES, True), (("table",) + self.GATES, False), (asks, False)]:
             code, out = self.probe(0, gates)
             self.assertEqual((code, "PASS the ledger has a gate row for each ask" in out), (0 if passed else 1, passed), out)
+
+    def test_each_weaker_form_of_a_check_fails_it_alone(self):
+        for name, change, failed in [
+                ("effort", {"agent": {"effort": "high"}}, "the agent ran on Sonnet at medium"),
+                ("model", {"agent": {"model": "claude-opus-4-5"}}, "the agent ran on Sonnet at medium"),
+                ("numbered", {"main": {"numbered": False}},
+                 "the main conversation was told about the file, with the number of the agent's command"),
+                ("tmp file", {"leftover": ("x.tmp",)}, "no temp file is left in the data folder")]:
+            with self.subTest(name):
+                for key, value in change.items():
+                    setattr(self, key, value)
+                try:
+                    code, out = self.probe(0)
+                finally:
+                    self.main, self.agent, self.leftover = {}, {}, ()
+                self.assertEqual((code, out.count("FAIL "), f"FAIL {failed}" in out), (1, 1, True), out)
 
     def test_a_session_that_exits_nonzero_after_every_check_passed_fails_the_probe(self):
         code, out = self.probe(1)
