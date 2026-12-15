@@ -329,10 +329,10 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
                 self.assertEqual(settings.effort_layers(self.project, {})["policy"], want)
 
     def test_the_user_layer_is_read(self):
-        (self.home / "settings.json").write_bytes(b'{"effortLevel": "low", "modelSettings": {"opus": {"effortLevel": "max"}}}')
+        (self.home / "settings.json").write_bytes(b'{"effortLevel": "low", "modelSettings": {"opus": {"effortLevel": "high"}}}')
         with mock.patch.object(settings, "MANAGED_SETTINGS", ()):
             self.assertEqual(settings.effort_layers(self.project, {})["user"],
-                             {"effortLevel": "low", "modelSettings": {"opus": {"effortLevel": "max"}}})
+                             {"effortLevel": "low", "modelSettings": {"opus": {"effortLevel": "high"}}})
 
     def test_a_managed_effort_level_clash_goes_to_the_winning_object(self):
         cases = ((({}, {"effortLevel": "low"}, {"effortLevel": "max"}), "max"),  # a later file wins
