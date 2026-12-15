@@ -371,6 +371,49 @@ class AForkSkillModelIsPlacedLikeAnAgentCallsModel(SkillCase):
         self.assertEqual(self.verdict(), "")
 
 
+class ExploreUnderAFableSession(SkillCase):
+    def setUp(self):
+        super().setUp()
+        self.session_on("claude-fable-5")
+        self.put("context: fork\nagent: Explore\n")
+
+    def test_on_the_anthropic_api_path_explore_runs_on_opus_so_a_cap_of_opus_lets_it_go(self):
+        self.options(max_tier="opus")
+        self.assertEqual(self.asked(), "")
+
+    def test_on_the_anthropic_api_path_a_cap_of_sonnet_refuses_and_names_opus(self):
+        self.options(max_tier="sonnet")
+        text = self.asked()
+        self.assertIn("opus", text)
+        self.assertNotIn("fable", text)
+
+    def test_the_opus_alias_is_read_as_the_environment_moves_it(self):
+        self.options(max_tier="sonnet")
+        os.environ["ANTHROPIC_DEFAULT_OPUS_MODEL"] = "claude-sonnet-5-5"
+        self.assertEqual(self.asked(), "")
+
+    def test_on_a_third_party_provider_explore_stays_on_fable(self):
+        self.options(max_tier="opus", CLAUDE_CODE_USE_FOUNDRY="1")
+        text = self.asked()
+        self.assertIn("fable", text)
+        self.assertIn("session's model", text)
+
+    def test_a_provider_the_router_cannot_read_is_refused_under_a_limit_without_naming_fable(self):
+        self.options(max_tier="opus", CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST="1")
+        text = self.asked()
+        self.assertIn("can't tell", text)
+        self.assertNotIn("fable", text)
+
+    def test_a_provider_the_router_cannot_read_is_let_through_with_no_limit(self):
+        self.options(CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST="1")
+        self.assertEqual(self.asked(), "")
+
+    def test_plan_keeps_the_sessions_model_on_every_path(self):
+        self.put("context: fork\nagent: Plan\n")
+        self.options(max_tier="opus")
+        self.assertIn("fable", self.asked())
+
+
 class TheDefaultUsersRefusalSaysHowToRunTheSkill(SkillCase):
     def test_the_refusal_names_the_typed_command_and_the_skills_model(self):
         self.put("context: fork\nmodel: opus\n")

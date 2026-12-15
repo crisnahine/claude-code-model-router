@@ -348,8 +348,16 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
         base = router.SESSION if info["inherits"] else router.claude_code_runs(
             reg, info["model"], {"name": agent, **definition}, options.subagent_model, options.force, frozenset(), None,
             frozenset(), facts)
+        parent = spawn.shared(hook_input, snap)[0] if base == router.SESSION else None
+        if base == router.SESSION and not info["inherits"]:
+            base = router.explore_under_fable(reg, facts, options, {"name": agent, **definition}, parent, base)
+            if base is None:
+                if limited:
+                    return _deny(f"{skill} forks to the built-in Explore, and the router can't tell which model it runs on "
+                                 f"from a Fable session on this provider, so it can't hold it to the max_tier or min_tier the "
+                                 f"user set and {it} can't run. Ask the user to change max_tier or min_tier in /config.")
+                continue
         if base == router.SESSION:
-            parent = spawn.shared(hook_input, snap)[0]
             why = router.session_line(reg, facts, options, parent) if limited else ""
             if why:
                 return _deny(f"{skill} forks a subagent that runs on the session's model, {why}, so it can't run. Ask "
