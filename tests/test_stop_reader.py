@@ -95,6 +95,13 @@ class CheckStart(Sandbox):
         self.assertEqual(self.started(text), SINCE + 3)
 
 
+    def test_a_call_with_an_empty_id_and_a_missing_tool_reads_without_raising_and_counts_as_no_check(self):
+        missing = {"type": "user", "timestamp": iso(SINCE + 2), "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "", "is_error": True,
+             "content": "Exit code 127\nbash: line 1: pytest: command not found"}]}}
+        self.assertEqual(self.started(tail(call("Bash", SINCE + 1, "pytest -q", ""), json.dumps(missing))), 0.0)
+
+
 class CallsAndTasks(unittest.TestCase):
     def test_a_backslash_in_a_powershell_command_reads_as_a_slash(self):
         block = {"name": "PowerShell", "input": {"command": "cd web\\app"}}

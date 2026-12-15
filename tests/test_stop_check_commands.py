@@ -1198,6 +1198,20 @@ class StopCheck(StopTranscripts):
         ("npx tsc --noEmit", "Exit code 1\nThis is not the tsc command you are looking for"),
         ("go test ./...", "Exit code 1\ngo: go.mod file not found in current directory or any parent directory"),
         ("bash run_tests.sh", "Exit code 127\nbash: run_tests.sh: No such file or directory"),
+        ("cd api && pytest -q", "Exit code 1\n(eval):cd:1: no such file or directory: api"),
+        ("pytest -q; ruff check .", "Exit code 127\n/bin/bash: line 1: pytest: command not found\n/bin/bash: line 1: ruff: command not found"),
+        ("bash -lc 'pytest'", "Exit code 127\nbash: line 1: pytest: command not found"),
+        ("sh -c \"cd x && pytest\"", "Exit code 1\nsh: line 1: cd: x: No such file or directory"),
+        ("bash -lc \"bash -c 'cd x && pytest'\"", "Exit code 1\nbash: line 1: cd: x: No such file or directory"),
+    ]
+
+    # A result that is no error, as when a pipe or `|| true` hides the exit code of the check.
+    NEVER_STARTED_QUIETLY = [
+        ("pytest -q | tail -20", "/bin/bash: line 1: pytest: command not found"),
+        ("pytest -q || true", "/bin/bash: line 1: pytest: command not found"),
+        ("pytest -q; true", "/bin/bash: line 1: pytest: command not found"),
+        ("npm test | tail -5", "npm error Missing script: \"test\""),
+        ("cd api && pytest -q || true", "(eval):cd:1: no such file or directory: api"),
     ]
 
     def test_a_check_whose_tool_never_started_never_ran(self):
@@ -1205,6 +1219,39 @@ class StopCheck(StopTranscripts):
             with self.subTest(command=command):
                 store.drop_entry("edits", "s1")
                 self.assertIsNotNone(self.edit_then_stop(self.bash(command), self.result(text)))
+
+    def test_a_check_whose_tool_never_started_never_ran_though_its_result_is_no_error(self):
+        for command, text in self.NEVER_STARTED_QUIETLY:
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIsNotNone(self.edit_then_stop(self.bash(command), self.result(text, error=False)))
+
+    def test_a_check_that_started_counts_when_its_result_is_no_error_and_says_nothing_of_it(self):
+        for command, text in (("pytest -q | tail -3", "3 passed in 0.1s"),
+                              ("pytest -q | tail -3", "grep: nofile: No such file or directory"),
+                              ("pytest -q || true", "1 failed, 2 passed"),
+                              ("ruff check . | head", "All checks passed!")):
+            with self.subTest(command=command, text=text):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(self.edit_then_stop(self.bash(command), self.result(text, error=False)))
+
+    def test_a_long_command_of_missing_tools_reads_in_a_few_seconds_and_as_no_check(self):
+        text = "Exit code 127\nbash: line 1: pytest: command not found"
+        for command in ("pytest; " * 12_500, "pytest\n" * 14_000, "bash -c 'pytest'; " * 5_500):
+            with self.subTest(command=command[:14]):
+                store.drop_entry("edits", "s1")
+                start = time.process_time()
+                self.assertIsNotNone(self.edit_then_stop(self.bash(command), self.result(text)))
+                self.assertLess(time.process_time() - start, 3 * SLOWDOWN)
+
+    def test_a_check_that_follows_a_missing_name_after_a_semicolon_or_line_break_ran(self):
+        for command, text in (("cd nodir; pytest -q", "Exit code 1\nbash: line 1: cd: nodir: No such file or directory"),
+                              ("missing_tool\npytest -q", "Exit code 1\nbash: line 1: missing_tool: command not found"),
+                              ("pytest -q; ruff check .", "Exit code 127\n/bin/bash: line 1: ruff: command not found"),
+                              ("bash -c 'pytest -q; codecov'", "Exit code 127\nbash: line 1: codecov: command not found")):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(self.edit_then_stop(self.bash(command), self.result(text)))
 
     def test_a_check_that_started_counts_whatever_its_output_or_a_later_command_says(self):
         for command, text in (("pytest -q", "Exit code 1\n=== 1 failed, 3 passed in 0.12s ==="),
@@ -1396,6 +1443,16 @@ class StopCheck(StopTranscripts):
                 self.assertIsNotNone(self.agent_shell_changing(command, change))
 
     @unittest.skipIf(os.name == "nt", "st_ctime is the creation time on Windows, so only the file's own mtime is read there")
+    def test_a_file_an_agent_wrote_in_a_shell_call_counts_though_its_mode_changed_after_every_call_ended(self):
+        path = self.project / "src" / "app.py"
+
+        def change():
+            path.write_text("x = 2\n", encoding="utf-8")
+            time.sleep(0.5)
+            path.chmod(0o755)
+        self.assertIsNotNone(self.agent_shell_changing("sh gen.sh", change, ends=0.2))
+
+    @unittest.skipIf(os.name == "nt", "st_ctime is the creation time on Windows, so only the file's own mtime is read there")
     def test_a_file_written_in_the_window_counts_though_its_mode_changed_after_it(self):
         path = self.project / "src" / "app.py"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1442,16 +1499,6 @@ class StopCheck(StopTranscripts):
         self.advance(10)
         hooks.post_edit({"session_id": "s1", "cwd": str(self.project),
                          "tool_input": {"file_path": str(self.project / "src" / "parser.py")}})
-    @unittest.skipIf(os.name == "nt", "st_ctime is the creation time on Windows, so only the file's own mtime is read there")
-    def test_a_file_an_agent_wrote_in_a_shell_call_counts_though_its_mode_changed_after_every_call_ended(self):
-        path = self.project / "src" / "app.py"
-
-        def change():
-            path.write_text("x = 2\n", encoding="utf-8")
-            time.sleep(0.5)
-            path.chmod(0o755)
-        self.assertIsNotNone(self.agent_shell_changing("sh gen.sh", change, ends=0.2))
-
         self.assertIn("an agent changed project files",
                       json.dumps(self.agent_shell_then_stop(self.at(self.bash("cat > src/a.py <<'EOF'\nx = 1\nEOF"), 5))))
 

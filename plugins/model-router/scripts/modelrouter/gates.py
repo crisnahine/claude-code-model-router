@@ -4555,27 +4555,43 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
 _TOKEN = _Lazy(r"""(?P<word>(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s;&|()<>'"\\])+)|(?P<redirect>\d*[<>]+&?)|(?P<op>[;&|()]+)""", re.S)
 
 
-def _missing_word(command: str, names: list[str]) -> tuple[int, int] | None:
-    """Where the first bare word of the command that is one of `names` starts, and where the statement that holds it ends
-    (the start of what an unconditional `;` or a line break lets run after it), or None when no such word stands there. A
-    word with a quote in it and a redirect's target are not bare."""
+def _missing_word(command: str, names: list[str], start: int = 0) -> tuple[int, int] | None:
+    """Where the first bare word of the command, from `start` on, that is one of `names` starts, and where the statement
+    that holds it ends (the start of what an unconditional `;` or a line break lets run after it), or None when no such
+    word stands there. A word with a quote in it and a redirect's target are not bare."""
     after_redirect, spot, end = False, None, None
-    previous = 0
-    for token in _TOKEN.finditer(command):
+    previous, bases = start, {os.path.basename(name) for name in names}
+    for token in _TOKEN.finditer(command, start):
         if spot is not None and end is None and ("\n" in command[previous:token.start()] or (
                 token["op"] and ";" in token["op"] and "&" not in token["op"] and "|" not in token["op"])):
             end = previous + command[previous:token.start()].index("\n") + 1 if "\n" in command[previous:token.start()] else token.end()
+            break
         previous = token.end()
         if token["redirect"]:
             after_redirect = True
         elif token["word"]:
             if (spot is None and not after_redirect and not _QUOTES.search(token["word"])
-                    and any(os.path.basename(token["word"]) == os.path.basename(name) for name in names)):
+                    and os.path.basename(token["word"]) in bases):
                 spot = token.start()
             after_redirect = False
         else:
             after_redirect = False
     return None if spot is None else (spot, len(command) if end is None else end)
+
+
+_MISSING_STATEMENTS = 64  # statements with a missing name that are read apart; past it the command reads as no check
+_SHELL_STRING = _Lazy(r"""\b(?:ba|z|da|k|)sh[ \t]+(?:[-+]\w+[ \t]+){0,4}-\w*c\w*[ \t]+(?:'([^']*)'|"((?:\\.|[^"\\])*)")""")
+
+
+def _inline_shell_strings(command: str) -> str:
+    """The command with each `sh -c 'line'` replaced by its line, down to `_NESTING` shells, so a word inside the string
+    reads as a word of the command."""
+    for _ in range(_NESTING):
+        command, count = _SHELL_STRING.subn(
+            lambda match: match[1] if match[1] is not None else re.sub(r'\\(["\\$`])', r"\1", match[2]), command)
+        if not count:
+            break
+    return command
 
 
 def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | None = None) -> float:
@@ -4592,13 +4608,24 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
     commands = {call: (command, block.get("name") == "PowerShell") for _, block, command, call in found if call}
 
     def ran(call: str, names: list[str]) -> bool:
-        """Whether a check ran past the first of the names its shell could not find: one that is no bare word of the
-        command is something its own script ran, a check stands before it, or one follows a `;` or line break after it."""
+        """Whether a check ran apart from the names its shell could not find: one that is no bare word of the command is
+        something its own script ran; else a check must stand before the first of them, or after the `;` or line break
+        that ends the statement of one."""
+        if call not in commands:
+            return False
         command, powershell = commands[call]
+        command = command if powershell else _inline_shell_strings(command)
         found = _missing_word(command, names)
-        return found is None or bool(_charge(0) and (
-            _project_check(hook_input, command[:found[0]].rstrip(" \t\n;&|"), powershell)
-            or found[1] < len(command) and _project_check(hook_input, command[found[1]:], powershell)))
+        if found is None:
+            return True
+        parts, at = [], 0
+        while found and len(parts) <= _MISSING_STATEMENTS:
+            parts.append(command[at:found[0]].rstrip(" \t\n;&|"))
+            at = found[1]
+            found = _missing_word(command, names, at)
+        parts.append(command[at:])
+        return len(parts) <= _MISSING_STATEMENTS and bool(
+            _charge(0) and any(part.strip() and _project_check(hook_input, part, powershell) for part in parts))
     refused = transcript.rows(tail).refused({call for *_, call in found}, ran)  # one scan of the tail for every command
     read = dict(read or {})
     for stamp, block, command, call in reversed(found):
