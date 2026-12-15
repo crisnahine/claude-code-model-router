@@ -889,12 +889,13 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
     folds, posix = _folds(root), os.name != "nt"
     found, seen = [], 0
     try:
-        moved_at = os.stat(root).st_mtime if posix else 0.0
+        top = os.stat(root) if posix else None
+        moved_at, whole = (top.st_mtime, top.st_mtime_ns % 1_000_000_000 == 0) if top else (0.0, True)
     except OSError:
-        moved_at = 0.0
-    todo = [(str(root), 0, [], moved_at)]
+        moved_at, whole = 0.0, True
+    todo = [(str(root), 0, [], moved_at, whole)]
     while todo:
-        folder, depth, rules, moved_at = todo.pop()
+        folder, depth, rules, moved_at, whole = todo.pop()
         # A folder whose own time moved and that holds no entry made with the move lost one: a delete leaves no file to stat.
         moved, explained = since < moved_at <= now, False
         # Rules a folder's own .gitignore holds come after its parents', so they win.
@@ -907,7 +908,7 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                         return found
                     probe = moved and not explained and entry.name != ".git"
                     if entry.name.startswith("."):
-                        explained = explained or probe and _arrived(entry, moved_at)
+                        explained = explained or probe and _arrived(entry, moved_at, whole)
                         continue
                     parts = entry.path[len(str(root)) + 1:].replace(os.sep, "/").split("/")
                     try:
@@ -915,10 +916,11 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                             name = entry.name.lower() if folds else entry.name
                             if name not in _NOT_WORK and not _ignored(parts, rules, True) and not _junction(entry):
                                 info = entry.stat(follow_symlinks=False) if posix else None
-                                todo.append((entry.path, len(parts), rules, info.st_mtime if info else 0.0))
-                                explained = explained or probe and bool(info) and _arrived(entry, moved_at, info)
+                                todo.append((entry.path, len(parts), rules, info.st_mtime if info else 0.0,
+                                             not info or info.st_mtime_ns % 1_000_000_000 == 0))
+                                explained = explained or probe and bool(info) and _arrived(entry, moved_at, whole, info)
                             else:
-                                explained = explained or probe and _arrived(entry, moved_at)
+                                explained = explained or probe and _arrived(entry, moved_at, whole)
                             continue
                         info = entry.stat(follow_symlinks=False)
                     except OSError:
@@ -927,7 +929,7 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                     if at is None:
                         continue
                     if _ignored(parts, rules, False):
-                        explained = explained or probe and _arrived(entry, moved_at, info)
+                        explained = explained or probe and _arrived(entry, moved_at, whole, info)
                     else:
                         explained = True
                         found.append((at, entry.path, info.st_size))
@@ -940,11 +942,11 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
     return found
 
 
-def _arrived(entry: os.DirEntry, moved_at: float, info: os.stat_result | None = None) -> bool:
+def _arrived(entry: os.DirEntry, moved_at: float, whole: bool, info: os.stat_result | None = None) -> bool:
     """Whether an entry the scan doesn't report was made as its folder's time moved, so it, not a delete, moved it. Only a
     birth time says so: a write time can't, since an entry that was changed has one that is new too. Where the system
     keeps none, or the folder's time is in whole seconds, no entry explains the move."""
-    if moved_at == int(moved_at):  # a coarse clock puts an entry and the folder in one step
+    if whole:  # a coarse clock puts an entry and the folder in one step
         return False
     try:
         born = _born(info or entry.stat(follow_symlinks=False))

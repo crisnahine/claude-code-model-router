@@ -1788,6 +1788,33 @@ class ScanRules(Sandbox):
         self.assertEqual(sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in found), ["src"])
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    def test_a_folder_time_a_float_rounds_to_a_whole_second_still_has_a_fraction(self):
+        self.write({"src/app.py": "x", "src/gone.py": "x"})
+        old = time.time() - 3 * 86400
+        for path in self.project.rglob("*"):
+            os.utime(path, (old, old))
+        since = time.time()
+        time.sleep(1.02 - time.time() % 1)
+        (self.project / "src" / "__pycache__").mkdir()
+        (self.project / "src" / "gone.py").unlink()
+        stamp = int(time.time()) * 1_000_000_000 + 100
+        os.utime(self.project / "src", ns=(stamp, stamp))
+        info = os.stat(self.project / "src")
+        if info.st_mtime_ns != stamp or info.st_mtime != int(info.st_mtime):
+            self.skipTest("this volume keeps no such fraction")
+        root = self.project.resolve()
+        found = gates._scan(root, since, time.time() + 5 * SLOWDOWN)
+        reported = sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in found)
+        self.assertEqual(reported, [] if gates._born(os.stat(self.project / "src" / "__pycache__")) is not None else ["src"])
+
+    def test_an_entry_is_born_with_its_folders_move_only_where_the_folders_time_has_a_fraction(self):
+        born = types.SimpleNamespace(st_birthtime=100.05)
+        entry = types.SimpleNamespace()
+        self.assertTrue(gates._arrived(entry, 100.0, False, born))
+        self.assertFalse(gates._arrived(entry, 100.0, True, born))
+        self.assertFalse(gates._arrived(entry, 100.0, False, types.SimpleNamespace()))
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
     def test_a_renamed_folder_is_a_change_of_the_folder_that_holds_it(self):
         self.write({"src/utils/a.py": "x", "src/utils/b.py": "x", "src/app.py": "x"})
         self.assertEqual(self.changes(lambda: os.replace(self.project / "src" / "utils", self.project / "src" / "helpers")), ["src"])
