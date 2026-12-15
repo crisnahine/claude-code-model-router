@@ -590,6 +590,20 @@ class LauncherLimits(Sandbox):
             {"modelSettings": "high"}, {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "high"}}})
         self.assertEqual(found, {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "high"}}})
 
+    def test_managed_drop_ins_merge_a_later_value_over_an_earlier_one_and_an_invalid_value_is_dropped_before_the_merge(self):
+        drops = Path(self.tmp.name) / "managed-settings.d"
+        drops.mkdir()
+        files = {"10-a.json": {"effortLevel": "high", "modelSettings": {"claude-opus-5-5": {"effortLevel": "medium"}}},
+                 "20-b.json": {"effortLevel": "max", "modelSettings": {"claude-opus-5-5": {"effortLevel": "bogus", "maxEffortLevel": "low"}}}}
+        for name, body in files.items():
+            (drops / name).write_bytes(json.dumps(body).encode("utf-8"))
+        with mock.patch.object(settings, "MANAGED_SETTINGS", (str(drops),)):
+            self.assertEqual(settings.effort_layers(self.project, {})["policy"],
+                             {"effortLevel": "high", "modelSettings": {"claude-opus-5-5": {"effortLevel": "medium", "maxEffortLevel": "low"}}})
+            (drops / "30-c.json").write_bytes(json.dumps({"effortLevel": "low", "modelSettings": {"claude-opus-5-5": {"effortLevel": "xhigh"}}}).encode("utf-8"))
+            self.assertEqual(settings.effort_layers(self.project, {})["policy"],
+                             {"effortLevel": "low", "modelSettings": {"claude-opus-5-5": {"effortLevel": "xhigh", "maxEffortLevel": "low"}}})
+
     @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs a folder chmod can lock")
     def test_a_main_checkout_folder_the_user_cannot_enter_adds_no_local_file_and_raises_nothing(self):
         base = Path(self.tmp.name).resolve() / "repos"

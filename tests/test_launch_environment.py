@@ -335,9 +335,9 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
                              {"effortLevel": "low", "modelSettings": {"opus": {"effortLevel": "high"}}})
 
     def test_a_managed_effort_level_clash_goes_to_the_winning_object(self):
-        cases = ((({}, {"effortLevel": "low"}, {"effortLevel": "max"}), "max"),  # a later file wins
-                 (({"managedSourcesBehavior": "merge", "effortLevel": "low"}, {"effortLevel": "max"}), "low"),  # the plist wins
-                 (({"managedSourcesBehavior": "merge", "model": "x"}, {"effortLevel": "max"}), "max"))
+        cases = ((({}, {"effortLevel": "low"}, {"effortLevel": "xhigh"}), "xhigh"),  # a later file wins
+                 (({"managedSourcesBehavior": "merge", "effortLevel": "low"}, {"effortLevel": "xhigh"}), "low"),  # the plist wins
+                 (({"managedSourcesBehavior": "merge", "model": "x"}, {"effortLevel": "xhigh"}), "xhigh"))
         for sources, want in cases:
             with self.subTest(sources=sources), self.managed(*sources):
                 self.assertEqual(settings.effort_layers(self.project, {})["policy"], {"effortLevel": want})

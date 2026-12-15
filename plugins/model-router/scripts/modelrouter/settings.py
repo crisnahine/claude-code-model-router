@@ -265,17 +265,26 @@ def _paths(project: Path) -> dict[str, list[Path]]:
 
 def effort_layers(project: Path, read: dict | None = None) -> dict:
     """The settings sources' effort keys, the nearest project folder's first for a project source and the repository root's
-    for the local source, for a hook the mod sent no sources to; managed ones as the files hold them, the rest resolved."""
+    for the local source, for a hook the mod sent no sources to; managed ones merged as drop-in files merge, the rest resolved."""
     paths = _paths(project)
     found = {source: _effort_keys([d for _, d in _source(paths, source, read)]) for source in ("user", "project", "local")}
     # Each managed key comes from the winning object that sets it; a block merges key by key as drop-in files do, a later
-    # file and a higher source winning.
+    # file and a higher source winning. Claude Code drops an invalid value before it merges (managed-settings.md), so one
+    # never hides a valid value in a file below it.
     managed = _managed_files(read)
-    level = next((d["effortLevel"] for _, d in managed if "effortLevel" in d), None)
-    blocks = [d["modelSettings"] for _, d in reversed(managed) if isinstance(d.get("modelSettings"), dict)]
+    levels = allowlist.KEY_EFFORTS["effortLevel"]
+    level = next((d["effortLevel"] for _, d in managed if d.get("effortLevel") in levels), None)
+    blocks = [_valid_levels(d["modelSettings"]) for _, d in reversed(managed) if isinstance(d.get("modelSettings"), dict)]
     found["policy"] = {**({"effortLevel": level} if level is not None else {}),
                        **({"modelSettings": _merged(blocks)} if blocks else {})}
     return found
+
+
+def _valid_levels(block: dict) -> dict:
+    """A `modelSettings` block less each model's `effortLevel` or `maxEffortLevel` that isn't a valid level."""
+    fields = allowlist.KEY_EFFORTS
+    return {name: {k: v for k, v in entry.items() if k not in fields or v in fields[k]} if isinstance(entry, dict) else entry
+            for name, entry in block.items()}
 
 
 def _effort_keys(objects: list) -> dict:
