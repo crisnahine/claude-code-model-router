@@ -1778,6 +1778,63 @@ class ScanRules(Sandbox):
         self.assertEqual(self.changes(lambda: shutil.copy2(self.project / "docs" / "a.md", self.project / "docs" / "copy.md")),
                          ["docs/copy.md"])
 
+    def usable_births(self):
+        """Every entry has a birth time just before its write time, as on APFS, whatever system this runs on."""
+        return mock.patch.object(gates, "_born", lambda info: info.st_mtime - 0.0005)
+
+    def cache_entries(self) -> None:
+        shutil.rmtree(self.project / "src" / "__pycache__", ignore_errors=True)
+        (self.project / "src" / "__pycache__").mkdir()
+        (self.project / "src" / "__pycache__" / "app.pyc").write_bytes(b"x")
+        (self.project / ".pytest_cache").mkdir()
+
+    def test_windows_reads_the_later_of_the_write_time_and_the_creation_time(self):
+        since, now = 100.0, 200.0
+        for name, info, expected in (
+                ("created after a kept write time", types.SimpleNamespace(st_mtime=50.0, st_ctime=150.0, st_birthtime=150.0), 150.0),
+                ("python before 3.12", types.SimpleNamespace(st_mtime=50.0, st_ctime=150.0), 150.0),
+                ("written after it was created", types.SimpleNamespace(st_mtime=160.0, st_ctime=150.0, st_birthtime=150.0), 160.0),
+                ("both before the window", types.SimpleNamespace(st_mtime=50.0, st_ctime=60.0, st_birthtime=60.0), None),
+                ("a creation time after the window", types.SimpleNamespace(st_mtime=50.0, st_ctime=250.0, st_birthtime=250.0), None)):
+            with self.subTest(name), mock.patch.object(gates.os, "name", "nt"):
+                self.assertEqual(gates._changed_in(info, since, now), expected)
+        with mock.patch.object(gates.os, "name", "nt"):  # a change time is no creation time on a later Python
+            later = types.SimpleNamespace(st_mtime=50.0, st_ctime=150.0, st_birthtime=60.0)
+            self.assertIsNone(gates._changed_in(later, since, now))
+
+    @unittest.skipUnless(os.name == "nt", "the creation time of a copy is read on Windows")
+    def test_a_copy_that_keeps_the_write_time_is_a_change_on_windows(self):
+        self.write({"src/app.py": "x", "docs/a.md": "x"})
+        self.assertEqual(self.changes(lambda: shutil.copy2(self.project / "docs" / "a.md", self.project / "docs" / "copy.md")),
+                         ["docs/copy.md"])
+
+    def delete_then_cache(self, *gone: str):
+        """A delete of tracked files, then a check that makes cache entries in the same folders."""
+        def change():
+            for name in gone:
+                path = self.project / name
+                shutil.rmtree(path) if path.is_dir() else path.unlink()
+            shutil.rmtree(self.project / ".pytest_cache", ignore_errors=True)
+            self.cache_entries()
+        return change
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    def test_a_birth_time_that_is_the_change_time_on_every_entry_is_no_birth_time(self):
+        # A mount that fills in its change time as the birth time would let any touched entry explain a delete.
+        self.write({"src/app.py": "x", "src/gone.py": "x"})
+        with mock.patch.object(gates, "_born", lambda info: info.st_ctime):
+            self.assertEqual(self.changes(self.delete_then_cache("src/gone.py")), [".", "src"])
+        with self.usable_births():
+            self.write({"src/gone.py": "x"})
+            self.assertEqual(self.changes(self.delete_then_cache()), [])
+
+    def test_a_birth_time_is_real_only_where_it_differs_from_the_change_time(self):
+        entry = lambda **times: types.SimpleNamespace(**times)
+        self.assertTrue(gates._real_birth(entry(st_birthtime=5.0, st_ctime=5.5)))
+        self.assertFalse(gates._real_birth(entry(st_birthtime=5.5, st_ctime=5.5)))
+        self.assertFalse(gates._real_birth(entry(st_ctime=5.5)))
+        self.assertFalse(gates._real_birth(entry(st_birthtime=0, st_ctime=5.5)))
+
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
     def test_a_delete_beside_a_changed_old_subfolder_is_still_a_delete_of_its_folder(self):
         self.write({"src/app.py": "x", "src/gone.py": "x", "src/sub/a.py": "x"})

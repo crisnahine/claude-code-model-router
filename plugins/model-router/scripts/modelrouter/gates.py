@@ -891,17 +891,21 @@ def _changed_in(info: os.stat_result, since: float, now: float) -> float | None:
 def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
     stop_at = time.monotonic() + _SCAN_SECONDS
     folds, posix = _folds(root), os.name != "nt"
-    found, seen = [], 0
+    found, seen, stopped, real, pending = [], 0, False, set(), []
     try:
         top = os.stat(root) if posix else None
-        moved_at, whole = (top.st_mtime, top.st_mtime_ns % 1_000_000_000 == 0) if top else (0.0, True)
+        moved_at, whole, device = (top.st_mtime, top.st_mtime_ns % 1_000_000_000 == 0, top.st_dev) if top else (0.0, True, 0)
     except OSError:
-        moved_at, whole = 0.0, True
-    todo = [(str(root), 0, [], moved_at, whole)]
-    while todo:
-        folder, depth, rules, moved_at, whole = todo.pop()
+        moved_at, whole, device = 0.0, True, 0
+    todo = [(str(root), 0, [], moved_at, whole, device)]
+
+    def vouch(info) -> None:
+        if posix and info.st_dev not in real and _real_birth(info):
+            real.add(info.st_dev)
+    while todo and not stopped:
+        folder, depth, rules, moved_at, whole, device = todo.pop()
         # A folder whose own time moved and that holds no entry made with the move lost one: a delete leaves no file to stat.
-        moved, explained = since < moved_at <= now, False
+        moved, explained, arrived = since < moved_at <= now, False, False
         # Rules a folder's own .gitignore holds come after its parents', so they win.
         rules = rules + own if (own := _ignore_rules(Path(folder), depth, folds)) else rules
         try:
@@ -909,10 +913,11 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                 for entry in entries:
                     seen += 1
                     if seen > _SCAN_LIMIT or time.monotonic() > stop_at:
-                        return found
-                    probe = moved and not explained and entry.name != ".git"
+                        stopped = True
+                        break
+                    probe = moved and not explained and not arrived and entry.name != ".git"
                     if entry.name.startswith("."):
-                        explained = explained or probe and _arrived(entry, moved_at, whole)
+                        arrived = arrived or probe and _arrived(entry, moved_at, whole, None, vouch)
                         continue
                     parts = entry.path[len(str(root)) + 1:].replace(os.sep, "/").split("/")
                     try:
@@ -921,19 +926,22 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                             if name not in _NOT_WORK and not _ignored(parts, rules, True) and not _junction(entry):
                                 info = entry.stat(follow_symlinks=False) if posix else None
                                 todo.append((entry.path, len(parts), rules, info.st_mtime if info else 0.0,
-                                             not info or info.st_mtime_ns % 1_000_000_000 == 0))
-                                explained = explained or probe and bool(info) and _arrived(entry, moved_at, whole, info)
+                                             not info or info.st_mtime_ns % 1_000_000_000 == 0, info.st_dev if info else 0))
+                                if info:
+                                    vouch(info)
+                                arrived = arrived or probe and bool(info) and _arrived(entry, moved_at, whole, info, vouch)
                             else:
-                                explained = explained or probe and _arrived(entry, moved_at, whole)
+                                arrived = arrived or probe and _arrived(entry, moved_at, whole, None, vouch)
                             continue
                         info = entry.stat(follow_symlinks=False)
+                        vouch(info)
                     except OSError:
                         continue
                     at = _changed_in(info, since, now)
                     if at is None:
                         continue
                     if _ignored(parts, rules, False):
-                        explained = explained or probe and _arrived(entry, moved_at, whole, info)
+                        arrived = arrived or probe and _arrived(entry, moved_at, whole, info, vouch)
                     else:
                         explained = True
                         found.append((at, entry.path, info.st_size))
@@ -941,21 +949,25 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                             found.append((info.st_mtime, entry.path, info.st_size))
         except OSError:
             continue
-        if moved and not explained:
-            found.append((moved_at, folder, 0))
+        if moved and not explained and not stopped:
+            (pending if arrived else found).append((moved_at, folder, device if arrived else 0))
+    found += [(moved_at, folder, 0) for moved_at, folder, device in pending if stopped or device not in real]
     return found
 
 
-def _arrived(entry: os.DirEntry, moved_at: float, whole: bool, info: os.stat_result | None = None) -> bool:
+def _arrived(entry: os.DirEntry, moved_at: float, whole: bool, info: os.stat_result | None = None, vouch=None) -> bool:
     """Whether an entry the scan doesn't report was made as its folder's time moved, so it, not a delete, moved it. Only a
     birth time says so: a write time can't, since an entry that was changed has one that is new too. Where the system
     keeps none, or the folder's time is in whole seconds, no entry explains the move."""
     if whole:  # a coarse clock puts an entry and the folder in one step
         return False
     try:
-        born = _born(info or entry.stat(follow_symlinks=False))
+        info = info or entry.stat(follow_symlinks=False)
+        born = _born(info)
     except OSError:
         return False
+    if vouch:
+        vouch(info)
     return born is not None and moved_at - 0.01 <= born <= moved_at + 0.25
 
 
@@ -963,6 +975,13 @@ def _born(info) -> float | None:
     """When the entry was made, or None where the system keeps no birth time or a mount reports 0."""
     born = getattr(info, "st_birthtime", 0)
     return born if born > 0 else None
+
+
+def _real_birth(info) -> bool:
+    """Whether the birth time is one: a mount that fills in its change time as the birth time never shows the two apart,
+    while a real one differs on any entry written or changed after it was made."""
+    born = _born(info)
+    return born is not None and born != info.st_ctime
 
 
 # A line past these is no path a project has, and would only cost time to match.
