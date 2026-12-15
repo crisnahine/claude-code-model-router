@@ -79,20 +79,18 @@ config_folder() {
 # settings file over 2,097,152 bytes, so one that large names nothing, and none is read past that.
 names_option() {
   [ -f "$1" ] || return 1
+  [ -r "$1" ] || return 0
   size=$(wc -c 2>/dev/null <"$1") || return 0
   [ "$size" -le 2097152 ] 2>/dev/null || { [ "$size" -gt 2097152 ] 2>/dev/null && return 1; return 0; }
-  text=$(tr -d '\000' 2>/dev/null <"$1") || return 0
-  printf %s "$text" | grep -a -i -q -E \
-    'claude_plugin_option_(routing_mode|max_tier|min_tier|verify_gate|session_check|delegation|session_family)'
-  [ $? -ne 1 ] && return 0
-  printf %s "$text" | grep -a -q -E '\\u[0-9A-Fa-f]{4}'
+  LC_ALL=C tr -d '\000' 2>/dev/null <"$1" | LC_ALL=C grep -a -i -q -E \
+    'claude_plugin_option_(routing_mode|max_tier|min_tier|verify_gate|session_check|delegation|session_family)|\\u[0-9A-Fa-f]{4}'
   [ $? -ne 1 ]
 }
-# Whether two paths are one folder, through any link.
+# Whether two paths are one folder, through any link (-ef compares device and inode, so no process starts).
 same_folder() {
   [ "$1" = "$2" ] && return 0
   [ -d "$1" ] && [ -d "$2" ] || return 1
-  [ "$(cd -P "$1" 2>/dev/null && pwd -P)" = "$(cd -P "$2" 2>/dev/null && pwd -P)" ]
+  [ "$1" -ef "$2" ]
 }
 # Sets `link` to the text of a .git or commondir file with its byte order mark and the space around it gone, which is
 # what git reads (its one line, less the line ends) and Python reads: a file with a second non-blank line is none.
@@ -113,7 +111,9 @@ main_checkout() {
   main=
   link_line "$1/.git" || return 1
   text=$link
-  case $text in gitdir:*) line=$(printf '%s\n' "${text#gitdir:}" | sed 's/^[[:space:]]*//') ;; *) return 1 ;; esac
+  case $text in gitdir:*) line=${text#gitdir:} ;; *) return 1 ;; esac
+  line=${line# }
+  case $line in [[:space:]]*) line=$(printf '%s\n' "$line" | sed 's/^[[:space:]]*//') ;; esac
   [ -n "$line" ] || return 1
   case $line in /*) gitdir=$line ;; *) gitdir=$1/$line ;; esac
   link_line "$gitdir/commondir" || return 1
@@ -124,15 +124,12 @@ main_checkout() {
   case $common in */.git) main=${common%/.git} ;; *) main=$common ;; esac
   [ -n "$main" ]
 }
-# Whether the user owns each folder given, its .git and its .claude where those exist: Python reads a main checkout's file
-# only then.
-owned() {
-  for root; do
-    [ -O "$root" ] || return 1
-    for sub in .git .claude; do
-      [ ! -e "$root/$sub" ] || [ -O "$root/$sub" ] || return 1
-    done
-  done
+# Sets `up` to the folder above `$1`, as dirname gives it, for a path with no trailing slash.
+parent() {
+  case $1 in
+    */*) up=${1%/*}; [ -n "$up" ] || up=/ ;;
+    *) up=. ;;
+  esac
 }
 # Whether the user owns each folder given, its .git and its .claude where those exist: Python reads a main checkout's file
 # only then.
@@ -155,7 +152,7 @@ project_names_option() {
     while :; do
       same_folder "$d" "${HOME-}" && break
       if [ -e "$d/.git" ]; then root=$d; break; fi
-      up=$(dirname "$d")
+      parent "$d"
       [ "$up" = "$d" ] && break
       d=$up
     done
@@ -166,7 +163,7 @@ project_names_option() {
         names_option "$d/.claude/settings.local.json" && return 0
       fi
       [ "$d" = "$root" ] && break
-      up=$(dirname "$d")
+      parent "$d"
       [ "$up" = "$d" ] && break
       d=$up
     done

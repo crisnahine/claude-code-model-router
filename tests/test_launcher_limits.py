@@ -656,6 +656,16 @@ class LauncherLimits(Sandbox):
             with self.subTest(label):
                 self.assertIn("may set", self.worktree_hook(main, tree, text.encode("utf-8")))
 
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git")
+    def test_the_first_hook_in_a_linked_worktree_with_no_limits_file_starts_few_processes(self):
+        main, tree = self.linked_worktree()
+        self.project_file(json.dumps({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"}}), "settings.local.json", main)
+        self.project_file(json.dumps({"model": "opus"}), "settings.json", tree)
+        env = {**self.python(), "CLAUDE_PROJECT_DIR": str(tree)}
+        res = subprocess.run(["sh", "-x", LAUNCHER, "pre-agent"], input="{}", capture_output=True, text=True, env=env, cwd=str(tree))
+        started = re.findall(r"^\++ (?:LC_ALL=C )?(wc|sed|tr|grep|dirname|cat|cd|pwd|head|awk)\b", res.stderr, re.M)
+        self.assertLessEqual(len(started), 30, started)
+
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_the_launcher_and_python_read_a_git_file_and_commondir_as_git_does_and_agree_where_git_refuses_them(self):
         main, tree = self.linked_worktree()
