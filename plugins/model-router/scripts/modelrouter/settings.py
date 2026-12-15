@@ -212,10 +212,10 @@ def _set_by_project(starts: list, live: dict, read: dict | None) -> set:
 
 
 def _present(path: Path) -> bool:
-    """Whether `path` exists, as `Path.exists` answers, but raising for one that can't be looked at, which newer Pythons hide."""
+    """Whether `path` exists, raising for one that can't be looked at, which `Path.exists` hides on newer Pythons."""
     try:
         os.stat(path)
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         return False
     return True
 
@@ -250,20 +250,26 @@ def _paths(project: Path) -> dict[str, list[Path]]:
     session = cfg._up_to_root(Path(session_dir) if session_dir else project)
     mine = [f for f in session if f in chain]
     rest = [f for f in chain if f not in session]
-    local = [f / ".claude" for f in [*reversed(mine), *rest] if os.path.realpath(f / ".claude") != user]
+
+    def locals_of(group: list) -> list[Path]:
+        return [f / ".claude" / "settings.local.json" for f in group if os.path.realpath(f / ".claude") != user]
+
     folders = [f / ".claude" for f in chain if os.path.realpath(f / ".claude") != user]
     return {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
-            "local": _main_locals([*mine, *rest]) + [f / "settings.local.json" for f in local],
+            "local": _main_locals(mine) + locals_of(mine[::-1]) + _main_locals(rest) + locals_of(rest),
             "project": [f / "settings.json" for f in folders]}
 
 
 def effort_layers(project: Path, read: dict | None = None) -> dict:
-    """The settings sources' effort keys as the files hold them, the nearest project folder's for a project source and the
-    repository root's for the local source, for a hook the mod sent no sources to."""
+    """The settings sources' effort keys as the files hold them, each from the first file that sets it: the nearest project
+    folder's for a project source and the repository root's for the local source, for a hook the mod sent no sources to."""
     paths = _paths(project)
-    found = {source: next(({k: d[k] for k in ("effortLevel", "modelSettings") if k in d}
-                           for _, d in _source(paths, source, read) if "effortLevel" in d or "modelSettings" in d), {})
-             for source in paths if source != "policy"}
+    found = {}
+    for source in paths:
+        if source != "policy":
+            objects = [d for _, d in _source(paths, source, read)]
+            found[source] = {k: next(d[k] for d in objects if k in d) for k in ("effortLevel", "modelSettings")
+                             if any(k in d for d in objects)}
     # Each managed key comes from the winning object that sets it; a block merges key by key as drop-in files do, a later
     # file and a higher source winning.
     managed = _managed_files(read)
