@@ -1358,10 +1358,24 @@ class StopCheck(StopTranscripts):
             with self.subTest(command=command):
                 self.assertFalse(self.asked_after(command, self.CD_GONE))
 
+    def test_eval_takes_a_string_after_its_double_dash_too(self):
+        for command, text in (("eval -- 'cd api' && pytest -q", self.CD_GONE), ("eval -- \"cd api\" && pytest -q", self.CD_GONE),
+                              ("eval 'cd api' && pytest -q", self.CD_GONE), ("eval -- 'missing_tool' && pytest -q", self.TOOL_GONE),
+                              ("bash -lc \"eval -- 'cd api' && pytest -q\"", self.CD_GONE)):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, text))
+        for command, text in (("eval -- 'cd api'; pytest -q", self.CD_GONE), ("eval -- 'missing_tool'\npytest -q", self.TOOL_GONE)):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, text))
+        self.assertEqual(gates._inline_shell_strings("eval -- 'pytest -q'"), "pytest -q")
+        self.assertEqual(gates._inline_shell_strings("eval 'pytest -q'"), "pytest -q")
+
     def test_a_shell_string_of_100000_characters_reads_in_under_a_second(self):
         text = "Exit code 127\nbash: line 1: pytest: command not found"
         for command in ("sh -" + "c" * 100_000, "bash -" + "c" * 100_000 + " 'pytest'", "sh " + "-a " * 33_000 + "-c",
-                        "sh" + " " * 100_000, "bash -c '" * 11_000, "eval '" * 16_000, "bash -c $'" * 10_000, "sh -o " * 16_000):
+                        "sh" + " " * 100_000, "bash -c '" * 11_000, "eval '" * 16_000, "bash -c $'" * 10_000, "sh -o " * 16_000,
+                        "bash -e -c '" * 8_000, "bash " + "--a-b " * 16_000 + "-c", "sh --rcfile " * 8_000, "eval -- '" * 11_000,
+                        "cd x &&\n" * 12_000, "cd x # c\n" * 10_000, "cd x && \\\n" * 12_000, "# " * 50_000):
             with self.subTest(command=command[:14]):
                 start = time.process_time()
                 gates._inline_shell_strings(command)
