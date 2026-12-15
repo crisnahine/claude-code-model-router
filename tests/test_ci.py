@@ -92,6 +92,29 @@ class PluginVersion(unittest.TestCase):
             code, out = self.run_check()
             self.assertEqual((code, out), (0, f"Version {version} was last carried before the first release, v0.1.0.\n"))
 
+    def test_a_version_carried_between_two_releases_fails_since_the_first_one_counts(self):
+        for version in ("0.1.5", "0.1.6"):
+            self.set_version(version)
+            self.commit()
+        self.git("tag", "v0.1.9")
+        self.set_version("0.1.7")
+        self.commit()
+        self.base = self.git("rev-parse", "HEAD").strip()
+        self.set_version("0.1.5", extra="x")
+        self.commit()
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("0.1.5 was already carried", out)
+
+    def test_the_version_the_base_holds_fails_though_no_commit_since_the_first_release_changed_it(self):
+        self.git("tag", "-d", "v0.1.0")
+        self.git("tag", "v1")
+        self.set_version("0.1.2", extra="x")
+        self.commit()
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn("0.1.2 was already carried", out)
+
     def test_the_first_releases_own_version_fails(self):
         self.set_version("0.1.0", extra="x")
         self.commit()
