@@ -1175,6 +1175,62 @@ test('a resumed conversation starts the pane with no agent of the one before, an
   assert.deepEqual(JSON.parse(mod.state.get('model-router.board')!).agents, [])
 })
 
+test('a resume after the mod reloaded and started again starts the pane with no agent of the one before', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) }, 'mod-end': RAN })
+  await mod.sessionStart(START)
+  await mod.spawn(spawnEvent())
+  await mod.command('view')
+  await mod.start(mainTurn)
+  ;[...mod.ui.timers].forEach(tick => tick())
+  await settled()
+  assert.equal(JSON.parse(mod.state.get('model-router.board')!).agents.length, 1)
+  mod.reload()
+  await mod.sessionStart(START)
+  await mod.end({ reason: 'resume', sessionId: 's1', resume: {} })
+  mod.engine.session = 's2'
+  mod.engine.agents = []
+  await mod.start(mainTurn)
+  ;[...mod.ui.timers].forEach(tick => tick())
+  await settled()
+  assert.deepEqual(JSON.parse(mod.state.get('model-router.board')!).agents, [])
+})
+
+test('a resume after the mod reloaded while the session id could not be read starts the pane with no agent of the one before', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) }, 'mod-end': RAN })
+  await mod.sessionStart(START)
+  await mod.spawn(spawnEvent())
+  await mod.command('view')
+  await mod.start(mainTurn)
+  ;[...mod.ui.timers].forEach(tick => tick())
+  await settled()
+  assert.equal(JSON.parse(mod.state.get('model-router.board')!).agents.length, 1)
+  mod.reload()
+  mod.engine.idFails = true
+  await mod.sessionStart(START)
+  mod.engine.idFails = false
+  await mod.end({ reason: 'resume', sessionId: 's1', resume: {} })
+  mod.engine.session = 's2'
+  mod.engine.agents = []
+  await mod.start(mainTurn)
+  ;[...mod.ui.timers].forEach(tick => tick())
+  await settled()
+  assert.deepEqual(JSON.parse(mod.state.get('model-router.board')!).agents, [])
+})
+
+test('the first turn keeps the board while the session id is readable or not', async () => {
+  for (const idFails of [false, true]) {
+    const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) }, 'mod-end': RAN })
+    await mod.sessionStart(START)
+    await mod.spawn(spawnEvent())
+    await mod.command('view')
+    mod.engine.idFails = idFails
+    await mod.start(mainTurn)
+    ;[...mod.ui.timers].forEach(tick => tick())
+    await settled()
+    assert.equal(JSON.parse(mod.state.get('model-router.board')!).agents.length, 1, `idFails ${idFails}`)
+  }
+})
+
 test('a resumed conversation whose session id cannot be read keeps the board', async () => {
   const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) }, 'mod-end': RAN })
   await mod.sessionStart(START)

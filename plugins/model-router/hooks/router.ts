@@ -1200,6 +1200,9 @@ export const register: Register = (on, options) => {
     if (e.reason === 'clear') {
       sentFor = undefined
       toldOff = false
+    } else {
+      // A reload loses sentFor, and session.start does not fire again, so the ended session's id marks the next turn's session as new.
+      sentFor ??= e.sessionId
     }
     const done = await next(e)
     if (live.interactive) {
