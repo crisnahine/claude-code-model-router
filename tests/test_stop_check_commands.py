@@ -1514,10 +1514,11 @@ class StopCheck(StopTranscripts):
         def import_module():
             (self.project / "src" / "__pycache__").mkdir()
             (self.project / "src" / "__pycache__" / "app.pyc").write_bytes(b"x")
-        for command, change in (("cat src/app.py", lambda: None), ("python3 -c 'import app'", import_module)):
+        born = gates._born(os.stat(self.project)) is not None  # with no birth time a new cache folder can't be told from a delete
+        for command, change, asks in (("cat src/app.py", lambda: None, False), ("python3 -c 'import app'", import_module, not born)):
             with self.subTest(command=command):
                 store.drop_entry("edits", "s1")
-                self.assertIsNone(self.agent_shell_changing(command, change))
+                self.assertEqual(self.agent_shell_changing(command, change) is not None, asks)
 
     def test_a_command_moved_to_the_background_at_its_timeout_still_writes_after_its_result(self):
         moved = ("Command did not complete within its 120s timeout and was moved to the background (ID: b1abc). Output is being "
