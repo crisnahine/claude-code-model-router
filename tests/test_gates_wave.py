@@ -1675,3 +1675,58 @@ class ScanRules(Sandbox):
             (self.project / "src" / "gone.py").unlink()
             (self.project / "src" / "new.py").write_text("y", encoding="utf-8")
         self.assertEqual(self.changes(change), ["src/new.py"])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    def test_a_delete_after_a_change_to_a_cache_dot_or_ignored_entry_still_reads_as_a_delete(self):
+        makers = {
+            "cache folder": lambda: ((self.project / "src" / "__pycache__").mkdir(),
+                                     (self.project / "src" / "__pycache__" / "a.pyc").write_bytes(b"x")),
+            "dot file": lambda: (self.project / "src" / ".coverage").write_text("x", encoding="utf-8"),
+            "ignored file": lambda: (self.project / "src" / "run.log").write_text("x", encoding="utf-8"),
+            "ignored folder": lambda: (self.project / "src" / "out").mkdir(),
+        }
+        for name, make in makers.items():
+            with self.subTest(name):
+                self.write({"src/app.py": "x", "src/gone.py": "x", ".gitignore": "*.log\nout/\n"})
+                for leftover in ("__pycache__", ".coverage", "run.log", "out"):
+                    path = self.project / "src" / leftover
+                    shutil.rmtree(path) if path.is_dir() else path.unlink(missing_ok=True)
+
+                def change():
+                    make()
+                    time.sleep(0.5)
+                    (self.project / "src" / "gone.py").unlink()
+                self.assertEqual(self.changes(change), ["src"])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    def test_a_new_cache_dot_or_ignored_entry_made_with_the_move_of_its_folder_is_none(self):
+        self.write({"src/app.py": "x", ".gitignore": "*.log\n"})
+
+        def change():
+            (self.project / "src" / "__pycache__").mkdir()
+            (self.project / "src" / "__pycache__" / "a.pyc").write_bytes(b"x")
+            (self.project / "src" / "run.log").write_text("x", encoding="utf-8")
+        self.assertEqual(self.changes(change), [])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    def test_a_delete_beside_a_changed_old_subfolder_is_still_a_delete_of_its_folder(self):
+        self.write({"src/app.py": "x", "src/gone.py": "x", "src/sub/a.py": "x"})
+
+        def change():
+            (self.project / "src" / "sub" / "b.py").write_text("y", encoding="utf-8")
+            (self.project / "src" / "gone.py").unlink()
+        self.assertEqual(self.changes(change), ["src", "src/sub/b.py"])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    def test_a_renamed_folder_is_a_change_of_the_folder_that_holds_it(self):
+        self.write({"src/utils/a.py": "x", "src/utils/b.py": "x", "src/app.py": "x"})
+        self.assertEqual(self.changes(lambda: os.replace(self.project / "src" / "utils", self.project / "src" / "helpers")), ["src"])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    def test_a_new_folder_with_files_names_the_files_only(self):
+        self.write({"src/app.py": "x"})
+
+        def change():
+            (self.project / "src" / "pkg").mkdir()
+            (self.project / "src" / "pkg" / "m.py").write_text("y", encoding="utf-8")
+        self.assertEqual(self.changes(change), ["src/pkg/m.py"])

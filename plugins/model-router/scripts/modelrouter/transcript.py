@@ -55,9 +55,9 @@ def _moved(text: str) -> bool:
 _RUNNER_NEVER = (r"Missing script|No rule to make target|Command \"[^\"\n]+\" not found|could not find `Cargo\.toml`"
                  r"|go\.mod file not found|This is not the tsc command")
 # The shell's own lines only: a utility's `cat: x: No such file or directory` says nothing of the check.
-_SHELL_LINE = r"^(?:\S*(?:ba|z|da|k|)sh: |\(eval\):\d+: )?(?:(?:line )?\d+: )?(?:(?:cd|source|\.|exec|eval|command|builtin): )?"
+_SHELL_LINE = r"^(?:\S*(?:ba|z|da|k|)sh: |\(eval\):(?:\w+:)?\d+: )?(?:(?:line )?\d+: )?(?:(?:cd|source|\.|exec|eval|command|builtin): )?"
 _NOT_FOUND = (_SHELL_LINE + r"([^\s:]+): (?:command not found|not found|No such file or directory|Permission denied|cannot execute[^\n]*)[ \t\r]*$",
-              r"^(?:\S*sh: |\(eval\):\d+: )(?:command not found|no such file or directory|permission denied): (\S+)[ \t\r]*$",
+              r"^(?:\S*sh: |\(eval\):(?:\w+:)?\d+: )(?:command not found|no such file or directory|permission denied): (\S+)[ \t\r]*$",
               r"No module named '?([\w.]+)", r"can't open file '([^'\n]+)'",
               r"The term '([^'\n]+)' is not recognized", r"^'([^'\n]+)' is not recognized as an internal or external command")
 
@@ -139,18 +139,17 @@ class Rows:
 
     def refused(self, ids: set, ran: Callable[[str, list[str]], bool] | None = None) -> set:
         """The calls among `ids` whose result is an error other than a non-zero exit: refused, denied by a hook or auto
-        mode, or never started. A failed call whose text shows its tool never started counts too: a runner's own line, or
-        a program or script the shell couldn't find, unless `ran(call, names)` says a check had run before the first of
-        `names` in the command."""
+        mode, or never started. A call whose text shows its tool never started counts too, whether its result is an error
+        or not (`| tail` and `|| true` hide the exit code): a runner's own line, or a program or script the shell couldn't
+        find, unless `ran(call, names)` says a check had run past the names in the command."""
         found = set()
         for _, row in self._rows_holding('"tool_result"') if ids - {None} else ():
             for block in _blocks(row):
-                if (not isinstance(block.get("tool_use_id"), str) or block["tool_use_id"] not in ids
-                        or block.get("is_error") is not True):
+                if not isinstance(block.get("tool_use_id"), str) or block["tool_use_id"] not in ids:
                     continue
                 text = _text(block)
                 # Bash reports a command that ran and failed as "Exit code N".
-                if not text.startswith("Exit code "):
+                if block.get("is_error") is True and not text.startswith("Exit code "):
                     found.add(block["tool_use_id"])
                     continue
                 runner, names = not_started(text)
