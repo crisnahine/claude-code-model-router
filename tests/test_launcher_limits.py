@@ -663,6 +663,16 @@ class LauncherLimits(Sandbox):
         self.assertEqual(self.worktree_hook(main, tree, HOME=str(main)), "")
         self.assertEqual(self.worktree_hook(main, tree, CLAUDE_CONFIG_DIR=str(main / ".claude")), "")
 
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt" and os.stat("/etc").st_uid != os.getuid(),
+                         "needs git and a folder another user owns")
+    def test_without_python_the_main_checkouts_local_file_is_skipped_when_another_user_owns_the_worktrees_claude_folder(self):
+        main, tree = self.linked_worktree()
+        self.assertIn("may set", self.worktree_hook(main, tree))
+        (tree / ".claude").symlink_to("/etc")
+        self.assertEqual(self.worktree_hook(main, tree), "")
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            self.assertEqual(settings._main_locals([tree]), [])
+
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git")
     def test_without_python_a_git_file_with_hundreds_of_kilobytes_of_spaces_after_gitdir_still_finds_the_main_checkout_quickly(self):
         main, tree = self.linked_worktree()
