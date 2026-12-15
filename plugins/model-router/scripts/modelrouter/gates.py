@@ -4569,20 +4569,34 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
 _TOKEN = _Lazy(r"""(?P<word>(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s;&|()<>'"\\])+)|(?P<redirect>\d*[<>]+&?)|(?P<op>[;&|()]+)""", re.S)
 
 
-def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = False) -> tuple[int, int] | None:
+def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = False, bases: set | None = None) -> tuple[int, int] | None:
     """Where the first bare word of the command, from `start` on, that is one of `names` starts, and where the statement
     that holds it ends (the start of what an unconditional `;` or a line break lets run after it; a line break after `&&`,
-    `||`, `|`, `|&`, `(` or `{` goes on), or None when no such word stands there. A word with a quote in it and a redirect's
-    target are not bare. `fold` reads names without case."""
-    after_redirect, spot, end, joins = False, None, None, False
-    previous, pos, bases = start, start, {os.path.basename(name).lower() if fold else os.path.basename(name) for name in names}
+    `||`, `|`, `|&`, `(` or `{` goes on, and so does a `then` or `do` with its body up to the `fi`, `done`, `else` or `elif`
+    that closes it), or None when no such word stands there. A word with a quote in it and a redirect's target are not bare.
+    `fold` reads names without case; `bases` is their base names, when the caller holds them."""
+    after_redirect, spot, end, joins, bodies = False, None, None, False, 0
+    previous, pos = start, start
+    bases = bases or {os.path.basename(name).lower() if fold else os.path.basename(name) for name in names}
     while token := _TOKEN.search(command, pos):
         pos, word, gap = token.end(), token["word"], command[previous:token.start()]
-        if spot is not None and ("\n" in gap and not joins or (
-                token["op"] and ";" in token["op"] and "&" not in token["op"] and "|" not in token["op"])):
+        if bodies and word in ("fi", "done", "else", "elif"):
+            bodies = 0 if word in ("else", "elif") and bodies == 1 else bodies - (word in ("fi", "done"))
+            if not bodies:
+                end = pos
+                while end < len(command) and command[end] in " \t;":
+                    end += 1
+                break
+            previous = pos
+            continue
+        opens = word in ("then", "do")
+        if spot is not None and not bodies and not opens and ("\n" in gap and not joins or (
+                token["op"] and ";" in token["op"] and "&" not in token["op"] and "|" not in token["op"]
+                and not ((after := _TOKEN.search(command, pos)) and after["word"] in ("then", "do")))):
             end = previous + gap.index("\n") + 1 if "\n" in gap and not joins else pos
             break
         previous = pos
+        bodies += spot is not None and opens
         if word == "\\\n":
             continue
         if word and word[0] == "#" and (token.start() == 0 or command[token.start() - 1] in " \t\n;&|("):
@@ -4603,7 +4617,7 @@ def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = F
 
 _MISSING_STATEMENTS = 64  # statements with a missing name that are read apart; past it the command reads as no check
 # Each option word is bounded, so a long run of letters backtracks a fixed number of steps. `eval` takes its string alone.
-_SHELL_STRING = _Lazy(r"""\b((?:ba|z|da|k|)sh[ \t]+(?:(?:[-+][A-Za-z]{0,15}o[ \t]+[\w-]{1,24}|--[\w-]{1,24}|[-+]\w{1,16})[ \t]+){0,16}"""
+_SHELL_STRING = _Lazy(r"""\b((?:ba|z|da|k|)sh[ \t]+(?:(?:[-+][A-Za-z]{0,15}o[ \t]+\w[\w-]{0,23}|--[\w-]{1,24}|[-+]\w{1,16})[ \t]+){0,16}"""
                       r"""-[A-Za-z]{0,16}c[A-Za-z]{0,16}|eval(?:[ \t]+--)?)[ \t]+(?:'([^']*)'|"((?:\\.|[^"\\])*)")""")
 _SHORT_OPTIONS = _Lazy(r"[-+][A-Za-z]+")
 
@@ -4623,18 +4637,23 @@ def _stops_on_error(shell: str) -> bool:
     return stops
 
 
-def _inline_shell_strings(command: str, names: tuple | list = (), stops: bool = False, depth: int = 0) -> str:
+def _inline_shell_strings(command: str, names: tuple | list = (), stops: bool = False, depth: int = 0, bases: set | None = None) -> str:
     """The command with each `sh -c 'line'` replaced by its line, down to `_NESTING` shells, so a word inside the string
     reads as a word of the command. A string a shell that stops on an error runs ends where the statement of the first of
     `names` ends: nothing after it ran."""
+    if names and bases is None:
+        names, bases = list(names), {os.path.basename(name) for name in names}
+
     def inline(match) -> str:
+        if not _charge(0):
+            return names[0] if names else match[0]  # past the hook run's time: a name left in place, so no check
         line = match[2] if match[2] is not None else re.sub(r'\\(["\\$`])', r"\1", match[3])
         here = stops if match[1].startswith("eval") else _stops_on_error(match[1])
         if stops and not here:
             return match[0]  # a shell of its own, which the next pass reads
         if here and names and depth < _NESTING:
-            line = _inline_shell_strings(line, names, True, depth + 1)
-            if found := _missing_word(line, list(names)):
+            line = _inline_shell_strings(line, names, True, depth + 1, bases)
+            if found := _missing_word(line, names, bases=bases):
                 line = line[:found[1]]
         return line
     for _ in range(_NESTING):
@@ -4665,7 +4684,7 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
             return False
         command, powershell = commands[call]
         if transcript.CD in names:  # a failed `cd` is found by its own word, whatever its target
-            names = [name for name in names if name != transcript.CD] + sorted(_POWERSHELL_MOVES if powershell else _MOVES | {"popd"})
+            names = [name for name in names if name != transcript.CD] + sorted(_POWERSHELL_MOVES | {"pop-location", "popd"} if powershell else _MOVES | {"popd"})
         command = command if powershell else _inline_shell_strings(command, names)
         found = _missing_word(command, names, fold=powershell)
         if found is None:
