@@ -109,6 +109,10 @@ class ArgumentsReadAsClaudeCodesParserReadsThem(unittest.TestCase):
         self.assertGreater(len(listed), 50)
         self.assertEqual({name: kind for name, kind in listed.items() if launch._TAKES.get(name) != kind}, {})
 
+    def test_a_hidden_option_2_1_348_added_takes_the_next_argument(self):
+        self.assertEqual(launch.options(["claude", "--lead-shell-folder", "-p", "--bg"]),
+                         ([("--lead-shell-folder", "-p"), ("--bg", None)], True))
+
     def test_an_optional_option_last_takes_nothing(self):
         self.assertEqual(launch.options(["claude", "-p", "x", "--resume"]), ([("--print", None), ("--resume", None)], True))
 

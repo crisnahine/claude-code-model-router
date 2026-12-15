@@ -4,6 +4,12 @@
 
 # Changelog
 
+## 0.2.8.5 - 2026-12-16
+
+This release needs Claude Code 2.1.347 or later.
+
+- The plugin's `engines` floor moves from Claude Code 2.1.345 to 2.1.347, so Claude Code 2.1.323 to 2.1.346 refuse to load it, and older ones don't check the version. The `stable` update channel can sit below the floor, as npm's `stable` tag does at 2.1.345, while the default update channel and npm's `latest` tag serve the newest release. Model Router supports the newest Claude Code release and the one before it, today 2.1.348 and 2.1.347. Checked against Claude Code 2.1.348: nothing the plugin uses was removed or deprecated, and the behaviors probed on 2.1.347 hold on it, probed again with a local endpoint. The launcher now knows the hidden `--lead-shell-folder` option 2.1.348 added, so a fork skill in a session started with it is no longer refused under a cap or a floor.
+
 ## 0.2.8.4 - 2026-12-14
 
 This release needs Claude Code 2.1.345 or later. It makes the five hooks that load the Stop check start as fast as in 0.2.8.2 again.
