@@ -941,13 +941,22 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
 
 
 def _arrived(entry: os.DirEntry, moved_at: float, info: os.stat_result | None = None) -> bool:
-    """Whether an entry the scan doesn't report was made or moved in as its folder's time moved, so it, not a delete, moved
-    it. Its birth time says so where the system keeps one, its write time elsewhere, since a renamed entry keeps that."""
+    """Whether an entry the scan doesn't report was made as its folder's time moved, so it, not a delete, moved it. Only a
+    birth time says so: a write time can't, since an entry that was changed has one that is new too. Where the system
+    keeps none, or the folder's time is in whole seconds, no entry explains the move."""
+    if moved_at == int(moved_at):  # a coarse clock puts an entry and the folder in one step
+        return False
     try:
-        info = info or entry.stat(follow_symlinks=False)
+        born = _born(info or entry.stat(follow_symlinks=False))
     except OSError:
         return False
-    return moved_at - 0.01 <= getattr(info, "st_birthtime", info.st_mtime) <= moved_at + 0.25
+    return born is not None and moved_at - 0.01 <= born <= moved_at + 0.25
+
+
+def _born(info) -> float | None:
+    """When the entry was made, or None where the system keeps no birth time or a mount reports 0."""
+    born = getattr(info, "st_birthtime", 0)
+    return born if born > 0 else None
 
 
 # A line past these is no path a project has, and would only cost time to match.

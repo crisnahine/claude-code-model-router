@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -1508,7 +1509,9 @@ class ScanRules(Sandbox):
 
     def scanned(self) -> list:
         root = self.project.resolve()
-        return sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in gates._scan(root, 0, time.time() + 5 * SLOWDOWN))
+        # Without a birth time the scan names a folder that holds only ignored entries, and these tests list files.
+        return sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in gates._scan(root, 0, time.time() + 5 * SLOWDOWN)
+                      if self.has_birth_time() or not os.path.isdir(path))
 
     def test_case_folding_follows_the_repositorys_core_ignorecase(self):
         self.write({".gitignore": "out/\n", "Out/page.js": "x", "docs/API.md": "x"})
@@ -1630,6 +1633,9 @@ class ScanRules(Sandbox):
         self.write({**self.NESTED, "Out/page.js": "x", "src/Gen/b.js": "x", "lib/.gitignore": "*\n!.gitignore\n", "lib/x.py": "x"})
         self.assertEqual(self.scanned(), self.git_untracked())
 
+    def has_birth_time(self) -> bool:
+        return gates._born(os.stat(self.project)) is not None
+
     def changes(self, change) -> list:
         """What the scan reports after `change()` runs in a project whose files all have old times."""
         old = time.time() - 3 * 86400
@@ -1665,7 +1671,7 @@ class ScanRules(Sandbox):
             (self.project / "src" / "__pycache__").mkdir()
             (self.project / "src" / "__pycache__" / "app.pyc").write_bytes(b"x")
             (self.project / ".pytest_cache").mkdir()
-        self.assertEqual(self.changes(import_module), [])
+        self.assertEqual(self.changes(import_module), [] if self.has_birth_time() else [".", "src"])
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
     def test_a_delete_beside_a_new_file_names_the_new_file_only(self):
@@ -1706,7 +1712,7 @@ class ScanRules(Sandbox):
             (self.project / "src" / "__pycache__").mkdir()
             (self.project / "src" / "__pycache__" / "a.pyc").write_bytes(b"x")
             (self.project / "src" / "run.log").write_text("x", encoding="utf-8")
-        self.assertEqual(self.changes(change), [])
+        self.assertEqual(self.changes(change), [] if self.has_birth_time() else ["src"])
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
     def test_a_delete_beside_a_changed_old_subfolder_is_still_a_delete_of_its_folder(self):
@@ -1716,6 +1722,50 @@ class ScanRules(Sandbox):
             (self.project / "src" / "sub" / "b.py").write_text("y", encoding="utf-8")
             (self.project / "src" / "gone.py").unlink()
         self.assertEqual(self.changes(change), ["src", "src/sub/b.py"])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    def test_a_delete_is_a_delete_where_an_entry_has_no_usable_birth_time(self):
+        # Linux has none; a mount can report 0. Then no entry made or changed beside the delete explains the folder's move.
+        self.write({"src/app.py": "x", "src/gone.py": "x", "src/sub/a.py": "x", "src/run.log": "x", ".gitignore": "*.log\n"})
+
+        def delete_after_a_change_to_an_old_entry():
+            (self.project / "src" / "run.log").write_text("y", encoding="utf-8")
+            (self.project / "src" / ".coverage").write_text("y", encoding="utf-8")
+            (self.project / "src" / "__pycache__").mkdir(exist_ok=True)
+            (self.project / "src" / "gone.py").unlink()
+
+        def delete_beside_a_changed_old_subfolder():
+            (self.project / "src" / "sub" / "b.py").write_text("y", encoding="utf-8")
+            (self.project / "src" / "gone.py").unlink()
+        for birth in (None, 0.0, -1.0):
+            with self.subTest(birth=birth), mock.patch.object(gates, "_born", lambda info, birth=birth: birth or None):
+                self.write({"src/gone.py": "x"})
+                self.assertEqual(self.changes(delete_after_a_change_to_an_old_entry), ["src"])
+                self.write({"src/gone.py": "x"})
+                self.assertEqual(self.changes(delete_beside_a_changed_old_subfolder), ["src", "src/sub/b.py"])
+
+    def test_a_birth_time_that_is_missing_or_not_above_zero_is_none(self):
+        for info in (types.SimpleNamespace(), types.SimpleNamespace(st_birthtime=0), types.SimpleNamespace(st_birthtime=-3.0)):
+            with self.subTest(info=vars(info)):
+                self.assertIsNone(gates._born(info))
+        self.assertEqual(gates._born(types.SimpleNamespace(st_birthtime=1.5)), 1.5)
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    def test_a_delete_in_a_folder_whose_time_has_no_fraction_is_a_delete(self):
+        # HFS+ and FAT keep whole seconds, so an entry made in the same second as the delete can't be told apart from it.
+        self.write({"src/app.py": "x", "src/gone.py": "x"})
+        old = time.time() - 3 * 86400
+        for path in self.project.rglob("*"):
+            os.utime(path, (old, old))
+        since = time.time()
+        time.sleep(1.02 - time.time() % 1)
+        whole = float(int(time.time()))
+        (self.project / "src" / "__pycache__").mkdir()
+        (self.project / "src" / "gone.py").unlink()
+        os.utime(self.project / "src", (whole, whole))
+        root = self.project.resolve()
+        found = gates._scan(root, since, time.time() + 5 * SLOWDOWN)
+        self.assertEqual(sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in found), ["src"])
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
     def test_a_renamed_folder_is_a_change_of_the_folder_that_holds_it(self):
@@ -1729,4 +1779,4 @@ class ScanRules(Sandbox):
         def change():
             (self.project / "src" / "pkg").mkdir()
             (self.project / "src" / "pkg" / "m.py").write_text("y", encoding="utf-8")
-        self.assertEqual(self.changes(change), ["src/pkg/m.py"])
+        self.assertEqual(self.changes(change), ["src/pkg/m.py"] if self.has_birth_time() else ["src", "src/pkg/m.py"])
