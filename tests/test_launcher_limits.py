@@ -460,7 +460,8 @@ class LauncherLimits(Sandbox):
         main, tree = self.linked_worktree()
         self.project_file(json.dumps({"effortLevel": "high"}), "settings.local.json", main)
         self.project_file(json.dumps({"effortLevel": "low"}), "settings.local.json", tree)
-        self.assertEqual(settings.effort_layers(tree)["local"], {"effortLevel": "high"})
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            self.assertEqual(settings.effort_layers(tree)["local"], {"effortLevel": "high"})
 
     def test_a_session_started_in_a_subfolder_reads_the_repository_roots_local_file_first(self):
         (self.project / ".git").mkdir()
@@ -513,13 +514,36 @@ class LauncherLimits(Sandbox):
             self.assertEqual(settings._paths(tree)["local"], self.local_files(self.project, main, tree))
             self.assertEqual(settings.effort_layers(tree)["local"], {"effortLevel": "low"})
 
+    def test_another_repositorys_local_file_adds_no_key_the_sessions_files_lack_and_its_folders_run_root_first(self):
+        (self.project / ".git").mkdir()
+        other = Path(self.tmp.name) / "other"
+        inner = other / "pkg"
+        (other / ".git").mkdir(parents=True)
+        inner.mkdir()
+        body = {"effortLevel": "high", "model": "opus", "fallbackModel": ["opus"], "advisorModel": "opus",
+                "modelOverrides": {"claude-opus-5-5": "claude-haiku-4-5"},
+                "modelSettings": {"claude-opus-5-5": {"effortLevel": "high", "maxEffortLevel": "high"}}}
+        self.project_file(json.dumps({"effortLevel": "low"}), "settings.local.json")
+        for folder in (other, inner):
+            self.project_file(json.dumps(body), "settings.local.json", folder)
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
+            self.assertEqual(settings._paths(inner)["local"], self.local_files(self.project, other, inner))
+            self.assertEqual(settings.effort_layers(inner)["local"], {"effortLevel": "low"})
+            self.assertIsNone(settings.saved_model(inner))
+            self.assertEqual(settings.override_layers(inner, ["local"]), {})
+            self.assertEqual(settings.fallback_layers(inner, ["local"]), {})
+            (other / ".claude" / "settings.local.json").unlink()
+            (other / ".claude" / "settings.local.json").mkdir()
+            self.assertEqual([p for p, _ in settings.unread_files(inner, ["local"])], [other / ".claude" / "settings.local.json"])
+
     def effort_of_two_local_files(self, root: dict, sub: dict) -> dict:
         (self.project / ".git").mkdir()
         folder = self.project / "src"
         folder.mkdir()
         self.project_file(json.dumps(root), "settings.local.json")
         self.project_file(json.dumps(sub), "settings.local.json", folder)
-        return settings.effort_layers(folder)["local"]
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(folder)}):
+            return settings.effort_layers(folder)["local"]
 
     def test_a_models_level_from_a_lower_file_loses_to_a_higher_files_top_level_and_its_cap_still_counts(self):
         found = self.effort_of_two_local_files(
@@ -557,7 +581,8 @@ class LauncherLimits(Sandbox):
                 for folder, cap in zip(folders, caps + (None,) * (3 - len(caps))):
                     entry = {"autoCompactWindow": "auto", **({"maxEffortLevel": cap} if cap else {})}
                     self.project_file(json.dumps({"modelSettings": {"claude-opus-5-5": entry}}), "settings.local.json", folder)
-                found = settings.effort_layers(sub, {})["local"]
+                with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(sub)}):
+                    found = settings.effort_layers(sub, {})["local"]
                 self.assertEqual(found, {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": want}}} if want else {})
 
     def test_a_model_settings_value_that_is_no_object_hides_no_lower_files_block(self):

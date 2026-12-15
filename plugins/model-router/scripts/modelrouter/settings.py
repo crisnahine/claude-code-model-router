@@ -243,28 +243,31 @@ def _main_locals(folders: list) -> list[Path]:
 def _paths(project: Path) -> dict[str, list[Path]]:
     """The settings files of each source: a project source has one per project folder, nearest first. The local files
     start with the session's, as Claude Code lets the root's value win: a linked worktree's main checkout, then the
-    session's chain from its repository root down to its folder; every other folder's file follows, nearest first."""
+    session's chain from its repository root down to its folder; the files of another repository the hook moved into follow,
+    root first, under "foreign": Claude Code never reads them, so only a check for an unreadable file or an `env` option uses them."""
     user = os.path.realpath(store.claude_home())
     chain = cfg.project_folders(project)
     session_dir = os.environ.get("CLAUDE_PROJECT_DIR")
     session = cfg._up_to_root(Path(session_dir) if session_dir else project)
     mine = [f for f in session if f in chain]
-    rest = [f for f in chain if f not in session]
+    rest = [f for f in chain if f not in session][::-1]
 
     def locals_of(group: list) -> list[Path]:
         return [f / ".claude" / "settings.local.json" for f in group if os.path.realpath(f / ".claude") != user]
 
     folders = [f / ".claude" for f in chain if os.path.realpath(f / ".claude") != user]
+    own = _main_locals(mine) + locals_of(mine[::-1])
+    foreign = [p for p in _main_locals(rest) + locals_of(rest) if p not in own]
     return {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
-            "local": _main_locals(mine) + locals_of(mine[::-1]) + _main_locals(rest) + locals_of(rest),
-            "project": [f / "settings.json" for f in folders]}
+            "local": own + foreign,
+            "project": [f / "settings.json" for f in folders], "foreign": foreign}
 
 
 def effort_layers(project: Path, read: dict | None = None) -> dict:
     """The settings sources' effort keys, the nearest project folder's first for a project source and the repository root's
     for the local source, for a hook the mod sent no sources to; managed ones as the files hold them, the rest resolved."""
     paths = _paths(project)
-    found = {source: _effort_keys([d for _, d in _source(paths, source, read)]) for source in paths if source != "policy"}
+    found = {source: _effort_keys([d for _, d in _source(paths, source, read)]) for source in ("user", "project", "local")}
     # Each managed key comes from the winning object that sets it; a block merges key by key as drop-in files do, a later
     # file and a higher source winning.
     managed = _managed_files(read)
@@ -383,7 +386,8 @@ def _source(paths: dict, source: str, read: dict | None) -> list[tuple[Path, dic
     earlier one."""
     if source == "policy":
         return _managed_files(read)
-    return [(p, d) for p in paths[source] for d in reversed(_read(p, read) or []) if isinstance(d, dict)]
+    return [(p, d) for p in paths[source] if p not in paths["foreign"] for d in reversed(_read(p, read) or [])
+            if isinstance(d, dict)]
 
 
 def _first(project: Path, key: str, read: dict | None = None) -> object:
