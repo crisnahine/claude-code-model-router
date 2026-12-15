@@ -503,6 +503,25 @@ class LauncherLimits(Sandbox):
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
             self.assertEqual(settings._paths(other)["local"], self.local_files(main, tree, other))
 
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_a_hook_whose_cwd_moved_into_another_repositorys_worktree_keeps_the_sessions_local_files_first(self):
+        main, tree = self.linked_worktree()
+        (self.project / ".git").mkdir()
+        self.project_file(json.dumps({"effortLevel": "low"}), "settings.local.json")
+        self.project_file(json.dumps({"effortLevel": "high"}), "settings.local.json", main)
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project)}):
+            self.assertEqual(settings._paths(tree)["local"], self.local_files(self.project, main, tree))
+            self.assertEqual(settings.effort_layers(tree)["local"], {"effortLevel": "low"})
+
+    def test_each_effort_key_of_the_local_source_comes_from_the_first_file_that_sets_it(self):
+        (self.project / ".git").mkdir()
+        sub = self.project / "src"
+        sub.mkdir()
+        block = {"claude-opus-5-5": {"maxEffortLevel": "high"}}
+        self.project_file(json.dumps({"effortLevel": "low"}), "settings.local.json")
+        self.project_file(json.dumps({"effortLevel": "max", "modelSettings": block}), "settings.local.json", sub)
+        self.assertEqual(settings.effort_layers(sub)["local"], {"effortLevel": "low", "modelSettings": block})
+
     @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs a folder chmod can lock")
     def test_a_main_checkout_folder_the_user_cannot_enter_adds_no_local_file_and_raises_nothing(self):
         base = Path(self.tmp.name).resolve() / "repos"
