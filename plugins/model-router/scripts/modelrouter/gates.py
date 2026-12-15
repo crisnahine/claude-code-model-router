@@ -770,12 +770,19 @@ def _ran_until(tail: str | None, started: dict) -> list[tuple[float, float]]:
 _STAMP = _Lazy(r'"timestamp"\s*:\s*"([^"]+)"')
 
 
+_STAMP_READ = 16 * 1024 * 1024  # how far into a transcript its first stamp is looked for, a long first row included
+
+
 def _started(transcript_path: object) -> float:
     """When a transcript begins, or 0 when it can't be read."""
     try:
         with open(os.path.expanduser(str(transcript_path or "")), "rb") as fh:
-            found = _STAMP.search(fh.read(256 * 1024).decode("utf-8", "replace"))
-        return transcript.time_of(found.group(1)) if found else 0.0
+            left = _STAMP_READ
+            while left > 0 and (line := fh.readline(left)):
+                left -= len(line)
+                if found := _STAMP.search(line.decode("utf-8", "replace")):
+                    return transcript.time_of(found.group(1))
+        return 0.0
     except (OSError, ValueError):
         return 0.0
 
