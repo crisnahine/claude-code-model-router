@@ -449,8 +449,42 @@ class LauncherLimits(Sandbox):
             out = json.loads(run_hook("pre-agent", call))["hookSpecificOutput"]["updatedInput"]
             self.assertEqual(out["model"], "sonnet")
             self.assertEqual(self.written(), "limited")
-            self.assertEqual(settings._paths(tree)["local"][-1], main / ".claude" / "settings.local.json")
+            self.assertEqual(settings._paths(tree)["local"][0], main / ".claude" / "settings.local.json")
             self.assertNotIn(main / ".claude" / "settings.json", settings._paths(tree)["project"])
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_the_main_checkouts_local_file_wins_over_the_worktrees_own_for_the_same_key(self):
+        main, tree = self.linked_worktree()
+        self.project_file(json.dumps({"effortLevel": "high"}), "settings.local.json", main)
+        self.project_file(json.dumps({"effortLevel": "low"}), "settings.local.json", tree)
+        self.assertEqual(settings.effort_layers(tree)["local"], {"effortLevel": "high"})
+
+    def test_a_session_started_in_a_subfolder_reads_the_repository_roots_local_file_first(self):
+        (self.project / ".git").mkdir()
+        sub = self.project / "src" / "pkg"
+        sub.mkdir(parents=True)
+        self.project_file(json.dumps({"effortLevel": "high"}), "settings.local.json")
+        self.project_file(json.dumps({"effortLevel": "low"}), "settings.local.json", sub)
+        local = settings._paths(sub)["local"]
+        self.assertEqual(local[0], self.project / ".claude" / "settings.local.json")
+        self.assertEqual(settings.effort_layers(sub)["local"], {"effortLevel": "high"})
+        self.assertEqual(settings._paths(sub)["project"][0], sub / ".claude" / "settings.json")
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs a folder chmod can lock")
+    def test_a_main_checkout_folder_the_user_cannot_enter_adds_no_local_file_and_raises_nothing(self):
+        base = Path(self.tmp.name).resolve() / "repos"
+        main, tree, gitdir = base / "main", base / "wt", base / "gitdir"
+        for folder in (main, tree, gitdir):
+            folder.mkdir(parents=True)
+        (tree / ".git").write_bytes(f"gitdir: {gitdir}\n".encode("utf-8"))
+        (gitdir / "commondir").write_bytes(f"{main / '.git'}\n".encode("utf-8"))
+        main.chmod(0o000)
+        try:
+            self.assertEqual(settings._main_locals([tree]), [])
+            with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree), "CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}):
+                self.assertEqual(settings.project_options([tree]), frozenset())
+        finally:
+            main.chmod(0o755)
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_the_main_checkouts_local_file_is_not_read_when_another_user_owns_it_or_it_is_the_users_config_folder(self):

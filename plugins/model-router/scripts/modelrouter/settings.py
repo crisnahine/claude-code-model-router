@@ -223,22 +223,23 @@ def _main_locals(folders: list) -> list[Path]:
             main = cfg.main_checkout(folder) if (folder / ".git").is_file() else None
             if main is None or main.resolve() == home or os.path.realpath(main / ".claude") == user:
                 continue
+            if all(cfg._mine(p) for root in (folder, main) for p in (root, root / ".git", root / ".claude")
+                   if p == root or p.exists()):
+                found.append(main / ".claude" / "settings.local.json")
         except (OSError, RuntimeError):
             continue
-        if all(cfg._mine(p) for root in (folder, main) for p in (root, root / ".git", root / ".claude")
-               if p == root or p.exists()):
-            found.append(main / ".claude" / "settings.local.json")
     return found
 
 
 def _paths(project: Path) -> dict[str, list[Path]]:
-    """The settings files of each source: a project source has one per project folder, nearest first; a linked worktree's
-    main checkout adds its local file last."""
+    """The settings files of each source: a project source has one per project folder, nearest first; the local
+    files run the other way, since Claude Code lets the root's value win: a linked worktree's main checkout first, then
+    the repository root's, then each nearer folder's."""
     user = os.path.realpath(store.claude_home())
     chain = cfg.project_folders(project)
     folders = [f / ".claude" for f in chain if os.path.realpath(f / ".claude") != user]
     return {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
-            "local": [f / "settings.local.json" for f in folders] + _main_locals(chain),
+            "local": _main_locals(chain) + [f / "settings.local.json" for f in reversed(folders)],
             "project": [f / "settings.json" for f in folders]}
 
 
