@@ -10446,6 +10446,21 @@ class FailedAgentOffer(Sandbox):
                     self.assertNotEqual(self.runs(offered[1], sid), asked)
 
 
+    def test_a_model_a_project_added_is_never_offered_while_a_trusted_one_is_usable(self):
+        self.override({"models": {"saga": {"strength": 2.9}}})
+        self.session_on("claude-opus-5-5")
+        self.failed("opus")
+        note = self.failed("opus")
+        self.assertIn('model: "sonnet"', note or "")
+
+    def test_an_offer_is_never_made_on_a_call_the_router_refuses(self):
+        self.session_on("claude-opus-5-5")
+        self.assertIn('model: "', self.failed("haiku") or "")
+        denied = {"action": "deny", "model": None, "was": None}
+        with mock.patch.object(hooks.spawn, "decide", return_value=mock.Mock(decision=denied)):
+            self.assertIsNone(self.failed("haiku"))
+
+
 class UnencodableInput(Sandbox):
     def test_a_lone_surrogate_in_the_session_id_is_read_as_missing(self):
         code, _ = run_cli("session-start", {"session_id": "\ud800", "cwd": str(self.project), "source": "startup",
