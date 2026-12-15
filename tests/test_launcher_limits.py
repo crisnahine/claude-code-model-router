@@ -513,14 +513,30 @@ class LauncherLimits(Sandbox):
             self.assertEqual(settings._paths(tree)["local"], self.local_files(self.project, main, tree))
             self.assertEqual(settings.effort_layers(tree)["local"], {"effortLevel": "low"})
 
-    def test_each_effort_key_of_the_local_source_comes_from_the_first_file_that_sets_it(self):
+    def effort_of_two_local_files(self, root: dict, sub: dict) -> dict:
         (self.project / ".git").mkdir()
-        sub = self.project / "src"
-        sub.mkdir()
-        block = {"claude-opus-5-5": {"maxEffortLevel": "high"}}
-        self.project_file(json.dumps({"effortLevel": "low"}), "settings.local.json")
-        self.project_file(json.dumps({"effortLevel": "max", "modelSettings": block}), "settings.local.json", sub)
-        self.assertEqual(settings.effort_layers(sub)["local"], {"effortLevel": "low", "modelSettings": block})
+        folder = self.project / "src"
+        folder.mkdir()
+        self.project_file(json.dumps(root), "settings.local.json")
+        self.project_file(json.dumps(sub), "settings.local.json", folder)
+        return settings.effort_layers(folder)["local"]
+
+    def test_a_models_level_from_a_lower_file_loses_to_a_higher_files_top_level_and_its_cap_still_counts(self):
+        found = self.effort_of_two_local_files(
+            {"effortLevel": "low"}, {"modelSettings": {"claude-opus-5-5": {"effortLevel": "high", "maxEffortLevel": "xhigh"}}})
+        self.assertEqual(found, {"effortLevel": "low", "modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "xhigh"}}})
+
+    def test_a_higher_files_model_level_and_a_lower_files_top_level_and_caps_all_count(self):
+        found = self.effort_of_two_local_files(
+            {"modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}},
+            {"effortLevel": "low", "modelSettings": {"claude-sonnet-5-5": {"maxEffortLevel": "medium"}}})
+        self.assertEqual(found, {"effortLevel": "low", "modelSettings": {"claude-opus-5-5": {"effortLevel": "high"},
+                                                                          "claude-sonnet-5-5": {"maxEffortLevel": "medium"}}})
+
+    def test_a_model_settings_value_that_is_no_object_hides_no_lower_files_block(self):
+        found = self.effort_of_two_local_files(
+            {"modelSettings": "high"}, {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "high"}}})
+        self.assertEqual(found, {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "high"}}})
 
     @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs a folder chmod can lock")
     def test_a_main_checkout_folder_the_user_cannot_enter_adds_no_local_file_and_raises_nothing(self):

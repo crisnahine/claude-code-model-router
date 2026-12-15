@@ -261,15 +261,10 @@ def _paths(project: Path) -> dict[str, list[Path]]:
 
 
 def effort_layers(project: Path, read: dict | None = None) -> dict:
-    """The settings sources' effort keys as the files hold them, each from the first file that sets it: the nearest project
-    folder's for a project source and the repository root's for the local source, for a hook the mod sent no sources to."""
+    """The settings sources' effort keys as the files hold them, the nearest project folder's first for a project source and
+    the repository root's for the local source, for a hook the mod sent no sources to."""
     paths = _paths(project)
-    found = {}
-    for source in paths:
-        if source != "policy":
-            objects = [d for _, d in _source(paths, source, read)]
-            found[source] = {k: next(d[k] for d in objects if k in d) for k in ("effortLevel", "modelSettings")
-                             if any(k in d for d in objects)}
+    found = {source: _effort_keys([d for _, d in _source(paths, source, read)]) for source in paths if source != "policy"}
     # Each managed key comes from the winning object that sets it; a block merges key by key as drop-in files do, a later
     # file and a higher source winning.
     managed = _managed_files(read)
@@ -278,6 +273,21 @@ def effort_layers(project: Path, read: dict | None = None) -> dict:
     found["policy"] = {**({"effortLevel": level} if level is not None else {}),
                        **({"modelSettings": _merged(blocks)} if blocks else {})}
     return found
+
+
+def _effort_keys(objects: list) -> dict:
+    """One source's effort keys from its files, the winning one first, as Claude Code resolves each model: the first file
+    with a top-level `effortLevel` sets it and outranks a model's level in any file below it; caps merge per model."""
+    top = next((i for i, d in enumerate(objects) if "effortLevel" in d), len(objects))
+    blocks = []
+    for i, d in reversed(list(enumerate(objects))):
+        block = d.get("modelSettings")
+        if isinstance(block, dict):
+            blocks.append(block if i <= top else
+                          {m: {k: v for k, v in e.items() if k != "effortLevel"} if isinstance(e, dict) else e
+                           for m, e in block.items()})
+    return {**({"effortLevel": objects[top]["effortLevel"]} if top < len(objects) else {}),
+            **({"modelSettings": _merged(blocks)} if blocks else {})}
 
 
 def _merged(maps: list, depth: int = 8) -> dict:
