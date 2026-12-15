@@ -106,8 +106,7 @@ link_line() {
 main_checkout() {
   main=
   text=$(link_line "$1/.git") || return 1
-  case $text in gitdir:*) line=${text#gitdir:} ;; *) return 1 ;; esac
-  while [ "${line#[[:space:]]}" != "$line" ]; do line=${line#?}; done
+  case $text in gitdir:*) line=$(printf '%s\n' "${text#gitdir:}" | sed 's/^[[:space:]]*//') ;; *) return 1 ;; esac
   [ -n "$line" ] || return 1
   case $line in /*) gitdir=$line ;; *) gitdir=$1/$line ;; esac
   common=$(link_line "$gitdir/commondir") || return 1

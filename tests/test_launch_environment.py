@@ -468,8 +468,8 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
                 self.assertEqual([bool(f) for f in found], [want] * 4)
 
 
-class EachReaderTakesTheNearestProjectFolder(Sandbox):
-    def test_the_nearest_project_folder_wins_in_every_reader(self):
+class EachReaderOrdersTheProjectFoldersByTheirSource(Sandbox):
+    def test_a_project_source_takes_the_nearest_folder_and_the_local_source_the_repository_root(self):
         (self.project / ".git").mkdir()
         sub = self.project / "sub"
         for folder, tag in ((self.project, "far"), (sub, "near")):
@@ -478,14 +478,15 @@ class EachReaderTakesTheNearestProjectFolder(Sandbox):
                     "model": tag, "modelOverrides": {"k": tag, f"only-{tag}": tag}}
             for name in ("settings.json", "settings.local.json"):
                 (folder / ".claude" / name).write_bytes(json.dumps(body).encode("utf-8"))
+        want = {"project": ("high", ["near"], "near"), "local": ("low", ["far"], "far")}
         with mock.patch.object(settings, "MANAGED_SETTINGS", ()):
-            for source in ("project", "local"):
-                self.assertEqual(settings.effort_layers(sub, {})[source], {"effortLevel": "high"}, source)
-                self.assertEqual(settings.fallback_layers(sub, [source], {})[source], {"fallbackModel": ["near"]}, source)
+            for source, (effort, fallback, value) in want.items():
+                self.assertEqual(settings.effort_layers(sub, {})[source], {"effortLevel": effort}, source)
+                self.assertEqual(settings.fallback_layers(sub, [source], {})[source], {"fallbackModel": fallback}, source)
                 over = settings.override_layers(sub, [source], {})[source]["modelOverrides"]
-                self.assertEqual(over, {"k": "near", "only-far": "far", "only-near": "near"}, source)
-            self.assertEqual(settings.saved_model(sub, {}), "near")
-            self.assertEqual(settings.Snapshot({"session_id": "s1", "cwd": str(sub)}).advisor[2], "near")
+                self.assertEqual(over, {"k": value, "only-far": "far", "only-near": "near"}, source)
+            self.assertEqual(settings.saved_model(sub, {}), "far")
+            self.assertEqual(settings.Snapshot({"session_id": "s1", "cwd": str(sub)}).advisor[2], "far")
 
     def test_the_local_file_outranks_the_project_file(self):
         (self.project / ".claude").mkdir(exist_ok=True)

@@ -211,6 +211,15 @@ def _set_by_project(starts: list, live: dict, read: dict | None) -> set:
     return project
 
 
+def _present(path: Path) -> bool:
+    """Whether `path` exists, raising for one that can't be looked at, which `Path.exists` hides on newer Pythons."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def _main_locals(folders: list) -> list[Path]:
     """The main checkout's settings.local.json for each linked worktree root among `folders`: Claude Code reads it there and
     not the main checkout's settings.json. It stays out where Claude Code keeps the file with settings.json (Windows, a
@@ -224,7 +233,7 @@ def _main_locals(folders: list) -> list[Path]:
             if main is None or main.resolve() == home or os.path.realpath(main / ".claude") == user:
                 continue
             if all(cfg._mine(p) for root in (folder, main) for p in (root, root / ".git", root / ".claude")
-                   if p == root or p.exists()):
+                   if p == root or _present(p)):
                 found.append(main / ".claude" / "settings.local.json")
         except (OSError, RuntimeError):
             continue
@@ -232,20 +241,25 @@ def _main_locals(folders: list) -> list[Path]:
 
 
 def _paths(project: Path) -> dict[str, list[Path]]:
-    """The settings files of each source: a project source has one per project folder, nearest first; the local
-    files run the other way, since Claude Code lets the root's value win: a linked worktree's main checkout first, then
-    the repository root's, then each nearer folder's."""
+    """The settings files of each source: a project source has one per project folder, nearest first. The local files
+    start with the session's, as Claude Code lets the root's value win: a linked worktree's main checkout, then the
+    session's chain from its repository root down to its folder; every other folder's file follows, nearest first."""
     user = os.path.realpath(store.claude_home())
     chain = cfg.project_folders(project)
+    session_dir = os.environ.get("CLAUDE_PROJECT_DIR")
+    session = cfg._up_to_root(Path(session_dir) if session_dir else project)
+    mine = [f for f in session if f in chain]
+    rest = [f for f in chain if f not in session]
+    local = [f / ".claude" for f in [*reversed(mine), *rest] if os.path.realpath(f / ".claude") != user]
     folders = [f / ".claude" for f in chain if os.path.realpath(f / ".claude") != user]
     return {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
-            "local": _main_locals(chain) + [f / "settings.local.json" for f in reversed(folders)],
+            "local": _main_locals([*mine, *rest]) + [f / "settings.local.json" for f in local],
             "project": [f / "settings.json" for f in folders]}
 
 
 def effort_layers(project: Path, read: dict | None = None) -> dict:
-    """The settings sources' effort keys as the files hold them, the nearest project folder's for a project source, for a
-    hook the mod sent no sources to."""
+    """The settings sources' effort keys as the files hold them, the nearest project folder's for a project source and the
+    repository root's for the local source, for a hook the mod sent no sources to."""
     paths = _paths(project)
     found = {source: next(({k: d[k] for k in ("effortLevel", "modelSettings") if k in d}
                            for _, d in _source(paths, source, read) if "effortLevel" in d or "modelSettings" in d), {})
@@ -273,7 +287,8 @@ def _merged(maps: list, depth: int = 8) -> dict:
 
 def override_layers(project: Path, sources: list, read: dict | None = None) -> dict:
     """The `modelOverrides` of each of `sources` (policy, user, project, local) as the settings files hold them, for a hook
-    the mod sent no layer for: a project source is every project folder's, the nearest folder's key winning."""
+    the mod sent no layer for: a project source is every project folder's, the nearest folder's key winning, and the local source's
+    the repository root's winning."""
     paths = _paths(project)
     found = {}
     for source in sources:
@@ -297,7 +312,7 @@ def shown(path: Path, project: Path) -> str:
 
 def fallback_layers(project: Path, sources: list, read: dict | None = None) -> dict:
     """The `fallbackModel` chain each of `sources` sets in its settings files, for a hook the mod sent no layer for: the
-    nearest project folder's chain for a project source."""
+    nearest project folder's chain for a project source, the repository root's for the local source."""
     paths = _paths(project)
     found = {}
     for source in sources:
@@ -341,14 +356,15 @@ def _managed(read: dict | None = None, login: bool = False) -> list[dict]:
 
 def _source(paths: dict, source: str, read: dict | None) -> list[tuple[Path, dict]]:
     """Each settings object of `source` and its file, the winning one first: managed settings as Claude Code ranks
-    them, a project source's nearest folder first, a later drop-in file before an earlier one."""
+    them, a project source's nearest folder first and the local source's as `_paths` orders it, a later drop-in file before an
+    earlier one."""
     if source == "policy":
         return _managed_files(read)
     return [(p, d) for p in paths[source] for d in reversed(_read(p, read) or []) if isinstance(d, dict)]
 
 
 def _first(project: Path, key: str, read: dict | None = None) -> object:
-    """A settings key as Claude Code applies it: managed first, then local, project and the user's own, nearest folder first."""
+    """A settings key as Claude Code applies it: managed first, then local, project and the user's own, the nearest folder first for all but local."""
     paths = _paths(project)
     return next((data[key] for source in ("policy", "local", "project", "user") for _, data in _source(paths, source, read)
                  if key in data), None)

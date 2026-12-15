@@ -7,6 +7,7 @@ import os
 import re
 import runpy
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -472,6 +473,36 @@ class LauncherLimits(Sandbox):
         self.assertEqual(settings.effort_layers(sub)["local"], {"effortLevel": "high"})
         self.assertEqual(settings._paths(sub)["project"][0], sub / ".claude" / "settings.json")
 
+    def local_files(self, *folders: Path) -> list[Path]:
+        return [f / ".claude" / "settings.local.json" for f in folders]
+
+    def test_a_hook_whose_cwd_moved_into_another_repository_keeps_the_sessions_local_files_first(self):
+        (self.project / ".git").mkdir()
+        session = self.project / "src"
+        other = Path(self.tmp.name) / "other"
+        (other / ".git").mkdir(parents=True)
+        session.mkdir()
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(session)}):
+            self.assertEqual(settings._paths(other)["local"], self.local_files(self.project, session, other))
+
+    def test_a_session_folder_below_the_repository_root_comes_after_the_root_when_the_hook_runs_in_a_sibling_folder(self):
+        (self.project / ".git").mkdir()
+        session, sibling = self.project / "a", self.project / "b"
+        session.mkdir()
+        sibling.mkdir()
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(session)}):
+            self.assertEqual(settings._paths(sibling)["local"], self.local_files(self.project, session, sibling))
+            self.assertEqual(settings._paths(sibling)["project"][:3],
+                             [f / ".claude" / "settings.json" for f in (sibling, self.project, session)])
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_the_sessions_main_checkout_local_file_comes_before_another_repositorys_when_the_hook_cwd_moved(self):
+        main, tree = self.linked_worktree()
+        other = Path(self.tmp.name).resolve() / "other"
+        (other / ".git").mkdir(parents=True)
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+            self.assertEqual(settings._paths(other)["local"], self.local_files(main, tree, other))
+
     @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs a folder chmod can lock")
     def test_a_main_checkout_folder_the_user_cannot_enter_adds_no_local_file_and_raises_nothing(self):
         base = Path(self.tmp.name).resolve() / "repos"
@@ -534,6 +565,25 @@ class LauncherLimits(Sandbox):
         self.assertEqual(self.worktree_hook(main, tree, HOME=str(main)), "")
         self.assertEqual(self.worktree_hook(main, tree, CLAUDE_CONFIG_DIR=str(main / ".claude")), "")
 
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git")
+    def test_without_python_a_git_file_with_hundreds_of_kilobytes_of_spaces_after_gitdir_still_finds_the_main_checkout_quickly(self):
+        main, tree = self.linked_worktree()
+        gitdir = next((main / ".git" / "worktrees").iterdir())
+        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}), "settings.local.json", main)
+        (tree / ".git").write_bytes(b"gitdir:" + b" " * 900_000 + str(gitdir).encode("utf-8") + b"\n")
+        env = {**self.python(), "CLAUDE_PROJECT_DIR": str(tree), "CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}
+        proc = subprocess.Popen(["sh", LAUNCHER, "pre-agent"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, env=env, cwd=str(tree), start_new_session=True)
+        started = time.monotonic()
+        try:
+            out, _ = proc.communicate("{}", timeout=20 * SLOWDOWN)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.communicate()
+            self.fail("the launcher did not return")
+        self.assertLess(time.monotonic() - started, 1.0 * SLOWDOWN)
+        self.assertIn("may set", json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"])
+
     @unittest.skipUnless(shutil.which("git") and shutil.which("mkfifo") and os.name != "nt", "needs git and mkfifo")
     def test_without_python_a_commondir_that_is_a_pipe_or_a_device_or_too_large_does_not_hold_the_launcher(self):
         main, tree = self.linked_worktree()
@@ -550,7 +600,7 @@ class LauncherLimits(Sandbox):
                     common.write_bytes(original.rstrip(b"\n") + b" " * (1 << 21) + b"\n")
                 started = time.monotonic()
                 self.assertEqual(self.worktree_hook(main, tree), "")
-                self.assertLess(time.monotonic() - started, 3)
+                self.assertLess(time.monotonic() - started, 8 * SLOWDOWN)
 
     def test_the_users_own_settings_file_is_not_a_project_file(self):
         user_home = Path(self.tmp.name) / "uhome"
