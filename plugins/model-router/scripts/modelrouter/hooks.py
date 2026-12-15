@@ -68,11 +68,12 @@ def _yours(options: settings.Settings) -> str:
     return "up to this session's model" + (", no weaker than your floor" if options.floor else "")
 
 
-def _rows(reg: Registry, efforts: bool, floor: str | None, top: str | None = None, capped: bool = False) -> str:
-    """One line per kind of work: the level's model as it runs under the floor and no higher than `top`, and its effort
+def _rows(reg: Registry, efforts: bool, floor: str | None, top: str | None = None, cap: str | None = None) -> str:
+    """One line per kind of work: the level's model as it runs under the floor and cap and no higher than `top`, and its effort
     unless the environment sets every effort; with no cap, the user's own standard level runs above `top`, as the router
     runs it."""
-    open_to = [n for n in reg.by_strength() if not floor or not reg.stronger(floor, n)]
+    open_to = [n for n in reg.by_strength() if (not floor or not reg.stronger(floor, n)) and (not cap or not reg.stronger(n, cap))]
+    capped = bool(cap)
 
     def model(level: cfg.Level) -> str | None:
         found = ladder.model_for(reg, level)
@@ -142,7 +143,7 @@ def _table(options: settings.Settings, reg: Registry, top: str | None = None, li
                          f"{held or _within(options)}{fills}. Here every Agent call names both, by the work:\n"), True
     above = ("on a stronger model than the run it redoes" if fixed or options.subagent_effort
              else "above the run it redoes, effort before model")
-    rows = _rows(reg, efforts, options.floor, top, bool(options.cap))
+    rows = _rows(reg, efforts, options.floor, top, options.cap)
     return (f"{lead}{rows}A call that names neither runs on {neither}. "
             + redo.format(above=above))
 
@@ -758,13 +759,23 @@ def agent_failed(hook_input: dict) -> dict | None:
         return None  # under FORCE neither a named model nor a route-around moves the call
     asked = returned.asked
     # snap.health may predate the strike just written, so the list reads the table again.
-    usable = [n for n in reg.available(snap.options.cap, floor=snap.options.floor, allowed=snap.allowed,
-                                       table=health.load(snap.options.provider), sendable=snap.sendable) if n != asked]
-    if not usable:
+    usable = reg.available(snap.options.cap, floor=snap.options.floor, allowed=snap.allowed,
+                           table=health.load(snap.options.provider), sendable=snap.sendable)
+    # Weaker than the failed model first, then stronger, the strongest of each first.
+    order = sorted((n for n in usable if n != asked),
+                   key=lambda n: (reg.stronger(n, asked), reg.strength(n) * (1 if reg.stronger(n, asked) else -1)))
+    common = spawn.shared(hook_input, snap)
+
+    def runs_on(model: str) -> str | None:
+        decision = spawn.decide({**hook_input, "tool_input": {**cfg.tool_input(hook_input), "model": model}}, snap, common).decision
+        return decision["model"] or decision["was"]
+
+    offer = next((n for n in order if runs_on(n) != asked), None)
+    if not offer:
         return None
     return _context("PostToolUseFailure", (
         f"The '{asked}' model looks unavailable here. This agent call re-issued with model: "
-        f"\"{reg.clamp(asked, usable)}\" runs on a usable model."
+        f"\"{offer}\" runs on a usable model."
         + (" Model Router will route around it for up to a day." if returned.note == calls.ROUTED_AROUND else "")))
 
 
