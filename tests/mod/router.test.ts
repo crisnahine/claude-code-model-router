@@ -3611,9 +3611,9 @@ test('turn.step: under max_tier opus a name holding best with no tier word is he
     const out = await guarded(mod, fresh({ model }))
     assert.equal(out.sent.model, 'opus', model)
   }
-  for (const model of ['best', 'claude-mythos-1']) {
+  for (const model of ['best', 'best[1m]', 'BEST[1M]', 'claude-mythos-1']) {
     const e = fresh({ model })
-    assert.equal(await guarded(mod, e).then(out => out.sent.model), model === 'best' ? 'best' : 'opus', model)
+    assert.equal(await guarded(mod, e).then(out => out.sent.model), model.toLowerCase().startsWith('best') ? model : 'opus', model)
   }
 })
 
