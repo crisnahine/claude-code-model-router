@@ -544,6 +544,22 @@ class LauncherLimits(Sandbox):
             {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "low", "effortLevel": "high"}}})
         self.assertEqual(found, {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "low", "effortLevel": "high"}}})
 
+    def test_a_models_cap_is_the_lowest_valid_one_across_two_and_three_files(self):
+        sub = self.project / "a" / "b"
+        sub.mkdir(parents=True)
+        (self.project / ".git").mkdir()
+        folders = (self.project, self.project / "a", sub)
+        cases = ((("low", "max"), "low"), (("max", "low"), "low"), (("max", None), "max"), ((None, "max"), "max"),
+                 (("bogus", None), None), ((None, None), None), (("xhigh", None, "medium"), "medium"),
+                 (("max", "high", "max"), "high"), ((None, None, "max"), "max"), (("max", "bogus", None), "max"))
+        for caps, want in cases:
+            with self.subTest(caps=caps):
+                for folder, cap in zip(folders, caps + (None,) * (3 - len(caps))):
+                    entry = {"autoCompactWindow": "auto", **({"maxEffortLevel": cap} if cap else {})}
+                    self.project_file(json.dumps({"modelSettings": {"claude-opus-5-5": entry}}), "settings.local.json", folder)
+                found = settings.effort_layers(sub, {})["local"]
+                self.assertEqual(found, {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": want}}} if want else {})
+
     def test_a_model_settings_value_that_is_no_object_hides_no_lower_files_block(self):
         found = self.effort_of_two_local_files(
             {"modelSettings": "high"}, {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "high"}}})
