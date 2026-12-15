@@ -1308,6 +1308,61 @@ class StopCheck(StopTranscripts):
             with self.subTest(command=command):
                 self.assertTrue(self.asked_after(command, text))
 
+    def test_a_powershell_move_that_failed_for_any_reason_leaves_what_it_joins_unrun(self):
+        for line in ("Set-Location: A positional parameter cannot be found that accepts argument 'dir'.",
+                     "Set-Location : A positional parameter cannot be found that accepts argument 'dir'.",
+                     "Set-Location: Access to the path 'C:\\work\\api' is denied.", "Push-Location: Access to the path is denied.",
+                     "Pop-Location: Stack \"default\" does not contain any items", "Pop-Location : Stack \"default\" does not contain any items",
+                     "cd: Cannot find path 'C:\\work\\api' because it does not exist.", "sl : Access to the path is denied."):
+            with self.subTest(line=line):
+                self.assertIn(transcript.CD, transcript.not_started("Exit code 1\n" + line)[1])
+        for line in ("Get-Location: Access to the path is denied.", "The system cannot find the path specified.",
+                     "Set-Locations: x", "echo Set-Location: x"):
+            with self.subTest(line=line):
+                self.assertNotIn(transcript.CD, transcript.not_started("Exit code 1\n" + line)[1])
+        for command, line in (("Set-Location my dir && pytest -q", "Set-Location: A positional parameter cannot be found that accepts argument 'dir'."),
+                              ("Set-Location api && pytest -q", "Set-Location: Access to the path 'C:\\work\\api' is denied."),
+                              ("Pop-Location && pytest -q", "Pop-Location: Stack \"default\" does not contain any items"),
+                              ("popd && pytest -q", "Pop-Location : Stack \"default\" does not contain any items"),
+                              ("Push-Location api && pytest -q", "Push-Location: Access to the path is denied.")):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, "Exit code 1\n" + line, powershell=True))
+        self.assertFalse(self.asked_after("Pop-Location; pytest -q", 'Exit code 1\nPop-Location: Stack "default" does not contain any items',
+                                          powershell=True))
+
+    def test_a_then_or_do_after_a_failed_name_belongs_to_its_statement(self):
+        for command in ("if cd api; then pytest -q; fi", "if cd api\nthen pytest -q\nfi", "if cd api; then\n  pytest -q\nfi",
+                        "if cd api;\nthen\n  pytest -q\nfi", "while cd api; do pytest -q; done", "until cd api; do pytest -q; done",
+                        "if cd api; then pytest -q; else :; fi", "if cd api; then ls; pytest -q; fi",
+                        "if cd api; then if true; then :; fi; pytest -q; fi", "if cd api && pytest -q; then echo ok; fi",
+                        "for x in 1; do while cd api; do ls; pytest -q; done; done"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, self.CD_GONE))
+        for command in ("if cd api; then :; fi; pytest -q", "if cd api; then :; fi\npytest -q",
+                        "while cd api; do :; done; pytest -q"):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, self.CD_GONE))
+
+    def test_inlining_a_shell_string_builds_its_names_once_and_stops_at_the_hook_runs_deadline(self):
+        command = "bash -e -c 'cd x; pytest' ; " * 3
+        seen = []
+        real = gates._missing_word
+
+        def spy(*args, **kwargs):
+            seen.append(id(kwargs.get("bases")))
+            return real(*args, **kwargs)
+        with mock.patch.object(gates, "_missing_word", spy):
+            gates._inline_shell_strings(command, ["cd", "pytest"])
+        self.assertEqual(len(seen), 3)
+        self.assertNotIn(id(None), seen)
+        self.assertEqual(len(set(seen)), 1)
+        gates._run_left, gates._run_until = 10, 0.0
+        try:
+            self.assertNotIn("pytest", gates._inline_shell_strings(command, ["cd"]))
+            self.assertNotIn("pytest", gates._inline_shell_strings("bash -c 'cd x; pytest'", ["cd"]))
+        finally:
+            gates._run_left = None
+
     def test_a_check_after_a_statement_that_ends_at_a_line_break_or_semicolon_ran_though_an_operator_came_before(self):
         for command, text in (("cd api &&\n true;\n pytest -q", self.CD_GONE), ("cd api &&\n true\npytest -q", self.CD_GONE),
                               ("cd api &\npytest -q", self.CD_GONE), ("cd api # a note with &&\npytest -q", self.CD_GONE),
@@ -1377,7 +1432,9 @@ class StopCheck(StopTranscripts):
         for command in ("sh -" + "c" * 100_000, "bash -" + "c" * 100_000 + " 'pytest'", "sh " + "-a " * 33_000 + "-c",
                         "sh" + " " * 100_000, "bash -c '" * 11_000, "eval '" * 16_000, "bash -c $'" * 10_000, "sh -o " * 16_000,
                         "bash -e -c '" * 8_000, "bash " + "--a-b " * 16_000 + "-c", "sh --rcfile " * 8_000, "eval -- '" * 11_000,
-                        "cd x &&\n" * 12_000, "cd x # c\n" * 10_000, "cd x && \\\n" * 12_000, "# " * 50_000):
+                        "cd x &&\n" * 12_000, "cd x # c\n" * 10_000, "cd x && \\\n" * 12_000, "# " * 50_000,
+                        ("sh " + "-o " * 40 + "x; ") * 2_500, ("sh " + "-o " * 16 + "x; ") * 2_000, "sh " + "-o " * 33_000 + "-c",
+                        "sh " + "-o x " * 25_000 + "-c", "bash " + "-ao " * 25_000 + "-c", "bash -e " + "-o -o " * 16_000):
             with self.subTest(command=command[:14]):
                 start = time.process_time()
                 gates._inline_shell_strings(command)

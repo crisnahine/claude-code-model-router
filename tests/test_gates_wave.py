@@ -1147,17 +1147,19 @@ class CheckReading(Sandbox):
         for command in ("bash --noprofile --norc -eo pipefail -c 'false; pytest'", "bash --norc -e -c 'exit 1; pytest'",
                         "bash --login --norc --noprofile -e -c 'false; pytest'", "sh --posix -e -c 'false; pytest'",
                         "bash --rcfile rc.sh -e -c 'false; pytest'", "bash --init-file rc.sh -eu -o pipefail -c '! true; pytest'",
-                        "bash --norc -o pipefail -c 'false | true; pytest'", "bash -a " * 16 + "-e -c 'false; pytest'",
-                        "bash " + "-a " * 17 + "-c 'pytest'", "bash " + "--a-b " * 20 + "-c 'pytest'", "sh " + "-a " * 18 + "-c pytest",
+                        "bash --norc -o pipefail -c 'false | true; pytest'", "bash " + "-a " * 16 + "-e -c 'false; pytest'",
+                        "bash -e " + "-a " * 15 + "-c 'false; pytest'", "bash -e " + "-a " * 16 + "-c 'false; pytest'",
+                        "bash " + "-a " * 17 + "-c 'false; pytest'", "bash " + "-a " * 17 + "-c 'pytest'", "bash " + "--a-b " * 20 + "-c 'pytest'", "sh " + "-a " * 18 + "-c pytest",
                         "zsh " + "-o x " * 18 + "-c pytest"):
             with self.subTest(command=command):
                 self.assertFalse(gates.is_check(command))
         for command in ("bash --noprofile --norc -c 'pytest'", "bash --norc -o pipefail -c 'pytest'", "bash " + "-a " * 16 + "-c 'pytest'",
-                        "bash --norc --noprofile -e -c 'pytest'"):
+                        "bash " + "-a " * 16 + "-c 'false; pytest'", "bash --norc --noprofile -e -c 'pytest'"):
             with self.subTest(command=command):
                 self.assertTrue(gates.is_check(command))
         for command in ("sh " + "-a " * 33_000 + "-c", "bash --" + "a-" * 50_000, "sh " + "--rcfile " * 12_000, "bash " + "-o x " * 25_000 + "-e",
-                        "bash " + "--a " * 25_000 + "-e -c", "sh -" + "e" * 100_000, "sh " + "-a " * 16 + "x" * 100_000):
+                        "bash " + "--a " * 25_000 + "-e -c", "sh -" + "e" * 100_000, "sh " + "-a " * 16 + "x" * 100_000,
+                        ("sh " + "-o " * 40 + "x; ") * 2_500, ("sh " + "-o " * 16 + "x; ") * 2_000):
             with self.subTest(command=command[:20]):
                 start = time.process_time()
                 gates.is_check(command + "\nfalse; pytest")

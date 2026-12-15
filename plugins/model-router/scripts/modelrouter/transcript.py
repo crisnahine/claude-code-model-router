@@ -66,7 +66,7 @@ _NOT_FOUND = (_SHELL_LINE + r"([^\s:]+): (?:command not found|not found|No such 
 # by its target, which a quote, a variable or an argument of a `-c` string hides.
 _CD_FAILED = (r"^(?:\S*(?:ba|z|da|k|)sh: )?(?:(?:line )?\d+: )?(?:cd|pushd|popd): ",
               r"^(?:\(eval\)|\S*(?:ba|z|da|k|)sh):(?:cd|pushd|popd):\d+: ",
-              r"^(?:Set-Location|Push-Location|cd|chdir|sl|pushd)[ \t]*:[ \t]*Cannot find path ")
+              r"^(?:Set-Location|Push-Location|Pop-Location|cd|chdir|sl|pushd|popd)[ \t]*:[ \t]*\S")
 CD = "cd"  # in the names `not_started` gives, for a failed `cd`
 
 
