@@ -43,6 +43,13 @@ def _text(block: dict) -> str:
     return str(text or "")
 
 
+def _moved(text: str) -> bool:
+    """Whether a Bash result says Claude Code moved the command to the background, at its timeout or for a message."""
+    text = text.lstrip()[:100]
+    return text.startswith("Command was moved to the background (ID: ") or (
+        text.startswith("Command did not complete within its ") and "s timeout and was moved to the background (ID: " in text)
+
+
 # A runner that found nothing to run, whatever the check was: npm and yarn without the script, make without the target,
 # cargo and go outside a project, `npx tsc` without typescript.
 _RUNNER_NEVER = (r"Missing script|No rule to make target|Command \"[^\"\n]+\" not found|could not find `Cargo\.toml`"
@@ -148,6 +155,16 @@ class Rows:
                     continue
                 runner, names = not_started(text)
                 if runner or names and not (ran and ran(block["tool_use_id"], names)):
+                    found.add(block["tool_use_id"])
+        return found
+
+    def moved(self, ids: set) -> set:
+        """The calls among `ids` that Claude Code moved to the background: the command goes on running after its result."""
+        found = set()
+        for _, row in self._rows_holding('"tool_result"', "moved to the background") if ids - {None} else ():
+            for block in _blocks(row):
+                if (isinstance(block.get("tool_use_id"), str) and block["tool_use_id"] in ids
+                        and _moved(_text(block))):
                     found.add(block["tool_use_id"])
         return found
 

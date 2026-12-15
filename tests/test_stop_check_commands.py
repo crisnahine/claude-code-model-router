@@ -1379,6 +1379,20 @@ class StopCheck(StopTranscripts):
                 store.drop_entry("edits", "s1")
                 self.assertIsNone(self.agent_shell_changing(command, change))
 
+    def test_a_command_moved_to_the_background_at_its_timeout_still_writes_after_its_result(self):
+        moved = ("Command did not complete within its 120s timeout and was moved to the background (ID: b1abc). Output is being "
+                 "written to: /tmp/x/tasks/b1abc.output. You will be notified when it completes.")
+        later = ("Command was moved to the background (ID: b1abc) after running for 180s. Output is being written to: "
+                 "/tmp/x/tasks/b1abc.output.")
+        write = lambda: (self.project / "src" / "app.py").write_text("x = 2\n", encoding="utf-8")
+        for name, text in (("at its timeout", moved), ("for a background subagent", later)):
+            with self.subTest(name):
+                store.drop_entry("edits", "s1")
+                self.assertIsNotNone(self.agent_shell_changing("sh gen.sh", write, text, notice=True, ends=-0.2))
+        # The same write after a result that says nothing moved is not read as that call's.
+        store.drop_entry("edits", "s1")
+        self.assertIsNone(self.agent_shell_changing("sh gen.sh", write, "(no output)", notice=True, ends=-0.2))
+
     def test_a_session_edit_of_a_file_an_agent_edited_still_gets_the_ask(self):
         self.advance(10)
         path = str(self.project / "src" / "parser.py")

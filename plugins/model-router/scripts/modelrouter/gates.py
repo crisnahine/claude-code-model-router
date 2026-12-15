@@ -491,8 +491,9 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
             break
         if isinstance(block.get("id"), str) and call not in read:  # a repeated id keeps its newest row's reading
             read[call] = _project_check(hook_input, command, block.get("name") == "PowerShell")
+    moved = transcript.rows(tail).moved({call for _, call, *_ in commands})
     for stamp, call, block, given, command in commands:
-        if not read.get(call) and (given.get("run_in_background") is True
+        if not read.get(call) and (given.get("run_in_background") is True or call in moved
                                    or _detaches(command, block.get("name") == "PowerShell")):
             background.add(call)
         if _heredoc_writes(hook_input, command, block.get("name") == "PowerShell"):
