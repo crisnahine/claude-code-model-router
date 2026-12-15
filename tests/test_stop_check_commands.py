@@ -9,7 +9,9 @@ import json
 import os
 import re
 import shlex
+import shutil
 import time
+import unittest
 import warnings
 from pathlib import Path
 from unittest import mock
@@ -1279,6 +1281,7 @@ class StopCheck(StopTranscripts):
 
     def agent_shell_then_stop(self, *rows: dict):
         """An agent's shell ran these rows, then the agent stopped and the main conversation stopped."""
+        os.utime(self.project, (self.clock - 3600, self.clock - 3600))  # the folder was made before the agent's window
         main = self.transcript()
         hooks.agent_stopped({"session_id": "s1", "cwd": str(self.project), "agent_id": "a1",
                              "agent_type": "general-purpose", "agent_transcript_path": self.transcript(*rows),
@@ -1300,6 +1303,48 @@ class StopCheck(StopTranscripts):
             with self.subTest(name):
                 store.drop_entry("edits", "s1")
                 self.assertIsNone(self.agent_shell_then_stop(*(self.at(row, -5) if row is rows[0] else row for row in rows)))
+
+    def agent_shell_changing(self, command: str, change, result: str = "", notice: bool = False, ends: float = 3):
+        """An agent's shell call, stamped around `change()`, which touches the project's files; then the agent and the session stop."""
+        for name in ("src/app.py", "src/old.py"):
+            (self.project / name).parent.mkdir(exist_ok=True)
+            (self.project / name).write_text("x = 1\n", encoding="utf-8")
+            os.utime(self.project / name, (self.clock - 86400, self.clock - 86400))
+        self.clock = time.time()
+        time.sleep(0.05)
+        rows = [self.at({"type": "user", "message": {"role": "user", "content": "brief"}}, 0), self.at(self.bash(command), 0.1),
+                self.at(self.result(result, error=False), ends)]
+        if notice:
+            rows.append(self.at({"type": "attachment", "attachment": {"type": "queued_command", "prompt":
+                                 "<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n"
+                                 "<status>completed</status>\n</task-notification>"}}, 4))
+        change()
+        self.advance(10)
+        return self.agent_shell_then_stop(*rows)
+
+    def test_an_agents_write_in_place_gets_the_ask(self):
+        self.assertIsNotNone(self.agent_shell_changing(
+            "sed -i s/1/2/ src/app.py", lambda: (self.project / "src" / "app.py").write_text("x = 2\n", encoding="utf-8")))
+
+    @unittest.skipIf(os.name == "nt", "st_ctime is the creation time on Windows, so only the file's own mtime is read there")
+    def test_an_agents_move_a_time_keeping_copy_or_a_delete_gets_the_ask(self):
+        root = self.project
+        for command, change in (
+                ("mv src/old.py src/new.py", lambda: os.replace(root / "src" / "old.py", root / "src" / "new.py")),
+                ("cp -p src/app.py src/copy.py", lambda: shutil.copy2(root / "src" / "app.py", root / "src" / "copy.py")),
+                ("rm src/old.py", lambda: (root / "src" / "old.py").unlink())):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIsNotNone(self.agent_shell_changing(command, change))
+
+    def test_an_agents_command_that_only_reads_or_makes_a_cache_folder_gets_no_ask(self):
+        def import_module():
+            (self.project / "src" / "__pycache__").mkdir()
+            (self.project / "src" / "__pycache__" / "app.pyc").write_bytes(b"x")
+        for command, change in (("cat src/app.py", lambda: None), ("python3 -c 'import app'", import_module)):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(self.agent_shell_changing(command, change))
 
     def test_a_session_edit_of_a_file_an_agent_edited_still_gets_the_ask(self):
         self.advance(10)

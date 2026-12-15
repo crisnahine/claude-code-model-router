@@ -859,12 +859,25 @@ def _git_bool(value: str) -> bool | None:
     return amount != 0 if -2 ** 31 <= amount < 2 ** 31 else None
 
 
+def _changed_at(info: os.stat_result) -> float:
+    """When a file last changed: a rename, a copy that keeps times and an unpack move its change time, not its write time.
+    Windows keeps its creation time there."""
+    return info.st_mtime if os.name == "nt" else max(info.st_mtime, info.st_ctime)
+
+
 def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
     stop_at = time.monotonic() + _SCAN_SECONDS
-    folds = _folds(root)
-    found, seen, todo = [], 0, [(str(root), 0, [])]
+    folds, posix = _folds(root), os.name != "nt"
+    found, seen = [], 0
+    try:
+        moved_at = os.stat(root).st_mtime if posix else 0.0
+    except OSError:
+        moved_at = 0.0
+    todo = [(str(root), 0, [], moved_at)]
     while todo:
-        folder, depth, rules = todo.pop()
+        folder, depth, rules, moved_at = todo.pop()
+        # A folder whose own time moved and that holds nothing changed lost an entry: a delete leaves no file to stat.
+        moved, explained = since < moved_at <= now, False
         # Rules a folder's own .gitignore holds come after its parents', so they win.
         rules = rules + own if (own := _ignore_rules(Path(folder), depth, folds)) else rules
         try:
@@ -873,23 +886,40 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                     seen += 1
                     if seen > _SCAN_LIMIT or time.monotonic() > stop_at:
                         return found
+                    probe = moved and not explained and entry.name != ".git"
                     if entry.name.startswith("."):
+                        explained = explained or probe and _entry_changed(entry, since, now)
                         continue
                     parts = entry.path[len(str(root)) + 1:].replace(os.sep, "/").split("/")
                     try:
                         if entry.is_dir(follow_symlinks=False):
                             name = entry.name.lower() if folds else entry.name
                             if name not in _NOT_WORK and not _ignored(parts, rules, True) and not _junction(entry):
-                                todo.append((entry.path, len(parts), rules))
+                                info = entry.stat(follow_symlinks=False) if posix else None
+                                todo.append((entry.path, len(parts), rules, info.st_mtime if info else 0.0))
+                                explained = explained or bool(info) and since < _changed_at(info) <= now
+                            else:
+                                explained = explained or probe and _entry_changed(entry, since, now)
                             continue
                         info = entry.stat(follow_symlinks=False)
                     except OSError:
                         continue
-                    if since < info.st_mtime <= now and not _ignored(parts, rules, False):
-                        found.append((info.st_mtime, entry.path, info.st_size))
+                    at = _changed_at(info)
+                    explained = explained or since < at <= now
+                    if since < at <= now and not _ignored(parts, rules, False):
+                        found.append((at, entry.path, info.st_size))
         except OSError:
             continue
+        if moved and not explained:
+            found.append((moved_at, folder, 0))
     return found
+
+
+def _entry_changed(entry: os.DirEntry, since: float, now: float) -> bool:
+    try:
+        return since < _changed_at(entry.stat(follow_symlinks=False)) <= now
+    except OSError:
+        return False
 
 
 # A line past these is no path a project has, and would only cost time to match.
