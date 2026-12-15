@@ -68,11 +68,12 @@ def _yours(options: settings.Settings) -> str:
     return "up to this session's model" + (", no weaker than your floor" if options.floor else "")
 
 
-def _rows(reg: Registry, efforts: bool, floor: str | None, top: str | None = None, capped: bool = False) -> str:
-    """One line per kind of work: the level's model as it runs under the floor and no higher than `top`, and its effort
+def _rows(reg: Registry, efforts: bool, floor: str | None, top: str | None = None, cap: str | None = None) -> str:
+    """One line per kind of work: the level's model as it runs under the floor and cap and no higher than `top`, and its effort
     unless the environment sets every effort; with no cap, the user's own standard level runs above `top`, as the router
     runs it."""
-    open_to = [n for n in reg.by_strength() if not floor or not reg.stronger(floor, n)]
+    open_to = [n for n in reg.by_strength() if (not floor or not reg.stronger(floor, n)) and (not cap or not reg.stronger(n, cap))]
+    capped = bool(cap)
 
     def model(level: cfg.Level) -> str | None:
         found = ladder.model_for(reg, level)
@@ -142,7 +143,7 @@ def _table(options: settings.Settings, reg: Registry, top: str | None = None, li
                          f"{held or _within(options)}{fills}. Here every Agent call names both, by the work:\n"), True
     above = ("on a stronger model than the run it redoes" if fixed or options.subagent_effort
              else "above the run it redoes, effort before model")
-    rows = _rows(reg, efforts, options.floor, top, bool(options.cap))
+    rows = _rows(reg, efforts, options.floor, top, options.cap)
     return (f"{lead}{rows}A call that names neither runs on {neither}. "
             + redo.format(above=above))
 

@@ -10336,5 +10336,47 @@ class MinTier(Sandbox):
             self.assertIn("--min-tier='${user_config.min_tier}'", (PLUGIN / "skills" / name / "SKILL.md").read_text(encoding="utf-8"))
 
 
+class LevelTableRows(Sandbox):
+    """Each row of the level table names what a call naming that model and effort runs on."""
+
+    def rows(self, session: str | None, sid: str = "s1") -> list[tuple[str, str | None]]:
+        if session:
+            self.session_on(session, sid)
+        out = hooks.session_start({"session_id": sid, "cwd": str(self.project), "source": "clear"})
+        text = out["hookSpecificOutput"]["additionalContext"]
+        return re.findall(r"^- (\w+)(?: at (\w+))?: ", text, re.M)
+
+    def runs(self, model: str, effort: str | None, sid: str = "s1") -> tuple[str | None, str | None]:
+        call = {"subagent_type": "general-purpose", "description": "d", "prompt": "p", "model": model,
+                **({"effort": effort} if effort else {})}
+        out = hooks.pre_agent({"session_id": sid, "cwd": str(self.project), "tool_input": call})
+        sent = {**call, **(((out or {}).get("hookSpecificOutput") or {}).get("updatedInput") or {})}
+        self.assertNotEqual(((out or {}).get("hookSpecificOutput") or {}).get("permissionDecision"), "deny", (model, effort))
+        return sent["model"], sent.get("effort")
+
+    def test_every_row_is_what_a_call_naming_it_runs_on(self):
+        for cap in (None, "haiku", "sonnet", "opus"):
+            for floor in (None, "sonnet", "opus"):
+                for number, session in enumerate((None, "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2")):
+                    sid = f"{cap}-{floor}-{number}"
+                    with self.subTest(cap=cap, floor=floor, session=session):
+                        for name in ("max_tier", "min_tier"):
+                            os.environ.pop(f"CLAUDE_PLUGIN_OPTION_{name.upper()}", None)
+                        self.options(delegation="off", **{k: v for k, v in (("max_tier", cap), ("min_tier", floor)) if v})
+                        if (cap, floor) in (("haiku", "sonnet"), ("haiku", "opus"), ("sonnet", "opus")):
+                            continue
+                        rows = self.rows(session, sid)
+                        self.assertTrue(rows)
+                        for model, effort in rows:
+                            self.assertEqual(self.runs(model, effort, sid), (model, effort), (model, effort, rows))
+
+    def test_rows_under_a_cap_with_no_known_session_model_stay_inside_it(self):
+        self.options(delegation="off", max_tier="haiku")
+        self.assertEqual(self.rows(None), [("haiku", "medium"), ("haiku", "high"), ("haiku", "high")])
+        self.options(delegation="strict")
+        note = hooks.mod_start({"session_id": "s2", "model": "my-gateway-model"})["delegate"]["note"]
+        self.assertEqual(re.findall(r"^- (\w+) at (\w+): ", note, re.M), [("haiku", "medium"), ("haiku", "high"), ("haiku", "high")])
+
+
 if __name__ == "__main__":
     unittest.main()
