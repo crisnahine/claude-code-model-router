@@ -118,5 +118,12 @@ class PlantedFunctions(unittest.TestCase):
         self.assertEqual([row for row in rows if not row.endswith(" ['a']")], [])
 
 
+class ToolInputText(unittest.TestCase):
+    def test_a_tool_input_is_matched_as_JSON_stringify_writes_it_with_non_ascii_text_left_whole(self):
+        found = {"type": "tool_used", "tool": "Write", "input_match": "caf\u00e9"}
+        self.assertTrue(passes(found, {"calls": [{"name": "Write", "input": {"path": "caf\u00e9.md"}}]}))
+        self.assertFalse(passes(found, {"calls": [{"name": "Write", "input": {"path": "cafe.md"}}]}))
+
+
 if __name__ == "__main__":
     unittest.main()
