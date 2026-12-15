@@ -941,13 +941,22 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
 
 
 def _arrived(entry: os.DirEntry, moved_at: float, info: os.stat_result | None = None) -> bool:
-    """Whether an entry the scan doesn't report was made or moved in as its folder's time moved, so it, not a delete, moved
-    it. Its birth time says so where the system keeps one, its write time elsewhere, since a renamed entry keeps that."""
+    """Whether an entry the scan doesn't report was made as its folder's time moved, so it, not a delete, moved it. Only a
+    birth time says so: a write time can't, since an entry that was changed has one that is new too. Where the system
+    keeps none, or the folder's time is in whole seconds, no entry explains the move."""
+    if moved_at == int(moved_at):  # a coarse clock puts an entry and the folder in one step
+        return False
     try:
-        info = info or entry.stat(follow_symlinks=False)
+        born = _born(info or entry.stat(follow_symlinks=False))
     except OSError:
         return False
-    return moved_at - 0.01 <= getattr(info, "st_birthtime", info.st_mtime) <= moved_at + 0.25
+    return born is not None and moved_at - 0.01 <= born <= moved_at + 0.25
+
+
+def _born(info) -> float | None:
+    """When the entry was made, or None where the system keeps no birth time or a mount reports 0."""
+    born = getattr(info, "st_birthtime", 0)
+    return born if born > 0 else None
 
 
 # A line past these is no path a project has, and would only cost time to match.
@@ -2676,7 +2685,7 @@ _RARE_WORDS = _Lazy(
     r"|(?<![\w$./-])ulimit\s+(?:-\S+\s+)*-[A-Za-z]*[up]"  # a limit on processes
     r"|(?<![\w$.-])shopt\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*o")
 # A shell started with `-e` or `pipefail`, on a line with a literal failure that either one turns into a stop.
-_STOPPING_SHELL = _Lazy(r"(?<![\w$.-])(?:ba|z|da|k)?sh\s+(?:-[A-Za-z]+\s+|[-+]o\s+\w+\s+)*(?:-[A-Za-z]*e|-o\s+pipefail)")
+_STOPPING_SHELL = _Lazy(r"(?<![\w$.-])(?:ba|z|da|k)?sh\s+(?:-[A-Za-z]+\s+|[-+]o\s+\w+\s+){0,16}(?:-[A-Za-z]*e|-o\s+pipefail)")
 _LITERAL_FAILURE = _Lazy(r"(?<![\w$.-])(?:false|exit|return)(?![\w.-])|!\s")
 _WORD_HINTS = ("trap", "readonly", "local", "coproc", "setopt", "unsetopt", "emulate", "zmodload", "autoload", "errexit", "options",
                "UID", "PPID", "SHELLOPTS", "BASHOPTS", "kill", "shopt", "TRAP", "status", "ARGC", "HISTCMD", "ZSH_SUBSHELL", "BASH_VERSINFO", "integer",
@@ -4555,12 +4564,12 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
 _TOKEN = _Lazy(r"""(?P<word>(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s;&|()<>'"\\])+)|(?P<redirect>\d*[<>]+&?)|(?P<op>[;&|()]+)""", re.S)
 
 
-def _missing_word(command: str, names: list[str], start: int = 0) -> tuple[int, int] | None:
+def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = False) -> tuple[int, int] | None:
     """Where the first bare word of the command, from `start` on, that is one of `names` starts, and where the statement
     that holds it ends (the start of what an unconditional `;` or a line break lets run after it), or None when no such
-    word stands there. A word with a quote in it and a redirect's target are not bare."""
+    word stands there. A word with a quote in it and a redirect's target are not bare. `fold` reads names without case."""
     after_redirect, spot, end = False, None, None
-    previous, bases = start, {os.path.basename(name) for name in names}
+    previous, bases = start, {os.path.basename(name).lower() if fold else os.path.basename(name) for name in names}
     for token in _TOKEN.finditer(command, start):
         if spot is not None and end is None and ("\n" in command[previous:token.start()] or (
                 token["op"] and ";" in token["op"] and "&" not in token["op"] and "|" not in token["op"])):
@@ -4571,7 +4580,7 @@ def _missing_word(command: str, names: list[str], start: int = 0) -> tuple[int, 
             after_redirect = True
         elif token["word"]:
             if (spot is None and not after_redirect and not _QUOTES.search(token["word"])
-                    and os.path.basename(token["word"]) in bases):
+                    and (os.path.basename(token["word"]).lower() if fold else os.path.basename(token["word"])) in bases):
                 spot = token.start()
             after_redirect = False
         else:
@@ -4580,7 +4589,9 @@ def _missing_word(command: str, names: list[str], start: int = 0) -> tuple[int, 
 
 
 _MISSING_STATEMENTS = 64  # statements with a missing name that are read apart; past it the command reads as no check
-_SHELL_STRING = _Lazy(r"""\b(?:ba|z|da|k|)sh[ \t]+(?:[-+]\w+[ \t]+){0,4}-\w*c\w*[ \t]+(?:'([^']*)'|"((?:\\.|[^"\\])*)")""")
+# Each option word is bounded, so a long run of letters backtracks a fixed number of steps. `eval` takes its string alone.
+_SHELL_STRING = _Lazy(r"""\b(?:(?:ba|z|da|k|)sh[ \t]+(?:(?:[-+][A-Za-z]{0,15}o[ \t]+[\w-]{1,24}|--[\w-]{1,24}|[-+]\w{1,16})[ \t]+){0,4}"""
+                      r"""-[A-Za-z]{0,16}c[A-Za-z]{0,16}|eval)[ \t]+(?:'([^']*)'|"((?:\\.|[^"\\])*)")""")
 
 
 def _inline_shell_strings(command: str) -> str:
@@ -4611,18 +4622,20 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         """Whether a check ran apart from the names its shell could not find: one that is no bare word of the command is
         something its own script ran; else a check must stand before the first of them, or after the `;` or line break
         that ends the statement of one."""
-        if call not in commands:
+        if call not in commands or not _charge(0):
             return False
         command, powershell = commands[call]
         command = command if powershell else _inline_shell_strings(command)
-        found = _missing_word(command, names)
+        if transcript.CD in names:  # a failed `cd` is found by its own word, whatever its target
+            names = [name for name in names if name != transcript.CD] + sorted(_POWERSHELL_MOVES if powershell else {"cd"})
+        found = _missing_word(command, names, fold=powershell)
         if found is None:
             return True
         parts, at = [], 0
-        while found and len(parts) <= _MISSING_STATEMENTS:
+        while found and len(parts) <= _MISSING_STATEMENTS and _charge(0):
             parts.append(command[at:found[0]].rstrip(" \t\n;&|"))
             at = found[1]
-            found = _missing_word(command, names, at)
+            found = _missing_word(command, names, at, powershell)
         parts.append(command[at:])
         return len(parts) <= _MISSING_STATEMENTS and bool(
             _charge(0) and any(part.strip() and _project_check(hook_input, part, powershell) for part in parts))
