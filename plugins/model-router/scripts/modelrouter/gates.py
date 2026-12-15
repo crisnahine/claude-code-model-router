@@ -4514,6 +4514,32 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
     return is_check(command, without_own, posix=not powershell)
 
 
+_TOKEN = _Lazy(r"""(?P<word>(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s;&|()<>'"\\])+)|(?P<redirect>\d*[<>]+&?)|(?P<op>[;&|()]+)""", re.S)
+
+
+def _missing_word(command: str, names: list[str]) -> tuple[int, int] | None:
+    """Where the first bare word of the command that is one of `names` starts, and where the statement that holds it ends
+    (the start of what an unconditional `;` or a line break lets run after it), or None when no such word stands there. A
+    word with a quote in it and a redirect's target are not bare."""
+    after_redirect, spot, end = False, None, None
+    previous = 0
+    for token in _TOKEN.finditer(command):
+        if spot is not None and end is None and ("\n" in command[previous:token.start()] or (
+                token["op"] and ";" in token["op"] and "&" not in token["op"] and "|" not in token["op"])):
+            end = previous + command[previous:token.start()].index("\n") + 1 if "\n" in command[previous:token.start()] else token.end()
+        previous = token.end()
+        if token["redirect"]:
+            after_redirect = True
+        elif token["word"]:
+            if (spot is None and not after_redirect and not _QUOTES.search(token["word"])
+                    and any(os.path.basename(token["word"]) == os.path.basename(name) for name in names)):
+                spot = token.start()
+            after_redirect = False
+        else:
+            after_redirect = False
+    return None if spot is None else (spot, len(command) if end is None else end)
+
+
 def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | None = None) -> float:
     """When the last check command that ran after `since` started, in a transcript's tail. 0 for none. `read` holds what
     this hook run already read, by call."""
@@ -4525,7 +4551,17 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
             rows.append((stamp, block, command, block["id"] if isinstance(block.get("id"), str) else None))
     last = {call: i for i, (*_, call) in enumerate(rows)}  # a repeated id is read from its newest row only, whatever its stamp
     found = [row for i, row in enumerate(rows) if row[0] >= since - _SAME_MESSAGE_SLACK and (row[3] is None or last[row[3]] == i)]
-    refused = transcript.rows(tail).refused({call for *_, call in found})  # one scan of the tail for every command
+    commands = {call: (command, block.get("name") == "PowerShell") for _, block, command, call in found if call}
+
+    def ran(call: str, names: list[str]) -> bool:
+        """Whether a check ran past the first of the names its shell could not find: one that is no bare word of the
+        command is something its own script ran, a check stands before it, or one follows a `;` or line break after it."""
+        command, powershell = commands[call]
+        found = _missing_word(command, names)
+        return found is None or bool(_charge(0) and (
+            _project_check(hook_input, command[:found[0]].rstrip(" \t\n;&|"), powershell)
+            or found[1] < len(command) and _project_check(hook_input, command[found[1]:], powershell)))
+    refused = transcript.rows(tail).refused({call for *_, call in found}, ran)  # one scan of the tail for every command
     read = dict(read or {})
     for stamp, block, command, call in reversed(found):
         if call in read:

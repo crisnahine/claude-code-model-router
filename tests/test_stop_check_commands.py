@@ -1158,6 +1158,39 @@ class StopCheck(StopTranscripts):
         self.assertIsNone(self.edit_then_stop(self.bash("pytest -q"), self.result(refused),
                                               self.bash("pytest -q", "toolu_2")))
 
+    # A check whose tool never started: the command, then the error text Claude Code puts in its result.
+    NEVER_STARTED = [
+        ("pytest -q", "Exit code 127\n/bin/bash: line 1: pytest: command not found"),
+        ("pytest -q", "Exit code 127\n(eval):1: command not found: pytest"),
+        ("python3 -m pytest -q", "Exit code 1\n/usr/bin/python3: No module named pytest"),
+        ("ruff check .", "Exit code 127\n/bin/bash: line 1: ruff: command not found"),
+        ("mypy src", "Exit code 127\n/bin/bash: line 1: mypy: command not found"),
+        ("cd api && pytest -q", "Exit code 127\n/bin/bash: line 1: pytest: command not found"),
+        ("npm test", "Exit code 1\nnpm error Missing script: \"test\"\nnpm error\nnpm error To see a list of scripts, run:\nnpm error   npm run"),
+        ("yarn test", "Exit code 1\nerror Command \"test\" not found."),
+        ("make test", "Exit code 2\nmake: *** No rule to make target 'test'.  Stop."),
+        ("cargo test", "Exit code 101\nerror: could not find `Cargo.toml` in `/repo` or any parent directory"),
+        ("npx tsc --noEmit", "Exit code 1\nThis is not the tsc command you are looking for"),
+        ("go test ./...", "Exit code 1\ngo: go.mod file not found in current directory or any parent directory"),
+        ("bash run_tests.sh", "Exit code 127\nbash: run_tests.sh: No such file or directory"),
+    ]
+
+    def test_a_check_whose_tool_never_started_never_ran(self):
+        for command, text in self.NEVER_STARTED:
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIsNotNone(self.edit_then_stop(self.bash(command), self.result(text)))
+
+    def test_a_check_that_started_counts_whatever_its_output_or_a_later_command_says(self):
+        for command, text in (("pytest -q", "Exit code 1\n=== 1 failed, 3 passed in 0.12s ==="),
+                              ("pytest -q; codecov", "Exit code 127\n/bin/bash: line 1: codecov: command not found"),
+                              ("pytest -q && codecov -f x", "Exit code 127\n/bin/bash: line 1: codecov: command not found"),
+                              ("sh run_checks.sh", "Exit code 127\nrun_checks.sh: line 4: pytest: command not found"),
+                              ("npm test", "Exit code 1\n> jest\nFAIL src/a.test.js\n1 failed")):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(self.edit_then_stop(self.bash(command), self.result(text)))
+
     def test_many_newer_refused_checks_take_one_scan_and_an_older_check_that_ran_still_counts(self):
         refused = "The user doesn't want to proceed with this tool use."
         rows = [self.bash("pytest -q", "toolu_ok"), self.result("1 passed", "toolu_ok", error=False)]
@@ -1165,7 +1198,7 @@ class StopCheck(StopTranscripts):
             rows += [self.bash("pytest -q", f"toolu_{n}"), self.result(refused, f"toolu_{n}")]
         scans = []
         scan = transcript.Rows.refused
-        with mock.patch.object(transcript.Rows, "refused", lambda rows, ids: scans.append(ids) or scan(rows, ids)):
+        with mock.patch.object(transcript.Rows, "refused", lambda rows, ids, *more: scans.append(ids) or scan(rows, ids, *more)):
             self.assertIsNone(self.edit_then_stop(*rows))
         self.assertEqual(len(scans), 1)
 
