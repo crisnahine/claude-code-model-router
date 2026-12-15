@@ -3605,6 +3605,18 @@ test('turn.step: a subagent request above max_tier goes out on the alias of a ti
   }
 })
 
+test('turn.step: under max_tier opus a name holding best with no tier word is held as the strongest, as any other unknown name is', async () => {
+  const mod = load({}, { max_tier: 'opus' })
+  for (const model of ['my-gateway-llm', 'acme-best-v2', 'bestest-model']) {
+    const out = await guarded(mod, fresh({ model }))
+    assert.equal(out.sent.model, 'opus', model)
+  }
+  for (const model of ['best', 'claude-mythos-1']) {
+    const e = fresh({ model })
+    assert.equal(await guarded(mod, e).then(out => out.sent.model), model === 'best' ? 'best' : 'opus', model)
+  }
+})
+
 test('turn.step: min_tier raises a subagent request below it, and a cap weaker than the floor wins', async () => {
   const floor = load({}, { min_tier: 'opus' })
   for (const [model, want] of [['claude-haiku-5-5', 'opus'], ['claude-sonnet-5-5', 'opus'], ['claude-opus-5-5', undefined], ['claude-fable-5-2', undefined]]) {
