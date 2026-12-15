@@ -1285,6 +1285,34 @@ class StopCheck(StopTranscripts):
                 store.drop_entry("edits", "s1")
                 self.assertIsNone(self.edit_then_stop(self.bash(command), self.result(text)))
 
+    CD_GONE = "Exit code 1\nbash: line 1: cd: api: No such file or directory"
+    TOOL_GONE = "Exit code 127\nbash: line 1: missing_tool: command not found"
+
+    def asked_after(self, command: str, text: str, powershell: bool = False) -> bool:
+        store.drop_entry("edits", "s1")
+        row = self.bash(command)
+        if powershell:
+            row["message"]["content"][0]["name"] = "PowerShell"
+        return self.edit_then_stop(row, self.result(text)) is not None
+
+    def test_a_line_break_after_an_operator_continues_the_statement_of_a_missing_name(self):
+        for command, text in (("cd api &&\n  pytest -q", self.CD_GONE), ("cd api && \\\n  pytest -q", self.CD_GONE),
+                              ("cd api ||\npytest -q", self.CD_GONE), ("cd api |\npytest -q", self.CD_GONE),
+                              ("cd api |&\npytest -q", self.CD_GONE), ("cd api &&\n\n  pytest -q", self.CD_GONE),
+                              ("cd api && # then the tests\n  pytest -q", self.CD_GONE), ("cd api &&   \\\n\\\n pytest -q", self.CD_GONE),
+                              ("sh -c 'cd api &&\n pytest -q'", self.CD_GONE), ("cd api &&\n true &&\n pytest -q", self.CD_GONE),
+                              ("missing_tool &&\n  pytest -q", self.TOOL_GONE), ("missing_tool ||\n pytest -q", self.TOOL_GONE),
+                              ("missing_tool |\n pytest -q", self.TOOL_GONE)):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, text))
+
+    def test_a_check_after_a_statement_that_ends_at_a_line_break_or_semicolon_ran_though_an_operator_came_before(self):
+        for command, text in (("cd api &&\n true;\n pytest -q", self.CD_GONE), ("cd api &&\n true\npytest -q", self.CD_GONE),
+                              ("cd api &\npytest -q", self.CD_GONE), ("cd api # a note with &&\npytest -q", self.CD_GONE),
+                              ("missing_tool &&\n true; pytest -q", self.TOOL_GONE)):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, text))
+
     def test_a_shell_string_of_100000_characters_reads_in_under_a_second(self):
         text = "Exit code 127\nbash: line 1: pytest: command not found"
         for command in ("sh -" + "c" * 100_000, "bash -" + "c" * 100_000 + " 'pytest'", "sh " + "-a " * 33_000 + "-c",

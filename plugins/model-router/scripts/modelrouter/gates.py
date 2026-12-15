@@ -4566,21 +4566,29 @@ _TOKEN = _Lazy(r"""(?P<word>(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s;&|()<>'"\\])+)
 
 def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = False) -> tuple[int, int] | None:
     """Where the first bare word of the command, from `start` on, that is one of `names` starts, and where the statement
-    that holds it ends (the start of what an unconditional `;` or a line break lets run after it), or None when no such
-    word stands there. A word with a quote in it and a redirect's target are not bare. `fold` reads names without case."""
-    after_redirect, spot, end = False, None, None
-    previous, bases = start, {os.path.basename(name).lower() if fold else os.path.basename(name) for name in names}
-    for token in _TOKEN.finditer(command, start):
-        if spot is not None and end is None and ("\n" in command[previous:token.start()] or (
+    that holds it ends (the start of what an unconditional `;` or a line break lets run after it; a line break after `&&`,
+    `||`, `|`, `|&`, `(` or `{` goes on), or None when no such word stands there. A word with a quote in it and a redirect's
+    target are not bare. `fold` reads names without case."""
+    after_redirect, spot, end, joins = False, None, None, False
+    previous, pos, bases = start, start, {os.path.basename(name).lower() if fold else os.path.basename(name) for name in names}
+    while token := _TOKEN.search(command, pos):
+        pos, word, gap = token.end(), token["word"], command[previous:token.start()]
+        if spot is not None and ("\n" in gap and not joins or (
                 token["op"] and ";" in token["op"] and "&" not in token["op"] and "|" not in token["op"])):
-            end = previous + command[previous:token.start()].index("\n") + 1 if "\n" in command[previous:token.start()] else token.end()
+            end = previous + gap.index("\n") + 1 if "\n" in gap and not joins else pos
             break
-        previous = token.end()
+        previous = pos
+        if word == "\\\n":
+            continue
+        if word and word[0] == "#" and (token.start() == 0 or command[token.start() - 1] in " \t\n;&|("):
+            pos = command.find("\n", pos) % (len(command) + 1)  # a comment runs to the line's end
+            continue
+        joins = word == "{" or bool(token["op"]) and token["op"].endswith(("&&", "||", "|", "|&", "("))
         if token["redirect"]:
             after_redirect = True
-        elif token["word"]:
-            if (spot is None and not after_redirect and not _QUOTES.search(token["word"])
-                    and (os.path.basename(token["word"]).lower() if fold else os.path.basename(token["word"])) in bases):
+        elif word:
+            if (spot is None and not after_redirect and not _QUOTES.search(word)
+                    and (os.path.basename(word).lower() if fold else os.path.basename(word)) in bases):
                 spot = token.start()
             after_redirect = False
         else:
