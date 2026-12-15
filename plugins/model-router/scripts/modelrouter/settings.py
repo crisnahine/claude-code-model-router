@@ -203,19 +203,43 @@ def _set_by_project(starts: list, live: dict, read: dict | None) -> set:
     chains = dict.fromkeys(folder for start in starts for folder in cfg.project_folders(Path(start)))
     project = set()
     for path in [folder / ".claude" / name for folder in chains
-                 if os.path.realpath(folder / ".claude") != user for name in ("settings.local.json", "settings.json")]:
+                 if os.path.realpath(folder / ".claude") != user for name in ("settings.local.json", "settings.json")
+                 ] + _main_locals(list(chains)):
         envs = _sections(path, "env", read)
         project.update(n for n, v in live.items() if envs is None
                        or any(x == v or not isinstance(x, str) for env in envs for x in _values(env, n)))
     return project
 
 
+def _main_locals(folders: list) -> list[Path]:
+    """The main checkout's settings.local.json for each linked worktree root among `folders`: Claude Code reads it there and
+    not the main checkout's settings.json. It stays out where Claude Code keeps the file with settings.json (Windows, a
+    home folder root, another user's root, .git or .claude) and where the folder is the user's own."""
+    if os.name == "nt":
+        return []
+    user, home, found = os.path.realpath(store.claude_home()), cfg._home(), []
+    for folder in folders:
+        try:
+            main = cfg.main_checkout(folder) if (folder / ".git").is_file() else None
+            if main is None or main.resolve() == home or os.path.realpath(main / ".claude") == user:
+                continue
+        except (OSError, RuntimeError):
+            continue
+        if all(cfg._mine(p) for root in (folder, main) for p in (root, root / ".git", root / ".claude")
+               if p == root or p.exists()):
+            found.append(main / ".claude" / "settings.local.json")
+    return found
+
+
 def _paths(project: Path) -> dict[str, list[Path]]:
-    """The settings files of each source: a project source has one per project folder, nearest first."""
+    """The settings files of each source: a project source has one per project folder, nearest first; a linked worktree's
+    main checkout adds its local file last."""
     user = os.path.realpath(store.claude_home())
-    folders = [f / ".claude" for f in cfg.project_folders(project) if os.path.realpath(f / ".claude") != user]
+    chain = cfg.project_folders(project)
+    folders = [f / ".claude" for f in chain if os.path.realpath(f / ".claude") != user]
     return {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
-            "local": [f / "settings.local.json" for f in folders], "project": [f / "settings.json" for f in folders]}
+            "local": [f / "settings.local.json" for f in folders] + _main_locals(chain),
+            "project": [f / "settings.json" for f in folders]}
 
 
 def effort_layers(project: Path, read: dict | None = None) -> dict:
