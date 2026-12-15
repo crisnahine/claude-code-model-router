@@ -1601,7 +1601,9 @@ class StopCheck(StopTranscripts):
         def import_module():
             (self.project / "src" / "__pycache__").mkdir()
             (self.project / "src" / "__pycache__" / "app.pyc").write_bytes(b"x")
-        born = gates._born(os.stat(self.project)) is not None  # with no birth time a new cache folder can't be told from a delete
+        info = os.stat(self.project)
+        # with no birth time, or a folder time in whole seconds, a new cache folder can't be told from a delete
+        born = gates._born(info) is not None and info.st_mtime_ns % 1_000_000_000 != 0
         for command, change, asks in (("cat src/app.py", lambda: None, False), ("python3 -c 'import app'", import_module, not born)):
             with self.subTest(command=command):
                 store.drop_entry("edits", "s1")

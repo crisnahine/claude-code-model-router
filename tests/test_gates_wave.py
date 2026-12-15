@@ -1654,7 +1654,9 @@ class ScanRules(Sandbox):
         self.assertEqual(self.scanned(), self.git_untracked())
 
     def has_birth_time(self) -> bool:
-        return gates._born(os.stat(self.project)) is not None
+        """Whether a new entry explains its folder's move here: a birth time, and a folder time with a fraction."""
+        info = os.stat(self.project)
+        return gates._born(info) is not None and info.st_mtime_ns % 1_000_000_000 != 0
 
     def changes(self, change) -> list:
         """What the scan reports after `change()` runs in a project whose files all have old times."""
@@ -1757,8 +1759,10 @@ class ScanRules(Sandbox):
         def delete_beside_a_changed_old_subfolder():
             (self.project / "src" / "sub" / "b.py").write_text("y", encoding="utf-8")
             (self.project / "src" / "gone.py").unlink()
+        real = gates._born
         for birth in (None, 0.0, -1.0):
-            with self.subTest(birth=birth), mock.patch.object(gates, "_born", lambda info, birth=birth: birth or None):
+            reported = types.SimpleNamespace() if birth is None else types.SimpleNamespace(st_birthtime=birth)
+            with self.subTest(birth=birth), mock.patch.object(gates, "_born", lambda info, reported=reported: real(reported)):
                 self.write({"src/gone.py": "x"})
                 self.assertEqual(self.changes(delete_after_a_change_to_an_old_entry), ["src"])
                 self.write({"src/gone.py": "x"})
