@@ -657,6 +657,25 @@ class LauncherLimits(Sandbox):
                 self.assertIn("may set", self.worktree_hook(main, tree, text.encode("utf-8")))
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_the_launcher_and_python_read_a_git_file_and_commondir_as_git_does_and_agree_where_git_refuses_them(self):
+        main, tree = self.linked_worktree()
+        gitdir = next((main / ".git" / "worktrees").iterdir())
+        common = (gitdir / "commondir").read_bytes()
+        cases = (("trailing blank lines", f"gitdir: {gitdir}\n\n\n", common, True),
+                 ("no line feed", f"gitdir: {gitdir}", common, True),
+                 ("commondir without line feed", f"gitdir: {gitdir}\n", common.rstrip(b"\n"), True),
+                 ("commondir with CRLF", f"gitdir: {gitdir}\n", common.rstrip(b"\n") + b"\r\n", True),
+                 ("a second line", f"gitdir: {gitdir}\nmore\n", common, False),
+                 ("a second line in commondir", f"gitdir: {gitdir}\n", common + b"more\n", False))
+        for label, text, commondir, found in cases:
+            with self.subTest(label):
+                (gitdir / "commondir").write_bytes(commondir)
+                with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+                    (tree / ".git").write_bytes(text.encode("utf-8"))
+                    self.assertEqual(bool(settings._main_locals([tree])), found)
+                    self.assertEqual("may set" in self.worktree_hook(main, tree), found)
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_without_python_the_main_checkouts_local_file_is_skipped_for_the_home_folder_and_the_users_config_folder(self):
         main, tree = self.linked_worktree()
         self.assertIn("may set", self.worktree_hook(main, tree))

@@ -31,6 +31,8 @@ deadline=6
 # `launcher-limits` can be stale, so `limited` trusts neither alone (see there).
 state=
 failed=
+nl='
+'
 lower() {
   printf %s "$1" | tr ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
 }
@@ -92,29 +94,45 @@ same_folder() {
   [ -d "$1" ] && [ -d "$2" ] || return 1
   [ "$(cd -P "$1" 2>/dev/null && pwd -P)" = "$(cd -P "$2" 2>/dev/null && pwd -P)" ]
 }
-# The first non-blank line of a .git or commondir file with its byte order mark and surrounding space gone, as Python reads
-# it; nothing for a file that isn't a regular file (a pipe or a device would block here) or is over the 1 MiB Claude Code reads.
+# Sets `link` to the text of a .git or commondir file with its byte order mark and the space around it gone, which is
+# what git reads (its one line, less the line ends) and Python reads: a file with a second non-blank line is none.
+# Nothing for a file that isn't a regular file (a pipe or a device would block here) or is over the 1 MiB Claude Code reads.
 link_line() {
+  link=
   [ -f "$1" ] || return 1
   size=$(wc -c 2>/dev/null <"$1") || return 1
   [ "$size" -le 1048576 ] 2>/dev/null || return 1
-  bom=$(printf '\357\273\277')
-  tr -d '\r' 2>/dev/null <"$1" | sed -n -e "1s/^$bom//" -e '/^[[:space:]]*$/d' -e 's/^[[:space:]]*//;s/[[:space:]]*$//;p;q'
+  [ -n "${bom-}" ] || bom=$(printf '\357\273\277')
+  link=$(sed -n -e "1s/^$bom//" -e 's/^[[:space:]]*//;s/[[:space:]]*$//' -e '/./H' \
+    -e '/./{x;/^\n[^\n]*\n/{p;q;};x;}' -e '${x;s/^\n//;p;}' 2>/dev/null <"$1")
+  case $link in *"$nl"*) link=; return 1 ;; esac
 }
 # Sets `main` to the main checkout of the linked git worktree whose root is `$1`, or empty: the parent of the common git
 # directory, or that directory itself when it isn't named .git.
 main_checkout() {
   main=
-  text=$(link_line "$1/.git") || return 1
+  link_line "$1/.git" || return 1
+  text=$link
   case $text in gitdir:*) line=$(printf '%s\n' "${text#gitdir:}" | sed 's/^[[:space:]]*//') ;; *) return 1 ;; esac
   [ -n "$line" ] || return 1
   case $line in /*) gitdir=$line ;; *) gitdir=$1/$line ;; esac
-  common=$(link_line "$gitdir/commondir") || return 1
+  link_line "$gitdir/commondir" || return 1
+  common=$link
   [ -n "$common" ] || return 1
   case $common in /*) ;; *) common=$gitdir/$common ;; esac
   common=$(cd -P "$common" 2>/dev/null && pwd -P) || return 1
   case $common in */.git) main=${common%/.git} ;; *) main=$common ;; esac
   [ -n "$main" ]
+}
+# Whether the user owns each folder given, its .git and its .claude where those exist: Python reads a main checkout's file
+# only then.
+owned() {
+  for root; do
+    [ -O "$root" ] || return 1
+    for sub in .git .claude; do
+      [ ! -e "$root/$sub" ] || [ -O "$root/$sub" ] || return 1
+    done
+  done
 }
 # Whether the user owns each folder given, its .git and its .claude where those exist: Python reads a main checkout's file
 # only then.
