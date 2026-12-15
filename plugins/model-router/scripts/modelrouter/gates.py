@@ -2685,7 +2685,10 @@ _RARE_WORDS = _Lazy(
     r"|(?<![\w$./-])ulimit\s+(?:-\S+\s+)*-[A-Za-z]*[up]"  # a limit on processes
     r"|(?<![\w$.-])shopt\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*o")
 # A shell started with `-e` or `pipefail`, on a line with a literal failure that either one turns into a stop.
-_STOPPING_SHELL = _Lazy(r"(?<![\w$.-])(?:ba|z|da|k)?sh\s+(?:-[A-Za-z]+\s+|[-+]o\s+\w+\s+){0,16}(?:-[A-Za-z]*e|-o\s+pipefail)")
+_SHELL_OPTION = r"(?:--(?:rcfile|init-file)[ \t]+[^\s-]\S*|--[\w-]*|[-+][A-Za-z]*o\s+\w+|[-+][A-Za-z]+)\s+"
+_STOPPING_SHELL = _Lazy(r"(?<![\w$.-])(?:ba|z|da|k)?sh\s+(?:" + _SHELL_OPTION + r"){0,16}(?:-[A-Za-z]*e|-o\s+pipefail)")
+# An option word past the 17 that `_STOPPING_SHELL` reads, so whether the shell stops on an error is unknown.
+_MANY_OPTIONS = _Lazy(r"(?<![\w$.-])(?:ba|z|da|k)?sh\s+(?:" + _SHELL_OPTION + r"){17}(?=[-+])")
 _LITERAL_FAILURE = _Lazy(r"(?<![\w$.-])(?:false|exit|return)(?![\w.-])|!\s")
 _WORD_HINTS = ("trap", "readonly", "local", "coproc", "setopt", "unsetopt", "emulate", "zmodload", "autoload", "errexit", "options",
                "UID", "PPID", "SHELLOPTS", "BASHOPTS", "kill", "shopt", "TRAP", "status", "ARGC", "HISTCMD", "ZSH_SUBSHELL", "BASH_VERSINFO", "integer",
@@ -2782,7 +2785,7 @@ def _rare(command: str, posix: bool = True) -> bool:
     if "<" in text or ">" in text:
         if _RARE_FDS.search(text) or "&" in text and _RARE_DUPS.search(text):
             return True
-    if "sh -" in text and _STOPPING_SHELL.search(text) and _LITERAL_FAILURE.search(text):
+    if "sh" in text and (_STOPPING_SHELL.search(text) and _LITERAL_FAILURE.search(text) or _MANY_OPTIONS.search(text)):
         return True
     if ("$(" in text or "`" in text or "!" in text) and _RARE_SUBSTITUTIONS.search(text):
         return True
