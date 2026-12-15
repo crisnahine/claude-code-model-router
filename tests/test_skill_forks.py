@@ -23,6 +23,10 @@ def skill(front: str) -> bytes:
 class SkillCase(Sandbox):
     def setUp(self):
         super().setUp()
+        # The walk up from the project stops at the home folder, so no skills folder above the temp folder is read.
+        patch = mock.patch.dict(os.environ, {"HOME": self.tmp.name, "USERPROFILE": self.tmp.name})
+        patch.start()
+        self.addCleanup(patch.stop)
         self.session_on("claude-sonnet-5-5")
 
     def put(self, front: str | bytes, folder: Path | None = None, name: str = "forky") -> Path:
