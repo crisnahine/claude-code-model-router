@@ -32,10 +32,11 @@ def _well_formed(hook_input: object) -> dict:
 def _usable(key: str, value: object) -> bool:
     if not isinstance(value, str):
         return False
-    try:
-        value.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
+    if not value.isascii():
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            return False
     return key in _FREE_TEXT or "\x00" not in value
 
 

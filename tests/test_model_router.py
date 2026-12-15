@@ -4854,11 +4854,14 @@ class Mod(Sandbox):
     def test_a_result_reads_no_agent_files(self):
         self.agent("rev", "opus", folder=self.home / "agents")
         self.spawn("rev", LOOKUP)
-        with mock.patch.object(agents, "find", side_effect=AssertionError("agents.find on a result")):
+        reads = mock.Mock(wraps=agents.find)
+        with mock.patch.object(agents, "find", reads):
             self.done("rev", LOOKUP, "claude-opus-5-5")
-        # The failure note's offer routes the re-issued call as pre-agent does, so it reads the agent's file.
-        for _ in range(2):
-            hooks.agent_failed({**self.call("rev", LOOKUP), "error": "API Error: 404 not_found_error: model"})
+            self.assertEqual(reads.call_count, 0)
+            # The failure note's offer routes the re-issued call as pre-agent does, so it reads the agent's file.
+            for _ in range(2):
+                hooks.agent_failed({**self.call("rev", LOOKUP), "error": "API Error: 404 not_found_error: model"})
+            self.assertGreater(reads.call_count, 0)
         seen = health.load()
         self.assertEqual([seen.healthy("opus"), seen.healthy("haiku")], [False, True])
 
@@ -10429,6 +10432,7 @@ class FailedAgentOffer(Sandbox):
         self.assertIsNone(self.failed("haiku"))
 
     def test_an_offered_model_never_runs_on_the_one_that_failed(self):
+        offers = 0
         for number, (session, floor, cap, asked) in enumerate(
                 (s, f, c, a) for s in ("haiku", "sonnet", "opus", "fable") for f in (None, "sonnet") for c in (None, "opus")
                 for a in ("haiku", "sonnet", "opus")):
@@ -10440,11 +10444,13 @@ class FailedAgentOffer(Sandbox):
                 health.forget()
                 sid = f"s{number}"
                 self.session_on("claude-fable-5-2" if session == "fable" else f"claude-{session}-5-5", sid)
+                self.failed(asked, sid)
                 note = self.failed(asked, sid)
                 offered = re.search(r'model: "(\w+)"', note or "")
                 if offered:
+                    offers += 1
                     self.assertNotEqual(self.runs(offered[1], sid), asked)
-
+        self.assertGreaterEqual(offers, 30)
 
     def test_a_model_a_project_added_is_never_offered_while_a_trusted_one_is_usable(self):
         self.override({"models": {"saga": {"strength": 2.9}}})
@@ -10463,15 +10469,17 @@ class FailedAgentOffer(Sandbox):
 
 class UnencodableInput(Sandbox):
     def test_a_lone_surrogate_in_the_session_id_is_read_as_missing(self):
-        code, _ = run_cli("session-start", {"session_id": "\ud800", "cwd": str(self.project), "source": "startup",
-                                           "model": "claude-opus-5-5"})
+        base = {"cwd": str(self.project), "source": "startup", "model": "claude-opus-5-5"}
+        code, out = run_cli("session-start", {"session_id": "\ud800", **base})
         self.assertEqual(code, 0)
+        self.assertEqual((code, out), run_cli("session-start", dict(base)))
 
     def test_a_nul_in_the_working_folder_is_read_as_missing(self):
         call = {"subagent_type": "general-purpose", "description": "d", "prompt": LOOKUP, "model": "haiku"}
         for cwd in ("a\x00b", "\ud800"):
-            code, _ = run_cli("pre-agent", {"session_id": "s1", "cwd": cwd, "tool_input": call})
+            code, out = run_cli("pre-agent", {"session_id": "s1", "cwd": cwd, "tool_input": call})
             self.assertEqual(code, 0, repr(cwd))
+            self.assertEqual((code, out), run_cli("pre-agent", {"session_id": "s1", "tool_input": call}), repr(cwd))
 
 
 if __name__ == "__main__":
