@@ -6,6 +6,7 @@ import bisect
 import errno
 import fnmatch
 import functools
+import hashlib
 import heapq
 import itertools
 import os
@@ -951,7 +952,11 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
             continue
         if moved and not explained and not stopped:
             (pending if arrived else found).append((moved_at, folder, device if arrived else 0))
-    found += [(moved_at, folder, 0) for moved_at, folder, device in pending if stopped or device not in real]
+    tracked = _Tracked(root, since, stop_at)
+    for moved_at, folder, device in pending:
+        # What explains the move is new entries only, so a delete shows only as a tracked name missing from the folder.
+        gone = None if stopped or device not in real else tracked.missing(folder)
+        found += [(moved_at, path, 0) for path in gone] if gone is not None else [(moved_at, folder, 0)]
     return found
 
 
@@ -982,6 +987,132 @@ def _real_birth(info) -> bool:
     while a real one differs on any entry written or changed after it was made."""
     born = _born(info)
     return born is not None and born != info.st_ctime
+
+
+_INDEX_BYTES = 16 * 1024 * 1024  # a larger index is read as unreadable, which keeps the folder reported
+
+
+class _Tracked:
+    """The names a repository's index file tracks, read the first time a folder asks (gitformat-index). The file is read
+    here and git is never run, as a repository can set a command for git to run."""
+
+    def __init__(self, root: Path, since: float, stop_at: float):
+        self.root, self.since, self.stop_at, self.repo = root, since, stop_at, False
+
+    def missing(self, folder: str) -> list[str] | None:
+        """The paths tracked directly in `folder` that are gone from the disk, or None where the index can't say."""
+        if self.repo is False:
+            self.repo = self._read()
+        if self.repo is None:
+            return None
+        top, paths = self.repo
+        names = os.path.relpath(folder, top).split(os.sep)
+        names = [] if names == ["."] else names
+        try:
+            if any(os.path.lexists(os.path.join(top, *names[:at], ".git")) for at in range(1, len(names) + 1)):
+                return None  # a repository of its own in the way: its files aren't in this index
+        except ValueError:
+            return None
+        prefix = b"".join(os.fsencode(name) + b"/" for name in names)
+        at, gone = bisect.bisect_left(paths, prefix), []
+        while at < len(paths) and paths[at].startswith(prefix):
+            if time.monotonic() > self.stop_at:
+                return None
+            name, slash, _ = paths[at][len(prefix):].partition(b"/")
+            at = bisect.bisect_left(paths, prefix + name + b"0", at) if slash else at + 1  # past a folder's paths
+            path = os.path.join(folder, os.fsdecode(name))
+            try:
+                os.lstat(path)
+            except (FileNotFoundError, NotADirectoryError):
+                if path not in gone[-1:]:
+                    gone.append(path)
+            except (OSError, ValueError):
+                return None
+        return gone
+
+    def _read(self) -> tuple[Path, list[bytes]] | None:
+        for top in (self.root, *self.root.parents):
+            try:
+                mode = os.lstat(top / ".git").st_mode
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except (OSError, ValueError):
+                return None
+            break
+        else:
+            return self.root, []  # no repository: nothing is tracked, so no name can be missing
+        if stat.S_ISDIR(mode):
+            index = top / ".git" / "index"
+        elif stat.S_ISREG(mode) and (pointer := store.read_head(top / ".git", 4096) or b"").startswith(b"gitdir:"):
+            index = top / os.fsdecode(pointer[7:].strip()) / "index"  # a worktree's `.git` file names its own git folder
+        else:
+            return None
+        try:
+            info = os.lstat(index)
+        except (FileNotFoundError, NotADirectoryError):
+            return top, []
+        except (OSError, ValueError):
+            return None
+        # An index written since the window began may have dropped the name with the file, as `git rm` does.
+        if not stat.S_ISREG(info.st_mode) or info.st_mtime > self.since:
+            return None
+        raw = store.read_head(index, _INDEX_BYTES + 1)
+        paths = None if raw is None or len(raw) > _INDEX_BYTES else _index_paths(raw, self.stop_at)
+        return None if paths is None else (top, paths)
+
+
+def _index_paths(raw: bytes, stop_at: float) -> list[bytes] | None:
+    """The sorted paths a git index file of version 2, 3 or 4 tracks, less those marked skip-worktree, or None for a file
+    this doesn't read: a failed checksum, a bad entry, a sparse directory or any extension git requires, such as a split index."""
+    if len(raw) < 44 or raw[:4] != b"DIRC" or int.from_bytes(raw[4:8], "big") not in (2, 3, 4):
+        return None
+    version, count = int.from_bytes(raw[4:8], "big"), int.from_bytes(raw[8:12], "big")
+    size = next((n for n, make in ((20, hashlib.sha1), (32, hashlib.sha256)) if make(raw[:-n]).digest() == raw[-n:]), 0)
+    if not size:
+        return None
+    end, at, name, paths, total = len(raw) - size, 12, b"", [], 0
+    try:
+        for entry in range(count):
+            if not entry % 4096 and time.monotonic() > stop_at:
+                return None
+            start, flags = at, int.from_bytes(raw[at + 40 + size:at + 42 + size], "big")
+            at += 42 + size
+            extended = 0
+            if flags & 0x4000:
+                if version == 2:
+                    return None
+                extended, at = int.from_bytes(raw[at:at + 2], "big"), at + 2
+            if int.from_bytes(raw[start + 24:start + 28], "big") & 0o170000 == 0o040000:
+                return None
+            if version == 4:
+                byte = raw[at]
+                drop, at = byte & 127, at + 1
+                for _ in range(4):
+                    if byte & 128:
+                        byte, at = raw[at], at + 1
+                        drop = ((drop + 1) << 7) | (byte & 127)
+                if byte & 128 or drop > len(name):
+                    return None
+                stop = raw.index(b"\0", at)
+                name, at = name[:len(name) - drop] + raw[at:stop], stop + 1
+            else:
+                stop = raw.index(b"\0", at)
+                name, at = raw[at:stop], start + ((stop - start + 8) & ~7)
+            total += len(name)
+            if at > end or len(name) > 4096 or total > 4 * _INDEX_BYTES:  # version 4 can expand a few bytes to a long name
+                return None
+            if not extended & 0x4000:  # skip-worktree: left out of the checkout, so not on the disk
+                paths.append(name)
+        while at < end:  # an extension git requires has a lower case first letter
+            if at + 8 > end or not b"A" <= raw[at:at + 1] <= b"Z":
+                return None
+            at += 8 + int.from_bytes(raw[at + 4:at + 8], "big")
+    except (IndexError, ValueError):
+        return None
+    if at != end:
+        return None
+    paths.sort()
+    return paths
 
 
 # A line past these is no path a project has, and would only cost time to match.
