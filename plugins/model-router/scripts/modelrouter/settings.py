@@ -290,11 +290,8 @@ def _effort_keys(objects: list) -> dict:
             got = models.setdefault(name, {})
             if i <= top and "effortLevel" not in got and entry.get("effortLevel") in levels:
                 got["effortLevel"] = entry["effortLevel"]
-            cap = entry.get("maxEffortLevel")
-            if cap in caps and caps.index(cap) < caps.index(got.get("maxEffortLevel", caps[-1])):
-                got["maxEffortLevel"] = cap
-            elif cap == caps[-1] and "maxEffortLevel" not in got:
-                got["maxEffortLevel"] = cap
+            if entry.get("maxEffortLevel") in caps:
+                got["maxEffortLevel"] = min(entry["maxEffortLevel"], got.get("maxEffortLevel", caps[-1]), key=caps.index)
     models = {name: entry for name, entry in models.items() if entry}
     return {**({"effortLevel": objects[top]["effortLevel"]} if top < len(objects) else {}),
             **({"modelSettings": models} if models else {})}
