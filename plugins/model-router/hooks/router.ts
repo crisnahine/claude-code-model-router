@@ -1201,7 +1201,7 @@ export const register: Register = (on, options) => {
       sentFor = undefined
       toldOff = false
     } else {
-      // A reload loses sentFor, and session.start does not fire again, so the ended session's id marks the next turn's session as new.
+      // After a reload whose session.start couldn't read the id, the ended session's id still marks the next session as new.
       sentFor ??= e.sessionId
     }
     const done = await next(e)
