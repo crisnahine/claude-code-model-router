@@ -1433,7 +1433,7 @@ export const register: Register = (on, options) => {
     }
     const type = agentType.get(e.agentId)
     const listed = await agentUsage($, e.agentId, e.usage)
-    noted(desk, e.agentId, listed, !e.isAborted)
+    noted(desk, e.agentId, listed, e.reason === 'answer')
     const figures = listed?.figures ?? (e.usage ? { ...(type ? { subagent_type: type } : {}), usage: e.usage } : undefined)
     const call = agentCall.get(e.agentId)
     const ran = call && listed?.ran ? { tool_use_id: call, ran: listed.ran } : undefined

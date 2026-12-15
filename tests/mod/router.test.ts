@@ -1173,6 +1173,20 @@ test('a resumed conversation starts the pane with no agent of the one before, an
   assert.deepEqual(JSON.parse(mod.state.get('model-router.board')!).agents, [])
 })
 
+test('a subagent turn that ended on an error or a refusal is not drawn as done once Claude Code stops listing it', async () => {
+  for (const [reason, status] of [['answer', 'completed'], ['error', 'ended'], ['refusal', 'ended'], ['aborted', 'ended']]) {
+    const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
+    mod.ui.store['view-closed'] = true
+    await mod.sessionStart(START)
+    await mod.spawn(spawnEvent(), (x: object) => ({ ...x, agentId: 'a1' }))
+    await mod.complete(completeEvent({ agentId: 'a1', reason, isAborted: reason === 'aborted' }))
+    mod.engine.agents = []
+    await mod.command('view')
+    const { agents } = JSON.parse(mod.state.get('model-router.board')!)
+    assert.deepEqual(agents.map((agent: any) => agent.status), [status], reason)
+  }
+})
+
 // The status line, the /model-router command and the session check, which exist only with a person at the prompt.
 const START = { cwd: '/p', surface: 'terminal', isInteractive: true }
 const HEADLESS = { cwd: '/p', surface: null, isInteractive: false }
