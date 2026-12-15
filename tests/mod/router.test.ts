@@ -1158,6 +1158,35 @@ test("a workflow agent, which Claude Code doesn't list, sends its turn's tokens 
   ])
 })
 
+test('a resumed conversation starts the pane with no agent of the one before, and the first turn keeps the board', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) }, 'mod-end': RAN })
+  await mod.sessionStart(START)
+  await mod.spawn(spawnEvent())
+  await mod.command('view')
+  await mod.start(mainTurn)
+  assert.equal(JSON.parse(mod.state.get('model-router.board')!).agents.length, 1)
+  await mod.end({ reason: 'resume', sessionId: 's1', resume: {} })
+  mod.engine.session = 's2'
+  await mod.start(mainTurn)
+  ;[...mod.ui.timers].forEach(tick => tick())
+  await settled()
+  assert.deepEqual(JSON.parse(mod.state.get('model-router.board')!).agents, [])
+})
+
+test('a subagent turn that ended on an error or a refusal is not drawn as done once Claude Code stops listing it', async () => {
+  for (const [reason, status] of [['answer', 'completed'], ['error', 'ended'], ['refusal', 'ended'], ['aborted', 'ended']]) {
+    const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) } })
+    mod.ui.store['view-closed'] = true
+    await mod.sessionStart(START)
+    await mod.spawn(spawnEvent(), (x: object) => ({ ...x, agentId: 'a1' }))
+    await mod.complete(completeEvent({ agentId: 'a1', reason, isAborted: reason === 'aborted' }))
+    mod.engine.agents = []
+    await mod.command('view')
+    const { agents } = JSON.parse(mod.state.get('model-router.board')!)
+    assert.deepEqual(agents.map((agent: any) => agent.status), [status], reason)
+  }
+})
+
 // The status line, the /model-router command and the session check, which exist only with a person at the prompt.
 const START = { cwd: '/p', surface: 'terminal', isInteractive: true }
 const HEADLESS = { cwd: '/p', surface: null, isInteractive: false }
@@ -3573,6 +3602,18 @@ test('turn.step: a subagent request above max_tier goes out on the alias of a ti
   for (const model of ['claude-sonnet-5-5', 'claude-haiku-5-5']) {
     const e = fresh({ model, effort: 'high' })
     assert.equal((await guarded(mod, e)).sent, e, model)
+  }
+})
+
+test('turn.step: under max_tier opus a name holding best with no tier word is held as the strongest, as any other unknown name is', async () => {
+  const mod = load({}, { max_tier: 'opus' })
+  for (const model of ['my-gateway-llm', 'acme-best-v2', 'bestest-model']) {
+    const out = await guarded(mod, fresh({ model }))
+    assert.equal(out.sent.model, 'opus', model)
+  }
+  for (const model of ['best', 'claude-mythos-1']) {
+    const e = fresh({ model })
+    assert.equal(await guarded(mod, e).then(out => out.sent.model), model === 'best' ? 'best' : 'opus', model)
   }
 })
 

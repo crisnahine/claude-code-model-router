@@ -13,9 +13,10 @@ const KEYS = ['availableModels', 'deniedModels', 'availableModelsMatch', 'modelO
 // and before the session's model is known a project's may only lower a call.
 const PINS = ['CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_EFFORT', 'CLAUDE_CODE_EFFORT_LEVEL']
 const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
-// The max_tier and min_tier ladder, weakest first, for a call the runtime didn't answer; NAMES are other names a family answers to.
+// The max_tier and min_tier ladder, weakest first, for a call the runtime didn't answer; TWINS are names a family's models hold, ALIASES whole names it answers to.
 const TIERS: readonly string[] = ['haiku', 'sonnet', 'opus', 'fable']
-const NAMES: Readonly<Record<string, string>> = { mythos: 'fable', best: 'opus' }
+const TWINS: Readonly<Record<string, string>> = { mythos: 'fable' }
+const ALIASES: Readonly<Record<string, string>> = { best: 'opus' }
 // The id names a file the fallback looks up, so only a plain one is marked.
 const PLAIN_ID = /^[A-Za-z0-9_-]{1,128}$/
 // A model a repository's settings can set is shown only as a plain name, as the runtime shows one (config._PLAIN_NAME).
@@ -159,7 +160,8 @@ async function mark($: EngineInterface, name: string): Promise<boolean> {
 function family(model: string | undefined): string | undefined {
   const name = model?.toLowerCase()
   return name === undefined ? undefined
-    : TIERS.find(tier => name.includes(tier)) ?? Object.entries(NAMES).find(([other]) => name.includes(other))?.[1] ?? name
+    : TIERS.find(tier => name.includes(tier)) ?? Object.entries(TWINS).find(([twin]) => name.includes(twin))?.[1]
+      ?? Object.entries(ALIASES).find(([alias]) => name === alias)?.[1] ?? name
 }
 
 // Whether a later link moved the spawn to another family than this mod sent: the engine's own entry holds what core
@@ -1353,6 +1355,7 @@ export const register: Register = (on, options) => {
       const model = await sessionModel($)
       if (id !== undefined && (id !== sentFor || (model !== undefined && model !== modelFor) || unheard)) {
         if (id !== sentFor) {
+          if (sentFor !== undefined && live.interactive) forget(desk)
           toldOff = false
           owing = dropped = false
           unrecorded = 0
@@ -1432,7 +1435,7 @@ export const register: Register = (on, options) => {
     }
     const type = agentType.get(e.agentId)
     const listed = await agentUsage($, e.agentId, e.usage)
-    noted(desk, e.agentId, listed, !e.isAborted)
+    noted(desk, e.agentId, listed, e.reason === 'answer')
     const figures = listed?.figures ?? (e.usage ? { ...(type ? { subagent_type: type } : {}), usage: e.usage } : undefined)
     const call = agentCall.get(e.agentId)
     const ran = call && listed?.ran ? { tool_use_id: call, ran: listed.ran } : undefined
