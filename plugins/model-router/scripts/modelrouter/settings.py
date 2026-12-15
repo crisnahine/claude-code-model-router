@@ -348,6 +348,11 @@ def fallback_layers(project: Path, sources: list, read: dict | None = None) -> d
     return found
 
 
+def fallback_file(project: Path, source: str, read: dict | None = None) -> Path | None:
+    """The settings file of `source` that holds the `fallbackModel` chain `fallback_layers` takes, or None."""
+    return next((p for p, d in _source(_paths(project), source, read) if isinstance(d.get("fallbackModel"), list)), None)
+
+
 def locked_layer(read: dict | None = None) -> dict:
     """The `lockedEffortLevel` the managed settings files set, for a hook the mod sent no policy layer for."""
     levels = [d["lockedEffortLevel"] for d in _managed(read) if "lockedEffortLevel" in d]

@@ -6070,6 +6070,19 @@ class Hooks(Sandbox):
         out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-sonnet-5-5"})
         self.assertIn("fallbackModel", out["systemMessage"])
 
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_the_fallback_chain_notice_names_the_file_that_holds_the_chain_even_the_main_checkouts(self):
+        self.options(max_tier="sonnet")
+        main, gitdir = Path(self.tmp.name).resolve() / "main", Path(self.tmp.name).resolve() / "gitdir"
+        for folder in (main / ".git", main / ".claude", gitdir):
+            folder.mkdir(parents=True)
+        (self.project / ".git").write_bytes(f"gitdir: {gitdir}\n".encode("utf-8"))
+        (gitdir / "commondir").write_bytes(f"{main / '.git'}\n".encode("utf-8"))
+        (main / ".claude" / "settings.local.json").write_bytes(json.dumps({"fallbackModel": ["opus"]}).encode("utf-8"))
+        out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-sonnet-5-5"})
+        text = out["systemMessage"]
+        self.assertIn("chain in ../main/.claude/settings.local.json holds", text)
+
     def test_session_start_says_a_projects_advisor_model_is_above_the_cap(self):
         def start(project=None, local=None, user=None, managed=None, source="startup") -> str:
             folder = self.project / ".claude"
