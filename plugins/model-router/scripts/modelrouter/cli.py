@@ -16,15 +16,27 @@ from . import agents, health, hooks, report, settings, skills, store
 # Hook fields the handlers use as text: as file keys, paths, or things to match against.
 _TEXT_FIELDS = ("session_id", "cwd", "transcript_path", "prompt", "agent_id", "agent_type",
                 "model", "to_model", "error")
+_FREE_TEXT = ("prompt", "error")
 _SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 
 def _well_formed(hook_input: object) -> dict:
-    """Hook input with anything of the wrong type dropped, so a handler sees a field as text or not at all."""
+    """Hook input with anything of the wrong type dropped, so a handler sees a field as text or not at all. A field
+    that can't be written as UTF-8, or that holds a NUL (outside free text), is dropped too."""
     if not isinstance(hook_input, dict):
         return {}
     return {key: value for key, value in hook_input.items()
-            if key not in _TEXT_FIELDS or isinstance(value, str)}
+            if key not in _TEXT_FIELDS or _usable(key, value)}
+
+
+def _usable(key: str, value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return key in _FREE_TEXT or "\x00" not in value
 
 
 _NEWER = "left as is: {} was written by a newer Model Router release."

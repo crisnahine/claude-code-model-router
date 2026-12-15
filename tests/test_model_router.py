@@ -28,7 +28,7 @@ from unittest import mock
 from support import (BUILD, FIXTURES, HAIKU, HARD, LOOKUP, Level, LevelSpec, Model, PLUGIN, ROOT, Rule, SCRIPT,
                      SCRIPTS, SLOWDOWN, TOO_DEEP, Sandbox, SkillLineSandbox, agents, allowlist, calls, cfg, cli, fallback, frontmatter,
                      gates, grader, health, held, hooks, intake, ladder, ledger, modpath, passes, report, request,
-                     router, session, settings, spawn, store, tokens)
+                     router, run_cli, session, settings, spawn, store, tokens)
 from modelrouter import edit_record, registry
 
 ERRORS = json.loads((FIXTURES / "model-errors.json").read_text())
@@ -10422,6 +10422,19 @@ class FailedAgentOffer(Sandbox):
                 offered = re.search(r'model: "(\w+)"', note or "")
                 if offered:
                     self.assertNotEqual(self.runs(offered[1], sid), asked)
+
+
+class UnencodableInput(Sandbox):
+    def test_a_lone_surrogate_in_the_session_id_is_read_as_missing(self):
+        code, _ = run_cli("session-start", {"session_id": "\ud800", "cwd": str(self.project), "source": "startup",
+                                           "model": "claude-opus-5-5"})
+        self.assertEqual(code, 0)
+
+    def test_a_nul_in_the_working_folder_is_read_as_missing(self):
+        call = {"subagent_type": "general-purpose", "description": "d", "prompt": LOOKUP, "model": "haiku"}
+        for cwd in ("a\x00b", "\ud800"):
+            code, _ = run_cli("pre-agent", {"session_id": "s1", "cwd": cwd, "tool_input": call})
+            self.assertEqual(code, 0, repr(cwd))
 
 
 if __name__ == "__main__":
