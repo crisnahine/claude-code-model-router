@@ -589,6 +589,21 @@ class Analysis(unittest.TestCase):
         self.assertIs(self.quality(behind)["saturated"], False)
         self.assertIsNone(self.quality([r for r in behind if r["config"] != "defaults"])["saturated"])
 
+    def test_the_saturation_cut_off_sits_between_6_and_7_of_10_against_10_of_10(self):
+        n = analyze.MIN_RUNS
+        for solved, saturated in ((6, False), (7, True)):  # exact one-sided p = 0.043 and 0.105
+            data = (rows("plugin", "lookup", [0.3] * n, [True] * n) + rows("defaults", "lookup", [0.4] * n, [True] * n)
+                    + rows("haiku-high", "lookup", [0.2] * n, [True] * solved + [False] * (n - solved)))
+            found = self.quality(data)
+            self.assertIs(found["saturated"], saturated, solved)
+            self.assertIn(f"p = {0.043 if solved == 6 else 0.105:.3f}", found["reason"])
+
+    def test_baselines_that_cost_the_same_per_solved_task_as_the_router_do_not_outrank_it(self):
+        data = [r for c, usd in (("plugin", 0.10), ("defaults", 0.50), ("haiku-high", 0.10))
+                for r in spread(c, "lookup", 6, 12, usd)]
+        row = analyze.summarize(data, routers=frozenset({"plugin"}), router="plugin", draws=200, seed=1)
+        self.assertEqual({s["class"]: s["rank"] for s in row}["lookup"], 1)
+
     def test_a_cells_draws_do_not_depend_on_the_other_cells(self):
         n = analyze.MIN_RUNS
         plugin = rows("plugin", "lookup", [0.1, 0.2, 0.3, 0.4, 0.5, 0.9, 0.15, 0.35, 0.6, 0.7], [True] * n)
