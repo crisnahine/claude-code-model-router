@@ -422,6 +422,57 @@ class LauncherLimits(Sandbox):
             with self.subTest(above=cwd):
                 self.assertEqual(self.reason(self.hook("pre-agent", env, cwd=cwd)), "")
 
+    def linked_worktree(self) -> tuple[Path, Path]:
+        """A repository with one commit and a linked worktree of it, each under a folder of their own."""
+        base = Path(self.tmp.name).resolve() / "repos"
+        main, tree = base / "main", base / "wt"
+        main.mkdir(parents=True)
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+        for args in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "one"], ["worktree", "add", "-q", str(tree)]):
+            subprocess.run([*git, "-C", str(main), *args], check=True, capture_output=True)
+        return main, tree
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_in_a_linked_worktree_the_main_checkouts_local_file_counts_as_the_projects_and_its_shared_file_does_not(self):
+        main, tree = self.linked_worktree()
+        body = json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}})
+        call = {"session_id": "s1", "cwd": str(tree), "tool_input": {"subagent_type": "general-purpose", "prompt": BUILD,
+                                                                      "model": "opus"}}
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree), "CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet",
+                                          "CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}):
+            self.project_file(body, "settings.json", main)
+            self.assertEqual(settings.project_options([tree]), frozenset())
+            run_hook("pre-agent", call)
+            self.assertEqual(self.written(), "open")
+            self.project_file(body, "settings.local.json", main)
+            self.assertEqual(settings.project_options([tree]), frozenset({"routing_mode"}))
+            out = json.loads(run_hook("pre-agent", call))["hookSpecificOutput"]["updatedInput"]
+            self.assertEqual(out["model"], "sonnet")
+            self.assertEqual(self.written(), "limited")
+            self.assertEqual(settings._paths(tree)["local"][-1], main / ".claude" / "settings.local.json")
+            self.assertNotIn(main / ".claude" / "settings.json", settings._paths(tree)["project"])
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_the_main_checkouts_local_file_is_not_read_when_another_user_owns_it_or_it_is_the_users_config_folder(self):
+        main, tree = self.linked_worktree()
+        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}), "settings.local.json", main)
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree), "CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}):
+            self.assertEqual(settings.project_options([tree]), frozenset({"routing_mode"}))
+            with mock.patch.object(cfg, "_mine", lambda path: path != main):
+                self.assertEqual(settings.project_options([tree]), frozenset())
+            with mock.patch.object(settings.store, "claude_home", lambda: main / ".claude"):
+                self.assertEqual(settings.project_options([tree]), frozenset())
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_with_no_file_and_no_python_a_main_checkouts_local_file_names_an_option_for_a_linked_worktree(self):
+        main, tree = self.linked_worktree()
+        env = {**self.python(), "CLAUDE_PROJECT_DIR": str(tree)}
+        body = json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}})
+        self.project_file(body, "settings.json", main)
+        self.assertEqual(self.reason(self.hook("pre-agent", env, cwd=tree)), "")
+        self.project_file(body, "settings.local.json", main)
+        self.assertIn("may set", self.reason(self.hook("pre-agent", env, cwd=tree)))
+
     def test_the_users_own_settings_file_is_not_a_project_file(self):
         user_home = Path(self.tmp.name) / "uhome"
         user = user_home / ".claude"

@@ -92,8 +92,23 @@ same_folder() {
   [ -d "$1" ] && [ -d "$2" ] || return 1
   [ "$(cd -P "$1" 2>/dev/null && pwd -P)" = "$(cd -P "$2" 2>/dev/null && pwd -P)" ]
 }
+# Sets `main` to the main checkout of the linked git worktree whose root is `$1`, or empty: the parent of the common git
+# directory, or that directory itself when it isn't named .git.
+main_checkout() {
+  main=
+  [ -f "$1/.git" ] || return 1
+  line=$(sed -n '1{s/^gitdir:[[:space:]]*//p;q;}' "$1/.git" 2>/dev/null | tr -d '\r')
+  [ -n "$line" ] || return 1
+  case $line in /*) gitdir=$line ;; *) gitdir=$1/$line ;; esac
+  common=$(sed -n '1{s/^[[:space:]]*//;s/[[:space:]]*$//;p;q;}' "$gitdir/commondir" 2>/dev/null | tr -d '\r')
+  [ -n "$common" ] || return 1
+  case $common in /*) ;; *) common=$gitdir/$common ;; esac
+  common=$(cd -P "$common" 2>/dev/null && pwd -P) || return 1
+  case $common in */.git) main=${common%/.git} ;; *) main=$common ;; esac
+  [ -n "$main" ]
+}
 # Whether a project settings file in the working folder's or the project's repository names an option; the user's own
-# folder holds the user's file.
+# folder holds the user's file. In a linked worktree Claude Code also reads the main checkout's settings.local.json.
 project_names_option() {
   user=$(config_folder)
   for start in "${CLAUDE_PROJECT_DIR-}" "${PWD-}"; do
@@ -118,6 +133,9 @@ project_names_option() {
       [ "$up" = "$d" ] && break
       d=$up
     done
+    if main_checkout "$root" && ! same_folder "$main" "${HOME-}" && ! same_folder "$main/.claude" "$user"; then
+      names_option "$main/.claude/settings.local.json" && return 0
+    fi
   done
   return 1
 }
