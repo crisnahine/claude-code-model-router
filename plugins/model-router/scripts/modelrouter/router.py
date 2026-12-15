@@ -9,7 +9,7 @@ from typing import Literal, Mapping, Optional, TypedDict
 from . import agents, ladder
 from .config import DEFAULT_EFFORT, EFFORTS, HIDDEN, PLUGIN_NAME, Level, plain
 from .registry import Registry, Rule
-from .settings import Settings, truthy
+from .settings import UNKNOWN, Settings, truthy
 
 
 Action = Literal["keep", "rewrite", "deny"]
@@ -1163,6 +1163,18 @@ def _runs(reg: Registry, facts: Facts, settings: Settings, model: object = "") -
         reg, facts.tool_input.get("model") if model == "" else model, {"name": facts.agent, **facts.definition},
         settings.subagent_model, settings.force, facts.closed, settings.workflow_model if facts.workflow else None,
         facts.blocked, facts)
+
+
+def explore_under_fable(reg: Registry, facts: Facts, settings: Settings, definition: dict, parent: str | None,
+                        ran: str) -> str | None:
+    """Where the built-in Explore goes when `ran` says it runs on the session's model and that is Fable: the Opus model the
+    `opus` alias runs here on the Anthropic API path, where Claude Code moves it (sub-agents.md); the session's model on a
+    third-party provider; None where the provider isn't known, so what it runs on can't be told."""
+    if ran != SESSION or definition.get("source") != "builtin" or definition.get("name") != "Explore" or reg.family(parent) != "fable":
+        return ran
+    if settings.provider is None:
+        return runs_as(reg, facts, "opus") or ran
+    return None if settings.provider == UNKNOWN else ran
 
 
 SESSION = "session"
