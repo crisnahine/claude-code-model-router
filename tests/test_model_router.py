@@ -39,6 +39,12 @@ FRAMING = json.loads((FIXTURES / "prompt-framing.json").read_text())
 HARDEST = "investigate why auth is flaky and redesign it across every service"
 
 
+def birth_times():
+    """The system's birth time where it keeps one, else one just before the write time, so a new folder is told from a delete on Linux too."""
+    real = gates._born
+    return mock.patch.object(gates, "_born", lambda info: real(info) or info.st_mtime - 0.0005)
+
+
 def listed(agent_id: str, agent: str, usd: float | None, *models: dict, **extra) -> dict:
     """What hooks/router.ts sends at a listed subagent's turn end: Claude Code's figures for it so far."""
     return {"session_id": "s1", "agent_id": agent_id, "subagent_type": agent, "models": list(models),
@@ -7168,7 +7174,8 @@ class SubagentChecks(Sandbox):
                 (self.project / ".gitignore").write_text("\n".join(rules) + "\n")
                 listed = subprocess.run(["git", "-C", str(self.project), "ls-files", "-o", "--exclude-standard"],
                                         capture_output=True, text=True, check=True).stdout.split()
-                scanned = gates._scan(self.project.resolve(), 0, time.time() + 5 * SLOWDOWN)
+                with birth_times():
+                    scanned = gates._scan(self.project.resolve(), 0, time.time() + 5 * SLOWDOWN)
                 self.assertEqual(sorted(os.path.relpath(path, self.project.resolve()).replace(os.sep, "/") for _, path, _ in scanned),
                                  sorted(file for file in listed if file != ".gitignore"))
 
@@ -7869,10 +7876,11 @@ class SubagentChecks(Sandbox):
         self.clock = datetime.datetime(2099, 1, 1, 1, tzinfo=datetime.timezone.utc).timestamp()
         os.utime(beside / "other.md", (self.clock - 60, self.clock - 60))
         # After `cd ..` the hook's cwd is the folder above the project.
-        self.assertEqual(len(gates._changed_on_disk({"cwd": str(self.project.parent)}, 0.0)), 1)
+        with birth_times():
+            self.assertEqual(len(gates._changed_on_disk({"cwd": str(self.project.parent)}, 0.0)), 1)
         # A session started in the home folder that moved into a project still has that project scanned.
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.project.parent)}), \
-                mock.patch.object(Path, "home", return_value=self.project.parent):
+                mock.patch.object(Path, "home", return_value=self.project.parent), birth_times():
             self.assertEqual(len(gates._changed_on_disk({"cwd": str(self.project)}, 0.0)), 1)
 
     def test_an_agent_that_wrote_a_project_file_through_a_shell_heredoc_edited_it(self):
