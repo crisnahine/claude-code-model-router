@@ -519,6 +519,17 @@ class LauncherLimits(Sandbox):
         finally:
             main.chmod(0o755)
 
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_a_dangling_claude_link_in_the_worktree_still_adds_the_main_checkouts_local_file(self):
+        base = Path(self.tmp.name).resolve() / "repos"
+        main, tree, gitdir = base / "main", base / "wt", base / "gitdir"
+        for folder in (main / ".git", tree, gitdir):
+            folder.mkdir(parents=True)
+        (tree / ".git").write_bytes(f"gitdir: {gitdir}\n".encode("utf-8"))
+        (gitdir / "commondir").write_bytes(f"{main / '.git'}\n".encode("utf-8"))
+        (tree / ".claude").symlink_to(base / "gone")
+        self.assertEqual(settings._main_locals([tree]), [main / ".claude" / "settings.local.json"])
+
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_the_main_checkouts_local_file_is_not_read_when_another_user_owns_it_or_it_is_the_users_config_folder(self):
         main, tree = self.linked_worktree()

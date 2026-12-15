@@ -212,9 +212,9 @@ def _set_by_project(starts: list, live: dict, read: dict | None) -> set:
 
 
 def _present(path: Path) -> bool:
-    """Whether `path` exists, raising for one that can't be looked at, which `Path.exists` hides on newer Pythons."""
+    """Whether `path` exists, as `Path.exists` answers, but raising for one that can't be looked at, which newer Pythons hide."""
     try:
-        os.lstat(path)
+        os.stat(path)
     except FileNotFoundError:
         return False
     return True
