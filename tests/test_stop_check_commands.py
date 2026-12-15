@@ -1442,6 +1442,16 @@ class StopCheck(StopTranscripts):
         self.advance(10)
         hooks.post_edit({"session_id": "s1", "cwd": str(self.project),
                          "tool_input": {"file_path": str(self.project / "src" / "parser.py")}})
+    @unittest.skipIf(os.name == "nt", "st_ctime is the creation time on Windows, so only the file's own mtime is read there")
+    def test_a_file_an_agent_wrote_in_a_shell_call_counts_though_its_mode_changed_after_every_call_ended(self):
+        path = self.project / "src" / "app.py"
+
+        def change():
+            path.write_text("x = 2\n", encoding="utf-8")
+            time.sleep(0.5)
+            path.chmod(0o755)
+        self.assertIsNotNone(self.agent_shell_changing("sh gen.sh", change, ends=0.2))
+
         self.assertIn("an agent changed project files",
                       json.dumps(self.agent_shell_then_stop(self.at(self.bash("cat > src/a.py <<'EOF'\nx = 1\nEOF"), 5))))
 

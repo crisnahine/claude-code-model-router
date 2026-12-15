@@ -873,6 +873,9 @@ def _git_bool(value: str) -> bool | None:
     return amount != 0 if -2 ** 31 <= amount < 2 ** 31 else None
 
 
+_SAME_CHANGE = 0.05  # seconds between a file's write and change times that make them two changes
+
+
 def _changed_in(info: os.stat_result, since: float, now: float) -> float | None:
     """The latest of a file's write and change times inside the window, or None: a rename, a copy that keeps times and an
     unpack move only its change time, and a mode change after the window must not hide a write inside it. Windows keeps
@@ -892,7 +895,7 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
     todo = [(str(root), 0, [], moved_at)]
     while todo:
         folder, depth, rules, moved_at = todo.pop()
-        # A folder whose own time moved and that holds nothing changed lost an entry: a delete leaves no file to stat.
+        # A folder whose own time moved and that holds no entry made with the move lost one: a delete leaves no file to stat.
         moved, explained = since < moved_at <= now, False
         # Rules a folder's own .gitignore holds come after its parents', so they win.
         rules = rules + own if (own := _ignore_rules(Path(folder), depth, folds)) else rules
@@ -904,7 +907,7 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                         return found
                     probe = moved and not explained and entry.name != ".git"
                     if entry.name.startswith("."):
-                        explained = explained or probe and _entry_changed(entry, since, now)
+                        explained = explained or probe and _arrived(entry, moved_at)
                         continue
                     parts = entry.path[len(str(root)) + 1:].replace(os.sep, "/").split("/")
                     try:
@@ -913,17 +916,23 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                             if name not in _NOT_WORK and not _ignored(parts, rules, True) and not _junction(entry):
                                 info = entry.stat(follow_symlinks=False) if posix else None
                                 todo.append((entry.path, len(parts), rules, info.st_mtime if info else 0.0))
-                                explained = explained or bool(info) and _changed_in(info, since, now) is not None
+                                explained = explained or probe and bool(info) and _arrived(entry, moved_at, info)
                             else:
-                                explained = explained or probe and _entry_changed(entry, since, now)
+                                explained = explained or probe and _arrived(entry, moved_at)
                             continue
                         info = entry.stat(follow_symlinks=False)
                     except OSError:
                         continue
                     at = _changed_in(info, since, now)
-                    explained = explained or at is not None
-                    if at is not None and not _ignored(parts, rules, False):
+                    if at is None:
+                        continue
+                    if _ignored(parts, rules, False):
+                        explained = explained or probe and _arrived(entry, moved_at, info)
+                    else:
+                        explained = True
                         found.append((at, entry.path, info.st_size))
+                        if since < info.st_mtime <= now and at - info.st_mtime > _SAME_CHANGE:  # a write, then a later mode change
+                            found.append((info.st_mtime, entry.path, info.st_size))
         except OSError:
             continue
         if moved and not explained:
@@ -931,11 +940,14 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
     return found
 
 
-def _entry_changed(entry: os.DirEntry, since: float, now: float) -> bool:
+def _arrived(entry: os.DirEntry, moved_at: float, info: os.stat_result | None = None) -> bool:
+    """Whether an entry the scan doesn't report was made or moved in as its folder's time moved, so it, not a delete, moved
+    it. Its birth time says so where the system keeps one, its write time elsewhere, since a renamed entry keeps that."""
     try:
-        return _changed_in(entry.stat(follow_symlinks=False), since, now) is not None
+        info = info or entry.stat(follow_symlinks=False)
     except OSError:
         return False
+    return moved_at - 0.01 <= getattr(info, "st_birthtime", info.st_mtime) <= moved_at + 0.25
 
 
 # A line past these is no path a project has, and would only cost time to match.
