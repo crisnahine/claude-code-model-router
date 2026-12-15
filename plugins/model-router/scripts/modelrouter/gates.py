@@ -4647,8 +4647,8 @@ _WATCHERS = ("shell", "monitor")
 def still_running(hook_input: dict) -> bool:
     """Background work that can still change the project (hooks.md#stop-input) means the turn is paused, not done. A
     shell or a monitor only runs or watches; every other kind counts, an unknown one too."""
-    return any(isinstance(task, dict) and task.get("type") not in _WATCHERS
-               for task in hook_input.get("background_tasks") or [])
+    tasks = hook_input.get("background_tasks")
+    return isinstance(tasks, list) and any(isinstance(task, dict) and task.get("type") not in _WATCHERS for task in tasks)
 
 
 @_one_run

@@ -111,7 +111,8 @@ class CallsAndTasks(unittest.TestCase):
     def test_a_shell_or_a_monitor_alone_is_no_work_left_running(self):
         for tasks, running in (([{"type": "shell"}, {"type": "monitor"}], False), ([{"type": "agent"}], True),
                                ([{"type": "shell"}, {"type": "workflow"}], True), ([{"type": "later"}], True),
-                               ([{}], True), (["junk", None], False), (None, False)):
+                               ([{}], True), (["junk", None], False), (None, False), (5, False), (2.5, False),
+                               (True, False), ("agent", False), ({"type": "agent"}, False)):
             with self.subTest(tasks=tasks):
                 self.assertIs(gates.still_running({"background_tasks": tasks}), running)
 
