@@ -1313,6 +1313,31 @@ class StopCheck(StopTranscripts):
             with self.subTest(command=command):
                 self.assertFalse(self.asked_after(command, text))
 
+    def test_any_failed_cd_pushd_or_popd_line_means_the_move_did_not_happen(self):
+        failed = ("bash: line 1: cd: too many arguments", "sh: 1: cd: too many arguments", "(eval):cd:1: string not in pwd: my",
+                  "zsh:cd:1: string not in pwd: my", "zsh:cd:1: too many arguments", "bash: line 1: cd: HOME not set",
+                  "bash: line 1: cd: OLDPWD not set", "bash: line 1: cd: -x: invalid option\ncd: usage: cd [-L|-P] [dir]",
+                  "bash: line 1: pushd: nodir: No such file or directory", "bash: line 1: pushd: no other directory",
+                  "bash: line 1: popd: directory stack empty", "zsh:pushd:1: no such file or directory: nodir",
+                  "(eval):popd:1: directory stack empty", "bash: line 1: cd: a: Stale file handle", "cd: HOME not set",
+                  "/work/run.sh: line 4: cd: too many arguments")
+        for text in failed:
+            with self.subTest(text=text):
+                self.assertIn(transcript.CD, transcript.not_started(text)[1])
+        for text in ("cd-tool: not found", "grep: cd: No such file", "ccd: x: y", "(eval):cdx:1: no", "echo cd: nodir", "pushdx: a: b"):
+            with self.subTest(text=text):
+                self.assertNotIn(transcript.CD, transcript.not_started(text)[1])
+        for command, text in (("cd my dir && pytest -q", "bash: line 1: cd: too many arguments"),
+                              ("cd my dir && pytest -q", "(eval):cd:1: string not in pwd: my"),
+                              ("cd - && pytest -q", "bash: line 1: cd: OLDPWD not set"), ("cd && pytest -q", "bash: line 1: cd: HOME not set"),
+                              ("cd -x api && pytest -q", "bash: line 1: cd: -x: invalid option"),
+                              ("pushd nodir && pytest -q", "bash: line 1: pushd: nodir: No such file or directory"),
+                              ("popd && pytest -q", "bash: line 1: popd: directory stack empty"),
+                              ("pushd nodir && pytest -q", "(eval):pushd:1: no such file or directory: nodir"),
+                              ("sh -c 'pushd nodir && pytest -q'", "sh: 1: pushd: not found")):
+            with self.subTest(command=command, text=text):
+                self.assertTrue(self.asked_after(command, "Exit code 1\n" + text))
+
     def test_a_shell_string_of_100000_characters_reads_in_under_a_second(self):
         text = "Exit code 127\nbash: line 1: pytest: command not found"
         for command in ("sh -" + "c" * 100_000, "bash -" + "c" * 100_000 + " 'pytest'", "sh " + "-a " * 33_000 + "-c",
