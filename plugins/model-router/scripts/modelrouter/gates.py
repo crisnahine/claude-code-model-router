@@ -873,10 +873,12 @@ def _git_bool(value: str) -> bool | None:
     return amount != 0 if -2 ** 31 <= amount < 2 ** 31 else None
 
 
-def _changed_at(info: os.stat_result) -> float:
-    """When a file last changed: a rename, a copy that keeps times and an unpack move its change time, not its write time.
-    Windows keeps its creation time there."""
-    return info.st_mtime if os.name == "nt" else max(info.st_mtime, info.st_ctime)
+def _changed_in(info: os.stat_result, since: float, now: float) -> float | None:
+    """The latest of a file's write and change times inside the window, or None: a rename, a copy that keeps times and an
+    unpack move only its change time, and a mode change after the window must not hide a write inside it. Windows keeps
+    its creation time there."""
+    times = (info.st_mtime,) if os.name == "nt" else (info.st_mtime, info.st_ctime)
+    return max((at for at in times if since < at <= now), default=None)
 
 
 def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
@@ -911,16 +913,16 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                             if name not in _NOT_WORK and not _ignored(parts, rules, True) and not _junction(entry):
                                 info = entry.stat(follow_symlinks=False) if posix else None
                                 todo.append((entry.path, len(parts), rules, info.st_mtime if info else 0.0))
-                                explained = explained or bool(info) and since < _changed_at(info) <= now
+                                explained = explained or bool(info) and _changed_in(info, since, now) is not None
                             else:
                                 explained = explained or probe and _entry_changed(entry, since, now)
                             continue
                         info = entry.stat(follow_symlinks=False)
                     except OSError:
                         continue
-                    at = _changed_at(info)
-                    explained = explained or since < at <= now
-                    if since < at <= now and not _ignored(parts, rules, False):
+                    at = _changed_in(info, since, now)
+                    explained = explained or at is not None
+                    if at is not None and not _ignored(parts, rules, False):
                         found.append((at, entry.path, info.st_size))
         except OSError:
             continue
@@ -931,7 +933,7 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
 
 def _entry_changed(entry: os.DirEntry, since: float, now: float) -> bool:
     try:
-        return since < _changed_at(entry.stat(follow_symlinks=False)) <= now
+        return _changed_in(entry.stat(follow_symlinks=False), since, now) is not None
     except OSError:
         return False
 

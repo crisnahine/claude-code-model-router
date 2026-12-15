@@ -1395,6 +1395,18 @@ class StopCheck(StopTranscripts):
                 store.drop_entry("edits", "s1")
                 self.assertIsNotNone(self.agent_shell_changing(command, change))
 
+    @unittest.skipIf(os.name == "nt", "st_ctime is the creation time on Windows, so only the file's own mtime is read there")
+    def test_a_file_written_in_the_window_counts_though_its_mode_changed_after_it(self):
+        path = self.project / "src" / "app.py"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x = 2\n", encoding="utf-8")
+        written = path.stat().st_mtime
+        time.sleep(0.05)
+        path.chmod(0o755)
+        self.assertGreater(path.stat().st_ctime, written + 0.01)
+        found = [name for _, name, _ in gates._scan(self.project, written - 1, written + 0.01)]
+        self.assertIn(str(path), found)
+
     def test_an_agents_command_that_only_reads_or_makes_a_cache_folder_gets_no_ask(self):
         def import_module():
             (self.project / "src" / "__pycache__").mkdir()
