@@ -261,8 +261,8 @@ def _paths(project: Path) -> dict[str, list[Path]]:
 
 
 def effort_layers(project: Path, read: dict | None = None) -> dict:
-    """The settings sources' effort keys as the files hold them, the nearest project folder's first for a project source and
-    the repository root's for the local source, for a hook the mod sent no sources to."""
+    """The settings sources' effort keys, the nearest project folder's first for a project source and the repository root's
+    for the local source, for a hook the mod sent no sources to; managed ones as the files hold them, the rest resolved."""
     paths = _paths(project)
     found = {source: _effort_keys([d for _, d in _source(paths, source, read)]) for source in paths if source != "policy"}
     # Each managed key comes from the winning object that sets it; a block merges key by key as drop-in files do, a later
@@ -277,17 +277,27 @@ def effort_layers(project: Path, read: dict | None = None) -> dict:
 
 def _effort_keys(objects: list) -> dict:
     """One source's effort keys from its files, the winning one first, as Claude Code resolves each model: the first file
-    with a top-level `effortLevel` sets it and outranks a model's level in any file below it; caps merge per model."""
-    top = next((i for i, d in enumerate(objects) if "effortLevel" in d), len(objects))
-    blocks = []
-    for i, d in reversed(list(enumerate(objects))):
+    with a valid top-level `effortLevel` sets it and outranks a model's level in any file below it; a model's lowest cap
+    counts. An invalid value counts as unset."""
+    levels, caps = allowlist.KEY_EFFORTS["effortLevel"], allowlist.KEY_EFFORTS["maxEffortLevel"]
+    top = next((i for i, d in enumerate(objects) if d.get("effortLevel") in levels), len(objects))
+    models: dict = {}
+    for i, d in enumerate(objects):
         block = d.get("modelSettings")
-        if isinstance(block, dict):
-            blocks.append(block if i <= top else
-                          {m: {k: v for k, v in e.items() if k != "effortLevel"} if isinstance(e, dict) else e
-                           for m, e in block.items()})
+        for name, entry in block.items() if isinstance(block, dict) else ():
+            if not isinstance(entry, dict):
+                continue
+            got = models.setdefault(name, {})
+            if i <= top and "effortLevel" not in got and entry.get("effortLevel") in levels:
+                got["effortLevel"] = entry["effortLevel"]
+            cap = entry.get("maxEffortLevel")
+            if cap in caps and caps.index(cap) < caps.index(got.get("maxEffortLevel", caps[-1])):
+                got["maxEffortLevel"] = cap
+            elif cap == caps[-1] and "maxEffortLevel" not in got:
+                got["maxEffortLevel"] = cap
+    models = {name: entry for name, entry in models.items() if entry}
     return {**({"effortLevel": objects[top]["effortLevel"]} if top < len(objects) else {}),
-            **({"modelSettings": _merged(blocks)} if blocks else {})}
+            **({"modelSettings": models} if models else {})}
 
 
 def _merged(maps: list, depth: int = 8) -> dict:

@@ -533,6 +533,17 @@ class LauncherLimits(Sandbox):
         self.assertEqual(found, {"effortLevel": "low", "modelSettings": {"claude-opus-5-5": {"effortLevel": "high"},
                                                                           "claude-sonnet-5-5": {"maxEffortLevel": "medium"}}})
 
+    def test_an_invalid_top_level_in_a_higher_file_hides_no_lower_files_model_level(self):
+        found = self.effort_of_two_local_files(
+            {"effortLevel": "max"}, {"modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}})
+        self.assertEqual(found, {"modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}})
+
+    def test_the_lowest_cap_of_a_model_counts_and_an_invalid_field_hides_no_valid_one(self):
+        found = self.effort_of_two_local_files(
+            {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "xhigh", "effortLevel": "bogus"}}},
+            {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "low", "effortLevel": "high"}}})
+        self.assertEqual(found, {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "low", "effortLevel": "high"}}})
+
     def test_a_model_settings_value_that_is_no_object_hides_no_lower_files_block(self):
         found = self.effort_of_two_local_files(
             {"modelSettings": "high"}, {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "high"}}})
