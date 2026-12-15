@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import datetime
 import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from support import Sandbox, gates
 from modelrouter import edit_record
@@ -108,9 +111,31 @@ class CallsAndTasks(unittest.TestCase):
     def test_a_shell_or_a_monitor_alone_is_no_work_left_running(self):
         for tasks, running in (([{"type": "shell"}, {"type": "monitor"}], False), ([{"type": "agent"}], True),
                                ([{"type": "shell"}, {"type": "workflow"}], True), ([{"type": "later"}], True),
-                               ([{}], True), (["junk", None], False), (None, False)):
+                               ([{}], True), (["junk", None], False), (None, False), (5, False), (2.5, False),
+                               (True, False), ("agent", False), ({"type": "agent"}, False)):
             with self.subTest(tasks=tasks):
                 self.assertIs(gates.still_running({"background_tasks": tasks}), running)
+
+
+class Started(unittest.TestCase):
+    def started(self, row: dict) -> float:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "agent.jsonl"
+            path.write_text(json.dumps(row) + "\n" + json.dumps({"timestamp": iso(SINCE + 50)}) + "\n", encoding="utf-8")
+            return gates._started(str(path))
+
+    def test_a_brief_longer_than_the_first_read_still_gives_the_start_stamp(self):
+        for size in (1_000, 200_000, 300_000, 3_000_000):
+            with self.subTest(size=size):
+                row = {"type": "user", "message": {"role": "user", "content": "x" * size}, "timestamp": iso(SINCE)}
+                self.assertAlmostEqual(self.started(row), SINCE, places=2)
+
+    def test_a_first_row_with_no_stamp_gives_the_next_rows(self):
+        self.assertAlmostEqual(self.started({"type": "summary", "summary": "x" * 300_000}), SINCE + 50, places=2)
+
+    def test_no_stamp_in_a_row_past_the_cap_reads_as_0(self):
+        with mock.patch.object(gates, "_STAMP_READ", 100_000):
+            self.assertEqual(self.started({"type": "summary", "summary": "x" * 300_000}), 0.0)
 
 
 class Notes(unittest.TestCase):

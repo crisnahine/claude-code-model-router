@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import datetime as _dt
 import functools
-from typing import Iterator
+import re
+from typing import Callable, Iterator
 
 from . import store
 
@@ -32,6 +33,45 @@ def _blocks(row) -> Iterator[dict]:
     for block in content if isinstance(content, list) else []:
         if isinstance(block, dict):
             yield block
+
+
+def _text(block: dict) -> str:
+    """The text of a tool_result block."""
+    text = block.get("content")
+    if isinstance(text, list):
+        text = "".join(str(part.get("text", "")) for part in text if isinstance(part, dict))
+    return str(text or "")
+
+
+def _moved(text: str) -> bool:
+    """Whether a Bash result says Claude Code moved the command to the background, at its timeout or for a message."""
+    text = text.lstrip()[:100]
+    return text.startswith("Command was moved to the background (ID: ") or (
+        text.startswith("Command did not complete within its ") and "s timeout and was moved to the background (ID: " in text)
+
+
+# A runner that found nothing to run, whatever the check was: npm and yarn without the script, make without the target,
+# cargo and go outside a project, `npx tsc` without typescript.
+_RUNNER_NEVER = (r"Missing script|No rule to make target|Command \"[^\"\n]+\" not found|could not find `Cargo\.toml`"
+                 r"|go\.mod file not found|This is not the tsc command")
+# The shell's own lines only: a utility's `cat: x: No such file or directory` says nothing of the check.
+_SHELL_LINE = r"^(?:\S*(?:ba|z|da|k|)sh: |\(eval\):\d+: )?(?:(?:line )?\d+: )?(?:(?:cd|source|\.|exec|eval|command|builtin): )?"
+_NOT_FOUND = (_SHELL_LINE + r"([^\s:]+): (?:command not found|not found|No such file or directory|Permission denied|cannot execute[^\n]*)[ \t\r]*$",
+              r"^(?:\S*sh: |\(eval\):\d+: )(?:command not found|no such file or directory|permission denied): (\S+)[ \t\r]*$",
+              r"No module named '?([\w.]+)", r"can't open file '([^'\n]+)'",
+              r"The term '([^'\n]+)' is not recognized", r"^'([^'\n]+)' is not recognized as an internal or external command")
+
+
+@functools.lru_cache(maxsize=None)
+def _never() -> tuple:
+    return re.compile(_RUNNER_NEVER), [re.compile(pattern, re.M) for pattern in _NOT_FOUND]
+
+
+def not_started(text: str) -> tuple[bool, list[str]]:
+    """Whether a failed command's text is a runner's own not-found line, and the names its shell or interpreter couldn't find."""
+    runner, finders = _never()
+    text = text[:65536]
+    return bool(runner.search(text)), [name for finder in finders for name in finder.findall(text)]
 
 
 class Rows:
@@ -97,20 +137,34 @@ class Rows:
                     ended[block["tool_use_id"]] = at
         return ended
 
-    def refused(self, ids: set) -> set:
+    def refused(self, ids: set, ran: Callable[[str, list[str]], bool] | None = None) -> set:
         """The calls among `ids` whose result is an error other than a non-zero exit: refused, denied by a hook or auto
-        mode, or never started."""
+        mode, or never started. A failed call whose text shows its tool never started counts too: a runner's own line, or
+        a program or script the shell couldn't find, unless `ran(call, names)` says a check had run before the first of
+        `names` in the command."""
         found = set()
         for _, row in self._rows_holding('"tool_result"') if ids - {None} else ():
             for block in _blocks(row):
                 if (not isinstance(block.get("tool_use_id"), str) or block["tool_use_id"] not in ids
                         or block.get("is_error") is not True):
                     continue
-                text = block.get("content")
-                if isinstance(text, list):
-                    text = "".join(str(p.get("text", "")) for p in text if isinstance(p, dict))
+                text = _text(block)
                 # Bash reports a command that ran and failed as "Exit code N".
-                if not str(text or "").startswith("Exit code "):
+                if not text.startswith("Exit code "):
+                    found.add(block["tool_use_id"])
+                    continue
+                runner, names = not_started(text)
+                if runner or names and not (ran and ran(block["tool_use_id"], names)):
+                    found.add(block["tool_use_id"])
+        return found
+
+    def moved(self, ids: set) -> set:
+        """The calls among `ids` that Claude Code moved to the background: the command goes on running after its result."""
+        found = set()
+        for _, row in self._rows_holding('"tool_result"', "moved to the background") if ids - {None} else ():
+            for block in _blocks(row):
+                if (isinstance(block.get("tool_use_id"), str) and block["tool_use_id"] in ids
+                        and _moved(_text(block))):
                     found.add(block["tool_use_id"])
         return found
 

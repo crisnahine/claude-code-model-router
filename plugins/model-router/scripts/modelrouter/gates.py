@@ -194,6 +194,10 @@ _run_until = 0.0
 _reported = False  # whether this hook run has printed a reader error
 
 
+class _TimeUp(Exception):
+    """The hook run's time or budget ran out while a command was being split."""
+
+
 def _charge(names: int) -> bool:
     """Takes `names` off the hook run's budget. False once it is spent or its time is up."""
     global _run_left
@@ -224,6 +228,8 @@ def _or_else(answer):
         def safe(*args, **kwargs):
             try:
                 return read(*args, **kwargs)
+            except _TimeUp:
+                return answer(*args, **kwargs) if callable(answer) else answer
             except Exception as exc:
                 _report(exc)
                 return answer(*args, **kwargs) if callable(answer) else answer
@@ -491,8 +497,9 @@ def _shell(hook_input: dict, tail: str | None = None) -> _Shell:
             break
         if isinstance(block.get("id"), str) and call not in read:  # a repeated id keeps its newest row's reading
             read[call] = _project_check(hook_input, command, block.get("name") == "PowerShell")
+    moved = transcript.rows(tail).moved({call for _, call, *_ in commands})
     for stamp, call, block, given, command in commands:
-        if not read.get(call) and (given.get("run_in_background") is True
+        if not read.get(call) and (given.get("run_in_background") is True or call in moved
                                    or _detaches(command, block.get("name") == "PowerShell")):
             background.add(call)
         if _heredoc_writes(hook_input, command, block.get("name") == "PowerShell"):
@@ -763,12 +770,19 @@ def _ran_until(tail: str | None, started: dict) -> list[tuple[float, float]]:
 _STAMP = _Lazy(r'"timestamp"\s*:\s*"([^"]+)"')
 
 
+_STAMP_READ = 16 * 1024 * 1024  # how far into a transcript its first stamp is looked for, a long first row included
+
+
 def _started(transcript_path: object) -> float:
     """When a transcript begins, or 0 when it can't be read."""
     try:
         with open(os.path.expanduser(str(transcript_path or "")), "rb") as fh:
-            found = _STAMP.search(fh.read(256 * 1024).decode("utf-8", "replace"))
-        return transcript.time_of(found.group(1)) if found else 0.0
+            left = _STAMP_READ
+            while left > 0 and (line := fh.readline(left)):
+                left -= len(line)
+                if found := _STAMP.search(line.decode("utf-8", "replace")):
+                    return transcript.time_of(found.group(1))
+        return 0.0
     except (OSError, ValueError):
         return 0.0
 
@@ -859,12 +873,27 @@ def _git_bool(value: str) -> bool | None:
     return amount != 0 if -2 ** 31 <= amount < 2 ** 31 else None
 
 
+def _changed_in(info: os.stat_result, since: float, now: float) -> float | None:
+    """The latest of a file's write and change times inside the window, or None: a rename, a copy that keeps times and an
+    unpack move only its change time, and a mode change after the window must not hide a write inside it. Windows keeps
+    its creation time there."""
+    times = (info.st_mtime,) if os.name == "nt" else (info.st_mtime, info.st_ctime)
+    return max((at for at in times if since < at <= now), default=None)
+
+
 def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
     stop_at = time.monotonic() + _SCAN_SECONDS
-    folds = _folds(root)
-    found, seen, todo = [], 0, [(str(root), 0, [])]
+    folds, posix = _folds(root), os.name != "nt"
+    found, seen = [], 0
+    try:
+        moved_at = os.stat(root).st_mtime if posix else 0.0
+    except OSError:
+        moved_at = 0.0
+    todo = [(str(root), 0, [], moved_at)]
     while todo:
-        folder, depth, rules = todo.pop()
+        folder, depth, rules, moved_at = todo.pop()
+        # A folder whose own time moved and that holds nothing changed lost an entry: a delete leaves no file to stat.
+        moved, explained = since < moved_at <= now, False
         # Rules a folder's own .gitignore holds come after its parents', so they win.
         rules = rules + own if (own := _ignore_rules(Path(folder), depth, folds)) else rules
         try:
@@ -873,23 +902,40 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                     seen += 1
                     if seen > _SCAN_LIMIT or time.monotonic() > stop_at:
                         return found
+                    probe = moved and not explained and entry.name != ".git"
                     if entry.name.startswith("."):
+                        explained = explained or probe and _entry_changed(entry, since, now)
                         continue
                     parts = entry.path[len(str(root)) + 1:].replace(os.sep, "/").split("/")
                     try:
                         if entry.is_dir(follow_symlinks=False):
                             name = entry.name.lower() if folds else entry.name
                             if name not in _NOT_WORK and not _ignored(parts, rules, True) and not _junction(entry):
-                                todo.append((entry.path, len(parts), rules))
+                                info = entry.stat(follow_symlinks=False) if posix else None
+                                todo.append((entry.path, len(parts), rules, info.st_mtime if info else 0.0))
+                                explained = explained or bool(info) and _changed_in(info, since, now) is not None
+                            else:
+                                explained = explained or probe and _entry_changed(entry, since, now)
                             continue
                         info = entry.stat(follow_symlinks=False)
                     except OSError:
                         continue
-                    if since < info.st_mtime <= now and not _ignored(parts, rules, False):
-                        found.append((info.st_mtime, entry.path, info.st_size))
+                    at = _changed_in(info, since, now)
+                    explained = explained or at is not None
+                    if at is not None and not _ignored(parts, rules, False):
+                        found.append((at, entry.path, info.st_size))
         except OSError:
             continue
+        if moved and not explained:
+            found.append((moved_at, folder, 0))
     return found
+
+
+def _entry_changed(entry: os.DirEntry, since: float, now: float) -> bool:
+    try:
+        return _changed_in(entry.stat(follow_symlinks=False), since, now) is not None
+    except OSError:
+        return False
 
 
 # A line past these is no path a project has, and would only cost time to match.
@@ -2850,11 +2896,11 @@ _SHELL_IDS = itertools.count(1)
 _FD_NUMBER = _Lazy(r"[0-9]+")
 
 
-def _quoted_word(word: str, escaped: int | None, before: list[str]) -> str:
+def _quoted_word(word: str, escaped: int | None, leading: bool) -> str:
     """A word as the shell reads it once quoted, in command position: `'time'` is the program, as `\\time` is, and a word with
-    a quote or a backslash before its `=` names a command, as in `\\time=1`, and is no assignment."""
-    if escaped is None or before and not (before[0] in _KEYWORD_WORDS or _ASSIGN.match(before[0])) or not all(
-            w in _KEYWORD_WORDS or _ASSIGN.match(w) for w in before):
+    a quote or a backslash before its `=` names a command, as in `\\time=1`, and is no assignment. `leading` is whether
+    every word before it is a keyword or an assignment."""
+    if escaped is None or not leading:
         return word
     if word == "time":
         return "/usr/bin/time"
@@ -2873,10 +2919,15 @@ def _parts(command: str, subs: bool = False, nest: int = 0, tags: list | None = 
     words: list[str] = []
     word: str | None = None
     quote, i, target = None, 0, False
+    leading = True  # whether every word so far in `words` is a keyword or an assignment
     escaped: int | None = None  # where the first quote or backslash of this word stands in it
     has_brace = "${" in command
     brace = 0  # the `${` this word holds that no `}` closes: its spaces and `#` are no break and no comment
+    steps = 0
     while i < len(command):
+        steps += 1
+        if not steps & 1023 and not _charge(0):
+            raise _TimeUp
         c = command[i]
         if quote and c != quote and c != "\\":
             end = command.find(quote, i) if quote == "'" else _QUOTED_RUN.match(command, i).end()
@@ -2933,7 +2984,8 @@ def _parts(command: str, subs: bool = False, nest: int = 0, tags: list | None = 
                     i += 1
                     continue
                 if not target and not (c in "<>" and _FD_NUMBER.fullmatch(word) and command[i - len(word):i] == word):
-                    words.append(word if escaped is None else _quoted_word(word, escaped, words))
+                    words.append(word if escaped is None else _quoted_word(word, escaped, leading))
+                    leading = leading and (words[-1] in _KEYWORD_WORDS or bool(_ASSIGN.match(words[-1])))
                 word, target, escaped = None, False, None
                 if brace:
                     brace = 0
@@ -2947,7 +2999,7 @@ def _parts(command: str, subs: bool = False, nest: int = 0, tags: list | None = 
                     opened = next(_SHELL_IDS) * (-1 if c == "`" else 1)
                 if words:
                     parts.append(words)
-                    words = []
+                    words, leading = [], True
                     if tags is not None:
                         tags.append((abs(inside[-1]) if inside else shell,
                                      abs(opened) if c == "`" or i and command[i - 1] in "$<>" else 0))
@@ -2964,7 +3016,7 @@ def _parts(command: str, subs: bool = False, nest: int = 0, tags: list | None = 
             continue
         i += 1
     if word is not None and not target:
-        words.append(word if escaped is None else _quoted_word(word, escaped, words))
+        words.append(word if escaped is None else _quoted_word(word, escaped, leading))
     if words:
         parts.append(words)
         if tags is not None:
@@ -2990,6 +3042,8 @@ def _substitution_end(command: str, at: int) -> int:
 
 def _substitution_parts(command: str, at: int, end: int, nest: int, tags: list | None, closes: dict | None) -> list[list[str]]:
     """The simple commands inside the substitution at `command[at:end]`, tagged in `tags` as in a subshell of its own."""
+    if not _charge(0):
+        raise _TimeUp
     inner = command[at + 2 if command[at] == "$" else at + 1:end]
     inner = inner[:-1] if inner.endswith(")" if command[at] == "$" else "`") else inner
     shell = next(_SHELL_IDS)
@@ -3177,6 +3231,7 @@ def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
     crossed = [] if crossed is None else crossed
     shell = not (i and _ASSIGN.match(words[i - 1]))  # `time` is the shell's own only where a keyword can be, not after `x=1`
     assigned = False  # whether the wrapper before is `eval` with assignments, as in `eval x=1 time pytest`
+    named = any(name not in _SHELL_ASSIGNS for name in crossed if name)  # whether a wrapper past is no shell assignment
     while i < len(words):
         name, rest = _base(words[i]), words[i + 1:i + 3]
         key = next((k for k in (" ".join([name, *rest]), " ".join([name, *rest[:1]]), name) if k in _WRAPPERS), None)
@@ -3191,7 +3246,7 @@ def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
                 i = k + 1
                 continue
             return i
-        if key == "!" and (not shell or any(name not in _SHELL_ASSIGNS for name in crossed if name)):
+        if key == "!" and (not shell or named):
             crossed.append(None)
             return len(words)  # `!` is a command name after a wrapper or an assignment, which no shell finds
         if _WRAPPERS[key] is None or key == "time" and assigned and "/" not in words[i]:
@@ -3217,6 +3272,7 @@ def _unwrap(words: list[str], i: int, crossed: list | None = None) -> int:
         if any(w in _LINE_FLAGS.get(key, ()) for w in words[i + 1:command]):
             return i
         crossed.append(key)
+        named = named or key not in _SHELL_ASSIGNS
         i = command
     return i
 
@@ -4484,6 +4540,32 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
     return is_check(command, without_own, posix=not powershell)
 
 
+_TOKEN = _Lazy(r"""(?P<word>(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s;&|()<>'"\\])+)|(?P<redirect>\d*[<>]+&?)|(?P<op>[;&|()]+)""", re.S)
+
+
+def _missing_word(command: str, names: list[str]) -> tuple[int, int] | None:
+    """Where the first bare word of the command that is one of `names` starts, and where the statement that holds it ends
+    (the start of what an unconditional `;` or a line break lets run after it), or None when no such word stands there. A
+    word with a quote in it and a redirect's target are not bare."""
+    after_redirect, spot, end = False, None, None
+    previous = 0
+    for token in _TOKEN.finditer(command):
+        if spot is not None and end is None and ("\n" in command[previous:token.start()] or (
+                token["op"] and ";" in token["op"] and "&" not in token["op"] and "|" not in token["op"])):
+            end = previous + command[previous:token.start()].index("\n") + 1 if "\n" in command[previous:token.start()] else token.end()
+        previous = token.end()
+        if token["redirect"]:
+            after_redirect = True
+        elif token["word"]:
+            if (spot is None and not after_redirect and not _QUOTES.search(token["word"])
+                    and any(os.path.basename(token["word"]) == os.path.basename(name) for name in names)):
+                spot = token.start()
+            after_redirect = False
+        else:
+            after_redirect = False
+    return None if spot is None else (spot, len(command) if end is None else end)
+
+
 def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | None = None) -> float:
     """When the last check command that ran after `since` started, in a transcript's tail. 0 for none. `read` holds what
     this hook run already read, by call."""
@@ -4495,7 +4577,17 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
             rows.append((stamp, block, command, block["id"] if isinstance(block.get("id"), str) else None))
     last = {call: i for i, (*_, call) in enumerate(rows)}  # a repeated id is read from its newest row only, whatever its stamp
     found = [row for i, row in enumerate(rows) if row[0] >= since - _SAME_MESSAGE_SLACK and (row[3] is None or last[row[3]] == i)]
-    refused = transcript.rows(tail).refused({call for *_, call in found})  # one scan of the tail for every command
+    commands = {call: (command, block.get("name") == "PowerShell") for _, block, command, call in found if call}
+
+    def ran(call: str, names: list[str]) -> bool:
+        """Whether a check ran past the first of the names its shell could not find: one that is no bare word of the
+        command is something its own script ran, a check stands before it, or one follows a `;` or line break after it."""
+        command, powershell = commands[call]
+        found = _missing_word(command, names)
+        return found is None or bool(_charge(0) and (
+            _project_check(hook_input, command[:found[0]].rstrip(" \t\n;&|"), powershell)
+            or found[1] < len(command) and _project_check(hook_input, command[found[1]:], powershell)))
+    refused = transcript.rows(tail).refused({call for *_, call in found}, ran)  # one scan of the tail for every command
     read = dict(read or {})
     for stamp, block, command, call in reversed(found):
         if call in read:
@@ -4557,8 +4649,8 @@ _WATCHERS = ("shell", "monitor")
 def still_running(hook_input: dict) -> bool:
     """Background work that can still change the project (hooks.md#stop-input) means the turn is paused, not done. A
     shell or a monitor only runs or watches; every other kind counts, an unknown one too."""
-    return any(isinstance(task, dict) and task.get("type") not in _WATCHERS
-               for task in hook_input.get("background_tasks") or [])
+    tasks = hook_input.get("background_tasks")
+    return isinstance(tasks, list) and any(isinstance(task, dict) and task.get("type") not in _WATCHERS for task in tasks)
 
 
 @_one_run

@@ -1629,3 +1629,49 @@ class ScanRules(Sandbox):
     def test_the_scan_leaves_out_what_git_leaves_out_with_nested_files(self):
         self.write({**self.NESTED, "Out/page.js": "x", "src/Gen/b.js": "x", "lib/.gitignore": "*\n!.gitignore\n", "lib/x.py": "x"})
         self.assertEqual(self.scanned(), self.git_untracked())
+
+    def changes(self, change) -> list:
+        """What the scan reports after `change()` runs in a project whose files all have old times."""
+        old = time.time() - 3 * 86400
+        for path in self.project.rglob("*"):
+            os.utime(path, (old, old))
+        since = time.time()
+        time.sleep(0.05)
+        change()
+        root = self.project.resolve()
+        found = gates._scan(root, since, time.time() + 5 * SLOWDOWN)
+        return sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in found)
+
+    @unittest.skipIf(os.name == "nt", "st_ctime is the creation time on Windows, so only the file's own mtime is read there")
+    def test_a_rename_a_copy_that_keeps_times_and_an_unpack_over_a_file_are_changes(self):
+        self.write({"src/app.py": "x", "src/old.py": "x", "src/keep.py": "x", "docs/a.md": "x", "docs/b.md": "x"})
+
+        def change():
+            os.replace(self.project / "src" / "old.py", self.project / "src" / "new.py")
+            shutil.copy2(self.project / "docs" / "a.md", self.project / "docs" / "copy.md")
+            old = (self.project / "docs" / "b.md").stat().st_mtime
+            (self.project / "docs" / "b.md").write_text("y", encoding="utf-8")
+            os.utime(self.project / "docs" / "b.md", (old, old))
+        self.assertEqual(self.changes(change), ["docs/b.md", "docs/copy.md", "src/new.py"])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    def test_a_delete_is_a_change_of_its_folder_and_a_new_cache_folder_is_none(self):
+        self.write({"src/app.py": "x", "src/gone.py": "x", "lib/a.py": "x", "top.py": "x"})
+        self.assertEqual(self.changes(lambda: (self.project / "src" / "gone.py").unlink()), ["src"])
+        self.assertEqual(self.changes(lambda: (self.project / "top.py").unlink()), ["."])
+        self.assertEqual(self.changes(lambda: shutil.rmtree(self.project / "lib")), ["."])
+
+        def import_module():
+            (self.project / "src" / "__pycache__").mkdir()
+            (self.project / "src" / "__pycache__" / "app.pyc").write_bytes(b"x")
+            (self.project / ".pytest_cache").mkdir()
+        self.assertEqual(self.changes(import_module), [])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    def test_a_delete_beside_a_new_file_names_the_new_file_only(self):
+        self.write({"src/app.py": "x", "src/gone.py": "x"})
+
+        def change():
+            (self.project / "src" / "gone.py").unlink()
+            (self.project / "src" / "new.py").write_text("y", encoding="utf-8")
+        self.assertEqual(self.changes(change), ["src/new.py"])

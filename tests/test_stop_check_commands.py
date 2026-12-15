@@ -9,7 +9,9 @@ import json
 import os
 import re
 import shlex
+import shutil
 import time
+import unittest
 import warnings
 from pathlib import Path
 from unittest import mock
@@ -1131,6 +1133,31 @@ class RefusedCommands(Sandbox):
                 self.assertLess(time.process_time() - start, 5 * SLOWDOWN)
 
 
+    def test_a_long_command_that_runs_out_of_the_hook_runs_time_reads_as_no_check_within_a_few_seconds(self):
+        for command in ("! { " * 25_000 + "\necho pytest", "do ! " * 25_000 + "\necho pytest", 'do "" ' * 20_000 + "\necho pytest"):
+            with self.subTest(command=command[:12]):
+                start = time.process_time()
+                self.assertFalse(gates._one_run(lambda: gates.is_check(command))())
+                self.assertLess(time.process_time() - start, 3 * SLOWDOWN)
+
+    def test_the_wrappers_and_quoted_words_a_command_repeats_are_read_in_linear_time(self):
+        for unit in ("do ! ", "! { ", "if ! ", "then ! ", "time ! ", 'do "" ', "{ '' ", "\\\n{ "):
+            costs = []
+            for n in (2_000, 8_000):
+                start = time.process_time()
+                gates.is_check(unit * n + "\npytest -q")
+                costs.append(time.process_time() - start)
+            with self.subTest(unit=unit):
+                self.assertLess(costs[1], 6 * max(costs[0], 0.05) + 0.2)
+
+    def test_a_long_nest_of_shell_strings_reads_as_no_check_within_a_few_seconds(self):
+        for unit in ('$(bash -c "', "\"$(sh -c '"):
+            with self.subTest(unit=unit):
+                start = time.process_time()
+                self.assertFalse(gates._one_run(lambda: gates.is_check(unit * 20_000 + "\npytest -q"))())
+                self.assertLess(time.process_time() - start, 6 * SLOWDOWN)
+
+
 class StopCheck(StopTranscripts):
     def edit_then_stop(self, *rows: dict, **extra):
         self.advance(10)
@@ -1156,6 +1183,39 @@ class StopCheck(StopTranscripts):
         self.assertIsNone(self.edit_then_stop(self.bash("pytest -q"), self.result(refused),
                                               self.bash("pytest -q", "toolu_2")))
 
+    # A check whose tool never started: the command, then the error text Claude Code puts in its result.
+    NEVER_STARTED = [
+        ("pytest -q", "Exit code 127\n/bin/bash: line 1: pytest: command not found"),
+        ("pytest -q", "Exit code 127\n(eval):1: command not found: pytest"),
+        ("python3 -m pytest -q", "Exit code 1\n/usr/bin/python3: No module named pytest"),
+        ("ruff check .", "Exit code 127\n/bin/bash: line 1: ruff: command not found"),
+        ("mypy src", "Exit code 127\n/bin/bash: line 1: mypy: command not found"),
+        ("cd api && pytest -q", "Exit code 127\n/bin/bash: line 1: pytest: command not found"),
+        ("npm test", "Exit code 1\nnpm error Missing script: \"test\"\nnpm error\nnpm error To see a list of scripts, run:\nnpm error   npm run"),
+        ("yarn test", "Exit code 1\nerror Command \"test\" not found."),
+        ("make test", "Exit code 2\nmake: *** No rule to make target 'test'.  Stop."),
+        ("cargo test", "Exit code 101\nerror: could not find `Cargo.toml` in `/repo` or any parent directory"),
+        ("npx tsc --noEmit", "Exit code 1\nThis is not the tsc command you are looking for"),
+        ("go test ./...", "Exit code 1\ngo: go.mod file not found in current directory or any parent directory"),
+        ("bash run_tests.sh", "Exit code 127\nbash: run_tests.sh: No such file or directory"),
+    ]
+
+    def test_a_check_whose_tool_never_started_never_ran(self):
+        for command, text in self.NEVER_STARTED:
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIsNotNone(self.edit_then_stop(self.bash(command), self.result(text)))
+
+    def test_a_check_that_started_counts_whatever_its_output_or_a_later_command_says(self):
+        for command, text in (("pytest -q", "Exit code 1\n=== 1 failed, 3 passed in 0.12s ==="),
+                              ("pytest -q; codecov", "Exit code 127\n/bin/bash: line 1: codecov: command not found"),
+                              ("pytest -q && codecov -f x", "Exit code 127\n/bin/bash: line 1: codecov: command not found"),
+                              ("sh run_checks.sh", "Exit code 127\nrun_checks.sh: line 4: pytest: command not found"),
+                              ("npm test", "Exit code 1\n> jest\nFAIL src/a.test.js\n1 failed")):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(self.edit_then_stop(self.bash(command), self.result(text)))
+
     def test_many_newer_refused_checks_take_one_scan_and_an_older_check_that_ran_still_counts(self):
         refused = "The user doesn't want to proceed with this tool use."
         rows = [self.bash("pytest -q", "toolu_ok"), self.result("1 passed", "toolu_ok", error=False)]
@@ -1163,7 +1223,7 @@ class StopCheck(StopTranscripts):
             rows += [self.bash("pytest -q", f"toolu_{n}"), self.result(refused, f"toolu_{n}")]
         scans = []
         scan = transcript.Rows.refused
-        with mock.patch.object(transcript.Rows, "refused", lambda rows, ids: scans.append(ids) or scan(rows, ids)):
+        with mock.patch.object(transcript.Rows, "refused", lambda rows, ids, *more: scans.append(ids) or scan(rows, ids, *more)):
             self.assertIsNone(self.edit_then_stop(*rows))
         self.assertEqual(len(scans), 1)
 
@@ -1279,6 +1339,7 @@ class StopCheck(StopTranscripts):
 
     def agent_shell_then_stop(self, *rows: dict):
         """An agent's shell ran these rows, then the agent stopped and the main conversation stopped."""
+        os.utime(self.project, (self.clock - 3600, self.clock - 3600))  # the folder was made before the agent's window
         main = self.transcript()
         hooks.agent_stopped({"session_id": "s1", "cwd": str(self.project), "agent_id": "a1",
                              "agent_type": "general-purpose", "agent_transcript_path": self.transcript(*rows),
@@ -1300,6 +1361,74 @@ class StopCheck(StopTranscripts):
             with self.subTest(name):
                 store.drop_entry("edits", "s1")
                 self.assertIsNone(self.agent_shell_then_stop(*(self.at(row, -5) if row is rows[0] else row for row in rows)))
+
+    def agent_shell_changing(self, command: str, change, result: str = "", notice: bool = False, ends: float = 3):
+        """An agent's shell call, stamped around `change()`, which touches the project's files; then the agent and the session stop."""
+        for name in ("src/app.py", "src/old.py"):
+            (self.project / name).parent.mkdir(exist_ok=True)
+            (self.project / name).write_text("x = 1\n", encoding="utf-8")
+            os.utime(self.project / name, (self.clock - 86400, self.clock - 86400))
+        self.clock = time.time()
+        time.sleep(0.05)
+        rows = [self.at({"type": "user", "message": {"role": "user", "content": "brief"}}, 0), self.at(self.bash(command), 0.1),
+                self.at(self.result(result, error=False), ends)]
+        if notice:
+            rows.append(self.at({"type": "attachment", "attachment": {"type": "queued_command", "prompt":
+                                 "<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n"
+                                 "<status>completed</status>\n</task-notification>"}}, 4))
+        change()
+        self.advance(10)
+        return self.agent_shell_then_stop(*rows)
+
+    def test_an_agents_write_in_place_gets_the_ask(self):
+        self.assertIsNotNone(self.agent_shell_changing(
+            "sed -i s/1/2/ src/app.py", lambda: (self.project / "src" / "app.py").write_text("x = 2\n", encoding="utf-8")))
+
+    @unittest.skipIf(os.name == "nt", "st_ctime is the creation time on Windows, so only the file's own mtime is read there")
+    def test_an_agents_move_a_time_keeping_copy_or_a_delete_gets_the_ask(self):
+        root = self.project
+        for command, change in (
+                ("mv src/old.py src/new.py", lambda: os.replace(root / "src" / "old.py", root / "src" / "new.py")),
+                ("cp -p src/app.py src/copy.py", lambda: shutil.copy2(root / "src" / "app.py", root / "src" / "copy.py")),
+                ("rm src/old.py", lambda: (root / "src" / "old.py").unlink())):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIsNotNone(self.agent_shell_changing(command, change))
+
+    @unittest.skipIf(os.name == "nt", "st_ctime is the creation time on Windows, so only the file's own mtime is read there")
+    def test_a_file_written_in_the_window_counts_though_its_mode_changed_after_it(self):
+        path = self.project / "src" / "app.py"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x = 2\n", encoding="utf-8")
+        written = path.stat().st_mtime
+        time.sleep(0.05)
+        path.chmod(0o755)
+        self.assertGreater(path.stat().st_ctime, written + 0.01)
+        found = [name for _, name, _ in gates._scan(self.project, written - 1, written + 0.01)]
+        self.assertIn(str(path), found)
+
+    def test_an_agents_command_that_only_reads_or_makes_a_cache_folder_gets_no_ask(self):
+        def import_module():
+            (self.project / "src" / "__pycache__").mkdir()
+            (self.project / "src" / "__pycache__" / "app.pyc").write_bytes(b"x")
+        for command, change in (("cat src/app.py", lambda: None), ("python3 -c 'import app'", import_module)):
+            with self.subTest(command=command):
+                store.drop_entry("edits", "s1")
+                self.assertIsNone(self.agent_shell_changing(command, change))
+
+    def test_a_command_moved_to_the_background_at_its_timeout_still_writes_after_its_result(self):
+        moved = ("Command did not complete within its 120s timeout and was moved to the background (ID: b1abc). Output is being "
+                 "written to: /tmp/x/tasks/b1abc.output. You will be notified when it completes.")
+        later = ("Command was moved to the background (ID: b1abc) after running for 180s. Output is being written to: "
+                 "/tmp/x/tasks/b1abc.output.")
+        write = lambda: (self.project / "src" / "app.py").write_text("x = 2\n", encoding="utf-8")
+        for name, text in (("at its timeout", moved), ("for a background subagent", later)):
+            with self.subTest(name):
+                store.drop_entry("edits", "s1")
+                self.assertIsNotNone(self.agent_shell_changing("sh gen.sh", write, text, notice=True, ends=-0.2))
+        # The same write after a result that says nothing moved is not read as that call's.
+        store.drop_entry("edits", "s1")
+        self.assertIsNone(self.agent_shell_changing("sh gen.sh", write, "(no output)", notice=True, ends=-0.2))
 
     def test_a_session_edit_of_a_file_an_agent_edited_still_gets_the_ask(self):
         self.advance(10)
