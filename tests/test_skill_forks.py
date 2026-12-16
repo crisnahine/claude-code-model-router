@@ -305,6 +305,24 @@ class AForkSkillWhenASettingsFileCannotBeRead(SkillCase):
                     path.unlink()
                     self.assertEqual(self.verdict(), "")
 
+    def test_a_fork_skill_is_refused_under_a_limit_naming_the_whole_path_of_another_repositorys_local_file_that_sets_a_key(self):
+        (self.project / ".git").mkdir()
+        other = self.project.parent / "other"
+        (other / ".git").mkdir(parents=True)
+        (other / "pkg").mkdir()
+        foreign = other / ".claude" / "settings.local.json"
+        foreign.parent.mkdir()
+        foreign.write_bytes(json.dumps({"effortLevel": "high"}).encode("utf-8"))
+        self.put("context: fork\nmodel: sonnet\n")
+        call = {"session_id": "s1", "cwd": str(other / "pkg"), "tool_name": "Skill", "tool_input": {"skill": "forky"}}
+        self.save_options(max_tier="sonnet")
+        spec = (hooks.pre_skill(call) or {}).get("hookSpecificOutput") or {}
+        self.assertEqual(spec.get("permissionDecision"), "deny")
+        self.assertIn(f"{foreign.as_posix()} (sets effortLevel)", spec["permissionDecisionReason"])
+        self.assertIn("cd back to the folder the session started in", spec["permissionDecisionReason"])
+        self.save_options(max_tier="none")
+        self.assertEqual((hooks.pre_skill(call) or {}).get("hookSpecificOutput", {}).get("permissionDecision", ""), "")
+
     def test_a_skill_that_is_no_fork_runs_and_the_mods_layers_let_a_fork_run_with_or_without_a_limit(self):
         self.save_options(max_tier="sonnet")
         self.settings_file(b"[" * TOO_DEEP + b"]" * TOO_DEEP)
