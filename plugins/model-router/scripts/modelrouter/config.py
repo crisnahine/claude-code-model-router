@@ -41,8 +41,11 @@ PROJECT_FILE = "the project's model-router.json"
 # a model ID (a Bedrock ARN, Vertex's claude-x@date) or a key, never a sentence.
 _PLAIN_NAME = re.compile(r"[A-Za-z0-9._:/@\[\]-]{1,100}")
 _PATH_ASCII = frozenset("._:/@[]-~%()+ ")
-# Letters that draw nothing, which would hide text in a folder name.
-_PATH_BLANK = frozenset("\u115f\u1160\u17b4\u17b5\u3164\uffa0")
+# Default_Ignorable_Code_Point runs (DerivedCoreProperties.txt, Unicode 18.0): marks and letters that draw nothing, which would
+# hide text in a folder name. A table, since an older Python's unicodedata lacks the newer characters.
+_PATH_INVISIBLE = ((0xAD, 0xAD), (0x34F, 0x34F), (0x61C, 0x61C), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F),
+                   (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x206F), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF),
+                   (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A), (0xE0000, 0xE0FFF))
 HIDDEN = "not a plain name"  # what a report or the ledger shows in place of one that isn't
 
 
@@ -52,8 +55,8 @@ def plain(value: object, instead: str | None) -> str | None:
 
 
 def plain_path(path: Path) -> str | None:
-    """`path` as forward-slash text when it is only plain characters, else None. A folder name is a short run of letters,
-    marks and digits with a few signs and at most 3 spaces, so a sentence in one never reaches the model."""
+    """`path` as forward-slash text when it is only plain characters, else None. A folder name is a short run (at most 64
+    characters and 3 spaces) of letters, marks and digits with a few signs, and no invisible or format character."""
     text = path.as_posix()
     if not 1 <= len(text) <= 400 or any(len(part) > 64 or part.count(" ") > 3 for part in text.split("/")):
         return None
@@ -61,7 +64,7 @@ def plain_path(path: Path) -> str | None:
         if ch.isascii():
             if not (ch.isalnum() or ch in _PATH_ASCII):
                 return None
-        elif ch in _PATH_BLANK or unicodedata.category(ch)[0] not in "LMN":
+        elif unicodedata.category(ch)[0] not in "LMN" or any(lo <= ord(ch) <= hi for lo, hi in _PATH_INVISIBLE):
             return None
     return text
 

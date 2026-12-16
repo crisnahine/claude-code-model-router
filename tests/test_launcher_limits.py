@@ -797,8 +797,8 @@ class LauncherLimits(Sandbox):
         with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "none"}):
             self.assertNotIn("sets effortLevel", run_hook("pre-agent", call))
 
-    def test_a_path_is_plain_with_letters_digits_marks_and_a_few_signs_and_never_as_a_sentence_or_an_invisible_letter(self):
-        plain = ("RUNNER~1", "my project", "repo (copy)", "a+b%c~d", "caf\u00e9", "\u9879\u76ee", "a.b_c-d@e:f[g]", "a b c d", "x" * 64)
+    def test_a_path_is_plain_with_letters_digits_marks_and_a_few_signs_in_short_runs_and_never_with_an_invisible_or_format_character(self):
+        plain = ("RUNNER~1", "my project", "repo (copy)", "a+b%c~d", "caf\u00e9", "cafe\u0301", "\u9879\u76ee", "a.b_c-d@e:f[g]", "a b c d", "x" * 64)
         for name in plain:
             with self.subTest(name=name):
                 self.assertEqual(cfg.plain_path(PurePosixPath("/work") / name / ".claude" / "settings.json"),
@@ -814,6 +814,18 @@ class LauncherLimits(Sandbox):
         self.assertIsNotNone(cfg.plain_path(PurePosixPath("/" + "/".join(["a" * 60] * 6))))
         runner = PureWindowsPath("C:/Users/RUNNER~1/AppData/Local/Temp/tmpab12cd/project/.claude/settings.local.json")
         self.assertEqual(cfg.plain_path(runner), "C:/Users/RUNNER~1/AppData/Local/Temp/tmpab12cd/project/.claude/settings.local.json")
+
+    def test_a_path_with_an_invisible_character_of_any_unicode_range_is_not_plain(self):
+        # One from each run of Default_Ignorable_Code_Point, and one of each other class the gate refuses.
+        invisible = ("\u00ad", "\u034f", "\u061c", "\u115f", "\u1160", "\u17b4", "\u17b5", "\u180b", "\u180d", "\u180e", "\u180f",
+                     "\u200b", "\u200f", "\u202a", "\u202e", "\u2060", "\u2065", "\u206f", "\u3164", "\ufe00", "\ufe0f", "\ufeff",
+                     "\uffa0", "\ufff0", "\ufff8", "\U0001bca0", "\U0001bca3", "\U0001d173", "\U0001d17a", "\U000e0000", "\U000e0001",
+                     "\U000e0020", "\U000e007f", "\U000e0100", "\U000e01ef", "\U000e0fff")
+        other = ("\x7f", "\x85", "\ue000", "\u0378", "\u2028", "\u2029", "\u2003", "\u3000", "\u00a0")
+        for name in (*invisible, *other):
+            with self.subTest(char=f"U+{ord(name):04X}"):
+                self.assertIsNone(cfg.plain_path(PurePosixPath("/work") / f"a{name}b"))
+                self.assertIsNone(cfg.plain_path(PurePosixPath("/work") / f"{name}ab"))
 
     def assert_a_moved_folders_file_is_unsure(self, start: Path, moved: Path, name: str, body: dict, key: str) -> None:
         """A session started in `start` whose hook now runs in `moved`, where `name` sets `key`: under a cap, with no layer from the
