@@ -176,9 +176,9 @@ main_checkout() {
   case $common in /*) ;; *) common=$gitdir/$common ;; esac
   # Claude Code keeps the local file at the main checkout only where the worktree's git directory is `<common>/worktrees/<name>`
   # as the two are spelled, so a link or another folder in the file gives the worktree's own root.
-  lexical "$common"; held=$lex
+  lexical "$common"; common_lex=$lex
   lexical "$gitdir"
-  [ "$lex" = "$held/worktrees/${lex##*/}" ] || return 1
+  [ "$lex" = "$common_lex/worktrees/${lex##*/}" ] || return 1
   common=$(cd -P "$common" 2>/dev/null && pwd -P) || return 1
   case $common in */.git) main=${common%/.git} ;; *) main=$common ;; esac
   [ -n "$main" ]

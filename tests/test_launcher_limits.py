@@ -1016,6 +1016,16 @@ class LauncherLimits(Sandbox):
         self.project_file(body, "settings.local.json", main)
         self.assertIn("may set", self.reason(self.hook("pre-agent", env, cwd=tree)))
 
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_a_plain_prompt_in_a_linked_worktree_is_never_denied_under_a_cap_without_python_or_with_a_failing_one(self):
+        main, tree = self.linked_worktree()
+        prompt = json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": "s1", "prompt": "hello"})
+        for kind, env in (("no python", self.python()), ("failing python", self.python(python3="crash", python="crash"))):
+            with self.subTest(python=kind):
+                res = self.hook("user-prompt", {**env, "CLAUDE_PROJECT_DIR": str(tree)}, prompt, cwd=tree, max_tier="sonnet")
+                self.assertNotIn("permissionDecision", res.stdout)
+                self.assertEqual(res.stdout.strip(), "")
+
     def worktree_hook(self, main: Path, tree: Path, git_text: bytes | None = None, at: Path | None = None, **env) -> str:
         """The refusal the no-Python launcher gives in `tree`, or in its folder `at` where the session started, when main's local file names an option."""
         self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}), "settings.local.json", main)
