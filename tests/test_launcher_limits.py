@@ -420,17 +420,45 @@ class LauncherLimits(Sandbox):
                 self.assertEqual("may set" in self.reason(self.hook("pre-agent", env, cwd=sub)), applied)
                 path.unlink()
 
-    def linked_worktree(self) -> tuple[Path, Path]:
-        """A repository with one commit and a linked worktree of it, each under a folder of their own."""
+    def linked_worktree(self, relative: bool = False) -> tuple[Path, Path]:
+        """A repository with one commit and a linked worktree of it, each under a folder of their own; `relative` has git write
+        the worktree's .git file with a relative path (git 2.48 or later)."""
         base = Path(self.tmp.name).resolve() / "repos"
         main, tree = base / "main", base / "wt"
         main.mkdir(parents=True)
         git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
         env = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
                "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
-        for args in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "one"], ["worktree", "add", "-q", str(tree)]):
+        add = [*(["-c", "worktree.useRelativePaths=true"] if relative else []), "worktree", "add", "-q", str(tree)]
+        for args in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "one"], add):
             subprocess.run([*git, "-C", str(main), *args], check=True, capture_output=True, env=env)
         return main, tree
+
+    @staticmethod
+    def git_has_relative_worktrees() -> bool:
+        found = re.search(r"git version (\d+)\.(\d+)", subprocess.run(["git", "--version"], capture_output=True, text=True).stdout)
+        return bool(found) and (int(found[1]), int(found[2])) >= (2, 48)
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_a_relative_gitdir_and_a_gitdir_spelled_through_a_link_give_the_main_checkouts_local_file_as_claude_code_does(self):
+        """Claude Code 2.1.348 (probe_chain.py, wt-relgitdir and wt-linkgitdir): both applied the main checkout's file."""
+        if not self.git_has_relative_worktrees():
+            self.skipTest("needs git 2.48 or later for worktree.useRelativePaths")
+        for shape in ("relative", "link"):
+            with self.subTest(shape=shape):
+                shutil.rmtree(Path(self.tmp.name) / "repos", ignore_errors=True)
+                main, tree = self.linked_worktree(relative=shape == "relative")
+                if shape == "link":
+                    (main.parent / "mainlink").symlink_to(main)
+                    name = next((main / ".git" / "worktrees").iterdir()).name
+                    (tree / ".git").write_text(f"gitdir: {main.parent}/mainlink/.git/worktrees/{name}\n", encoding="utf-8")
+                else:
+                    self.assertTrue((tree / ".git").read_text(encoding="utf-8").startswith("gitdir: ../"))
+                with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+                    self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}), "settings.local.json", main)
+                    root = settings._root_local(tree)
+                    self.assertTrue(root is not None and os.path.samefile(root, main / ".claude" / "settings.local.json"))
+                self.assertIn("may set", self.worktree_hook(main, tree))
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_in_a_linked_worktree_the_main_checkouts_local_file_counts_as_the_projects_and_its_shared_file_does_not(self):
