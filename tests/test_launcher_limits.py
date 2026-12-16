@@ -807,6 +807,20 @@ class LauncherLimits(Sandbox):
                     with mock.patch.object(cfg, "_mine", lambda path: path != unowned):
                         self.assertEqual(bool(settings._main_locals([tree])), applied)
 
+    def timed_launch(self, tree: Path) -> tuple[str, float]:
+        """The refusal the no-Python launcher gives in `tree` where the main checkout's local file sets an option, and the seconds it took."""
+        env = {**self.python(), "CLAUDE_PROJECT_DIR": str(tree), "CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}
+        proc = subprocess.Popen(["sh", LAUNCHER, "pre-agent"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, env=env, cwd=str(tree), start_new_session=True)
+        started = time.monotonic()
+        try:
+            out, _ = proc.communicate("{}", timeout=20 * SLOWDOWN)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.communicate()
+            self.fail("the launcher did not return")
+        return json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"], time.monotonic() - started
+
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git")
     def test_without_python_a_git_file_with_hundreds_of_kilobytes_of_spaces_after_gitdir_still_finds_the_main_checkout_quickly(self):
         main, tree = self.linked_worktree()
@@ -815,18 +829,27 @@ class LauncherLimits(Sandbox):
         for label, pad in (("spaces", b" " * 900_000), ("no-break spaces", "\u00a0".encode("utf-8") * 400_000)):
             with self.subTest(label):
                 (tree / ".git").write_bytes(b"gitdir:" + pad + str(gitdir).encode("utf-8") + b"\n")
-                env = {**self.python(), "CLAUDE_PROJECT_DIR": str(tree), "CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}
-                proc = subprocess.Popen(["sh", LAUNCHER, "pre-agent"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                        stderr=subprocess.PIPE, text=True, env=env, cwd=str(tree), start_new_session=True)
-                started = time.monotonic()
-                try:
-                    out, _ = proc.communicate("{}", timeout=20 * SLOWDOWN)
-                except subprocess.TimeoutExpired:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                    proc.communicate()
-                    self.fail("the launcher did not return")
-                self.assertLess(time.monotonic() - started, 3 * SLOWDOWN)
-                self.assertIn("may set", json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"])
+                reason, took = self.timed_launch(tree)
+                self.assertLess(took, 3 * SLOWDOWN)
+                self.assertIn("may set", reason)
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git")
+    def test_without_python_a_git_file_and_a_commondir_of_a_mebibyte_of_blank_lines_are_read_quickly(self):
+        main, tree = self.linked_worktree()
+        gitdir = next((main / ".git" / "worktrees").iterdir())
+        common = gitdir / "commondir"
+        git_text, common_text = f"gitdir: {gitdir}\n".encode("utf-8"), common.read_bytes()
+        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}), "settings.local.json", main)
+        shapes = (("line feeds", b"\n"), ("CRLF", b"\r\n"), ("space-only lines", b" \n"), ("tab-only lines", b"\t\n"),
+                  ("no-break space lines", "\u00a0\n".encode("utf-8")), ("ideographic and byte order mark lines", "\u3000\ufeff \n".encode("utf-8")))
+        for label, unit in shapes:
+            with self.subTest(label):
+                blank = unit * ((1_040_000 - len(git_text)) // len(unit))
+                (tree / ".git").write_bytes(git_text + blank)
+                common.write_bytes(common_text.rstrip(b"\n") + b"\n" + blank)
+                reason, took = self.timed_launch(tree)
+                self.assertLess(took, 3 * SLOWDOWN)
+                self.assertIn("may set", reason)
 
     @unittest.skipUnless(shutil.which("git") and shutil.which("mkfifo") and os.name != "nt", "needs git and mkfifo")
     def test_without_python_a_commondir_that_is_a_pipe_or_a_device_or_too_large_does_not_hold_the_launcher(self):
