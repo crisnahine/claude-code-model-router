@@ -1002,6 +1002,8 @@ class _Tracked:
 
     def missing(self, folder: str) -> list[str] | None:
         """The paths tracked directly in `folder` that are gone from the disk, or None where the index can't say."""
+        if time.monotonic() > self.stop_at:
+            return None
         if self.repo is False:
             self.repo = self._read()
         if self.repo is None:
@@ -1010,8 +1012,9 @@ class _Tracked:
         names = os.path.relpath(folder, top).split(os.sep)
         names = [] if names == ["."] else names
         try:
-            if any(os.path.lexists(os.path.join(top, *names[:at], ".git")) for at in range(1, len(names) + 1)):
-                return None  # a repository of its own in the way: its files aren't in this index
+            for at in range(1, len(names) + 1):
+                if time.monotonic() > self.stop_at or os.path.lexists(os.path.join(top, *names[:at], ".git")):
+                    return None  # a repository of its own in the way: its files aren't in this index
         except ValueError:
             return None
         prefix = b"".join(os.fsencode(name) + b"/" for name in names)

@@ -1918,6 +1918,40 @@ class ScanRules(Sandbox):
         self.assertIsNone(gates._index_paths(self.index_with(extension(b"EOIE", 0)), time.monotonic() - 1))
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_the_deadline_is_checked_before_the_index_is_hashed_and_while_the_folders_are_walked(self):
+        self.repo({"src/sub/a.py": "x", "src/b.py": "x"})
+        root = self.project.resolve()
+        folder, since = str(root / "src" / "sub"), time.time() + 1
+        self.assertEqual(gates._Tracked(root, since, time.monotonic() + 60).missing(folder), [])
+        with mock.patch.object(gates.hashlib, "sha1", side_effect=AssertionError("hashed")):
+            self.assertIsNone(gates._Tracked(root, since, time.monotonic() - 1).missing(folder))
+        tracked = gates._Tracked(root, since, time.monotonic() + 60)
+
+        def past_after_one(path):
+            tracked.stop_at = time.monotonic() - 1
+            return False
+        with mock.patch.object(gates.os.path, "lexists", past_after_one):
+            self.assertIsNone(tracked.missing(folder))
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_a_scan_that_stops_at_its_limit_reports_the_folders_it_had_left_to_check(self):
+        self.repo({"src/app.py": "x", **{f"src/more/m{n}.py": "x" for n in range(12)}})
+        old = time.time() - 3 * 86400
+        for path in self.project.rglob("*"):
+            os.utime(path, (old, old))
+        since = time.time()
+        time.sleep(0.05)
+        (self.project / ".pytest_cache").mkdir()
+        root = self.project.resolve()
+        with self.usable_births():
+            self.assertEqual(gates._scan(root, since, time.time() + 5 * SLOWDOWN), [])
+            with mock.patch.object(gates, "_SCAN_LIMIT", 8):
+                found = gates._scan(root, since, time.time() + 5 * SLOWDOWN)
+        self.assertEqual([os.path.relpath(path, root) for _, path, _ in found], ["."])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
     def test_an_index_written_while_the_agent_ran_leaves_the_folders_reported(self):
         # `git rm` and `git mv` drop the name from the index along with the file, so the index no longer says it was there.
         self.repo({"src/app.py": "x", "src/gone.py": "x"})
