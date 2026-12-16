@@ -753,13 +753,13 @@ class LauncherLimits(Sandbox):
         self.project_file(body, "settings.local.json", main)
         self.assertIn("may set", self.reason(self.hook("pre-agent", env, cwd=tree)))
 
-    def worktree_hook(self, main: Path, tree: Path, git_text: bytes | None = None, **env) -> str:
-        """The refusal the no-Python launcher gives in `tree`, when main's local file names an option."""
+    def worktree_hook(self, main: Path, tree: Path, git_text: bytes | None = None, at: Path | None = None, **env) -> str:
+        """The refusal the no-Python launcher gives in `tree`, or in its folder `at` where the session started, when main's local file names an option."""
         self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}), "settings.local.json", main)
         if git_text is not None:
             (tree / ".git").write_bytes(git_text)
-        full = {**self.python(), "CLAUDE_PROJECT_DIR": str(tree), **env}
-        return self.reason(self.hook("pre-agent", full, cwd=tree))
+        full = {**self.python(), "CLAUDE_PROJECT_DIR": str(at or tree), **env}
+        return self.reason(self.hook("pre-agent", full, cwd=at or tree))
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_without_python_a_relative_gitdir_a_byte_order_mark_and_spaces_before_gitdir_still_find_the_main_checkout(self):
@@ -844,16 +844,18 @@ class LauncherLimits(Sandbox):
     @unittest.skipUnless(shutil.which("git") and os.name != "nt" and os.geteuid() == 0, "needs git, and root to give a folder to another user")
     def test_without_python_only_what_another_user_owns_in_the_main_checkout_hides_its_local_file(self):
         base = Path(self.tmp.name).resolve() / "repos"
-        for name, applied in (("", True), ("wt/.claude", True), ("wt/.git", True), ("wt", True),
+        for name, applied in (("", True), ("wt/sub", True), ("wt/.claude", True), ("wt/.git", True), ("wt", True),
                               ("main/.claude", False), ("main/.git", False), ("main", False)):
-            with self.subTest(unowned=name or "none"):
-                shutil.rmtree(base, ignore_errors=True)
-                main, tree = self.linked_worktree()
-                (tree / ".claude").mkdir()
-                self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}), "settings.local.json", main)
-                if name:
-                    os.lchown(base / name, 65534, 65534)
-                self.assertEqual("may set" in self.worktree_hook(main, tree), applied)
+            for start in ("wt", "wt/sub"):
+                with self.subTest(unowned=name or "none", session=start):
+                    shutil.rmtree(base, ignore_errors=True)
+                    main, tree = self.linked_worktree()
+                    (tree / ".claude").mkdir()
+                    (tree / "sub").mkdir()
+                    self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}), "settings.local.json", main)
+                    if name:
+                        os.lchown(base / name, 65534, 65534)
+                    self.assertEqual("may set" in self.worktree_hook(main, tree, at=base / start), applied)
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_the_main_checkouts_local_file_is_skipped_only_for_what_another_user_owns_there_as_claude_code_does(self):
@@ -881,6 +883,24 @@ class LauncherLimits(Sandbox):
             proc.communicate()
             self.fail("the launcher did not return")
         return json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"], time.monotonic() - started
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_a_session_in_a_subfolder_of_a_worktree_reads_the_main_checkouts_local_file_whoever_owns_the_worktrees_root(self):
+        """Claude Code 2.1.348 as root (ownsub-linux.json): the main checkout's file applies whoever owns the worktree's root, .git, .claude or the
+        subfolder, and not at all where another user owns the main checkout's root, .git or .claude."""
+        main, tree = self.linked_worktree()
+        sub = tree / "sub"
+        sub.mkdir()
+        for folder in (main, tree):
+            (folder / ".claude").mkdir(exist_ok=True)
+        local = self.project_file("{}", "settings.local.json", main)
+        rows = ((None, True), (sub, True), (tree / ".claude", True), (tree / ".git", True), (tree, True),
+                (main / ".claude", False), (main / ".git", False), (main, False))
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(sub)}):
+            for unowned, applied in rows:
+                with self.subTest(unowned=unowned and unowned.relative_to(main.parent).as_posix()):
+                    with mock.patch.object(cfg, "_mine", lambda path: path != unowned):
+                        self.assertEqual(local in settings._paths(sub)["local"], applied)
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git")
     def test_without_python_a_git_file_with_hundreds_of_kilobytes_of_spaces_after_gitdir_still_finds_the_main_checkout_quickly(self):

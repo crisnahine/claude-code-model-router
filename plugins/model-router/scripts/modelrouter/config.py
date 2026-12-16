@@ -228,6 +228,21 @@ def _walk_up(start: Path) -> list[Path]:
     return [start]
 
 
+def git_root(start: Path) -> Path | None:
+    """`start` or the nearest folder above it that holds .git, whoever owns it; None when the home folder or the filesystem
+    root comes first."""
+    home = _home()
+    try:
+        for folder in (start, *start.parents):
+            if folder.resolve() == home:
+                return None
+            if has_git(folder):
+                return folder
+    except (OSError, RuntimeError):
+        pass
+    return None
+
+
 def _skill_walk(start: Path, keep: bool = True) -> list[Path]:
     """`start` and each folder above it up to the first holding .git, or without one up to the home folder (left out) or
     the filesystem root, whoever owns them: where Claude Code loads project skills and commands from. With `keep`, a

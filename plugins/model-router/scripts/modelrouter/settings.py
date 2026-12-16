@@ -229,11 +229,13 @@ def _main_locals(folders: list) -> list[Path]:
     user, home, found = os.path.realpath(store.claude_home()), cfg._home(), []
     for folder in folders:
         try:
-            main = cfg.main_checkout(folder) if (folder / ".git").is_file() else None
+            root = cfg.git_root(folder)
+            main = cfg.main_checkout(root) if root and (root / ".git").is_file() else None
             if main is None or main.resolve() == home or os.path.realpath(main / ".claude") == user:
                 continue
-            if all(cfg._mine(p) for p in (main, main / ".git", main / ".claude") if p == main or _present(p)):
-                found.append(main / ".claude" / "settings.local.json")
+            local = main / ".claude" / "settings.local.json"
+            if local not in found and all(cfg._mine(p) for p in (main, main / ".git", main / ".claude") if p == main or _present(p)):
+                found.append(local)
         except (OSError, RuntimeError):
             continue
     return found
