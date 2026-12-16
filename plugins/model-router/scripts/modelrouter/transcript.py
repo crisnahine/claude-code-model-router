@@ -247,16 +247,20 @@ class Rows:
                     ended[block["tool_use_id"]] = at
         return ended
 
-    def refused(self, ids: set, ran: Callable[[str, list[str], str], bool] | None = None) -> set:
+    def refused(self, ids: set, ran: Callable[[str, list[str], str], bool] | None = None,
+                charge: Callable[[int], bool] | None = None) -> set:
         """The calls among `ids` whose result is an error other than a non-zero exit: refused, denied by a hook or auto
         mode, or never started. A call whose text shows its tool never started counts too, whether its result is an error
         or not (`| tail` and `|| true` hide the exit code): a runner's own line, a launcher's line (`env: node:`, a shim, a bad interpreter), or a program or script the shell
         couldn't find, unless `ran(call, names, text)` says a check had run past the names in the command. A launcher's line counts whatever
-        `ran` says."""
+        `ran` says. Once `charge(0)` says the time is up, each result left counts as refused."""
         found = set()
         for _, row in self._rows_holding('"tool_result"') if ids - {None} else ():
             for block in _blocks(row):
                 if not isinstance(block.get("tool_use_id"), str) or block["tool_use_id"] not in ids:
+                    continue
+                if charge is not None and not charge(0):
+                    found.add(block["tool_use_id"])
                     continue
                 text = _text(block)
                 # Bash reports a command that ran and failed as "Exit code N".

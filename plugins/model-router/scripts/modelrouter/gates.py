@@ -5076,7 +5076,7 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         parts[1:] = [_before_status(part) for part in parts[1:]]
         return len(parts) <= _MISSING_STATEMENTS and bool(
             _charge(0) and any(part.strip() and _project_check(hook_input, part, powershell) for part in parts))
-    refused = transcript.rows(tail).refused({call for *_, call in found}, ran)  # one scan of the tail for every command
+    refused = transcript.rows(tail).refused({call for *_, call in found}, ran, _charge)  # one scan of the tail for every command
     read = dict(read or {})
     for stamp, block, command, call in reversed(found):
         if call in read:
