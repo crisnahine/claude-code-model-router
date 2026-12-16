@@ -902,6 +902,34 @@ class LauncherLimits(Sandbox):
                 start, tree = self.entered_worktree(None, {"effortLevel": "high"}, name)
                 self.assertEqual(self.unread_after_the_move(start, tree), (f"{file(tree, name)} (sets effortLevel)",))
 
+    def real_entered_worktree(self, start_body: dict, worktree_body: dict, name: str) -> tuple[Path, Path]:
+        """`entered_worktree` with a worktree git made under `.claude/worktrees`, so its `.git` file points at the start
+        folder's `.git/worktrees/<name>` and the start folder is its main checkout."""
+        start = self.project.resolve()
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+        env = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+               "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+        tree = start / ".claude" / "worktrees" / "wt"
+        for args in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "one"], ["worktree", "add", "-q", str(tree)]):
+            subprocess.run([*git, "-C", str(start), *args], check=True, capture_output=True, env=env)
+        self.project_file(json.dumps(start_body), name, start)
+        self.project_file(json.dumps(worktree_body), name, tree)
+        return start, tree
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_a_real_linked_worktree_under_the_start_folder_is_a_conflict_only_where_its_file_sets_another_value(self):
+        for name in ("settings.json", "settings.local.json"):
+            with self.subTest(file=name):
+                shutil.rmtree(self.project, ignore_errors=True)
+                self.project.mkdir()
+                start, tree = self.real_entered_worktree({"effortLevel": "high"}, {"effortLevel": "low"}, name)
+                self.assertTrue((tree / ".git").is_file())
+                with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(start)}):
+                    self.assertEqual(settings._root_local(tree), start / ".claude" / "settings.local.json")
+                self.assertEqual(self.unread_after_the_move(start, tree), (f"{(tree / '.claude' / name).as_posix()} (sets effortLevel)",))
+                self.project_file(json.dumps({"effortLevel": "high"}), name, tree)
+                self.assertEqual(self.unread_after_the_move(start, tree), ())
+
     def entered_with(self, start_files: dict, moved_name: str, moved_text: str) -> tuple[Path, Path]:
         """Like `entered_worktree`, with each start file given by name and the moved folder's file as text."""
         start, tree = self.entered_worktree(None, {}, moved_name)
