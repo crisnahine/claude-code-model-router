@@ -1485,6 +1485,40 @@ class StopCheck(StopTranscripts):
                 self.assertFalse(self.asked_after(command, text))
         self.assertTrue(self.asked_after("npm run build && npm test", "Exit code 127\nsh: eslint: command not found"))
 
+    def test_every_nested_shell_shape_reads_as_no_check_once_the_time_is_up(self):
+        gone = "Exit code 1\nbash: line 1: cd: x: No such file or directory"
+        options = "-o pipefail " * 16
+        shapes = ("bash -c \"bash -c 'bash -c \\\"cd x; pytest\\\"'\"", "bash -c 'eval \"cd x; pytest\"'", "bash -e -c 'pytest -q; cd x'",
+                  f"bash {options}-c 'cd x; pytest'", "bash -c 'cd x; pytest'", "bash -e -c 'bash -e -c \"pytest -q; cd x\"'", "eval 'cd x; pytest'",
+                  "cd x; " * 40 + "pytest", "bash -c 'cd x; bash -c \"cd x; pytest\"'")
+        hook = {"cwd": str(self.project)}
+        for command in shapes:
+            tail = Path(self.transcript(self.bash(command), self.result(gone))).read_text(encoding="utf-8")
+            with self.subTest(command=command):
+                self.assertTrue(gates._check_started_in(hook, tail, 0.0, {"toolu_1": True}))
+                for late in (False, True):
+                    gates._run_left, gates._run_until = 10, 0.0 if not late else time.monotonic() + 1000
+                    try:
+                        with self.expires_inside_inlining() if late else mock.patch.object(gates, "_RUN_SECONDS", 2.0):
+                            self.assertFalse(gates._check_started_in(hook, tail, 0.0, {"toolu_1": True}), late)
+                    finally:
+                        gates._run_left = None
+
+    def test_the_loops_of_the_nested_shell_path_stop_at_the_hook_runs_deadline(self):
+        long = "echo x; " * 5000
+        heredocs = "bash -e <<'EOF'\n" + "echo x\n" * 20_000 + "EOF\n"
+        moves = "cd a; " * 60
+        self.assertIsNone(gates._missing_word(long, ["pytest"]))
+        self.assertEqual(gates._stopped_heredocs(heredocs + "pytest", ["pytest"]), heredocs + "pytest")
+        gates._run_left, gates._run_until = 10, 0.0
+        try:
+            self.assertEqual(gates._missing_word(long, ["pytest"]), (0, len(long)))
+            self.assertEqual(gates._missing_word(long, ["pytest"], 100), (100, len(long)))
+            self.assertEqual(gates._stopped_heredocs(heredocs, ["pytest"]), heredocs)  # left as it was, for the caller's own check of the time
+            self.assertIsNone(gates._unfailed_moves(moves, "bash: line 1: cd: a: No such file or directory"))
+        finally:
+            gates._run_left = None
+
     def test_inlining_a_shell_string_builds_its_names_once_and_stops_at_the_hook_runs_deadline(self):
         command = "bash -e -c 'cd x; pytest' ; " * 3
         seen = []

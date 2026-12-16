@@ -4579,11 +4579,15 @@ def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = F
     `||`, `|`, `|&`, `(` or `{` goes on, and so does a `then` or `do` with its body up to the `fi`, `done`, `else` or `elif`
     that closes it), or None when no such word stands there. A word with a quote in it and a redirect's target are not bare.
     `then`, `do`, `fi`, `done`, `else` and `elif` are keywords only where a command can start. `fold` reads names without
-    case; `bases` is their base names, when the caller holds them; `skip` holds the starts of words that are not to count."""
+    case; `bases` is their base names, when the caller holds them; `skip` holds the starts of words that are not to count.
+    Once the hook run's time is up, the whole command reads as one statement that holds the word."""
     after_redirect, spot, end, joins, bodies = False, None, None, False, 0
-    previous, pos, fresh = start, start, True
+    previous, pos, fresh, seen = start, start, True, 0
     bases = bases or {os.path.basename(name).lower() if fold else os.path.basename(name) for name in names}
     while token := _TOKEN.search(command, pos):
+        seen += 1
+        if not seen % 2048 and not _charge(0):
+            return start, len(command)
         pos, word, gap = token.end(), token["word"], command[previous:token.start()]
         here = fresh or "\n" in gap
         if bodies and here and word in ("fi", "done", "else", "elif"):
