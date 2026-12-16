@@ -4,7 +4,7 @@
 
 # Built on the Claude Code docs
 
-Each row is a rule from the Claude Code or Claude platform docs or Claude Code's types, where the plugin follows it, and the test that holds it. Python names are in `plugins/model-router/scripts/modelrouter/`, and Node tests in `tests/mod/router.test.ts`. Each measurement named below ran on Claude Code 2.1.347 and 2.1.348 against a local endpoint that plays the model. One is older: the `lockedEffortLevel` row was measured on 2.1.340, since testing it needs a managed settings file, which Claude Code reads only from a system folder.
+Each row is a rule from the Claude Code or Claude platform docs or Claude Code's types, where the plugin follows it, and the test that holds it. Python names are in `plugins/model-router/scripts/modelrouter/`, and Node tests in `tests/mod/router.test.ts`. Measurements named below ran on Claude Code 2.1.347 and 2.1.348 unless a row names another version.
 
 | The docs say | Where the plugin follows it | Test |
 | :- | :- | :- |
