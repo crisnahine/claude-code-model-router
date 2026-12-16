@@ -1695,7 +1695,7 @@ class ScanRules(Sandbox):
         (self.project / "src" / "__pycache__" / "app.pyc").write_bytes(b"x")
         (self.project / ".pytest_cache").mkdir()
 
-    @unittest.skipIf(os.name == "nt", "st_ctime is the creation time on Windows, so only the file's own mtime is read there")
+    @unittest.skipIf(os.name == "nt", "Windows has no change time, so a chmod or a rename moves neither time the scan reads there")
     def test_a_rename_a_copy_that_keeps_times_and_an_unpack_over_a_file_are_changes(self):
         self.write({"src/app.py": "x", "src/old.py": "x", "src/keep.py": "x", "docs/a.md": "x", "docs/b.md": "x"})
 
