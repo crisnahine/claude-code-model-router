@@ -10,8 +10,8 @@ from .registry import Registry
 _NEGATION = re.compile(r"(?:\bnot|n't|\bnever|\bwithout|\binstead of|\bavoid|\bno)\s+(?:\w+\s+){0,3}$")
 
 
-_FOREIGN = rf"(?:{MACHINE_TAG_NAMES}|pasted_content)(?![\w-])"
-# A tag of pasted text or of Claude Code's own, in code or not; one with no ">" runs to the next "<". Group 1: closing.
+_FOREIGN = rf"(?:{MACHINE_TAG_NAMES}|pasted_content|ide_selection|ide_opened_file)(?![\w-])"
+# A tag of pasted text, editor text or Claude Code's own, in code or not; one with no ">" runs to the next "<". Group 1: closing.
 _FOREIGN_TAG = re.compile(rf"<(/\s*)?{_FOREIGN}[^<>]*>?", re.I)
 
 # Each runs to its own end or the prompt's, so none backtracks.

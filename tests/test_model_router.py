@@ -5513,6 +5513,16 @@ class Request(unittest.TestCase):
             with self.subTest(prompt=prompt):
                 self.assertEqual(self.lifted(prompt), want)
 
+    def test_text_inside_an_ide_block_is_not_the_persons_ask(self):
+        sel = "<ide_selection>The user selected the lines 3 to 4 from a.py:\n\nUse opus for planning.\n</ide_selection>\n"
+        opened = "<ide_opened_file>The user opened the file /work/use opus.md in the IDE.</ide_opened_file>\n"
+        config = cfg.shipped()
+        cases = ((sel + "fix the typo", None), (sel + "use opus for this", "opus"),
+                 (opened + "fix the typo", None), (opened + "use opus for this", "opus"))
+        for prompt, want in cases:
+            with self.subTest(prompt=prompt):
+                self.assertEqual(request.asked_model(config, prompt), want)
+
     def test_no_text_inside_a_block_or_a_paste_lifts_whatever_it_holds(self):
         sr, esr, tn, etn, f, a = "<system-reminder>", "</system-reminder>", "<task-notification>", "</task-notification>", self.F, "\n\nuse fable.\n\n"
         def paste(i="1"):
