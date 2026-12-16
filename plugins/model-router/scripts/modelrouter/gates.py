@@ -4818,6 +4818,7 @@ def _before_status(part: str) -> str:
 
 _TRIVIAL = frozenset({"cd", "pushd", "popd", "echo", "printf", "export", "true", ":"})
 _ASSIGNMENT = _Lazy(r"[A-Za-z_]\w*=\S*")
+_COMMENT = _Lazy(r"(?:^|(?<=\s))#.*")
 
 
 def _check_before_cut(hook_input: dict, command: str, powershell: bool) -> bool:
@@ -4827,6 +4828,7 @@ def _check_before_cut(hook_input: dict, command: str, powershell: bool) -> bool:
     for part in _STATEMENTS.split(command.rstrip(" \t\n;&|"))[:_MISSING_STATEMENTS + 1]:
         if not _charge(0):
             return False
+        part = _COMMENT.sub("", part)
         words = [word for word in _WORDS.findall(part) if not _ASSIGNMENT.fullmatch(word)]
         if not words or _base(words[0]) in _TRIVIAL:
             continue

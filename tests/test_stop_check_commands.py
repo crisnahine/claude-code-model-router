@@ -1549,6 +1549,17 @@ class StopCheck(StopTranscripts):
             with self.subTest(command=command):
                 self.assertFalse(self.asked_after(command, odd))
 
+    def test_a_comment_hides_no_check_and_no_runner_word_from_the_statement_cut(self):
+        sh127 = "Exit code 127\nsh: eslint: command not found"
+        for command, text in (("# make sure tests pass\npytest -q\nnpm run build", sh127), ("pytest -q # then npm run build", sh127),
+                              ("# npm test\npytest -q && make lint", sh127)):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, text))
+        for command, text in (("# run pytest first\nnpm run build\npytest -q", sh127), ("npm run build # pytest -q\npytest -q", sh127)):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, text))
+
+
     def test_a_runner_that_ended_because_its_own_command_did_not_start_never_ran_the_check(self):
         for command, text in (("npm test", "Exit code 127\nsh: nonexistent-tool-xyz: command not found"),
                               ("npm run test", "Exit code 127\n> x@1.0.0 test\n> nonexistent-tool-xyz\n\nsh: nonexistent-tool-xyz: command not found"),
