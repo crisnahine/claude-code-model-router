@@ -508,7 +508,7 @@ class LauncherLimits(Sandbox):
 
     @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
     def test_a_session_in_a_subfolder_applies_the_roots_local_file_and_its_own_and_none_between(self):
-        """Claude Code 2.1.348 (settings4/probe/chain-2.1.348.json): with local files at the root, one folder down and two down, a
+        """Measured on Claude Code 2.1.348: with local files at the root, one folder down and two down, a
         session two down applied the root's and its own, the root's value won, and the middle one did not apply."""
         (self.project / ".git").mkdir()
         middle, sub = self.project / "a", self.project / "a" / "b"
@@ -525,7 +525,7 @@ class LauncherLimits(Sandbox):
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_a_session_in_a_subfolder_of_a_worktree_applies_the_main_checkouts_local_file_and_its_own_and_none_between(self):
-        """Claude Code 2.1.348 (settings4/probe/chain-2.1.348.json): local files at the main checkout, the worktree's root and one and two
+        """Measured on Claude Code 2.1.348: local files at the main checkout, the worktree's root and one and two
         folders down; a session two down applied the main checkout's and its own, and the worktree root's did not apply."""
         main, tree = self.linked_worktree()
         middle, sub = tree / "a", tree / "a" / "b"
@@ -554,7 +554,7 @@ class LauncherLimits(Sandbox):
 
     @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
     def test_the_roots_local_file_is_the_nearest_repositorys_and_a_folder_with_no_repository_reads_its_own_alone(self):
-        """Claude Code 2.1.348 (chain-2.1.348.json): a repository inside another applied its own root's file, and a session with no
+        """Measured on Claude Code 2.1.348: a repository inside another applied its own root's file, and a session with no
         repository above it applied its own folder's file alone."""
         sub = self.project / "inner" / "a"
         sub.mkdir(parents=True)
@@ -567,7 +567,7 @@ class LauncherLimits(Sandbox):
         self.assertNotIn(outer, self.local_paths(sub))
 
     def test_a_session_applies_the_shared_settings_file_of_its_starting_folder_alone(self):
-        """Claude Code 2.1.348 (settings4/probe/chain-2.1.348.json): with settings.json at the root, one folder down and two down, a
+        """Measured on Claude Code 2.1.348: with settings.json at the root, one folder down and two down, a
         session two down applied the one two down, and a session at the root applied the root's."""
         (self.project / ".git").mkdir()
         middle, sub = self.project / "a", self.project / "a" / "b"
@@ -894,7 +894,7 @@ class LauncherLimits(Sandbox):
 
     def entered_worktree(self, start_body: dict | None, worktree_body: dict, name: str = "settings.json") -> tuple[Path, Path]:
         """A session started in the repository whose hook now runs in a worktree under it, as after EnterWorktree: the start folder
-        keeps CLAUDE_PROJECT_DIR and the worktree gets the cwd (chain-2.1.348.json, enter-2.1.348.json)."""
+        keeps CLAUDE_PROJECT_DIR and the worktree gets the cwd, as measured on Claude Code 2.1.348."""
         shutil.rmtree(self.project / ".claude", ignore_errors=True)
         (self.project / ".git").mkdir(exist_ok=True)
         tree = self.project / ".claude" / "worktrees" / "wt"
@@ -1063,7 +1063,7 @@ class LauncherLimits(Sandbox):
         self.assertEqual(found, {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": "low", "effortLevel": "high"}}})
 
     def test_a_models_cap_is_the_lowest_valid_one_across_the_roots_file_and_the_starting_folders_and_not_a_folder_between(self):
-        """A folder between the root and the starting folder applies no file (chain-2.1.348.json), so its cap, a low one here, counts for nothing."""
+        """A folder between the root and the starting folder applies no file (measured on Claude Code 2.1.348), so its cap, a low one here, counts for nothing."""
         if os.name == "nt":
             self.skipTest("Claude Code keeps the root's local file with settings.json on Windows")
         sub = self.project / "a" / "b"
@@ -1198,7 +1198,7 @@ class LauncherLimits(Sandbox):
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_the_launcher_and_python_read_a_git_file_and_commondir_as_claude_code_reads_them(self):
-        """Measured on Claude Code 2.1.347 and 2.1.348: trimmed as JavaScript trims, and a second non-blank line breaks it."""
+        """Measured on Claude Code 2.1.348 (2.1.347 ran 7 of the 13 shapes): trimmed as JavaScript trims, and a second non-blank line breaks it."""
         main, tree = self.linked_worktree()
         gitdir = next((main / ".git" / "worktrees").iterdir())
         git_text, common_text = f"gitdir: {gitdir}\n", (gitdir / "commondir").read_text(encoding="utf-8")
@@ -1306,7 +1306,7 @@ class LauncherLimits(Sandbox):
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_a_worktrees_commondir_gives_the_main_checkout_only_where_the_worktrees_git_directory_is_under_it_in_both_readers(self):
-        """Claude Code 2.1.348 (chain-2.1.348.json, wt-alt*, wt-samepath, wt-abscommon, wt-relother cases): the worktree root's file
+        """Measured on Claude Code 2.1.348: the worktree root's file
         applied, not the commondir folder's, for an existing folder that isn't the one holding the worktree's git directory, a
         real or bare repository, and main's .git spelled through a link; main's file applied for main's .git by absolute path."""
         main, tree = self.linked_worktree()
@@ -1333,7 +1333,7 @@ class LauncherLimits(Sandbox):
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_a_worktree_whose_commondir_names_a_missing_folder_keeps_its_own_root_for_the_local_file_in_both_readers(self):
-        """Claude Code 2.1.348 (chain-2.1.348.json, wt-badcommon cases): the worktree root's file applied and the main checkout's did not."""
+        """Measured on Claude Code 2.1.348, with a commondir that names no folder: the worktree root's file applied and the main checkout's did not."""
         main, tree = self.linked_worktree()
         next((main / ".git" / "worktrees").iterdir()).joinpath("commondir").write_text(f"{main.parent / 'gone' / '.git'}\n", encoding="utf-8")
         own = self.project_file("{}", "settings.local.json", tree)
