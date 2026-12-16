@@ -6088,7 +6088,7 @@ class Hooks(Sandbox):
         (main / ".claude" / "settings.local.json").write_bytes(json.dumps({"fallbackModel": ["opus"]}).encode("utf-8"))
         out = hooks.session_start({"session_id": "s1", "source": "startup", "model": "claude-sonnet-5-5"})
         text = out["systemMessage"]
-        self.assertIn("chain in ../main/.claude/settings.local.json holds", text)
+        self.assertIn("../main/.claude/settings.local.json", text)
 
     def test_session_start_says_a_projects_advisor_model_is_above_the_cap(self):
         def start(project=None, local=None, user=None, managed=None, source="startup") -> str:

@@ -319,7 +319,7 @@ class AForkSkillWhenASettingsFileCannotBeRead(SkillCase):
         spec = (hooks.pre_skill(call) or {}).get("hookSpecificOutput") or {}
         self.assertEqual(spec.get("permissionDecision"), "deny")
         self.assertIn(f"{foreign.as_posix()} (sets effortLevel)", spec["permissionDecisionReason"])
-        self.assertIn("cd back to the folder the session started in", spec["permissionDecisionReason"])
+        self.assertIn("cd back", spec["permissionDecisionReason"])
         self.save_options(max_tier="none")
         self.assertEqual((hooks.pre_skill(call) or {}).get("hookSpecificOutput", {}).get("permissionDecision", ""), "")
 

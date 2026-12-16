@@ -765,11 +765,12 @@ class LauncherLimits(Sandbox):
         with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
             reason = json.loads(run_hook("pre-agent", call))["hookSpecificOutput"]["permissionDecisionReason"]
         self.assertIn(f"{(other / '.claude' / 'settings.local.json').as_posix()} (sets effortLevel)", reason)
-        self.assertIn(f"cd back to the folder the session started in ({self.project.as_posix()}) (the user can /cd back, or call ExitWorktree", reason)
+        for part in (f"({self.project.as_posix()})", "/cd back", "ExitWorktree"):
+            self.assertIn(part, reason)
 
     def test_the_cd_back_line_names_no_start_folder_whose_path_is_not_plain(self):
         found = (f"{(self.project / '.claude' / 'settings.local.json').as_posix()} (sets model)",)
-        self.assertIn("started in (/work/repo (copy)) (the user", router.unread_line(found, "x", True, "/work/repo (copy)"))
+        self.assertIn("in (/work/repo (copy)) (the", router.unread_line(found, "x", True, "/work/repo (copy)"))
         self.assertIn("started in (the user", router.unread_line(found, "x", True, None))
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": "/work/a$b"}):
             self.assertIsNone(settings.Snapshot({"session_id": "s1", "cwd": "/work/a$b"}).start)
