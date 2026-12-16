@@ -1537,6 +1537,18 @@ class ScanRules(Sandbox):
         return sorted(os.path.relpath(path, root).replace(os.sep, "/") for _, path, _ in gates._scan(root, 0, time.time() + 5 * SLOWDOWN)
                       if self.has_birth_time() or not os.path.isdir(path))
 
+    def test_the_scan_builds_no_path_object_for_each_folder_it_walks(self):
+        self.write({f"d{i}/f{i}.txt": "x" for i in range(30)} | {".gitignore": "out/\n", "d3/.gitignore": "*.tmp\n"})
+        made = []
+
+        def counted(*args):
+            made.append(args)
+            return Path(*args)
+
+        with mock.patch.object(gates, "Path", counted):
+            gates._scan(self.project.resolve(), 0, time.time() + 5 * SLOWDOWN)
+        self.assertEqual(made, [])
+
     def test_case_folding_follows_the_repositorys_core_ignorecase(self):
         self.write({".gitignore": "out/\n", "Out/page.js": "x", "docs/API.md": "x"})
         for config, folds in (("[core]\n\tignorecase = true\n", True), ("[core]\n\tbare = false\n\tignorecase = false\n", False),
