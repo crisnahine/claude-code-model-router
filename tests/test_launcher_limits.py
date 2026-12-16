@@ -1037,7 +1037,6 @@ class LauncherLimits(Sandbox):
         self.assertTrue(self.named_by(middle, middle))
         self.assertFalse(self.named_by(middle, self.project))
 
-    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_without_python_a_folder_the_hook_moved_into_counts_whether_the_session_started_in_a_repository_or_not(self):
         """The launcher reads no value, so it counts a file in a folder a hook may have been moved into as one that may set an option."""
         start = Path(self.tmp.name) / "projects"
@@ -1047,6 +1046,7 @@ class LauncherLimits(Sandbox):
         self.assertTrue(self.named_by(repo, start, "settings.json", cwd=repo))
         self.assertFalse(self.named_by(repo, start))
 
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_without_python_a_session_in_a_subfolder_of_a_worktree_counts_the_main_checkouts_local_file_and_its_own_and_none_between(self):
         main, tree = self.linked_worktree()
         middle, sub = tree / "a", tree / "a" / "b"
