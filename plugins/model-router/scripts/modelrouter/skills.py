@@ -465,7 +465,7 @@ def _tail(name: str | None) -> str:
 
 
 def _dashed(name: str) -> str:
-    """A plugin's skill folder as Claude Code 2.1.349 names its skill, with each run of dashes as one."""
+    """A plugin's skill folder as Claude Code names its skill, with each run of dashes as one."""
     return re.sub(r"[^A-Za-z0-9_]+", "-", name)
 
 
@@ -632,7 +632,7 @@ def _added(project: Path) -> tuple[list[Path], bool]:
 
 
 def listed_folders(project: Path, limited: bool = False) -> list[Path]:
-    """The folders with a `.claude` that a settings.local.json lists. Measured on Claude Code 2.1.349: one loads its skills,
+    """The folders with a `.claude` that a settings.local.json lists. Measured on Claude Code 2.1.349 and 2.1.350: one loads its skills,
     commands and agents where it is trusted and git doesn't track that file, and none nested below it. Neither condition is
     checked here, so a folder here is only maybe loaded. `limited` adds the folders listed when the session started, which
     Claude Code keeps."""
@@ -727,7 +727,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
 
     def outranks(folder: Path, entry: str, path: Path, hits: list[Found], mains: set[Path]) -> tuple[bool, bool]:
         """Whether a hit is the one that runs over a nested skill of the name, and over a listed folder's."""
-        # Measured on 2.1.348 and 2.1.349: a skill folder or a command file of exactly the name, in a folder Claude Code
+        # Measured on 2.1.349 and 2.1.350: a skill folder or a command file of exactly the name, in a folder Claude Code
         # loaded at start, wins over a nested skill, and a skill that only gives the name in its `name` doesn't. Any other
         # folder, one a `/cd` moved to included, and another case are left to the walk.
         base = folder.parent
@@ -752,7 +752,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
             wins = outranks(base / "commands", f"{leaf}.md", base / "commands" / f"{leaf}.md", hits, command_mains)
             shadowed, own = shadowed or wins[0], own or wins[1]
             found += hits
-        # Measured on 2.1.349: a project's or the user's own skill or command of exactly the name runs over a listed folder's.
+        # Measured on 2.1.349 and 2.1.350: a project's or the user's own skill or command of exactly the name runs over a listed folder's.
         search.cut = search.cut or not own and len(listed) > LISTED_DIRS
         for folder in listed[:LISTED_DIRS] if not own else ():
             found += _in_skills(folder / ".claude" / "skills", leaf, "user", search) \
@@ -771,7 +771,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
                 + _commands(root / "commands", prefix[1:], leaf, "plugin", search)
             shadowed = shadowed or any(path not in search.guessed for path, _ in hits)
             found, settles = found + hits, settles + hits
-    # Measured on 2.1.348 and 2.1.349: a skill of an added folder whose plain name another one has is called `folder:skill`, or
+    # Measured on 2.1.349 and 2.1.350: a skill of an added folder whose plain name another one has is called `folder:skill`, or
     # `parent/folder:skill` where two folders share a name.
     for folder in (*added, *listed):
         for i in range(1, len(prefix) + 1):

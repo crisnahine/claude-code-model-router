@@ -1405,7 +1405,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
                 self.assertEqual(self.verdict(), "")
 
     def test_a_skill_called_by_its_added_folders_name_is_held_to_the_limits(self):
-        """Measured on Claude Code 2.1.348 and 2.1.349: where a project's skill has the plain name, an added folder's is `folder:skill`."""
+        """Measured on Claude Code 2.1.349 and 2.1.350: where a project's skill has the plain name, an added folder's is `folder:skill`."""
         (self.project / ".git").mkdir()
         extra = Path(self.tmp.name) / "tools" / "My Cli"
         self.put("context: fork\nmodel: haiku\n")
