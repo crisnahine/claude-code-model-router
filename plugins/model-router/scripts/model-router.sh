@@ -193,10 +193,10 @@ owned() {
     done
   done
 }
-# Whether a project settings file in the working folder's or the project's repository names an option; the user's own
-# folder holds the user's file. Claude Code reads .claude/settings.local.json at the repository root, the main checkout's in a
-# linked worktree, and at the folder it started in, and no other folder's (chain-2.1.348.json); the root's only where the
-# user owns it and its .git and .claude, and it isn't the home folder.
+# Whether a project settings file Claude Code applies names an option; the user's own folder holds the user's file. It
+# reads .claude/settings.json and .claude/settings.local.json in the folder it started in, and .claude/settings.local.json at
+# the repository root (the main checkout's in a linked worktree), where the user owns the root's folder, .git and .claude and
+# it isn't the home folder; no folder between is read (chain-2.1.348.json).
 project_names_option() {
   user=$(config_folder)
   seen=
@@ -214,17 +214,8 @@ project_names_option() {
       [ "$up" = "$d" ] && break
       d=$up
     done
-    d=$start
-    while :; do
-      if ! same_folder "$d/.claude" "$user"; then
-        names_option "$d/.claude/settings.json" && return 0
-      fi
-      [ "$d" = "$root" ] && break
-      parent "$d"
-      [ "$up" = "$d" ] && break
-      d=$up
-    done
     if ! same_folder "$start/.claude" "$user"; then
+      names_option "$start/.claude/settings.json" && return 0
       names_option "$start/.claude/settings.local.json" && return 0
     fi
     unsure=

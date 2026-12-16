@@ -408,21 +408,17 @@ class LauncherLimits(Sandbox):
         self.assertEqual(self.reason(self.hook("pre-agent", env)), "")
         self.assertIn("max_tier", self.reason(self.hook("pre-agent", env, max_tier="sonnet")))
 
-    def test_the_folders_checked_run_from_the_project_and_the_working_folder_up_to_the_repository_root(self):
+    def test_the_folders_checked_are_the_project_folder_and_the_working_folder_and_none_between_or_above(self):
         env = self.python()
         (self.project / ".git").mkdir()
         sub = self.project / "src" / "pkg"
         sub.mkdir(parents=True)
-        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}))
-        for cwd in (self.project, sub):
-            with self.subTest(cwd=cwd):
-                self.assertIn("may set", self.reason(self.hook("pre-agent", env, cwd=cwd)))
-        # A folder above the repository root is not the project's.
-        self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}}), folder=Path(self.tmp.name))
-        (self.project / ".claude" / "settings.json").unlink()
-        for cwd in (self.project, sub):
-            with self.subTest(above=cwd):
-                self.assertEqual(self.reason(self.hook("pre-agent", env, cwd=cwd)), "")
+        body = json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "haiku"}})
+        for folder, applied in ((self.project, True), (sub, True), (self.project / "src", False), (Path(self.tmp.name), False)):
+            with self.subTest(folder=folder.name):
+                path = self.project_file(body, folder=folder)
+                self.assertEqual("may set" in self.reason(self.hook("pre-agent", env, cwd=sub)), applied)
+                path.unlink()
 
     def linked_worktree(self) -> tuple[Path, Path]:
         """A repository with one commit and a linked worktree of it, each under a folder of their own."""
@@ -537,6 +533,40 @@ class LauncherLimits(Sandbox):
         self.assertEqual(self.local_paths(sub), [inner, own])
         self.assertNotIn(outer, self.local_paths(sub))
 
+    def test_a_session_applies_the_shared_settings_file_of_its_starting_folder_alone(self):
+        """Claude Code 2.1.348 (settings4/probe/chain-2.1.348.json): with settings.json at the root, one folder down and two down, a
+        session two down applied the one two down, and a session at the root applied the root's."""
+        (self.project / ".git").mkdir()
+        middle, sub = self.project / "a", self.project / "a" / "b"
+        sub.mkdir(parents=True)
+        files = {f: self.project_file(json.dumps({"effortLevel": level}), "settings.json", f)
+                 for f, level in ((self.project, "low"), (middle, "medium"), (sub, "high"))}
+        for session in (sub, middle, self.project):
+            with self.subTest(session=session.name), mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(session)}):
+                self.assertEqual(settings._paths(session)["project"], [files[session]])
+                self.assertEqual(settings.effort_layers(session)["project"], json.loads(files[session].read_text()))
+
+    def test_only_the_shared_settings_file_of_the_starting_folder_can_set_an_option_a_hook_is_handed(self):
+        (self.project / ".git").mkdir()
+        middle, sub = self.project / "a", self.project / "a" / "b"
+        sub.mkdir(parents=True)
+        body = json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}})
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(sub), "CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}):
+            for folder, applied in ((self.project, False), (middle, False), (sub, True)):
+                with self.subTest(folder=folder.name):
+                    path = self.project_file(body, "settings.json", folder)
+                    self.assertEqual(settings.project_options([sub]), frozenset({"routing_mode"}) if applied else frozenset())
+                    path.unlink()
+
+    def test_without_python_a_session_in_a_subfolder_counts_the_shared_settings_file_of_its_starting_folder_alone(self):
+        (self.project / ".git").mkdir()
+        middle, sub = self.project / "a", self.project / "a" / "b"
+        sub.mkdir(parents=True)
+        for folder, applied in ((self.project, False), (middle, False), (sub, True)):
+            with self.subTest(folder=folder.name):
+                self.assertEqual(self.named_by(folder, sub, "settings.json"), applied)
+        self.assertTrue(self.named_by(self.project, self.project, "settings.json"))
+
     def test_only_the_local_files_claude_code_applies_can_set_an_option_a_hook_is_handed(self):
         (self.project / ".git").mkdir()
         middle, sub = self.project / "a", self.project / "a" / "b"
@@ -571,8 +601,8 @@ class LauncherLimits(Sandbox):
         sibling.mkdir()
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(session)}):
             self.assertEqual(settings._paths(sibling)["local"], self.local_files(self.project, session, sibling))
-            self.assertEqual(settings._paths(sibling)["project"][:3],
-                             [f / ".claude" / "settings.json" for f in (sibling, self.project, session)])
+            self.assertEqual(settings._paths(sibling)["project"],
+                             [f / ".claude" / "settings.json" for f in (sibling, session)])
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_the_sessions_main_checkout_local_file_comes_before_another_repositorys_when_the_hook_cwd_moved(self):
@@ -902,9 +932,9 @@ class LauncherLimits(Sandbox):
                     self.assertEqual(settings._root_local(tree) == main / ".claude" / "settings.local.json", found)
                 self.assertEqual("may set" in self.worktree_hook(main, tree), found)
 
-    def named_by(self, folder: Path, session: Path) -> bool:
-        """Whether the no-Python launcher counts a settings.local.json in `folder` that names an option as one that may apply to a session in `session`."""
-        path = self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}), "settings.local.json", folder)
+    def named_by(self, folder: Path, session: Path, name: str = "settings.local.json") -> bool:
+        """Whether the no-Python launcher counts a `name` file in `folder` that names an option as one that may apply to a session in `session`."""
+        path = self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}), name, folder)
         try:
             env = {**self.python(), "CLAUDE_PROJECT_DIR": str(session)}
             return "may set" in self.reason(self.hook("pre-agent", env, cwd=session))

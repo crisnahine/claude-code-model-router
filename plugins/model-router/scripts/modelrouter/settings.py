@@ -200,7 +200,7 @@ def _set_by_project(starts: list, live: dict, read: dict | None) -> set:
     """The names in `live` that a project's settings file Claude Code applies for a session started in any of `starts` (or in
     CLAUDE_PROJECT_DIR's folder) sets to that value or to a value that isn't a string, or that a project file it can't read may set."""
     user = os.path.realpath(store.claude_home())
-    chains = dict.fromkeys(folder for start in starts for folder in cfg.project_folders(Path(start)))
+    chains = dict.fromkeys(folder for start in starts for folder in _settings_folders(Path(start)))
     session = os.environ.get("CLAUDE_PROJECT_DIR")
     project = set()
     for path in [folder / ".claude" / "settings.json" for folder in chains if os.path.realpath(folder / ".claude") != user] + [
@@ -259,8 +259,24 @@ def _same_folder(a: Path, b: Path) -> bool:
         return os.path.realpath(a) == os.path.realpath(b)
 
 
+def _in_repository(folder: Path, root: Path) -> bool:
+    return any(_same_folder(g, root) for g in (folder, *folder.parents))
+
+
+def _settings_folders(project: Path) -> list[Path]:
+    """The folders whose shared .claude/settings.json Claude Code applies, the winner first: the session's starting folder alone,
+    and the folder the hook moved into, which a `/cd` makes the starting folder. Folders above either are not read."""
+    session_dir = os.environ.get("CLAUDE_PROJECT_DIR")
+    if not session_dir:
+        return [project]
+    start = Path(session_dir)
+    inside = [project] if _in_repository(project, cfg._up_to_root(start)[-1]) else []
+    return list(dict.fromkeys([*inside, start, project]))
+
+
 def _paths(project: Path) -> dict[str, list[Path]]:
-    """The settings files of each source: a project source has one per project folder, nearest first. The local files are the
+    """The settings files of each source: a project source has the shared file of the session's starting folder and of the
+    folder the hook moved into (`_settings_folders`), the nearest first. The local files are the
     ones Claude Code applies (`_local_files`), the winner first: the session's repository root's (a linked worktree's main
     checkout's) and its folder's own, then those of the folder the hook moved into where that is in the session's repository. The
     files of another repository the hook moved into follow under "foreign": a `cd` in a shell leaves Claude Code reading the
@@ -272,11 +288,11 @@ def _paths(project: Path) -> dict[str, list[Path]]:
     own, foreign = _local_files(start), []
     if not _same_folder(project, start):
         root, moved = cfg._up_to_root(start)[-1], _local_files(project)
-        if any(_same_folder(g, root) for g in (project, *project.parents)):
+        if _in_repository(project, root):
             own += [p for p in moved if p not in own]
         else:
             foreign = [p for p in moved if p not in own]
-    folders = [f / ".claude" for f in cfg.project_folders(project) if os.path.realpath(f / ".claude") != user]
+    folders = [f / ".claude" for f in _settings_folders(project) if os.path.realpath(f / ".claude") != user]
     return {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
             "local": own + foreign,
             "project": [f / "settings.json" for f in folders], "foreign": foreign}
