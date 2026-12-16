@@ -688,8 +688,9 @@ def unread_line(files: tuple, what: str, limited: bool = True) -> str:
     if moved:
         files = tuple(f for f in files if f not in moved)
         line = (f"the session may have moved into another folder, and its {' and '.join(moved)} would then apply to Claude "
-                f"Code but not to this reader, which can't tell a /cd from a cd in a shell, so {what}. Ask the user to "
-                "remove those keys from the file, or to change max_tier or min_tier in /config.")
+                f"Code but not to this reader, which can't tell a /cd from a cd in a shell, so {what}. Either cd back to the "
+                "folder the session started in (the user can /cd back), or ask the user to remove those keys from the file, or to "
+                "change max_tier or min_tier in /config.")
         if not files:
             return line
         return unread_line(files, what, limited) + " Also, " + line

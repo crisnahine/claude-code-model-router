@@ -753,7 +753,8 @@ class Snapshot:
         missing = [s for s in ("project", "local") if s not in self.allowed.sent]
         moved = foreign_keys(self.project, self.read) if "local" in missing and (self.options.cap or self.options.floor) else []
         return tuple(f"{shown(path, self.project)} ({why})" for path, why in unread_files(self.project, missing, self.read)
-                     if why == DEEP) + tuple(f"{shown(path, self.project)}{SETS}{', '.join(keys)})" for path, keys in moved)
+                     if why == DEEP) + tuple(f"{cfg.plain_path(path) or shown(path, self.project)}{SETS}{', '.join(keys)})"
+                                             for path, keys in moved)
 
     @cached_property
     def fallback(self) -> tuple[str, tuple[str, ...]] | None:

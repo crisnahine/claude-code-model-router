@@ -39,12 +39,19 @@ PROJECT_FILE = "the project's model-router.json"
 # What a repository or the environment can set reaches notes, the ledger and skill output only as a short plain name:
 # a model ID (a Bedrock ARN, Vertex's claude-x@date) or a key, never a sentence.
 _PLAIN_NAME = re.compile(r"[A-Za-z0-9._:/@\[\]-]{1,100}")
+_PLAIN_PATH = re.compile(r"[A-Za-z0-9._:/@\[\]-]{1,400}")
 HIDDEN = "not a plain name"  # what a report or the ledger shows in place of one that isn't
 
 
 def plain(value: object, instead: str | None) -> str | None:
     """`value` when it is a short plain name, else `instead`."""
     return value if isinstance(value, str) and _PLAIN_NAME.fullmatch(value) else instead
+
+
+def plain_path(path: Path) -> str | None:
+    """`path` as forward-slash text when it is only plain characters, else None."""
+    text = path.as_posix()
+    return text if _PLAIN_PATH.fullmatch(text) else None
 
 
 class Level(str, Enum):

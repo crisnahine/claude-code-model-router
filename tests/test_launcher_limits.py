@@ -568,14 +568,25 @@ class LauncherLimits(Sandbox):
             return snap.unread, inner
 
     def test_another_repositorys_local_file_that_sets_a_limit_key_joins_the_unread_refusal_under_a_limit(self):
-        for key in settings.FOREIGN_KEYS:
+        self.assertEqual(settings.FOREIGN_KEYS, ("model", "fallbackModel", "advisorModel", "modelOverrides", "availableModels",
+                                                 "effortLevel", "modelSettings", "maxEffortLevel"))
+        for key in ("model", "fallbackModel", "advisorModel", "modelOverrides", "availableModels", "effortLevel",
+                    "modelSettings", "maxEffortLevel"):
             with self.subTest(key=key):
-                found, _ = self.refusal({key: self.FOREIGN_BODY.get(key, "x")})
-                self.assertEqual(len(found), 1, found)
-                self.assertEqual(found, (f".claude/settings.local.json (sets {key})",))
+                found, inner = self.refusal({key: self.FOREIGN_BODY.get(key, "x")})
+                self.assertEqual(found, (f"{(inner / '.claude' / 'settings.local.json').as_posix()} (sets {key})",))
         reason = router.unread_line(found, "an agent can't start")
-        for word in ("moved into another folder", "cd in a shell", "max_tier or min_tier in /config", ".claude/settings.local.json (sets"):
+        for word in ("moved into another folder", "cd in a shell", "max_tier or min_tier in /config", "(sets"):
             self.assertIn(word, reason)
+
+    def test_the_refusal_names_the_whole_path_of_a_file_above_the_hooks_folder_and_says_to_cd_back(self):
+        other, inner = self.other_repository()
+        self.project_file(json.dumps({"effortLevel": "high"}), "settings.local.json", other)
+        call = {"session_id": "s1", "cwd": str(inner), "tool_input": {"subagent_type": "general-purpose", "prompt": BUILD, "model": "haiku"}}
+        with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
+            reason = json.loads(run_hook("pre-agent", call))["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn(f"{(other / '.claude' / 'settings.local.json').as_posix()} (sets effortLevel)", reason)
+        self.assertIn("cd back to the folder the session started in", reason)
 
     def test_that_refusal_holds_only_under_a_limit_and_only_where_the_mod_sent_no_local_layer_and_a_file_sets_a_key(self):
         self.assertEqual(self.refusal({"effortLevel": "high"}, cap=None)[0], ())
@@ -589,7 +600,7 @@ class LauncherLimits(Sandbox):
         with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
             out = json.loads(run_hook("pre-agent", call))["hookSpecificOutput"]
             self.assertEqual(out["permissionDecision"], "deny")
-            self.assertIn(".claude/settings.local.json (sets effortLevel)", out["permissionDecisionReason"])
+            self.assertIn(f"{(inner / '.claude' / 'settings.local.json').as_posix()} (sets effortLevel)", out["permissionDecisionReason"])
             self.assertIn("max_tier or min_tier in /config", out["permissionDecisionReason"])
         with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "none"}):
             self.assertNotIn("sets effortLevel", run_hook("pre-agent", call))
