@@ -60,7 +60,9 @@ _NOT_FOUND = (_SHELL_LINE + r"([^\s:]+): (?:command not found|not found|No such 
               r"^(?:\S*sh: |\(eval\):(?!cd:)(?:\w+:)?\d+: )(?:command not found|no such file or directory|permission denied): (\S+)[ \t\r]*$",
               r"No module named '?([\w.]+)", r"can't open file '([^'\n]+)'",
               r"The term '([^'\n]+)' is not recognized", r"^'([^'\n]+)' is not recognized as an internal or external command",
-              r"^make(?:\[\d+\])?: ([^\s:]+): (?:No such file or directory|Permission denied)[ \t\r]*$")
+              r"^make(?:\[\d+\])?: ([^\s:]+): (?:No such file or directory|Permission denied)[ \t\r]*$",
+              # A wrapper that could not start its command: `xargs: x:`, `env: 'x':`, `nohup: failed to run command 'x':`, `ionice: failed to execute x:`.
+              r"^(?:xargs|env|nohup|nice|timeout|stdbuf|ionice|setsid|flock): (?:failed to (?:run command|execute) )?['\u2018]?([^\s:'\u2018\u2019]+)['\u2019]?: (?:No such file or directory|Permission denied)[ \t\r]*$")
 
 
 # A failed `cd`, `pushd` or `popd`, by the shell's own line whatever its reason: bash, dash, zsh and PowerShell. The command it joins is found by the `cd` word, not
@@ -222,7 +224,8 @@ class Rows:
                     found.add(block["tool_use_id"])
                     continue
                 runner, names = not_started(text)
-                if runner or names and not (ran and ran(block["tool_use_id"], names, text)):
+                unknown = ran is not None and not names and runner_ended(text)  # a command that did not start, by no line read here
+                if runner or (names or unknown) and not (ran and ran(block["tool_use_id"], names, text)):
                     found.add(block["tool_use_id"])
         return found
 

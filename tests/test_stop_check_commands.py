@@ -1512,6 +1512,43 @@ class StopCheck(StopTranscripts):
             with self.subTest(command=command, text=text[-40:]):
                 self.assertFalse(self.asked_after(command, text))
 
+    def test_a_wrappers_own_not_found_line_names_the_missing_program(self):
+        for line in ("xargs: zz-no-tool: No such file or directory", "env: zz-no-tool: No such file or directory",
+                     "env: 'zz-no-tool': No such file or directory", "nohup: zz-no-tool: No such file or directory",
+                     "nohup: failed to run command 'zz-no-tool': No such file or directory",
+                     "timeout: failed to run command 'zz-no-tool': No such file or directory",
+                     "stdbuf: failed to run command 'zz-no-tool': No such file or directory", "nice: 'zz-no-tool': No such file or directory",
+                     "ionice: failed to execute zz-no-tool: No such file or directory", "setsid: failed to execute zz-no-tool: No such file or directory",
+                     "flock: failed to execute zz-no-tool: No such file or directory", "env: \u2018zz-no-tool\u2019: No such file or directory",
+                     "xargs: zz-no-tool: Permission denied", "bash: line 1: zz-no-tool: command not found"):
+            with self.subTest(line=line):
+                self.assertEqual(transcript.not_started("Exit code 127\n" + line)[1], ["zz-no-tool"])
+        for line in ("cat: zz-no-tool: No such file or directory", "grep: zz-no-tool: No such file or directory", "env: a b: No such file or directory"):
+            with self.subTest(line=line):
+                self.assertEqual(transcript.not_started("Exit code 1\n" + line)[1], [])
+        for command, text in (("ls src/*.ts | xargs tsc --noEmit && pytest -q", "Exit code 127\nxargs: tsc: No such file or directory"),
+                              ("env ruff check .", "Exit code 127\nenv: 'ruff': No such file or directory"),
+                              ("env ruff check .", "Exit code 127\nenv: ruff: No such file or directory"),
+                              ("nohup pytest -q", "Exit code 127\nnohup: failed to run command 'pytest': No such file or directory"),
+                              ("nohup pytest -q", "Exit code 127\nnohup: pytest: No such file or directory"),
+                              ("timeout 60 pytest -q", "Exit code 127\ntimeout: failed to run command 'pytest': No such file or directory"),
+                              ("stdbuf -o0 pytest -q", "Exit code 127\nstdbuf: failed to run command 'pytest': No such file or directory"),
+                              ("nice pytest -q", "Exit code 127\nnice: 'pytest': No such file or directory"),
+                              ("ionice pytest -q", "Exit code 127\nionice: failed to execute pytest: No such file or directory")):
+            with self.subTest(command=command, text=text[-60:]):
+                self.assertTrue(self.asked_after(command, text))
+
+
+    def test_exit_127_with_no_line_naming_the_command_cuts_at_the_first_statement_that_could_have_run_it(self):
+        odd = "Exit code 127\nsomething the reader has no line for"
+        for command in ("bash scripts/build.sh && pytest -q", "git status && pytest -q", "env ruff check .", "xargs ruff check < files",
+                        "nohup pytest -q", "timeout 60 pytest -q", "poetry run pytest -q", "docker compose run web pytest", "bundle exec rspec"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, odd))
+        for command in ("pytest -q", "true && : && pytest -q", "cd api && pytest -q", "sh run_checks.sh", "pytest -q && git status"):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, odd))
+
     def test_a_runner_that_ended_because_its_own_command_did_not_start_never_ran_the_check(self):
         for command, text in (("npm test", "Exit code 127\nsh: nonexistent-tool-xyz: command not found"),
                               ("npm run test", "Exit code 127\n> x@1.0.0 test\n> nonexistent-tool-xyz\n\nsh: nonexistent-tool-xyz: command not found"),
