@@ -124,7 +124,7 @@ def _pinned(snap: settings.Snapshot, family: str | None, model_id: str | None) -
     if env not in ("auto", "unset"):
         return None
     # auto or unset sends no level, so the session runs at the API's default for the model, or at Claude Code's default
-    # held to maxEffortLevel when one is set.
+    # held to maxEffortLevel when one is set. An organization's per-role effort limit does the same, and a hook can't read it.
     cap = snap.allowed.effort_cap(snap.registry, family, model_id)
     if cap:
         return router.capped(_default(family, model_id), cap)[0]
