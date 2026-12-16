@@ -2235,13 +2235,13 @@ class StopCheck(StopTranscripts):
         found = [name for _, name, _ in gates._scan(self.project, written - 1, written + 0.01)]
         self.assertIn(str(path), found)
 
-    def test_an_agents_command_that_only_reads_or_makes_a_cache_folder_gets_no_ask(self):
+    def test_an_agents_command_that_only_reads_gets_no_ask_and_a_new_cache_folder_asks_only_where_no_birth_time_explains_it(self):
         def import_module():
             (self.project / "src" / "__pycache__").mkdir()
             (self.project / "src" / "__pycache__" / "app.pyc").write_bytes(b"x")
         info = os.stat(self.project)
-        # with no birth time, or a folder time in whole seconds, a new cache folder can't be told from a delete
-        born = gates._born(info) is not None and info.st_mtime_ns % 1_000_000_000 != 0
+        # the scan reads folders on POSIX only; with no birth time, or a folder time in whole seconds, a new cache folder can't be told from a delete
+        born = os.name == "nt" or (gates._born(info) is not None and info.st_mtime_ns % 1_000_000_000 != 0)
         for command, change, asks in (("cat src/app.py", lambda: None, False), ("python3 -c 'import app'", import_module, not born)):
             with self.subTest(command=command):
                 store.drop_entry("edits", "s1")

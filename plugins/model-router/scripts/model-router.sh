@@ -208,7 +208,7 @@ parent() {
   esac
 }
 # Whether the user owns each folder given, its .git and its .claude where those exist: Claude Code applies a main checkout's
-# file only then, and checks the main checkout alone (ownprobe).
+# file only then, and checks the main checkout alone.
 owned() {
   for folder; do
     [ -O "$folder" ] || return 1
