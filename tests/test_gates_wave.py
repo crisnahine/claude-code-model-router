@@ -1944,6 +1944,9 @@ class ScanRules(Sandbox):
             return False
         with mock.patch.object(gates.os.path, "lexists", past_after_one):
             self.assertIsNone(tracked.missing(folder))
+        tracked = gates._Tracked(root, since, time.monotonic() + 60)
+        with mock.patch.object(gates.os.path, "lexists", past_after_one):  # no tracked path under it for the later loop to catch
+            self.assertIsNone(tracked.missing(str(root / "src" / "none")))
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
     @unittest.skipUnless(shutil.which("git"), "needs git")
