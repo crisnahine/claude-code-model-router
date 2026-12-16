@@ -899,6 +899,7 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
     except OSError:
         moved_at, whole, device = 0.0, True, 0
     todo = [(str(root), 0, [], moved_at, whole, device)]
+    start = len(str(root)) + 1
 
     def vouch(info) -> None:
         if posix and info.st_dev not in real and _real_birth(info):
@@ -908,7 +909,7 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
         # A folder whose own time moved and that holds no entry made with the move lost one: a delete leaves no file to stat.
         moved, explained, arrived = since < moved_at <= now, False, False
         # Rules a folder's own .gitignore holds come after its parents', so they win.
-        rules = rules + own if (own := _ignore_rules(Path(folder), depth, folds)) else rules
+        rules = rules + own if (own := _ignore_rules(folder, depth, folds)) else rules
         try:
             with os.scandir(folder) as entries:
                 for entry in entries:
@@ -920,13 +921,13 @@ def _scan(root: Path, since: float, now: float) -> list[tuple[float, str, int]]:
                     if entry.name.startswith("."):
                         arrived = arrived or probe and _arrived(entry, moved_at, whole, None, vouch)
                         continue
-                    parts = entry.path[len(str(root)) + 1:].replace(os.sep, "/").split("/")
+                    parts = entry.path[start:].replace(os.sep, "/").split("/") if rules else None  # only a rule reads them
                     try:
                         if entry.is_dir(follow_symlinks=False):
                             name = entry.name.lower() if folds else entry.name
                             if name not in _NOT_WORK and not _ignored(parts, rules, True) and not _junction(entry):
                                 info = entry.stat(follow_symlinks=False) if posix else None
-                                todo.append((entry.path, len(parts), rules, info.st_mtime if info else 0.0,
+                                todo.append((entry.path, depth + 1, rules, info.st_mtime if info else 0.0,
                                              not info or info.st_mtime_ns % 1_000_000_000 == 0, info.st_dev if info else 0))
                                 if info:
                                     vouch(info)
@@ -1167,10 +1168,10 @@ class _Rule(NamedTuple):
 _junction = store.junction
 
 
-def _ignore_rules(folder: Path, depth: int, folds: bool) -> list[_Rule]:
+def _ignore_rules(folder: str, depth: int, folds: bool) -> list[_Rule]:
     """A folder's .gitignore, each name matched alone as fnmatch reads it, so no pattern can make a match run long."""
     # shortcut: no backslash escapes. Read them once a project's ignored output still shows up.
-    path = folder / ".gitignore"
+    path = os.path.join(folder, ".gitignore")
     try:
         if not stat.S_ISREG(os.lstat(path).st_mode):  # git doesn't follow a .gitignore that is a symlink; on Windows this check is all there is
             return []

@@ -19,7 +19,7 @@ from unittest import mock
 
 from support import BUILD, SCRIPTS, SLOWDOWN, Sandbox, run_hook
 from modelrouter import config as cfg
-from modelrouter import cli, launch, router, settings, skills, spawn
+from modelrouter import agents, cli, launch, router, settings, skills, spawn
 
 LAUNCHER = (SCRIPTS / "model-router.sh").as_posix()
 FILE = "launcher-limits"
@@ -500,6 +500,131 @@ class LauncherLimits(Sandbox):
             self.assertEqual(local[0], self.project / ".claude" / "settings.local.json")
             self.assertEqual(settings.effort_layers(sub)["local"], {"effortLevel": "high"})
             self.assertEqual(settings._paths(sub)["project"][0], sub / ".claude" / "settings.json")
+
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
+    def test_one_hook_run_looks_for_the_repository_root_once_and_a_later_run_looks_again(self):
+        (self.project / ".git").mkdir()
+        sub = self.project / "src"
+        sub.mkdir()
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(sub)}), \
+                mock.patch.object(cfg, "git_root", side_effect=cfg.git_root) as roots:
+            agents.begin_run()
+            try:
+                first = settings._paths(sub)
+                for _ in range(3):
+                    self.assertEqual(settings._paths(sub), first)
+            finally:
+                agents.end_run()
+            self.assertEqual(roots.call_count, 1)
+            settings._paths(sub)
+            settings._paths(sub)
+            self.assertEqual(roots.call_count, 3)
+
+    def test_a_folders_git_entry_is_looked_at_once_in_a_run_and_each_time_outside_one(self):
+        folder = self.project / "src"
+        folder.mkdir()
+        with mock.patch.object(Path, "is_dir", autospec=True, side_effect=Path.is_dir) as looks:
+            agents.begin_run()
+            try:
+                self.assertFalse(cfg.has_git(folder))
+                (folder / ".git").mkdir()
+                self.assertFalse(cfg.has_git(folder))
+            finally:
+                agents.end_run()
+            self.assertEqual(looks.call_count, 1)
+            self.assertTrue(cfg.has_git(folder))
+
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
+    def test_a_runs_kept_paths_follow_the_project_the_session_folder_and_the_config_folder(self):
+        (self.project / ".git").mkdir()
+        one, two = self.project / "one", self.project / "two"
+        one.mkdir()
+        two.mkdir()
+        elsewhere = Path(self.tmp.name) / "home-a"
+        elsewhere.mkdir()
+        (one / ".claude").mkdir()
+        unset = {"CLAUDE_PROJECT_DIR": str(one), "CLAUDE_CONFIG_DIR": None}
+        cases = [({"CLAUDE_PROJECT_DIR": str(one)}, one), ({"CLAUDE_PROJECT_DIR": str(one)}, two),
+                 ({"CLAUDE_PROJECT_DIR": str(two)}, two), ({"CLAUDE_PROJECT_DIR": str(two)}, one),
+                 ({"CLAUDE_PROJECT_DIR": str(one), "CLAUDE_CONFIG_DIR": str(elsewhere)}, one),
+                 ({"CLAUDE_PROJECT_DIR": str(one), "CLAUDE_CONFIG_DIR": str(one / ".claude")}, one),
+                 ({"CLAUDE_PROJECT_DIR": str(one), "CLAUDE_CONFIG_DIR": str(elsewhere), "HOME": str(one)}, one),
+                 ({**unset, "CLAUDE_PLUGIN_DATA": str(one / ".claude" / "plugins" / "data" / "m")}, one),
+                 ({**unset, "CLAUDE_PLUGIN_DATA": str(elsewhere / "plugins" / "data" / "m")}, one)]
+
+        def paths_under(env: dict, project: Path) -> dict:
+            with mock.patch.dict(os.environ, {k: v for k, v in env.items() if v is not None}):
+                for name in [k for k, v in env.items() if v is None]:
+                    os.environ.pop(name, None)  # patch.dict puts it back on exit
+                return settings._paths(project)
+        wanted = [paths_under(env, project) for env, project in cases]
+        self.assertGreater(len({repr(w) for w in wanted}), 3)
+        self.assertNotEqual(wanted[-2], wanted[-1])
+        agents.begin_run()
+        try:
+            for (env, project), want in zip(cases * 2, wanted * 2):
+                self.assertEqual(paths_under(env, project), want)
+        finally:
+            agents.end_run()
+
+    def test_a_lookup_that_raises_in_a_run_is_tried_again(self):
+        agents.begin_run()
+        try:
+            with self.assertRaises(OSError):
+                cfg._kept(("test", 1), mock.Mock(side_effect=OSError))
+            self.assertEqual(cfg._kept(("test", 1), lambda: "found"), "found")
+        finally:
+            agents.end_run()
+
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
+    def test_changing_a_list_paths_returned_does_not_change_the_next_answer_in_the_run(self):
+        (self.project / ".git").mkdir()
+        sub = self.project / "src"
+        sub.mkdir()
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(sub)}):
+            agents.begin_run()
+            try:
+                first = settings._paths(sub)
+                before = {k: list(v) for k, v in first.items()}
+                for files in first.values():
+                    files.append(Path("extra"))
+                self.assertEqual(settings._paths(sub), before)
+                settings._paths(sub)["local"].clear()
+                self.assertEqual(settings._paths(sub), before)
+            finally:
+                agents.end_run()
+
+    def test_a_runs_home_and_resolved_folders_are_looked_up_once_each_and_again_when_the_home_moves(self):
+        folder = self.project / "src"
+        folder.mkdir()
+        real = Path.resolve
+        with mock.patch.object(Path, "resolve", autospec=True, side_effect=real) as resolves:
+            agents.begin_run()
+            try:
+                for _ in range(3):
+                    cfg._home()
+                    cfg._resolved(folder)
+                self.assertEqual(resolves.call_count, 2)
+                with mock.patch.object(Path, "home", return_value=self.project):
+                    self.assertEqual(cfg._home(), real(self.project))
+                self.assertEqual(resolves.call_count, 3)
+            finally:
+                agents.end_run()
+            cfg._home()
+            cfg._resolved(folder)
+            cfg._resolved(folder)
+            self.assertEqual(resolves.call_count, 6)
+
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
+    def test_outside_a_hook_run_a_repository_made_since_the_last_look_is_seen(self):
+        sub = self.project / "src"
+        sub.mkdir()
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(sub)}):
+            before = settings._paths(sub)["local"]
+            (self.project / ".git").mkdir()
+            after = settings._paths(sub)["local"]
+        self.assertNotEqual(before, after)
+        self.assertEqual(after[0], self.project / ".claude" / "settings.local.json")
 
     def local_paths(self, session: Path) -> list[Path]:
         """The local files the settings reader reads for a session that started, and whose hook runs, in `session`."""

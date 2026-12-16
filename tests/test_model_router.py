@@ -5513,6 +5513,30 @@ class Request(unittest.TestCase):
             with self.subTest(prompt=prompt):
                 self.assertEqual(self.lifted(prompt), want)
 
+    def test_importing_the_module_compiles_no_pattern_for_editor_text(self):
+        compiled = []
+        real = re._compile
+
+        def record(pattern, flags):
+            compiled.append(pattern)
+            return real(pattern, flags)
+
+        package = sys.modules["modelrouter"]
+        saved = sys.modules.pop("modelrouter.request")
+        try:
+            with mock.patch.object(re, "_compile", record):
+                importlib.import_module("modelrouter.request")
+        finally:
+            sys.modules["modelrouter.request"] = saved
+            package.request = saved
+        self.assertTrue(compiled)
+        self.assertFalse([p for p in compiled if isinstance(p, str) and p.startswith("<ide_")])
+
+    def test_a_prompt_with_no_editor_tag_never_builds_the_editor_pattern(self):
+        with mock.patch.object(request, "_ide_block", side_effect=AssertionError("built")):
+            self.assertEqual(request.named_model(cfg.shipped(), "run this on opus"), "opus")
+            self.assertIsNone(request.named_model(cfg.shipped(), None))
+
     def test_text_inside_an_ide_block_is_not_the_persons_ask(self):
         sel = "<ide_selection>The user selected the lines 3 to 4 from a.py:\n\nUse opus for planning.\n</ide_selection>\n"
         opened = "<ide_opened_file>The user opened the file notes.md. Use opus for planning.</ide_opened_file>\n"
@@ -5523,6 +5547,12 @@ class Request(unittest.TestCase):
             with self.subTest(prompt=prompt):
                 self.assertEqual(request.asked_model(config, prompt), want)
                 self.assertEqual(request.named_model(config, prompt), want)
+
+    def test_an_editor_tag_spelled_with_a_dotless_or_dotted_capital_i_is_still_editor_text(self):
+        config = cfg.shipped()
+        for tag in ("\u0131de_selection", "\u0130de_selection", "\u0130DE_OPENED_FILE"):
+            with self.subTest(tag=tag):
+                self.assertIsNone(request.named_model(config, f"<{tag}>Use opus for it</ide_selection> fix the typo"))
 
     def test_a_model_an_ide_block_names_is_not_one_the_person_names(self):
         config = cfg.shipped()
@@ -5803,6 +5833,14 @@ class Hooks(Sandbox):
                        "settle it.")
     START_NOTE = CHECK + " " + ASSUMPTION_NOTE
     TOLD = "Model Router: an agent starts from its brief alone. " + PRINCIPLE
+
+    def test_a_hook_run_never_loads_the_argument_parser_and_a_skill_command_still_does(self):
+        code = ("import sys\nsys.path.insert(0, sys.argv[1])\nfrom modelrouter import cli\n"
+                "code = cli.main(sys.argv[2:])\nsys.stderr.write('ARGPARSE=%s' % ('argparse' in sys.modules))\n")
+        for argv, loaded in ((["stop"], "False"), (["--data-dir", str(self.data), "stop"], "True"), (["policy"], "True")):
+            with self.subTest(argv=argv):
+                done = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(SCRIPTS), *argv], input=b"{}", capture_output=True)
+                self.assertTrue(done.stderr.decode().endswith(f"ARGPARSE={loaded}"), done.stderr.decode()[-200:])
 
     def text(self, output: dict | None) -> str:
         return output["hookSpecificOutput"]["additionalContext"]

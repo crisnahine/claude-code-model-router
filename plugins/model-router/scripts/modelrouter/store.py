@@ -103,7 +103,7 @@ def junction(entry: Any) -> bool:
     return getattr(entry.stat(follow_symlinks=False), "st_reparse_tag", 0) == 0xA0000003
 
 
-def read_head(path: Path, size: int, follow: bool = True) -> bytes | None:
+def read_head(path: Path | str, size: int, follow: bool = True) -> bytes | None:
     """At most `size` bytes from the start of a regular file, else None; the open doesn't block, so a FIFO a repository's
     symlink points at can't hang a hook. With `follow` off a file that is a symlink is None where the system can tell."""
     nofollow = 0 if follow else getattr(os, "O_NOFOLLOW", 0)

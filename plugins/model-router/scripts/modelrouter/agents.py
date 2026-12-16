@@ -56,13 +56,13 @@ _run: _Budget | None = None  # the hook run's, shared by every lookup it makes; 
 def begin_run() -> None:
     global _run
     _run = _Budget()
-    cfg.walks = {}
+    cfg.walks, cfg.memo = {}, {}
 
 
 def end_run() -> None:
     global _run
     _run = None
-    cfg.walks = None
+    cfg.walks = cfg.memo = None
 
 
 def _field(block: str, name: str) -> str | None:
