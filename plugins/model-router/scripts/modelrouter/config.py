@@ -333,9 +333,11 @@ def agent_folders(project: Path) -> list[Path]:
     return list(dict.fromkeys([*project_folders(project), *near, *through]))
 
 
-def main_checkout(folder: Path) -> Path | None:
+def main_checkout(folder: Path, held: bool = False) -> Path | None:
     """Where the linked git worktree whose root is `folder` reads skills and commands through to, as Claude Code does:
-    its common git directory's parent, or that directory when it isn't named .git. None for no linked worktree."""
+    its common git directory's parent, or that directory when it isn't named .git. None for no linked worktree. With `held`,
+    None too unless the worktree's git directory is that common directory's own `worktrees/<name>`, which is where Claude Code
+    keeps the local file at the main checkout's root."""
     try:
         text = _link_text(folder / ".git")
         if not text.startswith("gitdir:"):
@@ -345,6 +347,8 @@ def main_checkout(folder: Path) -> Path | None:
         if not line or "\0" in line:
             return None
         found = Path(os.path.normpath(gitdir / line))
+        if held and Path(os.path.normpath(gitdir)).parent != found / "worktrees":
+            return None
     except (OSError, ValueError):
         return None
     return found.parent if found.name == ".git" else found

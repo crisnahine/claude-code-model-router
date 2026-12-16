@@ -969,16 +969,16 @@ class LauncherLimits(Sandbox):
                              {"effortLevel": "low", "modelSettings": {"claude-opus-5-5": {"effortLevel": "xhigh", "maxEffortLevel": "low"}}})
 
     @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs a folder chmod can lock")
-    def test_a_main_checkout_folder_the_user_cannot_enter_adds_no_local_file_and_raises_nothing(self):
+    def test_a_main_checkout_folder_the_user_cannot_enter_leaves_the_worktrees_own_root_and_raises_nothing(self):
         base = Path(self.tmp.name).resolve() / "repos"
-        main, tree, gitdir = base / "main", base / "wt", base / "gitdir"
+        main, tree, gitdir = base / "main", base / "wt", base / "main" / ".git" / "worktrees" / "wt"
         for folder in (main, tree, gitdir):
             folder.mkdir(parents=True)
         (tree / ".git").write_bytes(f"gitdir: {gitdir}\n".encode("utf-8"))
         (gitdir / "commondir").write_bytes(f"{main / '.git'}\n".encode("utf-8"))
         main.chmod(0o000)
         try:
-            self.assertIsNone(settings._root_local(tree))
+            self.assertEqual(settings._root_local(tree), tree / ".claude" / "settings.local.json")  # its commondir can't be read
             with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree), "CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}):
                 self.assertEqual(settings.project_options([tree]), frozenset())
         finally:
@@ -987,7 +987,7 @@ class LauncherLimits(Sandbox):
     @unittest.skipIf(os.name == "nt", "Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_a_dangling_claude_link_in_the_worktree_still_adds_the_main_checkouts_local_file(self):
         base = Path(self.tmp.name).resolve() / "repos"
-        main, tree, gitdir = base / "main", base / "wt", base / "gitdir"
+        main, tree, gitdir = base / "main", base / "wt", base / "main" / ".git" / "worktrees" / "wt"
         for folder in (main / ".git", tree, gitdir):
             folder.mkdir(parents=True)
         (tree / ".git").write_bytes(f"gitdir: {gitdir}\n".encode("utf-8"))
@@ -1154,6 +1154,33 @@ class LauncherLimits(Sandbox):
                 finally:
                     if unowned:
                         os.lchown(unowned, 0, 0)
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_a_worktrees_commondir_gives_the_main_checkout_only_where_the_worktrees_git_directory_is_under_it_in_both_readers(self):
+        """Claude Code 2.1.348 (chain-2.1.348.json, wt-alt*, wt-samepath, wt-abscommon, wt-relother cases): the worktree root's file
+        applied, not the commondir folder's, for an existing folder that isn't the one holding the worktree's git directory, a
+        real or bare repository, and main's .git spelled through a link; main's file applied for main's .git by absolute path."""
+        main, tree = self.linked_worktree()
+        gitdir = next((main / ".git" / "worktrees").iterdir())
+        base = Path(self.tmp.name).resolve()
+        for folder in ("alt", "plain"):
+            (base / folder).mkdir()
+        (base / "alt" / ".git").mkdir()
+        (base / "mainlink").symlink_to(main)
+        own = self.project_file("{}", "settings.local.json", tree)
+        mains = self.project_file("{}", "settings.local.json", main)
+        self.project_file("{}", "settings.local.json", base / "alt")
+        self.project_file("{}", "settings.local.json", base / "plain")
+        cases = ((f"{main / '.git'}", mains), ("../..", mains), (f"{base / 'alt' / '.git'}", own), (f"{base / 'plain'}", own),
+                 (f"{base / 'mainlink' / '.git'}", own), (f"{base / 'gone' / '.git'}", own))
+        for text, applied in cases:
+            with self.subTest(commondir=text.replace(str(base), "BASE")):
+                (gitdir / "commondir").write_text(text + "\n")
+                self.assertEqual(settings._root_local(tree), applied)
+                self.assertEqual(self.named_by(main, tree), applied == mains)
+                self.assertEqual(self.named_by(tree, tree), True)
+                for other in ("alt", "plain"):
+                    self.assertFalse(self.named_by(base / other, tree))
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_a_worktree_whose_commondir_names_a_missing_folder_keeps_its_own_root_for_the_local_file_in_both_readers(self):

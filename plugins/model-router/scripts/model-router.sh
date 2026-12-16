@@ -174,9 +174,31 @@ main_checkout() {
   common=$link
   [ -n "$common" ] || return 1
   case $common in /*) ;; *) common=$gitdir/$common ;; esac
+  # Claude Code keeps the local file at the main checkout only where the worktree's git directory is `<common>/worktrees/<name>`
+  # as the two are spelled, so a link or another folder in the file gives the worktree's own root.
+  lexical "$common"; held=$lex
+  lexical "$gitdir"
+  [ "$lex" = "$held/worktrees/${lex##*/}" ] || return 1
   common=$(cd -P "$common" 2>/dev/null && pwd -P) || return 1
   case $common in */.git) main=${common%/.git} ;; *) main=$common ;; esac
   [ -n "$main" ]
+}
+# Sets `lex` to the absolute path `$1` with its `.` and `..` parts taken out as text, so a link in it stays.
+lexical() {
+  lex=
+  set -f
+  old=$IFS
+  IFS=/
+  for part in ${1#/}; do
+    case $part in
+      ''|.) ;;
+      ..) lex=${lex%/*} ;;
+      *) lex=$lex/$part ;;
+    esac
+  done
+  IFS=$old
+  set +f
+  [ -n "$lex" ] || lex=/
 }
 # Sets `up` to the folder above `$1`, as dirname gives it, for a path with no trailing slash.
 parent() {

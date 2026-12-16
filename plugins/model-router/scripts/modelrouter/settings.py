@@ -231,7 +231,7 @@ def _root_local(folder: Path) -> Path | None:
         root = cfg.git_root(folder)
         if root is None:
             return None
-        main = cfg.main_checkout(root) if (root / ".git").is_file() else None
+        main = cfg.main_checkout(root, held=True) if (root / ".git").is_file() else None
         top = main if main is not None and main.is_dir() else root
         if top.resolve() == cfg._home() or os.path.realpath(top / ".claude") == os.path.realpath(store.claude_home()):
             return None
