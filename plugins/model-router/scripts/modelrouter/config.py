@@ -5,6 +5,7 @@ import math
 import operator
 import os
 import re
+import unicodedata
 from dataclasses import replace
 from enum import Enum
 from pathlib import Path
@@ -39,8 +40,9 @@ PROJECT_FILE = "the project's model-router.json"
 # What a repository or the environment can set reaches notes, the ledger and skill output only as a short plain name:
 # a model ID (a Bedrock ARN, Vertex's claude-x@date) or a key, never a sentence.
 _PLAIN_NAME = re.compile(r"[A-Za-z0-9._:/@\[\]-]{1,100}")
-# A path also takes any letter or digit and the marks a Windows short name, a space and a folder like "repo (copy)" use.
-_PLAIN_PATH = re.compile(r"[\w ~()+,=%!.:/@\[\]-]{1,400}")
+_PATH_ASCII = frozenset("._:/@[]-~%()+ ")
+# Letters that draw nothing, which would hide text in a folder name.
+_PATH_BLANK = frozenset("\u115f\u1160\u17b4\u17b5\u3164\uffa0")
 HIDDEN = "not a plain name"  # what a report or the ledger shows in place of one that isn't
 
 
@@ -50,9 +52,18 @@ def plain(value: object, instead: str | None) -> str | None:
 
 
 def plain_path(path: Path) -> str | None:
-    """`path` as forward-slash text when it is only plain characters, else None."""
+    """`path` as forward-slash text when it is only plain characters, else None. A folder name is a short run of letters,
+    marks and digits with a few signs and at most 3 spaces, so a sentence in one never reaches the model."""
     text = path.as_posix()
-    return text if _PLAIN_PATH.fullmatch(text) else None
+    if not 1 <= len(text) <= 400 or any(len(part) > 64 or part.count(" ") > 3 for part in text.split("/")):
+        return None
+    for ch in text:
+        if ch.isascii():
+            if not (ch.isalnum() or ch in _PATH_ASCII):
+                return None
+        elif ch in _PATH_BLANK or unicodedata.category(ch)[0] not in "LMN":
+            return None
+    return text
 
 
 class Level(str, Enum):
