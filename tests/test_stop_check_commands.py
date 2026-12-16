@@ -1944,6 +1944,22 @@ class StopCheck(StopTranscripts):
                 self.edit_then_stop(self.bash(command + "\npytest -q"), self.result(text))
                 self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
 
+    def test_a_chain_of_moves_joined_by_and_reads_in_linear_time_with_a_failed_move(self):
+        def chain(size: int) -> str:
+            return " && ".join(f"cd d{n}" for n in range(size // 9)) + " && pytest -q"
+
+        def took(command: str) -> float:
+            best = []
+            for _ in range(3):
+                start = time.process_time()
+                gates._unfailed_moves(command, self.CD_GONE.replace("api", "d0"))
+                best.append(time.process_time() - start)
+            return max(min(best), 0.005)
+        small, large = took(chain(100_000)), took(chain(200_000))
+        self.assertLess(small, 0.8 * SLOWDOWN)
+        self.assertLess(large / small, 2.5)
+        self.assertEqual(gates._unfailed_moves("cd d0 && cd d1 && pytest -q", self.CD_GONE.replace("api", "d0")), {9})
+
     def test_a_run_of_status_words_after_a_failed_move_reads_in_linear_time(self):
         for command in ("cd api; echo " + "$? " * 33_000, "cd api; echo " + "$? " * 33_000 + ";",
                         "cd api; echo " + "$? " * 33_000 + "; pytest -q", "cd api; echo " + "$?" * 50_000 + ";",

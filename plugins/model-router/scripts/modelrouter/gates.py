@@ -4763,13 +4763,14 @@ _BEFORE_COMMAND_WORDS = frozenset({"then", "do", "else", "elif", "if", "while", 
 
 
 def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = False, bases: set | None = None,
-                  skip: set | None = None) -> tuple[int, int] | None:
+                  skip: set | None = None, first: bool = False) -> tuple[int, int] | None:
     """Where the first bare word of the command, from `start` on, that is one of `names` starts, and where the statement
     that holds it ends (the start of what an unconditional `;` or a line break lets run after it; a line break after `&&`,
     `||`, `|`, `|&`, `(` or `{` goes on, and so does a `then` or `do` with its body up to the `fi`, `done`, `else` or `elif`
     that closes it), or None when no such word stands there. A word with a quote in it and a redirect's target are not bare.
     `then`, `do`, `fi`, `done`, `else` and `elif` are keywords only where a command can start. `fold` reads names without
-    case; `bases` is their base names, when the caller holds them; `skip` holds the starts of words that are not to count.
+    case; `bases` is their base names, when the caller holds them; `skip` holds the starts of words that are not to count;
+    `first` returns at the word, with the statement's end not read.
     Once the hook run's time is up, the whole command reads as one statement that holds the word."""
     after_redirect, spot, end, joins, bodies = False, None, None, False, 0
     previous, pos, fresh, seen = start, start, True, 0
@@ -4811,6 +4812,8 @@ def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = F
                     and (os.path.basename(word).lower() if fold else os.path.basename(word)) in bases
                     and (skip is None or token.start() not in skip)):
                 spot = token.start()
+                if first:
+                    return spot, pos
             after_redirect = False
         else:
             after_redirect = False
@@ -4951,7 +4954,7 @@ def _unfailed_moves(command: str, text: str) -> set[int] | None:
     if not targets or _SILENCED.search(command):
         return None
     spots, at = [], 0
-    while len(spots) <= _MISSING_STATEMENTS and (found := _missing_word(command, ["cd", "pushd", "popd"], at)):
+    while len(spots) <= _MISSING_STATEMENTS and (found := _missing_word(command, ["cd", "pushd", "popd"], at, first=True)):
         word = _TOKEN.search(command, found[0])
         if not _charge(0) or not word or (target := _moves_to(command, word.end())) is None:
             return None
