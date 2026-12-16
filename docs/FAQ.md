@@ -4,7 +4,7 @@
 
 # Model Router FAQ: questions about the Claude Code model router
 
-Answers about Model Router 0.2.8.4, the Claude Code plugin with the id `model-router`.
+Answers about Model Router 0.2.8.5, the Claude Code plugin with the id `model-router`.
 
 ## What is Model Router?
 

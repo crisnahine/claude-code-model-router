@@ -4,7 +4,7 @@
 
 # Guide
 
-How to install, use and configure Model Router 0.2.8.4.
+How to install, use and configure Model Router 0.2.8.5.
 
 ## Install, update and uninstall
 
