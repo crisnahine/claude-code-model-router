@@ -1307,6 +1307,14 @@ class LauncherLimits(Sandbox):
         self.assertEqual(self.reason(self.hook("pre-agent", env)), "")
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_without_python_a_git_file_line_that_looks_like_an_end_mark_is_a_second_line_not_a_mark(self):
+        main, tree = self.linked_worktree()
+        self.assertTrue(self.named_by(main, tree))
+        with open(tree / ".git", "ab") as f:
+            f.write(b"\x01ok\x01\n")
+        self.assertFalse(self.named_by(main, tree))
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_without_python_and_with_a_sed_that_fails_on_the_trim_a_linked_worktree_may_hold_an_option(self):
         main, tree = self.linked_worktree()
         self.project_file("{}", "settings.local.json", main)
