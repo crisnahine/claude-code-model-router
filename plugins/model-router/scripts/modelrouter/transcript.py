@@ -68,6 +68,9 @@ _CD_FAILED = (r"^(?:\S*(?:ba|z|da|k|)sh: )?(?:(?:line )?\d+: )?(?:cd|pushd|popd)
               r"^(?:\(eval\)|\S*(?:ba|z|da|k|)sh):(?:cd|pushd|popd):\d+: ",
               r"^(?:Set-Location|Push-Location|Pop-Location|cd|chdir|sl|pushd|popd)[ \t]*:[ \t]*\S")
 CD = "cd"  # in the names `not_started` gives, for a failed `cd`
+# cmd's line for a `cd`, `chdir` or `pushd` to a missing folder, and for a program started from one (Windows error 3).
+_CMD_PATH = r"^The system cannot find the path specified\.[ \t\r]*$"
+CMD_PATH = "cmd-path"  # in the names `not_started` gives, for that line
 
 
 @functools.lru_cache(maxsize=None)
@@ -76,13 +79,18 @@ def _never() -> tuple:
             [re.compile(pattern, re.M | re.I) for pattern in _CD_FAILED])
 
 
+@functools.lru_cache(maxsize=None)
+def _cmd_path() -> re.Pattern:
+    return re.compile(_CMD_PATH, re.M)
+
+
 def not_started(text: str) -> tuple[bool, list[str]]:
     """Whether a failed command's text is a runner's own not-found line, and the names its shell or interpreter couldn't find,
-    `CD` for a `cd` that failed."""
+    `CD` for a `cd` that failed, `CMD_PATH` for cmd's missing-path line."""
     runner, finders, moves = _never()
     text = text[:65536]
     names = [name for finder in finders for name in finder.findall(text)]
-    return bool(runner.search(text)), names + [CD] * any(move.search(text) for move in moves)
+    return bool(runner.search(text)), names + [CD] * any(move.search(text) for move in moves) + [CMD_PATH] * bool(_cmd_path().search(text))
 
 
 class Rows:

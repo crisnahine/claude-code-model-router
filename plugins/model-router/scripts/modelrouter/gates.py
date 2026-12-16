@@ -4683,6 +4683,23 @@ def _inline_shell_strings(command: str, names: tuple | list = (), stops: bool = 
     return command
 
 
+_CMD_MOVES = frozenset({"cd", "chdir", "pushd"})
+_CMD_WORD = _Lazy(r"(?<![\w.-])cmd(?:\.exe)?(?![\w.-])", re.I)
+_CMD_STRING = _Lazy(r"""\bcmd(?:\.exe)?[ \t]+(?:/[A-Za-z][ \t]+){0,16}/[ckr][ \t]+(?:"((?:\\.|[^"\\])*)"|'([^']*)')""", re.I)
+
+
+def _inline_cmd_strings(command: str) -> str:
+    """The command with each `cmd /c "line"` replaced by its line, down to `_NESTING` shells, so a `cd` inside it reads as a word
+    of the command."""
+    def inline(match) -> str:
+        return match[2] if match[2] is not None else re.sub(r'\\(["\\])', r"\1", match[1])
+    for _ in range(_NESTING):
+        command, count = _CMD_STRING.subn(inline, command)
+        if not count:
+            break
+    return command
+
+
 _ERREXIT_SHELL = _Lazy(r"(?<![\w$.-])((?:ba|z|da|k|)sh)((?:[ \t]+(?:[-+][A-Za-z]*o[ \t]+\w[\w-]{0,23}|--?[\w-]{1,24}|\+[A-Za-z]{1,16})){0,16})")
 
 
@@ -4759,6 +4776,11 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         command, powershell = commands[call]
         if transcript.CD in names:  # a failed `cd` is found by its own word, whatever its target
             names = [name for name in names if name != transcript.CD] + sorted(_POWERSHELL_MOVES | {"pop-location", "popd"} if powershell else _MOVES | {"popd"})
+        if transcript.CMD_PATH in names:  # cmd's path error says a `cd` failed only where a `cmd` line has one
+            names = [name for name in names if name != transcript.CMD_PATH]
+            if _CMD_WORD.search(command):
+                names += sorted(_CMD_MOVES)
+                command = _inline_cmd_strings(command)
         command = command if powershell else _stopped_heredocs(_inline_shell_strings(command, names), names)
         if not _charge(0):
             return False

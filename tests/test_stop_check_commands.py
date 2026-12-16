@@ -1427,6 +1427,21 @@ class StopCheck(StopTranscripts):
         self.assertTrue(gates._stops_on_error("zsh -o Err_Exit"))
         self.assertFalse(gates._stops_on_error("bash -o ERR_EXIT"))
 
+    def test_a_cmd_path_error_is_a_failed_move_only_when_the_cmd_line_moves(self):
+        gone = "Exit code 1\nThe system cannot find the path specified."
+        self.assertEqual(transcript.not_started(gone)[1], [transcript.CMD_PATH])
+        for command in ('cmd /c "cd nodir && pytest"', 'cmd /c "chdir nodir && pytest"', 'cmd /c "pushd nodir && pytest"',
+                        'cmd /c cd nodir && pytest', 'cmd.exe /c "cd /d D:\\nodir && pytest -q"', 'cmd /c "cd nodir && cmd /c pytest"'):
+            for powershell in (False, True):
+                with self.subTest(command=command, powershell=powershell):
+                    self.assertTrue(self.asked_after(command, gone, powershell=powershell))
+        for command in ('cmd /c "cd nodir"\npytest -q', 'pytest -q\ncmd /c "cd nodir"'):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, gone))
+        for command in ("cd api && pytest -q", "pushd api && pytest -q", "pytest -q"):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, gone))
+
     def test_inlining_a_shell_string_builds_its_names_once_and_stops_at_the_hook_runs_deadline(self):
         command = "bash -e -c 'cd x; pytest' ; " * 3
         seen = []
