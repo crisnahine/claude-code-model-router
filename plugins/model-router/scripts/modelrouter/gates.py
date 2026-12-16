@@ -4816,6 +4816,27 @@ def _before_status(part: str) -> str:
     return part
 
 
+_TRIVIAL = frozenset({"cd", "pushd", "popd", "echo", "printf", "export", "true", ":"})
+_ASSIGNMENT = _Lazy(r"[A-Za-z_]\w*=\S*")
+
+
+def _check_before_cut(hook_input: dict, command: str, powershell: bool) -> bool:
+    """Whether a check ran when a command that did not start is no word of the command: one that stands before the first
+    statement that could have run it, since `&&` or `if` may have skipped what follows. Only a bare check, a script named for
+    a check, or a builtin that runs nothing stands aside; a wrapper, a runner or any other command may have been the one."""
+    for part in _STATEMENTS.split(command.rstrip(" \t\n;&|"))[:_MISSING_STATEMENTS + 1]:
+        if not _charge(0):
+            return False
+        words = [word for word in _WORDS.findall(part) if not _ASSIGNMENT.fullmatch(word)]
+        if not words or _base(words[0]) in _TRIVIAL:
+            continue
+        if (not _RUNNERS_AND_TASKS.isdisjoint(_base(word) for word in words)
+                or any(" ".join(words[:n]) in _WRAPPERS for n in (1, 2, 3))):
+            return False
+        return _project_check(hook_input, part, powershell)
+    return False
+
+
 def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | None = None) -> float:
     """When the last check command that ran after `since` started, in a transcript's tail. 0 for none. `read` holds what
     this hook run already read, by call."""
@@ -4850,16 +4871,7 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         skip = _unfailed_moves(command, text) if moved and not powershell else None
         found = _missing_word(command, names, fold=powershell, skip=skip)
         if found is None:
-            if not transcript.runner_ended(text) or _RUNNERS_AND_TASKS.isdisjoint(_base(word) for word in _WORDS.findall(command)):
-                return True
-            first = []  # a statement after the first one with a runner word may have been skipped by `&&` or `if`
-            for part in _STATEMENTS.split(command.rstrip(" \t\n;&|"))[:_MISSING_STATEMENTS + 1]:
-                if not _charge(0):
-                    return False
-                if not _RUNNERS_AND_TASKS.isdisjoint(_base(word) for word in _WORDS.findall(part)):
-                    break
-                first.append(part)
-            return any(_charge(0) and part.strip() and _project_check(hook_input, part, powershell) for part in first)
+            return not transcript.runner_ended(text) or _check_before_cut(hook_input, command, powershell)
         parts, at = [], 0
         while found and len(parts) <= _MISSING_STATEMENTS and _charge(0):
             parts.append(command[at:found[0]].rstrip(" \t\n;&|"))

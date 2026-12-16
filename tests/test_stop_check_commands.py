@@ -1498,6 +1498,20 @@ class StopCheck(StopTranscripts):
                 self.assertEqual(transcript.move_targets(text), ["b"])
                 self.assertFalse(self.asked_after("cd a && pytest; cd b", text))
 
+    def test_a_command_that_did_not_start_and_is_no_word_of_the_command_cuts_at_the_first_statement_that_could_have_run_it(self):
+        gone = "Exit code 127\nscripts/build.sh: line 3: tsc: command not found"
+        for command in ("bash scripts/build.sh && pytest -q", "sh scripts/build.sh; pytest -q", "python3 build.py && pytest -q",
+                        "git status && pytest -q", "./build && pytest -q", "make-all.sh\npytest -q", "poetry run build && pytest -q",
+                        "docker compose run web build && pytest -q", "bundle exec rake build && pytest -q", "env FOO=1 build && pytest -q"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, gone))
+        for command, text in (("cd api && pytest -q", gone), ("cd api; echo x; export A=1; pytest -q", gone), ("pytest -q && bash scripts/build.sh", gone),
+                              ("pytest -q; git status", gone), ("sh run_checks.sh", "Exit code 127\nrun_checks.sh: line 4: codecov: command not found"),
+                              ("bash scripts/test.sh && pytest -q", gone), ("cd api && python3 -m pytest -q", gone), ("true && : && pytest -q", gone),
+                              ("FOO=1 pytest -q && bash scripts/build.sh", gone), ("bash scripts/build.sh && pytest -q", "Exit code 1\n" + gone[15:])):
+            with self.subTest(command=command, text=text[-40:]):
+                self.assertFalse(self.asked_after(command, text))
+
     def test_a_runner_that_ended_because_its_own_command_did_not_start_never_ran_the_check(self):
         for command, text in (("npm test", "Exit code 127\nsh: nonexistent-tool-xyz: command not found"),
                               ("npm run test", "Exit code 127\n> x@1.0.0 test\n> nonexistent-tool-xyz\n\nsh: nonexistent-tool-xyz: command not found"),
