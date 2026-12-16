@@ -1473,6 +1473,20 @@ class StopCheck(StopTranscripts):
                 self.assertIsNotNone(gates._unfailed_moves(command, gone))
                 self.assertFalse(self.asked_after(command, gone))
 
+    def test_a_failed_move_line_is_no_proof_of_the_other_moves_when_claude_code_cut_the_result(self):
+        line = "bash: line 1: cd: b: No such file or directory"
+        cut = "\n\n... [20012 characters truncated] ...\n\n"
+        kept = "<persisted-output>\nOutput too large (204.8KB). Full output saved to: /tmp/tool-results/a.txt\n\nPreview (first 2KB):\n"
+        for text in ("Exit code 1\n" + line + cut + "x" * 5000, "Exit code 1\n" + "x" * 5000 + cut + line,
+                     kept + line + "\n...\n</persisted-output>"):
+            with self.subTest(text=text[:40]):
+                self.assertIsNone(transcript.move_targets(text))
+                self.assertTrue(self.asked_after("cd a && pytest; cd b", text))
+        for text in ("Exit code 1\n" + line, "Exit code 1\n" + line + "\nsaw ... [3 characters truncated] ... in a log line"):
+            with self.subTest(text=text[:40]):
+                self.assertEqual(transcript.move_targets(text), ["b"])
+                self.assertFalse(self.asked_after("cd a && pytest; cd b", text))
+
     def test_a_runner_that_ended_because_its_own_command_did_not_start_never_ran_the_check(self):
         for command, text in (("npm test", "Exit code 127\nsh: nonexistent-tool-xyz: command not found"),
                               ("npm run test", "Exit code 127\n> x@1.0.0 test\n> nonexistent-tool-xyz\n\nsh: nonexistent-tool-xyz: command not found"),
