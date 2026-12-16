@@ -6073,7 +6073,8 @@ class Hooks(Sandbox):
     @unittest.skipIf(os.name == "nt", "Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_the_fallback_chain_notice_names_the_file_that_holds_the_chain_even_the_main_checkouts(self):
         self.options(max_tier="sonnet")
-        main, gitdir = Path(self.tmp.name).resolve() / "main", Path(self.tmp.name).resolve() / "gitdir"
+        main = Path(self.tmp.name).resolve() / "main"
+        gitdir = main / ".git" / "worktrees" / "wt"
         for folder in (main / ".git", main / ".claude", gitdir):
             folder.mkdir(parents=True)
         (self.project / ".git").write_bytes(f"gitdir: {gitdir}\n".encode("utf-8"))
