@@ -76,7 +76,7 @@ CMD_PATH = "cmd-path"  # in the names `not_started` gives, for that line
 _MOVE_TARGETS = (r"^(?:\S*(?:ba|z|da|k|)sh: )?(?:(?:line )?\d+: )?(?:cd|pushd): (?:can't cd to ([^\s:][^\n]*)|([^\s:][^:\n]*): [A-Z][^\n]*)$",
                  r"^(?:\(eval\)|\S*(?:ba|z|da|k|)sh):(?:cd|pushd):\d+: (?:no such file or directory|not a directory|permission denied): ([^\s:][^\n]*)$")
 # Claude Code cuts a long Bash result: its middle with a notice line, or all but a preview when the output is saved to a file.
-_CUT = r"^\.\.\. \[\d+ characters truncated\] \.\.\.[ \t\r]*$|\A<persisted-output>"
+_CUT = r"^\.\.\. \[\d+ characters truncated\] \.\.\.[ \t\r]*$|^<persisted-output>"
 # A runner that stopped on its own command not starting: the shell's exit code for it, or the runner's own line for the same.
 _RUNNER_ENDED = (r"\A\s*Exit code 127\b", r"(?:Command failed with exit code|failed on line \d+ with exit code) 127\b",
                  r"^make(?:\[\d+\])?: \*\*\* \[[^\]\n]*\] Error 127[ \t\r]*$")
@@ -123,7 +123,7 @@ def not_started(text: str) -> tuple[bool, list[str]]:
 def move_targets(text: str) -> list[str] | None:
     """The folder each failed `cd` or `pushd` line of the text names, or None when a line of a failed move names none
     (`too many arguments`, `HOME not set`), its form is not one read here, or the result was cut, so a line may be missing."""
-    if _cut().search(text[:65536]):
+    if len(text) > 65536 or _cut().search(text):  # past the part read, a line may be unseen
         return None
     moves, targets = _never()[2], _targets()
     found = []

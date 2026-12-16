@@ -1488,7 +1488,8 @@ class StopCheck(StopTranscripts):
         cut = "\n\n... [20012 characters truncated] ...\n\n"
         kept = "<persisted-output>\nOutput too large (204.8KB). Full output saved to: /tmp/tool-results/a.txt\n\nPreview (first 2KB):\n"
         for text in ("Exit code 1\n" + line + cut + "x" * 5000, "Exit code 1\n" + "x" * 5000 + cut + line,
-                     kept + line + "\n...\n</persisted-output>"):
+                     kept + line + "\n...\n</persisted-output>", "Exit code 1\n" + kept + line + "\n...\n</persisted-output>",
+                     "Exit code 1\n" + line + "\n" + "x" * 70_000):
             with self.subTest(text=text[:40]):
                 self.assertIsNone(transcript.move_targets(text))
                 self.assertTrue(self.asked_after("cd a && pytest; cd b", text))
