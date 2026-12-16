@@ -4683,6 +4683,31 @@ def _inline_shell_strings(command: str, names: tuple | list = (), stops: bool = 
     return command
 
 
+_STATUS = _Lazy(r"\$\??\?|\$\{\?\}|\$\{?(?:LASTEXITCODE|PIPESTATUS|pipestatus)\b", re.I)
+_SAYS_STATUS = frozenset({"echo", "printf", "print", "write-host", "write-output", "write-error", "exit", "return"})
+_STATEMENT_START = _Lazy(r"[;&|\n({`]")
+_STATEMENT_END = _Lazy(r"\|\||&&|\|&?|[;&\n)}]")
+
+
+def _before_status(part: str) -> str:
+    """What of the statements that follow a missing name runs whatever it did: the part up to the first statement that uses the
+    status of what ran before it in a test (`[ $? -eq 0 ] && pytest`, `if ($?) { pytest }`), whose check ran only if that did.
+    An `echo` of the status tests nothing, unless it pipes the number on."""
+    begin, scanned, piped = 0, 0, True
+    for found in _STATUS.finditer(part):
+        for stop in _STATEMENT_START.finditer(part, scanned, found.start()):
+            begin = stop.end()
+        scanned = found.end()
+        words = [word.lower() for word in part[begin:found.start()].split() if word not in _BEFORE_COMMAND_WORDS]
+        if words and words[0] in _SAYS_STATUS:
+            ends = piped and _STATEMENT_END.search(part, found.end())
+            piped = bool(ends)  # past the last end, no later status has one either
+            if not ends or ends[0] not in ("|", "|&"):
+                continue
+        return part[:begin]
+    return part
+
+
 def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | None = None) -> float:
     """When the last check command that ran after `since` started, in a transcript's tail. 0 for none. `read` holds what
     this hook run already read, by call."""
@@ -4717,6 +4742,7 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
             at = found[1]
             found = _missing_word(command, names, at, powershell)
         parts.append(command[at:])
+        parts[1:] = [_before_status(part) for part in parts[1:]]
         return len(parts) <= _MISSING_STATEMENTS and bool(
             _charge(0) and any(part.strip() and _project_check(hook_input, part, powershell) for part in parts))
     refused = transcript.rows(tail).refused({call for *_, call in found}, ran)  # one scan of the tail for every command

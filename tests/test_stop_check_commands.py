@@ -1378,6 +1378,26 @@ class StopCheck(StopTranscripts):
         finally:
             gates._run_left = None
 
+    def test_a_check_guarded_by_the_status_of_a_failed_move_never_ran(self):
+        for command in ("cd api; if [ $? -eq 0 ]; then pytest; fi", "cd api; [ $? -eq 0 ] && pytest", "cd api; test $? = 0 && pytest",
+                        "cd api; [[ $? == 0 ]] && pytest", "cd api; if [ \"$?\" = 0 ]; then pytest -q; fi", "cd api\n[ ${?} -eq 0 ] && pytest",
+                        "cd api; (( $? == 0 )) && pytest", "cd api; case $? in 0) pytest;; esac", "cd api\nif test $? -eq 0\nthen pytest\nfi",
+                        "cd api; echo ok; [ $? -eq 0 ] && pytest", "cd api; echo $? | grep -q 0 && pytest", "sh -c 'cd api; [ $? -eq 0 ] && pytest'"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, self.CD_GONE))
+        for command in ("cd api; pytest -q; echo \"exit=$?\"", "cd api; echo $?; pytest -q", "cd api; printf '%s\\n' \"$?\"; pytest",
+                        "cd api; pytest -q; [ $? -eq 0 ] && echo ok", "cd api; echo moved; pytest -q; [ $? -eq 0 ] && echo ok"):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, self.CD_GONE))
+        moved = "Exit code 1\nSet-Location: Cannot find path 'C:\\work\\api' because it does not exist."
+        for command in ("cd api; if ($?) { pytest }", "cd api; if ($LASTEXITCODE -eq 0) { pytest }", "Set-Location api\nif ($?) { pytest -q }",
+                        "cd api; if (-not $?) { exit 1 }; if ($?) { pytest }", "cd api; if ($lastexitcode -eq 0) { pytest }"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, moved, powershell=True))
+        for command in ("cd api; pytest -q; if ($?) { echo ok }", "cd api; Write-Output $?; pytest -q"):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, moved, powershell=True))
+
     def test_zsh_names_its_errexit_option_in_any_case_with_or_without_underscores(self):
         gone = "Exit code 1\nzsh:cd:1: no such file or directory: api"
         for command in ("zsh -o err_exit -c 'cd api; pytest -q'", "zsh -o ERR_EXIT -c 'cd api; pytest -q'", "zsh -o ErrExit -c 'cd api; pytest -q'",
