@@ -199,8 +199,14 @@ def _chain(snap: settings.Snapshot) -> list[str]:
     above = [e for e in snap.fallback[1] if (ran := router.runs_as(reg, facts, e)) and reg.stronger(ran, cap)]
     if not above:
         return []
-    file = ".claude/settings.json" if snap.fallback[0] == "project" else ".claude/settings.local.json"
-    return [f"The fallbackModel chain in this project's {file} holds " + ", ".join(cfg.plain(e, "a model") for e in above)
+    path = settings.fallback_file(snap.project, snap.fallback[0], snap.read)
+    file = settings.shown(path, snap.project) if path else ".claude/settings.json" if snap.fallback[0] == "project" else ".claude/settings.local.json"
+    if file.startswith(".../"):
+        try:
+            file = cfg.plain(os.path.relpath(os.path.realpath(path), os.path.realpath(snap.project)).replace(os.sep, "/"), None) or file
+        except ValueError:
+            pass
+    return [f"The fallbackModel chain in {file} holds " + ", ".join(cfg.plain(e, "a model") for e in above)
             + f", above the max_tier you set ({cap}): a subagent whose model is overloaded can move to it. Where the "
             "router's mod runs, its step guard holds that request to your limits; without the mod nothing holds it. "
             "Lower or remove those entries, or raise max_tier."]

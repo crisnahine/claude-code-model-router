@@ -5,6 +5,7 @@ import math
 import operator
 import os
 import re
+import unicodedata
 from dataclasses import replace
 from enum import Enum
 from pathlib import Path
@@ -39,12 +40,33 @@ PROJECT_FILE = "the project's model-router.json"
 # What a repository or the environment can set reaches notes, the ledger and skill output only as a short plain name:
 # a model ID (a Bedrock ARN, Vertex's claude-x@date) or a key, never a sentence.
 _PLAIN_NAME = re.compile(r"[A-Za-z0-9._:/@\[\]-]{1,100}")
+_PATH_ASCII = frozenset("._:/@[]-~%()+ ")
+# Default_Ignorable_Code_Point runs (DerivedCoreProperties.txt, Unicode 18.0): marks and letters that draw nothing, which would
+# hide text in a folder name. A table, since an older Python's unicodedata lacks the newer characters.
+_PATH_INVISIBLE = ((0xAD, 0xAD), (0x34F, 0x34F), (0x61C, 0x61C), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F),
+                   (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x206F), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF),
+                   (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A), (0xE0000, 0xE0FFF))
 HIDDEN = "not a plain name"  # what a report or the ledger shows in place of one that isn't
 
 
 def plain(value: object, instead: str | None) -> str | None:
     """`value` when it is a short plain name, else `instead`."""
     return value if isinstance(value, str) and _PLAIN_NAME.fullmatch(value) else instead
+
+
+def plain_path(path: Path) -> str | None:
+    """`path` as forward-slash text when it is only plain characters, else None. A folder name is a short run (at most 64
+    characters and 3 spaces) of letters, marks and digits with a few signs, and no invisible or format character."""
+    text = path.as_posix()
+    if not 1 <= len(text) <= 400 or any(len(part) > 64 or part.count(" ") > 3 for part in text.split("/")):
+        return None
+    for ch in text:
+        if ch.isascii():
+            if not (ch.isalnum() or ch in _PATH_ASCII):
+                return None
+        elif unicodedata.category(ch)[0] not in "LMN" or any(lo <= ord(ch) <= hi for lo, hi in _PATH_INVISIBLE):
+            return None
+    return text
 
 
 class Level(str, Enum):
@@ -221,6 +243,21 @@ def _walk_up(start: Path) -> list[Path]:
     return [start]
 
 
+def git_root(start: Path) -> Path | None:
+    """`start` or the nearest folder above it that holds .git, whoever owns it; None when the home folder or the filesystem
+    root comes first."""
+    home = _home()
+    try:
+        for folder in (start, *start.parents):
+            if folder.resolve() == home:
+                return None
+            if has_git(folder):
+                return folder
+    except (OSError, RuntimeError):
+        pass
+    return None
+
+
 def _skill_walk(start: Path, keep: bool = True) -> list[Path]:
     """`start` and each folder above it up to the first holding .git, or without one up to the home folder (left out) or
     the filesystem root, whoever owns them: where Claude Code loads project skills and commands from. With `keep`, a
@@ -299,9 +336,11 @@ def agent_folders(project: Path) -> list[Path]:
     return list(dict.fromkeys([*project_folders(project), *near, *through]))
 
 
-def main_checkout(folder: Path) -> Path | None:
+def main_checkout(folder: Path, held: bool = False) -> Path | None:
     """Where the linked git worktree whose root is `folder` reads skills and commands through to, as Claude Code does:
-    its common git directory's parent, or that directory when it isn't named .git. None for no linked worktree."""
+    its common git directory's parent, or that directory when it isn't named .git. None for no linked worktree. With `held`,
+    None too unless the worktree's git directory is that common directory's own `worktrees/<name>`, which is where Claude Code
+    keeps the local file at the main checkout's root."""
     try:
         text = _link_text(folder / ".git")
         if not text.startswith("gitdir:"):
@@ -311,6 +350,8 @@ def main_checkout(folder: Path) -> Path | None:
         if not line or "\0" in line:
             return None
         found = Path(os.path.normpath(gitdir / line))
+        if held and Path(os.path.normpath(gitdir)).parent != found / "worktrees":
+            return None
     except (OSError, ValueError):
         return None
     return found.parent if found.name == ".git" else found

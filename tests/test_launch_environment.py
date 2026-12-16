@@ -335,9 +335,9 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
                              {"effortLevel": "low", "modelSettings": {"opus": {"effortLevel": "high"}}})
 
     def test_a_managed_effort_level_clash_goes_to_the_winning_object(self):
-        cases = ((({}, {"effortLevel": "low"}, {"effortLevel": "max"}), "max"),  # a later file wins
-                 (({"managedSourcesBehavior": "merge", "effortLevel": "low"}, {"effortLevel": "max"}), "low"),  # the plist wins
-                 (({"managedSourcesBehavior": "merge", "model": "x"}, {"effortLevel": "max"}), "max"))
+        cases = ((({}, {"effortLevel": "low"}, {"effortLevel": "xhigh"}), "xhigh"),  # a later file wins
+                 (({"managedSourcesBehavior": "merge", "effortLevel": "low"}, {"effortLevel": "xhigh"}), "low"),  # the plist wins
+                 (({"managedSourcesBehavior": "merge", "model": "x"}, {"effortLevel": "xhigh"}), "xhigh"))
         for sources, want in cases:
             with self.subTest(sources=sources), self.managed(*sources):
                 self.assertEqual(settings.effort_layers(self.project, {})["policy"], {"effortLevel": want})
@@ -469,7 +469,9 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
 
 
 class EachReaderOrdersTheProjectFoldersByTheirSource(Sandbox):
-    def test_a_project_source_takes_the_nearest_folder_and_the_local_source_the_repository_root(self):
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
+    def test_a_project_source_takes_the_starting_folders_file_and_the_local_source_the_repository_root_first(self):
+        """The shared file of the root, above the starting folder, is not read (chain-2.1.348.json); its local file is, and wins."""
         (self.project / ".git").mkdir()
         sub = self.project / "sub"
         for folder, tag in ((self.project, "far"), (sub, "near")):
@@ -478,13 +480,14 @@ class EachReaderOrdersTheProjectFoldersByTheirSource(Sandbox):
                     "model": tag, "modelOverrides": {"k": tag, f"only-{tag}": tag}}
             for name in ("settings.json", "settings.local.json"):
                 (folder / ".claude" / name).write_bytes(json.dumps(body).encode("utf-8"))
-        want = {"project": ("high", ["near"], "near"), "local": ("low", ["far"], "far")}
-        with mock.patch.object(settings, "MANAGED_SETTINGS", ()):
-            for source, (effort, fallback, value) in want.items():
+        want = {"project": ("high", ["near"], {"k": "near", "only-near": "near"}),
+                "local": ("low", ["far"], {"k": "far", "only-far": "far", "only-near": "near"})}
+        with mock.patch.object(settings, "MANAGED_SETTINGS", ()), mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(sub)}):
+            for source, (effort, fallback, overrides) in want.items():
                 self.assertEqual(settings.effort_layers(sub, {})[source], {"effortLevel": effort}, source)
                 self.assertEqual(settings.fallback_layers(sub, [source], {})[source], {"fallbackModel": fallback}, source)
                 over = settings.override_layers(sub, [source], {})[source]["modelOverrides"]
-                self.assertEqual(over, {"k": value, "only-far": "far", "only-near": "near"}, source)
+                self.assertEqual(over, overrides, source)
             self.assertEqual(settings.saved_model(sub, {}), "far")
             self.assertEqual(settings.Snapshot({"session_id": "s1", "cwd": str(sub)}).advisor[2], "far")
 
@@ -544,7 +547,9 @@ class TheModelASessionLaunchedOn(Sandbox):
         snap = settings.Snapshot({"session_id": "s1", "cwd": str(sub)})
         with mock.patch.object(session, "_argv", return_value=["claude"]), \
                 mock.patch.object(launch, "environ", return_value={}), mock.patch.object(settings, "MANAGED_SETTINGS", ()):
-            self.assertEqual(session.launched_model(snap), "haiku")
+            self.assertIsNone(session.launched_model(snap))  # the session started in the root; a hook in sub is unsure
+            with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(sub)}):
+                self.assertEqual(session.launched_model(snap), "haiku")
             self.assertIsNone(session.launched_model())
 
 

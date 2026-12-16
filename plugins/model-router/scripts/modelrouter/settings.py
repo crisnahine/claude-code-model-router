@@ -3,6 +3,7 @@ options as CLAUDE_PLUGIN_OPTION_<KEY> variables (outside an installed plugin, an
 EVAL_MODEL_ROUTER_DELEGATION wins for delegation), skills pass them to cli.py as flags."""
 from __future__ import annotations
 
+import json
 import os
 import sys
 from dataclasses import dataclass
@@ -197,17 +198,16 @@ def _flag_configs(read: dict | None) -> list[dict]:
 
 
 def _set_by_project(starts: list, live: dict, read: dict | None) -> set:
-    """The names in `live` that a project's settings file in the project folders of any of `starts` sets to that value
-    or to a value that isn't a string, or that a project file it can't read may set."""
-    user = os.path.realpath(store.claude_home())
-    chains = dict.fromkeys(folder for start in starts for folder in cfg.project_folders(Path(start)))
+    """The names in `live` that a project settings file of the session's starting folder or of any of `starts` sets to that
+    value or to a value that isn't a string, or that a project file it can't read may set. A folder a hook moved into counts
+    too: this only widens what the project is taken to set."""
+    session = os.environ.get("CLAUDE_PROJECT_DIR")
     project = set()
-    for path in [folder / ".claude" / name for folder in chains
-                 if os.path.realpath(folder / ".claude") != user for name in ("settings.local.json", "settings.json")
-                 ] + _main_locals(list(chains)):
-        envs = _sections(path, "env", read)
-        project.update(n for n, v in live.items() if envs is None
-                       or any(x == v or not isinstance(x, str) for env in envs for x in _values(env, n)))
+    for folder in dict.fromkeys(map(Path, [*([session] if session else []), *starts])):
+        for path in [*_shared_files(folder), *_local_files(folder)]:
+            envs = _sections(path, "env", read)
+            project.update(n for n, v in live.items() if envs is None
+                           or any(x == v or not isinstance(x, str) for env in envs for x in _values(env, n)))
     return project
 
 
@@ -220,59 +220,90 @@ def _present(path: Path) -> bool:
     return True
 
 
-def _main_locals(folders: list) -> list[Path]:
-    """The main checkout's settings.local.json for each linked worktree root among `folders`: Claude Code reads it there and
-    not the main checkout's settings.json. It stays out where Claude Code keeps the file with settings.json (Windows, a
-    home folder root, another user's root, .git or .claude) and where the folder is the user's own."""
+def _root_local(folder: Path) -> Path | None:
+    """The settings.local.json Claude Code keeps at the repository root for a session started in `folder`, which is the main
+    checkout's in a linked worktree. None where the file stays with the folder's own settings.json: outside a repository, on
+    Windows, where the root is the home folder or the user's config folder, and where another user owns the root (the main
+    checkout's, for a worktree), its .git or its .claude. A worktree whose main checkout is missing keeps its own root."""
     if os.name == "nt":
+        return None
+    try:
+        root = cfg.git_root(folder)
+        if root is None:
+            return None
+        main = cfg.main_checkout(root, held=True) if (root / ".git").is_file() else None
+        top = main if main is not None and main.is_dir() else root
+        if top.resolve() == cfg._home() or os.path.realpath(top / ".claude") == os.path.realpath(store.claude_home()):
+            return None
+        if not all(cfg._mine(p) for p in (top, top / ".git", top / ".claude") if p == top or _present(p)):
+            return None
+        return top / ".claude" / "settings.local.json"
+    except (OSError, RuntimeError):
+        return None
+
+
+def _local_files(folder: Path) -> list[Path]:
+    """The settings.local.json files Claude Code applies for a session started in `folder`, the winning one first: the repository
+    root's, then the folder's own. A folder between the two is not read, and the user's own config folder is not a project's."""
+    user = os.path.realpath(store.claude_home())
+    files = [p for p in (_root_local(folder), folder / ".claude" / "settings.local.json") if p is not None]
+    return [p for i, p in enumerate(files) if p not in files[:i] and os.path.realpath(p.parent) != user]
+
+
+def _same_folder(a: Path, b: Path) -> bool:
+    """Whether two paths are one folder, through any link or spelling by case, by device and inode where both exist."""
+    if a == b:
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return os.path.realpath(a) == os.path.realpath(b)
+
+
+def _shared_files(folder: Path) -> list[Path]:
+    """The shared settings file of `folder`, unless its .claude is the user's own config folder, which holds the user's file."""
+    if os.path.realpath(folder / ".claude") == os.path.realpath(store.claude_home()):
         return []
-    user, home, found = os.path.realpath(store.claude_home()), cfg._home(), []
-    for folder in folders:
-        try:
-            main = cfg.main_checkout(folder) if (folder / ".git").is_file() else None
-            if main is None or main.resolve() == home or os.path.realpath(main / ".claude") == user:
-                continue
-            if all(cfg._mine(p) for root in (folder, main) for p in (root, root / ".git", root / ".claude")
-                   if p == root or _present(p)):
-                found.append(main / ".claude" / "settings.local.json")
-        except (OSError, RuntimeError):
-            continue
-    return found
+    return [folder / ".claude" / "settings.json"]
 
 
 def _paths(project: Path) -> dict[str, list[Path]]:
-    """The settings files of each source: a project source has one per project folder, nearest first. The local files
-    start with the session's, as Claude Code lets the root's value win: a linked worktree's main checkout, then the
-    session's chain from its repository root down to its folder; every other folder's file follows, nearest first."""
-    user = os.path.realpath(store.claude_home())
-    chain = cfg.project_folders(project)
+    """The settings files of each source. Values come from the session's starting folder (CLAUDE_PROJECT_DIR, else `project`)
+    alone: its shared file and its local files, the repository root's (a linked worktree's main checkout's) first. A hook's
+    folder that is not the starting folder gets its files under "foreign", after the others: a `cd` in a shell leaves Claude
+    Code reading the starting folder, a `/cd` moves it, and a hook can't tell them apart, so the values of those files are
+    never read and `foreign_keys` finds the limit keys they set."""
     session_dir = os.environ.get("CLAUDE_PROJECT_DIR")
-    session = cfg._up_to_root(Path(session_dir) if session_dir else project)
-    mine = [f for f in session if f in chain]
-    rest = [f for f in chain if f not in session]
-
-    def locals_of(group: list) -> list[Path]:
-        return [f / ".claude" / "settings.local.json" for f in group if os.path.realpath(f / ".claude") != user]
-
-    folders = [f / ".claude" for f in chain if os.path.realpath(f / ".claude") != user]
+    start = Path(session_dir) if session_dir else project
+    shared, local, foreign = _shared_files(start), _local_files(start), []
+    if not _same_folder(project, start):
+        foreign = [p for p in (*_shared_files(project), *_local_files(project)) if p not in (*shared, *local)]
     return {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
-            "local": _main_locals(mine) + locals_of(mine[::-1]) + _main_locals(rest) + locals_of(rest),
-            "project": [f / "settings.json" for f in folders]}
+            "local": local + [p for p in foreign if p.name == "settings.local.json"],
+            "project": shared + [p for p in foreign if p.name == "settings.json"], "foreign": foreign}
 
 
 def effort_layers(project: Path, read: dict | None = None) -> dict:
     """The settings sources' effort keys, the nearest project folder's first for a project source and the repository root's
-    for the local source, for a hook the mod sent no sources to; managed ones as the files hold them, the rest resolved."""
+    for the local source, for a hook the mod sent no sources to; managed ones merged as drop-in files merge, the rest resolved."""
     paths = _paths(project)
-    found = {source: _effort_keys([d for _, d in _source(paths, source, read)]) for source in paths if source != "policy"}
+    found = {source: _effort_keys([d for _, d in _source(paths, source, read)]) for source in ("user", "project", "local")}
     # Each managed key comes from the winning object that sets it; a block merges key by key as drop-in files do, a later
-    # file and a higher source winning.
+    # file and a higher source winning. Claude Code drops a managed value that fails validation (managed-settings.md).
     managed = _managed_files(read)
-    level = next((d["effortLevel"] for _, d in managed if "effortLevel" in d), None)
-    blocks = [d["modelSettings"] for _, d in reversed(managed) if isinstance(d.get("modelSettings"), dict)]
+    levels = allowlist.KEY_EFFORTS["effortLevel"]
+    level = next((d["effortLevel"] for _, d in managed if d.get("effortLevel") in levels), None)
+    blocks = [_valid_levels(d["modelSettings"]) for _, d in reversed(managed) if isinstance(d.get("modelSettings"), dict)]
     found["policy"] = {**({"effortLevel": level} if level is not None else {}),
                        **({"modelSettings": _merged(blocks)} if blocks else {})}
     return found
+
+
+def _valid_levels(block: dict) -> dict:
+    """A `modelSettings` block less each model's `effortLevel` or `maxEffortLevel` that isn't a valid level."""
+    fields = allowlist.KEY_EFFORTS
+    return {name: {k: v for k, v in entry.items() if k not in fields or v in fields[k]} if isinstance(entry, dict) else entry
+            for name, entry in block.items()}
 
 
 def _effort_keys(objects: list) -> dict:
@@ -345,6 +376,11 @@ def fallback_layers(project: Path, sources: list, read: dict | None = None) -> d
     return found
 
 
+def fallback_file(project: Path, source: str, read: dict | None = None) -> Path | None:
+    """The settings file of `source` that holds the `fallbackModel` chain `fallback_layers` takes, or None."""
+    return next((p for p, d in _source(_paths(project), source, read) if isinstance(d.get("fallbackModel"), list)), None)
+
+
 def locked_layer(read: dict | None = None) -> dict:
     """The `lockedEffortLevel` the managed settings files set, for a hook the mod sent no policy layer for."""
     levels = [d["lockedEffortLevel"] for d in _managed(read) if "lockedEffortLevel" in d]
@@ -383,7 +419,8 @@ def _source(paths: dict, source: str, read: dict | None) -> list[tuple[Path, dic
     earlier one."""
     if source == "policy":
         return _managed_files(read)
-    return [(p, d) for p in paths[source] for d in reversed(_read(p, read) or []) if isinstance(d, dict)]
+    return [(p, d) for p in paths[source] if p not in paths["foreign"] for d in reversed(_read(p, read) or [])
+            if isinstance(d, dict)]
 
 
 def _first(project: Path, key: str, read: dict | None = None) -> object:
@@ -522,6 +559,57 @@ def _not_json(name: str) -> None:
 
 
 DEEP = "it is nested too deeply"
+
+
+FOREIGN_KEYS = ("model", "fallbackModel", "advisorModel", "modelOverrides", "availableModels", "effortLevel",
+                "modelSettings", "maxEffortLevel")
+SETS = " (sets "
+
+
+def _router_value(key: str, value: object) -> object:
+    """`value` as the router reads `key`, or None where it ignores it and the key counts as unset."""
+    efforts = allowlist.KEY_EFFORTS
+    if key in ("effortLevel", "maxEffortLevel"):
+        return value if isinstance(value, str) and value in efforts[key] else None
+    if key == "modelSettings":
+        return _valid_levels(value) if isinstance(value, dict) else None
+    kind = {"model": str, "advisorModel": str, "modelOverrides": dict, "fallbackModel": list, "availableModels": list}[key]
+    return value if isinstance(value, kind) else None
+
+
+def _dumped(value: object) -> str | None:
+    """`value` as JSON text with its keys in order, or None where it can't be dumped (nested too deeply)."""
+    try:
+        return json.dumps(value, sort_keys=True)
+    except (RecursionError, ValueError, TypeError):
+        return None
+
+
+def foreign_keys(project: Path, read: dict | None = None, sources: tuple = ("project", "local")) -> list[tuple[Path, list[str]]]:
+    """Each settings file of `sources` in a folder the hook moved into that sets a key the router resolves for limits to a
+    value that differs from the value in any starting-folder file that sets it, or that the starting folder leaves unset, with
+    those keys. A moved file that sets a key to the same JSON value in every start file, as a worktree's committed file does,
+    leaves nothing in doubt."""
+    paths = _paths(project)
+    start: dict[str, list] = {}
+    for source in ("local", "project"):
+        for _, d in _source(paths, source, read):
+            for key in FOREIGN_KEYS:
+                if key in d and (value := _router_value(key, d[key])) is not None:
+                    start.setdefault(key, []).append(_dumped(value))
+    found = []
+    for path in paths["foreign"]:
+        if ("local" if path.name == "settings.local.json" else "project") not in sources:
+            continue
+        keys = []
+        for key in FOREIGN_KEYS:
+            moved = [_dumped(d[key] if (v := _router_value(key, d[key])) is None else v)
+                     for d in _read(path, read) or [] if isinstance(d, dict) and key in d]
+            if any(m is None or not start.get(key) or any(s != m for s in start[key]) for m in moved):
+                keys.append(key)
+        if keys:
+            found.append((path, keys))
+    return found
 
 
 def unread_files(project: Path, sources: list, read: dict | None = None) -> list[tuple[Path, str]]:
@@ -707,13 +795,22 @@ class Snapshot:
         return dict(allowlist.from_layers({**layers, **override_layers(self.project, missing, self.read)}).ids)
 
     @cached_property
+    def start(self) -> str | None:
+        """The folder the session started in as plain text, None where its name has a character a refusal can't show."""
+        folder = os.environ.get("CLAUDE_PROJECT_DIR")
+        return cfg.plain_path(Path(folder)) if folder else None
+
+    @cached_property
     def unread(self) -> tuple[str, ...]:
         """Each project or local settings file the mod sent no layer for that can't be read, as `<file> (<why>)`: it could
         hold a modelOverrides entry that moves a model outside a cap or a floor, or above the session's model. Only a file
-        nested too deeply counts: Claude Code applies it, and can't apply a dangling link, a folder or an unreadable file."""
+        nested too deeply counts: Claude Code applies it, and can't apply a dangling link, a folder or an unreadable file. With a
+        limit set, a file in a folder the hook moved into that sets a limit key counts too."""
         missing = [s for s in ("project", "local") if s not in self.allowed.sent]
+        moved = foreign_keys(self.project, self.read, tuple(missing)) if missing and (self.options.cap or self.options.floor) else []
         return tuple(f"{shown(path, self.project)} ({why})" for path, why in unread_files(self.project, missing, self.read)
-                     if why == DEEP)
+                     if why == DEEP) + tuple(f"{cfg.plain_path(path) or shown(path, self.project)}{SETS}{', '.join(keys)})"
+                                             for path, keys in moved)
 
     @cached_property
     def fallback(self) -> tuple[str, tuple[str, ...]] | None:

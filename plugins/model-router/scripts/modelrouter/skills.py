@@ -323,7 +323,7 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
         if not info["fork"]:
             continue
         if snap.unread and (limited or source == "project"):
-            return _deny(router.unread_line(snap.unread, f"{skill} can't run", limited))
+            return _deny(router.unread_line(snap.unread, f"{skill} can't run", limited, snap.start))
         agent = info["agent"] or "general-purpose"
         managed = Path(settings.MANAGED_SETTINGS[0]).parent if settings.MANAGED_SETTINGS else None
         added, sure = _added(snap.project)
