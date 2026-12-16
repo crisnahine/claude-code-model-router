@@ -760,6 +760,12 @@ class Snapshot:
         return dict(allowlist.from_layers({**layers, **override_layers(self.project, missing, self.read)}).ids)
 
     @cached_property
+    def start(self) -> str | None:
+        """The folder the session started in as plain text, None where its name has a character a refusal can't show."""
+        folder = os.environ.get("CLAUDE_PROJECT_DIR")
+        return cfg.plain_path(Path(folder)) if folder else None
+
+    @cached_property
     def unread(self) -> tuple[str, ...]:
         """Each project or local settings file the mod sent no layer for that can't be read, as `<file> (<why>)`: it could
         hold a modelOverrides entry that moves a model outside a cap or a floor, or above the session's model. Only a file
