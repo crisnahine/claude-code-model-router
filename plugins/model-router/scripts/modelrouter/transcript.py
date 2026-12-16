@@ -73,8 +73,8 @@ CD = "cd"  # in the names `not_started` gives, for a failed `cd`
 _CMD_PATH = r"^The system cannot find the path specified\.[ \t\r]*$"
 CMD_PATH = "cmd-path"  # in the names `not_started` gives, for that line
 # What a failed move's line names as its target: bash `cd: api: No such file or directory`, dash `cd: can't cd to api`, zsh `cd:1: no such file or directory: api`.
-_MOVE_TARGETS = (r"^(?:\S*(?:ba|z|da|k|)sh: )?(?:(?:line )?\d+: )?(?:cd|pushd): (?:can't cd to ([^\s:][^\n]*?)|([^\s:][^:\n]*): [A-Z][^\n]*)[ \t\r]*$",
-                 r"^(?:\(eval\)|\S*(?:ba|z|da|k|)sh):(?:cd|pushd):\d+: (?:no such file or directory|not a directory|permission denied): ([^\s:][^\n]*?)[ \t\r]*$")
+_MOVE_TARGETS = (r"^(?:\S*(?:ba|z|da|k|)sh: )?(?:(?:line )?\d+: )?(?:cd|pushd): (?:can't cd to ([^\s:][^\n]*)|([^\s:][^:\n]*): [A-Z][^\n]*)$",
+                 r"^(?:\(eval\)|\S*(?:ba|z|da|k|)sh):(?:cd|pushd):\d+: (?:no such file or directory|not a directory|permission denied): ([^\s:][^\n]*)$")
 # A runner that stopped on its own command not starting: the shell's exit code for it, or the runner's own line for the same.
 _RUNNER_ENDED = (r"\A\s*Exit code 127\b", r"(?:Command failed with exit code|failed on line \d+ with exit code) 127\b",
                  r"^make(?:\[\d+\])?: \*\*\* \[[^\]\n]*\] Error 127[ \t\r]*$")
@@ -123,7 +123,7 @@ def move_targets(text: str) -> list[str] | None:
             named = next((g for pattern in targets if (m := pattern.match(line)) for g in m.groups() if g), None)
             if not named:
                 return None
-            found.append(named)
+            found.append(named.rstrip(" \t\r"))  # cut here: a lazy group before trailing blanks is quadratic
     return found
 
 

@@ -1652,6 +1652,29 @@ class StopCheck(StopTranscripts):
         finally:
             gates._run_left = None
 
+    def test_a_result_of_64_kib_reads_in_linear_time_whatever_run_follows_a_failed_moves_target(self):
+        size = 65_536  # the part of a result that is read
+        heads = ("Exit code 2\nsh: 1: cd: can't cd to a", "Exit code 2\n(eval):cd:1: no such file or directory: a",
+                 "Exit code 2\nzsh:cd:1: not a directory: a", "Exit code 2\nzsh:pushd:1: permission denied: a",
+                 "Exit code 1\nbash: line 1: cd: a: No such file or directory", "Exit code 1\nbash: line 1: cd: a",
+                 "Exit code 2\nmake: a: No such file or directory", "Exit code 2\nmake: *** [t] Error 127",
+                 "Exit code 2\nmake: *** [t] Error 1", "Exit code 2\nThe system cannot find the path specified.",
+                 "Exit code 127\nsh: a: command not found")
+        for head in heads:
+            for gap in (" ", "\t", " \t"):
+                text = head + gap * ((size - len(head) - 1) // len(gap)) + "x"
+                with self.subTest(head=head[12:40], gap=repr(gap)):
+                    start = time.process_time()
+                    transcript.not_started(text)
+                    transcript.move_targets(text)
+                    transcript.runner_ended(text)
+                    self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
+        text = heads[0] + " " * (size - len(heads[0]) - 1) + "x"
+        store.drop_entry("edits", "s1")
+        start = time.process_time()
+        self.edit_then_stop(self.bash("cd a && pytest -q"), self.result(text))
+        self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
+
     def test_a_check_that_started_counts_whatever_its_output_or_a_later_command_says(self):
         for command, text in (("pytest -q", "Exit code 1\n=== 1 failed, 3 passed in 0.12s ==="),
                               ("pytest -q; codecov", "Exit code 127\n/bin/bash: line 1: codecov: command not found"),
