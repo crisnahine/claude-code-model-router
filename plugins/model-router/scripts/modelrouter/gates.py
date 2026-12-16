@@ -1126,7 +1126,7 @@ def _index_paths(raw: bytes, stop_at: float) -> list[bytes] | None:
                 stop = raw.index(b"\0", at)
                 name, at = raw[at:stop], start + ((stop - start + 8) & ~7)
             total += len(name)
-            if at > end or len(name) > 4096 or total > 4 * _INDEX_BYTES:  # version 4 can expand a few bytes to a long name
+            if at > end or len(name) > 4096 or total > 2 * _INDEX_BYTES:  # version 4 can expand a few bytes to a long name
                 return None
             if not extended & 0x4000:  # skip-worktree: left out of the checkout, so not on the disk
                 paths.append(name)

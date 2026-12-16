@@ -1898,6 +1898,9 @@ class ScanRules(Sandbox):
         start = time.monotonic()
         self.assertIsNone(gates._index_paths(raw, time.monotonic() + 60))
         self.assertLess(time.monotonic() - start, 5 * SLOWDOWN)
+        body = b"DIRC" + (4).to_bytes(4, "big") + (9000).to_bytes(4, "big") + entry(0, b"a" * 4000)
+        body += b"".join(entry(1, b"b") for _ in range(8999))
+        self.assertIsNone(gates._index_paths(body + hashlib.sha1(body).digest(), time.monotonic() + 60))
         small = b"DIRC" + (4).to_bytes(4, "big") + (2).to_bytes(4, "big") + entry(0, b"src/a.py") + entry(4, b"b.py")
         self.assertEqual(gates._index_paths(small + hashlib.sha1(small).digest(), time.monotonic() + 60), [b"src/a.py", b"src/b.py"])
 
