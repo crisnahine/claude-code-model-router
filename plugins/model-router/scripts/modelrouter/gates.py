@@ -4569,27 +4569,32 @@ def _project_check(hook_input: dict, command: str, powershell: bool = False) -> 
 _TOKEN = _Lazy(r"""(?P<word>(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s;&|()<>'"\\])+)|(?P<redirect>\d*[<>]+&?)|(?P<op>[;&|()]+)""", re.S)
 
 
+_BEFORE_COMMAND_WORDS = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "{", "time"})
+
+
 def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = False, bases: set | None = None) -> tuple[int, int] | None:
     """Where the first bare word of the command, from `start` on, that is one of `names` starts, and where the statement
     that holds it ends (the start of what an unconditional `;` or a line break lets run after it; a line break after `&&`,
     `||`, `|`, `|&`, `(` or `{` goes on, and so does a `then` or `do` with its body up to the `fi`, `done`, `else` or `elif`
     that closes it), or None when no such word stands there. A word with a quote in it and a redirect's target are not bare.
-    `fold` reads names without case; `bases` is their base names, when the caller holds them."""
+    `then`, `do`, `fi`, `done`, `else` and `elif` are keywords only where a command can start. `fold` reads names without
+    case; `bases` is their base names, when the caller holds them."""
     after_redirect, spot, end, joins, bodies = False, None, None, False, 0
-    previous, pos = start, start
+    previous, pos, fresh = start, start, True
     bases = bases or {os.path.basename(name).lower() if fold else os.path.basename(name) for name in names}
     while token := _TOKEN.search(command, pos):
         pos, word, gap = token.end(), token["word"], command[previous:token.start()]
-        if bodies and word in ("fi", "done", "else", "elif"):
+        here = fresh or "\n" in gap
+        if bodies and here and word in ("fi", "done", "else", "elif"):
             bodies = 0 if word in ("else", "elif") and bodies == 1 else bodies - (word in ("fi", "done"))
             if not bodies:
                 end = pos
                 while end < len(command) and command[end] in " \t;":
                     end += 1
                 break
-            previous = pos
+            previous, fresh = pos, False
             continue
-        opens = word in ("then", "do")
+        opens = here and word in ("then", "do")
         if spot is not None and not bodies and not opens and ("\n" in gap and not joins or (
                 token["op"] and ";" in token["op"] and "&" not in token["op"] and "|" not in token["op"]
                 and not ((after := _TOKEN.search(command, pos)) and after["word"] in ("then", "do")))):
@@ -4603,6 +4608,7 @@ def _missing_word(command: str, names: list[str], start: int = 0, fold: bool = F
             pos = command.find("\n", pos) % (len(command) + 1)  # a comment runs to the line's end
             continue
         joins = word == "{" or bool(token["op"]) and token["op"].endswith(("&&", "||", "|", "|&", "("))
+        fresh = bool(token["op"]) or here and word in _BEFORE_COMMAND_WORDS
         if token["redirect"]:
             after_redirect = True
         elif word:

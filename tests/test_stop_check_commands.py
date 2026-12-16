@@ -1343,6 +1343,19 @@ class StopCheck(StopTranscripts):
             with self.subTest(command=command):
                 self.assertFalse(self.asked_after(command, self.CD_GONE))
 
+    def test_a_closer_or_opener_word_that_is_an_argument_neither_ends_nor_opens_a_body(self):
+        for command in ("if cd api; then echo done\npytest -q\nfi", "if cd api; then\n  echo done\n  pytest -q\nfi",
+                        "if cd api; then echo done; pytest -q\nfi", "while cd api; do echo fi\n pytest -q\ndone",
+                        "if cd api; then echo else\npytest -q\nfi", "if cd api; then echo elif\npytest -q\nfi",
+                        "if cd api; then echo done > done\npytest -q\nfi"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, self.CD_GONE))
+        for command in ("if cd api; then echo done; fi\npytest -q", "if cd api; then echo done; fi; pytest -q",
+                        "cd api && make do; pytest -q", "cd api && make do\npytest -q", "cd api && echo done; pytest -q",
+                        "cd api && echo fi\npytest -q", "cd api && echo then; pytest -q"):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, self.CD_GONE))
+
     def test_zsh_names_its_errexit_option_in_any_case_with_or_without_underscores(self):
         gone = "Exit code 1\nzsh:cd:1: no such file or directory: api"
         for command in ("zsh -o err_exit -c 'cd api; pytest -q'", "zsh -o ERR_EXIT -c 'cd api; pytest -q'", "zsh -o ErrExit -c 'cd api; pytest -q'",
