@@ -4817,7 +4817,7 @@ def _before_status(part: str) -> str:
 
 _ASSIGNMENT = _Lazy(r"[A-Za-z_]\w*=\S*")
 _BREAK = _Lazy(r"&&|\|\||;|\n")
-_NOT_PLAIN = _Lazy(r"""[|&()$`#'"<>]""")  # a pipe, background, group, substitution, comment, quote or redirect hides what ran first
+_NOT_PLAIN = _Lazy(r"""[|&()$`#'"<>\\]""")  # a pipe, background, group, substitution, comment, quote, redirect or backslash hides what ran first
 
 
 def _first_statement_is_check(hook_input: dict, command: str, powershell: bool) -> bool:

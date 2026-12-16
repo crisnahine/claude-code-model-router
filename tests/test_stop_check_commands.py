@@ -1674,6 +1674,25 @@ class StopCheck(StopTranscripts):
             with self.subTest(command=command, text=text[:30]):
                 self.assertFalse(self.asked_after(command, text))
 
+    def test_a_backslash_in_the_first_statement_hides_which_program_ran(self):
+        gone = "Exit code 127\nbash: line 1: pytest: command not found"
+        for command in ("\\pytest -q", "pyt\\est -q", "pytest\\\n-q", "\\pytest -q && bash scripts/build.sh", "py\\test -q; npm run build"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, gone))
+        self.assertFalse(self.asked_after("pytest -q && bash scripts/build.sh", gone.replace("pytest", "tsc")))
+
+    def test_a_powershell_or_cmd_not_recognized_line_is_a_command_that_did_not_start_whatever_the_exit_code(self):
+        term = "Exit code 1\n.\\gradlew.bat : The term '.\\gradlew.bat' is not recognized as the name of a cmdlet, function, script file, or operable program."
+        build = term.replace("gradlew.bat", "build.ps1")
+        for command, text in ((".\\gradlew.bat test", term), (".\\gradlew.bat test && Invoke-Pester", term)):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, text, powershell=True))
+        for command, text in (("Invoke-Pester; .\\build.ps1", build), ("Invoke-Pester -Path tests", "Exit code 1\nThe term 'git' is not recognized as the name of a cmdlet")):
+            with self.subTest(command=command):
+                self.assertFalse(self.asked_after(command, text, powershell=True))
+        self.assertTrue(self.asked_after("cd api && tsc --noEmit", "Exit code 1\n'node' is not recognized as an internal or external command,\noperable program or batch file."))
+        self.assertFalse(self.asked_after("pytest -q && cmd /c build.bat", "Exit code 1\n'build.bat' is not recognized as an internal or external command,\noperable program or batch file."))
+
     def test_exit_126_is_a_command_that_did_not_start_as_exit_127_is(self):
         denied = "Exit code 126\nscripts/gen.sh: line 3: ./tool: Permission denied"
         make = "Exit code 2\n/bin/sh: 1: ./gen.sh: Permission denied\nmake: *** [Makefile:3: test] Error 126"

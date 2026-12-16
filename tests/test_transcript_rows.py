@@ -119,6 +119,15 @@ class TranscriptRows(Sandbox):
             with self.subTest(text=text):
                 self.assertFalse(transcript.runner_ended(text))
 
+    def test_a_not_recognized_line_of_powershell_or_cmd_is_a_runner_that_did_not_start_whatever_the_exit_code(self):
+        for text in ("Exit code 1\nThe term 'x' is not recognized as the name of a cmdlet", "Exit code 1\n.\\x.bat : The term '.\\x.bat' is not recognized as the name of a cmdlet",
+                     "Exit code 1\n'x' is not recognized as an internal or external command,\noperable program or batch file."):
+            with self.subTest(text=text):
+                self.assertTrue(transcript.runner_ended(text))
+        for text in ("Exit code 1\nthe term is not recognized", "Exit code 1\nsaw 'x' is not recognized as an internal or external command"):
+            with self.subTest(text=text):
+                self.assertFalse(transcript.runner_ended(text))
+
     def test_a_notice_counts_only_as_claude_codes_own_row(self):
         quoted = bash("echo '<task-notification><tool-use-id>toolu_1</tool-use-id>'", "toolu_5")
         listed = ["<task-notification><tool-use-id>toolu_1</tool-use-id>"]
