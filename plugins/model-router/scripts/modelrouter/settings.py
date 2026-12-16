@@ -275,8 +275,7 @@ def effort_layers(project: Path, read: dict | None = None) -> dict:
     paths = _paths(project)
     found = {source: _effort_keys([d for _, d in _source(paths, source, read)]) for source in ("user", "project", "local")}
     # Each managed key comes from the winning object that sets it; a block merges key by key as drop-in files do, a later
-    # file and a higher source winning. Claude Code drops an invalid value before it merges (managed-settings.md), so one
-    # never hides a valid value in a file below it.
+    # file and a higher source winning. Claude Code drops a managed value that fails validation (managed-settings.md).
     managed = _managed_files(read)
     levels = allowlist.KEY_EFFORTS["effortLevel"]
     level = next((d["effortLevel"] for _, d in managed if d.get("effortLevel") in levels), None)
