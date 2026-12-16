@@ -22,7 +22,8 @@ OPEN_SECONDS = 4.0  # with no limit set, where a cut refuses nothing, well insid
 LINK_WORK = 100_000  # telling where a link leads, which may run a chain of links
 # Before 3.12 Windows gives a 64-bit file number, which ReFS may give two folders; a final path doesn't repeat.
 NUMBERS_REPEAT = os.name == "nt" and sys.version_info < (3, 12)
-ADD_DIRS = 20  # folders named by --add-dir or a local settings file that are searched; more stop the search short
+ADD_DIRS = 20  # folders named by --add-dir that are searched; more stop the search short
+LISTED_DIRS = 500  # the same for folders a local settings file lists, where only the folder's own .claude is read
 Found = tuple[Path, str]  # a skill file and where it comes from: "project", "user" or "plugin"
 
 
@@ -326,10 +327,11 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
             return _deny(router.unread_line(snap.unread, f"{skill} can't run", limited, snap.start))
         agent = info["agent"] or "general-purpose"
         managed = Path(settings.MANAGED_SETTINGS[0]).parent if settings.MANAGED_SETTINGS else None
-        (added, listed, _), sure = _outside(snap.project, limited), _added(snap.project)[1]
+        added, sure = _added(snap.project)
         # An agent file changed since the session started may not be what Claude Code runs; that matters under a limit.
         definition = agents.above_project(agent, managed, launch.argv(os.environ.get("CLAUDE_PID")), snap.project, limited) \
-            or (sure or not limited) and agents.find(agent, snap.project, every=True, added=added, listed=listed,
+            or (sure or not limited) and agents.find(agent, snap.project, every=True, added=added[:ADD_DIRS],
+                                    listed=_beside(snap.project, limited)[:LISTED_DIRS],
                                     after=launch.started(os.environ.get("CLAUDE_PID")) if limited else None) \
             or agents.unseen(agent)
         if agents.blind(definition):
@@ -391,10 +393,13 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
                      f"the router can't tell whether a folder it lists in additionalDirectories holds one, and {it} can't run. "
                      "Ask the user to fix the file.")
     if cut and limited:
-        many = _outside(snap.project, limited)[2]
-        why = (f" (--add-dir and additionalDirectories in settings.local.json name more than {ADD_DIRS} folders, and the "
-               f"router searches {ADD_DIRS})") if many else ""
-        fix = f"start Claude Code with {ADD_DIRS} --add-dir folders or fewer, counting those settings.local.json lists" if many else \
+        many = len(_added(snap.project)[0]) > ADD_DIRS
+        listed = not many and len(_beside(snap.project, limited)) > LISTED_DIRS
+        why = f" (the session names more than {ADD_DIRS} --add-dir folders, and the router searches {ADD_DIRS})" if many else \
+            f" (settings.local.json lists more than {LISTED_DIRS} folders in additionalDirectories, and the router searches {LISTED_DIRS})" \
+            if listed else ""
+        fix = f"start Claude Code with {ADD_DIRS} --add-dir folders or fewer" if many else \
+            f"list {LISTED_DIRS} folders or fewer and start a new session" if listed else \
             "have git ignore the repository's large folders"
         return _deny(f"the search for {skill} stopped before it had looked in every folder{why}, so the router can't "
                      f"tell whether a skill of that name in a folder it didn't reach forks a subagent onto a model "
@@ -459,10 +464,15 @@ def _tail(name: str | None) -> str:
     return (name or "").rsplit(":", 1)[-1]
 
 
+def _dashed(name: str) -> str:
+    """A plugin's skill folder as Claude Code 2.1.349 names its skill, with each run of dashes as one."""
+    return re.sub(r"[^A-Za-z0-9_]+", "-", name)
+
+
 def _in_skills(root: Path, leaf: str, source: str, search: _Search, whole: str | None = None) -> list[Found]:
     """The skill files in the folders of a skills folder whose folder name or `name` (or its part after a colon) is `leaf`;
-    with `whole`, only those whose `name` is that, with its colon. A `name` this reader can't tell matches only where the
-    search is `unsure`."""
+    with `whole`, only those whose folder name or `name` is that, with its colon. A `name` this reader can't tell matches
+    only where the search is `unsure`."""
     found: list[Found] = []
     seen: set[Path] = set()
     if whole is None and _safe(leaf) and os.path.lexists(root / leaf / "SKILL.md"):
@@ -474,7 +484,7 @@ def _in_skills(root: Path, leaf: str, source: str, search: _Search, whole: str |
         path = Path(entry.path) / "SKILL.md"
         if path in seen or not os.path.lexists(path):
             continue
-        if whole is None and _same(entry.name, leaf):
+        if _same(entry.name, whole or leaf) or source == "plugin" and _same(_dashed(entry.name), _dashed(whole or leaf)):
             found.append((path, source))
         elif search.spend("files"):
             info = _read(path, search)
@@ -504,6 +514,16 @@ def _named_as(path: Path, info: dict, leaf: str, whole: str | None, search: _Sea
             search.guessed.add(path)
         return search.unsure
     return _same(info["name"], whole) if whole is not None else _same(_tail(info["name"]), leaf)
+
+
+def _commands(root: Path, prefix: list[str], leaf: str, source: str, search: _Search) -> list[Found]:
+    """The command files of a commands folder that a name of these parts may be: each part is a folder, but the last ones
+    may be one file name that holds colons, which Windows doesn't allow."""
+    found = []
+    for i in range(len(prefix) if os.name == "nt" else 0, len(prefix) + 1):
+        below = [segment for part in prefix[:i] for segment in part.split("/")]
+        found += _in_commands(root, below, ":".join([*prefix[i:], leaf]), source, search)
+    return found
 
 
 def _in_commands(root: Path, below: list[str], leaf: str, source: str, search: _Search) -> list[Found]:
@@ -627,12 +647,10 @@ def listed_folders(project: Path, limited: bool = False) -> list[Path]:
     return list(dict.fromkeys([*now, *(agents.recorded_listed() if limited else ())]))
 
 
-def _outside(project: Path, limited: bool) -> tuple[list[Path], list[Path], bool]:
-    """The `--add-dir` folders and the listed ones not among them, ADD_DIRS in all, and whether there are more."""
-    added = _added(project)[0]
-    known = {os.path.normpath(folder) for folder in added}
-    listed = [folder for folder in listed_folders(project, limited) if str(folder) not in known]
-    return added[:ADD_DIRS], listed[:max(0, ADD_DIRS - len(added))], len(added) + len(listed) > ADD_DIRS
+def _beside(project: Path, limited: bool) -> list[Path]:
+    """The listed folders that are not `--add-dir` ones."""
+    known = {os.path.normpath(folder) for folder in _added(project)[0]}
+    return [folder for folder in listed_folders(project, limited) if str(folder) not in known]
 
 
 def added_folders(project: Path) -> list[Path]:
@@ -684,7 +702,8 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     *prefix, leaf = name.split(":")
     folders = cfg.project_folders(project)
     roots = list(dict.fromkeys([*cfg.skill_folders(project), *(agents.recorded(project, roots=True) if limited else ())]))
-    (added, listed, search.cut), sure = _outside(project, limited), _added(project)[1]
+    (added, sure), listed = _added(project), _beside(project, limited)
+    search.cut, added = len(added) > ADD_DIRS, added[:ADD_DIRS]
     managed = [Path(settings.MANAGED_SETTINGS[0]).parent] if settings.MANAGED_SETTINGS else []
     bases = [(f / ".claude", "project") for f in roots] + [(f / ".claude", "user") for f in (*added, *managed)] \
         + [(store.claude_home(), "user")]
@@ -693,41 +712,49 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     through = [(main / ".claude", os.path.isdir(f / ".claude" / "skills"), os.path.isdir(f / ".claude" / "commands"))
                for f in roots if (main := cfg.main_checkout(f))]
     if limited:
-        through += [(main / ".claude", had_skills, had_commands) for main, _, had_skills, had_commands in agents.recorded_through()]
+        was = [(main / ".claude", had_skills, had_commands) for main, _, had_skills, had_commands in agents.recorded_through()]
+        through += was
     skill_bases = bases + list(dict.fromkeys((main, "project") for main, own_skills, _ in through if not own_skills))
     command_bases = bases + list(dict.fromkeys((main, "project") for main, _, own_commands in through if not own_commands))
     below = [segment for part in prefix for segment in part.split("/")]
+    # Where the start was recorded, only a worktree with no folder of the kind then had its main checkout's loaded.
+    began = limited and was or through
+    skill_mains, command_mains = {main for main, had, _ in began if not had}, {main for main, _, had in began if not had}
 
     # A folder only maybe added is searched, but can't outrank a nested skill.
     loaded = {f / ".claude" for f in cfg.launch_folders()} \
         | {base for base, source in bases if source == "user" and (sure or base.parent not in added)}
 
-    def outranks(folder: Path, entry: str, path: Path, hits: list[Found]) -> bool:
+    def outranks(folder: Path, entry: str, path: Path, hits: list[Found], mains: set[Path]) -> tuple[bool, bool]:
+        """Whether a hit is the one that runs over a nested skill of the name, and over a listed folder's."""
         # Measured on 2.1.348 and 2.1.349: a skill folder or a command file of exactly the name, in a folder Claude Code
         # loaded at start, wins over a nested skill, and a skill that only gives the name in its `name` doesn't. Any other
         # folder, one a `/cd` moved to included, and another case are left to the walk.
-        if folder.parent not in loaded or not any(found == path for found, _ in hits):
-            return False
+        base = folder.parent
+        if base not in loaded and base not in mains or not any(found == path for found, _ in hits):
+            return False, False
         try:
-            return entry in os.listdir(folder)
+            exact = entry in os.listdir(folder)
         except OSError:
-            return False
+            return False, False
+        return exact and base in loaded, exact and base.parent not in added
 
     # Every folder but the nested ones is read first, so only nested ones can be left unread when the search stops.
     shadowed, own, settles = False, False, []
     if not prefix:
         for base, source in skill_bases:
             hits = _in_skills(base / "skills", leaf, source, search)
-            wins = outranks(base / "skills", leaf, base / "skills" / leaf / "SKILL.md", hits)
-            shadowed, own = shadowed or wins, own or wins and base.parent not in added
+            wins = outranks(base / "skills", leaf, base / "skills" / leaf / "SKILL.md", hits, skill_mains)
+            shadowed, own = shadowed or wins[0], own or wins[1]
             found += hits
         for base, source in command_bases:
             hits = _in_commands(base / "commands", [], leaf, source, search)
-            wins = outranks(base / "commands", f"{leaf}.md", base / "commands" / f"{leaf}.md", hits)
-            shadowed, own = shadowed or wins, own or wins and base.parent not in added
+            wins = outranks(base / "commands", f"{leaf}.md", base / "commands" / f"{leaf}.md", hits, command_mains)
+            shadowed, own = shadowed or wins[0], own or wins[1]
             found += hits
         # Measured on 2.1.349: a project's or the user's own skill or command of exactly the name runs over a listed folder's.
-        for folder in listed if not own else ():
+        search.cut = search.cut or not own and len(listed) > LISTED_DIRS
+        for folder in listed[:LISTED_DIRS] if not own else ():
             found += _in_skills(folder / ".claude" / "skills", leaf, "user", search) \
                 + _in_commands(folder / ".claude" / "commands", [], leaf, "user", search)
         for root in _plugin_roots():
@@ -737,10 +764,11 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
         for skills in _nested(folders, search, added):
             found += _in_skills(skills, leaf, "project", search)
         return found, search.cut, search.guessed
+    search.cut, listed = search.cut or len(listed) > LISTED_DIRS, listed[:LISTED_DIRS]
     if "/" not in prefix[0]:  # a plugin's own skill or command
         for root in _plugin_roots(prefix[0]):
-            hits = (_in_plugin(root, leaf, search) if len(prefix) == 1 else []) \
-                + _in_commands(root / "commands", below[1:], leaf, "plugin", search)
+            hits = _in_plugin(root, leaf, search, whole=":".join([*prefix[1:], leaf]) if prefix[1:] else None) \
+                + _commands(root / "commands", prefix[1:], leaf, "plugin", search)
             shadowed = shadowed or any(path not in search.guessed for path, _ in hits)
             found, settles = found + hits, settles + hits
     # Measured on 2.1.348 and 2.1.349: a skill of an added folder whose plain name another one has is called `folder:skill`, or
@@ -748,16 +776,17 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     for folder in (*added, *listed):
         for i in range(1, len(prefix) + 1):
             if _ends_in(folder, ":".join(prefix[:i])):
-                found += _in_commands(folder / ".claude" / "commands", prefix[i:], leaf, "user", search)
-                found += _in_skills(folder / ".claude" / "skills", leaf, "user", search) if i == len(prefix) else []
+                found += _commands(folder / ".claude" / "commands", prefix[i:], leaf, "user", search)
+                found += _in_skills(folder / ".claude" / "skills", leaf, "user", search,
+                                    whole=":".join([*prefix[i:], leaf]) if prefix[i:] else None)
     beside = [(folder / ".claude", "user") for folder in listed]
+    for base, source in command_bases + beside:
+        found += _commands(base / "commands", prefix, leaf, source, search)
     if all(map(_safe, below)):
-        for base, source in command_bases + beside:
-            found += _in_commands(base / "commands", below, leaf, source, search)
         for folder in folders:  # a skills folder below the folder, as `apps/web:deploy` names one
             hits = _in_skills(folder.joinpath(*below) / ".claude" / "skills", leaf, "project", search)
             found, settles = found + hits, settles + hits
-    for base, source in skill_bases + beside:  # a skill whose `name` has the colon in it
+    for base, source in skill_bases + beside:  # a skill whose folder or `name` has the colon in it
         found += _in_skills(base / "skills", leaf, source, search, whole=name)
     # No nested skill can take a colon name over a plugin's own, so with every other folder read the plugin's settles it.
     shadowed = shadowed and not search.cut

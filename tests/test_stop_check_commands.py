@@ -2261,9 +2261,11 @@ class StopCheck(StopTranscripts):
                  "written to: /tmp/x/tasks/b1abc.output. You will be notified when it completes.")
         later = ("Command was moved to the background (ID: b1abc) after running for 180s. Output is being written to: "
                  "/tmp/x/tasks/b1abc.output.")
+        stays = "\nSession cwd remains /tmp/x; directory changes made by the backgrounded command do not apply to subsequent commands."
         write = lambda: (self.project / "src" / "app.py").write_text("x = 2\n", encoding="utf-8")
         for name, text in (("at its timeout", moved), ("for a background subagent", later), ("after a line it printed", "start\n" + moved),
-                           ("after much output", "19999\n20000\n" * 200 + later + "\n")):
+                           ("after much output", "19999\n20000\n" * 200 + later + "\n"), ("after a cd", "start\n" + moved + stays),
+                           ("after a cd with no output", moved + stays)):
             with self.subTest(name):
                 store.drop_entry("edits", "s1")
                 self.assertIsNotNone(self.agent_shell_changing("sh gen.sh", write, text, notice=True, ends=-0.2))

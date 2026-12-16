@@ -45,8 +45,9 @@ def _text(block: dict) -> str:
 
 def _moved(text: str) -> bool:
     """Whether a Bash result says Claude Code moved the command to the background, at its timeout or for a message: its last
-    line, after what the command had printed."""
-    text = text.rstrip().rpartition("\n")[2][:100]
+    line, after what the command had printed, but for the line that says a `cd` in it doesn't hold."""
+    *_, before, last = ["", *text.rstrip().rsplit("\n", 2)]
+    text = (before if last.startswith("Session cwd remains ") else last)[:100]
     return text.startswith("Command was moved to the background (ID: ") or (
         text.startswith("Command did not complete within its ") and "s timeout and was moved to the background (ID: " in text)
 

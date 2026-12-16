@@ -13,6 +13,7 @@ from unittest import mock
 
 from support import PLUGIN, SLOWDOWN, TOO_DEEP, Sandbox, run_hook
 from modelrouter import hooks, router, session, settings, skills, spawn, store
+from modelrouter import config as cfg
 from modelrouter import mod as modpath
 
 
@@ -1356,20 +1357,22 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.listing(str(extra))
         self.assertEqual(self.verdict(), "deny")
 
-    def test_only_listed_folders_that_hold_a_claude_folder_count_toward_the_most_searched(self):
+    def test_many_listed_folders_are_searched_and_stop_the_search_only_past_a_high_count(self):
         (self.project / ".git").mkdir()
-        extra = [Path(self.tmp.name) / f"listed{i:02d}" for i in range(skills.ADD_DIRS + 1)]
+        extra = [Path(self.tmp.name) / f"listed{i:02d}" for i in range(skills.ADD_DIRS + 5)]
         for folder in extra:
-            folder.mkdir()
+            (folder / ".claude").mkdir(parents=True)
         self.put("context: fork\nmodel: opus\n", extra[-1] / ".claude" / "skills")
+        self.put("context: fork\nmodel: haiku\n", name="mine")
         self.listing(*map(str, extra))
         self.assertIn("SKILL.md", self.asked())
-        self.assertEqual(self.verdict("nosuch"), "")
-        for folder in extra:
-            (folder / ".claude").mkdir(exist_ok=True)
-        asked = self.asked()
-        self.assertIn("stopped before", asked)
-        self.assertIn("additionalDirectories", asked)
+        self.assertEqual((self.verdict("nosuch"), self.verdict("mine")), ("", ""))
+        with mock.patch.object(skills, "LISTED_DIRS", 10):
+            asked = self.asked("nosuch")
+            self.assertIn("stopped before", asked)
+            self.assertIn("additionalDirectories", asked)
+            self.assertNotIn("--add-dir", asked)
+            self.assertEqual(self.verdict("mine"), "")
 
     def test_a_skill_of_the_project_or_the_user_runs_over_a_listed_folders_of_its_name(self):
         """Measured on Claude Code 2.1.349. An `--add-dir` folder's skill runs over a project's command, so there both count."""
@@ -1417,6 +1420,7 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             with self.subTest(listed=bool(listed)), mock.patch.object(skills.launch, "argv", lambda pid, argv=argv: argv):
                 self.assertEqual([self.verdict(name) for name in names], ["deny"] * 4)
                 self.assertEqual([self.verdict(name) for name in ("cli:forky", "other/My Cli:forky")], [""] * 2)
+                self.assertEqual(self.verdict("db:move"), "deny")  # its plain name
 
     def test_a_skill_called_by_the_name_of_a_link_to_its_added_folder_is_held_to_the_limits(self):
         (self.project / ".git").mkdir()
@@ -1428,6 +1432,55 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
             self.skipTest("this system makes no symbolic links")
         self.listing(str(link))
         self.assertEqual((self.verdict("lnk:forky"), self.verdict("extra:forky")), ("deny", "deny"))
+
+    @unittest.skipIf(os.name == "nt", "Windows allows no colon in a file name")
+    def test_a_skill_or_command_whose_own_file_name_holds_a_colon_is_found(self):
+        """Measured on Claude Code 2.1.349: a folder `p:q` is `/p:q`, and a file `sub/t:u.md` is `/sub:t:u`."""
+        (self.project / ".git").mkdir()
+        extra, fork = Path(self.tmp.name) / "extra", "context: fork\nmodel: opus\n"
+        plugin = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
+        self.installed(plugin)
+        self.listing(str(extra))
+        for base, names in ((self.project / ".claude", ("p:q", "r:s", "sub:t:u")), (extra / ".claude", ("p:q", "r:s", "sub:t:u", "extra:p:q")),
+                            (plugin, ("acme:r:s", "acme:sub:t:u"))):
+            (base / "skills" / "p:q").mkdir(parents=True)
+            (base / "skills" / "p:q" / "SKILL.md").write_bytes(f"---\ndescription: d\n{fork}---\nx\n".encode())
+            (base / "commands" / "sub").mkdir(parents=True)
+            for file in ("r:s.md", "sub/t:u.md"):
+                (base / "commands" / file).write_bytes(f"---\ndescription: d\n{fork}---\nx\n".encode())
+            for name in names:
+                with self.subTest(base=base.parent.name, name=name):
+                    self.assertEqual(self.verdict(name), "deny")
+            shutil.rmtree(base / "skills")
+            shutil.rmtree(base / "commands")
+
+    def test_a_plugins_skill_folder_is_called_with_dashes_for_its_odd_characters(self):
+        """Measured on Claude Code 2.1.349: a plugin's folder `a b` is `/acme:a-b`, and a project's keeps its name."""
+        root = self.home / "plugins" / "cache" / "market" / "acme" / "1.0"
+        self.installed(root)
+        for folder in ("a b", "caf\u00e9", "(x)") + (() if os.name == "nt" else ("v:w",)):
+            for base in (root / "skills", self.project / ".claude" / "skills"):
+                (base / folder).mkdir(parents=True)
+                (base / folder / "SKILL.md").write_bytes(b"---\ndescription: d\ncontext: fork\nmodel: opus\n---\nx\n")
+        for name in ("acme:a-b", "acme:caf-", "acme:-x-") + (() if os.name == "nt" else ("acme:v-w",)):
+            with self.subTest(name=name):
+                self.assertEqual(self.verdict(name), "deny")
+        self.installed(self.home / "nowhere")
+        self.assertEqual(self.verdict("a-b"), "")
+
+    def test_a_linked_worktrees_main_checkout_counts_as_the_projects_own(self):
+        (self.project / ".git").mkdir()
+        tree, extra = Path(self.tmp.name) / "tree", Path(self.tmp.name) / "extra"
+        tree.mkdir()
+        self.put("context: fork\nmodel: haiku\n")
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        (tree / ".claude").mkdir()
+        (tree / ".claude" / "settings.local.json").write_text(json.dumps({"permissions": {"additionalDirectories": [str(extra)]}}))
+        call = {"session_id": "s1", "cwd": str(tree), "tool_name": "Skill", "tool_input": {"skill": "forky"}}
+        with mock.patch.object(cfg, "main_checkout", lambda folder, held=False: self.project if folder == tree else None):
+            self.assertIsNone(hooks.pre_skill(call))
+            shutil.rmtree(self.project / ".claude" / "skills")
+            self.assertEqual(hooks.pre_skill(call)["hookSpecificOutput"]["permissionDecision"], "deny")
 
     def test_a_skill_not_found_is_refused_where_the_file_that_lists_folders_is_nested_too_deeply(self):
         (self.project / ".git").mkdir()
