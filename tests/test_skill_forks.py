@@ -1312,7 +1312,8 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         (extra / ".claude" / "commands").mkdir()
         (extra / ".claude" / "commands" / "ship.md").write_bytes(skill("context: fork\nmodel: opus\n"))
         self.assertEqual(self.verdict(), "")
-        for names in ((str(extra),), ("../extra",), ("~/extra",), (5, None, "", "a\0b", "\ud800", "/nowhere", str(extra))):
+        for names in ((str(extra),), ("../extra",), ("~/extra",), (5, None, "", "a\0b", "~a\0b/x", "\ud800", "/nowhere", str(extra)),
+                      (" ../extra",), (f"{extra} ",), (f"\u00a0{extra}\ufeff",)):  # Claude Code trims a name
             with self.subTest(names=names):
                 self.listing(*names)
                 self.assertEqual((self.verdict(), self.verdict("ship")), ("deny", "deny"))
@@ -1370,12 +1371,79 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         self.assertIn("stopped before", asked)
         self.assertIn("additionalDirectories", asked)
 
+    def test_a_skill_of_the_project_or_the_user_runs_over_a_listed_folders_of_its_name(self):
+        """Measured on Claude Code 2.1.349. An `--add-dir` folder's skill runs over a project's command, so there both count."""
+        (self.project / ".git").mkdir()
+        extra, low = Path(self.tmp.name) / "extra", "context: fork\nmodel: haiku\n"
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        self.listing(str(extra))
+        self.assertEqual(self.verdict(), "deny")
+        command = self.project / ".claude" / "commands" / "forky.md"
+        for own in (self.project / ".claude" / "skills", self.home / "skills"):
+            with self.subTest(own=own.parent.name):
+                path = self.put(low, own)
+                self.assertEqual(self.verdict(), "")
+                shutil.rmtree(path.parent)
+        command.parent.mkdir()
+        command.write_bytes(skill(low))
+        self.assertEqual(self.verdict(), "")
+        os.environ["CLAUDE_PID"] = "4242"
+        with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--add-dir", str(extra)]):
+            self.assertEqual(self.verdict(), "deny")
+
+    def test_a_listed_home_folder_leaves_the_users_own_skill_to_settle_the_name(self):
+        (self.project / ".git").mkdir()
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(Path(self.tmp.name) / ".claude")}):
+            self.put("context: fork\nmodel: haiku\n", Path(self.tmp.name) / ".claude" / "skills")
+            for i in range(30):
+                (self.project / f"p{i}").mkdir()
+            self.listing("~")
+            with mock.patch.object(skills, "SCAN_DIRS", 10):
+                self.assertEqual(self.verdict(), "")
+
+    def test_a_skill_called_by_its_added_folders_name_is_held_to_the_limits(self):
+        """Measured on Claude Code 2.1.348 and 2.1.349: where a project's skill has the plain name, an added folder's is `folder:skill`."""
+        (self.project / ".git").mkdir()
+        extra = Path(self.tmp.name) / "tools" / "My Cli"
+        self.put("context: fork\nmodel: haiku\n")
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        (extra / ".claude" / "commands" / "db").mkdir(parents=True)
+        (extra / ".claude" / "commands" / "db" / "move.md").write_bytes(skill("context: fork\nmodel: opus\n"))
+        os.environ["CLAUDE_PID"] = "4242"
+        names = ("My Cli:forky", "my cli:forky", "tools/My Cli:forky", "My Cli:db:move")
+        self.assertEqual([self.verdict(name) for name in names], [""] * 4)
+        for argv, listed in ((["claude", "--add-dir", str(extra)], []), (["claude"], [str(extra)])):
+            self.listing(*listed)
+            with self.subTest(listed=bool(listed)), mock.patch.object(skills.launch, "argv", lambda pid, argv=argv: argv):
+                self.assertEqual([self.verdict(name) for name in names], ["deny"] * 4)
+                self.assertEqual([self.verdict(name) for name in ("cli:forky", "other/My Cli:forky")], [""] * 2)
+
+    def test_a_skill_called_by_the_name_of_a_link_to_its_added_folder_is_held_to_the_limits(self):
+        (self.project / ".git").mkdir()
+        extra, link = Path(self.tmp.name) / "extra", Path(self.tmp.name) / "lnk"
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        try:
+            os.symlink(extra, link, target_is_directory=True)
+        except (OSError, NotImplementedError, AttributeError):
+            self.skipTest("this system makes no symbolic links")
+        self.listing(str(link))
+        self.assertEqual((self.verdict("lnk:forky"), self.verdict("extra:forky")), ("deny", "deny"))
+
+    def test_a_skill_not_found_is_refused_where_the_file_that_lists_folders_is_nested_too_deeply(self):
+        (self.project / ".git").mkdir()
+        self.save_options(max_tier="sonnet")
+        self.settings_file(b"[" * TOO_DEEP + b"]" * TOO_DEEP, "settings.local.json")
+        self.assertIn("additionalDirectories", self.asked("nosuch"))
+        self.settings_file(b"[" * TOO_DEEP + b"]" * TOO_DEEP, "settings.json")
+        (self.project / ".claude" / "settings.local.json").unlink()
+        self.assertEqual(self.verdict("nosuch"), "")
+
     @unittest.skipUnless(os.name == "nt", "a share's path has a drive only on Windows")
     def test_a_listed_network_share_is_never_looked_at(self):
         self.listing("\\\\server\\share\\x", "//server/share/y")
         looked = []
         with mock.patch.object(skills.os.path, "isdir", lambda path: looked.append(str(path)) or False):
-            self.assertEqual(skills._listed(self.project), [])
+            self.assertEqual(skills.listed_folders(self.project), [])
         self.assertEqual(looked, [])
 
     def test_more_added_folders_than_are_searched_stop_the_search(self):

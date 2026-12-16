@@ -506,9 +506,10 @@ def _identity(folder: Path) -> list | None:
     return [info.st_dev, info.st_ino]
 
 
-def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), source: str | None = "startup") -> None:
-    """Keeps what each project's agents folder is, and the folders skills were looked for in (`roots`), once per Claude
-    Code process, which reads its agents and skills when it starts: a later session start in it, after a clear or a
+def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), source: str | None = "startup",
+                     listed: Iterable[Path] = ()) -> None:
+    """Keeps what each project's agents folder is, the folders skills were looked for in (`roots`) and the ones a local
+    settings file lists (`listed`), once per Claude Code process, which reads its agents and skills when it starts: a later session start in it, after a clear or a
     compaction, keeps the first. Only a session start as the process starts names worktrees it made: `source` startup, or
     a resume or fork its arguments asked for."""
     pid = os.environ.get("CLAUDE_PID")
@@ -537,6 +538,7 @@ def remember_folders(projects: Iterable[Path], roots: Iterable[Path] = (), sourc
             del data[key]
         if not (isinstance(data.get(str(pid)), dict) and _same_start(data[str(pid)], began)):
             data[str(pid)] = {"started": began, "folders": seen, "roots": kept, "through": linked, "made": made,
+                              "listed": [str(folder) for folder in listed],
                               "_at": store.now()}
     try:
         store.try_update(store.data_dir() / f"{FOLDERS}.json", keep, durable=False, patient=True)
@@ -569,6 +571,12 @@ def recorded(project: Path, roots: bool = False) -> list[Path]:
         return [Path(r) for r in kept if isinstance(r, str)] if isinstance(kept, list) else []
     folders = entry.get("folders")
     return [Path(key).parent.parent for key in folders] if isinstance(folders, dict) else []
+
+
+def recorded_listed() -> list[Path]:
+    """The folders a local settings file listed when this session first started."""
+    kept = _record(launch.started(os.environ.get("CLAUDE_PID"))).get("listed")
+    return [Path(folder) for folder in kept if isinstance(folder, str)] if isinstance(kept, list) else []
 
 
 def _there_at(tree: Path, kind: str, began: float, made: bool) -> bool:
@@ -739,19 +747,29 @@ def _changed(path: Path, after: float | None) -> bool:
     return max(stat.st_mtime, stat.st_ctime) > after
 
 
+def _in_listed(name: str, folders: list[Path], budget: _Budget, after: float | None) -> dict | None:
+    """The agent `name` of the folders a local settings file lists, which Claude Code ranks below the project's agents and
+    above the user's. With `after`, only a change to a file of that name counts, since other work may change such a folder."""
+    found = _project(name, folders, budget)
+    changed = found and after is not None and any(
+        agent["name"] == name and _changed(path, after) for folder in folders
+        for path, agent in _folder(folder / ".claude" / "agents", budget)[0])
+    return _stand_in(name) if changed else found
+
+
 def find(agent_type: str, project: Path, every: bool = False, added: Iterable[Path] = (),
-         after: float | None = None) -> dict | None:
+         after: float | None = None, listed: Iterable[Path] = ()) -> dict | None:
     """The agent's definition, or None when it can't be found, so an agent we can't see keeps any model of its own. With
     `every`, project agents come from every folder Claude Code loads them from, whoever owns it, and `added` folders'
-    own `.claude/agents`, for a check that only refuses; with `after`, a project file of the agent's name changed since
-    then gives the stand-in."""
+    own `.claude/agents`, for a check that only refuses; `listed` folders' come after those. With `after`, a project file
+    of the agent's name changed since then gives the stand-in."""
     if ":" in agent_type:
         plugin, name = agent_type.split(":", 1)
         leaf = name.split(":")[-1]
         ours = plugin == cfg.PLUGIN_NAME
-        roots, listed = _plugin(plugin, ours)
-        if listed:
-            return _indexed(("listed", plugin), lambda: listed, "plugin", leaf)
+        roots, named = _plugin(plugin, ours)
+        if named:
+            return _indexed(("listed", plugin), lambda: named, "plugin", leaf)
         found = _search([("plugin", root / "agents") for root in roots], leaf)
         if found or ours:
             return found
@@ -765,8 +783,9 @@ def find(agent_type: str, project: Path, every: bool = False, added: Iterable[Pa
         folders = list(dict.fromkeys([*cfg.agent_folders(project), *added, *(recorded(project) if after is not None else ())]))
     else:
         folders = cfg.project_folders(project)
-    found = _project(agent_type, folders, _run or _Budget(), after) or _search([("user", store.claude_home() / "agents")],
-                                                                          agent_type)
+    budget = _run or _Budget()
+    found = _project(agent_type, folders, budget, after) or _in_listed(agent_type, list(listed), budget, after) \
+        or _search([("user", store.claude_home() / "agents")], agent_type)
     if found:
         return found
     if agent_type in BUILTIN:
