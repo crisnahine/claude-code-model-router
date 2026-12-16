@@ -577,7 +577,7 @@ class LauncherLimits(Sandbox):
         for session in (sub, middle, self.project):
             with self.subTest(session=session.name), mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(session)}):
                 self.assertEqual(settings._paths(session)["project"], [files[session]])
-                self.assertEqual(settings.effort_layers(session)["project"], json.loads(files[session].read_text()))
+                self.assertEqual(settings.effort_layers(session)["project"], json.loads(files[session].read_text(encoding="utf-8")))
 
     def test_only_the_shared_settings_file_of_the_starting_folder_can_set_an_option_a_hook_is_handed(self):
         (self.project / ".git").mkdir()
@@ -1323,7 +1323,7 @@ class LauncherLimits(Sandbox):
                  (f"{base / 'mainlink' / '.git'}", own), (f"{base / 'gone' / '.git'}", own))
         for text, applied in cases:
             with self.subTest(commondir=text.replace(str(base), "BASE")):
-                (gitdir / "commondir").write_text(text + "\n")
+                (gitdir / "commondir").write_text(text + "\n", encoding="utf-8")
                 self.assertEqual(settings._root_local(tree), applied)
                 self.assertEqual(self.named_by(main, tree), applied == mains)
                 self.assertEqual(self.named_by(tree, tree), True)
@@ -1334,7 +1334,7 @@ class LauncherLimits(Sandbox):
     def test_a_worktree_whose_commondir_names_a_missing_folder_keeps_its_own_root_for_the_local_file_in_both_readers(self):
         """Claude Code 2.1.348 (chain-2.1.348.json, wt-badcommon cases): the worktree root's file applied and the main checkout's did not."""
         main, tree = self.linked_worktree()
-        next((main / ".git" / "worktrees").iterdir()).joinpath("commondir").write_text(f"{main.parent / 'gone' / '.git'}\n")
+        next((main / ".git" / "worktrees").iterdir()).joinpath("commondir").write_text(f"{main.parent / 'gone' / '.git'}\n", encoding="utf-8")
         own = self.project_file("{}", "settings.local.json", tree)
         self.project_file("{}", "settings.local.json", main)
         self.assertEqual(settings._root_local(tree), own)
@@ -1502,7 +1502,7 @@ class LauncherLimits(Sandbox):
 
     @unittest.skipUnless(os.name != "nt", "the root's local file stays with settings.json on Windows")
     def test_without_python_and_without_awk_a_repository_whose_git_file_points_at_a_submodule_may_hold_an_option(self):
-        (self.project / ".git").write_text("gitdir: ../.git/modules/sub\n")
+        (self.project / ".git").write_text("gitdir: ../.git/modules/sub\n", encoding="utf-8")
         tools = Path(self.tmp.name) / "tools"
         tools.mkdir()
         for name in ("sh", "dirname", "sed", "grep", "tr", "wc", "cat", "sleep", "mktemp", "rm", "rmdir", "head", "od", "kill"):
@@ -1529,11 +1529,11 @@ class LauncherLimits(Sandbox):
         for name in ("sh", "dirname", "grep", "tr", "wc", "cat", "sleep", "mktemp", "rm", "rmdir", "head", "od", "kill", "awk"):
             (tools / name).symlink_to(shutil.which(name))
         shim = tools / "sed"
-        shim.write_text(f'#!/bin/sh\ncase "$*" in *"[[:space:]]*\\$/d"*) exit 2;; esac\nexec {shutil.which("sed")} "$@"\n')
+        shim.write_text(f'#!/bin/sh\ncase "$*" in *"[[:space:]]*\\$/d"*) exit 2;; esac\nexec {shutil.which("sed")} "$@"\n', encoding="utf-8")
         shim.chmod(0o755)
         env = {**self.python(), "PATH": f"{self.folder}{os.pathsep}{tools}", "CLAUDE_PROJECT_DIR": str(tree)}
         self.assertIn("may set", self.reason(self.hook("pre-agent", env, cwd=tree)))
-        shim.write_text(f'#!/bin/sh\nexec {shutil.which("sed")} "$@"\n')
+        shim.write_text(f'#!/bin/sh\nexec {shutil.which("sed")} "$@"\n', encoding="utf-8")
         self.assertEqual(self.reason(self.hook("pre-agent", env, cwd=tree)), "")
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git")
