@@ -1583,6 +1583,21 @@ class StopCheck(StopTranscripts):
                 self.assertTrue(self.asked_after(command, sh127))
 
 
+    def test_a_cut_result_that_starts_with_exit_127_hides_which_name_did_not_start(self):
+        cut = "\n\n... [20012 characters truncated] ...\n\n"
+        command = "bash build.sh && pytest -q; tsc"
+        found = "Exit code 127\nbash: line 1: tsc: command not found"
+        self.assertTrue(self.asked_after(command, found + cut + "x" * 100))
+        self.assertTrue(self.asked_after(command, "Exit code 127\n" + "x" * 100 + cut + found))
+        self.assertTrue(self.asked_after(command, found + "\n" + "x" * 70_000))
+        self.assertFalse(self.asked_after(command, found))
+        self.assertFalse(self.asked_after(command, "Exit code 1\n" + found[15:] + cut + "x" * 100))
+        self.assertFalse(self.asked_after("pytest -q && bash build.sh", "Exit code 127\n" + "x" * 100 + cut + "x" * 100))
+        for command in ("tsc --noEmit", "cd web && tsc --noEmit", "tsc --noEmit && npm run typecheck", "bash -c 'tsc --noEmit'", "FOO=1 tsc --noEmit || cd web"):
+            with self.subTest(command=command, shown="the name that did not start is a word of the command and the check"):
+                self.assertTrue(self.asked_after(command, found + cut + "x" * 100))
+
+
     def test_a_runner_that_ended_because_its_own_command_did_not_start_never_ran_the_check(self):
         for command, text in (("npm test", "Exit code 127\nsh: nonexistent-tool-xyz: command not found"),
                               ("npm run test", "Exit code 127\n> x@1.0.0 test\n> nonexistent-tool-xyz\n\nsh: nonexistent-tool-xyz: command not found"),

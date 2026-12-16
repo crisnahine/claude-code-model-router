@@ -4870,6 +4870,8 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         command = command if powershell else _stopped_heredocs(_inline_shell_strings(command, names), names)
         if not _charge(0):
             return False
+        if transcript.runner_ended(text) and transcript.cut(text) and not _check_before_cut(hook_input, command, powershell):
+            return False  # the cut may hold the name that did not start
         skip = _unfailed_moves(command, text) if moved and not powershell else None
         found = _missing_word(command, names, fold=powershell, skip=skip)
         if found is None:
