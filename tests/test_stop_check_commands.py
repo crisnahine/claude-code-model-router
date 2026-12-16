@@ -1485,6 +1485,26 @@ class StopCheck(StopTranscripts):
                 self.assertFalse(self.asked_after(command, text))
         self.assertTrue(self.asked_after("npm run build && npm test", "Exit code 127\nsh: eslint: command not found"))
 
+    def test_a_runner_that_ended_on_a_command_that_did_not_start_leaves_every_statement_with_a_runner_word_unrun(self):
+        sh127 = "Exit code 127\nsh: eslint: command not found"
+        make = "Exit code 2\nmake: eslint: No such file or directory\nmake: *** [lint] Error 1"
+        yarn = "yarn run v1.22.22\n$ eslint\n/bin/sh: eslint: command not found\nerror Command failed with exit code 127."
+        for command, text in (("npm run lint && npm test", sh127), ("make lint && make test", make),
+                              ("npm run typecheck && npm test", "Exit code 127\nsh: tsc: command not found"),
+                              ("yarn test; echo done", "Exit code 127\n" + yarn), ("yarn test; echo done", yarn),
+                              ("npm test || true", "Exit code 127\n" + yarn), ("npm test || true", yarn),
+                              ("npm test\necho done", sh127), ("npm run lint; npm test", sh127), ("make test | tail -5; echo done", make),
+                              ("if npm test; then echo ok; fi", sh127), ("if npm test; then echo ok; fi", yarn),
+                              ("cd api && npm run lint && npm test", sh127), ("pnpm test && echo ok", sh127)):
+            with self.subTest(command=command, text=text[:30]):
+                self.assertTrue(self.asked_after(command, text))
+        for command, text in (("pytest -q && npm run lint", sh127), ("pytest -q; make lint", make), ("pytest -q || true", sh127),
+                              ("npm run lint && pytest -q", sh127), ("cd api && pytest -q\nnpm run lint", sh127),
+                              ("make test", "Exit code 1\nmake: codecov: No such file or directory\nmake: [test] Error 1 (ignored)\n3 passed\n1 failed"),
+                              ("make lint; make test", "Exit code 1\n/bin/sh: codecov: command not found\nmake: [test] Error 127 (ignored)\n3 passed\n1 failed")):
+            with self.subTest(command=command, text=text[:30]):
+                self.assertFalse(self.asked_after(command, text))
+
     def test_every_nested_shell_shape_reads_as_no_check_once_the_time_is_up(self):
         gone = "Exit code 1\nbash: line 1: cd: x: No such file or directory"
         options = "-o pipefail " * 16

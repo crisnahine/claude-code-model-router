@@ -4852,9 +4852,10 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         if found is None:
             if not transcript.runner_ended(text) or _RUNNERS_AND_TASKS.isdisjoint(_base(word) for word in _WORDS.findall(command)):
                 return True
-            *earlier, _ = _STATEMENTS.split(command.rstrip(" \t\n;&|"))  # the last statement is the runner that ended
-            return len(earlier) <= _MISSING_STATEMENTS and any(
-                _charge(0) and part.strip() and _project_check(hook_input, part, powershell) for part in earlier)
+            statements = _STATEMENTS.split(command.rstrip(" \t\n;&|"))  # the exit code and the runner's line don't say which one ended
+            return len(statements) <= _MISSING_STATEMENTS and any(
+                _charge(0) and part.strip() and _RUNNERS_AND_TASKS.isdisjoint(_base(word) for word in _WORDS.findall(part))
+                and _project_check(hook_input, part, powershell) for part in statements)
         parts, at = [], 0
         while found and len(parts) <= _MISSING_STATEMENTS and _charge(0):
             parts.append(command[at:found[0]].rstrip(" \t\n;&|"))
