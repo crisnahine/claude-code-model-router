@@ -808,6 +808,22 @@ class LauncherLimits(Sandbox):
                     self.assertEqual("may set" in self.worktree_hook(main, tree), found)
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_every_space_javascript_trims_is_trimmed_in_a_git_file_and_a_commondir_by_both_readers_and_no_other_character_is(self):
+        main, tree = self.linked_worktree()
+        gitdir = next((main / ".git" / "worktrees").iterdir())
+        git_text, common_text = f"gitdir: {gitdir}", (gitdir / "commondir").read_text(encoding="utf-8").strip()
+        self.assertEqual(len(cfg._JS_SPACE), 25)
+        cases = [(c, True) for c in cfg._JS_SPACE] + [(c, False) for c in "\u0085\u180e\u200b\u2060\x1c\x1f"]
+        for char, found in cases:
+            with self.subTest(char=f"U+{ord(char):04X}", trimmed=found):
+                (gitdir / "commondir").write_bytes((char + common_text + char).encode("utf-8"))
+                between = "" if char in "\n\r\u2028\u2029" else char
+                (tree / ".git").write_bytes((char + "gitdir:" + between + git_text[len("gitdir:"):].lstrip() + char).encode("utf-8"))
+                with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
+                    self.assertEqual(bool(settings._main_locals([tree])), found)
+                self.assertEqual("may set" in self.worktree_hook(main, tree), found)
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_without_python_the_main_checkouts_local_file_is_skipped_for_the_home_folder_and_the_users_config_folder(self):
         main, tree = self.linked_worktree()
         self.assertIn("may set", self.worktree_hook(main, tree))
