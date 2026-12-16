@@ -1967,6 +1967,34 @@ class ScanRules(Sandbox):
                     self.assertEqual(self.changes(change), [disk] if folds == "true" else [])
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_a_folder_in_a_repository_of_its_own_is_reported_because_this_index_doesnt_list_its_files(self):
+        for name, make in (("a nested repository", lambda path: path.mkdir()),
+                           ("a submodule", lambda path: path.write_text("gitdir: ../../.git/modules/lib\n", encoding="utf-8"))):
+            with self.subTest(name), self.usable_births():
+                self.repo({"src/app.py": "x"})
+                self.write({"deps/lib/a.py": "x"})
+                make(self.project / "deps" / "lib" / ".git")
+
+                def change():
+                    (self.project / "deps" / "lib" / "__pycache__").mkdir()
+                self.assertEqual(self.changes(change), ["deps/lib"])
+
+    def test_a_version_4_path_length_that_takes_more_than_one_byte_is_read(self):
+        def entry(drop: int, tail: bytes) -> bytes:
+            encoded = bytes([drop & 127])
+            drop >>= 7
+            while drop:
+                drop -= 1
+                encoded = bytes([128 | drop & 127]) + encoded
+                drop >>= 7
+            return bytes(24) + (0o100644).to_bytes(4, "big") + bytes(12) + bytes(20) + bytes(2) + encoded + tail + b"\0"
+        body = b"DIRC" + (4).to_bytes(4, "big") + (4).to_bytes(4, "big")
+        body += entry(0, b"a" * 200) + entry(130, b"Z") + entry(0, b"b" * 200) + entry(200, b"Q")
+        paths = gates._index_paths(body + hashlib.sha1(body).digest(), time.monotonic() + 60)
+        self.assertEqual(paths, sorted([b"a" * 200, b"a" * 70 + b"Z", b"a" * 70 + b"Z" + b"b" * 200, b"a" * 70 + b"ZQ"]))
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
     def test_an_index_written_while_the_agent_ran_leaves_the_folders_reported(self):
         # `git rm` and `git mv` drop the name from the index along with the file, so the index no longer says it was there.
         self.repo({"src/app.py": "x", "src/gone.py": "x"})
