@@ -1301,6 +1301,83 @@ class TheSearchForASkillLooksWhereClaudeCodeDoes(SkillCase):
         with mock.patch.object(skills.launch, "argv", lambda pid: ["claude", "--model", "opus", "--", "--add-dir", str(extra)]):
             self.assertEqual(self.verdict(), "")
 
+    def listing(self, *names: object, name: str = "settings.local.json") -> Path:
+        """A settings file of the project that lists `names` in `permissions.additionalDirectories`."""
+        return self.settings_file({"permissions": {"additionalDirectories": list(names)}}, name)
+
+    def test_a_folder_the_local_settings_file_lists_is_searched_for_skills_and_commands(self):
+        (self.project / ".git").mkdir()
+        extra = Path(self.tmp.name) / "extra"
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        (extra / ".claude" / "commands").mkdir()
+        (extra / ".claude" / "commands" / "ship.md").write_bytes(skill("context: fork\nmodel: opus\n"))
+        self.assertEqual(self.verdict(), "")
+        for names in ((str(extra),), ("../extra",), ("~/extra",), (5, None, "", "a\0b", "\ud800", "/nowhere", str(extra))):
+            with self.subTest(names=names):
+                self.listing(*names)
+                self.assertEqual((self.verdict(), self.verdict("ship")), ("deny", "deny"))
+
+    def test_a_folder_only_a_shared_or_user_settings_file_lists_is_not_searched(self):
+        """Measured on Claude Code 2.1.349: only a list in settings.local.json loads skills."""
+        (self.project / ".git").mkdir()
+        extra = Path(self.tmp.name) / "extra"
+        self.put("context: fork\nmodel: opus\n", extra / ".claude" / "skills")
+        self.listing(str(extra), name="settings.json")
+        (self.home / "settings.json").write_text(json.dumps({"permissions": {"additionalDirectories": [str(extra)]}}))
+        self.assertEqual(self.verdict(), "")
+
+    def test_a_list_this_reader_cannot_follow_changes_nothing(self):
+        (self.project / ".git").mkdir()
+        self.put("context: fork\nmodel: haiku\n")
+        for value in ({"permissions": []}, {"permissions": {"additionalDirectories": "../extra"}},
+                      {"permissions": {"additionalDirectories": {"a": 1}}}, {"permissions": None}, [], b"{"):
+            with self.subTest(value=value):
+                self.settings_file(value, "settings.local.json")
+                self.assertEqual(self.verdict(), "")
+
+    def test_the_folders_below_a_listed_one_are_not_walked(self):
+        """Measured on Claude Code 2.1.349: a skill nested below a listed folder doesn't load."""
+        (self.project / ".git").mkdir()
+        extra = Path(self.tmp.name) / "extra"
+        self.put("context: fork\nmodel: opus\n", extra / "pkg" / ".claude" / "skills")
+        self.put("context: fork\nmodel: haiku\n", extra / ".claude" / "skills", name="other")
+        for i in range(30):
+            (extra / f"p{i}").mkdir()
+        self.listing(str(extra))
+        with mock.patch.object(skills, "SCAN_DIRS", 20):
+            self.assertEqual((self.verdict(), self.verdict("other")), ("", ""))
+
+    def test_a_listed_folders_skill_does_not_hide_a_nested_one(self):
+        (self.project / ".git").mkdir()
+        extra = Path(self.tmp.name) / "extra"
+        self.put("context: fork\nmodel: haiku\n", extra / ".claude" / "skills")
+        self.put("context: fork\nmodel: opus\n", self.project / "pkg" / ".claude" / "skills")
+        self.listing(str(extra))
+        self.assertEqual(self.verdict(), "deny")
+
+    def test_only_listed_folders_that_hold_a_claude_folder_count_toward_the_most_searched(self):
+        (self.project / ".git").mkdir()
+        extra = [Path(self.tmp.name) / f"listed{i:02d}" for i in range(skills.ADD_DIRS + 1)]
+        for folder in extra:
+            folder.mkdir()
+        self.put("context: fork\nmodel: opus\n", extra[-1] / ".claude" / "skills")
+        self.listing(*map(str, extra))
+        self.assertIn("SKILL.md", self.asked())
+        self.assertEqual(self.verdict("nosuch"), "")
+        for folder in extra:
+            (folder / ".claude").mkdir(exist_ok=True)
+        asked = self.asked()
+        self.assertIn("stopped before", asked)
+        self.assertIn("additionalDirectories", asked)
+
+    @unittest.skipUnless(os.name == "nt", "a share's path has a drive only on Windows")
+    def test_a_listed_network_share_is_never_looked_at(self):
+        self.listing("\\\\server\\share\\x", "//server/share/y")
+        looked = []
+        with mock.patch.object(skills.os.path, "isdir", lambda path: looked.append(str(path)) or False):
+            self.assertEqual(skills._listed(self.project), [])
+        self.assertEqual(looked, [])
+
     def test_more_added_folders_than_are_searched_stop_the_search(self):
         (self.project / ".git").mkdir()
         extra = [Path(self.tmp.name) / f"added{i:02d}" for i in range(skills.ADD_DIRS + 1)]

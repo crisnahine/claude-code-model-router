@@ -652,6 +652,23 @@ class AForkSkillsAgentFromWhereClaudeCodeRanksAgents(tsf.SkillCase):
         self.agent(extra, "opus")
         self.assertTrue(self.denied("--add-dir", str(extra)))
 
+    def test_the_agent_of_a_folder_a_local_settings_file_lists_is_read_from_where_the_session_started(self):
+        extra, sub = Path(self.tmp.name) / "extra", self.project / "sub"
+        (self.project / ".git").mkdir()
+        sub.mkdir()
+        self.agent(extra, "opus")
+        for holder in (self.project, sub):  # the repository root's file, then the starting folder's
+            for name in (str(extra), "../../extra"):
+                with self.subTest(holder=holder.name, name=name), mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(sub)}):
+                    path = holder / ".claude" / "settings.local.json"
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(json.dumps({"permissions": {"additionalDirectories": [name]}}), encoding="utf-8")
+                    self.agent(extra, "opus")
+                    self.assertTrue(self.denied(cwd=sub))
+                    self.agent(extra, "sonnet")
+                    self.assertFalse(self.denied(cwd=sub))
+                    path.unlink()
+
     def test_a_relative_added_folder_is_read_from_where_the_session_started(self):
         self.agent(self.project, "sonnet")
         self.agent(self.project / "extra", "opus")

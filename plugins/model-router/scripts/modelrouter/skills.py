@@ -22,7 +22,7 @@ OPEN_SECONDS = 4.0  # with no limit set, where a cut refuses nothing, well insid
 LINK_WORK = 100_000  # telling where a link leads, which may run a chain of links
 # Before 3.12 Windows gives a 64-bit file number, which ReFS may give two folders; a final path doesn't repeat.
 NUMBERS_REPEAT = os.name == "nt" and sys.version_info < (3, 12)
-ADD_DIRS = 20  # folders named by --add-dir that are searched; more stop the search short
+ADD_DIRS = 20  # folders named by --add-dir or a local settings file that are searched; more stop the search short
 Found = tuple[Path, str]  # a skill file and where it comes from: "project", "user" or "plugin"
 
 
@@ -326,10 +326,10 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
             return _deny(router.unread_line(snap.unread, f"{skill} can't run", limited, snap.start))
         agent = info["agent"] or "general-purpose"
         managed = Path(settings.MANAGED_SETTINGS[0]).parent if settings.MANAGED_SETTINGS else None
-        added, sure = _added(snap.project)
+        sure = _added(snap.project)[1]
         # An agent file changed since the session started may not be what Claude Code runs; that matters under a limit.
         definition = agents.above_project(agent, managed, launch.argv(os.environ.get("CLAUDE_PID")), snap.project, limited) \
-            or (sure or not limited) and agents.find(agent, snap.project, every=True, added=added[:ADD_DIRS],
+            or (sure or not limited) and agents.find(agent, snap.project, every=True, added=added_folders(snap.project),
                                     after=launch.started(os.environ.get("CLAUDE_PID")) if limited else None) \
             or agents.unseen(agent)
         if agents.blind(definition):
@@ -385,9 +385,10 @@ def _check(name: str, hook_input: dict, snap: settings.Snapshot, nested: bool = 
                          f"{where}, so it can't run. Ask the user to change the model the skill or its agent names "
                          f"({shown}), or max_tier or min_tier in /config{then}.")
     if cut and limited:
-        many = len(_added(snap.project)[0]) > ADD_DIRS
-        why = f" (the session names more than {ADD_DIRS} --add-dir folders, and the router searches {ADD_DIRS})" if many else ""
-        fix = f"start Claude Code with {ADD_DIRS} --add-dir folders or fewer" if many else \
+        many = len(_beside(snap.project)) > ADD_DIRS
+        why = (f" (--add-dir and additionalDirectories in settings.local.json name more than {ADD_DIRS} folders, and the "
+               f"router searches {ADD_DIRS})") if many else ""
+        fix = f"start Claude Code with {ADD_DIRS} --add-dir folders or fewer, the listed ones included" if many else \
             "have git ignore the repository's large folders"
         return _deny(f"the search for {skill} stopped before it had looked in every folder{why}, so the router can't "
                      f"tell whether a skill of that name in a folder it didn't reach forks a subagent onto a model "
@@ -604,9 +605,27 @@ def _added(project: Path) -> tuple[list[Path], bool]:
     return list(dict.fromkeys(found)), sure
 
 
+def _listed(project: Path) -> list[Path]:
+    """The folders with a `.claude` that a settings.local.json lists. Measured on Claude Code 2.1.349: one loads its skills,
+    commands and agents where it is trusted and git doesn't track that file, and none nested below it. Neither condition is
+    checked here, so a folder here is only maybe loaded."""
+    def find() -> list[Path]:
+        start = os.environ.get("CLAUDE_PROJECT_DIR") or str(project)
+        # A repository can commit the file, and on Windows a look at a share's path would connect to its server.
+        paths = [os.path.normpath(os.path.join(start, os.path.expanduser(name))) for name in dict.fromkeys(settings.listed_folders(project))
+                 if os.path.splitdrive(name)[0][:1] not in ("\\", "/")]
+        return [Path(path) for path in paths if os.path.isdir(os.path.join(path, ".claude"))]
+    return list(cfg._kept(("listed", project, os.environ.get("CLAUDE_PROJECT_DIR")), find))
+
+
+def _beside(project: Path) -> list[Path]:
+    """Every folder outside the project's own that may give the session skills and agents: the `--add-dir` ones first."""
+    return list(dict.fromkeys(_added(project)[0] + _listed(project)))
+
+
 def added_folders(project: Path) -> list[Path]:
-    """The folders that may be `--add-dir` ones, the first ADD_DIRS of them."""
-    return _added(project)[0][:ADD_DIRS]
+    """The first ADD_DIRS folders of `_beside`."""
+    return _beside(project)[:ADD_DIRS]
 
 
 def _plugin_roots(only: str | None = None) -> list[Path]:
@@ -646,10 +665,10 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
     *prefix, leaf = name.split(":")
     folders = cfg.project_folders(project)
     roots = list(dict.fromkeys([*cfg.skill_folders(project), *(agents.recorded(project, roots=True) if limited else ())]))
-    added, sure = _added(project)
-    search.cut, added = len(added) > ADD_DIRS, added[:ADD_DIRS]
+    (added, sure), beside = _added(project), _beside(project)
+    search.cut, beside, added = len(beside) > ADD_DIRS, beside[:ADD_DIRS], added[:ADD_DIRS]
     managed = [Path(settings.MANAGED_SETTINGS[0]).parent] if settings.MANAGED_SETTINGS else []
-    bases = [(f / ".claude", "project") for f in roots] + [(f / ".claude", "user") for f in (*added, *managed)] \
+    bases = [(f / ".claude", "project") for f in roots] + [(f / ".claude", "user") for f in (*beside, *managed)] \
         + [(store.claude_home(), "user")]
     # A linked worktree with no skills or commands folder of its own loads its main checkout's. Under a limit, so does
     # one the session started in with none, whatever its .git file or folders are now.
@@ -663,7 +682,7 @@ def _files(name: str, project: Path, unsure: bool = False, until: float | None =
 
     # A folder only maybe added is searched, but can't outrank a nested skill.
     loaded = {f / ".claude" for f in cfg.launch_folders()} \
-        | {base for base, source in bases if source == "user" and (sure or base.parent not in added)}
+        | {base for base, source in bases if source == "user" and (base.parent not in beside or sure and base.parent in added)}
 
     def outranks(folder: Path, entry: str, path: Path, hits: list[Found]) -> bool:
         # Measured on 2.1.347 and 2.1.348: a skill folder or a command file of exactly the name, in a folder Claude Code

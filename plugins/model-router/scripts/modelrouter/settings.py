@@ -442,6 +442,14 @@ def _first(project: Path, key: str, read: dict | None = None) -> object:
                  if key in data), None)
 
 
+def listed_folders(project: Path) -> list[str]:
+    """The folders `permissions.additionalDirectories` names in a settings.local.json, as written, the files of a folder a
+    hook moved to included, since a `/cd` may apply them."""
+    lists = [section.get("additionalDirectories") for path in _paths(project)["local"]
+             for section in _sections(path, "permissions") or []]
+    return [name for names in lists if isinstance(names, list) for name in names if isinstance(name, str) and name]
+
+
 def saved_model(project: Path, read: dict | None = None) -> str | None:
     """The `model` a settings file sets."""
     value = _first(project, "model", read)
