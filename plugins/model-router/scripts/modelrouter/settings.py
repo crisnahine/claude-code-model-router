@@ -197,17 +197,16 @@ def _flag_configs(read: dict | None) -> list[dict]:
 
 
 def _set_by_project(starts: list, live: dict, read: dict | None) -> set:
-    """The names in `live` that a project's settings file Claude Code applies for a session started in any of `starts` (or in
-    CLAUDE_PROJECT_DIR's folder) sets to that value or to a value that isn't a string, or that a project file it can't read may set."""
-    user = os.path.realpath(store.claude_home())
-    chains = dict.fromkeys(folder for start in starts for folder in _settings_folders(Path(start)))
+    """The names in `live` that a project settings file of the session's starting folder or of any of `starts` sets to that
+    value or to a value that isn't a string, or that a project file it can't read may set. A folder a hook moved into counts
+    too: this only widens what the project is taken to set."""
     session = os.environ.get("CLAUDE_PROJECT_DIR")
     project = set()
-    for path in [folder / ".claude" / "settings.json" for folder in chains if os.path.realpath(folder / ".claude") != user] + [
-            p for folder in dict.fromkeys(map(Path, [*([session] if session else []), *starts])) for p in _local_files(folder)]:
-        envs = _sections(path, "env", read)
-        project.update(n for n, v in live.items() if envs is None
-                       or any(x == v or not isinstance(x, str) for env in envs for x in _values(env, n)))
+    for folder in dict.fromkeys(map(Path, [*([session] if session else []), *starts])):
+        for path in [*_shared_files(folder), *_local_files(folder)]:
+            envs = _sections(path, "env", read)
+            project.update(n for n, v in live.items() if envs is None
+                           or any(x == v or not isinstance(x, str) for env in envs for x in _values(env, n)))
     return project
 
 
@@ -259,43 +258,27 @@ def _same_folder(a: Path, b: Path) -> bool:
         return os.path.realpath(a) == os.path.realpath(b)
 
 
-def _in_repository(folder: Path, root: Path) -> bool:
-    return any(_same_folder(g, root) for g in (folder, *folder.parents))
-
-
-def _settings_folders(project: Path) -> list[Path]:
-    """The folders whose shared .claude/settings.json Claude Code applies, the winner first: the session's starting folder alone,
-    and the folder the hook moved into, which a `/cd` makes the starting folder. Folders above either are not read."""
-    session_dir = os.environ.get("CLAUDE_PROJECT_DIR")
-    if not session_dir:
-        return [project]
-    start = Path(session_dir)
-    inside = [project] if _in_repository(project, cfg._up_to_root(start)[-1]) else []
-    return list(dict.fromkeys([*inside, start, project]))
+def _shared_files(folder: Path) -> list[Path]:
+    """The shared settings file of `folder`, unless its .claude is the user's own config folder, which holds the user's file."""
+    if os.path.realpath(folder / ".claude") == os.path.realpath(store.claude_home()):
+        return []
+    return [folder / ".claude" / "settings.json"]
 
 
 def _paths(project: Path) -> dict[str, list[Path]]:
-    """The settings files of each source: a project source has the shared file of the session's starting folder and of the
-    folder the hook moved into (`_settings_folders`), the nearest first. The local files are the
-    ones Claude Code applies (`_local_files`), the winner first: the session's repository root's (a linked worktree's main
-    checkout's) and its folder's own, then those of the folder the hook moved into where that is in the session's repository. The
-    files of another repository the hook moved into follow under "foreign": a `cd` in a shell leaves Claude Code reading the
-    session's folder, a `/cd` moves it, and a hook can't tell them apart, so their values are never read and `foreign_keys`
-    finds the limit keys they set."""
-    user = os.path.realpath(store.claude_home())
+    """The settings files of each source. Values come from the session's starting folder (CLAUDE_PROJECT_DIR, else `project`)
+    alone: its shared file and its local files, the repository root's (a linked worktree's main checkout's) first. A hook's
+    folder that is not the starting folder gets its files under "foreign", after the others: a `cd` in a shell leaves Claude
+    Code reading the starting folder, a `/cd` moves it, and a hook can't tell them apart, so the values of those files are
+    never read and `foreign_keys` finds the limit keys they set."""
     session_dir = os.environ.get("CLAUDE_PROJECT_DIR")
     start = Path(session_dir) if session_dir else project
-    own, foreign = _local_files(start), []
+    shared, local, foreign = _shared_files(start), _local_files(start), []
     if not _same_folder(project, start):
-        root, moved = cfg._up_to_root(start)[-1], _local_files(project)
-        if _in_repository(project, root):
-            own += [p for p in moved if p not in own]
-        else:
-            foreign = [p for p in moved if p not in own]
-    folders = [f / ".claude" for f in _settings_folders(project) if os.path.realpath(f / ".claude") != user]
+        foreign = [p for p in (*_shared_files(project), *_local_files(project)) if p not in (*shared, *local)]
     return {"policy": list(map(Path, MANAGED_SETTINGS)), "user": [store.claude_home() / "settings.json"],
-            "local": own + foreign,
-            "project": [f / "settings.json" for f in folders], "foreign": foreign}
+            "local": local + [p for p in foreign if p.name == "settings.local.json"],
+            "project": shared + [p for p in foreign if p.name == "settings.json"], "foreign": foreign}
 
 
 def effort_layers(project: Path, read: dict | None = None) -> dict:
@@ -581,11 +564,13 @@ FOREIGN_KEYS = ("model", "fallbackModel", "advisorModel", "modelOverrides", "ava
 SETS = " (sets "
 
 
-def foreign_keys(project: Path, read: dict | None = None) -> list[tuple[Path, list[str]]]:
-    """Each local settings file of another repository the hook moved into that sets a key the router resolves for limits,
+def foreign_keys(project: Path, read: dict | None = None, sources: tuple = ("project", "local")) -> list[tuple[Path, list[str]]]:
+    """Each settings file of `sources` in a folder the hook moved into that sets a key the router resolves for limits,
     with those keys."""
     found = []
     for path in _paths(project)["foreign"]:
+        if ("local" if path.name == "settings.local.json" else "project") not in sources:
+            continue
         keys = [k for k in FOREIGN_KEYS if any(isinstance(d, dict) and k in d for d in _read(path, read) or [])]
         if keys:
             found.append((path, keys))
@@ -779,9 +764,9 @@ class Snapshot:
         """Each project or local settings file the mod sent no layer for that can't be read, as `<file> (<why>)`: it could
         hold a modelOverrides entry that moves a model outside a cap or a floor, or above the session's model. Only a file
         nested too deeply counts: Claude Code applies it, and can't apply a dangling link, a folder or an unreadable file. With a
-        limit set, a local file of another repository the hook moved into that sets a limit key counts too."""
+        limit set, a file in a folder the hook moved into that sets a limit key counts too."""
         missing = [s for s in ("project", "local") if s not in self.allowed.sent]
-        moved = foreign_keys(self.project, self.read) if "local" in missing and (self.options.cap or self.options.floor) else []
+        moved = foreign_keys(self.project, self.read, tuple(missing)) if missing and (self.options.cap or self.options.floor) else []
         return tuple(f"{shown(path, self.project)} ({why})" for path, why in unread_files(self.project, missing, self.read)
                      if why == DEEP) + tuple(f"{cfg.plain_path(path) or shown(path, self.project)}{SETS}{', '.join(keys)})"
                                              for path, keys in moved)

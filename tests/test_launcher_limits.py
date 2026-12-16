@@ -466,10 +466,11 @@ class LauncherLimits(Sandbox):
         sub.mkdir(parents=True)
         self.project_file(json.dumps({"effortLevel": "high"}), "settings.local.json")
         self.project_file(json.dumps({"effortLevel": "low"}), "settings.local.json", sub)
-        local = settings._paths(sub)["local"]
-        self.assertEqual(local[0], self.project / ".claude" / "settings.local.json")
-        self.assertEqual(settings.effort_layers(sub)["local"], {"effortLevel": "high"})
-        self.assertEqual(settings._paths(sub)["project"][0], sub / ".claude" / "settings.json")
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(sub)}):
+            local = settings._paths(sub)["local"]
+            self.assertEqual(local[0], self.project / ".claude" / "settings.local.json")
+            self.assertEqual(settings.effort_layers(sub)["local"], {"effortLevel": "high"})
+            self.assertEqual(settings._paths(sub)["project"][0], sub / ".claude" / "settings.json")
 
     def local_paths(self, session: Path) -> list[Path]:
         """The local files the settings reader reads for a session that started, and whose hook runs, in `session`."""
@@ -594,15 +595,16 @@ class LauncherLimits(Sandbox):
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(session)}):
             self.assertEqual(settings._paths(other)["local"], self.local_files(self.project, session, other))
 
-    def test_a_session_folder_below_the_repository_root_comes_after_the_root_when_the_hook_runs_in_a_sibling_folder(self):
+    def test_a_sibling_folder_the_hook_runs_in_gives_its_files_no_value_and_comes_after_the_sessions_own(self):
         (self.project / ".git").mkdir()
         session, sibling = self.project / "a", self.project / "b"
         session.mkdir()
         sibling.mkdir()
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(session)}):
-            self.assertEqual(settings._paths(sibling)["local"], self.local_files(self.project, session, sibling))
-            self.assertEqual(settings._paths(sibling)["project"],
-                             [f / ".claude" / "settings.json" for f in (sibling, session)])
+            found = settings._paths(sibling)
+            self.assertEqual(found["local"], self.local_files(self.project, session, sibling))
+            self.assertEqual(found["project"], [f / ".claude" / "settings.json" for f in (session, sibling)])
+            self.assertEqual(found["foreign"], [sibling / ".claude" / n for n in ("settings.json", "settings.local.json")])
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_the_sessions_main_checkout_local_file_comes_before_another_repositorys_when_the_hook_cwd_moved(self):
@@ -641,7 +643,7 @@ class LauncherLimits(Sandbox):
         for folder in (other, inner):
             self.project_file("{}", "settings.local.json", folder)
         self.assertEqual(settings._paths(inner)["local"], self.local_files(self.project, other, inner))
-        self.assertEqual(settings._paths(inner)["foreign"], self.local_files(other, inner))
+        self.assertEqual(settings._paths(inner)["foreign"], [inner / ".claude" / "settings.json", *self.local_files(other, inner)])
 
     def test_another_repositorys_local_file_gives_no_value_for_any_key(self):
         other, inner = self.other_repository()
@@ -657,15 +659,18 @@ class LauncherLimits(Sandbox):
         (other / ".claude" / "settings.local.json").mkdir()
         self.assertEqual([p for p, _ in settings.unread_files(inner, ["local"])], [other / ".claude" / "settings.local.json"])
 
-    def test_a_folder_of_the_sessions_own_repository_the_hook_moved_into_is_still_read_after_the_roots_file(self):
+    def test_a_folder_of_the_sessions_own_repository_the_hook_moved_into_gives_no_value_for_any_key(self):
         (self.project / ".git").mkdir()
         sub = self.project / "sub"
         self.project_file(json.dumps({"effortLevel": "low", "model": "root"}), "settings.local.json")
-        self.project_file(json.dumps({"effortLevel": "high", "model": "sub", "fallbackModel": ["sonnet"]}), "settings.local.json", sub)
-        self.assertEqual(settings._paths(sub)["foreign"], [])
+        self.project_file(json.dumps(self.FOREIGN_BODY), "settings.local.json", sub)
+        self.project_file(json.dumps(self.FOREIGN_BODY), "settings.json", sub)
+        self.assertEqual(settings._paths(sub)["foreign"], [sub / ".claude" / "settings.json", sub / ".claude" / "settings.local.json"])
         self.assertEqual(settings.effort_layers(sub)["local"], {"effortLevel": "low"})
+        self.assertEqual(settings.effort_layers(sub)["project"], {})
         self.assertEqual(settings.saved_model(sub), "root")
-        self.assertEqual(settings.fallback_layers(sub, ["local"])["local"], {"fallbackModel": ["sonnet"]})
+        self.assertEqual(settings.override_layers(sub, ["project", "local"]), {})
+        self.assertEqual(settings.fallback_layers(sub, ["project", "local"]), {})
 
     def refusal(self, body: dict, cap: str | None = "sonnet", sent: bool = False) -> tuple:
         other, inner = self.other_repository()
@@ -705,30 +710,30 @@ class LauncherLimits(Sandbox):
             self.project_file(json.dumps({"effortLevel": "high"}), "settings.local.json", folder)
         return sub
 
-    def assert_not_another_repository(self, cwd: Path) -> None:
+    def assert_not_another_folder(self, cwd: Path) -> None:
         self.assertEqual(settings._paths(cwd)["foreign"], [])
         with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
             self.assertEqual(settings.Snapshot({"session_id": "s1", "cwd": str(cwd)}).unread, ())
 
     @unittest.skipUnless(os.name != "nt", "needs symbolic links")
-    def test_a_cwd_spelled_through_a_link_to_the_sessions_own_repository_is_not_another_repository(self):
+    def test_a_cwd_spelled_through_a_link_to_the_sessions_start_folder_is_not_another_folder(self):
         self.sessions_own_repository()
         link = Path(self.tmp.name) / "link"
         link.symlink_to(self.project)
-        for cwd in (link, link / "sub"):
+        for cwd in (link,):
             with self.subTest(cwd=cwd.name):
-                self.assert_not_another_repository(cwd)
+                self.assert_not_another_folder(cwd)
 
-    def test_a_cwd_spelled_in_another_case_than_the_sessions_own_repository_is_not_another_repository(self):
+    def test_a_cwd_spelled_in_another_case_than_the_sessions_start_folder_is_not_another_folder(self):
         self.sessions_own_repository()
         probe = Path(self.tmp.name) / "caseprobe"
         probe.mkdir()
         if not (Path(self.tmp.name) / "CASEPROBE").exists():
             self.skipTest("this volume tells names apart by case")
         spelled = Path(self.tmp.name) / "PROJECT"
-        for cwd in (spelled, spelled / "SUB"):
+        for cwd in (spelled,):
             with self.subTest(cwd=cwd.name):
-                self.assert_not_another_repository(cwd)
+                self.assert_not_another_folder(cwd)
 
     def test_that_refusal_holds_only_under_a_limit_and_only_where_the_mod_sent_no_local_layer_and_a_file_sets_a_key(self):
         self.assertEqual(self.refusal({"effortLevel": "high"}, cap=None)[0], ())
@@ -747,13 +752,50 @@ class LauncherLimits(Sandbox):
         with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_OPTION_MAX_TIER": "none"}):
             self.assertNotIn("sets effortLevel", run_hook("pre-agent", call))
 
+    def assert_a_moved_folders_file_is_unsure(self, start: Path, moved: Path, name: str, body: dict, key: str) -> None:
+        """A session started in `start` whose hook now runs in `moved`, where `name` sets `key`: under a cap, with no layer from the
+        mod, the call is refused naming the file, and it gives no value; with no cap nothing is refused."""
+        path = self.project_file(json.dumps(body), name, moved)
+        call = {"session_id": "s1", "cwd": str(moved), "tool_input": {"subagent_type": "general-purpose", "prompt": BUILD, "model": "haiku"}}
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(start), "CLAUDE_PLUGIN_OPTION_MAX_TIER": "sonnet"}):
+            self.assertEqual(settings.Snapshot({"session_id": "s1", "cwd": str(moved)}).unread, (f"{path.as_posix()} (sets {key})",))
+            out = json.loads(run_hook("pre-agent", call))["hookSpecificOutput"]
+            self.assertEqual(out["permissionDecision"], "deny")
+            self.assertIn(f"{path.as_posix()} (sets {key})", out["permissionDecisionReason"])
+            self.assertEqual(settings.override_layers(moved, ["project", "local"]), {})
+            self.assertEqual(settings.effort_layers(moved)["local"].get("effortLevel"), None)
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(start), "CLAUDE_PLUGIN_OPTION_MAX_TIER": "none"}):
+            self.assertEqual(settings.Snapshot({"session_id": "s1", "cwd": str(moved)}).unread, ())
+            self.assertNotIn("sets", run_hook("pre-agent", call))
+
+    def test_a_session_started_outside_any_repository_that_cds_into_one_gets_that_repositorys_files_as_unsure(self):
+        start = Path(self.tmp.name) / "projects"
+        repo = start / "repo-b"
+        (repo / ".git").mkdir(parents=True)
+        self.assert_a_moved_folders_file_is_unsure(start, repo, "settings.local.json", {"effortLevel": "high"}, "effortLevel")
+
+    def test_a_subfolder_the_hook_cds_into_gets_its_shared_file_as_unsure(self):
+        (self.project / ".git").mkdir()
+        sub = self.project / "sub"
+        sub.mkdir()
+        body = {"modelOverrides": {"claude-opus-5-5": "claude-haiku-4-5"}}
+        self.assert_a_moved_folders_file_is_unsure(self.project, sub, "settings.json", body, "modelOverrides")
+
+    def test_a_sibling_folder_of_the_sessions_repository_gets_its_local_file_as_unsure(self):
+        (self.project / ".git").mkdir()
+        session, sibling = self.project / "a", self.project / "b"
+        session.mkdir()
+        sibling.mkdir()
+        self.assert_a_moved_folders_file_is_unsure(session, sibling, "settings.local.json", {"model": "opus"}, "model")
+
     def effort_of_two_local_files(self, root: dict, sub: dict) -> dict:
         (self.project / ".git").mkdir()
         folder = self.project / "src"
         folder.mkdir()
         self.project_file(json.dumps(root), "settings.local.json")
         self.project_file(json.dumps(sub), "settings.local.json", folder)
-        return settings.effort_layers(folder)["local"]
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(folder)}):
+            return settings.effort_layers(folder)["local"]
 
     def test_a_models_level_from_a_lower_file_loses_to_a_higher_files_top_level_and_its_cap_still_counts(self):
         found = self.effort_of_two_local_files(
@@ -791,7 +833,8 @@ class LauncherLimits(Sandbox):
                 for folder, cap in zip((self.project, sub), caps):
                     entry = {"autoCompactWindow": "auto", **({"maxEffortLevel": cap} if cap else {})}
                     self.project_file(json.dumps({"modelSettings": {"claude-opus-5-5": entry}}), "settings.local.json", folder)
-                found = settings.effort_layers(sub, {})["local"]
+                with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(sub)}):
+                    found = settings.effort_layers(sub, {})["local"]
                 self.assertEqual(found, {"modelSettings": {"claude-opus-5-5": {"maxEffortLevel": want}}} if want else {})
 
     def test_a_model_settings_value_that_is_no_object_hides_no_lower_files_block(self):
@@ -932,12 +975,12 @@ class LauncherLimits(Sandbox):
                     self.assertEqual(settings._root_local(tree) == main / ".claude" / "settings.local.json", found)
                 self.assertEqual("may set" in self.worktree_hook(main, tree), found)
 
-    def named_by(self, folder: Path, session: Path, name: str = "settings.local.json") -> bool:
+    def named_by(self, folder: Path, session: Path, name: str = "settings.local.json", cwd: Path | None = None) -> bool:
         """Whether the no-Python launcher counts a `name` file in `folder` that names an option as one that may apply to a session in `session`."""
         path = self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}), name, folder)
         try:
             env = {**self.python(), "CLAUDE_PROJECT_DIR": str(session)}
-            return "may set" in self.reason(self.hook("pre-agent", env, cwd=session))
+            return "may set" in self.reason(self.hook("pre-agent", env, cwd=cwd or session))
         finally:
             path.unlink()
 
@@ -952,6 +995,15 @@ class LauncherLimits(Sandbox):
         self.assertFalse(self.named_by(middle, self.project))
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_without_python_a_folder_the_hook_moved_into_counts_whether_the_session_started_in_a_repository_or_not(self):
+        """The launcher reads no value, so it counts a file in a folder a hook may have been moved into as one that may set an option."""
+        start = Path(self.tmp.name) / "projects"
+        repo = start / "repo-b"
+        (repo / ".git").mkdir(parents=True)
+        self.assertTrue(self.named_by(repo, start, cwd=repo))
+        self.assertTrue(self.named_by(repo, start, "settings.json", cwd=repo))
+        self.assertFalse(self.named_by(repo, start))
+
     def test_without_python_a_session_in_a_subfolder_of_a_worktree_counts_the_main_checkouts_local_file_and_its_own_and_none_between(self):
         main, tree = self.linked_worktree()
         middle, sub = tree / "a", tree / "a" / "b"
