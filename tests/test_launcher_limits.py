@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import random
 import re
 import runpy
 import shutil
@@ -813,7 +814,8 @@ class LauncherLimits(Sandbox):
         gitdir = next((main / ".git" / "worktrees").iterdir())
         git_text, common_text = f"gitdir: {gitdir}", (gitdir / "commondir").read_text(encoding="utf-8").strip()
         self.assertEqual(len(cfg._JS_SPACE), 25)
-        cases = [(c, True) for c in cfg._JS_SPACE] + [(c, False) for c in "\u0085\u180e\u200b\u2060\x1c\x1f"]
+        controls = "".join(chr(c) for c in (*range(1, 9), *range(14, 25)))
+        cases = [(c, True) for c in cfg._JS_SPACE] + [(c, False) for c in "\u0085\u180e\u200b\u2060\x1c\x1f" + controls]
         for char, found in cases:
             with self.subTest(char=f"U+{ord(char):04X}", trimmed=found):
                 (gitdir / "commondir").write_bytes((char + common_text + char).encode("utf-8"))
@@ -871,7 +873,7 @@ class LauncherLimits(Sandbox):
                         self.assertEqual(bool(settings._main_locals([tree])), applied)
 
     def timed_launch(self, tree: Path) -> tuple[str, float]:
-        """The refusal the no-Python launcher gives in `tree` where the main checkout's local file sets an option, and the seconds it took."""
+        """The refusal the no-Python launcher gives in `tree` where the main checkout's local file sets an option ('' for none), and the seconds it took."""
         env = {**self.python(), "CLAUDE_PROJECT_DIR": str(tree), "CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}
         proc = subprocess.Popen(["sh", LAUNCHER, "pre-agent"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, text=True, env=env, cwd=str(tree), start_new_session=True)
@@ -882,7 +884,8 @@ class LauncherLimits(Sandbox):
             os.killpg(proc.pid, signal.SIGKILL)
             proc.communicate()
             self.fail("the launcher did not return")
-        return json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"], time.monotonic() - started
+        took = time.monotonic() - started
+        return (json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"] if out else ""), took
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_a_session_in_a_subfolder_of_a_worktree_reads_the_main_checkouts_local_file_whoever_owns_the_worktrees_root(self):
@@ -903,16 +906,82 @@ class LauncherLimits(Sandbox):
                         self.assertEqual(local in settings._paths(sub)["local"], applied)
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git")
-    def test_without_python_a_git_file_with_hundreds_of_kilobytes_of_spaces_after_gitdir_still_finds_the_main_checkout_quickly(self):
+    def test_without_python_a_git_file_with_hundreds_of_kilobytes_of_spaces_around_gitdir_still_finds_the_main_checkout_quickly(self):
         main, tree = self.linked_worktree()
-        gitdir = next((main / ".git" / "worktrees").iterdir())
+        gitdir = str(next((main / ".git" / "worktrees").iterdir())).encode("utf-8")
         self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}), "settings.local.json", main)
-        for label, pad in (("spaces", b" " * 900_000), ("no-break spaces", "\u00a0".encode("utf-8") * 400_000)):
+        nbsp, mixed = "\u00a0".encode("utf-8"), "\u3000\u00a0 \u2003\ufeff\u200a\u2028\u2029\u202f\u205f\u1680".encode("utf-8")
+        shapes = (("spaces", b"gitdir:" + b" " * 900_000 + gitdir),
+                  ("no-break spaces", b"gitdir:" + nbsp * 400_000 + gitdir),
+                  ("no-break spaces after the path", b"gitdir: " + gitdir + nbsp * 400_000),
+                  ("no-break spaces on both sides", nbsp * 200_000 + b"gitdir: " + gitdir + nbsp * 200_000),
+                  ("mixed spaces", b"gitdir:" + mixed * 30_000 + gitdir),
+                  ("mixed spaces after the path", b"gitdir: " + gitdir + mixed * 30_000),
+                  ("a stray byte before no-break spaces", b"gitdir: " + gitdir + b"\xe1\x9a\x81" + nbsp * 400_000))
+        for label, text in shapes:
             with self.subTest(label):
-                (tree / ".git").write_bytes(b"gitdir:" + pad + str(gitdir).encode("utf-8") + b"\n")
+                (tree / ".git").write_bytes(text + b"\n")
                 reason, took = self.timed_launch(tree)
                 self.assertLess(took, 3 * SLOWDOWN)
-                self.assertIn("may set", reason)
+                self.assertEqual("may set" in reason, "stray" not in label)
+
+    @staticmethod
+    def link_model(raw: bytes) -> tuple[int, bytes]:
+        """What the launcher makes of a .git or commondir file: JavaScript's spaces gone from each end of each line, and the one
+        line that is left, or status 1 for a second line that isn't blank."""
+        spaces = [c.encode("utf-8") for c in cfg._JS_SPACE if c != "\n"]
+
+        def trim(line: bytes) -> bytes:
+            while True:
+                for space in spaces:
+                    if line.startswith(space):
+                        line = line[len(space):]
+                        break
+                    if line.endswith(space):
+                        line = line[:-len(space)]
+                        break
+                else:
+                    return line
+
+        lines = [line for line in map(trim, raw.split(b"\n")) if line]
+        return (1, b"") if len(lines) > 1 else (0, lines[0] if lines else b"")
+
+    def test_the_launcher_reads_random_git_files_as_the_model_does(self):
+        rnd = random.Random(7)
+        spaces = [c.encode("utf-8") for c in cfg._JS_SPACE]
+        others = [c.encode("utf-8", "surrogatepass") for c in "\u0085\u180e\u200b\u2060\u1681\u2010\u4000\xe9\u20ac\x7f"]
+        others += [bytes([c]) for c in (*range(1, 9), *range(14, 25))] + [b"gitdir:", b"/tmp/x", b"a", b"."]
+        others += [b"\xc2", b"\xa0", b"\xe2\x80", b"\x80", b"\xe1\x9a", b"\xe2\xe2\x80\x80", b"\xe2\x80\x8b", b"\xff"]
+        files = []
+        for number in range(400):
+            pieces = [rnd.choice(spaces) if rnd.random() < 0.55 else rnd.choice(others) for _ in range(rnd.randint(0, 40))]
+            if rnd.random() < 0.5:
+                pieces.insert(rnd.randint(0, len(pieces)), b"x")
+            path = Path(self.tmp.name) / f"link{number}"
+            path.write_bytes(b"".join(pieces))
+            files.append(path)
+        script = (SCRIPTS / "model-router.sh").read_text(encoding="utf-8")
+        found = "\n".join(m.group(0) for m in re.finditer(r"^(?:trim_edges|link_line)\(\) \{\n.*?^\}$", script, re.M | re.S))
+        res = subprocess.run(["sh", "-c", "nl='\n'\n" + found + '\nfor f; do link_line "$f"; printf "%s " "$?"; '
+                              'printf %s "$link" | od -An -v -tx1 | tr -d " \\n"; echo; done', "sh", *map(str, files)],
+                             capture_output=True, text=True, env=self.python())
+        self.assertEqual(res.returncode, 0, res.stderr)
+        want = ["%d %s" % (status, text.hex()) for status, text in (self.link_model(f.read_bytes()) for f in files)]
+        self.assertEqual([f.name for f, line, right in zip(files, res.stdout.splitlines(), want) if line != right], [])
+        self.assertEqual(len(res.stdout.splitlines()), len(files))
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_without_python_and_without_awk_a_linked_worktree_may_hold_an_option_whatever_its_main_checkouts_file_says(self):
+        main, tree = self.linked_worktree()
+        self.project_file("{}", "settings.local.json", main)
+        tools = Path(self.tmp.name) / "tools"
+        tools.mkdir()
+        for name in ("sh", "dirname", "sed", "grep", "tr", "wc", "cat", "sleep", "mktemp", "rm", "rmdir", "head", "od", "kill"):
+            (tools / name).symlink_to(shutil.which(name))
+        env = {**self.python(), "PATH": f"{self.folder}{os.pathsep}{tools}", "CLAUDE_PROJECT_DIR": str(tree)}
+        self.assertIn("may set", self.reason(self.hook("pre-agent", env, cwd=tree)))
+        (tools / "awk").symlink_to(shutil.which("awk"))
+        self.assertEqual(self.reason(self.hook("pre-agent", env, cwd=tree)), "")
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git")
     def test_without_python_a_git_file_and_a_commondir_of_a_mebibyte_of_blank_lines_are_read_quickly(self):
@@ -998,12 +1067,12 @@ class LauncherLimits(Sandbox):
         lines = ['x=$(basename "$0")', 'echo "$(od -c x)"', '[ -n "$a" ] && head -1 f', 'LC_ALL=C awk 1', "if ! stat x; then :; fi",
                  '(n=$((n + 1)); tail -1 f)', "printf '%s' 'find; jq' | xargs echo", 'case $1 in perl|jq) wait ;; esac  # timeout']
         self.assertEqual(sorted(programs(LAUNCHER_TEXT + "\n".join(lines))),
-                         sorted(LAUNCHER_TOOLS + ("basename", "od", "head", "awk", "stat", "tail", "xargs")))
+                         sorted(LAUNCHER_TOOLS + ("basename", "od", "head", "stat", "tail", "xargs")))
 
 
 LAUNCHER_TEXT = (SCRIPTS / "model-router.sh").read_text(encoding="utf-8")
 # docs/SECURITY.md names these as all the launcher needs besides sh.
-LAUNCHER_TOOLS = ("tr", "sed", "grep", "dirname", "cat", "wc", "rm", "rmdir", "mktemp", "sleep", "kill")
+LAUNCHER_TOOLS = ("tr", "sed", "grep", "awk", "dirname", "cat", "wc", "rm", "rmdir", "mktemp", "sleep", "kill")
 SHELL_WORDS = {"if", "then", "else", "elif", "fi", "case", "esac", "for", "while", "until", "do", "done", "in", "return", "exit",
                "printf", "echo", "read", "cd", "pwd", "command", "exec", "wait", "set", "umask", "break", "continue", "test"}
 

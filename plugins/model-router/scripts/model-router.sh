@@ -92,26 +92,67 @@ same_folder() {
   [ -d "$1" ] && [ -d "$2" ] || return 1
   [ "$1" -ef "$2" ]
 }
-# Sets `link` to the text of a .git or commondir file with the space around it gone, as Claude Code reads it: the ASCII
-# space, no-break space, the Unicode spaces and the byte order mark, which JavaScript trims, and no second non-blank line.
-# Nothing for a file that isn't a regular file (a pipe or a device would block here) or is over the 1 MiB Claude Code reads.
+# Prints the one non-blank line of stdin with the spaces JavaScript trims gone from both ends (the ASCII ones, the no-break and
+# Unicode spaces and the byte order mark), and two lines where a second line isn't blank. sed drops the short blank lines first,
+# since awk is slow per line under busybox. awk uses anchored matches only: an end-anchored `sub` or a `gsub` with many
+# matches takes seconds on a mebibyte of spaces under BSD awk, mawk and busybox.
+trim_edges() {
+  [ -n "${blank-}" ] || blank=$(printf '/^.{200}/!{/^(\302\240|\341\232\200|\342\200[\200-\212\250\251\257]|\342\201\237|\343\200\200|\357\273\277|[[:space:]])*$/d;}')
+  LC_ALL=C sed -E -e '/^[[:space:]]*$/d' -e "$blank" 2>/dev/null | LC_ALL=C awk '
+    BEGIN {
+      tok = "([ \t\013\014\015]|\302\240|\341\232\200|\342\200[\200-\212\250\251\257]|\342\201\237|\343\200\200|\357\273\277)"
+      lead = "^" tok "*"
+      all = lead "$"
+      cont = "[\200-\277]"
+      last = "^.*[^ \t\013\014\015\200-\212\232\237\240\250\251\257\273\277\302\341\342\343\357]"
+    }
+    function aligned(u, i) {
+      if (substr(u, i) ~ all) return 1
+      if (substr(u, i, 1) !~ cont) return 0
+      if (i > 1 && substr(u, i - 1) ~ all) return 1
+      return i > 2 && substr(u, i - 2) ~ all
+    }
+    # The bytes of the spaces at the end of `u`, found by halving: a byte starts them (or its lead byte, up to two before) once the rest is all spaces.
+    function trailing(u,   len, lo, hi, step, mid) {
+      len = length(u)
+      if (u ~ all) return len
+      hi = len + 1
+      for (step = 1; (lo = len + 1 - step) >= 1 && aligned(u, lo); step *= 2) hi = lo
+      if (lo < 1) lo = 1
+      while (hi - lo > 1) {
+        mid = int((lo + hi) / 2)
+        if (aligned(u, mid)) hi = mid
+        else lo = mid
+      }
+      return len + 1 - hi
+    }
+    {
+      line = $0
+      if (line ~ all) next
+      size = length(line)
+      head = match(line, lead) ? RLENGTH : 0
+      top = match(line, last) ? RLENGTH : 0
+      tail = top < size ? trailing(substr(line, top + 1)) : 0
+      if (head || tail) line = substr(line, head + 1, size - head - tail)
+      if (seen++) { two = 1; exit }
+      first = line
+    }
+    END { if (two) { print first; print "." } else if (seen) print first }' 2>/dev/null
+}
+# Sets `link` to the text of a .git or commondir file with the space around it gone (see `trim_edges`), and no second non-blank
+# line. Nothing for a file that isn't a regular file (a pipe or a device would block here) or is over the 1 MiB Claude Code
+# reads. `unsure` is set where awk can't run: the file's text is then unknown.
 link_line() {
   link=
   [ -f "$1" ] || return 1
   size=$(wc -c 2>/dev/null <"$1") || return 1
   [ "$size" -le 1048576 ] 2>/dev/null || return 1
-  # Each multi-byte space becomes one control byte, so a single class trims a long run in linear time, and comes back after.
-  [ -n "${ws-}" ] || ws=$(printf 's/\302\240/\001/g;s/\341\232\200/\002/g;s/\342\200\200/\003/g;s/\342\200\201/\004/g;s/\342\200\202/\005/g;s/\342\200\203/\006/g;s/\342\200\204/\007/g;s/\342\200\205/\010/g;s/\342\200\206/\016/g;s/\342\200\207/\017/g;s/\342\200\210/\020/g;s/\342\200\211/\021/g;s/\342\200\212/\022/g;s/\342\200\250/\023/g;s/\342\200\251/\024/g;s/\342\200\257/\025/g;s/\342\201\237/\026/g;s/\343\200\200/\027/g;s/\357\273\277/\030/g;s/^[[:space:]\001\002\003\004\005\006\007\010\016\017\020\021\022\023\024\025\026\027\030]*//;s/[[:space:]\001\002\003\004\005\006\007\010\016\017\020\021\022\023\024\025\026\027\030]*$//;s/\001/\302\240/g;s/\002/\341\232\200/g;s/\003/\342\200\200/g;s/\004/\342\200\201/g;s/\005/\342\200\202/g;s/\006/\342\200\203/g;s/\007/\342\200\204/g;s/\010/\342\200\205/g;s/\016/\342\200\206/g;s/\017/\342\200\207/g;s/\020/\342\200\210/g;s/\021/\342\200\211/g;s/\022/\342\200\212/g;s/\023/\342\200\250/g;s/\024/\342\200\251/g;s/\025/\342\200\257/g;s/\026/\342\201\237/g;s/\027/\343\200\200/g;s/\030/\357\273\277/g;')
-  # Lines of spaces alone are dropped first, since each line of a file of blank ones would run the whole script above. The
-  # second command is for the multi-byte spaces and is kept off long lines, where a repeated group is slow.
-  [ -n "${blank-}" ] || blank=$(printf '/^.{200}/!{/^(\302\240|\341\232\200|\342\200[\200-\212\250\251\257]|\342\201\237|\343\200\200|\357\273\277|[[:space:]])*$/{$!d;};}')
-  link=$(LC_ALL=C sed -n -E -e '/^[[:space:]]*$/{$!d;}' -e "$blank" -e "$ws" -e '/./H' \
-    -e '/./{x;/^\n[^\n]*\n/{p;q;};x;}' -e '${x;s/^\n//;p;}' 2>/dev/null <"$1")
+  link=$(trim_edges <"$1") || { link=; unsure=1; return 1; }
   case $link in *"$nl"*) link=; return 1 ;; esac
 }
 # Sets `link` to `$1` with the same space gone from both ends.
 trim_space() {
-  link=$(printf '%s\n' "$1" | LC_ALL=C sed -e "$ws")
+  link=$(printf '%s\n' "$1" | trim_edges) || { link=; unsure=1; }
 }
 # Sets `main` to the main checkout of the linked git worktree whose root is `$1`, or empty: the parent of the common git
 # directory, or that directory itself when it isn't named .git.
@@ -181,9 +222,11 @@ project_names_option() {
       [ "$up" = "$d" ] && break
       d=$up
     done
+    unsure=
     if main_checkout "$root" && ! same_folder "$main" "${HOME-}" && ! same_folder "$main/.claude" "$user" && owned "$main"; then
       names_option "$main/.claude/settings.local.json" && return 0
     fi
+    [ -z "$unsure" ] || return 0
   done
   return 1
 }
