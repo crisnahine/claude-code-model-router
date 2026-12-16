@@ -732,26 +732,33 @@ class LauncherLimits(Sandbox):
         self.project_file(json.dumps({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"}}), "settings.local.json", main)
         self.project_file(json.dumps({"model": "opus"}), "settings.json", tree)
         env = {**self.python(), "CLAUDE_PROJECT_DIR": str(tree)}
-        res = subprocess.run(["sh", "-x", LAUNCHER, "pre-agent"], input="{}", capture_output=True, text=True, env=env, cwd=str(tree))
-        started = re.findall(r"^\++ (?:LC_ALL=C )?(wc|sed|tr|grep|dirname|cat|cd|pwd|head|awk)\b", res.stderr, re.M)
-        self.assertLessEqual(len(started), 30, started)
+        res = subprocess.run(["sh", "-x", LAUNCHER, "pre-agent"], input=b"{}", capture_output=True, env=env, cwd=str(tree))
+        trace = res.stderr.decode("utf-8", "replace")
+        started = re.findall(r"^\++ (?:LC_ALL=C )?(wc|sed|tr|grep|dirname|cat|cd|pwd|head|awk)\b", trace, re.M)
+        self.assertLessEqual(len(started), 16, started)
+
+    LINK_SHAPES = (("plain", lambda t: t, True), ("crlf", lambda t: t.replace("\n", "\r\n"), True),
+                   ("no line feed", lambda t: t.rstrip("\n"), True), ("trailing blank lines", lambda t: t + "\n\n", True),
+                   ("trailing spaces", lambda t: t.rstrip("\n") + "  \n", True), ("byte order mark", lambda t: "\ufeff" + t, True),
+                   ("leading space", lambda t: " " + t, True), ("leading blank line", lambda t: "\n" + t, True),
+                   ("blank line, mark", lambda t: "\n\ufeff" + t, True), ("no-break space", lambda t: "\u00a0" + t, True),
+                   ("ideographic space", lambda t: "\u3000" + t, True), ("line separator", lambda t: "\u2028" + t, True),
+                   ("paragraph separator and em space", lambda t: "\u2029\u2003" + t, True),
+                   ("a second line", lambda t: t + "more\n", False), ("blank line, then a second line", lambda t: t + "\nmore\n", False))
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
-    def test_the_launcher_and_python_read_a_git_file_and_commondir_as_git_does_and_agree_where_git_refuses_them(self):
+    def test_the_launcher_and_python_read_a_git_file_and_commondir_as_claude_code_reads_them(self):
+        """Claude Code 2.1.347 and 2.1.348 (probe_gitfile.py): trimmed as JavaScript trims, and a second non-blank line breaks it."""
         main, tree = self.linked_worktree()
         gitdir = next((main / ".git" / "worktrees").iterdir())
-        common = (gitdir / "commondir").read_bytes()
-        cases = (("trailing blank lines", f"gitdir: {gitdir}\n\n\n", common, True),
-                 ("no line feed", f"gitdir: {gitdir}", common, True),
-                 ("commondir without line feed", f"gitdir: {gitdir}\n", common.rstrip(b"\n"), True),
-                 ("commondir with CRLF", f"gitdir: {gitdir}\n", common.rstrip(b"\n") + b"\r\n", True),
-                 ("a second line", f"gitdir: {gitdir}\nmore\n", common, False),
-                 ("a second line in commondir", f"gitdir: {gitdir}\n", common + b"more\n", False))
+        git_text, common_text = f"gitdir: {gitdir}\n", (gitdir / "commondir").read_text(encoding="utf-8")
+        cases = [(f".git {label}", fn(git_text), common_text, found) for label, fn, found in self.LINK_SHAPES]
+        cases += [(f"commondir {label}", git_text, fn(common_text), found) for label, fn, found in self.LINK_SHAPES]
         for label, text, commondir, found in cases:
             with self.subTest(label):
-                (gitdir / "commondir").write_bytes(commondir)
+                (gitdir / "commondir").write_bytes(commondir.encode("utf-8"))
+                (tree / ".git").write_bytes(text.encode("utf-8"))
                 with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tree)}):
-                    (tree / ".git").write_bytes(text.encode("utf-8"))
                     self.assertEqual(bool(settings._main_locals([tree])), found)
                     self.assertEqual("may set" in self.worktree_hook(main, tree), found)
 
@@ -777,19 +784,21 @@ class LauncherLimits(Sandbox):
         main, tree = self.linked_worktree()
         gitdir = next((main / ".git" / "worktrees").iterdir())
         self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}), "settings.local.json", main)
-        (tree / ".git").write_bytes(b"gitdir:" + b" " * 900_000 + str(gitdir).encode("utf-8") + b"\n")
-        env = {**self.python(), "CLAUDE_PROJECT_DIR": str(tree), "CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}
-        proc = subprocess.Popen(["sh", LAUNCHER, "pre-agent"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True, env=env, cwd=str(tree), start_new_session=True)
-        started = time.monotonic()
-        try:
-            out, _ = proc.communicate("{}", timeout=20 * SLOWDOWN)
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
-            proc.communicate()
-            self.fail("the launcher did not return")
-        self.assertLess(time.monotonic() - started, 3 * SLOWDOWN)
-        self.assertIn("may set", json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"])
+        for label, pad in (("spaces", b" " * 900_000), ("no-break spaces", "\u00a0".encode("utf-8") * 400_000)):
+            with self.subTest(label):
+                (tree / ".git").write_bytes(b"gitdir:" + pad + str(gitdir).encode("utf-8") + b"\n")
+                env = {**self.python(), "CLAUDE_PROJECT_DIR": str(tree), "CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}
+                proc = subprocess.Popen(["sh", LAUNCHER, "pre-agent"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE, text=True, env=env, cwd=str(tree), start_new_session=True)
+                started = time.monotonic()
+                try:
+                    out, _ = proc.communicate("{}", timeout=20 * SLOWDOWN)
+                except subprocess.TimeoutExpired:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.communicate()
+                    self.fail("the launcher did not return")
+                self.assertLess(time.monotonic() - started, 3 * SLOWDOWN)
+                self.assertIn("may set", json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"])
 
     @unittest.skipUnless(shutil.which("git") and shutil.which("mkfifo") and os.name != "nt", "needs git and mkfifo")
     def test_without_python_a_commondir_that_is_a_pipe_or_a_device_or_too_large_does_not_hold_the_launcher(self):

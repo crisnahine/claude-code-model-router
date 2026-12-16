@@ -92,18 +92,23 @@ same_folder() {
   [ -d "$1" ] && [ -d "$2" ] || return 1
   [ "$1" -ef "$2" ]
 }
-# Sets `link` to the text of a .git or commondir file with its byte order mark and the space around it gone, which is
-# what git reads (its one line, less the line ends) and Python reads: a file with a second non-blank line is none.
+# Sets `link` to the text of a .git or commondir file with the space around it gone, as Claude Code reads it: the ASCII
+# space, no-break space, the Unicode spaces and the byte order mark, which JavaScript trims, and no second non-blank line.
 # Nothing for a file that isn't a regular file (a pipe or a device would block here) or is over the 1 MiB Claude Code reads.
 link_line() {
   link=
   [ -f "$1" ] || return 1
   size=$(wc -c 2>/dev/null <"$1") || return 1
   [ "$size" -le 1048576 ] 2>/dev/null || return 1
-  [ -n "${bom-}" ] || bom=$(printf '\357\273\277')
-  link=$(sed -n -e "1s/^$bom//" -e 's/^[[:space:]]*//;s/[[:space:]]*$//' -e '/./H' \
+  # Each multi-byte space becomes one control byte, so a single class trims a long run in linear time, and comes back after.
+  [ -n "${ws-}" ] || ws=$(printf 's/\302\240/\001/g;s/\341\232\200/\002/g;s/\342\200\200/\003/g;s/\342\200\201/\004/g;s/\342\200\202/\005/g;s/\342\200\203/\006/g;s/\342\200\204/\007/g;s/\342\200\205/\010/g;s/\342\200\206/\016/g;s/\342\200\207/\017/g;s/\342\200\210/\020/g;s/\342\200\211/\021/g;s/\342\200\212/\022/g;s/\342\200\250/\023/g;s/\342\200\251/\024/g;s/\342\200\257/\025/g;s/\342\201\237/\026/g;s/\343\200\200/\027/g;s/\357\273\277/\030/g;s/^[[:space:]\001\002\003\004\005\006\007\010\016\017\020\021\022\023\024\025\026\027\030]*//;s/[[:space:]\001\002\003\004\005\006\007\010\016\017\020\021\022\023\024\025\026\027\030]*$//;s/\001/\302\240/g;s/\002/\341\232\200/g;s/\003/\342\200\200/g;s/\004/\342\200\201/g;s/\005/\342\200\202/g;s/\006/\342\200\203/g;s/\007/\342\200\204/g;s/\010/\342\200\205/g;s/\016/\342\200\206/g;s/\017/\342\200\207/g;s/\020/\342\200\210/g;s/\021/\342\200\211/g;s/\022/\342\200\212/g;s/\023/\342\200\250/g;s/\024/\342\200\251/g;s/\025/\342\200\257/g;s/\026/\342\201\237/g;s/\027/\343\200\200/g;s/\030/\357\273\277/g;')
+  link=$(LC_ALL=C sed -n -e "$ws" -e '/./H' \
     -e '/./{x;/^\n[^\n]*\n/{p;q;};x;}' -e '${x;s/^\n//;p;}' 2>/dev/null <"$1")
   case $link in *"$nl"*) link=; return 1 ;; esac
+}
+# Sets `link` to `$1` with the same space gone from both ends.
+trim_space() {
+  link=$(printf '%s\n' "$1" | LC_ALL=C sed -e "$ws")
 }
 # Sets `main` to the main checkout of the linked git worktree whose root is `$1`, or empty: the parent of the common git
 # directory, or that directory itself when it isn't named .git.
@@ -112,8 +117,11 @@ main_checkout() {
   link_line "$1/.git" || return 1
   text=$link
   case $text in gitdir:*) line=${text#gitdir:} ;; *) return 1 ;; esac
-  line=${line# }
-  case $line in [[:space:]]*) line=$(printf '%s\n' "$line" | sed 's/^[[:space:]]*//') ;; esac
+  case $line in
+    " "[[:alnum:]/._-]*) line=${line# } ;;
+    [[:alnum:]/._-]*) ;;
+    *) trim_space "$line"; line=$link ;;
+  esac
   [ -n "$line" ] || return 1
   case $line in /*) gitdir=$line ;; *) gitdir=$1/$line ;; esac
   link_line "$gitdir/commondir" || return 1
@@ -134,10 +142,10 @@ parent() {
 # Whether the user owns each folder given, its .git and its .claude where those exist: Python reads a main checkout's file
 # only then.
 owned() {
-  for root; do
-    [ -O "$root" ] || return 1
-    for sub in .git .claude; do
-      [ ! -e "$root/$sub" ] || [ -O "$root/$sub" ] || return 1
+  for folder; do
+    [ -O "$folder" ] || return 1
+    for entry in .git .claude; do
+      [ ! -e "$folder/$entry" ] || [ -O "$folder/$entry" ] || return 1
     done
   done
 }
@@ -145,8 +153,11 @@ owned() {
 # folder holds the user's file. In a linked worktree Claude Code also reads the main checkout's settings.local.json.
 project_names_option() {
   user=$(config_folder)
+  seen=
   for start in "${CLAUDE_PROJECT_DIR-}" "${PWD-}"; do
     [ -n "$start" ] && [ -d "$start" ] || continue
+    [ -z "$seen" ] || [ ! "$start" -ef "$seen" ] || continue
+    seen=$start
     root=$start
     d=$start
     while :; do
