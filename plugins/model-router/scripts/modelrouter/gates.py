@@ -4856,6 +4856,9 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         if call not in commands or not _charge(0):
             return False
         command, powershell = commands[call]
+        ended = transcript.runner_ended(text)
+        if ended and (not names or transcript.cut(text)):
+            return False  # no name read, or one that may be hidden: the check itself may be the command that did not start
         moved = transcript.CD in names
         if moved:  # a failed `cd` is found by its own word, whatever its target
             names = [name for name in names if name != transcript.CD] + sorted(_POWERSHELL_MOVES | {"pop-location", "popd"} if powershell else _MOVES | {"popd"})
@@ -4867,12 +4870,10 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         command = command if powershell else _stopped_heredocs(_inline_shell_strings(command, names), names)
         if not _charge(0):
             return False
-        if transcript.runner_ended(text) and transcript.cut(text) and not _first_statement_is_check(hook_input, command, powershell):
-            return False  # the cut may hold the name that did not start
         skip = _unfailed_moves(command, text) if moved and not powershell else None
         found = _missing_word(command, names, fold=powershell, skip=skip)
         if found is None:
-            return not transcript.runner_ended(text) or _first_statement_is_check(hook_input, command, powershell)
+            return not ended or (not transcript.env_missing(text) and _first_statement_is_check(hook_input, command, powershell))
         parts, at = [], 0
         while found and len(parts) <= _MISSING_STATEMENTS and _charge(0):
             parts.append(command[at:found[0]].rstrip(" \t\n;&|"))

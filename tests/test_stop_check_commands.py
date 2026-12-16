@@ -1498,7 +1498,7 @@ class StopCheck(StopTranscripts):
                 self.assertEqual(transcript.move_targets(text), ["b"])
                 self.assertFalse(self.asked_after("cd a && pytest; cd b", text))
 
-    def test_a_command_that_did_not_start_and_is_no_word_of_the_command_cuts_at_the_first_statement_that_could_have_run_it(self):
+    def test_a_name_that_is_no_word_of_the_command_counts_only_a_plain_check_as_the_first_statement(self):
         gone = "Exit code 127\nscripts/build.sh: line 3: tsc: command not found"
         for command in ("bash scripts/build.sh && pytest -q", "sh scripts/build.sh; pytest -q", "python3 build.py && pytest -q",
                         "git status && pytest -q", "./build && pytest -q", "make-all.sh\npytest -q", "poetry run build && pytest -q",
@@ -1540,18 +1540,20 @@ class StopCheck(StopTranscripts):
                 self.assertTrue(self.asked_after(command, text))
 
 
-    def test_exit_127_with_no_line_naming_the_command_cuts_at_the_first_statement_that_could_have_run_it(self):
+    def test_exit_127_with_no_line_naming_the_command_counts_no_check(self):
         odd = "Exit code 127\nsomething the reader has no line for"
         for command in ("bash scripts/build.sh && pytest -q", "git status && pytest -q", "env ruff check .", "xargs ruff check < files",
                         "true && : && pytest -q", "cd api && pytest -q",
                         "nohup pytest -q", "timeout 60 pytest -q", "poetry run pytest -q", "docker compose run web pytest", "bundle exec rspec"):
             with self.subTest(command=command):
                 self.assertTrue(self.asked_after(command, odd))
-        for command in ("pytest -q", "sh run_checks.sh", "pytest -q && git status"):
-            with self.subTest(command=command):
-                self.assertFalse(self.asked_after(command, odd))
+        for command in ("pytest -q", "sh run_checks.sh", "pytest -q && git status", ".venv/bin/pytest -q", "./gradlew test", "bash scripts/test.sh"):
+            with self.subTest(command=command, shown="a check that exits 127 or 126 may be the command that did not start"):
+                self.assertTrue(self.asked_after(command, odd))
+                self.assertTrue(self.asked_after(command, odd.replace("127", "126")))
+                self.assertFalse(self.asked_after(command, odd.replace("127", "1")))
 
-    def test_a_comment_hides_no_check_and_no_runner_word_from_the_statement_cut(self):
+    def test_a_comment_in_the_command_leaves_no_check_after_a_name_that_is_no_word_of_it(self):
         sh127 = "Exit code 127\nsh: eslint: command not found"
         for command, text in (("# run pytest first\nnpm run build\npytest -q", sh127), ("npm run build # pytest -q\npytest -q", sh127),
                               ("# make sure tests pass\npytest -q\nnpm run build", sh127), ("pytest -q # then npm run build", sh127),
@@ -1592,7 +1594,11 @@ class StopCheck(StopTranscripts):
         self.assertTrue(self.asked_after(command, found + "\n" + "x" * 70_000))
         self.assertFalse(self.asked_after(command, found))
         self.assertFalse(self.asked_after(command, "Exit code 1\n" + found[15:] + cut + "x" * 100))
-        self.assertFalse(self.asked_after("pytest -q && bash build.sh", "Exit code 127\n" + "x" * 100 + cut + "x" * 100))
+        for command in ("pytest -q && bash build.sh", "pytest -q", "sh run_checks.sh"):
+            with self.subTest(command=command, shown="a cut result may hide the line of the check itself"):
+                self.assertTrue(self.asked_after(command, "Exit code 127\n" + "x" * 100 + cut + "x" * 100))
+                self.assertTrue(self.asked_after(command, "Exit code 126\n" + "x" * 100 + cut + "x" * 100))
+                self.assertFalse(self.asked_after(command, "Exit code 1\n" + "x" * 100 + cut + "x" * 100))
         for command in ("tsc --noEmit", "cd web && tsc --noEmit", "tsc --noEmit && npm run typecheck", "bash -c 'tsc --noEmit'", "FOO=1 tsc --noEmit || cd web"):
             with self.subTest(command=command, shown="the name that did not start is a word of the command and the check"):
                 self.assertTrue(self.asked_after(command, found + cut + "x" * 100))
@@ -1693,6 +1699,51 @@ class StopCheck(StopTranscripts):
         self.assertTrue(self.asked_after("cd api && tsc --noEmit", "Exit code 1\n'node' is not recognized as an internal or external command,\noperable program or batch file."))
         self.assertFalse(self.asked_after("pytest -q && cmd /c build.bat", "Exit code 1\n'build.bat' is not recognized as an internal or external command,\noperable program or batch file."))
 
+    def test_a_bad_interpreter_an_env_that_found_no_program_and_a_version_manager_shim_are_read(self):
+        for line, name in (("bash: /x/.venv/bin/pytest: /old/python: bad interpreter: No such file or directory", "pytest"),
+                           ("bash: line 1: /x/.venv/bin/pytest: /old/python: bad interpreter: No such file or directory", "pytest"),
+                           ("/bin/sh: ./badinterp: /old/python: bad interpreter: Permission denied", "badinterp"),
+                           ("(eval):1: ./pytest: bad interpreter: /old/python: no such file or directory", "pytest"),
+                           ("zsh:1: ./badinterp: bad interpreter: /old/python: no such file or directory", "badinterp"),
+                           ("/usr/bin/env: 'node': No such file or directory", "node"), ("env: node: No such file or directory", "node"),
+                           ("/usr/bin/env: node: No such file or directory", "node"), ("env: \u2018node\u2019: No such file or directory", "node"),
+                           ("pyenv: pytest: command not found", "pytest"), ("rbenv: rspec: command not found", "rspec"),
+                           ("nodenv: eslint: command not found", "eslint"), ("/opt/pyenv/libexec/pyenv: pytest: command not found", "pytest")):
+            with self.subTest(line=line):
+                self.assertEqual(transcript.not_started("Exit code 127\n" + line)[1], [name])
+        for line in ("cat: x: No such file or directory", "bash: x: bad interpreter", "x: bad interpreter: no such file", "pyenv: no such command `pytest'", "environment: x: command not found", "xenv: x: no such thing", "saw env: x: No such file or directory in a log"):
+            with self.subTest(line=line):
+                self.assertEqual(transcript.not_started("Exit code 127\n" + line)[1], [])
+        for line in ("/usr/bin/env: 'node': No such file or directory", "env: node: No such file or directory"):
+            self.assertTrue(transcript.env_missing("Exit code 127\n" + line))
+        for line in ("pyenv: pytest: command not found", "sh: tsc: command not found", "xargs: tsc: No such file or directory", "saw env: x: No such file or directory"):
+            self.assertFalse(transcript.env_missing("Exit code 127\n" + line))
+        for command, text in (("pytest -q", "Exit code 126\nbash: /x/.venv/bin/pytest: /old/python: bad interpreter: No such file or directory"),
+                              (".venv/bin/pytest -q && npm run build", "Exit code 126\nbash: /x/.venv/bin/pytest: /old/python: bad interpreter: No such file or directory"),
+                              ("pytest -q", "Exit code 127\n(eval):1: pytest: bad interpreter: /old/python: no such file or directory"),
+                              ("pytest -q", "Exit code 127\npyenv: pytest: command not found\n\nThe `pytest' command exists in these Python versions:\n  3.11.4"),
+                              ("rspec", "Exit code 127\nrbenv: rspec: command not found"),
+                              ("eslint .", "Exit code 127\n/usr/bin/env: 'node': No such file or directory"), ("eslint .", "Exit code 127\nenv: node: No such file or directory"),
+                              ("pytest -q && eslint .", "Exit code 127\nenv: node: No such file or directory"),
+                              ("pytest -q && bash scripts/lint.sh", "Exit code 127\n/usr/bin/env: 'node': No such file or directory")):
+            with self.subTest(command=command, text=text[-50:]):
+                self.assertTrue(self.asked_after(command, text))
+        for command, text in (("pytest -q && npm run build", "Exit code 127\nsh: tsc: command not found"),
+                              ("pytest -q", "Exit code 1\nenv: node: No such file or directory"), ("pytest -q", "Exit code 1\npyenv: x: command not found")):
+            with self.subTest(command=command, text=text[-50:]):
+                self.assertFalse(self.asked_after(command, text))
+
+    def test_a_here_string_a_crlf_a_group_or_leading_blanks_in_the_first_statement(self):
+        gone = "Exit code 127\nscripts/build.sh: line 3: tsc: command not found"
+        for command in ("pytest -q <<< y; bash scripts/build.sh", "bash scripts/build.sh\r\npytest -q", "cd api\r\npytest -q", "{ pytest -q; } && bash scripts/build.sh",
+                        "{ pytest -q; }", "function f { pytest -q; }; bash scripts/build.sh", "f() { pytest -q; }; bash scripts/build.sh"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, gone))
+                self.assertTrue(self.asked_after(command, "Exit code 127\nodd"))
+        for command in ("\npytest -q && bash scripts/build.sh", "\n\n  pytest -q; bash scripts/build.sh", " \t\npytest -q\r\nbash scripts/build.sh", "  pytest -q && bash scripts/build.sh"):
+            with self.subTest(command=command, shown="leading blanks and blank lines come before the first statement"):
+                self.assertFalse(self.asked_after(command, gone))
+
     def test_exit_126_is_a_command_that_did_not_start_as_exit_127_is(self):
         denied = "Exit code 126\nscripts/gen.sh: line 3: ./tool: Permission denied"
         make = "Exit code 2\n/bin/sh: 1: ./gen.sh: Permission denied\nmake: *** [Makefile:3: test] Error 126"
@@ -1704,12 +1755,11 @@ class StopCheck(StopTranscripts):
                               ("bash scripts/build.sh && pytest -q", "Exit code 126\n(eval):1: permission denied: ./tool"),
                               ("bash scripts/build.sh && pytest -q", "Exit code 126\nsh: 1: ./tool: Exec format error"),
                               ("yarn build && pytest -q", yarn), ("pnpm build; pytest -q", pnpm), ("just build && pytest -q", just),
-                              ("bash scripts/build.sh && pytest -q", "Exit code 126\nsomething the reader has no line for"),
+                              ("bash scripts/build.sh && pytest -q", "Exit code 126\nsomething the reader has no line for"), ("pytest -q && yarn build", yarn),
                               ("npm test", "Exit code 126\nsh: ./gen.sh: Permission denied")):
             with self.subTest(command=command, text=text[:40]):
                 self.assertTrue(self.asked_after(command, text))
-        for command, text in (("pytest -q && make test", make), ("pytest -q; bash scripts/build.sh", denied), ("pytest -q && yarn build", yarn),
-                              ("pytest -q && bash scripts/build.sh", "Exit code 126\nsomething the reader has no line for"),
+        for command, text in (("pytest -q && make test", make), ("pytest -q; bash scripts/build.sh", denied), 
                               ("bash scripts/build.sh && pytest -q", "Exit code 1\n" + denied[14:]), ("make test && pytest -q", "Exit code 1\n/bin/sh: ./gen.sh: Permission denied\nmake: [test] Error 126 (ignored)\n3 passed\n1 failed")):
             with self.subTest(command=command, text=text[:40]):
                 self.assertFalse(self.asked_after(command, text))

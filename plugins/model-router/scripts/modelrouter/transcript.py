@@ -62,7 +62,14 @@ _NOT_FOUND = (_SHELL_LINE + r"([^\s:]+): (?:command not found|not found|No such 
               r"The term '([^'\n]+)' is not recognized", r"^'([^'\n]+)' is not recognized as an internal or external command",
               r"^make(?:\[\d+\])?: ([^\s:]+): (?:No such file or directory|Permission denied)[ \t\r]*$",
               # A wrapper that could not start its command: `xargs: x:`, `env: 'x':`, `nohup: failed to run command 'x':`, `ionice: failed to execute x:`.
-              r"^(?:xargs|env|nohup|nice|timeout|stdbuf|ionice|setsid|flock): (?:failed to (?:run command|execute) )?['\u2018]?([^\s:'\u2018\u2019]+)['\u2019]?: (?:No such file or directory|Permission denied)[ \t\r]*$")
+              r"^(?:xargs|(?:\S*/)?env|nohup|nice|timeout|stdbuf|ionice|setsid|flock): (?:failed to (?:run command|execute) )?['\u2018]?([^\s:'\u2018\u2019]+)['\u2019]?: (?:No such file or directory|Permission denied)[ \t\r]*$",
+              # A script whose shebang names a missing interpreter, named by the script: bash and sh `./x: /old/python: bad interpreter:`, zsh `./x: bad interpreter: /old/python:`.
+              r"^(?:\S*(?:ba|z|da|k|)sh: )(?:(?:line )?\d+: )?(?:[^\s:]*/)?([^\s:/]+): [^\s:]+: bad interpreter: [^\n]*$",
+              r"^(?:\S*sh:\d+: |\(eval\):(?!cd:)(?:\w+:)?\d+: )(?:[^\s:]*/)?([^\s:/]+): bad interpreter: [^\n]*$",
+              # A version manager's shim: `pyenv: pytest: command not found`.
+              r"^(?:\S*/)?\w*env: ([^\s:]+): command not found[ \t\r]*$")
+# `env` that found no program to run: the interpreter of a script, so the script itself may be the command that did not start.
+_ENV_MISSING = r"^(?:\S*/)?env: ['\u2018]?[^\s:'\u2018\u2019]+['\u2019]?: (?:No such file or directory|Permission denied)[ \t\r]*$"
 
 
 # A failed `cd`, `pushd` or `popd`, by the shell's own line whatever its reason: bash, dash, zsh and PowerShell. The command it joins is found by the `cd` word, not
@@ -100,6 +107,16 @@ def _never() -> tuple:
 @functools.lru_cache(maxsize=None)
 def _cut() -> tuple:
     return re.compile(_CUT, re.M), re.compile(_SAVED, re.M)
+
+
+@functools.lru_cache(maxsize=None)
+def _env_missing() -> re.Pattern:
+    return re.compile(_ENV_MISSING, re.M)
+
+
+def env_missing(text: str) -> bool:
+    """Whether `env` says it found no program to run, as a script's `#!/usr/bin/env node` line does."""
+    return bool(_env_missing().search(text[:65536]))
 
 
 def cut(text: str) -> bool:
