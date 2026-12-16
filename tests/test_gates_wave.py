@@ -1995,6 +1995,25 @@ class ScanRules(Sandbox):
         self.assertEqual(paths, sorted([b"a" * 200, b"a" * 70 + b"Z", b"a" * 70 + b"Z" + b"b" * 200, b"a" * 70 + b"ZQ"]))
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_the_index_time_is_taken_from_the_file_that_is_read_and_a_symlinked_index_is_not_read(self):
+        self.repo({"src/app.py": "x", "src/gone.py": "x"})
+        real = os.fstat
+
+        def newer(fd):
+            info = real(fd)
+            return types.SimpleNamespace(st_mode=info.st_mode, st_mtime=info.st_mtime + 10 * 86400)
+        with self.usable_births(), mock.patch.object(gates.os, "fstat", newer):
+            self.assertEqual(self.changes(self.delete_then_cache("src/gone.py")), [".", "src"])
+        index = self.project / ".git" / "index"
+        (kept := Path(self.tmp.name) / "real-index").write_bytes(index.read_bytes())
+        index.unlink()
+        index.symlink_to(kept)
+        self.write({"src/gone.py": "x"})
+        with self.usable_births():
+            self.assertEqual(self.changes(self.delete_then_cache("src/gone.py")), [".", "src"])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
     def test_an_index_written_while_the_agent_ran_leaves_the_folders_reported(self):
         # `git rm` and `git mv` drop the name from the index along with the file, so the index no longer says it was there.
         self.repo({"src/app.py": "x", "src/gone.py": "x"})

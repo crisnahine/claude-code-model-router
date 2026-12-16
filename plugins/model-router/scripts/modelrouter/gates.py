@@ -1068,17 +1068,23 @@ class _Tracked:
             index = top / os.fsdecode(pointer[7:].strip()) / "index"  # a worktree's `.git` file names its own git folder
         else:
             return None
+        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
         try:
-            info = os.lstat(index)
+            fd = os.open(str(index), flags)
         except (FileNotFoundError, NotADirectoryError):
             return top, []
         except (OSError, ValueError):
             return None
-        # An index written since the window began may have dropped the name with the file, as `git rm` does.
-        if not stat.S_ISREG(info.st_mode) or info.st_mtime > self.since:
+        try:
+            with open(fd, "rb") as fh:
+                info = os.fstat(fd)  # the time of the file read, so a newer index can't slip in between a check and the read
+                # An index written since the window began may have dropped the name with the file, as `git rm` does.
+                if not stat.S_ISREG(info.st_mode) or info.st_mtime > self.since:
+                    return None
+                raw = fh.read(_INDEX_BYTES + 1)
+        except OSError:
             return None
-        raw = store.read_head(index, _INDEX_BYTES + 1)
-        paths = None if raw is None or len(raw) > _INDEX_BYTES else _index_paths(raw, self.stop_at)
+        paths = None if len(raw) > _INDEX_BYTES else _index_paths(raw, self.stop_at)
         return None if paths is None else (top, paths)
 
 
