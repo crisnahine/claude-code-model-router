@@ -566,26 +566,47 @@ FOREIGN_KEYS = ("model", "fallbackModel", "advisorModel", "modelOverrides", "ava
 SETS = " (sets "
 
 
+def _router_value(key: str, value: object) -> object:
+    """`value` as the router reads `key`, or None where it ignores it and the key counts as unset."""
+    efforts = allowlist.KEY_EFFORTS
+    if key in ("effortLevel", "maxEffortLevel"):
+        return value if isinstance(value, str) and value in efforts[key] else None
+    if key == "modelSettings":
+        return _valid_levels(value) if isinstance(value, dict) else None
+    kind = {"model": str, "advisorModel": str, "modelOverrides": dict, "fallbackModel": list, "availableModels": list}[key]
+    return value if isinstance(value, kind) else None
+
+
+def _dumped(value: object) -> str | None:
+    """`value` as JSON text with its keys in order, or None where it can't be dumped (nested too deeply)."""
+    try:
+        return json.dumps(value, sort_keys=True)
+    except (RecursionError, ValueError, TypeError):
+        return None
+
+
 def foreign_keys(project: Path, read: dict | None = None, sources: tuple = ("project", "local")) -> list[tuple[Path, list[str]]]:
     """Each settings file of `sources` in a folder the hook moved into that sets a key the router resolves for limits to a
-    value the starting folder's files don't give it (or that they leave unset), with those keys. A moved folder whose file sets
-    a key to the same JSON value, as a worktree's committed file does, leaves nothing in doubt."""
+    value that differs from the value in any starting-folder file that sets it, or that the starting folder leaves unset, with
+    those keys. A moved file that sets a key to the same JSON value in every start file, as a worktree's committed file does,
+    leaves nothing in doubt."""
     paths = _paths(project)
-    start = {}
-    for key in FOREIGN_KEYS:
-        for source in ("local", "project"):
-            for _, d in _source(paths, source, read):
-                if key in d:
-                    start.setdefault(key, json.dumps(d[key], sort_keys=True))
-            if key in start:
-                break
+    start: dict[str, list] = {}
+    for source in ("local", "project"):
+        for _, d in _source(paths, source, read):
+            for key in FOREIGN_KEYS:
+                if key in d and (value := _router_value(key, d[key])) is not None:
+                    start.setdefault(key, []).append(_dumped(value))
     found = []
     for path in paths["foreign"]:
         if ("local" if path.name == "settings.local.json" else "project") not in sources:
             continue
-        values = {k: [json.dumps(d[k], sort_keys=True) for d in _read(path, read) or [] if isinstance(d, dict) and k in d]
-                  for k in FOREIGN_KEYS}
-        keys = [k for k, v in values.items() if v and any(x != start.get(k) for x in v)]
+        keys = []
+        for key in FOREIGN_KEYS:
+            moved = [_dumped(d[key] if (v := _router_value(key, d[key])) is None else v)
+                     for d in _read(path, read) or [] if isinstance(d, dict) and key in d]
+            if any(m is None or not start.get(key) or any(s != m for s in start[key]) for m in moved):
+                keys.append(key)
         if keys:
             found.append((path, keys))
     return found

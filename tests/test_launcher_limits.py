@@ -890,6 +890,69 @@ class LauncherLimits(Sandbox):
                 start, tree = self.entered_worktree(None, {"effortLevel": "high"}, name)
                 self.assertEqual(self.unread_after_the_move(start, tree), (f"{file(tree, name)} (sets effortLevel)",))
 
+    def entered_with(self, start_files: dict, moved_name: str, moved_text: str) -> tuple[Path, Path]:
+        """Like `entered_worktree`, with each start file given by name and the moved folder's file as text."""
+        start, tree = self.entered_worktree(None, {}, moved_name)
+        for name, body in start_files.items():
+            self.project_file(body if isinstance(body, str) else json.dumps(body), name)
+        self.project_file(moved_text, moved_name, tree)
+        return start, tree
+
+    def test_a_moved_folders_file_equal_to_only_one_of_two_start_files_that_set_the_key_is_a_conflict(self):
+        moved = lambda tree, name: f"{(tree / '.claude' / name).as_posix()} (sets modelOverrides)"
+        start_files = {"settings.json": {"modelOverrides": {"claude-opus-5-5": "claude-haiku-4-5"}},
+                       "settings.local.json": {"modelOverrides": {"claude-sonnet-4-5": "claude-haiku-4-5"}}}
+        for name, value in (("settings.local.json", start_files["settings.local.json"]), ("settings.json", start_files["settings.json"])):
+            with self.subTest(file=name):
+                start, tree = self.entered_with(start_files, name, json.dumps(value))
+                self.assertEqual(self.unread_after_the_move(start, tree), (moved(tree, name),))
+
+    def test_a_moved_folders_file_equal_to_every_start_file_that_sets_the_key_is_no_conflict(self):
+        body = {"effortLevel": "high", "modelOverrides": {"claude-opus-5-5": "claude-haiku-4-5"}}
+        for name in ("settings.json", "settings.local.json"):
+            with self.subTest(file=name):
+                start, tree = self.entered_with({"settings.json": body, "settings.local.json": body}, name, json.dumps(body))
+                self.assertEqual(self.unread_after_the_move(start, tree), ())
+
+    def test_a_moved_folders_value_is_compared_as_json_not_as_text(self):
+        start_text = json.dumps({"modelOverrides": {"b": {"y": 1, "z": 2}, "\u00e9": "x", "a": "\u00e9"}}, ensure_ascii=False)
+        moved_text = '{"modelOverrides": {"a": "\\u00e9", "\\u00e9": "x", "b": {"z": 2, "y": 1}}}'
+        self.assertIn("\u00e9", start_text)
+        self.assertNotIn("\\u00e9", start_text)
+        for name in ("settings.json", "settings.local.json"):
+            with self.subTest(file=name):
+                start, tree = self.entered_with({name: start_text}, name, moved_text)
+                self.assertEqual(self.unread_after_the_move(start, tree), ())
+
+    def test_where_the_start_local_file_overrides_the_start_shared_file_a_moved_file_with_the_shared_value_is_a_conflict(self):
+        for key, shared, local in (("effortLevel", "high", "low"), ("model", "opus", "sonnet"), ("fallbackModel", ["opus"], ["sonnet"])):
+            with self.subTest(key=key):
+                start, tree = self.entered_with({"settings.json": {key: shared}, "settings.local.json": {key: local}}, "settings.json",
+                                                json.dumps({key: shared}))
+                self.assertEqual(self.unread_after_the_move(start, tree), (f"{(tree / '.claude' / 'settings.json').as_posix()} (sets {key})",))
+
+    def test_a_start_value_the_router_ignores_is_not_one_a_moved_file_must_match(self):
+        for key, bad, good in (("effortLevel", "bogus", "high"), ("maxEffortLevel", 7, "high"), ("modelOverrides", "x", {"a": "b"}),
+                               ("availableModels", "opus", ["opus"]), ("fallbackModel", "opus", ["opus"]), ("advisorModel", 3, "opus")):
+            with self.subTest(key=key):
+                start, tree = self.entered_with({"settings.json": {key: good}, "settings.local.json": {key: bad}}, "settings.json",
+                                                json.dumps({key: good}))
+                self.assertEqual(self.unread_after_the_move(start, tree), ())
+
+    def test_a_value_json_cant_dump_makes_its_key_a_conflict(self):
+        real = json.dumps
+        for error in (RecursionError, ValueError):
+            def dump(value, *args, **kwargs):
+                if value == {"claude-opus-5-5": "claude-haiku-4-5"}:
+                    raise error("too deep")
+                return real(value, *args, **kwargs)
+            body = {"modelOverrides": {"claude-opus-5-5": "claude-haiku-4-5"}}
+            with self.subTest(error=error.__name__):
+                start, tree = self.entered_worktree(body, body)
+                with mock.patch.object(settings.json, "dumps", dump):
+                    unread = self.unread_after_the_move(start, tree)
+                self.assertEqual(unread, (f"{(tree / '.claude' / 'settings.json').as_posix()} (sets modelOverrides)",))
+
     def test_the_refusal_for_a_moved_folder_names_a_worktree_the_session_may_have_entered(self):
         start, tree = self.entered_worktree({"effortLevel": "high"}, {"effortLevel": "low"})
         reason = router.unread_line(self.unread_after_the_move(start, tree), "an agent can't start", True, start.as_posix())
