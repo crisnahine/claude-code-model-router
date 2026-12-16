@@ -469,6 +469,7 @@ class ManagedSourcesAsClaudeCodeRanksThem(Sandbox):
 
 
 class EachReaderOrdersTheProjectFoldersByTheirSource(Sandbox):
+    @unittest.skipIf(os.name == "nt", "Claude Code keeps the root's local file with settings.json on Windows")
     def test_a_project_source_takes_the_starting_folders_file_and_the_local_source_the_repository_root_first(self):
         """The shared file of the root, above the starting folder, is not read (chain-2.1.348.json); its local file is, and wins."""
         (self.project / ".git").mkdir()
