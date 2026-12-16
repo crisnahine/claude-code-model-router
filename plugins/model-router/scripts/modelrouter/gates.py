@@ -1076,7 +1076,12 @@ class _Tracked:
         except (OSError, ValueError):
             return None
         try:
-            with open(fd, "rb") as fh:
+            fh = open(fd, "rb")
+        except OSError:
+            os.close(fd)  # `open` leaves a descriptor it refuses, as a folder's, open
+            return None
+        try:
+            with fh:
                 info = os.fstat(fd)  # the time of the file read, so a newer index can't slip in between a check and the read
                 # An index written since the window began may have dropped the name with the file, as `git rm` does.
                 if not stat.S_ISREG(info.st_mode) or info.st_mtime > self.since:

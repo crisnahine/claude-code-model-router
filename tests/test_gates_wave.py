@@ -11,6 +11,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -2035,6 +2036,34 @@ class ScanRules(Sandbox):
         self.write({"src/gone.py": "x"})
         with self.usable_births():
             self.assertEqual(self.changes(self.delete_then_cache("src/gone.py")), [".", "src"])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git") and hasattr(os, "mkfifo"), "needs git and mkfifo")
+    def test_an_index_that_is_a_pipe_or_a_folder_is_not_read_and_leaves_no_descriptor_open(self):
+        self.repo({"src/app.py": "x"})
+        index = self.project / ".git" / "index"
+        opened = []
+        real = os.open
+
+        def record(*args, **kwargs):
+            opened.append(real(*args, **kwargs))
+            return opened[-1]
+        for name, make in (("a pipe", os.mkfifo), ("a folder", os.mkdir)):
+            with self.subTest(name):
+                index.unlink()
+                make(index)
+                opened.clear()
+                signal.alarm(10)
+                try:
+                    with mock.patch.object(gates.os, "open", record):
+                        self.assertIsNone(gates._Tracked(self.project.resolve(), time.time() + 1, time.monotonic() + 60)._read())
+                finally:
+                    signal.alarm(0)
+                self.assertEqual(len(opened), 1)
+                with self.assertRaises(OSError):
+                    os.fstat(opened[0])
+                index.unlink() if name == "a pipe" else index.rmdir()
+                index.write_bytes(b"")
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
     @unittest.skipUnless(shutil.which("git"), "needs git")
