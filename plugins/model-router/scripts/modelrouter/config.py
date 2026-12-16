@@ -278,43 +278,37 @@ def _skill_walk(start: Path, keep: bool = True) -> list[Path]:
     return chain or ([start] if keep else [])
 
 
+def _kept(key: tuple, compute):
+    """`compute()` once per hook run for `key`, and each time outside a run. A call that raises keeps nothing."""
+    if memo is None:
+        return compute()
+    if key not in memo:
+        memo[key] = compute()
+    return memo[key]
+
+
 def _home() -> Path | None:
     """The home folder, resolved, or None when it can't be found, which leaves a walk to stop at .git or the root."""
     try:
         home = Path.home()
-        if memo is None:
-            return home.resolve()
-        key = ("home", home)
-        if key not in memo:
-            memo[key] = home.resolve()
-        return memo[key]
+        return _kept(("home", home), home.resolve)
     except (OSError, RuntimeError, KeyError):
         return None
 
 
 def _resolved(folder: Path) -> Path:
-    if memo is None:
-        return folder.resolve()
-    key = ("resolve", folder)
-    if key not in memo:
-        memo[key] = folder.resolve()
-    return memo[key]
+    """`folder` resolved, looked up once per hook run."""
+    return _kept(("resolve", folder), folder.resolve)
 
 
 def has_git(folder: Path) -> bool:
     """Whether `folder` holds a .git folder or file, where Claude Code ends its walk up; a FIFO, a broken link or a .git
     that can't be looked at doesn't."""
-    key = ("git", folder)
-    if memo is not None and key in memo:
-        return memo[key]
+    git = folder / ".git"
     try:
-        git = folder / ".git"
-        found = git.is_dir() or git.is_file()
+        return _kept(("git", folder), lambda: git.is_dir() or git.is_file())
     except OSError:
         return False
-    if memo is not None:
-        memo[key] = found
-    return found
 
 
 def launch_folders() -> list[Path]:

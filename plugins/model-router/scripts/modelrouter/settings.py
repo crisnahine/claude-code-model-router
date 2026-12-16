@@ -274,8 +274,9 @@ def _paths(project: Path) -> dict[str, list[Path]]:
     Code reading the starting folder, a `/cd` moves it, and a hook can't tell them apart, so the values of those files are
     never read and `foreign_keys` finds the limit keys they set."""
     session_dir = os.environ.get("CLAUDE_PROJECT_DIR")
-    key = ("paths", project, session_dir, os.environ.get("CLAUDE_CONFIG_DIR"),
-           os.environ.get("CLAUDE_PLUGIN_DATA"))
+    # store.claude_home() reads CLAUDE_CONFIG_DIR and CLAUDE_PLUGIN_DATA, and the home folder comes from HOME or USERPROFILE.
+    key = ("paths", project, session_dir, *(os.environ.get(v) for v in
+                                           ("CLAUDE_CONFIG_DIR", "CLAUDE_PLUGIN_DATA", "HOME", "USERPROFILE")))
     if cfg.memo is not None and key in cfg.memo:
         return {source: list(files) for source, files in cfg.memo[key].items()}
     found = _find_paths(project, session_dir)

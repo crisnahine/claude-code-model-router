@@ -1168,7 +1168,7 @@ class _Rule(NamedTuple):
 _junction = store.junction
 
 
-def _ignore_rules(folder: Path | str, depth: int, folds: bool) -> list[_Rule]:
+def _ignore_rules(folder: str, depth: int, folds: bool) -> list[_Rule]:
     """A folder's .gitignore, each name matched alone as fnmatch reads it, so no pattern can make a match run long."""
     # shortcut: no backslash escapes. Read them once a project's ignored output still shows up.
     path = os.path.join(folder, ".gitignore")
