@@ -1971,6 +1971,15 @@ class ScanRules(Sandbox):
 
     @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
     @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_a_repository_with_no_index_file_yet_tracks_nothing(self):
+        self.write({"src/app.py": "x"})
+        self.git("init", "-q")
+        self.assertFalse((self.project / ".git" / "index").exists())
+        with self.usable_births():
+            self.assertEqual(self.changes(self.delete_then_cache()), [])
+
+    @unittest.skipIf(os.name == "nt", "a folder's time is read for deletes on POSIX only")
+    @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_a_folder_in_a_repository_of_its_own_is_reported_because_this_index_doesnt_list_its_files(self):
         for name, make in (("a nested repository", lambda path: path.mkdir()),
                            ("a submodule", lambda path: path.write_text("gitdir: ../../.git/modules/lib\n", encoding="utf-8"))):
