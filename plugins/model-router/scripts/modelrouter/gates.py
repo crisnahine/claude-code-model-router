@@ -4873,7 +4873,7 @@ def _check_started_in(hook_input: dict, tail: str, since: float, read: dict | No
         skip = _unfailed_moves(command, text) if moved and not powershell else None
         found = _missing_word(command, names, fold=powershell, skip=skip)
         if found is None:
-            return not ended or (not transcript.env_missing(text) and _first_statement_is_check(hook_input, command, powershell))
+            return not ended or _first_statement_is_check(hook_input, command, powershell)
         parts, at = [], 0
         while found and len(parts) <= _MISSING_STATEMENTS and _charge(0):
             parts.append(command[at:found[0]].rstrip(" \t\n;&|"))

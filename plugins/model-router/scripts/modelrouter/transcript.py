@@ -68,8 +68,13 @@ _NOT_FOUND = (_SHELL_LINE + r"([^\s:]+): (?:command not found|not found|No such 
               r"^(?:\S*sh:\d+: |\(eval\):(?!cd:)(?:\w+:)?\d+: )(?:[^\s:]*/)?([^\s:/]+): bad interpreter: [^\n]*$",
               # A version manager's shim: `pyenv: pytest: command not found`.
               r"^(?:\S*/)?\w*env: ([^\s:]+): command not found[ \t\r]*$")
-# `env` that found no program to run: the interpreter of a script, so the script itself may be the command that did not start.
-_ENV_MISSING = r"^(?:\S*/)?env: ['\u2018]?[^\s:'\u2018\u2019]+['\u2019]?: (?:No such file or directory|Permission denied)[ \t\r]*$"
+# A line of a launcher: `env` that found no interpreter, a version manager's shim, a script whose shebang names a missing interpreter (read
+# by its presence, since a CRLF script breaks the name), asdf's and Volta's shim lines. Each says that the command, or a script under it, did not start.
+_LAUNCHER = (r"^(?:\S*/)?env: [^\n]*(?:No such file or directory|Permission denied)",
+             r"^(?:\S*/)?\w*env: [^\n]*: command not found",
+             r"^(?:\S*sh:(?:\d+:)? |\(eval\):(?:\w+:)?\d+: )[^\n]*bad interpreter: ",
+             r"^No (?:preset version installed|version is set) for command \S",
+             r"^Volta error: Could not find executable \"")
 
 
 # A failed `cd`, `pushd` or `popd`, by the shell's own line whatever its reason: bash, dash, zsh and PowerShell. The command it joins is found by the `cd` word, not
@@ -110,13 +115,14 @@ def _cut() -> tuple:
 
 
 @functools.lru_cache(maxsize=None)
-def _env_missing() -> re.Pattern:
-    return re.compile(_ENV_MISSING, re.M)
+def _launchers() -> list:
+    return [re.compile(pattern, re.M) for pattern in _LAUNCHER]
 
 
-def env_missing(text: str) -> bool:
-    """Whether `env` says it found no program to run, as a script's `#!/usr/bin/env node` line does."""
-    return bool(_env_missing().search(text[:65536]))
+def launcher(text: str) -> bool:
+    """Whether the text holds a line of a launcher that did not start something, whatever the exit code."""
+    text = text[:65536]
+    return any(pattern.search(text) for pattern in _launchers())
 
 
 def cut(text: str) -> bool:
@@ -242,8 +248,9 @@ class Rows:
     def refused(self, ids: set, ran: Callable[[str, list[str], str], bool] | None = None) -> set:
         """The calls among `ids` whose result is an error other than a non-zero exit: refused, denied by a hook or auto
         mode, or never started. A call whose text shows its tool never started counts too, whether its result is an error
-        or not (`| tail` and `|| true` hide the exit code): a runner's own line, or a program or script the shell couldn't
-        find, unless `ran(call, names, text)` says a check had run past the names in the command."""
+        or not (`| tail` and `|| true` hide the exit code): a runner's own line, a launcher's line (`env: node:`, a shim, a bad interpreter), or a program or script the shell
+        couldn't find, unless `ran(call, names, text)` says a check had run past the names in the command. A launcher's line counts whatever
+        `ran` says."""
         found = set()
         for _, row in self._rows_holding('"tool_result"') if ids - {None} else ():
             for block in _blocks(row):
@@ -256,7 +263,7 @@ class Rows:
                     continue
                 runner, names = not_started(text)
                 unknown = ran is not None and not names and runner_ended(text)  # a command that did not start, by no line read here
-                if runner or (names or unknown) and not (ran and ran(block["tool_use_id"], names, text)):
+                if runner or launcher(text) or (names or unknown) and not (ran and ran(block["tool_use_id"], names, text)):
                     found.add(block["tool_use_id"])
         return found
 

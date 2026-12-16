@@ -1714,10 +1714,6 @@ class StopCheck(StopTranscripts):
         for line in ("cat: x: No such file or directory", "bash: x: bad interpreter", "x: bad interpreter: no such file", "pyenv: no such command `pytest'", "environment: x: command not found", "xenv: x: no such thing", "saw env: x: No such file or directory in a log"):
             with self.subTest(line=line):
                 self.assertEqual(transcript.not_started("Exit code 127\n" + line)[1], [])
-        for line in ("/usr/bin/env: 'node': No such file or directory", "env: node: No such file or directory"):
-            self.assertTrue(transcript.env_missing("Exit code 127\n" + line))
-        for line in ("pyenv: pytest: command not found", "sh: tsc: command not found", "xargs: tsc: No such file or directory", "saw env: x: No such file or directory"):
-            self.assertFalse(transcript.env_missing("Exit code 127\n" + line))
         for command, text in (("pytest -q", "Exit code 126\nbash: /x/.venv/bin/pytest: /old/python: bad interpreter: No such file or directory"),
                               (".venv/bin/pytest -q && npm run build", "Exit code 126\nbash: /x/.venv/bin/pytest: /old/python: bad interpreter: No such file or directory"),
                               ("pytest -q", "Exit code 127\n(eval):1: pytest: bad interpreter: /old/python: no such file or directory"),
@@ -1728,10 +1724,42 @@ class StopCheck(StopTranscripts):
                               ("pytest -q && bash scripts/lint.sh", "Exit code 127\n/usr/bin/env: 'node': No such file or directory")):
             with self.subTest(command=command, text=text[-50:]):
                 self.assertTrue(self.asked_after(command, text))
-        for command, text in (("pytest -q && npm run build", "Exit code 127\nsh: tsc: command not found"),
-                              ("pytest -q", "Exit code 1\nenv: node: No such file or directory"), ("pytest -q", "Exit code 1\npyenv: x: command not found")):
-            with self.subTest(command=command, text=text[-50:]):
-                self.assertFalse(self.asked_after(command, text))
+        self.assertFalse(self.asked_after("pytest -q && npm run build", "Exit code 127\nsh: tsc: command not found"))
+
+    LAUNCHER_LINES = ("/usr/bin/env: 'node': No such file or directory", "env: node: No such file or directory", "env: \u2018node\u2019: No such file or directory",
+                      "env: node: Permission denied", "pyenv: pytest: command not found", "rbenv: rspec: command not found",
+                      "bash: /x/.venv/bin/pytest: /old/python: bad interpreter: No such file or directory",
+                      "bash: line 1: ./x.sh: /bin/bash\r: bad interpreter: No such file or directory",
+                      "/bin/sh: ./x.sh: /old/python: bad interpreter: Permission denied",
+                      "(eval):1: ./x.sh: bad interpreter: /bin/bash\r: no such file or directory",
+                      "zsh:1: ./x.sh: bad interpreter: /old/python: no such file or directory",
+                      "No preset version installed for command pytest\nPlease install a version by running one of the following:",
+                      "No version is set for command pytest", 'Volta error: Could not find executable "pytest"')
+
+    def test_a_launcher_line_is_read_as_a_line_of_the_result(self):
+        for line in self.LAUNCHER_LINES:
+            self.assertTrue(transcript.launcher("Exit code 127\n" + line), line)
+            self.assertTrue(transcript.launcher(line), line)
+        for line in ("1 failed, 2 passed", "saw env: x: No such file or directory in a log", "environment: x: command not found", "sh: tsc: command not found",
+                     "xargs: tsc: No such file or directory", "pyenv: no such command `pytest'", "x: bad interpreter", "the shim says No version is set for command x"):
+            self.assertFalse(transcript.launcher("Exit code 1\n" + line), line)
+
+    def test_a_line_of_env_a_shim_or_a_bad_interpreter_leaves_every_check_unrun_whatever_the_exit_code(self):
+        for line in self.LAUNCHER_LINES:
+            for command in ("pytest -q", "npm test && node scripts/report.js", "./node_modules/.bin/eslint . 2>&1 | tail -20", "pytest -q; eslint ."):
+                with self.subTest(command=command, line=line[:40]):
+                    self.assertTrue(self.asked_after(command, "Exit code 1\n" + line))
+                    self.assertTrue(self.asked_after(command, line, error=False))
+        for command in ("pytest -q", "pytest -q && npm run build"):
+            self.assertFalse(self.asked_after(command, "Exit code 1\n1 failed, 2 passed"))
+        for command, text in (("npm test && node scripts/report.js", "Exit code 127\nenv: node: No such file or directory"),
+                              ("npm test && node scripts/report.js", "Exit code 127\n/usr/bin/env: 'node': No such file or directory"),
+                              ("eslint . && node x.js", "Exit code 127\nenv: node: No such file or directory"), ("jest; node x", "Exit code 127\nenv: node: No such file or directory"),
+                              ("timeout 60 npm test & node build.js", "Exit code 127\nenv: node: No such file or directory"),
+                              ("pip install pytest; ./run_tests.sh", "Exit code 127\npyenv: pytest: command not found"),
+                              ("pytest -q; ./run_tests.sh", "Exit code 127\npyenv: pytest: command not found")):
+            with self.subTest(command=command, text=text[-40:]):
+                self.assertTrue(self.asked_after(command, text))
 
     def test_a_here_string_a_crlf_a_group_or_leading_blanks_in_the_first_statement(self):
         gone = "Exit code 127\nscripts/build.sh: line 3: tsc: command not found"
@@ -1759,7 +1787,7 @@ class StopCheck(StopTranscripts):
                               ("npm test", "Exit code 126\nsh: ./gen.sh: Permission denied")):
             with self.subTest(command=command, text=text[:40]):
                 self.assertTrue(self.asked_after(command, text))
-        for command, text in (("pytest -q && make test", make), ("pytest -q; bash scripts/build.sh", denied), 
+        for command, text in (("pytest -q && make test", make), ("pytest -q; bash scripts/build.sh", denied),
                               ("bash scripts/build.sh && pytest -q", "Exit code 1\n" + denied[14:]), ("make test && pytest -q", "Exit code 1\n/bin/sh: ./gen.sh: Permission denied\nmake: [test] Error 126 (ignored)\n3 passed\n1 failed")):
             with self.subTest(command=command, text=text[:40]):
                 self.assertFalse(self.asked_after(command, text))
@@ -1938,7 +1966,12 @@ class StopCheck(StopTranscripts):
                  "Exit code 1\nbash: line 1: cd: a: No such file or directory", "Exit code 1\nbash: line 1: cd: a",
                  "Exit code 2\nmake: a: No such file or directory", "Exit code 2\nmake: *** [t] Error 127",
                  "Exit code 2\nmake: *** [t] Error 1", "Exit code 2\nThe system cannot find the path specified.",
-                 "Exit code 127\nsh: a: command not found")
+                 "Exit code 127\nsh: a: command not found", "Exit code 127\nenv: a: No such file or directory", "Exit code 127\n/usr/bin/env: 'a': Permission denied",
+                 "Exit code 127\npyenv: a: command not found", "Exit code 126\nbash: /x/a: /old/python: bad interpreter: No such file or directory",
+                 "Exit code 126\n/bin/sh: ./a: /old: bad interpreter: Permission denied", "Exit code 127\n(eval):1: ./a: bad interpreter: /old: no such file or directory",
+                 "Exit code 127\nzsh:1: ./a: bad interpreter: /old: no such file or directory", "Exit code 1\nThe term 'a' is not recognized",
+                 "Exit code 1\n'a' is not recognized as an internal or external command", "Exit code 1\nNo preset version installed for command a",
+                 "Exit code 1\nNo version is set for command a", 'Exit code 1\nVolta error: Could not find executable "a"')
         for head in heads:
             for gap in (" ", "\t", " \t"):
                 text = head + gap * ((size - len(head) - 1) // len(gap)) + "x"
@@ -1947,6 +1980,7 @@ class StopCheck(StopTranscripts):
                     transcript.not_started(text)
                     transcript.move_targets(text)
                     transcript.runner_ended(text)
+                    transcript.launcher(text)
                     self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
         text = heads[0] + " " * (size - len(heads[0]) - 1) + "x"
         store.drop_entry("edits", "s1")
