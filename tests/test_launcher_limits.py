@@ -441,7 +441,7 @@ class LauncherLimits(Sandbox):
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_a_relative_gitdir_and_a_gitdir_spelled_through_a_link_give_the_main_checkouts_local_file_as_claude_code_does(self):
-        """Claude Code 2.1.348 (probe_chain.py, wt-relgitdir and wt-linkgitdir): both applied the main checkout's file."""
+        """Measured on Claude Code 2.1.348: both a relative and a linked gitdir applied the main checkout's file."""
         for shape in ("relative", "link"):
             with self.subTest(shape=shape):
                 if shape == "relative" and not self.git_has_relative_worktrees():
@@ -1197,7 +1197,7 @@ class LauncherLimits(Sandbox):
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_the_launcher_and_python_read_a_git_file_and_commondir_as_claude_code_reads_them(self):
-        """Claude Code 2.1.347 and 2.1.348 (probe_gitfile.py): trimmed as JavaScript trims, and a second non-blank line breaks it."""
+        """Measured on Claude Code 2.1.347 and 2.1.348: trimmed as JavaScript trims, and a second non-blank line breaks it."""
         main, tree = self.linked_worktree()
         gitdir = next((main / ".git" / "worktrees").iterdir())
         git_text, common_text = f"gitdir: {gitdir}\n", (gitdir / "commondir").read_text(encoding="utf-8")
@@ -1352,7 +1352,7 @@ class LauncherLimits(Sandbox):
     @unittest.skipUnless(shutil.which("git") and os.name != "nt" and os.stat("/etc").st_uid != os.getuid(),
                          "needs git and a folder another user owns")
     def test_without_python_a_worktree_claude_folder_another_user_owns_does_not_hide_the_main_checkouts_local_file(self):
-        """Claude Code 2.1.348 as root (ownprobe/own-linux.json): only the main checkout's root, .git and .claude are checked."""
+        """Measured on Claude Code 2.1.348 as root: only the main checkout's root, .git and .claude are checked."""
         main, tree = self.linked_worktree()
         self.assertIn("may set", self.worktree_hook(main, tree))
         (tree / ".claude").symlink_to("/etc")
