@@ -4737,7 +4737,7 @@ def _stopped_heredocs(command: str, names: list[str], bases: set | None = None) 
     return "\n".join(out + lines[i:])
 
 
-_SILENCED = _Lazy(r"2>|&>|(?<![\w$.-])exec(?![\w.-])")  # a failed move whose message may be hidden
+_SILENCED = _Lazy(r"2>|&>|>&|\|&|(?<![\w$.-])exec(?![\w.-])")  # a failed move whose message may be hidden
 _MOVE_OPTIONS = frozenset({"--", "-L", "-P", "-e", "-@", "-LP", "-PL"})
 _LITERAL_TARGET = _Lazy(r"[\w./@%+,=-]+")
 

@@ -1459,6 +1459,20 @@ class StopCheck(StopTranscripts):
             with self.subTest(command=command, text=text):
                 self.assertEqual(self.asked_after(command, text), asked)
 
+    def test_a_move_whose_error_line_may_be_hidden_reads_as_failed_when_another_move_names_its_folder(self):
+        gone = "Exit code 1\nbash: line 1: cd: b: No such file or directory"
+        for command in ("cd a 2>/dev/null && pytest; cd b", "cd a &>/dev/null && pytest; cd b", "cd a &>>log && pytest; cd b",
+                        "exec 2>/dev/null; cd a && pytest; cd b", "exec &>/dev/null; cd a && pytest; cd b",
+                        "cd a >&/dev/null && pytest; cd b", "cd a >& /dev/null && pytest; cd b", "cd a >&log && pytest; cd b",
+                        "cd a |& grep -q x && pytest; cd b", "cd a |& tee log && pytest; cd b", "cd a 2>&1 | grep -q x && pytest; cd b"):
+            with self.subTest(command=command):
+                self.assertIsNone(gates._unfailed_moves(command, gone))
+                self.assertTrue(self.asked_after(command, gone))
+        for command in ("cd a && pytest; cd b", "cd a && pytest -q | tail -3; cd b", "cd a && pytest > out.txt; cd b", "cd a && pytest; cd b || true"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(gates._unfailed_moves(command, gone))
+                self.assertFalse(self.asked_after(command, gone))
+
     def test_a_runner_that_ended_because_its_own_command_did_not_start_never_ran_the_check(self):
         for command, text in (("npm test", "Exit code 127\nsh: nonexistent-tool-xyz: command not found"),
                               ("npm run test", "Exit code 127\n> x@1.0.0 test\n> nonexistent-tool-xyz\n\nsh: nonexistent-tool-xyz: command not found"),
