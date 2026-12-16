@@ -5812,6 +5812,16 @@ class Request(unittest.TestCase):
 
 
 class Hooks(Sandbox):
+
+    def test_a_hook_run_never_loads_the_argument_parser_and_a_skill_command_still_does(self):
+        code = ("import sys\nsys.path.insert(0, sys.argv[1])\nfrom modelrouter import cli\n"
+                "code = cli.main(sys.argv[2:])\nsys.stderr.write('ARGPARSE=%s' % ('argparse' in sys.modules))\n")
+        for argv, loaded in ((["stop"], "False"), (["--data-dir", str(self.data), "stop"], "True"), (["policy"], "True")):
+            with self.subTest(argv=argv):
+                done = subprocess.run([sys.executable, "-I", "-c", code, str(SCRIPTS), *argv], input=b"{}", capture_output=True,
+                                      env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+                self.assertTrue(done.stderr.decode().endswith(f"ARGPARSE={loaded}"), done.stderr.decode()[-200:])
+
     def setUp(self):
         super().setUp()
         for session_id in ("s1", "s2"):  # sessions the mod gave the table, so the settings hooks give none (HooksOnlyTable)

@@ -1,13 +1,13 @@
 """Command line: hook commands read hook JSON on stdin; policy, models, explain and usage serve skills and scripts."""
 from __future__ import annotations
 
-import argparse
 import io
 import json
 import os
 import re
 import shlex
 import sys
+import types
 import unicodedata
 
 from . import agents, health, hooks, report, settings, skills, store
@@ -99,8 +99,8 @@ def _days(typed: str) -> int | None:
     return 36500 if len(digits) > 5 else min(int(digits), 36500)
 
 
-def main(argv: list[str] | None = None) -> int:
-    global hook_bytes
+def _parser():
+    import argparse
     parser = argparse.ArgumentParser(prog="model-router")
     parser.add_argument("--data-dir", help="plugin data directory; skills pass ${CLAUDE_PLUGIN_DATA}")
     options = argparse.ArgumentParser(add_help=False)
@@ -127,19 +127,28 @@ def main(argv: list[str] | None = None) -> int:
     for name, p in (("models", models), ("usage", usage)):
         p.add_argument(_WORDS, action="store_true", dest="words_from_stdin")
         p.error = lambda message, cmd=name: _reject(cmd, message)  # type: ignore[method-assign]
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    global hook_bytes
     for stream in (sys.stdout, sys.stderr):
         # A pipe on Windows takes the locale's code page, which can't hold every word a user types.
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     typed = sys.argv[1:] if argv is None else list(argv)
-    try:
-        args, extra = parser.parse_known_args(typed)
-        if getattr(args, "words_from_stdin", False):
-            typed = [word for word in typed if word != _WORDS] + _typed_words()
+    if len(typed) == 1 and typed[0] in hooks.HANDLERS:  # a hook takes no flags, so argparse has nothing to read
+        parser, args, extra = None, types.SimpleNamespace(cmd=typed[0], data_dir=None), []
+    else:
+        parser = _parser()
+        try:
             args, extra = parser.parse_known_args(typed)
-    except _Typed as exc:
-        print(exc, file=sys.stderr if "--json" in typed else sys.stdout)
-        return 0
+            if getattr(args, "words_from_stdin", False):
+                typed = [word for word in typed if word != _WORDS] + _typed_words()
+                args, extra = parser.parse_known_args(typed)
+        except _Typed as exc:
+            print(exc, file=sys.stderr if "--json" in typed else sys.stdout)
+            return 0
     if extra and args.cmd not in _TAKES:
         parser.error("unrecognized arguments: " + " ".join(extra))
     if args.data_dir and "${" not in args.data_dir:
