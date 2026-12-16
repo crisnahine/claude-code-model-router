@@ -1574,6 +1574,15 @@ class StopCheck(StopTranscripts):
         self.assertLess(time.process_time() - start, 1.5 * SLOWDOWN)
 
 
+    def test_a_statement_that_holds_a_runner_in_any_shape_cuts_what_follows_it(self):
+        sh127 = "Exit code 127\nsh: eslint: command not found"
+        for command in ("npm run lint || pytest -q", "if npm run build; then pytest -q; fi", "(npm run build) && pytest -q",
+                        "$(npm run build) && pytest -q", "npm run build | tee log && pytest -q", "{ npm run build; } && pytest -q",
+                        "echo start && npm run build && pytest -q", "nohup npm run build && pytest -q", "while npm run build; do pytest -q; done"):
+            with self.subTest(command=command):
+                self.assertTrue(self.asked_after(command, sh127))
+
+
     def test_a_runner_that_ended_because_its_own_command_did_not_start_never_ran_the_check(self):
         for command, text in (("npm test", "Exit code 127\nsh: nonexistent-tool-xyz: command not found"),
                               ("npm run test", "Exit code 127\n> x@1.0.0 test\n> nonexistent-tool-xyz\n\nsh: nonexistent-tool-xyz: command not found"),
