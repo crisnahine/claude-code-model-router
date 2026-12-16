@@ -39,7 +39,8 @@ PROJECT_FILE = "the project's model-router.json"
 # What a repository or the environment can set reaches notes, the ledger and skill output only as a short plain name:
 # a model ID (a Bedrock ARN, Vertex's claude-x@date) or a key, never a sentence.
 _PLAIN_NAME = re.compile(r"[A-Za-z0-9._:/@\[\]-]{1,100}")
-_PLAIN_PATH = re.compile(r"[A-Za-z0-9._:/@\[\]-]{1,400}")
+# A path also takes any letter or digit and the marks a Windows short name, a space and a folder like "repo (copy)" use.
+_PLAIN_PATH = re.compile(r"[\w ~()+,=%!.:/@\[\]-]{1,400}")
 HIDDEN = "not a plain name"  # what a report or the ledger shows in place of one that isn't
 
 
