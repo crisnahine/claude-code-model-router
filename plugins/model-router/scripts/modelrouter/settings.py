@@ -223,14 +223,15 @@ def _root_local(folder: Path) -> Path | None:
     """The settings.local.json Claude Code keeps at the repository root for a session started in `folder`, which is the main
     checkout's in a linked worktree. None where the file stays with the folder's own settings.json: outside a repository, on
     Windows, where the root is the home folder or the user's config folder, and where another user owns the root (the main
-    checkout's, for a worktree), its .git or its .claude."""
+    checkout's, for a worktree), its .git or its .claude. A worktree whose main checkout is missing keeps its own root."""
     if os.name == "nt":
         return None
     try:
         root = cfg.git_root(folder)
         if root is None:
             return None
-        top = (cfg.main_checkout(root) if (root / ".git").is_file() else None) or root
+        main = cfg.main_checkout(root) if (root / ".git").is_file() else None
+        top = main if main is not None and main.is_dir() else root
         if top.resolve() == cfg._home() or os.path.realpath(top / ".claude") == os.path.realpath(store.claude_home()):
             return None
         if not all(cfg._mine(p) for p in (top, top / ".git", top / ".claude") if p == top or _present(p)):

@@ -1050,6 +1050,18 @@ class LauncherLimits(Sandbox):
                         os.lchown(unowned, 0, 0)
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
+    def test_a_worktree_whose_commondir_names_a_missing_folder_keeps_its_own_root_for_the_local_file_in_both_readers(self):
+        """Claude Code 2.1.348 (chain-2.1.348.json, wt-badcommon cases): the worktree root's file applied and the main checkout's did not."""
+        main, tree = self.linked_worktree()
+        next((main / ".git" / "worktrees").iterdir()).joinpath("commondir").write_text(f"{main.parent / 'gone' / '.git'}\n")
+        own = self.project_file("{}", "settings.local.json", tree)
+        self.project_file("{}", "settings.local.json", main)
+        self.assertEqual(settings._root_local(tree), own)
+        self.assertEqual(self.local_paths(tree), [own])
+        self.assertTrue(self.named_by(tree, tree))
+        self.assertFalse(self.named_by(main, tree))
+
+    @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_without_python_the_main_checkouts_local_file_is_skipped_for_the_home_folder_and_the_users_config_folder(self):
         main, tree = self.linked_worktree()
         self.assertIn("may set", self.worktree_hook(main, tree))
