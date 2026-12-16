@@ -1068,11 +1068,13 @@ class LauncherLimits(Sandbox):
                     self.assertEqual(settings._root_local(tree) == main / ".claude" / "settings.local.json", found)
                 self.assertEqual("may set" in self.worktree_hook(main, tree), found)
 
-    def named_by(self, folder: Path, session: Path, name: str = "settings.local.json", cwd: Path | None = None) -> bool:
+    def named_by(self, folder: Path, session: Path, name: str = "settings.local.json", cwd: Path | None = None,
+                  **extra: str) -> bool:
         """Whether the no-Python launcher counts a `name` file in `folder` that names an option as one that may apply to a session in `session`."""
         path = self.project_file(json.dumps({"env": {"CLAUDE_PLUGIN_OPTION_ROUTING_MODE": "off"}}), name, folder)
         try:
-            env = {**self.python(), "CLAUDE_PROJECT_DIR": str(session)}
+            env = {k: v for k, v in self.python().items() if k != "OS"}
+            env.update(CLAUDE_PROJECT_DIR=str(session), **extra)
             return "may set" in self.reason(self.hook("pre-agent", env, cwd=cwd or session))
         finally:
             path.unlink()
@@ -1095,6 +1097,16 @@ class LauncherLimits(Sandbox):
         self.assertTrue(self.named_by(repo, start, cwd=repo))
         self.assertTrue(self.named_by(repo, start, "settings.json", cwd=repo))
         self.assertFalse(self.named_by(repo, start))
+
+    def test_without_python_on_windows_the_roots_local_file_stays_with_the_start_folder_as_in_the_python_reader(self):
+        """The launcher tells Windows by OS=Windows_NT, which Windows sets for every process."""
+        (self.project / ".git").mkdir()
+        sub = self.project / "a"
+        sub.mkdir()
+        self.assertTrue(self.named_by(self.project, sub))
+        self.assertFalse(self.named_by(self.project, sub, OS="Windows_NT"))
+        self.assertTrue(self.named_by(sub, sub, OS="Windows_NT"))
+        self.assertTrue(self.named_by(self.project, sub, OS="Linux"))
 
     @unittest.skipUnless(shutil.which("git") and os.name != "nt", "needs git; Claude Code keeps the local file in .claude/settings.json on Windows")
     def test_without_python_a_session_in_a_subfolder_of_a_worktree_counts_the_main_checkouts_local_file_and_its_own_and_none_between(self):
