@@ -990,6 +990,7 @@ export const register: Register = (on, options) => {
   // The session id the settings layers last went to, and the session's model then, which the delegation texts name and
   // mod-delegate sends, so a later model switch can tell whether the table changed.
   let sentFor: string | undefined
+  let endedFor: string | undefined
   let modelFor: string | undefined
   // Whether this session's first refusal has told the person how to turn refusals off.
   let toldOff = false
@@ -1198,11 +1199,11 @@ export const register: Register = (on, options) => {
 
   on('session.end', async ($, e, next) => {
     if (e.reason === 'clear') {
-      sentFor = undefined
+      sentFor = endedFor = undefined
       toldOff = false
     } else {
       // After a reload whose session.start couldn't read the id, the ended session's id still marks the next session as new.
-      sentFor ??= e.sessionId
+      endedFor = e.sessionId
     }
     const done = await next(e)
     if (live.interactive) {
@@ -1358,13 +1359,15 @@ export const register: Register = (on, options) => {
       const model = await sessionModel($)
       if (id !== undefined && (id !== sentFor || (model !== undefined && model !== modelFor) || unheard)) {
         if (id !== sentFor) {
-          if (sentFor !== undefined && live.interactive) forget(desk)
+          const was = sentFor ?? endedFor
+          if (was !== undefined && was !== id && live.interactive) forget(desk)
           toldOff = false
           owing = dropped = false
           unrecorded = 0
           noteId = gave = undefined
         }
         sentFor = id
+        endedFor = undefined
         modelFor = model
         started(await sendLayers($, opts, reads, model, landed()))
         refresh($, opts, live)

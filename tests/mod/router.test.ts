@@ -1217,6 +1217,20 @@ test('a resume after the mod reloaded while the session id could not be read sta
   assert.deepEqual(JSON.parse(mod.state.get('model-router.board')!).agents, [])
 })
 
+test('a turn in the session a non-clear end left keeps the board when session.start could not read its id', async () => {
+  const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) }, 'mod-end': RAN })
+  mod.engine.idFails = true
+  await mod.sessionStart(START)
+  mod.engine.idFails = false
+  await mod.spawn(spawnEvent())
+  await mod.command('view')
+  await mod.end({ reason: 'other', sessionId: 's1' })
+  await mod.start(mainTurn)
+  ;[...mod.ui.timers].forEach(tick => tick())
+  await settled()
+  assert.equal(JSON.parse(mod.state.get('model-router.board')!).agents.length, 1)
+})
+
 test('the first turn keeps the board while the session id is readable or not', async () => {
   for (const idFails of [false, true]) {
     const mod = load({ 'mod-spawn': PICK, 'mod-status': VIEWED, 'mod-check': { stdout: JSON.stringify({ ok: true }) }, 'mod-end': RAN })
